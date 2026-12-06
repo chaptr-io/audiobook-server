@@ -35,6 +35,7 @@ const TASK_TYPE_LABELS: Record<ScheduledTaskType, string> = {
   audible_series_check: 'Audible Series',
   loudness_analysis: 'Loudness',
   recycle_bin_purge: 'Recycle Bin',
+  database_backup: 'Database Backup',
 };
 
 function StatusBadge({ status }: { status: ScheduledTaskRunStatus | null }) {

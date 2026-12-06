@@ -1,0 +1,568 @@
+import { Database } from 'bun:sqlite';
+import { afterEach, describe, expect, test } from 'bun:test';
+import { existsSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import {
+  applyPendingRestoreIfPresent,
+  type BackupProgressUpdate,
+  clearBackupMetaMemoryCache,
+  createBackup,
+  deleteBackup,
+  estimateTarStreamBytes,
+  getBackupMetaSidecarPath,
+  listBackups,
+  resolveBackupFilePath,
+} from '../src/services/backup';
+import { createTestContext, registerUser, type TestContext } from './helpers/test-app';
+
+async function registerAndLogin(
+  app: TestContext['app'],
+  username: string,
+  password: string
+): Promise<{ accessToken: string }> {
+  const { body } = await registerUser(app, username, password);
+  return { accessToken: body.accessToken };
+}
+
+const contexts: TestContext[] = [];
+
+function makeCtx(): TestContext {
+  const ctx = createTestContext();
+  contexts.push(ctx);
+  return ctx;
+}
+
+afterEach(() => {
+  while (contexts.length > 0) {
+    contexts.pop()?.cleanup();
+  }
+});
+
+describe('Admin Backups & Restore API', () => {
+  test('enforces admin RBAC and rejects path traversal filenames', async () => {
+    const ctx = makeCtx();
+    const admin = await registerAndLogin(ctx.app, 'admin', 'password123');
+    const user = await registerAndLogin(ctx.app, 'listener', 'password123');
+
+    const unauthRes = await ctx.app.request('/api/admin/backups');
+    expect(unauthRes.status).toBe(401);
+
+    const userRes = await ctx.app.request('/api/admin/backups', {
+      headers: { Authorization: `Bearer ${user.accessToken}` },
+    });
+    expect(userRes.status).toBe(403);
+
+    const badDownload = await ctx.app.request('/api/admin/backups/..%2Fsecret.tar.gz/download', {
+      headers: { Authorization: `Bearer ${admin.accessToken}` },
+    });
+    expect(badDownload.status).toBe(400);
+
+    expect(() => resolveBackupFilePath(ctx.config.backupsDir, '../evil.tar.gz')).toThrow();
+    expect(() => resolveBackupFilePath(ctx.config.backupsDir, 'not-an-archive.zip')).toThrow();
+    expect(() => resolveBackupFilePath(ctx.config.backupsDir, '.hidden.tar.gz')).toThrow();
+  });
+
+  test('creates, lists, downloads, and deletes backups with and without covers', async () => {
+    const ctx = makeCtx();
+    const admin = await registerAndLogin(ctx.app, 'admin', 'password123');
+
+    // Seed a cover file and a thumbnail (thumbs should be excluded from backups)
+    mkdirSync(ctx.config.coverThumbsDir, { recursive: true });
+    writeFileSync(join(ctx.config.coversDir, 'book-1.jpg'), Buffer.from('fake-jpeg-bytes'));
+    writeFileSync(join(ctx.config.coverThumbsDir, 'book-1-320.webp'), Buffer.from('thumb-bytes'));
+
+    // Capture batch_progress events emitted during backup jobs
+    const emittedBackupEvents: Array<{ jobId: string; status: string; stage?: string | null }> = [];
+    const unsubscribe = ctx.deps.events.subscribe((ev) => {
+      if (ev.type === 'batch_progress' && ev.job.kind === 'backup') {
+        emittedBackupEvents.push({
+          jobId: ev.job.jobId,
+          status: ev.job.status,
+          stage: ev.job.stage,
+        });
+      }
+    });
+
+    try {
+      // Create backup WITH covers (async 202 batch job)
+      const createWithCovers = await ctx.app.request('/api/admin/backups', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${admin.accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ includeCovers: true }),
+      });
+      expect(createWithCovers.status).toBe(202);
+      const job1 = (await createWithCovers.json()) as {
+        jobId: string;
+        kind: string;
+        status: string;
+      };
+      expect(job1.kind).toBe('backup');
+
+      // Concurrent backup request while first is active should return 409 Conflict
+      const concurrentRes = await ctx.app.request('/api/admin/backups', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${admin.accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ includeCovers: false }),
+      });
+      expect(concurrentRes.status).toBe(409);
+
+      const done1 = await ctx.deps.batchJobs.waitForJob(job1.jobId);
+      expect(done1?.status).toBe('completed');
+      expect(done1?.percent).toBe(100);
+      expect(done1?.succeededCount).toBe(1);
+      expect(done1?.results.length).toBe(1);
+      const created1 = ctx.deps.batchJobs.getBackupResult(job1.jobId)!;
+      expect(created1).toBeTruthy();
+      expect(created1.backup.trigger).toBe('manual');
+      expect(created1.backup.includeCovers).toBe(true);
+      expect(created1.backup.manifest?.coverCount).toBe(1);
+      expect(created1.backup.manifest?.stats.users).toBe(1);
+      expect(
+        emittedBackupEvents.some((e) => e.jobId === job1.jobId && e.status === 'completed')
+      ).toBe(true);
+
+      // Create DB-only backup
+      const createDbOnly = await ctx.app.request('/api/admin/backups', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${admin.accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ includeCovers: false }),
+      });
+      expect(createDbOnly.status).toBe(202);
+      const job2 = (await createDbOnly.json()) as { jobId: string; kind: string };
+      const done2 = await ctx.deps.batchJobs.waitForJob(job2.jobId);
+      expect(done2?.status).toBe('completed');
+      const created2 = ctx.deps.batchJobs.getBackupResult(job2.jobId)!;
+      expect(created2.backup.includeCovers).toBe(false);
+      expect(created2.backup.manifest?.coverCount).toBe(0);
+
+      // List backups
+      const listRes = await ctx.app.request('/api/admin/backups', {
+        headers: { Authorization: `Bearer ${admin.accessToken}` },
+      });
+      expect(listRes.status).toBe(200);
+      const listBody = (await listRes.json()) as {
+        backups: Array<{ filename: string }>;
+        totalSizeBytes: number;
+      };
+      expect(listBody.backups.length).toBe(2);
+      expect(listBody.totalSizeBytes).toBeGreaterThan(0);
+
+      // Download backup
+      const dlRes = await ctx.app.request(
+        `/api/admin/backups/${encodeURIComponent(created1.backup.filename)}/download`,
+        { headers: { Authorization: `Bearer ${admin.accessToken}` } }
+      );
+      expect(dlRes.status).toBe(200);
+      expect(dlRes.headers.get('content-disposition')).toContain(created1.backup.filename);
+      const dlBytes = new Uint8Array(await dlRes.arrayBuffer());
+      expect(dlBytes.byteLength).toBe(created1.backup.sizeBytes);
+
+      // Delete backup
+      const delRes = await ctx.app.request(
+        `/api/admin/backups/${encodeURIComponent(created2.backup.filename)}`,
+        {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${admin.accessToken}` },
+        }
+      );
+      expect(delRes.status).toBe(200);
+      expect(existsSync(join(ctx.config.backupsDir, created2.backup.filename))).toBe(false);
+    } finally {
+      unsubscribe();
+    }
+  });
+
+  test('prunes old scheduled backups according to keepCount without deleting manual backups', async () => {
+    const ctx = makeCtx();
+    await registerAndLogin(ctx.app, 'admin', 'password123');
+
+    const manual = await createBackup(ctx.deps, { trigger: 'manual', includeCovers: false });
+    await createBackup(ctx.deps, { trigger: 'scheduled', includeCovers: false, keepCount: 2 });
+    await createBackup(ctx.deps, { trigger: 'scheduled', includeCovers: false, keepCount: 2 });
+    const third = await createBackup(ctx.deps, {
+      trigger: 'scheduled',
+      includeCovers: false,
+      keepCount: 2,
+    });
+
+    expect(third.prunedCount).toBe(1);
+    expect(existsSync(join(ctx.config.backupsDir, manual.backup.filename))).toBe(true);
+  });
+
+  test('supports dev-to-prod upload restore with pre-restore safety backup, session clearing, and startup swap', async () => {
+    // Source environment ("dev")
+    const devCtx = makeCtx();
+    const devAdmin = await registerAndLogin(devCtx.app, 'dev_admin', 'password123');
+    writeFileSync(join(devCtx.config.coversDir, 'dev-cover.jpg'), Buffer.from('dev-cover-data'));
+
+    const backupRes = await devCtx.app.request('/api/admin/backups', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${devAdmin.accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ includeCovers: true }),
+    });
+    expect(backupRes.status).toBe(202);
+    const backupJob = (await backupRes.json()) as { jobId: string };
+    const doneBackup = await devCtx.deps.batchJobs.waitForJob(backupJob.jobId);
+    expect(doneBackup?.status).toBe('completed');
+    const devBackup = devCtx.deps.batchJobs.getBackupResult(backupJob.jobId)!.backup;
+    const devArchiveBytes = readFileSync(join(devCtx.config.backupsDir, devBackup.filename));
+
+    // Target environment ("prod")
+    const prodCtx = makeCtx();
+    let restartRequested = false;
+    prodCtx.deps.onRequestRestart = () => {
+      restartRequested = true;
+    };
+    const prodAdmin = await registerAndLogin(prodCtx.app, 'prod_admin', 'password123');
+    mkdirSync(prodCtx.config.coverThumbsDir, { recursive: true });
+    writeFileSync(join(prodCtx.config.coversDir, 'old-prod.jpg'), Buffer.from('old-cover'));
+    writeFileSync(join(prodCtx.config.coverThumbsDir, 'old-thumb.webp'), Buffer.from('old-thumb'));
+
+    const form = new FormData();
+    form.append(
+      'file',
+      new File([devArchiveBytes], devBackup.filename, { type: 'application/gzip' })
+    );
+    form.append('clearSessions', 'true');
+
+    const restoreRes = await prodCtx.app.request('/api/admin/backups/restore-upload', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${prodAdmin.accessToken}` },
+      body: form,
+    });
+    expect(restoreRes.status).toBe(200);
+    const restoreBody = (await restoreRes.json()) as {
+      safetyBackupFilename: string;
+      clearSessions: boolean;
+      coverCount: number;
+      restarting: boolean;
+    };
+    expect(restoreBody.restarting).toBe(true);
+    expect(restartRequested).toBe(true);
+    expect(restoreBody.clearSessions).toBe(true);
+    expect(restoreBody.coverCount).toBe(1);
+    expect(existsSync(join(prodCtx.config.backupsDir, restoreBody.safetyBackupFilename))).toBe(
+      true
+    );
+
+    // Simulate container shutdown + startup applyPendingRestoreIfPresent
+    prodCtx.deps.sqlite.close();
+    const applied = applyPendingRestoreIfPresent(prodCtx.config);
+    expect(applied).toBe(true);
+
+    // Verify swapped DB has dev_admin, no prod_admin, and 0 active sessions
+    const restoredDb = new Database(prodCtx.config.databasePath);
+    try {
+      const usernames = (
+        restoredDb.query('SELECT username FROM users').all() as Array<{ username: string }>
+      ).map((r) => r.username);
+      expect(usernames).toEqual(['dev_admin']);
+
+      const sessionCount = (
+        restoredDb.query('SELECT COUNT(*) AS cnt FROM sessions').get() as { cnt: number }
+      ).cnt;
+      expect(sessionCount).toBe(0);
+    } finally {
+      restoredDb.close();
+    }
+
+    // Verify covers were swapped and old cover/thumbs were removed
+    expect(existsSync(join(prodCtx.config.coversDir, 'dev-cover.jpg'))).toBe(true);
+    expect(readFileSync(join(prodCtx.config.coversDir, 'dev-cover.jpg'), 'utf8')).toBe(
+      'dev-cover-data'
+    );
+    expect(existsSync(join(prodCtx.config.coversDir, 'old-prod.jpg'))).toBe(false);
+    expect(existsSync(join(prodCtx.config.coverThumbsDir, 'old-thumb.webp'))).toBe(false);
+  });
+
+  test('rejects invalid or corrupt uploaded backup archives', async () => {
+    const ctx = makeCtx();
+    const admin = await registerAndLogin(ctx.app, 'admin', 'password123');
+
+    const badForm = new FormData();
+    badForm.append('file', new File([Buffer.from('not a gzip archive')], 'corrupt.tar.gz'));
+
+    const res = await ctx.app.request('/api/admin/backups/restore-upload', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${admin.accessToken}` },
+      body: badForm,
+    });
+    expect(res.status).toBe(400);
+  });
+
+  test('returns live backup breakdown and per-archive breakdown including legacy tar fallback', async () => {
+    const ctx = makeCtx();
+    const admin = await registerAndLogin(ctx.app, 'admin', 'password123');
+
+    // Seed covers and excluded thumbnails
+    mkdirSync(ctx.config.coverThumbsDir, { recursive: true });
+    const cover1 = Buffer.alloc(1024, 0xaa);
+    const cover2 = Buffer.alloc(2048, 0xbb);
+    const thumb1 = Buffer.alloc(512, 0xcc);
+    writeFileSync(join(ctx.config.coversDir, 'c1.jpg'), cover1);
+    writeFileSync(join(ctx.config.coversDir, 'c2.jpg'), cover2);
+    writeFileSync(join(ctx.config.coverThumbsDir, 'c1-320.webp'), thumb1);
+
+    // Create one backup with covers and one DB-only backup
+    const withCovers = await createBackup(ctx.deps, { trigger: 'manual', includeCovers: true });
+    const dbOnly = await createBackup(ctx.deps, { trigger: 'manual', includeCovers: false });
+
+    expect(withCovers.backup.manifest?.coversSizeBytes).toBe(3072);
+    expect(withCovers.backup.manifest?.dbBreakdown?.length).toBeGreaterThan(0);
+    expect(withCovers.backup.breakdown.coversSizeBytes).toBe(3072);
+    expect(withCovers.backup.breakdown.coverCount).toBe(2);
+    expect(withCovers.backup.breakdown.dbSizeBytes).toBeGreaterThan(0);
+    expect(dbOnly.backup.breakdown.coversSizeBytes).toBe(0);
+    expect(dbOnly.backup.breakdown.coverCount).toBe(0);
+
+    // Create a legacy backup archive without coversSizeBytes in manifest.json
+    const legacyStage = join(ctx.config.backupsDir, '.legacy-stage');
+    mkdirSync(join(legacyStage, 'covers'), { recursive: true });
+    writeFileSync(join(legacyStage, 'audiobooks.sqlite'), Buffer.alloc(4096, 0x11));
+    writeFileSync(join(legacyStage, 'covers', 'old.jpg'), Buffer.alloc(1500, 0x22));
+    writeFileSync(
+      join(legacyStage, 'manifest.json'),
+      JSON.stringify({
+        version: 1,
+        createdAt: '2025-01-01T00:00:00.000Z',
+        trigger: 'manual',
+        includeCovers: true,
+        dbSizeBytes: 4096,
+        coverCount: 1,
+        stats: { users: 1, libraries: 0, books: 0, tracks: 0 },
+      }),
+      'utf8'
+    );
+    const legacyArchive = join(
+      ctx.config.backupsDir,
+      'audiobook-backup-20250101-000000-manual.tar.gz'
+    );
+    const tarProc = Bun.spawn(['tar', '-czf', legacyArchive, '-C', legacyStage, '.']);
+    expect(await tarProc.exited).toBe(0);
+
+    // Fetch GET /api/admin/backups
+    const listRes = await ctx.app.request('/api/admin/backups', {
+      headers: { Authorization: `Bearer ${admin.accessToken}` },
+    });
+    expect(listRes.status).toBe(200);
+    const body = (await listRes.json()) as {
+      backups: Array<{
+        filename: string;
+        breakdown: {
+          dbSizeBytes: number;
+          coversSizeBytes: number;
+          coverCount: number;
+          uncompressedTotalBytes: number;
+          compressedTotalBytes: number;
+          dbCategories?: Array<{ id: string; sizeBytes: number }>;
+        };
+      }>;
+      currentBreakdown: {
+        database: {
+          sizeBytes: number;
+          categories: Array<{ id: string; sizeBytes: number; tables: Array<{ name: string }> }>;
+        };
+        covers: { count: number; sizeBytes: number };
+        excluded: { coverThumbsCount: number; coverThumbsSizeBytes: number };
+        estimatedUncompressedWithCoversBytes: number;
+        estimatedUncompressedDbOnlyBytes: number;
+      };
+    };
+
+    // Live breakdown assertions
+    expect(body.currentBreakdown.covers).toEqual({ count: 2, sizeBytes: 3072 });
+    expect(body.currentBreakdown.excluded).toEqual({
+      coverThumbsCount: 1,
+      coverThumbsSizeBytes: 512,
+    });
+    expect(body.currentBreakdown.database.sizeBytes).toBeGreaterThan(0);
+    const catSum = body.currentBreakdown.database.categories.reduce(
+      (sum, c) => sum + c.sizeBytes,
+      0
+    );
+    expect(catSum).toBe(body.currentBreakdown.database.sizeBytes);
+    expect(body.currentBreakdown.estimatedUncompressedWithCoversBytes).toBe(
+      body.currentBreakdown.database.sizeBytes + 3072
+    );
+    expect(body.currentBreakdown.estimatedUncompressedDbOnlyBytes).toBe(
+      body.currentBreakdown.database.sizeBytes
+    );
+
+    // Per-archive breakdown assertions (new + legacy)
+    const foundNew = body.backups.find((b) => b.filename === withCovers.backup.filename);
+    expect(foundNew?.breakdown.coversSizeBytes).toBe(3072);
+    expect(foundNew?.breakdown.dbCategories?.length).toBeGreaterThan(0);
+
+    const foundLegacy = body.backups.find(
+      (b) => b.filename === 'audiobook-backup-20250101-000000-manual.tar.gz'
+    );
+    expect(foundLegacy?.breakdown.dbSizeBytes).toBe(4096);
+    expect(foundLegacy?.breakdown.coversSizeBytes).toBe(1500);
+    expect(foundLegacy?.breakdown.coverCount).toBe(1);
+    expect(foundLegacy?.breakdown.uncompressedTotalBytes).toBeGreaterThan(4096 + 1500);
+  });
+
+  test('packs manifest.json first, caches metadata in sidecar, invalidates on change, and cleans up sidecars', async () => {
+    const ctx = makeCtx();
+    await registerAndLogin(ctx.app, 'admin', 'password123');
+    writeFileSync(join(ctx.config.coversDir, 'cover-a.jpg'), Buffer.alloc(1024, 0x11));
+
+    const created = await createBackup(ctx.deps, { trigger: 'manual', includeCovers: true });
+    const archivePath = join(ctx.config.backupsDir, created.backup.filename);
+    const sidecarPath = getBackupMetaSidecarPath(archivePath);
+
+    // 1. manifest.json is packed as the first entry in the archive
+    const tarList = Bun.spawnSync(['tar', '-tzf', archivePath]);
+    expect(tarList.exitCode).toBe(0);
+    const firstEntry = tarList.stdout.toString().trim().split('\n')[0];
+    expect(firstEntry).toBe('manifest.json');
+
+    // 2. Hidden .meta.json sidecar was written on creation
+    expect(existsSync(sidecarPath)).toBe(true);
+
+    // 3. Clearing in-memory cache still reads from sidecar without re-scanning archive
+    clearBackupMetaMemoryCache();
+    const sidecarJson = JSON.parse(readFileSync(sidecarPath, 'utf8')) as {
+      manifest: { coverCount: number };
+    };
+    sidecarJson.manifest.coverCount = 999;
+    writeFileSync(sidecarPath, JSON.stringify(sidecarJson), 'utf8');
+
+    const fromSidecar = await listBackups(ctx.config.backupsDir);
+    expect(fromSidecar.backups[0]?.manifest?.coverCount).toBe(999);
+
+    // 4. Touching archive mtime invalidates both memory and sidecar cache and refreshes from archive
+    const futureDate = new Date(Date.now() + 60_000);
+    utimesSync(archivePath, futureDate, futureDate);
+    const refreshed = await listBackups(ctx.config.backupsDir);
+    expect(refreshed.backups[0]?.manifest?.coverCount).toBe(1);
+
+    // 5. Deleting sidecar causes listBackups() to backfill it
+    clearBackupMetaMemoryCache();
+    rmSync(sidecarPath, { force: true });
+    expect(existsSync(sidecarPath)).toBe(false);
+    const backfilled = await listBackups(ctx.config.backupsDir);
+    expect(backfilled.backups[0]?.manifest?.coverCount).toBe(1);
+    expect(existsSync(sidecarPath)).toBe(true);
+
+    // 6. deleteBackup() removes both archive and sidecar
+    expect(deleteBackup(ctx.config.backupsDir, created.backup.filename)).toBe(true);
+    expect(existsSync(archivePath)).toBe(false);
+    expect(existsSync(sidecarPath)).toBe(false);
+
+    // 7. pruneScheduledBackups() removes pruned sidecars
+    const s1 = await createBackup(ctx.deps, {
+      trigger: 'scheduled',
+      includeCovers: false,
+      keepCount: 1,
+    });
+    const s1Sidecar = getBackupMetaSidecarPath(join(ctx.config.backupsDir, s1.backup.filename));
+    expect(existsSync(s1Sidecar)).toBe(true);
+
+    // Ensure s2 has a strictly newer mtime than s1
+    await new Promise((r) => setTimeout(r, 20));
+    const s2 = await createBackup(ctx.deps, {
+      trigger: 'scheduled',
+      includeCovers: false,
+      keepCount: 1,
+    });
+    expect(s2.prunedCount).toBe(1);
+    expect(existsSync(s1Sidecar)).toBe(false);
+    expect(
+      existsSync(getBackupMetaSidecarPath(join(ctx.config.backupsDir, s2.backup.filename)))
+    ).toBe(true);
+  });
+
+  test('estimateTarStreamBytes computes 512-byte-aligned tar stream size', () => {
+    // 0 files, 0 dirs => just 1024-byte EOF marker
+    expect(estimateTarStreamBytes([], 0)).toBe(1024);
+    // 1 empty file (512 header + 0 payload) + 1 dir (512) + 1024 EOF = 2048
+    expect(estimateTarStreamBytes([0], 1)).toBe(2048);
+    // 1 byte file (512 + 512) + 512 byte file (512 + 512) + 513 byte file (512 + 1024) + 1024 EOF = 4608
+    expect(estimateTarStreamBytes([1, 512, 513], 0)).toBe(4608);
+  });
+
+  test('emits live byte progress during cover copy and streaming archive compression', async () => {
+    const ctx = makeCtx();
+    const coverChunk = Buffer.alloc(64 * 1024, 0xab);
+    writeFileSync(join(ctx.config.coversDir, 'c1.jpg'), coverChunk);
+    writeFileSync(join(ctx.config.coversDir, 'c2.jpg'), coverChunk);
+    writeFileSync(join(ctx.config.coversDir, 'c3.jpg'), coverChunk);
+
+    const updates: BackupProgressUpdate[] = [];
+    await createBackup(ctx.deps, {
+      trigger: 'manual',
+      includeCovers: true,
+      onProgress: (update) => {
+        updates.push({ ...update });
+      },
+    });
+
+    // Percent should never regress
+    for (let i = 1; i < updates.length; i += 1) {
+      expect(updates[i]!.percent).toBeGreaterThanOrEqual(updates[i - 1]!.percent);
+    }
+
+    // Cover copy reports byte progress matching total cover size
+    const coverUpdates = updates.filter((u) => u.stage.startsWith('Copying cover art'));
+    expect(coverUpdates.length).toBeGreaterThanOrEqual(2);
+    const lastCover = coverUpdates[coverUpdates.length - 1]!;
+    expect(lastCover.totalBytes).toBe(coverChunk.length * 3);
+    expect(lastCover.transferredBytes).toBe(coverChunk.length * 3);
+
+    // Compression emits start and final updates with real byte totals and compressed archive label
+    const compressUpdates = updates.filter((u) => u.stage === 'Compressing archive…');
+    expect(compressUpdates.length).toBeGreaterThanOrEqual(2);
+    expect(compressUpdates[0]!.percent).toBe(45);
+    const lastCompress = compressUpdates[compressUpdates.length - 1]!;
+    expect(lastCompress.percent).toBe(95);
+    expect((lastCompress.transferredBytes ?? 0) > 0).toBe(true);
+    expect((lastCompress.totalBytes ?? 0) >= (lastCompress.transferredBytes ?? 0)).toBe(true);
+    expect(lastCompress.currentFile).toMatch(/archive$/);
+
+    // Finalizing clears byte telemetry
+    const finalizing = updates.find((u) => u.stage === 'Finalizing backup…');
+    expect(finalizing).toBeDefined();
+    expect(finalizing?.transferredBytes).toBeNull();
+    expect(finalizing?.totalBytes).toBeNull();
+    expect(finalizing?.currentFile).toBeNull();
+  });
+
+  test('cleans up temporary files when aborted during archive compression', async () => {
+    const ctx = makeCtx();
+    writeFileSync(join(ctx.config.coversDir, 'big.jpg'), Buffer.alloc(128 * 1024, 0x42));
+
+    const ac = new AbortController();
+    let caught: unknown = null;
+    try {
+      await createBackup(ctx.deps, {
+        trigger: 'manual',
+        includeCovers: true,
+        signal: ac.signal,
+        onProgress: (update) => {
+          if (update.stage === 'Compressing archive…') {
+            ac.abort();
+          }
+        },
+      });
+    } catch (err) {
+      caught = err;
+    }
+
+    expect(caught).toBeTruthy();
+    const listed = await listBackups(ctx.config.backupsDir);
+    expect(listed.backups.length).toBe(0);
+  });
+});

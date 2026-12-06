@@ -1,0 +1,639 @@
+import {
+  AlertTriangle,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  DatabaseBackup,
+  Download,
+  Loader2,
+  RefreshCw,
+  RotateCcw,
+  ShieldAlert,
+  Trash2,
+  Upload,
+} from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ApiError, api } from '../../lib/api';
+import { formatBytes, formatRelativeTime } from '../../lib/format';
+import { isBatchJobRunning } from '../../lib/toast-stack';
+import type { BackupItem, BackupTrigger, BatchJob, LiveBackupBreakdown } from '../../types/api';
+import { ConfirmModal } from '../ui/ConfirmModal';
+import { BackupArchiveBreakdownPanel, BackupBreakdownCard } from './BackupBreakdownCard';
+
+const TRIGGER_BADGE: Record<BackupTrigger, { label: string; className: string }> = {
+  manual: {
+    label: 'Manual',
+    className: 'bg-sky-500/15 text-sky-300 ring-1 ring-sky-500/30',
+  },
+  scheduled: {
+    label: 'Scheduled',
+    className: 'bg-emerald-500/15 text-emerald-300 ring-1 ring-emerald-500/30',
+  },
+  'pre-restore': {
+    label: 'Pre-Restore Safety',
+    className: 'bg-amber-500/15 text-amber-300 ring-1 ring-amber-500/30',
+  },
+};
+
+function formatDateTime(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+}
+
+export interface BackupsTabProps {
+  batchJobs?: BatchJob[];
+  onBatchJobStarted?: (job: BatchJob) => void;
+}
+
+export function BackupsTab({ batchJobs = [], onBatchJobStarted }: BackupsTabProps) {
+  const [backups, setBackups] = useState<BackupItem[]>([]);
+  const [totalSizeBytes, setTotalSizeBytes] = useState(0);
+  const [currentBreakdown, setCurrentBreakdown] = useState<LiveBackupBreakdown | null>(null);
+  const [expandedBackups, setExpandedBackups] = useState<Record<string, boolean>>({});
+  const [loading, setLoading] = useState(true);
+  const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const [includeCovers, setIncludeCovers] = useState(true);
+  const activeBackupJob =
+    batchJobs.find((job) => job.kind === 'backup' && isBatchJobRunning(job.status)) ?? null;
+  const isBackupRunning = creating || activeBackupJob !== null;
+  const handledCompletedBackupIdsRef = useRef<Set<string>>(
+    new Set(
+      batchJobs
+        .filter((job) => job.kind === 'backup' && job.status === 'completed')
+        .map((job) => job.jobId)
+    )
+  );
+
+  // Upload & restore state
+  const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [clearSessions, setClearSessions] = useState(true);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  // Modals & busy states
+  const [deleteTarget, setDeleteTarget] = useState<BackupItem | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [restoreTarget, setRestoreTarget] = useState<BackupItem | null>(null);
+  const [confirmUploadRestoreOpen, setConfirmUploadRestoreOpen] = useState(false);
+  const [restoring, setRestoring] = useState(false);
+  const [restartingInfo, setRestartingInfo] = useState<{
+    safetyBackupFilename: string;
+    phase: 'restarting' | 'reconnected';
+  } | null>(null);
+
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const loadBackups = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await api.getBackups();
+      setBackups(res.backups);
+      setTotalSizeBytes(res.totalSizeBytes);
+      setCurrentBreakdown(res.currentBreakdown ?? null);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Failed to load backups');
+    } finally {
+      setLoading(false);
+      setHasLoadedOnce(true);
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadBackups();
+  }, [loadBackups]);
+
+  useEffect(() => {
+    let shouldReload = false;
+    for (const job of batchJobs) {
+      if (job.kind !== 'backup' || job.status !== 'completed') continue;
+      if (!handledCompletedBackupIdsRef.current.has(job.jobId)) {
+        handledCompletedBackupIdsRef.current.add(job.jobId);
+        shouldReload = true;
+      }
+    }
+    if (shouldReload) {
+      void loadBackups();
+    }
+  }, [batchJobs, loadBackups]);
+
+  const waitForServerRestart = useCallback(async (safetyBackupFilename: string) => {
+    setRestartingInfo({ safetyBackupFilename, phase: 'restarting' });
+    // Brief initial pause so the server has time to shut down before we poll /health
+    await new Promise((r) => setTimeout(r, 1500));
+
+    for (let attempt = 0; attempt < 60; attempt += 1) {
+      try {
+        const res = await fetch('/health', { cache: 'no-store' });
+        if (res.ok) {
+          setRestartingInfo({ safetyBackupFilename, phase: 'reconnected' });
+          setTimeout(() => {
+            window.location.reload();
+          }, 900);
+          return;
+        }
+      } catch {
+        // Server is still restarting
+      }
+      await new Promise((r) => setTimeout(r, 1000));
+    }
+
+    setRestartingInfo(null);
+    setError(
+      'The server took longer than expected to come back online. Please refresh the page manually.'
+    );
+  }, []);
+
+  const handleCreateBackup = async () => {
+    setCreating(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const job = await api.createBackup({ includeCovers });
+      onBatchJobStarted?.(job);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Failed to start backup');
+    } finally {
+      setCreating(false);
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    setError(null);
+    setMessage(null);
+    try {
+      await api.deleteBackup(deleteTarget.filename);
+      setMessage(`Deleted backup ${deleteTarget.filename}.`);
+      setDeleteTarget(null);
+      await loadBackups();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Failed to delete backup');
+      setDeleteTarget(null);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const handleConfirmRestoreExisting = async () => {
+    if (!restoreTarget) return;
+    setRestoring(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const res = await api.restoreBackup(restoreTarget.filename, { clearSessions });
+      setRestoreTarget(null);
+      if (res.restarting) {
+        void waitForServerRestart(res.safetyBackupFilename);
+      } else {
+        setMessage(
+          `Restore staged (safety backup: ${res.safetyBackupFilename}). Restart the server to apply.`
+        );
+      }
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Failed to restore backup');
+      setRestoreTarget(null);
+    } finally {
+      setRestoring(false);
+    }
+  };
+
+  const handleConfirmRestoreUpload = async () => {
+    if (!selectedFile) return;
+    setRestoring(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const res = await api.restoreBackupUpload(selectedFile, { clearSessions });
+      setConfirmUploadRestoreOpen(false);
+      setSelectedFile(null);
+      if (fileInputRef.current) fileInputRef.current.value = '';
+      if (res.restarting) {
+        void waitForServerRestart(res.safetyBackupFilename);
+      } else {
+        setMessage(
+          `Uploaded backup staged (safety backup: ${res.safetyBackupFilename}). Restart the server to apply.`
+        );
+      }
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Failed to restore uploaded backup');
+      setConfirmUploadRestoreOpen(false);
+    } finally {
+      setRestoring(false);
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      {message && (
+        <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-300">
+          {message}
+        </div>
+      )}
+      {error && (
+        <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-300">
+          {error}
+        </div>
+      )}
+
+      {/* Create Backup & Upload Restore Cards */}
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        {/* Create Backup */}
+        <div className="rounded-2xl border border-stone-800/90 bg-stone-900/50 p-5 shadow-xl">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h2 className="flex items-center gap-2 text-base font-semibold text-stone-100">
+                <DatabaseBackup className="h-4 w-4 text-amber-400" />
+                Create Backup
+              </h2>
+              <p className="mt-1 text-xs text-stone-400">
+                Takes an atomic SQLite snapshot (users, libraries, progress, stats, bookmarks,
+                notes, settings) and optionally bundles cached cover art. Automatic daily backups
+                can be configured in the Schedules tab.
+              </p>
+            </div>
+          </div>
+
+          <div className="mt-4 space-y-3">
+            <label
+              htmlFor="backup-include-covers"
+              className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-stone-800 bg-stone-950/60 px-3.5 py-2.5 text-xs text-stone-300"
+            >
+              <input
+                id="backup-include-covers"
+                name="includeCovers"
+                type="checkbox"
+                checked={includeCovers}
+                onChange={(e) => setIncludeCovers(e.target.checked)}
+                disabled={isBackupRunning}
+                className="mt-0.5 h-4 w-4 rounded border-stone-600 bg-stone-900 text-amber-500 focus:ring-amber-500"
+              />
+              <span>
+                <span className="font-medium text-stone-200">Include cover art</span>
+                <span className="block text-stone-400">
+                  Recommended for moving between environments (e.g. Dev → Prod). Skips regenerable
+                  thumbnails.
+                </span>
+              </span>
+            </label>
+
+            <button
+              type="button"
+              onClick={() => void handleCreateBackup()}
+              disabled={isBackupRunning || restoring}
+              className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-4 py-2 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:opacity-50"
+            >
+              {isBackupRunning ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <DatabaseBackup className="h-3.5 w-3.5" />
+              )}
+              {isBackupRunning ? 'Creating Backup…' : 'Back Up Now'}
+            </button>
+          </div>
+        </div>
+
+        {/* Upload & Restore */}
+        <div className="rounded-2xl border border-stone-800/90 bg-stone-900/50 p-5 shadow-xl">
+          <h2 className="flex items-center gap-2 text-base font-semibold text-stone-100">
+            <Upload className="h-4 w-4 text-amber-400" />
+            Upload &amp; Restore Backup
+          </h2>
+          <p className="mt-1 text-xs text-stone-400">
+            Restore a <code className="text-stone-300">.tar.gz</code> backup downloaded from this
+            server or another environment. An automatic pre-restore safety backup is created first,
+            and the server restarts cleanly to apply the restore.
+          </p>
+
+          <div className="mt-4 space-y-3">
+            <div>
+              <label htmlFor="backup-upload-file" className="sr-only">
+                Select backup archive (.tar.gz)
+              </label>
+              <input
+                ref={fileInputRef}
+                id="backup-upload-file"
+                name="backupFile"
+                type="file"
+                accept=".tar.gz,application/gzip,application/x-gzip"
+                onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
+                disabled={restoring}
+                className="block w-full cursor-pointer rounded-xl border border-stone-700 bg-stone-950 px-3 py-2 text-xs text-stone-300 file:mr-3 file:rounded-lg file:border-0 file:bg-stone-800 file:px-3 file:py-1 file:text-xs file:font-medium file:text-stone-200 hover:file:bg-stone-700"
+              />
+            </div>
+
+            <label
+              htmlFor="backup-clear-sessions"
+              className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-stone-800 bg-stone-950/60 px-3.5 py-2.5 text-xs text-stone-300"
+            >
+              <input
+                id="backup-clear-sessions"
+                name="clearSessions"
+                type="checkbox"
+                checked={clearSessions}
+                onChange={(e) => setClearSessions(e.target.checked)}
+                disabled={restoring}
+                className="mt-0.5 h-4 w-4 rounded border-stone-600 bg-stone-900 text-amber-500 focus:ring-amber-500"
+              />
+              <span>
+                <span className="font-medium text-stone-200">Clear active sessions on restore</span>
+                <span className="block text-stone-400">
+                  Recommended when restoring across environments with different JWT secrets.
+                </span>
+              </span>
+            </label>
+
+            <button
+              type="button"
+              onClick={() => setConfirmUploadRestoreOpen(true)}
+              disabled={!selectedFile || restoring || isBackupRunning}
+              className="inline-flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/15 px-4 py-2 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/25 disabled:opacity-50"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              Upload &amp; Restore
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Live Backup Contents Breakdown */}
+      {currentBreakdown && (
+        <BackupBreakdownCard breakdown={currentBreakdown} includeCovers={includeCovers} />
+      )}
+
+      {/* Saved Backups List */}
+      <div className="rounded-2xl border border-stone-800/90 bg-stone-900/50 p-5 shadow-xl">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h2 className="text-base font-semibold text-stone-100">Saved Backups</h2>
+            <p className="mt-0.5 text-xs text-stone-400">
+              {backups.length} {backups.length === 1 ? 'backup' : 'backups'} stored (
+              {formatBytes(totalSizeBytes)} total)
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => void loadBackups()}
+            disabled={loading}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-stone-700 bg-stone-900 px-3 py-1.5 text-xs font-medium text-stone-300 transition hover:bg-stone-800 disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+            Refresh
+          </button>
+        </div>
+
+        {loading && !hasLoadedOnce ? (
+          <div className="flex h-32 items-center justify-center">
+            <Loader2 className="h-6 w-6 animate-spin text-amber-400" />
+          </div>
+        ) : backups.length === 0 ? (
+          <div className="mt-4 rounded-xl border border-dashed border-stone-800 bg-stone-950/40 px-4 py-10 text-center text-xs text-stone-400">
+            No backups saved yet. Click{' '}
+            <span className="font-semibold text-stone-200">Back Up Now</span> above to create your
+            first snapshot.
+          </div>
+        ) : (
+          <div className="mt-4 divide-y divide-stone-800/80 overflow-hidden rounded-xl border border-stone-800/80 bg-stone-950/40">
+            {backups.map((item) => {
+              const badge = TRIGGER_BADGE[item.trigger];
+              const isExpanded = Boolean(expandedBackups[item.filename]);
+              const toggleExpanded = () =>
+                setExpandedBackups((prev) => ({
+                  ...prev,
+                  [item.filename]: !prev[item.filename],
+                }));
+              return (
+                <div key={item.filename} className="px-4 py-3.5">
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="min-w-0 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="truncate font-mono text-xs font-medium text-stone-100">
+                          {item.filename}
+                        </span>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${badge.className}`}
+                        >
+                          {badge.label}
+                        </span>
+                        {item.includeCovers === true && (
+                          <span className="rounded-full bg-stone-800 px-2 py-0.5 text-[10px] text-stone-300">
+                            DB + Covers
+                          </span>
+                        )}
+                        {item.includeCovers === false && (
+                          <span className="rounded-full bg-stone-800 px-2 py-0.5 text-[10px] text-stone-400">
+                            DB Only
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-stone-400">
+                        <span title={formatDateTime(item.createdAt)}>
+                          {formatRelativeTime(item.createdAt)} ({formatDateTime(item.createdAt)})
+                        </span>
+                        <span className="font-medium text-stone-300">
+                          {formatBytes(item.sizeBytes)}
+                        </span>
+                        {item.breakdown && (
+                          <span>
+                            DB {formatBytes(item.breakdown.dbSizeBytes)}
+                            {item.includeCovers !== false && item.breakdown.coversSizeBytes > 0
+                              ? ` • Covers ${formatBytes(item.breakdown.coversSizeBytes)}`
+                              : ''}
+                          </span>
+                        )}
+                        {item.manifest && (
+                          <span>
+                            {item.manifest.stats.books.toLocaleString()} books •{' '}
+                            {item.manifest.stats.users.toLocaleString()} users
+                            {item.manifest.includeCovers
+                              ? ` • ${item.manifest.coverCount.toLocaleString()} covers`
+                              : ''}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex shrink-0 flex-wrap items-center gap-2">
+                      {item.breakdown && (
+                        <button
+                          type="button"
+                          onClick={toggleExpanded}
+                          aria-expanded={isExpanded}
+                          className="inline-flex items-center gap-1 rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1.5 text-xs font-medium text-stone-300 transition hover:bg-stone-800 hover:text-stone-100"
+                        >
+                          {isExpanded ? (
+                            <ChevronDown className="h-3.5 w-3.5" />
+                          ) : (
+                            <ChevronRight className="h-3.5 w-3.5" />
+                          )}
+                          Breakdown
+                        </button>
+                      )}
+                      <a
+                        href={api.getBackupDownloadUrl(item.filename)}
+                        download={item.filename}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1.5 text-xs font-medium text-stone-200 transition hover:bg-stone-800"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                        Download
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => setRestoreTarget(item)}
+                        disabled={restoring}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-xs font-medium text-amber-200 transition hover:bg-amber-500/20 disabled:opacity-50"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" />
+                        Restore
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setDeleteTarget(item)}
+                        disabled={deleting || restoring}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1.5 text-xs font-medium text-stone-300 transition hover:border-red-500/50 hover:bg-red-500/10 hover:text-red-300 disabled:opacity-50"
+                        title="Delete backup"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {isExpanded && item.breakdown && (
+                    <BackupArchiveBreakdownPanel
+                      breakdown={item.breakdown}
+                      includeCovers={item.includeCovers}
+                    />
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Confirm Delete Modal */}
+      {deleteTarget && (
+        <ConfirmModal
+          title="Delete Backup?"
+          message={
+            <>
+              Permanently delete{' '}
+              <span className="font-mono font-semibold text-stone-100">
+                {deleteTarget.filename}
+              </span>{' '}
+              ({formatBytes(deleteTarget.sizeBytes)})? This cannot be undone.
+            </>
+          }
+          confirmLabel="Delete"
+          confirmingLabel="Deleting…"
+          tone="danger"
+          busy={deleting}
+          onConfirm={handleConfirmDelete}
+          onClose={() => setDeleteTarget(null)}
+        />
+      )}
+
+      {/* Confirm Restore Existing Modal */}
+      {restoreTarget && (
+        <ConfirmModal
+          title="Restore From Backup?"
+          message={
+            <div className="space-y-2">
+              <p>
+                Restore the database
+                {restoreTarget.includeCovers ? ' and cached cover art' : ''} from{' '}
+                <span className="font-mono font-semibold text-stone-100">
+                  {restoreTarget.filename}
+                </span>
+                ?
+              </p>
+              <p className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-xs text-amber-200">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>
+                  A pre-restore safety backup will be created automatically, then the server will
+                  restart (~2 seconds) to apply the restore.
+                  {clearSessions
+                    ? ' Active sessions will be cleared and you will sign in again.'
+                    : ''}
+                </span>
+              </p>
+            </div>
+          }
+          confirmLabel="Restore & Restart"
+          confirmingLabel="Staging Restore…"
+          tone="warning"
+          busy={restoring}
+          onConfirm={handleConfirmRestoreExisting}
+          onClose={() => setRestoreTarget(null)}
+        />
+      )}
+
+      {/* Confirm Upload & Restore Modal */}
+      {confirmUploadRestoreOpen && selectedFile && (
+        <ConfirmModal
+          title="Upload & Restore Backup?"
+          message={
+            <div className="space-y-2">
+              <p>
+                Upload and restore from{' '}
+                <span className="font-mono font-semibold text-stone-100">{selectedFile.name}</span>{' '}
+                ({formatBytes(selectedFile.size)})?
+              </p>
+              <p className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-2.5 text-xs text-amber-200">
+                <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>
+                  This replaces the current SQLite database (and covers if included in the archive).
+                  A pre-restore safety backup is saved automatically before the server restarts.
+                </span>
+              </p>
+            </div>
+          }
+          confirmLabel="Upload & Restore"
+          confirmingLabel="Uploading & Validating…"
+          tone="warning"
+          busy={restoring}
+          onConfirm={handleConfirmRestoreUpload}
+          onClose={() => setConfirmUploadRestoreOpen(false)}
+        />
+      )}
+
+      {/* Server Restarting Overlay */}
+      {restartingInfo && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-md rounded-2xl border border-stone-800 bg-stone-900 p-6 text-center shadow-2xl">
+            {restartingInfo.phase === 'restarting' ? (
+              <>
+                <Loader2 className="mx-auto h-8 w-8 animate-spin text-amber-400" />
+                <h3 className="mt-3 text-base font-semibold text-stone-100">
+                  Applying Restore &amp; Restarting Server…
+                </h3>
+                <p className="mt-1.5 text-xs text-stone-400">
+                  Safety backup saved as{' '}
+                  <span className="font-mono text-stone-200">
+                    {restartingInfo.safetyBackupFilename}
+                  </span>
+                  . Waiting for the server to come back online…
+                </p>
+              </>
+            ) : (
+              <>
+                <CheckCircle2 className="mx-auto h-8 w-8 text-emerald-400" />
+                <h3 className="mt-3 text-base font-semibold text-stone-100">Server Back Online!</h3>
+                <p className="mt-1.5 text-xs text-stone-400">Reloading the app…</p>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

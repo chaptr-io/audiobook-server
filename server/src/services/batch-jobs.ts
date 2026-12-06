@@ -71,6 +71,12 @@ import {
   writeSidecarCover,
   writeSidecarMetadata,
 } from '../lib/sidecar';
+import {
+  BackupAlreadyRunningError,
+  type CreateBackupOptions,
+  type CreateBackupResult,
+  createBackup,
+} from './backup';
 import { pickBestAudnexusAuthorMatch } from './batch/author-match';
 import {
   type BatchCheckFileMetadataOptions,
@@ -154,6 +160,7 @@ export class BatchJobManager {
     string,
     { bookId: string; result: SilenceDetectResult }
   >();
+  private readonly backupResults = new Map<string, CreateBackupResult>();
 
   constructor(
     private readonly config: AppConfig,
@@ -196,6 +203,10 @@ export class BatchJobManager {
 
   getSilenceDetectResult(jobId: string): { bookId: string; result: SilenceDetectResult } | null {
     return this.silenceDetectResults.get(jobId) ?? null;
+  }
+
+  getBackupResult(jobId: string): CreateBackupResult | null {
+    return this.backupResults.get(jobId) ?? null;
   }
 
   getLatestSilenceDetectForBook(
@@ -2345,6 +2356,112 @@ export class BatchJobManager {
           current.status = 'cancelled';
         } else {
           current.status = 'failed';
+          current.error = err instanceof Error ? err.message : String(err);
+        }
+        this.events.emitBatchProgress(current);
+        return this.cloneJob(current);
+      } finally {
+        this.lastTelemetryEmitMs.delete(jobId);
+        this.activeJobs.delete(jobId);
+      }
+    });
+  }
+
+  startBackupJob(options: Omit<CreateBackupOptions, 'signal' | 'onProgress'>): BatchJobState {
+    for (const activeJob of this.getActiveJobs()) {
+      if (activeJob.kind === 'backup') {
+        throw new BackupAlreadyRunningError('A backup is already running');
+      }
+    }
+
+    return this.launchJob('backup', 1, async (jobId, signal) => {
+      try {
+        const result = await createBackup(
+          { config: this.config, sqlite: this.sqlite, db: this.db },
+          {
+            ...options,
+            signal,
+            onProgress: (update) => {
+              const current = this.jobs.get(jobId);
+              if (!current) return;
+              const stageChanged = current.stage !== update.stage;
+              current.stage = update.stage;
+              if (update.currentFile !== undefined) {
+                current.currentFile = update.currentFile;
+              }
+              if (update.transferredBytes !== undefined) {
+                current.transferredBytes = update.transferredBytes;
+              }
+              if (update.totalBytes !== undefined) {
+                current.totalBytes = update.totalBytes;
+              }
+              if (update.transferBytesPerSec !== undefined) {
+                current.transferBytesPerSec = update.transferBytesPerSec;
+              }
+              current.percent = Math.max(current.percent, Math.min(99, update.percent));
+
+              const now = Date.now();
+              const lastEmit = this.lastTelemetryEmitMs.get(jobId) ?? 0;
+              if (stageChanged || now - lastEmit >= 150) {
+                this.lastTelemetryEmitMs.set(jobId, now);
+                this.events.emitBatchProgress(current);
+              }
+            },
+          }
+        );
+
+        this.backupResults.set(jobId, result);
+        while (this.backupResults.size > MAX_RETAINED_INBOX_SCANS) {
+          const oldestKey = this.backupResults.keys().next().value;
+          if (!oldestKey || oldestKey === jobId) break;
+          this.backupResults.delete(oldestKey);
+        }
+
+        const sizeMb = (result.backup.sizeBytes / (1024 * 1024)).toFixed(2);
+        const detailParts = [`${sizeMb} MB`];
+        if (result.backup.includeCovers && result.backup.manifest) {
+          const count = result.backup.manifest.coverCount;
+          detailParts.push(`${count} ${count === 1 ? 'cover' : 'covers'}`);
+        } else if (result.backup.includeCovers === false) {
+          detailParts.push('DB only');
+        }
+        if (result.prunedCount > 0) {
+          detailParts.push(`pruned ${result.prunedCount} old`);
+        }
+
+        const done = this.jobs.get(jobId)!;
+        done.status = 'completed';
+        done.totalBooks = 1;
+        done.completedBooks = 1;
+        done.succeededCount = 1;
+        done.skippedCount = 0;
+        done.failedCount = 0;
+        done.currentBookId = null;
+        done.currentBookTitle = null;
+        this.clearJobTelemetry(done);
+        done.percent = 100;
+        done.results = [
+          {
+            bookId: result.backup.filename,
+            title: result.backup.filename,
+            status: 'succeeded',
+            message: detailParts.join(' • '),
+          },
+        ];
+        done.finishedAt = new Date().toISOString();
+        this.events.emitBatchProgress(done);
+        return this.cloneJob(done);
+      } catch (err) {
+        const current = this.jobs.get(jobId)!;
+        current.currentBookId = null;
+        current.currentBookTitle = null;
+        this.clearJobTelemetry(current);
+        current.finishedAt = new Date().toISOString();
+        if (isAbortError(err) || signal.aborted) {
+          current.status = 'cancelled';
+        } else {
+          current.status = 'failed';
+          current.failedCount = 1;
           current.error = err instanceof Error ? err.message : String(err);
         }
         this.events.emitBatchProgress(current);

@@ -122,8 +122,6 @@ export const playerApi = {
     forwardSec?: number;
     smartRewindEnabled?: boolean;
     smartRewindMaxSec?: number;
-    sleepTimerKind?: 'off' | 'minutes' | 'end_of_chapter';
-    sleepTimerMinutes?: number | null;
     shakeToResetSleepTimer?: boolean;
     shakeToResetIntensity?: number;
     pageTransitionMs?: number;

@@ -167,4 +167,45 @@ class SleepTimerControllerTest {
         assertEquals(null, parseCustomSleepTimerSeconds("0", "0").first)
         assertEquals(null, parseCustomSleepTimerSeconds("720", "1").first)
     }
+
+    @Test
+    fun `restoreFromPreferences preserves exact custom durationSec and falls back to minutes`() {
+        var now = 2_000_000L
+        val timer = SleepTimerController { now }
+
+        // Exact custom seconds (1m 30s) restored even when rounded minutes is 2
+        timer.restoreFromPreferences(
+            kind = "minutes",
+            minutes = 2,
+            isCurrentlyPlaying = true,
+            currentChapterId = null,
+            durationSec = 90,
+        )
+        assertEquals("minutes", timer.kindName())
+        assertEquals(90, timer.configuredDurationSeconds())
+        assertEquals(90, timer.remainingSeconds())
+
+        // Restoring with the same durationSec does not reset an active countdown
+        now += 30_000L
+        assertEquals(60, timer.remainingSeconds())
+        timer.restoreFromPreferences(
+            kind = "minutes",
+            minutes = 2,
+            isCurrentlyPlaying = true,
+            currentChapterId = null,
+            durationSec = 90,
+        )
+        assertEquals(60, timer.remainingSeconds())
+
+        // Falling back to minutes when durationSec is null
+        timer.restoreFromPreferences(
+            kind = "minutes",
+            minutes = 5,
+            isCurrentlyPlaying = false,
+            currentChapterId = null,
+            durationSec = null,
+        )
+        assertEquals(300, timer.configuredDurationSeconds())
+        assertEquals(300, timer.remainingSeconds())
+    }
 }

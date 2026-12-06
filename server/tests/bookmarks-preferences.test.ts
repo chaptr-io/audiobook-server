@@ -307,8 +307,6 @@ describe('Bookmarks & Player Preferences API', () => {
       forwardSec: 15,
       smartRewindEnabled: false,
       smartRewindMaxSec: 30,
-      sleepTimerKind: 'off',
-      sleepTimerMinutes: null,
       shakeToResetSleepTimer: false,
       shakeToResetIntensity: 50,
       shakeToResetWindowSec: 0,
@@ -377,20 +375,6 @@ describe('Bookmarks & Player Preferences API', () => {
     expect(updatedHeadsetBody.headsetRewindToneEnabled).toBe(true);
     expect(updatedHeadsetBody.headsetRewindTonePreset).toBe('wood_tap');
     expect(updatedHeadsetBody.headsetRewindToneLoudness).toBe(65);
-
-    const invalidSleepMissingMinutes = await ctx.app.request('/api/preferences', {
-      method: 'PATCH',
-      headers: aliceHeaders,
-      body: JSON.stringify({ sleepTimerKind: 'minutes', sleepTimerMinutes: null }),
-    });
-    expect(invalidSleepMissingMinutes.status).toBe(400);
-
-    const invalidSleepRange = await ctx.app.request('/api/preferences', {
-      method: 'PATCH',
-      headers: aliceHeaders,
-      body: JSON.stringify({ sleepTimerKind: 'minutes', sleepTimerMinutes: 721 }),
-    });
-    expect(invalidSleepRange.status).toBe(400);
 
     const invalidShakeIntensity = await ctx.app.request('/api/preferences', {
       method: 'PATCH',
@@ -468,16 +452,12 @@ describe('Bookmarks & Player Preferences API', () => {
       showChapterSkipButtons: boolean;
       rewindSec: number;
       forwardSec: number;
-      sleepTimerKind: string;
-      sleepTimerMinutes: number | null;
       shakeToResetSleepTimer: boolean;
     };
     expect(bobGet.useChapterTrack).toBe(true);
     expect(bobGet.showChapterSkipButtons).toBe(false);
     expect(bobGet.rewindSec).toBe(15);
     expect(bobGet.forwardSec).toBe(15);
-    expect(bobGet.sleepTimerKind).toBe('off');
-    expect(bobGet.sleepTimerMinutes).toBeNull();
     expect(bobGet.shakeToResetSleepTimer).toBe(false);
 
     // Optional chapter skip buttons persistence + partial update preservation
@@ -524,20 +504,16 @@ describe('Bookmarks & Player Preferences API', () => {
     });
     expect(legacyStringShake.status).toBe(400);
 
-    const sleepMinutesRes = await ctx.app.request('/api/preferences', {
+    const shakeEnableRes = await ctx.app.request('/api/preferences', {
       method: 'PATCH',
       headers: aliceHeaders,
       body: JSON.stringify({
-        sleepTimerKind: 'minutes',
-        sleepTimerMinutes: 30,
         shakeToResetSleepTimer: true,
         shakeToResetIntensity: 20,
       }),
     });
-    expect(sleepMinutesRes.status).toBe(200);
-    expect(await sleepMinutesRes.json()).toMatchObject({
-      sleepTimerKind: 'minutes',
-      sleepTimerMinutes: 30,
+    expect(shakeEnableRes.status).toBe(200);
+    expect(await shakeEnableRes.json()).toMatchObject({
       shakeToResetSleepTimer: true,
       shakeToResetIntensity: 20,
     });
@@ -549,31 +525,8 @@ describe('Bookmarks & Player Preferences API', () => {
     });
     expect(customShakeRes.status).toBe(200);
     expect(await customShakeRes.json()).toMatchObject({
+      shakeToResetSleepTimer: true,
       shakeToResetIntensity: 67,
-    });
-
-    const sleepEocRes = await ctx.app.request('/api/preferences', {
-      method: 'PATCH',
-      headers: aliceHeaders,
-      body: JSON.stringify({ sleepTimerKind: 'end_of_chapter' }),
-    });
-    expect(sleepEocRes.status).toBe(200);
-    expect(await sleepEocRes.json()).toMatchObject({
-      sleepTimerKind: 'end_of_chapter',
-      sleepTimerMinutes: null,
-      shakeToResetSleepTimer: true,
-    });
-
-    const sleepOffRes = await ctx.app.request('/api/preferences', {
-      method: 'PATCH',
-      headers: aliceHeaders,
-      body: JSON.stringify({ sleepTimerKind: 'off' }),
-    });
-    expect(sleepOffRes.status).toBe(200);
-    expect(await sleepOffRes.json()).toMatchObject({
-      sleepTimerKind: 'off',
-      sleepTimerMinutes: null,
-      shakeToResetSleepTimer: true,
     });
 
     // Page transition fade-in duration persistence
@@ -735,8 +688,6 @@ describe('Bookmarks & Player Preferences API', () => {
           useChapterTrack: true,
           showChapterSkipButtons: true,
           forwardSec: 60,
-          sleepTimerKind: 'minutes',
-          sleepTimerMinutes: 45,
           shakeToResetSleepTimer: true,
           shakeToResetIntensity: 80,
           pageTransitionMs: 300,
@@ -782,8 +733,6 @@ describe('Bookmarks & Player Preferences API', () => {
               useChapterTrack: boolean;
               showChapterSkipButtons: boolean;
               forwardSec: number;
-              sleepTimerKind: string;
-              sleepTimerMinutes: number | null;
               shakeToResetSleepTimer: boolean;
               shakeToResetIntensity: number;
               pageTransitionMs: number;
@@ -795,8 +744,6 @@ describe('Bookmarks & Player Preferences API', () => {
         useChapterTrack: true,
         showChapterSkipButtons: true,
         forwardSec: 60,
-        sleepTimerKind: 'minutes',
-        sleepTimerMinutes: 45,
         shakeToResetSleepTimer: true,
         shakeToResetIntensity: 80,
         pageTransitionMs: 300,

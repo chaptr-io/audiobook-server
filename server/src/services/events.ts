@@ -72,8 +72,6 @@ export interface PlayerPreferencesPayload {
   forwardSec: number;
   smartRewindEnabled: boolean;
   smartRewindMaxSec: number;
-  sleepTimerKind: 'off' | 'minutes' | 'end_of_chapter';
-  sleepTimerMinutes: number | null;
   shakeToResetSleepTimer: boolean;
   shakeToResetIntensity: number;
   pageTransitionMs: number;
@@ -114,7 +112,8 @@ export type BatchJobKind =
   | 'import'
   | 'inbox_scan'
   | 'analyze_loudness'
-  | 'detect_silence';
+  | 'detect_silence'
+  | 'backup';
 
 export interface BatchJobItemResult {
   bookId: string;

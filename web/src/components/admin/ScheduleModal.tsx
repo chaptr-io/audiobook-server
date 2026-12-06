@@ -44,6 +44,11 @@ const TASK_TYPE_OPTIONS: Array<{ value: ScheduledTaskType; label: string; descri
     label: 'Recycle Bin Purge',
     description: 'Permanently delete expired books from the Recycle Bin.',
   },
+  {
+    value: 'database_backup',
+    label: 'Database Backup',
+    description: 'Create a compressed SQLite + covers snapshot and prune old scheduled backups.',
+  },
 ];
 
 const AUDIBLE_REGIONS: Array<{ value: AudibleRegion; label: string }> = [
@@ -123,10 +128,13 @@ export function ScheduleModal({
   const [forceScan, setForceScan] = useState(false);
   const [region, setRegion] = useState<AudibleRegion>('us');
   const [skipCheckedWithinDaysInput, setSkipCheckedWithinDaysInput] = useState('7');
+  const [backupIncludeCovers, setBackupIncludeCovers] = useState(true);
+  const [backupKeepCountInput, setBackupKeepCountInput] = useState('7');
 
   const intervalHours = parseClampedInt(intervalHoursInput, 1, 1, 24);
   const minute = parseClampedInt(minuteInput, 0, 0, 59);
   const skipCheckedWithinDays = parseClampedInt(skipCheckedWithinDaysInput, 0, 0, 365);
+  const backupKeepCount = parseClampedInt(backupKeepCountInput, 7, 1, 100);
 
   const [preview, setPreview] = useState<{
     valid: boolean;
@@ -163,6 +171,8 @@ export function ScheduleModal({
       setForceScan(Boolean(editingTask.options.force));
       setRegion(editingTask.options.region ?? 'us');
       setSkipCheckedWithinDaysInput(String(editingTask.options.skipCheckedWithinDays ?? 0));
+      setBackupIncludeCovers(editingTask.options.includeCovers ?? true);
+      setBackupKeepCountInput(String(editingTask.options.keepCount ?? 7));
     } else {
       setName('Library Scan');
       setTaskType('library_scan');
@@ -177,6 +187,8 @@ export function ScheduleModal({
       setForceScan(false);
       setRegion('us');
       setSkipCheckedWithinDaysInput('7');
+      setBackupIncludeCovers(true);
+      setBackupKeepCountInput('7');
     }
   }, [isOpen, editingTask]);
 
@@ -254,6 +266,9 @@ export function ScheduleModal({
       options.skipCheckedWithinDays = Math.max(0, Math.floor(skipCheckedWithinDays));
     } else if (taskType === 'loudness_analysis') {
       options.libraryId = libraryId || null;
+    } else if (taskType === 'database_backup') {
+      options.includeCovers = backupIncludeCovers;
+      options.keepCount = backupKeepCount;
     }
 
     setSaving(true);
@@ -543,6 +558,48 @@ export function ScheduleModal({
               <p className="text-xs text-stone-400">
                 Uses the Recycle Bin retention period configured in the Recycle Bin tab.
               </p>
+            ) : taskType === 'database_backup' ? (
+              <div className="space-y-3">
+                <label
+                  htmlFor="schedule-backup-include-covers"
+                  className="flex cursor-pointer items-start gap-2.5 text-xs text-stone-300"
+                >
+                  <input
+                    id="schedule-backup-include-covers"
+                    name="includeCovers"
+                    type="checkbox"
+                    checked={backupIncludeCovers}
+                    onChange={(e) => setBackupIncludeCovers(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 rounded border-stone-600 bg-stone-900 text-amber-500 focus:ring-amber-500"
+                  />
+                  <span>
+                    <span className="font-medium text-stone-200">Include cover art</span>
+                    <span className="block text-stone-400">
+                      Bundles cached cover images alongside SQLite (skips regenerable thumbnails).
+                    </span>
+                  </span>
+                </label>
+                <div className="space-y-1.5">
+                  <label
+                    htmlFor="schedule-backup-keep-count"
+                    className="block text-xs text-stone-400"
+                  >
+                    Keep last N scheduled backups
+                  </label>
+                  <input
+                    id="schedule-backup-keep-count"
+                    name="keepCount"
+                    type="number"
+                    inputMode="numeric"
+                    min={1}
+                    max={100}
+                    value={backupKeepCountInput}
+                    onChange={(e) => setBackupKeepCountInput(e.target.value)}
+                    onBlur={() => setBackupKeepCountInput(String(backupKeepCount))}
+                    className="w-28 rounded-xl border border-stone-700 bg-stone-900 px-3 py-2 text-sm text-stone-100 focus:border-amber-500 focus:outline-none"
+                  />
+                </div>
+              </div>
             ) : (
               <>
                 <div className="space-y-1.5">

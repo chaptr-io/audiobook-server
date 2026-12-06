@@ -444,8 +444,6 @@ export const userPreferences = sqliteTable('user_preferences', {
   forwardSec: integer('forward_sec').notNull().default(15),
   smartRewindEnabled: integer('smart_rewind_enabled', { mode: 'boolean' }).notNull().default(false),
   smartRewindMaxSec: integer('smart_rewind_max_sec').notNull().default(30),
-  sleepTimerKind: text('sleep_timer_kind').notNull().default('off'),
-  sleepTimerMinutes: integer('sleep_timer_minutes'),
   shakeToResetSleepTimer: integer('shake_to_reset_sleep_timer', { mode: 'boolean' })
     .notNull()
     .default(false),

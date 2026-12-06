@@ -173,7 +173,12 @@ export function getBatchJobItemHref(
   itemId: string | null | undefined
 ): string | null {
   if (!itemId) return null;
-  if (kind === 'import' || kind === 'inbox_scan' || kind === 'recycle_delete') {
+  if (
+    kind === 'import' ||
+    kind === 'inbox_scan' ||
+    kind === 'backup' ||
+    kind === 'recycle_delete'
+  ) {
     return null;
   }
   const encodedId = encodeURIComponent(itemId);

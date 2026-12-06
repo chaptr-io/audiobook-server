@@ -50,6 +50,7 @@ All tooling runs inside Docker via `./dev` (using fast `docker compose exec -T` 
 ./dev lint [api|web|all]     # Biome lint & format check
 ./dev format [api|web|all]   # Auto-format server/ and web/ with Biome
 ./dev test [api|web|android|all]
+./dev e2e                    # Playwright browser E2E smoke tests against prod Docker image
 ./dev typecheck [api|web|all]
 ./dev build [web|android|all]
 ./dev restart [api|web|all]  # Restart running container(s)

@@ -2,6 +2,7 @@ import {
   AlertCircle,
   ArchiveRestore,
   Ban,
+  DatabaseBackup,
   FileAudio,
   FolderInput,
   FolderSync,
@@ -33,6 +34,7 @@ export const JOB_LABELS: Record<BatchJobKind, string> = {
   move_library: 'Move to Library',
   import: 'Import from Inbox',
   inbox_scan: 'Scan Inbox',
+  backup: 'Database Backup',
   recycle_restore: 'Restore from Recycle Bin',
   recycle_delete: 'Delete from Recycle Bin',
 };
@@ -75,6 +77,9 @@ export function JobIcon({ kind, status }: { kind: BatchJobKind; status: BatchJob
   }
   if (kind === 'inbox_scan') {
     return <Inbox className="h-4 w-4 shrink-0 text-emerald-400" />;
+  }
+  if (kind === 'backup') {
+    return <DatabaseBackup className="h-4 w-4 shrink-0 text-emerald-400" />;
   }
   if (kind === 'recycle_restore') {
     return <ArchiveRestore className="h-4 w-4 shrink-0 text-emerald-400" />;

@@ -373,7 +373,7 @@ class ApiClient(
     suspend fun getPreferences(): PlayerPreferencesDto = getJson("/api/preferences")
 
     suspend fun updatePreferences(req: PlayerPreferencesDto): PlayerPreferencesDto =
-        sendJson("PATCH", "/api/preferences", req)
+        sendJson("PATCH", "/api/preferences", req.toUpdateRequest())
 
     suspend fun getBookmarks(bookId: String): List<BookmarkDto> =
         getJson<BookmarksListResponse>("/api/books/$bookId/bookmarks").items

@@ -9,6 +9,7 @@ const TaskTypeSchema = z.enum([
   'audible_series_check',
   'loudness_analysis',
   'recycle_bin_purge',
+  'database_backup',
 ]);
 
 const ScheduleBuilderConfigSchema = z.object({
@@ -26,6 +27,8 @@ const TaskOptionsSchema = z.object({
   force: z.boolean().optional(),
   region: AudibleRegionSchema.optional(),
   skipCheckedWithinDays: z.number().int().min(0).max(365).optional(),
+  includeCovers: z.boolean().optional(),
+  keepCount: z.number().int().min(1).max(100).optional(),
 });
 
 const CreateScheduleBodySchema = z.object({

@@ -54,6 +54,7 @@ Usage: ./dev <command> [args...]
 Verification & Builds (uses fast `docker compose exec -T` when containers are up):
   check [--all] [--base <ref>]   Smart check for changed stacks (or --all) + version sync
   test [api|web|android|all]     Run unit tests (default: all)
+  e2e                            Run Playwright browser E2E smoke tests against prod image
   lint [api|web|all]             Run Biome lint & format check (default: all)
   format [api|web|all]           Auto-format with Biome (default: all)
   typecheck [api|web|all]        Run TypeScript typechecks (default: all)
@@ -98,6 +99,74 @@ cmd_test() {
       exit 1
       ;;
   esac
+}
+
+cmd_e2e() {
+  log_step "Building production image for E2E smoke tests"
+  docker build --target prod -t audiobook-server:e2e .
+
+  E2E_TMP_ROOT="$(mktemp -d)"
+  local tmp_books="${E2E_TMP_ROOT}/audiobooks"
+  local tmp_data="${E2E_TMP_ROOT}/data"
+  mkdir -p "${tmp_books}/SmokeTest" "${tmp_data}"
+  chmod -R 777 "${E2E_TMP_ROOT}"
+
+  E2E_CID=""
+  cleanup_e2e() {
+    if [[ -n "${E2E_CID:-}" ]]; then
+      docker stop "$E2E_CID" >/dev/null 2>&1 || true
+    fi
+    if [[ -n "${E2E_TMP_ROOT:-}" ]]; then
+      rm -rf "$E2E_TMP_ROOT"
+    fi
+  }
+  trap cleanup_e2e EXIT
+
+  log_step "Generating temporary .mp3 fixture"
+  docker run --rm \
+    -v "${tmp_books}:/audiobooks" \
+    audiobook-server:e2e \
+    ffmpeg -y -loglevel error \
+      -f lavfi -i anullsrc=r=44100:cl=mono -t 3 \
+      -c:a libmp3lame -b:a 64k \
+      -metadata title="Smoke Test Audiobook" \
+      -metadata artist="Brandon Tester" \
+      -metadata album="Smoke Test Audiobook" \
+      /audiobooks/SmokeTest/book.mp3
+
+  log_step "Starting isolated E2E server on http://127.0.0.1:13001"
+  E2E_CID="$(docker run -d --rm -p 13001:3000 \
+    -v "${tmp_books}:/audiobooks" \
+    -v "${tmp_data}:/data" \
+    -e JWT_SECRET=e2e-smoke-test-secret-0123456789abcdef \
+    -e COOKIE_SECURE=false \
+    -e CORS_ORIGINS=http://127.0.0.1:13001 \
+    audiobook-server:e2e)"
+
+  local ready=0
+  for _ in $(seq 1 30); do
+    if curl -fsS http://127.0.0.1:13001/health >/dev/null 2>&1; then
+      ready=1
+      break
+    fi
+    sleep 1
+  done
+  if [[ "$ready" -ne 1 ]]; then
+    log_err "E2E server failed to start"
+    docker logs "$E2E_CID" || true
+    exit 1
+  fi
+
+  log_step "Running Playwright E2E smoke tests"
+  docker run --rm --network host --ipc=host \
+    -v "${ROOT_DIR}/e2e:/e2e" \
+    -v audiobook_e2e_node_modules:/e2e/node_modules \
+    -w /e2e \
+    -e E2E_BASE_URL=http://127.0.0.1:13001 \
+    mcr.microsoft.com/playwright:v1.52.0-noble \
+    sh -c 'if [ ! -d node_modules/@playwright/test ]; then npm install --no-audit --no-fund; fi && npx playwright test'
+
+  log_ok "Playwright E2E smoke tests passed!"
 }
 
 cmd_lint() {
@@ -542,6 +611,7 @@ shift || true
 case "$subcmd" in
   check)          cmd_check "$@" ;;
   test)           cmd_test "$@" ;;
+  e2e)            cmd_e2e "$@" ;;
   lint)           cmd_lint "$@" ;;
   format)         cmd_format "$@" ;;
   typecheck)      cmd_typecheck "$@" ;;

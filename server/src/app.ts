@@ -8,6 +8,7 @@ import { createSecurityHeadersMiddleware } from './middleware/security-headers';
 import { createActivityRoutes } from './routes/activity';
 import { createAdminRoutes } from './routes/admin';
 import { createAuthRoutes } from './routes/auth';
+import { createBackupRoutes } from './routes/backups';
 import { createBatchRoutes } from './routes/batch';
 import { createBookmarkRoutes } from './routes/bookmarks';
 import { createBookRoutes } from './routes/books';
@@ -166,6 +167,7 @@ export function createApp(deps: AppDependencies) {
   app.route('/api/notes', createNoteRoutes(deps));
   app.route('/api', createStatsRoutes(deps));
   app.route('/api', createActivityRoutes(deps));
+  app.route('/api/admin/backups', createBackupRoutes(deps));
   app.route('/api/admin/schedules', createScheduleRoutes(deps));
   app.route('/api/admin', createAdminRoutes(deps));
 

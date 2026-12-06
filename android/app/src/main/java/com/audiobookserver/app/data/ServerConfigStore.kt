@@ -442,6 +442,19 @@ class ServerConfigStore(context: Context) {
             }
         }
 
+    var sleepTimerDurationSec: Int?
+        get() {
+            val stored = prefs.getInt(KEY_SLEEP_TIMER_DURATION_SEC, -1)
+            return if (stored in 1..(720 * 60)) stored else null
+        }
+        set(value) {
+            if (value == null || value <= 0) {
+                prefs.edit().remove(KEY_SLEEP_TIMER_DURATION_SEC).apply()
+            } else {
+                prefs.edit().putInt(KEY_SLEEP_TIMER_DURATION_SEC, value.coerceIn(1, 720 * 60)).apply()
+            }
+        }
+
     var shakeToResetSleepTimer: Boolean
         get() = prefs.getBoolean(KEY_SHAKE_TO_RESET_SLEEP_TIMER, false)
         set(value) = prefs.edit().putBoolean(KEY_SHAKE_TO_RESET_SLEEP_TIMER, value).apply()
@@ -719,6 +732,36 @@ class ServerConfigStore(context: Context) {
             prefs.edit().putBoolean(miniPlayerOpenKeyFor(resolvedId), value).apply()
         }
 
+    fun writeSyncedPlayerPreferences(prefsDto: PlayerPreferencesDto) {
+        rewindSec = prefsDto.rewindSec.coerceIn(1, 300)
+        forwardSec = prefsDto.forwardSec.coerceIn(1, 300)
+        smartRewindEnabled = prefsDto.smartRewindEnabled
+        smartRewindMaxSec = prefsDto.smartRewindMaxSec.coerceIn(5, 120)
+        useChapterTrack = prefsDto.useChapterTrack
+        showChapterSkipButtons = prefsDto.showChapterSkipButtons
+        shakeToResetSleepTimer = prefsDto.shakeToResetSleepTimer
+        shakeToResetIntensity = prefsDto.shakeToResetIntensity.coerceIn(0, 100)
+        shakeToResetWindowSec = prefsDto.shakeToResetWindowSec
+        sleepTimerResetToneEnabled = prefsDto.sleepTimerResetToneEnabled
+        sleepTimerResetTonePreset = prefsDto.sleepTimerResetTonePreset
+        sleepTimerResetToneLoudness = prefsDto.sleepTimerResetToneLoudness
+        sleepTimerWarningToneEnabled = prefsDto.sleepTimerWarningToneEnabled
+        sleepTimerWarningLeadSec = prefsDto.sleepTimerWarningLeadSec
+        sleepTimerWarningTonePreset = prefsDto.sleepTimerWarningTonePreset
+        sleepTimerWarningToneLoudness = prefsDto.sleepTimerWarningToneLoudness
+        headsetRewindToneEnabled = prefsDto.headsetRewindToneEnabled
+        headsetRewindTonePreset = prefsDto.headsetRewindTonePreset
+        headsetRewindToneLoudness = prefsDto.headsetRewindToneLoudness
+        defaultAutoNormalizeEnabled = prefsDto.autoNormalizeEnabled
+        defaultDrcEnabled = prefsDto.drcEnabled
+        defaultEqPreset = prefsDto.eqPreset
+        if (prefsDto.eqBands.size == 5) {
+            defaultEqBandsJson = prefsDto.eqBands.joinToString(prefix = "[", postfix = "]") { it.toString() }
+        }
+        defaultPlaybackRate = prefsDto.defaultPlaybackRate
+        defaultVolumeBoostDb = prefsDto.defaultVolumeBoostDb
+    }
+
     fun readPlayerPreferencesDto(): PlayerPreferencesDto = PlayerPreferencesDto(
         useChapterTrack = useChapterTrack,
         showChapterSkipButtons = showChapterSkipButtons,
@@ -758,6 +801,7 @@ class ServerConfigStore(context: Context) {
         private const val KEY_USE_CHAPTER_TRACK = "use_chapter_track"
         private const val KEY_SLEEP_TIMER_KIND = "sleep_timer_kind"
         private const val KEY_SLEEP_TIMER_MINUTES = "sleep_timer_minutes"
+        private const val KEY_SLEEP_TIMER_DURATION_SEC = "sleep_timer_duration_sec"
         private const val KEY_SHAKE_TO_RESET_SLEEP_TIMER = "shake_to_reset_sleep_timer"
         private const val KEY_SHAKE_TO_RESET_INTENSITY = "shake_to_reset_intensity"
         private const val KEY_SHAKE_TO_RESET_WINDOW_SEC = "shake_to_reset_window_sec"

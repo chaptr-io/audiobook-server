@@ -603,6 +603,7 @@ export function WorkspaceRoutes({
               onLibrariesReordered={onLibrariesReordered}
               onLibraryDeleted={onLibraryDeleted}
               onLibraryChanged={onLibraryChanged}
+              batchJobs={batchJobs}
               onBatchJobStarted={onBatchJobStarted}
             />
           ) : (

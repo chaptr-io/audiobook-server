@@ -6,6 +6,7 @@ import { createDatabase, runMigrations } from './db';
 import { books } from './db/schema';
 import { warmCoverThumbnails } from './lib/cover-thumbs';
 import { AndroidApkWatcher } from './services/android-apk-watcher';
+import { applyPendingRestoreIfPresent } from './services/backup';
 import { BatchJobManager } from './services/batch-jobs';
 import { MetadataEmbedder } from './services/embedder';
 import { EventBus } from './services/events';
@@ -21,6 +22,9 @@ installConsoleLogCapture({ format: config.LOG_FORMAT });
 mkdirSync(config.DATA_DIR, { recursive: true });
 mkdirSync(config.coversDir, { recursive: true });
 mkdirSync(config.coverThumbsDir, { recursive: true });
+mkdirSync(config.backupsDir, { recursive: true });
+
+applyPendingRestoreIfPresent(config);
 
 const conn = createDatabase(config.databasePath);
 runMigrations(conn.db);
@@ -41,6 +45,9 @@ const deps: AppDependencies = {
   batchJobs: null as unknown as BatchJobManager,
   refreshGraceCache: new Map(),
   isShuttingDown: () => shuttingDown,
+  onRequestRestart: () => {
+    setTimeout(() => void shutdown('RESTORE'), 300);
+  },
 };
 deps.batchJobs = new BatchJobManager(
   config,

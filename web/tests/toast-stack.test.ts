@@ -820,3 +820,15 @@ describe('embed toast waiting-for-storage helpers', () => {
     ).toContain('Staging file locally');
   });
 });
+
+describe('backup batch job toast helpers', () => {
+  it('does not link backup filenames as book routes', () => {
+    expect(getBatchJobItemHref('backup', 'audiobook-backup-20261206-manual.tar.gz')).toBeNull();
+    expect(
+      getBatchJobResultHref('backup', {
+        bookId: 'audiobook-backup-20261206-manual.tar.gz',
+        status: 'succeeded',
+      })
+    ).toBeNull();
+  });
+});

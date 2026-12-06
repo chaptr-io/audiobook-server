@@ -3,6 +3,7 @@ import {
   CalendarClock,
   ChevronDown,
   ChevronUp,
+  DatabaseBackup,
   FolderKanban,
   Loader2,
   Monitor,
@@ -16,6 +17,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import { BackupsTab } from '../components/admin/BackupsTab';
 import { ClientFolderSetupPanel } from '../components/admin/ClientFolderSetupPanel';
 import { RecycleBinSection } from '../components/admin/RecycleBinSection';
 import { ScanHistorySection } from '../components/admin/ScanHistorySection';
@@ -44,6 +46,7 @@ export type AdminTab =
   | 'libraries'
   | 'scans'
   | 'schedules'
+  | 'backups'
   | 'users'
   | 'recycle-bin'
   | 'logs'
@@ -54,6 +57,7 @@ function parseAdminTab(raw: string | null): AdminTab {
   if (
     raw === 'scans' ||
     raw === 'schedules' ||
+    raw === 'backups' ||
     raw === 'users' ||
     raw === 'recycle-bin' ||
     raw === 'logs' ||
@@ -88,6 +92,7 @@ export interface AdminPageProps {
   onLibrariesReordered: (ordered: LibrarySummary[]) => void;
   onLibraryDeleted: (deletedId: string, deletedName: string) => void;
   onLibraryChanged: () => void;
+  batchJobs?: BatchJob[];
   onBatchJobStarted?: (job: BatchJob) => void;
 }
 
@@ -115,6 +120,7 @@ export function AdminPage({
   onLibrariesReordered,
   onLibraryDeleted,
   onLibraryChanged,
+  batchJobs = [],
   onBatchJobStarted,
 }: AdminPageProps) {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -608,6 +614,12 @@ export function AdminPage({
             label: 'Schedules',
             className: 'sm:px-2 md:px-3',
             icon: <CalendarClock className="h-3.5 w-3.5 shrink-0 text-amber-400" />,
+          },
+          {
+            id: 'backups',
+            label: 'Backups',
+            className: 'sm:px-2 md:px-3',
+            icon: <DatabaseBackup className="h-3.5 w-3.5 shrink-0 text-amber-400" />,
           },
           {
             id: 'users',
@@ -1492,6 +1504,10 @@ export function AdminPage({
           onLibraryChanged={onLibraryChanged}
           onBatchJobStarted={onBatchJobStarted}
         />
+      )}
+
+      {activeTab === 'backups' && (
+        <BackupsTab batchJobs={batchJobs} onBatchJobStarted={onBatchJobStarted} />
       )}
 
       {activeTab === 'logs' && (

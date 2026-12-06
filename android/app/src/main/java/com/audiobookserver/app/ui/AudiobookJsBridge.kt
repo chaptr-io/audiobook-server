@@ -55,8 +55,6 @@ private data class PreferencesPayload(
     val forwardSec: Int? = null,
     val smartRewindEnabled: Boolean? = null,
     val smartRewindMaxSec: Int? = null,
-    val sleepTimerKind: String? = null,
-    val sleepTimerMinutes: Int? = null,
     val shakeToResetSleepTimer: Boolean? = null,
     val shakeToResetIntensity: Int? = null,
     val shakeToResetWindowSec: Int? = null,
@@ -105,6 +103,7 @@ class AudiobookJsBridge(
     private val onSetVisualTheme: (String) -> Unit = {},
     private val onSetCustomVisualTheme: (String) -> Unit = {},
     private val onOpenNativePlayer: () -> Unit = {},
+    private val onPreferencesUpdated: () -> Unit = {},
     private val serverConfigStoreProvider: (() -> ServerConfigStore)? = null,
 ) {
     private val authTokenStore: AuthTokenStore get() = authTokenStoreProvider()
@@ -437,76 +436,57 @@ class AudiobookJsBridge(
     @JavascriptInterface
     fun updatePreferences(payloadJson: String) {
         runCatching {
+            // Do not let stale WebView server-sync payloads clobber unsynced native preference edits.
+            if (offlineSyncStore.getPendingPreferences() != null) return
             val prefs = json.decodeFromString<PreferencesPayload>(payloadJson)
             val rawObj = runCatching { json.parseToJsonElement(payloadJson).jsonObject }.getOrNull()
-            val bundle = Bundle().apply {
-                prefs.useChapterTrack?.let { putBoolean(AudiobookMediaService.ARG_USE_CHAPTER_TRACK, it) }
-                prefs.eqPreset?.let { preset ->
-                    serverConfigStoreProvider?.invoke()?.defaultEqPreset = preset
-                    putString(AudiobookMediaService.ARG_DEFAULT_EQ_PRESET, preset)
-                }
+            val store = serverConfigStoreProvider?.invoke()
+            if (store != null) {
+                prefs.useChapterTrack?.let { store.useChapterTrack = it }
+                prefs.eqPreset?.let { store.defaultEqPreset = it }
                 prefs.eqBands?.takeIf { it.size == 5 }?.let { bands ->
-                    val bandsJson = bands.joinToString(prefix = "[", postfix = "]") { it.toString() }
-                    serverConfigStoreProvider?.invoke()?.defaultEqBandsJson = bandsJson
-                    putString(AudiobookMediaService.ARG_DEFAULT_EQ_BANDS_JSON, bandsJson)
+                    store.defaultEqBandsJson = bands.joinToString(prefix = "[", postfix = "]") { it.toString() }
                 }
-                prefs.autoNormalizeEnabled?.let { enabled ->
-                    serverConfigStoreProvider?.invoke()?.defaultAutoNormalizeEnabled = enabled
-                }
-                prefs.drcEnabled?.let { enabled ->
-                    serverConfigStoreProvider?.invoke()?.defaultDrcEnabled = enabled
-                }
-                prefs.defaultPlaybackRate?.let { rate ->
-                    serverConfigStoreProvider?.invoke()?.defaultPlaybackRate = rate
-                }
-                prefs.defaultVolumeBoostDb?.let { db ->
-                    serverConfigStoreProvider?.invoke()?.defaultVolumeBoostDb = db
-                }
-                prefs.showChapterSkipButtons?.let {
-                    putBoolean(AudiobookMediaService.ARG_SHOW_CHAPTER_SKIP_BUTTONS, it)
-                }
-                prefs.rewindSec?.let { putInt(AudiobookMediaService.ARG_REWIND_SEC, it) }
-                prefs.forwardSec?.let { putInt(AudiobookMediaService.ARG_FORWARD_SEC, it) }
-                prefs.smartRewindEnabled?.let { putBoolean(AudiobookMediaService.ARG_SMART_REWIND_ENABLED, it) }
-                prefs.smartRewindMaxSec?.let { putInt(AudiobookMediaService.ARG_SMART_REWIND_MAX_SEC, it) }
-                prefs.sleepTimerKind?.let { putString(AudiobookMediaService.ARG_SLEEP_TIMER_KIND, it) }
-                if (prefs.sleepTimerKind != null) {
-                    putInt(AudiobookMediaService.ARG_SLEEP_TIMER_MINUTES, prefs.sleepTimerMinutes ?: 0)
-                } else {
-                    prefs.sleepTimerMinutes?.let { putInt(AudiobookMediaService.ARG_SLEEP_TIMER_MINUTES, it) }
-                }
-                prefs.shakeToResetSleepTimer?.let { putBoolean(AudiobookMediaService.ARG_SHAKE_TO_RESET, it) }
-                prefs.shakeToResetIntensity?.let {
-                    putInt(AudiobookMediaService.ARG_SHAKE_INTENSITY, ShakeIntensity.normalize(it))
-                }
-                prefs.shakeToResetWindowSec?.let { putInt(AudiobookMediaService.ARG_SHAKE_WINDOW_SEC, it) }
-                prefs.sleepTimerResetToneEnabled?.let { putBoolean(AudiobookMediaService.ARG_RESET_TONE_ENABLED, it) }
-                prefs.sleepTimerResetTonePreset?.let { putString(AudiobookMediaService.ARG_RESET_TONE_PRESET, it) }
+                prefs.autoNormalizeEnabled?.let { store.defaultAutoNormalizeEnabled = it }
+                prefs.drcEnabled?.let { store.defaultDrcEnabled = it }
+                prefs.defaultPlaybackRate?.let { store.defaultPlaybackRate = it }
+                prefs.defaultVolumeBoostDb?.let { store.defaultVolumeBoostDb = it }
+                prefs.showChapterSkipButtons?.let { store.showChapterSkipButtons = it }
+                prefs.rewindSec?.let { store.rewindSec = it }
+                prefs.forwardSec?.let { store.forwardSec = it }
+                prefs.smartRewindEnabled?.let { store.smartRewindEnabled = it }
+                prefs.smartRewindMaxSec?.let { store.smartRewindMaxSec = it }
+                prefs.shakeToResetSleepTimer?.let { store.shakeToResetSleepTimer = it }
+                prefs.shakeToResetIntensity?.let { store.shakeToResetIntensity = ShakeIntensity.normalize(it) }
+                prefs.shakeToResetWindowSec?.let { store.shakeToResetWindowSec = it }
+                prefs.sleepTimerResetToneEnabled?.let { store.sleepTimerResetToneEnabled = it }
+                prefs.sleepTimerResetTonePreset?.let { store.sleepTimerResetTonePreset = it }
                 if (rawObj != null && rawObj.containsKey("sleepTimerResetToneLoudness")) {
                     val v = rawObj["sleepTimerResetToneLoudness"]?.jsonPrimitive?.intOrNull ?: -1
-                    putInt(AudiobookMediaService.ARG_RESET_TONE_LOUDNESS, v)
+                    store.sleepTimerResetToneLoudness = if (v in 0..100) v else null
                 } else {
-                    prefs.sleepTimerResetToneLoudness?.let { putInt(AudiobookMediaService.ARG_RESET_TONE_LOUDNESS, it) }
+                    prefs.sleepTimerResetToneLoudness?.let { store.sleepTimerResetToneLoudness = it }
                 }
-                prefs.sleepTimerWarningToneEnabled?.let { putBoolean(AudiobookMediaService.ARG_WARNING_TONE_ENABLED, it) }
-                prefs.sleepTimerWarningLeadSec?.let { putInt(AudiobookMediaService.ARG_WARNING_LEAD_SEC, it) }
-                prefs.sleepTimerWarningTonePreset?.let { putString(AudiobookMediaService.ARG_WARNING_TONE_PRESET, it) }
+                prefs.sleepTimerWarningToneEnabled?.let { store.sleepTimerWarningToneEnabled = it }
+                prefs.sleepTimerWarningLeadSec?.let { store.sleepTimerWarningLeadSec = it }
+                prefs.sleepTimerWarningTonePreset?.let { store.sleepTimerWarningTonePreset = it }
                 if (rawObj != null && rawObj.containsKey("sleepTimerWarningToneLoudness")) {
                     val v = rawObj["sleepTimerWarningToneLoudness"]?.jsonPrimitive?.intOrNull ?: -1
-                    putInt(AudiobookMediaService.ARG_WARNING_TONE_LOUDNESS, v)
+                    store.sleepTimerWarningToneLoudness = if (v in 0..100) v else null
                 } else {
-                    prefs.sleepTimerWarningToneLoudness?.let { putInt(AudiobookMediaService.ARG_WARNING_TONE_LOUDNESS, it) }
+                    prefs.sleepTimerWarningToneLoudness?.let { store.sleepTimerWarningToneLoudness = it }
                 }
-                prefs.headsetRewindToneEnabled?.let { putBoolean(AudiobookMediaService.ARG_HEADSET_REWIND_TONE_ENABLED, it) }
-                prefs.headsetRewindTonePreset?.let { putString(AudiobookMediaService.ARG_HEADSET_REWIND_TONE_PRESET, it) }
+                prefs.headsetRewindToneEnabled?.let { store.headsetRewindToneEnabled = it }
+                prefs.headsetRewindTonePreset?.let { store.headsetRewindTonePreset = it }
                 if (rawObj != null && rawObj.containsKey("headsetRewindToneLoudness")) {
                     val v = rawObj["headsetRewindToneLoudness"]?.jsonPrimitive?.intOrNull ?: -1
-                    putInt(AudiobookMediaService.ARG_HEADSET_REWIND_TONE_LOUDNESS, v)
+                    store.headsetRewindToneLoudness = if (v in 0..100) v else null
                 } else {
-                    prefs.headsetRewindToneLoudness?.let { putInt(AudiobookMediaService.ARG_HEADSET_REWIND_TONE_LOUDNESS, it) }
+                    prefs.headsetRewindToneLoudness?.let { store.headsetRewindToneLoudness = it }
                 }
             }
-            sendCommand(AudiobookMediaService.CMD_UPDATE_PREFS, bundle)
+            sendCommand(AudiobookMediaService.CMD_UPDATE_PREFS, Bundle.EMPTY)
+            onPreferencesUpdated()
         }
     }
 

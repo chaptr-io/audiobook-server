@@ -161,8 +161,6 @@ export interface PlayerPreferences {
   forwardSec: number;
   smartRewindEnabled: boolean;
   smartRewindMaxSec: number;
-  sleepTimerKind: SleepTimerKind;
-  sleepTimerMinutes: number | null;
   shakeToResetSleepTimer: boolean;
   shakeToResetIntensity: ShakeIntensity;
   shakeToResetWindowSec: number;

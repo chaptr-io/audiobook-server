@@ -536,7 +536,7 @@ function LibraryWorkspace() {
       });
     }
 
-    if (transitionedToDone) {
+    if (transitionedToDone && incoming.kind !== 'backup') {
       void loadAllRef.current();
       setRefreshKey((k) => k + 1);
     }

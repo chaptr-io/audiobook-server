@@ -145,6 +145,7 @@ import {
   readStoredPreferences,
   resolveActivePositionSec,
   sleepTimerModeFromPrefs,
+  toNativeBridgePreferencesPayload,
   VOL_STORAGE_KEY,
   VOLUME_BOOST_STORAGE_KEY,
   writeStoredPreferences,
@@ -588,7 +589,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           prefsRef.current = normalized;
           setPrefsState(normalized);
           writeStoredPreferences(normalized);
-          getNativeBridge()?.updatePreferences(JSON.stringify(normalized));
+          getNativeBridge()?.updatePreferences(
+            JSON.stringify(toNativeBridgePreferencesPayload(normalized))
+          );
           hydrateDefaultEqFromServerPrefs(serverPrefs);
         })
         .catch(() => {
@@ -1939,14 +1942,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     prefsRef.current = next;
     setPrefsState(next);
     writeStoredPreferences(next);
-    getNativeBridge()?.updatePreferences(JSON.stringify(next));
-
     const {
       sleepTimerKind: _localSleepKind,
       sleepTimerMinutes: _localSleepMin,
       ...networkPatch
     } = sanitizedPatch;
     if (Object.keys(networkPatch).length === 0) return;
+    getNativeBridge()?.updatePreferences(JSON.stringify(toNativeBridgePreferencesPayload(next)));
 
     void api
       .updatePreferences(networkPatch)
@@ -2006,7 +2008,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       prefsRef.current = normalized;
       setPrefsState(normalized);
       writeStoredPreferences(normalized);
-      getNativeBridge()?.updatePreferences(JSON.stringify(normalized));
+      getNativeBridge()?.updatePreferences(
+        JSON.stringify(toNativeBridgePreferencesPayload(normalized))
+      );
       hydrateDefaultEqFromServerPrefs(remote);
     },
     [hydrateDefaultEqFromServerPrefs]
@@ -3289,7 +3293,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
             prefsRef.current = normalized;
             setPrefsState(normalized);
             writeStoredPreferences(normalized);
-            getNativeBridge()?.updatePreferences(JSON.stringify(normalized));
+            getNativeBridge()?.updatePreferences(
+              JSON.stringify(toNativeBridgePreferencesPayload(normalized))
+            );
             hydrateDefaultEqFromServerPrefs(serverPrefs);
           })
           .catch(() => {

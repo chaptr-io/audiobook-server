@@ -256,6 +256,13 @@ export function readStoredPreferences(): StoredPlayerPreferences {
   }
 }
 
+export function toNativeBridgePreferencesPayload(
+  prefs: StoredPlayerPreferences
+): Omit<StoredPlayerPreferences, 'sleepTimerKind' | 'sleepTimerMinutes'> {
+  const { sleepTimerKind: _kind, sleepTimerMinutes: _mins, ...rest } = prefs;
+  return rest;
+}
+
 export function writeStoredPreferences(prefs: StoredPlayerPreferences): void {
   try {
     localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(prefs));

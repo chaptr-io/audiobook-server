@@ -176,6 +176,7 @@ class MainActivity : ComponentActivity() {
     private var servedFromShellCacheThisLoad = false
     private var mainFrameLoadFailed = false
     private var shellRevalidateJob: Job? = null
+    private var preferencesFlushJob: Job? = null
 
     private class NativeChromeState {
         var navState by mutableStateOf(NativeNavStateDto())
@@ -407,7 +408,15 @@ class MainActivity : ComponentActivity() {
                     syncOnlineOverlayVisibility()
                 }
             },
+            onPreferencesUpdated = {
+                mainHandler.post {
+                    val fresh = readCurrentPlayerPreferences()
+                    nativeChromeState.playerPreferences = fresh
+                    overlayComposeState?.playerPreferences = fresh
+                }
+            },
         )
+        nativeChromeState.playerPreferences = readCurrentPlayerPreferences()
 
         if (!downloadCompleteReceiverRegistered) {
             ContextCompat.registerReceiver(
@@ -1094,38 +1103,30 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun updateOfflinePlayerPreferences(prefs: PlayerPreferencesDto) {
-        val bundle = Bundle().apply {
-            putBoolean(AudiobookMediaService.ARG_USE_CHAPTER_TRACK, prefs.useChapterTrack)
-            putBoolean(AudiobookMediaService.ARG_SHOW_CHAPTER_SKIP_BUTTONS, prefs.showChapterSkipButtons)
-            putInt(AudiobookMediaService.ARG_REWIND_SEC, prefs.rewindSec)
-            putInt(AudiobookMediaService.ARG_FORWARD_SEC, prefs.forwardSec)
-            putBoolean(AudiobookMediaService.ARG_SMART_REWIND_ENABLED, prefs.smartRewindEnabled)
-            putInt(AudiobookMediaService.ARG_SMART_REWIND_MAX_SEC, prefs.smartRewindMaxSec)
-            putBoolean(AudiobookMediaService.ARG_SHAKE_TO_RESET, prefs.shakeToResetSleepTimer)
-            putInt(AudiobookMediaService.ARG_SHAKE_INTENSITY, prefs.shakeToResetIntensity)
-            putInt(AudiobookMediaService.ARG_SHAKE_WINDOW_SEC, prefs.shakeToResetWindowSec)
-            putBoolean(AudiobookMediaService.ARG_RESET_TONE_ENABLED, prefs.sleepTimerResetToneEnabled)
-            putString(AudiobookMediaService.ARG_RESET_TONE_PRESET, prefs.sleepTimerResetTonePreset)
-            putInt(AudiobookMediaService.ARG_RESET_TONE_LOUDNESS, prefs.sleepTimerResetToneLoudness ?: -1)
-            putBoolean(AudiobookMediaService.ARG_WARNING_TONE_ENABLED, prefs.sleepTimerWarningToneEnabled)
-            putInt(AudiobookMediaService.ARG_WARNING_LEAD_SEC, prefs.sleepTimerWarningLeadSec)
-            putString(AudiobookMediaService.ARG_WARNING_TONE_PRESET, prefs.sleepTimerWarningTonePreset)
-            putInt(AudiobookMediaService.ARG_WARNING_TONE_LOUDNESS, prefs.sleepTimerWarningToneLoudness ?: -1)
-            putBoolean(AudiobookMediaService.ARG_HEADSET_REWIND_TONE_ENABLED, prefs.headsetRewindToneEnabled)
-            putString(AudiobookMediaService.ARG_HEADSET_REWIND_TONE_PRESET, prefs.headsetRewindTonePreset)
-            putInt(AudiobookMediaService.ARG_HEADSET_REWIND_TONE_LOUDNESS, prefs.headsetRewindToneLoudness ?: -1)
-        }
+        // Persist synchronously so settings survive immediate app close or disconnected MediaController.
+        app.serverConfigStore.writeSyncedPlayerPreferences(prefs)
+        val persisted = readCurrentPlayerPreferences()
         mediaController?.sendCustomCommand(
             SessionCommand(AudiobookMediaService.CMD_UPDATE_PREFS, Bundle.EMPTY),
-            bundle,
+            Bundle.EMPTY,
         )
-        app.serverConfigStore.showChapterSkipButtons = prefs.showChapterSkipButtons
-        app.offlineSyncStore.recordPreferences(prefs)
-        overlayComposeState?.playerPreferences = prefs
-        if (hasActiveNetwork()) {
-            lifecycleScope.launch(Dispatchers.IO) {
-                runCatching { app.offlineSyncStore.flushAll(app.apiClient, app.downloadStore) }
+        app.offlineSyncStore.recordPreferences(persisted)
+        nativeChromeState.playerPreferences = persisted
+        overlayComposeState?.playerPreferences = persisted
+        schedulePreferencesFlush()
+    }
+
+    private fun schedulePreferencesFlush(immediate: Boolean = false) {
+        preferencesFlushJob?.cancel()
+        if (!hasActiveNetwork()) {
+            preferencesFlushJob = null
+            return
+        }
+        preferencesFlushJob = lifecycleScope.launch(Dispatchers.IO) {
+            if (!immediate) {
+                delay(350L)
             }
+            runCatching { app.offlineSyncStore.flushAll(app.apiClient, app.downloadStore) }
         }
     }
 
@@ -1906,6 +1907,9 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        if (app.offlineSyncStore.getPendingPreferences() != null) {
+            schedulePreferencesFlush(immediate = true)
+        }
         captureResumeSnapshot()
         super.onPause()
     }

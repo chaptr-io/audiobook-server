@@ -55,19 +55,24 @@ class SleepTimerController(
         minutes: Int?,
         isCurrentlyPlaying: Boolean,
         currentChapterId: String?,
+        durationSec: Int? = null,
     ) {
         when (kind) {
             "minutes" -> {
-                if (minutes == null || minutes <= 0) {
+                val resolvedDurationSec = when {
+                    durationSec != null && durationSec > 0 -> durationSec.coerceIn(1, 720 * 60)
+                    minutes != null && minutes > 0 -> minutes.coerceIn(1, 720) * 60
+                    else -> null
+                }
+                if (resolvedDurationSec == null) {
                     state = SleepTimerState.Off
                     return
                 }
-                val targetDurationSec = minutes.coerceIn(1, 720) * 60
                 val current = state as? SleepTimerState.Minutes
-                if (current != null && current.durationSec == targetDurationSec) {
+                if (current != null && current.durationSec == resolvedDurationSec) {
                     return
                 }
-                setMinutes(minutes, isCurrentlyPlaying)
+                setSeconds(resolvedDurationSec, isCurrentlyPlaying)
             }
             "end_of_chapter" -> {
                 if (state !is SleepTimerState.EndOfChapter) {

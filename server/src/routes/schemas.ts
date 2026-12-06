@@ -335,7 +335,6 @@ export const BookmarkSchema = z
   })
   .openapi('Bookmark');
 
-export const SleepTimerKindSchema = z.enum(['off', 'minutes', 'end_of_chapter']);
 export const ShakeIntensitySchema = z.number().int().min(0).max(100);
 export const TonePresetSchema = z.enum([
   'soft_chime',
@@ -434,8 +433,6 @@ export const PlayerPreferencesSchema = z
     forwardSec: z.number().int().min(1).max(300),
     smartRewindEnabled: z.boolean(),
     smartRewindMaxSec: z.number().int().min(5).max(120),
-    sleepTimerKind: SleepTimerKindSchema,
-    sleepTimerMinutes: z.number().int().min(1).max(720).nullable(),
     shakeToResetSleepTimer: z.boolean(),
     shakeToResetIntensity: ShakeIntensitySchema,
     shakeToResetWindowSec: ShakeResetWindowSecSchema,
@@ -1102,6 +1099,7 @@ export const BatchJobKindSchema = z.enum([
   'inbox_scan',
   'analyze_loudness',
   'detect_silence',
+  'backup',
 ]);
 
 export const OrganizeTrackChangeSchema = z

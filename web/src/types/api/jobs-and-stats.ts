@@ -258,6 +258,7 @@ export type BatchJobKind =
   | 'inbox_scan'
   | 'analyze_loudness'
   | 'detect_silence'
+  | 'backup'
   | 'recycle_restore'
   | 'recycle_delete';
 

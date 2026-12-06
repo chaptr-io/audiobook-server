@@ -41,6 +41,7 @@ export interface AppDependencies {
   scheduler?: TaskScheduler;
   refreshGraceCache: Map<string, GraceTokenEntry>;
   fetchFn?: FetchLike;
+  onRequestRestart?: () => void;
 }
 
 export interface HonoEnv {

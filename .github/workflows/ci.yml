@@ -116,3 +116,53 @@ jobs:
           done
           docker logs "$cid"
           exit 1
+
+  e2e:
+    name: E2E (Playwright Smoke)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: docker/setup-buildx-action@v3
+      - name: Build production Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile
+          target: prod
+          load: true
+          tags: audiobook-server:e2e
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Run Playwright smoke tests against isolated prod container
+        run: |
+          tmp_root=$(mktemp -d)
+          mkdir -p "$tmp_root/audiobooks/SmokeTest" "$tmp_root/data"
+          chmod -R 777 "$tmp_root"
+          docker run --rm -v "$tmp_root/audiobooks:/audiobooks" audiobook-server:e2e \
+            ffmpeg -y -loglevel error -f lavfi -i anullsrc=r=44100:cl=mono -t 3 \
+            -c:a libmp3lame -b:a 64k \
+            -metadata title="Smoke Test Audiobook" \
+            -metadata artist="Brandon Tester" \
+            -metadata album="Smoke Test Audiobook" \
+            /audiobooks/SmokeTest/book.mp3
+          cid=$(docker run -d --rm -p 13001:3000 \
+            -v "$tmp_root/audiobooks:/audiobooks" \
+            -v "$tmp_root/data:/data" \
+            -e JWT_SECRET=e2e-smoke-test-secret-0123456789abcdef \
+            -e COOKIE_SECURE=false \
+            -e CORS_ORIGINS=http://127.0.0.1:13001 \
+            audiobook-server:e2e)
+          trap 'docker stop "$cid" >/dev/null 2>&1 || true; rm -rf "$tmp_root"' EXIT
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:13001/health >/dev/null 2>&1; then
+              break
+            fi
+            sleep 1
+          done
+          docker run --rm --network host --ipc=host \
+            -v "${{ github.workspace }}/e2e:/e2e" \
+            -w /e2e \
+            -e CI=true \
+            -e E2E_BASE_URL=http://127.0.0.1:13001 \
+            mcr.microsoft.com/playwright:v1.52.0-noble \
+            sh -c 'npm install --no-audit --no-fund && npx playwright test'

@@ -1,7 +1,12 @@
 package com.audiobookserver.app.data
 
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ServerConfigStoreLogicTest {
@@ -130,5 +135,42 @@ class ServerConfigStoreLogicTest {
             isEmptyProfile = { true },
         )
         assertEquals(listOf("srv-empty-1"), toPruneAllEmpty)
+    }
+
+    @Test
+    fun `toUpdateRequest omits device-local sleep timer fields and preserves sleep settings`() {
+        val json = Json { encodeDefaults = true }
+        val dto = PlayerPreferencesDto(
+            sleepTimerKind = "minutes",
+            sleepTimerMinutes = 30,
+            shakeToResetSleepTimer = true,
+            shakeToResetIntensity = 75,
+            shakeToResetWindowSec = 180,
+            sleepTimerResetToneEnabled = false,
+            sleepTimerResetTonePreset = "warm_bell",
+            sleepTimerResetToneLoudness = 60,
+            sleepTimerWarningToneEnabled = true,
+            sleepTimerWarningLeadSec = 45,
+            sleepTimerWarningTonePreset = "crystal_harp",
+            sleepTimerWarningToneLoudness = 40,
+            updatedAt = "2026-01-01T00:00:00.000Z",
+        )
+        val encoded = json.encodeToString(dto.toUpdateRequest())
+        val obj = json.parseToJsonElement(encoded).jsonObject
+
+        assertFalse(obj.containsKey("sleepTimerKind"))
+        assertFalse(obj.containsKey("sleepTimerMinutes"))
+        assertFalse(obj.containsKey("updatedAt"))
+        assertTrue(obj.containsKey("shakeToResetSleepTimer"))
+        assertEquals("true", obj["shakeToResetSleepTimer"].toString())
+        assertEquals("75", obj["shakeToResetIntensity"].toString())
+        assertEquals("180", obj["shakeToResetWindowSec"].toString())
+        assertEquals("false", obj["sleepTimerResetToneEnabled"].toString())
+        assertEquals("\"warm_bell\"", obj["sleepTimerResetTonePreset"].toString())
+        assertEquals("60", obj["sleepTimerResetToneLoudness"].toString())
+        assertEquals("true", obj["sleepTimerWarningToneEnabled"].toString())
+        assertEquals("45", obj["sleepTimerWarningLeadSec"].toString())
+        assertEquals("\"crystal_harp\"", obj["sleepTimerWarningTonePreset"].toString())
+        assertEquals("40", obj["sleepTimerWarningToneLoudness"].toString())
     }
 }

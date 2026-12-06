@@ -3,6 +3,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { type BunSQLiteDatabase, drizzle } from 'drizzle-orm/bun-sqlite';
 import { migrate } from 'drizzle-orm/bun-sqlite/migrator';
+import { ensureBooksFts } from './fts';
 import * as schema from './schema';
 
 export type AppDatabase = BunSQLiteDatabase<typeof schema>;
@@ -66,5 +67,6 @@ export function runMigrations(
       CREATE INDEX IF NOT EXISTS idx_listening_sessions_device_session_id ON listening_sessions (device_session_id);
       CREATE INDEX IF NOT EXISTS idx_listening_sessions_user_started ON listening_sessions (user_id, started_at);
     `);
+    ensureBooksFts(sqlite);
   }
 }

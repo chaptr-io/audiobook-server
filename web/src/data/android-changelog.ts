@@ -9,6 +9,15 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.0.3',
+    date: '2026-12-06',
+    title: 'Sleep Settings Persistence Fix',
+    changes: [
+      'Fixed Android sleep timer and sleep settings being reset on app resume, service restart, or preference sync.',
+      'Preserved exact custom sleep timer seconds across restarts and saved native sleep settings synchronously with debounced sync.',
+    ],
+  },
+  {
     version: '1.0.2',
     date: '2026-12-06',
     title: 'Keystore Auth Storage & Kotlin Warning Cleanup',

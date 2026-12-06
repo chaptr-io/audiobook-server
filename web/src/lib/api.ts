@@ -1,6 +1,7 @@
 import { activityApi } from './api/activity';
 import { adminApi } from './api/admin';
 import { authApi } from './api/auth';
+import { backupsApi } from './api/backups';
 import { batchApi } from './api/batch';
 import { booksApi } from './api/books';
 import { browseApi } from './api/browse';
@@ -45,4 +46,5 @@ export const api = {
   ...batchApi,
   ...inboxApi,
   ...schedulesApi,
+  ...backupsApi,
 };

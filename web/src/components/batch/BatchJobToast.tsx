@@ -1480,11 +1480,13 @@ export function BatchJobToast({
           !isCancelling &&
           (job.kind === 'inbox_scan'
             ? job.totalBooks === 0 && effectivePercent < 10
-            : effectivePercent === 0 &&
-              job.completedBooks === 0 &&
-              (matchedBookEmbed
-                ? matchedEmbedWaitingForFirstByte
-                : (job.transferredBytes ?? 0) === 0));
+            : job.kind === 'backup'
+              ? effectivePercent === 0
+              : effectivePercent === 0 &&
+                job.completedBooks === 0 &&
+                (matchedBookEmbed
+                  ? matchedEmbedWaitingForFirstByte
+                  : (job.transferredBytes ?? 0) === 0));
         const showItemRate =
           isRunning &&
           !isCancelling &&
@@ -1516,11 +1518,15 @@ export function BatchJobToast({
         let subtitleText: string;
         if (isRunning && isCancelling) {
           subtitleText =
-            job.totalBooks > 0
-              ? `Stopping at ${job.completedBooks}/${job.totalBooks}…`
-              : `Stopping ${jobLabel.toLowerCase()}…`;
+            job.kind === 'backup'
+              ? 'Stopping backup…'
+              : job.totalBooks > 0
+                ? `Stopping at ${job.completedBooks}/${job.totalBooks}…`
+                : `Stopping ${jobLabel.toLowerCase()}…`;
         } else if (isRunning) {
-          if (job.kind === 'inbox_scan') {
+          if (job.kind === 'backup') {
+            subtitleText = job.stage ?? 'Starting backup…';
+          } else if (job.kind === 'inbox_scan') {
             subtitleText =
               job.totalBooks > 0
                 ? job.currentBookTitle
@@ -1543,11 +1549,20 @@ export function BatchJobToast({
                 })…`;
           }
         } else if (isCancelled) {
-          const parts = [`Stopped at ${job.completedBooks}/${job.totalBooks}`];
-          if (job.succeededCount > 0) parts.push(`${job.succeededCount} succeeded`);
-          if (job.skippedCount > 0) parts.push(`${job.skippedCount} skipped`);
-          if (job.failedCount > 0) parts.push(`${job.failedCount} failed`);
-          subtitleText = parts.join(' • ');
+          if (job.kind === 'backup') {
+            subtitleText = 'Backup cancelled';
+          } else {
+            const parts = [`Stopped at ${job.completedBooks}/${job.totalBooks}`];
+            if (job.succeededCount > 0) parts.push(`${job.succeededCount} succeeded`);
+            if (job.skippedCount > 0) parts.push(`${job.skippedCount} skipped`);
+            if (job.failedCount > 0) parts.push(`${job.failedCount} failed`);
+            subtitleText = parts.join(' • ');
+          }
+        } else if (job.kind === 'backup') {
+          subtitleText =
+            job.status === 'failed'
+              ? 'Backup failed'
+              : (job.results[0]?.message ?? job.results[0]?.title ?? 'Backup complete');
         } else if (job.kind === 'inbox_scan') {
           subtitleText =
             job.status === 'failed'
@@ -1722,18 +1737,19 @@ export function BatchJobToast({
                   const byteProgress = formatByteProgress(job.transferredBytes, job.totalBytes);
                   const speed = formatTransferRate(job.transferBytesPerSec);
                   const stagePart =
-                    job.kind === 'inbox_scan' &&
-                    job.totalBooks === 0 &&
-                    !job.currentFile &&
-                    !byteProgress
+                    job.kind === 'backup' ||
+                    (job.kind === 'inbox_scan' &&
+                      job.totalBooks === 0 &&
+                      !job.currentFile &&
+                      !byteProgress)
                       ? null
                       : (job.stage ?? null);
-                  const metrics = [
-                    stagePart,
-                    job.currentFile,
-                    byteProgress,
-                    speed ?? jobRateText,
-                  ].filter(Boolean);
+                  const metrics =
+                    job.kind === 'backup'
+                      ? [byteProgress, speed, job.currentFile].filter(Boolean)
+                      : [stagePart, job.currentFile, byteProgress, speed ?? jobRateText].filter(
+                          Boolean
+                        );
                   if (metrics.length === 0) return null;
                   const telemetryText = metrics.join(' · ');
                   return (

@@ -16,3 +16,4 @@ android
 .agents
 .githooks
 .devcontainer
+e2e

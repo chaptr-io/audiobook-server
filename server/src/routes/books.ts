@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import { and, asc, desc, eq, inArray, isNull, like, or, type SQL, sql } from 'drizzle-orm';
+import { searchBookIdsFts } from '../db/fts';
 import {
   bookAuthors,
   bookmarks,
@@ -367,7 +368,7 @@ const listBooksRoute = createRoute({
       organized: z.enum(['true', 'false']).optional(),
       fileMetadataSync: z.enum(['synced', 'out_of_sync', 'unchecked']).optional(),
       sort: z
-        .enum(['title', 'author', 'series', 'recent', 'duration', 'duration_asc'])
+        .enum(['title', 'author', 'series', 'recent', 'duration', 'duration_asc', 'relevance'])
         .optional()
         .default('title'),
       includeMissing: z.enum(['true', 'false']).optional().default('false'),
@@ -757,22 +758,33 @@ export function createBookRoutes(deps: AppDependencies) {
     if (allowedBookIds !== null) {
       conditions.push(inArray(books.id, Array.from(allowedBookIds)));
     }
+    let ftsRankMap: Map<string, number> | null = null;
     if (query.search) {
-      const pattern = `%${query.search}%`;
-      conditions.push(
-        or(
-          like(books.title, pattern),
-          like(books.subtitle, pattern),
-          like(books.author, pattern),
-          like(books.narrator, pattern),
-          like(books.series, pattern),
-          like(books.publisher, pattern),
-          like(books.genresJson, pattern),
-          like(books.tagsJson, pattern),
-          like(books.asin, pattern),
-          like(books.isbn, pattern)
-        )
-      );
+      const ftsIds = searchBookIdsFts(deps.sqlite, query.search);
+      if (ftsIds !== null) {
+        if (ftsIds.length === 0) {
+          return c.json({ total: 0, limit: query.limit, offset: query.offset, items: [] }, 200);
+        }
+        ftsRankMap = new Map(ftsIds.map((id, idx) => [id, idx]));
+        conditions.push(inArray(books.id, ftsIds));
+      } else {
+        const pattern = `%${query.search}%`;
+        conditions.push(
+          or(
+            like(books.title, pattern),
+            like(books.subtitle, pattern),
+            like(books.author, pattern),
+            like(books.narrator, pattern),
+            like(books.series, pattern),
+            like(books.publisher, pattern),
+            like(books.description, pattern),
+            like(books.genresJson, pattern),
+            like(books.tagsJson, pattern),
+            like(books.asin, pattern),
+            like(books.isbn, pattern)
+          )
+        );
+      }
     }
     if (query.author) {
       conditions.push(like(books.author, `%${query.author}%`));
@@ -797,7 +809,13 @@ export function createBookRoutes(deps: AppDependencies) {
       .orderBy(orderBy, asc(books.title))
       .all();
 
-    if (query.sort === 'series') {
+    if (query.sort === 'relevance' && ftsRankMap) {
+      allMatched.sort(
+        (a, b) =>
+          (ftsRankMap!.get(a.id) ?? Number.MAX_SAFE_INTEGER) -
+          (ftsRankMap!.get(b.id) ?? Number.MAX_SAFE_INTEGER)
+      );
+    } else if (query.sort === 'series') {
       allMatched.sort((a, b) => {
         const seriesA = a.series?.trim() || null;
         const seriesB = b.series?.trim() || null;

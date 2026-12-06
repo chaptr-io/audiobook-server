@@ -1,0 +1,189 @@
+import type { Database } from 'bun:sqlite';
+
+const FTS_SCHEMA_VERSION = '1';
+
+/**
+ * Ensures the external-content SQLite FTS5 virtual table (`books_fts`) and its
+ * INSERT/UPDATE/DELETE sync triggers exist and are populated.
+ */
+export function ensureBooksFts(sqlite: Database): void {
+  const existingTable = sqlite
+    .query("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'books_fts'")
+    .get() as { name?: string } | null;
+
+  sqlite.exec(`
+    CREATE VIRTUAL TABLE IF NOT EXISTS books_fts USING fts5(
+      title,
+      subtitle,
+      author,
+      narrator,
+      series,
+      publisher,
+      description,
+      genres_json,
+      tags_json,
+      asin,
+      isbn,
+      content='books',
+      content_rowid='rowid',
+      tokenize='unicode61 remove_diacritics 2'
+    );
+
+    CREATE TRIGGER IF NOT EXISTS books_fts_ai AFTER INSERT ON books BEGIN
+      INSERT INTO books_fts(
+        rowid, title, subtitle, author, narrator, series, publisher,
+        description, genres_json, tags_json, asin, isbn
+      ) VALUES (
+        new.rowid,
+        coalesce(new.title, ''),
+        coalesce(new.subtitle, ''),
+        coalesce(new.author, ''),
+        coalesce(new.narrator, ''),
+        coalesce(new.series, ''),
+        coalesce(new.publisher, ''),
+        coalesce(new.description, ''),
+        coalesce(new.genres_json, ''),
+        coalesce(new.tags_json, ''),
+        coalesce(new.asin, ''),
+        coalesce(new.isbn, '')
+      );
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS books_fts_ad AFTER DELETE ON books BEGIN
+      INSERT INTO books_fts(
+        books_fts, rowid, title, subtitle, author, narrator, series, publisher,
+        description, genres_json, tags_json, asin, isbn
+      ) VALUES (
+        'delete',
+        old.rowid,
+        coalesce(old.title, ''),
+        coalesce(old.subtitle, ''),
+        coalesce(old.author, ''),
+        coalesce(old.narrator, ''),
+        coalesce(old.series, ''),
+        coalesce(old.publisher, ''),
+        coalesce(old.description, ''),
+        coalesce(old.genres_json, ''),
+        coalesce(old.tags_json, ''),
+        coalesce(old.asin, ''),
+        coalesce(old.isbn, '')
+      );
+    END;
+
+    CREATE TRIGGER IF NOT EXISTS books_fts_au AFTER UPDATE OF
+      title, subtitle, author, narrator, series, publisher,
+      description, genres_json, tags_json, asin, isbn
+    ON books BEGIN
+      INSERT INTO books_fts(
+        books_fts, rowid, title, subtitle, author, narrator, series, publisher,
+        description, genres_json, tags_json, asin, isbn
+      ) VALUES (
+        'delete',
+        old.rowid,
+        coalesce(old.title, ''),
+        coalesce(old.subtitle, ''),
+        coalesce(old.author, ''),
+        coalesce(old.narrator, ''),
+        coalesce(old.series, ''),
+        coalesce(old.publisher, ''),
+        coalesce(old.description, ''),
+        coalesce(old.genres_json, ''),
+        coalesce(old.tags_json, ''),
+        coalesce(old.asin, ''),
+        coalesce(old.isbn, '')
+      );
+      INSERT INTO books_fts(
+        rowid, title, subtitle, author, narrator, series, publisher,
+        description, genres_json, tags_json, asin, isbn
+      ) VALUES (
+        new.rowid,
+        coalesce(new.title, ''),
+        coalesce(new.subtitle, ''),
+        coalesce(new.author, ''),
+        coalesce(new.narrator, ''),
+        coalesce(new.series, ''),
+        coalesce(new.publisher, ''),
+        coalesce(new.description, ''),
+        coalesce(new.genres_json, ''),
+        coalesce(new.tags_json, ''),
+        coalesce(new.asin, ''),
+        coalesce(new.isbn, '')
+      );
+    END;
+  `);
+
+  // Rebuild index if books_fts was just created or if schema version changed
+  let needsRebuild = !existingTable?.name;
+  if (!needsRebuild) {
+    try {
+      const row = sqlite
+        .query("SELECT value FROM app_settings WHERE key = 'fts_schema_version'")
+        .get() as { value?: string } | null;
+      if (row?.value !== FTS_SCHEMA_VERSION) {
+        needsRebuild = true;
+      }
+    } catch {
+      // app_settings may not exist in synthetic unit test DBs
+    }
+  }
+
+  if (needsRebuild) {
+    sqlite.exec("INSERT INTO books_fts(books_fts) VALUES('rebuild');");
+    try {
+      sqlite
+        .query(
+          "INSERT INTO app_settings (key, value, updated_at) VALUES ('fts_schema_version', ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at"
+        )
+        .run(FTS_SCHEMA_VERSION, new Date().toISOString());
+    } catch {
+      // ignore if app_settings is unavailable
+    }
+  }
+}
+
+/**
+ * Converts arbitrary user search text into a safe FTS5 MATCH expression with prefix matching.
+ * Returns null if the input contains no searchable Unicode letter/number tokens.
+ */
+export function buildFtsQuery(raw: string): string | null {
+  const tokens = raw
+    .trim()
+    .match(/[\p{L}\p{N}]+/gu)
+    ?.map((t) => t.trim())
+    .filter(Boolean);
+
+  if (!tokens || tokens.length === 0) {
+    return null;
+  }
+
+  return tokens.map((token) => `"${token.replace(/"/g, '')}"*`).join(' ');
+}
+
+/**
+ * Searches books via FTS5 and returns matching book IDs ordered by BM25 relevance
+ * (most relevant first). Returns null if the query cannot be expressed in FTS5
+ * (caller should fall back to LIKE).
+ */
+export function searchBookIdsFts(sqlite: Database, rawQuery: string): string[] | null {
+  const matchExpr = buildFtsQuery(rawQuery);
+  if (!matchExpr) return null;
+
+  try {
+    // Column weights: title(10), subtitle(6), author(8), narrator(5), series(7),
+    // publisher(3), description(2), genres(4), tags(4), asin(8), isbn(8)
+    const rows = sqlite
+      .query(
+        `
+        SELECT b.id
+        FROM books_fts
+        JOIN books b ON books_fts.rowid = b.rowid
+        WHERE books_fts MATCH ?
+        ORDER BY bm25(books_fts, 10.0, 6.0, 8.0, 5.0, 7.0, 3.0, 2.0, 4.0, 4.0, 8.0, 8.0)
+        `
+      )
+      .all(matchExpr) as Array<{ id: string }>;
+    return rows.map((r) => r.id);
+  } catch {
+    return null;
+  }
+}

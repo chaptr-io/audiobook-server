@@ -14,7 +14,6 @@ import {
   ShakeIntensitySchema,
   ShakeResetWindowSecSchema,
   SingleTonePresetSchema,
-  SleepTimerKindSchema,
   TonePresetSchema,
   VisualThemeSchema,
 } from './schemas';
@@ -44,8 +43,6 @@ const DEFAULT_PLAYER_PREFERENCES = {
   forwardSec: 15,
   smartRewindEnabled: false,
   smartRewindMaxSec: 30,
-  sleepTimerKind: 'off' as 'off' | 'minutes' | 'end_of_chapter',
-  sleepTimerMinutes: null as number | null,
   shakeToResetSleepTimer: false,
   shakeToResetIntensity: 50,
   shakeToResetWindowSec: 0,
@@ -72,11 +69,6 @@ const DEFAULT_PLAYER_PREFERENCES = {
   dailyGoalMinutes: 30,
   annualBooksGoal: 0,
 };
-
-function normalizeSleepTimerKind(raw: unknown): 'off' | 'minutes' | 'end_of_chapter' {
-  if (raw === 'minutes' || raw === 'end_of_chapter') return raw;
-  return 'off';
-}
 
 function normalizeShakeIntensity(raw: unknown): number {
   if (typeof raw === 'number' && Number.isFinite(raw)) {
@@ -264,8 +256,6 @@ function serializePreferences(row: UserPreference | undefined) {
       forwardSec: DEFAULT_PLAYER_PREFERENCES.forwardSec,
       smartRewindEnabled: DEFAULT_PLAYER_PREFERENCES.smartRewindEnabled,
       smartRewindMaxSec: DEFAULT_PLAYER_PREFERENCES.smartRewindMaxSec,
-      sleepTimerKind: DEFAULT_PLAYER_PREFERENCES.sleepTimerKind,
-      sleepTimerMinutes: DEFAULT_PLAYER_PREFERENCES.sleepTimerMinutes,
       shakeToResetSleepTimer: DEFAULT_PLAYER_PREFERENCES.shakeToResetSleepTimer,
       shakeToResetIntensity: DEFAULT_PLAYER_PREFERENCES.shakeToResetIntensity,
       shakeToResetWindowSec: DEFAULT_PLAYER_PREFERENCES.shakeToResetWindowSec,
@@ -294,13 +284,6 @@ function serializePreferences(row: UserPreference | undefined) {
       updatedAt: null,
     };
   }
-  const kind = normalizeSleepTimerKind(row.sleepTimerKind);
-  const minutes =
-    kind === 'minutes' &&
-    typeof row.sleepTimerMinutes === 'number' &&
-    Number.isInteger(row.sleepTimerMinutes)
-      ? Math.max(1, Math.min(720, row.sleepTimerMinutes))
-      : null;
   const normalizedCustomThemes = normalizeCustomThemes(row.customThemes);
   const normalizedTheme = normalizeTheme(row.theme);
   return {
@@ -310,8 +293,6 @@ function serializePreferences(row: UserPreference | undefined) {
     forwardSec: row.forwardSec,
     smartRewindEnabled: Boolean(row.smartRewindEnabled),
     smartRewindMaxSec: normalizeSmartRewindMaxSec(row.smartRewindMaxSec),
-    sleepTimerKind: minutes === null && kind === 'minutes' ? 'off' : kind,
-    sleepTimerMinutes: minutes,
     shakeToResetSleepTimer: Boolean(row.shakeToResetSleepTimer),
     shakeToResetIntensity: normalizeShakeIntensity(row.shakeToResetIntensity),
     shakeToResetWindowSec: normalizeShakeWindowSec(row.shakeToResetWindowSec),
@@ -370,8 +351,6 @@ const UpdatePreferencesBodySchema = z
     forwardSec: z.number().int().min(1).max(300).optional(),
     smartRewindEnabled: z.boolean().optional(),
     smartRewindMaxSec: z.number().int().min(5).max(120).optional(),
-    sleepTimerKind: SleepTimerKindSchema.optional(),
-    sleepTimerMinutes: z.number().int().min(1).max(720).nullable().optional(),
     shakeToResetSleepTimer: z.boolean().optional(),
     shakeToResetIntensity: ShakeIntensitySchema.optional(),
     shakeToResetWindowSec: ShakeResetWindowSecSchema.optional(),
@@ -474,24 +453,6 @@ export function createPreferenceRoutes(deps: AppDependencies) {
       .get();
 
     const nowIso = new Date().toISOString();
-    const nextSleepTimerKind =
-      body.sleepTimerKind ??
-      (existing
-        ? normalizeSleepTimerKind(existing.sleepTimerKind)
-        : DEFAULT_PLAYER_PREFERENCES.sleepTimerKind);
-    let nextSleepTimerMinutes: number | null = null;
-    if (nextSleepTimerKind === 'minutes') {
-      nextSleepTimerMinutes =
-        body.sleepTimerMinutes !== undefined
-          ? body.sleepTimerMinutes
-          : (existing?.sleepTimerMinutes ?? null);
-      if (nextSleepTimerMinutes === null) {
-        return c.json(
-          { error: 'sleepTimerMinutes is required when sleepTimerKind is "minutes"' },
-          400
-        );
-      }
-    }
 
     const nextRow: UserPreference = {
       userId: auth.userId,
@@ -514,8 +475,6 @@ export function createPreferenceRoutes(deps: AppDependencies) {
         (existing
           ? normalizeSmartRewindMaxSec(existing.smartRewindMaxSec)
           : DEFAULT_PLAYER_PREFERENCES.smartRewindMaxSec),
-      sleepTimerKind: nextSleepTimerKind,
-      sleepTimerMinutes: nextSleepTimerMinutes,
       shakeToResetSleepTimer:
         body.shakeToResetSleepTimer ??
         existing?.shakeToResetSleepTimer ??
@@ -666,8 +625,6 @@ export function createPreferenceRoutes(deps: AppDependencies) {
           forwardSec: nextRow.forwardSec,
           smartRewindEnabled: nextRow.smartRewindEnabled,
           smartRewindMaxSec: nextRow.smartRewindMaxSec,
-          sleepTimerKind: nextRow.sleepTimerKind,
-          sleepTimerMinutes: nextRow.sleepTimerMinutes,
           shakeToResetSleepTimer: nextRow.shakeToResetSleepTimer,
           shakeToResetIntensity: nextRow.shakeToResetIntensity,
           shakeToResetWindowSec: nextRow.shakeToResetWindowSec,

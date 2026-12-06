@@ -28,7 +28,7 @@ describe('admin scheduled tasks API & service', () => {
     });
     expect(forbiddenRes.status).toBe(403);
 
-    // Admin sees 4 seeded defaults
+    // Admin sees 5 seeded defaults
     const listRes = await testCtx.app.request('/api/admin/schedules', {
       headers: { Authorization: `Bearer ${adminToken}` },
     });
@@ -36,9 +36,11 @@ describe('admin scheduled tasks API & service', () => {
     const listData = (await listRes.json()) as {
       tasks: Array<{ id: string; taskType: string; enabled: boolean }>;
     };
-    expect(listData.tasks.length).toBe(4);
+    expect(listData.tasks.length).toBe(5);
     const recycleTask = listData.tasks.find((t) => t.taskType === 'recycle_bin_purge');
     expect(recycleTask?.enabled).toBe(true);
+    const backupTask = listData.tasks.find((t) => t.taskType === 'database_backup');
+    expect(backupTask?.enabled).toBe(true);
 
     // Preview cron
     const previewRes = await testCtx.app.request('/api/admin/schedules/preview-cron', {

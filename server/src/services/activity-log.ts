@@ -331,6 +331,10 @@ export function attachActivityEventRecorder(db: AppDatabase, events: EventBus): 
       if (j.status !== 'completed' && j.status !== 'failed' && j.status !== 'cancelled') {
         return;
       }
+      if (j.kind === 'backup') {
+        // Backup service already records a richer `backup.create` activity entry
+        return;
+      }
       if (!markOnce(`batch:${j.jobId}:${j.status}`)) return;
       const kindLabel = j.kind.replace(/_/g, ' ');
       const succeededBooks = j.results.filter((r) => r.status === 'succeeded').length;

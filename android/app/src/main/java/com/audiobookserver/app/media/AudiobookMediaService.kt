@@ -241,6 +241,7 @@ class AudiobookMediaService : MediaLibraryService() {
             minutes = app.serverConfigStore.sleepTimerMinutes,
             isCurrentlyPlaying = false,
             currentChapterId = null,
+            durationSec = app.serverConfigStore.sleepTimerDurationSec,
         )
 
         player.setPlaybackSpeed(app.serverConfigStore.playbackRate)
@@ -1103,43 +1104,20 @@ class AudiobookMediaService : MediaLibraryService() {
 
     private fun refreshPreferencesFromServer() {
         serviceScope.launch {
-            runCatching { app.apiClient.getPreferences() }.onSuccess { prefs ->
-                app.serverConfigStore.rewindSec = prefs.rewindSec.coerceIn(1, 300)
-                app.serverConfigStore.forwardSec = prefs.forwardSec.coerceIn(1, 300)
-                app.serverConfigStore.smartRewindEnabled = prefs.smartRewindEnabled
-                app.serverConfigStore.smartRewindMaxSec = prefs.smartRewindMaxSec.coerceIn(5, 120)
-                app.serverConfigStore.useChapterTrack = prefs.useChapterTrack
-                app.serverConfigStore.showChapterSkipButtons = prefs.showChapterSkipButtons
-                app.serverConfigStore.sleepTimerKind = prefs.sleepTimerKind
-                app.serverConfigStore.sleepTimerMinutes = prefs.sleepTimerMinutes
-                app.serverConfigStore.shakeToResetSleepTimer = prefs.shakeToResetSleepTimer
-                app.serverConfigStore.shakeToResetIntensity = prefs.shakeToResetIntensity
-                app.serverConfigStore.shakeToResetWindowSec = prefs.shakeToResetWindowSec
-                app.serverConfigStore.sleepTimerResetToneEnabled = prefs.sleepTimerResetToneEnabled
-                app.serverConfigStore.sleepTimerResetTonePreset = prefs.sleepTimerResetTonePreset
-                app.serverConfigStore.sleepTimerResetToneLoudness = prefs.sleepTimerResetToneLoudness
-                app.serverConfigStore.sleepTimerWarningToneEnabled = prefs.sleepTimerWarningToneEnabled
-                app.serverConfigStore.sleepTimerWarningLeadSec = prefs.sleepTimerWarningLeadSec
-                app.serverConfigStore.sleepTimerWarningTonePreset = prefs.sleepTimerWarningTonePreset
-                app.serverConfigStore.sleepTimerWarningToneLoudness = prefs.sleepTimerWarningToneLoudness
-                app.serverConfigStore.headsetRewindToneEnabled = prefs.headsetRewindToneEnabled
-                app.serverConfigStore.headsetRewindTonePreset = prefs.headsetRewindTonePreset
-                app.serverConfigStore.headsetRewindToneLoudness = prefs.headsetRewindToneLoudness
-                app.serverConfigStore.defaultAutoNormalizeEnabled = prefs.autoNormalizeEnabled
-                app.serverConfigStore.defaultDrcEnabled = prefs.drcEnabled
-                app.serverConfigStore.defaultEqPreset = prefs.eqPreset
-                if (prefs.eqBands.size == 5) {
-                    val bandsJson = prefs.eqBands.joinToString(prefix = "[", postfix = "]") { it.toString() }
-                    app.serverConfigStore.defaultEqBandsJson = bandsJson
+            if (app.offlineSyncStore.getPendingPreferences() != null) {
+                runCatching { app.offlineSyncStore.flushAll(app.apiClient, app.downloadStore) }
+                if (app.offlineSyncStore.getPendingPreferences() != null) {
+                    return@launch
                 }
+            }
+            runCatching { app.apiClient.getPreferences() }.onSuccess { prefs ->
+                if (app.offlineSyncStore.getPendingPreferences() != null) {
+                    return@onSuccess
+                }
+                // Apply account-synced preferences while keeping device-local sleep timer state intact.
+                app.serverConfigStore.writeSyncedPlayerPreferences(prefs)
                 activeBook?.id?.let { applyResolvedBookAudioSettings(it) }
                 shakeDetector.setIntensity(app.serverConfigStore.shakeToResetIntensity)
-                sleepTimer.restoreFromPreferences(
-                    kind = app.serverConfigStore.sleepTimerKind,
-                    minutes = app.serverConfigStore.sleepTimerMinutes,
-                    isCurrentlyPlaying = player.isPlaying,
-                    currentChapterId = currentActiveChapterId(),
-                )
                 updateShakeDetectorState()
                 session.setMediaButtonPreferences(buildMediaButtonPreferences())
                 emitSnapshot()
@@ -2348,11 +2326,13 @@ class AudiobookMediaService : MediaLibraryService() {
                         val clamped = mins.coerceIn(1, 720)
                         app.serverConfigStore.sleepTimerKind = "minutes"
                         app.serverConfigStore.sleepTimerMinutes = clamped
+                        app.serverConfigStore.sleepTimerDurationSec = clamped * 60
                         sleepTimer.setMinutes(clamped, player.isPlaying)
                         reportPlaybackEvent("sleep_timer_set", sleepTimerLabel = "$clamped min")
                     } else {
                         app.serverConfigStore.sleepTimerKind = "off"
                         app.serverConfigStore.sleepTimerMinutes = null
+                        app.serverConfigStore.sleepTimerDurationSec = null
                         sleepTimer.setOff()
                         reportPlaybackEvent("sleep_timer_cancelled")
                     }
@@ -2365,6 +2345,7 @@ class AudiobookMediaService : MediaLibraryService() {
                         val clamped = secs.coerceIn(1, 720 * 60)
                         app.serverConfigStore.sleepTimerKind = "minutes"
                         app.serverConfigStore.sleepTimerMinutes = ((clamped + 30) / 60).coerceIn(1, 720)
+                        app.serverConfigStore.sleepTimerDurationSec = clamped
                         sleepTimer.setSeconds(clamped, player.isPlaying)
                         reportPlaybackEvent(
                             "sleep_timer_set",
@@ -2373,6 +2354,7 @@ class AudiobookMediaService : MediaLibraryService() {
                     } else {
                         app.serverConfigStore.sleepTimerKind = "off"
                         app.serverConfigStore.sleepTimerMinutes = null
+                        app.serverConfigStore.sleepTimerDurationSec = null
                         sleepTimer.setOff()
                         reportPlaybackEvent("sleep_timer_cancelled")
                     }
@@ -2382,108 +2364,14 @@ class AudiobookMediaService : MediaLibraryService() {
                 CMD_SET_SLEEP_EOC -> {
                     app.serverConfigStore.sleepTimerKind = "end_of_chapter"
                     app.serverConfigStore.sleepTimerMinutes = null
+                    app.serverConfigStore.sleepTimerDurationSec = null
                     sleepTimer.setEndOfChapter(currentActiveChapterId())
                     reportPlaybackEvent("sleep_timer_set", sleepTimerLabel = "End of chapter")
                     updateShakeDetectorState()
                     emitSnapshot()
                 }
                 CMD_UPDATE_PREFS -> {
-                    if (args.containsKey(ARG_REWIND_SEC)) {
-                        app.serverConfigStore.rewindSec = args.getInt(ARG_REWIND_SEC, 15)
-                    }
-                    if (args.containsKey(ARG_FORWARD_SEC)) {
-                        app.serverConfigStore.forwardSec = args.getInt(ARG_FORWARD_SEC, 15)
-                    }
-                    if (args.containsKey(ARG_SMART_REWIND_ENABLED)) {
-                        app.serverConfigStore.smartRewindEnabled =
-                            args.getBoolean(ARG_SMART_REWIND_ENABLED, false)
-                    }
-                    if (args.containsKey(ARG_SMART_REWIND_MAX_SEC)) {
-                        app.serverConfigStore.smartRewindMaxSec =
-                            args.getInt(ARG_SMART_REWIND_MAX_SEC, 30)
-                    }
-                    if (args.containsKey(ARG_USE_CHAPTER_TRACK)) {
-                        app.serverConfigStore.useChapterTrack = args.getBoolean(ARG_USE_CHAPTER_TRACK, true)
-                    }
-                    if (args.containsKey(ARG_SHOW_CHAPTER_SKIP_BUTTONS)) {
-                        app.serverConfigStore.showChapterSkipButtons =
-                            args.getBoolean(ARG_SHOW_CHAPTER_SKIP_BUTTONS, false)
-                    }
-                    if (args.containsKey(ARG_SHAKE_TO_RESET)) {
-                        app.serverConfigStore.shakeToResetSleepTimer =
-                            args.getBoolean(ARG_SHAKE_TO_RESET, false)
-                    }
-                    if (args.containsKey(ARG_SHAKE_INTENSITY)) {
-                        val intensity = args.getInt(ARG_SHAKE_INTENSITY, ShakeIntensity.DEFAULT_VALUE)
-                        app.serverConfigStore.shakeToResetIntensity = intensity.coerceIn(0, 100)
-                        shakeDetector.setIntensity(app.serverConfigStore.shakeToResetIntensity)
-                    }
-                    if (args.containsKey(ARG_SHAKE_WINDOW_SEC)) {
-                        app.serverConfigStore.shakeToResetWindowSec = args.getInt(ARG_SHAKE_WINDOW_SEC, 0)
-                    }
-                    if (args.containsKey(ARG_RESET_TONE_ENABLED)) {
-                        app.serverConfigStore.sleepTimerResetToneEnabled =
-                            args.getBoolean(ARG_RESET_TONE_ENABLED, true)
-                    }
-                    if (args.containsKey(ARG_RESET_TONE_PRESET)) {
-                        app.serverConfigStore.sleepTimerResetTonePreset =
-                            args.getString(ARG_RESET_TONE_PRESET) ?: "soft_chime"
-                    }
-                    if (args.containsKey(ARG_RESET_TONE_LOUDNESS)) {
-                        val v = args.getInt(ARG_RESET_TONE_LOUDNESS, -1)
-                        app.serverConfigStore.sleepTimerResetToneLoudness = if (v in 0..100) v else null
-                    }
-                    if (args.containsKey(ARG_WARNING_TONE_ENABLED)) {
-                        app.serverConfigStore.sleepTimerWarningToneEnabled =
-                            args.getBoolean(ARG_WARNING_TONE_ENABLED, false)
-                    }
-                    if (args.containsKey(ARG_WARNING_LEAD_SEC)) {
-                        app.serverConfigStore.sleepTimerWarningLeadSec = args.getInt(ARG_WARNING_LEAD_SEC, 30)
-                    }
-                    if (args.containsKey(ARG_DEFAULT_EQ_PRESET)) {
-                        app.serverConfigStore.defaultEqPreset =
-                            args.getString(ARG_DEFAULT_EQ_PRESET, "off") ?: "off"
-                    }
-                    if (args.containsKey(ARG_DEFAULT_EQ_BANDS_JSON)) {
-                        app.serverConfigStore.defaultEqBandsJson =
-                            args.getString(ARG_DEFAULT_EQ_BANDS_JSON, "[0,0,0,0,0]") ?: "[0,0,0,0,0]"
-                    }
-                    if (args.containsKey(ARG_WARNING_TONE_PRESET)) {
-                        app.serverConfigStore.sleepTimerWarningTonePreset =
-                            args.getString(ARG_WARNING_TONE_PRESET) ?: "soft_chime"
-                    }
-                    if (args.containsKey(ARG_WARNING_TONE_LOUDNESS)) {
-                        val v = args.getInt(ARG_WARNING_TONE_LOUDNESS, -1)
-                        app.serverConfigStore.sleepTimerWarningToneLoudness = if (v in 0..100) v else null
-                    }
-                    if (args.containsKey(ARG_HEADSET_REWIND_TONE_ENABLED)) {
-                        app.serverConfigStore.headsetRewindToneEnabled =
-                            args.getBoolean(ARG_HEADSET_REWIND_TONE_ENABLED, false)
-                    }
-                    if (args.containsKey(ARG_HEADSET_REWIND_TONE_PRESET)) {
-                        app.serverConfigStore.headsetRewindTonePreset =
-                            args.getString(ARG_HEADSET_REWIND_TONE_PRESET) ?: "soft_ping"
-                    }
-                    if (args.containsKey(ARG_HEADSET_REWIND_TONE_LOUDNESS)) {
-                        val v = args.getInt(ARG_HEADSET_REWIND_TONE_LOUDNESS, -1)
-                        app.serverConfigStore.headsetRewindToneLoudness = if (v in 0..100) v else null
-                    }
-                    if (args.containsKey(ARG_SLEEP_TIMER_KIND)) {
-                        val kind = args.getString(ARG_SLEEP_TIMER_KIND) ?: "off"
-                        val mins = if (args.containsKey(ARG_SLEEP_TIMER_MINUTES)) {
-                            args.getInt(ARG_SLEEP_TIMER_MINUTES, 0).takeIf { it > 0 }
-                        } else {
-                            app.serverConfigStore.sleepTimerMinutes
-                        }
-                        app.serverConfigStore.sleepTimerKind = kind
-                        app.serverConfigStore.sleepTimerMinutes = if (kind == "minutes") mins else null
-                        sleepTimer.restoreFromPreferences(
-                            kind = app.serverConfigStore.sleepTimerKind,
-                            minutes = app.serverConfigStore.sleepTimerMinutes,
-                            isCurrentlyPlaying = player.isPlaying,
-                            currentChapterId = currentActiveChapterId(),
-                        )
-                    }
+                    shakeDetector.setIntensity(app.serverConfigStore.shakeToResetIntensity)
                     updateShakeDetectorState()
                     session.setMediaButtonPreferences(buildMediaButtonPreferences())
                     emitSnapshot()
@@ -2802,31 +2690,8 @@ class AudiobookMediaService : MediaLibraryService() {
         const val ARG_BOOK_LOUDNESS_LUFS = "bookLoudnessLufs"
         const val ARG_EQ_PRESET = "eqPreset"
         const val ARG_EQ_BANDS_JSON = "eqBandsJson"
-        const val ARG_DEFAULT_EQ_PRESET = "defaultEqPreset"
-        const val ARG_DEFAULT_EQ_BANDS_JSON = "defaultEqBandsJson"
         const val ARG_MINUTES = "minutes"
         const val ARG_SECONDS = "seconds"
-        const val ARG_REWIND_SEC = "rewindSec"
-        const val ARG_FORWARD_SEC = "forwardSec"
-        const val ARG_SMART_REWIND_ENABLED = "smartRewindEnabled"
-        const val ARG_SMART_REWIND_MAX_SEC = "smartRewindMaxSec"
-        const val ARG_USE_CHAPTER_TRACK = "useChapterTrack"
-        const val ARG_SHOW_CHAPTER_SKIP_BUTTONS = "showChapterSkipButtons"
-        const val ARG_SLEEP_TIMER_KIND = "sleepTimerKind"
-        const val ARG_SLEEP_TIMER_MINUTES = "sleepTimerMinutes"
-        const val ARG_SHAKE_TO_RESET = "shakeToResetSleepTimer"
-        const val ARG_SHAKE_INTENSITY = "shakeToResetIntensity"
-        const val ARG_SHAKE_WINDOW_SEC = "shakeToResetWindowSec"
-        const val ARG_RESET_TONE_ENABLED = "sleepTimerResetToneEnabled"
-        const val ARG_RESET_TONE_PRESET = "sleepTimerResetTonePreset"
-        const val ARG_RESET_TONE_LOUDNESS = "sleepTimerResetToneLoudness"
-        const val ARG_WARNING_TONE_ENABLED = "sleepTimerWarningToneEnabled"
-        const val ARG_WARNING_LEAD_SEC = "sleepTimerWarningLeadSec"
-        const val ARG_WARNING_TONE_PRESET = "sleepTimerWarningTonePreset"
-        const val ARG_WARNING_TONE_LOUDNESS = "sleepTimerWarningToneLoudness"
-        const val ARG_HEADSET_REWIND_TONE_ENABLED = "headsetRewindToneEnabled"
-        const val ARG_HEADSET_REWIND_TONE_PRESET = "headsetRewindTonePreset"
-        const val ARG_HEADSET_REWIND_TONE_LOUDNESS = "headsetRewindToneLoudness"
         private const val TONE_DUCK_VOLUME = 0.25f
         const val ARG_TONE_EVENT = "toneEvent"
         const val ARG_TONE_PRESET = "tonePreset"

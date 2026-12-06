@@ -365,6 +365,13 @@
       "when": 1796002100000,
       "tag": "0052_contract_legacy_preferences",
       "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "6",
+      "when": 1796547928511,
+      "tag": "0053_drop_sleep_timer_preferences",
+      "breakpoints": true
     }
   ]
 }

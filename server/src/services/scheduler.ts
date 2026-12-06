@@ -19,6 +19,7 @@ import {
 import { generateId } from '../lib/crypto';
 import type { AppDependencies } from '../types';
 import { recordActivity } from './activity-log';
+import { BackupAlreadyRunningError } from './backup';
 import type { BatchJobState } from './events';
 import { purgeExpiredRecycledBooks } from './recycle-bin';
 
@@ -26,7 +27,8 @@ export type ScheduledTaskType =
   | 'library_scan'
   | 'audible_series_check'
   | 'loudness_analysis'
-  | 'recycle_bin_purge';
+  | 'recycle_bin_purge'
+  | 'database_backup';
 
 export type ScheduledTaskRunStatus = 'running' | 'completed' | 'failed' | 'skipped';
 export type ScheduledTaskTrigger = 'scheduled' | 'manual';
@@ -36,6 +38,8 @@ export interface ScheduledTaskOptions {
   force?: boolean;
   region?: AudibleRegion;
   skipCheckedWithinDays?: number;
+  includeCovers?: boolean;
+  keepCount?: number;
 }
 
 export interface SerializedScheduledTask {
@@ -103,10 +107,38 @@ export class TaskScheduler {
       .select({ count: sql<number>`count(*)` })
       .from(scheduledTasks)
       .get();
-    if ((existing?.count ?? 0) > 0) return;
-
     const now = new Date();
     const nowIso = now.toISOString();
+
+    if ((existing?.count ?? 0) > 0) {
+      // Seed the default Database Backup schedule for existing installations that predate it
+      const existingBackup = this.deps.db
+        .select({ id: scheduledTasks.id })
+        .from(scheduledTasks)
+        .where(eq(scheduledTasks.taskType, 'database_backup'))
+        .get();
+      if (!existingBackup) {
+        const config: ScheduleBuilderConfig = { mode: 'daily', hour: 2, minute: 30 };
+        const cronExpression = buildCronFromConfig(config);
+        const nextRunAt = getNextCronDate(cronExpression, now)?.toISOString() ?? null;
+        this.deps.db
+          .insert(scheduledTasks)
+          .values({
+            id: generateId(),
+            name: 'Database Backup',
+            taskType: 'database_backup',
+            enabled: true,
+            cronExpression,
+            scheduleConfigJson: JSON.stringify(config),
+            optionsJson: JSON.stringify({ includeCovers: true, keepCount: 7 }),
+            nextRunAt,
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          })
+          .run();
+      }
+      return;
+    }
 
     const defaults: Array<{
       name: string;
@@ -115,6 +147,13 @@ export class TaskScheduler {
       config: ScheduleBuilderConfig;
       options: ScheduledTaskOptions;
     }> = [
+      {
+        name: 'Database Backup',
+        taskType: 'database_backup',
+        enabled: true,
+        config: { mode: 'daily', hour: 2, minute: 30 },
+        options: { includeCovers: true, keepCount: 7 },
+      },
       {
         name: 'Recycle Bin Purge',
         taskType: 'recycle_bin_purge',
@@ -712,6 +751,58 @@ export class TaskScheduler {
             res.deletedCount > 0
               ? `Permanently deleted ${res.deletedCount} expired ${res.deletedCount === 1 ? 'book' : 'books'}`
               : 'No expired books in Recycle Bin',
+        };
+      }
+
+      case 'database_backup': {
+        const includeCovers = options.includeCovers ?? true;
+        const keepCount = Math.max(1, Math.min(100, Math.floor(options.keepCount ?? 7)));
+        let job: BatchJobState;
+        try {
+          job = this.deps.batchJobs.startBackupJob({
+            trigger: 'scheduled',
+            includeCovers,
+            keepCount,
+            actorUserId: triggeredBy,
+            actorUsername: triggeredBy ? null : 'Scheduler',
+          });
+        } catch (err) {
+          if (err instanceof BackupAlreadyRunningError) {
+            return {
+              status: 'skipped',
+              summary: 'Skipped because a backup is already running',
+            };
+          }
+          throw err;
+        }
+        const finalJob = await this.waitForBatchJob(job.jobId);
+        if (finalJob.status === 'cancelled') {
+          return {
+            status: 'skipped',
+            summary: 'Backup cancelled',
+          };
+        }
+        if (finalJob.status === 'failed') {
+          return {
+            status: 'failed',
+            summary: finalJob.error || 'Database backup failed',
+            error: finalJob.error || 'Database backup failed',
+          };
+        }
+        const res = this.deps.batchJobs.getBackupResult(job.jobId);
+        if (res) {
+          const sizeMb = (res.backup.sizeBytes / (1024 * 1024)).toFixed(2);
+          const prunedNote = res.prunedCount > 0 ? `, pruned ${res.prunedCount} old` : '';
+          return {
+            status: 'completed',
+            summary: `Created ${res.backup.filename} (${sizeMb} MB${prunedNote})`,
+          };
+        }
+        return {
+          status: 'completed',
+          summary: finalJob.results[0]?.title
+            ? `Created ${finalJob.results[0].title}`
+            : 'Database backup completed',
         };
       }
     }

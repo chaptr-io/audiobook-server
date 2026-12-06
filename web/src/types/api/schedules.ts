@@ -4,7 +4,8 @@ export type ScheduledTaskType =
   | 'library_scan'
   | 'audible_series_check'
   | 'loudness_analysis'
-  | 'recycle_bin_purge';
+  | 'recycle_bin_purge'
+  | 'database_backup';
 
 export type ScheduledTaskRunStatus = 'running' | 'completed' | 'failed' | 'skipped';
 export type ScheduledTaskTrigger = 'scheduled' | 'manual';
@@ -23,6 +24,8 @@ export interface ScheduledTaskOptions {
   force?: boolean;
   region?: AudibleRegion;
   skipCheckedWithinDays?: number;
+  includeCovers?: boolean;
+  keepCount?: number;
 }
 
 export interface ScheduledTask {
