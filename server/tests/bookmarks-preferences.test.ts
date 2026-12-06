@@ -1,0 +1,805 @@
+import { afterEach, describe, expect, it } from 'bun:test';
+import { join } from 'node:path';
+import { createM4bWithChaptersAndCover, createMp3Fixture } from './helpers/fixtures';
+import { createTestContext, registerUser, type TestContext } from './helpers/test-app';
+
+async function readSseChunk(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  timeoutMs = 2000
+): Promise<string> {
+  const timer = new Promise<never>((_, reject) =>
+    setTimeout(() => reject(new Error('SSE read timed out')), timeoutMs)
+  );
+  const res = await Promise.race([reader.read(), timer]);
+  return res.value ? new TextDecoder().decode(res.value) : '';
+}
+
+interface ParsedSseEvent {
+  event: string;
+  data: unknown;
+}
+
+async function collectSseEventsUntil(
+  reader: ReadableStreamDefaultReader<Uint8Array>,
+  predicate: (events: ParsedSseEvent[]) => boolean,
+  timeoutMs = 4000
+): Promise<ParsedSseEvent[]> {
+  const events: ParsedSseEvent[] = [];
+  let buffer = '';
+  const deadline = Date.now() + timeoutMs;
+
+  while (!predicate(events)) {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) {
+      throw new Error(
+        `Timed out waiting for SSE events. Collected: ${events.map((e) => e.event).join(', ')}`
+      );
+    }
+    const chunk = await readSseChunk(reader, remaining);
+    if (!chunk) break;
+    buffer += chunk;
+
+    const frames = buffer.split('\n\n');
+    buffer = frames.pop() ?? '';
+    for (const frame of frames) {
+      let eventName = 'message';
+      const dataLines: string[] = [];
+      for (const line of frame.split('\n')) {
+        if (line.startsWith('event:')) {
+          eventName = line.slice(6).trim();
+        } else if (line.startsWith('data:')) {
+          dataLines.push(line.slice(5).trim());
+        }
+      }
+      if (dataLines.length > 0) {
+        events.push({
+          event: eventName,
+          data: JSON.parse(dataLines.join('\n')),
+        });
+      }
+    }
+  }
+
+  return events;
+}
+
+describe('Bookmarks & Player Preferences API', () => {
+  let ctx: TestContext;
+
+  afterEach(() => {
+    ctx?.cleanup();
+  });
+
+  it('supports bookmark CRUD, track/time canonicalization, BookDetail inclusion, and per-user isolation', async () => {
+    ctx = createTestContext();
+    const alice = await registerUser(ctx.app, 'alice', 'password1234', 'Alice Web');
+    const bob = await registerUser(ctx.app, 'bob', 'password1234', 'Bob Phone');
+
+    const aliceHeaders = {
+      Authorization: `Bearer ${alice.body.accessToken}`,
+      'Content-Type': 'application/json',
+    };
+    const bobHeaders = {
+      Authorization: `Bearer ${bob.body.accessToken}`,
+      'Content-Type': 'application/json',
+    };
+
+    // Create a single-file M4B with chapters and a multi-track MP3 folder book
+    await createM4bWithChaptersAndCover(
+      join(ctx.audiobooksDir, 'ChapterBook.m4b'),
+      ctx.rootDir,
+      {
+        title: 'Chapter Book',
+        artist: 'Author One',
+        chapters: [
+          { title: 'Prologue', startMs: 0, endMs: 1500 },
+          { title: 'Chapter 1', startMs: 1500, endMs: 3000 },
+        ],
+        includeCover: false,
+      }
+    );
+
+    const multiDir = join(ctx.audiobooksDir, 'Author Two', 'Multi Track Book');
+    await createMp3Fixture(join(multiDir, '01.mp3'), {
+      durationSec: 3.0,
+      title: 'Part 1',
+      album: 'Multi Track Book',
+      artist: 'Author Two',
+      track: '1/2',
+    });
+    await createMp3Fixture(join(multiDir, '02.mp3'), {
+      durationSec: 4.0,
+      title: 'Part 2',
+      album: 'Multi Track Book',
+      artist: 'Author Two',
+      track: '2/2',
+    });
+
+    await ctx.app.request('/api/admin/scan', { method: 'POST', headers: aliceHeaders });
+
+    const listBody = (await (
+      await ctx.app.request('/api/books', { headers: aliceHeaders })
+    ).json()) as { items: Array<{ id: string; title: string }> };
+
+    const multiBook = listBody.items.find((b) => b.title === 'Multi Track Book')!;
+    const chapterBook = listBody.items.find((b) => b.title === 'Chapter Book')!;
+
+    const multiDetail = (await (
+      await ctx.app.request(`/api/books/${multiBook.id}`, { headers: aliceHeaders })
+    ).json()) as {
+      tracks: Array<{ id: string; durationSec: number }>;
+      bookmarks: unknown[];
+    };
+    expect(multiDetail.tracks.length).toBe(2);
+    expect(multiDetail.bookmarks).toEqual([]);
+
+    const track1 = multiDetail.tracks[0]!;
+    const track2 = multiDetail.tracks[1]!;
+
+    const chapterDetail = (await (
+      await ctx.app.request(`/api/books/${chapterBook.id}`, { headers: aliceHeaders })
+    ).json()) as { tracks: Array<{ id: string }> };
+    const foreignTrackId = chapterDetail.tracks[0]!.id;
+
+    // 1. Validation: missing position inputs -> 400
+    const missingPosRes = await ctx.app.request(`/api/books/${multiBook.id}/bookmarks`, {
+      method: 'POST',
+      headers: aliceHeaders,
+      body: JSON.stringify({ title: 'No timestamp' }),
+    });
+    expect(missingPosRes.status).toBe(400);
+
+    // 2. Validation: trackId belonging to a different book -> 400
+    const badTrackRes = await ctx.app.request(`/api/books/${multiBook.id}/bookmarks`, {
+      method: 'POST',
+      headers: aliceHeaders,
+      body: JSON.stringify({ trackId: foreignTrackId, positionSec: 1.0, title: 'Wrong track' }),
+    });
+    expect(badTrackRes.status).toBe(400);
+
+    // 3. Create bookmark on Track 2 via (trackId, positionSec) -> canonical book-global timeSec computed
+    const createOnTrack2Res = await ctx.app.request(`/api/books/${multiBook.id}/bookmarks`, {
+      method: 'POST',
+      headers: aliceHeaders,
+      body: JSON.stringify({
+        trackId: track2.id,
+        positionSec: 1.5,
+        title: 'Big reveal in part 2',
+      }),
+    });
+    expect(createOnTrack2Res.status).toBe(201);
+    const created2 = (await createOnTrack2Res.json()) as {
+      bookmark: {
+        id: string;
+        bookId: string;
+        trackId: string | null;
+        positionSec: number;
+        timeSec: number;
+        title: string;
+      };
+    };
+    expect(created2.bookmark.trackId).toBe(track2.id);
+    expect(created2.bookmark.positionSec).toBe(1.5);
+    expect(created2.bookmark.timeSec).toBeCloseTo(track1.durationSec + 1.5, 1);
+    expect(created2.bookmark.title).toBe('Big reveal in part 2');
+
+    // 4. Create bookmark via book-global timeSec only + blank title -> resolves track1 & default title
+    const createByTimeRes = await ctx.app.request(`/api/books/${multiBook.id}/bookmarks`, {
+      method: 'POST',
+      headers: aliceHeaders,
+      body: JSON.stringify({
+        timeSec: 1.25,
+        title: '   ',
+      }),
+    });
+    expect(createByTimeRes.status).toBe(201);
+    const created1 = (await createByTimeRes.json()) as {
+      bookmark: {
+        id: string;
+        trackId: string | null;
+        positionSec: number;
+        timeSec: number;
+        title: string;
+      };
+    };
+    expect(created1.bookmark.trackId).toBe(track1.id);
+    expect(created1.bookmark.positionSec).toBe(1.25);
+    expect(created1.bookmark.timeSec).toBe(1.25);
+    expect(created1.bookmark.title).toBe('Bookmark at 0:01');
+
+    // 5. GET /api/books/:id/bookmarks returns sorted chronologically (created1 before created2)
+    const listBmRes = await ctx.app.request(`/api/books/${multiBook.id}/bookmarks`, {
+      headers: aliceHeaders,
+    });
+    expect(listBmRes.status).toBe(200);
+    const listBmBody = (await listBmRes.json()) as {
+      items: Array<{ id: string; timeSec: number; title: string }>;
+    };
+    expect(listBmBody.items.map((b) => b.id)).toEqual([created1.bookmark.id, created2.bookmark.id]);
+
+    // 6. GET /api/books/:id includes Alice's bookmarks, while Bob sees an empty list
+    const aliceDetailWithBm = (await (
+      await ctx.app.request(`/api/books/${multiBook.id}`, { headers: aliceHeaders })
+    ).json()) as { bookmarks: Array<{ id: string }> };
+    expect(aliceDetailWithBm.bookmarks.map((b) => b.id)).toEqual([
+      created1.bookmark.id,
+      created2.bookmark.id,
+    ]);
+
+    const bobDetail = (await (
+      await ctx.app.request(`/api/books/${multiBook.id}`, { headers: bobHeaders })
+    ).json()) as { bookmarks: Array<{ id: string }> };
+    expect(bobDetail.bookmarks).toEqual([]);
+
+    // 7. Per-user isolation: Bob cannot edit or delete Alice's bookmark (404)
+    const bobPatch = await ctx.app.request(
+      `/api/books/${multiBook.id}/bookmarks/${created2.bookmark.id}`,
+      {
+        method: 'PATCH',
+        headers: bobHeaders,
+        body: JSON.stringify({ title: 'Hijacked' }),
+      }
+    );
+    expect(bobPatch.status).toBe(404);
+
+    const bobDelete = await ctx.app.request(
+      `/api/books/${multiBook.id}/bookmarks/${created2.bookmark.id}`,
+      {
+        method: 'DELETE',
+        headers: bobHeaders,
+      }
+    );
+    expect(bobDelete.status).toBe(404);
+
+    // 8. Alice updates bookmark title
+    const patchRes = await ctx.app.request(
+      `/api/books/${multiBook.id}/bookmarks/${created2.bookmark.id}`,
+      {
+        method: 'PATCH',
+        headers: aliceHeaders,
+        body: JSON.stringify({ title: 'Renamed climax' }),
+      }
+    );
+    expect(patchRes.status).toBe(200);
+    const patchBody = (await patchRes.json()) as { bookmark: { title: string } };
+    expect(patchBody.bookmark.title).toBe('Renamed climax');
+
+    // 9. Alice deletes bookmark
+    const delRes = await ctx.app.request(
+      `/api/books/${multiBook.id}/bookmarks/${created1.bookmark.id}`,
+      {
+        method: 'DELETE',
+        headers: aliceHeaders,
+      }
+    );
+    expect(delRes.status).toBe(200);
+    const remainingBody = (await (
+      await ctx.app.request(`/api/books/${multiBook.id}/bookmarks`, { headers: aliceHeaders })
+    ).json()) as { items: Array<{ id: string; title: string }> };
+    expect(remainingBody.items).toHaveLength(1);
+    expect(remainingBody.items[0]!.id).toBe(created2.bookmark.id);
+    expect(remainingBody.items[0]!.title).toBe('Renamed climax');
+  });
+
+  it('persists per-user player preferences with defaults, partial updates, bounds validation, and isolation', async () => {
+    ctx = createTestContext();
+    const alice = await registerUser(ctx.app, 'alice', 'password1234', 'Desktop');
+    const bob = await registerUser(ctx.app, 'bob', 'password1234', 'Phone');
+
+    const aliceHeaders = {
+      Authorization: `Bearer ${alice.body.accessToken}`,
+      'Content-Type': 'application/json',
+    };
+    const bobHeaders = {
+      Authorization: `Bearer ${bob.body.accessToken}`,
+      'Content-Type': 'application/json',
+    };
+
+    // Unauthenticated rejected
+    const unauth = await ctx.app.request('/api/preferences');
+    expect(unauth.status).toBe(401);
+
+    // Defaults for new user
+    const initialRes = await ctx.app.request('/api/preferences', { headers: aliceHeaders });
+    expect(initialRes.status).toBe(200);
+    expect(await initialRes.json()).toEqual({
+      useChapterTrack: true,
+      showChapterSkipButtons: false,
+      rewindSec: 15,
+      forwardSec: 15,
+      smartRewindEnabled: false,
+      smartRewindMaxSec: 30,
+      sleepTimerKind: 'off',
+      sleepTimerMinutes: null,
+      shakeToResetSleepTimer: false,
+      shakeToResetIntensity: 50,
+      shakeToResetWindowSec: 0,
+      sleepTimerResetToneEnabled: true,
+      sleepTimerResetTonePreset: 'soft_chime',
+      sleepTimerResetToneLoudness: null,
+      sleepTimerWarningToneEnabled: false,
+      sleepTimerWarningLeadSec: 30,
+      sleepTimerWarningTonePreset: 'soft_chime',
+      sleepTimerWarningToneLoudness: null,
+      headsetRewindToneEnabled: false,
+      headsetRewindTonePreset: 'soft_ping',
+      headsetRewindToneLoudness: null,
+      pageTransitionMs: 0,
+      theme: 'oled-black',
+      customTheme: null,
+      customThemes: [],
+      eqPreset: 'off',
+      eqBands: [0, 0, 0, 0, 0],
+      defaultPlaybackRate: 1,
+      defaultVolumeBoostDb: 0,
+      autoNormalizeEnabled: true,
+      drcEnabled: false,
+      customSearchLinks: [],
+      dailyGoalMinutes: 30,
+      annualBooksGoal: 0,
+      updatedAt: null,
+    });
+
+    // Validation bounds (1..300 for skip, 1..720 and required minutes for sleep timer, 0..2000 for pageTransitionMs)
+    const invalidLow = await ctx.app.request('/api/preferences', {
+      method: 'PATCH',
+      headers: aliceHeaders,
+      body: JSON.stringify({ rewindSec: 0 }),
+    });
+    expect(invalidLow.status).toBe(400);
+
+    const invalidHigh = await ctx.app.request('/api/preferences', {
+      method: 'PATCH',
+      headers: aliceHeaders,
+      body: JSON.stringify({ forwardSec: 301 }),
+    });
+    expect(invalidHigh.status).toBe(400);
+
+    const invalidHeadsetPreset = await ctx.app.request('/api/preferences', {
+      method: 'PATCH',
+      headers: aliceHeaders,
+      body: JSON.stringify({ headsetRewindTonePreset: 'not_a_preset' }),
+    });
+    expect(invalidHeadsetPreset.status).toBe(400);
+
+    const updateHeadsetTone = await ctx.app.request('/api/preferences', {
+      method: 'PATCH',
+      headers: aliceHeaders,
+      body: JSON.stringify({
+        headsetRewindToneEnabled: true,
+        headsetRewindTonePreset: 'wood_tap',
+        headsetRewindToneLoudness: 65,
+      }),
+    });
+    expect(updateHeadsetTone.status).toBe(200);
+    const updatedHeadsetBody = (await updateHeadsetTone.json()) as {
+      headsetRewindToneEnabled: boolean;
+      headsetRewindTonePreset: string;
+      headsetRewindToneLoudness: number | null;
+    };
+    expect(updatedHeadsetBody.headsetRewindToneEnabled).toBe(true);
+    expect(updatedHeadsetBody.headsetRewindTonePreset).toBe('wood_tap');
+    expect(updatedHeadsetBody.headsetRewindToneLoudness).toBe(65);
+
+    const invalidSleepMissingMinutes = await ctx.app.request('/api/preferences', {
+      method: 'PATCH',
+      headers: aliceHeaders,
+      body: JSON.stringify({ sleepTimerKind: 'minutes', sleepTimerMinutes: null }),
+    });
+    expect(invalidSleepMissingMinutes.status).toBe(400);
+
+    const invalidSleepRange = await ctx.app.request('/api/preferences', {
+      method: 'PATCH',
+      headers: aliceHeaders,
+      body: JSON.stringify({ sleepTimerKind: 'minutes', sleepTimerMinutes: 721 }),
+    });
+    expect(invalidSleepRange.status).toBe(400);
+
+    const invalidShakeIntensity = await ctx.app.request('/api/preferences', {
+      method: 'PATCH',
+      headers: aliceHeaders,
+      body: JSON.stringify({ shakeToResetIntensity: 'extreme' }),
+    });
+    expect(invalidShakeIntensity.status).toBe(400);
+
+    const invalidShakeOutOfRange = await ctx.app.request('/api/preferences', {
+      method: 'PATCH',
+      headers: aliceHeaders,
+      body: JSON.stringify({ shakeToResetIntensity: 101 }),
+    });
+    expect(invalidShakeOutOfRange.status).toBe(400);
+
+    const invalidTransitionLow = await ctx.app.request('/api/preferences', {
+      method: 'PATCH',
+      headers: aliceHeaders,
+      body: JSON.stringify({ pageTransitionMs: -1 }),
+    });
+    expect(invalidTransitionLow.status).toBe(400);
+
+    const invalidTransitionHigh = await ctx.app.request('/api/preferences', {
+      method: 'PATCH',
+      headers: aliceHeaders,
+      body: JSON.stringify({ pageTransitionMs: 2001 }),
+    });
+    expect(invalidTransitionHigh.status).toBe(400);
+
+    // Partial update persists and merges subsequent partial updates
+    const patch1 = await ctx.app.request('/api/preferences', {
+      method: 'PATCH',
+      headers: aliceHeaders,
+      body: JSON.stringify({ useChapterTrack: false, rewindSec: 10 }),
+    });
+    expect(patch1.status).toBe(200);
+    const p1Body = (await patch1.json()) as {
+      useChapterTrack: boolean;
+      rewindSec: number;
+      forwardSec: number;
+      updatedAt: string | null;
+    };
+    expect(p1Body.useChapterTrack).toBe(false);
+    expect(p1Body.rewindSec).toBe(10);
+    expect(p1Body.forwardSec).toBe(15);
+    expect(p1Body.updatedAt).not.toBeNull();
+
+    const patch2 = await ctx.app.request('/api/preferences', {
+      method: 'PATCH',
+      headers: aliceHeaders,
+      body: JSON.stringify({ forwardSec: 45 }),
+    });
+    expect(patch2.status).toBe(200);
+    const p2Body = (await patch2.json()) as {
+      useChapterTrack: boolean;
+      rewindSec: number;
+      forwardSec: number;
+    };
+    expect(p2Body.useChapterTrack).toBe(false);
+    expect(p2Body.rewindSec).toBe(10);
+    expect(p2Body.forwardSec).toBe(45);
+
+    // GET reflects saved state for Alice, while Bob still gets defaults
+    const aliceGet = (await (
+      await ctx.app.request('/api/preferences', { headers: aliceHeaders })
+    ).json()) as { useChapterTrack: boolean; rewindSec: number; forwardSec: number };
+    expect(aliceGet.useChapterTrack).toBe(false);
+    expect(aliceGet.rewindSec).toBe(10);
+    expect(aliceGet.forwardSec).toBe(45);
+
+    const bobGet = (await (
+      await ctx.app.request('/api/preferences', { headers: bobHeaders })
+    ).json()) as {
+      useChapterTrack: boolean;
+      showChapterSkipButtons: boolean;
+      rewindSec: number;
+      forwardSec: number;
+      sleepTimerKind: string;
+      sleepTimerMinutes: number | null;
+      shakeToResetSleepTimer: boolean;
+    };
+    expect(bobGet.useChapterTrack).toBe(true);
+    expect(bobGet.showChapterSkipButtons).toBe(false);
+    expect(bobGet.rewindSec).toBe(15);
+    expect(bobGet.forwardSec).toBe(15);
+    expect(bobGet.sleepTimerKind).toBe('off');
+    expect(bobGet.sleepTimerMinutes).toBeNull();
+    expect(bobGet.shakeToResetSleepTimer).toBe(false);
+
+    // Optional chapter skip buttons persistence + partial update preservation
+    const showSkipRes = await ctx.app.request('/api/preferences', {
+      method: 'PATCH',
+      headers: aliceHeaders,
+      body: JSON.stringify({ showChapterSkipButtons: true }),
+    });
+    expect(showSkipRes.status).toBe(200);
+    expect(await showSkipRes.json()).toMatchObject({
+      useChapterTrack: false,
+      showChapterSkipButtons: true,
+      rewindSec: 10,
+      forwardSec: 45,
+    });
+
+    const showSkipGet = (await (
+      await ctx.app.request('/api/preferences', { headers: aliceHeaders })
+    ).json()) as { showChapterSkipButtons: boolean; useChapterTrack: boolean };
+    expect(showSkipGet.showChapterSkipButtons).toBe(true);
+    expect(showSkipGet.useChapterTrack).toBe(false);
+
+    const hideSkipRes = await ctx.app.request('/api/preferences', {
+      method: 'PATCH',
+      headers: aliceHeaders,
+      body: JSON.stringify({ showChapterSkipButtons: false }),
+    });
+    expect(hideSkipRes.status).toBe(200);
+    expect(await hideSkipRes.json()).toMatchObject({
+      useChapterTrack: false,
+      showChapterSkipButtons: false,
+    });
+
+    const bobAfterSkipGet = (await (
+      await ctx.app.request('/api/preferences', { headers: bobHeaders })
+    ).json()) as { showChapterSkipButtons: boolean };
+    expect(bobAfterSkipGet.showChapterSkipButtons).toBe(false);
+
+    // Sleep timer & shake-to-reset persistence + normalization
+    const sleepMinutesRes = await ctx.app.request('/api/preferences', {
+      method: 'PATCH',
+      headers: aliceHeaders,
+      body: JSON.stringify({
+        sleepTimerKind: 'minutes',
+        sleepTimerMinutes: 30,
+        shakeToResetSleepTimer: true,
+        shakeToResetIntensity: 'light',
+      }),
+    });
+    expect(sleepMinutesRes.status).toBe(200);
+    expect(await sleepMinutesRes.json()).toMatchObject({
+      sleepTimerKind: 'minutes',
+      sleepTimerMinutes: 30,
+      shakeToResetSleepTimer: true,
+      shakeToResetIntensity: 20,
+    });
+
+    const customShakeRes = await ctx.app.request('/api/preferences', {
+      method: 'PATCH',
+      headers: aliceHeaders,
+      body: JSON.stringify({ shakeToResetIntensity: 67 }),
+    });
+    expect(customShakeRes.status).toBe(200);
+    expect(await customShakeRes.json()).toMatchObject({
+      shakeToResetIntensity: 67,
+    });
+
+    const sleepEocRes = await ctx.app.request('/api/preferences', {
+      method: 'PATCH',
+      headers: aliceHeaders,
+      body: JSON.stringify({ sleepTimerKind: 'end_of_chapter' }),
+    });
+    expect(sleepEocRes.status).toBe(200);
+    expect(await sleepEocRes.json()).toMatchObject({
+      sleepTimerKind: 'end_of_chapter',
+      sleepTimerMinutes: null,
+      shakeToResetSleepTimer: true,
+    });
+
+    const sleepOffRes = await ctx.app.request('/api/preferences', {
+      method: 'PATCH',
+      headers: aliceHeaders,
+      body: JSON.stringify({ sleepTimerKind: 'off' }),
+    });
+    expect(sleepOffRes.status).toBe(200);
+    expect(await sleepOffRes.json()).toMatchObject({
+      sleepTimerKind: 'off',
+      sleepTimerMinutes: null,
+      shakeToResetSleepTimer: true,
+    });
+
+    // Page transition fade-in duration persistence
+    const transitionSetRes = await ctx.app.request('/api/preferences', {
+      method: 'PATCH',
+      headers: aliceHeaders,
+      body: JSON.stringify({ pageTransitionMs: 250 }),
+    });
+    expect(transitionSetRes.status).toBe(200);
+    expect(await transitionSetRes.json()).toMatchObject({
+      pageTransitionMs: 250,
+    });
+
+    const transitionGetRes = (await (
+      await ctx.app.request('/api/preferences', { headers: aliceHeaders })
+    ).json()) as { pageTransitionMs: number };
+    expect(transitionGetRes.pageTransitionMs).toBe(250);
+
+    const transitionResetRes = await ctx.app.request('/api/preferences', {
+      method: 'PATCH',
+      headers: aliceHeaders,
+      body: JSON.stringify({ pageTransitionMs: 0 }),
+    });
+    expect(transitionResetRes.status).toBe(200);
+    expect(await transitionResetRes.json()).toMatchObject({
+      pageTransitionMs: 0,
+    });
+
+    // Tone configuration & shake window validation and persistence
+    const invalidShakeWindow = await ctx.app.request('/api/preferences', {
+      method: 'PATCH',
+      headers: aliceHeaders,
+      body: JSON.stringify({ shakeToResetWindowSec: 3 }),
+    });
+    expect(invalidShakeWindow.status).toBe(400);
+
+    const invalidToneLoudness = await ctx.app.request('/api/preferences', {
+      method: 'PATCH',
+      headers: aliceHeaders,
+      body: JSON.stringify({ sleepTimerResetToneLoudness: 101 }),
+    });
+    expect(invalidToneLoudness.status).toBe(400);
+
+    const invalidWarningLead = await ctx.app.request('/api/preferences', {
+      method: 'PATCH',
+      headers: aliceHeaders,
+      body: JSON.stringify({ sleepTimerWarningLeadSec: 4 }),
+    });
+    expect(invalidWarningLead.status).toBe(400);
+
+    const invalidTonePreset = await ctx.app.request('/api/preferences', {
+      method: 'PATCH',
+      headers: aliceHeaders,
+      body: JSON.stringify({ sleepTimerWarningTonePreset: 'airhorn' }),
+    });
+    expect(invalidTonePreset.status).toBe(400);
+
+    const toneSetRes = await ctx.app.request('/api/preferences', {
+      method: 'PATCH',
+      headers: aliceHeaders,
+      body: JSON.stringify({
+        shakeToResetWindowSec: 60,
+        sleepTimerResetToneEnabled: false,
+        sleepTimerResetTonePreset: 'warm_bell',
+        sleepTimerResetToneLoudness: 25,
+        sleepTimerWarningToneEnabled: true,
+        sleepTimerWarningLeadSec: 45,
+        sleepTimerWarningTonePreset: 'gentle_pulse',
+        sleepTimerWarningToneLoudness: 60,
+      }),
+    });
+    expect(toneSetRes.status).toBe(200);
+    expect(await toneSetRes.json()).toMatchObject({
+      shakeToResetWindowSec: 60,
+      sleepTimerResetToneEnabled: false,
+      sleepTimerResetTonePreset: 'warm_bell',
+      sleepTimerResetToneLoudness: 25,
+      sleepTimerWarningToneEnabled: true,
+      sleepTimerWarningLeadSec: 45,
+      sleepTimerWarningTonePreset: 'gentle_pulse',
+      sleepTimerWarningToneLoudness: 60,
+    });
+
+    // Explicit null clears per-tone loudness overrides back to default
+    const clearOverrideRes = await ctx.app.request('/api/preferences', {
+      method: 'PATCH',
+      headers: aliceHeaders,
+      body: JSON.stringify({
+        sleepTimerResetToneLoudness: null,
+        sleepTimerWarningToneLoudness: null,
+      }),
+    });
+    expect(clearOverrideRes.status).toBe(200);
+    expect(await clearOverrideRes.json()).toMatchObject({
+      sleepTimerResetToneLoudness: null,
+      sleepTimerWarningToneLoudness: null,
+    });
+  });
+
+  it('streams user-scoped bookmarks_updated and preferences_updated SSE events without leaking across users', async () => {
+    ctx = createTestContext();
+    const alice = await registerUser(ctx.app, 'alice', 'password1234', 'Alice Web');
+    const bob = await registerUser(ctx.app, 'bob', 'password1234', 'Bob Phone');
+
+    await createMp3Fixture(join(ctx.audiobooksDir, 'StreamBook.mp3'), {
+      durationSec: 2.0,
+      title: 'Stream Book',
+    });
+    await ctx.app.request('/api/admin/scan', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${alice.body.accessToken}` },
+    });
+
+    const booksJson = (await (
+      await ctx.app.request('/api/books', {
+        headers: { Authorization: `Bearer ${alice.body.accessToken}` },
+      })
+    ).json()) as { items: Array<{ id: string }> };
+    const bookId = booksJson.items[0]!.id;
+
+    const abortCtrl = new AbortController();
+    const sseRes = await ctx.app.request('/api/events', {
+      headers: { Cookie: alice.cookieHeader },
+      signal: abortCtrl.signal,
+    });
+    expect(sseRes.status).toBe(200);
+    const reader = sseRes.body!.getReader();
+
+    try {
+      const connectedChunk = await readSseChunk(reader);
+      expect(connectedChunk).toContain('event: connected');
+
+      // Bob mutates preferences and bookmarks -> must NOT leak to Alice's SSE stream
+      await ctx.app.request('/api/preferences', {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${bob.body.accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ rewindSec: 5 }),
+      });
+      await ctx.app.request(`/api/books/${bookId}/bookmarks`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${bob.body.accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ timeSec: 1, title: 'Bob secret' }),
+      });
+
+      // Alice mutates preferences and bookmarks -> MUST arrive on Alice's SSE stream
+      await ctx.app.request('/api/preferences', {
+        method: 'PATCH',
+        headers: {
+          Authorization: `Bearer ${alice.body.accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          useChapterTrack: true,
+          showChapterSkipButtons: true,
+          forwardSec: 60,
+          sleepTimerKind: 'minutes',
+          sleepTimerMinutes: 45,
+          shakeToResetSleepTimer: true,
+          shakeToResetIntensity: 'strong',
+          pageTransitionMs: 300,
+          customSearchLinks: [
+            { id: 'cat', label: 'Library Catalog', urlTemplate: 'https://catalog.example.org/?q={author}{title}' },
+            { id: 'search', label: 'Author Search', urlTemplate: 'https://search.example.org/?s={author}' },
+            { id: 'bad', label: 'Bad Link', urlTemplate: 'javascript:alert({title})' },
+            { id: 'legacy-query', label: 'Legacy', urlTemplate: 'https://example.org/?q={query}' },
+            { id: 'no-placeholder', label: 'Static', urlTemplate: 'https://example.org/search' },
+          ],
+        }),
+      });
+      await ctx.app.request(`/api/books/${bookId}/bookmarks`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${alice.body.accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ timeSec: 0.5, title: 'Alice note' }),
+      });
+
+      const collected = await collectSseEventsUntil(
+        reader,
+        (evs) =>
+          evs.some((e) => e.event === 'preferences_updated') &&
+          evs.some((e) => e.event === 'bookmarks_updated')
+      );
+
+      const prefEvents = collected.filter((e) => e.event === 'preferences_updated');
+      expect(prefEvents).toHaveLength(1);
+      expect(
+        (
+          prefEvents[0]!.data as {
+            preferences: {
+              useChapterTrack: boolean;
+              showChapterSkipButtons: boolean;
+              forwardSec: number;
+              sleepTimerKind: string;
+              sleepTimerMinutes: number | null;
+              shakeToResetSleepTimer: boolean;
+              shakeToResetIntensity: number;
+              pageTransitionMs: number;
+              customSearchLinks: Array<{ id: string; label: string; urlTemplate: string }>;
+            };
+          }
+        ).preferences
+      ).toMatchObject({
+        useChapterTrack: true,
+        showChapterSkipButtons: true,
+        forwardSec: 60,
+        sleepTimerKind: 'minutes',
+        sleepTimerMinutes: 45,
+        shakeToResetSleepTimer: true,
+        shakeToResetIntensity: 80,
+        pageTransitionMs: 300,
+        customSearchLinks: [
+          { id: 'cat', label: 'Library Catalog', urlTemplate: 'https://catalog.example.org/?q={author}{title}' },
+          { id: 'search', label: 'Author Search', urlTemplate: 'https://search.example.org/?s={author}' },
+        ],
+      });
+
+      const bmEvents = collected.filter((e) => e.event === 'bookmarks_updated');
+      expect(bmEvents).toHaveLength(1);
+      expect((bmEvents[0]!.data as { bookId: string }).bookId).toBe(bookId);
+    } finally {
+      abortCtrl.abort();
+      reader.releaseLock();
+    }
+  });
+});

@@ -1,0 +1,677 @@
+import type { BookDetail, Bookmark, Progress } from '../types/api';
+
+const DB_NAME = 'audiobook_offline_v1';
+const DB_VERSION = 2;
+const STORE_BOOKS = 'books';
+const STORE_TRACK_BLOBS = 'trackBlobs';
+const STORE_PENDING_PROGRESS = 'pendingProgress';
+const STORE_PENDING_SESSIONS = 'pendingSessions';
+const STORE_PENDING_BOOKMARKS = 'pendingBookmarks';
+const AUDIO_CACHE_NAME = 'audiobook-offline-audio-v1';
+
+export interface OfflineBookRecord {
+  bookId: string;
+  detail: BookDetail;
+  downloadedAt: string;
+  totalBytes: number;
+  trackIds: string[];
+  storageBackend: 'cache' | 'idb';
+  coverBlob?: Blob;
+}
+
+export interface PendingProgressRecord {
+  bookId: string;
+  trackId: string | null;
+  positionSec: number;
+  isFinished: boolean;
+  creditDuration?: boolean;
+  playbackRate?: number | null;
+  volumeBoostDb?: number | null;
+  eqPreset?: string | null;
+  eqBands?: number[] | null;
+  updatedAt: string;
+}
+
+export interface PendingListeningSessionRecord {
+  id: string;
+  bookId: string;
+  startedAt: string;
+  endedAt: string;
+  timeListeningSec: number;
+  startPositionSec: number;
+  endPositionSec: number;
+  playbackRate: number;
+}
+
+export interface PendingBookmarkOpRecord {
+  id: string;
+  bookId: string;
+  op: 'create' | 'update' | 'delete';
+  bookmarkId: string;
+  timeSec?: number;
+  title?: string;
+  createdAt: string;
+}
+
+interface TrackBlobRecord {
+  key: string;
+  bookId: string;
+  trackId: string;
+  blob: Blob;
+  sizeBytes: number;
+}
+
+let dbPromise: Promise<IDBDatabase> | null = null;
+
+function openDb(): Promise<IDBDatabase> {
+  if (typeof indexedDB === 'undefined') {
+    return Promise.reject(new Error('IndexedDB unavailable'));
+  }
+  if (dbPromise) return dbPromise;
+
+  dbPromise = new Promise<IDBDatabase>((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, DB_VERSION);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(STORE_BOOKS)) {
+        db.createObjectStore(STORE_BOOKS, { keyPath: 'bookId' });
+      }
+      if (!db.objectStoreNames.contains(STORE_TRACK_BLOBS)) {
+        const store = db.createObjectStore(STORE_TRACK_BLOBS, { keyPath: 'key' });
+        store.createIndex('byBookId', 'bookId', { unique: false });
+      }
+      if (!db.objectStoreNames.contains(STORE_PENDING_PROGRESS)) {
+        db.createObjectStore(STORE_PENDING_PROGRESS, { keyPath: 'bookId' });
+      }
+      if (!db.objectStoreNames.contains(STORE_PENDING_SESSIONS)) {
+        db.createObjectStore(STORE_PENDING_SESSIONS, { keyPath: 'id' });
+      }
+      if (!db.objectStoreNames.contains(STORE_PENDING_BOOKMARKS)) {
+        db.createObjectStore(STORE_PENDING_BOOKMARKS, { keyPath: 'id' });
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => {
+      dbPromise = null;
+      reject(req.error ?? new Error('Failed to open offline database'));
+    };
+  });
+
+  return dbPromise;
+}
+
+function idbRequest<T>(req: IDBRequest<T>): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error ?? new Error('IndexedDB request failed'));
+  });
+}
+
+function idbTxDone(tx: IDBTransaction): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error ?? new Error('IndexedDB transaction failed'));
+    tx.onabort = () => reject(tx.error ?? new Error('IndexedDB transaction aborted'));
+  });
+}
+
+function offlineAudioCacheUrl(bookId: string, trackId: string): string {
+  return `/__offline_audio__/${encodeURIComponent(bookId)}/${encodeURIComponent(trackId)}`;
+}
+
+function hasCacheApi(): boolean {
+  return typeof window !== 'undefined' && typeof window.caches !== 'undefined';
+}
+
+export function canStreamToAudioCache(): boolean {
+  return (
+    hasCacheApi() &&
+    typeof ReadableStream !== 'undefined' &&
+    typeof Response !== 'undefined'
+  );
+}
+
+export async function hasTrackAudio(
+  bookId: string,
+  trackId: string,
+  expectedSizeBytes?: number
+): Promise<boolean> {
+  if (hasCacheApi()) {
+    try {
+      const cache = await window.caches.open(AUDIO_CACHE_NAME);
+      const match = await cache.match(offlineAudioCacheUrl(bookId, trackId));
+      if (match) {
+        if (expectedSizeBytes && expectedSizeBytes > 0) {
+          const len = Number(match.headers.get('Content-Length') ?? 0);
+          if (len > 0 && len !== expectedSizeBytes) {
+            return false;
+          }
+        }
+        return true;
+      }
+    } catch {
+      // Fall through to IndexedDB check
+    }
+  }
+  try {
+    const db = await openDb();
+    const tx = db.transaction(STORE_TRACK_BLOBS, 'readonly');
+    const rec = (await idbRequest(
+      tx.objectStore(STORE_TRACK_BLOBS).get(`${bookId}:${trackId}`)
+    )) as TrackBlobRecord | undefined;
+    if (!rec?.blob) return false;
+    if (expectedSizeBytes && expectedSizeBytes > 0 && rec.blob.size !== expectedSizeBytes) {
+      return false;
+    }
+    return rec.blob.size > 0;
+  } catch {
+    return false;
+  }
+}
+
+export async function saveTrackAudioStream(
+  bookId: string,
+  trackId: string,
+  stream: ReadableStream<Uint8Array>,
+  mimeType: string,
+  contentLength?: number
+): Promise<boolean> {
+  if (!canStreamToAudioCache()) {
+    return false;
+  }
+  const cache = await window.caches.open(AUDIO_CACHE_NAME);
+  const headers: Record<string, string> = {
+    'Content-Type': mimeType || 'audio/mpeg',
+  };
+  if (contentLength && Number.isFinite(contentLength) && contentLength > 0) {
+    headers['Content-Length'] = String(Math.floor(contentLength));
+  }
+  const res = new Response(stream, {
+    status: 200,
+    headers,
+  });
+  await cache.put(offlineAudioCacheUrl(bookId, trackId), res);
+  return true;
+}
+
+export async function saveTrackAudio(
+  bookId: string,
+  trackId: string,
+  blob: Blob,
+  mimeType: string
+): Promise<'cache' | 'idb'> {
+  if (hasCacheApi()) {
+    try {
+      const cache = await window.caches.open(AUDIO_CACHE_NAME);
+      const res = new Response(blob, {
+        status: 200,
+        headers: {
+          'Content-Type': mimeType || blob.type || 'audio/mpeg',
+          'Content-Length': String(blob.size),
+        },
+      });
+      await cache.put(offlineAudioCacheUrl(bookId, trackId), res);
+      return 'cache';
+    } catch {
+      // Fall through to IndexedDB blob storage
+    }
+  }
+
+  const db = await openDb();
+  const tx = db.transaction(STORE_TRACK_BLOBS, 'readwrite');
+  const store = tx.objectStore(STORE_TRACK_BLOBS);
+  const record: TrackBlobRecord = {
+    key: `${bookId}:${trackId}`,
+    bookId,
+    trackId,
+    blob,
+    sizeBytes: blob.size,
+  };
+  store.put(record);
+  await idbTxDone(tx);
+  return 'idb';
+}
+
+export async function getTrackAudioBlob(bookId: string, trackId: string): Promise<Blob | null> {
+  if (hasCacheApi()) {
+    try {
+      const cache = await window.caches.open(AUDIO_CACHE_NAME);
+      const match = await cache.match(offlineAudioCacheUrl(bookId, trackId));
+      if (match) {
+        return await match.blob();
+      }
+    } catch {
+      // Fall back to IndexedDB
+    }
+  }
+
+  try {
+    const db = await openDb();
+    const tx = db.transaction(STORE_TRACK_BLOBS, 'readonly');
+    const record = (await idbRequest(
+      tx.objectStore(STORE_TRACK_BLOBS).get(`${bookId}:${trackId}`)
+    )) as TrackBlobRecord | undefined;
+    return record?.blob ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export async function deleteBookAudio(bookId: string, trackIds: string[]): Promise<void> {
+  if (hasCacheApi()) {
+    try {
+      const cache = await window.caches.open(AUDIO_CACHE_NAME);
+      await Promise.all(trackIds.map((tid) => cache.delete(offlineAudioCacheUrl(bookId, tid))));
+    } catch {
+      // ignore
+    }
+  }
+
+  try {
+    const db = await openDb();
+    const tx = db.transaction(STORE_TRACK_BLOBS, 'readwrite');
+    const store = tx.objectStore(STORE_TRACK_BLOBS);
+    const index = store.index('byBookId');
+    const keys = await idbRequest(index.getAllKeys(bookId));
+    for (const k of keys) {
+      store.delete(k);
+    }
+    await idbTxDone(tx);
+  } catch {
+    // ignore
+  }
+}
+
+export async function listOfflineBooks(): Promise<OfflineBookRecord[]> {
+  try {
+    const db = await openDb();
+    const tx = db.transaction(STORE_BOOKS, 'readonly');
+    const items = (await idbRequest(tx.objectStore(STORE_BOOKS).getAll())) as OfflineBookRecord[];
+    return items.sort((a, b) => b.downloadedAt.localeCompare(a.downloadedAt));
+  } catch {
+    return [];
+  }
+}
+
+export async function getOfflineBook(bookId: string): Promise<OfflineBookRecord | null> {
+  try {
+    const db = await openDb();
+    const tx = db.transaction(STORE_BOOKS, 'readonly');
+    const item = (await idbRequest(tx.objectStore(STORE_BOOKS).get(bookId))) as
+      | OfflineBookRecord
+      | undefined;
+    return item ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export async function putOfflineBook(record: OfflineBookRecord): Promise<void> {
+  const db = await openDb();
+  const tx = db.transaction(STORE_BOOKS, 'readwrite');
+  tx.objectStore(STORE_BOOKS).put(record);
+  await idbTxDone(tx);
+}
+
+export async function updateOfflineBookProgress(bookId: string, progress: Progress): Promise<void> {
+  try {
+    const db = await openDb();
+    const tx = db.transaction(STORE_BOOKS, 'readwrite');
+    const store = tx.objectStore(STORE_BOOKS);
+    const existing = (await idbRequest(store.get(bookId))) as OfflineBookRecord | undefined;
+    if (existing) {
+      store.put({
+        ...existing,
+        detail: {
+          ...existing.detail,
+          progress,
+        },
+      });
+    }
+    await idbTxDone(tx);
+  } catch {
+    // ignore
+  }
+}
+
+export async function updateOfflineBookDetail(
+  bookId: string,
+  detail: BookDetail,
+  coverBlob?: Blob
+): Promise<void> {
+  try {
+    const db = await openDb();
+    const tx = db.transaction(STORE_BOOKS, 'readwrite');
+    const store = tx.objectStore(STORE_BOOKS);
+    const existing = (await idbRequest(store.get(bookId))) as OfflineBookRecord | undefined;
+    if (existing) {
+      store.put({
+        ...existing,
+        detail: {
+          ...detail,
+          progress: detail.progress ?? existing.detail.progress,
+        },
+        ...(coverBlob !== undefined ? { coverBlob } : {}),
+      });
+    }
+    await idbTxDone(tx);
+  } catch {
+    // ignore
+  }
+}
+
+export async function deleteOfflineBook(bookId: string): Promise<void> {
+  const existing = await getOfflineBook(bookId);
+  const trackIds = existing?.trackIds ?? existing?.detail.tracks.map((t) => t.id) ?? [];
+  await deleteBookAudio(bookId, trackIds);
+
+  try {
+    const db = await openDb();
+    const tx = db.transaction(STORE_BOOKS, 'readwrite');
+    tx.objectStore(STORE_BOOKS).delete(bookId);
+    await idbTxDone(tx);
+  } catch {
+    // ignore
+  }
+}
+
+const OFFLINE_BG_SYNC_TAG = 'audiobook-offline-sync';
+
+export async function registerOfflineBackgroundSync(): Promise<void> {
+  if (
+    typeof navigator === 'undefined' ||
+    !('serviceWorker' in navigator) ||
+    typeof window === 'undefined' ||
+    !('SyncManager' in window)
+  ) {
+    return;
+  }
+  try {
+    const reg = (await navigator.serviceWorker.ready) as ServiceWorkerRegistration & {
+      sync?: { register: (tag: string) => Promise<void> };
+    };
+    await reg.sync?.register(OFFLINE_BG_SYNC_TAG);
+  } catch {
+    // Ignore on browsers/contexts where Background Sync is unavailable or denied
+  }
+}
+
+export async function savePendingProgress(entry: PendingProgressRecord): Promise<void> {
+  try {
+    const db = await openDb();
+    const tx = db.transaction(STORE_PENDING_PROGRESS, 'readwrite');
+    const store = tx.objectStore(STORE_PENDING_PROGRESS);
+    const existing = (await idbRequest(store.get(entry.bookId))) as
+      | PendingProgressRecord
+      | undefined;
+    if (!existing || entry.updatedAt >= existing.updatedAt) {
+      store.put(entry);
+    }
+    await idbTxDone(tx);
+    void registerOfflineBackgroundSync();
+  } catch {
+    // ignore
+  }
+}
+
+export async function getPendingProgress(bookId: string): Promise<PendingProgressRecord | null> {
+  try {
+    const db = await openDb();
+    const tx = db.transaction(STORE_PENDING_PROGRESS, 'readonly');
+    const item = (await idbRequest(tx.objectStore(STORE_PENDING_PROGRESS).get(bookId))) as
+      | PendingProgressRecord
+      | undefined;
+    return item ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export async function listPendingProgress(): Promise<PendingProgressRecord[]> {
+  try {
+    const db = await openDb();
+    const tx = db.transaction(STORE_PENDING_PROGRESS, 'readonly');
+    return (await idbRequest(
+      tx.objectStore(STORE_PENDING_PROGRESS).getAll()
+    )) as PendingProgressRecord[];
+  } catch {
+    return [];
+  }
+}
+
+export async function deletePendingProgressIfUnchanged(
+  bookId: string,
+  expectedUpdatedAt: string
+): Promise<boolean> {
+  try {
+    const db = await openDb();
+    const tx = db.transaction(STORE_PENDING_PROGRESS, 'readwrite');
+    const store = tx.objectStore(STORE_PENDING_PROGRESS);
+    const current = (await idbRequest(store.get(bookId))) as PendingProgressRecord | undefined;
+    let deleted = false;
+    if (current && current.updatedAt <= expectedUpdatedAt) {
+      store.delete(bookId);
+      deleted = true;
+    } else if (!current) {
+      deleted = true;
+    }
+    await idbTxDone(tx);
+    return deleted;
+  } catch {
+    return false;
+  }
+}
+
+export async function savePendingSession(entry: PendingListeningSessionRecord): Promise<void> {
+  try {
+    const db = await openDb();
+    const tx = db.transaction(STORE_PENDING_SESSIONS, 'readwrite');
+    tx.objectStore(STORE_PENDING_SESSIONS).put(entry);
+    await idbTxDone(tx);
+    void registerOfflineBackgroundSync();
+  } catch {
+    // ignore
+  }
+}
+
+export async function listPendingSessions(): Promise<PendingListeningSessionRecord[]> {
+  try {
+    const db = await openDb();
+    const tx = db.transaction(STORE_PENDING_SESSIONS, 'readonly');
+    return (await idbRequest(
+      tx.objectStore(STORE_PENDING_SESSIONS).getAll()
+    )) as PendingListeningSessionRecord[];
+  } catch {
+    return [];
+  }
+}
+
+export async function deletePendingSession(id: string): Promise<void> {
+  try {
+    const db = await openDb();
+    const tx = db.transaction(STORE_PENDING_SESSIONS, 'readwrite');
+    tx.objectStore(STORE_PENDING_SESSIONS).delete(id);
+    await idbTxDone(tx);
+  } catch {
+    // ignore
+  }
+}
+
+export async function updateOfflineBookBookmarks(
+  bookId: string,
+  bookmarks: Bookmark[]
+): Promise<void> {
+  try {
+    const db = await openDb();
+    const tx = db.transaction(STORE_BOOKS, 'readwrite');
+    const store = tx.objectStore(STORE_BOOKS);
+    const existing = (await idbRequest(store.get(bookId))) as OfflineBookRecord | undefined;
+    if (existing) {
+      store.put({
+        ...existing,
+        detail: {
+          ...existing.detail,
+          bookmarks,
+        },
+      });
+    }
+    await idbTxDone(tx);
+  } catch {
+    // ignore
+  }
+}
+
+export async function savePendingBookmarkOp(entry: PendingBookmarkOpRecord): Promise<void> {
+  try {
+    const db = await openDb();
+    const tx = db.transaction(STORE_PENDING_BOOKMARKS, 'readwrite');
+    tx.objectStore(STORE_PENDING_BOOKMARKS).put(entry);
+    await idbTxDone(tx);
+    void registerOfflineBackgroundSync();
+  } catch {
+    // ignore
+  }
+}
+
+export async function listPendingBookmarkOps(): Promise<PendingBookmarkOpRecord[]> {
+  try {
+    const db = await openDb();
+    const tx = db.transaction(STORE_PENDING_BOOKMARKS, 'readonly');
+    const items = (await idbRequest(
+      tx.objectStore(STORE_PENDING_BOOKMARKS).getAll()
+    )) as PendingBookmarkOpRecord[];
+    return items.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+  } catch {
+    return [];
+  }
+}
+
+export async function deletePendingBookmarkOp(id: string): Promise<void> {
+  try {
+    const db = await openDb();
+    const tx = db.transaction(STORE_PENDING_BOOKMARKS, 'readwrite');
+    tx.objectStore(STORE_PENDING_BOOKMARKS).delete(id);
+    await idbTxDone(tx);
+  } catch {
+    // ignore
+  }
+}
+
+export async function countPendingSyncItems(): Promise<number> {
+  const [progressItems, sessionItems, bookmarkItems] = await Promise.all([
+    listPendingProgress(),
+    listPendingSessions(),
+    listPendingBookmarkOps(),
+  ]);
+  return progressItems.length + sessionItems.length + bookmarkItems.length;
+}
+
+export type StorageUnavailableReason = 'insecure_context' | 'unsupported';
+
+export interface StorageEstimate {
+  quotaBytes: number | null;
+  usageBytes: number | null;
+  availableBytes: number | null;
+  unavailableReason: StorageUnavailableReason | null;
+}
+
+export interface StorageEstimateEnv {
+  isSecureContext?: boolean;
+  estimate?: (() => Promise<{ quota?: number; usage?: number }>) | null;
+}
+
+/**
+ * Queries the browser's per-origin storage quota estimate and surfaces why it
+ * may be unavailable (e.g. non-HTTPS/non-localhost insecure contexts).
+ */
+export async function getStorageEstimate(
+  env?: StorageEstimateEnv
+): Promise<StorageEstimate> {
+  const isSecureContext =
+    env?.isSecureContext ??
+    (typeof window !== 'undefined' ? window.isSecureContext : undefined);
+
+  if (isSecureContext === false) {
+    return {
+      quotaBytes: null,
+      usageBytes: null,
+      availableBytes: null,
+      unavailableReason: 'insecure_context',
+    };
+  }
+
+  const estimateFn =
+    env && 'estimate' in env
+      ? env.estimate
+      : typeof navigator !== 'undefined' && navigator.storage?.estimate
+        ? () => navigator.storage.estimate()
+        : null;
+
+  if (!estimateFn) {
+    return {
+      quotaBytes: null,
+      usageBytes: null,
+      availableBytes: null,
+      unavailableReason: 'unsupported',
+    };
+  }
+
+  try {
+    const est = await estimateFn();
+    const quota = typeof est.quota === 'number' ? est.quota : null;
+    const usage = typeof est.usage === 'number' ? est.usage : null;
+    const available =
+      quota !== null && usage !== null ? Math.max(0, quota - usage) : null;
+    return {
+      quotaBytes: quota,
+      usageBytes: usage,
+      availableBytes: available,
+      unavailableReason: available !== null ? null : 'unsupported',
+    };
+  } catch {
+    return {
+      quotaBytes: null,
+      usageBytes: null,
+      availableBytes: null,
+      unavailableReason: 'unsupported',
+    };
+  }
+}
+
+/**
+ * Reconciles server progress with any queued offline progress using LWW timestamps.
+ * Returns whichever progress is newer.
+ */
+export function reconcileBookProgress(
+  serverProgress: Progress | null | undefined,
+  pending: PendingProgressRecord | null | undefined
+): Progress | null {
+  if (!pending) return serverProgress ?? null;
+  if (!serverProgress) {
+    return {
+      bookId: pending.bookId,
+      trackId: pending.trackId,
+      positionSec: pending.positionSec,
+      isFinished: pending.isFinished,
+      finishedAt: pending.isFinished ? pending.updatedAt : null,
+      clientUpdatedAt: pending.updatedAt,
+      serverUpdatedAt: pending.updatedAt,
+    };
+  }
+
+  const pendingMs = Date.parse(pending.updatedAt);
+  const serverMs = Date.parse(serverProgress.clientUpdatedAt || serverProgress.serverUpdatedAt);
+  if (Number.isFinite(pendingMs) && (!Number.isFinite(serverMs) || pendingMs >= serverMs)) {
+    return {
+      bookId: pending.bookId,
+      trackId: pending.trackId,
+      positionSec: pending.positionSec,
+      isFinished: pending.isFinished,
+      finishedAt: pending.isFinished ? (serverProgress.finishedAt ?? pending.updatedAt) : null,
+      clientUpdatedAt: pending.updatedAt,
+      serverUpdatedAt: serverProgress.serverUpdatedAt,
+    };
+  }
+
+  return serverProgress;
+}

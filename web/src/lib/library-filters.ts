@@ -1,0 +1,254 @@
+import {
+  isValidLibraryFileMetadataFilter,
+  type LibraryFileMetadataFilter,
+} from './file-metadata-status';
+import {
+  isValidLibraryMatchFilter,
+  type LibraryMatchFilter,
+} from './match-sources';
+import {
+  isValidLibraryOrganizationFilter,
+  type LibraryOrganizationFilter,
+} from './organization-status';
+
+export type LibraryStatusFilter = 'all' | 'in_progress' | 'finished' | 'unread';
+
+export type LibraryTypeFilter = 'all' | 'series' | 'standalone';
+
+export const LIBRARY_TYPE_LABELS: Record<Exclude<LibraryTypeFilter, 'all'>, string> = {
+  series: 'Series',
+  standalone: 'Standalones',
+};
+
+export function isValidLibraryTypeFilter(
+  val: string | null | undefined
+): val is Exclude<LibraryTypeFilter, 'all'> {
+  return val === 'series' || val === 'standalone';
+}
+
+export type LibraryIssueFilter =
+  | ''
+  | 'missing_released'
+  | 'upcoming_releases'
+  | 'split_folders'
+  | 'sequence_gaps'
+  | 'missing_sequence'
+  | 'missing_cover'
+  | 'no_asin'
+  | 'no_series'
+  | 'no_narrator'
+  | 'no_genres'
+  | 'no_chapters';
+
+export const LIBRARY_ISSUE_LABELS: Record<Exclude<LibraryIssueFilter, ''>, string> = {
+  missing_released: 'Missing Released Books',
+  upcoming_releases: 'Upcoming Releases',
+  split_folders: 'Split Folders',
+  sequence_gaps: 'Sequence Gaps',
+  missing_sequence: 'Missing Sequence #',
+  missing_cover: 'Missing Cover',
+  no_asin: 'No ASIN',
+  no_series: 'No Series',
+  no_narrator: 'No Narrator',
+  no_genres: 'No Genres',
+  no_chapters: 'No Chapters',
+};
+
+export function isValidLibraryIssueFilter(
+  val: string | null | undefined
+): val is Exclude<LibraryIssueFilter, ''> {
+  return (
+    val === 'missing_released' ||
+    val === 'upcoming_releases' ||
+    val === 'split_folders' ||
+    val === 'sequence_gaps' ||
+    val === 'missing_sequence' ||
+    val === 'missing_cover' ||
+    val === 'no_asin' ||
+    val === 'no_series' ||
+    val === 'no_narrator' ||
+    val === 'no_genres' ||
+    val === 'no_chapters'
+  );
+}
+
+export function isValidLibraryStatusFilter(
+  val: string | null | undefined
+): val is Exclude<LibraryStatusFilter, 'all'> {
+  return val === 'in_progress' || val === 'finished' || val === 'unread';
+}
+
+export const LIBRARY_FILTER_QUERY_KEYS = [
+  'type',
+  'author',
+  'genre',
+  'tag',
+  'narrator',
+  'matched',
+  'organized',
+  'file_meta',
+  'issue',
+  'filter',
+] as const;
+
+export type LibraryFilterQueryKey = (typeof LIBRARY_FILTER_QUERY_KEYS)[number];
+
+const LIBRARY_FILTER_KEY_SET = new Set<string>(LIBRARY_FILTER_QUERY_KEYS);
+const LIBRARY_FILTERS_STORAGE_PREFIX = 'audiobook_library_filters:';
+
+export interface PersistedLibraryFilters {
+  type?: Exclude<LibraryTypeFilter, 'all'>;
+  author?: string;
+  genre?: string;
+  tag?: string;
+  narrator?: string;
+  matched?: Exclude<LibraryMatchFilter, ''>;
+  organized?: Exclude<LibraryOrganizationFilter, ''>;
+  file_meta?: Exclude<LibraryFileMetadataFilter, ''>;
+  issue?: Exclude<LibraryIssueFilter, ''>;
+  filter?: Exclude<LibraryStatusFilter, 'all'>;
+}
+
+export function isLibraryFilterQueryKey(key: string): key is LibraryFilterQueryKey {
+  return LIBRARY_FILTER_KEY_SET.has(key);
+}
+
+export function getLibraryFiltersStorageKey(libraryId: string | null | undefined): string {
+  return `${LIBRARY_FILTERS_STORAGE_PREFIX}${libraryId || 'default'}`;
+}
+
+export function hasExplicitLibraryFilterParams(searchParams: URLSearchParams): boolean {
+  return LIBRARY_FILTER_QUERY_KEYS.some((key) => searchParams.has(key));
+}
+
+export function hasAnyPersistedLibraryFilters(filters: PersistedLibraryFilters): boolean {
+  return Object.keys(filters).length > 0;
+}
+
+export function sanitizePersistedLibraryFilters(
+  raw: unknown,
+  isAdmin: boolean
+): PersistedLibraryFilters {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return {};
+  }
+  const obj = raw as Record<string, unknown>;
+  const out: PersistedLibraryFilters = {};
+
+  if (typeof obj.type === 'string' && isValidLibraryTypeFilter(obj.type)) {
+    out.type = obj.type;
+  }
+  if (typeof obj.author === 'string' && obj.author.trim()) {
+    out.author = obj.author.trim();
+  }
+  if (typeof obj.genre === 'string' && obj.genre.trim()) {
+    out.genre = obj.genre.trim();
+  }
+  if (typeof obj.tag === 'string' && obj.tag.trim()) {
+    out.tag = obj.tag.trim();
+  }
+  if (typeof obj.narrator === 'string' && obj.narrator.trim()) {
+    out.narrator = obj.narrator.trim();
+  }
+  if (isAdmin && typeof obj.matched === 'string' && isValidLibraryMatchFilter(obj.matched)) {
+    out.matched = obj.matched;
+  }
+  if (
+    isAdmin &&
+    typeof obj.organized === 'string' &&
+    isValidLibraryOrganizationFilter(obj.organized)
+  ) {
+    out.organized = obj.organized;
+  }
+  if (
+    isAdmin &&
+    typeof obj.file_meta === 'string' &&
+    isValidLibraryFileMetadataFilter(obj.file_meta)
+  ) {
+    out.file_meta = obj.file_meta;
+  }
+  if (isAdmin && typeof obj.issue === 'string' && isValidLibraryIssueFilter(obj.issue)) {
+    out.issue = obj.issue;
+  }
+  if (typeof obj.filter === 'string' && isValidLibraryStatusFilter(obj.filter)) {
+    out.filter = obj.filter;
+  }
+
+  return out;
+}
+
+export function extractLibraryFiltersFromSearchParams(
+  searchParams: URLSearchParams,
+  isAdmin: boolean
+): PersistedLibraryFilters {
+  return sanitizePersistedLibraryFilters(
+    {
+      type: searchParams.get('type') ?? undefined,
+      author: searchParams.get('author') ?? undefined,
+      genre: searchParams.get('genre') ?? undefined,
+      tag: searchParams.get('tag') ?? undefined,
+      narrator: searchParams.get('narrator') ?? undefined,
+      matched: searchParams.get('matched') ?? undefined,
+      organized: searchParams.get('organized') ?? undefined,
+      file_meta: searchParams.get('file_meta') ?? undefined,
+      issue: searchParams.get('issue') ?? undefined,
+      filter: searchParams.get('filter') ?? undefined,
+    },
+    isAdmin
+  );
+}
+
+export function applyLibraryFiltersToSearchParams(
+  searchParams: URLSearchParams,
+  filters: PersistedLibraryFilters,
+  isAdmin: boolean
+): URLSearchParams {
+  const next = new URLSearchParams(searchParams);
+  const clean = sanitizePersistedLibraryFilters(filters, isAdmin);
+  for (const key of LIBRARY_FILTER_QUERY_KEYS) {
+    const val = clean[key];
+    if (val) {
+      next.set(key, val);
+    } else {
+      next.delete(key);
+    }
+  }
+  return next;
+}
+
+export function loadPersistedLibraryFilters(
+  libraryId: string | null | undefined,
+  isAdmin: boolean,
+  storage: Pick<Storage, 'getItem'> | null = typeof localStorage !== 'undefined'
+    ? localStorage
+    : null
+): PersistedLibraryFilters {
+  if (!storage) return {};
+  try {
+    const raw = storage.getItem(getLibraryFiltersStorageKey(libraryId));
+    if (!raw) return {};
+    return sanitizePersistedLibraryFilters(JSON.parse(raw), isAdmin);
+  } catch {
+    return {};
+  }
+}
+
+export function savePersistedLibraryFilters(
+  libraryId: string | null | undefined,
+  filters: PersistedLibraryFilters,
+  storage: Pick<Storage, 'setItem' | 'removeItem'> | null = typeof localStorage !== 'undefined'
+    ? localStorage
+    : null
+): void {
+  if (!storage) return;
+  const key = getLibraryFiltersStorageKey(libraryId);
+  try {
+    if (hasAnyPersistedLibraryFilters(filters)) {
+      storage.setItem(key, JSON.stringify(filters));
+    } else {
+      storage.removeItem(key);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}

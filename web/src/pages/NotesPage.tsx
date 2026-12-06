@@ -1,0 +1,346 @@
+import { ArrowLeft, Check, CloudOff, Loader2, RefreshCw, StickyNote } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { api } from '../lib/api';
+
+export interface NotesPageProps {
+  userId: string | null;
+}
+
+interface CachedNote {
+  content: string;
+  updatedAt: string | null;
+  pendingSync: boolean;
+}
+
+type SyncState = 'loading' | 'saved' | 'saving' | 'offline' | 'error';
+
+const AUTO_SAVE_DEBOUNCE_MS = 600;
+const MAX_NOTE_LENGTH = 200_000;
+
+function getCacheKey(userId: string | null): string {
+  return `audiobook_user_note_v1:${userId ?? 'anon'}`;
+}
+
+function readCachedNote(userId: string | null): CachedNote | null {
+  try {
+    const raw = localStorage.getItem(getCacheKey(userId));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<CachedNote>;
+    if (typeof parsed.content !== 'string') return null;
+    return {
+      content: parsed.content,
+      updatedAt: typeof parsed.updatedAt === 'string' ? parsed.updatedAt : null,
+      pendingSync: Boolean(parsed.pendingSync),
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedNote(userId: string | null, note: CachedNote): void {
+  try {
+    localStorage.setItem(getCacheKey(userId), JSON.stringify(note));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function formatUpdatedAt(iso: string | null): string | null {
+  if (!iso) return null;
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.toLocaleString(undefined, {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  });
+}
+
+export function NotesPage({ userId }: NotesPageProps) {
+  const initialCache = useMemo(() => readCachedNote(userId), [userId]);
+
+  const [content, setContent] = useState<string>(() => initialCache?.content ?? '');
+  const [updatedAt, setUpdatedAt] = useState<string | null>(() => initialCache?.updatedAt ?? null);
+  const [syncState, setSyncState] = useState<SyncState>(() =>
+    initialCache?.pendingSync ? 'offline' : 'loading'
+  );
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+
+  const latestContentRef = useRef(content);
+  latestContentRef.current = content;
+
+  const pendingSyncRef = useRef(Boolean(initialCache?.pendingSync));
+  const debounceTimerRef = useRef<number | null>(null);
+  const saveSeqRef = useRef(0);
+  const mountedRef = useRef(true);
+
+  const syncToServer = useCallback(
+    async (textToSave: string) => {
+      if (!navigator.onLine) {
+        pendingSyncRef.current = true;
+        writeCachedNote(userId, {
+          content: textToSave,
+          updatedAt,
+          pendingSync: true,
+        });
+        if (mountedRef.current) {
+          setSyncState('offline');
+          setErrorMessage(null);
+        }
+        return;
+      }
+
+      const seq = ++saveSeqRef.current;
+      if (mountedRef.current) {
+        setSyncState('saving');
+        setErrorMessage(null);
+      }
+
+      try {
+        const res = await api.saveUserNote(textToSave);
+        if (seq !== saveSeqRef.current) return;
+        pendingSyncRef.current = false;
+        writeCachedNote(userId, {
+          content: res.content,
+          updatedAt: res.updatedAt,
+          pendingSync: false,
+        });
+        if (mountedRef.current) {
+          setUpdatedAt(res.updatedAt);
+          setSyncState('saved');
+          setErrorMessage(null);
+        }
+      } catch (err) {
+        if (seq !== saveSeqRef.current) return;
+        pendingSyncRef.current = true;
+        writeCachedNote(userId, {
+          content: textToSave,
+          updatedAt,
+          pendingSync: true,
+        });
+        if (mountedRef.current) {
+          if (!navigator.onLine) {
+            setSyncState('offline');
+            setErrorMessage(null);
+          } else {
+            setSyncState('error');
+            setErrorMessage(err instanceof Error ? err.message : 'Failed to sync note');
+          }
+        }
+      }
+    },
+    [updatedAt, userId]
+  );
+
+  // Re-hydrate when userId changes and fetch latest from server
+  useEffect(() => {
+    mountedRef.current = true;
+    const cached = readCachedNote(userId);
+    if (cached) {
+      setContent(cached.content);
+      latestContentRef.current = cached.content;
+      setUpdatedAt(cached.updatedAt);
+      pendingSyncRef.current = cached.pendingSync;
+    } else {
+      setContent('');
+      latestContentRef.current = '';
+      setUpdatedAt(null);
+      pendingSyncRef.current = false;
+    }
+
+    let cancelled = false;
+
+    const load = async () => {
+      if (!navigator.onLine) {
+        setSyncState('offline');
+        return;
+      }
+
+      if (pendingSyncRef.current) {
+        await syncToServer(latestContentRef.current);
+        return;
+      }
+
+      setSyncState('loading');
+      try {
+        const res = await api.getUserNote();
+        if (cancelled || pendingSyncRef.current) return;
+        setContent(res.content);
+        latestContentRef.current = res.content;
+        setUpdatedAt(res.updatedAt);
+        writeCachedNote(userId, {
+          content: res.content,
+          updatedAt: res.updatedAt,
+          pendingSync: false,
+        });
+        setSyncState('saved');
+        setErrorMessage(null);
+      } catch {
+        if (cancelled) return;
+        setSyncState(navigator.onLine ? 'error' : 'offline');
+      }
+    };
+
+    void load();
+
+    return () => {
+      cancelled = true;
+      mountedRef.current = false;
+      if (debounceTimerRef.current !== null) {
+        window.clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = null;
+      }
+      if (pendingSyncRef.current && navigator.onLine) {
+        void api.saveUserNote(latestContentRef.current).catch(() => {});
+      }
+    };
+  }, [userId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Auto-sync when coming back online
+  useEffect(() => {
+    const handleOnline = () => {
+      if (pendingSyncRef.current) {
+        void syncToServer(latestContentRef.current);
+      }
+    };
+    const handleOffline = () => {
+      setSyncState('offline');
+    };
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, [syncToServer]);
+
+  const handleChange = (nextValue: string) => {
+    const clamped = nextValue.length > MAX_NOTE_LENGTH ? nextValue.slice(0, MAX_NOTE_LENGTH) : nextValue;
+    setContent(clamped);
+    latestContentRef.current = clamped;
+    pendingSyncRef.current = true;
+    writeCachedNote(userId, {
+      content: clamped,
+      updatedAt,
+      pendingSync: true,
+    });
+
+    if (debounceTimerRef.current !== null) {
+      window.clearTimeout(debounceTimerRef.current);
+    }
+
+    if (!navigator.onLine) {
+      setSyncState('offline');
+      return;
+    }
+
+    setSyncState('saving');
+    debounceTimerRef.current = window.setTimeout(() => {
+      debounceTimerRef.current = null;
+      void syncToServer(latestContentRef.current);
+    }, AUTO_SAVE_DEBOUNCE_MS);
+  };
+
+  const wordCount = useMemo(() => {
+    const trimmed = content.trim();
+    if (!trimmed) return 0;
+    return trimmed.split(/\s+/).length;
+  }, [content]);
+
+  const formattedUpdatedAt = formatUpdatedAt(updatedAt);
+
+  return (
+    <div className="mx-auto flex w-full max-w-4xl flex-col gap-4">
+      {/* Header */}
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <Link
+            to="/"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-stone-800 bg-stone-900 text-stone-300 transition hover:border-amber-500/40 hover:text-amber-300"
+            aria-label="Back to Home"
+            title="Back to Home"
+          >
+            <ArrowLeft className="h-4 w-4" />
+          </Link>
+          <div className="flex items-center gap-2.5">
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-amber-500/30 bg-amber-500/10 text-amber-300">
+              <StickyNote className="h-4 w-4" />
+            </div>
+            <div>
+              <h1 className="text-lg font-semibold tracking-tight text-stone-100 sm:text-xl">
+                Notes
+              </h1>
+              <p className="text-xs text-stone-400">
+                Personal scratchpad synced to your account
+              </p>
+            </div>
+          </div>
+        </div>
+
+        {/* Sync status */}
+        <div className="flex items-center gap-2">
+          {syncState === 'loading' && (
+            <span className="inline-flex items-center gap-1.5 rounded-lg border border-stone-800 bg-stone-900/80 px-2.5 py-1 text-xs text-stone-400">
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              Loading…
+            </span>
+          )}
+          {syncState === 'saving' && (
+            <span className="inline-flex items-center gap-1.5 rounded-lg border border-stone-800 bg-stone-900/80 px-2.5 py-1 text-xs text-amber-300">
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              Saving…
+            </span>
+          )}
+          {syncState === 'saved' && (
+            <span className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-xs text-emerald-300">
+              <Check className="h-3.5 w-3.5" />
+              Saved
+            </span>
+          )}
+          {syncState === 'offline' && (
+            <span className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1 text-xs text-amber-300">
+              <CloudOff className="h-3.5 w-3.5" />
+              Saved locally · Offline
+            </span>
+          )}
+          {syncState === 'error' && (
+            <button
+              type="button"
+              onClick={() => void syncToServer(latestContentRef.current)}
+              title={errorMessage ?? 'Retry saving note'}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/40 bg-red-500/15 px-2.5 py-1 text-xs font-medium text-red-200 transition hover:bg-red-500/25"
+            >
+              <RefreshCw className="h-3.5 w-3.5" />
+              Sync failed · Retry
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Scratchpad Editor */}
+      <div className="flex flex-col overflow-hidden rounded-2xl border border-stone-800/80 bg-stone-900/50 shadow-sm focus-within:border-amber-500/40">
+        <textarea
+          id="user-notes-scratchpad"
+          name="notes"
+          value={content}
+          onChange={(e) => handleChange(e.target.value)}
+          placeholder="Jot down book ideas, listening notes, quotes, or reminders…"
+          aria-label="Personal notes scratchpad"
+          spellCheck
+          className="min-h-[55vh] w-full resize-y bg-transparent p-4 text-sm leading-relaxed text-stone-100 placeholder:text-stone-500 focus:outline-none sm:min-h-[62vh] sm:p-5 sm:text-[15px]"
+        />
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-stone-800/80 bg-stone-950/40 px-4 py-2 text-[11px] text-stone-400">
+          <div className="flex items-center gap-3">
+            <span>
+              {wordCount} {wordCount === 1 ? 'word' : 'words'}
+            </span>
+            <span>
+              {content.length.toLocaleString()} / {MAX_NOTE_LENGTH.toLocaleString()} chars
+            </span>
+          </div>
+          {formattedUpdatedAt && <span>Updated {formattedUpdatedAt}</span>}
+        </div>
+      </div>
+    </div>
+  );
+}

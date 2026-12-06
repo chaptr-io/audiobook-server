@@ -1,0 +1,478 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useState,
+  type ReactNode,
+} from 'react';
+import {
+  api,
+  ApiError,
+  markSessionFresh,
+  refreshAuthCookieDetailed,
+  setAuthExpiredHandler,
+  waitForInFlightAuthRefresh,
+} from '../lib/api';
+import { SERVER_RECONNECTED_EVENT } from '../lib/events';
+import { detectDeviceName } from '../lib/format';
+import {
+  clearNativeAuth,
+  getNativeActiveServerId,
+  getNativeActiveUsername,
+  getNativeDeviceName,
+  isNativeAndroid,
+  NATIVE_AUTH_EXPIRED_EVENT,
+  syncNativeAuthTokens,
+} from '../lib/native-bridge';
+import {
+  getSavedWebAccount,
+  listSavedWebAccounts,
+  removeSavedWebAccount,
+  upsertSavedWebAccount,
+  WEB_ACCOUNTS_CHANGED_EVENT,
+  WEB_ACCOUNTS_KEY,
+  type SavedWebAccount,
+} from '../lib/web-accounts';
+import type { User } from '../types/api';
+
+const CACHED_AUTH_KEY = 'audiobook_cached_auth_v1';
+
+interface CachedAuth {
+  user: User;
+  sessionId: string | null;
+  nativeServerId?: string | null;
+}
+
+function readCachedAuth(): CachedAuth | null {
+  try {
+    const raw = localStorage.getItem(CACHED_AUTH_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as CachedAuth;
+    if (!parsed?.user?.id || !parsed?.user?.username) return null;
+    if (isNativeAndroid()) {
+      const activeServerId = getNativeActiveServerId();
+      const activeUsername = getNativeActiveUsername();
+      if (activeUsername === null) return null;
+      if (parsed.user.username !== activeUsername) return null;
+      if (activeServerId && parsed.nativeServerId && parsed.nativeServerId !== activeServerId) {
+        return null;
+      }
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedAuth(user: User, sessionId: string | null): void {
+  try {
+    const nativeServerId = isNativeAndroid() ? getNativeActiveServerId() : null;
+    localStorage.setItem(CACHED_AUTH_KEY, JSON.stringify({ user, sessionId, nativeServerId }));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function clearCachedAuth(): void {
+  try {
+    localStorage.removeItem(CACHED_AUTH_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+interface AuthContextValue {
+  user: User | null;
+  sessionId: string | null;
+  loading: boolean;
+  isOfflineAuth: boolean;
+  savedAccounts: SavedWebAccount[];
+  login: (username: string, password: string, deviceName?: string) => Promise<void>;
+  register: (username: string, password: string, deviceName?: string) => Promise<void>;
+  logout: () => Promise<void>;
+  refreshUser: () => Promise<void>;
+  switchAccount: (userId: string) => Promise<void>;
+  addAccount: (username: string, password: string, deviceName?: string) => Promise<void>;
+  removeSavedAccount: (userId: string) => void;
+}
+
+const AuthContext = createContext<AuthContextValue | null>(null);
+
+export function AuthProvider({ children }: { children: ReactNode }) {
+  const [initialAuth] = useState<CachedAuth | null>(() => readCachedAuth());
+  const [user, setUser] = useState<User | null>(() => initialAuth?.user ?? null);
+  const [sessionId, setSessionId] = useState<string | null>(() => initialAuth?.sessionId ?? null);
+  const [loading, setLoading] = useState<boolean>(() => initialAuth === null);
+  const [isOfflineAuth, setIsOfflineAuth] = useState(false);
+  const [savedAccounts, setSavedAccounts] = useState<SavedWebAccount[]>(() =>
+    isNativeAndroid() ? [] : listSavedWebAccounts()
+  );
+
+  useEffect(() => {
+    const handleAuthExpired = () => {
+      clearNativeAuth();
+      clearCachedAuth();
+      setIsOfflineAuth(false);
+      setUser(null);
+      setSessionId(null);
+    };
+    setAuthExpiredHandler(handleAuthExpired);
+    window.addEventListener(NATIVE_AUTH_EXPIRED_EVENT, handleAuthExpired);
+    return () => {
+      setAuthExpiredHandler(null);
+      window.removeEventListener(NATIVE_AUTH_EXPIRED_EVENT, handleAuthExpired);
+    };
+  }, []);
+
+  // Keep saved web accounts synchronized across tabs (storage event) and background token refreshes
+  useEffect(() => {
+    if (isNativeAndroid()) return;
+    const syncSavedAccounts = () => {
+      setSavedAccounts(listSavedWebAccounts());
+    };
+    const handleStorage = (e: StorageEvent) => {
+      if (e.key === WEB_ACCOUNTS_KEY || e.key === null) {
+        syncSavedAccounts();
+      }
+    };
+    window.addEventListener('storage', handleStorage);
+    window.addEventListener(WEB_ACCOUNTS_CHANGED_EVENT, syncSavedAccounts);
+    return () => {
+      window.removeEventListener('storage', handleStorage);
+      window.removeEventListener(WEB_ACCOUNTS_CHANGED_EVENT, syncSavedAccounts);
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+
+    async function hydrate() {
+      try {
+        const res = await api.me();
+        if (!active) return;
+        markSessionFresh();
+        writeCachedAuth(res.user, res.sessionId);
+        setIsOfflineAuth(false);
+        setUser(res.user);
+        setSessionId(res.sessionId);
+        if (!isNativeAndroid()) {
+          setSavedAccounts(listSavedWebAccounts());
+        }
+      } catch (err) {
+        const isUnauthorized = err instanceof ApiError && err.status === 401;
+        // Only attempt silent cookie refresh on 401; on network/timeout errors fall back
+        // immediately to cached offline auth instead of incurring a second full timeout.
+        const refreshResult = isUnauthorized
+          ? await refreshAuthCookieDetailed()
+          : ('transient_error' as const);
+        if (refreshResult === 'ok' && active) {
+          try {
+            const res = await api.me();
+            if (!active) return;
+            markSessionFresh();
+            writeCachedAuth(res.user, res.sessionId);
+            setIsOfflineAuth(false);
+            setUser(res.user);
+            setSessionId(res.sessionId);
+            if (!isNativeAndroid()) {
+              setSavedAccounts(listSavedWebAccounts());
+            }
+            return;
+          } catch {
+            // fall through
+          }
+        }
+        if (active) {
+          if (refreshResult !== 'unauthorized' && (!isUnauthorized || refreshResult === 'transient_error')) {
+            const cached = readCachedAuth();
+            if (cached) {
+              setUser(cached.user);
+              setSessionId(cached.sessionId);
+              setIsOfflineAuth(true);
+              return;
+            }
+          } else {
+            clearCachedAuth();
+          }
+          setIsOfflineAuth(false);
+          setUser(null);
+          setSessionId(null);
+        }
+      } finally {
+        if (active) setLoading(false);
+      }
+    }
+
+    void hydrate();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Re-verify cached offline auth automatically when connectivity/server returns
+  useEffect(() => {
+    if (!isOfflineAuth) return;
+    let active = true;
+    let verifying = false;
+
+    const verifyOnlineAuth = async () => {
+      if (!active || verifying) return;
+      verifying = true;
+      try {
+        const res = await api.me();
+        if (!active) return;
+        markSessionFresh();
+        writeCachedAuth(res.user, res.sessionId);
+        setIsOfflineAuth(false);
+        setUser(res.user);
+        setSessionId(res.sessionId);
+      } catch (err) {
+        if (!active) return;
+        if (err instanceof ApiError && err.status === 401) {
+          const refreshResult = await refreshAuthCookieDetailed();
+          if (refreshResult === 'ok' && active) {
+            try {
+              const res = await api.me();
+              if (!active) return;
+              markSessionFresh();
+              writeCachedAuth(res.user, res.sessionId);
+              setIsOfflineAuth(false);
+              setUser(res.user);
+              setSessionId(res.sessionId);
+              return;
+            } catch {
+              // fall through
+            }
+          }
+          if (refreshResult === 'unauthorized') {
+            clearCachedAuth();
+            setIsOfflineAuth(false);
+            setUser(null);
+            setSessionId(null);
+          }
+        }
+      } finally {
+        verifying = false;
+      }
+    };
+
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void verifyOnlineAuth();
+      }
+    };
+    const intervalId = window.setInterval(() => {
+      if (
+        document.visibilityState === 'visible' &&
+        (typeof navigator === 'undefined' || navigator.onLine !== false)
+      ) {
+        void verifyOnlineAuth();
+      }
+    }, 20_000);
+
+    window.addEventListener('online', verifyOnlineAuth);
+    window.addEventListener(SERVER_RECONNECTED_EVENT, verifyOnlineAuth);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      active = false;
+      window.clearInterval(intervalId);
+      window.removeEventListener('online', verifyOnlineAuth);
+      window.removeEventListener(SERVER_RECONNECTED_EVENT, verifyOnlineAuth);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, [isOfflineAuth]);
+
+  const login = useCallback(async (username: string, password: string, deviceName?: string) => {
+    const resolvedDevice =
+      deviceName?.trim() || getNativeDeviceName() || detectDeviceName();
+    const res = await api.login(username, password, resolvedDevice);
+    markSessionFresh();
+    writeCachedAuth(res.user, res.sessionId);
+    setIsOfflineAuth(false);
+    syncNativeAuthTokens({
+      accessToken: res.accessToken,
+      refreshToken: res.refreshToken,
+      sessionId: res.sessionId,
+      user: res.user,
+    });
+    if (!isNativeAndroid()) {
+      setSavedAccounts(
+        upsertSavedWebAccount({
+          user: res.user,
+          sessionId: res.sessionId,
+        })
+      );
+    }
+    setUser(res.user);
+    setSessionId(res.sessionId);
+  }, []);
+
+  const register = useCallback(async (username: string, password: string, deviceName?: string) => {
+    const resolvedDevice =
+      deviceName?.trim() || getNativeDeviceName() || detectDeviceName();
+    const res = await api.register(username, password, resolvedDevice);
+    markSessionFresh();
+    writeCachedAuth(res.user, res.sessionId);
+    setIsOfflineAuth(false);
+    syncNativeAuthTokens({
+      accessToken: res.accessToken,
+      refreshToken: res.refreshToken,
+      sessionId: res.sessionId,
+      user: res.user,
+    });
+    if (!isNativeAndroid()) {
+      setSavedAccounts(
+        upsertSavedWebAccount({
+          user: res.user,
+          sessionId: res.sessionId,
+        })
+      );
+    }
+    setUser(res.user);
+    setSessionId(res.sessionId);
+  }, []);
+
+  const logout = useCallback(async () => {
+    const currentUserId = user?.id;
+    try {
+      await api.logout();
+    } catch {
+      // Clear local state regardless
+    } finally {
+      clearNativeAuth();
+      clearCachedAuth();
+      if (!isNativeAndroid() && currentUserId) {
+        setSavedAccounts(removeSavedWebAccount(currentUserId));
+      }
+      setIsOfflineAuth(false);
+      setUser(null);
+      setSessionId(null);
+    }
+  }, [user?.id]);
+
+  const syncOutgoingAccountBeforeSwitch = useCallback(async () => {
+    await waitForInFlightAuthRefresh();
+    if (!user) return;
+    const savedCurrent = getSavedWebAccount(user.id);
+    if (!savedCurrent || (sessionId && savedCurrent.sessionId !== sessionId)) {
+      await refreshAuthCookieDetailed();
+    }
+  }, [sessionId, user]);
+
+  const switchAccount = useCallback(
+    async (userId: string) => {
+      if (isNativeAndroid()) return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        throw new ApiError(0, 'Switching accounts requires an online connection.');
+      }
+      if (!getSavedWebAccount(userId)) {
+        setSavedAccounts(listSavedWebAccounts());
+        throw new ApiError(401, 'Saved session not found. Please sign in again.');
+      }
+
+      await syncOutgoingAccountBeforeSwitch();
+
+      // Re-read after awaiting in-flight/outgoing refresh so we always use the freshest rotated token
+      const latestTarget = getSavedWebAccount(userId);
+      if (!latestTarget) {
+        setSavedAccounts(listSavedWebAccounts());
+        throw new ApiError(401, 'Saved session not found. Please sign in again.');
+      }
+
+      const applySwitchedSession = (res: Awaited<ReturnType<typeof api.switchAccount>>) => {
+        setSavedAccounts(
+          upsertSavedWebAccount({
+            user: res.user,
+            sessionId: res.sessionId,
+          })
+        );
+        writeCachedAuth(res.user, res.sessionId);
+        markSessionFresh();
+        window.location.reload();
+      };
+
+      try {
+        const res = await api.switchAccount(userId);
+        applySwitchedSession(res);
+      } catch (err) {
+        if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+          setSavedAccounts(removeSavedWebAccount(userId));
+        }
+        throw err;
+      }
+    },
+    [syncOutgoingAccountBeforeSwitch]
+  );
+
+  const addAccount = useCallback(
+    async (username: string, password: string, deviceName?: string) => {
+      if (isNativeAndroid()) return;
+      await syncOutgoingAccountBeforeSwitch();
+      const resolvedDevice = deviceName?.trim() || detectDeviceName();
+      const res = await api.login(username, password, resolvedDevice);
+      setSavedAccounts(
+        upsertSavedWebAccount({
+          user: res.user,
+          sessionId: res.sessionId,
+        })
+      );
+      writeCachedAuth(res.user, res.sessionId);
+      markSessionFresh();
+      window.location.reload();
+    },
+    [syncOutgoingAccountBeforeSwitch]
+  );
+
+  const removeSavedAccount = useCallback((userId: string) => {
+    if (isNativeAndroid()) return;
+    setSavedAccounts(removeSavedWebAccount(userId));
+    void api.removeSavedAccount(userId).catch(() => {});
+  }, []);
+
+  const refreshUser = useCallback(async () => {
+    try {
+      const res = await api.me();
+      markSessionFresh();
+      writeCachedAuth(res.user, res.sessionId);
+      setIsOfflineAuth(false);
+      setUser(res.user);
+      setSessionId(res.sessionId);
+    } catch (err) {
+      if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
+        clearNativeAuth();
+        clearCachedAuth();
+        setIsOfflineAuth(false);
+        setUser(null);
+        setSessionId(null);
+      }
+    }
+  }, []);
+
+  return (
+    <AuthContext.Provider
+      value={{
+        user,
+        sessionId,
+        loading,
+        isOfflineAuth,
+        savedAccounts,
+        login,
+        register,
+        logout,
+        refreshUser,
+        switchAccount,
+        addAccount,
+        removeSavedAccount,
+      }}
+    >
+      {children}
+    </AuthContext.Provider>
+  );
+}
+
+export function useAuth(): AuthContextValue {
+  const ctx = useContext(AuthContext);
+  if (!ctx) throw new Error('useAuth must be used within AuthProvider');
+  return ctx;
+}

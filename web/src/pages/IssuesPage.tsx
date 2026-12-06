@@ -1,0 +1,519 @@
+import {
+  AlertCircle,
+  AlertTriangle,
+  CheckCircle2,
+  FolderX,
+  Loader2,
+  RefreshCw,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { getBookSeriesSequence, SeriesSequenceBadge } from '../components/library/BookCard';
+import { BookCover } from '../components/library/BookCover';
+import { SortDropdown, type SortDropdownOption } from '../components/ui/SortDropdown';
+import { api, ApiError } from '../lib/api';
+import { formatRelativeTime } from '../lib/format';
+import type { SortDirection } from '../lib/sort';
+import { useModalBackHandler } from '../lib/useModalBackHandler';
+import {
+  computeGridColumnCount,
+  useContainerWidth,
+  useWindowVirtualizer,
+} from '../lib/useWindowVirtualizer';
+import type { MissingBookSummary } from '../types/api';
+
+type IssuesSortField = 'title' | 'author' | 'missing';
+
+const ISSUES_SORT_OPTIONS: Array<SortDropdownOption<IssuesSortField>> = [
+  { value: 'title', label: 'Title', defaultDirection: 'asc' },
+  { value: 'author', label: 'Author', defaultDirection: 'asc' },
+  { value: 'missing', label: 'Missing Date', defaultDirection: 'desc' },
+];
+
+interface IssuesPageProps {
+  libraryId?: string;
+  libraryName?: string;
+  books: MissingBookSummary[];
+  orphanedTracksCount: number;
+  search: string;
+  coverVersions: Record<string, number>;
+  scanning: boolean;
+  onScan: () => void;
+  onLibraryChanged: () => void;
+}
+
+type ConfirmTarget =
+  | { kind: 'all' }
+  | { kind: 'single'; book: MissingBookSummary };
+
+const MissingBookCard = memo(function MissingBookCard({
+  book,
+  coverVersion,
+  purging,
+  onRequestPurge,
+}: {
+  book: MissingBookSummary;
+  coverVersion: number;
+  purging: boolean;
+  onRequestPurge: (book: MissingBookSummary) => void;
+}) {
+  return (
+    <div className="group relative flex flex-col">
+      <div className="relative aspect-square w-full overflow-hidden bg-stone-950 shadow-lg shadow-black/45 ring-1 ring-rose-500/35">
+        <Link to={`/books/${book.id}`} className="block h-full w-full">
+          <BookCover
+            title={book.title}
+            author={book.author}
+            coverUrl={book.coverUrl}
+            coverVersion={coverVersion}
+            className="opacity-85"
+          />
+        </Link>
+
+        <div className="pointer-events-none absolute inset-0 bg-black/40 opacity-0 transition-opacity duration-200 group-hover:opacity-100" />
+
+        <SeriesSequenceBadge sequence={getBookSeriesSequence(book)} />
+
+        {/* Bottom-left red missing badge (Audiobookshelf style) */}
+        <div
+          title={
+            book.missingAt
+              ? `Missing since ${new Date(book.missingAt).toLocaleString()}`
+              : 'Missing from disk'
+          }
+          className="pointer-events-none absolute bottom-2.5 left-2.5 flex items-center gap-1 rounded-md bg-rose-600/95 px-2 py-0.5 text-[11px] font-bold text-white shadow-lg shadow-black/50"
+        >
+          <AlertCircle className="h-3.5 w-3.5" />
+          <span>Missing</span>
+        </div>
+
+        {/* Bottom-right individual purge action */}
+        <button
+          type="button"
+          disabled={purging}
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            onRequestPurge(book);
+          }}
+          title={`Permanently purge "${book.title}"`}
+          aria-label={`Permanently purge ${book.title}`}
+          className="absolute bottom-2.5 right-2.5 z-10 flex h-9 w-9 items-center justify-center rounded-full bg-stone-950/90 text-rose-400 ring-1 ring-rose-500/50 shadow-lg shadow-black/60 transition hover:scale-105 hover:bg-rose-600 hover:text-white disabled:opacity-50 sm:opacity-0 sm:group-hover:opacity-100"
+        >
+          <Trash2 className="h-4 w-4" />
+        </button>
+      </div>
+
+      <div className="flex flex-1 flex-col pt-2">
+        <Link
+          to={`/books/${book.id}`}
+          className="line-clamp-2 text-sm font-medium leading-snug text-stone-100 transition hover:text-rose-300"
+        >
+          {book.title}
+        </Link>
+        {book.author && (
+          <p className="mt-0.5 line-clamp-1 text-xs text-stone-400">{book.author}</p>
+        )}
+        <p
+          title={book.relativePath}
+          className="mt-1 truncate font-mono text-[10px] text-stone-500"
+        >
+          {book.relativePath}
+        </p>
+        {book.missingAt && (
+          <p className="mt-0.5 text-[10px] text-rose-400/90">
+            Missing {formatRelativeTime(book.missingAt)}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+});
+
+export function IssuesPage({
+  libraryId,
+  libraryName,
+  books,
+  orphanedTracksCount,
+  search,
+  coverVersions,
+  scanning,
+  onScan,
+  onLibraryChanged,
+}: IssuesPageProps) {
+  const [sortField, setSortField] = useState<IssuesSortField>('title');
+  const [sortDir, setSortDir] = useState<SortDirection>('asc');
+  const [confirmTarget, setConfirmTarget] = useState<ConfirmTarget | null>(null);
+  const [purging, setPurging] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!confirmTarget) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !purging) setConfirmTarget(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [confirmTarget, purging]);
+
+  useModalBackHandler(() => setConfirmTarget(null), {
+    enabled: confirmTarget !== null,
+    canClose: () => !purging,
+  });
+
+  const deferredSearch = useDeferredValue(search);
+
+  const filteredBooks = useMemo(() => {
+    const q = deferredSearch.trim().toLowerCase();
+    const list = books.filter((b) => {
+      if (!q) return true;
+      const haystack = `${b.title} ${b.subtitle ?? ''} ${b.author ?? ''} ${b.narrator ?? ''} ${b.series ?? ''} ${b.relativePath}`.toLowerCase();
+      return haystack.includes(q);
+    });
+
+    list.sort((a, b) => {
+      const mul = sortDir === 'asc' ? 1 : -1;
+      if (sortField === 'author') {
+        return (
+          mul *
+          ((a.author ?? 'zzz').localeCompare(b.author ?? 'zzz') ||
+            a.title.localeCompare(b.title))
+        );
+      }
+      if (sortField === 'missing') {
+        return mul * (a.missingAt ?? '').localeCompare(b.missingAt ?? '');
+      }
+      return mul * a.title.localeCompare(b.title);
+    });
+
+    return list;
+  }, [books, deferredSearch, sortDir, sortField]);
+
+  const handleRequestPurge = useCallback((book: MissingBookSummary) => {
+    setConfirmTarget({ kind: 'single', book });
+  }, []);
+
+  const gridContainerRef = useRef<HTMLDivElement | null>(null);
+  const { width: gridWidth, windowWidth } = useContainerWidth(gridContainerRef);
+  const isDesktop = windowWidth >= 640;
+  const columnCount = useMemo(
+    () => computeGridColumnCount(gridWidth, 192, 16, 640, windowWidth),
+    [gridWidth, windowWidth]
+  );
+  const colWidth =
+    isDesktop && gridWidth > 0
+      ? 192
+      : gridWidth > 0
+        ? (gridWidth - 16) / 2
+        : 192;
+  const rowHeight = Math.round(colWidth + 96 + 16);
+  const rowCount = Math.ceil(filteredBooks.length / columnCount);
+
+  const virtual = useWindowVirtualizer({
+    count: filteredBooks.length > 0 ? rowCount : 0,
+    rowHeight,
+    containerRef: gridContainerRef,
+    overscan: 4,
+  });
+
+  const hasAnyMissing = books.length > 0 || orphanedTracksCount > 0;
+
+  const handleConfirmPurge = async () => {
+    if (!confirmTarget) return;
+    setPurging(true);
+    setError(null);
+    try {
+      if (confirmTarget.kind === 'all') {
+        await api.pruneMissing(libraryId);
+      } else {
+        await api.pruneMissingBook(confirmTarget.book.id);
+      }
+      setConfirmTarget(null);
+      onLibraryChanged();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Failed to purge missing items');
+      setConfirmTarget(null);
+    } finally {
+      setPurging(false);
+    }
+  };
+
+  return (
+    <section className="space-y-5">
+      {/* Top toolbar inspired by Audiobookshelf Issues view */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-stone-800/80 bg-stone-900/40 px-4 py-3">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex items-center gap-2">
+            <AlertTriangle
+              className={`h-4 w-4 ${hasAnyMissing ? 'text-rose-400' : 'text-stone-500'}`}
+            />
+            <h2 className="text-base font-bold text-stone-100">
+              {search.trim()
+                ? `${filteredBooks.length} of ${books.length} ${books.length === 1 ? 'Book' : 'Books'}`
+                : `${books.length} ${books.length === 1 ? 'Book' : 'Books'}`}
+            </h2>
+          </div>
+          <span
+            className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ring-1 ${
+              hasAnyMissing
+                ? 'bg-rose-500/15 text-rose-300 ring-rose-500/30'
+                : 'bg-emerald-500/15 text-emerald-300 ring-emerald-500/30'
+            }`}
+          >
+            {hasAnyMissing ? 'Issues • Missing Files' : 'No Issues'}
+            {libraryName ? ` • ${libraryName}` : ''}
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {books.length > 0 && (
+            <SortDropdown
+              options={ISSUES_SORT_OPTIONS}
+              value={sortField}
+              direction={sortDir}
+              onChange={(field, dir) => {
+                setSortField(field);
+                setSortDir(dir);
+              }}
+            />
+          )}
+
+          <button
+            type="button"
+            disabled={scanning}
+            onClick={onScan}
+            title="Re-scan library to recover restored files"
+            className="inline-flex items-center gap-1.5 rounded-xl border border-stone-700 bg-stone-900 px-3 py-1.5 text-xs font-medium text-stone-200 transition hover:border-amber-500/40 hover:text-amber-300 disabled:opacity-50"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${scanning ? 'animate-spin' : ''}`} />
+            {scanning ? 'Scanning…' : 'Scan Library'}
+          </button>
+
+          {hasAnyMissing && (
+            <button
+              type="button"
+              disabled={purging}
+              onClick={() => setConfirmTarget({ kind: 'all' })}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-lg shadow-rose-950/50 transition hover:bg-rose-500 disabled:opacity-50"
+            >
+              {purging ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Trash2 className="h-3.5 w-3.5" />
+              )}
+              {books.length > 0
+                ? `Purge All ${books.length} ${books.length === 1 ? 'Book' : 'Books'}`
+                : `Purge ${orphanedTracksCount} Missing ${orphanedTracksCount === 1 ? 'Track' : 'Tracks'}`}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {error && (
+        <div className="flex items-center justify-between rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-300">
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => setError(null)}
+            className="text-rose-300 hover:text-rose-100"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
+      {hasAnyMissing && (
+        <p className="text-xs text-stone-400">
+          These audiobooks were soft-deleted because their audio files were not found during the
+          last scan. Restore the files on disk and run a scan to recover them with listening
+          progress intact, or purge them permanently from the database.
+        </p>
+      )}
+
+      {orphanedTracksCount > 0 && (
+        <div className="flex items-start gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-xs text-amber-200">
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+          <p>
+            There {orphanedTracksCount === 1 ? 'is' : 'are'}{' '}
+            <span className="font-semibold">{orphanedTracksCount}</span> soft-deleted audio{' '}
+            {orphanedTracksCount === 1 ? 'track' : 'tracks'} belonging to otherwise active
+            audiobooks. Purging all missing items will clean up those missing track entries and
+            recalculate book durations.
+          </p>
+        </div>
+      )}
+
+      {/* Content */}
+      {books.length === 0 ? (
+        <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-stone-800 bg-stone-900/30 px-6 py-20 text-center">
+          {orphanedTracksCount === 0 ? (
+            <>
+              <CheckCircle2 className="mb-3 h-10 w-10 text-emerald-500/80" />
+              <h3 className="text-base font-semibold text-stone-200">No library issues</h3>
+              <p className="mt-1 max-w-md text-sm text-stone-400">
+                All indexed audiobooks are present on disk. Deleted or unreachable books will
+                appear here after a library scan.
+              </p>
+            </>
+          ) : (
+            <>
+              <FolderX className="mb-3 h-10 w-10 text-amber-400/80" />
+              <h3 className="text-base font-semibold text-stone-200">No missing audiobooks</h3>
+              <p className="mt-1 max-w-md text-sm text-stone-400">
+                Only individual missing tracks remain in active books. Use the purge button above
+                to clean them up.
+              </p>
+            </>
+          )}
+        </div>
+      ) : filteredBooks.length === 0 ? (
+        <div className="rounded-2xl border border-stone-800/80 bg-stone-900/30 py-14 text-center text-sm text-stone-400">
+          No missing audiobooks match your search.
+        </div>
+      ) : (
+        <div
+          ref={gridContainerRef}
+          style={{
+            paddingTop: virtual.topPadding,
+            paddingBottom: virtual.bottomPadding,
+          }}
+        >
+          {Array.from(
+            { length: Math.max(0, virtual.endIndex - virtual.startIndex + 1) },
+            (_, offset) => {
+              const rowIdx = virtual.startIndex + offset;
+              const rowItems = filteredBooks.slice(
+                rowIdx * columnCount,
+                (rowIdx + 1) * columnCount
+              );
+              const rowKey = rowItems[0]?.id ?? `row-${rowIdx}`;
+              return (
+                <div
+                  key={rowKey}
+                  style={{
+                    gridTemplateColumns: isDesktop
+                      ? `repeat(${columnCount}, 192px)`
+                      : 'repeat(2, minmax(0, 1fr))',
+                  }}
+                  className={
+                    rowIdx < rowCount - 1
+                      ? 'mb-4 grid gap-4 overflow-visible'
+                      : 'grid gap-4 overflow-visible'
+                  }
+                >
+                  {rowItems.map((book) => (
+                    <MissingBookCard
+                      key={book.id}
+                      book={book}
+                      coverVersion={coverVersions[book.id] ?? 0}
+                      purging={purging}
+                      onRequestPurge={handleRequestPurge}
+                    />
+                  ))}
+                </div>
+              );
+            }
+          )}
+        </div>
+      )}
+
+      {/* Confirmation modal */}
+      {confirmTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          onClick={() => !purging && setConfirmTarget(null)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            className="w-full max-w-md overflow-hidden rounded-2xl border border-stone-800 bg-stone-950 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-stone-800 px-5 py-4">
+              <div className="flex items-center gap-2">
+                <AlertTriangle className="h-4 w-4 text-rose-400" />
+                <h3 className="text-sm font-semibold text-stone-100">
+                  {confirmTarget.kind === 'all'
+                    ? 'Purge All Missing Items?'
+                    : 'Purge Missing Audiobook?'}
+                </h3>
+              </div>
+              <button
+                type="button"
+                disabled={purging}
+                onClick={() => setConfirmTarget(null)}
+                className="rounded-lg p-1 text-stone-400 hover:bg-stone-800 hover:text-stone-100 disabled:opacity-50"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3 px-5 py-4 text-sm text-stone-300">
+              {confirmTarget.kind === 'all' ? (
+                <p>
+                  This will permanently delete{' '}
+                  <span className="font-semibold text-stone-100">
+                    {books.length} missing {books.length === 1 ? 'audiobook' : 'audiobooks'}
+                  </span>
+                  {orphanedTracksCount > 0 && (
+                    <>
+                      {' '}
+                      and{' '}
+                      <span className="font-semibold text-stone-100">
+                        {orphanedTracksCount} missing{' '}
+                        {orphanedTracksCount === 1 ? 'track' : 'tracks'}
+                      </span>
+                    </>
+                  )}{' '}
+                  from the database, along with their cached covers and listening progress.
+                </p>
+              ) : (
+                <>
+                  <p>
+                    This will permanently delete{' '}
+                    <span className="font-semibold text-stone-100">
+                      "{confirmTarget.book.title}"
+                    </span>{' '}
+                    from the database, along with its cached cover and any listening progress.
+                  </p>
+                  <p className="truncate rounded-lg border border-stone-800 bg-stone-900/70 px-3 py-2 font-mono text-xs text-stone-400">
+                    {confirmTarget.book.relativePath}
+                  </p>
+                </>
+              )}
+              <p className="text-xs text-stone-500">
+                This action cannot be undone. No files on disk are affected.
+              </p>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 border-t border-stone-800 px-5 py-3.5">
+              <button
+                type="button"
+                disabled={purging}
+                onClick={() => setConfirmTarget(null)}
+                className="rounded-xl border border-stone-700 bg-stone-900 px-4 py-2 text-xs font-medium text-stone-300 transition hover:bg-stone-800 disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={purging}
+                onClick={() => void handleConfirmPurge()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-rose-500 disabled:opacity-50"
+              >
+                {purging ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Trash2 className="h-3.5 w-3.5" />
+                )}
+                {purging ? 'Purging…' : 'Purge Permanently'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}

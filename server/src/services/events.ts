@@ -1,0 +1,356 @@
+import type { ScanRun } from '../db/schema';
+import type { AndroidApkInfo } from '../lib/android-apk';
+import type { SerializedBookSummary } from '../lib/serializers';
+
+export type ScanPhase =
+  | 'discovering'
+  | 'scanning'
+  | 'finalizing'
+  | 'cancelling'
+  | 'completed'
+  | 'cancelled'
+  | 'failed'
+  | 'aborted';
+
+export type ScanBookAction = 'added' | 'updated' | 'missing';
+
+export interface ScanChangedBook {
+  bookId: string | null;
+  libraryId: string | null;
+  title: string;
+  author: string | null;
+  action: ScanBookAction;
+  reasons: string[];
+}
+
+export interface ScanProgressState {
+  runId: string;
+  libraryId: string | null;
+  libraryName: string | null;
+  phase: ScanPhase;
+  processedBooks: number;
+  totalBooks: number;
+  booksAdded: number;
+  booksUpdated: number;
+  booksMissing: number;
+  tracksScanned: number;
+  tracksSkipped: number;
+  tracksMoved: number;
+  currentBookTitle: string | null;
+  percent: number;
+  startedAt: string;
+  finishedAt: string | null;
+  error: string | null;
+  changedBooks?: ScanChangedBook[];
+  changedBooksTruncated?: boolean;
+}
+
+export interface ScanBooksPayload {
+  runId: string;
+  libraryId: string;
+  books: SerializedBookSummary[];
+  coverRefreshedIds: string[];
+  booksAddedDelta: number;
+  booksUpdatedDelta: number;
+}
+
+export interface ProgressEventPayload {
+  bookId: string;
+  trackId: string | null;
+  positionSec: number;
+  overallPositionSec?: number;
+  isFinished: boolean;
+  finishedAt: string | null;
+  clientUpdatedAt: string;
+  serverUpdatedAt: string;
+}
+
+export interface PlayerPreferencesPayload {
+  useChapterTrack: boolean;
+  showChapterSkipButtons: boolean;
+  rewindSec: number;
+  forwardSec: number;
+  smartRewindEnabled: boolean;
+  smartRewindMaxSec: number;
+  sleepTimerKind: 'off' | 'minutes' | 'end_of_chapter';
+  sleepTimerMinutes: number | null;
+  shakeToResetSleepTimer: boolean;
+  shakeToResetIntensity: number;
+  pageTransitionMs: number;
+  theme: string;
+  customTheme?: {
+    mode: 'dark' | 'light';
+    bg: string;
+    surface: string;
+    border: string;
+    text: string;
+    muted: string;
+    accent: string;
+  } | null;
+  updatedAt: string | null;
+}
+
+export interface EmbedJobState {
+  jobId: string;
+  bookId: string;
+  bookTitle: string;
+  batchJobId: string | null;
+  status: 'running' | 'completed' | 'cancelled' | 'failed';
+  stage: 'preparing' | 'remuxing' | 'verifying' | 'completed' | 'cancelled' | 'failed';
+  currentTrack: number;
+  totalTracks: number;
+  trackFilename: string | null;
+  percent: number;
+  transferBytesPerSec: number | null;
+  transferredBytes: number | null;
+  totalBytes: number | null;
+  startedAt: string;
+  finishedAt: string | null;
+  error: string | null;
+}
+
+export type BatchJobKind =
+  | 'embed'
+  | 'quick_match'
+  | 'rescan'
+  | 'match_authors'
+  | 'check_series_audible'
+  | 'check_authors_audible'
+  | 'import_file_metadata'
+  | 'check_file_metadata'
+  | 'organize'
+  | 'move_library'
+  | 'import'
+  | 'inbox_scan'
+  | 'analyze_loudness'
+  | 'detect_silence';
+
+export interface BatchJobItemResult {
+  bookId: string;
+  /** For inbox import jobs, the newly indexed library book ID (distinct from the staged item ID in `bookId`). */
+  importedBookId?: string;
+  title: string;
+  status: 'succeeded' | 'skipped' | 'failed';
+  message?: string;
+}
+
+export interface BatchJobState {
+  jobId: string;
+  kind: BatchJobKind;
+  status: 'running' | 'cancelling' | 'completed' | 'cancelled' | 'failed';
+  totalBooks: number;
+  completedBooks: number;
+  succeededCount: number;
+  skippedCount: number;
+  failedCount: number;
+  currentBookId: string | null;
+  currentBookTitle: string | null;
+  percent: number;
+  stage?: string | null;
+  currentFile?: string | null;
+  transferredBytes?: number | null;
+  totalBytes?: number | null;
+  transferBytesPerSec?: number | null;
+  startedAt: string;
+  finishedAt: string | null;
+  results: BatchJobItemResult[];
+  error: string | null;
+}
+
+export type LibraryUpdateReason =
+  | 'scan'
+  | 'prune'
+  | 'book_updated'
+  | 'cover_updated'
+  | 'entity_updated'
+  | 'libraries_changed';
+
+export type ServerEvent =
+  | {
+      type: 'progress';
+      userId: string;
+      originSessionId: string;
+      progress: ProgressEventPayload;
+    }
+  | {
+      type: 'bookmarks_updated';
+      userId: string;
+      originSessionId: string;
+      bookId: string;
+    }
+  | {
+      type: 'preferences_updated';
+      userId: string;
+      originSessionId: string;
+      preferences: PlayerPreferencesPayload;
+    }
+  | {
+      type: 'library_updated';
+      reason: LibraryUpdateReason;
+      bookId?: string;
+      libraryId?: string;
+      timestamp: string;
+    }
+  | {
+      type: 'scan_status';
+      run: ScanRun;
+    }
+  | {
+      type: 'scan_progress';
+      progress: ScanProgressState;
+    }
+  | {
+      type: 'scan_books';
+      payload: ScanBooksPayload;
+    }
+  | {
+      type: 'embed_progress';
+      job: EmbedJobState;
+    }
+  | {
+      type: 'batch_progress';
+      job: BatchJobState;
+    }
+  | {
+      type: 'android_apk_updated';
+      apk: AndroidApkInfo;
+    }
+  | {
+      type: 'user_updated';
+      userId: string;
+      isActive: boolean;
+    }
+  | {
+      type: 'activity_logged';
+      timestamp: string;
+    }
+  | {
+      type: 'scheduled_task_updated';
+      taskId: string;
+      timestamp: string;
+    };
+
+export type EventListener = (event: ServerEvent) => void;
+
+export class EventBus {
+  private readonly listeners = new Set<EventListener>();
+
+  subscribe(listener: EventListener): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  subscriberCount(): number {
+    return this.listeners.size;
+  }
+
+  emit(event: ServerEvent): void {
+    for (const listener of this.listeners) {
+      try {
+        listener(event);
+      } catch {
+        // Isolate listener failures
+      }
+    }
+  }
+
+  emitProgress(
+    userId: string,
+    originSessionId: string,
+    progress: ProgressEventPayload
+  ): void {
+    this.emit({ type: 'progress', userId, originSessionId, progress });
+  }
+
+  emitBookmarksUpdated(userId: string, originSessionId: string, bookId: string): void {
+    this.emit({ type: 'bookmarks_updated', userId, originSessionId, bookId });
+  }
+
+  emitPreferencesUpdated(
+    userId: string,
+    originSessionId: string,
+    preferences: PlayerPreferencesPayload
+  ): void {
+    this.emit({
+      type: 'preferences_updated',
+      userId,
+      originSessionId,
+      preferences: { ...preferences },
+    });
+  }
+
+  emitLibraryUpdated(
+    reason: LibraryUpdateReason,
+    bookId?: string,
+    libraryId?: string
+  ): void {
+    this.emit({
+      type: 'library_updated',
+      reason,
+      bookId,
+      libraryId,
+      timestamp: new Date().toISOString(),
+    });
+  }
+
+  emitScanStatus(run: ScanRun): void {
+    this.emit({ type: 'scan_status', run });
+  }
+
+  emitScanProgress(progress: ScanProgressState): void {
+    this.emit({
+      type: 'scan_progress',
+      progress: {
+        ...progress,
+        changedBooks: progress.changedBooks?.map((item) => ({
+          ...item,
+          reasons: [...item.reasons],
+        })),
+      },
+    });
+  }
+
+  emitScanBooks(payload: ScanBooksPayload): void {
+    this.emit({
+      type: 'scan_books',
+      payload: {
+        ...payload,
+        books: payload.books.slice(),
+        coverRefreshedIds: payload.coverRefreshedIds.slice(),
+      },
+    });
+  }
+
+  emitEmbedProgress(job: EmbedJobState): void {
+    this.emit({ type: 'embed_progress', job: { ...job } });
+  }
+
+  emitBatchProgress(job: BatchJobState): void {
+    this.emit({
+      type: 'batch_progress',
+      job: { ...job, results: job.results.map((r) => ({ ...r })) },
+    });
+  }
+
+  emitAndroidApkUpdated(apk: AndroidApkInfo): void {
+    this.emit({ type: 'android_apk_updated', apk: { ...apk } });
+  }
+
+  emitUserUpdated(userId: string, isActive: boolean): void {
+    this.emit({ type: 'user_updated', userId, isActive });
+  }
+
+  emitActivityLogged(): void {
+    this.emit({ type: 'activity_logged', timestamp: new Date().toISOString() });
+  }
+
+  emitScheduledTaskUpdated(taskId: string): void {
+    this.emit({
+      type: 'scheduled_task_updated',
+      taskId,
+      timestamp: new Date().toISOString(),
+    });
+  }
+}

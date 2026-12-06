@@ -1,0 +1,1091 @@
+import { sanitizeAudibleHtml, stripHtmlToText } from './audible/html-sanitize';
+export { sanitizeAudibleHtml, stripHtmlToText } from './audible/html-sanitize';
+export {
+  fetchAudibleCoverImage,
+  fetchRemoteImage,
+  isAllowedAudibleCoverUrl,
+  isSafeRemoteImageUrl,
+} from './audible/remote-image';
+export {
+  buildAudibleProductUrl,
+  countReleasedMissingBooks,
+  filterMissingAudibleAuthorBooks,
+  filterMissingAudibleSeriesBooks,
+  inferPreferredLanguage,
+  isBoxSetOrComboBook,
+  isReleasedAudibleBook,
+  normalizeAudibleLanguage,
+  normalizeSeriesMatchKey,
+  searchAudibleAuthorBooks,
+  searchAudibleSeriesBooks,
+  type AudibleAuthorBookItem,
+  type AudibleSeriesBookItem,
+} from './audible/missing-books';
+
+import {
+  cleanQueryAuthor,
+  cleanQueryTitle,
+  extractCoreTitleSegment,
+  extractEmbeddedAsin,
+  normalizeQueryNumbersToArabic,
+  stripQueryParentheticals,
+  stripTrailingBookNumber,
+  toggleQueryBookPhrase,
+} from './audible-match';
+import { createAbortError } from './ffprobe';
+import { normalizeStringList, parsePublishedDateString } from './metadata-utils';
+import { BodyTooLargeError, readStreamWithLimit } from './read-body';
+
+export const AUDIBLE_REGIONS = [
+  'us',
+  'uk',
+  'ca',
+  'au',
+  'de',
+  'fr',
+  'es',
+  'it',
+  'in',
+  'jp',
+] as const;
+
+export type AudibleRegion = (typeof AUDIBLE_REGIONS)[number];
+
+export const REGION_TLD: Record<AudibleRegion, string> = {
+  us: 'com',
+  uk: 'co.uk',
+  ca: 'ca',
+  au: 'com.au',
+  de: 'de',
+  fr: 'fr',
+  es: 'es',
+  it: 'it',
+  in: 'in',
+  jp: 'co.jp',
+};
+
+export const ALLOWED_COVER_HOSTS = new Set([
+  'm.media-amazon.com',
+  'images-na.ssl-images-amazon.com',
+  'images-eu.ssl-images-amazon.com',
+  'images-fe.ssl-images-amazon.com',
+  'images.audible.com',
+]);
+
+export const MAX_REMOTE_COVER_BYTES = 15 * 1024 * 1024; // 15 MB
+
+export interface AudibleSeriesEntry {
+  name: string;
+  sequence: string | null;
+}
+
+export interface AudibleBookMatch {
+  asin: string;
+  externalId?: string | null;
+  sourceUrl?: string | null;
+  region: AudibleRegion;
+  title: string;
+  subtitle: string | null;
+  authors: string[];
+  narrators: string[];
+  seriesList: AudibleSeriesEntry[];
+  publisher: string | null;
+  publishedYear: number | null;
+  publishedDate: string | null;
+  genres: string[];
+  tags: string[];
+  language: string | null;
+  isbn: string | null;
+  explicit: boolean;
+  abridged: boolean;
+  description: string | null;
+  coverUrl: string | null;
+  durationSec: number | null;
+  source: 'audnexus' | 'audible' | 'itunes' | 'google_books' | 'open_library';
+}
+
+export interface AudnexusAuthorMatch {
+  asin: string;
+  region: AudibleRegion;
+  name: string;
+  description: string | null;
+  imageUrl: string | null;
+}
+
+export type FetchLike = (
+  input: string | URL | Request,
+  init?: RequestInit
+) => Promise<Response>;
+
+
+export function cleanString(val: unknown): string | null {
+  if (typeof val !== 'string') return null;
+  const trimmed = val.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function normalizeLanguage(val: unknown): string | null {
+  const s = cleanString(val);
+  if (!s) return null;
+  if (s === s.toLowerCase()) {
+    return s.charAt(0).toUpperCase() + s.slice(1);
+  }
+  return s;
+}
+
+export function cleanSeriesSequence(val: unknown): string | null {
+  if (typeof val === 'number' && Number.isFinite(val)) return String(val);
+  if (typeof val !== 'string') return null;
+  const trimmed = val.trim();
+  if (!trimmed) return null;
+  // Normalize "Book 1", "Volume 2.5", "#3" -> "1", "2.5", "3"
+  const match = trimmed.match(/(?:book|vol\.?|volume|part|#)?\s*(\d+(?:\.\d+)?(?:-\d+(?:\.\d+)?)?)/i);
+  if (match?.[1]) return match[1];
+  return trimmed;
+}
+
+export function dedupeStrings(values: Array<string | null | undefined>): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of values) {
+    const trimmed = raw?.trim();
+    if (!trimmed) continue;
+    const key = trimmed.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(trimmed);
+  }
+  return out;
+}
+
+export function parseReleaseDate(raw: unknown): { publishedYear: number | null; publishedDate: string | null } {
+  if (typeof raw !== 'string') return { publishedYear: null, publishedDate: null };
+  const trimmed = raw.trim();
+  if (!trimmed) return { publishedYear: null, publishedDate: null };
+  // Audnexus returns ISO timestamps like "2024-05-14T00:00:00.000Z"
+  const isoPrefix = trimmed.match(/^(\d{4}-\d{2}-\d{2})/)?.[1] ?? trimmed;
+  return parsePublishedDateString(isoPrefix);
+}
+
+interface RawAudnexusBook {
+  asin?: string;
+  title?: string;
+  subtitle?: string;
+  authors?: Array<{ name?: string }>;
+  narrators?: Array<{ name?: string }>;
+  seriesPrimary?: { name?: string; position?: string };
+  seriesSecondary?: { name?: string; position?: string };
+  publisherName?: string;
+  releaseDate?: string;
+  genres?: Array<{ name?: string; type?: string }>;
+  language?: string;
+  isbn?: string;
+  isAdult?: boolean;
+  formatType?: string;
+  summary?: string;
+  description?: string;
+  image?: string;
+  runtimeLengthMin?: number;
+}
+
+export function parseAudnexusBook(raw: RawAudnexusBook, region: AudibleRegion): AudibleBookMatch | null {
+  const asin = cleanString(raw.asin);
+  const title = cleanString(raw.title);
+  if (!asin || !title) return null;
+
+  const authors = dedupeStrings((raw.authors ?? []).map((a) => a?.name));
+  const narrators = dedupeStrings((raw.narrators ?? []).map((n) => n?.name));
+
+  const seriesList: AudibleSeriesEntry[] = [];
+  for (const s of [raw.seriesPrimary, raw.seriesSecondary]) {
+    const name = cleanString(s?.name);
+    if (name && !seriesList.some((e) => e.name.toLowerCase() === name.toLowerCase())) {
+      seriesList.push({
+        name,
+        sequence: cleanSeriesSequence(s?.position),
+      });
+    }
+  }
+
+  const genres: string[] = [];
+  const tags: string[] = [];
+  for (const g of raw.genres ?? []) {
+    const name = cleanString(g?.name);
+    if (!name) continue;
+    if (g?.type?.toLowerCase() === 'tag') {
+      tags.push(name);
+    } else {
+      genres.push(name);
+    }
+  }
+
+  const dateInfo = parseReleaseDate(raw.releaseDate);
+  const durationSec =
+    typeof raw.runtimeLengthMin === 'number' && Number.isFinite(raw.runtimeLengthMin) && raw.runtimeLengthMin > 0
+      ? Math.round(raw.runtimeLengthMin * 60)
+      : null;
+
+  return {
+    asin,
+    region,
+    title,
+    subtitle: cleanString(raw.subtitle),
+    authors,
+    narrators,
+    seriesList,
+    publisher: cleanString(raw.publisherName),
+    publishedYear: dateInfo.publishedYear,
+    publishedDate: dateInfo.publishedDate,
+    genres: normalizeStringList(genres),
+    tags: normalizeStringList(tags),
+    language: normalizeLanguage(raw.language),
+    isbn: cleanString(raw.isbn),
+    explicit: Boolean(raw.isAdult),
+    abridged: cleanString(raw.formatType)?.toLowerCase() === 'abridged',
+    description: sanitizeAudibleHtml(raw.summary ?? raw.description),
+    coverUrl: cleanString(raw.image),
+    durationSec,
+    source: 'audnexus',
+  };
+}
+
+export interface RawAudibleProduct {
+  asin?: string;
+  title?: string;
+  subtitle?: string;
+  authors?: Array<{ name?: string }>;
+  narrators?: Array<{ name?: string }>;
+  series?: Array<{ title?: string; sequence?: string }>;
+  publisher_name?: string;
+  release_date?: string;
+  issue_date?: string;
+  language?: string;
+  isbn?: string;
+  is_adult_product?: boolean;
+  format_type?: string;
+  publisher_summary?: string;
+  merchandising_summary?: string;
+  runtime_length_min?: number;
+  product_images?: Record<string, string>;
+  category_ladders?: Array<{ ladder?: Array<{ name?: string }> }>;
+}
+
+export function parseAudibleProduct(
+  raw: RawAudibleProduct,
+  region: AudibleRegion
+): AudibleBookMatch | null {
+  const asin = cleanString(raw.asin);
+  const title = cleanString(raw.title);
+  if (!asin || !title) return null;
+
+  const authors = dedupeStrings((raw.authors ?? []).map((a) => a?.name));
+  const narrators = dedupeStrings((raw.narrators ?? []).map((n) => n?.name));
+
+  const seriesList: AudibleSeriesEntry[] = [];
+  for (const s of raw.series ?? []) {
+    const name = cleanString(s?.title);
+    if (name && !seriesList.some((e) => e.name.toLowerCase() === name.toLowerCase())) {
+      seriesList.push({
+        name,
+        sequence: cleanSeriesSequence(s?.sequence),
+      });
+    }
+  }
+
+  const genres: string[] = [];
+  const tags: string[] = [];
+  for (const ladderObj of raw.category_ladders ?? []) {
+    const steps = ladderObj.ladder ?? [];
+    if (steps[0]?.name) genres.push(steps[0].name);
+    for (let i = 1; i < steps.length; i++) {
+      if (steps[i]?.name) tags.push(steps[i]!.name!);
+    }
+  }
+
+  // Pick largest image available in product_images (e.g. "2400", "1024", "500")
+  let coverUrl: string | null = null;
+  if (raw.product_images && typeof raw.product_images === 'object') {
+    const sorted = Object.entries(raw.product_images).sort(
+      ([a], [b]) => (Number.parseInt(b, 10) || 0) - (Number.parseInt(a, 10) || 0)
+    );
+    coverUrl = cleanString(sorted[0]?.[1]);
+  }
+
+  const dateInfo = parseReleaseDate(raw.release_date ?? raw.issue_date);
+  const durationSec =
+    typeof raw.runtime_length_min === 'number' &&
+    Number.isFinite(raw.runtime_length_min) &&
+    raw.runtime_length_min > 0
+      ? Math.round(raw.runtime_length_min * 60)
+      : null;
+
+  return {
+    asin,
+    region,
+    title,
+    subtitle: cleanString(raw.subtitle),
+    authors,
+    narrators,
+    seriesList,
+    publisher: cleanString(raw.publisher_name),
+    publishedYear: dateInfo.publishedYear,
+    publishedDate: dateInfo.publishedDate,
+    genres: normalizeStringList(genres),
+    tags: normalizeStringList(tags),
+    language: normalizeLanguage(raw.language),
+    isbn: cleanString(raw.isbn),
+    explicit: Boolean(raw.is_adult_product),
+    abridged: cleanString(raw.format_type)?.toLowerCase() === 'abridged',
+    description: sanitizeAudibleHtml(raw.publisher_summary ?? raw.merchandising_summary),
+    coverUrl,
+    durationSec,
+    source: 'audible',
+  };
+}
+
+export async function fetchJsonWithTimeout<T>(
+  url: string,
+  timeoutMs: number,
+  fetchFn: FetchLike,
+  signal?: AbortSignal
+): Promise<T | null> {
+  if (signal?.aborted) {
+    throw createAbortError('Audible request cancelled');
+  }
+  const controller = new AbortController();
+  const onExternalAbort = () => controller.abort();
+  signal?.addEventListener('abort', onExternalAbort, { once: true });
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetchFn(url, {
+      method: 'GET',
+      headers: {
+        Accept: 'application/json',
+        'User-Agent': 'AudiobookServer/1.0',
+      },
+      signal: controller.signal,
+    });
+    if (signal?.aborted) {
+      throw createAbortError('Audible request cancelled');
+    }
+    if (!res.ok) return null;
+    const data = (await res.json()) as T;
+    if (signal?.aborted) {
+      throw createAbortError('Audible request cancelled');
+    }
+    return data;
+  } catch {
+    if (signal?.aborted) {
+      throw createAbortError('Audible request cancelled');
+    }
+    return null;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', onExternalAbort);
+  }
+}
+
+async function fetchAudnexusByAsin(
+  asin: string,
+  region: AudibleRegion,
+  fetchFn: FetchLike,
+  signal?: AbortSignal
+): Promise<AudibleBookMatch | null> {
+  const url = `https://api.audnex.us/books/${encodeURIComponent(asin)}?region=${encodeURIComponent(region)}`;
+  const raw = await fetchJsonWithTimeout<RawAudnexusBook>(url, 6000, fetchFn, signal);
+  if (!raw) return null;
+  return parseAudnexusBook(raw, region);
+}
+
+const AUDIBLE_RESPONSE_GROUPS = [
+  'contributors',
+  'media',
+  'product_desc',
+  'product_attrs',
+  'product_extended_attrs',
+  'series',
+  'category_ladders',
+].join(',');
+
+async function fetchAudibleProductByAsin(
+  asin: string,
+  region: AudibleRegion,
+  fetchFn: FetchLike,
+  signal?: AbortSignal
+): Promise<AudibleBookMatch | null> {
+  const tld = REGION_TLD[region];
+  const url = `https://api.audible.${tld}/1.0/catalog/products/${encodeURIComponent(asin)}?response_groups=${AUDIBLE_RESPONSE_GROUPS}&image_sizes=500,1024`;
+  const raw = await fetchJsonWithTimeout<{ product?: RawAudibleProduct }>(
+    url,
+    8000,
+    fetchFn,
+    signal
+  );
+  if (!raw?.product) return null;
+  return parseAudibleProduct(raw.product, region);
+}
+
+export type AudibleSearchReason =
+  | 'asin'
+  | 'direct'
+  | 'normalized'
+  | 'keywords'
+  | 'book_phrase'
+  | 'core_title'
+  | 'drop_author'
+  | 'raw_fallback'
+  | 'series_only';
+
+export interface AudibleSearchAttemptInfo {
+  originalTitle: string;
+  originalAuthor: string;
+  appliedTitle: string;
+  appliedAuthor: string;
+  mode: 'asin' | 'title' | 'keywords';
+  fallbackUsed: boolean;
+  reason: AudibleSearchReason;
+  note: string | null;
+  attempts: number;
+}
+
+export interface AudibleCatalogSearchResult {
+  items: AudibleBookMatch[];
+  info: AudibleSearchAttemptInfo;
+}
+
+interface CatalogSearchPlanStep {
+  title: string;
+  author: string;
+  useKeywords: boolean;
+  reason: Exclude<AudibleSearchReason, 'asin'>;
+}
+
+const MAX_CATALOG_FALLBACK_STEPS = 5;
+
+function buildCatalogFallbackSteps(
+  rawTitle: string,
+  rawAuthor: string,
+  preferKeywords = false
+): CatalogSearchPlanStep[] {
+  const trimmedTitle = rawTitle.trim();
+  const trimmedAuthor = rawAuthor.trim();
+
+  const cleanedTitle = cleanQueryTitle(trimmedTitle) || trimmedTitle;
+  const cleanedAuthor = cleanQueryAuthor(trimmedAuthor) ?? '';
+  const titleNormalized =
+    trimmedTitle.length > 0 && cleanedTitle.toLowerCase() !== trimmedTitle.toLowerCase();
+  const authorNormalized =
+    trimmedAuthor.length > 0 && cleanedAuthor.toLowerCase() !== trimmedAuthor.toLowerCase();
+
+  const steps: CatalogSearchPlanStep[] = [];
+  const seen = new Set<string>();
+
+  const pushStep = (step: CatalogSearchPlanStep) => {
+    const t = step.title.trim();
+    const a = step.author.trim();
+    if (!t && !a) return;
+    const mode = step.useKeywords ? 'kw' : 'strict';
+    const key = step.useKeywords
+      ? `${mode}::${[t, a].filter(Boolean).join(' ').toLowerCase()}`
+      : `${mode}::${t.toLowerCase()}::${a.toLowerCase()}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    steps.push({ ...step, title: t, author: a });
+  };
+
+  // 1. Primary strict search (skipped when caller explicitly prefers Audible keywords, e.g. synthetic "<Series> Book <N>")
+  if (!preferKeywords) {
+    pushStep({
+      title: cleanedTitle,
+      author: cleanedAuthor,
+      useKeywords: false,
+      reason: titleNormalized || authorNormalized ? 'normalized' : 'direct',
+    });
+  }
+
+  // 2. Broad Audible keywords search (works even when author is empty; matches subtitles & series)
+  pushStep({
+    title: cleanedTitle,
+    author: cleanedAuthor,
+    useKeywords: true,
+    reason: 'keywords',
+  });
+
+  // 3. Arabic conversion of explicit Roman/word book numbers ("Book IV" -> "Book 4")
+  const arabicTitle = normalizeQueryNumbersToArabic(cleanedTitle);
+  if (arabicTitle && arabicTitle.toLowerCase() !== cleanedTitle.toLowerCase()) {
+    pushStep({
+      title: arabicTitle,
+      author: cleanedAuthor,
+      useKeywords: true,
+      reason: 'book_phrase',
+    });
+  }
+
+  // 4. Core title simplification (strip parentheticals or descriptive colon/dash subtitles)
+  const noParens = stripQueryParentheticals(cleanedTitle);
+  const coreSegment = extractCoreTitleSegment(noParens);
+  const simplifiedTitle =
+    coreSegment && coreSegment.toLowerCase() !== cleanedTitle.toLowerCase()
+      ? coreSegment
+      : noParens.toLowerCase() !== cleanedTitle.toLowerCase()
+        ? noParens
+        : null;
+  if (simplifiedTitle) {
+    pushStep({
+      title: simplifiedTitle,
+      author: cleanedAuthor,
+      useKeywords: true,
+      reason: 'core_title',
+    });
+  }
+
+  // 5. Toggle "<Series> <N>" <-> "<Series> Book <N>"
+  const toggled = toggleQueryBookPhrase(cleanedTitle);
+  if (toggled) {
+    pushStep({
+      title: toggled,
+      author: cleanedAuthor,
+      useKeywords: true,
+      reason: 'book_phrase',
+    });
+  }
+
+  // 6. Drop author filter (recovers from misspelled, inverted, or folder-inferred authors)
+  if (cleanedAuthor && cleanedTitle) {
+    pushStep({
+      title: simplifiedTitle ?? cleanedTitle,
+      author: '',
+      useKeywords: true,
+      reason: 'drop_author',
+    });
+    if (simplifiedTitle && simplifiedTitle.toLowerCase() !== cleanedTitle.toLowerCase()) {
+      pushStep({
+        title: cleanedTitle,
+        author: '',
+        useKeywords: true,
+        reason: 'drop_author',
+      });
+    }
+  }
+
+  // 7. Raw original title safety net (protects literal titles like "Evangelion Unit 01")
+  if (titleNormalized && trimmedTitle) {
+    pushStep({
+      title: trimmedTitle,
+      author: cleanedAuthor,
+      useKeywords: true,
+      reason: 'raw_fallback',
+    });
+  }
+
+  // 8. Last-resort series-wide search (drop trailing book number so duration + sequence scoring can pick)
+  const seriesOnly = stripTrailingBookNumber(cleanedTitle);
+  if (seriesOnly) {
+    pushStep({
+      title: seriesOnly,
+      author: cleanedAuthor,
+      useKeywords: true,
+      reason: 'series_only',
+    });
+  }
+
+  return steps.slice(0, MAX_CATALOG_FALLBACK_STEPS);
+}
+
+function formatSearchAttemptNote(
+  step: CatalogSearchPlanStep,
+  rawTitle: string,
+  rawAuthor: string
+): string | null {
+  const trimmedTitle = rawTitle.trim();
+  const trimmedAuthor = rawAuthor.trim();
+  const queryLabel = [step.title, step.author].filter(Boolean).join(' · ');
+
+  switch (step.reason) {
+    case 'direct':
+      return null;
+    case 'normalized':
+      if (trimmedTitle && step.title.toLowerCase() !== trimmedTitle.toLowerCase()) {
+        return `Normalized "${trimmedTitle}" → "${step.title}"`;
+      }
+      if (trimmedAuthor && step.author.toLowerCase() !== trimmedAuthor.toLowerCase()) {
+        return step.author
+          ? `Cleaned author "${trimmedAuthor}" → "${step.author}"`
+          : `Ignored placeholder author "${trimmedAuthor}"`;
+      }
+      return null;
+    case 'keywords':
+      if (trimmedTitle && step.title.toLowerCase() !== trimmedTitle.toLowerCase()) {
+        return `Broadened to keyword search "${queryLabel}" (normalized from "${trimmedTitle}")`;
+      }
+      return `Broadened to Audible keyword search for "${queryLabel}"`;
+    case 'book_phrase':
+      return `Matched using alternate book phrasing "${queryLabel}"`;
+    case 'core_title':
+      return `Simplified title to "${queryLabel}"`;
+    case 'drop_author':
+      return `No matches with author "${trimmedAuthor}" — searched "${step.title}" without author`;
+    case 'raw_fallback':
+      return `Matched using original query "${queryLabel}"`;
+    case 'series_only':
+      return `Broadened to series search "${queryLabel}"`;
+  }
+}
+
+/**
+ * Enriches a single Audible catalog candidate via Audnexus, falling back cleanly
+ * to the direct Audible payload when Audnexus returns 404 or omits fields.
+ */
+export async function enrichAudibleCandidate(
+  candidate: AudibleBookMatch,
+  region: AudibleRegion,
+  fetchFn: FetchLike = fetch,
+  signal?: AbortSignal
+): Promise<AudibleBookMatch> {
+  if (candidate.source === 'audnexus') return candidate;
+  if (signal?.aborted) {
+    throw createAbortError('Audible search cancelled');
+  }
+  const asin = cleanString(candidate.asin);
+  if (!asin) return candidate;
+
+  const audnexus = await fetchAudnexusByAsin(asin, region, fetchFn, signal);
+  if (audnexus) {
+    return {
+      ...audnexus,
+      coverUrl: candidate.coverUrl ?? audnexus.coverUrl ?? null,
+      durationSec: audnexus.durationSec ?? candidate.durationSec ?? null,
+    };
+  }
+  return candidate;
+}
+
+/**
+ * Enriches up to `limit` Audible catalog candidates in parallel via Audnexus once.
+ */
+export async function enrichAudibleCandidates(
+  candidates: AudibleBookMatch[],
+  region: AudibleRegion,
+  fetchFn: FetchLike = fetch,
+  signal?: AbortSignal,
+  limit = 10
+): Promise<AudibleBookMatch[]> {
+  if (signal?.aborted) {
+    throw createAbortError('Audible search cancelled');
+  }
+  const capped = candidates.slice(0, Math.max(1, limit));
+  return Promise.all(
+    capped.map((cand) => enrichAudibleCandidate(cand, region, fetchFn, signal))
+  );
+}
+
+/**
+ * Searches Audible's catalog with automatic query normalization and bounded fallback steps
+ * WITHOUT running Audnexus enrichment on every attempt (callers can score/merge first and
+ * enrich once via `enrichAudibleCandidates`).
+ */
+export async function searchAudibleCatalog(
+  params: {
+    title?: string;
+    author?: string;
+    asin?: string;
+    region?: AudibleRegion;
+    numResults?: number;
+    preferKeywords?: boolean;
+  },
+  fetchFn: FetchLike = fetch,
+  signal?: AbortSignal
+): Promise<AudibleCatalogSearchResult> {
+  if (signal?.aborted) {
+    throw createAbortError('Audible search cancelled');
+  }
+
+  const region: AudibleRegion = params.region ?? 'us';
+  const limit = Math.max(1, Math.min(20, Math.trunc(params.numResults ?? 10)));
+  const rawTitle = params.title?.trim() ?? '';
+  const rawAuthor = params.author?.trim() ?? '';
+  const cleanedAsin = params.asin?.trim().toUpperCase();
+  const embeddedTitleAsin = !cleanedAsin ? extractEmbeddedAsin(rawTitle) : null;
+  const directAsin =
+    cleanedAsin && /^[A-Z0-9]{10}$/.test(cleanedAsin) ? cleanedAsin : embeddedTitleAsin;
+
+  // Direct ASIN lookup (explicit ASIN input or embedded "[B0XXXXXXXX]" in title)
+  if (directAsin) {
+    const [fromAudnexus, fromAudible] = await Promise.all([
+      fetchAudnexusByAsin(directAsin, region, fetchFn, signal),
+      fetchAudibleProductByAsin(directAsin, region, fetchFn, signal),
+    ]);
+    if (signal?.aborted) {
+      throw createAbortError('Audible search cancelled');
+    }
+    const merged = fromAudnexus
+      ? {
+          ...fromAudnexus,
+          coverUrl: fromAudible?.coverUrl ?? fromAudnexus.coverUrl ?? null,
+          durationSec: fromAudnexus.durationSec ?? fromAudible?.durationSec ?? null,
+        }
+      : fromAudible;
+    if (merged || (cleanedAsin && /^[A-Z0-9]{10}$/.test(cleanedAsin))) {
+      return {
+        items: merged ? [merged] : [],
+        info: {
+          originalTitle: rawTitle,
+          originalAuthor: rawAuthor,
+          appliedTitle: directAsin,
+          appliedAuthor: '',
+          mode: 'asin',
+          fallbackUsed: Boolean(embeddedTitleAsin),
+          reason: 'asin',
+          note: embeddedTitleAsin ? `Detected embedded ASIN ${directAsin}` : null,
+          attempts: 1,
+        },
+      };
+    }
+  }
+
+  if (!rawTitle && !rawAuthor) {
+    return {
+      items: [],
+      info: {
+        originalTitle: '',
+        originalAuthor: '',
+        appliedTitle: '',
+        appliedAuthor: '',
+        mode: 'title',
+        fallbackUsed: false,
+        reason: 'direct',
+        note: null,
+        attempts: 0,
+      },
+    };
+  }
+
+  const tld = REGION_TLD[region];
+  const buildSearchUrl = (step: CatalogSearchPlanStep) => {
+    const qs = new URLSearchParams({
+      num_results: String(limit),
+      products_sort_by: 'Relevance',
+      response_groups: AUDIBLE_RESPONSE_GROUPS,
+      image_sizes: '500,1024',
+    });
+    if (step.useKeywords) {
+      qs.set('keywords', [step.title, step.author].filter(Boolean).join(' '));
+    } else {
+      if (step.title) qs.set('title', step.title);
+      if (step.author) qs.set('author', step.author);
+    }
+    return `https://api.audible.${tld}/1.0/catalog/products?${qs.toString()}`;
+  };
+
+  const steps = buildCatalogFallbackSteps(rawTitle, rawAuthor, Boolean(params.preferKeywords));
+  let attempts = 0;
+  let lastStep = steps[0]!;
+
+  for (const step of steps) {
+    if (signal?.aborted) {
+      throw createAbortError('Audible search cancelled');
+    }
+    attempts++;
+    lastStep = step;
+
+    const catalogRes = await fetchJsonWithTimeout<{ products?: RawAudibleProduct[] }>(
+      buildSearchUrl(step),
+      8000,
+      fetchFn,
+      signal
+    );
+
+    const rawProducts = catalogRes?.products ?? [];
+    if (rawProducts.length > 0) {
+      const parsed = rawProducts
+        .slice(0, limit)
+        .map((prod) => parseAudibleProduct(prod, region))
+        .filter((item): item is AudibleBookMatch => item !== null);
+      if (parsed.length > 0) {
+        return {
+          items: parsed,
+          info: {
+            originalTitle: rawTitle,
+            originalAuthor: rawAuthor,
+            appliedTitle: step.title,
+            appliedAuthor: step.author,
+            mode: step.useKeywords ? 'keywords' : 'title',
+            fallbackUsed: step.reason !== 'direct',
+            reason: step.reason,
+            note: formatSearchAttemptNote(step, rawTitle, rawAuthor),
+            attempts,
+          },
+        };
+      }
+    }
+  }
+
+  return {
+    items: [],
+    info: {
+      originalTitle: rawTitle,
+      originalAuthor: rawAuthor,
+      appliedTitle: lastStep?.title ?? rawTitle,
+      appliedAuthor: lastStep?.author ?? rawAuthor,
+      mode: lastStep?.useKeywords ? 'keywords' : 'title',
+      fallbackUsed: attempts > 1 || lastStep?.reason !== 'direct',
+      reason: lastStep?.reason ?? 'direct',
+      note: null,
+      attempts,
+    },
+  };
+}
+
+/**
+ * Searches Audible + Audnexus by ASIN or title/author with resilient normalization/fallbacks,
+ * returning both the Audnexus-enriched items and telemetry about which search query succeeded.
+ */
+export async function searchAudibleBooksWithMeta(
+  params: {
+    title?: string;
+    author?: string;
+    asin?: string;
+    region?: AudibleRegion;
+    numResults?: number;
+  },
+  fetchFn: FetchLike = fetch,
+  signal?: AbortSignal
+): Promise<AudibleCatalogSearchResult> {
+  const region: AudibleRegion = params.region ?? 'us';
+  const limit = Math.max(1, Math.min(20, Math.trunc(params.numResults ?? 10)));
+  const catalog = await searchAudibleCatalog(params, fetchFn, signal);
+  if (catalog.items.length === 0) return catalog;
+
+  const enriched = await enrichAudibleCandidates(catalog.items, region, fetchFn, signal, limit);
+  return {
+    items: enriched,
+    info: catalog.info,
+  };
+}
+
+/**
+ * Searches Audible + Audnexus by ASIN or title/author.
+ * Enriches Audible search hits via Audnexus (with automatic fallback to Audible's payload).
+ */
+export async function searchAudibleBooks(
+  params: {
+    title?: string;
+    author?: string;
+    asin?: string;
+    region?: AudibleRegion;
+    numResults?: number;
+  },
+  fetchFn: FetchLike = fetch,
+  signal?: AbortSignal
+): Promise<AudibleBookMatch[]> {
+  const result = await searchAudibleBooksWithMeta(params, fetchFn, signal);
+  return result.items;
+}
+
+
+interface RawAudnexusAuthorSummary {
+  asin?: string;
+  name?: string;
+}
+
+interface RawAudnexusAuthor {
+  asin?: string;
+  name?: string;
+  description?: string;
+  image?: string;
+}
+
+
+
+export function parseAudnexusAuthor(
+  raw: RawAudnexusAuthor,
+  region: AudibleRegion
+): AudnexusAuthorMatch | null {
+  const asin = cleanString(raw.asin);
+  const name = cleanString(raw.name);
+  if (!asin || !name) return null;
+
+  return {
+    asin,
+    region,
+    name,
+    description: sanitizeAudibleHtml(raw.description),
+    imageUrl: cleanString(raw.image),
+  };
+}
+
+async function fetchAudnexusAuthorByAsin(
+  asin: string,
+  region: AudibleRegion,
+  fetchFn: FetchLike,
+  signal?: AbortSignal
+): Promise<AudnexusAuthorMatch | null> {
+  const url = `https://api.audnex.us/authors/${encodeURIComponent(asin)}?region=${encodeURIComponent(region)}`;
+  const raw = await fetchJsonWithTimeout<RawAudnexusAuthor>(url, 6000, fetchFn, signal);
+  if (!raw) return null;
+  return parseAudnexusAuthor(raw, region);
+}
+
+/**
+ * Searches Audnexus for author profiles (bio + portrait) by ASIN or author name.
+ */
+export async function searchAudnexusAuthors(
+  params: {
+    name?: string;
+    asin?: string;
+    region?: AudibleRegion;
+  },
+  fetchFn: FetchLike = fetch,
+  signal?: AbortSignal
+): Promise<AudnexusAuthorMatch[]> {
+  if (signal?.aborted) {
+    throw createAbortError('Author search cancelled');
+  }
+
+  const region: AudibleRegion = params.region ?? 'us';
+  const cleanedAsin = params.asin?.trim().toUpperCase();
+
+  if (cleanedAsin && /^[A-Z0-9]{10}$/.test(cleanedAsin)) {
+    const match = await fetchAudnexusAuthorByAsin(cleanedAsin, region, fetchFn, signal);
+    return match ? [match] : [];
+  }
+
+  const name = params.name?.trim() ?? '';
+  if (!name) return [];
+
+  const searchUrl = `https://api.audnex.us/authors?name=${encodeURIComponent(name)}&region=${encodeURIComponent(region)}`;
+  const summaries = await fetchJsonWithTimeout<RawAudnexusAuthorSummary[]>(
+    searchUrl,
+    8000,
+    fetchFn,
+    signal
+  );
+  if (!Array.isArray(summaries) || summaries.length === 0) return [];
+
+  const targetLower = name.toLowerCase();
+  const seen = new Set<string>();
+  const uniqueSummaries: Array<{ asin: string; name: string }> = [];
+  for (const entry of summaries) {
+    const asin = cleanString(entry?.asin);
+    const entryName = cleanString(entry?.name);
+    if (!asin || !entryName || seen.has(asin)) continue;
+    seen.add(asin);
+    uniqueSummaries.push({ asin, name: entryName });
+  }
+
+  // Prioritize exact name matches, then prefix/substring matches
+  uniqueSummaries.sort((a, b) => {
+    const aLower = a.name.toLowerCase();
+    const bLower = b.name.toLowerCase();
+    const score = (s: string) =>
+      s === targetLower ? 3 : s.startsWith(targetLower) ? 2 : s.includes(targetLower) ? 1 : 0;
+    return score(bLower) - score(aLower);
+  });
+
+  if (signal?.aborted) {
+    throw createAbortError('Author search cancelled');
+  }
+
+  const details = await Promise.all(
+    uniqueSummaries
+      .slice(0, 6)
+      .map((entry) => fetchAudnexusAuthorByAsin(entry.asin, region, fetchFn, signal))
+  );
+
+  return details.filter((item): item is AudnexusAuthorMatch => item !== null);
+}
+
+export interface AudibleChapterItem {
+  title: string;
+  startSec: number;
+  endSec: number;
+}
+
+export interface AudibleChaptersResult {
+  asin: string;
+  region: AudibleRegion;
+  runtimeLengthSec: number;
+  chapters: AudibleChapterItem[];
+}
+
+/**
+ * Fetches chapter markers for an audiobook ASIN from Audnexus (`GET /books/:asin/chapters`).
+ */
+export async function fetchAudibleChapters(
+  asin: string,
+  region: AudibleRegion = 'us',
+  fetchFn: typeof fetch = fetch,
+  signal?: AbortSignal
+): Promise<AudibleChaptersResult | null> {
+  const cleanAsin = asin.trim().toUpperCase();
+  if (!/^[A-Z0-9]{8,14}$/.test(cleanAsin)) {
+    return null;
+  }
+
+  const url = `https://api.audnex.us/books/${encodeURIComponent(cleanAsin)}/chapters?region=${encodeURIComponent(region)}`;
+  const res = await fetchFn(url, {
+    headers: { Accept: 'application/json' },
+    signal,
+  });
+
+  if (res.status === 404) {
+    return null;
+  }
+  if (!res.ok) {
+    throw new Error(`Audnexus chapters request failed (${res.status})`);
+  }
+
+  const raw = (await res.json()) as {
+    runtimeLengthSec?: number;
+    runtimeLengthMs?: number;
+    chapters?: Array<{
+      title?: string;
+      startOffsetMs?: number;
+      startOffsetSec?: number;
+      lengthMs?: number;
+    }>;
+  };
+
+  const rawChapters = Array.isArray(raw?.chapters) ? raw.chapters : [];
+  const chapters: AudibleChapterItem[] = [];
+  for (let i = 0; i < rawChapters.length; i++) {
+    const ch = rawChapters[i]!;
+    const startSec =
+      typeof ch.startOffsetMs === 'number' && Number.isFinite(ch.startOffsetMs)
+        ? Math.max(0, ch.startOffsetMs / 1000)
+        : typeof ch.startOffsetSec === 'number' && Number.isFinite(ch.startOffsetSec)
+          ? Math.max(0, ch.startOffsetSec)
+          : null;
+    if (startSec === null) continue;
+    const lengthSec =
+      typeof ch.lengthMs === 'number' && Number.isFinite(ch.lengthMs) && ch.lengthMs > 0
+        ? ch.lengthMs / 1000
+        : 0;
+    const endSec = startSec + lengthSec;
+    const title = (ch.title ?? '').trim() || `Chapter ${i + 1}`;
+    chapters.push({
+      title,
+      startSec: Math.round(startSec * 1000) / 1000,
+      endSec: Math.round(endSec * 1000) / 1000,
+    });
+  }
+
+  const runtimeLengthSec =
+    typeof raw?.runtimeLengthMs === 'number' && Number.isFinite(raw.runtimeLengthMs)
+      ? Math.round(raw.runtimeLengthMs) / 1000
+      : typeof raw?.runtimeLengthSec === 'number' && Number.isFinite(raw.runtimeLengthSec)
+        ? raw.runtimeLengthSec
+        : chapters.length > 0
+          ? chapters[chapters.length - 1]!.endSec
+          : 0;
+
+  return {
+    asin: cleanAsin,
+    region,
+    runtimeLengthSec,
+    chapters,
+  };
+}
+
+

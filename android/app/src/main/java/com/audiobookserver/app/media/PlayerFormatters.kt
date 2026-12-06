@@ -1,0 +1,70 @@
+package com.audiobookserver.app.media
+
+import java.util.Locale
+
+internal fun parseEqBands(bandsJson: String): List<Float> = runCatching {
+    val trimmed = bandsJson.trim().removePrefix("[").removeSuffix("]")
+    val parts = trimmed.split(",").mapNotNull { it.trim().toFloatOrNull() }
+    if (parts.size == 5) parts.map { it.coerceIn(-12f, 12f) } else listOf(0f, 0f, 0f, 0f, 0f)
+}.getOrDefault(listOf(0f, 0f, 0f, 0f, 0f))
+
+internal fun formatOfflineClock(seconds: Double): String {
+    val total = seconds.toLong().coerceAtLeast(0L)
+    val h = total / 3600
+    val m = (total % 3600) / 60
+    val s = total % 60
+    return if (h > 0) {
+        String.format(Locale.US, "%d:%02d:%02d", h, m, s)
+    } else {
+        String.format(Locale.US, "%d:%02d", m, s)
+    }
+}
+
+internal fun formatSleepDurationShort(seconds: Int, zeroLabel: String? = null): String {
+    if (seconds <= 0 && zeroLabel != null) return zeroLabel
+    val safe = seconds.coerceAtLeast(0)
+    if (safe < 60) return "${safe}s"
+    val mins = safe / 60
+    val secs = safe % 60
+    return if (secs == 0) "${mins}m" else "${mins}m ${secs}s"
+}
+
+internal fun parseSleepDurationMinutesSeconds(
+    minutesRaw: String,
+    secondsRaw: String,
+    allowZero: Boolean,
+): Pair<Int?, String?> {
+    val error = if (allowZero) {
+        "Enter 0 (anytime) or between 5s and 60m."
+    } else {
+        "Enter a duration between 5s and 60m."
+    }
+    val mTrim = minutesRaw.trim()
+    val sTrim = secondsRaw.trim()
+    if (mTrim.isEmpty() && sTrim.isEmpty()) return null to error
+    val minutes = if (mTrim.isEmpty()) 0 else mTrim.toIntOrNull() ?: return null to error
+    val seconds = if (sTrim.isEmpty()) 0 else sTrim.toIntOrNull() ?: return null to error
+    if (minutes < 0 || seconds < 0) return null to error
+    val total = minutes * 60 + seconds
+    val valid = if (allowZero) {
+        total == 0 || total in 5..3600
+    } else {
+        total in 5..3600
+    }
+    return if (valid) total to null else null to error
+}
+
+internal fun parseCustomSleepTimerSeconds(
+    minutesRaw: String,
+    secondsRaw: String,
+): Pair<Int?, String?> {
+    val error = "Enter between 1s and 720m."
+    val mTrim = minutesRaw.trim()
+    val sTrim = secondsRaw.trim()
+    if (mTrim.isEmpty() && sTrim.isEmpty()) return null to error
+    val minutes = if (mTrim.isEmpty()) 0 else mTrim.toIntOrNull() ?: return null to error
+    val seconds = if (sTrim.isEmpty()) 0 else sTrim.toIntOrNull() ?: return null to error
+    if (minutes < 0 || seconds < 0) return null to error
+    val total = minutes * 60 + seconds
+    return if (total in 1..(720 * 60)) total to null else null to error
+}

@@ -1,0 +1,14 @@
+HSPLcom/audiobookserver/app/AudiobookApplication;->**(**)**
+HSPLcom/audiobookserver/app/ui/MainActivity;->**(**)**
+HSPLcom/audiobookserver/app/ui/MainActivity$**;->**(**)**
+HSPLcom/audiobookserver/app/ui/WebShellCache;->**(**)**
+HSPLcom/audiobookserver/app/ui/WebShellCache$**;->**(**)**
+HSPLcom/audiobookserver/app/ui/WebAssetCache;->**(**)**
+HSPLcom/audiobookserver/app/ui/WebAssetCache$**;->**(**)**
+HSPLcom/audiobookserver/app/ui/WebCoverCache;->**(**)**
+HSPLcom/audiobookserver/app/ui/WebCoverCache$**;->**(**)**
+HSPLcom/audiobookserver/app/ui/AudiobookJsBridge;->**(**)**
+HSPLcom/audiobookserver/app/data/ServerConfigStore;->**(**)**
+HSPLcom/audiobookserver/app/data/ServerConfigStore$**;->**(**)**
+HSPLcom/audiobookserver/app/data/AuthTokenStore;->**(**)**
+HSPLcom/audiobookserver/app/data/ApiClient;->**(**)**

@@ -1,0 +1,1014 @@
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
+import { api } from '../lib/api';
+import {
+  compareTracksForUpdate,
+  getSyncErrorStatus,
+  isPermanentSyncHttpStatus,
+  reconcileNativeSyncStatuses,
+  toTrackDigests,
+  type DownloadSyncStatus,
+  type TrackDigest,
+} from '../lib/download-sync';
+import { DownloadSpeedTracker } from '../lib/download-speed';
+import { SERVER_RECONNECTED_EVENT } from '../lib/events';
+import {
+  ensureNativeCallbacksRegistered,
+  getNativeDownloadsSnapshot,
+  isNativeAndroid,
+  NATIVE_DOWNLOADS_EVENT,
+  nativeCancelDownload,
+  nativeDeleteDownload,
+  nativeDownloadBook,
+  nativeRedownloadBook,
+  nativeRefreshDownloadedMetadata,
+  nativeSyncOfflineProgress,
+  type NativeDownloadStatus,
+  type NativeDownloadsSnapshot,
+} from '../lib/native-bridge';
+import { getBookPrimarySeries } from '../lib/sort';
+import type { StorageUnavailableReason } from '../lib/offline-db';
+import type { BookDetail, Progress } from '../types/api';
+
+let offlineDbPromise: Promise<typeof import('../lib/offline-db')> | null = null;
+const loadOfflineDb = () => (offlineDbPromise ??= import('../lib/offline-db'));
+let webDownloadsPromise: Promise<typeof import('../lib/web-downloads')> | null = null;
+const loadWebDownloads = () => (webDownloadsPromise ??= import('../lib/web-downloads'));
+
+export const DOWNLOAD_DELETED_EVENT = 'audiobook:download-deleted';
+export const DOWNLOAD_COMPLETED_EVENT = 'audiobook:download-completed';
+export const PENDING_SYNC_CHANGED_EVENT = 'audiobook:pending-sync-changed';
+
+export type DownloadStatus = NativeDownloadStatus | 'saving';
+
+export interface BatchDownloadBookInput {
+  id: string;
+  title?: string;
+  author?: string | null;
+  coverUrl?: string | null;
+  durationSec?: number;
+  sizeBytes?: number;
+}
+
+export interface DownloadEntry {
+  bookId: string;
+  title: string;
+  author: string | null;
+  coverUrl: string | null;
+  durationSec: number;
+  status: DownloadStatus;
+  bytesDownloaded: number;
+  totalBytes: number;
+  bytesPerSec?: number | null;
+  error: string | null;
+  downloadedAt: string | null;
+  progress: Progress | null;
+  localCoverObjectUrl?: string | null;
+  tracks?: TrackDigest[];
+  syncStatus?: DownloadSyncStatus;
+  libraryId?: string | null;
+  series?: string | null;
+  seriesId?: string | null;
+  seriesIndex?: string | null;
+}
+
+interface DownloadsContextValue {
+  items: DownloadEntry[];
+  downloadedCount: number;
+  totalBytes: number;
+  availableBytes: number | null;
+  storageUnavailableReason: StorageUnavailableReason | null;
+  isOnline: boolean;
+  pendingSyncCount: number;
+  syncing: boolean;
+  getDownload: (bookId: string) => DownloadEntry | null;
+  isDownloaded: (bookId: string) => boolean;
+  downloadBook: (bookId: string) => Promise<void>;
+  retryDownload: (bookId: string) => Promise<void>;
+  redownloadBook: (bookId: string) => Promise<void>;
+  downloadBooks: (books: BatchDownloadBookInput[]) => Promise<void>;
+  cancelDownload: (bookId: string) => Promise<void>;
+  cancelDownloads: (bookIds: string[]) => Promise<void>;
+  deleteDownload: (bookId: string) => Promise<void>;
+  deleteDownloads: (bookIds: string[]) => Promise<void>;
+  checkDownloadUpdates: (opts?: { force?: boolean }) => Promise<void>;
+  reconcileWithBookDetail: (detail: BookDetail) => void;
+  syncNow: () => Promise<void>;
+  refresh: () => Promise<void>;
+}
+
+const DownloadsContext = createContext<DownloadsContextValue | null>(null);
+
+export function DownloadsProvider({ children }: { children: ReactNode }) {
+  const [itemsMap, setItemsMap] = useState<Record<string, DownloadEntry>>({});
+  const [syncStatusMap, setSyncStatusMap] = useState<Record<string, DownloadSyncStatus>>({});
+  const [availableBytes, setAvailableBytes] = useState<number | null>(null);
+  const [storageUnavailableReason, setStorageUnavailableReason] =
+    useState<StorageUnavailableReason | null>(null);
+  const [pendingSyncCount, setPendingSyncCount] = useState(0);
+  const [syncing, setSyncing] = useState(false);
+  const [isOnline, setIsOnline] = useState(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
+
+  const abortControllersRef = useRef<Map<string, AbortController>>(new Map());
+  const coverObjectUrlsRef = useRef<Map<string, string>>(new Map());
+  const webQueueRef = useRef<BatchDownloadBookInput[]>([]);
+  const webQueueRunningRef = useRef(false);
+  const itemsMapRef = useRef<Record<string, DownloadEntry>>({});
+  itemsMapRef.current = itemsMap;
+  const syncingRef = useRef(false);
+  const checkingUpdatesRef = useRef(false);
+  const lastUpdateCheckMsRef = useRef(0);
+  const retryableFailedIdsRef = useRef<Set<string>>(new Set());
+  const nativeDownloadedAtRef = useRef<Record<string, string>>({});
+  const speedTrackerRef = useRef<DownloadSpeedTracker>(new DownloadSpeedTracker());
+
+  const applyNativeSnapshot = useCallback((snap: NativeDownloadsSnapshot) => {
+    const now = Date.now();
+    const next: Record<string, DownloadEntry> = {};
+    for (const item of snap.items) {
+      let bytesPerSec: number | null = null;
+      if (item.status === 'downloading') {
+        bytesPerSec = speedTrackerRef.current.record(item.bookId, item.bytesDownloaded, now);
+      } else {
+        speedTrackerRef.current.clear(item.bookId);
+      }
+      next[item.bookId] = { ...item, bytesPerSec };
+    }
+    const prevDownloadedAt = nativeDownloadedAtRef.current;
+    const { nextDownloadedAtMap } = reconcileNativeSyncStatuses(
+      {},
+      prevDownloadedAt,
+      snap.items
+    );
+    nativeDownloadedAtRef.current = nextDownloadedAtMap;
+    setSyncStatusMap(
+      (prev) =>
+        reconcileNativeSyncStatuses(prev, prevDownloadedAt, snap.items).nextSyncStatusMap
+    );
+    setItemsMap(next);
+    setAvailableBytes(snap.availableBytes ?? null);
+    setStorageUnavailableReason(null);
+    setPendingSyncCount(snap.pendingSyncCount ?? 0);
+  }, []);
+
+  const refreshWebState = useCallback(async () => {
+    const { countPendingSyncItems, getStorageEstimate, listOfflineBooks } = await loadOfflineDb();
+    const [books, pending, storage] = await Promise.all([
+      listOfflineBooks(),
+      countPendingSyncItems(),
+      getStorageEstimate(),
+    ]);
+
+    const nextCoverUrls = new Map<string, string>();
+    const downloadedEntries: Record<string, DownloadEntry> = {};
+
+    for (const rec of books) {
+      let coverObjectUrl = coverObjectUrlsRef.current.get(rec.bookId) ?? null;
+      if (!coverObjectUrl && rec.coverBlob) {
+        coverObjectUrl = URL.createObjectURL(rec.coverBlob);
+      }
+      if (coverObjectUrl) {
+        nextCoverUrls.set(rec.bookId, coverObjectUrl);
+      }
+      const primarySeries = getBookPrimarySeries({
+        ...rec.detail,
+        seriesList: rec.detail.seriesList ?? [],
+      });
+      downloadedEntries[rec.bookId] = {
+        bookId: rec.bookId,
+        title: rec.detail.title,
+        author: rec.detail.author,
+        coverUrl: rec.detail.coverUrl,
+        durationSec: rec.detail.durationSec,
+        status: 'downloaded',
+        bytesDownloaded: rec.totalBytes,
+        totalBytes: rec.totalBytes,
+        error: null,
+        downloadedAt: rec.downloadedAt,
+        progress: rec.detail.progress,
+        localCoverObjectUrl: coverObjectUrl,
+        tracks: toTrackDigests(rec.detail.tracks),
+        libraryId: rec.detail.libraryId,
+        series: primarySeries.name,
+        seriesId: primarySeries.id,
+        seriesIndex: primarySeries.sequence,
+      };
+    }
+
+    // Revoke stale cover object URLs
+    for (const [bookId, url] of coverObjectUrlsRef.current.entries()) {
+      if (!nextCoverUrls.has(bookId)) {
+        URL.revokeObjectURL(url);
+      }
+    }
+    coverObjectUrlsRef.current = nextCoverUrls;
+
+    setItemsMap((prev) => {
+      const merged: Record<string, DownloadEntry> = { ...downloadedEntries };
+      for (const [id, entry] of Object.entries(prev)) {
+        if (
+          (entry.status === 'downloading' ||
+            entry.status === 'queued' ||
+            entry.status === 'saving') &&
+          (!merged[id] ||
+            abortControllersRef.current.has(id) ||
+            webQueueRef.current.some((q) => q.id === id))
+        ) {
+          merged[id] = entry;
+        }
+      }
+      return merged;
+    });
+    setAvailableBytes(storage.availableBytes);
+    setStorageUnavailableReason(storage.unavailableReason);
+    setPendingSyncCount(pending);
+  }, []);
+
+  const refresh = useCallback(async () => {
+    if (isNativeAndroid()) {
+      const snap = getNativeDownloadsSnapshot();
+      if (snap) applyNativeSnapshot(snap);
+      return;
+    }
+    await refreshWebState();
+  }, [applyNativeSnapshot, refreshWebState]);
+
+  const syncNow = useCallback(async () => {
+    if (isNativeAndroid()) {
+      nativeSyncOfflineProgress();
+      return;
+    }
+    if (syncingRef.current) {
+      return;
+    }
+    syncingRef.current = true;
+    setSyncing(true);
+    try {
+      const { flushWebOfflineSyncQueue } = await loadWebDownloads();
+      const { remainingCount } = await flushWebOfflineSyncQueue();
+      setPendingSyncCount(remainingCount);
+      await refreshWebState();
+    } finally {
+      syncingRef.current = false;
+      setSyncing(false);
+    }
+  }, [refreshWebState]);
+
+  // Refresh pending sync count when Service Worker Background Sync completes
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) {
+      return;
+    }
+    const onSwMessage = (event: MessageEvent) => {
+      if ((event.data as { type?: string } | null)?.type === 'OFFLINE_SYNC_COMPLETE') {
+        void refreshWebState();
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', onSwMessage);
+    return () => {
+      navigator.serviceWorker.removeEventListener('message', onSwMessage);
+    };
+  }, [refreshWebState]);
+
+  // Initial load + native event listeners
+  useEffect(() => {
+    ensureNativeCallbacksRegistered();
+    void refresh();
+
+    if (isNativeAndroid()) {
+      const handleNative = (e: Event) => {
+        const snap = (e as CustomEvent<NativeDownloadsSnapshot>).detail;
+        if (snap) applyNativeSnapshot(snap);
+      };
+      window.addEventListener(NATIVE_DOWNLOADS_EVENT, handleNative);
+      return () => {
+        window.removeEventListener(NATIVE_DOWNLOADS_EVENT, handleNative);
+      };
+    }
+
+    const handlePendingChanged = () => {
+      void loadOfflineDb().then(({ countPendingSyncItems }) =>
+        countPendingSyncItems().then(setPendingSyncCount)
+      );
+    };
+    window.addEventListener(PENDING_SYNC_CHANGED_EVENT, handlePendingChanged);
+    return () => {
+      window.removeEventListener(PENDING_SYNC_CHANGED_EVENT, handlePendingChanged);
+      for (const url of coverObjectUrlsRef.current.values()) {
+        URL.revokeObjectURL(url);
+      }
+      coverObjectUrlsRef.current.clear();
+    };
+  }, [applyNativeSnapshot, refresh]);
+
+  const runSingleWebDownload = useCallback(
+    async (bookId: string, meta?: BatchDownloadBookInput) => {
+      if (abortControllersRef.current.has(bookId)) {
+        return;
+      }
+
+      const controller = new AbortController();
+      abortControllersRef.current.set(bookId, controller);
+      retryableFailedIdsRef.current.delete(bookId);
+      speedTrackerRef.current.clear(bookId);
+
+      setItemsMap((prev) => ({
+        ...prev,
+        [bookId]: {
+          bookId,
+          title: prev[bookId]?.title ?? meta?.title ?? 'Downloading audiobook...',
+          author: prev[bookId]?.author ?? meta?.author ?? null,
+          coverUrl: prev[bookId]?.coverUrl ?? meta?.coverUrl ?? null,
+          durationSec: prev[bookId]?.durationSec ?? meta?.durationSec ?? 0,
+          status: 'downloading',
+          bytesDownloaded: 0,
+          totalBytes: prev[bookId]?.totalBytes ?? meta?.sizeBytes ?? 0,
+          bytesPerSec: null,
+          error: null,
+          downloadedAt: null,
+          progress: prev[bookId]?.progress ?? null,
+        },
+      }));
+
+      try {
+        const { downloadBookToWeb } = await loadWebDownloads();
+        await downloadBookToWeb(bookId, {
+          signal: controller.signal,
+          onProgress: (prog) => {
+            let bytesPerSec: number | null = null;
+            if (prog.phase === 'downloading') {
+              bytesPerSec = speedTrackerRef.current.record(prog.bookId, prog.bytesDownloaded);
+            } else {
+              speedTrackerRef.current.clear(prog.bookId);
+            }
+            setItemsMap((prev) => ({
+              ...prev,
+              [bookId]: {
+                bookId: prog.bookId,
+                title: prog.title,
+                author: prog.author,
+                coverUrl: prog.coverUrl,
+                durationSec: prev[bookId]?.durationSec ?? meta?.durationSec ?? 0,
+                status: prog.phase === 'saving' ? 'saving' : 'downloading',
+                bytesDownloaded: prog.bytesDownloaded,
+                totalBytes: prog.totalBytes,
+                bytesPerSec,
+                error: null,
+                downloadedAt: null,
+                progress: prev[bookId]?.progress ?? null,
+              },
+            }));
+          },
+        });
+        speedTrackerRef.current.clear(bookId);
+        setSyncStatusMap((prev) => ({ ...prev, [bookId]: 'current' }));
+        await refreshWebState();
+        window.dispatchEvent(
+          new CustomEvent<{ bookId: string }>(DOWNLOAD_COMPLETED_EVENT, { detail: { bookId } })
+        );
+      } catch (err) {
+        speedTrackerRef.current.clear(bookId);
+        if ((err as Error)?.name === 'AbortError') {
+          abortControllersRef.current.delete(bookId);
+          setItemsMap((prev) => {
+            const next = { ...prev };
+            delete next[bookId];
+            return next;
+          });
+          await refreshWebState();
+        } else {
+          const status = getSyncErrorStatus(err);
+          if (status === null || !isPermanentSyncHttpStatus(status)) {
+            retryableFailedIdsRef.current.add(bookId);
+          }
+          const message = err instanceof Error ? err.message : 'Download failed';
+          setItemsMap((prev) => ({
+            ...prev,
+            [bookId]: {
+              ...(prev[bookId] ?? {
+                bookId,
+                title: meta?.title ?? 'Download failed',
+                author: meta?.author ?? null,
+                coverUrl: meta?.coverUrl ?? null,
+                durationSec: meta?.durationSec ?? 0,
+                bytesDownloaded: 0,
+                totalBytes: meta?.sizeBytes ?? 0,
+                downloadedAt: null,
+                progress: null,
+              }),
+              bytesPerSec: null,
+              status: 'failed',
+              error: message,
+            },
+          }));
+        }
+      } finally {
+        speedTrackerRef.current.clear(bookId);
+        abortControllersRef.current.delete(bookId);
+      }
+    },
+    [refreshWebState]
+  );
+
+  const drainWebQueue = useCallback(async () => {
+    if (webQueueRunningRef.current) return;
+    webQueueRunningRef.current = true;
+    try {
+      while (webQueueRef.current.length > 0) {
+        const nextBook = webQueueRef.current.shift();
+        if (!nextBook) continue;
+        if (
+          itemsMapRef.current[nextBook.id]?.status === 'downloaded' ||
+          abortControllersRef.current.has(nextBook.id)
+        ) {
+          continue;
+        }
+        await runSingleWebDownload(nextBook.id, nextBook);
+      }
+    } finally {
+      webQueueRunningRef.current = false;
+    }
+  }, [runSingleWebDownload]);
+
+  const retryFailedWebDownloads = useCallback(() => {
+    if (isNativeAndroid()) return;
+    const ids = Array.from(retryableFailedIdsRef.current);
+    if (ids.length === 0) return;
+    retryableFailedIdsRef.current.clear();
+    const toRetry: BatchDownloadBookInput[] = [];
+    for (const id of ids) {
+      const existing = itemsMapRef.current[id];
+      if (existing?.status !== 'failed' || abortControllersRef.current.has(id)) {
+        continue;
+      }
+      toRetry.push({
+        id,
+        title: existing.title,
+        author: existing.author,
+        coverUrl: existing.coverUrl,
+        durationSec: existing.durationSec,
+        sizeBytes: existing.totalBytes,
+      });
+    }
+    if (toRetry.length === 0) return;
+    const queuedIds = new Set(webQueueRef.current.map((b) => b.id));
+    for (const item of toRetry) {
+      if (!queuedIds.has(item.id)) {
+        webQueueRef.current.push(item);
+      }
+    }
+    void drainWebQueue();
+  }, [drainWebQueue]);
+
+  const downloadBook = useCallback(
+    async (bookId: string) => {
+      if (isNativeAndroid()) {
+        nativeDownloadBook(bookId);
+        return;
+      }
+      retryableFailedIdsRef.current.delete(bookId);
+      webQueueRef.current = webQueueRef.current.filter((item) => item.id !== bookId);
+      await runSingleWebDownload(bookId);
+    },
+    [runSingleWebDownload]
+  );
+
+  const retryDownload = useCallback(
+    async (bookId: string) => {
+      if (isNativeAndroid()) {
+        nativeDownloadBook(bookId);
+        return;
+      }
+      retryableFailedIdsRef.current.delete(bookId);
+      webQueueRef.current = webQueueRef.current.filter((item) => item.id !== bookId);
+      await runSingleWebDownload(bookId);
+    },
+    [runSingleWebDownload]
+  );
+
+  const redownloadBook = useCallback(
+    async (bookId: string) => {
+      if (isNativeAndroid()) {
+        if (!nativeRedownloadBook(bookId)) {
+          nativeDeleteDownload(bookId);
+          nativeDownloadBook(bookId);
+        }
+        return;
+      }
+      webQueueRef.current = webQueueRef.current.filter((item) => item.id !== bookId);
+      await runSingleWebDownload(bookId);
+    },
+    [runSingleWebDownload]
+  );
+
+  const checkDownloadUpdates = useCallback(
+    async (opts?: { force?: boolean }) => {
+      if (checkingUpdatesRef.current) {
+        return;
+      }
+      const now = Date.now();
+      if (!opts?.force && now - lastUpdateCheckMsRef.current < 15_000) {
+        return;
+      }
+
+      const downloaded = Object.values(itemsMapRef.current).filter(
+        (item) => item.status === 'downloaded'
+      );
+      if (downloaded.length === 0) {
+        return;
+      }
+
+      checkingUpdatesRef.current = true;
+      lastUpdateCheckMsRef.current = now;
+      try {
+        const res = await api.checkDownloads(downloaded.map((d) => d.bookId));
+        const nextStatuses: Record<string, DownloadSyncStatus> = {};
+        const booksToRefresh: string[] = [];
+
+        for (const entry of downloaded) {
+          const remote = res.items[entry.bookId];
+          if (!remote || remote.status === 'missing') {
+            nextStatuses[entry.bookId] = 'removed';
+            continue;
+          }
+          if (!entry.tracks || entry.tracks.length === 0) {
+            nextStatuses[entry.bookId] = 'unknown';
+            continue;
+          }
+          const trackStatus = compareTracksForUpdate(entry.tracks, remote.tracks);
+          nextStatuses[entry.bookId] = trackStatus;
+          if (
+            trackStatus === 'current' &&
+            (remote.title !== entry.title ||
+              remote.author !== entry.author ||
+              remote.coverUrl !== entry.coverUrl ||
+              Math.abs(remote.durationSec - entry.durationSec) > 0.5 ||
+              entry.tracks.some((t) => !t.fingerprint))
+          ) {
+            booksToRefresh.push(entry.bookId);
+          }
+        }
+
+        setSyncStatusMap((prev) => ({ ...prev, ...nextStatuses }));
+
+        if (booksToRefresh.length > 0) {
+          if (isNativeAndroid()) {
+            for (const id of booksToRefresh) {
+              nativeRefreshDownloadedMetadata(id);
+            }
+          } else {
+            const { refreshOfflineBookMetadata } = await loadWebDownloads();
+            let anyRefreshed = false;
+            for (const id of booksToRefresh) {
+              try {
+                const fresh = await api.getBook(id);
+                if (await refreshOfflineBookMetadata(id, fresh)) {
+                  anyRefreshed = true;
+                }
+              } catch {
+                // Best-effort metadata refresh
+              }
+            }
+            if (anyRefreshed) {
+              await refreshWebState();
+            }
+          }
+        }
+      } catch {
+        // Ignore transient network errors during background download checks
+      } finally {
+        checkingUpdatesRef.current = false;
+      }
+    },
+    [refreshWebState]
+  );
+
+  const reconcileWithBookDetail = useCallback(
+    (detail: BookDetail) => {
+      const entry = itemsMapRef.current[detail.id];
+      if (!entry || entry.status !== 'downloaded') {
+        return;
+      }
+      if (detail.missingAt || detail.tracks.length === 0) {
+        setSyncStatusMap((prev) => ({ ...prev, [detail.id]: 'removed' }));
+        return;
+      }
+      if (!entry.tracks || entry.tracks.length === 0) {
+        return;
+      }
+      const nextStatus = compareTracksForUpdate(entry.tracks, detail.tracks);
+      setSyncStatusMap((prev) => ({ ...prev, [detail.id]: nextStatus }));
+      if (nextStatus === 'current') {
+        const needsRefresh =
+          detail.title !== entry.title ||
+          detail.author !== entry.author ||
+          detail.coverUrl !== entry.coverUrl ||
+          Math.abs(detail.durationSec - entry.durationSec) > 0.5 ||
+          entry.tracks.some((t) => !t.fingerprint);
+        if (needsRefresh) {
+          if (isNativeAndroid()) {
+            nativeRefreshDownloadedMetadata(detail.id);
+          } else {
+            void loadWebDownloads()
+              .then(({ refreshOfflineBookMetadata }) =>
+                refreshOfflineBookMetadata(detail.id, detail)
+              )
+              .then((updated) => {
+                if (updated) {
+                  void refreshWebState();
+                }
+              });
+          }
+        }
+      }
+    },
+    [refreshWebState]
+  );
+
+  const downloadBooks = useCallback(
+    async (books: BatchDownloadBookInput[]) => {
+      if (books.length === 0) return;
+      if (isNativeAndroid()) {
+        for (const book of books) {
+          nativeDownloadBook(book.id);
+        }
+        return;
+      }
+
+      const queuedIds = new Set(webQueueRef.current.map((b) => b.id));
+      const toQueue: BatchDownloadBookInput[] = [];
+      for (const book of books) {
+        if (
+          itemsMapRef.current[book.id]?.status === 'downloaded' ||
+          abortControllersRef.current.has(book.id) ||
+          queuedIds.has(book.id)
+        ) {
+          continue;
+        }
+        queuedIds.add(book.id);
+        toQueue.push(book);
+      }
+      if (toQueue.length === 0) return;
+
+      setItemsMap((prev) => {
+        const next = { ...prev };
+        for (const book of toQueue) {
+          if (next[book.id]?.status === 'downloaded') continue;
+          next[book.id] = {
+            bookId: book.id,
+            title: next[book.id]?.title ?? book.title ?? 'Queued for download...',
+            author: next[book.id]?.author ?? book.author ?? null,
+            coverUrl: next[book.id]?.coverUrl ?? book.coverUrl ?? null,
+            durationSec: next[book.id]?.durationSec ?? book.durationSec ?? 0,
+            status: 'queued',
+            bytesDownloaded: 0,
+            totalBytes: book.sizeBytes ?? next[book.id]?.totalBytes ?? 0,
+            error: null,
+            downloadedAt: null,
+            progress: next[book.id]?.progress ?? null,
+          };
+        }
+        return next;
+      });
+
+      webQueueRef.current.push(...toQueue);
+      void drainWebQueue();
+    },
+    [drainWebQueue]
+  );
+
+  const cancelDownload = useCallback(
+    async (bookId: string) => {
+      retryableFailedIdsRef.current.delete(bookId);
+      speedTrackerRef.current.clear(bookId);
+      if (isNativeAndroid()) {
+        nativeCancelDownload(bookId);
+        return;
+      }
+      webQueueRef.current = webQueueRef.current.filter((item) => item.id !== bookId);
+      const controller = abortControllersRef.current.get(bookId);
+      if (controller) {
+        controller.abort();
+        abortControllersRef.current.delete(bookId);
+      }
+      setItemsMap((prev) => {
+        const next = { ...prev };
+        delete next[bookId];
+        return next;
+      });
+      await refreshWebState();
+    },
+    [refreshWebState]
+  );
+
+  const cancelDownloads = useCallback(
+    async (bookIds: string[]) => {
+      if (bookIds.length === 0) return;
+      if (isNativeAndroid()) {
+        for (const bookId of bookIds) {
+          nativeCancelDownload(bookId);
+        }
+        return;
+      }
+      const idSet = new Set(bookIds);
+      webQueueRef.current = webQueueRef.current.filter((item) => !idSet.has(item.id));
+      for (const bookId of bookIds) {
+        speedTrackerRef.current.clear(bookId);
+        const controller = abortControllersRef.current.get(bookId);
+        if (controller) {
+          controller.abort();
+          abortControllersRef.current.delete(bookId);
+        }
+      }
+      setItemsMap((prev) => {
+        const next = { ...prev };
+        for (const bookId of bookIds) {
+          if (next[bookId]?.status !== 'downloaded') {
+            delete next[bookId];
+          }
+        }
+        return next;
+      });
+      await refreshWebState();
+    },
+    [refreshWebState]
+  );
+
+  const deleteDownload = useCallback(
+    async (bookId: string) => {
+      retryableFailedIdsRef.current.delete(bookId);
+      speedTrackerRef.current.clear(bookId);
+      if (isNativeAndroid()) {
+        nativeDeleteDownload(bookId);
+        return;
+      }
+      webQueueRef.current = webQueueRef.current.filter((item) => item.id !== bookId);
+      const controller = abortControllersRef.current.get(bookId);
+      if (controller) {
+        controller.abort();
+        abortControllersRef.current.delete(bookId);
+      }
+      const { deleteOfflineBook } = await loadOfflineDb();
+      await deleteOfflineBook(bookId);
+      const url = coverObjectUrlsRef.current.get(bookId);
+      if (url) {
+        URL.revokeObjectURL(url);
+        coverObjectUrlsRef.current.delete(bookId);
+      }
+      setItemsMap((prev) => {
+        const next = { ...prev };
+        delete next[bookId];
+        return next;
+      });
+      setSyncStatusMap((prev) => {
+        if (!(bookId in prev)) return prev;
+        const next = { ...prev };
+        delete next[bookId];
+        return next;
+      });
+      await refreshWebState();
+      window.dispatchEvent(new CustomEvent<{ bookId: string }>(DOWNLOAD_DELETED_EVENT, { detail: { bookId } }));
+    },
+    [refreshWebState]
+  );
+
+  const deleteDownloads = useCallback(
+    async (bookIds: string[]) => {
+      if (bookIds.length === 0) return;
+      if (isNativeAndroid()) {
+        for (const bookId of bookIds) {
+          nativeDeleteDownload(bookId);
+        }
+        return;
+      }
+      const idSet = new Set(bookIds);
+      webQueueRef.current = webQueueRef.current.filter((item) => !idSet.has(item.id));
+      const { deleteOfflineBook } = await loadOfflineDb();
+      for (const bookId of bookIds) {
+        speedTrackerRef.current.clear(bookId);
+        const controller = abortControllersRef.current.get(bookId);
+        if (controller) {
+          controller.abort();
+          abortControllersRef.current.delete(bookId);
+        }
+        await deleteOfflineBook(bookId);
+        const url = coverObjectUrlsRef.current.get(bookId);
+        if (url) {
+          URL.revokeObjectURL(url);
+          coverObjectUrlsRef.current.delete(bookId);
+        }
+      }
+      setItemsMap((prev) => {
+        const next = { ...prev };
+        for (const bookId of bookIds) {
+          delete next[bookId];
+        }
+        return next;
+      });
+      setSyncStatusMap((prev) => {
+        const next = { ...prev };
+        let changed = false;
+        for (const bookId of bookIds) {
+          if (bookId in next) {
+            delete next[bookId];
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
+      await refreshWebState();
+      for (const bookId of bookIds) {
+        window.dispatchEvent(
+          new CustomEvent<{ bookId: string }>(DOWNLOAD_DELETED_EVENT, { detail: { bookId } })
+        );
+      }
+    },
+    [refreshWebState]
+  );
+
+  const items = useMemo(
+    () =>
+      Object.values(itemsMap)
+        .map((entry) => {
+          const syncStatus = syncStatusMap[entry.bookId] ?? entry.syncStatus;
+          return syncStatus ? { ...entry, syncStatus } : entry;
+        })
+        .sort((a, b) => {
+          if (a.status !== b.status) {
+            const aActive =
+              a.status === 'downloading' || a.status === 'queued' || a.status === 'saving';
+            const bActive =
+              b.status === 'downloading' || b.status === 'queued' || b.status === 'saving';
+            if (aActive && !bActive) return -1;
+            if (bActive && !aActive) return 1;
+          }
+          return (b.downloadedAt ?? '').localeCompare(a.downloadedAt ?? '');
+        }),
+    [itemsMap, syncStatusMap]
+  );
+
+  const downloadedCount = useMemo(
+    () => items.filter((i) => i.status === 'downloaded').length,
+    [items]
+  );
+
+  const hasDownloading = useMemo(
+    () => Object.values(itemsMap).some((i) => i.status === 'downloading'),
+    [itemsMap]
+  );
+
+  useEffect(() => {
+    if (!hasDownloading) return;
+    const id = window.setInterval(() => {
+      const now = Date.now();
+      setItemsMap((prev) => {
+        let changed = false;
+        const next: Record<string, DownloadEntry> = { ...prev };
+        for (const [bookId, entry] of Object.entries(prev)) {
+          if (entry.status !== 'downloading') continue;
+          const nextSpeed = speedTrackerRef.current.getSpeed(bookId, now);
+          if ((entry.bytesPerSec ?? null) !== nextSpeed) {
+            next[bookId] = { ...entry, bytesPerSec: nextSpeed };
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [hasDownloading]);
+
+  // Online / offline listeners + automatic sync & retry on reconnect
+  useEffect(() => {
+    const handleOnline = () => {
+      setIsOnline(true);
+      void syncNow();
+      void checkDownloadUpdates({ force: true });
+      retryFailedWebDownloads();
+    };
+    const handleOffline = () => {
+      setIsOnline(false);
+    };
+    const handleServerReconnected = () => {
+      setIsOnline(true);
+      void syncNow();
+      void checkDownloadUpdates({ force: true });
+      retryFailedWebDownloads();
+    };
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    window.addEventListener(SERVER_RECONNECTED_EVENT, handleServerReconnected);
+
+    if (typeof navigator !== 'undefined' && navigator.onLine) {
+      void syncNow();
+    }
+
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+      window.removeEventListener(SERVER_RECONNECTED_EVENT, handleServerReconnected);
+    };
+  }, [checkDownloadUpdates, retryFailedWebDownloads, syncNow]);
+
+  useEffect(() => {
+    if (isOnline && downloadedCount > 0) {
+      void checkDownloadUpdates();
+    }
+  }, [checkDownloadUpdates, downloadedCount, isOnline]);
+
+  const totalBytes = useMemo(
+    () =>
+      items
+        .filter((i) => i.status === 'downloaded')
+        .reduce((sum, i) => sum + Math.max(0, i.totalBytes), 0),
+    [items]
+  );
+
+  const getDownload = useCallback(
+    (bookId: string) => {
+      const entry = itemsMap[bookId];
+      if (!entry) return null;
+      const syncStatus = syncStatusMap[bookId] ?? entry.syncStatus;
+      return syncStatus ? { ...entry, syncStatus } : entry;
+    },
+    [itemsMap, syncStatusMap]
+  );
+
+  const isDownloaded = useCallback(
+    (bookId: string) => itemsMap[bookId]?.status === 'downloaded',
+    [itemsMap]
+  );
+
+  const value = useMemo<DownloadsContextValue>(
+    () => ({
+      items,
+      downloadedCount,
+      totalBytes,
+      availableBytes,
+      storageUnavailableReason,
+      isOnline,
+      pendingSyncCount,
+      syncing,
+      getDownload,
+      isDownloaded,
+      downloadBook,
+      retryDownload,
+      redownloadBook,
+      downloadBooks,
+      cancelDownload,
+      cancelDownloads,
+      deleteDownload,
+      deleteDownloads,
+      checkDownloadUpdates,
+      reconcileWithBookDetail,
+      syncNow,
+      refresh,
+    }),
+    [
+      availableBytes,
+      cancelDownload,
+      cancelDownloads,
+      checkDownloadUpdates,
+      deleteDownload,
+      deleteDownloads,
+      downloadBook,
+      downloadBooks,
+      downloadedCount,
+      getDownload,
+      isDownloaded,
+      isOnline,
+      items,
+      pendingSyncCount,
+      reconcileWithBookDetail,
+      redownloadBook,
+      retryDownload,
+      refresh,
+      storageUnavailableReason,
+      syncNow,
+      syncing,
+      totalBytes,
+    ]
+  );
+
+  return <DownloadsContext.Provider value={value}>{children}</DownloadsContext.Provider>;
+}
+
+export function useDownloads(): DownloadsContextValue {
+  const ctx = useContext(DownloadsContext);
+  if (!ctx) throw new Error('useDownloads must be used within DownloadsProvider');
+  return ctx;
+}
+
+export function useDownloadsOptional(): DownloadsContextValue | null {
+  return useContext(DownloadsContext);
+}

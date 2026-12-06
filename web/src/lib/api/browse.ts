@@ -1,0 +1,256 @@
+import type {
+  AudibleRegion,
+  AudnexusAuthorMatch,
+  AuthorAudibleMissingResponse,
+  AuthorDetail,
+  AuthorSummary,
+  BatchJob,
+  NarratorDetail,
+  NarratorSummary,
+  SeriesAudibleMissingResponse,
+  SeriesDetail,
+  SeriesSummary,
+  UnmonitoredMissingBook,
+  UnmonitoredMissingBooksResponse,
+} from '../../types/api';
+import { apiRequest } from './client';
+import { getCachedApiRequest } from './route-cache';
+
+export const browseApi = {
+  listSeries: (search?: string, libraryId?: string, signal?: AbortSignal) => {
+    const qs = new URLSearchParams();
+    if (search) qs.set('search', search);
+    if (libraryId) qs.set('libraryId', libraryId);
+    const q = qs.toString();
+    const url = `/api/series${q ? `?${q}` : ''}`;
+    return getCachedApiRequest(
+      url,
+      () => apiRequest<{ items: SeriesSummary[] }>(url, signal ? { signal } : {}),
+      { signal }
+    );
+  },
+  getSeries: (id: string, libraryId?: string) => {
+    const qs = libraryId ? `?libraryId=${encodeURIComponent(libraryId)}` : '';
+    return apiRequest<SeriesDetail>(`/api/series/${id}${qs}`);
+  },
+  getSeriesAudibleMissing: (
+    id: string,
+    options?: { region?: AudibleRegion; libraryId?: string; signal?: AbortSignal }
+  ) => {
+    const qs = new URLSearchParams();
+    if (options?.region) qs.set('region', options.region);
+    if (options?.libraryId) qs.set('libraryId', options.libraryId);
+    const q = qs.toString();
+    return apiRequest<SeriesAudibleMissingResponse>(
+      `/api/series/${id}/audible-missing${q ? `?${q}` : ''}`,
+      options?.signal ? { signal: options.signal } : {}
+    );
+  },
+  startCheckSeriesAudible: (options?: {
+    region?: AudibleRegion;
+    libraryId?: string;
+    onlyUnchecked?: boolean;
+    seriesIds?: string[];
+  }) =>
+    apiRequest<BatchJob>('/api/series/batch/check-audible', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(options ?? {}),
+    }),
+  updateSeries: (
+    id: string,
+    data: { name?: string; description?: string | null; ignoreMissingReleased?: boolean }
+  ) =>
+    apiRequest<{
+      id: string;
+      name: string;
+      description: string | null;
+      ignoreMissingReleased: boolean;
+    }>(`/api/series/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    }),
+  deleteSeries: (id: string) =>
+    apiRequest<{ deleted: boolean; id: string; affectedBookCount: number }>(`/api/series/${id}`, {
+      method: 'DELETE',
+    }),
+
+  listAuthors: (search?: string, libraryId?: string, signal?: AbortSignal) => {
+    const qs = new URLSearchParams();
+    if (search) qs.set('search', search);
+    if (libraryId) qs.set('libraryId', libraryId);
+    const q = qs.toString();
+    const url = `/api/authors${q ? `?${q}` : ''}`;
+    return getCachedApiRequest(
+      url,
+      () => apiRequest<{ items: AuthorSummary[] }>(url, signal ? { signal } : {}),
+      { signal }
+    );
+  },
+  getAuthor: (id: string, libraryId?: string) => {
+    const qs = libraryId ? `?libraryId=${encodeURIComponent(libraryId)}` : '';
+    return apiRequest<AuthorDetail>(`/api/authors/${id}${qs}`);
+  },
+  getAuthorAudibleMissing: (
+    id: string,
+    options?: { region?: AudibleRegion; libraryId?: string; signal?: AbortSignal }
+  ) => {
+    const qs = new URLSearchParams();
+    if (options?.region) qs.set('region', options.region);
+    if (options?.libraryId) qs.set('libraryId', options.libraryId);
+    const q = qs.toString();
+    return apiRequest<AuthorAudibleMissingResponse>(
+      `/api/authors/${id}/audible-missing${q ? `?${q}` : ''}`,
+      options?.signal ? { signal: options.signal } : {}
+    );
+  },
+  startCheckAuthorsAudible: (options?: {
+    region?: AudibleRegion;
+    libraryId?: string;
+    onlyUnchecked?: boolean;
+    authorIds?: string[];
+  }) =>
+    apiRequest<BatchJob>('/api/authors/batch/check-audible', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(options ?? {}),
+    }),
+  mergeAuthors: (data: { targetAuthorId: string; sourceAuthorIds: string[] }) =>
+    apiRequest<{
+      targetAuthorId: string;
+      mergedAuthorIds: string[];
+      affectedBookCount: number;
+    }>('/api/authors/merge', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    }),
+  mergeNarrators: (data: { targetNarratorId: string; sourceNarratorIds: string[] }) =>
+    apiRequest<{
+      targetNarratorId: string;
+      mergedNarratorIds: string[];
+      affectedBookCount: number;
+    }>('/api/narrators/merge', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    }),
+  updateAuthor: (id: string, data: { name?: string; bio?: string | null }) =>
+    apiRequest<{
+      id: string;
+      name: string;
+      bio: string | null;
+      imageUrl: string | null;
+      updatedAt: string;
+    }>(`/api/authors/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    }),
+  uploadAuthorImage: async (id: string, file: File) => {
+    const form = new FormData();
+    form.append('file', file);
+    return apiRequest<{ imageUrl: string; updatedAt: string }>(`/api/authors/${id}/image`, {
+      method: 'PUT',
+      body: form,
+    });
+  },
+  setAuthorImageFromUrl: (id: string, imageUrl: string) =>
+    apiRequest<{ imageUrl: string; updatedAt: string }>(`/api/authors/${id}/image`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ imageUrl }),
+    }),
+  deleteAuthorImage: (id: string) =>
+    apiRequest<{ deleted: boolean; updatedAt: string }>(`/api/authors/${id}/image`, {
+      method: 'DELETE',
+    }),
+  searchAudnexusAuthors: (params: { name?: string; asin?: string; region?: AudibleRegion }) => {
+    const qs = new URLSearchParams();
+    if (params.name?.trim()) qs.set('name', params.name.trim());
+    if (params.asin?.trim()) qs.set('asin', params.asin.trim());
+    if (params.region) qs.set('region', params.region);
+    return apiRequest<{ items: AudnexusAuthorMatch[] }>(
+      `/api/authors/audnexus/search?${qs.toString()}`
+    );
+  },
+  applyAudnexusAuthor: (
+    id: string,
+    payload: { name?: string; bio?: string | null; imageUrl?: string | null }
+  ) =>
+    apiRequest<{
+      author: {
+        id: string;
+        name: string;
+        bio: string | null;
+        imageUrl: string | null;
+        updatedAt: string;
+      };
+      imageUpdated: boolean;
+      imageError: string | null;
+    }>(`/api/authors/${id}/audnexus/apply`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  batchMatchAuthors: (options: {
+    authorIds?: string[];
+    libraryId?: string;
+    region?: AudibleRegion;
+    overwriteImage?: boolean;
+    overwriteBio?: boolean;
+  }) =>
+    apiRequest<BatchJob>('/api/authors/batch/match', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(options),
+    }),
+
+  listNarrators: (search?: string, libraryId?: string, signal?: AbortSignal) => {
+    const qs = new URLSearchParams();
+    if (search) qs.set('search', search);
+    if (libraryId) qs.set('libraryId', libraryId);
+    const q = qs.toString();
+    const url = `/api/narrators${q ? `?${q}` : ''}`;
+    return getCachedApiRequest(
+      url,
+      () => apiRequest<{ items: NarratorSummary[] }>(url, signal ? { signal } : {}),
+      { signal }
+    );
+  },
+  getNarrator: (id: string, libraryId?: string) => {
+    const qs = libraryId ? `?libraryId=${encodeURIComponent(libraryId)}` : '';
+    return apiRequest<NarratorDetail>(`/api/narrators/${id}${qs}`);
+  },
+  updateNarrator: (id: string, data: { name: string }) =>
+    apiRequest<{ id: string; name: string }>(`/api/narrators/${id}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    }),
+
+  getUnmonitoredMissingBooks: (signal?: AbortSignal) =>
+    apiRequest<UnmonitoredMissingBooksResponse>(
+      '/api/missing-books/unmonitored',
+      signal ? { signal } : {}
+    ),
+  unmonitorMissingBook: (payload: {
+    key: string;
+    asin?: string | null;
+    seriesId?: string | null;
+    sequence?: string | null;
+    title: string;
+    authorLabel?: string | null;
+    seriesName?: string | null;
+  }) =>
+    apiRequest<UnmonitoredMissingBook>('/api/missing-books/unmonitored', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  remonitorMissingBook: (key: string) =>
+    apiRequest<{ ok: boolean }>(`/api/missing-books/unmonitored/${encodeURIComponent(key)}`, {
+      method: 'DELETE',
+    }),
+};

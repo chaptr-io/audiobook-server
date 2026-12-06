@@ -1,0 +1,666 @@
+import { ArrowRight, BookDashed, BookOpen, CalendarClock, Layers, Mic, Search, UserRound } from 'lucide-react';
+import {
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { formatPublishedDate } from '../../lib/format';
+import { searchLibraryEntities, type GlobalSearchMissingBook } from '../../lib/global-search';
+import { libraryPaths } from '../../lib/library-routes';
+import { loadSearchResultsPage } from '../../lib/route-preload';
+import { useModalBackHandler } from '../../lib/useModalBackHandler';
+import { useUnmonitoredMissingBooks } from '../../lib/useUnmonitoredMissingBooks';
+import type {
+  AuthorSummary,
+  BookSummary,
+  NarratorSummary,
+  SeriesSummary,
+} from '../../types/api';
+import { BookCover } from '../library/BookCover';
+import { SeriesCoverGrid } from '../library/SeriesCard';
+import { ClearableInput } from '../ui/ClearableInput';
+
+const DROPDOWN_LIMIT_PER_GROUP = 4;
+
+interface DropdownEntry {
+  key: string;
+  to: string;
+}
+
+export interface GlobalSearchBarProps {
+  activeLibraryId: string | null;
+  books: BookSummary[];
+  seriesList: SeriesSummary[];
+  authorsList: AuthorSummary[];
+  narratorsList: NarratorSummary[];
+  coverVersions: Record<string, number>;
+  autoFocusMobile?: boolean;
+  onCloseMobile?: () => void;
+}
+
+export function GlobalSearchBar({
+  activeLibraryId,
+  books,
+  seriesList,
+  authorsList,
+  narratorsList,
+  coverVersions,
+  autoFocusMobile = false,
+  onCloseMobile,
+}: GlobalSearchBarProps) {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const paths = useMemo(() => libraryPaths(activeLibraryId), [activeLibraryId]);
+
+  const isSearchRoute =
+    location.pathname === paths.search ||
+    location.pathname === '/search' ||
+    /^\/library\/[^/]+\/search$/.test(location.pathname);
+
+  const urlQuery = useMemo(() => {
+    if (!isSearchRoute) return '';
+    return new URLSearchParams(location.search).get('q') ?? '';
+  }, [isSearchRoute, location.search]);
+
+  const [query, setQuery] = useState<string>(urlQuery);
+  const [dropdownOpen, setDropdownOpen] = useState(false);
+  const [highlightedIndex, setHighlightedIndex] = useState(-1);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  // Sync input when navigating to/from the dedicated search results page
+  useEffect(() => {
+    if (isSearchRoute) {
+      setQuery(urlQuery);
+    }
+  }, [isSearchRoute, urlQuery]);
+
+  // Focus input only when the user explicitly opens mobile search
+  useEffect(() => {
+    if (!autoFocusMobile) return;
+    const rafId = window.requestAnimationFrame(() => {
+      inputRef.current?.focus();
+    });
+    return () => window.cancelAnimationFrame(rafId);
+  }, [autoFocusMobile]);
+
+  const deferredQuery = useDeferredValue(query);
+  const trimmedQuery = query.trim();
+  const { unmonitoredKeys } = useUnmonitoredMissingBooks();
+
+  const results = useMemo(
+    () =>
+      searchLibraryEntities(
+        { books, seriesList, authorsList, narratorsList },
+        deferredQuery,
+        { limitPerGroup: DROPDOWN_LIMIT_PER_GROUP, unmonitoredKeys }
+      ),
+    [authorsList, books, deferredQuery, narratorsList, seriesList, unmonitoredKeys]
+  );
+
+  const showDropdown = dropdownOpen && trimmedQuery.length > 0;
+
+  const closeDropdown = useCallback(() => {
+    setDropdownOpen(false);
+    setHighlightedIndex(-1);
+  }, []);
+
+  useModalBackHandler(closeDropdown, { enabled: showDropdown });
+
+  // Close dropdown on outside click
+  useEffect(() => {
+    if (!showDropdown) return;
+    const handlePointerDown = (e: MouseEvent | TouchEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        closeDropdown();
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('touchstart', handlePointerDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('touchstart', handlePointerDown);
+    };
+  }, [closeDropdown, showDropdown]);
+
+  // Close dropdown on route navigation
+  useEffect(() => {
+    closeDropdown();
+  }, [closeDropdown, location.pathname, location.search]);
+
+  const searchResultsUrl = `${paths.search}?q=${encodeURIComponent(trimmedQuery)}`;
+
+  const resolveMissingEntryHref = useCallback(
+    (entry: GlobalSearchMissingBook): string => {
+      if (entry.seriesId) return paths.seriesDetail(entry.seriesId);
+      if (entry.authorId) return paths.authorDetail(entry.authorId);
+      return searchResultsUrl;
+    },
+    [paths, searchResultsUrl]
+  );
+
+  // Flattened list for keyboard navigation
+  const flatEntries = useMemo<DropdownEntry[]>(() => {
+    const items: DropdownEntry[] = [];
+    for (const book of results.books) {
+      items.push({ key: `book:${book.id}`, to: `/books/${book.id}` });
+    }
+    for (const entry of results.upcomingBooks) {
+      items.push({ key: `upcoming:${entry.key}`, to: resolveMissingEntryHref(entry) });
+    }
+    for (const entry of results.missingBooks) {
+      items.push({ key: `missing:${entry.key}`, to: resolveMissingEntryHref(entry) });
+    }
+    for (const series of results.series) {
+      items.push({ key: `series:${series.id}`, to: paths.seriesDetail(series.id) });
+    }
+    for (const author of results.authors) {
+      items.push({ key: `author:${author.id}`, to: paths.authorDetail(author.id) });
+    }
+    for (const narrator of results.narrators) {
+      items.push({ key: `narrator:${narrator.id}`, to: paths.narratorDetail(narrator.id) });
+    }
+    if (results.totalCount > 0) {
+      items.push({ key: 'see-all', to: searchResultsUrl });
+    }
+    return items;
+  }, [paths, resolveMissingEntryHref, results, searchResultsUrl]);
+
+  // Reset highlight when results change
+  useEffect(() => {
+    setHighlightedIndex(-1);
+  }, [deferredQuery]);
+
+  const navigateToResult = useCallback(
+    (to: string, keepQuery = false) => {
+      closeDropdown();
+      if (!keepQuery) {
+        onCloseMobile?.();
+      }
+      inputRef.current?.blur();
+      navigate(to);
+    },
+    [closeDropdown, navigate, onCloseMobile]
+  );
+
+  const handleKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Escape') {
+      if (showDropdown) {
+        e.preventDefault();
+        closeDropdown();
+      } else if (autoFocusMobile) {
+        e.preventDefault();
+        onCloseMobile?.();
+      }
+      return;
+    }
+
+    if (e.key === 'ArrowDown') {
+      if (!showDropdown && trimmedQuery) {
+        setDropdownOpen(true);
+        return;
+      }
+      if (flatEntries.length > 0) {
+        e.preventDefault();
+        setHighlightedIndex((prev) => (prev + 1) % flatEntries.length);
+      }
+      return;
+    }
+
+    if (e.key === 'ArrowUp') {
+      if (showDropdown && flatEntries.length > 0) {
+        e.preventDefault();
+        setHighlightedIndex((prev) => (prev <= 0 ? flatEntries.length - 1 : prev - 1));
+      }
+      return;
+    }
+
+    if (e.key === 'Enter' && trimmedQuery) {
+      e.preventDefault();
+      if (highlightedIndex >= 0 && highlightedIndex < flatEntries.length) {
+        const entry = flatEntries[highlightedIndex]!;
+        navigateToResult(entry.to, entry.key === 'see-all');
+      } else {
+        navigateToResult(searchResultsUrl, true);
+      }
+    }
+  };
+
+  let runningIndex = 0;
+
+  return (
+    <div ref={containerRef} className="relative min-w-0 flex-1">
+      <ClearableInput
+        ref={inputRef}
+        id="global-search"
+        name="q"
+        aria-label="Global search"
+        aria-expanded={showDropdown}
+        aria-controls={showDropdown ? 'global-search-results' : undefined}
+        aria-autocomplete="list"
+        role="combobox"
+        type="text"
+        value={query}
+        onFocus={() => {
+          void loadSearchResultsPage().catch(() => {});
+          if (query.trim().length > 0) {
+            setDropdownOpen(true);
+          }
+        }}
+        onChange={(e) => {
+          const next = e.target.value;
+          setQuery(next);
+          if (next.trim().length > 0) {
+            void loadSearchResultsPage().catch(() => {});
+          }
+          setDropdownOpen(next.trim().length > 0);
+        }}
+        onKeyDown={handleKeyDown}
+        onClear={() => {
+          setQuery('');
+          closeDropdown();
+          if (isSearchRoute) {
+            navigate(paths.search, { replace: true });
+          }
+        }}
+        clearLabel="Clear search"
+        placeholder="Search books, series, authors, narrators…"
+        leftAdornment={
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-500" />
+        }
+        className="w-full rounded-xl border border-stone-800 bg-stone-900/90 py-2 pl-9 text-sm text-stone-100 placeholder-stone-500 outline-none focus:border-amber-500/60 focus:ring-2 focus:ring-amber-500/15"
+      />
+
+      {showDropdown && (
+        <div
+          id="global-search-results"
+          role="listbox"
+          aria-label="Global search results"
+          className="absolute inset-x-0 top-full z-50 mt-1.5 max-h-[min(70vh,520px)] overflow-y-auto overscroll-contain rounded-2xl border border-stone-800 bg-stone-950/98 shadow-2xl ring-1 ring-black/40 backdrop-blur-xl"
+        >
+          {results.totalCount === 0 ? (
+            <div className="px-4 py-6 text-center">
+              <p className="text-sm font-medium text-stone-300">
+                No matches for “{trimmedQuery}”
+              </p>
+              <p className="mt-1 text-xs text-stone-500">
+                Try a different title, author, series, narrator, or tag.
+              </p>
+            </div>
+          ) : (
+            <div className="divide-y divide-stone-800/70">
+              {/* Books section */}
+              {results.books.length > 0 && (
+                <div className="py-1.5">
+                  <div className="flex items-center justify-between px-3 py-1">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-stone-400">
+                      <BookOpen className="h-3 w-3 text-amber-400/80" aria-hidden="true" />
+                      Books
+                    </span>
+                    <span className="text-[11px] text-stone-500">{results.totalBooks}</span>
+                  </div>
+                  {results.books.map((book) => {
+                    const idx = runningIndex++;
+                    const active = idx === highlightedIndex;
+                    const primarySeries = book.seriesList[0];
+                    const seriesLabel = primarySeries
+                      ? primarySeries.sequence
+                        ? `${primarySeries.name} #${primarySeries.sequence}`
+                        : primarySeries.name
+                      : book.series;
+                    const subtitleParts = [book.author, seriesLabel].filter(Boolean);
+                    return (
+                      <button
+                        key={book.id}
+                        type="button"
+                        role="option"
+                        aria-selected={active}
+                        onMouseEnter={() => setHighlightedIndex(idx)}
+                        onClick={() => navigateToResult(`/books/${book.id}`)}
+                        className={`flex w-full items-center gap-3 px-3 py-2 text-left transition ${
+                          active ? 'bg-stone-800/90 text-stone-100' : 'text-stone-200 hover:bg-stone-900'
+                        }`}
+                      >
+                        <div className="h-10 w-10 shrink-0 overflow-hidden rounded-lg border border-stone-800 bg-stone-900">
+                          <BookCover
+                            bookId={book.id}
+                            title={book.title}
+                            author={book.author}
+                            coverUrl={book.coverUrl}
+                            coverVersion={coverVersions[book.id] ?? 0}
+                            size="small"
+                            priority
+                            className="h-full w-full"
+                          />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-medium text-stone-100">
+                            {book.title}
+                          </p>
+                          {subtitleParts.length > 0 && (
+                            <p className="truncate text-xs text-stone-400">
+                              {subtitleParts.join(' · ')}
+                            </p>
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Upcoming books section */}
+              {results.upcomingBooks.length > 0 && (
+                <div className="py-1.5">
+                  <div className="flex items-center justify-between px-3 py-1">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-stone-400">
+                      <CalendarClock className="h-3 w-3 text-sky-400/80" aria-hidden="true" />
+                      Upcoming
+                    </span>
+                    <span className="text-[11px] text-stone-500">{results.totalUpcomingBooks}</span>
+                  </div>
+                  {results.upcomingBooks.map((entry) => {
+                    const idx = runningIndex++;
+                    const active = idx === highlightedIndex;
+                    const seriesLabel = entry.seriesName
+                      ? entry.item.sequence
+                        ? `${entry.seriesName} #${entry.item.sequence}`
+                        : entry.seriesName
+                      : null;
+                    const publishedLabel = formatPublishedDate(
+                      entry.item.publishedDate,
+                      entry.item.publishedYear
+                    );
+                    const subtitleParts = [
+                      entry.item.authorLabel ?? entry.authorName,
+                      seriesLabel,
+                      publishedLabel,
+                    ].filter(Boolean);
+                    return (
+                      <button
+                        key={entry.key}
+                        type="button"
+                        role="option"
+                        aria-selected={active}
+                        onMouseEnter={() => setHighlightedIndex(idx)}
+                        onClick={() => navigateToResult(resolveMissingEntryHref(entry))}
+                        className={`flex w-full items-center gap-3 px-3 py-2 text-left transition ${
+                          active ? 'bg-stone-800/90 text-stone-100' : 'text-stone-200 hover:bg-stone-900'
+                        }`}
+                      >
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-dashed border-sky-500/40 bg-stone-900 text-sky-300/80">
+                          {entry.item.coverUrl ? (
+                            <img
+                              src={entry.item.coverUrl}
+                              alt=""
+                              className="h-full w-full object-cover opacity-75"
+                            />
+                          ) : (
+                            <CalendarClock className="h-4 w-4" aria-hidden="true" />
+                          )}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <p className="min-w-0 truncate text-sm font-medium text-stone-100">
+                              {entry.item.title}
+                            </p>
+                            <span className="shrink-0 rounded-full border border-sky-500/40 bg-sky-500/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-sky-300">
+                              Upcoming
+                            </span>
+                          </div>
+                          {subtitleParts.length > 0 && (
+                            <p className="truncate text-xs text-stone-400">
+                              {subtitleParts.join(' · ')}
+                            </p>
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Missing books section */}
+              {results.missingBooks.length > 0 && (
+                <div className="py-1.5">
+                  <div className="flex items-center justify-between px-3 py-1">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-stone-400">
+                      <BookDashed className="h-3 w-3 text-amber-400/80" aria-hidden="true" />
+                      Missing
+                    </span>
+                    <span className="text-[11px] text-stone-500">{results.totalMissingBooks}</span>
+                  </div>
+                  {results.missingBooks.map((entry) => {
+                    const idx = runningIndex++;
+                    const active = idx === highlightedIndex;
+                    const seriesLabel = entry.seriesName
+                      ? entry.item.sequence
+                        ? `${entry.seriesName} #${entry.item.sequence}`
+                        : entry.seriesName
+                      : null;
+                    const subtitleParts = [
+                      entry.item.authorLabel ?? entry.authorName,
+                      seriesLabel,
+                    ].filter(Boolean);
+                    return (
+                      <button
+                        key={entry.key}
+                        type="button"
+                        role="option"
+                        aria-selected={active}
+                        onMouseEnter={() => setHighlightedIndex(idx)}
+                        onClick={() => navigateToResult(resolveMissingEntryHref(entry))}
+                        className={`flex w-full items-center gap-3 px-3 py-2 text-left transition ${
+                          active ? 'bg-stone-800/90 text-stone-100' : 'text-stone-200 hover:bg-stone-900'
+                        }`}
+                      >
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-dashed border-amber-500/40 bg-stone-900 text-amber-300/80">
+                          {entry.item.coverUrl ? (
+                            <img
+                              src={entry.item.coverUrl}
+                              alt=""
+                              className="h-full w-full object-cover opacity-75"
+                            />
+                          ) : (
+                            <BookDashed className="h-4 w-4" aria-hidden="true" />
+                          )}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <p className="min-w-0 truncate text-sm font-medium text-stone-100">
+                              {entry.item.title}
+                            </p>
+                            <span className="shrink-0 rounded-full border border-amber-500/40 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-300">
+                              Missing
+                            </span>
+                          </div>
+                          {subtitleParts.length > 0 && (
+                            <p className="truncate text-xs text-stone-400">
+                              {subtitleParts.join(' · ')}
+                            </p>
+                          )}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Series section */}
+              {results.series.length > 0 && (
+                <div className="py-1.5">
+                  <div className="flex items-center justify-between px-3 py-1">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-stone-400">
+                      <Layers className="h-3 w-3 text-amber-400/80" aria-hidden="true" />
+                      Series
+                    </span>
+                    <span className="text-[11px] text-stone-500">{results.totalSeries}</span>
+                  </div>
+                  {results.series.map((series) => {
+                    const idx = runningIndex++;
+                    const active = idx === highlightedIndex;
+                    return (
+                      <button
+                        key={series.id}
+                        type="button"
+                        role="option"
+                        aria-selected={active}
+                        onMouseEnter={() => setHighlightedIndex(idx)}
+                        onClick={() => navigateToResult(paths.seriesDetail(series.id))}
+                        className={`flex w-full items-center gap-3 px-3 py-2 text-left transition ${
+                          active ? 'bg-stone-800/90 text-stone-100' : 'text-stone-200 hover:bg-stone-900'
+                        }`}
+                      >
+                        <div className="h-10 w-10 shrink-0 overflow-hidden rounded-lg border border-stone-800 bg-stone-900">
+                          <SeriesCoverGrid
+                            books={series.books}
+                            coverVersions={coverVersions}
+                            compact
+                            priority
+                          />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-medium text-stone-100">
+                            {series.name}
+                          </p>
+                          <p className="truncate text-xs text-stone-400">
+                            {series.bookCount} {series.bookCount === 1 ? 'book' : 'books'}
+                          </p>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Authors section */}
+              {results.authors.length > 0 && (
+                <div className="py-1.5">
+                  <div className="flex items-center justify-between px-3 py-1">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-stone-400">
+                      <UserRound className="h-3 w-3 text-amber-400/80" aria-hidden="true" />
+                      Authors
+                    </span>
+                    <span className="text-[11px] text-stone-500">{results.totalAuthors}</span>
+                  </div>
+                  {results.authors.map((author) => {
+                    const idx = runningIndex++;
+                    const active = idx === highlightedIndex;
+                    return (
+                      <button
+                        key={author.id}
+                        type="button"
+                        role="option"
+                        aria-selected={active}
+                        onMouseEnter={() => setHighlightedIndex(idx)}
+                        onClick={() => navigateToResult(paths.authorDetail(author.id))}
+                        className={`flex w-full items-center gap-3 px-3 py-2 text-left transition ${
+                          active ? 'bg-stone-800/90 text-stone-100' : 'text-stone-200 hover:bg-stone-900'
+                        }`}
+                      >
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full border border-stone-800 bg-stone-900 text-stone-400">
+                          {author.imageUrl ? (
+                            <img
+                              src={author.imageUrl}
+                              alt=""
+                              className="h-full w-full object-cover"
+                            />
+                          ) : (
+                            <UserRound className="h-4 w-4" aria-hidden="true" />
+                          )}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-medium text-stone-100">
+                            {author.name}
+                          </p>
+                          <p className="truncate text-xs text-stone-400">
+                            {author.bookCount} {author.bookCount === 1 ? 'book' : 'books'}
+                          </p>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Narrators section */}
+              {results.narrators.length > 0 && (
+                <div className="py-1.5">
+                  <div className="flex items-center justify-between px-3 py-1">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-stone-400">
+                      <Mic className="h-3 w-3 text-amber-400/80" aria-hidden="true" />
+                      Narrators
+                    </span>
+                    <span className="text-[11px] text-stone-500">{results.totalNarrators}</span>
+                  </div>
+                  {results.narrators.map((narrator) => {
+                    const idx = runningIndex++;
+                    const active = idx === highlightedIndex;
+                    return (
+                      <button
+                        key={narrator.id}
+                        type="button"
+                        role="option"
+                        aria-selected={active}
+                        onMouseEnter={() => setHighlightedIndex(idx)}
+                        onClick={() => navigateToResult(paths.narratorDetail(narrator.id))}
+                        className={`flex w-full items-center gap-3 px-3 py-2 text-left transition ${
+                          active ? 'bg-stone-800/90 text-stone-100' : 'text-stone-200 hover:bg-stone-900'
+                        }`}
+                      >
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-stone-800 bg-stone-900 text-stone-400">
+                          <Mic className="h-4 w-4" aria-hidden="true" />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-medium text-stone-100">
+                            {narrator.name}
+                          </p>
+                          <p className="truncate text-xs text-stone-400">
+                            {narrator.bookCount} {narrator.bookCount === 1 ? 'book' : 'books'}
+                          </p>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* See all results footer */}
+              {(() => {
+                const idx = runningIndex++;
+                const active = idx === highlightedIndex;
+                return (
+                  <div className="p-1.5">
+                    <button
+                      type="button"
+                      role="option"
+                      aria-selected={active}
+                      onMouseEnter={() => setHighlightedIndex(idx)}
+                      onClick={() => navigateToResult(searchResultsUrl, true)}
+                      className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-xs font-medium transition ${
+                        active
+                          ? 'bg-amber-500/20 text-amber-200'
+                          : 'text-amber-400 hover:bg-stone-900 hover:text-amber-300'
+                      }`}
+                    >
+                      <span className="truncate">
+                        See all {results.totalCount}{' '}
+                        {results.totalCount === 1 ? 'result' : 'results'} for “{trimmedQuery}”
+                      </span>
+                      <ArrowRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                    </button>
+                  </div>
+                );
+              })()}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

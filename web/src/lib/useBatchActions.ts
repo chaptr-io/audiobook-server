@@ -1,0 +1,220 @@
+import { useCallback, useMemo, useState } from 'react';
+import type { BatchJob, BookSummary, Progress } from '../types/api';
+import { api } from './api';
+import type { SelectionProgressState } from './progress';
+
+export interface UseBatchActionsOptions {
+  selectedBooks: BookSummary[];
+  selectionProgress: SelectionProgressState;
+  batchJobs: BatchJob[];
+  cancellingBatchJobIds: Set<string>;
+  seriesQuickMatchJobs: Record<string, string>;
+  bookQuickMatchJobs: Record<string, string>;
+  upsertBatchJob: (job: BatchJob) => void;
+  handleCancelBatchJob: (jobId: string) => Promise<void>;
+  dismissBooksWithoutSync: (bookIds: string[]) => void;
+  applyProgressUpdate: (progress: Progress) => void;
+  bumpRefreshKey: () => void;
+  clearSelection: () => void;
+}
+
+export function useBatchActions({
+  selectedBooks,
+  selectionProgress,
+  batchJobs,
+  cancellingBatchJobIds,
+  seriesQuickMatchJobs,
+  bookQuickMatchJobs,
+  upsertBatchJob,
+  handleCancelBatchJob,
+  dismissBooksWithoutSync,
+  applyProgressUpdate,
+  bumpRefreshKey,
+  clearSelection,
+}: UseBatchActionsOptions) {
+  const [batchBusyAction, setBatchBusyAction] = useState<string | null>(null);
+
+  const activeQuickMatchJobsById = useMemo(() => {
+    const map = new Map<string, BatchJob>();
+    for (const job of batchJobs) {
+      if (job.kind === 'quick_match' && (job.status === 'running' || job.status === 'cancelling')) {
+        map.set(job.jobId, job);
+      }
+    }
+    return map;
+  }, [batchJobs]);
+
+  const runningQuickMatchSeriesIds = useMemo(() => {
+    const activeSeries = new Set<string>();
+    for (const [seriesId, jobId] of Object.entries(seriesQuickMatchJobs)) {
+      if (activeQuickMatchJobsById.has(jobId)) activeSeries.add(seriesId);
+    }
+    return activeSeries;
+  }, [activeQuickMatchJobsById, seriesQuickMatchJobs]);
+
+  const cancellingQuickMatchSeriesIds = useMemo(() => {
+    const cancelling = new Set<string>();
+    for (const [seriesId, jobId] of Object.entries(seriesQuickMatchJobs)) {
+      const job = activeQuickMatchJobsById.get(jobId);
+      if (job && (job.status === 'cancelling' || cancellingBatchJobIds.has(jobId))) {
+        cancelling.add(seriesId);
+      }
+    }
+    return cancelling;
+  }, [activeQuickMatchJobsById, cancellingBatchJobIds, seriesQuickMatchJobs]);
+
+  const runningQuickMatchBookIds = useMemo(() => {
+    const activeBooks = new Set<string>();
+    for (const job of activeQuickMatchJobsById.values()) {
+      if (job.currentBookId) activeBooks.add(job.currentBookId);
+    }
+    for (const [bId, jobId] of Object.entries(bookQuickMatchJobs)) {
+      if (activeQuickMatchJobsById.has(jobId)) activeBooks.add(bId);
+    }
+    return activeBooks;
+  }, [activeQuickMatchJobsById, bookQuickMatchJobs]);
+
+  const cancellableQuickMatchBookIds = useMemo(() => {
+    const cancellable = new Set<string>();
+    for (const [bId, jobId] of Object.entries(bookQuickMatchJobs)) {
+      if (activeQuickMatchJobsById.has(jobId)) cancellable.add(bId);
+    }
+    return cancellable;
+  }, [activeQuickMatchJobsById, bookQuickMatchJobs]);
+
+  const cancellingQuickMatchBookIds = useMemo(() => {
+    const cancelling = new Set<string>();
+    for (const [bId, jobId] of Object.entries(bookQuickMatchJobs)) {
+      const job = activeQuickMatchJobsById.get(jobId);
+      if (job && (job.status === 'cancelling' || cancellingBatchJobIds.has(jobId))) {
+        cancelling.add(bId);
+      }
+    }
+    return cancelling;
+  }, [activeQuickMatchJobsById, bookQuickMatchJobs, cancellingBatchJobIds]);
+
+  const handleCancelQuickMatchSeries = useCallback(
+    (seriesId: string) => {
+      const jobId = seriesQuickMatchJobs[seriesId];
+      if (jobId) void handleCancelBatchJob(jobId);
+    },
+    [handleCancelBatchJob, seriesQuickMatchJobs]
+  );
+
+  const handleCancelQuickMatchBook = useCallback(
+    (bookId: string) => {
+      const jobId = bookQuickMatchJobs[bookId];
+      if (jobId) void handleCancelBatchJob(jobId);
+    },
+    [bookQuickMatchJobs, handleCancelBatchJob]
+  );
+
+  const handleBatchProgress = async (markFinished: boolean) => {
+    const ids = markFinished
+      ? selectionProgress.unfinishedIds
+      : selectionProgress.resettableIds;
+    if (ids.length === 0) return;
+    setBatchBusyAction(markFinished ? 'mark-finished' : 'reset-progress');
+    try {
+      const res = await api.batchProgress(ids, markFinished);
+      dismissBooksWithoutSync(ids);
+      for (const item of res.items) {
+        applyProgressUpdate(item);
+      }
+      bumpRefreshKey();
+      clearSelection();
+    } catch {
+      // Handled by UI state
+    } finally {
+      setBatchBusyAction(null);
+    }
+  };
+
+  const handleBatchQuickEmbed = async () => {
+    if (selectedBooks.length === 0) return;
+    setBatchBusyAction('embed');
+    try {
+      const job = await api.batchEmbed(
+        selectedBooks.map((b) => b.id),
+        true
+      );
+      upsertBatchJob(job);
+      clearSelection();
+    } catch {
+      // Handled by UI state
+    } finally {
+      setBatchBusyAction(null);
+    }
+  };
+
+  const isCheckingFileMetadata = useMemo(
+    () =>
+      batchJobs.some(
+        (job) =>
+          job.kind === 'check_file_metadata' &&
+          (job.status === 'running' || job.status === 'cancelling')
+      ),
+    [batchJobs]
+  );
+
+  const handleCheckLibraryFileMetadata = useCallback(
+    async (targetLibraryId: string, onlyUnchecked: boolean) => {
+      try {
+        const job = await api.batchCheckFileMetadata({
+          libraryId: targetLibraryId,
+          onlyUnchecked,
+        });
+        upsertBatchJob(job);
+      } catch {
+        // Handled by UI state
+      }
+    },
+    [upsertBatchJob]
+  );
+
+  const handleBatchRescan = async () => {
+    if (selectedBooks.length === 0) return;
+    setBatchBusyAction('rescan');
+    try {
+      const job = await api.batchRescan(
+        selectedBooks.map((b) => b.id),
+        true
+      );
+      upsertBatchJob(job);
+      clearSelection();
+    } catch {
+      // Handled by UI state
+    } finally {
+      setBatchBusyAction(null);
+    }
+  };
+
+  const handleBatchDownload = async () => {
+    if (selectedBooks.length === 0) return;
+    setBatchBusyAction('download');
+    try {
+      await api.downloadBatchZip(selectedBooks.map((b) => b.id));
+    } catch {
+      // Handled by UI state
+    } finally {
+      setBatchBusyAction(null);
+    }
+  };
+
+  return {
+    batchBusyAction,
+    isCheckingFileMetadata,
+    runningQuickMatchSeriesIds,
+    cancellingQuickMatchSeriesIds,
+    runningQuickMatchBookIds,
+    cancellableQuickMatchBookIds,
+    cancellingQuickMatchBookIds,
+    handleCancelQuickMatchSeries,
+    handleCancelQuickMatchBook,
+    handleBatchProgress,
+    handleBatchQuickEmbed,
+    handleCheckLibraryFileMetadata,
+    handleBatchRescan,
+    handleBatchDownload,
+  };
+}

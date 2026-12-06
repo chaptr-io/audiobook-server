@@ -1,0 +1,43 @@
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: prod
+    restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+        compress: "true"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 4g
+    pids_limit: 256
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=2g
+    ports:
+      - "${PORT:-3000}:3000"
+    env_file:
+      - path: .env
+        required: true
+    environment:
+      TZ: ${TZ:-America/Los_Angeles}
+      PORT: ${PORT:-3000}
+      NODE_ENV: production
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      TRUST_PROXY: ${TRUST_PROXY:-true}
+      ENABLE_API_DOCS: ${ENABLE_API_DOCS:-false}
+      DATA_DIR: /data
+      AUDIOBOOKS_DIR: /audiobooks
+      WEB_DIST_DIR: /app/web/dist
+    volumes:
+      - audiobook_data:/data
+      - ${AUDIOBOOKS_HOST_DIR:-./audiobooks}:/audiobooks
+
+volumes:
+  audiobook_data:

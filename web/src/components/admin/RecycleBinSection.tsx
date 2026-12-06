@@ -1,0 +1,1134 @@
+import {
+  AlertTriangle,
+  ArchiveRestore,
+  CheckSquare,
+  Clock,
+  Database,
+  HardDrive,
+  Inbox,
+  Loader2,
+  Pause,
+  Play,
+  RefreshCw,
+  Square,
+  Trash2,
+  X,
+} from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { usePlayer } from '../../context/PlayerContext';
+import { api, ApiError } from '../../lib/api';
+import { formatBytes } from '../../lib/format';
+import { useModalBackHandler } from '../../lib/useModalBackHandler';
+import type { BatchJob, BatchJobItemResult, LibrarySummary, RecycledBookItem } from '../../types/api';
+import { BookCover } from '../library/BookCover';
+
+const INBOX_FILTER_VALUE = '__inbox__';
+
+type PendingRecycleConfirm =
+  | { kind: 'delete_books'; items: RecycledBookItem[] }
+  | { kind: 'empty_bin'; items: RecycledBookItem[]; libraryName: string | null };
+
+interface RecycleBinConfirmModalProps {
+  confirmState: PendingRecycleConfirm;
+  busy: boolean;
+  onClose: () => void;
+  onConfirm: () => void;
+}
+
+function RecycleBinConfirmModal({
+  confirmState,
+  busy,
+  onClose,
+  onConfirm,
+}: RecycleBinConfirmModalProps) {
+  const [confirmStep, setConfirmStep] = useState<1 | 2>(1);
+
+  useModalBackHandler(onClose, { canClose: () => !busy });
+
+  useEffect(() => {
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !busy) {
+        if (confirmStep === 2) {
+          setConfirmStep(1);
+        } else {
+          onClose();
+        }
+      }
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [busy, confirmStep, onClose]);
+
+  const { items } = confirmState;
+  const isEmptyBin = confirmState.kind === 'empty_bin';
+  const count = items.length;
+  const previewItems = items.slice(0, 8);
+  const extraCount = Math.max(0, count - previewItems.length);
+  const totalBytes = items.reduce((sum, item) => sum + (item.sizeBytes ?? 0), 0);
+
+  const heading = isEmptyBin
+    ? 'Empty Recycle Bin?'
+    : count === 1
+      ? 'Permanently Delete Audiobook?'
+      : `Permanently Delete ${count} Audiobooks?`;
+
+  const subtitle = isEmptyBin
+    ? confirmState.libraryName
+      ? `All ${count} ${count === 1 ? 'audiobook' : 'audiobooks'} in "${confirmState.libraryName}" will be permanently removed.`
+      : `All ${count} ${count === 1 ? 'audiobook' : 'audiobooks'} in the Recycle Bin will be permanently removed.`
+    : count === 1
+      ? 'This audiobook will be permanently removed from the Recycle Bin.'
+      : `These ${count} selected audiobooks will be permanently removed from the Recycle Bin.`;
+
+  const confirmLabel = isEmptyBin
+    ? 'Empty Recycle Bin'
+    : count === 1
+      ? 'Delete Permanently'
+      : `Delete ${count} Permanently`;
+
+  const finalConfirmLabel = isEmptyBin
+    ? 'Yes, Empty Recycle Bin'
+    : count === 1
+      ? 'Yes, Delete Permanently'
+      : `Yes, Delete ${count} Permanently`;
+
+  if (confirmStep === 2) {
+    return (
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="recycle-bin-final-confirm-title"
+        className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+        onClick={() => {
+          if (!busy) setConfirmStep(1);
+        }}
+      >
+        <div
+          className="flex max-h-[90dvh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-rose-500/60 bg-stone-900 shadow-2xl"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="flex items-start justify-between gap-3 border-b border-stone-800 px-5 py-4">
+            <div className="flex items-start gap-3">
+              <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-rose-500/20 text-rose-400">
+                <AlertTriangle className="h-4.5 w-4.5" />
+              </div>
+              <div>
+                <h2
+                  id="recycle-bin-final-confirm-title"
+                  className="text-base font-semibold text-stone-100"
+                >
+                  Final Confirmation
+                </h2>
+                <p className="mt-0.5 text-xs text-rose-300/90">
+                  This action is permanent and cannot be undone.
+                </p>
+              </div>
+            </div>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onClose}
+              aria-label="Close confirmation dialog"
+              className="rounded-lg p-1.5 text-stone-400 transition hover:bg-stone-800 hover:text-stone-100 disabled:opacity-40"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
+
+          <div className="space-y-3 overflow-y-auto px-5 py-4 text-xs leading-relaxed text-stone-300">
+            <p>
+              Are you absolutely sure you want to permanently delete{' '}
+              <strong className="font-semibold text-stone-100">
+                {count} {count === 1 ? 'audiobook' : 'audiobooks'}
+              </strong>
+              {totalBytes > 0 && (
+                <>
+                  {' '}
+                  (
+                  <strong className="font-semibold text-stone-100">
+                    {formatBytes(totalBytes)}
+                  </strong>
+                  )
+                </>
+              )}
+              {isEmptyBin && confirmState.libraryName ? (
+                <>
+                  {' '}
+                  from <strong className="font-semibold text-stone-100">{confirmState.libraryName}</strong>
+                </>
+              ) : null}
+              ?
+            </p>
+            <p className="rounded-xl border border-rose-500/25 bg-rose-500/10 px-3.5 py-2.5 text-rose-200">
+              All associated files on disk, cached covers, metadata, listening progress, and
+              bookmarks will be erased immediately.
+            </p>
+          </div>
+
+          <div className="flex flex-col-reverse gap-2 border-t border-stone-800 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-end">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setConfirmStep(1)}
+              className="w-full rounded-xl border border-stone-700 bg-stone-800/80 px-4 py-2 text-xs font-medium text-stone-200 transition hover:bg-stone-700 disabled:opacity-50 sm:w-auto"
+            >
+              Go Back
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onConfirm}
+              className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-rose-500 disabled:opacity-50 sm:w-auto"
+            >
+              {busy ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Trash2 className="h-3.5 w-3.5" />
+              )}
+              {finalConfirmLabel}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="recycle-bin-confirm-title"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+      onClick={() => {
+        if (!busy) onClose();
+      }}
+    >
+      <div
+        className="flex max-h-[90dvh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-rose-500/40 bg-stone-900 shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-start justify-between gap-3 border-b border-stone-800 px-5 py-4">
+          <div className="flex items-start gap-3">
+            <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-rose-500/15 text-rose-400">
+              <AlertTriangle className="h-4.5 w-4.5" />
+            </div>
+            <div>
+              <h2
+                id="recycle-bin-confirm-title"
+                className="text-base font-semibold text-stone-100"
+              >
+                {heading}
+              </h2>
+              <p className="mt-0.5 text-xs text-stone-400">{subtitle}</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onClose}
+            aria-label="Close confirmation dialog"
+            className="rounded-lg p-1.5 text-stone-400 transition hover:bg-stone-800 hover:text-stone-100 disabled:opacity-40"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        <div className="space-y-4 overflow-y-auto px-5 py-4">
+          <div className="rounded-xl border border-stone-800 bg-stone-950/70 p-3">
+            <div className="mb-2 flex items-center justify-between gap-2 text-[11px] font-medium text-stone-400">
+              <span>
+                {count} {count === 1 ? 'audiobook' : 'audiobooks'} affected
+              </span>
+              {totalBytes > 0 && (
+                <span className="inline-flex items-center gap-1 text-stone-300">
+                  <HardDrive className="h-3 w-3 text-stone-500" />
+                  {formatBytes(totalBytes)} to be freed
+                </span>
+              )}
+            </div>
+            <ul className="max-h-36 space-y-1 overflow-y-auto text-xs text-stone-300">
+              {previewItems.map((item) => (
+                <li key={item.id} className="truncate">
+                  • <span className="font-medium text-stone-100">{item.title}</span>
+                  {item.author && <span className="text-stone-500"> — {item.author}</span>}
+                </li>
+              ))}
+              {extraCount > 0 && (
+                <li className="pt-1 font-medium text-stone-400">
+                  …and {extraCount} more {extraCount === 1 ? 'audiobook' : 'audiobooks'}
+                </li>
+              )}
+            </ul>
+          </div>
+
+          <div className="space-y-2.5 rounded-xl border border-rose-500/25 bg-rose-500/5 p-3.5">
+            <p className="text-xs font-semibold text-rose-300">What will happen if you continue:</p>
+            <ul className="space-y-2 text-xs text-stone-300">
+              <li className="flex items-start gap-2.5">
+                <HardDrive className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-400" />
+                <span>
+                  <strong className="font-medium text-stone-100">Files removed from disk:</strong>{' '}
+                  Recycled audio files in{' '}
+                  <code className="rounded bg-stone-800 px-1 py-0.5 text-[11px] text-stone-200">
+                    .recycle-bin/
+                  </code>{' '}
+                  (and the{' '}
+                  <code className="rounded bg-stone-800 px-1 py-0.5 text-[11px] text-stone-200">
+                    .recycle-bin/
+                  </code>{' '}
+                  folder if empty) along with cached cover images will be permanently deleted.
+                </span>
+              </li>
+              <li className="flex items-start gap-2.5">
+                <Database className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-400" />
+                <span>
+                  <strong className="font-medium text-stone-100">Database records erased:</strong>{' '}
+                  Saved metadata, listening progress, bookmarks, and notes for{' '}
+                  {count === 1 ? 'this audiobook' : 'these audiobooks'} will be permanently
+                  deleted.
+                </span>
+              </li>
+              <li className="flex items-start gap-2.5">
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-400" />
+                <span>
+                  <strong className="font-medium text-stone-100">Cannot be undone:</strong> Once
+                  deleted from the Recycle Bin,{' '}
+                  {count === 1 ? 'this audiobook' : 'these audiobooks'} cannot be restored.
+                </span>
+              </li>
+            </ul>
+          </div>
+        </div>
+
+        <div className="flex flex-col-reverse gap-2 border-t border-stone-800 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-end">
+          <button
+            type="button"
+            disabled={busy}
+            onClick={onClose}
+            className="w-full rounded-xl border border-stone-700 bg-stone-800/80 px-4 py-2 text-xs font-medium text-stone-200 transition hover:bg-stone-700 disabled:opacity-50 sm:w-auto"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => setConfirmStep(2)}
+            className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-rose-500 disabled:opacity-50 sm:w-auto"
+          >
+            <Trash2 className="h-3.5 w-3.5" />
+            {confirmLabel}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+interface RecycleBinSectionProps {
+  libraries: LibrarySummary[];
+  onLibraryChanged: () => void;
+  onBatchJobStarted?: (job: BatchJob) => void;
+}
+
+const RETENTION_PRESETS = [
+  { label: 'Manual only (Off)', value: 0 },
+  { label: '7 days', value: 7 },
+  { label: '14 days', value: 14 },
+  { label: '30 days', value: 30 },
+  { label: '60 days', value: 60 },
+  { label: '90 days', value: 90 },
+];
+
+function formatRelativeDate(iso: string): string {
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return iso;
+  return new Date(ms).toLocaleDateString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+}
+
+function formatExpiryCountdown(expiresAt: string | null): string | null {
+  if (!expiresAt) return null;
+  const diffMs = Date.parse(expiresAt) - Date.now();
+  if (!Number.isFinite(diffMs)) return null;
+  if (diffMs <= 0) return 'Expires soon';
+  const days = Math.ceil(diffMs / (24 * 60 * 60 * 1000));
+  return days === 1 ? 'Auto-purges in 1 day' : `Auto-purges in ${days} days`;
+}
+
+export function RecycleBinSection({
+  libraries,
+  onLibraryChanged,
+  onBatchJobStarted,
+}: RecycleBinSectionProps) {
+  const player = usePlayer();
+  const [items, setItems] = useState<RecycledBookItem[]>([]);
+  const [totalSizeBytes, setTotalSizeBytes] = useState(0);
+  const [retentionDays, setRetentionDays] = useState(30);
+  const [libraryFilter, setLibraryFilter] = useState<string>('');
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [savingRetention, setSavingRetention] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [itemErrors, setItemErrors] = useState<Record<string, string>>({});
+  const [pendingConfirm, setPendingConfirm] = useState<PendingRecycleConfirm | null>(null);
+  const [loadingInboxPlayId, setLoadingInboxPlayId] = useState<string | null>(null);
+  const errorRef = useRef<HTMLDivElement | null>(null);
+
+  const handlePlayInboxItem = useCallback(
+    async (item: RecycledBookItem) => {
+      if (!item.filesMoved) return;
+      if (player.book?.id === item.id) {
+        void player.togglePlay();
+        return;
+      }
+      setLoadingInboxPlayId(item.id);
+      setItemErrors((prev) => {
+        if (!prev[item.id]) return prev;
+        const next = { ...prev };
+        delete next[item.id];
+        return next;
+      });
+      try {
+        const detail = await api.getRecycledInboxPlayback(item.id);
+        await player.playPreviewBook(detail, { autoplay: true });
+      } catch (err) {
+        const msg = err instanceof ApiError ? err.message : 'Unable to play recycled inbox item';
+        setItemErrors((prev) => ({ ...prev, [item.id]: msg }));
+      } finally {
+        setLoadingInboxPlayId((prev) => (prev === item.id ? null : prev));
+      }
+    },
+    [player]
+  );
+
+  useEffect(() => {
+    if (error && errorRef.current) {
+      errorRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+  }, [error]);
+
+  const loadBin = useCallback(async (preserveError = false) => {
+    setLoading(true);
+    if (!preserveError) {
+      setError(null);
+    }
+    try {
+      const res =
+        libraryFilter === INBOX_FILTER_VALUE
+          ? await api.listRecycleBin({ source: 'inbox' })
+          : libraryFilter
+            ? await api.listRecycleBin({ libraryId: libraryFilter })
+            : await api.listRecycleBin();
+      setItems(res.items);
+      setTotalSizeBytes(res.totalSizeBytes);
+      setRetentionDays(res.retentionDays);
+      setSelectedIds((prev) => {
+        const validIds = new Set(res.items.map((i) => i.id));
+        const next = new Set<string>();
+        for (const id of prev) {
+          if (validIds.has(id)) next.add(id);
+        }
+        return next;
+      });
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Failed to load Recycle Bin');
+    } finally {
+      setLoading(false);
+    }
+  }, [libraryFilter]);
+
+  useEffect(() => {
+    void loadBin();
+  }, [loadBin]);
+
+  const allSelected = useMemo(
+    () => items.length > 0 && selectedIds.size === items.length,
+    [items.length, selectedIds.size]
+  );
+
+  const toggleSelectAll = () => {
+    if (allSelected) {
+      setSelectedIds(new Set());
+    } else {
+      setSelectedIds(new Set(items.map((i) => i.id)));
+    }
+  };
+
+  const toggleSelect = (id: string) => {
+    setSelectedIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const handleRestore = async (bookIds: string[]) => {
+    if (bookIds.length === 0) return;
+    setBusy(true);
+    setError(null);
+    setItemErrors((prev) => {
+      const next = { ...prev };
+      for (const id of bookIds) delete next[id];
+      return next;
+    });
+
+    // Release active player handle before restoring (prevents SMB EACCES)
+    if (player.book?.id && bookIds.includes(player.book.id)) {
+      player.dismissBooksWithoutSync(bookIds);
+      await new Promise((r) => window.setTimeout(r, 150));
+    }
+
+    const isSingle = bookIds.length === 1;
+    const singleId = isSingle ? bookIds[0] : null;
+    const targetItems = bookIds
+      .map((id) => items.find((i) => i.id === id))
+      .filter((i): i is RecycledBookItem => Boolean(i));
+    const jobId = `recycle-restore-${Date.now()}`;
+    const startedAt = new Date().toISOString();
+    const totalBooks = targetItems.length || bookIds.length;
+
+    onBatchJobStarted?.({
+      jobId,
+      kind: 'recycle_restore',
+      status: 'running',
+      totalBooks,
+      completedBooks: 0,
+      succeededCount: 0,
+      failedCount: 0,
+      skippedCount: 0,
+      percent: 0,
+      currentBookId: targetItems[0]?.id ?? null,
+      currentBookTitle: targetItems[0]?.title ?? null,
+      stage: totalBooks === 1 ? 'Restoring audiobook…' : `Restoring ${totalBooks} audiobooks…`,
+      startedAt,
+      finishedAt: null,
+      error: null,
+      results: [],
+    });
+
+    try {
+      const res = await api.restoreRecycleBin(bookIds);
+      const restoredSet = new Set(res.restoredBookIds);
+      const conflictMap = new Map(res.conflicts.map((c) => [c.bookId, c.reason]));
+      const results: BatchJobItemResult[] = targetItems.map((item) => {
+        if (restoredSet.has(item.id)) {
+          return {
+            bookId: item.id,
+            title: item.title,
+            status: 'succeeded',
+            message: item.source === 'inbox' ? 'Restored to inbox' : 'Restored to library',
+          };
+        }
+        const reason =
+          conflictMap.get(item.id) ??
+          res.warnings[0] ??
+          'Could not restore audiobook';
+        return {
+          bookId: item.id,
+          title: item.title,
+          status: 'failed',
+          message: reason,
+        };
+      });
+
+      const failedCount = Math.max(0, totalBooks - res.restoredCount);
+      let restoreError: string | null = null;
+      if (res.conflicts.length > 0) {
+        const first = res.conflicts[0];
+        if (first) {
+          restoreError = `Could not restore "${first.title}": ${first.reason}${
+            res.conflicts.length > 1 ? ` (+${res.conflicts.length - 1} more)` : ''
+          }`;
+        }
+      } else if (res.warnings.length > 0) {
+        restoreError = `${res.warnings[0]}${
+          res.warnings.length > 1 ? ` (+${res.warnings.length - 1} more)` : ''
+        }`;
+      }
+
+      onBatchJobStarted?.({
+        jobId,
+        kind: 'recycle_restore',
+        status: res.restoredCount > 0 ? 'completed' : 'failed',
+        totalBooks,
+        completedBooks: totalBooks,
+        succeededCount: res.restoredCount,
+        failedCount: failedCount,
+        skippedCount: 0,
+        percent: 100,
+        currentBookId: null,
+        currentBookTitle: null,
+        stage:
+          res.restoredCount > 0
+            ? res.restoredCount === 1
+              ? 'Restored 1 audiobook'
+              : `Restored ${res.restoredCount} audiobooks`
+            : 'Restore failed',
+        startedAt,
+        finishedAt: new Date().toISOString(),
+        error: res.restoredCount === 0 ? restoreError : null,
+        results,
+      });
+
+      if (restoreError) {
+        if (singleId) {
+          setItemErrors((prev) => ({ ...prev, [singleId]: restoreError! }));
+        } else {
+          setError(restoreError);
+        }
+      }
+      if (res.restoredCount > 0) {
+        onLibraryChanged();
+      }
+      await loadBin(Boolean(restoreError));
+    } catch (err) {
+      const msg = err instanceof ApiError ? err.message : 'Failed to restore from Recycle Bin';
+      onBatchJobStarted?.({
+        jobId,
+        kind: 'recycle_restore',
+        status: 'failed',
+        totalBooks,
+        completedBooks: totalBooks,
+        succeededCount: 0,
+        failedCount: totalBooks,
+        skippedCount: 0,
+        percent: 100,
+        currentBookId: null,
+        currentBookTitle: null,
+        stage: 'Restore failed',
+        startedAt,
+        finishedAt: new Date().toISOString(),
+        error: msg,
+        results: targetItems.map((item) => ({
+          bookId: item.id,
+          title: item.title,
+          status: 'failed',
+          message: msg,
+        })),
+      });
+      if (singleId) {
+        setItemErrors((prev) => ({ ...prev, [singleId]: msg }));
+      } else {
+        setError(msg);
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const requestPermanentDelete = (bookIds: string[]) => {
+    if (bookIds.length === 0) return;
+    const idSet = new Set(bookIds);
+    const targetItems = items.filter((item) => idSet.has(item.id));
+    if (targetItems.length === 0) return;
+    setPendingConfirm({ kind: 'delete_books', items: targetItems });
+  };
+
+  const requestEmptyBin = () => {
+    if (items.length === 0) return;
+    const activeLibrary =
+      libraryFilter === INBOX_FILTER_VALUE
+        ? 'Inbox'
+        : libraryFilter
+          ? libraries.find((lib) => lib.id === libraryFilter)?.name ?? null
+          : null;
+    setPendingConfirm({ kind: 'empty_bin', items, libraryName: activeLibrary });
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!pendingConfirm) return;
+    setBusy(true);
+    setError(null);
+    const targetItems = pendingConfirm.items;
+    const totalBooks = targetItems.length;
+    const jobId = `recycle-delete-${Date.now()}`;
+    const startedAt = new Date().toISOString();
+
+    onBatchJobStarted?.({
+      jobId,
+      kind: 'recycle_delete',
+      status: 'running',
+      totalBooks,
+      completedBooks: 0,
+      succeededCount: 0,
+      failedCount: 0,
+      skippedCount: 0,
+      percent: 0,
+      currentBookId: targetItems[0]?.id ?? null,
+      currentBookTitle: targetItems[0]?.title ?? null,
+      stage:
+        pendingConfirm.kind === 'empty_bin'
+          ? 'Emptying Recycle Bin…'
+          : totalBooks === 1
+            ? 'Permanently deleting audiobook…'
+            : `Permanently deleting ${totalBooks} audiobooks…`,
+      startedAt,
+      finishedAt: null,
+      error: null,
+      results: [],
+    });
+
+    try {
+      const targetIdSet = new Set(targetItems.map((item) => item.id));
+      if (player.book?.id && targetIdSet.has(player.book.id)) {
+        player.dismissBooksWithoutSync(Array.from(targetIdSet));
+        await new Promise((r) => window.setTimeout(r, 150));
+      }
+
+      if (pendingConfirm.kind === 'empty_bin') {
+        if (libraryFilter === INBOX_FILTER_VALUE) {
+          await api.deleteRecycleBin({ source: 'inbox' });
+        } else {
+          await api.deleteRecycleBin({ libraryId: libraryFilter || undefined });
+        }
+        player.dismissBooksWithoutSync(targetItems.map((item) => item.id));
+      } else {
+        const bookIds = targetItems.map((item) => item.id);
+        await api.deleteRecycleBin({ bookIds });
+        player.dismissBooksWithoutSync(bookIds);
+      }
+      onBatchJobStarted?.({
+        jobId,
+        kind: 'recycle_delete',
+        status: 'completed',
+        totalBooks,
+        completedBooks: totalBooks,
+        succeededCount: totalBooks,
+        failedCount: 0,
+        skippedCount: 0,
+        percent: 100,
+        currentBookId: null,
+        currentBookTitle: null,
+        stage:
+          totalBooks === 1
+            ? 'Permanently deleted 1 audiobook'
+            : `Permanently deleted ${totalBooks} audiobooks`,
+        startedAt,
+        finishedAt: new Date().toISOString(),
+        error: null,
+        results: targetItems.map((item) => ({
+          bookId: item.id,
+          title: item.title,
+          status: 'succeeded',
+          message: 'Permanently deleted',
+        })),
+      });
+      setPendingConfirm(null);
+      onLibraryChanged();
+      await loadBin();
+    } catch (err) {
+      const msg =
+        err instanceof ApiError
+          ? err.message
+          : pendingConfirm.kind === 'empty_bin'
+            ? 'Failed to empty Recycle Bin'
+            : 'Failed to permanently delete';
+      onBatchJobStarted?.({
+        jobId,
+        kind: 'recycle_delete',
+        status: 'failed',
+        totalBooks,
+        completedBooks: totalBooks,
+        succeededCount: 0,
+        failedCount: totalBooks,
+        skippedCount: 0,
+        percent: 100,
+        currentBookId: null,
+        currentBookTitle: null,
+        stage: 'Permanent delete failed',
+        startedAt,
+        finishedAt: new Date().toISOString(),
+        error: msg,
+        results: targetItems.map((item) => ({
+          bookId: item.id,
+          title: item.title,
+          status: 'failed',
+          message: msg,
+        })),
+      });
+      setError(msg);
+      setPendingConfirm(null);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleRetentionChange = async (nextDays: number) => {
+    setSavingRetention(true);
+    setError(null);
+    try {
+      const res = await api.updateRecycleBinSettings(nextDays);
+      setRetentionDays(res.retentionDays);
+      await loadBin();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Failed to update retention setting');
+    } finally {
+      setSavingRetention(false);
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      {error && (
+        <div
+          ref={errorRef}
+          className="scroll-mt-24 flex items-start gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-xs text-rose-300"
+        >
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+          <span>{error}</span>
+        </div>
+      )}
+
+      {/* Header & Controls */}
+      <div className="rounded-2xl border border-stone-800/80 bg-stone-900/50 p-4 sm:p-5">
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="space-y-1">
+            <h2 className="flex items-center gap-2 text-base font-semibold text-stone-100">
+              <Trash2 className="h-4 w-4 text-amber-400" />
+              Recycle Bin
+            </h2>
+            <p className="text-xs text-stone-400">
+              Deleted library audiobooks and inbox items are stored in hidden{' '}
+              <code className="rounded bg-stone-800 px-1 py-0.5 text-[11px] text-stone-300">
+                .recycle-bin/
+              </code>{' '}
+              folders so you can restore them back to their original location.
+            </p>
+            <div className="flex flex-wrap items-center gap-3 pt-1 text-xs text-stone-300">
+              <span className="inline-flex items-center gap-1.5">
+                <Trash2 className="h-3.5 w-3.5 text-stone-500" />
+                {items.length} {items.length === 1 ? 'book' : 'books'}
+              </span>
+              <span className="inline-flex items-center gap-1.5">
+                <HardDrive className="h-3.5 w-3.5 text-stone-500" />
+                {formatBytes(totalSizeBytes)}
+              </span>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              id="recycle-bin-library-filter"
+              name="recycleBinLibraryFilter"
+              value={libraryFilter}
+              onChange={(e) => setLibraryFilter(e.target.value)}
+              aria-label="Filter by source or library"
+              className="rounded-xl border border-stone-700 bg-stone-950 px-3 py-2 text-xs text-stone-200 focus:border-amber-500 focus:outline-none"
+            >
+              <option value="">All Sources</option>
+              <option value={INBOX_FILTER_VALUE}>Inbox</option>
+              {libraries.map((lib) => (
+                <option key={lib.id} value={lib.id}>
+                  {lib.name}
+                </option>
+              ))}
+            </select>
+
+            <label className="inline-flex items-center gap-2 rounded-xl border border-stone-800 bg-stone-950/70 px-3 py-1.5 text-xs text-stone-300">
+              <Clock className="h-3.5 w-3.5 text-amber-400" />
+              <span className="whitespace-nowrap text-stone-400">Auto-purge:</span>
+              <select
+                id="recycle-bin-retention-days"
+                name="recycleBinRetentionDays"
+                value={retentionDays}
+                disabled={savingRetention}
+                onChange={(e) => void handleRetentionChange(Number(e.target.value))}
+                className="bg-transparent font-medium text-stone-100 focus:outline-none"
+              >
+                {RETENTION_PRESETS.map((p) => (
+                  <option key={p.value} value={p.value} className="bg-stone-900">
+                    {p.label}
+                  </option>
+                ))}
+                {!RETENTION_PRESETS.some((p) => p.value === retentionDays) && (
+                  <option value={retentionDays} className="bg-stone-900">
+                    {retentionDays} days
+                  </option>
+                )}
+              </select>
+            </label>
+
+            <button
+              type="button"
+              disabled={loading || busy}
+              onClick={() => void loadBin()}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-stone-700 bg-stone-900 px-3 py-2 text-xs font-medium text-stone-300 transition hover:bg-stone-800 disabled:opacity-50"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
+              Refresh
+            </button>
+
+            <button
+              type="button"
+              disabled={busy || items.length === 0}
+              onClick={requestEmptyBin}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600/90 px-3 py-2 text-xs font-semibold text-white transition hover:bg-rose-500 disabled:opacity-40"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Empty Bin
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Bulk selection bar */}
+      {items.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-stone-800 bg-stone-900/60 px-4 py-2.5 text-xs">
+          <button
+            type="button"
+            onClick={toggleSelectAll}
+            className="inline-flex items-center gap-2 font-medium text-stone-300 hover:text-stone-100"
+          >
+            {allSelected ? (
+              <CheckSquare className="h-4 w-4 text-amber-400" />
+            ) : (
+              <Square className="h-4 w-4 text-stone-500" />
+            )}
+            {selectedIds.size > 0
+              ? `${selectedIds.size} of ${items.length} selected`
+              : `Select all (${items.length})`}
+          </button>
+
+          {selectedIds.size > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => void handleRestore(Array.from(selectedIds))}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600/90 px-3 py-1.5 font-semibold text-white transition hover:bg-emerald-500 disabled:opacity-50"
+              >
+                {busy ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <ArchiveRestore className="h-3.5 w-3.5" />
+                )}
+                Restore ({selectedIds.size})
+              </button>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => requestPermanentDelete(Array.from(selectedIds))}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600/90 px-3 py-1.5 font-semibold text-white transition hover:bg-rose-500 disabled:opacity-50"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Delete Permanently ({selectedIds.size})
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* List */}
+      {loading ? (
+        <div className="flex items-center justify-center gap-2 rounded-2xl border border-stone-800/80 bg-stone-900/40 py-14 text-sm text-stone-400">
+          <Loader2 className="h-4 w-4 animate-spin text-amber-400" />
+          Loading Recycle Bin…
+        </div>
+      ) : items.length === 0 ? (
+        <div className="flex flex-col items-center justify-center gap-2 rounded-2xl border border-stone-800/80 bg-stone-900/40 py-14 text-center">
+          <Trash2 className="h-8 w-8 text-stone-600" />
+          <p className="text-sm font-medium text-stone-300">Recycle Bin is empty</p>
+          <p className="max-w-sm text-xs text-stone-500">
+            Audiobooks you delete with &ldquo;Move to Recycle Bin&rdquo; will appear here so you can
+            restore them or free up disk space later.
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-2">
+          {items.map((item) => {
+            const isSelected = selectedIds.has(item.id);
+            const isInboxItem = item.source === 'inbox';
+            const expiryText = formatExpiryCountdown(item.expiresAt);
+            const isCurrentBook = player.book?.id === item.id;
+            const isPlayingThis = isCurrentBook && player.isPlaying;
+            const isLoadingThis = isInboxItem && loadingInboxPlayId === item.id;
+            const canPlay = item.filesMoved;
+            const itemError = itemErrors[item.id];
+            return (
+              <div
+                key={item.id}
+                className={`flex flex-col gap-3 rounded-2xl border p-3.5 transition ${
+                  isSelected
+                    ? 'border-amber-500/40 bg-amber-500/5'
+                    : 'border-stone-800/80 bg-stone-900/50 hover:border-stone-700/80'
+                }`}
+              >
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+                <div className="flex min-w-0 flex-1 items-start gap-3">
+                  <button
+                    type="button"
+                    onClick={() => toggleSelect(item.id)}
+                    aria-label={`Select ${item.title}`}
+                    className="mt-1 shrink-0 text-stone-400 hover:text-stone-100"
+                  >
+                    {isSelected ? (
+                      <CheckSquare className="h-4 w-4 text-amber-400" />
+                    ) : (
+                      <Square className="h-4 w-4" />
+                    )}
+                  </button>
+
+                  <div className="h-14 w-14 shrink-0 overflow-hidden rounded-lg border border-stone-800 bg-stone-950">
+                    <BookCover
+                      title={item.title}
+                      author={item.author}
+                      coverUrl={
+                        isInboxItem
+                          ? item.filesMoved
+                            ? api.getRecycledInboxCoverUrl(item.id)
+                            : null
+                          : item.hasCover
+                            ? `/api/books/${item.id}/cover${
+                                item.coverHash ? `?v=${encodeURIComponent(item.coverHash)}` : ''
+                              }`
+                            : null
+                      }
+                      className="h-full w-full"
+                    />
+                  </div>
+
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="truncate text-sm font-semibold text-stone-100">{item.title}</p>
+                      {isInboxItem ? (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-300">
+                          <Inbox className="h-2.5 w-2.5" />
+                          Inbox
+                        </span>
+                      ) : item.libraryName ? (
+                        <span className="rounded-full bg-stone-800 px-2 py-0.5 text-[10px] font-medium text-stone-300">
+                          {item.libraryName}
+                        </span>
+                      ) : null}
+                      {!item.filesMoved && (
+                        <span className="rounded-full border border-stone-700 bg-stone-800/80 px-2 py-0.5 text-[10px] font-medium text-stone-400">
+                          Files missing
+                        </span>
+                      )}
+                    </div>
+                    {item.author && (
+                      <p className="truncate text-xs text-stone-400">{item.author}</p>
+                    )}
+                    <p
+                      className="truncate font-mono text-[11px] text-stone-500"
+                      title={item.originalRelativePath}
+                    >
+                      {item.originalRelativePath}
+                    </p>
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-stone-400">
+                      <span>Deleted {formatRelativeDate(item.trashedAt)}</span>
+                      {item.trashedByUsername && <span>by {item.trashedByUsername}</span>}
+                      {item.sizeBytes !== null && <span>{formatBytes(item.sizeBytes)}</span>}
+                      {expiryText && <span className="text-amber-400/90">{expiryText}</span>}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 sm:pl-2">
+                  <button
+                    type="button"
+                    disabled={busy || !canPlay || isLoadingThis}
+                    onClick={() => {
+                      if (isInboxItem) {
+                        void handlePlayInboxItem(item);
+                      } else if (isCurrentBook) {
+                        void player.togglePlay();
+                      } else {
+                        void player.playBook(item.id);
+                      }
+                    }}
+                    title={
+                      !canPlay
+                        ? 'Audio files are not available in Recycle Bin'
+                        : isPlayingThis
+                          ? `Pause ${item.title}`
+                          : `Play ${item.title}`
+                    }
+                    aria-label={isPlayingThis ? `Pause ${item.title}` : `Play ${item.title}`}
+                    className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium transition disabled:opacity-40 ${
+                      isPlayingThis
+                        ? 'bg-amber-500 text-stone-950 hover:bg-amber-400'
+                        : 'border border-amber-500/30 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20'
+                    }`}
+                  >
+                    {isLoadingThis ? (
+                      <>
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        Loading…
+                      </>
+                    ) : isPlayingThis ? (
+                      <>
+                        <Pause className="h-3.5 w-3.5 fill-current" />
+                        Pause
+                      </>
+                    ) : (
+                      <>
+                        <Play className="h-3.5 w-3.5 fill-current" />
+                        Play
+                      </>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handleRestore([item.id])}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs font-medium text-emerald-300 transition hover:bg-emerald-500/20 disabled:opacity-50"
+                  >
+                    <ArchiveRestore className="h-3.5 w-3.5" />
+                    Restore
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => requestPermanentDelete([item.id])}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-300 transition hover:bg-rose-500/20 disabled:opacity-50"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Delete
+                  </button>
+                </div>
+                </div>
+                {itemError && (
+                  <div className="flex items-start justify-between gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
+                    <div className="flex items-start gap-2">
+                      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-400" />
+                      <span className="break-words">{itemError}</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setItemErrors((prev) => {
+                          const next = { ...prev };
+                          delete next[item.id];
+                          return next;
+                        })
+                      }
+                      aria-label="Dismiss error"
+                      className="shrink-0 rounded p-0.5 text-rose-300/70 hover:bg-rose-500/20 hover:text-rose-200"
+                    >
+                      <X className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {pendingConfirm && (
+        <RecycleBinConfirmModal
+          confirmState={pendingConfirm}
+          busy={busy}
+          onClose={() => setPendingConfirm(null)}
+          onConfirm={() => void handleConfirmDelete()}
+        />
+      )}
+    </div>
+  );
+}

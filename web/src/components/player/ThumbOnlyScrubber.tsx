@@ -1,0 +1,252 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+
+export const DEFAULT_SCRUB_CANCEL_DISTANCE_PX = 72;
+
+export function clampScrubValue(value: number, max: number, step = 0.5): number {
+  const safeMax = Number.isFinite(max) && max > 0 ? max : 0;
+  if (safeMax <= 0 || !Number.isFinite(value)) return 0;
+  const clamped = Math.max(0, Math.min(safeMax, value));
+  if (!Number.isFinite(step) || step <= 0) return clamped;
+  const snapped = Math.round(clamped / step) * step;
+  return Math.max(0, Math.min(safeMax, snapped));
+}
+
+export function computeScrubValueFromClientX(
+  clientX: number,
+  rectLeft: number,
+  rectWidth: number,
+  max: number,
+  step = 0.5,
+): number {
+  if (!Number.isFinite(rectWidth) || rectWidth <= 0) return 0;
+  const ratio = (clientX - rectLeft) / rectWidth;
+  const clampedRatio = Math.max(0, Math.min(1, ratio));
+  return clampScrubValue(clampedRatio * max, max, step);
+}
+
+export function isVerticalDragCancelled(
+  clientY: number,
+  rectTop: number,
+  rectHeight: number,
+  thresholdPx = DEFAULT_SCRUB_CANCEL_DISTANCE_PX,
+): boolean {
+  const centerY = rectTop + rectHeight / 2;
+  return Math.abs(clientY - centerY) > thresholdPx;
+}
+
+export interface ThumbOnlyScrubberProps {
+  id?: string;
+  value: number;
+  max: number;
+  step?: number;
+  locked?: boolean;
+  ariaLabel: string;
+  ariaValueText?: string;
+  onCommit: (value: number) => void;
+  onPreviewChange?: (value: number | null) => void;
+  className?: string;
+}
+
+export function ThumbOnlyScrubber({
+  id,
+  value,
+  max,
+  step = 0.5,
+  locked = false,
+  ariaLabel,
+  ariaValueText,
+  onCommit,
+  onPreviewChange,
+  className = '',
+}: ThumbOnlyScrubberProps) {
+  const trackRef = useRef<HTMLDivElement | null>(null);
+  const activePointerIdRef = useRef<number | null>(null);
+  const draftValueRef = useRef<number | null>(null);
+  const isCancelledRef = useRef(false);
+
+  const [isDragging, setIsDragging] = useState(false);
+  const [isCancelled, setIsCancelled] = useState(false);
+  const [draftValue, setDraftValue] = useState<number | null>(null);
+
+  const safeMax = Number.isFinite(max) && max > 0 ? max : 1;
+  const clampedLiveValue = Math.max(0, Math.min(safeMax, Number.isFinite(value) ? value : 0));
+  const displayValue = isDragging && !isCancelled && draftValue !== null ? draftValue : clampedLiveValue;
+  const percent = safeMax > 0 ? Math.max(0, Math.min(100, (displayValue / safeMax) * 100)) : 0;
+
+  useEffect(() => {
+    return () => {
+      if (activePointerIdRef.current !== null) {
+        onPreviewChange?.(null);
+      }
+    };
+  }, [onPreviewChange]);
+
+  const handleThumbPointerDown = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (locked) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      e.stopPropagation();
+      e.preventDefault();
+      e.currentTarget.setPointerCapture(e.pointerId);
+
+      const initial = clampScrubValue(clampedLiveValue, safeMax, step);
+      activePointerIdRef.current = e.pointerId;
+      draftValueRef.current = initial;
+      isCancelledRef.current = false;
+
+      setIsDragging(true);
+      setIsCancelled(false);
+      setDraftValue(initial);
+      onPreviewChange?.(initial);
+    },
+    [locked, clampedLiveValue, safeMax, step, onPreviewChange],
+  );
+
+  const handleThumbPointerMove = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (activePointerIdRef.current !== e.pointerId) return;
+      e.stopPropagation();
+
+      const track = trackRef.current;
+      if (!track) return;
+      const rect = track.getBoundingClientRect();
+
+      if (isVerticalDragCancelled(e.clientY, rect.top, rect.height)) {
+        if (!isCancelledRef.current) {
+          isCancelledRef.current = true;
+          setIsCancelled(true);
+          onPreviewChange?.(null);
+        }
+        return;
+      }
+
+      const nextVal = computeScrubValueFromClientX(e.clientX, rect.left, rect.width, safeMax, step);
+      isCancelledRef.current = false;
+      draftValueRef.current = nextVal;
+      setIsCancelled(false);
+      setDraftValue(nextVal);
+      onPreviewChange?.(nextVal);
+    },
+    [safeMax, step, onPreviewChange],
+  );
+
+  const finishDrag = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>, shouldCommit: boolean) => {
+      if (activePointerIdRef.current !== e.pointerId) return;
+      e.stopPropagation();
+
+      if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+
+      const finalValue = draftValueRef.current;
+      const wasCancelled = isCancelledRef.current;
+
+      activePointerIdRef.current = null;
+      draftValueRef.current = null;
+      isCancelledRef.current = false;
+
+      setIsDragging(false);
+      setIsCancelled(false);
+      setDraftValue(null);
+      onPreviewChange?.(null);
+
+      if (shouldCommit && !wasCancelled && finalValue !== null) {
+        onCommit(finalValue);
+      }
+    },
+    [onCommit, onPreviewChange],
+  );
+
+  const handleKeyDown = useCallback(
+    (e: React.KeyboardEvent<HTMLDivElement>) => {
+      if (locked) return;
+      let nextVal: number | null = null;
+      const smallStep = 5;
+      const largeStep = 30;
+
+      switch (e.key) {
+        case 'ArrowLeft':
+        case 'ArrowDown':
+          nextVal = clampScrubValue(clampedLiveValue - smallStep, safeMax, step);
+          break;
+        case 'ArrowRight':
+        case 'ArrowUp':
+          nextVal = clampScrubValue(clampedLiveValue + smallStep, safeMax, step);
+          break;
+        case 'PageDown':
+          nextVal = clampScrubValue(clampedLiveValue - largeStep, safeMax, step);
+          break;
+        case 'PageUp':
+          nextVal = clampScrubValue(clampedLiveValue + largeStep, safeMax, step);
+          break;
+        case 'Home':
+          nextVal = 0;
+          break;
+        case 'End':
+          nextVal = safeMax;
+          break;
+        default:
+          return;
+      }
+
+      e.preventDefault();
+      e.stopPropagation();
+      onCommit(nextVal);
+    },
+    [locked, clampedLiveValue, safeMax, step, onCommit],
+  );
+
+  return (
+    <div
+      id={id}
+      ref={trackRef}
+      role="slider"
+      tabIndex={locked ? -1 : 0}
+      aria-label={ariaLabel}
+      aria-disabled={locked || undefined}
+      aria-valuemin={0}
+      aria-valuemax={safeMax}
+      aria-valuenow={Math.round(displayValue)}
+      aria-valuetext={ariaValueText}
+      onKeyDown={handleKeyDown}
+      className={`relative z-10 flex h-4 w-full select-none items-center focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 focus-visible:ring-offset-2 focus-visible:ring-offset-stone-950 ${className}`}
+    >
+      {/* Track (intentionally non-interactive so stray taps never scrub) */}
+      <div className="pointer-events-none relative h-[6px] w-full overflow-hidden rounded-full bg-[#292524]">
+        <div
+          className={`h-full rounded-full ${locked ? 'bg-amber-500/50' : 'bg-amber-500'}`}
+          style={{ width: `${percent}%` }}
+        />
+      </div>
+
+      {/* Thumb with generous invisible hit target for easy intentional dragging */}
+      <div
+        role="presentation"
+        onPointerDown={handleThumbPointerDown}
+        onPointerMove={handleThumbPointerMove}
+        onPointerUp={(e) => finishDrag(e, true)}
+        onPointerCancel={(e) => finishDrag(e, false)}
+        onTouchStart={(e) => e.stopPropagation()}
+        className={`group absolute top-1/2 flex h-10 w-10 -translate-x-1/2 -translate-y-1/2 touch-none items-center justify-center ${
+          locked ? 'cursor-not-allowed' : 'cursor-grab active:cursor-grabbing'
+        }`}
+        style={{ left: `${percent}%` }}
+      >
+        <span
+          className={`block rounded-full transition-transform duration-100 ${
+            locked
+              ? 'h-[10px] w-[10px] opacity-60'
+              : isDragging && !isCancelled
+                ? 'h-[14px] w-[14px] scale-125'
+                : 'h-[14px] w-[14px] group-hover:scale-[1.18]'
+          }`}
+          style={{
+            background: 'var(--theme-accent, #fbbf24)',
+            boxShadow: '0 0 0 2px var(--theme-thumb-ring, rgba(24, 24, 27, 0.9))',
+          }}
+        />
+      </div>
+    </div>
+  );
+}

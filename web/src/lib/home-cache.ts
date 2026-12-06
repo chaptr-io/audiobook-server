@@ -1,0 +1,253 @@
+import { isBookFinished, isBookInProgress, isBookUnread } from './progress';
+import { getBookLastPlayedKey } from './sort';
+import type { BookSummary, SeriesSummary, UserStatsResponse } from '../types/api';
+
+const HOME_SNAPSHOT_PREFIX = 'audiobook_home_snapshot_v1:';
+const HOME_STATS_PREFIX = 'audiobook_home_stats_v1:';
+const FULL_LIBRARY_CACHE_LIMIT = 200;
+const SHORT_LISTEN_MAX_SEC = 8 * 3600;
+const MAX_CACHED_SERIES = 30;
+const MAX_CACHED_BOOKS = 160;
+const MAX_UP_NEXT_SERIES = 12;
+
+export interface CachedHomeSnapshot {
+  libraryId: string;
+  books: BookSummary[];
+  seriesList: SeriesSummary[];
+  isFullLibrary: boolean;
+  savedAt: number;
+}
+
+function stripBookForHomeCache(book: BookSummary): BookSummary {
+  return {
+    ...book,
+    description: null,
+  };
+}
+
+function stripSeriesForHomeCache(series: SeriesSummary): SeriesSummary {
+  return {
+    ...series,
+    description: null,
+    fallbackDescription: null,
+  };
+}
+
+export function readCachedHomeSnapshot(libraryId: string | null): CachedHomeSnapshot | null {
+  if (!libraryId || typeof localStorage === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(`${HOME_SNAPSHOT_PREFIX}${libraryId}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<CachedHomeSnapshot>;
+    if (
+      parsed?.libraryId !== libraryId ||
+      !Array.isArray(parsed.books) ||
+      !Array.isArray(parsed.seriesList)
+    ) {
+      return null;
+    }
+    return {
+      libraryId,
+      books: parsed.books,
+      seriesList: parsed.seriesList,
+      isFullLibrary: Boolean(parsed.isFullLibrary),
+      savedAt: typeof parsed.savedAt === 'number' ? parsed.savedAt : 0,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function writeCachedHomeSnapshot(
+  libraryId: string,
+  books: BookSummary[],
+  seriesList: SeriesSummary[]
+): void {
+  if (!libraryId || typeof localStorage === 'undefined') return;
+  try {
+    const isFullLibrary = books.length <= FULL_LIBRARY_CACHE_LIMIT;
+    let cachedBooks: BookSummary[];
+    let cachedSeries: SeriesSummary[];
+
+    if (isFullLibrary) {
+      cachedBooks = books.map(stripBookForHomeCache);
+      cachedSeries = seriesList.map(stripSeriesForHomeCache);
+    } else {
+      const selected = new Map<string, BookSummary>();
+      const addBook = (b: BookSummary | undefined) => {
+        if (!b || selected.has(b.id) || selected.size >= MAX_CACHED_BOOKS) return;
+        selected.set(b.id, stripBookForHomeCache(b));
+      };
+
+      const bookById = new Map<string, BookSummary>();
+      for (const b of books) bookById.set(b.id, b);
+
+      // 1. All in-progress books (most recent first)
+      const inProgress = books
+        .filter((b) => isBookInProgress(b))
+        .sort((a, b) =>
+          (b.progress?.serverUpdatedAt ?? '').localeCompare(a.progress?.serverUpdatedAt ?? '')
+        );
+      for (const b of inProgress) addBook(b);
+
+      // 2. Top 24 recently added
+      const recent = [...books]
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        .slice(0, 24);
+      for (const b of recent) addBook(b);
+
+      // 3. Up Next in Your Series (prioritize qualifying series & their required books so the shelf renders immediately on reload)
+      const inProgressIds = new Set(inProgress.map((b) => b.id));
+      const upNextCandidates: Array<{
+        series: SeriesSummary;
+        finishedBook: BookSummary;
+        nextBook: BookSummary;
+        sortKey: string;
+      }> = [];
+      const seenUpNextBookIds = new Set<string>();
+
+      for (const s of seriesList) {
+        let completedCount = 0;
+        let fullBookCount = 0;
+        let lastPlayedAt: string | null = null;
+        let lastFinishedAt: string | null = null;
+        let lastFinishedBook: BookSummary | null = null;
+        let firstUnstartedBook: BookSummary | null = null;
+
+        for (const preview of s.books) {
+          const full = bookById.get(preview.id);
+          if (!full) continue;
+          fullBookCount++;
+
+          const played = getBookLastPlayedKey(full);
+          if (played && (!lastPlayedAt || played > lastPlayedAt)) {
+            lastPlayedAt = played;
+          }
+
+          if (isBookFinished(full)) {
+            completedCount++;
+            const finTs = full.progress?.finishedAt ?? full.progress?.serverUpdatedAt ?? '';
+            if (!lastFinishedBook || (finTs && (!lastFinishedAt || finTs > lastFinishedAt))) {
+              lastFinishedAt = finTs || lastFinishedAt;
+              lastFinishedBook = full;
+            }
+          } else if (!isBookInProgress(full) && !firstUnstartedBook && !inProgressIds.has(full.id)) {
+            firstUnstartedBook = full;
+          }
+        }
+
+        const bookCount = fullBookCount || s.bookCount;
+        const isComplete = bookCount > 0 && completedCount >= bookCount;
+        if (
+          completedCount > 0 &&
+          !isComplete &&
+          lastFinishedBook &&
+          firstUnstartedBook &&
+          !seenUpNextBookIds.has(firstUnstartedBook.id)
+        ) {
+          seenUpNextBookIds.add(firstUnstartedBook.id);
+          upNextCandidates.push({
+            series: s,
+            finishedBook: lastFinishedBook,
+            nextBook: firstUnstartedBook,
+            sortKey: lastFinishedAt ?? lastPlayedAt ?? s.updatedAt,
+          });
+        }
+      }
+
+      upNextCandidates.sort((a, b) => b.sortKey.localeCompare(a.sortKey));
+      const prioritizedUpNext = upNextCandidates.slice(0, MAX_UP_NEXT_SERIES);
+      for (const item of prioritizedUpNext) {
+        addBook(item.finishedBook);
+        addBook(item.nextBook);
+      }
+
+      // 4. Top 12 recently finished
+      const finished = books
+        .filter((b) => isBookFinished(b))
+        .sort((a, b) => {
+          const keyA = a.progress?.finishedAt ?? a.progress?.serverUpdatedAt ?? '';
+          const keyB = b.progress?.finishedAt ?? b.progress?.serverUpdatedAt ?? '';
+          return keyB.localeCompare(keyA);
+        })
+        .slice(0, 12);
+      for (const b of finished) addBook(b);
+
+      // 5. Top 16 short unread listens
+      const shortUnread = books
+        .filter((b) => isBookUnread(b) && b.durationSec > 0 && b.durationSec <= SHORT_LISTEN_MAX_SEC)
+        .sort((a, b) => a.durationSec - b.durationSec)
+        .slice(0, 16);
+      for (const b of shortUnread) addBook(b);
+
+      // 6. Series preview books for prioritized + remaining top series
+      const prioritizedSeriesIds = new Set(prioritizedUpNext.map((item) => item.series.id));
+      const orderedSeries: SeriesSummary[] = [
+        ...prioritizedUpNext.map((item) => item.series),
+        ...seriesList.filter((s) => !prioritizedSeriesIds.has(s.id)),
+      ];
+      cachedSeries = orderedSeries.slice(0, MAX_CACHED_SERIES).map(stripSeriesForHomeCache);
+      for (const s of cachedSeries) {
+        for (const p of s.books) {
+          addBook(bookById.get(p.id));
+        }
+      }
+
+      cachedBooks = Array.from(selected.values());
+    }
+
+    const payload: CachedHomeSnapshot = {
+      libraryId,
+      books: cachedBooks,
+      seriesList: cachedSeries,
+      isFullLibrary,
+      savedAt: Date.now(),
+    };
+    localStorage.setItem(`${HOME_SNAPSHOT_PREFIX}${libraryId}`, JSON.stringify(payload));
+  } catch {
+    // Ignore storage quota or serialization errors
+  }
+}
+
+export function readCachedHomeStats(libraryId: string | null): UserStatsResponse | null {
+  if (!libraryId || typeof localStorage === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(`${HOME_STATS_PREFIX}${libraryId}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<UserStatsResponse>;
+    if (!parsed || !Array.isArray(parsed.last7Days)) return null;
+    return parsed as UserStatsResponse;
+  } catch {
+    return null;
+  }
+}
+
+export function writeCachedHomeStats(libraryId: string, stats: UserStatsResponse): void {
+  if (!libraryId || typeof localStorage === 'undefined') return;
+  try {
+    localStorage.setItem(`${HOME_STATS_PREFIX}${libraryId}`, JSON.stringify(stats));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function clearHomeCaches(): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i);
+      if (
+        key &&
+        (key.startsWith(HOME_SNAPSHOT_PREFIX) || key.startsWith(HOME_STATS_PREFIX))
+      ) {
+        keysToRemove.push(key);
+      }
+    }
+    for (const key of keysToRemove) {
+      localStorage.removeItem(key);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}

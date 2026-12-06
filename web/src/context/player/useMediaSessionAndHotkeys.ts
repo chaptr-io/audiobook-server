@@ -1,0 +1,106 @@
+import { useEffect, useRef, type MutableRefObject } from 'react';
+import type { TimelineChapter } from '../../lib/chapters';
+import { buildCoverUrl } from '../../lib/cover-url';
+import type { BookDetail, Chapter, Track } from '../../types/api';
+import type { StoredPlayerPreferences } from './preferences';
+
+interface UseMediaSessionAndHotkeysParams {
+  book: BookDetail | null;
+  bookRef: MutableRefObject<BookDetail | null>;
+  coverVersion: number;
+  currentTrack: Track | null;
+  activeChapter: Chapter | null;
+  activeTimelineChapter: TimelineChapter | null;
+  prefs: StoredPlayerPreferences;
+  prefsRef: MutableRefObject<StoredPlayerPreferences>;
+  skip: (deltaSec: number) => void;
+  togglePlay: () => Promise<void>;
+}
+
+export function useMediaSessionAndHotkeys({
+  book,
+  bookRef,
+  coverVersion,
+  currentTrack,
+  activeChapter,
+  activeTimelineChapter,
+  prefs,
+  prefsRef,
+  skip,
+  togglePlay,
+}: UseMediaSessionAndHotkeysParams) {
+  const lastMediaSessionPauseMsRef = useRef<number | null>(null);
+
+  // Browser Media Session integration (hardware keys + OS lock screen)
+  useEffect(() => {
+    if (!('mediaSession' in navigator) || !book) return;
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title:
+        activeTimelineChapter?.title ?? activeChapter?.title ?? currentTrack?.title ?? book.title,
+      artist: book.author ?? 'Unknown Author',
+      album: book.title,
+      artwork: book.coverUrl
+        ? [
+            {
+              src:
+                buildCoverUrl(book.coverUrl, { version: coverVersion, size: 'thumb' }) ??
+                book.coverUrl,
+              sizes: '500x500',
+            },
+          ]
+        : [],
+    });
+
+    navigator.mediaSession.setActionHandler('play', () => {
+      const lastPauseMs = lastMediaSessionPauseMsRef.current;
+      lastMediaSessionPauseMsRef.current = null;
+      if (lastPauseMs !== null && Date.now() - lastPauseMs <= 600) {
+        skip(-prefs.rewindSec);
+      }
+      void togglePlay();
+    });
+    navigator.mediaSession.setActionHandler('pause', () => {
+      lastMediaSessionPauseMsRef.current = Date.now();
+      void togglePlay();
+    });
+    navigator.mediaSession.setActionHandler('seekbackward', () => skip(-prefs.rewindSec));
+    navigator.mediaSession.setActionHandler('seekforward', () => skip(prefs.forwardSec));
+    navigator.mediaSession.setActionHandler('previoustrack', () => skip(-prefs.rewindSec));
+    navigator.mediaSession.setActionHandler('nexttrack', () => skip(prefs.forwardSec));
+  }, [
+    activeChapter,
+    activeTimelineChapter,
+    book,
+    coverVersion,
+    currentTrack,
+    prefs.forwardSec,
+    prefs.rewindSec,
+    skip,
+    togglePlay,
+  ]);
+
+  // Global keyboard shortcuts (Space, Left/Right arrows)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!bookRef.current) return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) {
+        return;
+      }
+
+      if (e.code === 'Space') {
+        e.preventDefault();
+        void togglePlay();
+      } else if (e.code === 'ArrowLeft') {
+        e.preventDefault();
+        skip(-prefsRef.current.rewindSec);
+      } else if (e.code === 'ArrowRight') {
+        e.preventDefault();
+        skip(prefsRef.current.forwardSec);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [bookRef, prefsRef, skip, togglePlay]);
+}

@@ -1,0 +1,363 @@
+{
+  "version": "7",
+  "dialect": "sqlite",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "6",
+      "when": 1795343996708,
+      "tag": "0000_melted_tarantula",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1795352625937,
+      "tag": "0001_brainy_ultragirl",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1795358977850,
+      "tag": "0002_superb_saracen",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1795379000000,
+      "tag": "0003_libraries",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1795386000000,
+      "tag": "0004_listening_stats",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1795420000000,
+      "tag": "0005_library_metadata_precedence",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1795470000000,
+      "tag": "0006_scan_run_items",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1795476500000,
+      "tag": "0007_clear_zero_progress_track_id",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1795482000000,
+      "tag": "0008_library_folder_client_path",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1795505000000,
+      "tag": "0009_book_cover_hash",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1795520000000,
+      "tag": "0010_bookmarks_and_player_preferences",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "6",
+      "when": 1795535000000,
+      "tag": "0011_book_match_tracking",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "6",
+      "when": 1795550000000,
+      "tag": "0012_library_organization_config",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "6",
+      "when": 1795570000000,
+      "tag": "0013_book_organize_path_pinned",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "6",
+      "when": 1795585000000,
+      "tag": "0014_library_use_path_fallback",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "6",
+      "when": 1795600000000,
+      "tag": "0015_server_settings",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "6",
+      "when": 1795605000000,
+      "tag": "0016_app_settings",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "6",
+      "when": 1795620000000,
+      "tag": "0017_book_file_metadata_snapshot",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "6",
+      "when": 1795635000000,
+      "tag": "0018_library_show_subtitle_under_title",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "6",
+      "when": 1795650000000,
+      "tag": "0019_sleep_timer_preferences",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "6",
+      "when": 1795665000000,
+      "tag": "0020_shake_intensity",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "6",
+      "when": 1795680000000,
+      "tag": "0021_page_transition_ms",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "6",
+      "when": 1795695000000,
+      "tag": "0022_show_chapter_skip_buttons",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "6",
+      "when": 1795710000000,
+      "tag": "0023_user_permissions",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "6",
+      "when": 1795725000000,
+      "tag": "0024_tone_preferences",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "6",
+      "when": 1795740000000,
+      "tag": "0025_book_change_history",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "6",
+      "when": 1795755000000,
+      "tag": "0026_book_history_scan_run_id",
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "6",
+      "when": 1795770000000,
+      "tag": "0027_inbox_history",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "6",
+      "when": 1795785000000,
+      "tag": "0028_book_recycle_bin",
+      "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "6",
+      "when": 1795800000000,
+      "tag": "0029_smart_rewind_preferences",
+      "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "6",
+      "when": 1795900000000,
+      "tag": "0030_series_audible_missing_cache",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "6",
+      "when": 1796000000000,
+      "tag": "0031_visual_theme_preference",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "6",
+      "when": 1796000100000,
+      "tag": "0032_playback_overrides_eq_history",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "6",
+      "when": 1796000200000,
+      "tag": "0033_progress_eq_overrides",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "6",
+      "when": 1796000400000,
+      "tag": "0035_custom_visual_theme",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "6",
+      "when": 1796000500000,
+      "tag": "0036_series_ignore_missing_released",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "6",
+      "when": 1796000600000,
+      "tag": "0037_custom_search_links",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "6",
+      "when": 1796000700000,
+      "tag": "0038_user_notes",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "6",
+      "when": 1796000800000,
+      "tag": "0039_audio_loudness_and_leveler",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "6",
+      "when": 1796000900000,
+      "tag": "0040_custom_visual_themes",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "6",
+      "when": 1796001000000,
+      "tag": "0041_dynamic_range_compression",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "6",
+      "when": 1796001100000,
+      "tag": "0042_activity_log",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "6",
+      "when": 1796001200000,
+      "tag": "0043_book_organization_history",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "6",
+      "when": 1796001300000,
+      "tag": "0044_author_audible_missing",
+      "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "6",
+      "when": 1796001400000,
+      "tag": "0045_unmonitored_missing_books",
+      "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "6",
+      "when": 1796001500000,
+      "tag": "0046_scheduled_tasks",
+      "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "6",
+      "when": 1796001600000,
+      "tag": "0047_sync_audio_defaults_and_book_overrides",
+      "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "6",
+      "when": 1796001700000,
+      "tag": "0048_book_scan_cache",
+      "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "6",
+      "when": 1796001800000,
+      "tag": "0049_headset_rewind_tone",
+      "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "6",
+      "when": 1796001900000,
+      "tag": "0050_listening_goals",
+      "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "6",
+      "when": 1796002000000,
+      "tag": "0051_recycled_inbox_items",
+      "breakpoints": true
+    }
+  ]
+}

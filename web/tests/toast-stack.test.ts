@@ -1,0 +1,825 @@
+import { describe, expect, it } from 'bun:test';
+import {
+  formatEmbedRunningSubtitle,
+  getEmbedStageLabel,
+  isEmbedWaitingForFirstByte,
+} from '../src/components/batch/batch-toast-utils';
+import {
+  formatItemRate,
+  getBatchJobItemHref,
+  getBatchJobPrimaryTarget,
+  getBatchJobResultHref,
+  getDismissibleToastSummary,
+  isBatchJobRunning,
+  isEmbedRunning,
+  isScanRunning,
+  mergeBatchJobUpdate,
+} from '../src/lib/toast-stack';
+import type { BatchJob, EmbedJob, ScanProgress } from '../src/types/api';
+
+function makeBatchJob(overrides: Partial<BatchJob> = {}): BatchJob {
+  return {
+    jobId: 'job-1',
+    kind: 'quick_match',
+    status: 'completed',
+    totalBooks: 5,
+    completedBooks: 5,
+    succeededCount: 5,
+    skippedCount: 0,
+    failedCount: 0,
+    currentBookId: null,
+    currentBookTitle: null,
+    percent: 100,
+    startedAt: '2026-11-24T12:00:00.000Z',
+    finishedAt: '2026-11-24T12:01:00.000Z',
+    results: [],
+    error: null,
+    ...overrides,
+  };
+}
+
+function makeScan(overrides: Partial<ScanProgress> = {}): ScanProgress {
+  return {
+    runId: 'scan-1',
+    libraryId: 'lib-1',
+    libraryName: 'litrpg',
+    phase: 'completed',
+    processedBooks: 10,
+    totalBooks: 10,
+    booksAdded: 0,
+    booksUpdated: 0,
+    booksMissing: 0,
+    tracksScanned: 0,
+    tracksSkipped: 10,
+    tracksMoved: 0,
+    currentBookTitle: null,
+    percent: 100,
+    startedAt: '2026-11-24T12:00:00.000Z',
+    finishedAt: '2026-11-24T12:01:00.000Z',
+    error: null,
+    ...overrides,
+  };
+}
+
+function makeEmbed(overrides: Partial<EmbedJob> = {}): EmbedJob {
+  return {
+    jobId: 'embed-1',
+    bookId: 'book-1',
+    bookTitle: 'Sample Book',
+    batchJobId: null,
+    status: 'completed',
+    stage: 'completed',
+    currentTrack: 1,
+    totalTracks: 1,
+    trackFilename: null,
+    percent: 100,
+    startedAt: '2026-11-24T12:00:00.000Z',
+    finishedAt: '2026-11-24T12:01:00.000Z',
+    error: null,
+    ...overrides,
+  };
+}
+
+describe('toast stack running predicates', () => {
+  it('identifies active vs finished batch job statuses', () => {
+    expect(isBatchJobRunning('running')).toBe(true);
+    expect(isBatchJobRunning('cancelling')).toBe(true);
+    expect(isBatchJobRunning('completed')).toBe(false);
+    expect(isBatchJobRunning('cancelled')).toBe(false);
+    expect(isBatchJobRunning('failed')).toBe(false);
+  });
+
+  it('identifies active vs finished scan phases', () => {
+    expect(isScanRunning('discovering')).toBe(true);
+    expect(isScanRunning('scanning')).toBe(true);
+    expect(isScanRunning('finalizing')).toBe(true);
+    expect(isScanRunning('cancelling')).toBe(true);
+    expect(isScanRunning('completed')).toBe(false);
+    expect(isScanRunning('cancelled')).toBe(false);
+    expect(isScanRunning('failed')).toBe(false);
+    expect(isScanRunning('aborted')).toBe(false);
+  });
+
+  it('identifies active vs finished embed statuses', () => {
+    expect(isEmbedRunning('running')).toBe(true);
+    expect(isEmbedRunning('completed')).toBe(false);
+    expect(isEmbedRunning('cancelled')).toBe(false);
+    expect(isEmbedRunning('failed')).toBe(false);
+  });
+});
+
+describe('getDismissibleToastSummary', () => {
+  it('returns empty summary for empty lists', () => {
+    expect(
+      getDismissibleToastSummary({
+        jobs: [],
+        scans: [],
+        embeds: [],
+        canDismissScan: true,
+        canDismissEmbed: true,
+      })
+    ).toEqual({
+      dismissibleJobIds: [],
+      dismissibleScanRunIds: [],
+      dismissibleEmbedJobIds: [],
+      canDismissDownloadToast: false,
+      canDismissUploadToast: false,
+      dismissibleCount: 0,
+      hasRunning: false,
+    });
+  });
+
+  it('collects all finished jobs, scans, and embeds when nothing is running', () => {
+    const summary = getDismissibleToastSummary({
+      jobs: [
+        makeBatchJob({ jobId: 'job-1', status: 'completed' }),
+        makeBatchJob({ jobId: 'job-2', status: 'failed' }),
+        makeBatchJob({ jobId: 'job-3', status: 'cancelled' }),
+      ],
+      scans: [
+        makeScan({ runId: 'scan-1', phase: 'completed' }),
+        makeScan({ runId: 'scan-2', phase: 'aborted' }),
+      ],
+      embeds: [
+        makeEmbed({ jobId: 'embed-1', status: 'completed' }),
+        makeEmbed({ jobId: 'embed-2', status: 'failed' }),
+      ],
+      canDismissScan: true,
+      canDismissEmbed: true,
+    });
+
+    expect(summary).toEqual({
+      dismissibleJobIds: ['job-1', 'job-2', 'job-3'],
+      dismissibleScanRunIds: ['scan-1', 'scan-2'],
+      dismissibleEmbedJobIds: ['embed-1', 'embed-2'],
+      canDismissDownloadToast: false,
+      canDismissUploadToast: false,
+      dismissibleCount: 7,
+      hasRunning: false,
+    });
+  });
+
+  it('excludes running and cancelling toasts while flagging hasRunning', () => {
+    const summary = getDismissibleToastSummary({
+      jobs: [
+        makeBatchJob({ jobId: 'job-run', status: 'running' }),
+        makeBatchJob({ jobId: 'job-cancel', status: 'cancelling' }),
+        makeBatchJob({ jobId: 'job-done', status: 'completed' }),
+      ],
+      scans: [
+        makeScan({ runId: 'scan-run', phase: 'scanning' }),
+        makeScan({ runId: 'scan-done', phase: 'completed' }),
+      ],
+      embeds: [
+        makeEmbed({ jobId: 'embed-run', status: 'running' }),
+        makeEmbed({ jobId: 'embed-done', status: 'completed' }),
+      ],
+      canDismissScan: true,
+      canDismissEmbed: true,
+    });
+
+    expect(summary).toEqual({
+      dismissibleJobIds: ['job-done'],
+      dismissibleScanRunIds: ['scan-done'],
+      dismissibleEmbedJobIds: ['embed-done'],
+      canDismissDownloadToast: false,
+      canDismissUploadToast: false,
+      dismissibleCount: 3,
+      hasRunning: true,
+    });
+  });
+
+  it('respects canDismissScan and canDismissEmbed flags', () => {
+    const summary = getDismissibleToastSummary({
+      jobs: [makeBatchJob({ jobId: 'job-1', status: 'completed' })],
+      scans: [makeScan({ runId: 'scan-1', phase: 'completed' })],
+      embeds: [makeEmbed({ jobId: 'embed-1', status: 'completed' })],
+      canDismissScan: false,
+      canDismissEmbed: false,
+    });
+
+    expect(summary).toEqual({
+      dismissibleJobIds: ['job-1'],
+      dismissibleScanRunIds: [],
+      dismissibleEmbedJobIds: [],
+      canDismissDownloadToast: false,
+      canDismissUploadToast: false,
+      dismissibleCount: 1,
+      hasRunning: false,
+    });
+  });
+
+  it('tracks download toast dismissibility and running state', () => {
+    expect(
+      getDismissibleToastSummary({
+        jobs: [],
+        scans: [],
+        embeds: [],
+        canDismissScan: true,
+        canDismissEmbed: true,
+        hasDownloadToast: true,
+        isDownloadRunning: true,
+        canDismissDownload: true,
+      })
+    ).toEqual({
+      dismissibleJobIds: [],
+      dismissibleScanRunIds: [],
+      dismissibleEmbedJobIds: [],
+      canDismissDownloadToast: false,
+      canDismissUploadToast: false,
+      dismissibleCount: 0,
+      hasRunning: true,
+    });
+
+    expect(
+      getDismissibleToastSummary({
+        jobs: [],
+        scans: [],
+        embeds: [],
+        canDismissScan: true,
+        canDismissEmbed: true,
+        hasDownloadToast: true,
+        isDownloadRunning: false,
+        canDismissDownload: true,
+      })
+    ).toEqual({
+      dismissibleJobIds: [],
+      dismissibleScanRunIds: [],
+      dismissibleEmbedJobIds: [],
+      canDismissDownloadToast: true,
+      canDismissUploadToast: false,
+      dismissibleCount: 1,
+      hasRunning: false,
+    });
+  });
+});
+
+describe('mergeBatchJobUpdate', () => {
+  it('ignores a stale initial Starting snapshot when SSE already populated book #1', () => {
+    const sseRunning = makeBatchJob({
+      kind: 'embed',
+      status: 'running',
+      totalBooks: 912,
+      completedBooks: 0,
+      succeededCount: 0,
+      currentBookId: 'book-1',
+      currentBookTitle: 'Shadow Slave 9',
+      percent: 0,
+      finishedAt: null,
+    });
+    const staleHttpInit = makeBatchJob({
+      kind: 'embed',
+      status: 'running',
+      totalBooks: 912,
+      completedBooks: 0,
+      succeededCount: 0,
+      currentBookId: null,
+      currentBookTitle: null,
+      percent: 0,
+      finishedAt: null,
+    });
+
+    const merged = mergeBatchJobUpdate(sseRunning, staleHttpInit);
+    expect(merged).toBe(sseRunning);
+    expect(merged.currentBookId).toBe('book-1');
+    expect(merged.currentBookTitle).toBe('Shadow Slave 9');
+  });
+
+  it('ignores out-of-order snapshots with lower completedBooks, results, or percent', () => {
+    const newer = makeBatchJob({
+      kind: 'embed',
+      status: 'running',
+      totalBooks: 10,
+      completedBooks: 3,
+      succeededCount: 3,
+      currentBookId: 'book-4',
+      currentBookTitle: 'Book 4',
+      percent: 30,
+      finishedAt: null,
+      results: [
+        { bookId: 'book-1', title: 'Book 1', status: 'succeeded' },
+        { bookId: 'book-2', title: 'Book 2', status: 'succeeded' },
+        { bookId: 'book-3', title: 'Book 3', status: 'succeeded' },
+      ],
+    });
+    const older = makeBatchJob({
+      kind: 'embed',
+      status: 'running',
+      totalBooks: 10,
+      completedBooks: 2,
+      succeededCount: 2,
+      currentBookId: 'book-3',
+      currentBookTitle: 'Book 3',
+      percent: 20,
+      finishedAt: null,
+      results: [
+        { bookId: 'book-1', title: 'Book 1', status: 'succeeded' },
+        { bookId: 'book-2', title: 'Book 2', status: 'succeeded' },
+      ],
+    });
+
+    expect(mergeBatchJobUpdate(newer, older)).toBe(newer);
+  });
+
+  it('preserves cancelling status across out-of-order updates and upgrades stale cancel snapshots', () => {
+    const cancelling = makeBatchJob({
+      kind: 'embed',
+      status: 'cancelling',
+      totalBooks: 10,
+      completedBooks: 2,
+      succeededCount: 2,
+      currentBookId: 'book-3',
+      currentBookTitle: 'Book 3',
+      percent: 20,
+      finishedAt: null,
+    });
+    const forwardRunning = makeBatchJob({
+      kind: 'embed',
+      status: 'running',
+      totalBooks: 10,
+      completedBooks: 3,
+      succeededCount: 3,
+      currentBookId: 'book-4',
+      currentBookTitle: 'Book 4',
+      percent: 30,
+      finishedAt: null,
+    });
+
+    const keptCancelling = mergeBatchJobUpdate(cancelling, forwardRunning);
+    expect(keptCancelling.status).toBe('cancelling');
+    expect(keptCancelling.completedBooks).toBe(3);
+    expect(keptCancelling.currentBookTitle).toBe('Book 4');
+
+    const running = makeBatchJob({
+      kind: 'embed',
+      status: 'running',
+      totalBooks: 10,
+      completedBooks: 3,
+      succeededCount: 3,
+      currentBookId: 'book-4',
+      currentBookTitle: 'Book 4',
+      percent: 30,
+      finishedAt: null,
+    });
+    const staleCancelling = makeBatchJob({
+      kind: 'embed',
+      status: 'cancelling',
+      totalBooks: 10,
+      completedBooks: 2,
+      succeededCount: 2,
+      currentBookId: 'book-3',
+      currentBookTitle: 'Book 3',
+      percent: 20,
+      finishedAt: null,
+    });
+
+    const upgraded = mergeBatchJobUpdate(running, staleCancelling);
+    expect(upgraded.status).toBe('cancelling');
+    expect(upgraded.completedBooks).toBe(3);
+    expect(upgraded.currentBookTitle).toBe('Book 4');
+  });
+
+  it('accepts terminal transitions and ignores active updates after completion', () => {
+    const running = makeBatchJob({
+      kind: 'embed',
+      status: 'running',
+      totalBooks: 2,
+      completedBooks: 1,
+      succeededCount: 1,
+      currentBookId: 'book-2',
+      currentBookTitle: 'Book 2',
+      percent: 50,
+      finishedAt: null,
+    });
+    const completed = makeBatchJob({
+      kind: 'embed',
+      status: 'completed',
+      totalBooks: 2,
+      completedBooks: 2,
+      succeededCount: 2,
+      currentBookId: null,
+      currentBookTitle: null,
+      percent: 100,
+    });
+
+    expect(mergeBatchJobUpdate(running, completed)).toBe(completed);
+    expect(mergeBatchJobUpdate(completed, running)).toBe(completed);
+  });
+
+  it('preserves stage transitions and live byte telemetry updates on active jobs', () => {
+    const probing = makeBatchJob({
+      kind: 'inbox_scan',
+      status: 'running',
+      totalBooks: 4,
+      completedBooks: 4,
+      currentBookId: null,
+      currentBookTitle: 'Last Book',
+      percent: 80,
+      stage: 'Probing audio files',
+      finishedAt: null,
+    });
+    const computing = makeBatchJob({
+      kind: 'inbox_scan',
+      status: 'running',
+      totalBooks: 4,
+      completedBooks: 4,
+      currentBookId: null,
+      currentBookTitle: null,
+      percent: 95,
+      stage: 'Computing destinations',
+      finishedAt: null,
+    });
+
+    const mergedStage = mergeBatchJobUpdate(probing, computing);
+    expect(mergedStage.stage).toBe('Computing destinations');
+    expect(mergedStage.percent).toBe(95);
+
+    const importing = makeBatchJob({
+      kind: 'import',
+      status: 'running',
+      totalBooks: 1,
+      completedBooks: 0,
+      currentBookId: 'item-1',
+      currentBookTitle: 'Big Audiobook',
+      percent: 45,
+      stage: 'Copying files',
+      currentFile: 'Part 1.m4b',
+      transferredBytes: 45_000_000,
+      totalBytes: 100_000_000,
+      transferBytesPerSec: 12_500_000,
+      finishedAt: null,
+    });
+    const mergedImport = mergeBatchJobUpdate(
+      makeBatchJob({
+        kind: 'import',
+        status: 'running',
+        totalBooks: 1,
+        completedBooks: 0,
+        currentBookId: 'item-1',
+        currentBookTitle: 'Big Audiobook',
+        percent: 10,
+        finishedAt: null,
+      }),
+      importing
+    );
+    expect(mergedImport.transferredBytes).toBe(45_000_000);
+    expect(mergedImport.transferBytesPerSec).toBe(12_500_000);
+    expect(mergedImport.currentFile).toBe('Part 1.m4b');
+  });
+});
+
+describe('getBatchJobItemHref', () => {
+  it('returns /books/:id for book-based batch job kinds', () => {
+    const bookKinds = [
+      'embed',
+      'quick_match',
+      'rescan',
+      'import_file_metadata',
+      'check_file_metadata',
+      'organize',
+    ] as const;
+
+    for (const kind of bookKinds) {
+      expect(getBatchJobItemHref(kind, 'book-123')).toBe('/books/book-123');
+    }
+  });
+
+  it('returns /authors/:id for match_authors jobs', () => {
+    expect(getBatchJobItemHref('match_authors', 'author-456')).toBe('/authors/author-456');
+  });
+
+  it('returns null for import and inbox_scan jobs', () => {
+    expect(getBatchJobItemHref('import', 'staged-1')).toBeNull();
+    expect(getBatchJobItemHref('inbox_scan', 'staged-2')).toBeNull();
+  });
+
+  it('returns null when itemId is empty, null, or undefined', () => {
+    expect(getBatchJobItemHref('embed', '')).toBeNull();
+    expect(getBatchJobItemHref('quick_match', null)).toBeNull();
+    expect(getBatchJobItemHref('match_authors', undefined)).toBeNull();
+  });
+
+  it('URL-encodes special characters in item IDs', () => {
+    expect(getBatchJobItemHref('embed', 'book/with spaces?1')).toBe(
+      '/books/book%2Fwith%20spaces%3F1'
+    );
+    expect(getBatchJobItemHref('match_authors', 'author/a b')).toBe('/authors/author%2Fa%20b');
+  });
+});
+
+describe('getBatchJobResultHref', () => {
+  it('returns /books/:importedBookId for succeeded import results', () => {
+    expect(
+      getBatchJobResultHref('import', {
+        bookId: 'staged-1',
+        importedBookId: 'lib-book-1',
+        status: 'succeeded',
+      })
+    ).toBe('/books/lib-book-1');
+    expect(
+      getBatchJobResultHref('import', {
+        bookId: 'staged-1',
+        importedBookId: 'book/with spaces',
+        status: 'succeeded',
+      })
+    ).toBe('/books/book%2Fwith%20spaces');
+  });
+
+  it('returns null for import results without importedBookId or non-succeeded status', () => {
+    expect(
+      getBatchJobResultHref('import', {
+        bookId: 'staged-1',
+        status: 'succeeded',
+      })
+    ).toBeNull();
+    expect(
+      getBatchJobResultHref('import', {
+        bookId: 'staged-1',
+        importedBookId: 'lib-book-1',
+        status: 'failed',
+      })
+    ).toBeNull();
+    expect(
+      getBatchJobResultHref('import', {
+        bookId: 'staged-1',
+        importedBookId: 'lib-book-1',
+        status: 'skipped',
+      })
+    ).toBeNull();
+  });
+
+  it('delegates to getBatchJobItemHref for non-import kinds', () => {
+    expect(
+      getBatchJobResultHref('organize', {
+        bookId: 'book-123',
+        status: 'succeeded',
+      })
+    ).toBe('/books/book-123');
+    expect(
+      getBatchJobResultHref('match_authors', {
+        bookId: 'author-456',
+        status: 'succeeded',
+      })
+    ).toBe('/authors/author-456');
+    expect(
+      getBatchJobResultHref('inbox_scan', {
+        bookId: 'staged-2',
+        status: 'succeeded',
+      })
+    ).toBeNull();
+  });
+});
+
+describe('getBatchJobPrimaryTarget', () => {
+  it('returns the target book for a completed single-book import with importedBookId', () => {
+    const job = makeBatchJob({
+      kind: 'import',
+      status: 'completed',
+      totalBooks: 1,
+      completedBooks: 1,
+      succeededCount: 1,
+      skippedCount: 0,
+      failedCount: 0,
+      results: [
+        {
+          bookId: 'staged-1',
+          importedBookId: 'book-abc',
+          title: 'Project Hail Mary',
+          status: 'succeeded',
+        },
+      ],
+    });
+    expect(getBatchJobPrimaryTarget(job)).toEqual({
+      href: '/books/book-abc',
+      title: 'Project Hail Mary',
+    });
+  });
+
+  it('returns the target book for completed single-book organize and move_library jobs', () => {
+    for (const kind of ['organize', 'move_library'] as const) {
+      const job = makeBatchJob({
+        kind,
+        status: 'completed',
+        totalBooks: 1,
+        completedBooks: 1,
+        succeededCount: 1,
+        skippedCount: 0,
+        failedCount: 0,
+        results: [
+          {
+            bookId: 'book-xyz',
+            title: 'The Way of Kings',
+            status: 'succeeded',
+          },
+        ],
+      });
+      expect(getBatchJobPrimaryTarget(job)).toEqual({
+        href: '/books/book-xyz',
+        title: 'The Way of Kings',
+      });
+    }
+  });
+
+  it('returns null for multi-book, non-completed, partial-failure, or unrelated job kinds', () => {
+    expect(
+      getBatchJobPrimaryTarget(
+        makeBatchJob({
+          kind: 'import',
+          status: 'completed',
+          totalBooks: 2,
+          completedBooks: 2,
+          succeededCount: 2,
+          results: [
+            { bookId: 's1', importedBookId: 'b1', title: 'Book 1', status: 'succeeded' },
+            { bookId: 's2', importedBookId: 'b2', title: 'Book 2', status: 'succeeded' },
+          ],
+        })
+      )
+    ).toBeNull();
+
+    expect(
+      getBatchJobPrimaryTarget(
+        makeBatchJob({
+          kind: 'import',
+          status: 'running',
+          totalBooks: 1,
+          completedBooks: 0,
+          succeededCount: 1,
+          results: [{ bookId: 's1', importedBookId: 'b1', title: 'Book 1', status: 'succeeded' }],
+        })
+      )
+    ).toBeNull();
+
+    expect(
+      getBatchJobPrimaryTarget(
+        makeBatchJob({
+          kind: 'import',
+          status: 'completed',
+          totalBooks: 2,
+          completedBooks: 2,
+          succeededCount: 1,
+          failedCount: 1,
+          results: [
+            { bookId: 's1', importedBookId: 'b1', title: 'Book 1', status: 'succeeded' },
+            { bookId: 's2', title: 'Book 2', status: 'failed' },
+          ],
+        })
+      )
+    ).toBeNull();
+
+    expect(
+      getBatchJobPrimaryTarget(
+        makeBatchJob({
+          kind: 'import',
+          status: 'completed',
+          totalBooks: 2,
+          completedBooks: 2,
+          succeededCount: 1,
+          skippedCount: 1,
+          results: [
+            { bookId: 's1', importedBookId: 'b1', title: 'Book 1', status: 'succeeded' },
+            { bookId: 's2', title: 'Book 2', status: 'skipped' },
+          ],
+        })
+      )
+    ).toBeNull();
+
+    expect(
+      getBatchJobPrimaryTarget(
+        makeBatchJob({
+          kind: 'import',
+          status: 'completed',
+          totalBooks: 1,
+          completedBooks: 1,
+          succeededCount: 1,
+          results: [{ bookId: 's1', title: 'Book 1', status: 'succeeded' }],
+        })
+      )
+    ).toBeNull();
+
+    expect(
+      getBatchJobPrimaryTarget(
+        makeBatchJob({
+          kind: 'quick_match',
+          status: 'completed',
+          totalBooks: 1,
+          completedBooks: 1,
+          succeededCount: 1,
+          results: [{ bookId: 'b1', title: 'Book 1', status: 'succeeded' }],
+        })
+      )
+    ).toBeNull();
+  });
+});
+
+describe('formatItemRate', () => {
+  it('formats items/sec and items/min cleanly', () => {
+    expect(formatItemRate(null)).toBeNull();
+    expect(formatItemRate(0)).toBeNull();
+    expect(formatItemRate(-1)).toBeNull();
+    expect(formatItemRate(12.4)).toBe('12 books/s');
+    expect(formatItemRate(2.34)).toBe('2.3 books/s');
+    expect(formatItemRate(0.5)).toBe('30 books/min');
+    expect(formatItemRate(1 / 60)).toBe('1 book/min');
+    expect(formatItemRate(0.005)).toBe('<1 book/min');
+  });
+});
+
+describe('mergeBatchJobUpdate queue expansion', () => {
+  it('accepts incoming snapshot when totalBooks grows even if percent drops', () => {
+    const existing = makeBatchJob({
+      kind: 'embed',
+      status: 'running',
+      totalBooks: 4,
+      completedBooks: 2,
+      succeededCount: 2,
+      percent: 50,
+      currentBookId: 'b3',
+      currentBookTitle: 'Book 3',
+      results: [
+        { bookId: 'b1', title: 'Book 1', status: 'succeeded' },
+        { bookId: 'b2', title: 'Book 2', status: 'succeeded' },
+      ],
+    });
+
+    const expanded = makeBatchJob({
+      ...existing,
+      totalBooks: 8,
+      percent: 25,
+    });
+
+    const merged = mergeBatchJobUpdate(existing, expanded);
+    expect(merged.totalBooks).toBe(8);
+    expect(merged.percent).toBe(25);
+  });
+
+  it('ignores stale snapshot when totalBooks shrinks', () => {
+    const existing = makeBatchJob({
+      kind: 'embed',
+      status: 'running',
+      totalBooks: 8,
+      completedBooks: 2,
+      succeededCount: 2,
+      percent: 25,
+      currentBookId: 'b3',
+      currentBookTitle: 'Book 3',
+      results: [
+        { bookId: 'b1', title: 'Book 1', status: 'succeeded' },
+        { bookId: 'b2', title: 'Book 2', status: 'succeeded' },
+      ],
+    });
+
+    const stale = makeBatchJob({
+      ...existing,
+      totalBooks: 4,
+      percent: 50,
+    });
+
+    const merged = mergeBatchJobUpdate(existing, stale);
+    expect(merged).toBe(existing);
+  });
+});
+
+describe('embed toast waiting-for-storage helpers', () => {
+  const baseEmbed = {
+    jobId: 'embed-1',
+    bookId: 'book-1',
+    bookTitle: 'Green World',
+    batchJobId: 'batch-1',
+    status: 'running' as const,
+    stage: 'preparing' as const,
+    currentTrack: 1,
+    totalTracks: 1,
+    trackFilename: 'Green World.m4b',
+    percent: 0,
+    transferBytesPerSec: null,
+    transferredBytes: 0,
+    totalBytes: 703_600_000,
+    startedAt: '2026-12-05T07:53:13.000Z',
+    finishedAt: null,
+    error: null,
+  };
+
+  it('detects waiting-for-first-byte only while preparing at 0% and 0 bytes', () => {
+    expect(isEmbedWaitingForFirstByte(baseEmbed)).toBe(true);
+    expect(isEmbedWaitingForFirstByte({ ...baseEmbed, transferredBytes: 1024 * 1024 })).toBe(false);
+    expect(isEmbedWaitingForFirstByte({ ...baseEmbed, percent: 1 })).toBe(false);
+    expect(isEmbedWaitingForFirstByte({ ...baseEmbed, stage: 'remuxing' })).toBe(false);
+    expect(isEmbedWaitingForFirstByte({ ...baseEmbed, status: 'completed' })).toBe(false);
+  });
+
+  it('switches subtitle to Waiting for storage after 2s at 0 B and back once bytes move', () => {
+    expect(getEmbedStageLabel('preparing')).toBe('Staging file locally');
+    expect(getEmbedStageLabel('preparing', { waitingForStorage: true })).toBe(
+      'Waiting for storage…'
+    );
+    expect(formatEmbedRunningSubtitle(baseEmbed, 1)).toContain('Staging file locally');
+    expect(formatEmbedRunningSubtitle(baseEmbed, 2)).toContain('Waiting for storage…');
+    expect(
+      formatEmbedRunningSubtitle(
+        { ...baseEmbed, percent: 1, transferredBytes: 1024 * 1024 },
+        8
+      )
+    ).toContain('Staging file locally');
+  });
+});

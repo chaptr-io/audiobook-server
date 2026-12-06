@@ -1,0 +1,500 @@
+import type { Database } from 'bun:sqlite';
+import { rmSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { and, asc, eq, isNull } from 'drizzle-orm';
+import type { AppConfig } from '../config';
+import type { AppDatabase } from '../db';
+import {
+  books,
+  libraries,
+  libraryFolders,
+  type Book,
+  type Library,
+  type LibraryFolder,
+  type Track,
+} from '../db/schema';
+import { invalidateCoverThumbnail } from '../lib/cover-thumbs';
+import { generateId } from '../lib/crypto';
+import {
+  parseLibraryOrganizationConfig,
+  type LibraryOrganizationConfig,
+} from '../lib/organizer-template';
+import { cleanupOrphanedEntities } from './relations';
+
+export const LIBRARY_ICONS = [
+  'headphones',
+  'book',
+  'book-open',
+  'library',
+  'rocket',
+  'zap',
+  'radio',
+  'sparkles',
+  'sword',
+  'ghost',
+  'globe',
+  'compass',
+  'flame',
+  'heart',
+  'skull',
+  'crown',
+  'music',
+  'mic',
+  'folder',
+  'star',
+  'wand',
+  'brain',
+  'shield',
+  'scroll',
+] as const;
+
+export type LibraryIconName = (typeof LIBRARY_ICONS)[number];
+
+export const METADATA_PRECEDENCE_VALUES = ['sidecar_first', 'audio_first'] as const;
+export type MetadataPrecedence = (typeof METADATA_PRECEDENCE_VALUES)[number];
+
+export interface LibraryFolderDTO {
+  id: string;
+  fullPath: string;
+  clientPath: string | null;
+  createdAt: string;
+}
+
+export interface LibraryListOptions {
+  includeClientPaths?: boolean;
+  allowedLibraryIds?: string[] | null;
+  excludeExplicit?: boolean;
+}
+
+export interface LibrarySummaryDTO {
+  id: string;
+  name: string;
+  icon: string;
+  metadataPrecedence: MetadataPrecedence;
+  usePathFallback: boolean;
+  showSubtitleUnderTitle: boolean;
+  organization: LibraryOrganizationConfig;
+  displayOrder: number;
+  bookCount: number;
+  isScanning: boolean;
+  folders: LibraryFolderDTO[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function normalizeFolderPath(rawPath: string): string {
+  const trimmed = rawPath.trim();
+  const resolved = resolve(trimmed);
+  if (resolved.length > 1) {
+    return resolved.replace(/\/+$/, '');
+  }
+  return resolved;
+}
+
+/**
+ * Validates and normalizes an optional client-side folder path (Windows drive,
+ * UNC share, WSL path, or POSIX path). Does NOT check server disk existence.
+ */
+export function normalizeClientPath(
+  rawPath: string | null | undefined
+): { value: string | null; error: string | null } {
+  if (rawPath === null || rawPath === undefined) {
+    return { value: null, error: null };
+  }
+  const trimmed = rawPath.trim();
+  if (!trimmed) {
+    return { value: null, error: null };
+  }
+  if (/[\x00-\x1f\x7f]/.test(trimmed)) {
+    return { value: null, error: 'Client folder path contains invalid control characters' };
+  }
+  if (trimmed.includes('"')) {
+    return { value: null, error: 'Client folder path cannot contain double quotes' };
+  }
+
+  // UNC path (\\server\share... or //server/share...)
+  if (trimmed.startsWith('\\\\') || trimmed.startsWith('//')) {
+    const rest = trimmed
+      .slice(2)
+      .replace(/[\\/]+/g, '\\')
+      .replace(/^\\+/, '')
+      .replace(/\\+$/, '');
+    const parts = rest.split('\\').filter(Boolean);
+    if (parts.length < 2) {
+      return {
+        value: null,
+        error: 'UNC client path must include both host and share (e.g. \\\\NAS\\Audiobooks)',
+      };
+    }
+    return { value: `\\\\${parts.join('\\')}`, error: null };
+  }
+
+  // Windows drive letter path (Z:\..., Z:/..., or Z:)
+  if (/^[A-Za-z]:/.test(trimmed)) {
+    const drive = trimmed[0]!.toUpperCase();
+    const afterDrive = trimmed
+      .slice(2)
+      .replace(/[\\/]+/g, '\\')
+      .replace(/^\\+/, '')
+      .replace(/\\+$/, '');
+    if (!afterDrive) {
+      return { value: `${drive}:\\`, error: null };
+    }
+    return { value: `${drive}:\\${afterDrive}`, error: null };
+  }
+
+  // Windows-style relative/other path containing backslashes
+  if (trimmed.includes('\\')) {
+    const collapsed = trimmed.replace(/[\\/]+/g, '\\').replace(/\\+$/, '');
+    return { value: collapsed || null, error: null };
+  }
+
+  // POSIX path (/Volumes/Audiobooks, /mnt/audiobooks, etc.)
+  const collapsedPosix = trimmed.replace(/\/+/g, '/');
+  if (collapsedPosix === '/') {
+    return { value: '/', error: null };
+  }
+  return { value: collapsedPosix.replace(/\/+$/, ''), error: null };
+}
+
+/**
+ * Ensures at least one default library exists on fresh startup (pointing to AUDIOBOOKS_DIR)
+ * and backfills any pre-migration books/tracks that have NULL library_id/folder_id.
+ */
+export function ensureDefaultLibrary(
+  db: AppDatabase,
+  sqlite: Database,
+  audiobooksDir: string
+): { library: Library; folder: LibraryFolder } {
+  const nowIso = new Date().toISOString();
+  const defaultPath = normalizeFolderPath(audiobooksDir);
+
+  let allLibs = db
+    .select()
+    .from(libraries)
+    .orderBy(asc(libraries.displayOrder), asc(libraries.createdAt))
+    .all();
+
+  let defaultLib = allLibs[0];
+  let defaultFolder: LibraryFolder | undefined;
+
+  if (!defaultLib) {
+    const libId = generateId();
+    const folderId = generateId();
+    const tx = sqlite.transaction(() => {
+      db.insert(libraries)
+        .values({
+          id: libId,
+          name: 'Audiobooks',
+          icon: 'headphones',
+          displayOrder: 0,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        })
+        .run();
+
+      db.insert(libraryFolders)
+        .values({
+          id: folderId,
+          libraryId: libId,
+          fullPath: defaultPath,
+          createdAt: nowIso,
+        })
+        .run();
+    });
+    tx();
+
+    defaultLib = db.select().from(libraries).where(eq(libraries.id, libId)).get()!;
+    defaultFolder = db.select().from(libraryFolders).where(eq(libraryFolders.id, folderId)).get()!;
+  } else {
+    const libFolders = db
+      .select()
+      .from(libraryFolders)
+      .where(eq(libraryFolders.libraryId, defaultLib.id))
+      .orderBy(asc(libraryFolders.createdAt))
+      .all();
+
+    defaultFolder = libFolders[0];
+    if (!defaultFolder) {
+      const folderId = generateId();
+      db.insert(libraryFolders)
+        .values({
+          id: folderId,
+          libraryId: defaultLib.id,
+          fullPath: defaultPath,
+          createdAt: nowIso,
+        })
+        .run();
+      defaultFolder = db.select().from(libraryFolders).where(eq(libraryFolders.id, folderId)).get()!;
+    }
+  }
+
+  // Backfill any pre-migration books or tracks missing library_id / folder_id
+  const orphanBooks = db
+    .select({ id: books.id })
+    .from(books)
+    .where(isNull(books.libraryId))
+    .all();
+
+  const orphanFolderBooks = db
+    .select({ id: books.id })
+    .from(books)
+    .where(isNull(books.folderId))
+    .all();
+
+  if (orphanBooks.length > 0 || orphanFolderBooks.length > 0) {
+    const tx = sqlite.transaction(() => {
+      db.update(books)
+        .set({ libraryId: defaultLib!.id })
+        .where(isNull(books.libraryId))
+        .run();
+      db.update(books)
+        .set({ folderId: defaultFolder!.id })
+        .where(isNull(books.folderId))
+        .run();
+    });
+    tx();
+  }
+
+  // Backfill tracks.folder_id from their parent book's folder_id
+  sqlite.exec(
+    `UPDATE tracks
+     SET folder_id = (SELECT folder_id FROM books WHERE books.id = tracks.book_id)
+     WHERE folder_id IS NULL;`
+  );
+
+  return { library: defaultLib, folder: defaultFolder };
+}
+
+export function getBookRootDir(
+  db: AppDatabase,
+  config: AppConfig,
+  book: Pick<Book, 'folderId'>
+): string {
+  if (book.folderId) {
+    const folder = db
+      .select({ fullPath: libraryFolders.fullPath })
+      .from(libraryFolders)
+      .where(eq(libraryFolders.id, book.folderId))
+      .get();
+    if (folder?.fullPath) {
+      return folder.fullPath;
+    }
+  }
+  return config.AUDIOBOOKS_DIR;
+}
+
+export function getTrackRootDir(
+  db: AppDatabase,
+  config: AppConfig,
+  track: Pick<Track, 'folderId' | 'bookId'>
+): string {
+  if (track.folderId) {
+    const folder = db
+      .select({ fullPath: libraryFolders.fullPath })
+      .from(libraryFolders)
+      .where(eq(libraryFolders.id, track.folderId))
+      .get();
+    if (folder?.fullPath) {
+      return folder.fullPath;
+    }
+  }
+
+  const book = db
+    .select({ folderId: books.folderId })
+    .from(books)
+    .where(eq(books.id, track.bookId))
+    .get();
+  if (book) {
+    return getBookRootDir(db, config, book);
+  }
+  return config.AUDIOBOOKS_DIR;
+}
+
+export function listLibrariesWithStats(
+  db: AppDatabase,
+  runningLibraryIds: ReadonlySet<string> = new Set(),
+  options: LibraryListOptions = {}
+): LibrarySummaryDTO[] {
+  const includeClientPaths = options.includeClientPaths === true;
+  const allowedSet =
+    options.allowedLibraryIds !== undefined && options.allowedLibraryIds !== null
+      ? new Set(options.allowedLibraryIds)
+      : null;
+
+  if (allowedSet && allowedSet.size === 0) {
+    return [];
+  }
+
+  const allLibs = db
+    .select()
+    .from(libraries)
+    .orderBy(asc(libraries.displayOrder), asc(libraries.createdAt))
+    .all()
+    .filter((lib) => !allowedSet || allowedSet.has(lib.id));
+
+  const allFolders = db
+    .select()
+    .from(libraryFolders)
+    .orderBy(asc(libraryFolders.createdAt))
+    .all();
+
+  const activeBooks = db
+    .select({ libraryId: books.libraryId })
+    .from(books)
+    .where(
+      options.excludeExplicit
+        ? and(isNull(books.missingAt), eq(books.explicit, false))
+        : isNull(books.missingAt)
+    )
+    .all();
+
+  const foldersByLib = new Map<string, LibraryFolderDTO[]>();
+  for (const f of allFolders) {
+    const list = foldersByLib.get(f.libraryId) ?? [];
+    list.push({
+      id: f.id,
+      fullPath: f.fullPath,
+      clientPath: includeClientPaths ? (f.clientPath ?? null) : null,
+      createdAt: f.createdAt,
+    });
+    foldersByLib.set(f.libraryId, list);
+  }
+
+  const countByLib = new Map<string, number>();
+  for (const b of activeBooks) {
+    if (b.libraryId) {
+      countByLib.set(b.libraryId, (countByLib.get(b.libraryId) ?? 0) + 1);
+    }
+  }
+
+  return allLibs.map((lib) => ({
+    id: lib.id,
+    name: lib.name,
+    icon: lib.icon,
+    metadataPrecedence: lib.metadataPrecedence,
+    usePathFallback: lib.usePathFallback,
+    showSubtitleUnderTitle: lib.showSubtitleUnderTitle,
+    organization: parseLibraryOrganizationConfig(lib.organizationConfigJson),
+    displayOrder: lib.displayOrder,
+    bookCount: countByLib.get(lib.id) ?? 0,
+    isScanning: runningLibraryIds.has(lib.id),
+    folders: foldersByLib.get(lib.id) ?? [],
+    createdAt: lib.createdAt,
+    updatedAt: lib.updatedAt,
+  }));
+}
+
+export function getLibraryWithStats(
+  db: AppDatabase,
+  libraryId: string,
+  runningLibraryIds: ReadonlySet<string> = new Set(),
+  options: LibraryListOptions = {}
+): LibrarySummaryDTO | null {
+  const includeClientPaths = options.includeClientPaths === true;
+  const lib = db.select().from(libraries).where(eq(libraries.id, libraryId)).get();
+  if (!lib) return null;
+
+  const folders = db
+    .select()
+    .from(libraryFolders)
+    .where(eq(libraryFolders.libraryId, libraryId))
+    .orderBy(asc(libraryFolders.createdAt))
+    .all();
+
+  const activeBooks = db
+    .select({ id: books.id })
+    .from(books)
+    .where(
+      options.excludeExplicit
+        ? and(eq(books.libraryId, libraryId), isNull(books.missingAt), eq(books.explicit, false))
+        : and(eq(books.libraryId, libraryId), isNull(books.missingAt))
+    )
+    .all();
+
+  return {
+    id: lib.id,
+    name: lib.name,
+    icon: lib.icon,
+    metadataPrecedence: lib.metadataPrecedence,
+    usePathFallback: lib.usePathFallback,
+    showSubtitleUnderTitle: lib.showSubtitleUnderTitle,
+    organization: parseLibraryOrganizationConfig(lib.organizationConfigJson),
+    displayOrder: lib.displayOrder,
+    bookCount: activeBooks.length,
+    isScanning: runningLibraryIds.has(lib.id),
+    folders: folders.map((f) => ({
+      id: f.id,
+      fullPath: f.fullPath,
+      clientPath: includeClientPaths ? (f.clientPath ?? null) : null,
+      createdAt: f.createdAt,
+    })),
+    createdAt: lib.createdAt,
+    updatedAt: lib.updatedAt,
+  };
+}
+
+export function deleteLibraryWithCleanup(
+  db: AppDatabase,
+  sqlite: Database,
+  coversDir: string,
+  libraryId: string
+): boolean {
+  const existing = db.select().from(libraries).where(eq(libraries.id, libraryId)).get();
+  if (!existing) return false;
+
+  const libBooks = db
+    .select({ id: books.id, coverPath: books.coverPath })
+    .from(books)
+    .where(eq(books.libraryId, libraryId))
+    .all();
+
+  const tx = sqlite.transaction(() => {
+    db.delete(libraries).where(eq(libraries.id, libraryId)).run();
+    cleanupOrphanedEntities(db);
+  });
+  tx();
+
+  for (const b of libBooks) {
+    if (b.coverPath) {
+      try {
+        rmSync(join(coversDir, b.coverPath), { force: true });
+      } catch {
+        // ignore cover cleanup failure
+      }
+    }
+    invalidateCoverThumbnail(coversDir, b.id);
+  }
+
+  return true;
+}
+
+export function deleteLibraryFolderWithCleanup(
+  db: AppDatabase,
+  sqlite: Database,
+  coversDir: string,
+  folderId: string
+): void {
+  const folderBooks = db
+    .select({ id: books.id, coverPath: books.coverPath })
+    .from(books)
+    .where(eq(books.folderId, folderId))
+    .all();
+
+  const tx = sqlite.transaction(() => {
+    db.delete(libraryFolders).where(eq(libraryFolders.id, folderId)).run();
+    cleanupOrphanedEntities(db);
+  });
+  tx();
+
+  for (const b of folderBooks) {
+    if (b.coverPath) {
+      try {
+        rmSync(join(coversDir, b.coverPath), { force: true });
+      } catch {
+        // ignore cover cleanup failure
+      }
+    }
+    invalidateCoverThumbnail(coversDir, b.id);
+  }
+}

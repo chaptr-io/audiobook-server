@@ -1,0 +1,80 @@
+import type { ReactNode, Ref } from 'react';
+
+export interface StickyToolbarProps {
+  /** Whether the bar sticks below the app header (default true). */
+  sticky?: boolean;
+  /** Pull up to sit flush against the page container's top padding (default true). */
+  flushTop?: boolean;
+  /** Left side content (e.g. back button, page title, item count). */
+  left?: ReactNode;
+  /** Right side controls (view toggle, size stepper, manage, filter, sort). */
+  controls?: ReactNode;
+  /** Optional class override for the controls container. */
+  controlsClassName?: string;
+  /** Keep left and controls on a single non-wrapping row (default false). */
+  singleRow?: boolean;
+  /** Optional refs for measuring the inner row, left container, and controls container. */
+  rowRef?: Ref<HTMLDivElement>;
+  leftRef?: Ref<HTMLDivElement>;
+  controlsRef?: Ref<HTMLDivElement>;
+  /** Optional extra content rendered below the main toolbar row inside the sticky bar. */
+  children?: ReactNode;
+  className?: string;
+}
+
+export function StickyToolbar({
+  sticky = true,
+  flushTop = true,
+  left,
+  controls,
+  controlsClassName,
+  singleRow = false,
+  rowRef,
+  leftRef,
+  controlsRef,
+  children,
+  className = '',
+}: StickyToolbarProps) {
+  const stickyClasses = sticky
+    ? `sticky z-[25] -mx-4 ${flushTop ? '-mt-6 ' : ''}border-b border-stone-800/60 bg-stone-950/90 px-4 py-2 backdrop-blur-md sm:-mx-6 sm:px-6 sm:py-2.5 lg:-mx-8 lg:px-8`
+    : '';
+
+  const defaultControlsClass = left
+    ? 'flex w-full flex-nowrap items-center gap-1.5 sm:w-auto sm:flex-wrap sm:gap-2'
+    : 'flex flex-wrap items-center justify-end gap-1.5 sm:gap-2';
+
+  return (
+    <div
+      className={`${stickyClasses} ${children ? 'space-y-2.5 sm:space-y-3' : ''} ${className}`.trim()}
+      style={sticky ? { top: 'var(--app-sticky-top, 65px)' } : undefined}
+    >
+      {(left || controls) && (
+        <div
+          ref={rowRef}
+          className={`flex ${singleRow ? 'items-center gap-2 sm:gap-3' : 'flex-wrap items-center gap-2.5 sm:gap-3'} ${
+            left ? 'justify-between' : 'justify-end'
+          }`}
+        >
+          {left && (
+            <div
+              ref={leftRef}
+              className={
+                singleRow
+                  ? 'flex min-w-0 flex-1 items-center gap-2.5'
+                  : 'flex flex-wrap items-center gap-x-2.5 gap-y-0.5'
+              }
+            >
+              {left}
+            </div>
+          )}
+          {controls && (
+            <div ref={controlsRef} className={controlsClassName ?? defaultControlsClass}>
+              {controls}
+            </div>
+          )}
+        </div>
+      )}
+      {children}
+    </div>
+  );
+}

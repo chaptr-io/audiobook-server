@@ -1,0 +1,411 @@
+import type { AudibleRegion } from './jobs-and-stats';
+import type {
+  Bookmark,
+  Chapter,
+  LibraryFile,
+  LibraryParentDirectory,
+  Progress,
+  Track,
+} from './player';
+
+export interface AuthorRef {
+  id: string;
+  name: string;
+}
+
+export interface NarratorRef {
+  id: string;
+  name: string;
+}
+
+export interface BookSeriesRef {
+  id: string;
+  name: string;
+  sequence: string | null;
+}
+
+export type LibraryIconName =
+  | 'headphones'
+  | 'book'
+  | 'book-open'
+  | 'library'
+  | 'rocket'
+  | 'zap'
+  | 'radio'
+  | 'sparkles'
+  | 'sword'
+  | 'ghost'
+  | 'globe'
+  | 'compass'
+  | 'flame'
+  | 'heart'
+  | 'skull'
+  | 'crown'
+  | 'music'
+  | 'mic'
+  | 'folder'
+  | 'star'
+  | 'wand'
+  | 'brain'
+  | 'shield'
+  | 'scroll';
+
+export interface LibraryFolder {
+  id: string;
+  fullPath: string;
+  clientPath: string | null;
+  createdAt: string;
+}
+
+export interface FolderLocation {
+  folderId: string | null;
+  folderFullPath: string;
+  relativePath: string;
+  fullPath: string;
+  bookCount: number;
+  bookIds?: string[];
+}
+
+export type MetadataPrecedence = 'sidecar_first' | 'audio_first';
+
+export type BookNumberPadding = 'auto' | '2' | '3' | 'none';
+
+export interface DistinctTitleFilters {
+  ignoredPhrases: string[];
+  extraGenreKeywords: string[];
+}
+
+export interface LibraryOrganizationConfig {
+  seriesFolderTemplate: string;
+  standaloneFolderTemplate: string;
+  renameAudioFiles: boolean;
+  singleFileTemplate: string;
+  multiFileTemplate: string;
+  bookNumberPadding: BookNumberPadding;
+  groupMultiAuthorSeries: boolean;
+  cleanEmptyFolders: boolean;
+  distinctTitleFilters?: DistinctTitleFilters;
+}
+
+export interface LibrarySummary {
+  id: string;
+  name: string;
+  icon: string;
+  metadataPrecedence: MetadataPrecedence;
+  usePathFallback: boolean;
+  showSubtitleUnderTitle: boolean;
+  organization: LibraryOrganizationConfig;
+  displayOrder: number;
+  bookCount: number;
+  isScanning: boolean;
+  folders: LibraryFolder[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FilesystemBrowseResponse {
+  currentPath: string;
+  parentPath: string | null;
+  defaultPath: string;
+  directories: Array<{
+    name: string;
+    fullPath: string;
+  }>;
+}
+
+export type MatchMethod = 'quick' | 'manual';
+
+export interface BookLoudness {
+  integratedLufs: number;
+  truePeakDb: number;
+  lra: number | null;
+  analyzedAt: string;
+}
+
+export interface BookSummary {
+  id: string;
+  libraryId: string | null;
+  title: string;
+  subtitle: string | null;
+  author: string | null;
+  narrator: string | null;
+  series: string | null;
+  seriesIndex: string | null;
+  authors: AuthorRef[];
+  narrators: NarratorRef[];
+  seriesList: BookSeriesRef[];
+  publisher: string | null;
+  description: string | null;
+  publishedYear: number | null;
+  publishedDate: string | null;
+  genres: string[];
+  tags: string[];
+  language: string | null;
+  asin: string | null;
+  isbn: string | null;
+  explicit: boolean;
+  abridged: boolean;
+  durationSec: number;
+  sizeBytes: number;
+  chapterCount?: number;
+  isSingleFile: boolean;
+  organizePathPinned: boolean;
+  isOrganized: boolean | null;
+  organizedAt?: string | null;
+  fileMetadataSynced: boolean | null;
+  fileMetadataDiffCount: number | null;
+  hasCover: boolean;
+  coverUrl: string | null;
+  isMatched: boolean;
+  matchedSource: string | null;
+  matchedMethod: MatchMethod | null;
+  matchedAt: string | null;
+  missingAt: string | null;
+  loudness?: BookLoudness | null;
+  createdAt: string;
+  updatedAt: string;
+  progress: Progress | null;
+}
+
+export interface BookPathHistoryTrackChange {
+  before: string;
+  after: string;
+}
+
+export interface BookPathHistoryEntry {
+  id: string;
+  action: string;
+  previousRelativePath: string | null;
+  newRelativePath: string;
+  trackChanges: BookPathHistoryTrackChange[];
+  actorUsername: string | null;
+  createdAt: string;
+}
+
+export interface BookPathHistoryResponse {
+  currentRelativePath: string;
+  currentTracks: Array<{
+    relativePath: string;
+    filename: string;
+  }>;
+  entries: BookPathHistoryEntry[];
+}
+
+export interface BookDetail extends BookSummary {
+  folderId: string | null;
+  folderFullPath: string;
+  relativePath: string;
+  fullPath: string;
+  pathKind: 'folder' | 'file';
+  tracks: Track[];
+  chapters: Chapter[];
+  bookmarks: Bookmark[];
+}
+
+export interface BookLibraryFiles {
+  pathKind: 'folder' | 'file';
+  libraryFiles: LibraryFile[];
+  libraryParentDirectories: LibraryParentDirectory[];
+}
+
+export interface MissingBookSummary extends BookSummary {
+  relativePath: string;
+  missingTrackCount: number;
+}
+
+export interface MissingLibraryResponse {
+  total: number;
+  orphanedTracksCount: number;
+  items: MissingBookSummary[];
+}
+
+export interface PreviewBook {
+  id: string;
+  title: string;
+  coverUrl: string | null;
+  sequence?: string | null;
+  durationSec: number;
+  isFinished: boolean;
+}
+
+export interface SeriesSummary {
+  id: string;
+  name: string;
+  description: string | null;
+  fallbackDescription: string | null;
+  fallbackDescriptionBookTitle: string | null;
+  audibleMissingCount: number | null;
+  audibleCheckedAt: string | null;
+  audibleCheckedRegion: AudibleRegion | null;
+  audibleMissingBooks?: AudibleMissingBook[] | null;
+  ignoreMissingReleased?: boolean;
+  hasSplitFolders?: boolean;
+  createdAt: string;
+  updatedAt: string;
+  bookCount: number;
+  completedCount: number;
+  totalDurationSec: number;
+  books: PreviewBook[];
+}
+
+export interface SeriesDetail {
+  id: string;
+  name: string;
+  description: string | null;
+  fallbackDescription: string | null;
+  fallbackDescriptionBookTitle: string | null;
+  audibleMissingCount: number | null;
+  audibleCheckedAt: string | null;
+  audibleCheckedRegion: AudibleRegion | null;
+  audibleMissingBooks: AudibleMissingBook[] | null;
+  ignoreMissingReleased?: boolean;
+  bookCount: number;
+  completedCount: number;
+  totalDurationSec: number;
+  commonFolder: FolderLocation | null;
+  distinctFolders: FolderLocation[];
+  books: Array<BookSummary & { sequence: string | null }>;
+}
+
+export interface AudibleMissingBook {
+  asin: string;
+  title: string;
+  subtitle: string | null;
+  authors: string[];
+  narrators: string[];
+  sequence: string | null;
+  coverUrl: string | null;
+  publishedDate: string | null;
+  durationSec: number | null;
+  region: AudibleRegion;
+  audibleUrl: string;
+}
+
+export interface SeriesAudibleMissingResponse {
+  seriesId: string;
+  seriesName: string;
+  region: AudibleRegion;
+  items: AudibleMissingBook[];
+}
+
+export interface AudibleAuthorMissingBook extends AudibleMissingBook {
+  seriesName: string | null;
+}
+
+export interface AuthorAudibleMissingResponse {
+  authorId: string;
+  authorName: string;
+  region: AudibleRegion;
+  checkedAt: string;
+  missingCount: number;
+  items: AudibleAuthorMissingBook[];
+}
+
+export interface AuthorSummary {
+  id: string;
+  name: string;
+  bio: string | null;
+  imageUrl: string | null;
+  createdAt: string;
+  updatedAt: string;
+  bookCount: number;
+  completedCount: number;
+  totalDurationSec: number;
+  audibleMissingBooks?: AudibleAuthorMissingBook[] | null;
+  previewBooks: PreviewBook[];
+}
+
+export interface AuthorSeries {
+  id: string;
+  name: string;
+  bookCount: number;
+  completedCount: number;
+  totalDurationSec: number;
+  books: Array<BookSummary & { sequence: string | null }>;
+}
+
+export interface AuthorDetail {
+  id: string;
+  name: string;
+  bio: string | null;
+  imageUrl: string | null;
+  updatedAt: string;
+  bookCount: number;
+  completedCount: number;
+  totalDurationSec: number;
+  audibleMissingCount: number | null;
+  audibleCheckedAt: string | null;
+  audibleCheckedRegion: string | null;
+  audibleMissingBooks: AudibleAuthorMissingBook[] | null;
+  books: BookSummary[];
+  series: AuthorSeries[];
+}
+
+export interface AudnexusAuthorMatch {
+  asin: string;
+  region: AudibleRegion;
+  name: string;
+  description: string | null;
+  imageUrl: string | null;
+}
+
+export interface NarratorSummary {
+  id: string;
+  name: string;
+  bookCount: number;
+  totalDurationSec: number;
+  previewBooks: PreviewBook[];
+}
+
+export interface UnmonitoredMissingBook {
+  key: string;
+  asin: string | null;
+  seriesId: string | null;
+  sequence: string | null;
+  title: string;
+  authorLabel: string | null;
+  seriesName: string | null;
+  createdAt: string;
+}
+
+export interface UnmonitoredMissingBooksResponse {
+  items: UnmonitoredMissingBook[];
+  keys: string[];
+}
+
+export interface NarratorDetail {
+  id: string;
+  name: string;
+  bookCount: number;
+  totalDurationSec: number;
+  books: BookSummary[];
+}
+
+export interface ScanRun {
+  id: string;
+  libraryId: string | null;
+  status: 'running' | 'completed' | 'failed' | 'aborted' | 'cancelled';
+  triggeredBy: string | null;
+  startedAt: string;
+  finishedAt: string | null;
+  booksAdded: number;
+  booksUpdated: number;
+  booksMissing: number;
+  tracksScanned: number;
+  tracksSkipped: number;
+  tracksMoved: number;
+  error: string | null;
+}
+
+export type ScanPhase =
+  | 'discovering'
+  | 'scanning'
+  | 'finalizing'
+  | 'cancelling'
+  | 'completed'
+  | 'cancelled'
+  | 'failed'
+  | 'aborted';
+
+export type ScanBookAction = 'added' | 'updated' | 'missing';
+

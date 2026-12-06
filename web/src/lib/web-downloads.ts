@@ -1,0 +1,638 @@
+import type { BookDetail, Progress } from '../types/api';
+import { api } from './api';
+import { buildCoverUrl } from './cover-url';
+import {
+  compareTracksForUpdate,
+  getSyncErrorStatus,
+  isPermanentSyncHttpStatus,
+} from './download-sync';
+import {
+  canStreamToAudioCache,
+  countPendingSyncItems,
+  deleteBookAudio,
+  deletePendingBookmarkOp,
+  deletePendingProgressIfUnchanged,
+  deletePendingSession,
+  getOfflineBook,
+  hasTrackAudio,
+  listPendingBookmarkOps,
+  listPendingProgress,
+  listPendingSessions,
+  putOfflineBook,
+  saveTrackAudio,
+  saveTrackAudioStream,
+  updateOfflineBookDetail,
+  updateOfflineBookProgress,
+  type OfflineBookRecord,
+} from './offline-db';
+
+const TRACK_STREAM_STALL_TIMEOUT_MS = 30_000;
+
+async function readChunkWithTimeout<T>(
+  reader: ReadableStreamDefaultReader<T>,
+  timeoutMs = TRACK_STREAM_STALL_TIMEOUT_MS
+): Promise<ReadableStreamReadResult<T>> {
+  if (!timeoutMs || timeoutMs <= 0) {
+    return reader.read();
+  }
+  let timer: ReturnType<typeof globalThis.setTimeout> | null = null;
+  try {
+    return await Promise.race([
+      reader.read(),
+      new Promise<never>((_, reject) => {
+        timer = globalThis.setTimeout(() => {
+          void reader.cancel('stall_timeout').catch(() => {});
+          reject(new DOMException('Track download stalled', 'TimeoutError'));
+        }, timeoutMs);
+      }),
+    ]);
+  } finally {
+    if (timer !== null) {
+      globalThis.clearTimeout(timer);
+    }
+  }
+}
+
+export function createProgressTrackingStream(
+  body: ReadableStream<Uint8Array>,
+  onChunk: (byteLength: number) => void,
+  onEnd?: () => void,
+  stallTimeoutMs = TRACK_STREAM_STALL_TIMEOUT_MS
+): ReadableStream<Uint8Array> {
+  const reader = body.getReader();
+  let ended = false;
+  return new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      try {
+        const { done, value } = await readChunkWithTimeout(reader, stallTimeoutMs);
+        if (done) {
+          if (!ended) {
+            ended = true;
+            onEnd?.();
+          }
+          controller.close();
+          return;
+        }
+        if (value) {
+          onChunk(value.byteLength);
+          controller.enqueue(value);
+        }
+      } catch (err) {
+        controller.error(err);
+      }
+    },
+    cancel(reason) {
+      return reader.cancel(reason);
+    },
+  });
+}
+
+export interface WebDownloadProgress {
+  bookId: string;
+  title: string;
+  author: string | null;
+  coverUrl: string | null;
+  bytesDownloaded: number;
+  totalBytes: number;
+  phase: 'downloading' | 'saving';
+}
+
+export async function downloadBookToWeb(
+  bookId: string,
+  options: {
+    signal?: AbortSignal;
+    onProgress?: (progress: WebDownloadProgress) => void;
+  } = {}
+): Promise<OfflineBookRecord> {
+  const previous = await getOfflineBook(bookId);
+  const previousTrackIdSet = new Set(
+    previous?.trackIds ?? previous?.detail.tracks.map((t) => t.id) ?? []
+  );
+
+  const detail = await api.getBook(bookId);
+  if (detail.tracks.length === 0) {
+    throw new Error('This book has no downloadable audio tracks.');
+  }
+
+  const expectedTotalBytes = detail.tracks.reduce(
+    (sum, t) => sum + (t.sizeBytes > 0 ? t.sizeBytes : 0),
+    0
+  );
+  let bytesDownloaded = 0;
+  let totalBytes = expectedTotalBytes;
+  let storageBackend: 'cache' | 'idb' = 'cache';
+  let phase: 'downloading' | 'saving' = 'downloading';
+  let lastEmitMs = 0;
+  const downloadedTrackIds: string[] = [];
+
+  const emitProgress = (force = false) => {
+    const now = Date.now();
+    if (!force && now - lastEmitMs < 100) {
+      return;
+    }
+    lastEmitMs = now;
+    options.onProgress?.({
+      bookId: detail.id,
+      title: detail.title,
+      author: detail.author,
+      coverUrl: detail.coverUrl,
+      bytesDownloaded,
+      totalBytes: Math.max(totalBytes, bytesDownloaded),
+      phase,
+    });
+  };
+
+  emitProgress(true);
+
+  const pendingStreamSaves: Promise<void>[] = [];
+
+  try {
+    const MAX_PENDING_STREAM_SAVES = 2;
+    const canDirectStream = canStreamToAudioCache() && (!previous || detail.tracks.length === 1);
+    const stagedTracks: Array<{
+      trackId: string;
+      blob: Blob;
+      mimeType: string;
+    }> = [];
+
+    for (const [i, track] of detail.tracks.entries()) {
+      const isLastTrack = i === detail.tracks.length - 1;
+      if (phase !== 'downloading') {
+        phase = 'downloading';
+        emitProgress(true);
+      }
+
+      if (options.signal?.aborted) {
+        throw new DOMException('Download cancelled', 'AbortError');
+      }
+
+      if (
+        !previousTrackIdSet.has(track.id) &&
+        (await hasTrackAudio(
+          detail.id,
+          track.id,
+          track.sizeBytes > 0 ? track.sizeBytes : undefined
+        ))
+      ) {
+        downloadedTrackIds.push(track.id);
+        if (track.sizeBytes > 0) {
+          bytesDownloaded += track.sizeBytes;
+          emitProgress(true);
+        }
+        continue;
+      }
+
+      const fetchTrackWithRetry = async (): Promise<Response> => {
+        const retryDelays = [1000, 2500];
+        let attempt = 0;
+        while (true) {
+          const reqController = new AbortController();
+          const callerSignal = options.signal;
+          const onCallerAbort = () => reqController.abort(callerSignal?.reason);
+          if (callerSignal?.aborted) {
+            reqController.abort(callerSignal.reason);
+          }
+          callerSignal?.addEventListener('abort', onCallerAbort, { once: true });
+          const reqTimer = globalThis.setTimeout(() => {
+            reqController.abort(new DOMException('Track download timed out', 'TimeoutError'));
+          }, 30_000);
+          try {
+            const response = await fetch(track.downloadUrl, {
+              credentials: 'include',
+              cache: 'no-store',
+              signal: reqController.signal,
+            });
+            globalThis.clearTimeout(reqTimer);
+            callerSignal?.removeEventListener('abort', onCallerAbort);
+            if (
+              !response.ok &&
+              (response.status === 502 || response.status === 503 || response.status === 504) &&
+              attempt < retryDelays.length &&
+              !options.signal?.aborted
+            ) {
+              const delay = retryDelays[attempt]!;
+              attempt += 1;
+              await new Promise((r) => globalThis.setTimeout(r, delay));
+              continue;
+            }
+            return response;
+          } catch (err) {
+            globalThis.clearTimeout(reqTimer);
+            callerSignal?.removeEventListener('abort', onCallerAbort);
+            if (options.signal?.aborted || attempt >= retryDelays.length) {
+              throw err;
+            }
+            const delay = retryDelays[attempt]!;
+            attempt += 1;
+            await new Promise((r) => globalThis.setTimeout(r, delay));
+          }
+        }
+      };
+
+      const res = await fetchTrackWithRetry();
+      if (!res.ok) {
+        throw new Error(`Failed to download track (${res.status})`);
+      }
+
+      const headerLen = Number(res.headers.get('Content-Length') ?? 0);
+      if (track.sizeBytes <= 0 && headerLen > 0) {
+        totalBytes += headerLen;
+      }
+
+      const expectedContentLength =
+        headerLen > 0 ? headerLen : track.sizeBytes > 0 ? track.sizeBytes : undefined;
+
+      if (canDirectStream && res.body && typeof res.body.getReader === 'function') {
+        while (pendingStreamSaves.length >= MAX_PENDING_STREAM_SAVES) {
+          await pendingStreamSaves.shift()!;
+        }
+        let resolveStreamEnded!: () => void;
+        const streamEnded = new Promise<void>((resolve) => {
+          resolveStreamEnded = resolve;
+        });
+        const progressStream = createProgressTrackingStream(
+          res.body,
+          (chunkBytes) => {
+            bytesDownloaded += chunkBytes;
+            emitProgress();
+          },
+          () => resolveStreamEnded()
+        );
+        const savePromise = saveTrackAudioStream(
+          detail.id,
+          track.id,
+          progressStream,
+          track.mimeType || 'audio/mpeg',
+          expectedContentLength
+        ).then(() => {
+          downloadedTrackIds.push(track.id);
+        });
+        savePromise.catch(() => {});
+        pendingStreamSaves.push(savePromise);
+        await Promise.race([streamEnded, savePromise]);
+        if (isLastTrack) {
+          phase = 'saving';
+          emitProgress(true);
+        }
+        if (options.signal?.aborted) {
+          throw new DOMException('Download cancelled', 'AbortError');
+        }
+        continue;
+      }
+
+      let blob: Blob;
+      if (res.body && typeof res.body.getReader === 'function') {
+        const reader = res.body.getReader();
+        const chunks: BlobPart[] = [];
+        while (true) {
+          const { done, value } = await readChunkWithTimeout(reader);
+          if (done) break;
+          if (value) {
+            chunks.push(value);
+            bytesDownloaded += value.byteLength;
+            emitProgress();
+          }
+        }
+        blob = new Blob(chunks, { type: track.mimeType || 'audio/mpeg' });
+      } else {
+        const buf = await res.arrayBuffer();
+        bytesDownloaded += buf.byteLength;
+        emitProgress();
+        blob = new Blob([buf], { type: track.mimeType || 'audio/mpeg' });
+      }
+
+      if (isLastTrack) {
+        phase = 'saving';
+        emitProgress(true);
+      }
+
+      // If overwriting an existing download, stage until all tracks fetch cleanly
+      // so a failed or cancelled update does not corrupt existing track blobs.
+      if (previous) {
+        stagedTracks.push({
+          trackId: track.id,
+          blob,
+          mimeType: track.mimeType || 'audio/mpeg',
+        });
+      } else {
+        const saveTimer = !isLastTrack
+          ? setTimeout(() => {
+              phase = 'saving';
+              emitProgress(true);
+            }, 350)
+          : null;
+        let backend: 'cache' | 'idb';
+        try {
+          backend = await saveTrackAudio(
+            detail.id,
+            track.id,
+            blob,
+            track.mimeType || 'audio/mpeg'
+          );
+        } finally {
+          if (saveTimer !== null) {
+            clearTimeout(saveTimer);
+          }
+        }
+        if (phase === 'saving' && !isLastTrack) {
+          phase = 'downloading';
+          emitProgress(true);
+        }
+        if (backend === 'idb') {
+          storageBackend = 'idb';
+        }
+        downloadedTrackIds.push(track.id);
+      }
+
+      if (options.signal?.aborted) {
+        throw new DOMException('Download cancelled', 'AbortError');
+      }
+    }
+
+    if (previous && !canDirectStream && stagedTracks.length > 0) {
+      for (const item of stagedTracks) {
+        const backend = await saveTrackAudio(
+          detail.id,
+          item.trackId,
+          item.blob,
+          item.mimeType
+        );
+        if (backend === 'idb') {
+          storageBackend = 'idb';
+        }
+        downloadedTrackIds.push(item.trackId);
+      }
+    }
+
+    if (canDirectStream) {
+      phase = 'saving';
+      emitProgress(true);
+      if (pendingStreamSaves.length > 0) {
+        await Promise.all(pendingStreamSaves);
+      }
+    }
+
+    let coverBlob: Blob | undefined;
+    const coverUrl = buildCoverUrl(detail.coverUrl, { size: 'thumb' });
+    if (coverUrl) {
+      try {
+        const coverRes = await fetch(coverUrl, {
+          credentials: 'include',
+          signal: options.signal,
+        });
+        if (coverRes.ok) {
+          coverBlob = await coverRes.blob();
+        }
+      } catch {
+        // Cover caching is best-effort
+      }
+    }
+
+    const record: OfflineBookRecord = {
+      bookId: detail.id,
+      detail,
+      downloadedAt: new Date().toISOString(),
+      totalBytes: bytesDownloaded,
+      trackIds: downloadedTrackIds,
+      storageBackend,
+      coverBlob: coverBlob ?? previous?.coverBlob,
+    };
+    await putOfflineBook(record);
+
+    if (previousTrackIdSet.size > 0) {
+      const nextTrackSet = new Set(downloadedTrackIds);
+      const obsoleteTrackIds = Array.from(previousTrackIdSet).filter((id) => !nextTrackSet.has(id));
+      if (obsoleteTrackIds.length > 0) {
+        await deleteBookAudio(detail.id, obsoleteTrackIds);
+      }
+    }
+
+    return record;
+  } catch (err) {
+    if (pendingStreamSaves.length > 0) {
+      await Promise.allSettled(pendingStreamSaves);
+    }
+    const isCancelled = options.signal?.aborted || (err as Error)?.name === 'AbortError';
+    if (isCancelled) {
+      const newOnlyTrackIds = downloadedTrackIds.filter((id) => !previousTrackIdSet.has(id));
+      if (newOnlyTrackIds.length > 0) {
+        await deleteBookAudio(detail.id, newOnlyTrackIds);
+      }
+    }
+    if (options.signal?.aborted && (err as Error)?.name !== 'AbortError') {
+      throw new DOMException('Download cancelled', 'AbortError');
+    }
+    throw err;
+  }
+}
+
+/**
+ * Opportunistically updates the locally cached BookDetail (and cover thumbnail)
+ * for an already-downloaded book when its server tracks still match.
+ */
+export async function refreshOfflineBookMetadata(
+  bookId: string,
+  freshDetail: BookDetail
+): Promise<boolean> {
+  const existing = await getOfflineBook(bookId);
+  if (!existing) return false;
+  if (compareTracksForUpdate(existing.detail.tracks, freshDetail.tracks) !== 'current') {
+    return false;
+  }
+
+  const fingerprintBackfilled = existing.detail.tracks.some(
+    (t, idx) => !t.fingerprint && Boolean(freshDetail.tracks[idx]?.fingerprint)
+  );
+  const metadataChanged =
+    fingerprintBackfilled ||
+    existing.detail.updatedAt !== freshDetail.updatedAt ||
+    existing.detail.title !== freshDetail.title ||
+    existing.detail.subtitle !== freshDetail.subtitle ||
+    existing.detail.author !== freshDetail.author ||
+    existing.detail.series !== freshDetail.series ||
+    existing.detail.seriesIndex !== freshDetail.seriesIndex ||
+    existing.detail.coverUrl !== freshDetail.coverUrl ||
+    existing.detail.chapters.length !== freshDetail.chapters.length;
+
+  if (!metadataChanged) {
+    return false;
+  }
+
+  let coverBlob: Blob | undefined;
+  if (freshDetail.coverUrl !== existing.detail.coverUrl) {
+    const coverUrl = buildCoverUrl(freshDetail.coverUrl, { size: 'thumb' });
+    if (coverUrl) {
+      try {
+        const res = await fetch(coverUrl, { credentials: 'include' });
+        if (res.ok) {
+          coverBlob = await res.blob();
+        }
+      } catch {
+        // Cover refresh is best-effort
+      }
+    }
+  }
+
+  await updateOfflineBookDetail(bookId, freshDetail, coverBlob);
+  return true;
+}
+
+export interface OfflineSyncFlushDeps {
+  listPendingProgress: typeof listPendingProgress;
+  putProgress: typeof api.putProgress;
+  deletePendingProgressIfUnchanged: (
+    bookId: string,
+    expectedUpdatedAt: string
+  ) => Promise<boolean | void>;
+  updateOfflineBookProgress: typeof updateOfflineBookProgress;
+  listPendingSessions: typeof listPendingSessions;
+  upsertListeningSession: typeof api.upsertListeningSession;
+  deletePendingSession: typeof deletePendingSession;
+  listPendingBookmarkOps?: typeof listPendingBookmarkOps;
+  createBookmark?: typeof api.createBookmark;
+  updateBookmark?: typeof api.updateBookmark;
+  deleteBookmark?: typeof api.deleteBookmark;
+  deletePendingBookmarkOp?: typeof deletePendingBookmarkOp;
+  countPendingSyncItems: typeof countPendingSyncItems;
+}
+
+export async function flushWebOfflineSyncQueueWithDeps(
+  deps: OfflineSyncFlushDeps
+): Promise<{
+  syncedProgress: Progress[];
+  remainingCount: number;
+}> {
+  const syncedProgress: Progress[] = [];
+
+  const pendingProgress = await deps.listPendingProgress();
+  for (const entry of pendingProgress) {
+    try {
+      const res = await deps.putProgress(entry.bookId, {
+        trackId: entry.trackId,
+        positionSec: entry.positionSec,
+        isFinished: entry.isFinished,
+        ...(entry.creditDuration !== undefined ? { creditDuration: entry.creditDuration } : {}),
+        updatedAt: entry.updatedAt,
+      });
+      const deleted = await deps.deletePendingProgressIfUnchanged(entry.bookId, entry.updatedAt);
+      if (deleted !== false) {
+        await deps.updateOfflineBookProgress(entry.bookId, res.progress);
+      }
+      syncedProgress.push(res.progress);
+    } catch (err) {
+      const status = getSyncErrorStatus(err);
+      if (status === 400 && entry.trackId !== null) {
+        try {
+          const retryRes = await deps.putProgress(entry.bookId, {
+            trackId: null,
+            positionSec: entry.positionSec,
+            isFinished: entry.isFinished,
+            ...(entry.creditDuration !== undefined ? { creditDuration: entry.creditDuration } : {}),
+            updatedAt: entry.updatedAt,
+          });
+          await deps.deletePendingProgressIfUnchanged(entry.bookId, entry.updatedAt);
+          await deps.updateOfflineBookProgress(entry.bookId, retryRes.progress);
+          syncedProgress.push(retryRes.progress);
+        } catch (retryErr) {
+          const retryStatus = getSyncErrorStatus(retryErr);
+          if (retryStatus !== null && isPermanentSyncHttpStatus(retryStatus)) {
+            await deps.deletePendingProgressIfUnchanged(entry.bookId, entry.updatedAt);
+          }
+        }
+      } else if (status !== null && isPermanentSyncHttpStatus(status)) {
+        await deps.deletePendingProgressIfUnchanged(entry.bookId, entry.updatedAt);
+      }
+    }
+  }
+
+  const pendingSessions = await deps.listPendingSessions();
+  for (const session of pendingSessions) {
+    try {
+      await deps.upsertListeningSession(session.id, {
+        bookId: session.bookId,
+        startedAt: session.startedAt,
+        endedAt: session.endedAt,
+        timeListeningSec: session.timeListeningSec,
+        startPositionSec: session.startPositionSec,
+        endPositionSec: session.endPositionSec,
+        playbackRate: session.playbackRate,
+      });
+      await deps.deletePendingSession(session.id);
+    } catch (err) {
+      const status = getSyncErrorStatus(err);
+      if (status !== null && isPermanentSyncHttpStatus(status)) {
+        await deps.deletePendingSession(session.id);
+      }
+    }
+  }
+
+  if (
+    deps.listPendingBookmarkOps &&
+    deps.createBookmark &&
+    deps.updateBookmark &&
+    deps.deleteBookmark &&
+    deps.deletePendingBookmarkOp
+  ) {
+    const pendingBookmarks = await deps.listPendingBookmarkOps();
+    const localToServerId = new Map<string, string>();
+    for (const op of pendingBookmarks) {
+      const targetId = localToServerId.get(op.bookmarkId) ?? op.bookmarkId;
+      try {
+        if (op.op === 'create') {
+          const res = await deps.createBookmark(op.bookId, {
+            timeSec: op.timeSec ?? 0,
+            title: op.title ?? 'Bookmark',
+          });
+          if (res?.bookmark?.id) {
+            localToServerId.set(op.bookmarkId, res.bookmark.id);
+          }
+          await deps.deletePendingBookmarkOp(op.id);
+        } else if (op.op === 'update') {
+          if (targetId.startsWith('local-bm-')) {
+            // Prior create failed transiently; keep queued
+            continue;
+          }
+          await deps.updateBookmark(op.bookId, targetId, { title: op.title ?? 'Bookmark' });
+          await deps.deletePendingBookmarkOp(op.id);
+        } else if (op.op === 'delete') {
+          if (targetId.startsWith('local-bm-')) {
+            // Local bookmark never reached server; drop op
+            await deps.deletePendingBookmarkOp(op.id);
+            continue;
+          }
+          await deps.deleteBookmark(op.bookId, targetId);
+          await deps.deletePendingBookmarkOp(op.id);
+        }
+      } catch (err) {
+        const status = getSyncErrorStatus(err);
+        if (status !== null && isPermanentSyncHttpStatus(status)) {
+          await deps.deletePendingBookmarkOp(op.id);
+        }
+      }
+    }
+  }
+
+  const remainingCount = await deps.countPendingSyncItems();
+  return { syncedProgress, remainingCount };
+}
+
+export async function flushWebOfflineSyncQueue(): Promise<{
+  syncedProgress: Progress[];
+  remainingCount: number;
+}> {
+  return flushWebOfflineSyncQueueWithDeps({
+    listPendingProgress,
+    putProgress: api.putProgress,
+    deletePendingProgressIfUnchanged,
+    updateOfflineBookProgress,
+    listPendingSessions,
+    upsertListeningSession: api.upsertListeningSession,
+    deletePendingSession,
+    listPendingBookmarkOps,
+    createBookmark: api.createBookmark,
+    updateBookmark: api.updateBookmark,
+    deleteBookmark: api.deleteBookmark,
+    deletePendingBookmarkOp,
+    countPendingSyncItems,
+  });
+}

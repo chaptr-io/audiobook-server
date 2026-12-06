@@ -1,0 +1,103 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+    compress: "true"
+
+services:
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: dev
+    restart: unless-stopped
+    logging: *default-logging
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 4g
+    pids_limit: 256
+    ports:
+      - "${PORT:-3000}:3000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      TZ: ${TZ:-America/Los_Angeles}
+      PORT: ${PORT:-3000}
+      NODE_ENV: ${NODE_ENV:-development}
+      JWT_SECRET: ${JWT_SECRET:-dev-only-secret-change-in-production-32chars}
+      ALLOW_REGISTRATION: ${ALLOW_REGISTRATION:-true}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      CORS_ORIGINS: ${CORS_ORIGINS:-http://localhost:5173,http://localhost:3000}
+      DATA_DIR: /data
+      AUDIOBOOKS_DIR: /audiobooks
+      INBOX_DIR: ${INBOX_DIR:-}
+      SCAN_CONCURRENCY: ${SCAN_CONCURRENCY:-4}
+      WEB_DIST_DIR: /app/web/dist
+      ANDROID_APK_PATH: /android-app/build/outputs/apk/debug/app-debug.apk
+      GOOGLE_BOOKS_API_KEY: ${GOOGLE_BOOKS_API_KEY:-}
+    volumes:
+      - ./server:/app/server
+      - server_node_modules:/app/server/node_modules
+      - audiobook_data:/data
+      - ${AUDIOBOOKS_HOST_DIR:-./audiobooks}:/audiobooks
+      - ./web/dist:/app/web/dist:ro
+      - ./android/app:/android-app:ro
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "bun",
+          "-e",
+          "fetch('http://127.0.0.1:3000/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: web-dev
+    restart: unless-stopped
+    logging: *default-logging
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "${WEB_PORT:-5173}:5173"
+    environment:
+      VITE_API_PROXY_TARGET: http://api:3000
+    volumes:
+      - ./web:/app/web
+      - web_node_modules:/app/web/node_modules
+    depends_on:
+      - api
+
+  android:
+    profiles: ["android"]
+    build:
+      context: ./android
+      dockerfile: Dockerfile
+    command: sleep infinity
+    logging: *default-logging
+    environment:
+      ANDROID_USER_HOME: /root/.android
+    volumes:
+      - ./android:/app/android
+      - android_gradle_cache:/gradle-cache
+      - android_user_home:/root/.android
+    working_dir: /app/android
+
+volumes:
+  server_node_modules:
+  web_node_modules:
+  audiobook_data:
+  android_gradle_cache:
+  android_user_home:

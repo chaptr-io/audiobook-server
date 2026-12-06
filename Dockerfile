@@ -1,0 +1,48 @@
+FROM mwader/static-ffmpeg:8.1 AS ffmpeg
+
+FROM oven/bun:1-slim AS base
+WORKDIR /app/server
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends python3 python3-mutagen && \
+    rm -rf /var/lib/apt/lists/*
+COPY --from=ffmpeg /ffmpeg /usr/local/bin/ffmpeg
+COPY --from=ffmpeg /ffprobe /usr/local/bin/ffprobe
+
+FROM base AS dev
+COPY server/package.json ./
+RUN bun install && mkdir -p /data/covers /audiobooks && chown -R bun:bun /app /data
+USER bun
+EXPOSE 3000
+CMD ["sh", "-c", "bun install --no-save >/dev/null 2>&1 || bun install; exec bun --watch src/index.ts"]
+
+FROM oven/bun:1-slim AS web-dev
+WORKDIR /app/web
+COPY web/package.json ./
+RUN bun install && chown -R bun:bun /app
+USER bun
+EXPOSE 5173
+CMD ["sh", "-c", "bun install --no-save >/dev/null 2>&1 || bun install; exec bun run dev"]
+
+FROM oven/bun:1-slim AS web-build
+WORKDIR /app/web
+COPY web/package.json web/bun.lock* ./
+RUN bun install
+COPY web/ ./
+RUN bun run build
+
+FROM base AS prod-deps
+COPY server/package.json server/bun.lock* ./
+RUN bun install --production
+
+FROM base AS prod
+ENV NODE_ENV=production
+ENV WEB_DIST_DIR=/app/web/dist
+COPY --from=prod-deps /app/server/node_modules ./node_modules
+COPY server/ ./
+COPY --from=web-build /app/web/dist /app/web/dist
+RUN mkdir -p /data/covers /audiobooks && chown -R bun:bun /data
+USER bun
+EXPOSE 3000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+  CMD bun -e "fetch('http://127.0.0.1:' + (process.env.PORT || 3000) + '/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+CMD ["bun", "src/index.ts"]

@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en" class="dark app-preload" data-theme="oled-black">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
+    <meta name="theme-color" content="#000000" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="darkreader-lock" />
+    <script>
+      (function () {
+        var themes = {
+          'oled-black': { mode: 'dark', bg: '#000000', fg: '#fafafa' },
+          'warm-stone': { mode: 'dark', bg: '#0c0a09', fg: '#f5f5f4' },
+          'graphite': { mode: 'dark', bg: '#121214', fg: '#f4f4f5' },
+          'gunmetal': { mode: 'dark', bg: '#16191d', fg: '#f1f5f9' },
+          'ash-amber': { mode: 'dark', bg: '#1c1d20', fg: '#f3f4f6' },
+          'midnight-blue': { mode: 'dark', bg: '#070d19', fg: '#f1f5f9' },
+          'deep-forest': { mode: 'dark', bg: '#07110d', fg: '#ecfdf5' },
+          'nordic-frost': { mode: 'dark', bg: '#141923', fg: '#eceff4' },
+          'velvet-plum': { mode: 'dark', bg: '#110b18', fg: '#f5f0ff' },
+          'crimson-study': { mode: 'dark', bg: '#140b0c', fg: '#fdf2f4' },
+          'sunset-copper': { mode: 'dark', bg: '#120e0b', fg: '#fcf6f0' },
+          'warm-paper': { mode: 'light', bg: '#f7f2e8', fg: '#29231d' },
+          'clean-light': { mode: 'light', bg: '#f4f6fa', fg: '#0f172a' },
+          'sage-mist': { mode: 'light', bg: '#f1f5f2', fg: '#13241d' },
+          'rose-quartz': { mode: 'light', bg: '#faf3f4', fg: '#2b171d' },
+        };
+        try {
+          var saved = window.localStorage.getItem('audiobook_visual_theme');
+          var isCustom = saved === 'custom' || (saved && saved.indexOf('custom:') === 0);
+          var id = isCustom ? 'custom' : (saved && themes[saved] ? saved : 'oled-black');
+          var t = themes[id];
+          if (isCustom) {
+            var rawCustom = window.localStorage.getItem('audiobook_custom_visual_theme');
+            var parsedCustom = rawCustom ? JSON.parse(rawCustom) : null;
+            if (
+              parsedCustom &&
+              (parsedCustom.mode === 'dark' || parsedCustom.mode === 'light') &&
+              typeof parsedCustom.bg === 'string' &&
+              typeof parsedCustom.text === 'string'
+            ) {
+              t = { mode: parsedCustom.mode, bg: parsedCustom.bg, fg: parsedCustom.text };
+            } else {
+              t = { mode: 'dark', bg: '#0c0a09', fg: '#f5f5f4' };
+            }
+          }
+          var root = document.documentElement;
+          root.dataset.theme = id;
+          root.classList.toggle('dark', t.mode === 'dark');
+          root.classList.toggle('light', t.mode === 'light');
+          root.style.colorScheme = t.mode;
+          root.style.backgroundColor = t.bg;
+          root.style.color = t.fg;
+          var tc = document.querySelector('meta[name="theme-color"]');
+          if (tc) tc.setAttribute('content', t.bg);
+          var cs = document.querySelector('meta[name="color-scheme"]');
+          if (cs) cs.setAttribute('content', t.mode);
+        } catch (e) {}
+      })();
+    </script>
+    <style>
+      @layer base {
+        *,
+        ::before,
+        ::after {
+          border-color: var(--color-stone-800, #292524);
+        }
+      }
+      html,
+      body {
+        background-color: var(--theme-bg, #0c0a09);
+        color: var(--theme-fg, #f5f5f4);
+      }
+      html.app-preload *,
+      html.app-preload *::before,
+      html.app-preload *::after {
+        transition-duration: 0s !important;
+        transition-delay: 0s !important;
+      }
+    </style>
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <title>Audiobook Server</title>
+  </head>
+  <body class="bg-stone-950 text-stone-100 antialiased selection:bg-amber-500/30 selection:text-amber-200">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

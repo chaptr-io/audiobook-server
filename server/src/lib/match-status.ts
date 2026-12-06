@@ -1,0 +1,58 @@
+export const KNOWN_MATCH_SOURCES = {
+  audible: 'Audible',
+} as const;
+
+export type KnownMatchSource = keyof typeof KNOWN_MATCH_SOURCES;
+export type MatchSource = KnownMatchSource | (string & {});
+export type MatchMethod = 'quick' | 'manual';
+
+export interface BookMatchStatus {
+  matchedSource: string | null;
+  matchedMethod: MatchMethod | null;
+  matchedAt: string | null;
+}
+
+export function isBookMatched(book: {
+  matchedSource?: string | null;
+  matchedAt?: string | null;
+}): boolean {
+  return Boolean(
+    (book.matchedAt && book.matchedAt.trim().length > 0) ||
+      (book.matchedSource && book.matchedSource.trim().length > 0)
+  );
+}
+
+export function normalizeMatchSource(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const cleaned = raw.trim().toLowerCase();
+  return cleaned.length > 0 && cleaned.length <= 64 ? cleaned : null;
+}
+
+export function normalizeMatchMethod(raw: unknown): MatchMethod | null {
+  if (typeof raw !== 'string') return null;
+  const cleaned = raw.trim().toLowerCase();
+  if (cleaned === 'quick' || cleaned === 'manual') return cleaned;
+  return null;
+}
+
+export function normalizeMatchTimestamp(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const ms = Date.parse(trimmed);
+  return Number.isFinite(ms) ? new Date(ms).toISOString() : null;
+}
+
+export function formatMatchSourceLabel(source: string | null | undefined): string {
+  if (!source) return 'Unknown source';
+  const key = source.trim().toLowerCase();
+  if (!key) return 'Unknown source';
+  if (key in KNOWN_MATCH_SOURCES) {
+    return KNOWN_MATCH_SOURCES[key as KnownMatchSource];
+  }
+  return key
+    .split(/[_-]+/)
+    .filter(Boolean)
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(' ');
+}

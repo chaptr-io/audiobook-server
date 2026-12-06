@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+if [[ "${SKIP_PREPUSH:-0}" == "1" ]]; then
+  echo "Skipping pre-push checks (SKIP_PREPUSH=1)"
+  exit 0
+fi
+
+ROOT_DIR="$(git rev-parse --show-toplevel)"
+cd "$ROOT_DIR"
+
+BASE_REF="origin/main"
+if ! git rev-parse --verify "$BASE_REF" >/dev/null 2>&1; then
+  BASE_REF="HEAD~1"
+fi
+
+echo "Running pre-push verification against ${BASE_REF} (skip with SKIP_PREPUSH=1 or --no-verify)..."
+./dev check --base "$BASE_REF"

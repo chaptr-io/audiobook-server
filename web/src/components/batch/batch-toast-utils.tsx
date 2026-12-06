@@ -1,0 +1,137 @@
+import {
+  AlertCircle,
+  ArchiveRestore,
+  Ban,
+  FileAudio,
+  FolderInput,
+  FolderSync,
+  GitMerge,
+  Inbox,
+  Loader2,
+  RefreshCw,
+  Sparkles,
+  Trash2,
+} from 'lucide-react';
+import { formatByteProgress, formatTransferRate } from '../../lib/format';
+import { isBatchJobRunning } from '../../lib/toast-stack';
+import type { BatchJob, BatchJobKind, EmbedJob, ScanProgress } from '../../types/api';
+
+export const JOB_LABELS: Record<BatchJobKind, string> = {
+  embed: 'Quick Embed Metadata',
+  quick_match: 'Quick Match',
+  rescan: 'Re-Scan',
+  match_authors: 'Match Authors',
+  merge_authors: 'Merge Duplicate Authors',
+  merge_narrators: 'Merge Duplicate Narrators',
+  check_series_audible: 'Check Series on Audible',
+  check_authors_audible: 'Check Authors on Audible',
+  import_file_metadata: 'Import File Metadata',
+  check_file_metadata: 'Check File Metadata',
+  analyze_loudness: 'Analyze Loudness',
+  detect_silence: 'Detect Silence Chapters',
+  organize: 'Organize Files',
+  move_library: 'Move to Library',
+  import: 'Import from Inbox',
+  inbox_scan: 'Scan Inbox',
+  recycle_restore: 'Restore from Recycle Bin',
+  recycle_delete: 'Delete from Recycle Bin',
+};
+
+export function JobIcon({ kind, status }: { kind: BatchJobKind; status: BatchJob['status'] }) {
+  if (isBatchJobRunning(status)) {
+    return <Loader2 className="h-4 w-4 shrink-0 animate-spin text-amber-400" />;
+  }
+  if (status === 'cancelled') {
+    return <Ban className="h-4 w-4 shrink-0 text-stone-400" />;
+  }
+  if (status === 'failed') {
+    return <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />;
+  }
+  if (
+    kind === 'quick_match' ||
+    kind === 'match_authors' ||
+    kind === 'check_series_audible' ||
+    kind === 'check_authors_audible'
+  ) {
+    return <Sparkles className="h-4 w-4 shrink-0 text-emerald-400" />;
+  }
+  if (
+    kind === 'embed' ||
+    kind === 'import_file_metadata' ||
+    kind === 'check_file_metadata' ||
+    kind === 'analyze_loudness' ||
+    kind === 'detect_silence'
+  ) {
+    return <FileAudio className="h-4 w-4 shrink-0 text-emerald-400" />;
+  }
+  if (kind === 'organize') {
+    return <FolderSync className="h-4 w-4 shrink-0 text-emerald-400" />;
+  }
+  if (kind === 'import' || kind === 'move_library') {
+    return <FolderInput className="h-4 w-4 shrink-0 text-emerald-400" />;
+  }
+  if (kind === 'merge_authors' || kind === 'merge_narrators') {
+    return <GitMerge className="h-4 w-4 shrink-0 text-emerald-400" />;
+  }
+  if (kind === 'inbox_scan') {
+    return <Inbox className="h-4 w-4 shrink-0 text-emerald-400" />;
+  }
+  if (kind === 'recycle_restore') {
+    return <ArchiveRestore className="h-4 w-4 shrink-0 text-emerald-400" />;
+  }
+  if (kind === 'recycle_delete') {
+    return <Trash2 className="h-4 w-4 shrink-0 text-emerald-400" />;
+  }
+  return <RefreshCw className="h-4 w-4 shrink-0 text-emerald-400" />;
+}
+
+export function formatScanCompletedSummary(scan: ScanProgress): string {
+  const parts: string[] = [];
+  if (scan.booksAdded > 0) parts.push(`+${scan.booksAdded} added`);
+  if (scan.booksUpdated > 0) parts.push(`${scan.booksUpdated} updated`);
+  if (scan.booksMissing > 0) parts.push(`${scan.booksMissing} missing`);
+  if (parts.length === 0) {
+    return scan.tracksSkipped > 0
+      ? `Up to date • ${scan.tracksSkipped} skipped`
+      : 'Library up to date';
+  }
+  return parts.join(' • ');
+}
+
+export const EMBED_STORAGE_WAIT_THRESHOLD_SEC = 2;
+
+export function isEmbedWaitingForFirstByte(
+  embed: Pick<EmbedJob, 'status' | 'stage' | 'percent' | 'transferredBytes'>
+): boolean {
+  return (
+    embed.status === 'running' &&
+    embed.stage === 'preparing' &&
+    embed.percent === 0 &&
+    (embed.transferredBytes ?? 0) === 0
+  );
+}
+
+export function getEmbedStageLabel(
+  stage: EmbedJob['stage'],
+  options?: { waitingForStorage?: boolean }
+): string {
+  if (stage === 'verifying') return 'Verifying & saving to library';
+  if (stage === 'preparing') {
+    return options?.waitingForStorage ? 'Waiting for storage…' : 'Staging file locally';
+  }
+  return 'Embedding metadata';
+}
+
+export function formatEmbedRunningSubtitle(embed: EmbedJob, elapsedSec = 0): string {
+  const waitingForStorage =
+    isEmbedWaitingForFirstByte(embed) && elapsedSec >= EMBED_STORAGE_WAIT_THRESHOLD_SEC;
+  const stageLabel = getEmbedStageLabel(embed.stage, { waitingForStorage });
+  const byteProgress = formatByteProgress(embed.transferredBytes, embed.totalBytes);
+  const speed = formatTransferRate(embed.transferBytesPerSec);
+  const metrics = [byteProgress, speed].filter(Boolean).join(' · ');
+  const metricsPart = metrics ? ` · ${metrics}` : '';
+  const trackPart =
+    embed.totalTracks > 1 ? ` • file ${embed.currentTrack}/${embed.totalTracks}` : '';
+  const filePart = !metrics && embed.trackFilename ? ` (${embed.trackFilename})` : '';
+  return `${stageLabel}${metricsPart}${trackPart}${filePart}`;
+}

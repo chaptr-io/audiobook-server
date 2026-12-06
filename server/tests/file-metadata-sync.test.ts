@@ -1,0 +1,332 @@
+import { afterEach, describe, expect, it } from 'bun:test';
+import { eq } from 'drizzle-orm';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { books } from '../src/db/schema';
+import {
+  compareDatabaseToFileMetadata,
+  isPublishedDateEquivalentForFile,
+  type CachedFileCoverInfo,
+  type MetadataSnapshot,
+} from '../src/lib/file-metadata-sync';
+import {
+  createCoverImage,
+  createM4bWithChaptersAndCover,
+  createMp3Fixture,
+} from './helpers/fixtures';
+import { createTestContext, registerUser, type TestContext } from './helpers/test-app';
+
+function makeSnapshot(overrides: Partial<MetadataSnapshot> = {}): MetadataSnapshot {
+  return {
+    title: 'Sample Book',
+    subtitle: null,
+    authors: ['Jane Doe'],
+    narrators: ['John Smith'],
+    series: ['Sample Saga #1'],
+    publisher: 'Audio Press',
+    publishedYear: 2024,
+    publishedDate: '2024-05-10',
+    genres: ['Fantasy', 'LitRPG'],
+    tags: ['magic', 'quest'],
+    language: 'en',
+    asin: 'B0TEST1234',
+    isbn: '9781234567890',
+    explicit: false,
+    abridged: false,
+    description: 'An exciting audiobook.',
+    hasCover: true,
+    ...overrides,
+  };
+}
+
+describe('compareDatabaseToFileMetadata unit tests', () => {
+  const sameCover: CachedFileCoverInfo = {
+    exists: true,
+    width: 1000,
+    height: 1000,
+    sha256: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+    hashToken: '0123456789abcdef',
+  };
+
+  it('reports synced when all fields and cover hash match (including unordered genres/tags and CRLF)', () => {
+    const db = makeSnapshot({
+      genres: ['LitRPG', 'Fantasy'],
+      tags: ['Quest', 'Magic'],
+      description: 'Line 1\r\nLine 2  ',
+    });
+    const file = makeSnapshot({
+      genres: ['fantasy', 'litrpg'],
+      tags: ['magic', 'quest'],
+      description: 'Line 1\nLine 2',
+    });
+
+    const res = compareDatabaseToFileMetadata({
+      db,
+      dbCover: { exists: true, hashToken: '0123456789abcdef' },
+      file,
+      fileCover: sameCover,
+    });
+    expect(res.synced).toBe(true);
+    expect(res.diffCount).toBe(0);
+    expect(res.diffFields).toEqual([]);
+  });
+
+  it('treats tone-padded YYYY-01-01 and YYYY-MM-01 dates as equivalent to year-only / month-only DB dates', () => {
+    expect(isPublishedDateEquivalentForFile(null, 2023, '2023-01-01')).toBe(true);
+    expect(isPublishedDateEquivalentForFile('2023-06', 2023, '2023-06-01')).toBe(true);
+    expect(isPublishedDateEquivalentForFile(null, 2023, '2023-05-01')).toBe(false);
+    expect(isPublishedDateEquivalentForFile('2023-06-15', 2023, '2023-06-01')).toBe(false);
+
+    const yearOnlyDb = makeSnapshot({ publishedYear: 2023, publishedDate: null });
+    const paddedFile = makeSnapshot({ publishedYear: 2023, publishedDate: '2023-01-01' });
+    const res = compareDatabaseToFileMetadata({
+      db: yearOnlyDb,
+      dbCover: { exists: true, hashToken: '0123456789abcdef' },
+      file: paddedFile,
+      fileCover: sameCover,
+    });
+    expect(res.synced).toBe(true);
+    expect(res.diffCount).toBe(0);
+  });
+
+  it('detects text, list, boolean, and cover art mismatches accurately', () => {
+    const db = makeSnapshot({
+      title: 'Updated Title',
+      explicit: true,
+      genres: ['Sci-Fi'],
+    });
+    const file = makeSnapshot({
+      title: 'Old Title',
+      explicit: null,
+      genres: ['Fantasy'],
+    });
+
+    const res = compareDatabaseToFileMetadata({
+      db,
+      dbCover: { exists: true, hashToken: 'aaaaaaaaaaaaaaaa' },
+      file,
+      fileCover: sameCover,
+    });
+    expect(res.synced).toBe(false);
+    expect(res.diffCount).toBe(4);
+    expect(res.diffFields).toEqual(['title', 'genres', 'explicit', 'cover']);
+  });
+
+  it('detects missing embedded cover when DB has cover', () => {
+    const db = makeSnapshot({ hasCover: true });
+    const file = makeSnapshot({ hasCover: false });
+
+    const res = compareDatabaseToFileMetadata({
+      db,
+      dbCover: { exists: true, hashToken: '0123456789abcdef' },
+      file,
+      fileCover: null,
+    });
+    expect(res.synced).toBe(false);
+    expect(res.diffFields).toEqual(['cover']);
+  });
+});
+
+describe('Embedded File Metadata Sync Filtering & Batch Check API', () => {
+  let ctx: TestContext;
+
+  afterEach(() => {
+    ctx?.cleanup();
+  });
+
+  it('tracks sync status across scan, DB edits, cover uploads, embed, metadata-sources, and batch check', async () => {
+    ctx = createTestContext();
+    const admin = await registerUser(ctx.app, 'admin');
+    const listener = await registerUser(ctx.app, 'listener');
+    const adminHeaders = {
+      Authorization: `Bearer ${admin.body.accessToken}`,
+      'Content-Type': 'application/json',
+    };
+    const listenerHeaders = {
+      Authorization: `Bearer ${listener.body.accessToken}`,
+      'Content-Type': 'application/json',
+    };
+
+    const m4bPath = join(ctx.audiobooksDir, 'SyncFilterBook.m4b');
+    await createM4bWithChaptersAndCover(m4bPath, ctx.rootDir, {
+      title: 'Initial M4B Title',
+      artist: 'Initial Author',
+      chapters: [{ title: 'Chapter 1', startMs: 0, endMs: 1500 }],
+      includeCover: true,
+    });
+
+    const mp3Dir = join(ctx.audiobooksDir, 'Author MP3', 'MultiTrackBook');
+    mkdirSync(mp3Dir, { recursive: true });
+    await createMp3Fixture(join(mp3Dir, '01.mp3'), {
+      durationSec: 1.5,
+      frequency: 440,
+      title: 'Track 1',
+      album: 'MultiTrackBook',
+      artist: 'Author MP3',
+    });
+    await createMp3Fixture(join(mp3Dir, '02.mp3'), {
+      durationSec: 1.5,
+      frequency: 480,
+      title: 'Track 2',
+      album: 'MultiTrackBook',
+      artist: 'Author MP3',
+    });
+
+    // 1. Initial scan caches embedded file metadata snapshots automatically
+    const scanRes = await ctx.app.request('/api/admin/scan', {
+      method: 'POST',
+      headers: adminHeaders,
+    });
+    expect(scanRes.status).toBe(200);
+
+    const initialList = (await (
+      await ctx.app.request('/api/books', { headers: adminHeaders })
+    ).json()) as {
+      items: Array<{
+        id: string;
+        libraryId: string;
+        title: string;
+        fileMetadataSynced: boolean | null;
+        fileMetadataDiffCount: number | null;
+      }>;
+    };
+
+    const m4bBook = initialList.items.find((b) => b.title === 'Initial M4B Title')!;
+    const mp3Book = initialList.items.find((b) => b.id !== m4bBook.id)!;
+    expect(m4bBook.fileMetadataSynced).toBe(true);
+    expect(m4bBook.fileMetadataDiffCount).toBe(0);
+    expect(mp3Book.fileMetadataSynced).toBe(true);
+    expect(mp3Book.fileMetadataDiffCount).toBe(0);
+
+    // 2. Editing DB metadata + uploading a different cover immediately marks m4bBook out of sync (zero disk re-probe)
+    const patchRes = await ctx.app.request(`/api/books/${m4bBook.id}`, {
+      method: 'PATCH',
+      headers: adminHeaders,
+      body: JSON.stringify({
+        title: 'Updated M4B Title',
+        publishedYear: 2023,
+        genres: ['LitRPG'],
+        writeSidecar: false,
+      }),
+    });
+    expect(patchRes.status).toBe(200);
+    const patchedBody = (await patchRes.json()) as {
+      book: { fileMetadataSynced: boolean | null; fileMetadataDiffCount: number | null };
+    };
+    expect(patchedBody.book.fileMetadataSynced).toBe(false);
+    expect(patchedBody.book.fileMetadataDiffCount).toBe(3);
+
+    const newCoverPath = join(ctx.rootDir, 'new-cover.jpg');
+    await createCoverImage(newCoverPath, 'teal');
+    const newCoverBytes = new Uint8Array(await Bun.file(newCoverPath).arrayBuffer());
+    const coverRes = await ctx.app.request(`/api/books/${m4bBook.id}/cover?writeSidecar=false`, {
+      method: 'PUT',
+      headers: {
+        Authorization: `Bearer ${admin.body.accessToken}`,
+        'Content-Type': 'image/jpeg',
+      },
+      body: newCoverBytes,
+    });
+    expect(coverRes.status).toBe(200);
+
+    // 3. GET /api/books?fileMetadataSync=out_of_sync vs synced filters accurately
+    const outOfSyncRes = (await (
+      await ctx.app.request('/api/books?fileMetadataSync=out_of_sync', { headers: adminHeaders })
+    ).json()) as { items: Array<{ id: string; fileMetadataDiffCount: number | null }> };
+    expect(outOfSyncRes.items.map((b) => b.id)).toEqual([m4bBook.id]);
+    expect(outOfSyncRes.items[0]!.fileMetadataDiffCount).toBe(4); // title, publishedYear, genres, cover
+
+    const syncedRes = (await (
+      await ctx.app.request('/api/books?fileMetadataSync=synced', { headers: adminHeaders })
+    ).json()) as { items: Array<{ id: string }> };
+    expect(syncedRes.items.map((b) => b.id)).toEqual([mp3Book.id]);
+
+    // 4. Embedding m4bBook updates its cached file snapshot automatically (and year-only 2023 matches tone's 2023-01-01!)
+    const embedStart = await ctx.app.request(`/api/books/${m4bBook.id}/embed`, {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({ embedCover: true }),
+    });
+    expect(embedStart.status).toBe(202);
+    const embedDone = await ctx.deps.embedder.waitForJob(m4bBook.id);
+    expect(embedDone?.status).toBe('completed');
+
+    const afterEmbedOutOfSync = (await (
+      await ctx.app.request('/api/books?fileMetadataSync=out_of_sync', { headers: adminHeaders })
+    ).json()) as { items: Array<{ id: string }> };
+    expect(afterEmbedOutOfSync.items).toEqual([]);
+
+    const m4bAfterEmbed = (await (
+      await ctx.app.request(`/api/books/${m4bBook.id}`, { headers: adminHeaders })
+    ).json()) as { fileMetadataSynced: boolean | null; fileMetadataDiffCount: number | null };
+    expect(m4bAfterEmbed.fileMetadataSynced).toBe(true);
+    expect(m4bAfterEmbed.fileMetadataDiffCount).toBe(0);
+
+    // 5. Simulate pre-migration existing books (fileMetadataJson = null, coverHash = null)
+    ctx.deps.db
+      .update(books)
+      .set({ fileMetadataJson: null, coverHash: null })
+      .where(eq(books.id, m4bBook.id))
+      .run();
+
+    const uncheckedList = (await (
+      await ctx.app.request('/api/books?fileMetadataSync=unchecked', { headers: adminHeaders })
+    ).json()) as { items: Array<{ id: string; fileMetadataSynced: boolean | null }> };
+    expect(uncheckedList.items.map((b) => b.id)).toEqual([m4bBook.id]);
+    expect(uncheckedList.items[0]!.fileMetadataSynced).toBeNull();
+
+    // Non-admin cannot run batch check
+    const forbiddenCheck = await ctx.app.request('/api/books/batch/check-file-metadata', {
+      method: 'POST',
+      headers: listenerHeaders,
+      body: JSON.stringify({ libraryId: m4bBook.libraryId, onlyUnchecked: true }),
+    });
+    expect(forbiddenCheck.status).toBe(403);
+
+    // 6. Batch check with onlyUnchecked=true checks m4bBook (and backfills coverHash) while skipping already-checked mp3Book
+    const batchCheckRes = await ctx.app.request('/api/books/batch/check-file-metadata', {
+      method: 'POST',
+      headers: adminHeaders,
+      body: JSON.stringify({ libraryId: m4bBook.libraryId, onlyUnchecked: true }),
+    });
+    expect(batchCheckRes.status).toBe(202);
+    const batchCheckJob = (await batchCheckRes.json()) as { jobId: string; kind: string };
+    expect(batchCheckJob.kind).toBe('check_file_metadata');
+
+    const completedCheck = await ctx.deps.batchJobs.waitForJob(batchCheckJob.jobId);
+    expect(completedCheck?.status).toBe('completed');
+    expect(completedCheck?.succeededCount).toBe(1);
+    expect(completedCheck?.skippedCount).toBe(1);
+
+    const m4bRowAfterCheck = ctx.deps.db
+      .select()
+      .from(books)
+      .where(eq(books.id, m4bBook.id))
+      .get()!;
+    expect(m4bRowAfterCheck.coverHash).toBeTruthy();
+    expect(m4bRowAfterCheck.fileMetadataJson).toBeTruthy();
+
+    const afterCheckList = (await (
+      await ctx.app.request('/api/books?fileMetadataSync=synced', { headers: adminHeaders })
+    ).json()) as { items: Array<{ id: string }> };
+    expect(afterCheckList.items.map((b) => b.id).sort()).toEqual([m4bBook.id, mp3Book.id].sort());
+
+    // 7. Opening GET /api/books/:id/metadata-sources also populates cache for unchecked books
+    ctx.deps.db
+      .update(books)
+      .set({ fileMetadataJson: null })
+      .where(eq(books.id, mp3Book.id))
+      .run();
+
+    const sourcesRes = await ctx.app.request(`/api/books/${mp3Book.id}/metadata-sources`, {
+      headers: adminHeaders,
+    });
+    expect(sourcesRes.status).toBe(200);
+
+    const mp3DetailAfterInspector = (await (
+      await ctx.app.request(`/api/books/${mp3Book.id}`, { headers: adminHeaders })
+    ).json()) as { fileMetadataSynced: boolean | null; fileMetadataDiffCount: number | null };
+    expect(mp3DetailAfterInspector.fileMetadataSynced).toBe(true);
+    expect(mp3DetailAfterInspector.fileMetadataDiffCount).toBe(0);
+  });
+});

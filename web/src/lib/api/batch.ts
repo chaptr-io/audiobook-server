@@ -1,0 +1,129 @@
+import type {
+  AudibleRegion,
+  BatchDeleteMode,
+  BatchDeleteResult,
+  BatchJob,
+  BatchMetadataFieldsInput,
+  BookSummary,
+  Progress,
+  QuickMatchOverwriteField,
+  QuickMatchProvider,
+} from '../../types/api';
+import { apiRequest, ensureFreshSession } from './client';
+
+export const batchApi = {
+  batchProgress: (bookIds: string[], isFinished: boolean, finishedAt?: string) =>
+    apiRequest<{ updatedCount: number; items: Progress[] }>('/api/books/batch/progress', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ bookIds, isFinished, ...(finishedAt ? { finishedAt } : {}) }),
+    }),
+  batchUpdateMetadata: (
+    bookIds: string[],
+    fields: BatchMetadataFieldsInput,
+    writeSidecar = true
+  ) =>
+    apiRequest<{ updatedCount: number; sidecarsWritten: number; items: BookSummary[] }>(
+      '/api/books/batch/metadata',
+      {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ bookIds, fields, writeSidecar }),
+      }
+    ),
+  batchDelete: (bookIds: string[], options?: { mode?: BatchDeleteMode; deleteFiles?: boolean }) =>
+    apiRequest<BatchDeleteResult>('/api/books/batch/delete', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        bookIds,
+        mode: options?.mode,
+        deleteFiles: options?.deleteFiles ?? options?.mode === 'permanent',
+      }),
+    }),
+  batchEmbed: (bookIds: string[], embedCover = true) =>
+    apiRequest<BatchJob>('/api/books/batch/embed', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ bookIds, embedCover }),
+    }),
+  batchQuickMatch: (
+    bookIds: string[],
+    options: {
+      region?: AudibleRegion;
+      provider?: QuickMatchProvider;
+      overwriteFields?: boolean;
+      overwriteFieldList?: QuickMatchOverwriteField[];
+      overwriteCover?: boolean;
+      skipMatched?: boolean;
+      skipIfAsin?: boolean;
+      writeSidecar?: boolean;
+      excludeTranslators?: boolean;
+    } = {}
+  ) =>
+    apiRequest<BatchJob>('/api/books/batch/quick-match', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ bookIds, ...options }),
+    }),
+  batchRescan: (bookIds: string[], rescanMetadata = true) =>
+    apiRequest<BatchJob>('/api/books/batch/rescan', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ bookIds, rescanMetadata }),
+    }),
+  batchImportFileMetadata: (payload: {
+    bookIds?: string[];
+    libraryId?: string;
+    writeSidecar?: boolean;
+    importCover?: boolean;
+  }) =>
+    apiRequest<BatchJob>('/api/books/batch/import-file-metadata', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  batchCheckFileMetadata: (payload: {
+    bookIds?: string[];
+    libraryId?: string;
+    onlyUnchecked?: boolean;
+  }) =>
+    apiRequest<BatchJob>('/api/books/batch/check-file-metadata', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  batchAnalyzeLoudness: (payload: {
+    bookIds?: string[];
+    libraryId?: string;
+    force?: boolean;
+  } = {}) =>
+    apiRequest<BatchJob>('/api/books/batch/analyze-loudness', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  listBatchJobs: () => apiRequest<{ items: BatchJob[] }>('/api/books/batch/jobs'),
+  getBatchJob: (jobId: string) => apiRequest<BatchJob>(`/api/books/batch/jobs/${jobId}`),
+  cancelBatchJob: (jobId: string) =>
+    apiRequest<BatchJob>(`/api/books/batch/jobs/${jobId}/cancel`, {
+      method: 'POST',
+    }),
+  downloadBatchZip: async (bookIds: string[]): Promise<void> => {
+    await ensureFreshSession();
+    const form = document.createElement('form');
+    form.method = 'POST';
+    form.action = '/api/books/batch/download';
+    form.style.display = 'none';
+    const input = document.createElement('input');
+    input.type = 'hidden';
+    input.name = 'bookIds';
+    input.value = JSON.stringify(bookIds);
+    form.appendChild(input);
+    document.body.appendChild(form);
+    form.submit();
+    window.setTimeout(() => {
+      form.remove();
+    }, 1000);
+  },
+};

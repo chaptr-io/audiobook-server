@@ -1,0 +1,998 @@
+import { statSync } from 'node:fs';
+import { basename, extname, resolve, sep } from 'node:path';
+import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
+import { eq, inArray } from 'drizzle-orm';
+import type { Context } from 'hono';
+import { libraries } from '../db/schema';
+import { searchAudibleBooksWithMeta } from '../lib/audible';
+import { serveAudioFile } from '../lib/range';
+import {
+  getInboxConfig,
+  INBOX_ROUTING_RULE_FIELDS,
+  setInboxConfig,
+} from '../lib/app-settings';
+import { createAuthMiddleware, requireAdmin } from '../middleware/auth';
+import {
+  countInboxBooks,
+  deleteInboxItems,
+  InboxValidationError,
+  listInboxBookRelativePaths,
+  previewInboxItems,
+  saveInboxUploadStream,
+  scanInbox,
+  validateInboxPath,
+  type InboxPreviewInput,
+} from '../services/inbox';
+import {
+  clearInboxHistory,
+  getInboxHistoryPage,
+  recordInboxHistory,
+} from '../services/inbox-history';
+import type { AppDependencies, HonoEnv } from '../types';
+import {
+  AudibleBookMatchSchema,
+  AudibleRegionSchema,
+  AudibleSearchInfoSchema,
+  BatchJobSchema,
+  ErrorSchema,
+  InboxHistoryResponseSchema,
+  MatchMethodSchema,
+} from './schemas';
+
+const InboxRoutingRuleFieldSchema = z.enum(INBOX_ROUTING_RULE_FIELDS);
+
+const InboxRoutingRuleSchema = z
+  .object({
+    id: z.string().min(1).max(100),
+    libraryId: z.string().uuid(),
+    field: InboxRoutingRuleFieldSchema,
+    pattern: z.string().trim().min(1).max(200),
+    enabled: z.boolean(),
+  })
+  .openapi('InboxRoutingRule');
+
+const InboxConfigResponseSchema = z
+  .object({
+    inboxPath: z.string().nullable(),
+    defaultLibraryId: z.string().uuid().nullable(),
+    audibleRegion: AudibleRegionSchema,
+    autoQuickMatch: z.boolean(),
+    writeSidecar: z.boolean(),
+    analyzeLoudness: z.boolean(),
+    routingRules: z.array(InboxRoutingRuleSchema),
+    exists: z.boolean(),
+    valid: z.boolean(),
+    error: z.string().nullable(),
+  })
+  .openapi('InboxConfigResponse');
+
+const InboxCountResponseSchema = z
+  .object({
+    count: z.number().int().nonnegative(),
+    configured: z.boolean(),
+    valid: z.boolean(),
+  })
+  .openapi('InboxCountResponse');
+
+const UpdateInboxConfigRequestSchema = z
+  .object({
+    inboxPath: z.string().max(1000).nullable().optional(),
+    defaultLibraryId: z.string().uuid().nullable().optional(),
+    audibleRegion: AudibleRegionSchema.optional(),
+    autoQuickMatch: z.boolean().optional(),
+    writeSidecar: z.boolean().optional(),
+    analyzeLoudness: z.boolean().optional(),
+    routingRules: z.array(InboxRoutingRuleSchema).max(100).optional(),
+  })
+  .openapi('UpdateInboxConfigRequest');
+
+const InboxTrackInfoSchema = z
+  .object({
+    filename: z.string(),
+    sourceRelativePath: z.string(),
+    targetFilename: z.string(),
+    title: z.string().nullable(),
+    discNumber: z.number().int().nullable(),
+    trackNumber: z.number().int().nullable(),
+    durationSec: z.number().nonnegative(),
+    sizeBytes: z.number().int().nonnegative(),
+  })
+  .openapi('InboxTrackInfo');
+
+const InboxDuplicateWarningSchema = z
+  .object({
+    bookId: z.string().uuid(),
+    libraryId: z.string().uuid().nullable(),
+    libraryName: z.string().nullable(),
+    title: z.string(),
+    author: z.string().nullable(),
+    reason: z.string(),
+  })
+  .openapi('InboxDuplicateWarning');
+
+const InboxStagedItemSchema = z
+  .object({
+    id: z.string().uuid(),
+    sourceRelativePath: z.string(),
+    sourceKind: z.enum(['folder', 'file']),
+    selected: z.boolean(),
+    title: z.string(),
+    subtitle: z.string().nullable(),
+    authors: z.array(z.string()),
+    narrators: z.array(z.string()),
+    series: z.string().nullable(),
+    seriesIndex: z.string().nullable(),
+    publishedYear: z.number().int().nullable(),
+    publishedDate: z.string().nullable(),
+    publisher: z.string().nullable(),
+    description: z.string().nullable(),
+    genres: z.array(z.string()),
+    tags: z.array(z.string()),
+    language: z.string().nullable(),
+    asin: z.string().nullable(),
+    isbn: z.string().nullable(),
+    explicit: z.boolean(),
+    abridged: z.boolean(),
+    durationSec: z.number().nonnegative(),
+    sizeBytes: z.number().int().nonnegative(),
+    trackCount: z.number().int().nonnegative(),
+    hasLocalCover: z.boolean(),
+    coverUrl: z.string().nullable(),
+    matchStatus: z.enum(['matched', 'low_confidence', 'unmatched', 'manual']),
+    matchConfidence: z.number().int().min(0).max(100).nullable(),
+    matchBreakdown: z.string().nullable(),
+    matchedSource: z.string().nullable(),
+    matchedMethod: MatchMethodSchema.nullable(),
+    matchedAt: z.string().nullable(),
+    suggestedLibraryId: z.string().uuid(),
+    suggestedFolderId: z.string().uuid(),
+    suggestionReason: z.string(),
+    suggestionMatchType: z.enum(['subfolder', 'rule', 'series', 'author', 'genre', 'default']),
+    targetLibraryId: z.string().uuid(),
+    targetFolderId: z.string(),
+    targetRelativePath: z.string(),
+    schemaTargetRelativePath: z.string(),
+    manualTargetRelativePath: z.string().nullable(),
+    status: z.enum(['ready', 'conflict']),
+    conflictReason: z.string().nullable(),
+    warnings: z.array(z.string()),
+    duplicate: InboxDuplicateWarningSchema.nullable(),
+    tracks: z.array(InboxTrackInfoSchema),
+  })
+  .openapi('InboxStagedItem');
+
+const InboxPreviewItemInputSchema = z
+  .object({
+    id: z.string().uuid(),
+    sourceRelativePath: z.string(),
+    sourceKind: z.enum(['folder', 'file']),
+    selected: z.boolean().optional(),
+    title: z.string(),
+    subtitle: z.string().nullable().optional(),
+    authors: z.array(z.string()),
+    narrators: z.array(z.string()),
+    series: z.string().nullable().optional(),
+    seriesIndex: z.string().nullable().optional(),
+    publishedYear: z.number().int().nullable().optional(),
+    publishedDate: z.string().nullable().optional(),
+    publisher: z.string().nullable().optional(),
+    description: z.string().nullable().optional(),
+    genres: z.array(z.string()).optional(),
+    tags: z.array(z.string()).optional(),
+    language: z.string().nullable().optional(),
+    asin: z.string().nullable().optional(),
+    isbn: z.string().nullable().optional(),
+    explicit: z.boolean().optional(),
+    abridged: z.boolean().optional(),
+    durationSec: z.number().nonnegative().optional(),
+    sizeBytes: z.number().int().nonnegative().optional(),
+    hasLocalCover: z.boolean().optional(),
+    coverUrl: z.string().nullable().optional(),
+    matchStatus: z.enum(['matched', 'low_confidence', 'unmatched', 'manual']).optional(),
+    matchConfidence: z.number().int().min(0).max(100).nullable().optional(),
+    matchBreakdown: z.string().nullable().optional(),
+    matchedSource: z.string().nullable().optional(),
+    matchedMethod: MatchMethodSchema.nullable().optional(),
+    matchedAt: z.string().nullable().optional(),
+    suggestedLibraryId: z.string().uuid().optional(),
+    suggestedFolderId: z.string().optional(),
+    suggestionReason: z.string().optional(),
+    suggestionMatchType: z
+      .enum(['subfolder', 'rule', 'series', 'author', 'genre', 'default'])
+      .optional(),
+    targetLibraryId: z.string().uuid(),
+    targetFolderId: z.string().nullable().optional(),
+    manualTargetRelativePath: z.string().nullable().optional(),
+    tracks: z.array(
+      z.object({
+        filename: z.string(),
+        sourceRelativePath: z.string(),
+        targetFilename: z.string().optional(),
+        title: z.string().nullable().optional(),
+        discNumber: z.number().int().nullable().optional(),
+        trackNumber: z.number().int().nullable().optional(),
+        durationSec: z.number().nonnegative(),
+        sizeBytes: z.number().int().nonnegative(),
+      })
+    ),
+  })
+  .openapi('InboxPreviewItemInput');
+
+const InboxScanRequestSchema = z
+  .object({
+    region: AudibleRegionSchema.optional(),
+    autoQuickMatch: z.boolean().optional(),
+  })
+  .openapi('InboxScanRequest');
+
+const InboxScanResponseSchema = z
+  .object({
+    scannedAt: z.string().datetime(),
+    inboxPath: z.string(),
+    items: z.array(InboxStagedItemSchema),
+  })
+  .openapi('InboxScanResponse');
+
+const InboxPreviewRequestSchema = z
+  .object({
+    items: z.array(InboxPreviewItemInputSchema).max(500),
+  })
+  .openapi('InboxPreviewRequest');
+
+const InboxPreviewResponseSchema = z
+  .object({
+    items: z.array(InboxStagedItemSchema),
+  })
+  .openapi('InboxPreviewResponse');
+
+const InboxImportRequestSchema = z
+  .object({
+    items: z.array(InboxPreviewItemInputSchema).min(1).max(500),
+    writeSidecar: z.boolean().optional(),
+    analyzeLoudness: z.boolean().optional(),
+  })
+  .openapi('InboxImportRequest');
+
+const InboxAudibleSearchResponseSchema = z
+  .object({
+    items: z.array(AudibleBookMatchSchema),
+    searchInfo: AudibleSearchInfoSchema,
+  })
+  .openapi('InboxAudibleSearchResponse');
+
+const InboxUploadResponseSchema = z
+  .object({
+    relativePath: z.string(),
+    filename: z.string(),
+    sizeBytes: z.number().int().nonnegative(),
+  })
+  .openapi('InboxUploadResponse');
+
+const InboxDeleteItemInputSchema = z
+  .object({
+    sourceRelativePath: z.string().min(1).max(1000),
+    sourceKind: z.enum(['folder', 'file']),
+    title: z.string().max(500).optional(),
+    author: z.string().max(500).nullable().optional(),
+    durationSec: z.number().nonnegative().optional(),
+  })
+  .openapi('InboxDeleteItemInput');
+
+const InboxDeleteRequestSchema = z
+  .object({
+    items: z.array(InboxDeleteItemInputSchema).min(1).max(500),
+    mode: z.enum(['recycle_bin', 'permanent']).optional().default('recycle_bin'),
+  })
+  .openapi('InboxDeleteRequest');
+
+const InboxDeleteResponseSchema = z
+  .object({
+    mode: z.enum(['recycle_bin', 'permanent']),
+    deletedCount: z.number().int().nonnegative(),
+    deletedPaths: z.array(z.string()),
+    recycledIds: z.array(z.string().uuid()),
+  })
+  .openapi('InboxDeleteResponse');
+
+const getInboxConfigRoute = createRoute({
+  method: 'get',
+  path: '/config',
+  tags: ['Inbox'],
+  summary: 'Get current inbox folder configuration and validation status (admin only)',
+  security: [{ BearerAuth: [] }],
+  responses: {
+    200: {
+      description: 'Inbox configuration and directory validation status',
+      content: { 'application/json': { schema: InboxConfigResponseSchema } },
+    },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    403: { description: 'Admin privileges required', content: { 'application/json': { schema: ErrorSchema } } },
+  },
+});
+
+const getInboxCountRoute = createRoute({
+  method: 'get',
+  path: '/count',
+  tags: ['Inbox'],
+  summary: 'Get lightweight count of audiobooks waiting in the inbox folder (admin only)',
+  security: [{ BearerAuth: [] }],
+  responses: {
+    200: {
+      description: 'Inbox audiobook count and configuration status',
+      content: { 'application/json': { schema: InboxCountResponseSchema } },
+    },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    403: { description: 'Admin privileges required', content: { 'application/json': { schema: ErrorSchema } } },
+  },
+});
+
+const updateInboxConfigRoute = createRoute({
+  method: 'patch',
+  path: '/config',
+  tags: ['Inbox'],
+  summary: 'Update inbox folder configuration (admin only)',
+  security: [{ BearerAuth: [] }],
+  request: {
+    body: {
+      required: true,
+      content: { 'application/json': { schema: UpdateInboxConfigRequestSchema } },
+    },
+  },
+  responses: {
+    200: {
+      description: 'Updated inbox configuration',
+      content: { 'application/json': { schema: InboxConfigResponseSchema } },
+    },
+    400: { description: 'Invalid inbox folder or default library', content: { 'application/json': { schema: ErrorSchema } } },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    403: { description: 'Admin privileges required', content: { 'application/json': { schema: ErrorSchema } } },
+  },
+});
+
+const scanInboxRoute = createRoute({
+  method: 'post',
+  path: '/scan',
+  tags: ['Inbox'],
+  summary: 'Scan the inbox folder, probe audio tags, run Audible Quick Match, and preview target placements (admin only)',
+  security: [{ BearerAuth: [] }],
+  request: {
+    body: {
+      required: false,
+      content: { 'application/json': { schema: InboxScanRequestSchema } },
+    },
+  },
+  responses: {
+    200: {
+      description: 'Staged inbox items ready for review',
+      content: { 'application/json': { schema: InboxScanResponseSchema } },
+    },
+    400: { description: 'Inbox path not configured or invalid', content: { 'application/json': { schema: ErrorSchema } } },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    403: { description: 'Admin privileges required', content: { 'application/json': { schema: ErrorSchema } } },
+  },
+});
+
+const startInboxScanRoute = createRoute({
+  method: 'post',
+  path: '/scan/start',
+  tags: ['Inbox'],
+  summary: 'Start an asynchronous inbox scan job with live toast progress (admin only)',
+  security: [{ BearerAuth: [] }],
+  request: {
+    body: {
+      required: false,
+      content: { 'application/json': { schema: InboxScanRequestSchema } },
+    },
+  },
+  responses: {
+    202: {
+      description: 'Inbox scan batch job started',
+      content: { 'application/json': { schema: BatchJobSchema } },
+    },
+    400: { description: 'Inbox path not configured or invalid', content: { 'application/json': { schema: ErrorSchema } } },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    403: { description: 'Admin privileges required', content: { 'application/json': { schema: ErrorSchema } } },
+    409: { description: 'An inbox scan is already running', content: { 'application/json': { schema: ErrorSchema } } },
+  },
+});
+
+const getInboxScanResultRoute = createRoute({
+  method: 'get',
+  path: '/scan/result',
+  tags: ['Inbox'],
+  summary: 'Fetch staged items from a completed inbox scan job (admin only)',
+  security: [{ BearerAuth: [] }],
+  request: {
+    query: z.object({
+      jobId: z.string().uuid().optional(),
+    }),
+  },
+  responses: {
+    200: {
+      description: 'Staged inbox items from completed scan job',
+      content: { 'application/json': { schema: InboxScanResponseSchema } },
+    },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    403: { description: 'Admin privileges required', content: { 'application/json': { schema: ErrorSchema } } },
+    404: { description: 'Inbox scan result not found', content: { 'application/json': { schema: ErrorSchema } } },
+  },
+});
+
+const previewInboxRoute = createRoute({
+  method: 'post',
+  path: '/preview',
+  tags: ['Inbox'],
+  summary: 'Recompute destination paths, track renames, duplicates, and conflicts after edits (admin only)',
+  security: [{ BearerAuth: [] }],
+  request: {
+    body: {
+      required: true,
+      content: { 'application/json': { schema: InboxPreviewRequestSchema } },
+    },
+  },
+  responses: {
+    200: {
+      description: 'Updated staged inbox items with recomputed targets',
+      content: { 'application/json': { schema: InboxPreviewResponseSchema } },
+    },
+    400: { description: 'Invalid preview request', content: { 'application/json': { schema: ErrorSchema } } },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    403: { description: 'Admin privileges required', content: { 'application/json': { schema: ErrorSchema } } },
+  },
+});
+
+const audibleSearchInboxRoute = createRoute({
+  method: 'get',
+  path: '/audible-search',
+  tags: ['Inbox'],
+  summary: 'Search Audible catalog for matching a staged inbox audiobook (admin only)',
+  security: [{ BearerAuth: [] }],
+  request: {
+    query: z.object({
+      title: z.string().trim().optional(),
+      author: z.string().trim().optional(),
+      asin: z.string().trim().optional(),
+      region: AudibleRegionSchema.optional().default('us'),
+    }),
+  },
+  responses: {
+    200: {
+      description: 'Audible search results',
+      content: { 'application/json': { schema: InboxAudibleSearchResponseSchema } },
+    },
+    400: { description: 'Missing search query', content: { 'application/json': { schema: ErrorSchema } } },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    403: { description: 'Admin privileges required', content: { 'application/json': { schema: ErrorSchema } } },
+  },
+});
+
+const executeInboxImportRoute = createRoute({
+  method: 'post',
+  path: '/import',
+  tags: ['Inbox'],
+  summary: 'Move selected staged audiobooks from the inbox into their target libraries and scan them (admin only)',
+  security: [{ BearerAuth: [] }],
+  request: {
+    body: {
+      required: true,
+      content: { 'application/json': { schema: InboxImportRequestSchema } },
+    },
+  },
+  responses: {
+    202: {
+      description: 'Inbox import batch job started',
+      content: { 'application/json': { schema: BatchJobSchema } },
+    },
+    400: { description: 'Invalid import payload or conflicts present', content: { 'application/json': { schema: ErrorSchema } } },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    403: { description: 'Admin privileges required', content: { 'application/json': { schema: ErrorSchema } } },
+    409: { description: 'Target library is currently scanning or organizing', content: { 'application/json': { schema: ErrorSchema } } },
+  },
+});
+
+const uploadInboxFileRoute = createRoute({
+  method: 'post',
+  path: '/upload',
+  tags: ['Inbox'],
+  summary: 'Stream an audiobook or sidecar file into the configured inbox folder (admin only)',
+  security: [{ BearerAuth: [] }],
+  request: {
+    query: z.object({
+      relativePath: z.string().min(1).max(1000),
+    }),
+  },
+  responses: {
+    201: {
+      description: 'File uploaded to inbox folder',
+      content: { 'application/json': { schema: InboxUploadResponseSchema } },
+    },
+    400: { description: 'Inbox not configured or invalid upload path/file', content: { 'application/json': { schema: ErrorSchema } } },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    403: { description: 'Admin privileges required', content: { 'application/json': { schema: ErrorSchema } } },
+    409: { description: 'File already exists at target inbox path', content: { 'application/json': { schema: ErrorSchema } } },
+  },
+});
+
+const deleteInboxItemsRoute = createRoute({
+  method: 'post',
+  path: '/delete',
+  tags: ['Inbox'],
+  summary: 'Permanently delete one or more staged audiobooks from the inbox folder (admin only)',
+  security: [{ BearerAuth: [] }],
+  request: {
+    body: {
+      required: true,
+      content: { 'application/json': { schema: InboxDeleteRequestSchema } },
+    },
+  },
+  responses: {
+    200: {
+      description: 'Inbox items deleted from disk',
+      content: { 'application/json': { schema: InboxDeleteResponseSchema } },
+    },
+    400: { description: 'Invalid inbox path or item', content: { 'application/json': { schema: ErrorSchema } } },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    403: { description: 'Admin privileges required', content: { 'application/json': { schema: ErrorSchema } } },
+    409: { description: 'An inbox scan or import is currently running', content: { 'application/json': { schema: ErrorSchema } } },
+  },
+});
+
+export function createInboxRoutes(deps: AppDependencies) {
+  const router = new OpenAPIHono<HonoEnv>();
+  const requireAuth = createAuthMiddleware(deps);
+
+  router.use('*', requireAuth, requireAdmin);
+
+  router.openapi(getInboxConfigRoute, (c) => {
+    const cfg = getInboxConfig(deps.db, deps.config);
+    const val = validateInboxPath(deps.db, cfg.inboxPath);
+    return c.json(
+      {
+        ...cfg,
+        inboxPath: val.normalizedPath ?? cfg.inboxPath,
+        exists: val.exists,
+        valid: val.valid,
+        error: cfg.inboxPath ? val.error : null,
+      },
+      200
+    );
+  });
+
+  router.openapi(getInboxCountRoute, async (c) => {
+    const result = await countInboxBooks({ config: deps.config, db: deps.db });
+    return c.json(result, 200);
+  });
+
+  router.openapi(updateInboxConfigRoute, (c) => {
+    const body = c.req.valid('json');
+    let nextInboxPath = body.inboxPath;
+    if (body.inboxPath !== undefined && body.inboxPath !== null && body.inboxPath.trim() !== '') {
+      const val = validateInboxPath(deps.db, body.inboxPath);
+      if (!val.valid) {
+        return c.json({ error: val.error ?? 'Invalid inbox path' }, 400);
+      }
+      nextInboxPath = val.normalizedPath;
+    }
+
+    if (body.defaultLibraryId !== undefined && body.defaultLibraryId !== null) {
+      const lib = deps.db
+        .select({ id: libraries.id })
+        .from(libraries)
+        .where(eq(libraries.id, body.defaultLibraryId))
+        .get();
+      if (!lib) {
+        return c.json({ error: 'Selected default library does not exist' }, 400);
+      }
+    }
+
+    if (body.routingRules !== undefined && body.routingRules.length > 0) {
+      const ruleLibIds = Array.from(new Set(body.routingRules.map((r) => r.libraryId)));
+      const foundLibs = deps.db
+        .select({ id: libraries.id })
+        .from(libraries)
+        .where(inArray(libraries.id, ruleLibIds))
+        .all();
+      const foundSet = new Set(foundLibs.map((l) => l.id));
+      const invalidId = ruleLibIds.find((id) => !foundSet.has(id));
+      if (invalidId) {
+        return c.json({ error: 'Routing rule references a library that does not exist' }, 400);
+      }
+    }
+
+    const updated = setInboxConfig(deps.db, deps.config, {
+      ...body,
+      ...(nextInboxPath !== undefined ? { inboxPath: nextInboxPath } : {}),
+    });
+    const val = validateInboxPath(deps.db, updated.inboxPath);
+    return c.json(
+      {
+        ...updated,
+        inboxPath: val.normalizedPath ?? updated.inboxPath,
+        exists: val.exists,
+        valid: val.valid,
+        error: updated.inboxPath ? val.error : null,
+      },
+      200
+    );
+  });
+
+  router.openapi(scanInboxRoute, async (c) => {
+    let body: { region?: z.infer<typeof AudibleRegionSchema>; autoQuickMatch?: boolean } = {};
+    try {
+      const rawText = await c.req.text();
+      if (rawText.trim()) {
+        body = InboxScanRequestSchema.parse(JSON.parse(rawText));
+      }
+    } catch {
+      return c.json({ error: 'Invalid scan request body' }, 400);
+    }
+
+    try {
+      const result = await scanInbox(
+        { config: deps.config, db: deps.db, fetchFn: deps.fetchFn },
+        {
+          region: body.region,
+          autoQuickMatch: body.autoQuickMatch,
+        }
+      );
+      return c.json(result, 200);
+    } catch (err) {
+      if (err instanceof InboxValidationError) {
+        return c.json({ error: err.message }, 400);
+      }
+      throw err;
+    }
+  });
+
+  router.openapi(startInboxScanRoute, async (c) => {
+    let body: { region?: z.infer<typeof AudibleRegionSchema>; autoQuickMatch?: boolean } = {};
+    try {
+      const rawText = await c.req.text();
+      if (rawText.trim()) {
+        body = InboxScanRequestSchema.parse(JSON.parse(rawText));
+      }
+    } catch {
+      return c.json({ error: 'Invalid scan request body' }, 400);
+    }
+
+    try {
+      const job = deps.batchJobs.startInboxScanJob({
+        region: body.region,
+        autoQuickMatch: body.autoQuickMatch,
+      });
+      return c.json(job, 202);
+    } catch (err) {
+      if (err instanceof InboxValidationError) {
+        if (err.statusCode === 409) return c.json({ error: err.message }, 409);
+        return c.json({ error: err.message }, 400);
+      }
+      throw err;
+    }
+  });
+
+  router.openapi(getInboxScanResultRoute, async (c) => {
+    const { jobId } = c.req.valid('query');
+    const result = deps.batchJobs.getInboxScanResult(jobId);
+    if (!result) {
+      return c.json({ error: 'Inbox scan result not found' }, 404);
+    }
+
+    if (!jobId) {
+      const live = await listInboxBookRelativePaths({ config: deps.config, db: deps.db });
+      if (!live.valid || !live.inboxPath || live.inboxPath !== result.inboxPath) {
+        return c.json({ error: 'Inbox scan result is stale' }, 404);
+      }
+
+      const cachedPaths = new Set(
+        result.items.map((it) => it.sourceRelativePath.replace(/\\/g, '/').replace(/^\/+|\/+$/g, ''))
+      );
+      if (
+        live.bookPaths.length !== cachedPaths.size ||
+        live.bookPaths.some((p) => !cachedPaths.has(p))
+      ) {
+        return c.json({ error: 'Inbox scan result is stale' }, 404);
+      }
+    }
+
+    return c.json(result, 200);
+  });
+
+  router.openapi(previewInboxRoute, (c) => {
+    const body = c.req.valid('json');
+    try {
+      const items = previewInboxItems(
+        { config: deps.config, db: deps.db, fetchFn: deps.fetchFn },
+        body.items as InboxPreviewInput[]
+      );
+      return c.json({ items }, 200);
+    } catch (err) {
+      if (err instanceof InboxValidationError) {
+        return c.json({ error: err.message }, 400);
+      }
+      throw err;
+    }
+  });
+
+  router.openapi(audibleSearchInboxRoute, async (c) => {
+    const { title, author, asin, region } = c.req.valid('query');
+    if (!title?.trim() && !author?.trim() && !asin?.trim()) {
+      return c.json({ error: 'Provide a title, author, or ASIN to search Audible' }, 400);
+    }
+
+    const res = await searchAudibleBooksWithMeta(
+      {
+        title: title?.trim() || undefined,
+        author: author?.trim() || undefined,
+        asin: asin?.trim() || undefined,
+        region,
+        numResults: 10,
+      },
+      deps.fetchFn ?? fetch
+    );
+    return c.json(
+      {
+        items: res.items,
+        searchInfo: res.info,
+      },
+      200
+    );
+  });
+
+  router.openapi(executeInboxImportRoute, (c) => {
+    const body = c.req.valid('json');
+    const cfg = getInboxConfig(deps.db, deps.config);
+    const val = validateInboxPath(deps.db, cfg.inboxPath);
+    if (!val.valid || !val.normalizedPath) {
+      return c.json({ error: val.error ?? 'Inbox folder is not configured or invalid' }, 400);
+    }
+
+    try {
+      const previewed = previewInboxItems(
+        { config: deps.config, db: deps.db, fetchFn: deps.fetchFn },
+        body.items.map((it) => ({ ...it, selected: true })) as InboxPreviewInput[]
+      );
+      const conflicts = previewed.filter((it) => it.status === 'conflict');
+      if (conflicts.length > 0) {
+        const first = conflicts[0]!;
+        return c.json(
+          {
+            error: `Cannot import "${first.title}": ${first.conflictReason ?? 'destination conflict'}`,
+          },
+          400
+        );
+      }
+
+      const auth = c.get('auth');
+      const job = deps.batchJobs.startInboxImportJob(previewed, {
+        inboxPath: val.normalizedPath,
+        writeSidecar: body.writeSidecar ?? cfg.writeSidecar,
+        analyzeLoudness: body.analyzeLoudness ?? cfg.analyzeLoudness,
+        triggeredByUserId: auth.userId,
+        triggeredByUsername: auth.username,
+      });
+      return c.json(job, 202);
+    } catch (err) {
+      if (err instanceof InboxValidationError) {
+        if (err.statusCode === 409) return c.json({ error: err.message }, 409);
+        return c.json({ error: err.message }, 400);
+      }
+      throw err;
+    }
+  });
+
+  router.openapi(uploadInboxFileRoute, async (c) => {
+    const { relativePath } = c.req.valid('query');
+    const cfg = getInboxConfig(deps.db, deps.config);
+    const val = validateInboxPath(deps.db, cfg.inboxPath);
+    if (!val.valid || !val.normalizedPath) {
+      return c.json({ error: val.error ?? 'Inbox folder is not configured or invalid' }, 400);
+    }
+
+    try {
+      const auth = c.get('auth');
+      const result = await saveInboxUploadStream(val.normalizedPath, relativePath, c.req.raw.body);
+      recordInboxHistory(deps.db, {
+        action: 'uploaded',
+        sourcePath: result.relativePath,
+        title: result.relativePath,
+        actorUserId: auth.userId,
+        actorUsername: auth.username,
+      });
+      return c.json(result, 201);
+    } catch (err) {
+      if (err instanceof InboxValidationError) {
+        if (err.statusCode === 409) return c.json({ error: err.message }, 409);
+        return c.json({ error: err.message }, 400);
+      }
+      throw err;
+    }
+  });
+
+  router.openapi(deleteInboxItemsRoute, (c) => {
+    const body = c.req.valid('json');
+    for (const activeJob of deps.batchJobs.getActiveJobs()) {
+      if (activeJob.kind === 'import' || activeJob.kind === 'inbox_scan') {
+        return c.json(
+          { error: 'Cannot delete inbox items while an inbox scan or import is running' },
+          409
+        );
+      }
+    }
+
+    try {
+      const auth = c.get('auth');
+      const result = deleteInboxItems({ config: deps.config, db: deps.db }, body.items, {
+        mode: body.mode,
+        actorUserId: auth?.userId ?? null,
+      });
+      deps.batchJobs.pruneInboxScanResults(result.deletedPaths);
+      return c.json(result, 200);
+    } catch (err) {
+      if (err instanceof InboxValidationError) {
+        if (err.statusCode === 409) return c.json({ error: err.message }, 409);
+        return c.json({ error: err.message }, 400);
+      }
+      throw err;
+    }
+  });
+
+  const getInboxHistoryRoute = createRoute({
+    method: 'get',
+    path: '/history',
+    tags: ['Inbox'],
+    summary: 'List inbox import/upload history (admin only)',
+    security: [{ BearerAuth: [] }],
+    request: {
+      query: z.object({
+        action: z.enum(['imported', 'failed', 'uploaded']).optional(),
+        limit: z.coerce.number().int().min(1).max(200).optional().default(30),
+        offset: z.coerce.number().int().min(0).optional().default(0),
+      }),
+    },
+    responses: {
+      200: {
+        description: 'Inbox history',
+        content: { 'application/json': { schema: InboxHistoryResponseSchema } },
+      },
+      401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+      403: { description: 'Forbidden', content: { 'application/json': { schema: ErrorSchema } } },
+    },
+  });
+
+  const clearInboxHistoryRoute = createRoute({
+    method: 'delete',
+    path: '/history',
+    tags: ['Inbox'],
+    summary: 'Clear all inbox history (admin only)',
+    security: [{ BearerAuth: [] }],
+    responses: {
+      200: {
+        description: 'Inbox history cleared',
+        content: {
+          'application/json': {
+            schema: z.object({ deletedCount: z.number().int().nonnegative() }),
+          },
+        },
+      },
+      401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+      403: { description: 'Forbidden', content: { 'application/json': { schema: ErrorSchema } } },
+    },
+  });
+
+  router.openapi(getInboxHistoryRoute, (c) => {
+    const { action, limit, offset } = c.req.valid('query');
+    const { entries, total } = getInboxHistoryPage(deps.db, { action, limit, offset });
+    return c.json({ entries, total, limit, offset }, 200);
+  });
+
+  router.openapi(clearInboxHistoryRoute, (c) => {
+    const deletedCount = clearInboxHistory(deps.db);
+    return c.json({ deletedCount }, 200);
+  });
+
+  const INBOX_AUDIO_MIME_TYPES: Record<string, string> = {
+    '.mp3': 'audio/mpeg',
+    '.m4b': 'audio/mp4',
+    '.m4a': 'audio/mp4',
+    '.mp4': 'audio/mp4',
+    '.ogg': 'audio/ogg',
+    '.opus': 'audio/opus',
+    '.flac': 'audio/flac',
+    '.wav': 'audio/wav',
+    '.aac': 'audio/aac',
+    '.wma': 'audio/x-ms-wma',
+  };
+
+  const streamInboxQuery = z.object({
+    path: z.string().min(1).max(2000),
+  });
+
+  const streamInboxResponses = {
+    200: { description: 'Full audio stream' },
+    206: { description: 'Partial audio stream (Range request)' },
+    304: { description: 'Not Modified' },
+    400: { description: 'Invalid path or inbox not configured', content: { 'application/json': { schema: ErrorSchema } } },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    403: { description: 'Forbidden', content: { 'application/json': { schema: ErrorSchema } } },
+    404: { description: 'Audio file not found', content: { 'application/json': { schema: ErrorSchema } } },
+    416: { description: 'Range Not Satisfiable' },
+  };
+
+  const streamInboxGetRoute = createRoute({
+    method: 'get',
+    path: '/stream',
+    tags: ['Inbox'],
+    summary: 'Stream a staged inbox audio file for preview (admin only)',
+    security: [{ BearerAuth: [] }],
+    request: { query: streamInboxQuery },
+    responses: streamInboxResponses,
+  });
+
+  const streamInboxHeadRoute = createRoute({
+    method: 'head',
+    path: '/stream',
+    tags: ['Inbox'],
+    summary: 'Probe staged inbox audio file headers (admin only)',
+    security: [{ BearerAuth: [] }],
+    request: { query: streamInboxQuery },
+    responses: streamInboxResponses,
+  });
+
+  async function handleInboxStream(c: Context<HonoEnv>, relativePath: string) {
+    const inboxConfig = getInboxConfig(deps.db, deps.config);
+    const validation = validateInboxPath(deps.db, inboxConfig.inboxPath);
+    if (!validation.valid || !inboxConfig.inboxPath) {
+      return c.json({ error: validation.error ?? 'Inbox folder is not configured' }, 400);
+    }
+
+    const cleanedRel = relativePath.replace(/^\/+/, '');
+    if (!cleanedRel || cleanedRel.includes('\0')) {
+      return c.json({ error: 'Invalid audio file path' }, 400);
+    }
+
+    const root = resolve(inboxConfig.inboxPath);
+    const fullPath = resolve(root, cleanedRel);
+    if (fullPath !== root && !fullPath.startsWith(root + sep)) {
+      return c.json({ error: 'Invalid audio file path' }, 400);
+    }
+
+    const ext = extname(fullPath).toLowerCase();
+    const mimeType = INBOX_AUDIO_MIME_TYPES[ext];
+    if (!mimeType) {
+      return c.json({ error: 'Unsupported audio file format' }, 400);
+    }
+
+    let st;
+    try {
+      st = statSync(fullPath);
+    } catch {
+      return c.json({ error: 'Audio file not found' }, 404);
+    }
+
+    if (!st.isFile()) {
+      return c.json({ error: 'Audio file not found' }, 404);
+    }
+
+    const etag = `"inbox-${st.size}-${Math.floor(st.mtimeMs)}"`;
+    return serveAudioFile(c, {
+      filePath: fullPath,
+      mimeType,
+      etag,
+      lastModifiedMs: st.mtimeMs,
+      filename: basename(fullPath),
+      download: false,
+    });
+  }
+
+  router.openapi(streamInboxGetRoute, async (c) => {
+    const { path } = c.req.valid('query');
+    return handleInboxStream(c, path);
+  });
+
+  router.openapi(streamInboxHeadRoute, async (c) => {
+    const { path } = c.req.valid('query');
+    return handleInboxStream(c, path);
+  });
+
+  return router;
+}

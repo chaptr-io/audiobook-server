@@ -1,0 +1,176 @@
+import { mkdirSync } from 'node:fs';
+import { inArray, isNotNull } from 'drizzle-orm';
+import { createApp } from './app';
+import { createConfig } from './config';
+import { createDatabase, runMigrations } from './db';
+import { books } from './db/schema';
+import { warmCoverThumbnails } from './lib/cover-thumbs';
+import { AndroidApkWatcher } from './services/android-apk-watcher';
+import { BatchJobManager } from './services/batch-jobs';
+import { MetadataEmbedder } from './services/embedder';
+import { EventBus } from './services/events';
+import { ensureDefaultLibrary } from './services/libraries';
+import { backfillBookRelations } from './services/relations';
+import { LibraryScanner } from './services/scanner';
+import { TaskScheduler } from './services/scheduler';
+import { installConsoleLogCapture } from './services/server-logs';
+import type { AppDependencies } from './types';
+
+const config = createConfig();
+installConsoleLogCapture({ format: config.LOG_FORMAT });
+mkdirSync(config.DATA_DIR, { recursive: true });
+mkdirSync(config.coversDir, { recursive: true });
+mkdirSync(config.coverThumbsDir, { recursive: true });
+
+const conn = createDatabase(config.databasePath);
+runMigrations(conn.db);
+ensureDefaultLibrary(conn.db, conn.sqlite, config.AUDIOBOOKS_DIR);
+backfillBookRelations(conn.db, conn.sqlite);
+
+const events = new EventBus();
+const scanner = new LibraryScanner(config, conn.db, conn.sqlite, events);
+const embedder = new MetadataEmbedder(config, conn.db, events);
+let shuttingDown = false;
+const deps: AppDependencies = {
+  config,
+  db: conn.db,
+  sqlite: conn.sqlite,
+  scanner,
+  events,
+  embedder,
+  batchJobs: null as unknown as BatchJobManager,
+  refreshGraceCache: new Map(),
+  isShuttingDown: () => shuttingDown,
+};
+deps.batchJobs = new BatchJobManager(
+  config,
+  conn.db,
+  conn.sqlite,
+  scanner,
+  embedder,
+  events,
+  () => deps.fetchFn ?? fetch
+);
+deps.scheduler = new TaskScheduler(deps);
+deps.scheduler.ensureDefaultSchedules();
+const thumbWarmController = new AbortController();
+
+const warmBookCoversByIds = (bookIds: string[]) => {
+  if (bookIds.length === 0) return;
+  try {
+    const rows = conn.db
+      .select({ id: books.id, coverPath: books.coverPath })
+      .from(books)
+      .where(inArray(books.id, bookIds))
+      .all()
+      .filter((row): row is { id: string; coverPath: string } => Boolean(row.coverPath));
+    if (rows.length === 0) return;
+    void warmCoverThumbnails(
+      config.coversDir,
+      rows.map((row) => ({ bookId: row.id, coverPath: row.coverPath })),
+      { signal: thumbWarmController.signal }
+    ).catch((err) => {
+      console.error('Cover thumbnail pre-warming failed:', err);
+    });
+  } catch (err) {
+    console.error('Failed to queue cover thumbnail pre-warming:', err);
+  }
+};
+
+scanner.setOnNewBooksScanned((bookIds) => {
+  deps.batchJobs.startBatchAnalyzeLoudness(bookIds);
+  warmBookCoversByIds(bookIds);
+});
+
+const app = createApp(deps);
+const apkWatcher =
+  config.NODE_ENV !== 'production'
+    ? new AndroidApkWatcher(config.ANDROID_APK_PATH, events)
+    : null;
+apkWatcher?.start();
+deps.scheduler.start();
+
+const server = Bun.serve({
+  port: config.PORT,
+  idleTimeout: 255,
+  maxRequestBodySize: 10 * 1024 * 1024 * 1024, // 10 GiB for large audiobook uploads
+  fetch: app.fetch,
+});
+
+console.log(`Audiobook Server API listening on http://0.0.0.0:${server.port}`);
+if (config.ENABLE_API_DOCS) {
+  console.log(`OpenAPI docs available at http://localhost:${server.port}/api/docs`);
+}
+
+const thumbWarmTimer = setTimeout(() => {
+  try {
+    const rows = conn.db
+      .select({ id: books.id, coverPath: books.coverPath })
+      .from(books)
+      .where(isNotNull(books.coverPath))
+      .all()
+      .filter((row): row is { id: string; coverPath: string } => Boolean(row.coverPath));
+    if (rows.length === 0) return;
+    void warmCoverThumbnails(
+      config.coversDir,
+      rows.map((row) => ({ bookId: row.id, coverPath: row.coverPath })),
+      { signal: thumbWarmController.signal }
+    )
+      .then((res) => {
+        if (res.generated > 0) {
+          console.log(`Pre-warmed ${res.generated} cover thumbnail(s).`);
+        }
+      })
+      .catch((err) => {
+        console.error('Startup cover thumbnail pre-warming failed:', err);
+      });
+  } catch (err) {
+    console.error('Failed to start cover thumbnail pre-warming:', err);
+  }
+}, 1500);
+
+const shutdown = async (signal: string) => {
+  if (shuttingDown) return;
+  shuttingDown = true;
+  console.log(`[server] Received ${signal}; starting graceful shutdown...`);
+  clearTimeout(thumbWarmTimer);
+  thumbWarmController.abort();
+  deps.scheduler?.stop();
+  apkWatcher?.stop();
+
+  // Cancel any in-flight scans, embeds, and batch jobs (bounded to 5s)
+  try {
+    const cancelTasks: Array<Promise<unknown>> = [];
+    if (scanner.getActiveScanProgress().length > 0) {
+      cancelTasks.push(scanner.cancelScan(undefined, 4000));
+    }
+    for (const job of embedder.getActiveJobs()) {
+      cancelTasks.push(embedder.cancelEmbed(job.bookId, 4000));
+    }
+    for (const job of deps.batchJobs.getActiveJobs()) {
+      cancelTasks.push(deps.batchJobs.cancelJob(job.jobId, 4000));
+    }
+    if (cancelTasks.length > 0) {
+      await Promise.race([
+        Promise.allSettled(cancelTasks),
+        new Promise((resolve) => setTimeout(resolve, 5000)),
+      ]);
+    }
+  } catch {
+    // ignore job cancellation errors during shutdown
+  }
+
+  try {
+    await Promise.race([
+      server.stop(),
+      new Promise((resolve) => setTimeout(resolve, 5000)),
+    ]);
+  } catch {
+    // ignore stop errors during shutdown
+  }
+  conn.close();
+  process.exit(0);
+};
+
+process.on('SIGINT', () => void shutdown('SIGINT'));
+process.on('SIGTERM', () => void shutdown('SIGTERM'));

@@ -1,0 +1,262 @@
+import { existsSync, statSync } from 'node:fs';
+import { join, resolve, sep } from 'node:path';
+import { OpenAPIHono } from '@hono/zod-openapi';
+import { Scalar } from '@scalar/hono-api-reference';
+import { cors } from 'hono/cors';
+import { logger } from 'hono/logger';
+import { createSecurityHeadersMiddleware } from './middleware/security-headers';
+import { createActivityRoutes } from './routes/activity';
+import { createAdminRoutes } from './routes/admin';
+import { createScheduleRoutes } from './routes/schedules';
+import {
+  attachActivityEventRecorder,
+  createActivityAuditMiddleware,
+} from './services/activity-log';
+import { createAuthRoutes } from './routes/auth';
+import { createBatchRoutes } from './routes/batch';
+import { createBookmarkRoutes } from './routes/bookmarks';
+import { createBookRoutes } from './routes/books';
+import { createBrowseRoutes } from './routes/browse';
+import { createEventRoutes } from './routes/events';
+import { createHealthRoutes } from './routes/health';
+import { createInboxRoutes } from './routes/inbox';
+import { createLibraryRoutes } from './routes/libraries';
+import { createMobileRoutes } from './routes/mobile';
+import { createNoteRoutes } from './routes/notes';
+import { createOrganizeRoutes } from './routes/organize';
+import { createPlaybackHistoryRoutes } from './routes/playback-history';
+import { createPreferenceRoutes } from './routes/preferences';
+import { createProgressRoutes } from './routes/progress';
+import { createStatsRoutes } from './routes/stats';
+import { createStreamRoutes } from './routes/stream';
+import type { AppDependencies, HonoEnv } from './types';
+
+export function createApp(deps: AppDependencies) {
+  const app = new OpenAPIHono<HonoEnv>({
+    defaultHook: (result, c) => {
+      if (!result.success) {
+        return c.json(
+          {
+            error: 'Validation error',
+            issues: result.error.issues.map((i) => ({
+              path: i.path.join('.'),
+              message: i.message,
+            })),
+          },
+          400
+        );
+      }
+    },
+  });
+
+  if (deps.config.NODE_ENV !== 'test') {
+    const requestLogger = logger();
+    app.use('*', (c, next) => {
+      if (c.req.method === 'GET' && c.req.path === '/api/admin/logs') {
+        return next();
+      }
+      return requestLogger(c, next);
+    });
+  }
+
+  app.use('*', async (c, next) => {
+    await next();
+
+    c.header('X-Content-Type-Options', 'nosniff');
+    c.header('X-Frame-Options', 'DENY');
+    c.header('Referrer-Policy', 'strict-origin-when-cross-origin');
+
+    const acceptEncoding = c.req.header('accept-encoding') ?? '';
+    if (!/\bgzip\b/i.test(acceptEncoding)) return;
+
+    const reqPath = c.req.path;
+    if (
+      reqPath === '/api/events' ||
+      reqPath.startsWith('/api/tracks/') ||
+      reqPath.startsWith('/api/mobile/android-apk') ||
+      reqPath.endsWith('/cover') ||
+      reqPath.endsWith('/download')
+    ) {
+      return;
+    }
+
+    const res = c.res;
+    if (!res || res.status !== 200 || !res.body) return;
+    if (res.headers.get('content-encoding')) return;
+
+    const contentType = (res.headers.get('content-type') ?? '').toLowerCase();
+    if (contentType.includes('text/event-stream')) return;
+    const isCompressible =
+      contentType.includes('application/json') ||
+      contentType.startsWith('text/') ||
+      contentType.includes('javascript') ||
+      contentType.includes('image/svg+xml') ||
+      contentType.includes('application/manifest+json');
+    if (!isCompressible) return;
+
+    const contentLength = Number.parseInt(res.headers.get('content-length') ?? '', 10);
+    if (Number.isFinite(contentLength) && contentLength < 1024) {
+      return;
+    }
+
+    const headers = new Headers(res.headers);
+    headers.set('Content-Encoding', 'gzip');
+    headers.delete('Content-Length');
+    const vary = headers.get('Vary');
+    if (!vary) {
+      headers.set('Vary', 'Accept-Encoding');
+    } else if (!vary.toLowerCase().includes('accept-encoding')) {
+      headers.set('Vary', `${vary}, Accept-Encoding`);
+    }
+
+    const compressedStream = res.body.pipeThrough(new CompressionStream('gzip'));
+    c.res = new Response(compressedStream, {
+      status: res.status,
+      statusText: res.statusText,
+      headers,
+    });
+  });
+
+  app.use('*', createSecurityHeadersMiddleware(deps.config));
+
+  app.use(
+    '/api/*',
+    cors({
+      origin: (origin) => {
+        if (!origin) return origin;
+        return deps.config.CORS_ORIGINS.includes(origin) ? origin : undefined;
+      },
+      credentials: true,
+      allowMethods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+      allowHeaders: ['Authorization', 'Content-Type', 'Range', 'If-None-Match'],
+      exposeHeaders: [
+        'Accept-Ranges',
+        'Content-Length',
+        'Content-Range',
+        'Content-Disposition',
+        'ETag',
+        'Last-Modified',
+      ],
+    })
+  );
+
+  app.openAPIRegistry.registerComponent('securitySchemes', 'BearerAuth', {
+    type: 'http',
+    scheme: 'bearer',
+    bearerFormat: 'JWT',
+  });
+
+  app.use('/api/*', createActivityAuditMiddleware(deps.db));
+
+  app.route('/', createHealthRoutes(deps));
+  app.route('/api/auth', createAuthRoutes(deps));
+  app.route('/api/libraries', createLibraryRoutes(deps));
+  app.route('/api/inbox', createInboxRoutes(deps));
+  app.route('/api/mobile', createMobileRoutes(deps));
+  app.route('/api/organize', createOrganizeRoutes(deps));
+  app.route('/api/books/batch', createBatchRoutes(deps));
+  app.route('/api/books', createBookRoutes(deps));
+  app.route('/api/tracks', createStreamRoutes(deps));
+  app.route('/api', createBrowseRoutes(deps));
+  app.route('/api', createEventRoutes(deps));
+  app.route('/api', createProgressRoutes(deps));
+  app.route('/api', createPlaybackHistoryRoutes(deps));
+  app.route('/api', createBookmarkRoutes(deps));
+  app.route('/api/preferences', createPreferenceRoutes(deps));
+  app.route('/api/notes', createNoteRoutes(deps));
+  app.route('/api', createStatsRoutes(deps));
+  app.route('/api', createActivityRoutes(deps));
+  app.route('/api/admin/schedules', createScheduleRoutes(deps));
+  app.route('/api/admin', createAdminRoutes(deps));
+
+  attachActivityEventRecorder(deps.db, deps.events);
+
+  if (deps.config.ENABLE_API_DOCS) {
+    app.doc('/api/openapi.json', {
+      openapi: '3.1.0',
+      info: {
+        title: 'Audiobook Server API',
+        version: '0.1.0',
+        description:
+          'Self-hosted audiobook server API supporting concurrent Web (HttpOnly cookie) and Mobile (Bearer JWT + refresh rotation) clients, Range streaming, and conflict-safe offline progress sync.',
+      },
+    });
+
+    app.get(
+      '/api/docs',
+      Scalar({
+        url: '/api/openapi.json',
+        pageTitle: 'Audiobook Server API Docs',
+      })
+    );
+  }
+
+  // Serve built React SPA static files in production when WEB_DIST_DIR is present
+  const webDistDir = deps.config.WEB_DIST_DIR ? resolve(deps.config.WEB_DIST_DIR) : null;
+  const webIndexPath = webDistDir ? join(webDistDir, 'index.html') : null;
+  if (webDistDir && webIndexPath && existsSync(webIndexPath)) {
+    app.get('*', (c, next) => {
+      const reqPath = c.req.path;
+      if (reqPath.startsWith('/api/') || reqPath === '/api' || reqPath === '/health') {
+        return next();
+      }
+
+      const relPath = reqPath.replace(/^\/+/, '');
+      if (relPath) {
+        const candidate = resolve(webDistDir, relPath);
+        if (candidate.startsWith(webDistDir + sep) && existsSync(candidate)) {
+          try {
+            if (statSync(candidate).isFile()) {
+              const file = Bun.file(candidate);
+              const headers: Record<string, string> = {
+                'Content-Type': file.type || 'application/octet-stream',
+              };
+              if (reqPath === '/sw.js') {
+                headers['Cache-Control'] = 'no-cache';
+              } else if (reqPath === '/changelog.json') {
+                headers['Content-Type'] = 'application/json; charset=utf-8';
+                headers['Cache-Control'] = 'no-store';
+              } else if (reqPath === '/manifest.webmanifest') {
+                headers['Content-Type'] = 'application/manifest+json';
+                headers['Cache-Control'] = 'no-cache';
+              } else if (reqPath.startsWith('/assets/')) {
+                headers['Cache-Control'] = 'public, max-age=31536000, immutable';
+              }
+              return new Response(file, { status: 200, headers });
+            }
+          } catch {
+            // fall through to SPA index.html
+          }
+        }
+      }
+
+      if (reqPath.startsWith('/assets/')) {
+        return new Response('Not found', {
+          status: 404,
+          headers: {
+            'Cache-Control': 'no-store',
+          },
+        });
+      }
+
+      return new Response(Bun.file(webIndexPath), {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/html; charset=utf-8',
+          'Cache-Control': 'no-cache',
+        },
+      });
+    });
+  }
+
+  app.notFound((c) => c.json({ error: 'Not found' }, 404));
+
+  app.onError((err, c) => {
+    if (deps.config.NODE_ENV !== 'test') {
+      console.error('Unhandled error:', err);
+    }
+    return c.json({ error: 'Internal server error' }, 500);
+  });
+
+  return app;
+}

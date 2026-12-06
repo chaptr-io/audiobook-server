@@ -1,0 +1,253 @@
+import type {
+  BatchJob,
+  BatchJobItemResult,
+  BatchJobKind,
+  EmbedJob,
+  ScanProgress,
+} from '../types/api';
+
+export function isBatchJobRunning(status: BatchJob['status']): boolean {
+  return status === 'running' || status === 'cancelling';
+}
+
+export function isScanRunning(phase: ScanProgress['phase']): boolean {
+  return (
+    phase === 'discovering' ||
+    phase === 'scanning' ||
+    phase === 'finalizing' ||
+    phase === 'cancelling'
+  );
+}
+
+export function isEmbedRunning(status: EmbedJob['status']): boolean {
+  return status === 'running';
+}
+
+/**
+ * Merges an incoming batch job snapshot into an existing tracked job while preventing
+ * stale initial HTTP responses (e.g. `currentBookId: null`) or out-of-order polls from
+ * regressing live SSE progress.
+ */
+export function mergeBatchJobUpdate(existing: BatchJob, incoming: BatchJob): BatchJob {
+  const existingActive = isBatchJobRunning(existing.status);
+  const incomingActive = isBatchJobRunning(incoming.status);
+
+  if (!existingActive && incomingActive) {
+    return existing;
+  }
+
+  if (existingActive && incomingActive) {
+    const nextStatus: BatchJob['status'] =
+      existing.status === 'cancelling' || incoming.status === 'cancelling'
+        ? 'cancelling'
+        : 'running';
+
+    const queueExpanded = incoming.totalBooks > existing.totalBooks;
+    const isStaleRegression =
+      incoming.totalBooks < existing.totalBooks ||
+      incoming.completedBooks < existing.completedBooks ||
+      incoming.results.length < existing.results.length ||
+      (!queueExpanded &&
+        (incoming.percent < existing.percent ||
+          (incoming.completedBooks === existing.completedBooks &&
+            incoming.percent <= existing.percent &&
+            !incoming.stage &&
+            incoming.currentBookId === null &&
+            incoming.currentBookTitle === null &&
+            (existing.currentBookId !== null || existing.currentBookTitle !== null))));
+
+    if (isStaleRegression) {
+      return nextStatus !== existing.status ? { ...existing, status: nextStatus } : existing;
+    }
+
+    return nextStatus !== incoming.status ? { ...incoming, status: nextStatus } : incoming;
+  }
+
+  return incoming;
+}
+
+export interface DismissibleToastSummary {
+  dismissibleJobIds: string[];
+  dismissibleScanRunIds: string[];
+  dismissibleEmbedJobIds: string[];
+  canDismissDownloadToast: boolean;
+  canDismissUploadToast: boolean;
+  dismissibleCount: number;
+  hasRunning: boolean;
+}
+
+export function getDismissibleToastSummary(params: {
+  jobs: BatchJob[];
+  scans: ScanProgress[];
+  embeds: EmbedJob[];
+  canDismissScan: boolean;
+  canDismissEmbed: boolean;
+  hasDownloadToast?: boolean;
+  isDownloadRunning?: boolean;
+  canDismissDownload?: boolean;
+  hasUploadToast?: boolean;
+  isUploadRunning?: boolean;
+  canDismissUpload?: boolean;
+}): DismissibleToastSummary {
+  const {
+    jobs,
+    scans,
+    embeds,
+    canDismissScan,
+    canDismissEmbed,
+    hasDownloadToast = false,
+    isDownloadRunning = false,
+    canDismissDownload = false,
+    hasUploadToast = false,
+    isUploadRunning = false,
+    canDismissUpload = false,
+  } = params;
+
+  const dismissibleJobIds: string[] = [];
+  const dismissibleScanRunIds: string[] = [];
+  const dismissibleEmbedJobIds: string[] = [];
+  let canDismissDownloadToast = false;
+  let canDismissUploadToast = false;
+  let hasRunning = false;
+
+  if (hasDownloadToast) {
+    if (isDownloadRunning) {
+      hasRunning = true;
+    } else if (canDismissDownload) {
+      canDismissDownloadToast = true;
+    }
+  }
+
+  if (hasUploadToast) {
+    if (isUploadRunning) {
+      hasRunning = true;
+    } else if (canDismissUpload) {
+      canDismissUploadToast = true;
+    }
+  }
+
+  for (const embed of embeds) {
+    if (isEmbedRunning(embed.status)) {
+      hasRunning = true;
+    } else if (canDismissEmbed) {
+      dismissibleEmbedJobIds.push(embed.jobId);
+    }
+  }
+
+  for (const scan of scans) {
+    if (isScanRunning(scan.phase)) {
+      hasRunning = true;
+    } else if (canDismissScan) {
+      dismissibleScanRunIds.push(scan.runId);
+    }
+  }
+
+  for (const job of jobs) {
+    if (isBatchJobRunning(job.status)) {
+      hasRunning = true;
+    } else {
+      dismissibleJobIds.push(job.jobId);
+    }
+  }
+
+  const dismissibleCount =
+    dismissibleJobIds.length +
+    dismissibleScanRunIds.length +
+    dismissibleEmbedJobIds.length +
+    (canDismissDownloadToast ? 1 : 0) +
+    (canDismissUploadToast ? 1 : 0);
+
+  return {
+    dismissibleJobIds,
+    dismissibleScanRunIds,
+    dismissibleEmbedJobIds,
+    canDismissDownloadToast,
+    canDismissUploadToast,
+    dismissibleCount,
+    hasRunning,
+  };
+}
+
+export function getBatchJobItemHref(
+  kind: BatchJobKind,
+  itemId: string | null | undefined
+): string | null {
+  if (!itemId) return null;
+  if (kind === 'import' || kind === 'inbox_scan' || kind === 'recycle_delete') {
+    return null;
+  }
+  const encodedId = encodeURIComponent(itemId);
+  if (kind === 'match_authors' || kind === 'check_authors_audible' || kind === 'merge_authors') {
+    return `/authors/${encodedId}`;
+  }
+  if (kind === 'merge_narrators') {
+    return `/narrators/${encodedId}`;
+  }
+  if (kind === 'check_series_audible') {
+    return `/series/${encodedId}`;
+  }
+  return `/books/${encodedId}`;
+}
+
+export function getBatchJobResultHref(
+  kind: BatchJobKind,
+  item: Pick<BatchJobItemResult, 'bookId' | 'importedBookId' | 'status'>
+): string | null {
+  if (kind === 'import') {
+    if (item.status !== 'succeeded' || !item.importedBookId) return null;
+    return `/books/${encodeURIComponent(item.importedBookId)}`;
+  }
+  return getBatchJobItemHref(kind, item.bookId);
+}
+
+export interface BatchJobPrimaryTarget {
+  href: string;
+  title: string;
+}
+
+export function getBatchJobPrimaryTarget(job: BatchJob): BatchJobPrimaryTarget | null {
+  if (
+    job.status !== 'completed' ||
+    job.failedCount > 0 ||
+    job.skippedCount > 0 ||
+    job.succeededCount !== 1
+  ) {
+    return null;
+  }
+  if (job.kind !== 'import' && job.kind !== 'organize' && job.kind !== 'move_library') {
+    return null;
+  }
+  const succeeded = job.results.filter((item) => item.status === 'succeeded');
+  if (succeeded.length !== 1) return null;
+  const target = succeeded[0]!;
+  const href = getBatchJobResultHref(job.kind, target);
+  if (!href) return null;
+  return { href, title: target.title };
+}
+
+export function formatItemRate(
+  itemsPerSec: number | null | undefined,
+  singular = 'book',
+  plural = 'books'
+): string | null {
+  if (
+    itemsPerSec === null ||
+    itemsPerSec === undefined ||
+    !Number.isFinite(itemsPerSec) ||
+    itemsPerSec <= 0
+  ) {
+    return null;
+  }
+  if (itemsPerSec >= 10) {
+    return `${Math.round(itemsPerSec)} ${plural}/s`;
+  }
+  if (itemsPerSec >= 1) {
+    return `${itemsPerSec.toFixed(1)} ${plural}/s`;
+  }
+  const perMin = itemsPerSec * 60;
+  if (perMin >= 1) {
+    const rounded = Math.round(perMin);
+    return `${rounded} ${rounded === 1 ? singular : plural}/min`;
+  }
+  return `<1 ${singular}/min`;
+}

@@ -1,0 +1,218 @@
+import { extname } from 'node:path';
+import { parseFile } from 'music-metadata';
+import {
+  createAbortError,
+  isAbortError,
+  parseMetadataFromTags,
+  probeAudioFile,
+  type ProbeResult,
+} from './ffprobe';
+import { readId3v2MultiValueTagsAsync } from './id3v2';
+
+function stringifyNativeValue(value: unknown): string | null {
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    return trimmed || null;
+  }
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return String(value);
+  }
+  if (value && typeof value === 'object') {
+    const obj = value as Record<string, unknown>;
+    if (typeof obj.text === 'string' && obj.text.trim()) {
+      return obj.text.trim();
+    }
+    if (typeof obj.description === 'string' && typeof obj.value === 'string' && obj.value.trim()) {
+      return obj.value.trim();
+    }
+  }
+  return null;
+}
+
+/**
+ * Fast in-process MP3 probing using music-metadata to avoid spawning an ffprobe
+ * subprocess for every track in multi-file MP3 audiobooks.
+ *
+ * Returns null if the file is not an MP3, duration cannot be reliably determined,
+ * or parsing fails—signaling the caller to fall back to ffprobe.
+ */
+export async function probeMp3InProcess(
+  filePath: string,
+  signal?: AbortSignal
+): Promise<ProbeResult | null> {
+  if (extname(filePath).toLowerCase() !== '.mp3') {
+    return null;
+  }
+  if (signal?.aborted) {
+    throw createAbortError('MP3 probe cancelled');
+  }
+
+  try {
+    const meta = await parseFile(filePath, {
+      duration: true,
+      skipCovers: false,
+      skipPostHeaders: false,
+    });
+
+    if (signal?.aborted) {
+      throw createAbortError('MP3 probe cancelled');
+    }
+
+    const durationSec =
+      typeof meta.format.duration === 'number' &&
+      Number.isFinite(meta.format.duration) &&
+      meta.format.duration > 0
+        ? meta.format.duration
+        : 0;
+
+    if (durationSec <= 0) {
+      return null;
+    }
+
+    const rawTags: Record<string, string> = {};
+    const common = meta.common as unknown as Record<string, unknown>;
+
+    const str = (v: unknown): string | null =>
+      typeof v === 'string' && v.trim() ? v.trim() : null;
+    const strList = (v: unknown): string | null => {
+      if (Array.isArray(v)) {
+        const items = v.map((x) => str(x)).filter((x): x is string => Boolean(x));
+        return items.length > 0 ? items.join('; ') : null;
+      }
+      return str(v);
+    };
+
+    const title = str(common.title);
+    if (title) rawTags['title'] = title;
+    const album = str(common.album);
+    if (album) rawTags['album'] = album;
+    const artist = str(common.artist);
+    if (artist) rawTags['artist'] = artist;
+    const albumArtist = str(common.albumArtist ?? common.albumartist);
+    if (albumArtist) rawTags['album_artist'] = albumArtist;
+    const composer = strList(common.composers ?? common.composer);
+    if (composer) rawTags['composer'] = composer;
+    const grouping = str(common.grouping);
+    if (grouping) rawTags['grouping'] = grouping;
+    const publisher = strList(common.labels ?? common.label);
+    if (publisher) rawTags['publisher'] = publisher;
+    if (typeof common.year === 'number' && Number.isFinite(common.year)) {
+      rawTags['date'] = String(common.year);
+    }
+    const dateStr = str(common.date);
+    if (dateStr) rawTags['date'] = dateStr;
+    const language = str(common.language);
+    if (language) rawTags['language'] = language;
+    const genre = strList(common.genres ?? common.genre);
+    if (genre) rawTags['genre'] = genre;
+
+    const trackObj = common.track as { no?: number | null; of?: number | null } | undefined;
+    if (trackObj?.no) {
+      rawTags['track'] = trackObj.of ? `${trackObj.no}/${trackObj.of}` : String(trackObj.no);
+    } else if (typeof common.trackNumber === 'number' && Number.isFinite(common.trackNumber)) {
+      rawTags['track'] = String(common.trackNumber);
+    }
+
+    const diskObj = (common.disk ?? common.disc) as
+      | { no?: number | null; of?: number | null }
+      | undefined;
+    if (diskObj?.no) {
+      rawTags['disc'] = diskObj.of ? `${diskObj.no}/${diskObj.of}` : String(diskObj.no);
+    } else if (typeof common.discNumber === 'number' && Number.isFinite(common.discNumber)) {
+      rawTags['disc'] = String(common.discNumber);
+    }
+
+    const commentsRaw = common.comments ?? common.comment;
+    if (Array.isArray(commentsRaw)) {
+      const firstComment = commentsRaw
+        .map((c: unknown) =>
+          typeof c === 'string'
+            ? c.trim()
+            : c && typeof c === 'object' && typeof (c as { text?: unknown }).text === 'string'
+              ? ((c as { text: string }).text).trim()
+              : ''
+        )
+        .find((t: string) => t.length > 0);
+      if (firstComment) rawTags['comment'] = firstComment;
+    }
+
+    const movementName = str(common.movementName ?? common.movement);
+    if (movementName) rawTags['movementname'] = movementName;
+    const movementIndex = common.movementIndex as { no?: number | null } | number | undefined;
+    if (typeof movementIndex === 'number' && Number.isFinite(movementIndex)) {
+      rawTags['movement'] = String(movementIndex);
+    } else if (movementIndex && typeof movementIndex === 'object' && movementIndex.no) {
+      rawTags['movement'] = String(movementIndex.no);
+    }
+
+    // Harvest native TXXX / custom ID3 frames (e.g. series, series-part, narrator, asin, isbn, subtitle)
+    for (const frames of Object.values(meta.native)) {
+      for (const frame of frames) {
+        const id = frame.id;
+        if (id.startsWith('TXXX:')) {
+          const key = id.slice(5).trim().toLowerCase();
+          const val = stringifyNativeValue(frame.value);
+          if (key && val && !rawTags[key]) {
+            rawTags[key] = val;
+          }
+        } else if (id === 'TIT3') {
+          const val = stringifyNativeValue(frame.value);
+          if (val && !rawTags['subtitle']) rawTags['subtitle'] = val;
+        } else if (id === 'TPUB') {
+          const val = stringifyNativeValue(frame.value);
+          if (val && !rawTags['publisher']) rawTags['publisher'] = val;
+        }
+      }
+    }
+
+    // Preserve multi-value ID3v2 frames (e.g. multiple authors/narrators separated by NUL)
+    const id3Multi = await readId3v2MultiValueTagsAsync(filePath).catch(() => []);
+    for (const entry of id3Multi) {
+      if (entry.values.length > 0 && entry.defaultKey) {
+        rawTags[entry.defaultKey.toLowerCase()] = entry.values.join('; ');
+      }
+    }
+
+    const parsedMeta = parseMetadataFromTags(rawTags);
+    const bitrate =
+      typeof meta.format.bitrate === 'number' && Number.isFinite(meta.format.bitrate)
+        ? Math.round(meta.format.bitrate)
+        : null;
+    const pictures = common.picture ?? common.pictures;
+    const hasEmbeddedCover = Array.isArray(pictures) && pictures.length > 0;
+
+    return {
+      durationSec,
+      codec: meta.format.codec?.toLowerCase().includes('mp3') || meta.format.codec?.toLowerCase().includes('mpeg')
+        ? 'mp3'
+        : (meta.format.codec?.toLowerCase() ?? 'mp3'),
+      bitrate,
+      ...parsedMeta,
+      hasEmbeddedCover,
+      hasAudioStream: true,
+      hasVideoStream: false,
+      chapters: [],
+      rawTags,
+    };
+  } catch (err) {
+    if (isAbortError(err) || signal?.aborted) {
+      throw createAbortError('MP3 probe cancelled');
+    }
+    return null;
+  }
+}
+
+/**
+ * Probes an audio file using the fast in-process MP3 parser when applicable,
+ * falling back to ffprobe for M4B/M4A or any MP3 that fails fast probing.
+ */
+export async function probeAudioFileFast(
+  filePath: string,
+  signal?: AbortSignal
+): Promise<ProbeResult> {
+  if (extname(filePath).toLowerCase() === '.mp3') {
+    const fast = await probeMp3InProcess(filePath, signal);
+    if (fast) return fast;
+  }
+  return probeAudioFile(filePath, signal);
+}

@@ -1,0 +1,111 @@
+package com.audiobookserver.app
+
+import android.app.Application
+import androidx.annotation.OptIn
+import androidx.work.Configuration
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewOutcomeReceiver
+import androidx.webkit.WebViewStartUpConfig
+import androidx.webkit.WebViewStartUpResult
+import androidx.webkit.WebViewStartupException
+import com.audiobookserver.app.data.ApiClient
+import com.audiobookserver.app.data.AuthTokenStore
+import com.audiobookserver.app.data.BookDownloadManager
+import com.audiobookserver.app.data.DownloadStore
+import com.audiobookserver.app.data.OfflineSyncStore
+import com.audiobookserver.app.data.OfflineSyncWorker
+import com.audiobookserver.app.data.PlaybackHistoryStore
+import com.audiobookserver.app.data.ServerConfigStore
+import com.audiobookserver.app.data.WebViewCookieSyncer
+import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import java.io.File
+import java.util.concurrent.Executor
+import java.util.concurrent.Executors
+
+class AudiobookApplication : Application(), Configuration.Provider {
+    override fun getWorkManagerConfiguration(): Configuration =
+        Configuration.Builder().build()
+    val applicationScope = CoroutineScope(
+        SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, _ -> },
+    )
+
+    lateinit var serverConfigStore: ServerConfigStore
+        private set
+
+    private val activeServerIdProvider: () -> String = {
+        serverConfigStore.activeServerId ?: ServerConfigStore.LEGACY_DEFAULT_SERVER_ID
+    }
+
+    val authTokenStore: AuthTokenStore by lazy {
+        AuthTokenStore(this, activeServerIdProvider)
+    }
+    val apiClient: ApiClient by lazy {
+        ApiClient(
+            serverConfigStore = serverConfigStore,
+            authTokenStore = authTokenStore,
+            cookieSyncer = WebViewCookieSyncer(),
+        )
+    }
+    val downloadStore: DownloadStore by lazy {
+        val downloadsRoot = getExternalFilesDir("downloads") ?: File(filesDir, "downloads")
+        DownloadStore(downloadsRoot, activeServerIdProvider)
+    }
+    val offlineSyncStore: OfflineSyncStore by lazy {
+        OfflineSyncStore(
+            storagePath = File(filesDir, "offline_sync"),
+            activeServerIdProvider = activeServerIdProvider,
+            legacyQueueFile = File(filesDir, "offline_sync_queue.json"),
+            onQueueChanged = { OfflineSyncWorker.enqueue(this) },
+        )
+    }
+    val downloadManager: BookDownloadManager by lazy {
+        BookDownloadManager(
+            context = this,
+            apiClient = apiClient,
+            downloadStore = downloadStore,
+            offlineSyncStore = offlineSyncStore,
+            activeServerIdProvider = activeServerIdProvider,
+        )
+    }
+    val playbackHistoryStore: PlaybackHistoryStore by lazy {
+        PlaybackHistoryStore(this)
+    }
+
+    @OptIn(WebViewCompat.ExperimentalAsyncStartUp::class)
+    override fun onCreate() {
+        super.onCreate()
+        serverConfigStore = ServerConfigStore(this)
+        runCatching {
+            val backingExecutor = Executors.newSingleThreadExecutor()
+            val safeExecutor = Executor { task ->
+                runCatching {
+                    backingExecutor.execute {
+                        runCatching { task.run() }
+                    }
+                }
+            }
+            val config = WebViewStartUpConfig.Builder(safeExecutor).build()
+            WebViewCompat.startUpWebView(
+                this,
+                config,
+                object : WebViewOutcomeReceiver<WebViewStartUpResult, WebViewStartupException> {
+                    override fun onResult(result: WebViewStartUpResult) {
+                        backingExecutor.shutdown()
+                    }
+
+                    override fun onError(error: WebViewStartupException) {
+                        backingExecutor.shutdown()
+                    }
+                },
+            )
+        }
+        applicationScope.launch {
+            authTokenStore.warmUp()
+            runCatching { downloadStore.cleanupOrphanedDownloads() }
+        }
+    }
+}

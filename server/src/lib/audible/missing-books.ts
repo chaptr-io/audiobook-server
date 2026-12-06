@@ -1,0 +1,760 @@
+import { createAbortError } from '../ffprobe';
+import {
+  fetchJsonWithTimeout,
+  parseAudibleProduct,
+  REGION_TLD,
+  type AudibleRegion,
+  type FetchLike,
+  type RawAudibleProduct,
+} from '../audible';
+import { normalizeForMatch } from '../path-metadata';
+
+export const REGION_DEFAULT_LANGUAGE: Record<AudibleRegion, string> = {
+  us: 'english',
+  uk: 'english',
+  ca: 'english',
+  au: 'english',
+  in: 'english',
+  de: 'german',
+  fr: 'french',
+  es: 'spanish',
+  it: 'italian',
+  jp: 'japanese',
+};
+
+const LANGUAGE_ALIASES: Record<string, string> = {
+  en: 'english',
+  eng: 'english',
+  english: 'english',
+  de: 'german',
+  deu: 'german',
+  ger: 'german',
+  deutsch: 'german',
+  german: 'german',
+  fr: 'french',
+  fra: 'french',
+  fre: 'french',
+  francais: 'french',
+  français: 'french',
+  french: 'french',
+  es: 'spanish',
+  spa: 'spanish',
+  espanol: 'spanish',
+  español: 'spanish',
+  spanish: 'spanish',
+  it: 'italian',
+  ita: 'italian',
+  italiano: 'italian',
+  italian: 'italian',
+  ja: 'japanese',
+  jp: 'japanese',
+  jpn: 'japanese',
+  japanese: 'japanese',
+  pt: 'portuguese',
+  por: 'portuguese',
+  portuguese: 'portuguese',
+  nl: 'dutch',
+  nld: 'dutch',
+  dut: 'dutch',
+  dutch: 'dutch',
+  sv: 'swedish',
+  swe: 'swedish',
+  swedish: 'swedish',
+  pl: 'polish',
+  pol: 'polish',
+  polish: 'polish',
+  ru: 'russian',
+  rus: 'russian',
+  russian: 'russian',
+  zh: 'chinese',
+  zho: 'chinese',
+  chi: 'chinese',
+  chinese: 'chinese',
+  ko: 'korean',
+  kor: 'korean',
+  korean: 'korean',
+};
+
+export function normalizeAudibleLanguage(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim().toLowerCase();
+  if (!trimmed) return null;
+  if (LANGUAGE_ALIASES[trimmed]) return LANGUAGE_ALIASES[trimmed]!;
+  // Handle locale tags like "en-US", "en_GB", "de-DE"
+  const primary = trimmed.split(/[-_\s]/)[0] ?? '';
+  if (primary && LANGUAGE_ALIASES[primary]) return LANGUAGE_ALIASES[primary]!;
+  return trimmed;
+}
+
+export function inferPreferredLanguage(
+  languages: Array<string | null | undefined>,
+  region: AudibleRegion = 'us'
+): string {
+  const counts = new Map<string, number>();
+  for (const raw of languages) {
+    const norm = normalizeAudibleLanguage(raw);
+    if (!norm) continue;
+    counts.set(norm, (counts.get(norm) ?? 0) + 1);
+  }
+  let best: string | null = null;
+  let bestCount = 0;
+  for (const [lang, count] of counts) {
+    if (count > bestCount) {
+      bestCount = count;
+      best = lang;
+    }
+  }
+  return best ?? REGION_DEFAULT_LANGUAGE[region];
+}
+
+export function buildAudibleProductUrl(asin: string, region: AudibleRegion = 'us'): string {
+  const tld = REGION_TLD[region];
+  return `https://www.audible.${tld}/pd/${encodeURIComponent(asin)}`;
+}
+
+export interface AudibleSeriesBookItem {
+  asin: string;
+  title: string;
+  subtitle: string | null;
+  authors: string[];
+  narrators: string[];
+  sequence: string | null;
+  coverUrl: string | null;
+  publishedDate: string | null;
+  durationSec: number | null;
+  language?: string | null;
+  region: AudibleRegion;
+  audibleUrl: string;
+}
+
+export interface AudibleAuthorBookItem extends AudibleSeriesBookItem {
+  seriesName: string | null;
+}
+
+export function normalizeSeriesMatchKey(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/\b(the|a|an)\b/g, ' ')
+    .replace(/\b(series|trilogy|duology|quartet|saga|cycle|chronicles)\b/g, ' ')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+function normalizeBookTitleKey(title: string): string {
+  return title
+    .toLowerCase()
+    .replace(/\([^)]*\)/g, ' ')
+    .replace(/\[[^\]]*\]/g, ' ')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+function extractCoveredSequenceNumbers(sequences: Array<string | null | undefined>): Set<number> {
+  const covered = new Set<number>();
+  for (const raw of sequences) {
+    if (!raw) continue;
+    const cleaned = raw.trim().replace(/^#/, '').replace(/^book\s*/i, '').trim();
+    if (!cleaned) continue;
+    const rangeMatch = cleaned.match(/^(\d+)\s*[-–]\s*(\d+)$/);
+    if (rangeMatch) {
+      const start = Number.parseInt(rangeMatch[1]!, 10);
+      const end = Number.parseInt(rangeMatch[2]!, 10);
+      if (start >= 1 && end >= start && end <= 150 && end - start <= 50) {
+        for (let n = start; n <= end; n++) covered.add(n);
+      }
+      continue;
+    }
+    const numMatch = cleaned.match(/^(\d+(?:\.\d+)?)$/);
+    if (numMatch) {
+      const num = Number.parseFloat(numMatch[1]!);
+      if (Number.isFinite(num) && num >= 0 && num <= 150) {
+        covered.add(num);
+      }
+    }
+  }
+  return covered;
+}
+
+const BOX_SET_TITLE_PATTERNS: ReadonlyArray<RegExp> = [
+  /\bbox(?:ed)?\s*set\b/i,
+  /\bboxset\b/i,
+  /\bomnibus\b/i,
+  /\b\d+\s*[-–—]\s*in\s*[-–—]\s*1\b/i,
+  /\b\d+\s*[-–—]?\s*book\s+(?:bundle|collection|set|pack)\b/i,
+  /\b(?:books?|volumes?|vols?\.?)\s+\d+\s*(?:[-–—]|to|through|thru|&|and|\+)\s*\d+\b/i,
+  /\bcomplete\s+(?:series|trilogy|duology|quartet|quintet|saga)\b/i,
+  /\b(?:series|trilogy|duology|quartet|quintet)\s+(?:bundle|collection|set)\b/i,
+  /\bbook\s+bundle\b/i,
+];
+
+function expandSequenceRange(start: number, end: number): number[] {
+  if (!Number.isInteger(start) || !Number.isInteger(end)) return [];
+  if (start < 1 || end <= start || end > 150 || end - start > 50) return [];
+  const nums: number[] = [];
+  for (let n = start; n <= end; n++) nums.push(n);
+  return nums;
+}
+
+export function extractComboSequenceNumbers(item: {
+  sequence?: string | null;
+  title?: string | null;
+  subtitle?: string | null;
+}): number[] {
+  if (item.sequence) {
+    const cleaned = item.sequence.trim().replace(/^#/, '').replace(/^books?\s*/i, '').trim();
+    if (cleaned) {
+      const rangeMatch = cleaned.match(/^(\d+)\s*(?:[-–—]|to|through|thru)\s*(\d+)$/i);
+      if (rangeMatch) {
+        const expanded = expandSequenceRange(
+          Number.parseInt(rangeMatch[1]!, 10),
+          Number.parseInt(rangeMatch[2]!, 10)
+        );
+        if (expanded.length >= 2) return expanded;
+      }
+      if (/(?:,|&|\+|\band\b)/i.test(cleaned)) {
+        const parts = cleaned
+          .split(/\s*(?:,|&|\+|\band\b)\s*/i)
+          .map((p) => p.trim())
+          .filter(Boolean);
+        if (parts.length >= 2 && parts.every((p) => /^\d+(?:\.\d+)?$/.test(p))) {
+          const unique = Array.from(
+            new Set(
+              parts
+                .map((p) => Number.parseFloat(p))
+                .filter((n) => Number.isFinite(n) && n >= 0 && n <= 150)
+            )
+          ).sort((a, b) => a - b);
+          if (unique.length >= 2) return unique;
+        }
+      }
+    }
+  }
+
+  const text = [item.title ?? '', item.subtitle ?? ''].filter(Boolean).join(' ');
+  if (text) {
+    const rangeMatch = text.match(
+      /\b(?:books?|volumes?|vols?\.?|parts?)\s+(\d+)\s*(?:[-–—]|to|through|thru)\s*(\d+)\b/i
+    );
+    if (rangeMatch) {
+      const expanded = expandSequenceRange(
+        Number.parseInt(rangeMatch[1]!, 10),
+        Number.parseInt(rangeMatch[2]!, 10)
+      );
+      if (expanded.length >= 2) return expanded;
+    }
+    const pairMatch = text.match(
+      /\b(?:books?|volumes?|vols?\.?|parts?)\s+(\d+)\s*(?:&|and|\+)\s*(\d+)\b/i
+    );
+    if (pairMatch) {
+      const a = Number.parseInt(pairMatch[1]!, 10);
+      const b = Number.parseInt(pairMatch[2]!, 10);
+      if (a >= 1 && b >= 1 && a !== b && a <= 150 && b <= 150) {
+        return a < b ? [a, b] : [b, a];
+      }
+    }
+  }
+
+  return [];
+}
+
+export function isBoxSetOrComboBook(item: {
+  sequence?: string | null;
+  title: string;
+  subtitle?: string | null;
+}): boolean {
+  if (extractComboSequenceNumbers(item).length >= 2) return true;
+  const text = [item.title, item.subtitle ?? ''].filter(Boolean).join(' ');
+  return BOX_SET_TITLE_PATTERNS.some((pattern) => pattern.test(text));
+}
+
+function parseSequenceSortValue(sequence: string | null): number {
+  if (!sequence) return Number.POSITIVE_INFINITY;
+  const cleaned = sequence.trim().replace(/^#/, '').replace(/^book\s*/i, '').trim();
+  const m = cleaned.match(/^(\d+(?:\.\d+)?)/);
+  if (!m) return Number.POSITIVE_INFINITY;
+  const num = Number.parseFloat(m[1]!);
+  return Number.isFinite(num) ? num : Number.POSITIVE_INFINITY;
+}
+
+export async function searchAudibleSeriesBooks(params: {
+  seriesName: string;
+  author?: string | null;
+  region?: AudibleRegion;
+  language?: string | null;
+  fetchFn?: FetchLike;
+  signal?: AbortSignal;
+}): Promise<AudibleSeriesBookItem[]> {
+  const seriesName = params.seriesName.trim();
+  if (!seriesName) return [];
+  const region: AudibleRegion = params.region ?? 'us';
+  const targetLanguage =
+    normalizeAudibleLanguage(params.language) ?? REGION_DEFAULT_LANGUAGE[region];
+  const fetchFn: FetchLike = params.fetchFn ?? fetch;
+  const tld = REGION_TLD[region];
+  const targetKey = normalizeSeriesMatchKey(seriesName);
+  const targetLower = seriesName.toLowerCase();
+
+  const queries: string[] = [];
+  const cleanAuthor = params.author?.trim() ?? '';
+  if (cleanAuthor) {
+    queries.push(`${seriesName} ${cleanAuthor}`);
+  }
+  queries.push(seriesName);
+
+  const seenAsins = new Set<string>();
+  const exactMatched: AudibleSeriesBookItem[] = [];
+  const fuzzyMatched: AudibleSeriesBookItem[] = [];
+
+  for (const keywords of queries) {
+    if (params.signal?.aborted) {
+      throw createAbortError('Audible series search cancelled');
+    }
+    const qs = new URLSearchParams({
+      num_results: '50',
+      products_sort_by: 'Relevance',
+      response_groups: 'contributors,media,product_attrs,series',
+      image_sizes: '500',
+      keywords,
+    });
+    const url = `https://api.audible.${tld}/1.0/catalog/products?${qs.toString()}`;
+    const res = await fetchJsonWithTimeout<{ products?: RawAudibleProduct[] }>(
+      url,
+      8000,
+      fetchFn,
+      params.signal
+    );
+    const rawProducts = res?.products ?? [];
+    for (const prod of rawProducts) {
+      const parsed = parseAudibleProduct(prod, region);
+      if (!parsed || seenAsins.has(parsed.asin)) continue;
+      const itemLang = normalizeAudibleLanguage(parsed.language);
+      if (itemLang && itemLang !== targetLanguage) continue;
+
+      const exactMatch = parsed.seriesList.find((entry) => {
+        const entryLower = entry.name.toLowerCase();
+        if (entryLower === targetLower) return true;
+        const entryKey = normalizeSeriesMatchKey(entry.name);
+        return Boolean(targetKey && entryKey && entryKey === targetKey);
+      });
+      const fuzzyMatch = exactMatch
+        ? null
+        : parsed.seriesList.find((entry) => {
+            const entryKey = normalizeSeriesMatchKey(entry.name);
+            return Boolean(
+              targetKey &&
+                entryKey &&
+                (entryKey.includes(targetKey) || targetKey.includes(entryKey))
+            );
+          });
+      const matchingSeries = exactMatch ?? fuzzyMatch;
+      if (!matchingSeries) continue;
+
+      seenAsins.add(parsed.asin);
+      const item: AudibleSeriesBookItem = {
+        asin: parsed.asin,
+        title: parsed.title,
+        subtitle: parsed.subtitle,
+        authors: parsed.authors,
+        narrators: parsed.narrators,
+        sequence: matchingSeries.sequence,
+        coverUrl: parsed.coverUrl,
+        publishedDate: parsed.publishedDate,
+        durationSec: parsed.durationSec,
+        language: itemLang,
+        region,
+        audibleUrl: buildAudibleProductUrl(parsed.asin, region),
+      };
+      if (exactMatch) {
+        exactMatched.push(item);
+      } else {
+        fuzzyMatched.push(item);
+      }
+    }
+    if (exactMatched.length > 0) break;
+  }
+
+  const matched = exactMatched.length > 0 ? exactMatched : fuzzyMatched;
+
+  matched.sort((a, b) => {
+    const numA = parseSequenceSortValue(a.sequence);
+    const numB = parseSequenceSortValue(b.sequence);
+    if (numA !== numB) return numA - numB;
+    const comboA = isBoxSetOrComboBook(a) ? 1 : 0;
+    const comboB = isBoxSetOrComboBook(b) ? 1 : 0;
+    if (comboA !== comboB) return comboA - comboB;
+    const langMatchA = a.language === targetLanguage ? 0 : 1;
+    const langMatchB = b.language === targetLanguage ? 0 : 1;
+    if (langMatchA !== langMatchB) return langMatchA - langMatchB;
+    return a.title.localeCompare(b.title);
+  });
+
+  return matched;
+}
+
+export function isReleasedAudibleBook(
+  publishedDate: string | null | undefined,
+  todayIso: string = new Date().toISOString().slice(0, 10)
+): boolean {
+  if (!publishedDate) return true;
+  const trimmed = publishedDate.trim();
+  const match = trimmed.match(/^(\d{4})(?:-(\d{2})(?:-(\d{2}))?)?/);
+  if (!match) return true;
+  const year = match[1]!;
+  const month = match[2] ?? '01';
+  const day = match[3] ?? '01';
+  const normalized = `${year}-${month}-${day}`;
+  return normalized <= todayIso;
+}
+
+export function countReleasedMissingBooks(
+  items: ReadonlyArray<Pick<AudibleSeriesBookItem, 'publishedDate'>>,
+  todayIso?: string
+): number {
+  let count = 0;
+  for (const item of items) {
+    if (isReleasedAudibleBook(item.publishedDate, todayIso)) {
+      count++;
+    }
+  }
+  return count;
+}
+
+export function filterMissingAudibleSeriesBooks(
+  audibleBooks: AudibleSeriesBookItem[],
+  ownedBooks: Array<{ asin?: string | null; sequence?: string | null; title: string }>
+): AudibleSeriesBookItem[] {
+  const ownedAsins = new Set(
+    ownedBooks
+      .map((b) => b.asin?.trim().toUpperCase())
+      .filter((a): a is string => Boolean(a))
+  );
+  const ownedSequences = extractCoveredSequenceNumbers(ownedBooks.map((b) => b.sequence));
+  const ownedTitleKeys = new Set(
+    ownedBooks.map((b) => normalizeBookTitleKey(b.title)).filter(Boolean)
+  );
+
+  const individualBooks: AudibleSeriesBookItem[] = [];
+  const comboBooks: AudibleSeriesBookItem[] = [];
+  const availableIndividualSeqs = new Set<number>();
+
+  for (const item of audibleBooks) {
+    if (isBoxSetOrComboBook(item)) {
+      comboBooks.push(item);
+    } else {
+      individualBooks.push(item);
+      const seqNum = parseSequenceSortValue(item.sequence);
+      if (Number.isFinite(seqNum)) {
+        availableIndividualSeqs.add(seqNum);
+      }
+    }
+  }
+
+  const seenSequences = new Set<string>();
+  const missing: AudibleSeriesBookItem[] = [];
+
+  for (const item of individualBooks) {
+    if (ownedAsins.has(item.asin.trim().toUpperCase())) continue;
+
+    const seqNum = parseSequenceSortValue(item.sequence);
+    if (Number.isFinite(seqNum) && ownedSequences.has(seqNum)) continue;
+
+    const titleKey = normalizeBookTitleKey(item.title);
+    if (titleKey && ownedTitleKeys.has(titleKey)) continue;
+
+    // Deduplicate multiple editions of the same sequence number (e.g. abridged vs unabridged)
+    if (Number.isFinite(seqNum)) {
+      const seqKey = String(seqNum);
+      if (seenSequences.has(seqKey)) continue;
+      seenSequences.add(seqKey);
+    }
+
+    missing.push(item);
+  }
+
+  // Only fall back to box sets / combo editions if they cover books not available individually
+  const seenComboKeys = new Set<string>();
+  for (const item of comboBooks) {
+    if (ownedAsins.has(item.asin.trim().toUpperCase())) continue;
+
+    const titleKey = normalizeBookTitleKey(item.title);
+    if (titleKey && ownedTitleKeys.has(titleKey)) continue;
+
+    const covered = extractComboSequenceNumbers(item);
+    if (covered.length > 0) {
+      const allCoveredByOwnedOrIndividual = covered.every(
+        (n) => ownedSequences.has(n) || availableIndividualSeqs.has(n)
+      );
+      if (allCoveredByOwnedOrIndividual) continue;
+
+      const comboKey = covered.join(',');
+      if (seenComboKeys.has(comboKey)) continue;
+      seenComboKeys.add(comboKey);
+    } else if (individualBooks.length > 0) {
+      continue;
+    }
+
+    missing.push(item);
+  }
+
+  missing.sort((a, b) => {
+    const numA = parseSequenceSortValue(a.sequence);
+    const numB = parseSequenceSortValue(b.sequence);
+    if (numA !== numB) return numA - numB;
+    return 0;
+  });
+
+  return missing;
+}
+
+export function normalizeAuthorMatchKey(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+function authorMatchesTarget(authors: string[], targetKey: string): boolean {
+  if (!targetKey) return false;
+  for (const author of authors) {
+    const key = normalizeAuthorMatchKey(author);
+    if (!key) continue;
+    if (key === targetKey) return true;
+    // Handle middle initials or slight spacing differences (e.g. "J. R. R. Tolkien" vs "J.R.R. Tolkien")
+    if (key.replace(/\s+/g, '') === targetKey.replace(/\s+/g, '')) return true;
+  }
+  return false;
+}
+
+export async function searchAudibleAuthorBooks(params: {
+  authorName: string;
+  region?: AudibleRegion;
+  language?: string | null;
+  maxPages?: number;
+  fetchFn?: FetchLike;
+  signal?: AbortSignal;
+}): Promise<AudibleAuthorBookItem[]> {
+  const authorName = params.authorName.trim();
+  if (!authorName) return [];
+  const region: AudibleRegion = params.region ?? 'us';
+  const targetLanguage =
+    normalizeAudibleLanguage(params.language) ?? REGION_DEFAULT_LANGUAGE[region];
+  const fetchFn: FetchLike = params.fetchFn ?? fetch;
+  const tld = REGION_TLD[region];
+  const targetKey = normalizeAuthorMatchKey(authorName);
+  const maxPages = Math.max(1, Math.min(params.maxPages ?? 4, 6));
+
+  const seenAsins = new Set<string>();
+  const matched: AudibleAuthorBookItem[] = [];
+
+  for (let page = 0; page < maxPages; page++) {
+    if (params.signal?.aborted) {
+      throw createAbortError('Audible author search cancelled');
+    }
+    const qs = new URLSearchParams({
+      num_results: '50',
+      page: String(page),
+      products_sort_by: 'Relevance',
+      response_groups: 'contributors,media,product_attrs,series',
+      image_sizes: '500',
+      author: authorName,
+    });
+    const url = `https://api.audible.${tld}/1.0/catalog/products?${qs.toString()}`;
+    const res = await fetchJsonWithTimeout<{ products?: RawAudibleProduct[] }>(
+      url,
+      8000,
+      fetchFn,
+      params.signal
+    );
+    const rawProducts = res?.products ?? [];
+    if (rawProducts.length === 0) break;
+
+    for (const prod of rawProducts) {
+      const parsed = parseAudibleProduct(prod, region);
+      if (!parsed || seenAsins.has(parsed.asin)) continue;
+      const itemLang = normalizeAudibleLanguage(parsed.language);
+      if (itemLang && itemLang !== targetLanguage) continue;
+      if (!authorMatchesTarget(parsed.authors, targetKey)) continue;
+
+      seenAsins.add(parsed.asin);
+      const primarySeries = parsed.seriesList[0] ?? null;
+      matched.push({
+        asin: parsed.asin,
+        title: parsed.title,
+        subtitle: parsed.subtitle,
+        authors: parsed.authors,
+        narrators: parsed.narrators,
+        seriesName: primarySeries?.name ?? null,
+        sequence: primarySeries?.sequence ?? null,
+        coverUrl: parsed.coverUrl,
+        publishedDate: parsed.publishedDate,
+        durationSec: parsed.durationSec,
+        language: itemLang,
+        region,
+        audibleUrl: buildAudibleProductUrl(parsed.asin, region),
+      });
+    }
+
+    if (rawProducts.length < 50) break;
+  }
+
+  matched.sort((a, b) => {
+    const seriesA = a.seriesName ?? '';
+    const seriesB = b.seriesName ?? '';
+    if (seriesA && seriesB) {
+      const cmp = seriesA.localeCompare(seriesB);
+      if (cmp !== 0) return cmp;
+      const numA = parseSequenceSortValue(a.sequence);
+      const numB = parseSequenceSortValue(b.sequence);
+      if (numA !== numB) return numA - numB;
+      const comboA = isBoxSetOrComboBook(a) ? 1 : 0;
+      const comboB = isBoxSetOrComboBook(b) ? 1 : 0;
+      if (comboA !== comboB) return comboA - comboB;
+    } else if (seriesA && !seriesB) {
+      return -1;
+    } else if (!seriesA && seriesB) {
+      return 1;
+    }
+    const langMatchA = a.language === targetLanguage ? 0 : 1;
+    const langMatchB = b.language === targetLanguage ? 0 : 1;
+    if (langMatchA !== langMatchB) return langMatchA - langMatchB;
+    return a.title.localeCompare(b.title);
+  });
+
+  return matched;
+}
+
+export function filterMissingAudibleAuthorBooks(
+  audibleBooks: AudibleAuthorBookItem[],
+  ownedBooks: Array<{
+    asin?: string | null;
+    title: string;
+    series?: Array<{ name: string; sequence?: string | null }>;
+  }>
+): AudibleAuthorBookItem[] {
+  const ownedAsins = new Set(
+    ownedBooks
+      .map((b) => b.asin?.trim().toUpperCase())
+      .filter((a): a is string => Boolean(a))
+  );
+  const ownedTitleKeys = new Set(
+    ownedBooks.map((b) => normalizeBookTitleKey(b.title)).filter(Boolean)
+  );
+  const ownedSeriesSequences = new Map<string, Set<number>>();
+  for (const b of ownedBooks) {
+    for (const s of b.series ?? []) {
+      const sKey = normalizeSeriesMatchKey(s.name);
+      if (!sKey) continue;
+      let seqSet = ownedSeriesSequences.get(sKey);
+      if (!seqSet) {
+        seqSet = new Set<number>();
+        ownedSeriesSequences.set(sKey, seqSet);
+      }
+      for (const n of extractCoveredSequenceNumbers([s.sequence])) {
+        seqSet.add(n);
+      }
+    }
+  }
+
+  const individualBooks: AudibleAuthorBookItem[] = [];
+  const comboBooks: AudibleAuthorBookItem[] = [];
+  const availableSeriesIndividualSeqs = new Map<string, Set<number>>();
+  const seriesHasIndividualBooks = new Set<string>();
+
+  for (const item of audibleBooks) {
+    if (isBoxSetOrComboBook(item)) {
+      comboBooks.push(item);
+    } else {
+      individualBooks.push(item);
+      const seriesKey = item.seriesName ? normalizeSeriesMatchKey(item.seriesName) : '';
+      if (seriesKey) {
+        seriesHasIndividualBooks.add(seriesKey);
+        const seqNum = parseSequenceSortValue(item.sequence);
+        if (Number.isFinite(seqNum)) {
+          let seqSet = availableSeriesIndividualSeqs.get(seriesKey);
+          if (!seqSet) {
+            seqSet = new Set<number>();
+            availableSeriesIndividualSeqs.set(seriesKey, seqSet);
+          }
+          seqSet.add(seqNum);
+        }
+      }
+    }
+  }
+
+  const seenSeriesSeqs = new Set<string>();
+  const seenStandaloneTitles = new Set<string>();
+  const missing: AudibleAuthorBookItem[] = [];
+
+  for (const item of individualBooks) {
+    if (ownedAsins.has(item.asin.trim().toUpperCase())) continue;
+
+    const titleKey = normalizeBookTitleKey(item.title);
+    if (titleKey && ownedTitleKeys.has(titleKey)) continue;
+
+    const seriesKey = item.seriesName ? normalizeSeriesMatchKey(item.seriesName) : '';
+    const seqNum = parseSequenceSortValue(item.sequence);
+
+    if (seriesKey && Number.isFinite(seqNum)) {
+      const ownedSeqs = ownedSeriesSequences.get(seriesKey);
+      if (ownedSeqs?.has(seqNum)) continue;
+
+      // Deduplicate multiple editions of the same series + sequence
+      const dedupeKey = `${seriesKey}::${seqNum}`;
+      if (seenSeriesSeqs.has(dedupeKey)) continue;
+      seenSeriesSeqs.add(dedupeKey);
+    } else if (titleKey) {
+      // Deduplicate multiple editions of the same standalone or unnumbered title
+      const dedupeKey = seriesKey ? `${seriesKey}::title::${titleKey}` : `standalone::${titleKey}`;
+      if (seenStandaloneTitles.has(dedupeKey)) continue;
+      seenStandaloneTitles.add(dedupeKey);
+    }
+
+    missing.push(item);
+  }
+
+  // Only fall back to box sets / combo editions if individual books don't cover them
+  const seenComboKeys = new Set<string>();
+  for (const item of comboBooks) {
+    if (ownedAsins.has(item.asin.trim().toUpperCase())) continue;
+
+    const titleKey = normalizeBookTitleKey(item.title);
+    if (titleKey && ownedTitleKeys.has(titleKey)) continue;
+
+    const seriesKey = item.seriesName ? normalizeSeriesMatchKey(item.seriesName) : '';
+    const covered = extractComboSequenceNumbers(item);
+
+    if (seriesKey) {
+      if (covered.length > 0) {
+        const ownedSeqs = ownedSeriesSequences.get(seriesKey);
+        const availSeqs = availableSeriesIndividualSeqs.get(seriesKey);
+        const allCovered = covered.every((n) => ownedSeqs?.has(n) || availSeqs?.has(n));
+        if (allCovered) continue;
+
+        const comboKey = `${seriesKey}::combo::${covered.join(',')}`;
+        if (seenComboKeys.has(comboKey)) continue;
+        seenComboKeys.add(comboKey);
+      } else {
+        if (seriesHasIndividualBooks.has(seriesKey) || ownedSeriesSequences.has(seriesKey)) {
+          continue;
+        }
+        if (titleKey) {
+          const dedupeKey = `${seriesKey}::title::${titleKey}`;
+          if (seenStandaloneTitles.has(dedupeKey)) continue;
+          seenStandaloneTitles.add(dedupeKey);
+        }
+      }
+    } else {
+      if (individualBooks.length > 0) continue;
+      if (titleKey) {
+        const dedupeKey = `standalone::${titleKey}`;
+        if (seenStandaloneTitles.has(dedupeKey)) continue;
+        seenStandaloneTitles.add(dedupeKey);
+      }
+    }
+
+    missing.push(item);
+  }
+
+  return missing;
+}
+

@@ -1,0 +1,331 @@
+import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
+import { createAuthMiddleware, requireAdmin } from '../middleware/auth';
+import {
+  pruneActivityLog,
+  queryActivityLog,
+  recordActivity,
+  type ActivityCategory,
+  type ActivityStatus,
+} from '../services/activity-log';
+import type { AppDependencies, HonoEnv } from '../types';
+import { ErrorSchema } from './schemas';
+
+const ActivityCategoryEnum = z.enum([
+  'scan',
+  'job',
+  'book',
+  'inbox',
+  'transfer',
+  'admin',
+  'auth',
+  'user',
+  'playback',
+]);
+
+const ActivityStatusEnum = z.enum(['completed', 'failed', 'cancelled', 'info']);
+
+const ActivityEntrySchema = z.object({
+  id: z.string(),
+  category: ActivityCategoryEnum,
+  action: z.string(),
+  status: ActivityStatusEnum,
+  summary: z.string(),
+  actorUserId: z.string().nullable(),
+  actorUsername: z.string().nullable(),
+  targetType: z.string().nullable(),
+  targetId: z.string().nullable(),
+  targetLabel: z.string().nullable(),
+  details: z.record(z.string(), z.unknown()),
+  createdAt: z.string(),
+});
+
+const AdminHistoryResponseSchema = z.object({
+  entries: z.array(ActivityEntrySchema),
+  total: z.number().int(),
+  hasMore: z.boolean(),
+  categoryCounts: z.record(z.string(), z.number().int()),
+  actors: z.array(z.object({ id: z.string(), username: z.string() })),
+});
+
+const ClientActivityBodySchema = z.object({
+  kind: z.enum(['download', 'upload']),
+  status: z.enum(['completed', 'failed', 'cancelled']),
+  title: z.string().min(1).max(300),
+  bookId: z.string().nullable().optional(),
+  transferredBytes: z.number().nonnegative().optional(),
+  totalBytes: z.number().nonnegative().optional(),
+  bytesPerSec: z.number().nonnegative().optional(),
+  durationMs: z.number().nonnegative().optional(),
+  itemCount: z.number().int().nonnegative().optional(),
+  error: z.string().max(1000).nullable().optional(),
+});
+
+const PlaybackEventBodySchema = z.object({
+  event: z.enum([
+    'play_started',
+    'play_paused',
+    'sleep_timer_set',
+    'sleep_timer_cancelled',
+    'sleep_timer_expired',
+    'sleep_timer_shake_reset',
+  ]),
+  bookId: z.string().min(1),
+  bookTitle: z.string().min(1).max(300),
+  trackId: z.string().nullable().optional(),
+  positionSec: z.number().nonnegative().optional(),
+  overallPositionSec: z.number().nonnegative().optional(),
+  chapterTitle: z.string().max(300).nullable().optional(),
+  sleepTimerLabel: z.string().max(100).nullable().optional(),
+  remainingSecBeforeReset: z.number().nonnegative().nullable().optional(),
+  device: z.enum(['web', 'android']).optional(),
+  occurredAt: z.string().datetime({ offset: true }).optional(),
+});
+
+function formatPlaybackTimestamp(sec: number | undefined): string {
+  if (typeof sec !== 'number' || !Number.isFinite(sec) || sec < 0) return '0:00';
+  const total = Math.floor(sec);
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  if (h > 0) {
+    return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  }
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+export function createActivityRoutes(deps: AppDependencies) {
+  const router = new OpenAPIHono<HonoEnv>();
+  const authMiddleware = createAuthMiddleware(deps);
+
+  // Admin: GET /api/admin/history
+  const getHistoryRoute = createRoute({
+    method: 'get',
+    path: '/admin/history',
+    tags: ['Admin', 'History'],
+    summary: 'List tracked activity and toast history across the app (admin only)',
+    security: [{ BearerAuth: [] }],
+    middleware: [authMiddleware, requireAdmin] as const,
+    request: {
+      query: z.object({
+        category: ActivityCategoryEnum.optional(),
+        status: ActivityStatusEnum.optional(),
+        userId: z.string().optional(),
+        q: z.string().optional(),
+        limit: z.coerce.number().int().min(1).max(200).optional(),
+        offset: z.coerce.number().int().min(0).optional(),
+      }),
+    },
+    responses: {
+      200: {
+        description: 'Paginated activity history',
+        content: { 'application/json': { schema: AdminHistoryResponseSchema } },
+      },
+      401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+      403: { description: 'Forbidden', content: { 'application/json': { schema: ErrorSchema } } },
+    },
+  });
+
+  router.openapi(getHistoryRoute, (c) => {
+    const query = c.req.valid('query');
+    const result = queryActivityLog(deps.db, {
+      category: query.category as ActivityCategory | undefined,
+      status: query.status as ActivityStatus | undefined,
+      actorUserId: query.userId || undefined,
+      q: query.q || undefined,
+      limit: query.limit,
+      offset: query.offset,
+    });
+    return c.json(result, 200);
+  });
+
+  // Admin: DELETE /api/admin/history
+  const pruneHistoryRoute = createRoute({
+    method: 'delete',
+    path: '/admin/history',
+    tags: ['Admin', 'History'],
+    summary: 'Prune old or all activity history entries (admin only)',
+    security: [{ BearerAuth: [] }],
+    middleware: [authMiddleware, requireAdmin] as const,
+    request: {
+      query: z.object({
+        olderThanDays: z.coerce.number().int().min(1).max(3650).optional(),
+      }),
+    },
+    responses: {
+      200: {
+        description: 'Prune result',
+        content: {
+          'application/json': {
+            schema: z.object({ deletedCount: z.number().int() }),
+          },
+        },
+      },
+      401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+      403: { description: 'Forbidden', content: { 'application/json': { schema: ErrorSchema } } },
+    },
+  });
+
+  router.openapi(pruneHistoryRoute, (c) => {
+    const { olderThanDays } = c.req.valid('query');
+    const auth = c.get('auth');
+    const result = pruneActivityLog(deps.db, { olderThanDays });
+    if (olderThanDays) {
+      recordActivity(deps.db, {
+        category: 'admin',
+        action: 'history_prune',
+        summary: `Pruned ${result.deletedCount} history entries older than ${olderThanDays} days`,
+        actorUserId: auth.userId,
+        actorUsername: auth.username,
+        details: { olderThanDays, deletedCount: result.deletedCount },
+      });
+    }
+    return c.json(result, 200);
+  });
+
+  // Authenticated: POST /api/activity/client-event
+  const clientEventRoute = createRoute({
+    method: 'post',
+    path: '/activity/client-event',
+    tags: ['History'],
+    summary: 'Record a client-side transfer event (download/upload toast outcome)',
+    security: [{ BearerAuth: [] }],
+    middleware: [authMiddleware] as const,
+    request: {
+      body: {
+        content: {
+          'application/json': {
+            schema: ClientActivityBodySchema,
+          },
+        },
+      },
+    },
+    responses: {
+      201: {
+        description: 'Recorded',
+        content: { 'application/json': { schema: z.object({ recorded: z.boolean() }) } },
+      },
+      401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    },
+  });
+
+  router.openapi(clientEventRoute, (c) => {
+    const body = c.req.valid('json');
+    const auth = c.get('auth');
+    const verb = body.kind === 'download' ? 'Download' : 'Upload';
+    const statusLabel =
+      body.status === 'completed'
+        ? 'completed'
+        : body.status === 'cancelled'
+          ? 'cancelled'
+          : 'failed';
+    const summary = `${verb} ${statusLabel}: ${body.title}`;
+
+    recordActivity(deps.db, {
+      category: 'transfer',
+      action: `${body.kind}_${body.status}`,
+      status: body.status,
+      summary,
+      actorUserId: auth.userId,
+      actorUsername: auth.username,
+      targetType: body.bookId ? 'book' : null,
+      targetId: body.bookId ?? null,
+      targetLabel: body.title,
+      details: {
+        transferredBytes: body.transferredBytes,
+        totalBytes: body.totalBytes,
+        bytesPerSec: body.bytesPerSec,
+        durationMs: body.durationMs,
+        itemCount: body.itemCount,
+        error: body.error ?? undefined,
+      },
+    });
+
+    return c.json({ recorded: true }, 201);
+  });
+
+  // Authenticated: POST /api/activity/playback-event
+  const playbackEventRoute = createRoute({
+    method: 'post',
+    path: '/activity/playback-event',
+    tags: ['History'],
+    summary: 'Record a playback session or sleep timer lifecycle event',
+    security: [{ BearerAuth: [] }],
+    middleware: [authMiddleware] as const,
+    request: {
+      body: {
+        content: {
+          'application/json': {
+            schema: PlaybackEventBodySchema,
+          },
+        },
+      },
+    },
+    responses: {
+      201: {
+        description: 'Recorded',
+        content: { 'application/json': { schema: z.object({ recorded: z.boolean() }) } },
+      },
+      401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    },
+  });
+
+  router.openapi(playbackEventRoute, (c) => {
+    const body = c.req.valid('json');
+    const auth = c.get('auth');
+    const posStr = formatPlaybackTimestamp(body.overallPositionSec ?? body.positionSec);
+    const title = body.bookTitle;
+
+    let summary: string;
+    switch (body.event) {
+      case 'play_started':
+        summary = `Started playing "${title}" at ${posStr}`;
+        break;
+      case 'play_paused':
+        summary = `Paused "${title}" at ${posStr}`;
+        break;
+      case 'sleep_timer_set':
+        summary = `Sleep timer set${body.sleepTimerLabel ? ` (${body.sleepTimerLabel})` : ''} on "${title}" at ${posStr}`;
+        break;
+      case 'sleep_timer_cancelled':
+        summary = `Sleep timer cancelled on "${title}" at ${posStr}`;
+        break;
+      case 'sleep_timer_expired':
+        summary = `Sleep timer expired on "${title}" at ${posStr}`;
+        break;
+      case 'sleep_timer_shake_reset': {
+        const remStr =
+          typeof body.remainingSecBeforeReset === 'number'
+            ? ` (${formatPlaybackTimestamp(body.remainingSecBeforeReset)} remaining)`
+            : '';
+        summary = `Sleep timer reset by shake on "${title}" at ${posStr}${remStr}`;
+        break;
+      }
+    }
+
+    recordActivity(deps.db, {
+      category: 'playback',
+      action: body.event,
+      status: 'completed',
+      summary,
+      actorUserId: auth.userId,
+      actorUsername: auth.username,
+      targetType: 'book',
+      targetId: body.bookId,
+      targetLabel: title,
+      details: {
+        trackId: body.trackId ?? undefined,
+        positionSec: body.positionSec,
+        overallPositionSec: body.overallPositionSec,
+        chapterTitle: body.chapterTitle ?? undefined,
+        sleepTimerLabel: body.sleepTimerLabel ?? undefined,
+        remainingSecBeforeReset: body.remainingSecBeforeReset ?? undefined,
+        device: body.device ?? undefined,
+      },
+      createdAt: body.occurredAt,
+    });
+
+    return c.json({ recorded: true }, 201);
+  });
+
+  return router;
+}

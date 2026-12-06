@@ -1,0 +1,727 @@
+import {
+  Activity,
+  AlertTriangle,
+  BarChart3,
+  BookHeadphones,
+  HardDriveDownload,
+  Home,
+  Inbox,
+  LayoutGrid,
+  Mic,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Trash2,
+  UserRound,
+  X,
+} from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
+import {
+  useNativeBottomChrome,
+  NATIVE_NAVIGATE_EVENT,
+  syncNativeNavState,
+} from '../../lib/native-bridge';
+import {
+  extractLibraryIdFromPath,
+  getActiveNavKey,
+  getExactTopLevelNavKey,
+  getNavPages,
+  type NavPageKey,
+} from '../../lib/library-routes';
+import { isMoreNavActive, partitionMobileNavPages } from '../../lib/mobile-nav';
+import { prefetchNavData } from '../../lib/nav-prefetch';
+import { preloadNavRoute } from '../../lib/route-preload';
+import { useElementHeightVar } from '../../lib/useElementHeightVar';
+import { DESKTOP_MEDIA_QUERY, useMediaQuery } from '../../lib/useMediaQuery';
+import { useModalBackHandler } from '../../lib/useModalBackHandler';
+
+interface SidebarProps {
+  activeLibraryId: string | null;
+  collapsed: boolean;
+  isAdmin: boolean;
+  showDownloads?: boolean;
+  counts: {
+    books: number;
+    series: number;
+    authors: number;
+    narrators: number;
+    downloads: number;
+    inbox: number;
+    issues: number;
+  };
+  onToggleCollapse: () => void;
+  onMobilePlayerSlotChange?: (el: HTMLDivElement | null) => void;
+}
+
+interface NavItemEntry {
+  key: NavPageKey;
+  label: string;
+  to: string;
+  icon: typeof Home;
+  countKey?: keyof SidebarProps['counts'];
+  isActive: boolean;
+}
+
+interface MobileBottomNavProps {
+  pathname: string;
+  isAdmin: boolean;
+  activeNavKey: NavPageKey | null;
+  navItems: NavItemEntry[];
+  counts: SidebarProps['counts'];
+  onPlayerSlotChange?: (el: HTMLDivElement | null) => void;
+}
+
+const PERSONAL_NAV_KEYS = new Set<NavPageKey>(['stats', 'downloads']);
+const ADMIN_NAV_KEYS = new Set<NavPageKey>(['inbox', 'history', 'recycle-bin', 'issues']);
+
+function formatCompactBadgeCount(count: number): string {
+  return count > 99 ? '99+' : String(count);
+}
+
+function MobileBottomNav({
+  pathname,
+  isAdmin,
+  activeNavKey,
+  navItems,
+  counts,
+  onPlayerSlotChange,
+}: MobileBottomNavProps) {
+  const bottomNavRef = useRef<HTMLElement | null>(null);
+  useElementHeightVar(bottomNavRef, '--app-bottom-nav-height', undefined, '0px');
+
+  const [moreOpen, setMoreOpen] = useState(false);
+  useModalBackHandler(() => setMoreOpen(false), { enabled: moreOpen });
+
+  useEffect(() => {
+    setMoreOpen(false);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!moreOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setMoreOpen(false);
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [moreOpen]);
+
+  const { primary: primaryItems, overflow: overflowItems } = useMemo(
+    () => partitionMobileNavPages(navItems),
+    [navItems]
+  );
+
+  const navigate = useNavigate();
+  const useNativeChrome = useNativeBottomChrome();
+
+  useEffect(() => {
+    if (!useNativeChrome) return;
+    const onNativeNavigate = (ev: Event) => {
+      const path = (ev as CustomEvent<string>).detail;
+      if (typeof path === 'string' && path) {
+        if (path === pathname && window.scrollY > 0) {
+          window.scrollTo({ top: 0, behavior: 'smooth' });
+        } else {
+          navigate(path);
+        }
+      }
+    };
+    window.addEventListener(NATIVE_NAVIGATE_EVENT, onNativeNavigate);
+    return () => {
+      window.removeEventListener(NATIVE_NAVIGATE_EVENT, onNativeNavigate);
+    };
+  }, [navigate, pathname, useNativeChrome]);
+
+  useEffect(() => {
+    if (!useNativeChrome) return;
+    const primary = primaryItems.map((item) => ({
+      key: item.key,
+      label: item.label,
+      to: item.to,
+      isActive: item.isActive,
+      badge:
+        item.key === 'downloads' && counts.downloads > 0
+          ? formatCompactBadgeCount(counts.downloads)
+          : null,
+    }));
+    const overflow = overflowItems.map((item) => ({
+      key: item.key,
+      label: item.label,
+      to: item.to,
+      isActive: item.isActive,
+      badge:
+        item.key === 'inbox' && counts.inbox > 0
+          ? formatCompactBadgeCount(counts.inbox)
+          : item.key === 'issues' && counts.issues > 0
+            ? formatCompactBadgeCount(counts.issues)
+            : null,
+    }));
+    syncNativeNavState({
+      visible: true,
+      activeKey: activeNavKey,
+      primary,
+      overflow,
+      hasMoreBadge: counts.inbox > 0 || counts.issues > 0,
+    });
+  }, [activeNavKey, counts.downloads, counts.inbox, counts.issues, overflowItems, primaryItems, useNativeChrome]);
+
+  useEffect(() => {
+    if (!useNativeChrome) return;
+    return () => {
+      syncNativeNavState({
+        visible: false,
+        activeKey: null,
+        primary: [],
+        overflow: [],
+        hasMoreBadge: false,
+      });
+    };
+  }, [useNativeChrome]);
+
+  if (useNativeChrome) {
+    return null;
+  }
+
+  const exactTopLevelKey = getExactTopLevelNavKey(pathname, isAdmin);
+  const moreActive = isMoreNavActive(activeNavKey, overflowItems);
+  const issuesItem = overflowItems.find((item) => item.key === 'issues') ?? null;
+  const standardOverflowItems = overflowItems.filter((item) => item.key !== 'issues');
+  const hasIssuesBadge = Boolean(issuesItem && counts.issues > 0);
+  const isIssuesActive = issuesItem?.isActive ?? false;
+
+  return (
+    <>
+      <div className="fixed inset-x-0 bottom-0 z-[32] flex flex-col md:hidden">
+        <div ref={onPlayerSlotChange} className="w-full" />
+        <nav
+          ref={bottomNavRef}
+          aria-label="Primary navigation"
+          className="w-full border-t border-stone-800/90 bg-stone-950/98"
+          style={{ paddingBottom: 'var(--safe-inset-bottom)' }}
+        >
+        <div className="grid grid-cols-5">
+          {primaryItems.map((item) => {
+            const Icon = item.icon;
+            const isActive = item.isActive;
+            const downloadBadge =
+              item.key === 'downloads' && counts.downloads > 0
+                ? formatCompactBadgeCount(counts.downloads)
+                : null;
+
+            return (
+              <Link
+                key={item.key}
+                to={item.to}
+                aria-current={isActive ? 'page' : undefined}
+                onPointerEnter={() => {
+                  preloadNavRoute(item.key);
+                  prefetchNavData(item.key, extractLibraryIdFromPath(item.to));
+                }}
+                onFocus={() => {
+                  preloadNavRoute(item.key);
+                  prefetchNavData(item.key, extractLibraryIdFromPath(item.to));
+                }}
+                onTouchStart={() => {
+                  preloadNavRoute(item.key);
+                  prefetchNavData(item.key, extractLibraryIdFromPath(item.to));
+                }}
+                onClick={(e) => {
+                  setMoreOpen(false);
+                  if (isActive && exactTopLevelKey === item.key && window.scrollY > 0) {
+                    e.preventDefault();
+                    window.scrollTo({ top: 0, behavior: 'smooth' });
+                  }
+                }}
+                className={`relative flex min-h-[54px] flex-col items-center justify-center gap-0.5 px-1 py-1.5 transition active:scale-95 ${
+                  isActive ? 'text-amber-400' : 'text-stone-400 hover:text-stone-200'
+                }`}
+              >
+                {isActive && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute top-0 h-0.5 w-7 rounded-full bg-amber-400"
+                  />
+                )}
+                <span className="relative flex items-center justify-center">
+                  <Icon className="h-5 w-5 shrink-0" />
+                  {downloadBadge && (
+                    <span
+                      className={`absolute -right-2.5 -top-1 rounded-full px-1 text-[9px] font-bold leading-3.5 ring-1 ring-stone-950 ${
+                        isActive
+                          ? 'bg-amber-500/25 text-amber-200'
+                          : 'bg-stone-800 text-stone-300'
+                      }`}
+                    >
+                      {downloadBadge}
+                    </span>
+                  )}
+                </span>
+                <span className="max-w-full truncate text-[10px] font-medium leading-tight">
+                  {item.label}
+                </span>
+              </Link>
+            );
+          })}
+
+          <button
+            type="button"
+            onClick={() => setMoreOpen((v) => !v)}
+            aria-expanded={moreOpen}
+            aria-haspopup="dialog"
+            aria-label={
+              hasIssuesBadge
+                ? `More navigation (${counts.issues} library ${counts.issues === 1 ? 'issue' : 'issues'})`
+                : 'More navigation'
+            }
+            className={`relative flex min-h-[54px] flex-col items-center justify-center gap-0.5 px-1 py-1.5 transition active:scale-95 ${
+              moreOpen || moreActive
+                ? isIssuesActive && !moreOpen
+                  ? 'text-rose-400'
+                  : 'text-amber-400'
+                : 'text-stone-400 hover:text-stone-200'
+            }`}
+          >
+            {(moreOpen || moreActive) && (
+              <span
+                aria-hidden="true"
+                className={`absolute top-0 h-0.5 w-7 rounded-full ${
+                  isIssuesActive && !moreOpen ? 'bg-rose-400' : 'bg-amber-400'
+                }`}
+              />
+            )}
+            <span className="relative flex items-center justify-center">
+              <LayoutGrid className="h-5 w-5 shrink-0" />
+              {hasIssuesBadge && (
+                <span className="absolute -right-2.5 -top-1 h-4 min-w-[16px] rounded-full bg-rose-500 px-1 text-center text-[9px] font-bold leading-4 text-white ring-1 ring-stone-950">
+                  {formatCompactBadgeCount(counts.issues)}
+                </span>
+              )}
+            </span>
+            <span className="max-w-full truncate text-[10px] font-medium leading-tight">
+              More
+            </span>
+          </button>
+        </div>
+        </nav>
+      </div>
+
+      {moreOpen && (() => {
+        const browseOverflowItems = standardOverflowItems.filter(
+          (item) => !ADMIN_NAV_KEYS.has(item.key)
+        );
+        const adminOverflowItems = standardOverflowItems.filter((item) =>
+          ADMIN_NAV_KEYS.has(item.key)
+        );
+        const hasAdminOverflow = adminOverflowItems.length > 0 || Boolean(issuesItem);
+        const renderOverflowCard = (item: NavItemEntry) => {
+          const Icon = item.icon;
+          const isActive = item.isActive;
+          const count = item.countKey ? counts[item.countKey] : null;
+          return (
+            <Link
+              key={item.key}
+              to={item.to}
+              onPointerEnter={() => {
+                preloadNavRoute(item.key);
+                prefetchNavData(item.key, extractLibraryIdFromPath(item.to));
+              }}
+              onFocus={() => {
+                preloadNavRoute(item.key);
+                prefetchNavData(item.key, extractLibraryIdFromPath(item.to));
+              }}
+              onTouchStart={() => {
+                preloadNavRoute(item.key);
+                prefetchNavData(item.key, extractLibraryIdFromPath(item.to));
+              }}
+              onClick={() => setMoreOpen(false)}
+              className={`flex items-center justify-between gap-2 rounded-xl border px-3.5 py-3 text-sm font-medium transition ${
+                isActive
+                  ? 'border-amber-500/40 bg-amber-500/15 text-amber-200'
+                  : 'border-stone-800/80 bg-stone-900/75 text-stone-200 hover:border-stone-700 hover:bg-stone-900'
+              }`}
+            >
+              <span className="flex min-w-0 items-center gap-2.5">
+                <Icon
+                  className={`h-4 w-4 shrink-0 ${
+                    isActive ? 'text-amber-400' : 'text-stone-400'
+                  }`}
+                />
+                <span className="truncate">{item.label}</span>
+              </span>
+              {count !== null && count > 0 && (
+                <span
+                  className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                    isActive
+                      ? 'bg-amber-500/20 text-amber-200'
+                      : 'bg-stone-800 text-stone-400'
+                  }`}
+                >
+                  {count}
+                </span>
+              )}
+            </Link>
+          );
+        };
+
+        return (
+        <div className="fixed inset-0 z-50 md:hidden">
+          <div
+            aria-hidden="true"
+            onClick={() => setMoreOpen(false)}
+            className="fixed inset-0 bg-black/60 backdrop-blur-[2px]"
+          />
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="More navigation"
+            className="fixed inset-x-0 bottom-0 z-[51] rounded-t-2xl border-t border-stone-800 bg-stone-950/98 px-4 pt-2.5 shadow-2xl shadow-black/80"
+            style={{ paddingBottom: 'calc(var(--safe-inset-bottom) + 1rem)' }}
+          >
+            <div className="mx-auto mb-2.5 h-1 w-10 rounded-full bg-stone-700" aria-hidden="true" />
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="text-xs font-semibold uppercase tracking-wider text-stone-400">
+                Browse
+              </h2>
+              <button
+                type="button"
+                onClick={() => setMoreOpen(false)}
+                aria-label="Close more navigation"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-stone-400 transition hover:bg-stone-900 hover:text-stone-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            {browseOverflowItems.length > 0 && (
+              <div className="grid grid-cols-2 gap-2">
+                {browseOverflowItems.map(renderOverflowCard)}
+              </div>
+            )}
+
+            {hasAdminOverflow && (
+              <div className={browseOverflowItems.length > 0 ? 'mt-4 border-t border-stone-800/80 pt-3' : ''}>
+                <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-stone-500">
+                  Library Admin
+                </h3>
+                <div className="grid grid-cols-2 gap-2">
+                  {adminOverflowItems.map(renderOverflowCard)}
+
+                  {issuesItem && (
+                    <Link
+                      to={issuesItem.to}
+                      onPointerEnter={() => preloadNavRoute('issues')}
+                      onFocus={() => preloadNavRoute('issues')}
+                      onTouchStart={() => preloadNavRoute('issues')}
+                      onClick={() => setMoreOpen(false)}
+                      className={`col-span-2 flex items-center justify-between gap-2 rounded-xl border px-3.5 py-3 text-sm font-medium transition ${
+                        isIssuesActive
+                          ? 'border-rose-500/60 bg-rose-600/25 text-rose-100'
+                          : 'border-rose-500/30 bg-rose-950/60 text-rose-200 hover:bg-rose-900/50 hover:text-rose-100'
+                      }`}
+                    >
+                      <span className="flex min-w-0 items-center gap-2.5">
+                        <AlertTriangle className="h-4 w-4 shrink-0 text-rose-400" />
+                        <span className="truncate">Library Issues</span>
+                      </span>
+                      <span
+                        className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold ${
+                          isIssuesActive
+                            ? 'bg-rose-500 text-white'
+                            : 'bg-rose-500/30 text-rose-200'
+                        }`}
+                      >
+                        {counts.issues}
+                      </span>
+                    </Link>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+        );
+      })()}
+    </>
+  );
+}
+
+export function Sidebar({
+  activeLibraryId,
+  collapsed,
+  isAdmin,
+  showDownloads = true,
+  counts,
+  onToggleCollapse,
+  onMobilePlayerSlotChange,
+}: SidebarProps) {
+  const { pathname, search } = useLocation();
+  const isDesktop = useMediaQuery(DESKTOP_MEDIA_QUERY);
+
+  const hasIssues = counts.issues > 0;
+  const navPages = getNavPages(activeLibraryId, isAdmin, hasIssues, showDownloads);
+  const activeNavKey = getActiveNavKey(pathname, isAdmin, search);
+
+  const navMeta: Record<
+    NavPageKey,
+    {
+      icon: typeof Home;
+      countKey?: keyof SidebarProps['counts'];
+      isActive: boolean;
+    }
+  > = {
+    home: {
+      icon: Home,
+      isActive: activeNavKey === 'home',
+    },
+    library: {
+      icon: BookHeadphones,
+      countKey: 'books',
+      isActive: activeNavKey === 'library',
+    },
+    authors: {
+      icon: UserRound,
+      countKey: 'authors',
+      isActive: activeNavKey === 'authors',
+    },
+    narrators: {
+      icon: Mic,
+      countKey: 'narrators',
+      isActive: activeNavKey === 'narrators',
+    },
+    stats: {
+      icon: BarChart3,
+      isActive: activeNavKey === 'stats',
+    },
+    downloads: {
+      icon: HardDriveDownload,
+      countKey: 'downloads',
+      isActive: activeNavKey === 'downloads',
+    },
+    inbox: {
+      icon: Inbox,
+      countKey: 'inbox',
+      isActive: activeNavKey === 'inbox',
+    },
+    issues: {
+      icon: AlertTriangle,
+      isActive: activeNavKey === 'issues',
+    },
+    history: {
+      icon: Activity,
+      isActive: activeNavKey === 'history',
+    },
+    'recycle-bin': {
+      icon: Trash2,
+      isActive: activeNavKey === 'recycle-bin',
+    },
+  };
+
+  const allNavItems = navPages.map((page) => ({
+    ...page,
+    ...navMeta[page.key],
+  }));
+  const navItems = allNavItems.filter((item) => item.key !== 'issues');
+
+  const issuesPage = navPages.find((page) => page.key === 'issues') ?? null;
+  const isIssuesActive = navMeta.issues.isActive;
+
+  if (!isDesktop) {
+    return (
+      <MobileBottomNav
+        pathname={pathname}
+        isAdmin={isAdmin}
+        activeNavKey={activeNavKey}
+        navItems={allNavItems}
+        counts={counts}
+        onPlayerSlotChange={onMobilePlayerSlotChange}
+      />
+    );
+  }
+
+  return (
+      <aside
+        className={`hidden shrink-0 border-r border-stone-800/80 bg-stone-950/80 transition-all duration-200 md:flex md:flex-col ${
+          collapsed ? 'w-20' : 'w-56'
+        }`}
+      >
+        <div
+          className={`sticky top-[var(--app-header-height,65px)] flex h-[calc(100vh-var(--app-header-height,65px))] flex-col justify-between ${
+            collapsed ? 'p-2' : 'p-2.5'
+          }`}
+        >
+          <nav className="space-y-1">
+            {(() => {
+              const browseItems = navItems.filter(
+                (item) => !PERSONAL_NAV_KEYS.has(item.key) && !ADMIN_NAV_KEYS.has(item.key)
+              );
+              const personalItems = navItems.filter((item) => PERSONAL_NAV_KEYS.has(item.key));
+              const adminItems = navItems.filter((item) => ADMIN_NAV_KEYS.has(item.key));
+              const hasAdminSection = adminItems.length > 0 || Boolean(issuesPage);
+
+              const renderDesktopItem = (item: NavItemEntry) => {
+                const Icon = item.icon;
+                const isActive = item.isActive;
+                const count = item.countKey ? counts[item.countKey] : null;
+                return (
+                  <Link
+                    key={item.key}
+                    to={item.to}
+                    title={
+                      collapsed
+                        ? count !== null && count > 0
+                          ? `${item.label} (${count})`
+                          : item.label
+                        : undefined
+                    }
+                    onPointerEnter={() => {
+                      preloadNavRoute(item.key);
+                      prefetchNavData(item.key, extractLibraryIdFromPath(item.to));
+                    }}
+                    onFocus={() => {
+                      preloadNavRoute(item.key);
+                      prefetchNavData(item.key, extractLibraryIdFromPath(item.to));
+                    }}
+                    onTouchStart={() => {
+                      preloadNavRoute(item.key);
+                      prefetchNavData(item.key, extractLibraryIdFromPath(item.to));
+                    }}
+                    className={`flex w-full rounded-xl font-medium transition ${
+                      collapsed
+                        ? 'flex-col items-center justify-center gap-1 px-1 py-2 text-center'
+                        : 'items-center justify-between px-3 py-2.5 text-sm'
+                    } ${
+                      isActive
+                        ? 'bg-amber-500/15 text-amber-300 ring-1 ring-amber-500/30'
+                        : 'text-stone-400 hover:bg-stone-900 hover:text-stone-100'
+                    }`}
+                  >
+                    {collapsed ? (
+                      <>
+                        <Icon className="h-4 w-4 shrink-0" />
+                        <span className="max-w-full truncate text-[10px] leading-tight">
+                          {item.label}
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <span className="flex items-center gap-3 overflow-hidden">
+                          <Icon className="h-4 w-4 shrink-0" />
+                          <span className="truncate">{item.label}</span>
+                        </span>
+                        {count !== null && count > 0 && (
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                              isActive
+                                ? 'bg-amber-500/20 text-amber-200'
+                                : 'bg-stone-900 text-stone-500'
+                            }`}
+                          >
+                            {count}
+                          </span>
+                        )}
+                      </>
+                    )}
+                  </Link>
+                );
+              };
+
+              const renderSectionHeader = (label: string) =>
+                collapsed ? (
+                  <div className="my-2 border-t border-stone-800/80" aria-hidden="true" />
+                ) : (
+                  <div className="px-3 pb-1 pt-3 text-[10px] font-semibold uppercase tracking-wider text-stone-500">
+                    {label}
+                  </div>
+                );
+
+              return (
+                <>
+                  {browseItems.map(renderDesktopItem)}
+
+                  {personalItems.length > 0 && (
+                    <>
+                      {renderSectionHeader('Personal')}
+                      {personalItems.map(renderDesktopItem)}
+                    </>
+                  )}
+
+                  {hasAdminSection && (
+                    <>
+                      {renderSectionHeader('Admin')}
+                      {adminItems.map(renderDesktopItem)}
+                      {issuesPage && (
+                        <Link
+                          to={issuesPage.to}
+                          title={collapsed ? `Issues (${counts.issues})` : undefined}
+                          onPointerEnter={() => preloadNavRoute('issues')}
+                          onFocus={() => preloadNavRoute('issues')}
+                          onTouchStart={() => preloadNavRoute('issues')}
+                          className={`relative flex w-full rounded-xl font-medium transition ${
+                            collapsed
+                              ? 'flex-col items-center justify-center gap-1 px-1 py-2 text-center'
+                              : 'items-center justify-between px-3 py-2.5 text-sm'
+                          } ${
+                            isIssuesActive
+                              ? 'bg-rose-600/25 text-rose-100 ring-1 ring-rose-500/50'
+                              : 'bg-rose-950/60 text-rose-300 ring-1 ring-rose-500/25 hover:bg-rose-900/50 hover:text-rose-100'
+                          }`}
+                        >
+                          {collapsed ? (
+                            <>
+                              <AlertTriangle className="h-4 w-4 shrink-0" />
+                              <span className="max-w-full truncate text-[10px] leading-tight">
+                                Issues
+                              </span>
+                              <span className="absolute right-1.5 top-1 min-w-[16px] rounded-full bg-rose-500 px-1 text-center text-[10px] font-bold leading-4 text-white shadow">
+                                {counts.issues}
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              <span className="flex items-center gap-3 overflow-hidden">
+                                <AlertTriangle className="h-4 w-4 shrink-0" />
+                                <span className="truncate">Issues</span>
+                              </span>
+                              <span
+                                className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                                  isIssuesActive
+                                    ? 'bg-rose-500 text-white'
+                                    : 'bg-rose-500/25 text-rose-200'
+                                }`}
+                              >
+                                {counts.issues}
+                              </span>
+                            </>
+                          )}
+                        </Link>
+                      )}
+                    </>
+                  )}
+                </>
+              );
+            })()}
+          </nav>
+
+          <button
+            type="button"
+            onClick={onToggleCollapse}
+            title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+            className="flex w-full items-center justify-center gap-2 rounded-xl border border-stone-800/80 bg-stone-900/50 px-3 py-2 text-xs text-stone-400 transition hover:bg-stone-900 hover:text-stone-200"
+          >
+            {collapsed ? (
+              <PanelLeftOpen className="h-4 w-4" />
+            ) : (
+              <>
+                <PanelLeftClose className="h-4 w-4" />
+                <span>Collapse</span>
+              </>
+            )}
+          </button>
+        </div>
+      </aside>
+  );
+}

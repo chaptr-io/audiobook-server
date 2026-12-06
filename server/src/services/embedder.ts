@@ -1,0 +1,1414 @@
+import { existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { readdir, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { basename, dirname, extname, join, resolve, sep } from 'node:path';
+import { and, asc, eq, isNull } from 'drizzle-orm';
+import type { AppConfig } from '../config';
+import type { AppDatabase } from '../db';
+import { books, chapters, tracks, type Book, type Track } from '../db/schema';
+import { generateFfmetadataChapters } from '../lib/chapters';
+import { recordBookHistory } from './book-history';
+import { computeFileFingerprint, generateId } from '../lib/crypto';
+import { createAbortError, isAbortError, probeAudioFile, type ProbeResult } from '../lib/ffprobe';
+import {
+  buildCachedCoverInfoFromBytes,
+  buildCachedFileMetadataSnapshotFromProbe,
+  buildDatabaseMetadataSnapshot,
+  buildFileMetadataSnapshotFromProbe,
+  compareDatabaseToFileMetadata,
+  probeTrackFileMetadataSnapshot,
+  serializeCachedFileMetadataSnapshot,
+} from '../lib/file-metadata-sync';
+import {
+  extractEmbeddedCoverBytes,
+  findExistingSidecarCoverPath,
+  inspectImageFile,
+} from '../lib/image-info';
+import { parseStringListJson } from '../lib/metadata-utils';
+import {
+  copyFileWithProgress,
+  flushFileData,
+  type CopyFileOptions,
+} from '../lib/file-transfer';
+import { EMBED_TMP_PREFIX } from '../lib/temp-names';
+import type { EmbedJobState, EventBus } from './events';
+import { getBookRootDir, getTrackRootDir } from './libraries';
+import { loadBookRelationsMap, type SeriesEntryInput } from './relations';
+
+const SUPPORTED_EMBED_EXTENSIONS = new Set([
+  '.m4b',
+  '.m4a',
+  '.mp3',
+  '.flac',
+  '.ogg',
+  '.opus',
+  '.wma',
+]);
+
+const MUTAGEN_SCRIPT_PATH = resolve(import.meta.dir, '../../scripts/mutagen_tag.py');
+
+// Flush dirty page-cache pages periodically when writing back to network shares (SMB/NFS)
+// so progress tracks real wire transfer instead of racing through RAM and stalling in close().
+const REMOTE_WRITE_FLUSH_BYTES = 32 * 1024 * 1024; // 32 MB (~4 chunks per fdatasync)
+const RETRYABLE_REMOVE_ERROR_CODES = new Set(['EBUSY', 'EACCES', 'EPERM', 'ETXTBSY', 'EAGAIN']);
+
+export { copyFileWithProgress, flushFileData, type CopyFileOptions };
+
+/**
+ * Removes a temporary file with exponential backoff on transient SMB/CIFS lock errors
+ * (`EBUSY`, `EACCES`, `EPERM`, `ETXTBSY`, `EAGAIN`).
+ */
+export async function removeFileWithRetry(
+  filePath: string,
+  options?: {
+    maxAttempts?: number;
+    baseDelayMs?: number;
+    /** @internal Test hook to inject custom removal behavior. */
+    removeFn?: (path: string) => Promise<void>;
+  }
+): Promise<boolean> {
+  const maxAttempts = Math.max(1, options?.maxAttempts ?? 5);
+  const baseDelayMs = Math.max(0, options?.baseDelayMs ?? 100);
+  const removeFn = options?.removeFn ?? ((p: string) => rm(p, { force: true }));
+
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    try {
+      await removeFn(filePath);
+      return true;
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException | null)?.code;
+      if (code === 'ENOENT') {
+        return true;
+      }
+      const isLast = attempt === maxAttempts - 1;
+      if (!code || !RETRYABLE_REMOVE_ERROR_CODES.has(code) || isLast) {
+        console.warn(`[embedder] Failed to remove temp file ${filePath}:`, err);
+        return false;
+      }
+      const delayMs = baseDelayMs * 2 ** attempt;
+      if (delayMs > 0) {
+        await new Promise((resolveDelay) => setTimeout(resolveDelay, delayMs));
+      }
+    }
+  }
+  return false;
+}
+
+/**
+ * Removes orphaned `.{filename}.embed.<tag>.tmp{ext}` files left in a track's folder
+ * from previously interrupted or crashed embeds, skipping any actively in-use paths.
+ */
+export async function cleanupOrphanedTrackEmbedTemps(
+  absTrackPath: string,
+  excludePaths?: ReadonlySet<string>
+): Promise<number> {
+  const dir = dirname(absTrackPath);
+  const base = basename(absTrackPath);
+  const ext = extname(absTrackPath).toLowerCase();
+  const prefix = `${EMBED_TMP_PREFIX}${base}.`;
+  const legacyPrefix = `.${base}.embed.`;
+  const suffix = `.tmp${ext}`;
+  let removed = 0;
+
+  let entries: string[];
+  try {
+    entries = await readdir(dir);
+  } catch {
+    return 0;
+  }
+
+  for (const name of entries) {
+    if (
+      (!name.startsWith(prefix) && !name.startsWith(legacyPrefix)) ||
+      !name.toLowerCase().endsWith(suffix)
+    ) {
+      continue;
+    }
+    const candidate = join(dir, name);
+    if (excludePaths?.has(candidate)) {
+      continue;
+    }
+    if (await removeFileWithRetry(candidate)) {
+      removed++;
+    }
+  }
+
+  return removed;
+}
+
+function resolveSafeAudioPath(audiobooksDir: string, relativePath: string): string | null {
+  const root = resolve(audiobooksDir);
+  const full = resolve(root, relativePath);
+  if (full !== root && !full.startsWith(root + sep)) {
+    return null;
+  }
+  return full;
+}
+
+/**
+ * Normalizes book publishedDate / publishedYear into YYYY-MM-DD for consistent embedded dates.
+ */
+function formatEmbedDate(book: Book): string | null {
+  if (book.publishedDate) {
+    const raw = book.publishedDate.trim();
+    if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return raw;
+    if (/^\d{4}-\d{2}$/.test(raw)) return `${raw}-01`;
+    if (/^\d{4}$/.test(raw)) return `${raw}-01-01`;
+  }
+  if (book.publishedYear !== null) {
+    return `${String(book.publishedYear).padStart(4, '0')}-01-01`;
+  }
+  return null;
+}
+
+export interface MutagenTagPayload {
+  filePath: string;
+  ext: string;
+  title: string;
+  album: string;
+  subtitle: string | null;
+  artist: string | null;
+  albumArtist: string | null;
+  narrator: string | null;
+  composer: string | null;
+  publisher: string | null;
+  date: string | null;
+  genres: string[];
+  description: string | null;
+  seriesList: Array<{ name: string; sequence: string | null }>;
+  tags: string[];
+  language: string | null;
+  asin: string | null;
+  isbn: string | null;
+  explicit: boolean;
+  abridged: boolean;
+  coverPath: string | null;
+}
+
+function buildMutagenTagPayload(params: {
+  filePath: string;
+  ext: string;
+  book: Book;
+  seriesList: SeriesEntryInput[];
+  track: Track;
+  isMultiTrack: boolean;
+  coverAbsPath: string | null;
+}): MutagenTagPayload {
+  const { filePath, ext, book, seriesList, track, isMultiTrack, coverAbsPath } = params;
+  const trackTitle = isMultiTrack ? (track.title || book.title) : book.title;
+
+  return {
+    filePath,
+    ext: ext.toLowerCase(),
+    title: trackTitle,
+    album: book.title,
+    subtitle: book.subtitle ?? null,
+    artist: book.author ?? null,
+    albumArtist: book.author ?? null,
+    narrator: book.narrator ?? null,
+    composer: book.narrator ?? null,
+    publisher: book.publisher ?? null,
+    date: formatEmbedDate(book),
+    genres: parseStringListJson(book.genresJson),
+    description: book.description ?? null,
+    seriesList: seriesList.map((s) => ({ name: s.name, sequence: s.sequence ?? null })),
+    tags: parseStringListJson(book.tagsJson),
+    language: book.language ?? null,
+    asin: book.asin ?? null,
+    isbn: book.isbn ?? null,
+    explicit: Boolean(book.explicit),
+    abridged: Boolean(book.abridged),
+    coverPath: coverAbsPath,
+  };
+}
+
+export interface MutagenRunResult {
+  stdout: string;
+  stderr: string;
+  exitCode: number;
+  unchanged: boolean;
+  timedOut?: boolean;
+}
+
+/**
+ * Parses `rchar:` and `wchar:` byte counts from Linux `/proc/<pid>/io` content.
+ */
+export function parseProcIoCounters(content: string): { rchar: number; wchar: number } | null {
+  const rMatch = content.match(/^rchar:\s*(\d+)\s*$/m);
+  const wMatch = content.match(/^wchar:\s*(\d+)\s*$/m);
+  if (!rMatch?.[1] && !wMatch?.[1]) return null;
+  const rchar = rMatch?.[1] ? Number.parseInt(rMatch[1], 10) : 0;
+  const wchar = wMatch?.[1] ? Number.parseInt(wMatch[1], 10) : 0;
+  if (!Number.isFinite(rchar) || rchar < 0 || !Number.isFinite(wchar) || wchar < 0) {
+    return null;
+  }
+  return { rchar, wchar };
+}
+
+/**
+ * Parses the `wchar:` byte count from Linux `/proc/<pid>/io` content.
+ */
+export function parseProcIoWchar(content: string): number | null {
+  const match = content.match(/^wchar:\s*(\d+)\s*$/m);
+  if (!match?.[1]) return null;
+  const parsed = Number.parseInt(match[1], 10);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+}
+
+/**
+ * Combines `/proc/<pid>/io` read (`rchar`) and write (`wchar`) counters into a
+ * monotonic progress estimate for tagging: reading advances 0% -> 50%
+ * and writing advances 50% -> 95% (while still advancing smoothly if the tagger
+ * skips reading the full media payload and jumps straight to writing).
+ */
+export function computeTagIoProgress(
+  rchar: number,
+  wchar: number,
+  fileSizeBytes: number
+): { fraction: number; processedBytes: number } {
+  if (!Number.isFinite(fileSizeBytes) || fileSizeBytes <= 0) {
+    return { fraction: 0, processedBytes: 0 };
+  }
+  const clampedRead = Math.min(fileSizeBytes, Math.max(0, rchar));
+  const clampedWrite = Math.min(fileSizeBytes, Math.max(0, wchar));
+  const processedBytes = Math.min(
+    fileSizeBytes,
+    Math.max(clampedWrite, Math.round((clampedRead + clampedWrite) / 2))
+  );
+  const fraction = Math.min(0.95, processedBytes / fileSizeBytes);
+  return { fraction, processedBytes };
+}
+
+function readProcIoCounters(pid: number): { rchar: number; wchar: number } | null {
+  if (!Number.isFinite(pid) || pid <= 0) return null;
+  try {
+    return parseProcIoCounters(readFileSync(`/proc/${pid}/io`, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
+const MIN_TAG_REPORTED_BYTES = 64 * 1024;
+const IDLE_SPEED_CLEAR_MS = 1_500;
+const DEFAULT_TAG_STALL_TIMEOUT_MS = 25_000;
+const DEFAULT_TAG_MAX_TIMEOUT_MS = 180_000;
+
+export async function runMutagenTag(
+  payload: MutagenTagPayload | null,
+  options?: {
+    command?: string[];
+    signal?: AbortSignal;
+    fileSizeBytes?: number;
+    stallTimeoutMs?: number;
+    maxTimeoutMs?: number;
+    idleSpeedClearMs?: number;
+    onProgress?: (fraction: number, processedBytes: number, bytesPerSec: number | null) => void;
+  }
+): Promise<MutagenRunResult> {
+  const signal = options?.signal;
+  if (signal?.aborted) {
+    throw createAbortError('Embed cancelled');
+  }
+
+  const cmd = options?.command ?? ['python3', MUTAGEN_SCRIPT_PATH];
+  const proc = Bun.spawn(cmd, {
+    stdin: payload ? new Blob([JSON.stringify(payload)]) : undefined,
+    stdout: 'pipe',
+    stderr: 'pipe',
+  });
+
+  const killProc = (force = false) => {
+    try {
+      if (force) {
+        proc.kill('SIGKILL');
+      } else {
+        proc.kill();
+      }
+    } catch {
+      try {
+        proc.kill();
+      } catch {
+        // ignore if process already exited
+      }
+    }
+  };
+
+  const onAbort = () => killProc(false);
+  signal?.addEventListener('abort', onAbort, { once: true });
+  if (signal?.aborted) onAbort();
+
+  let pollTimer: ReturnType<typeof setInterval> | null = null;
+  const fileSizeBytes = options?.fileSizeBytes ?? 0;
+  const onProgress = options?.onProgress;
+  const stallTimeoutMs = options?.stallTimeoutMs ?? DEFAULT_TAG_STALL_TIMEOUT_MS;
+  const maxTimeoutMs = options?.maxTimeoutMs ?? DEFAULT_TAG_MAX_TIMEOUT_MS;
+  const idleSpeedClearMs = options?.idleSpeedClearMs ?? IDLE_SPEED_CLEAR_MS;
+  const startedAtMs = Date.now();
+  let timedOutReason: string | null = null;
+
+  if (proc.pid > 0) {
+    let lastReportedBytes = 0;
+    let lastReportedFraction = 0;
+    let lastEmittedSpeed: number | null = null;
+    let lastTotalIo = 0;
+    let lastSampleMs = startedAtMs;
+    let lastIoActivityMs = startedAtMs;
+    let smoothedBytesPerSec: number | null = null;
+    pollTimer = setInterval(() => {
+      if (signal?.aborted || timedOutReason !== null) return;
+      const now = Date.now();
+      const counters = readProcIoCounters(proc.pid);
+      if (counters) {
+        const totalIo = counters.rchar + counters.wchar;
+        const elapsedSec = (now - lastSampleMs) / 1000;
+        if (totalIo > lastTotalIo) {
+          if (elapsedSec > 0) {
+            const instantRate = (totalIo - lastTotalIo) / elapsedSec;
+            smoothedBytesPerSec =
+              smoothedBytesPerSec === null
+                ? instantRate
+                : smoothedBytesPerSec * 0.65 + instantRate * 0.35;
+          }
+          lastTotalIo = totalIo;
+          lastSampleMs = now;
+          lastIoActivityMs = now;
+        }
+        if (fileSizeBytes > 0 && onProgress) {
+          const { fraction, processedBytes } = computeTagIoProgress(
+            counters.rchar,
+            counters.wchar,
+            fileSizeBytes
+          );
+          if (processedBytes >= MIN_TAG_REPORTED_BYTES && processedBytes > lastReportedBytes) {
+            lastReportedBytes = processedBytes;
+            lastReportedFraction = fraction;
+            lastEmittedSpeed = smoothedBytesPerSec;
+            onProgress(fraction, processedBytes, smoothedBytesPerSec);
+          } else if (
+            idleSpeedClearMs > 0 &&
+            lastEmittedSpeed !== null &&
+            now - lastIoActivityMs >= idleSpeedClearMs
+          ) {
+            smoothedBytesPerSec = null;
+            lastEmittedSpeed = null;
+            onProgress(lastReportedFraction, lastReportedBytes, null);
+          }
+        }
+      }
+
+      if (stallTimeoutMs > 0 && now - lastIoActivityMs >= stallTimeoutMs) {
+        timedOutReason = `mutagen stalled with no I/O for ${Math.round(stallTimeoutMs / 1000)}s`;
+        killProc(true);
+      } else if (maxTimeoutMs > 0 && now - startedAtMs >= maxTimeoutMs) {
+        timedOutReason = `mutagen timed out after ${Math.round(maxTimeoutMs / 1000)}s`;
+        killProc(true);
+      }
+    }, 250);
+  }
+
+  let stdout: string;
+  let stderr: string;
+  let exitCode: number;
+  try {
+    [stdout, stderr, exitCode] = await Promise.all([
+      new Response(proc.stdout).text(),
+      new Response(proc.stderr).text(),
+      proc.exited,
+    ]);
+  } finally {
+    if (pollTimer !== null) clearInterval(pollTimer);
+    signal?.removeEventListener('abort', onAbort);
+  }
+
+  if (signal?.aborted) {
+    throw createAbortError('Embed cancelled');
+  }
+
+  if (timedOutReason !== null) {
+    const combinedStderr = stderr.trim() ? `${stderr.trim()}\n${timedOutReason}` : timedOutReason;
+    return {
+      stdout,
+      stderr: combinedStderr,
+      exitCode: exitCode === 0 ? 124 : exitCode,
+      unchanged: false,
+      timedOut: true,
+    };
+  }
+
+  let unchanged = false;
+  if (exitCode === 0) {
+    try {
+      const parsed = JSON.parse(stdout.trim()) as { status?: string };
+      unchanged = parsed.status === 'unchanged';
+    } catch {
+      unchanged = false;
+    }
+  }
+
+  return {
+    stdout,
+    stderr,
+    exitCode,
+    unchanged,
+  };
+}
+
+/**
+ * Losslessly remuxes an MP4/M4B/M4A container via FFmpeg stream copy (`-c copy`),
+ * preserving audio streams, attached cover art, and chapters while stripping non-standard
+ * container atoms (e.g., Windows Media `Xtra` atoms) that can cause `tone` / ATL.NET to
+ * silently fail to save changes.
+ */
+export async function remuxMp4Container(
+  srcPath: string,
+  dstPath: string,
+  options?: {
+    signal?: AbortSignal;
+    totalBytes?: number;
+    onProgress?: (fraction: number, writtenBytes: number) => void;
+  }
+): Promise<void> {
+  const signal = options?.signal;
+  if (signal?.aborted) {
+    throw createAbortError('MP4 container remux cancelled');
+  }
+
+  const proc = Bun.spawn(
+    [
+      'ffmpeg',
+      '-y',
+      '-v',
+      'error',
+      '-i',
+      srcPath,
+      '-map',
+      '0:a',
+      '-map',
+      '0:v?',
+      '-map_chapters',
+      '0',
+      '-c',
+      'copy',
+      '-movflags',
+      '+faststart',
+      dstPath,
+    ],
+    {
+      stdout: 'pipe',
+      stderr: 'pipe',
+    }
+  );
+
+  const onAbort = () => {
+    try {
+      proc.kill();
+    } catch {
+      // ignore if process already exited
+    }
+  };
+  signal?.addEventListener('abort', onAbort, { once: true });
+  if (signal?.aborted) onAbort();
+
+  let pollTimer: ReturnType<typeof setInterval> | null = null;
+  const totalBytes = options?.totalBytes ?? 0;
+  const onProgress = options?.onProgress;
+  if (totalBytes > 0 && onProgress) {
+    let lastReportedBytes = 0;
+    pollTimer = setInterval(() => {
+      if (signal?.aborted) return;
+      try {
+        const size = statSync(dstPath).size;
+        const clamped = Math.min(totalBytes, size);
+        if (clamped > lastReportedBytes) {
+          lastReportedBytes = clamped;
+          onProgress(Math.min(0.95, clamped / totalBytes), clamped);
+        }
+      } catch {
+        // dstPath may not exist yet
+      }
+    }, 250);
+  }
+
+  let stdout: string;
+  let stderr: string;
+  let exitCode: number;
+  try {
+    [stdout, stderr, exitCode] = await Promise.all([
+      new Response(proc.stdout).text(),
+      new Response(proc.stderr).text(),
+      proc.exited,
+    ]);
+  } finally {
+    if (pollTimer !== null) clearInterval(pollTimer);
+    signal?.removeEventListener('abort', onAbort);
+  }
+
+  if (signal?.aborted) {
+    throw createAbortError('MP4 container remux cancelled');
+  }
+
+  if (exitCode !== 0) {
+    const detail = stderr.trim() || stdout.trim() || `exit ${exitCode}`;
+    throw new Error(`ffmpeg MP4 container remux failed: ${detail}`);
+  }
+
+  if (!existsSync(dstPath) || statSync(dstPath).size <= 0) {
+    throw new Error('ffmpeg MP4 container remux produced an empty file');
+  }
+}
+
+export type CancelEmbedOutcome =
+  | { outcome: 'not_found' }
+  | { outcome: 'not_running'; job: EmbedJobState }
+  | { outcome: 'cancelling'; job: EmbedJobState }
+  | { outcome: 'cancelled'; job: EmbedJobState };
+
+export class MetadataEmbedder {
+  private readonly jobs = new Map<string, EmbedJobState>();
+  private readonly activePromises = new Map<string, Promise<EmbedJobState>>();
+  private readonly activeControllers = new Map<string, AbortController>();
+
+  constructor(
+    private readonly config: AppConfig,
+    private readonly db: AppDatabase,
+    private readonly events: EventBus
+  ) {}
+
+  getJob(bookId: string): EmbedJobState | null {
+    const job = this.jobs.get(bookId);
+    return job ? { ...job } : null;
+  }
+
+  getActiveJobs(): EmbedJobState[] {
+    return Array.from(this.jobs.values())
+      .filter((job) => job.status === 'running')
+      .map((job) => ({ ...job }))
+      .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+  }
+
+  waitForJob(bookId: string): Promise<EmbedJobState | null> {
+    const promise = this.activePromises.get(bookId);
+    if (promise) return promise;
+    return Promise.resolve(this.getJob(bookId));
+  }
+
+  async cancelEmbed(bookId: string, waitTimeoutMs = 5000): Promise<CancelEmbedOutcome> {
+    const controller = this.activeControllers.get(bookId);
+    const activePromise = this.activePromises.get(bookId);
+    if (!controller || !activePromise) {
+      const existing = this.getJob(bookId);
+      if (existing) {
+        return { outcome: 'not_running', job: existing };
+      }
+      return { outcome: 'not_found' };
+    }
+
+    if (!controller.signal.aborted) {
+      controller.abort();
+    }
+
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const settled = await Promise.race([
+      activePromise.then((job) => ({ finished: true as const, job })),
+      new Promise<{ finished: false }>((resolveTimeout) => {
+        timer = setTimeout(() => resolveTimeout({ finished: false }), waitTimeoutMs);
+      }),
+    ]).finally(() => {
+      if (timer !== null) clearTimeout(timer);
+    });
+
+    if (settled.finished) {
+      return {
+        outcome: settled.job.status === 'cancelled' ? 'cancelled' : 'not_running',
+        job: settled.job,
+      };
+    }
+
+    const current = this.getJob(bookId);
+    if (!current) {
+      return { outcome: 'not_found' };
+    }
+    return { outcome: 'cancelling', job: current };
+  }
+
+  startEmbed(
+    bookId: string,
+    options: {
+      embedCover?: boolean;
+      embedChapters?: boolean;
+      batchJobId?: string | null;
+      signal?: AbortSignal;
+    } = {}
+  ):
+    | { status: 'not_found' }
+    | { status: 'no_tracks' }
+    | { status: 'already_running'; job: EmbedJobState }
+    | { status: 'started'; job: EmbedJobState } {
+    const existing = this.jobs.get(bookId);
+    if (existing && existing.status === 'running') {
+      return { status: 'already_running', job: { ...existing } };
+    }
+
+    const book = this.db.select().from(books).where(eq(books.id, bookId)).get();
+    if (!book || book.missingAt !== null) {
+      return { status: 'not_found' };
+    }
+
+    const bookTracks = this.db
+      .select()
+      .from(tracks)
+      .where(and(eq(tracks.bookId, bookId), isNull(tracks.missingAt)))
+      .orderBy(asc(tracks.trackIndex))
+      .all();
+
+    if (bookTracks.length === 0) {
+      return { status: 'no_tracks' };
+    }
+
+    const initialJob: EmbedJobState = {
+      jobId: generateId(),
+      bookId,
+      bookTitle: book.title,
+      batchJobId: options.batchJobId ?? null,
+      status: 'running',
+      stage: 'preparing',
+      currentTrack: 1,
+      totalTracks: bookTracks.length,
+      trackFilename: bookTracks[0]?.filename ?? null,
+      percent: 0,
+      transferBytesPerSec: null,
+      transferredBytes: null,
+      totalBytes: null,
+      startedAt: new Date().toISOString(),
+      finishedAt: null,
+      error: null,
+    };
+
+    this.jobs.set(bookId, initialJob);
+    this.events.emitEmbedProgress(initialJob);
+
+    const controller = new AbortController();
+    const externalSignal = options.signal;
+    const onExternalAbort = () => controller.abort();
+    if (externalSignal) {
+      if (externalSignal.aborted) {
+        controller.abort();
+      } else {
+        externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+      }
+    }
+    this.activeControllers.set(bookId, controller);
+
+    const promise = this.executeEmbed(
+      book,
+      bookTracks,
+      initialJob,
+      options.embedCover ?? true,
+      options.embedChapters ?? false,
+      controller.signal
+    ).finally(() => {
+      externalSignal?.removeEventListener('abort', onExternalAbort);
+      if (this.activeControllers.get(bookId) === controller) {
+        this.activeControllers.delete(bookId);
+      }
+      if (this.activePromises.get(bookId) === promise) {
+        this.activePromises.delete(bookId);
+      }
+    });
+
+    this.activePromises.set(bookId, promise);
+    return { status: 'started', job: { ...initialJob } };
+  }
+
+  private updateJob(bookId: string, patch: Partial<EmbedJobState>, emit = true): EmbedJobState {
+    const current = this.jobs.get(bookId)!;
+    const next: EmbedJobState = { ...current, ...patch };
+    this.jobs.set(bookId, next);
+    if (emit) {
+      this.events.emitEmbedProgress(next);
+    }
+    return next;
+  }
+
+  private async executeEmbed(
+    book: Book,
+    bookTracks: Track[],
+    initialJob: EmbedJobState,
+    embedCover: boolean,
+    embedChapters: boolean,
+    signal: AbortSignal
+  ): Promise<EmbedJobState> {
+    const totalTracks = bookTracks.length;
+    const isMultiTrack = totalTracks > 1;
+
+    const rel = loadBookRelationsMap(this.db, [book.id]).get(book.id);
+    const seriesList: SeriesEntryInput[] =
+      rel && rel.seriesList.length > 0
+        ? rel.seriesList.map((s) => ({ name: s.name, sequence: s.sequence }))
+        : book.series
+          ? [{ name: book.series, sequence: book.seriesIndex }]
+          : [];
+
+    const bookRootDir = getBookRootDir(this.db, this.config, book);
+    let coverAbsPath: string | null = null;
+    if (embedCover) {
+      // Prefer full-res sidecar cover alongside the book if present, falling back to cached DB cover
+      const sidecarCover = findExistingSidecarCoverPath(bookRootDir, book.relativePath);
+      if (sidecarCover && existsSync(sidecarCover)) {
+        coverAbsPath = sidecarCover;
+      } else if (book.coverPath) {
+        const candidate = join(this.config.coversDir, book.coverPath);
+        if (existsSync(candidate)) {
+          coverAbsPath = candidate;
+        }
+      }
+    }
+
+    const expectedDbSnapshot = buildDatabaseMetadataSnapshot(
+      book,
+      rel,
+      Boolean(embedCover && coverAbsPath)
+    );
+    let expectedDbCover: { exists: boolean; hashToken: string | null } = {
+      exists: false,
+      hashToken: null,
+    };
+    if (embedCover && coverAbsPath) {
+      const coverMeta = inspectImageFile(coverAbsPath);
+      expectedDbCover = {
+        exists: true,
+        hashToken: coverMeta?.sha256 ? coverMeta.sha256.slice(0, 16) : null,
+      };
+    }
+
+    const checkPostTagDiffs = async (
+      probed: ProbeResult,
+      filePath: string
+    ): Promise<{
+      diffCount: number;
+      diffFields: string[];
+      embeddedCoverBytes: Uint8Array | null;
+    }> => {
+      let embeddedCoverBytes: Uint8Array | null = null;
+      if (probed.hasEmbeddedCover) {
+        try {
+          embeddedCoverBytes = await extractEmbeddedCoverBytes(filePath, signal);
+        } catch (err) {
+          if (isAbortError(err) || signal.aborted) throw err;
+          embeddedCoverBytes = null;
+        }
+      }
+      const fileSnapshot = buildFileMetadataSnapshotFromProbe({
+        probed,
+        isSingleFile: book.isSingleFile,
+      });
+      const fileCover = buildCachedCoverInfoFromBytes(embeddedCoverBytes);
+      const cmp = compareDatabaseToFileMetadata({
+        db: expectedDbSnapshot,
+        dbCover: expectedDbCover,
+        file: fileSnapshot,
+        fileCover,
+      });
+      const relevantDiffs =
+        embedCover && coverAbsPath ? cmp.diffFields : cmp.diffFields.filter((f) => f !== 'cover');
+      return {
+        diffCount: relevantDiffs.length,
+        diffFields: relevantDiffs,
+        embeddedCoverBytes,
+      };
+    };
+
+    let localStagePath: string | null = null;
+    let localRemuxPath: string | null = null;
+    let remoteTempPath: string | null = null;
+
+    const cleanupTemps = async () => {
+      const targets = [localStagePath, localRemuxPath, remoteTempPath].filter(
+        (p): p is string => Boolean(p)
+      );
+      localStagePath = null;
+      localRemuxPath = null;
+      remoteTempPath = null;
+      await Promise.all(targets.map((target) => removeFileWithRetry(target)));
+    };
+
+    let totalChaptersEmbedded = 0;
+
+    try {
+      for (let idx = 0; idx < totalTracks; idx++) {
+        const track = bookTracks[idx]!;
+        const trackRootDir = getTrackRootDir(this.db, this.config, track);
+        const absPath = resolveSafeAudioPath(trackRootDir, track.relativePath);
+        if (!absPath || !existsSync(absPath)) {
+          throw new Error(`Audio file not found on disk: ${track.filename}`);
+        }
+
+        const ext = extname(absPath).toLowerCase();
+        if (!SUPPORTED_EMBED_EXTENSIONS.has(ext)) {
+          throw new Error(
+            `Embedding metadata is not supported for ${ext || 'unknown'} files (${track.filename})`
+          );
+        }
+
+        const origStat = statSync(absPath);
+        const tag = `${initialJob.jobId.slice(0, 8)}-${idx}`;
+        // Stage to fast local /tmp so tone's in-place MP4 atom shifting runs on local disk
+        // instead of issuing millions of tiny 4 KB random seeks over SMB/NFS!
+        localStagePath = join(tmpdir(), `embed-${tag}${ext}`);
+        remoteTempPath = join(dirname(absPath), `${EMBED_TMP_PREFIX}${basename(absPath)}.${tag}.tmp${ext}`);
+
+        const trackPct = (withinTrackFrac: number) =>
+          Math.min(99, Math.max(1, Math.round(((idx + withinTrackFrac) / totalTracks) * 100)));
+
+        let lastTransferEmitMs = 0;
+        const updateTrackPercent = (
+          withinTrackFrac: number,
+          progress?: {
+            bytesPerSec?: number | null;
+            transferredBytes?: number | null;
+            totalBytes?: number | null;
+          }
+        ) => {
+          const current = this.jobs.get(book.id);
+          const nextPct = Math.max(current?.percent ?? 0, trackPct(withinTrackFrac));
+          const normalizedSpeed =
+            progress?.bytesPerSec !== undefined &&
+            progress.bytesPerSec !== null &&
+            Number.isFinite(progress.bytesPerSec) &&
+            progress.bytesPerSec > 0
+              ? Math.round(progress.bytesPerSec)
+              : null;
+          const normalizedTransferred =
+            progress?.transferredBytes !== undefined &&
+            progress.transferredBytes !== null &&
+            Number.isFinite(progress.transferredBytes) &&
+            progress.transferredBytes >= 0
+              ? Math.round(progress.transferredBytes)
+              : null;
+          const normalizedTotal =
+            progress?.totalBytes !== undefined &&
+            progress.totalBytes !== null &&
+            Number.isFinite(progress.totalBytes) &&
+            progress.totalBytes > 0
+              ? Math.round(progress.totalBytes)
+              : null;
+
+          const pctChanged = current?.percent !== nextPct;
+          const now = Date.now();
+          const speedCleared =
+            progress !== undefined &&
+            'bytesPerSec' in progress &&
+            normalizedSpeed === null &&
+            current?.transferBytesPerSec !== null &&
+            current?.transferBytesPerSec !== undefined;
+          const metricsChanged =
+            speedCleared ||
+            (((normalizedSpeed !== null && normalizedSpeed !== current?.transferBytesPerSec) ||
+              (normalizedTransferred !== null &&
+                normalizedTransferred !== current?.transferredBytes)) &&
+              now - lastTransferEmitMs >= 500);
+
+          if (pctChanged || metricsChanged) {
+            lastTransferEmitMs = now;
+            const patch: Partial<EmbedJobState> = { percent: nextPct };
+            if (progress && 'bytesPerSec' in progress) {
+              patch.transferBytesPerSec = normalizedSpeed;
+            }
+            if (progress && 'transferredBytes' in progress) {
+              patch.transferredBytes = normalizedTransferred;
+            }
+            if (progress && 'totalBytes' in progress) {
+              patch.totalBytes = normalizedTotal;
+            }
+            this.updateJob(book.id, patch);
+          }
+        };
+
+        if (signal.aborted) {
+          throw createAbortError('Embed cancelled');
+        }
+
+        // Step 1 (0% -> 40%): Double-buffered 8 MB copy from library -> local /tmp
+        this.updateJob(book.id, {
+          stage: 'preparing',
+          currentTrack: idx + 1,
+          trackFilename: track.filename,
+          percent: Math.round((idx / totalTracks) * 100),
+          transferBytesPerSec: null,
+          transferredBytes: 0,
+          totalBytes: origStat.size,
+        });
+
+        await copyFileWithProgress(
+          absPath,
+          localStagePath,
+          origStat.size,
+          (frac, bytesPerSec, copiedBytes) => {
+            updateTrackPercent(frac * 0.4, {
+              bytesPerSec,
+              transferredBytes: copiedBytes ?? Math.round(frac * origStat.size),
+              totalBytes: origStat.size,
+            });
+          },
+          { signal }
+        );
+
+        // Step 2 (40% -> 50%): Tag on fast local /tmp with mutagen
+        const isMp4 = ext === '.m4b' || ext === '.m4a';
+        let beforeTagStat = statSync(localStagePath);
+        this.updateJob(book.id, {
+          stage: 'remuxing',
+          percent: Math.max(this.jobs.get(book.id)?.percent ?? 0, trackPct(0.4)),
+          transferBytesPerSec: null,
+          transferredBytes: null,
+          totalBytes: null,
+        });
+
+        let beforeTagFingerprint = await computeFileFingerprint(
+          localStagePath,
+          beforeTagStat.size,
+          signal
+        );
+        const tagPayload = buildMutagenTagPayload({
+          filePath: localStagePath,
+          ext,
+          book,
+          seriesList,
+          track,
+          isMultiTrack,
+          coverAbsPath,
+        });
+
+        let tagResult = await runMutagenTag(tagPayload, {
+          signal,
+          fileSizeBytes: beforeTagStat.size,
+          onProgress: (frac, processedBytes, bytesPerSec) => {
+            updateTrackPercent(0.4 + frac * 0.1, {
+              bytesPerSec,
+              transferredBytes: processedBytes,
+              totalBytes: beforeTagStat.size,
+            });
+          },
+        });
+
+        // If embedChapters is requested, write current DB chapters for this track via lossless FFmpeg ffmetadata
+        let chaptersEmbedded = false;
+        if (embedChapters) {
+          const trackChapters = this.db
+            .select({
+              title: chapters.title,
+              startSec: chapters.startSec,
+              endSec: chapters.endSec,
+            })
+            .from(chapters)
+            .where(eq(chapters.trackId, track.id))
+            .orderBy(asc(chapters.chapterIndex))
+            .all();
+
+          if (trackChapters.length > 0) {
+            const ffmetaPath = `${localStagePath}.ffmetadata`;
+            const chapterOutPath = `${localStagePath}.chapters${ext}`;
+            try {
+              writeFileSync(ffmetaPath, generateFfmetadataChapters(trackChapters), 'utf8');
+              const isMp4 = ext === '.m4b' || ext === '.m4a';
+              const ffmpegArgs = [
+                'ffmpeg',
+                '-y',
+                '-v',
+                'error',
+                '-i',
+                localStagePath,
+                '-i',
+                ffmetaPath,
+                '-map',
+                '0',
+                '-map_metadata',
+                '0',
+                '-map_chapters',
+                '1',
+                '-c',
+                'copy',
+                ...(isMp4 ? ['-movflags', '+faststart'] : []),
+                chapterOutPath,
+              ];
+              const proc = Bun.spawn(ffmpegArgs, { stdout: 'ignore', stderr: 'pipe' });
+              const onAbort = () => {
+                try {
+                  proc.kill();
+                } catch {
+                  // ignore
+                }
+              };
+              signal.addEventListener('abort', onAbort, { once: true });
+              try {
+                const stderr = await new Response(proc.stderr).text();
+                const exitCode = await proc.exited;
+                if (signal.aborted) {
+                  throw createAbortError('Chapter embed cancelled');
+                }
+                if (exitCode !== 0) {
+                  throw new Error(
+                    `FFmpeg chapter embed failed for ${track.filename}: ${stderr.trim() || `exit ${exitCode}`}`
+                  );
+                }
+              } finally {
+                signal.removeEventListener('abort', onAbort);
+              }
+              renameSync(chapterOutPath, localStagePath);
+              chaptersEmbedded = true;
+              totalChaptersEmbedded += trackChapters.length;
+            } finally {
+              rmSync(ffmetaPath, { force: true });
+              rmSync(chapterOutPath, { force: true });
+            }
+          }
+        }
+
+        // If mutagen reported no changes and file size/mtime are identical, skip copying back over NAS!
+        const firstStagedStat = statSync(localStagePath);
+        const tagUnchanged =
+          !chaptersEmbedded &&
+          tagResult.exitCode === 0 &&
+          firstStagedStat.size === beforeTagStat.size &&
+          firstStagedStat.mtimeMs === beforeTagStat.mtimeMs &&
+          tagResult.unchanged;
+
+        if (tagUnchanged) {
+          this.updateJob(book.id, {
+            stage: 'verifying',
+            percent: Math.max(this.jobs.get(book.id)?.percent ?? 0, trackPct(0.54)),
+            transferBytesPerSec: null,
+            transferredBytes: null,
+            totalBytes: null,
+          });
+          if (idx === 0) {
+            try {
+              const snapshot = await probeTrackFileMetadataSnapshot({
+                absTrackPath: localStagePath,
+                track: {
+                  ...track,
+                  sizeBytes: origStat.size,
+                  mtimeMs: Math.trunc(origStat.mtimeMs),
+                },
+                isSingleFile: book.isSingleFile,
+                signal,
+              });
+              this.db
+                .update(books)
+                .set({ fileMetadataJson: serializeCachedFileMetadataSnapshot(snapshot) })
+                .where(eq(books.id, book.id))
+                .run();
+            } catch (err) {
+              if (isAbortError(err) || signal.aborted) throw err;
+              // non-fatal: keep existing cached snapshot
+            }
+          }
+          rmSync(localStagePath, { force: true });
+          localStagePath = null;
+          remoteTempPath = null;
+          updateTrackPercent(1);
+          continue;
+        }
+
+        // Detect silent MP4 write failure (exits 0 without modifying bytes)
+        let verifiedProbe: ProbeResult | null = null;
+        let primaryEmbeddedCoverBytes: Uint8Array | null = null;
+        let silentWriteDiffs: string[] = [];
+
+        if (tagResult.exitCode === 0) {
+          if (firstStagedStat.size <= 0) {
+            throw new Error(`Embedded file was empty for ${track.filename}`);
+          }
+          if (firstStagedStat.size === beforeTagStat.size) {
+            const afterFingerprint = await computeFileFingerprint(
+              localStagePath,
+              firstStagedStat.size,
+              signal
+            );
+            if (afterFingerprint === beforeTagFingerprint) {
+              verifiedProbe = await probeAudioFile(localStagePath, signal);
+              const postCheck = await checkPostTagDiffs(verifiedProbe, localStagePath);
+              if (idx === 0) {
+                primaryEmbeddedCoverBytes = postCheck.embeddedCoverBytes;
+              }
+              if (postCheck.diffCount > 0) {
+                silentWriteDiffs = postCheck.diffFields;
+              }
+            }
+          }
+        }
+
+        // Step 2b (50% -> 54%): If mutagen failed (non-zero exit or silent no-op write) on MP4/M4B/M4A,
+        // losslessly remux the container via FFmpeg (preserving audio, cover, & chapters) and retry.
+        const needsMp4Remux = isMp4 && (tagResult.exitCode !== 0 || silentWriteDiffs.length > 0);
+        if (needsMp4Remux) {
+          let origChapterCount = verifiedProbe?.chapters.length ?? 0;
+          if (!verifiedProbe) {
+            try {
+              origChapterCount = (await probeAudioFile(localStagePath, signal)).chapters.length;
+            } catch (err) {
+              if (isAbortError(err) || signal.aborted) throw err;
+              origChapterCount = 0;
+            }
+          }
+
+          const remuxSrcSize = statSync(localStagePath).size;
+          localRemuxPath = join(tmpdir(), `embed-${tag}.remux${ext}`);
+          await remuxMp4Container(localStagePath, localRemuxPath, {
+            signal,
+            totalBytes: remuxSrcSize,
+            onProgress: (frac, writtenBytes) => {
+              updateTrackPercent(0.5 + frac * 0.02, {
+                bytesPerSec: null,
+                transferredBytes: writtenBytes,
+                totalBytes: remuxSrcSize,
+              });
+            },
+          });
+
+          const remuxedProbe = await probeAudioFile(localRemuxPath, signal);
+          if (remuxedProbe.durationSec <= 0) {
+            throw new Error(`MP4 container remux failed audio verification for ${track.filename}`);
+          }
+          if (origChapterCount > 0 && remuxedProbe.chapters.length !== origChapterCount) {
+            throw new Error(
+              `MP4 container remux altered chapter count for ${track.filename} (${remuxedProbe.chapters.length} vs ${origChapterCount})`
+            );
+          }
+
+          if (signal.aborted) {
+            throw createAbortError('Embed cancelled');
+          }
+          renameSync(localRemuxPath, localStagePath);
+          localRemuxPath = null;
+
+          beforeTagStat = statSync(localStagePath);
+          beforeTagFingerprint = await computeFileFingerprint(
+            localStagePath,
+            beforeTagStat.size,
+            signal
+          );
+          verifiedProbe = null;
+          primaryEmbeddedCoverBytes = null;
+          silentWriteDiffs = [];
+
+          tagResult = await runMutagenTag(tagPayload, {
+            signal,
+            fileSizeBytes: beforeTagStat.size,
+            onProgress: (frac, processedBytes, bytesPerSec) => {
+              updateTrackPercent(0.52 + frac * 0.02, {
+                bytesPerSec,
+                transferredBytes: processedBytes,
+                totalBytes: beforeTagStat.size,
+              });
+            },
+          });
+        }
+
+        // Step 3 (54% -> 56%): Verify tagged file locally with ffprobe before writing back
+        this.updateJob(book.id, {
+          stage: 'verifying',
+          percent: Math.max(this.jobs.get(book.id)?.percent ?? 0, trackPct(0.54)),
+          transferBytesPerSec: null,
+          transferredBytes: null,
+          totalBytes: null,
+        });
+
+        if (tagResult.exitCode !== 0) {
+          const detail =
+            tagResult.stderr.trim() || tagResult.stdout.trim() || `exit ${tagResult.exitCode}`;
+          throw new Error(`mutagen failed on ${track.filename}: ${detail}`);
+        }
+
+        const stagedStat = statSync(localStagePath);
+        if (stagedStat.size <= 0) {
+          throw new Error(`Embedded file was empty for ${track.filename}`);
+        }
+
+        if (!verifiedProbe) {
+          verifiedProbe = await probeAudioFile(localStagePath, signal);
+        }
+        if (verifiedProbe.durationSec <= 0) {
+          throw new Error(`Embedded file failed audio verification for ${track.filename}`);
+        }
+
+        // Fail explicitly if mutagen still exited 0 without modifying the file when diffs remain
+        if (!tagResult.unchanged && stagedStat.size === beforeTagStat.size) {
+          const afterFingerprint = await computeFileFingerprint(
+            localStagePath,
+            stagedStat.size,
+            signal
+          );
+          if (afterFingerprint === beforeTagFingerprint) {
+            const postCheck = await checkPostTagDiffs(verifiedProbe, localStagePath);
+            if (postCheck.diffCount > 0) {
+              throw new Error(
+                `mutagen exited without applying metadata changes to ${track.filename} (remaining diffs: ${postCheck.diffFields.join(', ')})`
+              );
+            }
+            if (idx === 0) {
+              primaryEmbeddedCoverBytes = postCheck.embeddedCoverBytes;
+            }
+          }
+        }
+
+        // Extract embedded cover bytes from fast local /tmp before cleaning up so we can
+        // immediately cache the primary track's post-embed metadata snapshot with zero NAS I/O.
+        if (idx === 0 && verifiedProbe.hasEmbeddedCover && !primaryEmbeddedCoverBytes) {
+          try {
+            primaryEmbeddedCoverBytes = await extractEmbeddedCoverBytes(localStagePath, signal);
+          } catch (err) {
+            if (isAbortError(err) || signal.aborted) throw err;
+            primaryEmbeddedCoverBytes = null;
+          }
+        }
+
+        // Step 4 (56% -> 97%): Copy local /tmp -> temp file next to original with periodic fdatasync
+        // so SMB/NFS progress reflects real flushed bytes rather than RAM page-cache writes.
+        await cleanupOrphanedTrackEmbedTemps(absPath, new Set([remoteTempPath]));
+        this.updateJob(book.id, {
+          percent: Math.max(this.jobs.get(book.id)?.percent ?? 0, trackPct(0.56)),
+          transferBytesPerSec: null,
+          transferredBytes: 0,
+          totalBytes: stagedStat.size,
+        });
+        await copyFileWithProgress(
+          localStagePath,
+          remoteTempPath,
+          stagedStat.size,
+          (frac, bytesPerSec, copiedBytes) => {
+            updateTrackPercent(0.56 + frac * 0.41, {
+              bytesPerSec,
+              transferredBytes: copiedBytes ?? Math.round(frac * stagedStat.size),
+              totalBytes: stagedStat.size,
+            });
+          },
+          { flushIntervalBytes: REMOTE_WRITE_FLUSH_BYTES, signal }
+        );
+
+        if (signal.aborted) {
+          throw createAbortError('Embed cancelled');
+        }
+
+        // Step 5 (97% -> 99%): Atomic rename over original, clean /tmp, and refresh DB fingerprint
+        renameSync(remoteTempPath, absPath);
+        remoteTempPath = null;
+
+        // Clean local staged copy immediately so multi-track books don't accumulate temp files
+        rmSync(localStagePath, { force: true });
+        localStagePath = null;
+        this.updateJob(book.id, {
+          percent: Math.max(this.jobs.get(book.id)?.percent ?? 0, trackPct(0.98)),
+          transferBytesPerSec: null,
+          transferredBytes: null,
+          totalBytes: null,
+        });
+
+        const finalStat = statSync(absPath);
+        const finalMtimeMs = Math.trunc(finalStat.mtimeMs);
+        const nextFingerprint = await computeFileFingerprint(absPath, finalStat.size);
+        this.db
+          .update(tracks)
+          .set({
+            sizeBytes: finalStat.size,
+            mtimeMs: finalMtimeMs,
+            fingerprint: nextFingerprint,
+            updatedAt: new Date().toISOString(),
+          })
+          .where(eq(tracks.id, track.id))
+          .run();
+
+        if (idx === 0) {
+          const snapshot = buildCachedFileMetadataSnapshotFromProbe({
+            probed: verifiedProbe,
+            embeddedCoverBytes: primaryEmbeddedCoverBytes,
+            track: {
+              id: track.id,
+              sizeBytes: finalStat.size,
+              mtimeMs: finalMtimeMs,
+            },
+            isSingleFile: book.isSingleFile,
+          });
+          this.db
+            .update(books)
+            .set({ fileMetadataJson: serializeCachedFileMetadataSnapshot(snapshot) })
+            .where(eq(books.id, book.id))
+            .run();
+        }
+        updateTrackPercent(1);
+      }
+
+      const completed = this.updateJob(book.id, {
+        status: 'completed',
+        stage: 'completed',
+        percent: 100,
+        transferBytesPerSec: null,
+        transferredBytes: null,
+        totalBytes: null,
+        finishedAt: new Date().toISOString(),
+        error: null,
+      });
+
+      const embeddedParts: string[] = ['Metadata tags'];
+      if (embedCover && coverAbsPath) {
+        embeddedParts.push('Cover art');
+      }
+      if (totalChaptersEmbedded > 0) {
+        embeddedParts.push(`Chapters (${totalChaptersEmbedded})`);
+      }
+      const filesLabel =
+        totalTracks === 1 && bookTracks[0]
+          ? bookTracks[0].filename
+          : `${totalTracks} audio files`;
+      const filesSummary = totalTracks === 1 ? '1 audio file' : `${totalTracks} audio files`;
+
+      recordBookHistory(this.db, {
+        bookId: book.id,
+        action: 'embed_metadata',
+        source: 'embedder',
+        summary: `Embedded ${embeddedParts.map((p) => p.toLowerCase()).join(', ')} into ${filesSummary}`,
+        changes: [
+          {
+            field: 'embeddedItems',
+            before: null,
+            after: embeddedParts.join(', '),
+            revertible: false,
+          },
+          {
+            field: 'embeddedFiles',
+            before: null,
+            after: filesLabel,
+            revertible: false,
+          },
+        ],
+        recordIfEmpty: true,
+      });
+
+      this.events.emitLibraryUpdated('book_updated', book.id);
+      return completed;
+    } catch (err) {
+      await cleanupTemps();
+      if (isAbortError(err) || signal.aborted) {
+        return this.updateJob(book.id, {
+          status: 'cancelled',
+          stage: 'cancelled',
+          transferBytesPerSec: null,
+          transferredBytes: null,
+          totalBytes: null,
+          finishedAt: new Date().toISOString(),
+          error: null,
+        });
+      }
+      const message = err instanceof Error ? err.message : String(err);
+      return this.updateJob(book.id, {
+        status: 'failed',
+        stage: 'failed',
+        transferBytesPerSec: null,
+        transferredBytes: null,
+        totalBytes: null,
+        finishedAt: new Date().toISOString(),
+        error: message,
+      });
+    }
+  }
+}

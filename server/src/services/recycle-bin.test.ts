@@ -1,0 +1,440 @@
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { eq, isNull } from 'drizzle-orm';
+import { createConfig } from '../config';
+import { createDatabase, runMigrations, type DatabaseConnection } from '../db';
+import { books, libraries, libraryFolders, progress, recycledInboxItems, tracks, users } from '../db/schema';
+import { setInboxConfig, setRecycleBinRetentionDays } from '../lib/app-settings';
+import { EventBus } from './events';
+import { deleteInboxItems } from './inbox';
+import {
+  emptyRecycleBin,
+  getRecycledInboxPlaybackDetail,
+  listRecycledBooks,
+  listRecycledInboxAudioFiles,
+  moveBooksToRecycleBin,
+  permanentlyDeleteRecycledBooks,
+  purgeExpiredRecycledBooks,
+  RECYCLE_BIN_DIR_NAME,
+  resolveRecycledInboxCover,
+  resolveRecycledInboxPreviewFile,
+  restoreRecycledBooks,
+} from './recycle-bin';
+
+describe('recycle-bin service', () => {
+  let tmpRoot: string;
+  let audioDir: string;
+  let dataDir: string;
+  let conn: DatabaseConnection;
+  let events: EventBus;
+  let libId: string;
+  let folderId: string;
+  let userId: string;
+
+  beforeEach(() => {
+    tmpRoot = mkdtempSync(join(tmpdir(), 'audiobook-recycle-bin-'));
+    audioDir = join(tmpRoot, 'audiobooks');
+    dataDir = join(tmpRoot, 'data');
+    mkdirSync(audioDir, { recursive: true });
+    mkdirSync(join(dataDir, 'covers', 'thumbs'), { recursive: true });
+
+    conn = createDatabase(':memory:');
+    runMigrations(conn.db);
+    events = new EventBus();
+
+    const now = new Date().toISOString();
+    libId = crypto.randomUUID();
+    folderId = crypto.randomUUID();
+    userId = crypto.randomUUID();
+
+    conn.db
+      .insert(users)
+      .values({
+        id: userId,
+        username: 'admin',
+        usernameLower: 'admin',
+        passwordHash: 'hash',
+        role: 'admin',
+        isActive: true,
+        canAccessAllLibraries: true,
+        canDownload: true,
+        canAccessExplicit: true,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    conn.db
+      .insert(libraries)
+      .values({
+        id: libId,
+        name: 'Main Library',
+        icon: 'headphones',
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    conn.db
+      .insert(libraryFolders)
+      .values({
+        id: folderId,
+        libraryId: libId,
+        fullPath: audioDir,
+        createdAt: now,
+      })
+      .run();
+  });
+
+  afterEach(() => {
+    conn.close();
+    rmSync(tmpRoot, { recursive: true, force: true });
+  });
+
+  function makeDeps() {
+    const config = createConfig({
+      JWT_SECRET: 'test-secret-key-at-least-16-chars',
+      DATA_DIR: dataDir,
+      AUDIOBOOKS_DIR: audioDir,
+    });
+    return {
+      db: conn.db,
+      sqlite: conn.sqlite,
+      config,
+      events,
+    };
+  }
+
+  function seedFolderBook(title: string, relDir: string, filename = '01.mp3') {
+    const now = new Date().toISOString();
+    const bookId = crypto.randomUUID();
+    const trackId = crypto.randomUUID();
+    const absDir = join(audioDir, relDir);
+    mkdirSync(absDir, { recursive: true });
+    writeFileSync(join(absDir, filename), Buffer.alloc(1024, 1));
+
+    conn.db
+      .insert(books)
+      .values({
+        id: bookId,
+        libraryId: libId,
+        folderId,
+        title,
+        author: 'Test Author',
+        durationSec: 3600,
+        relativePath: relDir,
+        isSingleFile: false,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    conn.db
+      .insert(tracks)
+      .values({
+        id: trackId,
+        bookId,
+        folderId,
+        relativePath: `${relDir}/${filename}`,
+        filename,
+        trackIndex: 0,
+        durationSec: 3600,
+        sizeBytes: 1024,
+        mtimeMs: Date.now(),
+        fingerprint: `fp-${trackId}`,
+        mimeType: 'audio/mpeg',
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    conn.db
+      .insert(progress)
+      .values({
+        userId,
+        bookId,
+        trackId,
+        positionSec: 420,
+        isFinished: false,
+        clientUpdatedAt: now,
+        serverUpdatedAt: now,
+      })
+      .run();
+
+    return { bookId, trackId };
+  }
+
+  test('moves folder book to .recycle-bin, preserves progress, and restores cleanly', () => {
+    const deps = makeDeps();
+    const { bookId } = seedFolderBook('Dune', 'Frank Herbert/Dune');
+
+    const moveRes = moveBooksToRecycleBin(deps, [bookId], userId);
+    expect(moveRes.trashedCount).toBe(1);
+    expect(moveRes.filesMovedCount).toBe(1);
+    expect(existsSync(join(audioDir, 'Frank Herbert/Dune'))).toBe(false);
+    expect(existsSync(join(audioDir, RECYCLE_BIN_DIR_NAME, bookId, 'Dune', '01.mp3'))).toBe(true);
+
+    // Active books query excludes trashed book
+    const activeBooks = conn.db.select().from(books).where(isNull(books.missingAt)).all();
+    expect(activeBooks.length).toBe(0);
+
+    // Recycle Bin lists it with metadata and size
+    const listed = listRecycledBooks(deps);
+    expect(listed.total).toBe(1);
+    expect(listed.items[0]?.id).toBe(bookId);
+    expect(listed.items[0]?.originalRelativePath).toBe('Frank Herbert/Dune');
+    expect(listed.items[0]?.sizeBytes).toBe(1024);
+    expect(listed.items[0]?.trashedByUsername).toBe('admin');
+
+    // Progress is still intact in DB
+    const prog = conn.db.select().from(progress).where(eq(progress.bookId, bookId)).get();
+    expect(prog?.positionSec).toBe(420);
+
+    // Restore back to original path
+    const restoreRes = restoreRecycledBooks(deps, [bookId]);
+    expect(restoreRes.restoredCount).toBe(1);
+    expect(restoreRes.conflicts.length).toBe(0);
+    expect(existsSync(join(audioDir, 'Frank Herbert/Dune/01.mp3'))).toBe(true);
+    expect(existsSync(join(audioDir, RECYCLE_BIN_DIR_NAME, bookId))).toBe(false);
+
+    const activeAfter = conn.db.select().from(books).where(isNull(books.missingAt)).all();
+    expect(activeAfter.length).toBe(1);
+    expect(activeAfter[0]?.relativePath).toBe('Frank Herbert/Dune');
+    expect(activeAfter[0]?.trashedAt).toBeNull();
+  });
+
+  test('detects destination conflict on restore when original path is occupied', () => {
+    const deps = makeDeps();
+    const { bookId } = seedFolderBook('Dune', 'Frank Herbert/Dune');
+    moveBooksToRecycleBin(deps, [bookId], userId);
+
+    // Recreate a new file at the original path
+    mkdirSync(join(audioDir, 'Frank Herbert/Dune'), { recursive: true });
+    writeFileSync(join(audioDir, 'Frank Herbert/Dune/new.mp3'), Buffer.alloc(64));
+
+    const restoreRes = restoreRecycledBooks(deps, [bookId]);
+    expect(restoreRes.restoredCount).toBe(0);
+    expect(restoreRes.conflicts.length).toBe(1);
+    expect(restoreRes.conflicts[0]?.bookId).toBe(bookId);
+  });
+
+  test('permanently deletes individual recycled books and empties bin', () => {
+    const deps = makeDeps();
+    const b1 = seedFolderBook('Book One', 'Author/Book One');
+    const b2 = seedFolderBook('Book Two', 'Author/Book Two');
+    moveBooksToRecycleBin(deps, [b1.bookId, b2.bookId], userId);
+
+    const delOne = permanentlyDeleteRecycledBooks(deps, [b1.bookId]);
+    expect(delOne.deletedCount).toBe(1);
+    expect(existsSync(join(audioDir, RECYCLE_BIN_DIR_NAME, b1.bookId))).toBe(false);
+    expect(listRecycledBooks(deps).total).toBe(1);
+
+    const emptyRes = emptyRecycleBin(deps);
+    expect(emptyRes.deletedCount).toBe(1);
+    expect(listRecycledBooks(deps).total).toBe(0);
+    expect(existsSync(join(audioDir, RECYCLE_BIN_DIR_NAME, b2.bookId))).toBe(false);
+  });
+
+  test('auto-purge removes expired books and respects disabled (0 days) setting', () => {
+    const deps = makeDeps();
+    const oldBook = seedFolderBook('Old Book', 'Author/Old Book');
+    const newBook = seedFolderBook('New Book', 'Author/New Book');
+    moveBooksToRecycleBin(deps, [oldBook.bookId, newBook.bookId], userId);
+
+    // Backdate oldBook to 40 days ago
+    const fortyDaysAgo = new Date(Date.now() - 40 * 24 * 60 * 60 * 1000).toISOString();
+    conn.db
+      .update(books)
+      .set({ trashedAt: fortyDaysAgo })
+      .where(eq(books.id, oldBook.bookId))
+      .run();
+
+    // When retention is 0 (disabled), nothing is purged
+    setRecycleBinRetentionDays(conn.db, 0);
+    expect(purgeExpiredRecycledBooks(deps).deletedCount).toBe(0);
+
+    // When retention is 30 days, only oldBook is purged
+    setRecycleBinRetentionDays(conn.db, 30);
+    const purged = purgeExpiredRecycledBooks(deps);
+    expect(purged.deletedCount).toBe(1);
+    expect(purged.deletedBookIds).toEqual([oldBook.bookId]);
+    expect(listRecycledBooks(deps).total).toBe(1);
+  });
+
+  test('lists, previews, restores, and purges recycled inbox folder and file items', async () => {
+    const deps = makeDeps();
+    const inboxDir = join(tmpRoot, 'inbox');
+    mkdirSync(inboxDir, { recursive: true });
+    setInboxConfig(conn.db, deps.config, { inboxPath: inboxDir });
+
+    // Create a folder item and a standalone file (+ sidecar) in inbox
+    const folderPath = join(inboxDir, 'Author A', 'Inbox Folder Book');
+    mkdirSync(folderPath, { recursive: true });
+    writeFileSync(join(folderPath, '02.mp3'), Buffer.alloc(128));
+    writeFileSync(join(folderPath, '01.mp3'), Buffer.alloc(256));
+
+    const filePath = join(inboxDir, 'Inbox Standalone.m4b');
+    const sidecarMetaPath = join(inboxDir, 'Inbox Standalone.metadata.json');
+    writeFileSync(filePath, Buffer.alloc(512));
+    writeFileSync(sidecarMetaPath, '{"title":"Inbox Standalone"}');
+
+    const delRes = deleteInboxItems(
+      { db: conn.db, config: deps.config },
+      [
+        {
+          sourceRelativePath: 'Author A/Inbox Folder Book',
+          sourceKind: 'folder',
+          title: 'Inbox Folder Book',
+          author: 'Author A',
+          durationSec: 600,
+        },
+        {
+          sourceRelativePath: 'Inbox Standalone.m4b',
+          sourceKind: 'file',
+          title: 'Inbox Standalone',
+          author: 'Author B',
+          durationSec: 900,
+        },
+      ],
+      { mode: 'recycle_bin', actorUserId: userId }
+    );
+
+    expect(delRes.recycledIds.length).toBe(2);
+    const [folderRecycledId, fileRecycledId] = delRes.recycledIds;
+
+    // Seed a library book into Recycle Bin as well to test unified listing & filtering
+    const libBook = seedFolderBook('Library Book', 'Lib Author/Library Book');
+    moveBooksToRecycleBin(deps, [libBook.bookId], userId);
+
+    const allListed = listRecycledBooks(deps);
+    expect(allListed.total).toBe(3);
+
+    const inboxOnly = listRecycledBooks(deps, { source: 'inbox' });
+    expect(inboxOnly.total).toBe(2);
+    expect(inboxOnly.items.every((i) => i.source === 'inbox' && i.libraryName === 'Inbox')).toBe(
+      true
+    );
+
+    const libraryOnly = listRecycledBooks(deps, { libraryId: libId });
+    expect(libraryOnly.total).toBe(1);
+    expect(libraryOnly.items[0]?.id).toBe(libBook.bookId);
+
+    // Preview resolution picks naturally sorted audio files by trackIndex
+    const folderFiles = listRecycledInboxAudioFiles(deps, folderRecycledId!);
+    expect(folderFiles.map((f) => f.filename)).toEqual(['01.mp3', '02.mp3']);
+
+    const folderPreview0 = resolveRecycledInboxPreviewFile(deps, folderRecycledId!, 0);
+    expect(folderPreview0?.filePath.endsWith('01.mp3')).toBe(true);
+    expect(folderPreview0?.mimeType).toBe('audio/mpeg');
+
+    const folderPreview1 = resolveRecycledInboxPreviewFile(deps, folderRecycledId!, 1);
+    expect(folderPreview1?.filePath.endsWith('02.mp3')).toBe(true);
+    expect(resolveRecycledInboxPreviewFile(deps, folderRecycledId!, 2)).toBeNull();
+
+    const filePreview = resolveRecycledInboxPreviewFile(deps, fileRecycledId!);
+    expect(filePreview?.filePath.endsWith('Inbox Standalone.m4b')).toBe(true);
+    expect(filePreview?.mimeType).toBe('audio/mp4');
+
+    // Playback detail returns BookDetail-shaped metadata with per-track stream URLs and cover URL
+    const playback = await getRecycledInboxPlaybackDetail(deps, folderRecycledId!);
+    expect(playback).not.toBeNull();
+    expect(playback?.title).toBe('Inbox Folder Book');
+    expect(playback?.coverUrl).toBe(`/api/admin/recycle-bin/inbox/${folderRecycledId}/cover`);
+    const playbackTracks = (playback?.tracks as Array<{ streamUrl: string; filename: string }>) ?? [];
+    expect(playbackTracks.length).toBe(2);
+    expect(playbackTracks[0]?.streamUrl).toBe(
+      `/api/admin/recycle-bin/inbox/${folderRecycledId}/stream?track=0`
+    );
+    expect(playbackTracks[1]?.streamUrl).toBe(
+      `/api/admin/recycle-bin/inbox/${folderRecycledId}/stream?track=1`
+    );
+
+    // Restore standalone file back to inbox (with sidecar)
+    const restoreFile = restoreRecycledBooks(deps, [fileRecycledId!]);
+    expect(restoreFile.restoredCount).toBe(1);
+    expect(existsSync(filePath)).toBe(true);
+    expect(existsSync(sidecarMetaPath)).toBe(true);
+    expect(existsSync(join(inboxDir, RECYCLE_BIN_DIR_NAME, fileRecycledId!))).toBe(false);
+
+    // Conflict when restoring folder if destination already exists
+    mkdirSync(folderPath, { recursive: true });
+    writeFileSync(join(folderPath, 'existing.mp3'), 'x');
+    const conflictRestore = restoreRecycledBooks(deps, [folderRecycledId!]);
+    expect(conflictRestore.restoredCount).toBe(0);
+    expect(conflictRestore.conflicts.length).toBe(1);
+    expect(conflictRestore.conflicts[0]?.bookId).toBe(folderRecycledId);
+
+    // Remove conflict and restore folder cleanly
+    rmSync(folderPath, { recursive: true, force: true });
+    const restoreFolder = restoreRecycledBooks(deps, [folderRecycledId!]);
+    expect(restoreFolder.restoredCount).toBe(1);
+    expect(existsSync(join(folderPath, '01.mp3'))).toBe(true);
+    expect(existsSync(join(folderPath, '02.mp3'))).toBe(true);
+    expect(listRecycledBooks(deps, { source: 'inbox' }).total).toBe(0);
+
+    // Delete again and test emptyRecycleBin({ source: 'inbox' }) without touching library bin
+    const reTrash = deleteInboxItems(
+      { db: conn.db, config: deps.config },
+      [{ sourceRelativePath: 'Inbox Standalone.m4b', sourceKind: 'file', title: 'Inbox Standalone' }],
+      { mode: 'recycle_bin', actorUserId: userId }
+    );
+    expect(reTrash.recycledIds.length).toBe(1);
+
+    const emptyInbox = emptyRecycleBin(deps, { source: 'inbox' });
+    expect(emptyInbox.deletedCount).toBe(1);
+    expect(listRecycledBooks(deps, { source: 'inbox' }).total).toBe(0);
+    expect(listRecycledBooks(deps).total).toBe(1);
+
+    // Test auto-purge of expired inbox item
+    const reTrash2 = deleteInboxItems(
+      { db: conn.db, config: deps.config },
+      [{ sourceRelativePath: 'Author A/Inbox Folder Book', sourceKind: 'folder', title: 'Inbox Folder Book' }],
+      { mode: 'recycle_bin', actorUserId: userId }
+    );
+    const expiredId = reTrash2.recycledIds[0]!;
+    const fortyDaysAgo = new Date(Date.now() - 40 * 24 * 60 * 60 * 1000).toISOString();
+    conn.db
+      .update(recycledInboxItems)
+      .set({ trashedAt: fortyDaysAgo })
+      .where(eq(recycledInboxItems.id, expiredId))
+      .run();
+
+    setRecycleBinRetentionDays(conn.db, 30);
+    const purged = purgeExpiredRecycledBooks(deps);
+    expect(purged.deletedBookIds).toContain(expiredId);
+    expect(existsSync(join(inboxDir, RECYCLE_BIN_DIR_NAME, expiredId))).toBe(false);
+  });
+
+  test('resolves sidecar cover image for recycled inbox items', async () => {
+    const deps = makeDeps();
+    const inboxDir = join(tmpRoot, 'inbox');
+    mkdirSync(inboxDir, { recursive: true });
+    setInboxConfig(conn.db, deps.config, { inboxPath: inboxDir });
+
+    // Minimal valid 1x1 PNG header
+    const pngBytes = new Uint8Array([
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
+      0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
+      0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+    ]);
+
+    const filePath = join(inboxDir, 'WithCover.m4b');
+    const coverPath = join(inboxDir, 'WithCover.png');
+    writeFileSync(filePath, Buffer.alloc(64));
+    writeFileSync(coverPath, pngBytes);
+
+    const delRes = deleteInboxItems(
+      { db: conn.db, config: deps.config },
+      [{ sourceRelativePath: 'WithCover.m4b', sourceKind: 'file', title: 'With Cover' }],
+      { mode: 'recycle_bin', actorUserId: userId }
+    );
+    const recycledId = delRes.recycledIds[0]!;
+
+    const cover = await resolveRecycledInboxCover(deps, recycledId);
+    expect(cover).not.toBeNull();
+    expect(cover?.mimeType).toBe('image/png');
+    expect(cover?.bytes.byteLength).toBe(pngBytes.byteLength);
+  });
+});

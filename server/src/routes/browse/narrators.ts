@@ -1,0 +1,538 @@
+import {
+  createRoute,
+  OpenAPIHono,
+  z,
+} from '@hono/zod-openapi';
+import {
+  and,
+  asc,
+  eq,
+  inArray,
+  isNull,
+  ne,
+} from 'drizzle-orm';
+import {
+  bookNarrators,
+  books,
+  narrators,
+  unmonitoredMissingBooks,
+} from '../../db/schema';
+import { countReleasedMissingBooks } from '../../lib/audible';
+import { naturalCompare } from '../../lib/natural-sort';
+import {
+  buildAccessibleBooksConditions,
+  isContentRestricted,
+} from '../../lib/permissions';
+import { buildBookCoverUrl } from '../../lib/serializers';
+import {
+  loadBookRelationsMap,
+  refreshBookSummaries,
+} from '../../services/relations';
+import type {
+  AppDependencies,
+  HonoEnv,
+} from '../../types';
+import { serializeBookSummary } from '../books';
+import { computeProgressTrackOffsets } from '../../lib/progress-offset';
+import {
+  CreateUnmonitoredMissingBookSchema,
+  ErrorSchema,
+  NarratorDetailSchema,
+  NarratorSummarySchema,
+  UnmonitoredMissingBookSchema,
+  UnmonitoredMissingBooksResponseSchema,
+} from '../schemas';
+
+import { getUserProgressMap, idParam, libraryFilterQuery, searchQuery, syncBookSidecars } from './shared';
+
+// ─── Narrator Routes ──────────────────────────────────────────────────────────
+
+const listNarratorsRoute = createRoute({
+  method: 'get',
+  path: '/narrators',
+  tags: ['Browse'],
+  summary: 'List all narrators with book counts and preview covers',
+  security: [{ BearerAuth: [] }],
+  request: { query: searchQuery },
+  responses: {
+    200: {
+      description: 'All narrators',
+      content: { 'application/json': { schema: z.object({ items: z.array(NarratorSummarySchema) }) } },
+    },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+  },
+});
+
+const getNarratorRoute = createRoute({
+  method: 'get',
+  path: '/narrators/{id}',
+  tags: ['Browse'],
+  summary: 'Get narrator detail and all audiobooks they narrate',
+  security: [{ BearerAuth: [] }],
+  request: { params: idParam, query: libraryFilterQuery },
+  responses: {
+    200: { description: 'Narrator detail', content: { 'application/json': { schema: NarratorDetailSchema } } },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    404: { description: 'Narrator not found', content: { 'application/json': { schema: ErrorSchema } } },
+  },
+});
+
+const updateNarratorRoute = createRoute({
+  method: 'patch',
+  path: '/narrators/{id}',
+  tags: ['Browse'],
+  summary: 'Rename a narrator globally (admin only)',
+  security: [{ BearerAuth: [] }],
+  request: {
+    params: idParam,
+    body: {
+      required: true,
+      content: {
+        'application/json': {
+          schema: z.object({
+            name: z.string().trim().min(1).max(300),
+          }),
+        },
+      },
+    },
+  },
+  responses: {
+    200: {
+      description: 'Updated narrator',
+      content: { 'application/json': { schema: z.object({ id: z.string().uuid(), name: z.string() }) } },
+    },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    403: { description: 'Admin privileges required', content: { 'application/json': { schema: ErrorSchema } } },
+    404: { description: 'Narrator not found', content: { 'application/json': { schema: ErrorSchema } } },
+    409: { description: 'Narrator name already exists', content: { 'application/json': { schema: ErrorSchema } } },
+  },
+});
+
+const mergeNarratorsRoute = createRoute({
+  method: 'post',
+  path: '/narrators/merge',
+  tags: ['Browse'],
+  summary: 'Merge one or more duplicate narrators into a target narrator (admin only)',
+  security: [{ BearerAuth: [] }],
+  request: {
+    body: {
+      required: true,
+      content: {
+        'application/json': {
+          schema: z.object({
+            targetNarratorId: z.string().uuid(),
+            sourceNarratorIds: z.array(z.string().uuid()).min(1).max(100),
+          }),
+        },
+      },
+    },
+  },
+  responses: {
+    200: {
+      description: 'Narrators merged',
+      content: {
+        'application/json': {
+          schema: z.object({
+            targetNarratorId: z.string().uuid(),
+            mergedNarratorIds: z.array(z.string().uuid()),
+            affectedBookCount: z.number().int().nonnegative(),
+          }),
+        },
+      },
+    },
+    400: { description: 'Invalid merge request', content: { 'application/json': { schema: ErrorSchema } } },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    403: { description: 'Admin privileges required', content: { 'application/json': { schema: ErrorSchema } } },
+    404: { description: 'Narrator not found', content: { 'application/json': { schema: ErrorSchema } } },
+  },
+});
+
+const listUnmonitoredMissingBooksRoute = createRoute({
+  method: 'get',
+  path: '/missing-books/unmonitored',
+  tags: ['Browse'],
+  summary: 'List unmonitored missing books',
+  responses: {
+    200: {
+      description: 'List of unmonitored missing books and their keys',
+      content: { 'application/json': { schema: UnmonitoredMissingBooksResponseSchema } },
+    },
+  },
+});
+
+const createUnmonitoredMissingBookRoute = createRoute({
+  method: 'post',
+  path: '/missing-books/unmonitored',
+  tags: ['Browse'],
+  summary: 'Unmonitor a specific missing book (admin only)',
+  request: {
+    body: {
+      content: { 'application/json': { schema: CreateUnmonitoredMissingBookSchema } },
+    },
+  },
+  responses: {
+    200: {
+      description: 'Unmonitored missing book record',
+      content: { 'application/json': { schema: UnmonitoredMissingBookSchema } },
+    },
+    400: { description: 'Invalid request', content: { 'application/json': { schema: ErrorSchema } } },
+  },
+});
+
+const deleteUnmonitoredMissingBookRoute = createRoute({
+  method: 'delete',
+  path: '/missing-books/unmonitored/{key}',
+  tags: ['Browse'],
+  summary: 'Re-monitor a specific missing book (admin only)',
+  request: {
+    params: z.object({ key: z.string().min(1) }),
+  },
+  responses: {
+    200: {
+      description: 'Re-monitored missing book',
+      content: { 'application/json': { schema: z.object({ ok: z.boolean() }) } },
+    },
+  },
+});
+
+
+
+export function registerNarratorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDependencies) {
+  router.openapi(listNarratorsRoute, (c) => {
+    const auth = c.get('auth');
+    const { search, libraryId } = c.req.valid('query');
+    const q = search?.toLowerCase() ?? '';
+    const scope = buildAccessibleBooksConditions(auth, libraryId);
+    if (scope.impossible) {
+      return c.json({ items: [] }, 200);
+    }
+
+    const allNarrators = deps.db.select().from(narrators).orderBy(asc(narrators.nameLower)).all();
+    const bookJoinCond = and(
+      eq(bookNarrators.bookId, books.id),
+      isNull(books.missingAt),
+      ...scope.conditions
+    );
+    const links = deps.db
+      .select({
+        narratorId: bookNarrators.narratorId,
+        book: {
+          id: books.id,
+          title: books.title,
+          coverPath: books.coverPath,
+          coverHash: books.coverHash,
+          updatedAt: books.updatedAt,
+          durationSec: books.durationSec,
+        },
+      })
+      .from(bookNarrators)
+      .innerJoin(books, bookJoinCond)
+      .all();
+
+    const progressMap = getUserProgressMap(deps, auth.userId);
+    const byNarrator = new Map<string, Array<(typeof links)[number]['book']>>();
+    for (const row of links) {
+      const list = byNarrator.get(row.narratorId) ?? [];
+      list.push(row.book);
+      byNarrator.set(row.narratorId, list);
+    }
+
+    const items = [];
+    for (const n of allNarrators) {
+      if (q && !n.nameLower.includes(q)) continue;
+      const narratorBooks = byNarrator.get(n.id) ?? [];
+      if (narratorBooks.length === 0) continue;
+
+      narratorBooks.sort((x, y) => naturalCompare(x.title, y.title));
+      const totalDurationSec = narratorBooks.reduce((sum, b) => sum + b.durationSec, 0);
+
+      items.push({
+        id: n.id,
+        name: n.name,
+        bookCount: narratorBooks.length,
+        totalDurationSec,
+        previewBooks: narratorBooks.slice(0, 4).map((b) => ({
+          id: b.id,
+          title: b.title,
+          coverUrl: buildBookCoverUrl(b.id, b.coverPath, b.coverHash, b.updatedAt),
+          durationSec: b.durationSec,
+          isFinished: progressMap.get(b.id)?.isFinished ?? false,
+        })),
+      });
+    }
+
+    items.sort((a, b) => naturalCompare(a.name, b.name));
+    return c.json({ items }, 200);
+  });
+
+  router.openapi(getNarratorRoute, (c) => {
+    const auth = c.get('auth');
+    const { id } = c.req.valid('param');
+    const { libraryId } = c.req.valid('query');
+
+    const n = deps.db.select().from(narrators).where(eq(narrators.id, id)).get();
+    if (!n) return c.json({ error: 'Narrator not found' }, 404);
+
+    const scope = buildAccessibleBooksConditions(auth, libraryId);
+    if (scope.impossible) {
+      return c.json({ error: 'Narrator not found' }, 404);
+    }
+
+    const bookJoinCond = and(
+      eq(bookNarrators.bookId, books.id),
+      isNull(books.missingAt),
+      ...scope.conditions
+    );
+    const narratorBooks = deps.db
+      .select({ book: books })
+      .from(bookNarrators)
+      .innerJoin(books, bookJoinCond)
+      .where(eq(bookNarrators.narratorId, id))
+      .all()
+      .map((r) => r.book);
+
+    if (narratorBooks.length === 0 && isContentRestricted(auth)) {
+      return c.json({ error: 'Narrator not found' }, 404);
+    }
+
+    narratorBooks.sort((x, y) => naturalCompare(x.title, y.title));
+    const progressMap = getUserProgressMap(deps, 
+      auth.userId,
+      narratorBooks.map((b) => b.id)
+    );
+    const relMap = loadBookRelationsMap(
+      deps.db,
+      narratorBooks.map((b) => b.id)
+    );
+
+    const narratorTrackOffsets = computeProgressTrackOffsets(
+      deps.db,
+      narratorBooks.map((b) => progressMap.get(b.id))
+    );
+    const totalDurationSec = narratorBooks.reduce((sum, b) => sum + b.durationSec, 0);
+
+    return c.json(
+      {
+        id: n.id,
+        name: n.name,
+        bookCount: narratorBooks.length,
+        totalDurationSec,
+        books: narratorBooks.map((b) =>
+          serializeBookSummary(b, progressMap.get(b.id), relMap.get(b.id), undefined, undefined, {
+            trackOffsetSec: narratorTrackOffsets.get(b.id) ?? 0,
+          })
+        ),
+      },
+      200
+    );
+  });
+
+  router.openapi(updateNarratorRoute, (c) => {
+    const { id } = c.req.valid('param');
+    const body = c.req.valid('json');
+    const existing = deps.db.select().from(narrators).where(eq(narrators.id, id)).get();
+    if (!existing) return c.json({ error: 'Narrator not found' }, 404);
+
+    const nextLower = body.name.toLowerCase();
+    if (nextLower !== existing.nameLower) {
+      const collision = deps.db
+        .select({ id: narrators.id })
+        .from(narrators)
+        .where(and(eq(narrators.nameLower, nextLower), ne(narrators.id, id)))
+        .get();
+      if (collision) {
+        return c.json({ error: 'A narrator with that name already exists' }, 409);
+      }
+    }
+
+    const nowIso = new Date().toISOString();
+    let affectedBookIds: string[] = [];
+    const tx = deps.sqlite.transaction(() => {
+      deps.db
+        .update(narrators)
+        .set({ name: body.name, nameLower: nextLower, updatedAt: nowIso })
+        .where(eq(narrators.id, id))
+        .run();
+
+      if (body.name !== existing.name) {
+        affectedBookIds = deps.db
+          .select({ bookId: bookNarrators.bookId })
+          .from(bookNarrators)
+          .where(eq(bookNarrators.narratorId, id))
+          .all()
+          .map((r) => r.bookId);
+        const auth = c.get('auth');
+        refreshBookSummaries(deps.db, affectedBookIds, nowIso, {
+          actor: auth ? { userId: auth.userId, username: auth.username } : null,
+          summary: `Renamed narrator "${existing.name}" → "${body.name}"`,
+        });
+      }
+    });
+    tx();
+
+    syncBookSidecars(deps, affectedBookIds);
+
+    deps.events.emitLibraryUpdated('entity_updated');
+    return c.json({ id, name: body.name }, 200);
+  });
+
+  router.openapi(mergeNarratorsRoute, (c) => {
+    const body = c.req.valid('json');
+    const sourceIds = Array.from(new Set(body.sourceNarratorIds));
+    if (sourceIds.includes(body.targetNarratorId)) {
+      return c.json({ error: 'Target narrator cannot also be a source narrator' }, 400);
+    }
+
+    const target = deps.db.select().from(narrators).where(eq(narrators.id, body.targetNarratorId)).get();
+    if (!target) {
+      return c.json({ error: 'Target narrator not found' }, 404);
+    }
+
+    const sources = deps.db.select().from(narrators).where(inArray(narrators.id, sourceIds)).all();
+    if (sources.length !== sourceIds.length) {
+      return c.json({ error: 'One or more source narrators were not found' }, 404);
+    }
+
+    let affectedBookIds: string[] = [];
+
+    const tx = deps.sqlite.transaction(() => {
+      const targetBookLinks = new Set(
+        deps.db
+          .select({ bookId: bookNarrators.bookId })
+          .from(bookNarrators)
+          .where(eq(bookNarrators.narratorId, target.id))
+          .all()
+          .map((r) => r.bookId)
+      );
+
+      const sourceLinks = deps.db
+        .select({
+          bookId: bookNarrators.bookId,
+          narratorId: bookNarrators.narratorId,
+          position: bookNarrators.position,
+        })
+        .from(bookNarrators)
+        .where(inArray(bookNarrators.narratorId, sourceIds))
+        .all();
+
+      const affectedSet = new Set<string>();
+      for (const link of sourceLinks) {
+        affectedSet.add(link.bookId);
+        if (!targetBookLinks.has(link.bookId)) {
+          deps.db
+            .insert(bookNarrators)
+            .values({
+              bookId: link.bookId,
+              narratorId: target.id,
+              position: link.position,
+            })
+            .onConflictDoNothing()
+            .run();
+          targetBookLinks.add(link.bookId);
+        }
+      }
+
+      deps.db.delete(bookNarrators).where(inArray(bookNarrators.narratorId, sourceIds)).run();
+      deps.db.delete(narrators).where(inArray(narrators.id, sourceIds)).run();
+
+      affectedBookIds = Array.from(affectedSet);
+      if (affectedBookIds.length > 0) {
+        const auth = c.get('auth');
+        refreshBookSummaries(deps.db, affectedBookIds, undefined, {
+          actor: auth ? { userId: auth.userId, username: auth.username } : null,
+          summary: `Merged narrator into "${target.name}"`,
+        });
+      }
+    });
+    tx();
+
+    syncBookSidecars(deps, affectedBookIds);
+
+    deps.events.emitLibraryUpdated('entity_updated');
+    return c.json(
+      {
+        targetNarratorId: target.id,
+        mergedNarratorIds: sourceIds,
+        affectedBookCount: affectedBookIds.length,
+      },
+      200
+    );
+  });
+
+  router.openapi(listUnmonitoredMissingBooksRoute, async (c) => {
+    const rows = deps.db
+      .select()
+      .from(unmonitoredMissingBooks)
+      .orderBy(asc(unmonitoredMissingBooks.createdAt))
+      .all();
+    return c.json(
+      {
+        items: rows,
+        keys: rows.map((r) => r.key),
+      },
+      200
+    );
+  });
+
+  router.openapi(createUnmonitoredMissingBookRoute, async (c) => {
+    const body = c.req.valid('json');
+    const nowIso = new Date().toISOString();
+    const record = {
+      key: body.key,
+      asin: body.asin ?? null,
+      seriesId: body.seriesId ?? null,
+      sequence: body.sequence ?? null,
+      title: body.title,
+      authorLabel: body.authorLabel ?? null,
+      seriesName: body.seriesName ?? null,
+      createdAt: nowIso,
+    };
+
+    deps.db
+      .insert(unmonitoredMissingBooks)
+      .values(record)
+      .onConflictDoUpdate({
+        target: unmonitoredMissingBooks.key,
+        set: {
+          asin: record.asin,
+          seriesId: record.seriesId,
+          sequence: record.sequence,
+          title: record.title,
+          authorLabel: record.authorLabel,
+          seriesName: record.seriesName,
+        },
+      })
+      .run();
+
+    deps.events.emitLibraryUpdated('entity_updated');
+    return c.json(record, 200);
+  });
+
+  router.openapi(deleteUnmonitoredMissingBookRoute, async (c) => {
+    const { key } = c.req.valid('param');
+    const decodedKey = decodeURIComponent(key);
+    deps.db
+      .delete(unmonitoredMissingBooks)
+      .where(eq(unmonitoredMissingBooks.key, decodedKey))
+      .run();
+    deps.events.emitLibraryUpdated('entity_updated');
+    return c.json({ ok: true }, 200);
+  });
+
+  return router;
+}
+
+export function loadUnmonitoredMissingKeySet(db: AppDependencies['db']): Set<string> {
+  const rows = db.select({ key: unmonitoredMissingBooks.key }).from(unmonitoredMissingBooks).all();
+  return new Set(rows.map((r) => r.key));
+}
+
+export function countMonitoredReleasedMissingBooks(
+  items: ReadonlyArray<{ asin?: string | null; publishedDate: string | null }>,
+  unmonitoredKeys: ReadonlySet<string>
+): number {
+  if (unmonitoredKeys.size === 0) return countReleasedMissingBooks(items);
+  return countReleasedMissingBooks(
+    items.filter((item) => !item.asin || !unmonitoredKeys.has(`asin:${item.asin}`))
+  );
+}

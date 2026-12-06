@@ -1,0 +1,172 @@
+import { afterEach, describe, expect, test } from 'bun:test';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { AppConfig } from '../config';
+import { createDatabase, runMigrations } from '../db';
+import { libraries, recycledInboxItems } from '../db/schema';
+import { setInboxConfig } from '../lib/app-settings';
+import { deleteInboxItems, InboxValidationError, listInboxBookRelativePaths } from './inbox';
+
+const tempDirs: string[] = [];
+
+function makeTempDir(): string {
+  const dir = mkdtempSync(join(tmpdir(), 'inbox-delete-test-'));
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    const dir = tempDirs.pop()!;
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+function createTestEnv() {
+  const root = makeTempDir();
+  const inboxDir = join(root, 'inbox');
+  const dataDir = join(root, 'data');
+  mkdirSync(inboxDir, { recursive: true });
+  mkdirSync(dataDir, { recursive: true });
+
+  const dbPath = join(dataDir, 'test.sqlite');
+  const { db, sqlite } = createDatabase(dbPath);
+  runMigrations(db);
+  const config = {
+    INBOX_DIR: inboxDir,
+  } as unknown as AppConfig;
+
+  setInboxConfig(db, config, { inboxPath: inboxDir });
+
+  return { root, inboxDir, db, sqlite, config };
+}
+
+describe('deleteInboxItems', () => {
+  test('deletes a folder-based audiobook and cleans up empty ancestor dirs while preserving library-named subfolder', async () => {
+    const { inboxDir, db, sqlite, config } = createTestEnv();
+    try {
+      db.insert(libraries)
+        .values({
+          id: 'lib-scifi',
+          name: 'Sci-Fi',
+          icon: 'book',
+          displayOrder: 0,
+          createdAt: new Date().toISOString(),
+          updatedAt: new Date().toISOString(),
+        })
+        .run();
+
+      const libSubfolder = join(inboxDir, 'Sci-Fi');
+      const authorDir = join(libSubfolder, 'Frank Herbert');
+      const bookDir = join(authorDir, 'Dune');
+      mkdirSync(bookDir, { recursive: true });
+      writeFileSync(join(bookDir, '01.m4b'), 'audio');
+      writeFileSync(join(bookDir, 'cover.jpg'), 'img');
+
+      const result = deleteInboxItems({ config, db }, [
+        { sourceRelativePath: 'Sci-Fi/Frank Herbert/Dune', sourceKind: 'folder' },
+      ]);
+
+      expect(result.mode).toBe('recycle_bin');
+      expect(result.deletedCount).toBe(1);
+      expect(result.deletedPaths).toEqual(['Sci-Fi/Frank Herbert/Dune']);
+      expect(result.recycledIds.length).toBe(1);
+      expect(existsSync(bookDir)).toBe(false);
+      expect(existsSync(authorDir)).toBe(false);
+      // Library-named routing subfolder should be preserved
+      expect(existsSync(libSubfolder)).toBe(true);
+      // Files should be in hidden .recycle-bin/<id>/Dune and ignored by inbox listing
+      const binFolder = join(inboxDir, '.recycle-bin', result.recycledIds[0]!, 'Dune');
+      expect(existsSync(join(binFolder, '01.m4b'))).toBe(true);
+      expect(existsSync(join(binFolder, 'cover.jpg'))).toBe(true);
+      expect((await listInboxBookRelativePaths({ config, db })).bookPaths).toEqual([]);
+      const rows = db.select().from(recycledInboxItems).all();
+      expect(rows.length).toBe(1);
+      expect(rows[0]?.originalRelativePath).toBe('Sci-Fi/Frank Herbert/Dune');
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  test('deletes a single-file audiobook and its matching sidecar files without touching siblings', () => {
+    const { inboxDir, db, sqlite, config } = createTestEnv();
+    try {
+      const bookFile = join(inboxDir, 'Standalone.m4b');
+      const metaFile = join(inboxDir, 'Standalone.metadata.json');
+      const cueFile = join(inboxDir, 'Standalone.cue');
+      const coverFile = join(inboxDir, 'Standalone.jpg');
+      const siblingFile = join(inboxDir, 'KeepMe.m4b');
+
+      writeFileSync(bookFile, 'audio');
+      writeFileSync(metaFile, '{}');
+      writeFileSync(cueFile, 'cue');
+      writeFileSync(coverFile, 'img');
+      writeFileSync(siblingFile, 'keep');
+
+      const result = deleteInboxItems({ config, db }, [
+        {
+          sourceRelativePath: 'Standalone.m4b',
+          sourceKind: 'file',
+          title: 'Standalone Book',
+          author: 'Jane Doe',
+          durationSec: 1200,
+        },
+      ]);
+
+      expect(result.mode).toBe('recycle_bin');
+      expect(result.deletedCount).toBe(1);
+      expect(result.recycledIds.length).toBe(1);
+      expect(existsSync(bookFile)).toBe(false);
+      expect(existsSync(metaFile)).toBe(false);
+      expect(existsSync(cueFile)).toBe(false);
+      expect(existsSync(coverFile)).toBe(false);
+      expect(existsSync(siblingFile)).toBe(true);
+
+      const binDir = join(inboxDir, '.recycle-bin', result.recycledIds[0]!);
+      expect(existsSync(join(binDir, 'Standalone.m4b'))).toBe(true);
+      expect(existsSync(join(binDir, 'Standalone.metadata.json'))).toBe(true);
+      expect(existsSync(join(binDir, 'Standalone.cue'))).toBe(true);
+      expect(existsSync(join(binDir, 'Standalone.jpg'))).toBe(true);
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  test('permanently deletes files without creating Recycle Bin entries when mode is permanent', () => {
+    const { inboxDir, db, sqlite, config } = createTestEnv();
+    try {
+      const bookDir = join(inboxDir, 'Temp Book');
+      mkdirSync(bookDir, { recursive: true });
+      writeFileSync(join(bookDir, '01.mp3'), 'audio');
+
+      const result = deleteInboxItems(
+        { config, db },
+        [{ sourceRelativePath: 'Temp Book', sourceKind: 'folder' }],
+        { mode: 'permanent' }
+      );
+
+      expect(result.mode).toBe('permanent');
+      expect(result.deletedCount).toBe(1);
+      expect(result.recycledIds).toEqual([]);
+      expect(existsSync(bookDir)).toBe(false);
+      expect(existsSync(join(inboxDir, '.recycle-bin'))).toBe(false);
+      expect(db.select().from(recycledInboxItems).all().length).toBe(0);
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  test('rejects path traversal attempts', () => {
+    const { db, sqlite, config } = createTestEnv();
+    try {
+      expect(() =>
+        deleteInboxItems({ config, db }, [
+          { sourceRelativePath: '../outside', sourceKind: 'folder' },
+        ])
+      ).toThrow(InboxValidationError);
+    } finally {
+      sqlite.close();
+    }
+  });
+});

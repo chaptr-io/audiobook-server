@@ -1,0 +1,379 @@
+const APP_SHELL_CACHE = 'audiobook-app-shell-v1';
+const OFFLINE_AUDIO_CACHE = 'audiobook-offline-audio-v1';
+const COVER_THUMB_CACHE = 'audiobook-cover-thumbs-v1';
+const MAX_COVER_THUMB_ENTRIES = 500;
+const COVER_THUMB_PATH_RE = /^\/api\/books\/[^/]+\/cover$/;
+const PRECACHE_URLS = [
+  '/',
+  '/index.html',
+  '/manifest.webmanifest',
+  '/favicon.svg',
+  '/apple-touch-icon.png',
+];
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches
+      .open(APP_SHELL_CACHE)
+      .then(async (cache) => {
+        await cache.addAll(PRECACHE_URLS).catch(() => {});
+        try {
+          const res = await fetch('/precache-manifest.json', { cache: 'no-store' });
+          if (res.ok) {
+            const assets = await res.json();
+            if (Array.isArray(assets) && assets.length > 0) {
+              const validAssets = assets.filter(
+                (p) => typeof p === 'string' && p.startsWith('/assets/')
+              );
+              const validSet = new Set(validAssets);
+              await Promise.allSettled(validAssets.map((p) => cache.add(p)));
+              // Prune stale hashed /assets/* entries from previous deploys
+              const existingKeys = await cache.keys();
+              await Promise.allSettled(
+                existingKeys
+                  .filter((req) => {
+                    const p = new URL(req.url).pathname;
+                    return p.startsWith('/assets/') && !validSet.has(p);
+                  })
+                  .map((req) => cache.delete(req))
+              );
+            }
+          }
+        } catch {
+          // Best-effort precaching of lazy chunks
+        }
+      })
+      .catch(() => {})
+      .then(() => self.skipWaiting())
+  );
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) =>
+        Promise.all(
+          keys
+            .filter(
+              (k) =>
+                k !== APP_SHELL_CACHE &&
+                k !== OFFLINE_AUDIO_CACHE &&
+                k !== COVER_THUMB_CACHE
+            )
+            .map((k) => caches.delete(k))
+        )
+      )
+      .then(() => self.clients.claim())
+  );
+});
+
+self.addEventListener('fetch', (event) => {
+  const { request } = event;
+  if (request.method !== 'GET') return;
+
+  const url = new URL(request.url);
+  if (url.origin !== self.location.origin) return;
+
+  // Versioned cover thumbnails are immutable: serve Cache-First with bounded pruning
+  const coverSizeParam = url.searchParams.get('size');
+  if (
+    COVER_THUMB_PATH_RE.test(url.pathname) &&
+    (coverSizeParam === 'thumb' || coverSizeParam === 'small') &&
+    Boolean(url.searchParams.get('v'))
+  ) {
+    event.respondWith(
+      caches.open(COVER_THUMB_CACHE).then(async (cache) => {
+        const cached = await cache.match(request);
+        if (cached) return cached;
+        try {
+          const response = await fetch(request);
+          if (response.ok) {
+            const clone = response.clone();
+            void cache.put(request, clone).then(async () => {
+              const keys = await cache.keys();
+              if (keys.length > MAX_COVER_THUMB_ENTRIES) {
+                const excess = keys.slice(0, keys.length - MAX_COVER_THUMB_ENTRIES);
+                await Promise.allSettled(excess.map((k) => cache.delete(k)));
+              }
+            });
+          }
+          return response;
+        } catch {
+          return new Response('', { status: 503, statusText: 'Offline' });
+        }
+      })
+    );
+    return;
+  }
+
+  // Never intercept other API calls or health checks
+  if (
+    url.pathname.startsWith('/api/') ||
+    url.pathname === '/api' ||
+    url.pathname === '/health' ||
+    url.pathname.startsWith('/__offline_audio__/')
+  ) {
+    return;
+  }
+
+  // SPA navigation requests: network-first with cached index.html fallback
+  if (request.mode === 'navigate') {
+    event.respondWith(
+      fetch(request)
+        .then((response) => {
+          if (response.ok) {
+            const clone = response.clone();
+            void caches.open(APP_SHELL_CACHE).then((cache) => cache.put('/index.html', clone));
+          }
+          return response;
+        })
+        .catch(async () => {
+          const cache = await caches.open(APP_SHELL_CACHE);
+          return (
+            (await cache.match('/index.html')) ||
+            (await cache.match('/')) ||
+            new Response('Offline', { status: 503, statusText: 'Offline' })
+          );
+        })
+    );
+    return;
+  }
+
+  // Immutable hashed Vite assets: cache-first
+  if (url.pathname.startsWith('/assets/')) {
+    event.respondWith(
+      caches.open(APP_SHELL_CACHE).then(async (cache) => {
+        const cached = await cache.match(request);
+        if (cached) return cached;
+        try {
+          const response = await fetch(request);
+          if (response.ok) {
+            void cache.put(request, response.clone());
+          }
+          return response;
+        } catch {
+          return new Response('', { status: 503, statusText: 'Offline' });
+        }
+      })
+    );
+    return;
+  }
+
+  // Other static files (icons, manifest): stale-while-revalidate
+  if (
+    url.pathname.endsWith('.svg') ||
+    url.pathname.endsWith('.png') ||
+    url.pathname.endsWith('.ico') ||
+    url.pathname.endsWith('.webmanifest')
+  ) {
+    event.respondWith(
+      caches.open(APP_SHELL_CACHE).then(async (cache) => {
+        const cached = await cache.match(request);
+        const networkPromise = fetch(request)
+          .then((response) => {
+            if (response.ok) {
+              void cache.put(request, response.clone());
+            }
+            return response;
+          })
+          .catch(() => cached || new Response('', { status: 503, statusText: 'Offline' }));
+        return cached || networkPromise;
+      })
+    );
+  }
+});
+
+// Background Sync (PWA SyncManager) for queued offline progress, sessions, and bookmarks
+const OFFLINE_DB_NAME = 'audiobook_offline_v1';
+const OFFLINE_DB_VERSION = 2;
+const OFFLINE_BG_SYNC_TAG = 'audiobook-offline-sync';
+const PERMANENT_SYNC_STATUSES = new Set([400, 404, 410, 422]);
+
+function openOfflineDbInSw() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(OFFLINE_DB_NAME, OFFLINE_DB_VERSION);
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error || new Error('Failed to open offline DB'));
+  });
+}
+
+function idbReq(req) {
+  return new Promise((resolve, reject) => {
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function swFetchWithAuthRefresh(url, init) {
+  let res = await fetch(url, { ...init, credentials: 'include' });
+  if (res.status === 401) {
+    const refreshRes = await fetch('/api/auth/refresh', {
+      method: 'POST',
+      credentials: 'include',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ setCookies: true }),
+    });
+    if (refreshRes.ok) {
+      res = await fetch(url, { ...init, credentials: 'include' });
+    }
+  }
+  return res;
+}
+
+async function flushOfflineQueueInSw() {
+  const db = await openOfflineDbInSw();
+  let hadTransientFailure = false;
+
+  const getAllFrom = async (storeName) => {
+    if (!db.objectStoreNames.contains(storeName)) return [];
+    const tx = db.transaction(storeName, 'readonly');
+    return (await idbReq(tx.objectStore(storeName).getAll())) || [];
+  };
+
+  const deleteFrom = async (storeName, key) => {
+    if (!db.objectStoreNames.contains(storeName)) return;
+    const tx = db.transaction(storeName, 'readwrite');
+    tx.objectStore(storeName).delete(key);
+    await new Promise((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  };
+
+  // 1. Pending progress
+  const pendingProgress = await getAllFrom('pendingProgress');
+  for (const entry of pendingProgress) {
+    try {
+      const res = await swFetchWithAuthRefresh(`/api/books/${encodeURIComponent(entry.bookId)}/progress`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          trackId: entry.trackId,
+          positionSec: entry.positionSec,
+          isFinished: entry.isFinished,
+          ...(entry.creditDuration !== undefined ? { creditDuration: entry.creditDuration } : {}),
+          ...(entry.playbackRate !== undefined ? { playbackRate: entry.playbackRate } : {}),
+          ...(entry.volumeBoostDb !== undefined ? { volumeBoostDb: entry.volumeBoostDb } : {}),
+          ...(entry.eqPreset !== undefined ? { eqPreset: entry.eqPreset } : {}),
+          ...(entry.eqBands !== undefined ? { eqBands: entry.eqBands } : {}),
+          updatedAt: entry.updatedAt,
+        }),
+      });
+      if (res.ok || PERMANENT_SYNC_STATUSES.has(res.status)) {
+        await deleteFrom('pendingProgress', entry.bookId);
+      } else {
+        hadTransientFailure = true;
+      }
+    } catch {
+      hadTransientFailure = true;
+    }
+  }
+
+  // 2. Pending listening sessions
+  const pendingSessions = await getAllFrom('pendingSessions');
+  for (const session of pendingSessions) {
+    try {
+      const res = await swFetchWithAuthRefresh(`/api/listening-sessions/${encodeURIComponent(session.id)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          bookId: session.bookId,
+          startedAt: session.startedAt,
+          endedAt: session.endedAt,
+          timeListeningSec: session.timeListeningSec,
+          startPositionSec: session.startPositionSec,
+          endPositionSec: session.endPositionSec,
+          playbackRate: session.playbackRate,
+        }),
+      });
+      if (res.ok || PERMANENT_SYNC_STATUSES.has(res.status)) {
+        await deleteFrom('pendingSessions', session.id);
+      } else {
+        hadTransientFailure = true;
+      }
+    } catch {
+      hadTransientFailure = true;
+    }
+  }
+
+  // 3. Pending bookmark operations
+  const pendingBookmarks = (await getAllFrom('pendingBookmarks')).sort((a, b) =>
+    String(a.createdAt || '').localeCompare(String(b.createdAt || ''))
+  );
+  const localToServerId = new Map();
+  for (const op of pendingBookmarks) {
+    const targetId = localToServerId.get(op.bookmarkId) || op.bookmarkId;
+    try {
+      if (op.op === 'create') {
+        const res = await swFetchWithAuthRefresh(`/api/books/${encodeURIComponent(op.bookId)}/bookmarks`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ timeSec: op.timeSec ?? 0, title: op.title ?? 'Bookmark' }),
+        });
+        if (res.ok) {
+          const data = await res.json().catch(() => null);
+          if (data?.bookmark?.id) {
+            localToServerId.set(op.bookmarkId, data.bookmark.id);
+          }
+          await deleteFrom('pendingBookmarks', op.id);
+        } else if (PERMANENT_SYNC_STATUSES.has(res.status)) {
+          await deleteFrom('pendingBookmarks', op.id);
+        } else {
+          hadTransientFailure = true;
+        }
+      } else if (op.op === 'update') {
+        if (String(targetId).startsWith('local-bm-')) {
+          hadTransientFailure = true;
+          continue;
+        }
+        const res = await swFetchWithAuthRefresh(
+          `/api/books/${encodeURIComponent(op.bookId)}/bookmarks/${encodeURIComponent(targetId)}`,
+          {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ title: op.title ?? 'Bookmark' }),
+          }
+        );
+        if (res.ok || PERMANENT_SYNC_STATUSES.has(res.status)) {
+          await deleteFrom('pendingBookmarks', op.id);
+        } else {
+          hadTransientFailure = true;
+        }
+      } else if (op.op === 'delete') {
+        if (String(targetId).startsWith('local-bm-')) {
+          await deleteFrom('pendingBookmarks', op.id);
+          continue;
+        }
+        const res = await swFetchWithAuthRefresh(
+          `/api/books/${encodeURIComponent(op.bookId)}/bookmarks/${encodeURIComponent(targetId)}`,
+          { method: 'DELETE' }
+        );
+        if (res.ok || PERMANENT_SYNC_STATUSES.has(res.status)) {
+          await deleteFrom('pendingBookmarks', op.id);
+        } else {
+          hadTransientFailure = true;
+        }
+      }
+    } catch {
+      hadTransientFailure = true;
+    }
+  }
+
+  db.close();
+
+  const windowClients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  for (const client of windowClients) {
+    client.postMessage({ type: 'OFFLINE_SYNC_COMPLETE' });
+  }
+
+  if (hadTransientFailure) {
+    throw new Error('Transient error during background offline sync; retrying');
+  }
+}
+
+self.addEventListener('sync', (event) => {
+  if (event.tag === OFFLINE_BG_SYNC_TAG) {
+    event.waitUntil(flushOfflineQueueInSw());
+  }
+});

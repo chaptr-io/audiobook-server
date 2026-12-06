@@ -1,0 +1,1130 @@
+import {
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Filter,
+  Loader2,
+  RefreshCw,
+  Search,
+  X,
+} from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  isValidLibraryFileMetadataFilter,
+  LIBRARY_FILE_METADATA_LABELS,
+  type LibraryFileMetadataFilter,
+} from '../../lib/file-metadata-status';
+import {
+  isValidLibraryIssueFilter,
+  isValidLibraryTypeFilter,
+  LIBRARY_ISSUE_LABELS,
+  LIBRARY_TYPE_LABELS,
+  type LibraryIssueFilter,
+  type LibraryTypeFilter,
+} from '../../lib/library-filters';
+import {
+  isValidLibraryMatchFilter,
+  LIBRARY_MATCH_LABELS,
+  type LibraryMatchFilter,
+} from '../../lib/match-sources';
+import {
+  isValidLibraryOrganizationFilter,
+  LIBRARY_ORGANIZATION_LABELS,
+  type LibraryOrganizationFilter,
+} from '../../lib/organization-status';
+import { usePopoverPosition } from '../../lib/usePopoverPosition';
+import { ClearableInput } from '../ui/ClearableInput';
+
+export {
+  isValidLibraryFileMetadataFilter,
+  isValidLibraryIssueFilter,
+  isValidLibraryMatchFilter,
+  isValidLibraryOrganizationFilter,
+  isValidLibraryTypeFilter,
+  LIBRARY_FILE_METADATA_LABELS,
+  LIBRARY_ISSUE_LABELS,
+  LIBRARY_MATCH_LABELS,
+  LIBRARY_ORGANIZATION_LABELS,
+  LIBRARY_TYPE_LABELS,
+  type LibraryFileMetadataFilter,
+  type LibraryIssueFilter,
+  type LibraryMatchFilter,
+  type LibraryOrganizationFilter,
+  type LibraryTypeFilter,
+};
+
+export interface FilterOptionCount {
+  value: string;
+  label: string;
+  count: number;
+}
+
+export interface QuickFilterOption {
+  id: string;
+  label: string;
+  count?: number;
+  active: boolean;
+  onToggle: () => void;
+}
+
+interface LibraryFilterPopoverProps {
+  authors: FilterOptionCount[];
+  genres: FilterOptionCount[];
+  tags: FilterOptionCount[];
+  narrators: FilterOptionCount[];
+  matchOptions: Array<{ value: Exclude<LibraryMatchFilter, ''>; label: string; count: number }>;
+  organizationOptions: Array<{
+    value: Exclude<LibraryOrganizationFilter, ''>;
+    label: string;
+    count: number;
+  }>;
+  fileMetadataOptions: Array<{
+    value: Exclude<LibraryFileMetadataFilter, ''>;
+    label: string;
+    count: number;
+  }>;
+  issues: Array<{ value: Exclude<LibraryIssueFilter, ''>; label: string; count: number }>;
+  selectedAuthor: string;
+  selectedGenre: string;
+  selectedTag: string;
+  selectedNarrator: string;
+  selectedMatch: LibraryMatchFilter;
+  selectedOrganization: LibraryOrganizationFilter;
+  selectedFileMetadata: LibraryFileMetadataFilter;
+  selectedIssue: LibraryIssueFilter;
+  isAdmin: boolean;
+  isCheckingFileMetadata?: boolean;
+  onSelectAuthor: (value: string | null) => void;
+  onSelectGenre: (value: string | null) => void;
+  onSelectTag: (value: string | null) => void;
+  onSelectNarrator: (value: string | null) => void;
+  onSelectMatch: (value: LibraryMatchFilter | null) => void;
+  onSelectOrganization: (value: LibraryOrganizationFilter | null) => void;
+  onSelectFileMetadata: (value: LibraryFileMetadataFilter | null) => void;
+  onSelectIssue: (value: LibraryIssueFilter | null) => void;
+  onCheckFileMetadata?: (onlyUnchecked: boolean) => void;
+  statusOptions?: FilterOptionCount[];
+  selectedStatus?: string;
+  onSelectStatus?: (value: string) => void;
+  typeOptions?: Array<{ value: Exclude<LibraryTypeFilter, 'all'>; label: string; count: number }>;
+  selectedType?: LibraryTypeFilter;
+  onSelectType?: (value: LibraryTypeFilter) => void;
+  quickFilters?: QuickFilterOption[];
+  onClearAll: () => void;
+}
+
+type FilterCategory =
+  | 'type'
+  | 'status'
+  | 'author'
+  | 'genre'
+  | 'tag'
+  | 'narrator'
+  | 'match'
+  | 'organization'
+  | 'fileMetadata'
+  | 'issue';
+
+interface CategoryMeta {
+  key: FilterCategory;
+  label: string;
+  pluralLabel: string;
+  activeValue: string | null;
+  count: number;
+}
+
+export function LibraryFilterPopover({
+  authors,
+  genres,
+  tags,
+  narrators,
+  matchOptions,
+  organizationOptions,
+  fileMetadataOptions,
+  issues,
+  selectedAuthor,
+  selectedGenre,
+  selectedTag,
+  selectedNarrator,
+  selectedMatch,
+  selectedOrganization,
+  selectedFileMetadata,
+  selectedIssue,
+  isAdmin,
+  isCheckingFileMetadata = false,
+  onSelectAuthor,
+  onSelectGenre,
+  onSelectTag,
+  onSelectNarrator,
+  onSelectMatch,
+  onSelectOrganization,
+  onSelectFileMetadata,
+  onSelectIssue,
+  onCheckFileMetadata,
+  statusOptions,
+  selectedStatus,
+  onSelectStatus,
+  typeOptions,
+  selectedType = 'all',
+  onSelectType,
+  quickFilters,
+  onClearAll,
+}: LibraryFilterPopoverProps) {
+  const [open, setOpen] = useState(false);
+  const [activeCategory, setActiveCategory] = useState<FilterCategory | null>(null);
+  const [query, setQuery] = useState('');
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
+
+  const categories = useMemo<CategoryMeta[]>(() => {
+    const list: CategoryMeta[] = [];
+    if (typeOptions && typeOptions.length > 0 && onSelectType) {
+      list.push({
+        key: 'type',
+        label: 'Type',
+        pluralLabel: 'types',
+        activeValue: selectedType !== 'all' ? LIBRARY_TYPE_LABELS[selectedType] : null,
+        count: typeOptions.filter((t) => t.count > 0).length,
+      });
+    }
+    if (statusOptions && statusOptions.length > 0 && onSelectStatus) {
+      const activeStatusOpt =
+        selectedStatus && selectedStatus !== 'all'
+          ? statusOptions.find((o) => o.value === selectedStatus)
+          : null;
+      list.push({
+        key: 'status',
+        label: 'Status',
+        pluralLabel: 'statuses',
+        activeValue: activeStatusOpt?.label ?? (selectedStatus && selectedStatus !== 'all' ? selectedStatus : null),
+        count: statusOptions.length,
+      });
+    }
+    if (authors.length > 0 || selectedAuthor) {
+      list.push({
+        key: 'author',
+        label: 'Author',
+        pluralLabel: 'authors',
+        activeValue: selectedAuthor || null,
+        count: authors.length,
+      });
+    }
+    if (narrators.length > 0 || selectedNarrator) {
+      list.push({
+        key: 'narrator',
+        label: 'Narrator',
+        pluralLabel: 'narrators',
+        activeValue: selectedNarrator || null,
+        count: narrators.length,
+      });
+    }
+    if (genres.length > 0 || selectedGenre) {
+      list.push({
+        key: 'genre',
+        label: 'Genre',
+        pluralLabel: 'genres',
+        activeValue: selectedGenre || null,
+        count: genres.length,
+      });
+    }
+    if (tags.length > 0 || selectedTag) {
+      list.push({
+        key: 'tag',
+        label: 'Tag',
+        pluralLabel: 'tags',
+        activeValue: selectedTag ? `#${selectedTag}` : null,
+        count: tags.length,
+      });
+    }
+    if (isAdmin) {
+      const matchOptionCount = matchOptions.filter((m) => m.count > 0).length;
+      list.push({
+        key: 'match',
+        label: 'Match Status',
+        pluralLabel: 'statuses',
+        activeValue: selectedMatch ? LIBRARY_MATCH_LABELS[selectedMatch] : null,
+        count: matchOptionCount,
+      });
+
+      const orgOptionCount = organizationOptions.filter((o) => o.count > 0).length;
+      list.push({
+        key: 'organization',
+        label: 'Organization',
+        pluralLabel: 'statuses',
+        activeValue: selectedOrganization
+          ? LIBRARY_ORGANIZATION_LABELS[selectedOrganization]
+          : null,
+        count: orgOptionCount,
+      });
+
+      const fileMetaOptionCount = fileMetadataOptions.filter((f) => f.count > 0).length;
+      list.push({
+        key: 'fileMetadata',
+        label: 'File Metadata',
+        pluralLabel: 'statuses',
+        activeValue: selectedFileMetadata
+          ? LIBRARY_FILE_METADATA_LABELS[selectedFileMetadata]
+          : null,
+        count: fileMetaOptionCount,
+      });
+
+      const issueCount = issues.filter((i) => i.count > 0).length;
+      list.push({
+        key: 'issue',
+        label: 'Metadata',
+        pluralLabel: 'issues',
+        activeValue: selectedIssue ? LIBRARY_ISSUE_LABELS[selectedIssue] : null,
+        count: issueCount,
+      });
+    }
+    return list;
+  }, [
+    authors.length,
+    fileMetadataOptions,
+    genres.length,
+    isAdmin,
+    issues,
+    matchOptions,
+    narrators.length,
+    organizationOptions,
+    selectedAuthor,
+    selectedFileMetadata,
+    selectedGenre,
+    selectedIssue,
+    selectedMatch,
+    selectedStatus,
+    selectedType,
+    statusOptions,
+    typeOptions,
+    onSelectStatus,
+    onSelectType,
+    selectedNarrator,
+    selectedOrganization,
+    selectedTag,
+    tags.length,
+  ]);
+
+  const activeFilters = useMemo(() => {
+    const items: Array<{ category: FilterCategory; label: string; onClear: () => void }> = [];
+    if (selectedType && selectedType !== 'all' && onSelectType) {
+      items.push({
+        category: 'type',
+        label: LIBRARY_TYPE_LABELS[selectedType],
+        onClear: () => onSelectType('all'),
+      });
+    }
+    if (selectedStatus && selectedStatus !== 'all' && onSelectStatus) {
+      const statusOpt = statusOptions?.find((o) => o.value === selectedStatus);
+      items.push({
+        category: 'status',
+        label: statusOpt?.label ?? selectedStatus,
+        onClear: () => onSelectStatus('all'),
+      });
+    }
+    if (selectedAuthor) {
+      items.push({
+        category: 'author',
+        label: `Author: ${selectedAuthor}`,
+        onClear: () => onSelectAuthor(null),
+      });
+    }
+    if (selectedGenre) {
+      items.push({
+        category: 'genre',
+        label: `Genre: ${selectedGenre}`,
+        onClear: () => onSelectGenre(null),
+      });
+    }
+    if (selectedTag) {
+      items.push({
+        category: 'tag',
+        label: `Tag: #${selectedTag}`,
+        onClear: () => onSelectTag(null),
+      });
+    }
+    if (selectedNarrator) {
+      items.push({
+        category: 'narrator',
+        label: `Narrator: ${selectedNarrator}`,
+        onClear: () => onSelectNarrator(null),
+      });
+    }
+    if (selectedMatch) {
+      items.push({
+        category: 'match',
+        label: LIBRARY_MATCH_LABELS[selectedMatch],
+        onClear: () => onSelectMatch(null),
+      });
+    }
+    if (selectedOrganization) {
+      items.push({
+        category: 'organization',
+        label: LIBRARY_ORGANIZATION_LABELS[selectedOrganization],
+        onClear: () => onSelectOrganization(null),
+      });
+    }
+    if (selectedFileMetadata) {
+      items.push({
+        category: 'fileMetadata',
+        label: `File: ${LIBRARY_FILE_METADATA_LABELS[selectedFileMetadata]}`,
+        onClear: () => onSelectFileMetadata(null),
+      });
+    }
+    if (selectedIssue) {
+      items.push({
+        category: 'issue',
+        label: LIBRARY_ISSUE_LABELS[selectedIssue],
+        onClear: () => onSelectIssue(null),
+      });
+    }
+    return items;
+  }, [
+    onSelectAuthor,
+    onSelectFileMetadata,
+    onSelectGenre,
+    onSelectIssue,
+    onSelectMatch,
+    onSelectNarrator,
+    onSelectOrganization,
+    onSelectStatus,
+    onSelectTag,
+    onSelectType,
+    selectedAuthor,
+    selectedFileMetadata,
+    selectedGenre,
+    selectedIssue,
+    selectedMatch,
+    selectedNarrator,
+    selectedOrganization,
+    selectedStatus,
+    selectedTag,
+    selectedType,
+    statusOptions,
+  ]);
+
+  const activeCount = activeFilters.length;
+  const singleActiveFilter = activeCount === 1 ? activeFilters[0]! : null;
+  const popoverStyle = usePopoverPosition({
+    open,
+    anchorRef: containerRef,
+    panelRef,
+    align: 'right',
+    side: 'bottom',
+    offset: 6,
+    recomputeKey: `${activeCategory ?? 'root'}:${activeCount}:${query.length}`,
+  });
+
+  // Close on outside click or Escape
+  useEffect(() => {
+    if (!open) return;
+
+    const handlePointerDown = (e: MouseEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (activeCategory !== null) {
+          setActiveCategory(null);
+          setQuery('');
+        } else {
+          setOpen(false);
+        }
+      }
+    };
+
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [activeCategory, open]);
+
+  // Auto-focus search input when opening a searchable category
+  useEffect(() => {
+    if (
+      open &&
+      activeCategory &&
+      activeCategory !== 'type' &&
+      activeCategory !== 'status' &&
+      activeCategory !== 'issue' &&
+      activeCategory !== 'match' &&
+      activeCategory !== 'organization' &&
+      activeCategory !== 'fileMetadata'
+    ) {
+      const id = window.setTimeout(() => searchInputRef.current?.focus(), 0);
+      return () => window.clearTimeout(id);
+    }
+  }, [activeCategory, open]);
+
+  if (categories.length === 0) return null;
+
+  const handleToggleOpen = () => {
+    if (open) {
+      setOpen(false);
+      return;
+    }
+    setQuery('');
+    // Mirror Audiobookshelf: if one filter category is active (e.g. Author: Seth Ring),
+    // open straight into that category list with "< Back" at the top.
+    if (
+      singleActiveFilter &&
+      singleActiveFilter.category !== 'status' &&
+      singleActiveFilter.category !== 'type' &&
+      categories.some((c) => c.key === singleActiveFilter.category)
+    ) {
+      setActiveCategory(singleActiveFilter.category);
+    } else {
+      setActiveCategory(null);
+    }
+    setOpen(true);
+  };
+
+  const normalizedQuery = query.trim().toLowerCase();
+  const activeCategoryMeta = activeCategory
+    ? categories.find((c) => c.key === activeCategory) ?? null
+    : null;
+
+  const renderValueList = (
+    items: FilterOptionCount[],
+    selectedValue: string,
+    onSelect: (val: string | null) => void,
+    emptyText: string,
+    prefix = ''
+  ) => {
+    const filtered = normalizedQuery
+      ? items.filter((item) => item.label.toLowerCase().includes(normalizedQuery))
+      : items;
+
+    if (filtered.length === 0) {
+      return <p className="px-3 py-6 text-center text-xs text-stone-500">{emptyText}</p>;
+    }
+
+    return (
+      <div className="min-h-0 max-h-72 overflow-y-auto py-1">
+        {filtered.map((item) => {
+          const isSelected = selectedValue.toLowerCase() === item.value.toLowerCase();
+          return (
+            <button
+              key={item.value}
+              type="button"
+              onClick={() => {
+                onSelect(isSelected ? null : item.value);
+                setOpen(false);
+              }}
+              className={`flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-xs transition ${
+                isSelected
+                  ? 'bg-amber-500/12 font-medium text-amber-300'
+                  : 'text-stone-300 hover:bg-stone-800 hover:text-stone-100'
+              }`}
+            >
+              <span className="flex min-w-0 items-center gap-1.5">
+                <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center">
+                  {isSelected && <Check className="h-3.5 w-3.5 text-amber-400" />}
+                </span>
+                <span className="truncate">
+                  {prefix}
+                  {item.label}
+                </span>
+              </span>
+              <span
+                className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] ${
+                  isSelected ? 'bg-amber-500/20 text-amber-300' : 'bg-stone-800 text-stone-400'
+                }`}
+              >
+                {item.count}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    );
+  };
+
+  return (
+    <div ref={containerRef} className="relative shrink-0">
+      {/* Audiobookshelf-style filter trigger: shows active filter + inline clear button */}
+      <div
+        className={`inline-flex items-center overflow-hidden rounded-xl border text-xs font-medium transition ${
+          open
+            ? 'border-amber-500/60 bg-stone-900 text-stone-100 ring-2 ring-amber-500/15'
+            : activeCount > 0
+              ? 'border-amber-500/40 bg-amber-500/10 text-amber-200'
+              : 'border-stone-800 bg-stone-900 text-stone-200 hover:border-stone-700 hover:bg-stone-800/80'
+        }`}
+      >
+        <button
+          type="button"
+          aria-label={singleActiveFilter ? `Filter: ${singleActiveFilter.label}` : 'Filter library'}
+          title={singleActiveFilter ? `Filter: ${singleActiveFilter.label}` : 'Filter'}
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          onClick={handleToggleOpen}
+          className={`inline-flex items-center gap-1.5 transition ${
+            activeCount > 0
+              ? 'py-1.5 pl-2 pr-1.5 hover:bg-amber-500/10 sm:pl-3 sm:pr-2'
+              : 'px-2 py-2 sm:px-3 sm:py-1.5'
+          }`}
+        >
+          <Filter
+            className={`h-3.5 w-3.5 shrink-0 ${activeCount > 0 ? 'text-amber-400' : 'text-stone-400'}`}
+          />
+          {activeCount > 0 ? (
+            <>
+              <span className="rounded-full bg-amber-500 px-1.5 py-0.2 text-[10px] font-semibold text-stone-950 sm:hidden">
+                {activeCount}
+              </span>
+              {singleActiveFilter ? (
+                <span className="hidden max-w-[180px] truncate sm:inline sm:max-w-[220px]">
+                  {singleActiveFilter.label}
+                </span>
+              ) : (
+                <>
+                  <span className="hidden sm:inline">Filter</span>
+                  <span className="hidden rounded-full bg-amber-500 px-1.5 py-0.2 text-[10px] font-semibold text-stone-950 sm:inline">
+                    {activeCount}
+                  </span>
+                </>
+              )}
+            </>
+          ) : (
+            <>
+              <span className="hidden sm:inline">Filter</span>
+              <ChevronDown
+                className={`hidden h-3.5 w-3.5 shrink-0 text-stone-400 transition-transform sm:inline ${
+                  open ? 'rotate-180' : ''
+                }`}
+              />
+            </>
+          )}
+        </button>
+
+        {activeCount > 0 && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              if (singleActiveFilter) {
+                singleActiveFilter.onClear();
+              } else {
+                onClearAll();
+              }
+              setOpen(false);
+            }}
+            aria-label={
+              singleActiveFilter
+                ? `Clear ${singleActiveFilter.label} filter`
+                : 'Clear all filters'
+            }
+            title={
+              singleActiveFilter
+                ? `Clear ${singleActiveFilter.label}`
+                : 'Clear all filters'
+            }
+            className="flex items-center self-stretch border-l border-amber-500/25 px-1.5 text-amber-300/80 transition hover:bg-amber-500/20 hover:text-amber-100 sm:px-2"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        )}
+      </div>
+
+      {open && (
+        <div
+          ref={panelRef}
+          style={popoverStyle}
+          className="absolute z-40 flex w-72 flex-col overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 shadow-2xl shadow-black/70 backdrop-blur-xl sm:w-80"
+        >
+          {activeCategory === null ? (
+            /* Level 1: Category Menu */
+            <div className="py-1">
+              <button
+                type="button"
+                onClick={() => {
+                  onClearAll();
+                  setOpen(false);
+                }}
+                className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition ${
+                  activeCount === 0
+                    ? 'bg-amber-500/12 font-medium text-amber-300'
+                    : 'text-stone-300 hover:bg-stone-800 hover:text-stone-100'
+                }`}
+              >
+                <span className="flex items-center gap-1.5">
+                  <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center">
+                    {activeCount === 0 && <Check className="h-3.5 w-3.5 text-amber-400" />}
+                  </span>
+                  <span>All Books</span>
+                </span>
+              </button>
+
+              <div className="my-1 border-t border-stone-800/80" />
+
+              {quickFilters && quickFilters.length > 0 && (
+                <>
+                  <div className="px-3 pb-1 pt-1 text-[10px] font-semibold uppercase tracking-wider text-stone-500">
+                    Quick Filters
+                  </div>
+                  {quickFilters.map((qf) => (
+                    <button
+                      key={qf.id}
+                      type="button"
+                      onClick={() => {
+                        qf.onToggle();
+                        setOpen(false);
+                      }}
+                      className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition ${
+                        qf.active
+                          ? 'bg-amber-500/12 font-medium text-amber-300'
+                          : 'text-stone-300 hover:bg-stone-800 hover:text-stone-100'
+                      }`}
+                    >
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center">
+                          {qf.active && <Check className="h-3.5 w-3.5 text-amber-400" />}
+                        </span>
+                        <span className="truncate">{qf.label}</span>
+                      </span>
+                      {qf.active ? (
+                        <span className="shrink-0 rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
+                          Active
+                        </span>
+                      ) : typeof qf.count === 'number' && qf.count > 0 ? (
+                        <span className="shrink-0 rounded-full bg-stone-800 px-1.5 py-0.5 text-[10px] text-stone-400">
+                          {qf.count}
+                        </span>
+                      ) : null}
+                    </button>
+                  ))}
+                  <div className="my-1 border-t border-stone-800/80" />
+                </>
+              )}
+
+              {categories.map((cat) => (
+                <button
+                  key={cat.key}
+                  type="button"
+                  onClick={() => {
+                    setActiveCategory(cat.key);
+                    setQuery('');
+                  }}
+                  className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs text-stone-200 transition hover:bg-stone-800 hover:text-stone-100"
+                >
+                  <span className="flex min-w-0 items-center gap-2">
+                    <span className="font-medium">{cat.label}</span>
+                    {cat.activeValue && (
+                      <span className="truncate rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-300">
+                        {cat.activeValue}
+                      </span>
+                    )}
+                  </span>
+                  <span className="flex shrink-0 items-center gap-1.5 text-stone-400">
+                    {!cat.activeValue && cat.count > 0 && (
+                      <span className="text-[10px] text-stone-500">{cat.count}</span>
+                    )}
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  </span>
+                </button>
+              ))}
+            </div>
+          ) : (
+            /* Level 2: Category Drill-down */
+            <>
+              <div className="flex shrink-0 items-center justify-between border-b border-stone-800 bg-stone-950/60 px-2 py-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveCategory(null);
+                    setQuery('');
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg px-1.5 py-1 text-xs font-medium text-stone-300 transition hover:bg-stone-800 hover:text-stone-100"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                  <span>Back</span>
+                </button>
+                <span className="text-xs font-semibold text-stone-200">
+                  {activeCategoryMeta?.label}
+                </span>
+                <div className="min-w-[44px] text-right">
+                  {activeCategoryMeta?.activeValue && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (activeCategory === 'type') onSelectType?.('all');
+                        else if (activeCategory === 'status') onSelectStatus?.('all');
+                        else if (activeCategory === 'author') onSelectAuthor(null);
+                        else if (activeCategory === 'genre') onSelectGenre(null);
+                        else if (activeCategory === 'tag') onSelectTag(null);
+                        else if (activeCategory === 'narrator') onSelectNarrator(null);
+                        else if (activeCategory === 'match') onSelectMatch(null);
+                        else if (activeCategory === 'organization') onSelectOrganization(null);
+                        else if (activeCategory === 'fileMetadata') onSelectFileMetadata(null);
+                        else if (activeCategory === 'issue') onSelectIssue(null);
+                      }}
+                      className="rounded px-1.5 py-0.5 text-[11px] font-medium text-amber-400 hover:text-amber-300"
+                    >
+                      Clear
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Search input for Author / Genre / Tag / Narrator */}
+              {activeCategory !== 'type' &&
+                activeCategory !== 'status' &&
+                activeCategory !== 'issue' &&
+                activeCategory !== 'match' &&
+                activeCategory !== 'organization' &&
+                activeCategory !== 'fileMetadata' && (
+                <div className="shrink-0 border-b border-stone-800/80 p-2">
+                  <ClearableInput
+                    ref={searchInputRef}
+                    type="text"
+                    clearSize="sm"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    onClear={() => setQuery('')}
+                    clearLabel="Clear filter search"
+                    placeholder={`Search ${activeCategoryMeta?.pluralLabel ?? 'items'}…`}
+                    leftAdornment={
+                      <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-stone-500" />
+                    }
+                    className="w-full rounded-lg border border-stone-800 bg-stone-950/70 py-1.5 pl-8 text-xs text-stone-100 placeholder-stone-500 outline-none focus:border-amber-500/60"
+                  />
+                </div>
+              )}
+
+              {/* Options list */}
+              {activeCategory === 'type' && typeOptions && onSelectType && (
+                <div className="py-1">
+                  {typeOptions.map((item) => {
+                    const isSelected = selectedType === item.value;
+                    return (
+                      <button
+                        key={item.value}
+                        type="button"
+                        onClick={() => {
+                          onSelectType(isSelected ? 'all' : item.value);
+                          setOpen(false);
+                        }}
+                        className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition ${
+                          isSelected
+                            ? 'bg-amber-500/12 font-medium text-amber-300'
+                            : 'text-stone-300 hover:bg-stone-800 hover:text-stone-100'
+                        }`}
+                      >
+                        <span className="flex items-center gap-1.5">
+                          <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center">
+                            {isSelected && <Check className="h-3.5 w-3.5 text-amber-400" />}
+                          </span>
+                          <span>{item.label}</span>
+                        </span>
+                        <span
+                          className={`rounded-full px-1.5 py-0.5 text-[10px] ${
+                            isSelected
+                              ? 'bg-amber-500/20 text-amber-300'
+                              : item.count > 0
+                                ? 'bg-stone-800 text-stone-300'
+                                : 'bg-stone-900 text-stone-600'
+                          }`}
+                        >
+                          {item.count}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              {activeCategory === 'status' && statusOptions && onSelectStatus && (
+                <div className="py-1">
+                  {statusOptions.map((item) => {
+                    const isSelected = selectedStatus === item.value;
+                    return (
+                      <button
+                        key={item.value}
+                        type="button"
+                        onClick={() => {
+                          onSelectStatus(isSelected ? 'all' : item.value);
+                          setOpen(false);
+                        }}
+                        className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition ${
+                          isSelected
+                            ? 'bg-amber-500/12 font-medium text-amber-300'
+                            : 'text-stone-300 hover:bg-stone-800 hover:text-stone-100'
+                        }`}
+                      >
+                        <span className="flex items-center gap-1.5">
+                          <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center">
+                            {isSelected && <Check className="h-3.5 w-3.5 text-amber-400" />}
+                          </span>
+                          <span>{item.label}</span>
+                        </span>
+                        <span
+                          className={`rounded-full px-1.5 py-0.5 text-[10px] ${
+                            isSelected
+                              ? 'bg-amber-500/20 text-amber-300'
+                              : item.count > 0
+                                ? 'bg-stone-800 text-stone-300'
+                                : 'bg-stone-900 text-stone-600'
+                          }`}
+                        >
+                          {item.count}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              {activeCategory === 'author' &&
+                renderValueList(authors, selectedAuthor, onSelectAuthor, 'No matching authors.')}
+              {activeCategory === 'genre' &&
+                renderValueList(genres, selectedGenre, onSelectGenre, 'No matching genres.')}
+              {activeCategory === 'tag' &&
+                renderValueList(tags, selectedTag, onSelectTag, 'No matching tags.', '#')}
+              {activeCategory === 'narrator' &&
+                renderValueList(
+                  narrators,
+                  selectedNarrator,
+                  onSelectNarrator,
+                  'No matching narrators.'
+                )}
+              {activeCategory === 'match' && (
+                <div className="py-1">
+                  {matchOptions.map((item) => {
+                    const isSelected = selectedMatch === item.value;
+                    return (
+                      <button
+                        key={item.value}
+                        type="button"
+                        onClick={() => {
+                          onSelectMatch(isSelected ? null : item.value);
+                          setOpen(false);
+                        }}
+                        className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition ${
+                          isSelected
+                            ? 'bg-amber-500/12 font-medium text-amber-300'
+                            : 'text-stone-300 hover:bg-stone-800 hover:text-stone-100'
+                        }`}
+                      >
+                        <span className="flex items-center gap-1.5">
+                          <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center">
+                            {isSelected && <Check className="h-3.5 w-3.5 text-amber-400" />}
+                          </span>
+                          <span>{item.label}</span>
+                        </span>
+                        <span
+                          className={`rounded-full px-1.5 py-0.5 text-[10px] ${
+                            isSelected
+                              ? 'bg-amber-500/20 text-amber-300'
+                              : item.count > 0
+                                ? 'bg-stone-800 text-stone-300'
+                                : 'bg-stone-900 text-stone-600'
+                          }`}
+                        >
+                          {item.count}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              {activeCategory === 'organization' && (
+                <div className="py-1">
+                  {organizationOptions.map((item) => {
+                    const isSelected = selectedOrganization === item.value;
+                    return (
+                      <button
+                        key={item.value}
+                        type="button"
+                        onClick={() => {
+                          onSelectOrganization(isSelected ? null : item.value);
+                          setOpen(false);
+                        }}
+                        className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition ${
+                          isSelected
+                            ? 'bg-amber-500/12 font-medium text-amber-300'
+                            : 'text-stone-300 hover:bg-stone-800 hover:text-stone-100'
+                        }`}
+                      >
+                        <span className="flex items-center gap-1.5">
+                          <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center">
+                            {isSelected && <Check className="h-3.5 w-3.5 text-amber-400" />}
+                          </span>
+                          <span>{item.label}</span>
+                        </span>
+                        <span
+                          className={`rounded-full px-1.5 py-0.5 text-[10px] ${
+                            isSelected
+                              ? 'bg-amber-500/20 text-amber-300'
+                              : item.count > 0
+                                ? 'bg-stone-800 text-stone-300'
+                                : 'bg-stone-900 text-stone-600'
+                          }`}
+                        >
+                          {item.count}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              {activeCategory === 'fileMetadata' && (() => {
+                const uncheckedOpt = fileMetadataOptions.find((o) => o.value === 'unchecked');
+                const uncheckedCount = uncheckedOpt?.count ?? 0;
+                const totalBooksCount = fileMetadataOptions.reduce((sum, o) => sum + o.count, 0);
+                return (
+                  <div>
+                    <div className="py-1">
+                      {fileMetadataOptions.map((item) => {
+                        const isSelected = selectedFileMetadata === item.value;
+                        return (
+                          <button
+                            key={item.value}
+                            type="button"
+                            onClick={() => {
+                              onSelectFileMetadata(isSelected ? null : item.value);
+                              setOpen(false);
+                            }}
+                            className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition ${
+                              isSelected
+                                ? 'bg-amber-500/12 font-medium text-amber-300'
+                                : 'text-stone-300 hover:bg-stone-800 hover:text-stone-100'
+                            }`}
+                          >
+                            <span className="flex items-center gap-1.5">
+                              <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center">
+                                {isSelected && <Check className="h-3.5 w-3.5 text-amber-400" />}
+                              </span>
+                              <span>{item.label}</span>
+                            </span>
+                            <span
+                              className={`rounded-full px-1.5 py-0.5 text-[10px] ${
+                                isSelected
+                                  ? 'bg-amber-500/20 text-amber-300'
+                                  : item.count > 0
+                                    ? 'bg-stone-800 text-stone-300'
+                                    : 'bg-stone-900 text-stone-600'
+                              }`}
+                            >
+                              {item.count}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {onCheckFileMetadata && totalBooksCount > 0 && (
+                      <div className="space-y-1.5 border-t border-stone-800/80 bg-stone-950/40 p-2.5">
+                        {uncheckedCount > 0 && (
+                          <button
+                            type="button"
+                            disabled={isCheckingFileMetadata}
+                            onClick={() => {
+                              onCheckFileMetadata(true);
+                              setOpen(false);
+                            }}
+                            className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-amber-500/15 px-2.5 py-1.5 text-[11px] font-medium text-amber-300 ring-1 ring-amber-500/30 transition hover:bg-amber-500/25 disabled:cursor-not-allowed disabled:opacity-50"
+                          >
+                            {isCheckingFileMetadata ? (
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                            ) : (
+                              <RefreshCw className="h-3 w-3" />
+                            )}
+                            <span>
+                              {isCheckingFileMetadata
+                                ? 'Checking files…'
+                                : `Check ${uncheckedCount} unchecked ${uncheckedCount === 1 ? 'book' : 'books'}`}
+                            </span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={isCheckingFileMetadata}
+                          onClick={() => {
+                            onCheckFileMetadata(false);
+                            setOpen(false);
+                          }}
+                          className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-stone-800 bg-stone-900 px-2.5 py-1.5 text-[11px] font-medium text-stone-300 transition hover:border-stone-700 hover:bg-stone-800 hover:text-stone-100 disabled:cursor-not-allowed disabled:opacity-50"
+                        >
+                          {isCheckingFileMetadata ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : (
+                            <RefreshCw className="h-3 w-3" />
+                          )}
+                          <span>
+                            {isCheckingFileMetadata ? 'Checking files…' : 'Re-check all files'}
+                          </span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+              {activeCategory === 'issue' && (
+                <div className="py-1">
+                  {issues.map((item) => {
+                    const isSelected = selectedIssue === item.value;
+                    return (
+                      <button
+                        key={item.value}
+                        type="button"
+                        onClick={() => {
+                          onSelectIssue(isSelected ? null : item.value);
+                          setOpen(false);
+                        }}
+                        className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition ${
+                          isSelected
+                            ? 'bg-amber-500/12 font-medium text-amber-300'
+                            : 'text-stone-300 hover:bg-stone-800 hover:text-stone-100'
+                        }`}
+                      >
+                        <span className="flex items-center gap-1.5">
+                          <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center">
+                            {isSelected && <Check className="h-3.5 w-3.5 text-amber-400" />}
+                          </span>
+                          <span>{item.label}</span>
+                        </span>
+                        <span
+                          className={`rounded-full px-1.5 py-0.5 text-[10px] ${
+                            isSelected
+                              ? 'bg-amber-500/20 text-amber-300'
+                              : item.count > 0
+                                ? 'bg-stone-800 text-stone-300'
+                                : 'bg-stone-900 text-stone-600'
+                          }`}
+                        >
+                          {item.count}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </>
+          )}
+
+          {/* Footer */}
+          {activeCount > 0 && (
+            <div className="flex shrink-0 items-center justify-between border-t border-stone-800 bg-stone-950/50 px-3 py-2">
+              <span className="text-[11px] text-stone-400">
+                {activeCount} {activeCount === 1 ? 'filter' : 'filters'} active
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  onClearAll();
+                  setOpen(false);
+                }}
+                className="text-[11px] font-medium text-amber-400 hover:text-amber-300"
+              >
+                Clear all
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

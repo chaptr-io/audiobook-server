@@ -1,0 +1,318 @@
+import {
+  normalizeCustomSearchLinks,
+  readStoredCustomSearchLinks,
+} from '../../lib/external-links';
+import type { SleepTimerMode } from '../../lib/player-time-gate';
+import {
+  clampSmartRewindMaxSec,
+  DEFAULT_SMART_REWIND_ENABLED,
+  DEFAULT_SMART_REWIND_MAX_SEC,
+} from '../../lib/smart-rewind';
+import {
+  DEFAULT_VISUAL_THEME,
+  normalizeCustomVisualTheme,
+  normalizeSavedCustomVisualThemes,
+  normalizeVisualTheme,
+  readStoredCustomVisualTheme,
+  readStoredCustomVisualThemes,
+  readStoredVisualTheme,
+  type CustomVisualTheme,
+  type SavedCustomVisualTheme,
+  type VisualThemeId,
+} from '../../lib/themes';
+import {
+  clampOptionalToneLoudness,
+  clampShakeWindowSec,
+  clampWarningLeadSec,
+  normalizeSingleTonePreset,
+  normalizeTonePreset,
+} from '../../lib/tones';
+import type {
+  Bookmark,
+  CustomSearchLink,
+  Progress,
+  ShakeIntensity,
+  SingleTonePreset,
+  SleepTimerKind,
+  TonePreset,
+} from '../../types/api';
+
+export const RATE_STORAGE_KEY = 'audiobook_playback_rate';
+export const VOL_STORAGE_KEY = 'audiobook_volume';
+export const VOLUME_BOOST_STORAGE_KEY = 'audiobook_volume_boost_db';
+export const PREFS_STORAGE_KEY = 'audiobook_player_prefs';
+
+export function pickMostRecentProgress(items: Progress[]): Progress | null {
+  if (items.length === 0) return null;
+  const sortDesc = (a: Progress, b: Progress) =>
+    (b.serverUpdatedAt ?? b.clientUpdatedAt ?? '').localeCompare(
+      a.serverUpdatedAt ?? a.clientUpdatedAt ?? ''
+    );
+  const inProgress = items
+    .filter((p) => !p.isFinished && (p.positionSec > 0 || p.trackId !== null))
+    .sort(sortDesc);
+  if (inProgress.length > 0) return inProgress[0]!;
+  const sorted = [...items].sort(sortDesc);
+  return sorted[0] ?? null;
+}
+
+export interface StoredPlayerPreferences {
+  useChapterTrack: boolean;
+  showChapterSkipButtons: boolean;
+  rewindSec: number;
+  forwardSec: number;
+  smartRewindEnabled: boolean;
+  smartRewindMaxSec: number;
+  defaultPlaybackRate: number;
+  defaultVolumeBoostDb: number;
+  autoNormalizeEnabled: boolean;
+  drcEnabled: boolean;
+  sleepTimerKind: SleepTimerKind;
+  sleepTimerMinutes: number | null;
+  shakeToResetSleepTimer: boolean;
+  shakeToResetIntensity: ShakeIntensity;
+  shakeToResetWindowSec: number;
+  sleepTimerResetToneEnabled: boolean;
+  sleepTimerResetTonePreset: TonePreset;
+  sleepTimerResetToneLoudness: number | null;
+  sleepTimerWarningToneEnabled: boolean;
+  sleepTimerWarningLeadSec: number;
+  sleepTimerWarningTonePreset: TonePreset;
+  sleepTimerWarningToneLoudness: number | null;
+  headsetRewindToneEnabled: boolean;
+  headsetRewindTonePreset: SingleTonePreset;
+  headsetRewindToneLoudness: number | null;
+  pageTransitionMs: number;
+  theme: VisualThemeId;
+  customTheme: CustomVisualTheme | null;
+  customThemes: SavedCustomVisualTheme[];
+  customSearchLinks: CustomSearchLink[];
+}
+
+export const DEFAULT_PREFS: StoredPlayerPreferences = {
+  useChapterTrack: true,
+  showChapterSkipButtons: false,
+  rewindSec: 15,
+  forwardSec: 15,
+  smartRewindEnabled: DEFAULT_SMART_REWIND_ENABLED,
+  smartRewindMaxSec: DEFAULT_SMART_REWIND_MAX_SEC,
+  defaultPlaybackRate: 1,
+  defaultVolumeBoostDb: 0,
+  autoNormalizeEnabled: true,
+  drcEnabled: false,
+  sleepTimerKind: 'off',
+  sleepTimerMinutes: null,
+  shakeToResetSleepTimer: false,
+  shakeToResetIntensity: 50,
+  shakeToResetWindowSec: 0,
+  sleepTimerResetToneEnabled: true,
+  sleepTimerResetTonePreset: 'soft_chime',
+  sleepTimerResetToneLoudness: null,
+  sleepTimerWarningToneEnabled: false,
+  sleepTimerWarningLeadSec: 30,
+  sleepTimerWarningTonePreset: 'soft_chime',
+  sleepTimerWarningToneLoudness: null,
+  headsetRewindToneEnabled: false,
+  headsetRewindTonePreset: 'soft_ping',
+  headsetRewindToneLoudness: null,
+  pageTransitionMs: 0,
+  theme: DEFAULT_VISUAL_THEME,
+  customTheme: null,
+  customThemes: [],
+  customSearchLinks: [],
+};
+
+export function clampSkipSeconds(value: unknown, fallback: number): number {
+  const num = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.max(1, Math.min(300, Math.round(num)));
+}
+
+export function clampPageTransitionMs(value: unknown, fallback: number): number {
+  if (value === null || value === undefined || value === '') return fallback;
+  const num = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.max(0, Math.min(2000, Math.round(num)));
+}
+
+export function normalizeSleepTimerKind(value: unknown): SleepTimerKind {
+  if (value === 'minutes' || value === 'end_of_chapter') return value;
+  return 'off';
+}
+
+export function clampSleepMinutes(value: unknown): number | null {
+  if (value === null || value === undefined) return null;
+  const num = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(num) || num <= 0) return null;
+  return Math.max(1, Math.min(720, Math.round(num)));
+}
+
+export const SHAKE_INTENSITY_PRESETS: ReadonlyArray<{ value: number; label: string }> = [
+  { value: 20, label: 'Light' },
+  { value: 50, label: 'Medium' },
+  { value: 80, label: 'Strong' },
+];
+
+export function normalizeShakeIntensity(value: unknown): ShakeIntensity {
+  if (value === 'light') return 20;
+  if (value === 'medium') return 50;
+  if (value === 'strong') return 80;
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    return Math.max(0, Math.min(100, Math.round(value)));
+  }
+  if (typeof value === 'string' && value.trim() !== '') {
+    const parsed = Number(value);
+    if (Number.isFinite(parsed)) {
+      return Math.max(0, Math.min(100, Math.round(parsed)));
+    }
+  }
+  return 50;
+}
+
+export function formatShakeIntensityLabel(value: number): string {
+  const normalized = normalizeShakeIntensity(value);
+  if (normalized <= 15) return 'Very light';
+  if (normalized <= 35) return 'Light';
+  if (normalized <= 65) return 'Medium';
+  if (normalized <= 85) return 'Strong';
+  return 'Very strong';
+}
+
+export function normalizePreferences(
+  raw: Partial<StoredPlayerPreferences>
+): StoredPlayerPreferences {
+  const kind = normalizeSleepTimerKind(raw.sleepTimerKind);
+  const minutes = kind === 'minutes' ? clampSleepMinutes(raw.sleepTimerMinutes) : null;
+  return {
+    useChapterTrack:
+      raw.useChapterTrack === undefined
+        ? DEFAULT_PREFS.useChapterTrack
+        : Boolean(raw.useChapterTrack),
+    showChapterSkipButtons: Boolean(raw.showChapterSkipButtons),
+    rewindSec: clampSkipSeconds(raw.rewindSec, DEFAULT_PREFS.rewindSec),
+    forwardSec: clampSkipSeconds(raw.forwardSec, DEFAULT_PREFS.forwardSec),
+    smartRewindEnabled: Boolean(raw.smartRewindEnabled),
+    smartRewindMaxSec: clampSmartRewindMaxSec(
+      raw.smartRewindMaxSec,
+      DEFAULT_PREFS.smartRewindMaxSec
+    ),
+    defaultPlaybackRate:
+      typeof raw.defaultPlaybackRate === 'number' && Number.isFinite(raw.defaultPlaybackRate)
+        ? Math.max(0.5, Math.min(3, Math.round(raw.defaultPlaybackRate * 40) / 40))
+        : DEFAULT_PREFS.defaultPlaybackRate,
+    defaultVolumeBoostDb:
+      typeof raw.defaultVolumeBoostDb === 'number' && Number.isFinite(raw.defaultVolumeBoostDb)
+        ? Math.max(0, Math.min(12, Math.round(raw.defaultVolumeBoostDb)))
+        : DEFAULT_PREFS.defaultVolumeBoostDb,
+    autoNormalizeEnabled:
+      raw.autoNormalizeEnabled === undefined ? true : Boolean(raw.autoNormalizeEnabled),
+    drcEnabled: raw.drcEnabled === undefined ? false : Boolean(raw.drcEnabled),
+    sleepTimerKind: kind === 'minutes' && minutes === null ? 'off' : kind,
+    sleepTimerMinutes: minutes,
+    shakeToResetSleepTimer: Boolean(raw.shakeToResetSleepTimer),
+    shakeToResetIntensity: normalizeShakeIntensity(raw.shakeToResetIntensity),
+    shakeToResetWindowSec: clampShakeWindowSec(
+      raw.shakeToResetWindowSec,
+      DEFAULT_PREFS.shakeToResetWindowSec
+    ),
+    sleepTimerResetToneEnabled:
+      raw.sleepTimerResetToneEnabled === undefined
+        ? DEFAULT_PREFS.sleepTimerResetToneEnabled
+        : Boolean(raw.sleepTimerResetToneEnabled),
+    sleepTimerResetTonePreset: normalizeTonePreset(raw.sleepTimerResetTonePreset),
+    sleepTimerResetToneLoudness: clampOptionalToneLoudness(raw.sleepTimerResetToneLoudness),
+    sleepTimerWarningToneEnabled: Boolean(raw.sleepTimerWarningToneEnabled),
+    sleepTimerWarningLeadSec: clampWarningLeadSec(
+      raw.sleepTimerWarningLeadSec,
+      DEFAULT_PREFS.sleepTimerWarningLeadSec
+    ),
+    sleepTimerWarningTonePreset: normalizeTonePreset(raw.sleepTimerWarningTonePreset),
+    sleepTimerWarningToneLoudness: clampOptionalToneLoudness(raw.sleepTimerWarningToneLoudness),
+    headsetRewindToneEnabled: Boolean(raw.headsetRewindToneEnabled),
+    headsetRewindTonePreset: normalizeSingleTonePreset(raw.headsetRewindTonePreset),
+    headsetRewindToneLoudness: clampOptionalToneLoudness(raw.headsetRewindToneLoudness),
+    pageTransitionMs: clampPageTransitionMs(raw.pageTransitionMs, DEFAULT_PREFS.pageTransitionMs),
+    theme: normalizeVisualTheme(raw.theme, readStoredVisualTheme()),
+    customTheme:
+      raw.customTheme !== undefined
+        ? normalizeCustomVisualTheme(raw.customTheme, null)
+        : readStoredCustomVisualTheme(),
+    customThemes:
+      raw.customThemes !== undefined
+        ? normalizeSavedCustomVisualThemes(raw.customThemes)
+        : readStoredCustomVisualThemes(),
+    customSearchLinks:
+      raw.customSearchLinks !== undefined
+        ? normalizeCustomSearchLinks(raw.customSearchLinks)
+        : readStoredCustomSearchLinks(),
+  };
+}
+
+export function sleepTimerModeFromPrefs(
+  prefs: StoredPlayerPreferences,
+  isCurrentlyPlaying: boolean
+): SleepTimerMode {
+  if (prefs.sleepTimerKind === 'minutes' && prefs.sleepTimerMinutes !== null) {
+    const durationSec = prefs.sleepTimerMinutes * 60;
+    return {
+      kind: 'minutes',
+      durationSec,
+      endsAtMs: isCurrentlyPlaying ? Date.now() + durationSec * 1000 : null,
+    };
+  }
+  if (prefs.sleepTimerKind === 'end_of_chapter') {
+    return { kind: 'end_of_chapter' };
+  }
+  return { kind: 'off' };
+}
+
+export function readStoredPreferences(): StoredPlayerPreferences {
+  try {
+    const raw = localStorage.getItem(PREFS_STORAGE_KEY);
+    if (!raw) return { ...DEFAULT_PREFS };
+    const parsed = JSON.parse(raw) as Partial<StoredPlayerPreferences>;
+    return normalizePreferences(parsed);
+  } catch {
+    return { ...DEFAULT_PREFS };
+  }
+}
+
+export function writeStoredPreferences(prefs: StoredPlayerPreferences): void {
+  try {
+    localStorage.setItem(PREFS_STORAGE_KEY, JSON.stringify(prefs));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function sortBookmarksChronologically(items: Bookmark[]): Bookmark[] {
+  return items
+    .slice()
+    .sort((a, b) => a.timeSec - b.timeSec || a.createdAt.localeCompare(b.createdAt));
+}
+
+export function readStoredNumber(key: string, fallback: number, min: number, max: number): number {
+  try {
+    const raw = localStorage.getItem(key);
+    if (!raw) return fallback;
+    const n = Number.parseFloat(raw);
+    if (Number.isFinite(n) && n >= min && n <= max) return n;
+  } catch {
+    // ignore
+  }
+  return fallback;
+}
+
+
+export function resolveActivePositionSec(params: {
+  useNativeBridge: boolean;
+  isStandbyBook: boolean;
+  audioCurrentTime: number | null | undefined;
+  fallbackCurrentTime: number;
+}): number {
+  const raw =
+    params.useNativeBridge || params.isStandbyBook
+      ? params.fallbackCurrentTime
+      : (params.audioCurrentTime ?? params.fallbackCurrentTime);
+  return Number.isFinite(raw) ? Math.max(0, raw) : 0;
+}

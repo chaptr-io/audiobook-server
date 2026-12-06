@@ -1,0 +1,131 @@
+import type { Book, Progress } from '../db/schema';
+import type { BookRelationsDTO } from '../services/relations';
+import {
+  evaluateBookFileMetadataStatus,
+  type FileMetadataSyncStatus,
+} from './file-metadata-sync';
+import {
+  isBookMatched,
+  normalizeMatchMethod,
+  normalizeMatchSource,
+  normalizeMatchTimestamp,
+} from './match-status';
+import { parseStringListJson } from './metadata-utils';
+
+export function toCoverHashToken(sha256: string | null | undefined): string | null {
+  if (!sha256) return null;
+  const cleaned = sha256.trim().toLowerCase();
+  return cleaned.length > 0 ? cleaned.slice(0, 16) : null;
+}
+
+export function getBookCoverVersionToken(book: {
+  coverPath: string | null | undefined;
+  coverHash?: string | null | undefined;
+  updatedAt?: string | null | undefined;
+}): string | null {
+  if (!book.coverPath) return null;
+  if (book.coverHash) return book.coverHash;
+  if (book.updatedAt) {
+    const ms = Date.parse(book.updatedAt);
+    if (Number.isFinite(ms)) {
+      return `u-${ms.toString(36)}`;
+    }
+  }
+  return null;
+}
+
+export function buildBookCoverUrl(
+  bookId: string | null | undefined,
+  coverPath: string | null | undefined,
+  coverHash?: string | null | undefined,
+  updatedAt?: string | null | undefined
+): string | null {
+  if (!bookId || !coverPath) return null;
+  const token = getBookCoverVersionToken({ coverPath, coverHash, updatedAt });
+  const base = `/api/books/${bookId}/cover`;
+  return token ? `${base}?v=${encodeURIComponent(token)}` : base;
+}
+
+export function serializeProgress(p: Progress | null | undefined, trackOffsetSec = 0) {
+  if (!p) return null;
+  return {
+    bookId: p.bookId,
+    trackId: p.trackId,
+    positionSec: p.positionSec,
+    overallPositionSec: Math.max(0, trackOffsetSec + p.positionSec),
+    isFinished: p.isFinished,
+    finishedAt: p.finishedAt,
+    clientUpdatedAt: p.clientUpdatedAt,
+    serverUpdatedAt: p.serverUpdatedAt,
+  };
+}
+
+export function serializeBookSummary(
+  b: Book,
+  userProgress: Progress | null | undefined,
+  rel?: BookRelationsDTO,
+  isOrganized?: boolean | null,
+  fileMetadataStatus?: FileMetadataSyncStatus,
+  options?: { omitDescription?: boolean; trackOffsetSec?: number }
+) {
+  const hasCover = b.coverPath !== null;
+  const resolvedFileMeta = fileMetadataStatus ?? evaluateBookFileMetadataStatus(b, rel);
+  return {
+    id: b.id,
+    libraryId: b.libraryId,
+    title: b.title,
+    subtitle: b.subtitle,
+    author: b.author,
+    narrator: b.narrator,
+    series: b.series,
+    seriesIndex: b.seriesIndex,
+    authors: rel?.authors ?? [],
+    narrators: rel?.narrators ?? [],
+    seriesList: rel?.seriesList ?? [],
+    publisher: b.publisher,
+    description: options?.omitDescription ? null : b.description,
+    publishedYear: b.publishedYear,
+    publishedDate: b.publishedDate,
+    genres: parseStringListJson(b.genresJson),
+    tags: parseStringListJson(b.tagsJson),
+    language: b.language,
+    asin: b.asin,
+    isbn: b.isbn,
+    explicit: b.explicit,
+    abridged: b.abridged,
+    durationSec: b.durationSec,
+    sizeBytes: rel?.sizeBytes ?? 0,
+    chapterCount: rel?.chapterCount ?? 0,
+    isSingleFile: b.isSingleFile,
+    organizePathPinned: Boolean(b.organizePathPinned),
+    isOrganized: isOrganized ?? null,
+    organizedAt: b.organizedAt ?? null,
+    fileMetadataSynced: resolvedFileMeta.synced,
+    fileMetadataDiffCount: resolvedFileMeta.diffCount,
+    hasCover,
+    coverUrl: buildBookCoverUrl(b.id, b.coverPath, b.coverHash, b.updatedAt),
+    isMatched: isBookMatched(b),
+    matchedSource: normalizeMatchSource(b.matchedSource),
+    matchedMethod: normalizeMatchMethod(b.matchedMethod),
+    matchedAt: normalizeMatchTimestamp(b.matchedAt),
+    missingAt: b.missingAt,
+    loudness:
+      typeof b.loudnessI === 'number' &&
+      Number.isFinite(b.loudnessI) &&
+      typeof b.loudnessTp === 'number' &&
+      Number.isFinite(b.loudnessTp) &&
+      b.loudnessAnalyzedAt
+        ? {
+            integratedLufs: b.loudnessI,
+            truePeakDb: b.loudnessTp,
+            lra: typeof b.loudnessLra === 'number' && Number.isFinite(b.loudnessLra) ? b.loudnessLra : null,
+            analyzedAt: b.loudnessAnalyzedAt,
+          }
+        : null,
+    createdAt: b.createdAt,
+    updatedAt: b.updatedAt,
+    progress: serializeProgress(userProgress, options?.trackOffsetSec ?? 0),
+  };
+}
+
+export type SerializedBookSummary = ReturnType<typeof serializeBookSummary>;

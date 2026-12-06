@@ -1,0 +1,461 @@
+import {
+  Check,
+  CheckCircle2,
+  Layers,
+  Minus,
+  Pause,
+  Play,
+} from 'lucide-react';
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
+import { Link } from 'react-router-dom';
+import { useDownloadsOptional } from '../../context/DownloadsContext';
+import { buildSeriesCollageUrl } from '../../lib/cover-url';
+import { formatDuration } from '../../lib/format';
+import { libraryPaths } from '../../lib/library-routes';
+import { useLongPress } from '../../lib/useLongPress';
+import type { PreviewBook, SeriesSummary } from '../../types/api';
+import { BookCover } from './BookCover';
+
+export const SeriesCoverGrid = memo(function SeriesCoverGrid({
+  books,
+  coverVersions,
+  compact = false,
+  priority = false,
+}: {
+  books: Array<Pick<PreviewBook, 'id' | 'title' | 'coverUrl'> & { author?: string | null }>;
+  coverVersions: Record<string, number>;
+  compact?: boolean;
+  priority?: boolean;
+}) {
+  const shown = books.slice(0, 4);
+  const downloads = useDownloadsOptional();
+  const isOnline = downloads?.isOnline ?? true;
+  const collageSize = compact ? 'small' : 'thumb';
+  const collageUrl = isOnline ? buildSeriesCollageUrl(shown, coverVersions, collageSize) : null;
+  const [collageFailed, setCollageFailed] = useState(false);
+
+  useEffect(() => {
+    setCollageFailed(false);
+  }, [collageUrl]);
+
+  const useCollage = Boolean(collageUrl && !collageFailed);
+
+  const gridRef = useRef<HTMLDivElement | null>(null);
+  const settledRef = useRef<Set<string>>(new Set());
+
+  const imageTileIds = shown
+    .filter((b) => Boolean(b.coverUrl))
+    .map((b) => `${b.id}:${coverVersions[b.id] ?? 0}`);
+  const gridKey = imageTileIds.join('|');
+  const needsCoordinatedReveal = !useCollage && shown.length > 1 && imageTileIds.length > 1;
+
+  const [revealed, setRevealed] = useState(!needsCoordinatedReveal);
+
+  // Reset tracking when the set of covers changes; check browser cache synchronously
+  // before paint so already-cached series grids never flash opacity-0.
+  useLayoutEffect(() => {
+    if (!needsCoordinatedReveal) {
+      setRevealed(true);
+      return;
+    }
+    settledRef.current = new Set();
+    const container = gridRef.current;
+    if (container) {
+      const imgs = container.querySelectorAll('img');
+      if (imgs.length > 0 && Array.from(imgs).every((img) => img.complete && img.naturalWidth > 0)) {
+        setRevealed(true);
+        return;
+      }
+    }
+    setRevealed(false);
+  }, [gridKey, needsCoordinatedReveal]);
+
+  // Safety fallback so a single slow/stalled tile on a flaky network never hides loaded tiles forever
+  useEffect(() => {
+    if (revealed || !needsCoordinatedReveal) return;
+    const timer = window.setTimeout(() => {
+      setRevealed(true);
+    }, 450);
+    return () => window.clearTimeout(timer);
+  }, [revealed, needsCoordinatedReveal, gridKey]);
+
+  const markTileSettled = useCallback(
+    (tileKey: string) => {
+      if (!needsCoordinatedReveal) return;
+      settledRef.current.add(tileKey);
+      if (settledRef.current.size >= imageTileIds.length) {
+        setRevealed(true);
+      }
+    },
+    [needsCoordinatedReveal, imageTileIds.length]
+  );
+
+  if (shown.length === 0) {
+    return (
+      <div className="flex h-full w-full items-center justify-center bg-stone-900 text-stone-600">
+        <Layers className={compact ? 'h-5 w-5' : 'h-10 w-10'} />
+      </div>
+    );
+  }
+
+  if (useCollage && collageUrl) {
+    return (
+      <div className="h-full w-full overflow-hidden bg-stone-950">
+        <BookCover
+          title={shown[0]!.title}
+          coverUrl={collageUrl}
+          size={collageSize}
+          priority={priority}
+          decorative={compact}
+          onImageError={() => setCollageFailed(true)}
+        />
+      </div>
+    );
+  }
+
+  const gapClass = compact ? 'gap-px' : 'gap-0.5';
+  const coverSize = compact || shown.length > 1 ? 'small' : 'thumb';
+  const revealClass = needsCoordinatedReveal
+    ? `transition-opacity duration-150 ${revealed ? 'opacity-100' : 'opacity-0'}`
+    : '';
+  const renderCover = (book: (typeof shown)[number]) => {
+    const tileKey = `${book.id}:${coverVersions[book.id] ?? 0}`;
+    const handleSettled = needsCoordinatedReveal && book.coverUrl ? () => markTileSettled(tileKey) : undefined;
+    return (
+      <BookCover
+        title={book.title}
+        author={shown.length === 1 && !compact ? book.author : undefined}
+        coverUrl={book.coverUrl}
+        coverVersion={coverVersions[book.id] ?? 0}
+        size={coverSize}
+        priority={priority}
+        decorative={compact}
+        disableFade={needsCoordinatedReveal}
+        onImageLoad={handleSettled}
+        onImageError={handleSettled}
+      />
+    );
+  };
+
+  if (shown.length === 1) {
+    return <div className="h-full w-full overflow-hidden bg-stone-900">{renderCover(shown[0]!)}</div>;
+  }
+
+  if (shown.length === 2) {
+    return (
+      <div
+        ref={gridRef}
+        className={`grid h-full w-full grid-cols-2 grid-rows-1 ${gapClass} bg-stone-950 ${revealClass}`}
+      >
+        {shown.map((b) => (
+          <div key={b.id} className="overflow-hidden bg-stone-900">
+            {renderCover(b)}
+          </div>
+        ))}
+      </div>
+    );
+  }
+
+  if (shown.length === 3) {
+    return (
+      <div
+        ref={gridRef}
+        className={`grid h-full w-full grid-cols-2 grid-rows-2 ${gapClass} bg-stone-950 ${revealClass}`}
+      >
+        <div className="row-span-2 overflow-hidden bg-stone-900">{renderCover(shown[0]!)}</div>
+        <div className="overflow-hidden bg-stone-900">{renderCover(shown[1]!)}</div>
+        <div className="overflow-hidden bg-stone-900">{renderCover(shown[2]!)}</div>
+      </div>
+    );
+  }
+
+  return (
+    <div
+      ref={gridRef}
+      className={`grid h-full w-full grid-cols-2 grid-rows-2 ${gapClass} bg-stone-950 ${revealClass}`}
+    >
+      {shown.map((b) => (
+        <div key={b.id} className="overflow-hidden bg-stone-900">
+          {renderCover(b)}
+        </div>
+      ))}
+    </div>
+  );
+});
+
+export function SeriesBookCountBadge({
+  count,
+  size = 'md',
+  surface = 'overlay',
+  className = '',
+}: {
+  count: number;
+  size?: 'xs' | 'md';
+  surface?: 'overlay' | 'inline';
+  className?: string;
+}) {
+  const sizeClasses =
+    size === 'xs'
+      ? 'px-1.5 py-0.5 text-[9px] leading-none'
+      : 'px-2 py-0.5 text-[11px]';
+  const surfaceClasses =
+    surface === 'inline'
+      ? 'bg-stone-950/85 ring-1 ring-amber-500/20 shadow-sm'
+      : 'bg-stone-950/90 shadow';
+
+  return (
+    <span
+      title={`${count} ${count === 1 ? 'book' : 'books'} in series`}
+      aria-label={`${count} ${count === 1 ? 'book' : 'books'} in series`}
+      className={`inline-flex items-center justify-center rounded-full font-semibold tabular-nums text-amber-300 ${sizeClasses} ${surfaceClasses} ${className}`}
+    >
+      {count}
+    </span>
+  );
+}
+
+export const SeriesCard = memo(function SeriesCard({
+  series,
+  libraryId,
+  coverVersions,
+  compact = false,
+  authorLabel,
+  completedCount,
+  inProgressCount = 0,
+  progressPct,
+  totalDurationSec,
+  metaLine,
+  missingLine,
+  anchorId,
+  nextPlayTitle,
+  isActiveSeries = false,
+  isPlaying = false,
+  onQuickPlay,
+  selectionMode = false,
+  allSelected = false,
+  someSelected = false,
+  onToggleSelect,
+  priority = false,
+}: {
+  series: SeriesSummary;
+  libraryId?: string | null;
+  coverVersions: Record<string, number>;
+  compact?: boolean;
+  authorLabel?: string | null;
+  completedCount?: number;
+  inProgressCount?: number;
+  progressPct?: number;
+  totalDurationSec?: number;
+  metaLine?: string | null;
+  missingLine?: string | null;
+  anchorId?: string;
+  nextPlayTitle?: string | null;
+  isActiveSeries?: boolean;
+  isPlaying?: boolean;
+  onQuickPlay?: (series: SeriesSummary) => void;
+  selectionMode?: boolean;
+  allSelected?: boolean;
+  someSelected?: boolean;
+  onToggleSelect?: (series: SeriesSummary) => void;
+  priority?: boolean;
+}) {
+  const paths = libraryPaths(libraryId);
+  const resolvedCompleted = completedCount ?? series.completedCount;
+  const resolvedDuration = totalDurationSec ?? series.totalDurationSec;
+  const isComplete = series.bookCount > 0 && resolvedCompleted >= series.bookCount;
+  const pct =
+    progressPct !== undefined
+      ? progressPct
+      : series.bookCount > 0
+        ? Math.round((resolvedCompleted / series.bookCount) * 100)
+        : 0;
+  const hasProgress = isComplete || resolvedCompleted > 0 || inProgressCount > 0 || pct > 0;
+
+  const longPressHandlers = useLongPress({
+    enabled: Boolean(onToggleSelect) && !selectionMode,
+    onLongPress: () => onToggleSelect?.(series),
+  });
+
+  const handleLinkClick = (e: MouseEvent<HTMLAnchorElement>) => {
+    if (onToggleSelect && (selectionMode || e.shiftKey)) {
+      e.preventDefault();
+      onToggleSelect(series);
+    }
+  };
+
+  return (
+    <div
+      id={anchorId}
+      className="group relative flex scroll-mt-24 flex-col text-left"
+      {...longPressHandlers}
+    >
+      <div
+        className={`relative isolate aspect-square w-full overflow-hidden bg-stone-950 shadow-lg shadow-black/45 transition ${
+          onToggleSelect ? '[-webkit-touch-callout:none] select-none' : ''
+        } ${
+          allSelected
+            ? 'ring-2 ring-amber-400'
+            : someSelected
+              ? 'ring-2 ring-amber-400/60'
+              : ''
+        }`}
+      >
+        <Link
+          to={paths.seriesDetail(series.id)}
+          onClick={handleLinkClick}
+          className="block h-full w-full"
+        >
+          <SeriesCoverGrid
+            books={series.books}
+            coverVersions={coverVersions}
+            priority={priority}
+          />
+        </Link>
+
+        <div
+          className={`pointer-events-none absolute inset-0 z-[15] transition-opacity duration-200 ${
+            allSelected || someSelected
+              ? 'bg-amber-950/25 opacity-100'
+              : 'bg-black/35 opacity-0 group-hover:opacity-100'
+          }`}
+        />
+
+        {/* Multi-select checkbox (selects all books in series) */}
+        {onToggleSelect && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              onToggleSelect(series);
+            }}
+            aria-label={
+              allSelected
+                ? `Deselect all books in ${series.name}`
+                : `Select all books in ${series.name}`
+            }
+            aria-pressed={allSelected}
+            title={
+              allSelected
+                ? `Deselect ${series.bookCount} books in series`
+                : `Select all ${series.bookCount} books in series`
+            }
+            className={`absolute left-2 top-2 z-20 flex h-6 w-6 items-center justify-center rounded-full border transition ${
+              allSelected
+                ? 'border-amber-300 bg-amber-400 text-stone-950 opacity-100 shadow-md shadow-black/60'
+                : someSelected
+                  ? 'border-amber-400 bg-stone-950/85 text-amber-300 opacity-100'
+                  : selectionMode
+                    ? 'border-stone-300/80 bg-stone-950/75 text-transparent opacity-100 hover:border-amber-400 hover:bg-stone-900/90'
+                    : 'border-stone-300/80 bg-stone-950/75 text-transparent opacity-0 hover:border-amber-400 hover:bg-stone-900/90 focus:opacity-100 group-hover:opacity-100 [@media(hover:none)]:pointer-events-none'
+            }`}
+          >
+            {someSelected ? (
+              <Minus className="h-3.5 w-3.5 stroke-[3]" />
+            ) : (
+              <Check className="h-3.5 w-3.5 stroke-[3]" />
+            )}
+          </button>
+        )}
+
+        {/* Top-right: book count badge */}
+        <div className="pointer-events-none absolute right-2 top-2 z-20 flex items-center">
+          <SeriesBookCountBadge count={series.bookCount} />
+        </div>
+
+        {/* Bottom-left: Complete badge */}
+        {isComplete && (
+          <div className="pointer-events-none absolute bottom-2.5 left-2 z-20 flex items-center gap-1 rounded-full bg-emerald-500/90 px-2 py-0.5 text-[10px] font-semibold text-stone-950 shadow">
+            <CheckCircle2 className="h-3 w-3" />
+            Complete
+          </div>
+        )}
+
+        {/* Bottom-right: Quick Play / Resume Next Book */}
+        {!selectionMode && onQuickPlay && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              onQuickPlay(series);
+            }}
+            title={
+              isActiveSeries && isPlaying
+                ? `Pause ${nextPlayTitle ?? series.name}`
+                : nextPlayTitle
+                  ? `Play ${nextPlayTitle}`
+                  : `Play ${series.name}`
+            }
+            aria-label={
+              isActiveSeries && isPlaying
+                ? `Pause ${series.name}`
+                : `Play ${nextPlayTitle ?? series.name}`
+            }
+            className={`absolute bottom-2.5 right-2.5 z-20 flex h-10 w-10 items-center justify-center rounded-full bg-amber-500 text-stone-950 shadow-lg shadow-black/50 transition hover:scale-105 hover:bg-amber-400 ${
+              isActiveSeries ? 'opacity-100' : 'opacity-0 focus:opacity-100 group-hover:opacity-100'
+            }`}
+          >
+            {isActiveSeries && isPlaying ? (
+              <Pause className="h-4 w-4 fill-current" />
+            ) : (
+              <Play className="ml-0.5 h-4 w-4 fill-current" />
+            )}
+          </button>
+        )}
+
+        {/* Bottom progress bar */}
+        {hasProgress && (
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-1 bg-stone-950/80">
+            <div
+              className={`h-full transition-all ${isComplete ? 'bg-emerald-500' : 'bg-amber-400'}`}
+              style={{ width: `${Math.min(100, Math.max(isComplete ? 100 : 2, pct))}%` }}
+            />
+          </div>
+        )}
+      </div>
+
+      <Link
+        to={paths.seriesDetail(series.id)}
+        onClick={handleLinkClick}
+        className="flex flex-1 flex-col pt-2"
+      >
+        <h3
+          className={`line-clamp-2 font-medium leading-snug text-stone-100 transition group-hover:text-amber-300 ${
+            compact ? 'text-xs' : 'text-sm'
+          }`}
+        >
+          {series.name}
+        </h3>
+        {authorLabel && (
+          <p
+            className={`mt-0.5 line-clamp-1 text-stone-400 ${compact ? 'text-[11px]' : 'text-xs'}`}
+          >
+            {authorLabel}
+          </p>
+        )}
+        <p
+          className={`mt-0.5 line-clamp-1 text-stone-400 ${compact ? 'text-[11px]' : 'text-xs'}`}
+        >
+          {series.bookCount} {series.bookCount === 1 ? 'book' : 'books'}
+          {resolvedDuration > 0 && ` · ${formatDuration(resolvedDuration)}`}
+          {resolvedCompleted > 0
+            ? ` · ${resolvedCompleted}/${series.bookCount} finished`
+            : inProgressCount > 0 && pct > 0
+              ? ` · ${pct}%`
+              : ''}
+        </p>
+        {missingLine && (
+          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px]">
+            <span className="truncate font-medium text-rose-400/90">{missingLine}</span>
+          </div>
+        )}
+        {metaLine && (
+          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px]">
+            <span className="truncate font-medium text-amber-400/80">{metaLine}</span>
+          </div>
+        )}
+      </Link>
+    </div>
+  );
+});

@@ -1,0 +1,383 @@
+import { rm, stat } from 'node:fs/promises';
+import { basename, resolve } from 'node:path';
+import { createRoute, z, type OpenAPIHono } from '@hono/zod-openapi';
+import { and, asc, eq, isNull } from 'drizzle-orm';
+import { books, chapters, tracks } from '../db/schema';
+import {
+  listBookLibraryFiles,
+  listBookParentDirectories,
+  listBookScopedDirectory,
+  resolveBookOwnedFile,
+} from '../lib/library-files';
+import { isStandaloneAudioRelativePath } from '../lib/series-folder';
+import { parseCachedFileMetadataSnapshot } from '../lib/file-metadata-sync';
+import { canAccessBook, canUserDownload } from '../lib/permissions';
+import { requireAdmin } from '../middleware/auth';
+import {
+  chaptersSnapshotsEqual,
+  recordBookDiff,
+  snapshotBookChapters,
+  type BookHistoryChange,
+} from '../services/book-history';
+import { getBookRootDir } from '../services/libraries';
+import type { AppDependencies, HonoEnv } from '../types';
+import {
+  BookLibraryFilesSchema,
+  ErrorSchema,
+  LibraryParentDirectorySchema,
+} from './schemas';
+
+const getBookFilesRoute = createRoute({
+  method: 'get',
+  path: '/{id}/files',
+  tags: ['Books'],
+  summary: 'List library files and parent directories for a book from disk',
+  security: [{ BearerAuth: [] }],
+  request: {
+    params: z.object({
+      id: z.string().uuid(),
+    }),
+  },
+  responses: {
+    200: {
+      description: 'Library files and parent directories for the book',
+      content: {
+        'application/json': {
+          schema: BookLibraryFilesSchema,
+        },
+      },
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    404: {
+      description: 'Book not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+const downloadBookFileRoute = createRoute({
+  method: 'get',
+  path: '/{id}/files/download',
+  tags: ['Books'],
+  summary: 'Download a library file belonging to a book',
+  security: [{ BearerAuth: [] }],
+  request: {
+    params: z.object({
+      id: z.string().uuid(),
+    }),
+    query: z.object({
+      path: z.string().min(1),
+    }),
+  },
+  responses: {
+    200: {
+      description: 'File download stream',
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    403: {
+      description: 'Download permission required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    404: {
+      description: 'Book or file not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+const getBookDirectoryRoute = createRoute({
+  method: 'get',
+  path: '/{id}/files/directory',
+  tags: ['Books'],
+  summary: 'List immediate contents of a directory within a book’s top-level library folder',
+  security: [{ BearerAuth: [] }],
+  request: {
+    params: z.object({
+      id: z.string().uuid(),
+    }),
+    query: z.object({
+      path: z.string().min(1),
+    }),
+  },
+  responses: {
+    200: {
+      description: 'Immediate directory contents',
+      content: {
+        'application/json': {
+          schema: LibraryParentDirectorySchema,
+        },
+      },
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    404: {
+      description: 'Book or directory not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+const deleteBookFileRoute = createRoute({
+  method: 'delete',
+  path: '/{id}/files',
+  tags: ['Books'],
+  summary: 'Delete a library file belonging to a book from disk (admin only)',
+  security: [{ BearerAuth: [] }],
+  request: {
+    params: z.object({
+      id: z.string().uuid(),
+    }),
+    query: z.object({
+      path: z.string().min(1),
+    }),
+  },
+  responses: {
+    200: {
+      description: 'File deleted',
+      content: {
+        'application/json': {
+          schema: z.object({
+            deleted: z.boolean(),
+            relativePath: z.string(),
+          }),
+        },
+      },
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    404: {
+      description: 'Book or file not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+export function registerBookFileRoutes(
+  router: OpenAPIHono<HonoEnv>,
+  deps: AppDependencies
+): void {
+  router.openapi(downloadBookFileRoute, async (c) => {
+    const auth = c.get('auth');
+    const { id } = c.req.valid('param');
+    const { path: reqPath } = c.req.valid('query');
+
+    const book = deps.db.select().from(books).where(eq(books.id, id)).get();
+    if (!book || !canAccessBook(auth, book)) {
+      return c.json({ error: 'Book not found' }, 404);
+    }
+    if (!canUserDownload(auth)) {
+      return c.json({ error: 'Download permission required' }, 403);
+    }
+
+    const bookRootDir = getBookRootDir(deps.db, deps.config, book);
+    const resolved = await resolveBookOwnedFile(bookRootDir, book.id, book.relativePath, reqPath);
+    if (!resolved) {
+      return c.json({ error: 'File not found' }, 404);
+    }
+
+    const file = Bun.file(resolved.absPath);
+    const safeName = basename(resolved.absPath).replace(/["\r\n]/g, '_');
+
+    return new Response(file, {
+      status: 200,
+      headers: {
+        'Content-Type': file.type || 'application/octet-stream',
+        'Content-Length': String(resolved.item.sizeBytes),
+        'Content-Disposition': `attachment; filename="${safeName}"`,
+      },
+    });
+  });
+
+  router.openapi(getBookDirectoryRoute, async (c) => {
+    const auth = c.get('auth');
+    const { id } = c.req.valid('param');
+    const { path: reqPath } = c.req.valid('query');
+
+    const book = deps.db.select().from(books).where(eq(books.id, id)).get();
+    if (!book || !canAccessBook(auth, book)) {
+      return c.json({ error: 'Book not found' }, 404);
+    }
+
+    const bookRootDir = getBookRootDir(deps.db, deps.config, book);
+    const directory = await listBookScopedDirectory(bookRootDir, book.relativePath, reqPath);
+    if (!directory) {
+      return c.json({ error: 'Directory not found' }, 404);
+    }
+
+    return c.json(directory, 200);
+  });
+
+  router.use('/:id/files', async (c, next) => {
+    if (c.req.method === 'DELETE') {
+      return requireAdmin(c, next);
+    }
+    return next();
+  });
+
+  router.openapi(getBookFilesRoute, async (c) => {
+    const auth = c.get('auth');
+    const { id } = c.req.valid('param');
+
+    const book = deps.db.select().from(books).where(eq(books.id, id)).get();
+    if (!book || !canAccessBook(auth, book)) {
+      return c.json({ error: 'Book not found' }, 404);
+    }
+
+    const bookRootDir = getBookRootDir(deps.db, deps.config, book);
+    const absBookPath = resolve(bookRootDir, book.relativePath);
+    const fallbackKind: 'folder' | 'file' = isStandaloneAudioRelativePath(book.relativePath)
+      ? 'file'
+      : 'folder';
+
+    const [pathKind, libraryFiles, libraryParentDirectories] = await Promise.all([
+      stat(absBookPath)
+        .then((st): 'folder' | 'file' => (st.isFile() ? 'file' : 'folder'))
+        .catch(() => fallbackKind),
+      listBookLibraryFiles(bookRootDir, book.id, book.relativePath),
+      listBookParentDirectories(bookRootDir, book.relativePath),
+    ]);
+
+    return c.json(
+      {
+        pathKind,
+        libraryFiles,
+        libraryParentDirectories,
+      },
+      200
+    );
+  });
+
+  router.openapi(deleteBookFileRoute, async (c) => {
+    const { id } = c.req.valid('param');
+    const { path: reqPath } = c.req.valid('query');
+
+    const book = deps.db.select().from(books).where(eq(books.id, id)).get();
+    if (!book) {
+      return c.json({ error: 'Book not found' }, 404);
+    }
+
+    const bookRootDir = getBookRootDir(deps.db, deps.config, book);
+    const resolved = await resolveBookOwnedFile(bookRootDir, book.id, book.relativePath, reqPath);
+    if (!resolved) {
+      return c.json({ error: 'File not found' }, 404);
+    }
+
+    await rm(resolved.absPath, { force: true });
+
+    // If a tracked audio file was deleted, clean up its DB track + chapters and update duration
+    const matchingTrack = deps.db
+      .select()
+      .from(tracks)
+      .where(and(eq(tracks.bookId, book.id), eq(tracks.relativePath, resolved.item.relativePath)))
+      .get();
+
+    const extraChanges: BookHistoryChange[] = [
+      {
+        field: 'deletedFile',
+        before: resolved.item.relativePath,
+        after: null,
+        revertible: false,
+      },
+    ];
+
+    if (matchingTrack) {
+      const beforeTracks = deps.db
+        .select({ id: tracks.id, durationSec: tracks.durationSec })
+        .from(tracks)
+        .where(and(eq(tracks.bookId, book.id), isNull(tracks.missingAt)))
+        .orderBy(asc(tracks.trackIndex))
+        .all();
+      const beforeChaptersRows = deps.db
+        .select({
+          trackId: chapters.trackId,
+          chapterIndex: chapters.chapterIndex,
+          title: chapters.title,
+          startSec: chapters.startSec,
+          endSec: chapters.endSec,
+        })
+        .from(chapters)
+        .where(eq(chapters.bookId, book.id))
+        .all();
+      const beforeChapters = snapshotBookChapters(beforeTracks, beforeChaptersRows);
+
+      const now = new Date().toISOString();
+      deps.db.delete(chapters).where(eq(chapters.trackId, matchingTrack.id)).run();
+      deps.db.delete(tracks).where(eq(tracks.id, matchingTrack.id)).run();
+
+      const remainingTracks = deps.db
+        .select()
+        .from(tracks)
+        .where(and(eq(tracks.bookId, book.id), isNull(tracks.missingAt)))
+        .orderBy(asc(tracks.trackIndex))
+        .all();
+      const totalDuration = remainingTracks.reduce((sum, t) => sum + t.durationSec, 0);
+
+      const cachedMeta = parseCachedFileMetadataSnapshot(book.fileMetadataJson);
+      const shouldClearFileMeta =
+        cachedMeta !== null &&
+        (cachedMeta.trackId === matchingTrack.id || remainingTracks.length === 0);
+
+      deps.db
+        .update(books)
+        .set({
+          durationSec: totalDuration,
+          isSingleFile: remainingTracks.length <= 1,
+          missingAt: remainingTracks.length === 0 ? now : book.missingAt,
+          ...(shouldClearFileMeta ? { fileMetadataJson: null } : {}),
+          updatedAt: now,
+        })
+        .where(eq(books.id, book.id))
+        .run();
+
+      const afterChaptersRows = deps.db
+        .select({
+          trackId: chapters.trackId,
+          chapterIndex: chapters.chapterIndex,
+          title: chapters.title,
+          startSec: chapters.startSec,
+          endSec: chapters.endSec,
+        })
+        .from(chapters)
+        .where(eq(chapters.bookId, book.id))
+        .all();
+      const afterChapters = snapshotBookChapters(remainingTracks, afterChaptersRows);
+      if (!chaptersSnapshotsEqual(beforeChapters, afterChapters)) {
+        extraChanges.push({
+          field: 'chapters',
+          before: beforeChapters,
+          after: afterChapters,
+          revertible: true,
+        });
+      }
+    }
+
+    const afterBook = deps.db.select().from(books).where(eq(books.id, book.id)).get() ?? book;
+    const auth = c.get('auth');
+    recordBookDiff(deps.db, {
+      before: book,
+      after: afterBook,
+      action: 'file_delete',
+      source: 'manual',
+      actor: auth ? { userId: auth.userId, username: auth.username } : null,
+      extraChanges,
+      recordIfEmpty: true,
+    });
+
+    deps.events.emitLibraryUpdated('book_updated', book.id);
+    return c.json({ deleted: true, relativePath: resolved.item.relativePath }, 200);
+  });
+}

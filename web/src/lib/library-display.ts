@@ -1,0 +1,514 @@
+import type { LibraryIssueFilter } from '../components/library/LibraryFilterPopover';
+import type { SortDropdownOption } from '../components/ui/SortDropdown';
+import type { BookSummary } from '../types/api';
+import type { LibraryTypeFilter } from './library-filters';
+import {
+  formatBytes,
+  formatDuration,
+  formatPublishedDate,
+  formatRelativeTime,
+} from './format';
+import {
+  getBookOverallPositionSec,
+  getBookProgressPct,
+  isBookFinished,
+  isBookInProgress,
+} from './progress';
+import {
+  compareBooks,
+  compareProgressRatios,
+  getAuthorLastFirstKey,
+  getBookLastPlayedKey,
+  getBookPrimarySeries,
+  getBookProgressRatio,
+  getBookPublishedSortKey,
+  getBookSeriesKey,
+  naturalCompare,
+  type LibrarySort,
+  type SortDirection,
+} from './sort';
+
+export const LIBRARY_SORT_OPTIONS: Array<SortDropdownOption<LibrarySort>> = [
+  { value: 'title', label: 'Title', defaultDirection: 'asc' },
+  { value: 'author', label: 'Author (First Last)', defaultDirection: 'asc' },
+  { value: 'author_last_first', label: 'Author (Last, First)', defaultDirection: 'asc' },
+  { value: 'series_books', label: 'Books in Series', defaultDirection: 'desc' },
+  { value: 'missing_released', label: 'Missing Released Books', defaultDirection: 'desc' },
+  { value: 'upcoming_releases', label: 'Upcoming Release Date', defaultDirection: 'asc' },
+  { value: 'published', label: 'Publish Year', defaultDirection: 'desc' },
+  { value: 'size', label: 'Size', defaultDirection: 'desc' },
+  { value: 'duration', label: 'Length', defaultDirection: 'desc' },
+  { value: 'progress', label: 'Progress', defaultDirection: 'desc' },
+  { value: 'last_played', label: 'Last Played', defaultDirection: 'desc' },
+  { value: 'recent', label: 'Added At', defaultDirection: 'desc' },
+];
+
+export const ALPHABET_KEYS = [
+  '#',
+  'A',
+  'B',
+  'C',
+  'D',
+  'E',
+  'F',
+  'G',
+  'H',
+  'I',
+  'J',
+  'K',
+  'L',
+  'M',
+  'N',
+  'O',
+  'P',
+  'Q',
+  'R',
+  'S',
+  'T',
+  'U',
+  'V',
+  'W',
+  'X',
+  'Y',
+  'Z',
+] as const;
+
+export interface CollapsedSeriesGroup {
+  kind: 'series';
+  key: string;
+  seriesId: string | null;
+  name: string;
+  author: string | null;
+  books: BookSummary[];
+  completedCount: number;
+  totalDurationSec: number;
+  totalSizeBytes: number;
+  minCreatedAt: string;
+  maxCreatedAt: string;
+  minPublishedKey: string | null;
+  maxPublishedKey: string | null;
+  maxLastPlayedKey: string | null;
+}
+
+export interface SingleBookEntry {
+  kind: 'book';
+  key: string;
+  book: BookSummary;
+}
+
+export type LibraryDisplayEntry = SingleBookEntry | CollapsedSeriesGroup;
+
+export function formatShortDate(iso: string): string {
+  const ts = Date.parse(iso);
+  if (!Number.isFinite(ts)) return '';
+  return new Date(ts).toLocaleDateString(undefined, {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  });
+}
+
+export function getBookSortMetaLine(
+  book: BookSummary,
+  sort: LibrarySort,
+  seriesBookCounts?: ReadonlyMap<string, number>,
+  seriesMissingReleasedCounts?: ReadonlyMap<string, number>,
+  seriesUpcomingReleaseDates?: ReadonlyMap<string, string>
+): string | null {
+  if (sort === 'size') {
+    return book.sizeBytes > 0 ? formatBytes(book.sizeBytes) : null;
+  }
+  if (sort === 'duration') {
+    return book.durationSec > 0 ? formatDuration(book.durationSec) : null;
+  }
+  if (sort === 'progress') {
+    const pct = getBookProgressPct(book);
+    return pct > 0 ? `${pct}% complete` : null;
+  }
+  if (sort === 'published') {
+    return formatPublishedDate(book.publishedDate, book.publishedYear);
+  }
+  if (sort === 'recent') {
+    const label = formatShortDate(book.createdAt);
+    return label ? `Added ${label}` : null;
+  }
+  if (sort === 'last_played') {
+    const lastPlayed = getBookLastPlayedKey(book);
+    if (!lastPlayed) return null;
+    const rel = formatRelativeTime(lastPlayed);
+    return rel ? `Played ${rel}` : null;
+  }
+  if (sort === 'series_books') {
+    const series = getBookPrimarySeries(book);
+    if (!series.name) return null;
+    const key = series.id ?? `name:${series.name.toLowerCase()}`;
+    const count = seriesBookCounts?.get(key) ?? 1;
+    return `${series.name} · ${count} ${count === 1 ? 'book' : 'books'}`;
+  }
+  if (sort === 'missing_released') {
+    const series = getBookPrimarySeries(book);
+    if (!series.name) return null;
+    const key = series.id ?? `name:${series.name.toLowerCase()}`;
+    const missing = seriesMissingReleasedCounts?.get(key) ?? 0;
+    if (missing <= 0) return null;
+    return `${series.name} · ${missing} missing`;
+  }
+  if (sort === 'upcoming_releases') {
+    const series = getBookPrimarySeries(book);
+    if (!series.name) return null;
+    const key = series.id ?? `name:${series.name.toLowerCase()}`;
+    const date = seriesUpcomingReleaseDates?.get(key) ?? null;
+    if (!date) return null;
+    const label = formatPublishedDate(date, null);
+    return label ? `${series.name} · Next: ${label}` : null;
+  }
+  return null;
+}
+
+function getCollapsedSeriesProgressRatio(group: CollapsedSeriesGroup): number {
+  const bookCount = group.books.length;
+  if (bookCount === 0) return 0;
+  if (group.completedCount >= bookCount) return 1;
+  if (group.totalDurationSec > 0) {
+    let listenedSec = 0;
+    for (const b of group.books) {
+      if (isBookFinished(b)) {
+        listenedSec += Math.max(0, b.durationSec || 0);
+      } else if (isBookInProgress(b)) {
+        listenedSec += Math.min(Math.max(0, b.durationSec || 0), getBookOverallPositionSec(b));
+      }
+    }
+    return Math.min(0.999, listenedSec / group.totalDurationSec);
+  }
+  return group.completedCount / bookCount;
+}
+
+export function shouldFlattenSingleBookSeries(
+  selectedType: LibraryTypeFilter,
+  sort: LibrarySort
+): boolean {
+  return selectedType !== 'series' && sort !== 'missing_released' && sort !== 'upcoming_releases';
+}
+
+export function getCollapsedSeriesMissingReleasedCount(
+  group: Pick<CollapsedSeriesGroup, 'seriesId' | 'name'>,
+  seriesMissingReleasedCounts?: ReadonlyMap<string, number>
+): number {
+  if (!seriesMissingReleasedCounts) return 0;
+  if (group.seriesId) {
+    const byId = seriesMissingReleasedCounts.get(group.seriesId);
+    if (byId !== undefined) return byId;
+  }
+  return seriesMissingReleasedCounts.get(`name:${group.name.trim().toLowerCase()}`) ?? 0;
+}
+
+export function getCollapsedSeriesUpcomingReleaseDate(
+  group: Pick<CollapsedSeriesGroup, 'seriesId' | 'name'>,
+  seriesUpcomingReleaseDates?: ReadonlyMap<string, string>
+): string | null {
+  if (!seriesUpcomingReleaseDates) return null;
+  if (group.seriesId) {
+    const byId = seriesUpcomingReleaseDates.get(group.seriesId);
+    if (byId) return byId;
+  }
+  return seriesUpcomingReleaseDates.get(`name:${group.name.trim().toLowerCase()}`) ?? null;
+}
+
+export function getSeriesSortMetaLine(
+  group: CollapsedSeriesGroup,
+  sort: LibrarySort,
+  direction: SortDirection,
+  seriesMissingReleasedCounts?: ReadonlyMap<string, number>,
+  seriesUpcomingReleaseDates?: ReadonlyMap<string, string>
+): string | null {
+  if (sort === 'series_books') {
+    return `${group.books.length} ${group.books.length === 1 ? 'book' : 'books'}`;
+  }
+  if (sort === 'missing_released') {
+    const missing = getCollapsedSeriesMissingReleasedCount(group, seriesMissingReleasedCounts);
+    return missing > 0 ? `${missing} missing` : null;
+  }
+  if (sort === 'upcoming_releases') {
+    const date = getCollapsedSeriesUpcomingReleaseDate(group, seriesUpcomingReleaseDates);
+    if (!date) return null;
+    const label = formatPublishedDate(date, null);
+    return label ? `Next: ${label}` : null;
+  }
+  if (sort === 'size') {
+    return group.totalSizeBytes > 0 ? formatBytes(group.totalSizeBytes) : null;
+  }
+  if (sort === 'duration') {
+    return group.totalDurationSec > 0 ? formatDuration(group.totalDurationSec) : null;
+  }
+  if (sort === 'progress') {
+    const ratio = getCollapsedSeriesProgressRatio(group);
+    if (ratio <= 0) return null;
+    const pct = ratio >= 1 ? 100 : Math.min(99, Math.max(1, Math.round(ratio * 100)));
+    return `${pct}% complete`;
+  }
+  if (sort === 'published') {
+    const key = direction === 'asc' ? group.minPublishedKey : group.maxPublishedKey;
+    return key ? key.slice(0, 4) : null;
+  }
+  if (sort === 'recent') {
+    const iso = direction === 'asc' ? group.minCreatedAt : group.maxCreatedAt;
+    const label = formatShortDate(iso);
+    return label ? `Added ${label}` : null;
+  }
+  if (sort === 'last_played') {
+    if (!group.maxLastPlayedKey) return null;
+    const rel = formatRelativeTime(group.maxLastPlayedKey);
+    return rel ? `Played ${rel}` : null;
+  }
+  return null;
+}
+
+export function getDisplayEntryAlphaKey(
+  entry: LibraryDisplayEntry,
+  sort: LibrarySort
+): string | null {
+  if (entry.kind === 'series') {
+    if (sort === 'author') return entry.author;
+    if (sort === 'author_last_first') {
+      return entry.author ? getAuthorLastFirstKey(entry.author) : null;
+    }
+    return entry.name;
+  }
+
+  const b = entry.book;
+  if (sort === 'author') return b.author;
+  if (sort === 'author_last_first') return b.author ? getAuthorLastFirstKey(b.author) : null;
+  return b.title;
+}
+
+export function compareDisplayEntries(
+  a: LibraryDisplayEntry,
+  b: LibraryDisplayEntry,
+  sort: LibrarySort,
+  direction: SortDirection,
+  seriesBookCounts?: ReadonlyMap<string, number>,
+  seriesMissingReleasedCounts?: ReadonlyMap<string, number>,
+  seriesUpcomingReleaseDates?: ReadonlyMap<string, string>
+): number {
+  if (a.kind === 'book' && b.kind === 'book') {
+    return compareBooks(
+      a.book,
+      b.book,
+      sort,
+      direction,
+      seriesBookCounts,
+      seriesMissingReleasedCounts,
+      seriesUpcomingReleaseDates
+    );
+  }
+
+  const mult = direction === 'asc' ? 1 : -1;
+  const labelA = a.kind === 'series' ? a.name : a.book.title;
+  const labelB = b.kind === 'series' ? b.name : b.book.title;
+
+  if (sort === 'author' || sort === 'author_last_first') {
+    const rawA = a.kind === 'series' ? a.author : a.book.author?.trim() || null;
+    const rawB = b.kind === 'series' ? b.author : b.book.author?.trim() || null;
+    if (!rawA && !rawB) return naturalCompare(labelA, labelB);
+    if (!rawA) return 1;
+    if (!rawB) return -1;
+    const keyA = sort === 'author_last_first' ? getAuthorLastFirstKey(rawA) : rawA;
+    const keyB = sort === 'author_last_first' ? getAuthorLastFirstKey(rawB) : rawB;
+    const cmp = naturalCompare(keyA, keyB);
+    if (cmp !== 0) return cmp * mult;
+    return naturalCompare(labelA, labelB);
+  }
+
+  if (sort === 'series_books') {
+    const seriesKeyA = a.kind === 'series' ? a.key : getBookSeriesKey(a.book);
+    const seriesKeyB = b.kind === 'series' ? b.key : getBookSeriesKey(b.book);
+    const countA =
+      a.kind === 'series'
+        ? a.books.length
+        : seriesKeyA
+          ? (seriesBookCounts?.get(seriesKeyA) ?? 1)
+          : null;
+    const countB =
+      b.kind === 'series'
+        ? b.books.length
+        : seriesKeyB
+          ? (seriesBookCounts?.get(seriesKeyB) ?? 1)
+          : null;
+    if (countA === null && countB === null) return naturalCompare(labelA, labelB);
+    if (countA === null) return 1;
+    if (countB === null) return -1;
+    if (countA !== countB) return (countA - countB) * mult;
+    const nameA = a.kind === 'series' ? a.name : (getBookPrimarySeries(a.book).name ?? labelA);
+    const nameB = b.kind === 'series' ? b.name : (getBookPrimarySeries(b.book).name ?? labelB);
+    const cmp = naturalCompare(nameA, nameB);
+    if (cmp !== 0) return cmp;
+    return naturalCompare(labelA, labelB);
+  }
+
+  if (sort === 'missing_released') {
+    const countA =
+      a.kind === 'series'
+        ? getCollapsedSeriesMissingReleasedCount(a, seriesMissingReleasedCounts)
+        : (() => {
+            const key = getBookSeriesKey(a.book);
+            return key ? (seriesMissingReleasedCounts?.get(key) ?? 0) : 0;
+          })();
+    const countB =
+      b.kind === 'series'
+        ? getCollapsedSeriesMissingReleasedCount(b, seriesMissingReleasedCounts)
+        : (() => {
+            const key = getBookSeriesKey(b.book);
+            return key ? (seriesMissingReleasedCounts?.get(key) ?? 0) : 0;
+          })();
+    if (countA === 0 && countB === 0) return naturalCompare(labelA, labelB);
+    if (countA === 0) return 1;
+    if (countB === 0) return -1;
+    if (countA !== countB) return (countA - countB) * mult;
+    const nameA = a.kind === 'series' ? a.name : (getBookPrimarySeries(a.book).name ?? labelA);
+    const nameB = b.kind === 'series' ? b.name : (getBookPrimarySeries(b.book).name ?? labelB);
+    const cmp = naturalCompare(nameA, nameB);
+    if (cmp !== 0) return cmp;
+    return naturalCompare(labelA, labelB);
+  }
+
+  if (sort === 'upcoming_releases') {
+    const dateA =
+      a.kind === 'series'
+        ? getCollapsedSeriesUpcomingReleaseDate(a, seriesUpcomingReleaseDates)
+        : (() => {
+            const key = getBookSeriesKey(a.book);
+            return key ? (seriesUpcomingReleaseDates?.get(key) ?? null) : null;
+          })();
+    const dateB =
+      b.kind === 'series'
+        ? getCollapsedSeriesUpcomingReleaseDate(b, seriesUpcomingReleaseDates)
+        : (() => {
+            const key = getBookSeriesKey(b.book);
+            return key ? (seriesUpcomingReleaseDates?.get(key) ?? null) : null;
+          })();
+    if (!dateA && !dateB) return naturalCompare(labelA, labelB);
+    if (!dateA) return 1;
+    if (!dateB) return -1;
+    const cmp = dateA.localeCompare(dateB);
+    if (cmp !== 0) return cmp * mult;
+    const nameA = a.kind === 'series' ? a.name : (getBookPrimarySeries(a.book).name ?? labelA);
+    const nameB = b.kind === 'series' ? b.name : (getBookPrimarySeries(b.book).name ?? labelB);
+    const seriesCmp = naturalCompare(nameA, nameB);
+    if (seriesCmp !== 0) return seriesCmp;
+    return naturalCompare(labelA, labelB);
+  }
+
+  if (sort === 'size') {
+    const sizeA = a.kind === 'series' ? a.totalSizeBytes : a.book.sizeBytes || 0;
+    const sizeB = b.kind === 'series' ? b.totalSizeBytes : b.book.sizeBytes || 0;
+    if (sizeA !== sizeB) return (sizeA - sizeB) * mult;
+    return naturalCompare(labelA, labelB);
+  }
+
+  if (sort === 'duration') {
+    const durA = a.kind === 'series' ? a.totalDurationSec : a.book.durationSec;
+    const durB = b.kind === 'series' ? b.totalDurationSec : b.book.durationSec;
+    if (durA !== durB) return (durA - durB) * mult;
+    return naturalCompare(labelA, labelB);
+  }
+
+  if (sort === 'progress') {
+    const ratioA =
+      a.kind === 'series' ? getCollapsedSeriesProgressRatio(a) : getBookProgressRatio(a.book);
+    const ratioB =
+      b.kind === 'series' ? getCollapsedSeriesProgressRatio(b) : getBookProgressRatio(b.book);
+    const cmp = compareProgressRatios(ratioA, ratioB, direction);
+    if (cmp !== 0) return cmp;
+    return naturalCompare(labelA, labelB);
+  }
+
+  if (sort === 'published') {
+    const pubA =
+      a.kind === 'series'
+        ? direction === 'asc'
+          ? a.minPublishedKey
+          : a.maxPublishedKey
+        : getBookPublishedSortKey(a.book);
+    const pubB =
+      b.kind === 'series'
+        ? direction === 'asc'
+          ? b.minPublishedKey
+          : b.maxPublishedKey
+        : getBookPublishedSortKey(b.book);
+    if (!pubA && !pubB) return naturalCompare(labelA, labelB);
+    if (!pubA) return 1;
+    if (!pubB) return -1;
+    const cmp = pubA.localeCompare(pubB);
+    if (cmp !== 0) return cmp * mult;
+    return naturalCompare(labelA, labelB);
+  }
+
+  if (sort === 'last_played') {
+    const playA = a.kind === 'series' ? a.maxLastPlayedKey : getBookLastPlayedKey(a.book);
+    const playB = b.kind === 'series' ? b.maxLastPlayedKey : getBookLastPlayedKey(b.book);
+    if (!playA && !playB) return naturalCompare(labelA, labelB);
+    if (!playA) return 1;
+    if (!playB) return -1;
+    const cmp = playA.localeCompare(playB);
+    if (cmp !== 0) return cmp * mult;
+    return naturalCompare(labelA, labelB);
+  }
+
+  if (sort === 'recent') {
+    const dateA =
+      a.kind === 'series'
+        ? direction === 'asc'
+          ? a.minCreatedAt
+          : a.maxCreatedAt
+        : a.book.createdAt;
+    const dateB =
+      b.kind === 'series'
+        ? direction === 'asc'
+          ? b.minCreatedAt
+          : b.maxCreatedAt
+        : b.book.createdAt;
+    const cmp = dateA.localeCompare(dateB);
+    if (cmp !== 0) return cmp * mult;
+    return naturalCompare(labelA, labelB);
+  }
+
+  // 'title'
+  return naturalCompare(labelA, labelB) * mult;
+}
+
+export interface SeriesIssueSets {
+  splitFolders?: ReadonlySet<string>;
+  sequenceGaps?: ReadonlySet<string>;
+}
+
+export function matchesBookIssue(
+  book: BookSummary,
+  issue: LibraryIssueFilter,
+  seriesMissingReleasedCounts?: ReadonlyMap<string, number>,
+  seriesIssueSets?: SeriesIssueSets
+): boolean {
+  if (!issue) return true;
+  if (issue === 'missing_released') {
+    const key = getBookSeriesKey(book);
+    return key ? (seriesMissingReleasedCounts?.get(key) ?? 0) > 0 : false;
+  }
+  if (issue === 'split_folders') {
+    const key = getBookSeriesKey(book);
+    return key ? Boolean(seriesIssueSets?.splitFolders?.has(key)) : false;
+  }
+  if (issue === 'sequence_gaps') {
+    const key = getBookSeriesKey(book);
+    return key ? Boolean(seriesIssueSets?.sequenceGaps?.has(key)) : false;
+  }
+  if (issue === 'missing_sequence') {
+    const primary = getBookPrimarySeries(book);
+    return Boolean(primary.name) && !primary.sequence?.trim();
+  }
+  if (issue === 'missing_cover') return !book.hasCover;
+  if (issue === 'no_asin') return !book.asin;
+  if (issue === 'no_series') return book.seriesList.length === 0 && !book.series?.trim();
+  if (issue === 'no_narrator') return book.narrators.length === 0 && !book.narrator?.trim();
+  if (issue === 'no_genres') return book.genres.length === 0;
+  if (issue === 'no_chapters') return (book.chapterCount ?? 0) === 0;
+  return true;
+}

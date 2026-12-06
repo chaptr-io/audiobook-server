@@ -1,0 +1,681 @@
+package com.audiobookserver.app.ui
+
+import com.audiobookserver.app.media.ShakeIntensity
+import kotlinx.serialization.json.JsonPrimitive
+
+import android.os.Build
+import android.os.Bundle
+import android.webkit.JavascriptInterface
+import android.webkit.WebView
+import androidx.core.os.bundleOf
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionCommand
+import com.audiobookserver.app.BuildConfig
+import com.audiobookserver.app.data.ApiClient
+import com.audiobookserver.app.data.AuthTokenStore
+import com.audiobookserver.app.data.BookDownloadManager
+import com.audiobookserver.app.data.DownloadStore
+import com.audiobookserver.app.data.DownloadsSnapshotDto
+import com.audiobookserver.app.data.NativePlayerStateSnapshot
+import com.audiobookserver.app.data.OfflineSyncStore
+import com.audiobookserver.app.data.ServerConfigStore
+import com.audiobookserver.app.data.TokenRefreshResult
+import com.audiobookserver.app.media.AudiobookMediaService
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+
+@Serializable
+private data class AuthPayload(
+    val accessToken: String,
+    val refreshToken: String,
+    val sessionId: String? = null,
+    val username: String? = null,
+    val role: String? = null,
+)
+
+@Serializable
+data class NativeServerAccountDto(
+    val id: String,
+    val username: String,
+    val role: String? = null,
+    val isActive: Boolean,
+)
+
+@Serializable
+private data class PreferencesPayload(
+    val useChapterTrack: Boolean? = null,
+    val showChapterSkipButtons: Boolean? = null,
+    val rewindSec: Int? = null,
+    val forwardSec: Int? = null,
+    val smartRewindEnabled: Boolean? = null,
+    val smartRewindMaxSec: Int? = null,
+    val sleepTimerKind: String? = null,
+    val sleepTimerMinutes: Int? = null,
+    val shakeToResetSleepTimer: Boolean? = null,
+    val shakeToResetIntensity: JsonPrimitive? = null,
+    val shakeToResetWindowSec: Int? = null,
+    val sleepTimerResetToneEnabled: Boolean? = null,
+    val sleepTimerResetTonePreset: String? = null,
+    val sleepTimerResetToneLoudness: Int? = null,
+    val sleepTimerWarningToneEnabled: Boolean? = null,
+    val sleepTimerWarningLeadSec: Int? = null,
+    val sleepTimerWarningTonePreset: String? = null,
+    val sleepTimerWarningToneLoudness: Int? = null,
+    val headsetRewindToneEnabled: Boolean? = null,
+    val headsetRewindTonePreset: String? = null,
+    val headsetRewindToneLoudness: Int? = null,
+    val eqPreset: String? = null,
+    val eqBands: List<Float>? = null,
+    val autoNormalizeEnabled: Boolean? = null,
+    val drcEnabled: Boolean? = null,
+    val defaultPlaybackRate: Float? = null,
+    val defaultVolumeBoostDb: Int? = null,
+)
+
+@Serializable
+data class PendingExpandPlayerRequest(
+    val bookId: String? = null,
+)
+
+class AudiobookJsBridge(
+    private val scope: CoroutineScope,
+    private val webViewProvider: () -> WebView?,
+    private val controllerProvider: () -> MediaController?,
+    private val authTokenStoreProvider: () -> AuthTokenStore,
+    private val apiClientProvider: () -> ApiClient,
+    private val downloadManagerProvider: () -> BookDownloadManager,
+    private val downloadStoreProvider: () -> DownloadStore,
+    private val offlineSyncStoreProvider: () -> OfflineSyncStore,
+    private val onOpenServerSettings: () -> Unit,
+    private val onRequestStateSync: () -> Unit,
+    private val onConsumePendingExpandPlayer: () -> PendingExpandPlayerRequest?,
+    private val activeServerIdProvider: () -> String = { ServerConfigStore.LEGACY_DEFAULT_SERVER_ID },
+    private val currentServerAccountsProvider: () -> List<NativeServerAccountDto> = { emptyList() },
+    private val onSwitchServerProfile: (String) -> Unit = {},
+    private val onAddAccountForCurrentServer: () -> Unit = {},
+    private val onRemoveServerProfile: (String) -> Unit = {},
+    private val onAuthTokensSaved: () -> Unit = {},
+    private val onSyncNavState: (String) -> Unit = {},
+    private val onSetVisualTheme: (String) -> Unit = {},
+    private val onSetCustomVisualTheme: (String) -> Unit = {},
+    private val onOpenNativePlayer: () -> Unit = {},
+    private val serverConfigStoreProvider: (() -> ServerConfigStore)? = null,
+) {
+    private val authTokenStore: AuthTokenStore get() = authTokenStoreProvider()
+    private val apiClient: ApiClient get() = apiClientProvider()
+    private val downloadManager: BookDownloadManager get() = downloadManagerProvider()
+    private val downloadStore: DownloadStore get() = downloadStoreProvider()
+    private val offlineSyncStore: OfflineSyncStore get() = offlineSyncStoreProvider()
+    private val json by lazy {
+        Json {
+            ignoreUnknownKeys = true
+            encodeDefaults = true
+        }
+    }
+
+    @JavascriptInterface
+    fun isAndroid(): Boolean = true
+
+    @JavascriptInterface
+    fun setVisualTheme(themeId: String) {
+        scope.launch(Dispatchers.Main) {
+            onSetVisualTheme(themeId)
+        }
+    }
+
+    @JavascriptInterface
+    fun setCustomVisualTheme(customThemeJson: String) {
+        scope.launch(Dispatchers.Main) {
+            onSetCustomVisualTheme(customThemeJson)
+        }
+    }
+
+    @JavascriptInterface
+    fun getDeviceName(): String {
+        val model = Build.MODEL?.trim().orEmpty()
+        return if (model.isNotEmpty()) "$model (Android)" else "Android"
+    }
+
+    @JavascriptInterface
+    fun getAppVersion(): String = BuildConfig.VERSION_NAME
+
+    @JavascriptInterface
+    fun getActiveServerId(): String = activeServerIdProvider()
+
+    @JavascriptInterface
+    fun getActiveUsername(): String? = authTokenStore.username
+
+    @JavascriptInterface
+    fun getCurrentServerAccountsJson(): String =
+        runCatching { json.encodeToString(currentServerAccountsProvider()) }.getOrDefault("[]")
+
+    @JavascriptInterface
+    fun switchServerProfile(profileId: String) {
+        scope.launch(Dispatchers.Main) {
+            onSwitchServerProfile(profileId)
+        }
+    }
+
+    @JavascriptInterface
+    fun addAccountForCurrentServer() {
+        scope.launch(Dispatchers.Main) {
+            onAddAccountForCurrentServer()
+        }
+    }
+
+    @JavascriptInterface
+    fun removeServerProfile(profileId: String) {
+        scope.launch(Dispatchers.Main) {
+            onRemoveServerProfile(profileId)
+        }
+    }
+
+    @JavascriptInterface
+    fun setAuthTokens(payloadJson: String) {
+        runCatching {
+            val payload = json.decodeFromString<AuthPayload>(payloadJson)
+            authTokenStore.saveTokens(
+                accessToken = payload.accessToken,
+                refreshToken = payload.refreshToken,
+                sessionId = payload.sessionId,
+                username = payload.username,
+                role = payload.role,
+            )
+            scope.launch(Dispatchers.Main) {
+                onAuthTokensSaved()
+            }
+        }
+    }
+
+    @JavascriptInterface
+    fun clearAuth() {
+        authTokenStore.clear()
+    }
+
+    @JavascriptInterface
+    fun refreshAuth(requestId: String) {
+        scope.launch {
+            val result = apiClient.refreshTokensDetailed(force = false)
+            val ok = result == TokenRefreshResult.OK
+            val statusStr = when (result) {
+                TokenRefreshResult.OK -> "ok"
+                TokenRefreshResult.UNAUTHORIZED -> "unauthorized"
+                TokenRefreshResult.TRANSIENT_ERROR -> "transient_error"
+            }
+            scope.launch(Dispatchers.Main) {
+                val safeId = Json.encodeToString(requestId)
+                val safeStatus = Json.encodeToString(statusStr)
+                webViewProvider()?.evaluateJavascript(
+                    "window.__onAudiobookNativeRefreshResult && window.__onAudiobookNativeRefreshResult($safeId, $ok, $safeStatus);",
+                    null,
+                )
+                if (result == TokenRefreshResult.UNAUTHORIZED) {
+                    webViewProvider()?.evaluateJavascript(
+                        "window.__onAudiobookNativeAuthExpired && window.__onAudiobookNativeAuthExpired();",
+                        null,
+                    )
+                }
+            }
+        }
+    }
+
+    @JavascriptInterface
+    fun openServerSettings() {
+        scope.launch(Dispatchers.Main) {
+            onOpenServerSettings()
+        }
+    }
+
+    @JavascriptInterface
+    fun playBook(bookId: String, trackId: String, positionSec: Double, autoplay: Boolean) {
+        sendCommand(
+            AudiobookMediaService.CMD_PLAY_BOOK,
+            AudiobookMediaService.playBookBundle(bookId, trackId, positionSec, autoplay),
+        )
+    }
+
+    @JavascriptInterface
+    fun togglePlay() {
+        sendCommand(AudiobookMediaService.CMD_TOGGLE_PLAY, Bundle.EMPTY)
+    }
+
+    @JavascriptInterface
+    fun seek(trackPositionSec: Double) {
+        sendCommand(
+            AudiobookMediaService.CMD_SEEK_TRACK,
+            bundleOf(AudiobookMediaService.ARG_POSITION_SEC to trackPositionSec),
+        )
+    }
+
+    @JavascriptInterface
+    fun seekOverall(overallSec: Double) {
+        sendCommand(
+            AudiobookMediaService.CMD_SEEK_OVERALL,
+            bundleOf(AudiobookMediaService.ARG_POSITION_SEC to overallSec),
+        )
+    }
+
+    @JavascriptInterface
+    fun skip(deltaSec: Double) {
+        sendCommand(
+            AudiobookMediaService.CMD_SKIP,
+            bundleOf(AudiobookMediaService.ARG_DELTA_SEC to deltaSec),
+        )
+    }
+
+    @JavascriptInterface
+    fun selectTrack(trackIndex: Int, startSec: Double, autoplay: Boolean) {
+        sendCommand(
+            AudiobookMediaService.CMD_SELECT_TRACK,
+            bundleOf(
+                AudiobookMediaService.ARG_TRACK_INDEX to trackIndex,
+                AudiobookMediaService.ARG_POSITION_SEC to startSec,
+                AudiobookMediaService.ARG_AUTOPLAY to autoplay,
+            ),
+        )
+    }
+
+    @JavascriptInterface
+    fun selectChapter(chapterId: String, autoplay: Boolean) {
+        sendCommand(
+            AudiobookMediaService.CMD_SELECT_CHAPTER,
+            bundleOf(
+                AudiobookMediaService.ARG_CHAPTER_ID to chapterId,
+                AudiobookMediaService.ARG_AUTOPLAY to autoplay,
+            ),
+        )
+    }
+
+    fun jumpToHistoryEntry(trackId: String?, positionSec: Double) {
+        sendCommand(
+            AudiobookMediaService.CMD_JUMP_HISTORY_ENTRY,
+            bundleOf(
+                AudiobookMediaService.ARG_TRACK_ID to (trackId ?: ""),
+                AudiobookMediaService.ARG_POSITION_SEC to positionSec,
+            ),
+        )
+    }
+
+    @JavascriptInterface
+    fun jumpToBookmark(trackIndex: Int, positionSec: Double, bookmarkTitle: String, autoplay: Boolean) {
+        sendCommand(
+            AudiobookMediaService.CMD_JUMP_TO_BOOKMARK,
+            bundleOf(
+                AudiobookMediaService.ARG_TRACK_INDEX to trackIndex,
+                AudiobookMediaService.ARG_POSITION_SEC to positionSec,
+                AudiobookMediaService.ARG_BOOKMARK_TITLE to bookmarkTitle,
+                AudiobookMediaService.ARG_AUTOPLAY to autoplay,
+            ),
+        )
+    }
+
+    @JavascriptInterface
+    fun returnFromBookmark() {
+        sendCommand(AudiobookMediaService.CMD_RETURN_FROM_BOOKMARK, android.os.Bundle.EMPTY)
+    }
+
+    @JavascriptInterface
+    fun stayAtBookmarkPosition() {
+        sendCommand(AudiobookMediaService.CMD_STAY_AT_BOOKMARK, android.os.Bundle.EMPTY)
+    }
+
+    @JavascriptInterface
+    fun nextTrack() {
+        scope.launch(Dispatchers.Main) {
+            controllerProvider()?.seekToNextMediaItem()
+        }
+    }
+
+    @JavascriptInterface
+    fun prevTrack() {
+        scope.launch(Dispatchers.Main) {
+            controllerProvider()?.seekToPreviousMediaItem()
+        }
+    }
+
+    @JavascriptInterface
+    fun nextChapter() {
+        sendCommand(AudiobookMediaService.CMD_NEXT_CHAPTER, Bundle.EMPTY)
+    }
+
+    @JavascriptInterface
+    fun prevChapter() {
+        sendCommand(AudiobookMediaService.CMD_PREV_CHAPTER, Bundle.EMPTY)
+    }
+
+    @JavascriptInterface
+    fun setPlaybackRate(rate: Double) {
+        sendCommand(
+            AudiobookMediaService.CMD_SET_SPEED,
+            bundleOf(AudiobookMediaService.ARG_SPEED to rate.toFloat()),
+        )
+    }
+
+    @JavascriptInterface
+    fun setVolumeBoost(db: Int) {
+        serverConfigStoreProvider?.invoke()?.volumeBoostDb = db.coerceIn(0, 12)
+        sendCommand(
+            AudiobookMediaService.CMD_SET_VOLUME_BOOST,
+            bundleOf(AudiobookMediaService.ARG_VOLUME_BOOST_DB to db),
+        )
+    }
+
+    @JavascriptInterface
+    fun setAudioLeveling(
+        autoNormalizeEnabled: Boolean,
+        bookLoudnessLufs: Double,
+        bookTruePeakDb: Double,
+    ) {
+        serverConfigStoreProvider?.invoke()?.let { store ->
+            store.autoNormalizeEnabled = autoNormalizeEnabled
+        }
+        sendCommand(
+            AudiobookMediaService.CMD_SET_AUDIO_LEVELING,
+            bundleOf(
+                AudiobookMediaService.ARG_AUTO_NORMALIZE to autoNormalizeEnabled,
+                AudiobookMediaService.ARG_BOOK_LOUDNESS_LUFS to (if (bookLoudnessLufs.isFinite()) bookLoudnessLufs else Double.NaN),
+            ),
+        )
+    }
+
+    @JavascriptInterface
+    fun setDrcEnabled(enabled: Boolean) {
+        serverConfigStoreProvider?.invoke()?.let { store ->
+            store.drcEnabled = enabled
+        }
+        sendCommand(
+            AudiobookMediaService.CMD_SET_DRC_ENABLED,
+            bundleOf(AudiobookMediaService.ARG_DRC_ENABLED to enabled),
+        )
+    }
+
+    @JavascriptInterface
+    fun setAudioEq(preset: String, bandsJson: String) {
+        serverConfigStoreProvider?.invoke()?.let { store ->
+            store.eqPreset = preset
+            store.eqBandsJson = bandsJson
+        }
+        sendCommand(
+            AudiobookMediaService.CMD_SET_AUDIO_EQ,
+            bundleOf(
+                AudiobookMediaService.ARG_EQ_PRESET to preset,
+                AudiobookMediaService.ARG_EQ_BANDS_JSON to bandsJson,
+            ),
+        )
+    }
+
+    @JavascriptInterface
+    fun setSleepMinutes(minutes: Int) {
+        sendCommand(
+            AudiobookMediaService.CMD_SET_SLEEP_MINUTES,
+            bundleOf(AudiobookMediaService.ARG_MINUTES to minutes),
+        )
+    }
+
+    @JavascriptInterface
+    fun setSleepSeconds(seconds: Int) {
+        sendCommand(
+            AudiobookMediaService.CMD_SET_SLEEP_SECONDS,
+            bundleOf(AudiobookMediaService.ARG_SECONDS to seconds),
+        )
+    }
+
+    @JavascriptInterface
+    fun setSleepEndOfChapter() {
+        sendCommand(AudiobookMediaService.CMD_SET_SLEEP_EOC, Bundle.EMPTY)
+    }
+
+    @JavascriptInterface
+    fun updatePreferences(payloadJson: String) {
+        runCatching {
+            val prefs = json.decodeFromString<PreferencesPayload>(payloadJson)
+            val rawObj = runCatching { json.parseToJsonElement(payloadJson).jsonObject }.getOrNull()
+            val bundle = Bundle().apply {
+                prefs.useChapterTrack?.let { putBoolean(AudiobookMediaService.ARG_USE_CHAPTER_TRACK, it) }
+                prefs.eqPreset?.let { preset ->
+                    serverConfigStoreProvider?.invoke()?.defaultEqPreset = preset
+                    putString(AudiobookMediaService.ARG_DEFAULT_EQ_PRESET, preset)
+                }
+                prefs.eqBands?.takeIf { it.size == 5 }?.let { bands ->
+                    val bandsJson = bands.joinToString(prefix = "[", postfix = "]") { it.toString() }
+                    serverConfigStoreProvider?.invoke()?.defaultEqBandsJson = bandsJson
+                    putString(AudiobookMediaService.ARG_DEFAULT_EQ_BANDS_JSON, bandsJson)
+                }
+                prefs.autoNormalizeEnabled?.let { enabled ->
+                    serverConfigStoreProvider?.invoke()?.defaultAutoNormalizeEnabled = enabled
+                }
+                prefs.drcEnabled?.let { enabled ->
+                    serverConfigStoreProvider?.invoke()?.defaultDrcEnabled = enabled
+                }
+                prefs.defaultPlaybackRate?.let { rate ->
+                    serverConfigStoreProvider?.invoke()?.defaultPlaybackRate = rate
+                }
+                prefs.defaultVolumeBoostDb?.let { db ->
+                    serverConfigStoreProvider?.invoke()?.defaultVolumeBoostDb = db
+                }
+                prefs.showChapterSkipButtons?.let {
+                    putBoolean(AudiobookMediaService.ARG_SHOW_CHAPTER_SKIP_BUTTONS, it)
+                }
+                prefs.rewindSec?.let { putInt(AudiobookMediaService.ARG_REWIND_SEC, it) }
+                prefs.forwardSec?.let { putInt(AudiobookMediaService.ARG_FORWARD_SEC, it) }
+                prefs.smartRewindEnabled?.let { putBoolean(AudiobookMediaService.ARG_SMART_REWIND_ENABLED, it) }
+                prefs.smartRewindMaxSec?.let { putInt(AudiobookMediaService.ARG_SMART_REWIND_MAX_SEC, it) }
+                prefs.sleepTimerKind?.let { putString(AudiobookMediaService.ARG_SLEEP_TIMER_KIND, it) }
+                if (prefs.sleepTimerKind != null) {
+                    putInt(AudiobookMediaService.ARG_SLEEP_TIMER_MINUTES, prefs.sleepTimerMinutes ?: 0)
+                } else {
+                    prefs.sleepTimerMinutes?.let { putInt(AudiobookMediaService.ARG_SLEEP_TIMER_MINUTES, it) }
+                }
+                prefs.shakeToResetSleepTimer?.let { putBoolean(AudiobookMediaService.ARG_SHAKE_TO_RESET, it) }
+                prefs.shakeToResetIntensity?.let {
+                    putInt(AudiobookMediaService.ARG_SHAKE_INTENSITY, ShakeIntensity.normalize(it.content))
+                }
+                prefs.shakeToResetWindowSec?.let { putInt(AudiobookMediaService.ARG_SHAKE_WINDOW_SEC, it) }
+                prefs.sleepTimerResetToneEnabled?.let { putBoolean(AudiobookMediaService.ARG_RESET_TONE_ENABLED, it) }
+                prefs.sleepTimerResetTonePreset?.let { putString(AudiobookMediaService.ARG_RESET_TONE_PRESET, it) }
+                if (rawObj != null && rawObj.containsKey("sleepTimerResetToneLoudness")) {
+                    val v = rawObj["sleepTimerResetToneLoudness"]?.jsonPrimitive?.intOrNull ?: -1
+                    putInt(AudiobookMediaService.ARG_RESET_TONE_LOUDNESS, v)
+                } else {
+                    prefs.sleepTimerResetToneLoudness?.let { putInt(AudiobookMediaService.ARG_RESET_TONE_LOUDNESS, it) }
+                }
+                prefs.sleepTimerWarningToneEnabled?.let { putBoolean(AudiobookMediaService.ARG_WARNING_TONE_ENABLED, it) }
+                prefs.sleepTimerWarningLeadSec?.let { putInt(AudiobookMediaService.ARG_WARNING_LEAD_SEC, it) }
+                prefs.sleepTimerWarningTonePreset?.let { putString(AudiobookMediaService.ARG_WARNING_TONE_PRESET, it) }
+                if (rawObj != null && rawObj.containsKey("sleepTimerWarningToneLoudness")) {
+                    val v = rawObj["sleepTimerWarningToneLoudness"]?.jsonPrimitive?.intOrNull ?: -1
+                    putInt(AudiobookMediaService.ARG_WARNING_TONE_LOUDNESS, v)
+                } else {
+                    prefs.sleepTimerWarningToneLoudness?.let { putInt(AudiobookMediaService.ARG_WARNING_TONE_LOUDNESS, it) }
+                }
+                prefs.headsetRewindToneEnabled?.let { putBoolean(AudiobookMediaService.ARG_HEADSET_REWIND_TONE_ENABLED, it) }
+                prefs.headsetRewindTonePreset?.let { putString(AudiobookMediaService.ARG_HEADSET_REWIND_TONE_PRESET, it) }
+                if (rawObj != null && rawObj.containsKey("headsetRewindToneLoudness")) {
+                    val v = rawObj["headsetRewindToneLoudness"]?.jsonPrimitive?.intOrNull ?: -1
+                    putInt(AudiobookMediaService.ARG_HEADSET_REWIND_TONE_LOUDNESS, v)
+                } else {
+                    prefs.headsetRewindToneLoudness?.let { putInt(AudiobookMediaService.ARG_HEADSET_REWIND_TONE_LOUDNESS, it) }
+                }
+            }
+            sendCommand(AudiobookMediaService.CMD_UPDATE_PREFS, bundle)
+        }
+    }
+
+    @JavascriptInterface
+    fun playTonePreview(event: String, preset: String, loudnessPercent: Int) {
+        sendCommand(
+            AudiobookMediaService.CMD_PLAY_TONE_PREVIEW,
+            bundleOf(
+                AudiobookMediaService.ARG_TONE_EVENT to event,
+                AudiobookMediaService.ARG_TONE_PRESET to preset,
+                AudiobookMediaService.ARG_TONE_PREVIEW_LOUDNESS to loudnessPercent,
+            ),
+        )
+    }
+
+    @JavascriptInterface
+    fun closePlayer() {
+        sendCommand(AudiobookMediaService.CMD_CLOSE_PLAYER, Bundle.EMPTY)
+    }
+
+    @JavascriptInterface
+    fun dismissBooksWithoutSync(bookIdsJson: String) {
+        sendCommand(
+            AudiobookMediaService.CMD_DISMISS_BOOKS_WITHOUT_SYNC,
+            bundleOf(AudiobookMediaService.ARG_BOOK_IDS_JSON to bookIdsJson),
+        )
+    }
+
+    @JavascriptInterface
+    fun requestStateSync() {
+        scope.launch(Dispatchers.Main) {
+            onRequestStateSync()
+        }
+    }
+
+    @JavascriptInterface
+    fun consumePendingExpandPlayer(): String {
+        val pending = onConsumePendingExpandPlayer() ?: return ""
+        return json.encodeToString(pending)
+    }
+
+    @JavascriptInterface
+    fun syncNavState(navJson: String) {
+        scope.launch(Dispatchers.Main) {
+            onSyncNavState(navJson)
+        }
+    }
+
+    @JavascriptInterface
+    fun openNativePlayer() {
+        scope.launch(Dispatchers.Main) {
+            onOpenNativePlayer()
+        }
+    }
+
+    @JavascriptInterface
+    fun getDownloadsJson(): String {
+        return json.encodeToString(downloadManager.getSnapshot())
+    }
+
+    @JavascriptInterface
+    fun getDownloadedBookJson(bookId: String): String {
+        if (bookId.isBlank()) return ""
+        val book = downloadStore.getDownloadedBook(bookId)?.book ?: return ""
+        return runCatching { json.encodeToString(book) }.getOrDefault("")
+    }
+
+    @JavascriptInterface
+    fun downloadBook(bookId: String) {
+        downloadManager.enqueueDownload(bookId)
+    }
+
+    @JavascriptInterface
+    fun redownloadBook(bookId: String) {
+        if (bookId.isBlank()) return
+        downloadManager.redownloadBook(bookId)
+    }
+
+    @JavascriptInterface
+    fun refreshDownloadedMetadata(bookId: String) {
+        if (bookId.isBlank()) return
+        downloadManager.refreshDownloadedMetadata(bookId)
+    }
+
+    @JavascriptInterface
+    fun cancelDownload(bookId: String) {
+        downloadManager.cancelDownload(bookId)
+    }
+
+    @JavascriptInterface
+    fun deleteDownload(bookId: String) {
+        downloadManager.deleteDownload(bookId)
+    }
+
+    @JavascriptInterface
+    fun syncOfflineProgress() {
+        scope.launch(Dispatchers.IO) {
+            offlineSyncStore.flushAll(apiClient, downloadStore)
+            downloadManager.refreshSnapshot()
+        }
+    }
+
+    @JavascriptInterface
+    fun syncRemoteProgress() {
+        sendCommand(AudiobookMediaService.CMD_SYNC_REMOTE_PROGRESS, Bundle.EMPTY)
+    }
+
+    @JavascriptInterface
+    fun applyRemoteProgress(progressJson: String) {
+        if (progressJson.isBlank()) return
+        sendCommand(
+            AudiobookMediaService.CMD_APPLY_REMOTE_PROGRESS,
+            bundleOf(AudiobookMediaService.ARG_PROGRESS_JSON to progressJson),
+        )
+    }
+
+    @JavascriptInterface
+    fun notifyBookMetadataUpdated(bookId: String, coverChanged: Boolean) {
+        if (bookId.isBlank()) return
+        sendCommand(
+            AudiobookMediaService.CMD_REFRESH_BOOK_METADATA,
+            bundleOf(
+                AudiobookMediaService.ARG_BOOK_ID to bookId,
+                AudiobookMediaService.ARG_COVER_CHANGED to coverChanged,
+            ),
+        )
+    }
+
+    private fun sendCommand(action: String, args: Bundle) {
+        scope.launch(Dispatchers.Main) {
+            controllerProvider()?.sendCustomCommand(SessionCommand(action, Bundle.EMPTY), args)
+        }
+    }
+
+    fun pushState(snapshot: NativePlayerStateSnapshot) {
+        val wv = webViewProvider() ?: return
+        val payload = json.encodeToString(snapshot)
+        wv.evaluateJavascript(
+            "window.__onAudiobookNativeState && window.__onAudiobookNativeState($payload);",
+            null,
+        )
+    }
+
+    fun pushDownloads(snapshot: DownloadsSnapshotDto) {
+        val wv = webViewProvider() ?: return
+        val payload = json.encodeToString(snapshot)
+        wv.evaluateJavascript(
+            "window.__onAudiobookNativeDownloads && window.__onAudiobookNativeDownloads($payload);",
+            null,
+        )
+    }
+
+    fun pushOpenExpandedPlayer(bookId: String?) {
+        val wv = webViewProvider() ?: return
+        val payload = json.encodeToString(PendingExpandPlayerRequest(bookId = bookId))
+        wv.post {
+            wv.evaluateJavascript(
+                "window.__onAudiobookNativeExpandPlayer && window.__onAudiobookNativeExpandPlayer($payload);",
+                null,
+            )
+        }
+    }
+
+    fun pushNavigate(path: String) {
+        val wv = webViewProvider() ?: return
+        val safePath = Json.encodeToString(path)
+        wv.post {
+            wv.evaluateJavascript(
+                "window.__onAudiobookNativeNavigate && window.__onAudiobookNativeNavigate($safePath);",
+                null,
+            )
+        }
+    }
+}

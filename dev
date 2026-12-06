@@ -1,0 +1,505 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+cd "$ROOT_DIR"
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+is_running() {
+  local svc="$1"
+  local cid
+  cid="$(docker compose ps -q "$svc" 2>/dev/null || true)"
+  [[ -n "$cid" ]] && [[ "$(docker inspect -f '{{.State.Running}}' "$cid" 2>/dev/null || true)" == "true" ]]
+}
+
+run_in() {
+  local svc="$1"
+  shift
+  if is_running "$svc"; then
+    docker compose exec -T "$svc" "$@"
+  else
+    if [[ "$svc" == "android" ]]; then
+      echo "→ Starting android container..."
+      docker compose --profile android up -d android >/dev/null
+      docker compose exec -T android "$@"
+    else
+      docker compose run --rm "$svc" "$@"
+    fi
+  fi
+}
+
+log_step() {
+  printf '\n\033[1;34m==> %s\033[0m\n' "$*"
+}
+
+log_ok() {
+  printf '\033[1;32m✓ %s\033[0m\n' "$*"
+}
+
+log_err() {
+  printf '\033[1;31m✗ %s\033[0m\n' "$*" >&2
+}
+
+# ---------------------------------------------------------------------------
+# Commands
+# ---------------------------------------------------------------------------
+
+cmd_help() {
+  cat <<'EOF'
+Usage: ./dev <command> [args...]
+
+Verification & Builds (uses fast `docker compose exec -T` when containers are up):
+  check [--all] [--base <ref>]   Smart check for changed stacks (or --all) + version sync
+  test [api|web|android|all]     Run unit tests (default: all)
+  typecheck [api|web|all]        Run TypeScript typechecks (default: all)
+  build [web|android|all]        Build web bundle and/or Android debug APK (default: web)
+
+Version & Changelog Helpers:
+  check-versions                                  Verify web & android SemVer versions match changelogs
+  bump-web [--patch|--minor|--major] "<t>" ...    Bump WEB_APP_VERSION & prepend web-changelog.ts entry
+  bump-android [--patch|--minor|--major] "<t>" ... Bump Android versionName & prepend android-changelog.ts entry
+
+Containers & Setup:
+  up [--android]                 Start dev containers in background
+  restart [api|web|all]          Restart running service(s) (default: api)
+  logs [api|web]                 Tail container logs (default: api)
+  install-hooks                  Configure git to use tracked .githooks/
+  help                           Show this help message
+EOF
+}
+
+cmd_test() {
+  local target="${1:-all}"
+  case "$target" in
+    api|server)
+      log_step "Running server tests"
+      run_in api bun test
+      ;;
+    web)
+      log_step "Running web tests"
+      run_in web bun test
+      ;;
+    android)
+      log_step "Running Android unit tests"
+      run_in android ./gradlew testDebugUnitTest
+      ;;
+    all)
+      cmd_test api
+      cmd_test web
+      cmd_test android
+      ;;
+    *)
+      log_err "Unknown test target: $target (expected: api|web|android|all)"
+      exit 1
+      ;;
+  esac
+}
+
+cmd_typecheck() {
+  local target="${1:-all}"
+  case "$target" in
+    api|server)
+      log_step "Typechecking server"
+      run_in api bun run typecheck
+      ;;
+    web)
+      log_step "Typechecking web"
+      run_in web bun run typecheck
+      ;;
+    all)
+      cmd_typecheck api
+      cmd_typecheck web
+      ;;
+    *)
+      log_err "Unknown typecheck target: $target (expected: api|web|all)"
+      exit 1
+      ;;
+  esac
+}
+
+cmd_build() {
+  local target="${1:-web}"
+  case "$target" in
+    web)
+      log_step "Building web (typecheck + Vite build)"
+      run_in web bun run build
+      ;;
+    android)
+      log_step "Building Android debug APK"
+      run_in android ./gradlew assembleDebug
+      if [[ -f android/app/version.properties ]]; then
+        local vc vn
+        vn="$(grep -E '^versionName=' android/app/version.properties | cut -d= -f2 | tr -d '[:space:]')"
+        vc="$(grep -E '^versionCode=' android/app/version.properties | cut -d= -f2 | tr -d '[:space:]')"
+        if [[ -n "$vn" && -n "$vc" ]]; then
+          log_ok "Android APK built: v${vn} (versionCode=${vc})"
+        fi
+      fi
+      ;;
+    all)
+      cmd_build web
+      cmd_build android
+      ;;
+    *)
+      log_err "Unknown build target: $target (expected: web|android|all)"
+      exit 1
+      ;;
+  esac
+}
+
+is_semver() {
+  [[ "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+}
+
+bump_semver() {
+  local cur="$1"
+  local level="$2"
+  if ! is_semver "$cur"; then
+    log_err "Version '$cur' is not valid SemVer (expected MAJOR.MINOR.PATCH)"
+    exit 1
+  fi
+  local major minor patch
+  IFS='.' read -r major minor patch <<< "$cur"
+  major=$((10#$major))
+  minor=$((10#$minor))
+  patch=$((10#$patch))
+  case "$level" in
+    patch) patch=$((patch + 1)) ;;
+    minor) minor=$((minor + 1)); patch=0 ;;
+    major) major=$((major + 1)); minor=0; patch=0 ;;
+    *)
+      log_err "Unknown bump level: $level (expected: patch|minor|major)"
+      exit 1
+      ;;
+  esac
+  printf '%d.%d.%d' "$major" "$minor" "$patch"
+}
+
+prepend_changelog_entry() {
+  local file="$1"
+  local array_pattern="$2"
+  local next_ver="$3"
+  local today="$4"
+  local title="$5"
+  shift 5
+  local changes=("$@")
+
+  escape_ts() {
+    printf '%s' "$1" | sed "s/\\\\/\\\\\\\\/g; s/'/\\\\'/g"
+  }
+
+  local tmp_entry
+  tmp_entry="$(mktemp)"
+  {
+    echo "  {"
+    echo "    version: '${next_ver}',"
+    echo "    date: '${today}',"
+    echo "    title: '$(escape_ts "$title")',"
+    echo "    changes: ["
+    for c in "${changes[@]}"; do
+      echo "      '$(escape_ts "$c")',"
+    done
+    echo "    ],"
+    echo "  },"
+  } > "$tmp_entry"
+
+  local tmp_out
+  tmp_out="$(mktemp)"
+  awk -v entry_file="$tmp_entry" -v pat="$array_pattern" '
+    {
+      print $0
+      if (!inserted && $0 ~ pat) {
+        while ((getline line < entry_file) > 0) {
+          print line
+        }
+        close(entry_file)
+        inserted = 1
+      }
+    }
+  ' "$file" > "$tmp_out"
+  mv "$tmp_out" "$file"
+  rm -f "$tmp_entry"
+}
+
+cmd_check_versions() {
+  log_step "Checking version & changelog sync"
+  local failed=0
+
+  # 1. Web: WEB_APP_VERSION vs top WEB_CHANGELOG entry
+  local web_ver web_log_ver
+  web_ver="$(sed -n "s/^export const WEB_APP_VERSION = '\([^']*\)'.*/\1/p" web/src/lib/app-version.ts | head -n1)"
+  web_log_ver="$(sed -n "s/^[[:space:]]*version:[[:space:]]*'\([^']*\)'.*/\1/p" web/src/data/web-changelog.ts | head -n1)"
+
+  if [[ -z "$web_ver" || -z "$web_log_ver" ]]; then
+    log_err "Could not parse web version (app-version='$web_ver', web-changelog='$web_log_ver')"
+    failed=1
+  elif ! is_semver "$web_ver"; then
+    log_err "Web version '$web_ver' in app-version.ts is not valid SemVer (MAJOR.MINOR.PATCH)"
+    failed=1
+  elif [[ "$web_ver" != "$web_log_ver" ]]; then
+    log_err "Web version mismatch: app-version.ts has '$web_ver' but web-changelog.ts top entry has '$web_log_ver'"
+    failed=1
+  else
+    log_ok "Web version in sync: v$web_ver"
+  fi
+
+  # 2. Android: versionName in version.properties vs top ANDROID_CHANGELOG entry
+  if [[ -f android/app/version.properties && -f web/src/data/android-changelog.ts ]]; then
+    local vc android_ver android_log_ver
+    android_ver="$(grep -E '^versionName=' android/app/version.properties | cut -d= -f2 | tr -d '[:space:]')"
+    vc="$(grep -E '^versionCode=' android/app/version.properties | cut -d= -f2 | tr -d '[:space:]')"
+    android_log_ver="$(sed -n "s/^[[:space:]]*version:[[:space:]]*'\([^']*\)'.*/\1/p" web/src/data/android-changelog.ts | head -n1)"
+
+    if [[ -z "$android_ver" || -z "$android_log_ver" ]]; then
+      log_err "Could not parse Android version (version.properties='$android_ver', android-changelog='$android_log_ver')"
+      failed=1
+    elif ! is_semver "$android_ver"; then
+      log_err "Android version '$android_ver' in version.properties is not valid SemVer (MAJOR.MINOR.PATCH)"
+      failed=1
+    elif [[ "$android_ver" != "$android_log_ver" ]]; then
+      log_err "Android version mismatch: version.properties has '$android_ver' (versionCode=${vc:-?}) but android-changelog.ts top entry has '$android_log_ver'"
+      failed=1
+    else
+      log_ok "Android version in sync: v$android_ver (versionCode=${vc:-?})"
+    fi
+  fi
+
+  return "$failed"
+}
+
+cmd_bump_web() {
+  local level="patch"
+  case "${1:-}" in
+    --patch) level="patch"; shift ;;
+    --minor) level="minor"; shift ;;
+    --major) level="major"; shift ;;
+  esac
+
+  if [[ $# -lt 2 ]]; then
+    log_err "Usage: ./dev bump-web [--patch|--minor|--major] \"<title>\" \"<change 1>\" [\"<change 2>\" ...]"
+    exit 1
+  fi
+
+  local title="$1"
+  shift
+  local changes=("$@")
+
+  local cur_ver
+  cur_ver="$(sed -n "s/^export const WEB_APP_VERSION = '\([^']*\)'.*/\1/p" web/src/lib/app-version.ts | head -n1)"
+  if [[ -z "$cur_ver" ]]; then
+    log_err "Could not read WEB_APP_VERSION from web/src/lib/app-version.ts"
+    exit 1
+  fi
+
+  local next_ver
+  next_ver="$(bump_semver "$cur_ver" "$level")"
+  local today
+  today="$(date +%Y-%m-%d)"
+
+  sed -i "s/^export const WEB_APP_VERSION = '${cur_ver}';/export const WEB_APP_VERSION = '${next_ver}';/" web/src/lib/app-version.ts
+  prepend_changelog_entry \
+    "web/src/data/web-changelog.ts" \
+    '^export const WEB_CHANGELOG: WebChangelogEntry\[\] = \[' \
+    "$next_ver" "$today" "$title" "${changes[@]}"
+
+  log_ok "Bumped web version: v${cur_ver} → v${next_ver} (${today})"
+}
+
+cmd_bump_android() {
+  local level="patch"
+  case "${1:-}" in
+    --patch) level="patch"; shift ;;
+    --minor) level="minor"; shift ;;
+    --major) level="major"; shift ;;
+  esac
+
+  if [[ $# -lt 2 ]]; then
+    log_err "Usage: ./dev bump-android [--patch|--minor|--major] \"<title>\" \"<change 1>\" [\"<change 2>\" ...]"
+    exit 1
+  fi
+
+  local title="$1"
+  shift
+  local changes=("$@")
+
+  local props_file="android/app/version.properties"
+  if [[ ! -f "$props_file" ]]; then
+    log_err "Missing $props_file"
+    exit 1
+  fi
+
+  local cur_ver
+  cur_ver="$(grep -E '^versionName=' "$props_file" | cut -d= -f2 | tr -d '[:space:]')"
+  if [[ -z "$cur_ver" ]]; then
+    log_err "Could not read versionName from $props_file"
+    exit 1
+  fi
+
+  local next_ver
+  next_ver="$(bump_semver "$cur_ver" "$level")"
+  local today
+  today="$(date +%Y-%m-%d)"
+
+  sed -i "s/^versionName=.*/versionName=${next_ver}/" "$props_file"
+  prepend_changelog_entry \
+    "web/src/data/android-changelog.ts" \
+    '^export const ANDROID_CHANGELOG: AndroidChangelogEntry\[\] = \[' \
+    "$next_ver" "$today" "$title" "${changes[@]}"
+
+  log_ok "Bumped Android version: v${cur_ver} → v${next_ver} (${today})"
+}
+
+cmd_check() {
+  local run_all=0
+  local base_ref=""
+
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --all) run_all=1; shift ;;
+      --base) base_ref="${2:-}"; shift 2 ;;
+      *) log_err "Unknown option for check: $1"; exit 1 ;;
+    esac
+  done
+
+  local check_server=0
+  local check_web=0
+  local check_android=0
+
+  if [[ $run_all -eq 1 ]]; then
+    check_server=1
+    check_web=1
+    check_android=1
+  else
+    local changed=""
+    if [[ -n "$base_ref" ]]; then
+      changed="$(git diff --name-only "$base_ref"...HEAD 2>/dev/null || git diff --name-only "$base_ref" 2>/dev/null || true)"
+    else
+      changed="$(
+        {
+          git diff --name-only HEAD 2>/dev/null || true
+          git ls-files --others --exclude-standard 2>/dev/null || true
+        } | sort -u
+      )"
+    fi
+
+    if echo "$changed" | grep -qE '^server/'; then check_server=1; fi
+    if echo "$changed" | grep -qE '^web/'; then check_web=1; fi
+    if echo "$changed" | grep -qE '^android/'; then check_android=1; fi
+  fi
+
+  cmd_check_versions
+
+  if [[ $check_server -eq 0 && $check_web -eq 0 && $check_android -eq 0 ]]; then
+    log_ok "No server/, web/, or android/ changes detected — nothing else to verify."
+    return 0
+  fi
+
+  local pid_server="" pid_web=""
+  local fail=0
+
+  # Run server and web checks in parallel when both are needed
+  if [[ $check_server -eq 1 && $check_web -eq 1 ]]; then
+    log_step "Running server + web checks in parallel"
+    (
+      run_in api bun run typecheck && run_in api bun test
+    ) &
+    pid_server=$!
+    (
+      run_in web bun test && run_in web bun run build
+    ) &
+    pid_web=$!
+
+    if ! wait "$pid_server"; then
+      log_err "Server checks failed"
+      fail=1
+    else
+      log_ok "Server typecheck + tests passed"
+    fi
+    if ! wait "$pid_web"; then
+      log_err "Web checks failed"
+      fail=1
+    else
+      log_ok "Web tests + build passed"
+    fi
+  else
+    if [[ $check_server -eq 1 ]]; then
+      cmd_typecheck api || fail=1
+      cmd_test api || fail=1
+    fi
+    if [[ $check_web -eq 1 ]]; then
+      cmd_test web || fail=1
+      cmd_build web || fail=1
+    fi
+  fi
+
+  if [[ $check_android -eq 1 ]]; then
+    cmd_test android || fail=1
+  fi
+
+  if [[ $fail -ne 0 ]]; then
+    exit 1
+  fi
+  log_ok "All checks passed!"
+}
+
+cmd_up() {
+  if [[ "${1:-}" == "--android" ]]; then
+    log_step "Starting api, web, and android containers"
+    docker compose --profile android up -d
+  else
+    log_step "Starting api and web containers"
+    docker compose up -d
+  fi
+}
+
+cmd_restart() {
+  local target="${1:-api}"
+  if [[ "$target" == "all" ]]; then
+    log_step "Restarting api and web"
+    docker compose restart api web
+  else
+    log_step "Restarting $target"
+    docker compose restart "$target"
+  fi
+}
+
+cmd_logs() {
+  local target="${1:-api}"
+  docker compose logs -f --tail=100 "$target"
+}
+
+cmd_install_hooks() {
+  git config core.hooksPath .githooks
+  chmod +x .githooks/pre-push 2>/dev/null || true
+  log_ok "Git hooks installed (core.hooksPath=.githooks)"
+}
+
+# ---------------------------------------------------------------------------
+# Dispatch
+# ---------------------------------------------------------------------------
+
+subcmd="${1:-help}"
+shift || true
+
+case "$subcmd" in
+  check)          cmd_check "$@" ;;
+  test)           cmd_test "$@" ;;
+  typecheck)      cmd_typecheck "$@" ;;
+  build)          cmd_build "$@" ;;
+  check-versions) cmd_check_versions "$@" ;;
+  bump-web)       cmd_bump_web "$@" ;;
+  bump-android)   cmd_bump_android "$@" ;;
+  up)             cmd_up "$@" ;;
+  restart)        cmd_restart "$@" ;;
+  logs)           cmd_logs "$@" ;;
+  install-hooks)  cmd_install_hooks "$@" ;;
+  help|-h|--help) cmd_help ;;
+  *)
+    log_err "Unknown command: $subcmd"
+    cmd_help
+    exit 1
+    ;;
+esac

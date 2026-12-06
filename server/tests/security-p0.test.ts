@@ -1,0 +1,66 @@
+import { describe, expect, test } from 'bun:test';
+import { fetchRemoteImage } from '../src/lib/audible';
+import { createRateLimiter } from '../src/lib/rate-limit';
+import { BodyTooLargeError, readStreamWithLimit } from '../src/lib/read-body';
+
+describe('createRateLimiter', () => {
+  test('allows up to max requests within window and blocks excess', () => {
+    const limiter = createRateLimiter({ windowMs: 10_000, max: 3 });
+    expect(limiter.check('ip:1', 1000).allowed).toBe(true);
+    expect(limiter.check('ip:1', 2000).allowed).toBe(true);
+    expect(limiter.check('ip:1', 3000).allowed).toBe(true);
+
+    const blocked = limiter.check('ip:1', 4000);
+    expect(blocked.allowed).toBe(false);
+    expect(blocked.retryAfterSec).toBeGreaterThanOrEqual(1);
+
+    // Different key is unaffected
+    expect(limiter.check('ip:2', 4000).allowed).toBe(true);
+
+    // After window slides past first request, allowed again
+    expect(limiter.check('ip:1', 11_001).allowed).toBe(true);
+  });
+});
+
+describe('readStreamWithLimit', () => {
+  test('reads stream within limit', async () => {
+    const stream = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new Uint8Array([1, 2, 3]));
+        controller.enqueue(new Uint8Array([4, 5]));
+        controller.close();
+      },
+    });
+    const bytes = await readStreamWithLimit(stream, 10);
+    expect(Array.from(bytes)).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  test('throws BodyTooLargeError as soon as limit is exceeded', async () => {
+    let chunksPulled = 0;
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        chunksPulled += 1;
+        controller.enqueue(new Uint8Array(6));
+      },
+    });
+    await expect(readStreamWithLimit(stream, 10)).rejects.toBeInstanceOf(BodyTooLargeError);
+    expect(chunksPulled).toBe(2);
+  });
+});
+
+describe('fetchRemoteImage security', () => {
+  test('passes redirect: error to fetch', async () => {
+    let capturedRedirect: RequestRedirect | undefined;
+    const mockFetch = async (_input: string | URL | Request, init?: RequestInit) => {
+      capturedRedirect = init?.redirect;
+      // Minimal valid JPEG header
+      return new Response(new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10]), {
+        status: 200,
+        headers: { 'content-type': 'image/jpeg' },
+      });
+    };
+    const result = await fetchRemoteImage('https://example.com/cover.jpg', mockFetch);
+    expect(capturedRedirect).toBe('error');
+    expect(result.ext).toBe('.jpg');
+  });
+});

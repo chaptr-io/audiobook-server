@@ -1,0 +1,238 @@
+import { Check, CheckCircle2, HardDriveDownload, Pause, Play } from 'lucide-react';
+import { memo, type MouseEvent } from 'react';
+import { Link } from 'react-router-dom';
+import { useDownloadsOptional } from '../../context/DownloadsContext';
+import { getBookOverallPositionSec, isBookFinished, isBookInProgress } from '../../lib/progress';
+import { useLongPress } from '../../lib/useLongPress';
+import type { BookSummary } from '../../types/api';
+import { BookCover } from './BookCover';
+
+function normalizeSequence(raw: string | null | undefined): string | null {
+  if (!raw) return null;
+  const cleaned = raw.trim().replace(/^#/, '').trim();
+  return cleaned || null;
+}
+
+export function getBookSeriesSequence(
+  book: Pick<BookSummary, 'seriesList' | 'seriesIndex'>
+): string | null {
+  for (const entry of book.seriesList) {
+    const seq = normalizeSequence(entry.sequence);
+    if (seq) return seq;
+  }
+  return normalizeSequence(book.seriesIndex);
+}
+
+export function SeriesSequenceBadge({
+  sequence,
+  className = 'right-2 top-2 px-2 py-0.5 text-[11px]',
+}: {
+  sequence: string | null | undefined;
+  className?: string;
+}) {
+  const cleaned = normalizeSequence(sequence);
+  if (!cleaned) return null;
+  return (
+    <div
+      className={`pointer-events-none absolute rounded-full bg-stone-950/90 font-semibold text-stone-100 shadow ${className}`}
+    >
+      #{cleaned}
+    </div>
+  );
+}
+
+interface BookCardProps {
+  book: BookSummary;
+  coverVersion: number;
+  isActiveBook: boolean;
+  isPlaying: boolean;
+  onQuickPlay: (book: BookSummary) => void;
+  sequenceBadge?: string | null;
+  subtitle?: string | null;
+  metaLine?: string | null;
+  compact?: boolean;
+  anchorId?: string;
+  selectionMode?: boolean;
+  isSelected?: boolean;
+  onToggleSelect?: (event: MouseEvent, book: BookSummary) => void;
+  priority?: boolean;
+}
+
+export const BookCard = memo(function BookCard({
+  book,
+  coverVersion,
+  isActiveBook,
+  isPlaying,
+  onQuickPlay,
+  sequenceBadge,
+  subtitle,
+  metaLine,
+  compact = false,
+  anchorId,
+  selectionMode = false,
+  isSelected = false,
+  onToggleSelect,
+  priority = false,
+}: BookCardProps) {
+  const resolvedSequence =
+    sequenceBadge !== undefined ? sequenceBadge : getBookSeriesSequence(book);
+  const resolvedSubtitle = subtitle !== undefined ? subtitle : book.author;
+  const downloads = useDownloadsOptional();
+  const isDownloaded = downloads?.isDownloaded(book.id) ?? false;
+  const isFinished = isBookFinished(book);
+  const hasStarted = isBookInProgress(book);
+  const rawPct =
+    isFinished
+      ? 100
+      : hasStarted && book.durationSec > 0 && book.progress
+        ? Math.min(100, Math.max(2, (getBookOverallPositionSec(book) / book.durationSec) * 100))
+        : 0;
+
+  const longPressHandlers = useLongPress({
+    enabled: Boolean(onToggleSelect) && !selectionMode,
+    onLongPress: () => onToggleSelect?.({ shiftKey: false } as MouseEvent, book),
+  });
+
+  const handleLinkClick = (e: MouseEvent<HTMLAnchorElement>) => {
+    if (onToggleSelect && (selectionMode || e.shiftKey)) {
+      e.preventDefault();
+      onToggleSelect(e, book);
+    }
+  };
+
+  return (
+    <div
+      id={anchorId}
+      className="group relative flex scroll-mt-24 flex-col"
+      {...longPressHandlers}
+    >
+      <div
+        className={`relative isolate aspect-square w-full overflow-hidden bg-stone-950 shadow-lg shadow-black/45 transition ${
+          onToggleSelect ? '[-webkit-touch-callout:none] select-none' : ''
+        } ${isSelected ? 'ring-2 ring-amber-400' : ''}`}
+      >
+        <Link to={`/books/${book.id}`} onClick={handleLinkClick} className="block h-full w-full">
+          <BookCover
+            title={book.title}
+            author={book.author}
+            coverUrl={book.coverUrl}
+            coverVersion={coverVersion}
+            size={compact ? 'small' : 'thumb'}
+            priority={priority}
+          />
+        </Link>
+
+        <div
+          className={`pointer-events-none absolute inset-0 transition-opacity duration-200 ${
+            isSelected
+              ? 'bg-amber-950/25 opacity-100'
+              : 'bg-black/40 opacity-0 group-hover:opacity-100'
+          }`}
+        />
+
+        {onToggleSelect && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              onToggleSelect(e, book);
+            }}
+            aria-label={isSelected ? `Deselect ${book.title}` : `Select ${book.title}`}
+            aria-pressed={isSelected}
+            title={isSelected ? 'Deselect (Shift+Click for range)' : 'Select (Shift+Click for range)'}
+            className={`absolute left-2 top-2 z-20 flex h-6 w-6 items-center justify-center rounded-full border transition ${
+              isSelected
+                ? 'border-amber-300 bg-amber-400 text-stone-950 opacity-100 shadow-md shadow-black/60'
+                : selectionMode
+                  ? 'border-stone-300/80 bg-stone-950/75 text-transparent opacity-100 hover:border-amber-400 hover:bg-stone-900/90'
+                  : 'border-stone-300/80 bg-stone-950/75 text-transparent opacity-0 hover:border-amber-400 hover:bg-stone-900/90 focus:opacity-100 group-hover:opacity-100 [@media(hover:none)]:pointer-events-none'
+            }`}
+          >
+            <Check className="h-3.5 w-3.5 stroke-[3]" />
+          </button>
+        )}
+
+        {isFinished && (
+          <div className="pointer-events-none absolute bottom-2.5 left-2 flex items-center gap-1 rounded-full bg-emerald-500/90 px-2 py-0.5 text-[10px] font-semibold text-stone-950 shadow">
+            <CheckCircle2 className="h-3 w-3" />
+            Finished
+          </div>
+        )}
+
+        {isDownloaded && (
+          <div
+            title="Downloaded on this device"
+            className={`pointer-events-none absolute left-2 flex items-center gap-1 rounded-full bg-stone-950/90 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-400 shadow ring-1 ring-emerald-500/30 ${
+              isFinished ? 'bottom-8' : 'bottom-2.5'
+            }`}
+          >
+            <HardDriveDownload className="h-3 w-3" />
+          </div>
+        )}
+
+        <SeriesSequenceBadge sequence={resolvedSequence} />
+
+        {!selectionMode && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              onQuickPlay(book);
+            }}
+            aria-label={isActiveBook && isPlaying ? `Pause ${book.title}` : `Play ${book.title}`}
+            className={`absolute bottom-2.5 right-2.5 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-amber-500 text-stone-950 shadow-lg shadow-black/50 transition hover:scale-105 hover:bg-amber-400 ${
+              isActiveBook ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+            }`}
+          >
+            {isActiveBook && isPlaying ? (
+              <Pause className="h-4 w-4 fill-current" />
+            ) : (
+              <Play className="ml-0.5 h-4 w-4 fill-current" />
+            )}
+          </button>
+        )}
+
+        {(hasStarted || isFinished) && (
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1 bg-stone-950/80">
+            <div
+              className={`h-full transition-all ${
+                isFinished ? 'bg-emerald-500' : 'bg-amber-400'
+              }`}
+              style={{ width: `${rawPct}%` }}
+            />
+          </div>
+        )}
+      </div>
+
+      <Link
+        to={`/books/${book.id}`}
+        onClick={handleLinkClick}
+        className="flex flex-1 flex-col pt-2"
+      >
+        <h3
+          className={`line-clamp-2 font-medium leading-snug text-stone-100 ${
+            compact ? 'text-xs' : 'text-sm'
+          }`}
+        >
+          {book.title}
+        </h3>
+        {resolvedSubtitle && (
+          <p
+            className={`mt-0.5 line-clamp-1 text-stone-400 ${
+              compact ? 'text-[11px]' : 'text-xs'
+            }`}
+          >
+            {resolvedSubtitle}
+          </p>
+        )}
+        {metaLine && (
+          <p className="mt-0.5 line-clamp-1 text-[11px] font-medium text-amber-400/80">
+            {metaLine}
+          </p>
+        )}
+      </Link>
+    </div>
+  );
+});

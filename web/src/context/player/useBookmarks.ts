@@ -1,0 +1,354 @@
+import { useCallback, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
+import { api } from '../../lib/api';
+import {
+  captureBookmarkReturnPosition,
+  type BookmarkReturnPosition,
+} from '../../lib/bookmark-return';
+import { resolveBookPosition } from '../../lib/chapters';
+import { getNativeBridge } from '../../lib/native-bridge';
+import type { BookDetail, Bookmark } from '../../types/api';
+import { sortBookmarksChronologically } from './preferences';
+
+interface BookmarkPlayerActions {
+  getCurrentOverallPos: () => number;
+  selectTrack: (trackIndex: number, startSec?: number, autoplay?: boolean) => Promise<void>;
+  syncProgressNow: (opts?: { requireActiveOrDirty?: boolean }) => Promise<void>;
+}
+
+interface UseBookmarksParams {
+  bookRef: MutableRefObject<BookDetail | null>;
+  setBook: Dispatch<SetStateAction<BookDetail | null>>;
+  audioRef: MutableRefObject<HTMLAudioElement | null>;
+  trackIndexRef: MutableRefObject<number>;
+  currentTimeRef: MutableRefObject<number>;
+  isPlayingRef: MutableRefObject<boolean>;
+  hasUnsyncedLocalChangeRef: MutableRefObject<boolean>;
+  lastLocalProgressMsRef: MutableRefObject<number | null>;
+  loadOfflineDb: () => Promise<typeof import('../../lib/offline-db')>;
+  actionsRef: MutableRefObject<BookmarkPlayerActions>;
+}
+
+export function useBookmarks({
+  bookRef,
+  setBook,
+  audioRef,
+  trackIndexRef,
+  currentTimeRef,
+  isPlayingRef,
+  hasUnsyncedLocalChangeRef,
+  lastLocalProgressMsRef,
+  loadOfflineDb,
+  actionsRef,
+}: UseBookmarksParams) {
+  const [bookmarkReturnPosition, setBookmarkReturnPositionState] =
+    useState<BookmarkReturnPosition | null>(null);
+  const bookmarkReturnPositionRef = useRef<BookmarkReturnPosition | null>(null);
+  const setBookmarkReturnPosition = useCallback((next: BookmarkReturnPosition | null) => {
+    bookmarkReturnPositionRef.current = next;
+    setBookmarkReturnPositionState(next);
+  }, []);
+
+  const bookmarkListenersRef = useRef<Set<(bookId: string, items: Bookmark[]) => void>>(new Set());
+
+  const notifyBookmarkListeners = useCallback((bookId: string, items: Bookmark[]) => {
+    for (const listener of bookmarkListenersRef.current) {
+      try {
+        listener(bookId, items);
+      } catch {
+        // Ignore subscriber errors
+      }
+    }
+  }, []);
+
+  const subscribeBookmarks = useCallback(
+    (listener: (bookId: string, items: Bookmark[]) => void) => {
+      bookmarkListenersRef.current.add(listener);
+      return () => {
+        bookmarkListenersRef.current.delete(listener);
+      };
+    },
+    []
+  );
+
+  const syncBookmarksForBook = useCallback(
+    (bookId: string, items: Bookmark[]) => {
+      const sorted = sortBookmarksChronologically(items);
+      if (bookRef.current && bookRef.current.id === bookId) {
+        bookRef.current = { ...bookRef.current, bookmarks: sorted };
+      }
+      setBook((prev) => (prev && prev.id === bookId ? { ...prev, bookmarks: sorted } : prev));
+      notifyBookmarkListeners(bookId, sorted);
+    },
+    [bookRef, notifyBookmarkListeners, setBook]
+  );
+
+  const createBookmark = useCallback(
+    async (title?: string): Promise<Bookmark | null> => {
+      const activeBook = bookRef.current;
+      const audio = audioRef.current;
+      if (!activeBook || !audio) return null;
+
+      const track = activeBook.tracks[trackIndexRef.current];
+      const posSec = Math.max(0, Number((audio.currentTime || 0).toFixed(2)));
+      const timeSec = Math.max(0, Number(actionsRef.current.getCurrentOverallPos().toFixed(2)));
+      const trimmedTitle = title?.trim() || undefined;
+
+      try {
+        const res = await api.createBookmark(activeBook.id, {
+          trackId: track?.id ?? null,
+          positionSec: posSec,
+          timeSec,
+          title: trimmedTitle,
+        });
+
+        const currentItems = bookRef.current?.id === activeBook.id ? bookRef.current.bookmarks : [];
+        const nextItems = [...currentItems, res.bookmark];
+        syncBookmarksForBook(activeBook.id, nextItems);
+        void loadOfflineDb().then(({ updateOfflineBookBookmarks }) =>
+          updateOfflineBookBookmarks(activeBook.id, nextItems)
+        );
+        return res.bookmark;
+      } catch {
+        const now = new Date().toISOString();
+        const localId = `local-bm-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+        const localBookmark: Bookmark = {
+          id: localId,
+          bookId: activeBook.id,
+          trackId: track?.id ?? null,
+          positionSec: posSec,
+          timeSec,
+          title: trimmedTitle || 'Bookmark',
+          createdAt: now,
+          updatedAt: now,
+        };
+        const currentItems = bookRef.current?.id === activeBook.id ? bookRef.current.bookmarks : [];
+        const nextItems = [...currentItems, localBookmark];
+        syncBookmarksForBook(activeBook.id, nextItems);
+        const { savePendingBookmarkOp, updateOfflineBookBookmarks } = await loadOfflineDb();
+        await savePendingBookmarkOp({
+          id: `op-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          bookId: activeBook.id,
+          op: 'create',
+          bookmarkId: localId,
+          timeSec,
+          title: localBookmark.title,
+          createdAt: now,
+        });
+        await updateOfflineBookBookmarks(activeBook.id, nextItems);
+        return localBookmark;
+      }
+    },
+    [actionsRef, audioRef, bookRef, loadOfflineDb, syncBookmarksForBook, trackIndexRef]
+  );
+
+  const updateBookmark = useCallback(
+    async (bookmarkId: string, title: string): Promise<Bookmark | null> => {
+      const activeBook = bookRef.current;
+      if (!activeBook) return null;
+      const cleaned = title.trim();
+      if (!cleaned) return null;
+
+      const currentItems = bookRef.current?.id === activeBook.id ? bookRef.current.bookmarks : [];
+      try {
+        if (bookmarkId.startsWith('local-bm-')) {
+          throw new Error('offline_local_bookmark');
+        }
+        const res = await api.updateBookmark(activeBook.id, bookmarkId, { title: cleaned });
+        const nextItems = currentItems.map((bm) => (bm.id === bookmarkId ? res.bookmark : bm));
+        syncBookmarksForBook(activeBook.id, nextItems);
+        void loadOfflineDb().then(({ updateOfflineBookBookmarks }) =>
+          updateOfflineBookBookmarks(activeBook.id, nextItems)
+        );
+        return res.bookmark;
+      } catch {
+        const now = new Date().toISOString();
+        const existing = currentItems.find((bm) => bm.id === bookmarkId) ?? null;
+        const updated: Bookmark | null = existing
+          ? { ...existing, title: cleaned, updatedAt: now }
+          : null;
+        const nextItems = updated
+          ? currentItems.map((bm) => (bm.id === bookmarkId ? updated : bm))
+          : currentItems;
+        syncBookmarksForBook(activeBook.id, nextItems);
+        const { savePendingBookmarkOp, updateOfflineBookBookmarks } = await loadOfflineDb();
+        await savePendingBookmarkOp({
+          id: `op-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          bookId: activeBook.id,
+          op: 'update',
+          bookmarkId,
+          title: cleaned,
+          createdAt: now,
+        });
+        await updateOfflineBookBookmarks(activeBook.id, nextItems);
+        return updated;
+      }
+    },
+    [bookRef, loadOfflineDb, syncBookmarksForBook]
+  );
+
+  const deleteBookmark = useCallback(
+    async (bookmarkId: string): Promise<void> => {
+      const activeBook = bookRef.current;
+      if (!activeBook) return;
+      const currentItems = bookRef.current?.id === activeBook.id ? bookRef.current.bookmarks : [];
+      const nextItems = currentItems.filter((bm) => bm.id !== bookmarkId);
+      try {
+        if (bookmarkId.startsWith('local-bm-')) {
+          throw new Error('offline_local_bookmark');
+        }
+        await api.deleteBookmark(activeBook.id, bookmarkId);
+        syncBookmarksForBook(activeBook.id, nextItems);
+        void loadOfflineDb().then(({ updateOfflineBookBookmarks }) =>
+          updateOfflineBookBookmarks(activeBook.id, nextItems)
+        );
+      } catch {
+        const now = new Date().toISOString();
+        syncBookmarksForBook(activeBook.id, nextItems);
+        const { savePendingBookmarkOp, updateOfflineBookBookmarks } = await loadOfflineDb();
+        await savePendingBookmarkOp({
+          id: `op-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+          bookId: activeBook.id,
+          op: 'delete',
+          bookmarkId,
+          createdAt: now,
+        });
+        await updateOfflineBookBookmarks(activeBook.id, nextItems);
+      }
+    },
+    [bookRef, loadOfflineDb, syncBookmarksForBook]
+  );
+
+  const jumpToBookmark = useCallback(
+    async (bookmark: Bookmark, autoplay = true): Promise<void> => {
+      const activeBook = bookRef.current;
+      if (!activeBook) return;
+
+      let targetTrackIndex: number | null = null;
+      let targetPositionSec = 0;
+
+      if (bookmark.trackId) {
+        const idx = activeBook.tracks.findIndex((t) => t.id === bookmark.trackId);
+        if (idx !== -1) {
+          targetTrackIndex = idx;
+          targetPositionSec = bookmark.positionSec;
+        }
+      }
+
+      if (targetTrackIndex === null) {
+        const resolved = resolveBookPosition(
+          activeBook.tracks,
+          bookmark.timeSec,
+          activeBook.durationSec
+        );
+        if (resolved) {
+          targetTrackIndex = resolved.trackIndex;
+          targetPositionSec = resolved.trackPositionSec;
+        }
+      }
+
+      if (targetTrackIndex === null) return;
+
+      const curTrackIndex = Math.max(
+        0,
+        Math.min(trackIndexRef.current, Math.max(0, activeBook.tracks.length - 1))
+      );
+      const curTrack = activeBook.tracks[curTrackIndex] ?? null;
+      const curTrackPos = Math.max(0, currentTimeRef.current);
+      const curOverallOffset = activeBook.tracks
+        .slice(0, curTrackIndex)
+        .reduce((acc, t) => acc + (t.durationSec || 0), 0);
+      const curOverallSec = curOverallOffset + curTrackPos;
+
+      const captured = captureBookmarkReturnPosition(
+        bookmarkReturnPositionRef.current,
+        {
+          bookId: activeBook.id,
+          trackIndex: curTrackIndex,
+          trackId: curTrack?.id ?? null,
+          positionSec: curTrackPos,
+          overallTimeSec: curOverallSec,
+        },
+        bookmark.title
+      );
+      setBookmarkReturnPosition(captured);
+
+      const nativeBridge = getNativeBridge();
+      if (nativeBridge && typeof nativeBridge.jumpToBookmark === 'function') {
+        nativeBridge.jumpToBookmark(
+          targetTrackIndex,
+          targetPositionSec,
+          bookmark.title ?? '',
+          autoplay
+        );
+        return;
+      }
+
+      await actionsRef.current.selectTrack(targetTrackIndex, targetPositionSec, autoplay);
+    },
+    [actionsRef, bookRef, currentTimeRef, setBookmarkReturnPosition, trackIndexRef]
+  );
+
+  const returnFromBookmark = useCallback(async (): Promise<void> => {
+    const saved = bookmarkReturnPositionRef.current;
+    const activeBook = bookRef.current;
+    setBookmarkReturnPosition(null);
+
+    const nativeBridge = getNativeBridge();
+    if (nativeBridge && typeof nativeBridge.returnFromBookmark === 'function') {
+      nativeBridge.returnFromBookmark();
+      return;
+    }
+
+    if (!saved || !activeBook || saved.bookId !== activeBook.id) return;
+    await actionsRef.current.selectTrack(saved.trackIndex, saved.positionSec, isPlayingRef.current);
+  }, [actionsRef, bookRef, isPlayingRef, setBookmarkReturnPosition]);
+
+  const stayAtBookmarkPosition = useCallback(async (): Promise<void> => {
+    setBookmarkReturnPosition(null);
+
+    const nativeBridge = getNativeBridge();
+    if (nativeBridge && typeof nativeBridge.stayAtBookmarkPosition === 'function') {
+      nativeBridge.stayAtBookmarkPosition();
+      return;
+    }
+
+    hasUnsyncedLocalChangeRef.current = true;
+    lastLocalProgressMsRef.current = Date.now();
+    await actionsRef.current.syncProgressNow();
+  }, [
+    actionsRef,
+    hasUnsyncedLocalChangeRef,
+    lastLocalProgressMsRef,
+    setBookmarkReturnPosition,
+  ]);
+
+  const handleRemoteBookmarksUpdated = useCallback(
+    async (bookId: string): Promise<void> => {
+      if (bookRef.current?.id !== bookId && bookmarkListenersRef.current.size === 0) {
+        return;
+      }
+      try {
+        const res = await api.listBookmarks(bookId);
+        syncBookmarksForBook(bookId, res.items);
+      } catch {
+        // Ignore transient fetch errors
+      }
+    },
+    [bookRef, syncBookmarksForBook]
+  );
+
+  return {
+    bookmarkReturnPosition,
+    bookmarkReturnPositionRef,
+    setBookmarkReturnPosition,
+    subscribeBookmarks,
+    syncBookmarksForBook,
+    createBookmark,
+    updateBookmark,
+    deleteBookmark,
+    jumpToBookmark,
+    returnFromBookmark,
+    stayAtBookmarkPosition,
+    handleRemoteBookmarksUpdated,
+  };
+}

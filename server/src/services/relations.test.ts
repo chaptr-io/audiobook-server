@@ -1,0 +1,227 @@
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { eq } from 'drizzle-orm';
+import { createDatabase, runMigrations, type DatabaseConnection } from '../db';
+import { books, libraries, series } from '../db/schema';
+import type { AudibleSeriesBookItem } from '../lib/audible';
+import {
+  reconcileBookSeriesAudibleMissing,
+  syncBookRelations,
+} from './relations';
+
+describe('reconcileSeriesAudibleMissing / syncBookRelations', () => {
+  let conn: DatabaseConnection;
+  const now = '2026-01-15T00:00:00.000Z';
+  const libId = 'lib-1';
+
+  beforeEach(() => {
+    conn = createDatabase(':memory:');
+    runMigrations(conn.db);
+    conn.db
+      .insert(libraries)
+      .values({
+        id: libId,
+        name: 'Audiobooks',
+        icon: 'headphones',
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+  });
+
+  afterEach(() => {
+    conn.sqlite.close();
+  });
+
+  function insertBook(opts: {
+    id: string;
+    title: string;
+    asin?: string | null;
+    relativePath?: string;
+  }) {
+    conn.db
+      .insert(books)
+      .values({
+        id: opts.id,
+        libraryId: libId,
+        relativePath: opts.relativePath ?? opts.id,
+        title: opts.title,
+        asin: opts.asin ?? null,
+        durationSec: 3600,
+        isSingleFile: false,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+  }
+
+  function makeAudibleItem(
+    overrides: Partial<AudibleSeriesBookItem> & { asin: string; title: string }
+  ): AudibleSeriesBookItem {
+    return {
+      asin: overrides.asin,
+      title: overrides.title,
+      subtitle: overrides.subtitle ?? null,
+      authors: overrides.authors ?? ['Test Author'],
+      narrators: overrides.narrators ?? ['Test Narrator'],
+      sequence: overrides.sequence ?? null,
+      publishedDate: overrides.publishedDate ?? '2024-05-01',
+      durationSec: overrides.durationSec ?? 36000,
+      region: overrides.region ?? 'us',
+      coverUrl: overrides.coverUrl ?? null,
+      audibleUrl: overrides.audibleUrl ?? `https://www.audible.com/pd/${overrides.asin}`,
+    };
+  }
+
+  test('removes imported book from cached audibleMissingJson by ASIN, sequence, or title and updates count', () => {
+    const seriesId = 'series-1';
+    const cachedMissing: AudibleSeriesBookItem[] = [
+      makeAudibleItem({
+        asin: 'B000BOOK02',
+        title: 'The Second Book',
+        sequence: '2',
+        publishedDate: '2024-01-01',
+      }),
+      makeAudibleItem({
+        asin: 'B000BOOK03',
+        title: 'The Third Book',
+        sequence: '3',
+        publishedDate: '2024-06-01',
+      }),
+      makeAudibleItem({
+        asin: 'B000BOOK04',
+        title: 'The Fourth Book',
+        sequence: '4',
+        publishedDate: '2025-01-01',
+      }),
+      makeAudibleItem({
+        asin: 'B000BOOK05',
+        title: 'The Fifth Book',
+        sequence: '5',
+        publishedDate: '2099-12-31',
+      }),
+    ];
+
+    conn.db
+      .insert(series)
+      .values({
+        id: seriesId,
+        name: 'Test Series',
+        nameLower: 'test series',
+        audibleMissingCount: 3,
+        audibleMissingJson: JSON.stringify(cachedMissing),
+        audibleCheckedAt: now,
+        audibleCheckedRegion: 'us',
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    // 1. Match by ASIN
+    insertBook({ id: 'book-2', title: 'Completely Different Title', asin: 'B000BOOK02' });
+    syncBookRelations(conn.db, 'book-2', {
+      authors: ['Test Author'],
+      narrators: [],
+      series: [{ name: 'Test Series', sequence: null }],
+    });
+
+    let row = conn.db.select().from(series).where(eq(series.id, seriesId)).get()!;
+    expect(row.audibleMissingCount).toBe(2);
+    expect(JSON.parse(row.audibleMissingJson!).map((b: AudibleSeriesBookItem) => b.asin)).toEqual([
+      'B000BOOK03',
+      'B000BOOK04',
+      'B000BOOK05',
+    ]);
+
+    // 2. Match by sequence number
+    insertBook({ id: 'book-3', title: 'Unrelated Title 3' });
+    syncBookRelations(conn.db, 'book-3', {
+      authors: ['Test Author'],
+      narrators: [],
+      series: [{ name: 'Test Series', sequence: '3' }],
+    });
+
+    row = conn.db.select().from(series).where(eq(series.id, seriesId)).get()!;
+    expect(row.audibleMissingCount).toBe(1);
+    expect(JSON.parse(row.audibleMissingJson!).map((b: AudibleSeriesBookItem) => b.asin)).toEqual([
+      'B000BOOK04',
+      'B000BOOK05',
+    ]);
+
+    // 3. Match by normalized title; only unreleased future book remains -> count becomes 0
+    insertBook({ id: 'book-4', title: 'The Fourth Book' });
+    syncBookRelations(conn.db, 'book-4', {
+      authors: ['Test Author'],
+      narrators: [],
+      series: [{ name: 'Test Series', sequence: null }],
+    });
+
+    row = conn.db.select().from(series).where(eq(series.id, seriesId)).get()!;
+    expect(row.audibleMissingCount).toBe(0);
+    expect(JSON.parse(row.audibleMissingJson!).map((b: AudibleSeriesBookItem) => b.asin)).toEqual([
+      'B000BOOK05',
+    ]);
+  });
+
+  test('reconcileBookSeriesAudibleMissing updates series after book ASIN is edited in-place', () => {
+    const seriesId = 'series-2';
+    const cachedMissing: AudibleSeriesBookItem[] = [
+      makeAudibleItem({
+        asin: 'B000EDIT01',
+        title: 'Expected Title',
+        sequence: '2',
+        publishedDate: '2024-01-01',
+      }),
+    ];
+
+    conn.db
+      .insert(series)
+      .values({
+        id: seriesId,
+        name: 'Edit Series',
+        nameLower: 'edit series',
+        audibleMissingCount: 1,
+        audibleMissingJson: JSON.stringify(cachedMissing),
+        audibleCheckedAt: now,
+        audibleCheckedRegion: 'us',
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    insertBook({ id: 'book-edit', title: 'Placeholder Name' });
+    syncBookRelations(conn.db, 'book-edit', {
+      authors: [],
+      narrators: [],
+      series: [{ name: 'Edit Series', sequence: null }],
+    });
+
+    // Still missing before ASIN is set
+    let row = conn.db.select().from(series).where(eq(series.id, seriesId)).get()!;
+    expect(row.audibleMissingCount).toBe(1);
+
+    // Update ASIN in-place and reconcile
+    conn.db.update(books).set({ asin: 'B000EDIT01' }).where(eq(books.id, 'book-edit')).run();
+    reconcileBookSeriesAudibleMissing(conn.db, 'book-edit');
+
+    row = conn.db.select().from(series).where(eq(series.id, seriesId)).get()!;
+    expect(row.audibleMissingCount).toBe(0);
+    expect(JSON.parse(row.audibleMissingJson!)).toEqual([]);
+  });
+
+  test('leaves unchecked series (audibleMissingJson = null) untouched', () => {
+    insertBook({ id: 'book-unchecked', title: 'First Book' });
+    syncBookRelations(conn.db, 'book-unchecked', {
+      authors: [],
+      narrators: [],
+      series: [{ name: 'Unchecked Series', sequence: '1' }],
+    });
+
+    const row = conn.db
+      .select()
+      .from(series)
+      .where(eq(series.name, 'Unchecked Series'))
+      .get()!;
+    expect(row.audibleMissingCount).toBeNull();
+    expect(row.audibleMissingJson).toBeNull();
+  });
+});

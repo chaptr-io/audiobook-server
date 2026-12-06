@@ -1,0 +1,191 @@
+import { describe, expect, it } from 'bun:test';
+import { mergeActiveBookMetadata } from '../src/lib/player-metadata';
+import type { BookDetail, BookSummary } from '../src/types/api';
+
+function makeBookDetail(overrides: Partial<BookDetail> = {}): BookDetail {
+  return {
+    id: 'book-1',
+    libraryId: 'lib-1',
+    title: 'Original Title',
+    subtitle: null,
+    author: 'Original Author',
+    narrator: null,
+    series: null,
+    seriesIndex: null,
+    authors: [{ id: 'a1', name: 'Original Author' }],
+    narrators: [],
+    seriesList: [],
+    publisher: null,
+    description: 'Old description',
+    publishedYear: 2020,
+    publishedDate: null,
+    genres: ['Sci-Fi'],
+    tags: [],
+    language: 'en',
+    asin: null,
+    isbn: null,
+    explicit: false,
+    abridged: false,
+    durationSec: 3600,
+    sizeBytes: 1024,
+    isSingleFile: true,
+    organizePathPinned: false,
+    isOrganized: true,
+    fileMetadataSynced: true,
+    fileMetadataDiffCount: 0,
+    hasCover: true,
+    coverUrl: '/api/books/book-1/cover?v=oldhash111',
+    isMatched: false,
+    matchedSource: null,
+    matchedMethod: null,
+    matchedAt: null,
+    missingAt: null,
+    createdAt: '2026-01-01T00:00:00Z',
+    updatedAt: '2026-01-01T00:00:00Z',
+    progress: {
+      bookId: 'book-1',
+      trackId: 'track-1',
+      positionSec: 123.4,
+      isFinished: false,
+      clientUpdatedAt: '2026-01-01T00:01:00Z',
+      serverUpdatedAt: '2026-01-01T00:01:00Z',
+    },
+    folderId: 'folder-1',
+    folderFullPath: '/audiobooks',
+    relativePath: 'Author/Book',
+    fullPath: '/audiobooks/Author/Book',
+    pathKind: 'folder',
+    tracks: [
+      {
+        id: 'track-1',
+        index: 0,
+        title: 'Part 1',
+        filename: '01.mp3',
+        durationSec: 3600,
+        sizeBytes: 1024,
+        streamUrl: '/api/tracks/track-1/stream',
+        downloadUrl: '/api/tracks/track-1/download',
+      },
+    ],
+    chapters: [{ id: 'ch-1', trackId: 'track-1', index: 0, title: 'Ch 1', startSec: 0, endSec: 3600 }],
+    bookmarks: [
+      {
+        id: 'bm-1',
+        bookId: 'book-1',
+        trackId: 'track-1',
+        positionSec: 50,
+        title: 'Note',
+        createdAt: '2026-01-01T00:00:00Z',
+        updatedAt: '2026-01-01T00:00:00Z',
+      },
+    ],
+    ...overrides,
+  };
+}
+
+describe('mergeActiveBookMetadata', () => {
+  it('updates coverUrl and metadata fields and flags coverChanged when cover hash changes', () => {
+    const prev = makeBookDetail();
+    const updated: Partial<BookSummary> = {
+      id: 'book-1',
+      title: 'Matched Title',
+      author: 'Matched Author',
+      coverUrl: '/api/books/book-1/cover?v=newhash999',
+      hasCover: true,
+      isMatched: true,
+    };
+
+    const result = mergeActiveBookMetadata(prev, updated);
+
+    expect(result.changed).toBe(true);
+    expect(result.coverChanged).toBe(true);
+    expect(result.nextBook.title).toBe('Matched Title');
+    expect(result.nextBook.author).toBe('Matched Author');
+    expect(result.nextBook.coverUrl).toBe('/api/books/book-1/cover?v=newhash999');
+    expect(result.nextBook.isMatched).toBe(true);
+  });
+
+  it('preserves live progress, tracks, chapters, and bookmarks when merging', () => {
+    const prev = makeBookDetail();
+    const incoming = makeBookDetail({
+      coverUrl: '/api/books/book-1/cover?v=newhash999',
+      progress: null,
+      tracks: [],
+      chapters: [],
+      bookmarks: [],
+    });
+
+    const result = mergeActiveBookMetadata(prev, incoming);
+
+    expect(result.changed).toBe(true);
+    expect(result.coverChanged).toBe(true);
+    expect(result.nextBook.progress).toBe(prev.progress);
+    expect(result.nextBook.tracks).toBe(prev.tracks);
+    expect(result.nextBook.chapters).toBe(prev.chapters);
+    expect(result.nextBook.bookmarks).toBe(prev.bookmarks);
+  });
+
+  it('returns the original reference when no metadata fields changed', () => {
+    const prev = makeBookDetail();
+    const result = mergeActiveBookMetadata(prev, {
+      id: 'book-1',
+      title: 'Original Title',
+      coverUrl: '/api/books/book-1/cover?v=oldhash111',
+      genres: ['Sci-Fi'],
+    });
+
+    expect(result.changed).toBe(false);
+    expect(result.coverChanged).toBe(false);
+    expect(result.nextBook).toBe(prev);
+  });
+
+  it('ignores updates for a different book ID', () => {
+    const prev = makeBookDetail();
+    const result = mergeActiveBookMetadata(prev, {
+      id: 'book-2',
+      title: 'Other Book',
+      coverUrl: '/api/books/book-2/cover?v=abc',
+    });
+
+    expect(result.changed).toBe(false);
+    expect(result.coverChanged).toBe(false);
+    expect(result.nextBook).toBe(prev);
+  });
+
+  it('merges updated chapters when includeChapters is true', () => {
+    const prev = makeBookDetail();
+    const shiftedChapters = prev.chapters.map((ch) => ({
+      ...ch,
+      startSec: ch.startSec + 5,
+      endSec: ch.endSec + 5,
+    }));
+
+    const result = mergeActiveBookMetadata(
+      prev,
+      { id: 'book-1', chapters: shiftedChapters },
+      { includeChapters: true }
+    );
+
+    expect(result.changed).toBe(true);
+    expect(result.coverChanged).toBe(false);
+    expect(result.nextBook.chapters).toEqual(shiftedChapters);
+    expect(result.nextBook.progress).toBe(prev.progress);
+    expect(result.nextBook.tracks).toBe(prev.tracks);
+    expect(result.nextBook.bookmarks).toBe(prev.bookmarks);
+  });
+
+  it('returns the original reference when includeChapters is true but chapters are unchanged', () => {
+    const prev = makeBookDetail();
+    const clonedChapters = prev.chapters.map((ch) => ({ ...ch }));
+
+    const result = mergeActiveBookMetadata(
+      prev,
+      { id: 'book-1', chapters: clonedChapters },
+      { includeChapters: true }
+    );
+
+    expect(result.changed).toBe(false);
+    expect(result.coverChanged).toBe(false);
+    expect(result.nextBook).toBe(prev);
+  });
+});

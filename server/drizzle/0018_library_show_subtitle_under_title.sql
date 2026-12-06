@@ -1,0 +1,1 @@
+ALTER TABLE `libraries` ADD `show_subtitle_under_title` integer DEFAULT 0 NOT NULL;

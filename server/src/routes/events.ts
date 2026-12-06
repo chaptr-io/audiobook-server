@@ -1,0 +1,343 @@
+import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
+import { eq } from 'drizzle-orm';
+import { streamSSE } from 'hono/streaming';
+import { users } from '../db/schema';
+import {
+  canAccessLibrary,
+  loadUserAllowedLibraryIds,
+  resolveEffectivePermissions,
+} from '../lib/permissions';
+import { createAuthMiddleware } from '../middleware/auth';
+import type { ServerEvent } from '../services/events';
+import type { AppDependencies, AuthContext, HonoEnv } from '../types';
+import { ErrorSchema } from './schemas';
+
+const HEARTBEAT_MS = 15_000;
+
+const eventsRoute = createRoute({
+  method: 'get',
+  path: '/events',
+  tags: ['Progress & Sync'],
+  summary: 'Server-Sent Events (SSE) stream for live progress and library updates',
+  description:
+    'Authenticated live push stream (supports HttpOnly cookie or Bearer token). Emits user-scoped "progress" events, broadcast "library_updated" events, and admin-only "scan_status" events.',
+  security: [{ BearerAuth: [] }],
+  responses: {
+    200: {
+      description: 'text/event-stream SSE stream',
+      content: {
+        'text/event-stream': {
+          schema: z.string(),
+        },
+      },
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+export function createEventRoutes(deps: AppDependencies) {
+  const router = new OpenAPIHono<HonoEnv>();
+  const requireAuth = createAuthMiddleware(deps);
+
+  router.use('/events', requireAuth);
+
+  router.openapi(eventsRoute, (c) => {
+    const initialAuth = c.get('auth');
+    let currentAuth: AuthContext = {
+      ...initialAuth,
+      permissions: {
+        ...initialAuth.permissions,
+        allowedLibraryIds: initialAuth.permissions.allowedLibraryIds
+          ? [...initialAuth.permissions.allowedLibraryIds]
+          : null,
+      },
+    };
+
+    c.header('Cache-Control', 'no-cache, no-transform');
+    c.header('X-Accel-Buffering', 'no');
+
+    return streamSSE(c, async (stream) => {
+      let closed = false;
+      let eventSeq = 0;
+
+      await stream.writeSSE({
+        id: String(++eventSeq),
+        event: 'connected',
+        data: JSON.stringify({
+          sessionId: currentAuth.sessionId,
+          serverTime: new Date().toISOString(),
+        }),
+      });
+
+      // Immediately hydrate any in-progress library scans for late-joining / refreshed tabs
+      for (const activeProgress of deps.scanner.getActiveScanProgress()) {
+        if (closed) break;
+        if (activeProgress.libraryId && !canAccessLibrary(currentAuth, activeProgress.libraryId)) {
+          continue;
+        }
+        const safeProgress =
+          currentAuth.role === 'admin' ? activeProgress : { ...activeProgress, error: null };
+        await stream.writeSSE({
+          id: String(++eventSeq),
+          event: 'scan_progress',
+          data: JSON.stringify(safeProgress),
+        });
+      }
+
+      // Immediately hydrate any in-progress metadata embed and batch jobs for admin tabs
+      if (currentAuth.role === 'admin') {
+        for (const activeEmbed of deps.embedder.getActiveJobs()) {
+          if (closed) break;
+          await stream.writeSSE({
+            id: String(++eventSeq),
+            event: 'embed_progress',
+            data: JSON.stringify(activeEmbed),
+          });
+        }
+        for (const activeBatch of deps.batchJobs.getActiveJobs()) {
+          if (closed) break;
+          await stream.writeSSE({
+            id: String(++eventSeq),
+            event: 'batch_progress',
+            data: JSON.stringify(activeBatch),
+          });
+        }
+      }
+
+      const unsubscribe = deps.events.subscribe((event: ServerEvent) => {
+        if (closed) return;
+
+        if (event.type === 'progress') {
+          if (event.userId !== currentAuth.userId) return;
+          void stream
+            .writeSSE({
+              id: String(++eventSeq),
+              event: 'progress',
+              data: JSON.stringify({
+                originSessionId: event.originSessionId,
+                progress: event.progress,
+              }),
+            })
+            .catch(() => {
+              closed = true;
+            });
+        } else if (event.type === 'bookmarks_updated') {
+          if (event.userId !== currentAuth.userId) return;
+          void stream
+            .writeSSE({
+              id: String(++eventSeq),
+              event: 'bookmarks_updated',
+              data: JSON.stringify({
+                originSessionId: event.originSessionId,
+                bookId: event.bookId,
+              }),
+            })
+            .catch(() => {
+              closed = true;
+            });
+        } else if (event.type === 'preferences_updated') {
+          if (event.userId !== currentAuth.userId) return;
+          void stream
+            .writeSSE({
+              id: String(++eventSeq),
+              event: 'preferences_updated',
+              data: JSON.stringify({
+                originSessionId: event.originSessionId,
+                preferences: event.preferences,
+              }),
+            })
+            .catch(() => {
+              closed = true;
+            });
+        } else if (event.type === 'library_updated') {
+          if (event.libraryId && !canAccessLibrary(currentAuth, event.libraryId)) return;
+          void stream
+            .writeSSE({
+              id: String(++eventSeq),
+              event: 'library_updated',
+              data: JSON.stringify({
+                reason: event.reason,
+                bookId: event.bookId ?? null,
+                libraryId: event.libraryId ?? null,
+                timestamp: event.timestamp,
+              }),
+            })
+            .catch(() => {
+              closed = true;
+            });
+        } else if (event.type === 'scan_status') {
+          if (currentAuth.role !== 'admin') return;
+          void stream
+            .writeSSE({
+              id: String(++eventSeq),
+              event: 'scan_status',
+              data: JSON.stringify(event.run),
+            })
+            .catch(() => {
+              closed = true;
+            });
+        } else if (event.type === 'activity_logged') {
+          if (currentAuth.role !== 'admin') return;
+          void stream
+            .writeSSE({
+              id: String(++eventSeq),
+              event: 'activity_logged',
+              data: JSON.stringify({ timestamp: event.timestamp }),
+            })
+            .catch(() => {
+              closed = true;
+            });
+        } else if (event.type === 'scheduled_task_updated') {
+          if (currentAuth.role !== 'admin') return;
+          void stream
+            .writeSSE({
+              id: String(++eventSeq),
+              event: 'scheduled_task_updated',
+              data: JSON.stringify({ taskId: event.taskId, timestamp: event.timestamp }),
+            })
+            .catch(() => {
+              closed = true;
+            });
+        } else if (event.type === 'scan_progress') {
+          if (event.progress.libraryId && !canAccessLibrary(currentAuth, event.progress.libraryId)) {
+            return;
+          }
+          const safeProgress =
+            currentAuth.role === 'admin' ? event.progress : { ...event.progress, error: null };
+          void stream
+            .writeSSE({
+              id: String(++eventSeq),
+              event: 'scan_progress',
+              data: JSON.stringify(safeProgress),
+            })
+            .catch(() => {
+              closed = true;
+            });
+        } else if (event.type === 'scan_books') {
+          if (!canAccessLibrary(currentAuth, event.payload.libraryId)) return;
+          const visibleBooks =
+            currentAuth.role !== 'admin' && !currentAuth.permissions.canAccessExplicit
+              ? event.payload.books.filter((b) => !b.explicit)
+              : event.payload.books;
+          if (visibleBooks.length === 0) return;
+          const visibleBookIds = new Set(visibleBooks.map((b) => b.id));
+          const payload =
+            visibleBooks.length === event.payload.books.length
+              ? event.payload
+              : {
+                  ...event.payload,
+                  books: visibleBooks,
+                  coverRefreshedIds: event.payload.coverRefreshedIds.filter((id) =>
+                    visibleBookIds.has(id)
+                  ),
+                };
+          void stream
+            .writeSSE({
+              id: String(++eventSeq),
+              event: 'scan_books',
+              data: JSON.stringify(payload),
+            })
+            .catch(() => {
+              closed = true;
+            });
+        } else if (event.type === 'embed_progress') {
+          if (currentAuth.role !== 'admin') return;
+          void stream
+            .writeSSE({
+              id: String(++eventSeq),
+              event: 'embed_progress',
+              data: JSON.stringify(event.job),
+            })
+            .catch(() => {
+              closed = true;
+            });
+        } else if (event.type === 'batch_progress') {
+          if (currentAuth.role !== 'admin') return;
+          void stream
+            .writeSSE({
+              id: String(++eventSeq),
+              event: 'batch_progress',
+              data: JSON.stringify(event.job),
+            })
+            .catch(() => {
+              closed = true;
+            });
+        } else if (event.type === 'user_updated') {
+          if (event.userId !== currentAuth.userId) return;
+          if (event.isActive) {
+            const updatedUser = deps.db
+              .select({
+                role: users.role,
+                canAccessAllLibraries: users.canAccessAllLibraries,
+                canDownload: users.canDownload,
+                canAccessExplicit: users.canAccessExplicit,
+              })
+              .from(users)
+              .where(eq(users.id, currentAuth.userId))
+              .get();
+            if (updatedUser) {
+              const allowedIds =
+                updatedUser.role !== 'admin' && !updatedUser.canAccessAllLibraries
+                  ? loadUserAllowedLibraryIds(deps.db, currentAuth.userId)
+                  : [];
+              currentAuth = {
+                ...currentAuth,
+                role: updatedUser.role,
+                permissions: resolveEffectivePermissions(updatedUser, allowedIds),
+              };
+            }
+          }
+          void stream
+            .writeSSE({
+              id: String(++eventSeq),
+              event: 'user_updated',
+              data: JSON.stringify({ isActive: event.isActive }),
+            })
+            .then(() => {
+              if (!event.isActive) {
+                closed = true;
+              }
+            })
+            .catch(() => {
+              closed = true;
+            });
+        } else if (event.type === 'android_apk_updated') {
+          if (deps.config.NODE_ENV === 'production') return;
+          void stream
+            .writeSSE({
+              id: String(++eventSeq),
+              event: 'android_apk_updated',
+              data: JSON.stringify(event.apk),
+            })
+            .catch(() => {
+              closed = true;
+            });
+        }
+      });
+
+      await new Promise<void>((resolve) => {
+        const heartbeat = setInterval(() => {
+          if (closed) return;
+          void stream.write(': ping\n\n').catch(() => {
+            closed = true;
+            clearInterval(heartbeat);
+            unsubscribe();
+            resolve();
+          });
+        }, HEARTBEAT_MS);
+
+        stream.onAbort(() => {
+          closed = true;
+          clearInterval(heartbeat);
+          unsubscribe();
+          resolve();
+        });
+      });
+    });
+  });
+
+  return router;
+}

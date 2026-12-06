@@ -1,0 +1,514 @@
+package com.audiobookserver.app.ui
+
+import android.graphics.Bitmap
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.audiobookserver.app.R
+import com.audiobookserver.app.data.BookDetailDto
+import com.audiobookserver.app.data.NativeNavItemDto
+import com.audiobookserver.app.data.NativeNavStateDto
+import com.audiobookserver.app.data.NativePlayerStateSnapshot
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun NativeMiniPlayer(
+    bookDetail: BookDetailDto?,
+    fallbackTitle: String? = null,
+    playerState: NativePlayerStateSnapshot,
+    coverBitmap: Bitmap?,
+    includeNavBarsPadding: Boolean = false,
+    onExpand: () -> Unit,
+    onTogglePlay: () -> Unit,
+    onSkip: (Double) -> Unit,
+    onClose: () -> Unit,
+) {
+    val miniScrubber = remember(bookDetail, playerState) {
+        OfflineChapterTimeline.computeScrubberState(
+            book = bookDetail,
+            playerState = playerState,
+            useChapterTrack = playerState.useChapterTrack,
+        )
+    }
+    val sleepLabel = OfflineChapterTimeline.formatSleepCountdown(
+        playerState.sleepRemainingSec,
+        playerState.sleepTimerKind,
+    )
+
+    val remainingSec = (miniScrubber.durationSec - miniScrubber.currentSec).coerceAtLeast(0.0)
+    val subtitleText = miniScrubber.chapterHeading?.takeIf { it.isNotBlank() }
+        ?: bookDetail?.author?.takeIf { it.isNotBlank() }
+        ?: "Audiobook"
+
+    val theme = LocalVisualTheme.current
+    Surface(
+        color = theme.bg,
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (includeNavBarsPadding) Modifier.navigationBarsPadding() else Modifier)
+            .clickable(onClick = onExpand),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            // Edge-to-edge 2.5dp accent progress bar matching web PlayerBar
+            LinearProgressIndicator(
+                progress = { miniScrubber.progressFraction },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(2.5.dp),
+                color = theme.accent,
+                trackColor = theme.border,
+                gapSize = 0.dp,
+                drawStopIndicator = {},
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(theme.surface)
+                        .border(1.dp, theme.border, RoundedCornerShape(8.dp)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (coverBitmap != null) {
+                        Image(
+                            bitmap = coverBitmap.asImageBitmap(),
+                            contentDescription = bookDetail?.title ?: fallbackTitle ?: "Cover",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    } else {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_headphones),
+                            contentDescription = null,
+                            tint = theme.muted,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = bookDetail?.title ?: fallbackTitle ?: "Playing",
+                        color = theme.text,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        lineHeight = 17.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = subtitleText,
+                        color = theme.muted,
+                        fontSize = 12.sp,
+                        lineHeight = 15.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = formatMiniClock(miniScrubber.currentSec),
+                            color = theme.muted,
+                            fontSize = 11.sp,
+                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                            lineHeight = 14.sp,
+                        )
+                        Text(
+                            text = "/",
+                            color = theme.muted.copy(alpha = 0.6f),
+                            fontSize = 11.sp,
+                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                            lineHeight = 14.sp,
+                        )
+                        Text(
+                            text = "-${formatMiniClock(remainingSec)}",
+                            color = theme.muted.copy(alpha = 0.85f),
+                            fontSize = 11.sp,
+                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                            lineHeight = 14.sp,
+                        )
+                        if (sleepLabel != null) {
+                            Text(
+                                text = "• ☾ $sleepLabel",
+                                color = theme.accent,
+                                fontSize = 11.sp,
+                                lineHeight = 14.sp,
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .combinedClickable(
+                                onClick = { onSkip(-playerState.rewindSec.toDouble()) },
+                                onLongClick = { onSkip(-300.0) },
+                            )
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_rewind),
+                            contentDescription = "Rewind",
+                            tint = theme.text,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Text(
+                            text = "${playerState.rewindSec}",
+                            color = theme.text,
+                            fontSize = 11.sp,
+                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(theme.accent)
+                            .clickable(onClick = onTogglePlay),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (playerState.isBuffering) {
+                            CircularProgressIndicator(
+                                color = theme.onAccent,
+                                strokeWidth = 2.5.dp,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        } else {
+                            Icon(
+                                painter = painterResource(if (playerState.isPlaying) R.drawable.ic_pause else R.drawable.ic_play),
+                                contentDescription = if (playerState.isPlaying) "Pause" else "Play",
+                                tint = theme.onAccent,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun NativeBottomNavBar(
+    navState: NativeNavStateDto,
+    moreOpen: Boolean,
+    onSelectItem: (NativeNavItemDto) -> Unit,
+    onToggleMore: () -> Unit,
+) {
+    val theme = LocalVisualTheme.current
+    val moreActive = moreOpen || navState.overflow.any { it.isActive }
+    Surface(
+        color = theme.bg,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.navigationBarsPadding()) {
+            HorizontalDivider(color = theme.border, thickness = 1.dp)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(56.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                navState.primary.forEach { item ->
+                    val isActive = item.isActive && !moreOpen
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxSize()
+                            .clickable { onSelectItem(item) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (isActive) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopCenter)
+                                    .width(28.dp)
+                                    .height(2.dp)
+                                    .clip(RoundedCornerShape(1.dp))
+                                    .background(theme.accent)
+                            )
+                        }
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
+                            Box(contentAlignment = Alignment.TopEnd) {
+                                Icon(
+                                    painter = painterResource(navIconRes(item.key)),
+                                    contentDescription = item.label,
+                                    tint = if (isActive) theme.accent else theme.muted,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                if (!item.badge.isNullOrBlank()) {
+                                    Box(
+                                        modifier = Modifier
+                                            .offset(x = 10.dp, y = (-4).dp)
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .background(if (isActive) theme.accent else theme.surfaceElevated)
+                                            .border(1.dp, theme.bg, RoundedCornerShape(999.dp))
+                                            .padding(horizontal = 4.dp, vertical = 0.dp)
+                                    ) {
+                                        Text(
+                                            text = item.badge,
+                                            fontSize = 9.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (isActive) theme.onAccent else theme.textSecondary,
+                                            lineHeight = 12.sp,
+                                        )
+                                    }
+                                }
+                            }
+                            Text(
+                                text = item.label,
+                                fontSize = 10.sp,
+                                fontWeight = if (isActive) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (isActive) theme.accent else theme.muted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
+
+                // More tab
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxSize()
+                        .clickable(onClick = onToggleMore),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (moreActive) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .width(28.dp)
+                                .height(2.dp)
+                                .clip(RoundedCornerShape(1.dp))
+                                .background(theme.accent)
+                        )
+                    }
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center,
+                    ) {
+                        Box(contentAlignment = Alignment.TopEnd) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_lucide_more),
+                                contentDescription = "More",
+                                tint = if (moreActive) theme.accent else theme.muted,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            if (navState.hasMoreBadge) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(theme.accent)
+                                )
+                            }
+                        }
+                        Text(
+                            text = "More",
+                            fontSize = 10.sp,
+                            fontWeight = if (moreActive) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (moreActive) theme.accent else theme.muted,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun NativeMoreSheet(
+    items: List<NativeNavItemDto>,
+    onSelectItem: (NativeNavItemDto) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val theme = LocalVisualTheme.current
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xAA000000))
+            .clickable(onClick = onDismiss),
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        Surface(
+            color = theme.surface,
+            shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(enabled = false, onClick = {}),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "More",
+                        color = theme.text,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_lucide_x),
+                            contentDescription = "Close",
+                            tint = theme.muted,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(3),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(bottom = 8.dp),
+                ) {
+                    items(items, key = { it.key }) { item ->
+                        Surface(
+                            color = if (item.isActive) theme.accent.copy(alpha = 0.16f) else theme.surfaceElevated,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onSelectItem(item) },
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Icon(
+                                        painter = painterResource(navIconRes(item.key)),
+                                        contentDescription = item.label,
+                                        tint = if (item.isActive) theme.accent else theme.text,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                    if (!item.badge.isNullOrBlank()) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(999.dp))
+                                                .background(theme.accent)
+                                                .padding(horizontal = 5.dp, vertical = 1.dp)
+                                        ) {
+                                            Text(
+                                                text = item.badge,
+                                                fontSize = 10.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = theme.onAccent,
+                                            )
+                                        }
+                                    }
+                                }
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text(
+                                    text = item.label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = if (item.isActive) FontWeight.SemiBold else FontWeight.Medium,
+                                    color = if (item.isActive) theme.accent else theme.textSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun navIconRes(key: String): Int = when (key) {
+    "home" -> R.drawable.ic_lucide_home
+    "library" -> R.drawable.ic_lucide_book_headphones
+    "authors" -> R.drawable.ic_lucide_user
+    "narrators" -> R.drawable.ic_lucide_mic
+    "stats" -> R.drawable.ic_lucide_stats
+    "downloads" -> R.drawable.ic_lucide_download
+    "inbox" -> R.drawable.ic_lucide_inbox
+    "issues" -> R.drawable.ic_lucide_alert
+    "history" -> R.drawable.ic_lucide_activity
+    "recycle-bin" -> R.drawable.ic_lucide_trash
+    else -> R.drawable.ic_lucide_more
+}
+
+private fun formatMiniClock(seconds: Double): String {
+    val total = seconds.coerceAtLeast(0.0).toLong()
+    val h = total / 3600
+    val m = (total % 3600) / 60
+    val s = total % 60
+    return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
+}

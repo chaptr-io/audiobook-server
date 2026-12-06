@@ -1,0 +1,221 @@
+import { describe, expect, it } from 'bun:test';
+import { isChunkLoadError } from '../src/lib/chunk-recovery';
+import {
+  createMemoizedLoader,
+  createRoutePreloader,
+  type RoutePreloadTargets,
+} from '../src/lib/route-preload';
+
+function createCountingTargets() {
+  const counts: Record<keyof RoutePreloadTargets, number> = {
+    library: 0,
+    authors: 0,
+    browseViews: 0,
+    bookDetail: 0,
+    authorDetail: 0,
+    searchResults: 0,
+    downloads: 0,
+    stats: 0,
+    issues: 0,
+    inbox: 0,
+  };
+
+  const make = (key: keyof RoutePreloadTargets) =>
+    createMemoizedLoader(async () => {
+      counts[key] += 1;
+      return key;
+    });
+
+  const targets: RoutePreloadTargets = {
+    library: make('library'),
+    authors: make('authors'),
+    browseViews: make('browseViews'),
+    bookDetail: make('bookDetail'),
+    authorDetail: make('authorDetail'),
+    searchResults: make('searchResults'),
+    downloads: make('downloads'),
+    stats: make('stats'),
+    issues: make('issues'),
+    inbox: make('inbox'),
+  };
+
+  return { counts, targets };
+}
+
+describe('createMemoizedLoader', () => {
+  it('reuses the same promise across repeated calls', async () => {
+    let calls = 0;
+    const loader = createMemoizedLoader(async () => {
+      calls += 1;
+      return { ok: true };
+    });
+
+    const p1 = loader();
+    const p2 = loader();
+    expect(p1).toBe(p2);
+    expect(await p1).toEqual({ ok: true });
+    expect(await loader()).toEqual({ ok: true });
+    expect(calls).toBe(1);
+  });
+
+  it('times out stalled chunk loads with ChunkLoadError and allows retry', async () => {
+    let calls = 0;
+    const loader = createMemoizedLoader(() => {
+      calls += 1;
+      if (calls === 1) {
+        return new Promise<{ value: string }>(() => {
+          // Intentionally never resolves to simulate a stalled WebView socket
+        });
+      }
+      return Promise.resolve({ value: 'recovered' });
+    }, 25);
+
+    let caught: unknown;
+    try {
+      await loader();
+    } catch (err) {
+      caught = err;
+    }
+
+    expect(caught).toBeInstanceOf(Error);
+    expect(isChunkLoadError(caught)).toBe(true);
+    expect(await loader()).toEqual({ value: 'recovered' });
+    expect(calls).toBe(2);
+  });
+
+  it('clears cached promise on failure so subsequent calls can retry', async () => {
+    let attempts = 0;
+    const loader = createMemoizedLoader(async () => {
+      attempts += 1;
+      if (attempts === 1) {
+        throw new Error('transient network error');
+      }
+      return 'recovered';
+    });
+
+    await expect(loader()).rejects.toThrow('transient network error');
+    expect(await loader()).toBe('recovered');
+    expect(attempts).toBe(2);
+  });
+});
+
+describe('createRoutePreloader', () => {
+  it('preloads matching chunks by nav key and leaves home as a no-op', () => {
+    const { counts, targets } = createCountingTargets();
+    const { preloadNavRoute } = createRoutePreloader(targets);
+
+    preloadNavRoute('home');
+    expect(Object.values(counts).every((c) => c === 0)).toBe(true);
+
+    preloadNavRoute('library');
+    preloadNavRoute('library');
+    expect(counts.library).toBe(1);
+
+    preloadNavRoute('authors');
+    expect(counts.authors).toBe(1);
+    expect(counts.browseViews).toBe(1);
+
+    preloadNavRoute('narrators');
+    expect(counts.browseViews).toBe(1);
+
+    preloadNavRoute('stats');
+    preloadNavRoute('downloads');
+    preloadNavRoute('inbox');
+    preloadNavRoute('issues');
+    expect(counts.stats).toBe(1);
+    expect(counts.downloads).toBe(1);
+    expect(counts.inbox).toBe(1);
+    expect(counts.issues).toBe(1);
+    expect(counts.bookDetail).toBe(0);
+    expect(counts.authorDetail).toBe(0);
+    expect(counts.searchResults).toBe(0);
+  });
+
+  it('schedules primary route preloads via requestIdleCallback and cancels cleanly', () => {
+    const { counts, targets } = createCountingTargets();
+    const { schedulePrimaryRoutePreload } = createRoutePreloader(targets);
+
+    let scheduledCb: (() => void) | null = null;
+    let cancelledId: number | null = null;
+
+    const cancel = schedulePrimaryRoutePreload({
+      requestIdleCallback: (cb) => {
+        scheduledCb = cb;
+        return 42;
+      },
+      cancelIdleCallback: (id) => {
+        cancelledId = id;
+      },
+    });
+
+    expect(scheduledCb).not.toBeNull();
+    expect(counts.library).toBe(0);
+
+    // Trigger idle callback
+    scheduledCb!();
+    expect(counts.library).toBe(1);
+    expect(counts.authors).toBe(1);
+    expect(counts.browseViews).toBe(1);
+    expect(counts.bookDetail).toBe(1);
+    expect(counts.authorDetail).toBe(1);
+    expect(counts.searchResults).toBe(1);
+    expect(counts.downloads).toBe(1);
+    expect(counts.stats).toBe(1);
+    // Admin-only routes are loaded on intent/visit rather than eagerly on idle
+    expect(counts.issues).toBe(0);
+    expect(counts.inbox).toBe(0);
+
+    cancel();
+    expect(cancelledId).toBe(42);
+  });
+
+  it('falls back to setTimeout when requestIdleCallback is unavailable', () => {
+    const { counts, targets } = createCountingTargets();
+    const { schedulePrimaryRoutePreload } = createRoutePreloader(targets);
+
+    let capturedDelay: number | undefined;
+    let capturedCb: (() => void) | null = null;
+    let clearedId: number | null = null;
+
+    const cancel = schedulePrimaryRoutePreload({
+      delayMs: 200,
+      setTimeoutFn: (cb, ms) => {
+        capturedCb = cb;
+        capturedDelay = ms;
+        return 7;
+      },
+      clearTimeoutFn: (id) => {
+        clearedId = id;
+      },
+    });
+
+    expect(capturedDelay).toBe(200);
+    expect(counts.library).toBe(0);
+    cancel();
+    expect(clearedId).toBe(7);
+
+    // Invoking cb directly confirms it triggers primary preloads
+    capturedCb!();
+    expect(counts.library).toBe(1);
+  });
+
+  it('swallows loader rejections during speculative preload', async () => {
+    const targets: RoutePreloadTargets = {
+      library: () => Promise.reject(new Error('offline')),
+      series: async () => {},
+      authors: async () => {},
+      browseViews: async () => {},
+      bookDetail: async () => {},
+      authorDetail: async () => {},
+      searchResults: async () => {},
+      downloads: async () => {},
+      stats: async () => {},
+      issues: async () => {},
+      inbox: async () => {},
+    };
+    const { preloadNavRoute } = createRoutePreloader(targets);
+
+    expect(() => preloadNavRoute('library')).not.toThrow();
+    await Promise.resolve();
+  });
+});

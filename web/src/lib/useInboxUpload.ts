@@ -1,0 +1,181 @@
+import { useCallback, useMemo, useRef, useState } from 'react';
+import type { PreparedInboxUploadFile } from '../components/admin/InboxUploadModal';
+import type { AudibleRegion, BatchJob } from '../types/api';
+import { api } from './api';
+import { DownloadSpeedTracker } from './download-speed';
+import { buildUploadToastSummary, type InboxUploadFileEntry } from './upload-toast';
+
+export interface UseInboxUploadOptions {
+  onInboxCountChanged: (count: number) => void;
+  onBatchJobStarted: (job: BatchJob) => void;
+}
+
+export function useInboxUpload({
+  onInboxCountChanged,
+  onBatchJobStarted,
+}: UseInboxUploadOptions) {
+  const [inboxUploadItems, setInboxUploadItems] = useState<InboxUploadFileEntry[]>([]);
+  const [inboxUploadStartedAtMs, setInboxUploadStartedAtMs] = useState<number>(0);
+  const inboxUploadAbortRef = useRef<AbortController | null>(null);
+  const inboxUploadSpeedRef = useRef(new DownloadSpeedTracker());
+
+  const uploadToastSummary = useMemo(
+    () => buildUploadToastSummary(inboxUploadItems, inboxUploadStartedAtMs),
+    [inboxUploadItems, inboxUploadStartedAtMs]
+  );
+
+  const handleCancelInboxUpload = useCallback(() => {
+    inboxUploadAbortRef.current?.abort();
+  }, []);
+
+  const handleDismissInboxUpload = useCallback(() => {
+    if (uploadToastSummary?.isRunning) return;
+    setInboxUploadItems([]);
+    inboxUploadSpeedRef.current.clearAll();
+  }, [uploadToastSummary?.isRunning]);
+
+  const handleStartInboxUpload = useCallback(
+    async (
+      files: PreparedInboxUploadFile[],
+      options: { autoScan: boolean; region?: AudibleRegion; autoQuickMatch?: boolean }
+    ) => {
+      if (files.length === 0) return;
+      if (inboxUploadAbortRef.current) {
+        inboxUploadAbortRef.current.abort();
+      }
+      const controller = new AbortController();
+      inboxUploadAbortRef.current = controller;
+      const startedAt = Date.now();
+      setInboxUploadStartedAtMs(startedAt);
+      inboxUploadSpeedRef.current.clearAll();
+
+      const entries: InboxUploadFileEntry[] = files.map((f, idx) => ({
+        id: `up-${startedAt}-${idx}`,
+        filename: f.file.name,
+        relativePath: f.relativePath,
+        totalBytes: f.file.size,
+        bytesUploaded: 0,
+        bytesPerSec: null,
+        status: 'queued',
+        error: null,
+      }));
+      setInboxUploadItems(entries);
+
+      let uploadedCount = 0;
+      let cancelled = false;
+
+      for (let i = 0; i < files.length; i++) {
+        const prepared = files[i]!;
+        const entryId = entries[i]!.id;
+
+        if (controller.signal.aborted) {
+          cancelled = true;
+          setInboxUploadItems((prev) =>
+            prev.map((item) =>
+              item.status === 'queued' || item.status === 'uploading'
+                ? { ...item, status: 'cancelled', bytesPerSec: null }
+                : item
+            )
+          );
+          break;
+        }
+
+        setInboxUploadItems((prev) =>
+          prev.map((item) =>
+            item.id === entryId ? { ...item, status: 'uploading', error: null } : item
+          )
+        );
+
+        try {
+          await api.uploadInboxFile(prepared.file, prepared.relativePath, {
+            signal: controller.signal,
+            onProgress: (loaded, total) => {
+              const speed = inboxUploadSpeedRef.current.record(entryId, loaded);
+              setInboxUploadItems((prev) =>
+                prev.map((item) =>
+                  item.id === entryId
+                    ? {
+                        ...item,
+                        bytesUploaded: loaded,
+                        totalBytes: total > 0 ? total : item.totalBytes,
+                        bytesPerSec: speed,
+                      }
+                    : item
+                )
+              );
+            },
+          });
+
+          uploadedCount += 1;
+          inboxUploadSpeedRef.current.clear(entryId);
+          setInboxUploadItems((prev) =>
+            prev.map((item) =>
+              item.id === entryId
+                ? {
+                    ...item,
+                    status: 'uploaded',
+                    bytesUploaded: item.totalBytes,
+                    bytesPerSec: null,
+                  }
+                : item
+            )
+          );
+        } catch (err) {
+          inboxUploadSpeedRef.current.clear(entryId);
+          if (err instanceof DOMException && err.name === 'AbortError') {
+            cancelled = true;
+            setInboxUploadItems((prev) =>
+              prev.map((item) =>
+                item.id === entryId || item.status === 'queued'
+                  ? { ...item, status: 'cancelled', bytesPerSec: null }
+                  : item
+              )
+            );
+            break;
+          }
+          const message = err instanceof Error ? err.message : 'Upload failed';
+          setInboxUploadItems((prev) =>
+            prev.map((item) =>
+              item.id === entryId
+                ? { ...item, status: 'failed', bytesPerSec: null, error: message }
+                : item
+            )
+          );
+        }
+      }
+
+      if (inboxUploadAbortRef.current === controller) {
+        inboxUploadAbortRef.current = null;
+      }
+
+      if (uploadedCount > 0) {
+        try {
+          const countRes = await api.getInboxCount();
+          onInboxCountChanged(countRes.count);
+        } catch {
+          // ignore count refresh error
+        }
+
+        if (options.autoScan && !cancelled) {
+          try {
+            const job = await api.startInboxScan({
+              region: options.region,
+              autoQuickMatch: options.autoQuickMatch,
+            });
+            onBatchJobStarted(job);
+          } catch {
+            // If a scan is already running or fails to start, user can still click Scan Inbox
+          }
+        }
+      }
+    },
+    [onBatchJobStarted, onInboxCountChanged]
+  );
+
+  return {
+    uploadToastSummary,
+    handleStartInboxUpload,
+    handleCancelInboxUpload,
+    handleDismissInboxUpload,
+  };
+}

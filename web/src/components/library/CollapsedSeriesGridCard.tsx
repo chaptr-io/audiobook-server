@@ -1,0 +1,156 @@
+import { Check, CheckCircle2, Minus } from 'lucide-react';
+import { memo, type MouseEvent } from 'react';
+import { Link } from 'react-router-dom';
+import type { CollapsedSeriesGroup } from '../../lib/library-display';
+import { libraryPaths } from '../../lib/library-routes';
+import { useLongPress } from '../../lib/useLongPress';
+import type { BookSummary } from '../../types/api';
+import { SeriesBookCountBadge, SeriesCoverGrid } from './SeriesCard';
+
+export interface CollapsedSeriesGridCardProps {
+  group: CollapsedSeriesGroup;
+  libraryId: string | null;
+  coverVersions: Record<string, number>;
+  compact: boolean;
+  metaLine: string | null;
+  anchorId?: string;
+  selectionMode: boolean;
+  selectionState: 'none' | 'some' | 'all';
+  onToggleSelectBooks: (books: BookSummary[]) => void;
+  priority?: boolean;
+}
+
+export const CollapsedSeriesGridCard = memo(function CollapsedSeriesGridCard({
+  group,
+  libraryId,
+  coverVersions,
+  compact,
+  metaLine,
+  anchorId,
+  selectionMode,
+  selectionState,
+  onToggleSelectBooks,
+  priority = false,
+}: CollapsedSeriesGridCardProps) {
+  const paths = libraryPaths(libraryId);
+  const allSelected = selectionState === 'all';
+  const someSelected = selectionState === 'some';
+  const pct =
+    group.books.length > 0 ? Math.round((group.completedCount / group.books.length) * 100) : 0;
+  const targetUrl = group.seriesId ? paths.seriesDetail(group.seriesId) : paths.series;
+
+  const longPressHandlers = useLongPress({
+    enabled: !selectionMode,
+    onLongPress: () => onToggleSelectBooks(group.books),
+  });
+
+  const handleLinkClick = (e: MouseEvent<HTMLAnchorElement>) => {
+    if (selectionMode || e.shiftKey) {
+      e.preventDefault();
+      onToggleSelectBooks(group.books);
+    }
+  };
+
+  return (
+    <div id={anchorId} className="group relative flex scroll-mt-24 flex-col" {...longPressHandlers}>
+      <div
+        className={`relative isolate aspect-square w-full overflow-hidden bg-stone-950 shadow-lg shadow-black/45 transition [-webkit-touch-callout:none] select-none ${
+          allSelected
+            ? 'ring-2 ring-amber-400'
+            : someSelected
+              ? 'ring-2 ring-amber-400/60'
+              : ''
+        }`}
+      >
+        <Link to={targetUrl} onClick={handleLinkClick} className="block h-full w-full">
+          <SeriesCoverGrid books={group.books} coverVersions={coverVersions} priority={priority} />
+        </Link>
+
+        <div
+          className={`pointer-events-none absolute inset-0 z-10 transition-opacity duration-200 ${
+            allSelected || someSelected
+              ? 'bg-amber-950/25 opacity-100'
+              : 'bg-black/35 opacity-0 group-hover:opacity-100'
+          }`}
+        />
+
+        {/* Select all books in series checkbox */}
+        <button
+          type="button"
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            onToggleSelectBooks(group.books);
+          }}
+          aria-label={
+            allSelected ? `Deselect all books in ${group.name}` : `Select all books in ${group.name}`
+          }
+          aria-pressed={allSelected}
+          title={
+            allSelected
+              ? `Deselect ${group.books.length} books in series`
+              : `Select all ${group.books.length} books in series`
+          }
+          className={`absolute left-2 top-2 z-20 flex h-6 w-6 items-center justify-center rounded-full border transition ${
+            allSelected
+              ? 'border-amber-300 bg-amber-400 text-stone-950 opacity-100 shadow-md shadow-black/60'
+              : someSelected
+                ? 'border-amber-400 bg-stone-950/85 text-amber-300 opacity-100'
+                : selectionMode
+                  ? 'border-stone-300/80 bg-stone-950/75 text-transparent opacity-100 hover:border-amber-400 hover:bg-stone-900/90'
+                  : 'border-stone-300/80 bg-stone-950/75 text-transparent opacity-0 hover:border-amber-400 hover:bg-stone-900/90 focus:opacity-100 group-hover:opacity-100 [@media(hover:none)]:pointer-events-none'
+          }`}
+        >
+          {someSelected ? (
+            <Minus className="h-3.5 w-3.5 stroke-[3]" />
+          ) : (
+            <Check className="h-3.5 w-3.5 stroke-[3]" />
+          )}
+        </button>
+
+        {/* Series book count badge */}
+        <SeriesBookCountBadge
+          count={group.books.length}
+          className="pointer-events-none absolute right-2 top-2 z-20"
+        />
+
+        {pct === 100 && (
+          <div className="pointer-events-none absolute bottom-2.5 left-2 z-20 flex items-center gap-1 rounded-full bg-emerald-500/90 px-2 py-0.5 text-[10px] font-semibold text-stone-950 shadow">
+            <CheckCircle2 className="h-3 w-3" />
+            Complete
+          </div>
+        )}
+
+        {group.completedCount > 0 && (
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-1 bg-stone-950/80">
+            <div
+              className={`h-full transition-all ${pct === 100 ? 'bg-emerald-500' : 'bg-amber-400'}`}
+              style={{ width: `${pct}%` }}
+            />
+          </div>
+        )}
+      </div>
+
+      <Link to={targetUrl} onClick={handleLinkClick} className="flex flex-1 flex-col pt-2">
+        <h3
+          className={`line-clamp-2 font-medium leading-snug text-stone-100 ${
+            compact ? 'text-xs' : 'text-sm'
+          }`}
+        >
+          {group.name}
+        </h3>
+        <p
+          className={`mt-0.5 line-clamp-1 text-stone-400 ${compact ? 'text-[11px]' : 'text-xs'}`}
+        >
+          {group.author ? `${group.author} · ` : ''}
+          {group.books.length === 1 ? '1 book' : `${group.books.length} books`}
+        </p>
+        {metaLine && (
+          <p className="mt-0.5 line-clamp-1 text-[11px] font-medium text-amber-400/80">
+            {metaLine}
+          </p>
+        )}
+      </Link>
+    </div>
+  );
+});

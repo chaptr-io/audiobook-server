@@ -1,0 +1,50 @@
+import type { Database } from 'bun:sqlite';
+import type { AppConfig } from './config';
+import type { AppDatabase } from './db';
+import type { FetchLike } from './lib/audible';
+import type { BatchJobManager } from './services/batch-jobs';
+import type { MetadataEmbedder } from './services/embedder';
+import type { EventBus } from './services/events';
+import type { LibraryScanner } from './services/scanner';
+import type { TaskScheduler } from './services/scheduler';
+
+export interface EffectiveUserPermissions {
+  canAccessAllLibraries: boolean;
+  canDownload: boolean;
+  canAccessExplicit: boolean;
+  allowedLibraryIds: string[] | null;
+}
+
+export interface AuthContext {
+  userId: string;
+  sessionId: string;
+  username: string;
+  role: 'admin' | 'user';
+  permissions: EffectiveUserPermissions;
+}
+
+export interface GraceTokenEntry {
+  accessToken: string;
+  refreshToken: string;
+  expiresAtMs: number;
+}
+
+export interface AppDependencies {
+  config: AppConfig;
+  db: AppDatabase;
+  sqlite: Database;
+  isShuttingDown?: () => boolean;
+  scanner: LibraryScanner;
+  events: EventBus;
+  embedder: MetadataEmbedder;
+  batchJobs: BatchJobManager;
+  scheduler?: TaskScheduler;
+  refreshGraceCache: Map<string, GraceTokenEntry>;
+  fetchFn?: FetchLike;
+}
+
+export interface HonoEnv {
+  Variables: {
+    auth: AuthContext;
+  };
+}

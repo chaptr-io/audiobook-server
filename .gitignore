@@ -1,0 +1,47 @@
+# Dependencies
+node_modules/
+server/node_modules/
+web/node_modules/
+
+# Environment
+.env
+.env.local
+.env.*.local
+
+# Runtime data & local media
+data/
+!/web/src/data/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+audiobooks/*
+!audiobooks/.gitkeep
+
+# Build outputs & caches
+dist/
+web/dist/
+coverage/
+.turbo/
+*.log
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+
+# Android / Gradle
+android/.gradle/
+android/**/build/
+android/local.properties
+android/.idea/
+*.jks
+*.keystore
+
+# TLS certs
+certs/
+
+# Local AI assistant instructions
+GEMINI.md
+

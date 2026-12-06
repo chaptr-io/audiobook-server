@@ -1,0 +1,722 @@
+import {
+  index,
+  integer,
+  primaryKey,
+  real,
+  sqliteTable,
+  text,
+  uniqueIndex,
+} from 'drizzle-orm/sqlite-core';
+
+export const users = sqliteTable('users', {
+  id: text('id').primaryKey(),
+  username: text('username').notNull(),
+  usernameLower: text('username_lower').notNull().unique(),
+  passwordHash: text('password_hash').notNull(),
+  role: text('role', { enum: ['admin', 'user'] }).notNull().default('user'),
+  isActive: integer('is_active', { mode: 'boolean' }).notNull().default(true),
+  canAccessAllLibraries: integer('can_access_all_libraries', { mode: 'boolean' })
+    .notNull()
+    .default(true),
+  canDownload: integer('can_download', { mode: 'boolean' }).notNull().default(true),
+  canAccessExplicit: integer('can_access_explicit', { mode: 'boolean' }).notNull().default(true),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+});
+
+export const sessions = sqliteTable(
+  'sessions',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    refreshTokenHash: text('refresh_token_hash').notNull().unique(),
+    prevRefreshTokenHash: text('prev_refresh_token_hash'),
+    prevTokenGraceUntil: text('prev_token_grace_until'),
+    deviceName: text('device_name'),
+    userAgent: text('user_agent'),
+    createdAt: text('created_at').notNull(),
+    lastUsedAt: text('last_used_at').notNull(),
+    expiresAt: text('expires_at').notNull(),
+    revokedAt: text('revoked_at'),
+  },
+  (table) => [
+    index('idx_sessions_user_id').on(table.userId),
+    index('idx_sessions_prev_token_hash').on(table.prevRefreshTokenHash),
+  ]
+);
+
+export const libraries = sqliteTable('libraries', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  icon: text('icon').notNull().default('headphones'),
+  metadataPrecedence: text('metadata_precedence', {
+    enum: ['sidecar_first', 'audio_first'],
+  })
+    .notNull()
+    .default('sidecar_first'),
+  usePathFallback: integer('use_path_fallback', { mode: 'boolean' }).notNull().default(true),
+  showSubtitleUnderTitle: integer('show_subtitle_under_title', { mode: 'boolean' })
+    .notNull()
+    .default(false),
+  organizationConfigJson: text('organization_config_json'),
+  displayOrder: integer('display_order').notNull().default(0),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+});
+
+export const libraryFolders = sqliteTable(
+  'library_folders',
+  {
+    id: text('id').primaryKey(),
+    libraryId: text('library_id')
+      .notNull()
+      .references(() => libraries.id, { onDelete: 'cascade' }),
+    fullPath: text('full_path').notNull(),
+    clientPath: text('client_path'),
+    createdAt: text('created_at').notNull(),
+  },
+  (table) => [
+    index('idx_library_folders_library_id').on(table.libraryId),
+    uniqueIndex('idx_library_folders_library_path').on(table.libraryId, table.fullPath),
+  ]
+);
+
+export const books = sqliteTable(
+  'books',
+  {
+    id: text('id').primaryKey(),
+    libraryId: text('library_id').references(() => libraries.id, { onDelete: 'cascade' }),
+    folderId: text('folder_id').references(() => libraryFolders.id, { onDelete: 'cascade' }),
+    title: text('title').notNull(),
+    subtitle: text('subtitle'),
+    author: text('author'),
+    narrator: text('narrator'),
+    series: text('series'),
+    seriesIndex: text('series_index'),
+    publisher: text('publisher'),
+    description: text('description'),
+    publishedYear: integer('published_year'),
+    publishedDate: text('published_date'),
+    genresJson: text('genres_json').notNull().default('[]'),
+    tagsJson: text('tags_json').notNull().default('[]'),
+    language: text('language'),
+    asin: text('asin'),
+    isbn: text('isbn'),
+    explicit: integer('explicit', { mode: 'boolean' }).notNull().default(false),
+    abridged: integer('abridged', { mode: 'boolean' }).notNull().default(false),
+    durationSec: real('duration_sec').notNull().default(0),
+    relativePath: text('relative_path').notNull(),
+    isSingleFile: integer('is_single_file', { mode: 'boolean' }).notNull().default(false),
+    organizePathPinned: integer('organize_path_pinned', { mode: 'boolean' })
+      .notNull()
+      .default(false),
+    organizedAt: text('organized_at'),
+    coverPath: text('cover_path'),
+    coverMime: text('cover_mime'),
+    coverHash: text('cover_hash'),
+    fileMetadataJson: text('file_metadata_json'),
+    scanCacheJson: text('scan_cache_json'),
+    matchedSource: text('matched_source'),
+    matchedMethod: text('matched_method'),
+    matchedAt: text('matched_at'),
+    missingAt: text('missing_at'),
+    trashedAt: text('trashed_at'),
+    trashedOriginalRelativePath: text('trashed_original_relative_path'),
+    trashedByUserId: text('trashed_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+    trashedFilesMoved: integer('trashed_files_moved', { mode: 'boolean' }).notNull().default(false),
+    trashedSizeBytes: integer('trashed_size_bytes'),
+    loudnessI: real('loudness_i'),
+    loudnessTp: real('loudness_tp'),
+    loudnessLra: real('loudness_lra'),
+    loudnessAnalyzedAt: text('loudness_analyzed_at'),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+  },
+  (table) => [
+    index('idx_books_library_id').on(table.libraryId),
+    uniqueIndex('idx_books_folder_relative_path').on(table.folderId, table.relativePath),
+    index('idx_books_missing_at').on(table.missingAt),
+    index('idx_books_trashed_at').on(table.trashedAt),
+    index('idx_books_title').on(table.title),
+    index('idx_books_matched_at').on(table.matchedAt),
+  ]
+);
+
+export const tracks = sqliteTable(
+  'tracks',
+  {
+    id: text('id').primaryKey(),
+    bookId: text('book_id')
+      .notNull()
+      .references(() => books.id, { onDelete: 'cascade' }),
+    folderId: text('folder_id').references(() => libraryFolders.id, { onDelete: 'cascade' }),
+    relativePath: text('relative_path').notNull(),
+    filename: text('filename').notNull(),
+    title: text('title'),
+    trackIndex: integer('track_index').notNull(),
+    discNumber: integer('disc_number'),
+    trackNumber: integer('track_number'),
+    durationSec: real('duration_sec').notNull().default(0),
+    sizeBytes: integer('size_bytes').notNull(),
+    mtimeMs: integer('mtime_ms').notNull(),
+    fingerprint: text('fingerprint').notNull(),
+    mimeType: text('mime_type').notNull(),
+    codec: text('codec'),
+    bitrate: integer('bitrate'),
+    missingAt: text('missing_at'),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+  },
+  (table) => [
+    index('idx_tracks_book_id').on(table.bookId),
+    uniqueIndex('idx_tracks_folder_relative_path').on(table.folderId, table.relativePath),
+    index('idx_tracks_fingerprint').on(table.fingerprint),
+    index('idx_tracks_missing_at').on(table.missingAt),
+  ]
+);
+
+export const chapters = sqliteTable(
+  'chapters',
+  {
+    id: text('id').primaryKey(),
+    bookId: text('book_id')
+      .notNull()
+      .references(() => books.id, { onDelete: 'cascade' }),
+    trackId: text('track_id')
+      .notNull()
+      .references(() => tracks.id, { onDelete: 'cascade' }),
+    chapterIndex: integer('chapter_index').notNull(),
+    title: text('title').notNull(),
+    startSec: real('start_sec').notNull(),
+    endSec: real('end_sec').notNull(),
+  },
+  (table) => [
+    index('idx_chapters_book_id').on(table.bookId),
+    index('idx_chapters_track_id').on(table.trackId),
+  ]
+);
+
+export const progress = sqliteTable(
+  'progress',
+  {
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    bookId: text('book_id')
+      .notNull()
+      .references(() => books.id, { onDelete: 'cascade' }),
+    trackId: text('track_id').references(() => tracks.id, { onDelete: 'set null' }),
+    positionSec: real('position_sec').notNull().default(0),
+    isFinished: integer('is_finished', { mode: 'boolean' }).notNull().default(false),
+    finishedAt: text('finished_at'),
+    creditDuration: integer('credit_duration', { mode: 'boolean' }).notNull().default(true),
+    playbackRate: real('playback_rate'),
+    volumeBoostDb: integer('volume_boost_db'),
+    autoNormalizeEnabled: integer('auto_normalize_enabled', { mode: 'boolean' }),
+    drcEnabled: integer('drc_enabled', { mode: 'boolean' }),
+    eqPreset: text('eq_preset'),
+    eqBands: text('eq_bands'),
+    clientUpdatedAt: text('client_updated_at').notNull(),
+    serverUpdatedAt: text('server_updated_at').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.bookId] }),
+    index('idx_progress_user_updated').on(table.userId, table.serverUpdatedAt),
+  ]
+);
+
+export const listeningSessions = sqliteTable(
+  'listening_sessions',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    bookId: text('book_id').references(() => books.id, { onDelete: 'set null' }),
+    libraryId: text('library_id').references(() => libraries.id, { onDelete: 'set null' }),
+    deviceSessionId: text('device_session_id').references(() => sessions.id, {
+      onDelete: 'set null',
+    }),
+    bookTitle: text('book_title').notNull(),
+    bookAuthor: text('book_author'),
+    startedAt: text('started_at').notNull(),
+    endedAt: text('ended_at').notNull(),
+    timeListeningSec: real('time_listening_sec').notNull().default(0),
+    startPositionSec: real('start_position_sec').notNull().default(0),
+    endPositionSec: real('end_position_sec').notNull().default(0),
+    playbackRate: real('playback_rate').notNull().default(1),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+  },
+  (table) => [
+    index('idx_listening_sessions_user_started').on(table.userId, table.startedAt),
+    index('idx_listening_sessions_user_book').on(table.userId, table.bookId),
+    index('idx_listening_sessions_started').on(table.startedAt),
+  ]
+);
+
+export const scanRuns = sqliteTable(
+  'scan_runs',
+  {
+    id: text('id').primaryKey(),
+    libraryId: text('library_id').references(() => libraries.id, { onDelete: 'set null' }),
+    status: text('status', {
+      enum: ['running', 'completed', 'failed', 'aborted', 'cancelled'],
+    }).notNull(),
+    triggeredBy: text('triggered_by').references(() => users.id, { onDelete: 'set null' }),
+    startedAt: text('started_at').notNull(),
+    finishedAt: text('finished_at'),
+    booksAdded: integer('books_added').notNull().default(0),
+    booksUpdated: integer('books_updated').notNull().default(0),
+    booksMissing: integer('books_missing').notNull().default(0),
+    tracksScanned: integer('tracks_scanned').notNull().default(0),
+    tracksSkipped: integer('tracks_skipped').notNull().default(0),
+    tracksMoved: integer('tracks_moved').notNull().default(0),
+    error: text('error'),
+  },
+  (table) => [index('idx_scan_runs_library_id').on(table.libraryId)]
+);
+
+export const scanRunItems = sqliteTable(
+  'scan_run_items',
+  {
+    id: text('id').primaryKey(),
+    scanRunId: text('scan_run_id')
+      .notNull()
+      .references(() => scanRuns.id, { onDelete: 'cascade' }),
+    bookId: text('book_id').references(() => books.id, { onDelete: 'set null' }),
+    libraryId: text('library_id').references(() => libraries.id, { onDelete: 'set null' }),
+    title: text('title').notNull(),
+    author: text('author'),
+    action: text('action', { enum: ['added', 'updated', 'missing'] }).notNull(),
+    reasonsJson: text('reasons_json').notNull().default('[]'),
+    createdAt: text('created_at').notNull(),
+  },
+  (table) => [
+    index('idx_scan_run_items_run_id').on(table.scanRunId),
+    index('idx_scan_run_items_run_action').on(table.scanRunId, table.action),
+  ]
+);
+
+export const authors = sqliteTable('authors', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  nameLower: text('name_lower').notNull().unique(),
+  bio: text('bio'),
+  imagePath: text('image_path'),
+  audibleMissingCount: integer('audible_missing_count'),
+  audibleMissingJson: text('audible_missing_json'),
+  audibleCheckedAt: text('audible_checked_at'),
+  audibleCheckedRegion: text('audible_checked_region'),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+});
+
+export const bookAuthors = sqliteTable(
+  'book_authors',
+  {
+    bookId: text('book_id')
+      .notNull()
+      .references(() => books.id, { onDelete: 'cascade' }),
+    authorId: text('author_id')
+      .notNull()
+      .references(() => authors.id, { onDelete: 'cascade' }),
+    position: integer('position').notNull().default(0),
+  },
+  (table) => [
+    primaryKey({ columns: [table.bookId, table.authorId] }),
+    index('idx_book_authors_author_id').on(table.authorId),
+  ]
+);
+
+export const narrators = sqliteTable('narrators', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  nameLower: text('name_lower').notNull().unique(),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+});
+
+export const bookNarrators = sqliteTable(
+  'book_narrators',
+  {
+    bookId: text('book_id')
+      .notNull()
+      .references(() => books.id, { onDelete: 'cascade' }),
+    narratorId: text('narrator_id')
+      .notNull()
+      .references(() => narrators.id, { onDelete: 'cascade' }),
+    position: integer('position').notNull().default(0),
+  },
+  (table) => [
+    primaryKey({ columns: [table.bookId, table.narratorId] }),
+    index('idx_book_narrators_narrator_id').on(table.narratorId),
+  ]
+);
+
+export const series = sqliteTable('series', {
+  id: text('id').primaryKey(),
+  name: text('name').notNull(),
+  nameLower: text('name_lower').notNull().unique(),
+  description: text('description'),
+  audibleMissingCount: integer('audible_missing_count'),
+  audibleMissingJson: text('audible_missing_json'),
+  audibleCheckedAt: text('audible_checked_at'),
+  audibleCheckedRegion: text('audible_checked_region'),
+  ignoreMissingReleased: integer('ignore_missing_released', { mode: 'boolean' })
+    .notNull()
+    .default(false),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+});
+
+export const unmonitoredMissingBooks = sqliteTable(
+  'unmonitored_missing_books',
+  {
+    key: text('key').primaryKey(),
+    asin: text('asin'),
+    seriesId: text('series_id').references(() => series.id, { onDelete: 'cascade' }),
+    sequence: text('sequence'),
+    title: text('title').notNull(),
+    authorLabel: text('author_label'),
+    seriesName: text('series_name'),
+    createdAt: text('created_at').notNull(),
+  },
+  (table) => [
+    index('idx_unmonitored_missing_books_series_id').on(table.seriesId),
+  ]
+);
+
+export const bookSeries = sqliteTable(
+  'book_series',
+  {
+    bookId: text('book_id')
+      .notNull()
+      .references(() => books.id, { onDelete: 'cascade' }),
+    seriesId: text('series_id')
+      .notNull()
+      .references(() => series.id, { onDelete: 'cascade' }),
+    sequence: text('sequence'),
+    position: integer('position').notNull().default(0),
+  },
+  (table) => [
+    primaryKey({ columns: [table.bookId, table.seriesId] }),
+    index('idx_book_series_series_id').on(table.seriesId),
+  ]
+);
+
+export const bookmarks = sqliteTable(
+  'bookmarks',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    bookId: text('book_id')
+      .notNull()
+      .references(() => books.id, { onDelete: 'cascade' }),
+    trackId: text('track_id').references(() => tracks.id, { onDelete: 'set null' }),
+    positionSec: real('position_sec').notNull().default(0),
+    timeSec: real('time_sec').notNull().default(0),
+    title: text('title').notNull(),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+  },
+  (table) => [
+    index('idx_bookmarks_user_book_time').on(table.userId, table.bookId, table.timeSec),
+    index('idx_bookmarks_book_id').on(table.bookId),
+  ]
+);
+
+export const userPreferences = sqliteTable('user_preferences', {
+  userId: text('user_id')
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  useChapterTrack: integer('use_chapter_track', { mode: 'boolean' }).notNull().default(true),
+  showChapterSkipButtons: integer('show_chapter_skip_buttons', { mode: 'boolean' })
+    .notNull()
+    .default(false),
+  rewindSec: integer('rewind_sec').notNull().default(15),
+  forwardSec: integer('forward_sec').notNull().default(15),
+  smartRewindEnabled: integer('smart_rewind_enabled', { mode: 'boolean' })
+    .notNull()
+    .default(false),
+  smartRewindMaxSec: integer('smart_rewind_max_sec').notNull().default(30),
+  sleepTimerKind: text('sleep_timer_kind').notNull().default('off'),
+  sleepTimerMinutes: integer('sleep_timer_minutes'),
+  shakeToResetSleepTimer: integer('shake_to_reset_sleep_timer', { mode: 'boolean' })
+    .notNull()
+    .default(false),
+  shakeToResetIntensity: text('shake_to_reset_intensity').notNull().default('medium'),
+  shakeToResetWindowSec: integer('shake_to_reset_window_sec').notNull().default(0),
+  sleepTimerResetToneEnabled: integer('sleep_timer_reset_tone_enabled', { mode: 'boolean' })
+    .notNull()
+    .default(true),
+  sleepTimerResetTonePreset: text('sleep_timer_reset_tone_preset').notNull().default('soft_chime'),
+  sleepTimerResetToneLoudness: integer('sleep_timer_reset_tone_loudness'),
+  sleepTimerWarningToneEnabled: integer('sleep_timer_warning_tone_enabled', { mode: 'boolean' })
+    .notNull()
+    .default(false),
+  sleepTimerWarningLeadSec: integer('sleep_timer_warning_lead_sec').notNull().default(30),
+  sleepTimerWarningTonePreset: text('sleep_timer_warning_tone_preset').notNull().default('soft_chime'),
+  sleepTimerWarningToneLoudness: integer('sleep_timer_warning_tone_loudness'),
+  headsetRewindToneEnabled: integer('headset_rewind_tone_enabled', { mode: 'boolean' })
+    .notNull()
+    .default(false),
+  headsetRewindTonePreset: text('headset_rewind_tone_preset').notNull().default('soft_ping'),
+  headsetRewindToneLoudness: integer('headset_rewind_tone_loudness'),
+  pageTransitionMs: integer('page_transition_ms').notNull().default(0),
+  theme: text('theme').notNull().default('oled-black'),
+  customTheme: text('custom_theme'),
+  customThemes: text('custom_themes').notNull().default('[]'),
+  eqPreset: text('eq_preset').notNull().default('off'),
+  eqBands: text('eq_bands').notNull().default('[0,0,0,0,0]'),
+  defaultPlaybackRate: real('default_playback_rate').notNull().default(1),
+  defaultVolumeBoostDb: integer('default_volume_boost_db').notNull().default(0),
+  autoNormalizeEnabled: integer('auto_normalize_enabled', { mode: 'boolean' }).notNull().default(true),
+  drcEnabled: integer('drc_enabled', { mode: 'boolean' }).notNull().default(false),
+  customSearchLinks: text('custom_search_links').notNull().default('[]'),
+  dailyGoalMinutes: integer('daily_goal_minutes').notNull().default(30),
+  annualBooksGoal: integer('annual_books_goal').notNull().default(0),
+  updatedAt: text('updated_at').notNull(),
+});
+
+export const playbackPositionHistory = sqliteTable(
+  'playback_position_history',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    bookId: text('book_id')
+      .notNull()
+      .references(() => books.id, { onDelete: 'cascade' }),
+    trackId: text('track_id').references(() => tracks.id, { onDelete: 'set null' }),
+    positionSec: real('position_sec').notNull(),
+    chapterTitle: text('chapter_title'),
+    reason: text('reason').notNull().default('seek'),
+    createdAt: text('created_at').notNull(),
+  },
+  (table) => [
+    index('idx_playback_history_user_book_created').on(table.userId, table.bookId, table.createdAt),
+  ]
+);
+
+export const appSettings = sqliteTable('app_settings', {
+  key: text('key').primaryKey(),
+  valueJson: text('value_json').notNull(),
+  updatedAt: text('updated_at').notNull(),
+});
+
+export const userLibraries = sqliteTable(
+  'user_libraries',
+  {
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    libraryId: text('library_id')
+      .notNull()
+      .references(() => libraries.id, { onDelete: 'cascade' }),
+    createdAt: text('created_at').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.libraryId] }),
+    index('idx_user_libraries_library_id').on(table.libraryId),
+  ]
+);
+
+export const bookHistory = sqliteTable(
+  'book_history',
+  {
+    id: text('id').primaryKey(),
+    bookId: text('book_id')
+      .notNull()
+      .references(() => books.id, { onDelete: 'cascade' }),
+    action: text('action').notNull(),
+    source: text('source').notNull(),
+    summary: text('summary').notNull(),
+    changesJson: text('changes_json').notNull().default('[]'),
+    actorUserId: text('actor_user_id').references(() => users.id, { onDelete: 'set null' }),
+    actorUsername: text('actor_username'),
+    scanRunId: text('scan_run_id').references(() => scanRuns.id, { onDelete: 'set null' }),
+    createdAt: text('created_at').notNull(),
+  },
+  (table) => [
+    index('idx_book_history_book_created').on(table.bookId, table.createdAt),
+    index('idx_book_history_created').on(table.createdAt),
+    index('idx_book_history_scan_run_id').on(table.scanRunId),
+  ]
+);
+
+export const inboxHistory = sqliteTable(
+  'inbox_history',
+  {
+    id: text('id').primaryKey(),
+    action: text('action', { enum: ['imported', 'failed', 'uploaded'] }).notNull(),
+    sourcePath: text('source_path').notNull(),
+    title: text('title').notNull(),
+    author: text('author'),
+    bookId: text('book_id').references(() => books.id, { onDelete: 'set null' }),
+    libraryId: text('library_id').references(() => libraries.id, { onDelete: 'set null' }),
+    libraryName: text('library_name'),
+    audibleMatched: integer('audible_matched', { mode: 'boolean' }).notNull().default(false),
+    actorUserId: text('actor_user_id').references(() => users.id, { onDelete: 'set null' }),
+    actorUsername: text('actor_username'),
+    error: text('error'),
+    createdAt: text('created_at').notNull(),
+  },
+  (table) => [
+    index('idx_inbox_history_created').on(table.createdAt),
+    index('idx_inbox_history_action').on(table.action),
+  ]
+);
+
+export const userNotes = sqliteTable('user_notes', {
+  userId: text('user_id')
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  content: text('content').notNull().default(''),
+  updatedAt: text('updated_at').notNull(),
+});
+
+export const activityLog = sqliteTable(
+  'activity_log',
+  {
+    id: text('id').primaryKey(),
+    category: text('category').notNull(),
+    action: text('action').notNull(),
+    status: text('status').notNull().default('completed'),
+    summary: text('summary').notNull(),
+    actorUserId: text('actor_user_id').references(() => users.id, { onDelete: 'set null' }),
+    actorUsername: text('actor_username'),
+    targetType: text('target_type'),
+    targetId: text('target_id'),
+    targetLabel: text('target_label'),
+    toastKind: text('toast_kind'),
+    detailsJson: text('details_json').notNull().default('{}'),
+    createdAt: text('created_at').notNull(),
+  },
+  (table) => [
+    index('idx_activity_log_created').on(table.createdAt),
+    index('idx_activity_log_category_created').on(table.category, table.createdAt),
+    index('idx_activity_log_status_created').on(table.status, table.createdAt),
+    index('idx_activity_log_toast_created').on(table.toastKind, table.createdAt),
+    index('idx_activity_log_actor_created').on(table.actorUserId, table.createdAt),
+  ]
+);
+
+export const bookPathHistory = sqliteTable(
+  'book_path_history',
+  {
+    id: text('id').primaryKey(),
+    bookId: text('book_id')
+      .notNull()
+      .references(() => books.id, { onDelete: 'cascade' }),
+    action: text('action').notNull(),
+    previousRelativePath: text('previous_relative_path'),
+    newRelativePath: text('new_relative_path').notNull(),
+    trackChangesJson: text('track_changes_json').notNull().default('[]'),
+    actorUserId: text('actor_user_id').references(() => users.id, { onDelete: 'set null' }),
+    actorUsername: text('actor_username'),
+    createdAt: text('created_at').notNull(),
+  },
+  (table) => [
+    index('idx_book_path_history_book_id_created_at').on(table.bookId, table.createdAt),
+  ]
+);
+
+export const scheduledTasks = sqliteTable(
+  'scheduled_tasks',
+  {
+    id: text('id').primaryKey(),
+    name: text('name').notNull(),
+    taskType: text('task_type').notNull(),
+    enabled: integer('enabled', { mode: 'boolean' }).notNull().default(false),
+    cronExpression: text('cron_expression').notNull(),
+    scheduleConfigJson: text('schedule_config_json'),
+    optionsJson: text('options_json').notNull().default('{}'),
+    lastRunAt: text('last_run_at'),
+    lastStatus: text('last_status'),
+    lastSummary: text('last_summary'),
+    nextRunAt: text('next_run_at'),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+  },
+  (table) => [index('idx_scheduled_tasks_enabled_next').on(table.enabled, table.nextRunAt)]
+);
+
+export const scheduledTaskRuns = sqliteTable(
+  'scheduled_task_runs',
+  {
+    id: text('id').primaryKey(),
+    taskId: text('task_id')
+      .notNull()
+      .references(() => scheduledTasks.id, { onDelete: 'cascade' }),
+    trigger: text('trigger').notNull(),
+    status: text('status').notNull(),
+    summary: text('summary'),
+    error: text('error'),
+    startedAt: text('started_at').notNull(),
+    finishedAt: text('finished_at'),
+  },
+  (table) => [index('idx_scheduled_task_runs_task_started').on(table.taskId, table.startedAt)]
+);
+
+export const recycledInboxItems = sqliteTable(
+  'recycled_inbox_items',
+  {
+    id: text('id').primaryKey(),
+    title: text('title').notNull(),
+    author: text('author'),
+    sourceKind: text('source_kind').notNull(), // 'folder' | 'file'
+    originalRelativePath: text('original_relative_path').notNull(),
+    binRelativePath: text('bin_relative_path').notNull(),
+    inboxRootPath: text('inbox_root_path').notNull(),
+    durationSec: real('duration_sec').notNull().default(0),
+    sizeBytes: integer('size_bytes'),
+    filesMoved: integer('files_moved', { mode: 'boolean' }).notNull().default(true),
+    trashedAt: text('trashed_at').notNull(),
+    trashedByUserId: text('trashed_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+  },
+  (table) => [index('idx_recycled_inbox_items_trashed_at').on(table.trashedAt)]
+);
+
+export type RecycledInboxItemRow = typeof recycledInboxItems.$inferSelect;
+export type NewRecycledInboxItemRow = typeof recycledInboxItems.$inferInsert;
+
+export type ScheduledTaskRow = typeof scheduledTasks.$inferSelect;
+export type NewScheduledTaskRow = typeof scheduledTasks.$inferInsert;
+export type ScheduledTaskRunRow = typeof scheduledTaskRuns.$inferSelect;
+export type NewScheduledTaskRunRow = typeof scheduledTaskRuns.$inferInsert;
+
+export type User = typeof users.$inferSelect;
+export type BookPathHistoryRow = typeof bookPathHistory.$inferSelect;
+export type NewBookPathHistoryRow = typeof bookPathHistory.$inferInsert;
+export type UserNote = typeof userNotes.$inferSelect;
+export type ActivityLogRow = typeof activityLog.$inferSelect;
+export type NewActivityLogRow = typeof activityLog.$inferInsert;
+export type UserLibrary = typeof userLibraries.$inferSelect;
+export type NewUserLibrary = typeof userLibraries.$inferInsert;
+export type BookHistoryRow = typeof bookHistory.$inferSelect;
+export type NewBookHistoryRow = typeof bookHistory.$inferInsert;
+export type InboxHistoryRow = typeof inboxHistory.$inferSelect;
+export type NewInboxHistoryRow = typeof inboxHistory.$inferInsert;
+export type Session = typeof sessions.$inferSelect;
+export type Library = typeof libraries.$inferSelect;
+export type LibraryFolder = typeof libraryFolders.$inferSelect;
+export type Book = typeof books.$inferSelect;
+export type Track = typeof tracks.$inferSelect;
+export type Chapter = typeof chapters.$inferSelect;
+export type Progress = typeof progress.$inferSelect;
+export type PlaybackPositionHistoryRow = typeof playbackPositionHistory.$inferSelect;
+export type Bookmark = typeof bookmarks.$inferSelect;
+export type UserPreference = typeof userPreferences.$inferSelect;
+export type AppSetting = typeof appSettings.$inferSelect;
+export type ListeningSession = typeof listeningSessions.$inferSelect;
+export type ScanRun = typeof scanRuns.$inferSelect;
+export type ScanRunItem = typeof scanRunItems.$inferSelect;
+export type Author = typeof authors.$inferSelect;
+export type Narrator = typeof narrators.$inferSelect;
+export type Series = typeof series.$inferSelect;
