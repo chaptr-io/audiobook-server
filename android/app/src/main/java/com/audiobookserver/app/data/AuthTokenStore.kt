@@ -2,8 +2,11 @@ package com.audiobookserver.app.data
 
 import android.content.Context
 import android.content.SharedPreferences
-import androidx.security.crypto.EncryptedSharedPreferences
-import androidx.security.crypto.MasterKey
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import java.security.KeyStore
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
 
 interface TokenStorage {
     var accessToken: String?
@@ -19,10 +22,11 @@ class AuthTokenStore(
     private val activeServerIdProvider: () -> String = { ServerConfigStore.DEFAULT_SERVER_ID },
 ) : TokenStorage {
     private val appContext = context.applicationContext
-    private val prefs: SharedPreferences by lazy { createPrefs(appContext) }
+    private val prefs: SharedPreferences by lazy { openPrefs(appContext) }
 
     fun warmUp() {
         prefs
+        runCatching { getOrCreateSecretKey() }
     }
 
     private fun sanitizeServerId(serverId: String): String =
@@ -33,29 +37,49 @@ class AuthTokenStore(
 
     private fun currentServerId(): String = sanitizeServerId(activeServerIdProvider())
 
-    override var accessToken: String?
-        get() = prefs.getString(scopedKey(currentServerId(), KEY_ACCESS_TOKEN), null)
-        set(value) {
-            prefs.edit().putString(scopedKey(currentServerId(), KEY_ACCESS_TOKEN), value).apply()
+    private fun readEncrypted(key: String): String? {
+        val raw = prefs.getString(key, null) ?: return null
+        val secretKey = runCatching { getOrCreateSecretKey() }.getOrNull() ?: return null
+        return AesGcmTokenCipher.decrypt(secretKey, raw, associatedData = key)
+    }
+
+    private fun writeEncrypted(key: String, value: String?) {
+        if (value == null) {
+            prefs.edit().remove(key).apply()
+            return
         }
+        val encrypted = encryptWithRecovery(key, value) ?: return
+        prefs.edit().putString(key, encrypted).apply()
+    }
+
+    private fun encryptWithRecovery(key: String, value: String): String? {
+        return runCatching {
+            AesGcmTokenCipher.encrypt(getOrCreateSecretKey(), value, associatedData = key)
+        }.getOrElse {
+            // Recover from Keystore corruption/invalidation by resetting the key and clearing stale entries.
+            runCatching {
+                resetSecretKey()
+                prefs.edit().clear().apply()
+                AesGcmTokenCipher.encrypt(getOrCreateSecretKey(), value, associatedData = key)
+            }.getOrNull()
+        }
+    }
+
+    override var accessToken: String?
+        get() = readEncrypted(scopedKey(currentServerId(), KEY_ACCESS_TOKEN))
+        set(value) = writeEncrypted(scopedKey(currentServerId(), KEY_ACCESS_TOKEN), value)
 
     override var refreshToken: String?
-        get() = prefs.getString(scopedKey(currentServerId(), KEY_REFRESH_TOKEN), null)
-        set(value) {
-            prefs.edit().putString(scopedKey(currentServerId(), KEY_REFRESH_TOKEN), value).apply()
-        }
+        get() = readEncrypted(scopedKey(currentServerId(), KEY_REFRESH_TOKEN))
+        set(value) = writeEncrypted(scopedKey(currentServerId(), KEY_REFRESH_TOKEN), value)
 
     override var sessionId: String?
-        get() = prefs.getString(scopedKey(currentServerId(), KEY_SESSION_ID), null)
-        set(value) {
-            prefs.edit().putString(scopedKey(currentServerId(), KEY_SESSION_ID), value).apply()
-        }
+        get() = readEncrypted(scopedKey(currentServerId(), KEY_SESSION_ID))
+        set(value) = writeEncrypted(scopedKey(currentServerId(), KEY_SESSION_ID), value)
 
     override var username: String?
         get() = usernameForServer(currentServerId())
-        set(value) {
-            prefs.edit().putString(scopedKey(currentServerId(), KEY_USERNAME), value).apply()
-        }
+        set(value) = writeEncrypted(scopedKey(currentServerId(), KEY_USERNAME), value)
 
     override fun saveTokens(
         accessToken: String,
@@ -80,15 +104,29 @@ class AuthTokenStore(
         role: String?,
     ) {
         val serverId = currentServerId()
-        prefs.edit()
-            .putString(scopedKey(serverId, KEY_ACCESS_TOKEN), accessToken)
-            .putString(scopedKey(serverId, KEY_REFRESH_TOKEN), refreshToken)
-            .apply {
-                if (sessionId != null) putString(scopedKey(serverId, KEY_SESSION_ID), sessionId)
-                if (username != null) putString(scopedKey(serverId, KEY_USERNAME), username)
-                if (role != null) putString(scopedKey(serverId, KEY_ROLE), role)
+        val entries = buildList {
+            add(scopedKey(serverId, KEY_ACCESS_TOKEN) to accessToken)
+            add(scopedKey(serverId, KEY_REFRESH_TOKEN) to refreshToken)
+            if (sessionId != null) add(scopedKey(serverId, KEY_SESSION_ID) to sessionId)
+            if (username != null) add(scopedKey(serverId, KEY_USERNAME) to username)
+            if (role != null) add(scopedKey(serverId, KEY_ROLE) to role)
+        }
+        val encrypted = runCatching {
+            val secretKey = getOrCreateSecretKey()
+            entries.map { (k, v) -> k to AesGcmTokenCipher.encrypt(secretKey, v, associatedData = k) }
+        }.getOrElse {
+            runCatching {
+                resetSecretKey()
+                prefs.edit().clear().apply()
+                val secretKey = getOrCreateSecretKey()
+                entries.map { (k, v) -> k to AesGcmTokenCipher.encrypt(secretKey, v, associatedData = k) }
+            }.getOrNull() ?: return
+        }
+        prefs.edit().apply {
+            for ((k, v) in encrypted) {
+                putString(k, v)
             }
-            .apply()
+        }.apply()
     }
 
     override fun clear() {
@@ -97,18 +135,18 @@ class AuthTokenStore(
 
     fun usernameForServer(serverId: String): String? {
         val safeId = sanitizeServerId(serverId)
-        return prefs.getString(scopedKey(safeId, KEY_USERNAME), null)
+        return readEncrypted(scopedKey(safeId, KEY_USERNAME))
     }
 
     fun roleForServer(serverId: String): String? {
         val safeId = sanitizeServerId(serverId)
-        return prefs.getString(scopedKey(safeId, KEY_ROLE), null)
+        return readEncrypted(scopedKey(safeId, KEY_ROLE))
     }
 
     fun hasTokensForServer(serverId: String): Boolean {
         val safeId = sanitizeServerId(serverId)
-        return !prefs.getString(scopedKey(safeId, KEY_ACCESS_TOKEN), null).isNullOrBlank() ||
-            !prefs.getString(scopedKey(safeId, KEY_REFRESH_TOKEN), null).isNullOrBlank()
+        return !readEncrypted(scopedKey(safeId, KEY_ACCESS_TOKEN)).isNullOrBlank() ||
+            !readEncrypted(scopedKey(safeId, KEY_REFRESH_TOKEN)).isNullOrBlank()
     }
 
     fun clearForServer(serverId: String) {
@@ -123,31 +161,45 @@ class AuthTokenStore(
     }
 
     companion object {
-        private const val PREFS_NAME = "audiobook_auth_tokens"
+        private const val ANDROID_KEYSTORE = "AndroidKeyStore"
+        private const val KEY_ALIAS = "audiobook_auth_tokens_aes256_gcm_v1"
+        private const val LEGACY_PREFS_NAME = "audiobook_auth_tokens"
+        private const val PREFS_NAME = "audiobook_auth_tokens_v2"
         private const val KEY_ACCESS_TOKEN = "access_token"
         private const val KEY_REFRESH_TOKEN = "refresh_token"
         private const val KEY_SESSION_ID = "session_id"
         private const val KEY_USERNAME = "username"
         private const val KEY_ROLE = "role"
 
-        private fun createPrefs(context: Context): SharedPreferences {
-            fun openEncrypted(): SharedPreferences {
-                val masterKey = MasterKey.Builder(context)
-                    .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-                    .build()
-                return EncryptedSharedPreferences.create(
-                    context,
-                    PREFS_NAME,
-                    masterKey,
-                    EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                    EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM,
-                )
-            }
+        private fun openPrefs(context: Context): SharedPreferences {
+            // Remove legacy EncryptedSharedPreferences file if present from older installs.
+            runCatching { context.deleteSharedPreferences(LEGACY_PREFS_NAME) }
+            return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        }
 
-            return runCatching { openEncrypted() }.getOrElse {
-                // Recover from Keystore/backup corruption by clearing the corrupted encrypted file and recreating it
-                runCatching { context.deleteSharedPreferences(PREFS_NAME) }
-                openEncrypted()
+        @Synchronized
+        private fun getOrCreateSecretKey(): SecretKey {
+            val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+            (keyStore.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
+
+            val keyGen = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
+            val spec = KeyGenParameterSpec.Builder(
+                KEY_ALIAS,
+                KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
+            )
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                .setKeySize(256)
+                .build()
+            keyGen.init(spec)
+            return keyGen.generateKey()
+        }
+
+        @Synchronized
+        private fun resetSecretKey() {
+            val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
+            if (keyStore.containsAlias(KEY_ALIAS)) {
+                keyStore.deleteEntry(KEY_ALIAS)
             }
         }
     }

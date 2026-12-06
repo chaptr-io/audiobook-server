@@ -254,10 +254,10 @@ prepend_changelog_entry() {
 
   local tmp_out
   tmp_out="$(mktemp)"
-  awk -v entry_file="$tmp_entry" -v pat="$array_pattern" '
+  if ! awk -v entry_file="$tmp_entry" -v prefix="$array_pattern" '
     {
       print $0
-      if (!inserted && $0 ~ pat) {
+      if (!inserted && index($0, prefix) == 1) {
         while ((getline line < entry_file) > 0) {
           print line
         }
@@ -265,7 +265,14 @@ prepend_changelog_entry() {
         inserted = 1
       }
     }
-  ' "$file" > "$tmp_out"
+    END {
+      if (!inserted) exit 1
+    }
+  ' "$file" > "$tmp_out"; then
+    rm -f "$tmp_out" "$tmp_entry"
+    log_err "Could not find changelog array header in $file"
+    exit 1
+  fi
   mv "$tmp_out" "$file"
   rm -f "$tmp_entry"
 }
@@ -348,7 +355,7 @@ cmd_bump_web() {
   sed -i "s/^export const WEB_APP_VERSION = '${cur_ver}';/export const WEB_APP_VERSION = '${next_ver}';/" web/src/lib/app-version.ts
   prepend_changelog_entry \
     "web/src/data/web-changelog.ts" \
-    '^export const WEB_CHANGELOG: WebChangelogEntry\[\] = \[' \
+    'export const WEB_CHANGELOG: WebChangelogEntry[] = [' \
     "$next_ver" "$today" "$title" "${changes[@]}"
 
   log_ok "Bumped web version: v${cur_ver} → v${next_ver} (${today})"
@@ -392,7 +399,7 @@ cmd_bump_android() {
   sed -i "s/^versionName=.*/versionName=${next_ver}/" "$props_file"
   prepend_changelog_entry \
     "web/src/data/android-changelog.ts" \
-    '^export const ANDROID_CHANGELOG: AndroidChangelogEntry\[\] = \[' \
+    'export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [' \
     "$next_ver" "$today" "$title" "${changes[@]}"
 
   log_ok "Bumped Android version: v${cur_ver} → v${next_ver} (${today})"

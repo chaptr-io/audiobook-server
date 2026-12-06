@@ -7,7 +7,6 @@ import android.os.Build
 import android.os.Bundle
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
-import androidx.core.os.bundleOf
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionCommand
 import com.audiobookserver.app.BuildConfig
@@ -250,7 +249,7 @@ class AudiobookJsBridge(
     fun seek(trackPositionSec: Double) {
         sendCommand(
             AudiobookMediaService.CMD_SEEK_TRACK,
-            bundleOf(AudiobookMediaService.ARG_POSITION_SEC to trackPositionSec),
+            Bundle().apply { putDouble(AudiobookMediaService.ARG_POSITION_SEC, trackPositionSec) },
         )
     }
 
@@ -258,7 +257,7 @@ class AudiobookJsBridge(
     fun seekOverall(overallSec: Double) {
         sendCommand(
             AudiobookMediaService.CMD_SEEK_OVERALL,
-            bundleOf(AudiobookMediaService.ARG_POSITION_SEC to overallSec),
+            Bundle().apply { putDouble(AudiobookMediaService.ARG_POSITION_SEC, overallSec) },
         )
     }
 
@@ -266,7 +265,7 @@ class AudiobookJsBridge(
     fun skip(deltaSec: Double) {
         sendCommand(
             AudiobookMediaService.CMD_SKIP,
-            bundleOf(AudiobookMediaService.ARG_DELTA_SEC to deltaSec),
+            Bundle().apply { putDouble(AudiobookMediaService.ARG_DELTA_SEC, deltaSec) },
         )
     }
 
@@ -274,11 +273,11 @@ class AudiobookJsBridge(
     fun selectTrack(trackIndex: Int, startSec: Double, autoplay: Boolean) {
         sendCommand(
             AudiobookMediaService.CMD_SELECT_TRACK,
-            bundleOf(
-                AudiobookMediaService.ARG_TRACK_INDEX to trackIndex,
-                AudiobookMediaService.ARG_POSITION_SEC to startSec,
-                AudiobookMediaService.ARG_AUTOPLAY to autoplay,
-            ),
+            Bundle().apply {
+                putInt(AudiobookMediaService.ARG_TRACK_INDEX, trackIndex)
+                putDouble(AudiobookMediaService.ARG_POSITION_SEC, startSec)
+                putBoolean(AudiobookMediaService.ARG_AUTOPLAY, autoplay)
+            },
         )
     }
 
@@ -286,20 +285,20 @@ class AudiobookJsBridge(
     fun selectChapter(chapterId: String, autoplay: Boolean) {
         sendCommand(
             AudiobookMediaService.CMD_SELECT_CHAPTER,
-            bundleOf(
-                AudiobookMediaService.ARG_CHAPTER_ID to chapterId,
-                AudiobookMediaService.ARG_AUTOPLAY to autoplay,
-            ),
+            Bundle().apply {
+                putString(AudiobookMediaService.ARG_CHAPTER_ID, chapterId)
+                putBoolean(AudiobookMediaService.ARG_AUTOPLAY, autoplay)
+            },
         )
     }
 
     fun jumpToHistoryEntry(trackId: String?, positionSec: Double) {
         sendCommand(
             AudiobookMediaService.CMD_JUMP_HISTORY_ENTRY,
-            bundleOf(
-                AudiobookMediaService.ARG_TRACK_ID to (trackId ?: ""),
-                AudiobookMediaService.ARG_POSITION_SEC to positionSec,
-            ),
+            Bundle().apply {
+                putString(AudiobookMediaService.ARG_TRACK_ID, trackId ?: "")
+                putDouble(AudiobookMediaService.ARG_POSITION_SEC, positionSec)
+            },
         )
     }
 
@@ -307,12 +306,12 @@ class AudiobookJsBridge(
     fun jumpToBookmark(trackIndex: Int, positionSec: Double, bookmarkTitle: String, autoplay: Boolean) {
         sendCommand(
             AudiobookMediaService.CMD_JUMP_TO_BOOKMARK,
-            bundleOf(
-                AudiobookMediaService.ARG_TRACK_INDEX to trackIndex,
-                AudiobookMediaService.ARG_POSITION_SEC to positionSec,
-                AudiobookMediaService.ARG_BOOKMARK_TITLE to bookmarkTitle,
-                AudiobookMediaService.ARG_AUTOPLAY to autoplay,
-            ),
+            Bundle().apply {
+                putInt(AudiobookMediaService.ARG_TRACK_INDEX, trackIndex)
+                putDouble(AudiobookMediaService.ARG_POSITION_SEC, positionSec)
+                putString(AudiobookMediaService.ARG_BOOKMARK_TITLE, bookmarkTitle)
+                putBoolean(AudiobookMediaService.ARG_AUTOPLAY, autoplay)
+            },
         )
     }
 
@@ -354,7 +353,7 @@ class AudiobookJsBridge(
     fun setPlaybackRate(rate: Double) {
         sendCommand(
             AudiobookMediaService.CMD_SET_SPEED,
-            bundleOf(AudiobookMediaService.ARG_SPEED to rate.toFloat()),
+            Bundle().apply { putFloat(AudiobookMediaService.ARG_SPEED, rate.toFloat()) },
         )
     }
 
@@ -363,7 +362,7 @@ class AudiobookJsBridge(
         serverConfigStoreProvider?.invoke()?.volumeBoostDb = db.coerceIn(0, 12)
         sendCommand(
             AudiobookMediaService.CMD_SET_VOLUME_BOOST,
-            bundleOf(AudiobookMediaService.ARG_VOLUME_BOOST_DB to db),
+            Bundle().apply { putInt(AudiobookMediaService.ARG_VOLUME_BOOST_DB, db) },
         )
     }
 
@@ -378,10 +377,13 @@ class AudiobookJsBridge(
         }
         sendCommand(
             AudiobookMediaService.CMD_SET_AUDIO_LEVELING,
-            bundleOf(
-                AudiobookMediaService.ARG_AUTO_NORMALIZE to autoNormalizeEnabled,
-                AudiobookMediaService.ARG_BOOK_LOUDNESS_LUFS to (if (bookLoudnessLufs.isFinite()) bookLoudnessLufs else Double.NaN),
-            ),
+            Bundle().apply {
+                putBoolean(AudiobookMediaService.ARG_AUTO_NORMALIZE, autoNormalizeEnabled)
+                putDouble(
+                    AudiobookMediaService.ARG_BOOK_LOUDNESS_LUFS,
+                    if (bookLoudnessLufs.isFinite()) bookLoudnessLufs else Double.NaN,
+                )
+            },
         )
     }
 
@@ -392,7 +394,7 @@ class AudiobookJsBridge(
         }
         sendCommand(
             AudiobookMediaService.CMD_SET_DRC_ENABLED,
-            bundleOf(AudiobookMediaService.ARG_DRC_ENABLED to enabled),
+            Bundle().apply { putBoolean(AudiobookMediaService.ARG_DRC_ENABLED, enabled) },
         )
     }
 
@@ -404,10 +406,10 @@ class AudiobookJsBridge(
         }
         sendCommand(
             AudiobookMediaService.CMD_SET_AUDIO_EQ,
-            bundleOf(
-                AudiobookMediaService.ARG_EQ_PRESET to preset,
-                AudiobookMediaService.ARG_EQ_BANDS_JSON to bandsJson,
-            ),
+            Bundle().apply {
+                putString(AudiobookMediaService.ARG_EQ_PRESET, preset)
+                putString(AudiobookMediaService.ARG_EQ_BANDS_JSON, bandsJson)
+            },
         )
     }
 
@@ -415,7 +417,7 @@ class AudiobookJsBridge(
     fun setSleepMinutes(minutes: Int) {
         sendCommand(
             AudiobookMediaService.CMD_SET_SLEEP_MINUTES,
-            bundleOf(AudiobookMediaService.ARG_MINUTES to minutes),
+            Bundle().apply { putInt(AudiobookMediaService.ARG_MINUTES, minutes) },
         )
     }
 
@@ -423,7 +425,7 @@ class AudiobookJsBridge(
     fun setSleepSeconds(seconds: Int) {
         sendCommand(
             AudiobookMediaService.CMD_SET_SLEEP_SECONDS,
-            bundleOf(AudiobookMediaService.ARG_SECONDS to seconds),
+            Bundle().apply { putInt(AudiobookMediaService.ARG_SECONDS, seconds) },
         )
     }
 
@@ -512,11 +514,11 @@ class AudiobookJsBridge(
     fun playTonePreview(event: String, preset: String, loudnessPercent: Int) {
         sendCommand(
             AudiobookMediaService.CMD_PLAY_TONE_PREVIEW,
-            bundleOf(
-                AudiobookMediaService.ARG_TONE_EVENT to event,
-                AudiobookMediaService.ARG_TONE_PRESET to preset,
-                AudiobookMediaService.ARG_TONE_PREVIEW_LOUDNESS to loudnessPercent,
-            ),
+            Bundle().apply {
+                putString(AudiobookMediaService.ARG_TONE_EVENT, event)
+                putString(AudiobookMediaService.ARG_TONE_PRESET, preset)
+                putInt(AudiobookMediaService.ARG_TONE_PREVIEW_LOUDNESS, loudnessPercent)
+            },
         )
     }
 
@@ -529,7 +531,7 @@ class AudiobookJsBridge(
     fun dismissBooksWithoutSync(bookIdsJson: String) {
         sendCommand(
             AudiobookMediaService.CMD_DISMISS_BOOKS_WITHOUT_SYNC,
-            bundleOf(AudiobookMediaService.ARG_BOOK_IDS_JSON to bookIdsJson),
+            Bundle().apply { putString(AudiobookMediaService.ARG_BOOK_IDS_JSON, bookIdsJson) },
         )
     }
 
@@ -617,7 +619,7 @@ class AudiobookJsBridge(
         if (progressJson.isBlank()) return
         sendCommand(
             AudiobookMediaService.CMD_APPLY_REMOTE_PROGRESS,
-            bundleOf(AudiobookMediaService.ARG_PROGRESS_JSON to progressJson),
+            Bundle().apply { putString(AudiobookMediaService.ARG_PROGRESS_JSON, progressJson) },
         )
     }
 
@@ -626,10 +628,10 @@ class AudiobookJsBridge(
         if (bookId.isBlank()) return
         sendCommand(
             AudiobookMediaService.CMD_REFRESH_BOOK_METADATA,
-            bundleOf(
-                AudiobookMediaService.ARG_BOOK_ID to bookId,
-                AudiobookMediaService.ARG_COVER_CHANGED to coverChanged,
-            ),
+            Bundle().apply {
+                putString(AudiobookMediaService.ARG_BOOK_ID, bookId)
+                putBoolean(AudiobookMediaService.ARG_COVER_CHANGED, coverChanged)
+            },
         )
     }
 

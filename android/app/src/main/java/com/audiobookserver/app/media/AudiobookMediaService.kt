@@ -16,7 +16,6 @@ import android.view.KeyEvent
 import androidx.annotation.OptIn
 import androidx.core.content.IntentCompat
 import androidx.core.os.BundleCompat
-import androidx.core.os.bundleOf
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
@@ -211,7 +210,7 @@ class AudiobookMediaService : MediaLibraryService() {
             ): AudioSink {
                 return DefaultAudioSink.Builder(context)
                     .setEnableFloatOutput(enableFloatOutput)
-                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    .setEnableAudioOutputPlaybackParameters(enableAudioTrackPlaybackParams)
                     .setAudioProcessors(arrayOf(speechAudioProcessor))
                     .build()
             }
@@ -458,7 +457,7 @@ class AudiobookMediaService : MediaLibraryService() {
                 refMs != null
         lastPausedAtMs = null
         manualSeekSincePause = false
-        if (shouldApplySmartRewind && refMs != null) {
+        if (shouldApplySmartRewind) {
             val currentPosSec = max(0.0, player.currentPosition / 1000.0)
             if (currentPosSec > 0.0) {
                 val track = activeBook?.tracks?.getOrNull(player.currentMediaItemIndex)
@@ -1438,7 +1437,7 @@ class AudiobookMediaService : MediaLibraryService() {
         val track = book.tracks.getOrNull(trackIdx)
         val posSec = (player.currentPosition / 1000.0).coerceAtLeast(0.0)
         val activeChapterIdx = ChapterTimelineHelper.findActiveChapterIndex(timeline, track?.id, posSec)
-        val chapterTitle = activeChapterIdx?.let { timeline.chapters.getOrNull(it)?.title }
+        val chapterTitle = timeline.chapters.getOrNull(activeChapterIdx)?.title
         val result = app.playbackHistoryStore.append(
             bookId = book.id,
             trackId = track?.id,
@@ -2253,7 +2252,7 @@ class AudiobookMediaService : MediaLibraryService() {
                 .build()
 
             val isInternalController = controller.packageName == packageName
-            return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
+            return MediaSession.ConnectionResult.AcceptedResultBuilder(session, controller)
                 .setAvailablePlayerCommands(buildAvailablePlayerCommands(isInternalController))
                 .setAvailableSessionCommands(sessionCommands)
                 .setMediaButtonPreferences(buildMediaButtonPreferences())
@@ -2707,13 +2706,14 @@ class AudiobookMediaService : MediaLibraryService() {
         override fun onPlaybackResumption(
             mediaSession: MediaSession,
             controller: MediaSession.ControllerInfo,
+            isForPlayback: Boolean,
         ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
             val last = app.serverConfigStore.lastPlayed
                 ?: return Futures.immediateFailedFuture(IllegalStateException("No last played book"))
             return serviceScope.future {
                 loadAndPlayBook(
                     bookId = last.bookId,
-                    autoplay = true,
+                    autoplay = isForPlayback,
                     fallbackTrackId = last.trackId,
                     fallbackPositionSec = last.positionSec,
                 )
@@ -2892,11 +2892,11 @@ class AudiobookMediaService : MediaLibraryService() {
         }
 
         fun playBookBundle(bookId: String, trackId: String, positionSec: Double, autoplay: Boolean): Bundle =
-            bundleOf(
-                ARG_BOOK_ID to bookId,
-                ARG_TRACK_ID to trackId,
-                ARG_POSITION_SEC to positionSec,
-                ARG_AUTOPLAY to autoplay,
-            )
+            Bundle().apply {
+                putString(ARG_BOOK_ID, bookId)
+                putString(ARG_TRACK_ID, trackId)
+                putDouble(ARG_POSITION_SEC, positionSec)
+                putBoolean(ARG_AUTOPLAY, autoplay)
+            }
     }
 }

@@ -52,7 +52,7 @@ class SpeechAudioProcessorTest {
     fun `bypass passes audio untouched with zero latency`() {
         val processor = SpeechAudioProcessor()
         processor.configure(AudioProcessor.AudioFormat(44100, 1, C.ENCODING_PCM_16BIT))
-        processor.flush()
+        processor.flush(AudioProcessor.StreamMetadata.DEFAULT)
         processor.configureLeveling(
             manualBoostDb = 0,
             autoNormalizeEnabled = false,
@@ -77,7 +77,7 @@ class SpeechAudioProcessorTest {
         val sampleRate = 44100
         val processor = SpeechAudioProcessor()
         processor.configure(AudioProcessor.AudioFormat(sampleRate, 1, C.ENCODING_PCM_16BIT))
-        processor.flush()
+        processor.flush(AudioProcessor.StreamMetadata.DEFAULT)
         processor.configureLeveling(
             manualBoostDb = 12,
             autoNormalizeEnabled = false,
@@ -117,7 +117,7 @@ class SpeechAudioProcessorTest {
         val processor = SpeechAudioProcessor()
         val configured = processor.configure(AudioProcessor.AudioFormat(sampleRate, 1, C.ENCODING_PCM_FLOAT))
         assertEquals(C.ENCODING_PCM_FLOAT, configured.encoding)
-        processor.flush()
+        processor.flush(AudioProcessor.StreamMetadata.DEFAULT)
         processor.configureLeveling(
             manualBoostDb = 0,
             autoNormalizeEnabled = true,
@@ -145,7 +145,7 @@ class SpeechAudioProcessorTest {
         // Test 20 Hz subsonic rumble with +3 dB boost
         val processorLow = SpeechAudioProcessor()
         processorLow.configure(AudioProcessor.AudioFormat(sampleRate, 1, C.ENCODING_PCM_FLOAT))
-        processorLow.flush()
+        processorLow.flush(AudioProcessor.StreamMetadata.DEFAULT)
         processorLow.configureLeveling(manualBoostDb = 3, autoNormalizeEnabled = false, bookLoudnessLufs = null)
         val rumbleIn = FloatArray(totalFrames) { i ->
             (0.05 * sin(2.0 * PI * 20.0 * i / sampleRate)).toFloat()
@@ -156,7 +156,7 @@ class SpeechAudioProcessorTest {
         // Test 1 kHz speech-band tone with same +3 dB boost
         val processorSpeech = SpeechAudioProcessor()
         processorSpeech.configure(AudioProcessor.AudioFormat(sampleRate, 1, C.ENCODING_PCM_FLOAT))
-        processorSpeech.flush()
+        processorSpeech.flush(AudioProcessor.StreamMetadata.DEFAULT)
         processorSpeech.configureLeveling(manualBoostDb = 3, autoNormalizeEnabled = false, bookLoudnessLufs = null)
         val speechIn = FloatArray(totalFrames) { i ->
             (0.05 * sin(2.0 * PI * 1000.0 * i / sampleRate)).toFloat()
@@ -176,7 +176,7 @@ class SpeechAudioProcessorTest {
         val sampleRate = 44100
         val processor = SpeechAudioProcessor()
         processor.configure(AudioProcessor.AudioFormat(sampleRate, 2, C.ENCODING_PCM_FLOAT))
-        processor.flush()
+        processor.flush(AudioProcessor.StreamMetadata.DEFAULT)
         processor.configureLeveling(
             manualBoostDb = 12,
             autoNormalizeEnabled = false,

@@ -191,22 +191,24 @@ class OfflineSyncStore(
         onProgressSynced: ((bookId: String, response: UpsertProgressResponse) -> Unit)? = null,
     ): Int = flushMutex.withLock {
         val serverIdAtStart = activeServerIdProvider?.invoke()
+        fun serverChanged(): Boolean =
+            serverIdAtStart != null && activeServerIdProvider.invoke() != serverIdAtStart
         val initial = readSnapshot()
 
         for ((bookId, entry) in initial.pendingProgress) {
-            if (serverIdAtStart != null && activeServerIdProvider?.invoke() != serverIdAtStart) {
+            if (serverChanged()) {
                 return@withLock computePendingCount()
             }
             try {
                 val result = apiClient.upsertProgress(bookId, entry.request)
-                if (serverIdAtStart != null && activeServerIdProvider?.invoke() != serverIdAtStart) {
+                if (serverChanged()) {
                     return@withLock computePendingCount()
                 }
                 removePendingProgressIfUnchanged(bookId, entry.request.updatedAt)
                 downloadStore?.updateLocalBookProgress(bookId, result.progress)
                 onProgressSynced?.invoke(bookId, result)
             } catch (e: ApiHttpException) {
-                if (serverIdAtStart != null && activeServerIdProvider?.invoke() != serverIdAtStart) {
+                if (serverChanged()) {
                     return@withLock computePendingCount()
                 }
                 if (e.statusCode == 400 && entry.request.trackId != null) {
@@ -215,7 +217,7 @@ class OfflineSyncStore(
                             bookId,
                             entry.request.copy(trackId = null),
                         )
-                        if (serverIdAtStart != null && activeServerIdProvider?.invoke() != serverIdAtStart) {
+                        if (serverChanged()) {
                             return@withLock computePendingCount()
                         }
                         removePendingProgressIfUnchanged(bookId, entry.request.updatedAt)
@@ -237,17 +239,17 @@ class OfflineSyncStore(
         }
 
         for (session in initial.pendingSessions) {
-            if (serverIdAtStart != null && activeServerIdProvider?.invoke() != serverIdAtStart) {
+            if (serverChanged()) {
                 return@withLock computePendingCount()
             }
             try {
                 apiClient.putListeningSession(session)
-                if (serverIdAtStart != null && activeServerIdProvider?.invoke() != serverIdAtStart) {
+                if (serverChanged()) {
                     return@withLock computePendingCount()
                 }
                 removePendingSession(session)
             } catch (e: ApiHttpException) {
-                if (serverIdAtStart != null && activeServerIdProvider?.invoke() != serverIdAtStart) {
+                if (serverChanged()) {
                     return@withLock computePendingCount()
                 }
                 if (isPermanentHttpStatus(e.statusCode)) {
@@ -260,17 +262,17 @@ class OfflineSyncStore(
 
         val pendingPrefs = initial.pendingPreferences
         if (pendingPrefs != null) {
-            if (serverIdAtStart != null && activeServerIdProvider?.invoke() != serverIdAtStart) {
+            if (serverChanged()) {
                 return@withLock computePendingCount()
             }
             try {
                 apiClient.updatePreferences(pendingPrefs)
-                if (serverIdAtStart != null && activeServerIdProvider?.invoke() != serverIdAtStart) {
+                if (serverChanged()) {
                     return@withLock computePendingCount()
                 }
                 clearPendingPreferencesIfUnchanged(pendingPrefs)
             } catch (e: ApiHttpException) {
-                if (serverIdAtStart != null && activeServerIdProvider?.invoke() != serverIdAtStart) {
+                if (serverChanged()) {
                     return@withLock computePendingCount()
                 }
                 if (isPermanentHttpStatus(e.statusCode)) {

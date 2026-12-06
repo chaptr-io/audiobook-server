@@ -79,7 +79,6 @@ import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
-import androidx.core.os.bundleOf
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -1321,7 +1320,7 @@ class MainActivity : ComponentActivity() {
                 withTimeoutOrNull(1500L) {
                     controller.sendCustomCommand(
                         SessionCommand(AudiobookMediaService.CMD_CLOSE_PLAYER, Bundle.EMPTY),
-                        bundleOf(AudiobookMediaService.ARG_PRESERVE_MINI_PLAYER_STATE to true),
+                        Bundle().apply { putBoolean(AudiobookMediaService.ARG_PRESERVE_MINI_PLAYER_STATE, true) },
                     ).await()
                 }
             }
@@ -2031,7 +2030,7 @@ class MainActivity : ComponentActivity() {
             if (controller != null) {
                 controller.sendCustomCommand(
                     SessionCommand(AudiobookMediaService.CMD_MEDIA_KEY, Bundle.EMPTY),
-                    bundleOf(AudiobookMediaService.ARG_KEY_EVENT to event),
+                    Bundle().apply { putParcelable(AudiobookMediaService.ARG_KEY_EVENT, event) },
                 )
                 return true
             }

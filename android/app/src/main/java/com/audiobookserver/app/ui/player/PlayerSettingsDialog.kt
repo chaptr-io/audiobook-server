@@ -75,7 +75,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import com.audiobookserver.app.media.ShakeIntensity
 import kotlin.math.roundToInt
@@ -370,7 +369,7 @@ internal fun OfflinePlayerSettingsDialog(
                                     fontWeight = FontWeight.SemiBold,
                                 )
                             }
-                            Slider(
+                            PlayerSlider(
                                 value = effectiveHeadsetLoudness.toFloat(),
                                 onValueChange = { v ->
                                     update { it.copy(headsetRewindToneLoudness = v.toInt().coerceIn(0, 100)) }
@@ -423,7 +422,7 @@ internal fun OfflinePlayerSettingsDialog(
                                         style = MaterialTheme.typography.labelMedium,
                                     )
                                 }
-                                Slider(
+                                PlayerSlider(
                                     value = prefs.shakeToResetIntensity.toFloat(),
                                     onValueChange = { raw ->
                                         val next = raw.roundToInt().coerceIn(0, 100)
@@ -497,7 +496,7 @@ internal fun OfflinePlayerSettingsDialog(
                                             fontWeight = FontWeight.SemiBold,
                                         )
                                     }
-                                    Slider(
+                                    PlayerSlider(
                                         value = effectiveResetLoudness.toFloat(),
                                         onValueChange = { v ->
                                             update { it.copy(sleepTimerResetToneLoudness = v.toInt().coerceIn(0, 100)) }
@@ -566,7 +565,7 @@ internal fun OfflinePlayerSettingsDialog(
                                         fontWeight = FontWeight.SemiBold,
                                     )
                                 }
-                                Slider(
+                                PlayerSlider(
                                     value = effectiveWarningLoudness.toFloat(),
                                     onValueChange = { v ->
                                         update { it.copy(sleepTimerWarningToneLoudness = v.toInt().coerceIn(0, 100)) }

@@ -75,7 +75,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -498,7 +497,7 @@ internal fun OfflineVolumeBoostDialog(
                                 color = theme.muted,
                                 modifier = Modifier.width(52.dp),
                             )
-                            Slider(
+                            PlayerSlider(
                                 value = db,
                                 onValueChange = { nextVal ->
                                     val snapped = (kotlin.math.round(nextVal * 2f) / 2f).coerceIn(-12f, 12f)

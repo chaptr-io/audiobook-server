@@ -158,10 +158,10 @@ class ApiClient(
                         res.code == 401 || res.code == 403 -> TokenRefreshResult.UNAUTHORIZED to null
                         !res.isSuccessful -> TokenRefreshResult.TRANSIENT_ERROR to null
                         else -> {
-                            val body = res.body?.string()
-                            val parsed = body?.let {
-                                runCatching { json.decodeFromString<AuthTokensResponse>(it) }.getOrNull()
-                            }
+                            val body = res.body.string()
+                            val parsed = runCatching {
+                                json.decodeFromString<AuthTokensResponse>(body)
+                            }.getOrNull()
                             if (parsed == null) {
                                 TokenRefreshResult.TRANSIENT_ERROR to null
                             } else {
@@ -239,13 +239,13 @@ class ApiClient(
                     if (!retryRes.isSuccessful) {
                         throw ApiHttpException(retryRes.code, "HTTP ${retryRes.code}")
                     }
-                    return@withContext retryRes.body?.string() ?: ""
+                    return@withContext retryRes.body.string()
                 }
             }
             if (!res.isSuccessful) {
                 throw ApiHttpException(res.code, "HTTP ${res.code}")
             }
-            return@withContext res.body?.string() ?: ""
+            return@withContext res.body.string()
         }
     }
 
@@ -264,7 +264,7 @@ class ApiClient(
                     if (!res.isSuccessful) return@use null
                     val ct = res.header("Content-Type")?.lowercase().orEmpty()
                     if (!ct.contains("text/html")) return@use null
-                    val bytes = res.body?.bytes() ?: return@use null
+                    val bytes = res.body.bytes()
                     if (bytes.isEmpty()) return@use null
                     val head = String(bytes, 0, minOf(bytes.size, 512), Charsets.UTF_8).lowercase()
                     if (!head.contains("<!doctype html") && !head.contains("<html")) {
@@ -286,7 +286,7 @@ class ApiClient(
                 }
                 htmlRevalidateHttpClient.newCall(builder.build()).execute().use { res ->
                     if (!res.isSuccessful) return@use null
-                    res.body?.bytes()?.takeIf { it.isNotEmpty() }
+                    res.body.bytes().takeIf { it.isNotEmpty() }
                 }
             }.getOrNull()
         }
@@ -307,7 +307,7 @@ class ApiClient(
                 if (!res.isSuccessful) return@use null
                 val ct = res.header("Content-Type")?.lowercase().orEmpty()
                 if (!ct.startsWith("image/")) return@use null
-                res.body?.bytes()?.takeIf { it.isNotEmpty() }
+                res.body.bytes().takeIf { it.isNotEmpty() }
             }
         }.getOrNull()
 
@@ -319,7 +319,7 @@ class ApiClient(
         fun callWithToken(t: String): Pair<Int, ByteArray?> {
             val req = Request.Builder().url(url).header("Authorization", "Bearer $t").get().build()
             return httpClient.newCall(req).execute().use { res ->
-                if (res.isSuccessful) res.code to res.body?.bytes() else res.code to null
+                if (res.isSuccessful) res.code to res.body.bytes() else res.code to null
             }
         }
 
@@ -522,7 +522,7 @@ class ApiClient(
                 existingBytes = 0L
             }
 
-            val body = res.body ?: throw IOException("Empty download response")
+            val body = res.body
             val contentLen = body.contentLength().coerceAtLeast(0L)
             val totalBytes = when {
                 isAppend && contentLen > 0L -> existingBytes + contentLen

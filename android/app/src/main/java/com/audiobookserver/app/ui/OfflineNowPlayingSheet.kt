@@ -262,8 +262,8 @@ fun OfflineNowPlayingSheet(
     val isDownloading = dlStatus == "queued" || dlStatus == "downloading"
     val isDownloaded = dlStatus == "downloaded" || !isOnline
     val downloadPercentLabel = if (isDownloading) {
-        val total = downloadState?.totalBytes ?: 0L
-        val downloaded = downloadState?.bytesDownloaded ?: 0L
+        val total = downloadState.totalBytes
+        val downloaded = downloadState.bytesDownloaded
         if (total > 0L) {
             val pct = ((downloaded.toDouble() / total.toDouble()) * 100.0)
                 .roundToInt()

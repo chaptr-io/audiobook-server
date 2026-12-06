@@ -9,6 +9,15 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.0.2',
+    date: '2026-12-06',
+    title: 'Keystore Auth Storage & Kotlin Warning Cleanup',
+    changes: [
+      'Migrated AuthTokenStore from deprecated EncryptedSharedPreferences to Android Keystore with AES-256-GCM encryption and removed androidx.security:security-crypto.',
+      'Updated deprecated Media3, AndroidX Core KTX, and Compose Material3 Slider APIs and resolved all Android Kotlin compiler warnings.',
+    ],
+  },
+  {
     version: '1.0.1',
     date: '2026-12-06',
     title: 'Remove legacy compatibility shims',
