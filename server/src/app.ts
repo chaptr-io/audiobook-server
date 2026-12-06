@@ -25,7 +25,6 @@ import { createOrganizeRoutes } from './routes/organize';
 import { createPlaybackHistoryRoutes } from './routes/playback-history';
 import { createPreferenceRoutes } from './routes/preferences';
 import { createProgressRoutes } from './routes/progress';
-import { createQueueRoutes } from './routes/queue';
 import { createScheduleRoutes } from './routes/schedules';
 import { createSearchRoutes } from './routes/search';
 import { createStatsRoutes } from './routes/stats';
@@ -172,7 +171,6 @@ export function createApp(deps: AppDependencies) {
   app.route('/api/hardcover', createHardcoverRoutes(deps));
   app.route('/api/notes', createNoteRoutes(deps));
   app.route('/api/collections', createCollectionRoutes(deps));
-  app.route('/api/queue', createQueueRoutes(deps));
   app.route('/api', createStatsRoutes(deps));
   app.route('/api', createActivityRoutes(deps));
   app.route('/api/admin/backups', createBackupRoutes(deps));

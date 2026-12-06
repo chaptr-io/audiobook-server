@@ -13,11 +13,10 @@ import {
   Eye,
   EyeOff,
   FolderOpen,
+  Folders,
   History,
   ImagePlus,
-  LibraryBig,
   Link2,
-  ListPlus,
   Loader2,
   Maximize2,
   Monitor,
@@ -214,7 +213,6 @@ export function BookDetailPage({
   const downloads = useDownloads();
   const [confirmDeleteDownload, setConfirmDeleteDownload] = useState(false);
   const [collectionModalOpen, setCollectionModalOpen] = useState(false);
-  const [queuedFeedback, setQueuedFeedback] = useState(false);
   const isAdmin = user?.role === 'admin';
   const canDownload = canUserDownload(user);
 
@@ -1778,27 +1776,7 @@ export function BookDetailPage({
               aria-label="Add to Collection"
               className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-stone-800 bg-stone-900 text-stone-300 transition hover:border-stone-700 hover:bg-stone-800 hover:text-stone-100"
             >
-              <LibraryBig className="h-4 w-4 shrink-0" />
-            </button>
-
-            <button
-              type="button"
-              disabled={Boolean(displayBook.missingAt)}
-              onClick={() => {
-                void player.addToQueue([displayBook.id], 'end').then(() => {
-                  setQueuedFeedback(true);
-                  setTimeout(() => setQueuedFeedback(false), 2000);
-                });
-              }}
-              title={queuedFeedback ? 'Added to Up-Next Queue' : 'Add to Up-Next Queue'}
-              aria-label="Add to Up-Next Queue"
-              className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border transition disabled:cursor-not-allowed disabled:opacity-40 ${
-                queuedFeedback || player.queue.some((q) => q.id === displayBook.id)
-                  ? 'border-amber-500/40 bg-amber-500/15 text-amber-300 hover:bg-amber-500/20'
-                  : 'border-stone-800 bg-stone-900 text-stone-300 hover:border-stone-700 hover:bg-stone-800 hover:text-stone-100'
-              }`}
-            >
-              <ListPlus className="h-4 w-4 shrink-0" />
+              <Folders className="h-4 w-4 shrink-0" />
             </button>
 
             <AddToCollectionModal

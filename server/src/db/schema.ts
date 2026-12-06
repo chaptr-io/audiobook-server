@@ -773,28 +773,9 @@ export const collectionBooks = sqliteTable(
   ]
 );
 
-export const userQueueItems = sqliteTable(
-  'user_queue_items',
-  {
-    userId: text('user_id')
-      .notNull()
-      .references(() => users.id, { onDelete: 'cascade' }),
-    bookId: text('book_id')
-      .notNull()
-      .references(() => books.id, { onDelete: 'cascade' }),
-    sortOrder: integer('sort_order').notNull().default(0),
-    addedAt: text('added_at').notNull(),
-  },
-  (table) => [
-    primaryKey({ columns: [table.userId, table.bookId] }),
-    index('idx_user_queue_items_order').on(table.userId, table.sortOrder),
-  ]
-);
-
 export type CollectionRow = typeof collections.$inferSelect;
 export type NewCollectionRow = typeof collections.$inferInsert;
 export type CollectionBookRow = typeof collectionBooks.$inferSelect;
-export type UserQueueItemRow = typeof userQueueItems.$inferSelect;
 
 export type UserHardcoverSettingsRow = typeof userHardcoverSettings.$inferSelect;
 export type NewUserHardcoverSettingsRow = typeof userHardcoverSettings.$inferInsert;

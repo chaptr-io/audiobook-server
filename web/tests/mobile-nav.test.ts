@@ -7,8 +7,8 @@ describe('mobile-nav helpers', () => {
     const pages = getNavPages('lib-1', false, true);
     const { primary, overflow } = partitionMobileNavPages(pages);
 
-    expect(primary.map((p) => p.key)).toEqual(['home', 'library', 'authors', 'downloads']);
-    expect(overflow.map((p) => p.key)).toEqual(['narrators', 'stats', 'collections']);
+    expect(primary.map((p) => p.key)).toEqual(['home', 'library', 'authors', 'collections']);
+    expect(overflow.map((p) => p.key)).toEqual(['narrators', 'stats', 'downloads']);
   });
 
   it('includes inbox and issues in overflow for admins based on issue count', () => {
@@ -17,12 +17,12 @@ describe('mobile-nav helpers', () => {
       'home',
       'library',
       'authors',
-      'downloads',
+      'collections',
     ]);
     expect(adminNoIssues.overflow.map((p) => p.key)).toEqual([
       'narrators',
       'stats',
-      'collections',
+      'downloads',
       'inbox',
       'history',
       'recycle-bin',
@@ -32,7 +32,7 @@ describe('mobile-nav helpers', () => {
     expect(adminWithIssues.overflow.map((p) => p.key)).toEqual([
       'narrators',
       'stats',
-      'collections',
+      'downloads',
       'inbox',
       'issues',
       'history',
@@ -47,10 +47,11 @@ describe('mobile-nav helpers', () => {
     expect(isMoreNavActive('home', overflow)).toBe(false);
     expect(isMoreNavActive('library', overflow)).toBe(false);
     expect(isMoreNavActive('authors', overflow)).toBe(false);
-    expect(isMoreNavActive('downloads', overflow)).toBe(false);
+    expect(isMoreNavActive('collections', overflow)).toBe(false);
 
     expect(isMoreNavActive('narrators', overflow)).toBe(true);
     expect(isMoreNavActive('stats', overflow)).toBe(true);
+    expect(isMoreNavActive('downloads', overflow)).toBe(true);
     expect(isMoreNavActive('inbox', overflow)).toBe(true);
     expect(isMoreNavActive('issues', overflow)).toBe(true);
   });

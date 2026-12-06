@@ -3,11 +3,11 @@ import {
   AlertTriangle,
   BarChart3,
   BookHeadphones,
+  Folders,
   HardDriveDownload,
   Home,
   Inbox,
   LayoutGrid,
-  LibraryBig,
   Mic,
   PanelLeftClose,
   PanelLeftOpen,
@@ -154,11 +154,13 @@ function MobileBottomNav({
       to: item.to,
       isActive: item.isActive,
       badge:
-        item.key === 'inbox' && counts.inbox > 0
-          ? formatCompactBadgeCount(counts.inbox)
-          : item.key === 'issues' && counts.issues > 0
-            ? formatCompactBadgeCount(counts.issues)
-            : null,
+        item.key === 'downloads' && counts.downloads > 0
+          ? formatCompactBadgeCount(counts.downloads)
+          : item.key === 'inbox' && counts.inbox > 0
+            ? formatCompactBadgeCount(counts.inbox)
+            : item.key === 'issues' && counts.issues > 0
+              ? formatCompactBadgeCount(counts.issues)
+              : null,
     }));
     syncNativeNavState({
       visible: true,
@@ -509,7 +511,7 @@ export function Sidebar({
       isActive: activeNavKey === 'stats',
     },
     collections: {
-      icon: LibraryBig,
+      icon: Folders,
       isActive: activeNavKey === 'collections',
     },
     downloads: {

@@ -104,7 +104,6 @@ import {
 import { useBookmarks } from './player/useBookmarks';
 import { useMediaSessionAndHotkeys } from './player/useMediaSessionAndHotkeys';
 import { usePlaybackHistory } from './player/usePlaybackHistory';
-import { useQueue } from './player/useQueue';
 import { useSleepTimer } from './player/useSleepTimer';
 import { useWebAudioPipeline } from './player/useWebAudioPipeline';
 
@@ -434,17 +433,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     selectTrack: async () => {},
     syncProgressNow: async () => {},
   });
-
-  const {
-    queue,
-    queueRef,
-    refreshQueue,
-    addToQueue,
-    removeFromQueue,
-    reorderQueue,
-    clearQueue,
-    popNextFromQueue,
-  } = useQueue();
 
   const {
     bookmarkReturnPosition,
@@ -3234,13 +3222,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           creditDuration: false,
           overridePosition: audio.duration || duration,
         });
-        if (queueRef.current.length > 0) {
-          void popNextFromQueue().then((nextQueued) => {
-            if (nextQueued) {
-              void playBook(nextQueued.id, { autoplay: true });
-            }
-          });
-        }
       }
     };
 
@@ -3978,21 +3959,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       refreshActiveBookMetadata,
       applyRemoteProgress,
       subscribeProgress,
-      queue,
-      addToQueue,
-      removeFromQueue,
-      reorderQueue,
-      clearQueue,
-      refreshQueue,
     }),
     [
-      addToQueue,
       acquireTimeUpdatePause,
-      clearQueue,
-      queue,
-      refreshQueue,
-      removeFromQueue,
-      reorderQueue,
       applyRemotePreferences,
       applyRemoteProgress,
       book,

@@ -1,4 +1,4 @@
-import { Globe, LibraryBig, Loader2, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { Folders, Globe, Loader2, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { PageHeader } from '../components/layout/PageHeader';
@@ -117,7 +117,7 @@ export function CollectionsPage({ isAdmin }: CollectionsPageProps) {
       <PageHeader
         title="Collections"
         subtitle="Organize books into personal shelves or shared library collections"
-        icon={<LibraryBig className="h-5 w-5 text-amber-400" />}
+        icon={<Folders className="h-5 w-5 text-amber-400" />}
         actions={
           <button
             type="button"
@@ -142,7 +142,7 @@ export function CollectionsPage({ isAdmin }: CollectionsPageProps) {
         </div>
       ) : collections.length === 0 ? (
         <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-stone-800 bg-stone-900/30 px-6 py-16 text-center">
-          <LibraryBig className="mb-3 h-10 w-10 text-stone-600" />
+          <Folders className="mb-3 h-10 w-10 text-stone-600" />
           <h2 className="text-base font-semibold text-stone-200">No collections yet</h2>
           <p className="mt-1 max-w-md text-xs text-stone-400">
             Create shelves like &ldquo;Want to Read&rdquo;, &ldquo;Favorites&rdquo;, or &ldquo;Road
@@ -168,7 +168,7 @@ export function CollectionsPage({ isAdmin }: CollectionsPageProps) {
                 <div className="aspect-[16/10] w-full overflow-hidden bg-stone-950">
                   {col.previewCoverUrls.length === 0 ? (
                     <div className="flex h-full w-full items-center justify-center">
-                      <LibraryBig className="h-10 w-10 text-stone-700" />
+                      <Folders className="h-10 w-10 text-stone-700" />
                     </div>
                   ) : col.previewCoverUrls.length === 1 ? (
                     <img

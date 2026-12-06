@@ -497,6 +497,7 @@ private fun navIconRes(key: String): Int = when (key) {
     "authors" -> R.drawable.ic_lucide_user
     "narrators" -> R.drawable.ic_lucide_mic
     "stats" -> R.drawable.ic_lucide_stats
+    "collections" -> R.drawable.ic_lucide_folders
     "downloads" -> R.drawable.ic_lucide_download
     "inbox" -> R.drawable.ic_lucide_inbox
     "issues" -> R.drawable.ic_lucide_alert

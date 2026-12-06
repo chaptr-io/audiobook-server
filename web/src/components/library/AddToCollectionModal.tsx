@@ -1,4 +1,4 @@
-import { Check, Globe, LibraryBig, Loader2, Plus, X } from 'lucide-react';
+import { Check, Folders, Globe, Loader2, Plus, X } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { ApiError, api } from '../../lib/api';
 import { useModalBackHandler } from '../../lib/useModalBackHandler';
@@ -134,7 +134,7 @@ export function AddToCollectionModal({
         <div className="flex items-center justify-between border-b border-stone-800 px-5 py-4">
           <div className="min-w-0">
             <h2 className="flex items-center gap-2 text-base font-semibold text-stone-100">
-              <LibraryBig className="h-4 w-4 text-amber-400" />
+              <Folders className="h-4 w-4 text-amber-400" />
               Add to Collection
             </h2>
             {bookLabel && <p className="mt-0.5 truncate text-xs text-stone-400">{bookLabel}</p>}

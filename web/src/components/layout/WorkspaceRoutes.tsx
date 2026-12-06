@@ -526,7 +526,6 @@ export function WorkspaceRoutes({
         element={
           <CollectionDetailPage
             onPlayBookId={(bookId) => void player.playBook(bookId, { autoplay: true })}
-            onAddToQueue={player.addToQueue}
           />
         }
       />

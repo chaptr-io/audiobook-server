@@ -17,7 +17,7 @@ import {
   setAuthExpiredHandler,
   waitForInFlightAuthRefresh,
 } from './api/client';
-import { collectionsApi, queueApi } from './api/collections';
+import { collectionsApi } from './api/collections';
 import { hardcoverApi } from './api/hardcover';
 import { inboxApi } from './api/inbox';
 import { librariesApi } from './api/libraries';
@@ -53,5 +53,4 @@ export const api = {
   ...backupsApi,
   ...hardcoverApi,
   ...collectionsApi,
-  ...queueApi,
 };

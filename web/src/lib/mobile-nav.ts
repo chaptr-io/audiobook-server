@@ -4,7 +4,7 @@ export const MOBILE_PRIMARY_NAV_KEYS = [
   'home',
   'library',
   'authors',
-  'downloads',
+  'collections',
 ] as const satisfies readonly NavPageKey[];
 
 const PRIMARY_KEY_SET = new Set<NavPageKey>(MOBILE_PRIMARY_NAV_KEYS);

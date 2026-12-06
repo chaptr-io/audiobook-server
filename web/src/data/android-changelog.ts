@@ -9,6 +9,15 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.0.6',
+    date: '2026-12-06',
+    title: 'Collections Icon & Mobile Nav',
+    changes: [
+      'Added Folders icon for Collections in Android native navigation chrome',
+      'Swapped Collections and Downloads in the mobile navigation menu',
+    ],
+  },
+  {
     version: '1.0.5',
     date: '2026-12-06',
     title: 'Center widget rewind icon',

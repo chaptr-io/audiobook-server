@@ -7,12 +7,27 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.7.2',
+    date: '2026-12-06',
+    title: 'Mobile Navigation Update',
+    changes: [
+      'Swapped Collections and Downloads in the mobile navigation menu (Collections in bottom bar, Downloads in More sheet)',
+    ],
+  },
+  {
+    version: '1.7.1',
+    date: '2026-12-06',
+    title: 'Chapter Editor Safe-Area Fix',
+    changes: [
+      'Added --safe-inset-top padding to the Chapter Editor modal backdrop so it no longer overlaps the Android status bar on mobile.',
+    ],
+  },
+  {
     version: '1.7.0',
     date: '2026-12-06',
-    title: 'Collections / Shelves & Up-Next Queue',
+    title: 'Collections / Shelves',
     changes: [
       'Added personal and admin-shared Collections / Shelves with cover collages, reordering, and Book Detail shelf management',
-      'Added synced Up-Next Playback Queue with Queue modal in desktop & mobile players and automatic next-book playback on finish',
     ],
   },
   {

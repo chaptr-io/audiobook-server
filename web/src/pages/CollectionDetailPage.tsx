@@ -1,14 +1,4 @@
-import {
-  ArrowDown,
-  ArrowLeft,
-  ArrowUp,
-  Globe,
-  LibraryBig,
-  ListPlus,
-  Loader2,
-  Play,
-  Trash2,
-} from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowUp, Folders, Globe, Loader2, Play, Trash2 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
@@ -18,17 +8,15 @@ import type { CollectionDetail, ShelfBookItem } from '../types/api';
 
 interface CollectionDetailPageProps {
   onPlayBookId: (bookId: string) => void;
-  onAddToQueue: (bookIds: string[], position?: 'end' | 'next') => Promise<void>;
 }
 
-export function CollectionDetailPage({ onPlayBookId, onAddToQueue }: CollectionDetailPageProps) {
+export function CollectionDetailPage({ onPlayBookId }: CollectionDetailPageProps) {
   const { collectionId } = useParams<{ collectionId: string }>();
   const navigate = useNavigate();
 
   const [collection, setCollection] = useState<CollectionDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [queueMessage, setQueueMessage] = useState<string | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
@@ -84,16 +72,6 @@ export function CollectionDetailPage({ onPlayBookId, onAddToQueue }: CollectionD
       setError(err instanceof ApiError ? err.message : 'Failed to remove book');
       await loadCollection();
     }
-  };
-
-  const handleQueueAll = async () => {
-    if (!collection || collection.books.length === 0) return;
-    await onAddToQueue(
-      collection.books.map((b) => b.id),
-      'end'
-    );
-    setQueueMessage(`Added ${collection.books.length} books to Up-Next Queue.`);
-    setTimeout(() => setQueueMessage(null), 3000);
   };
 
   const handleDeleteCollection = async () => {
@@ -165,24 +143,14 @@ export function CollectionDetailPage({ onPlayBookId, onAddToQueue }: CollectionD
 
         <div className="flex flex-wrap items-center gap-2">
           {collection.books.length > 0 && (
-            <>
-              <button
-                type="button"
-                onClick={() => onPlayBookId(collection.books[0]!.id)}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-semibold text-stone-950 transition hover:bg-amber-400"
-              >
-                <Play className="h-3.5 w-3.5 fill-current" />
-                Play First
-              </button>
-              <button
-                type="button"
-                onClick={() => void handleQueueAll()}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-stone-700 bg-stone-900 px-3 py-2 text-xs font-medium text-stone-200 transition hover:bg-stone-800"
-              >
-                <ListPlus className="h-3.5 w-3.5 text-amber-400" />
-                Queue All
-              </button>
-            </>
+            <button
+              type="button"
+              onClick={() => onPlayBookId(collection.books[0]!.id)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-semibold text-stone-950 transition hover:bg-amber-400"
+            >
+              <Play className="h-3.5 w-3.5 fill-current" />
+              Play First
+            </button>
           )}
           {collection.canEdit && (
             <button
@@ -197,11 +165,6 @@ export function CollectionDetailPage({ onPlayBookId, onAddToQueue }: CollectionD
         </div>
       </div>
 
-      {queueMessage && (
-        <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2 text-xs text-emerald-300">
-          {queueMessage}
-        </div>
-      )}
       {error && (
         <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2 text-xs text-rose-300">
           {error}
@@ -210,7 +173,7 @@ export function CollectionDetailPage({ onPlayBookId, onAddToQueue }: CollectionD
 
       {collection.books.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-stone-800 bg-stone-900/30 px-6 py-14 text-center">
-          <LibraryBig className="mx-auto mb-2.5 h-8 w-8 text-stone-600" />
+          <Folders className="mx-auto mb-2.5 h-8 w-8 text-stone-600" />
           <p className="text-sm font-medium text-stone-300">This collection is empty</p>
           <p className="mt-1 text-xs text-stone-500">
             Open any book and click &ldquo;Collection&rdquo; to add it here.
@@ -240,7 +203,7 @@ export function CollectionDetailPage({ onPlayBookId, onAddToQueue }: CollectionD
                     />
                   ) : (
                     <div className="flex h-full w-full items-center justify-center text-stone-600">
-                      <LibraryBig className="h-5 w-5" />
+                      <Folders className="h-5 w-5" />
                     </div>
                   )}
                 </Link>
@@ -266,18 +229,6 @@ export function CollectionDetailPage({ onPlayBookId, onAddToQueue }: CollectionD
                   className="rounded-lg p-1.5 text-amber-400 transition hover:bg-amber-500/15"
                 >
                   <Play className="h-4 w-4 fill-current" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    void onAddToQueue([book.id], 'end');
-                    setQueueMessage(`Added "${book.title}" to Up-Next Queue.`);
-                    setTimeout(() => setQueueMessage(null), 2500);
-                  }}
-                  title="Add to Queue"
-                  className="rounded-lg p-1.5 text-stone-400 transition hover:bg-stone-800 hover:text-stone-100"
-                >
-                  <ListPlus className="h-4 w-4" />
                 </button>
                 {collection.canEdit && (
                   <>

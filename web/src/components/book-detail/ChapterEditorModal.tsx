@@ -692,7 +692,7 @@ export function ChapterEditorModal({
 
   return (
     <div
-      className="fixed inset-x-0 top-0 z-50 flex items-center justify-center bg-black/75 p-2 sm:p-4"
+      className="fixed inset-x-0 top-0 z-50 flex items-center justify-center bg-black/75 p-2 pt-[calc(var(--safe-inset-top,0px)+0.5rem)] sm:p-4 sm:pt-[calc(var(--safe-inset-top,0px)+1rem)]"
       style={{
         bottom: 'calc(var(--app-bottom-nav-height, 0px) + var(--app-player-height, 0px))',
       }}

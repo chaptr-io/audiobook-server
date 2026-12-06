@@ -2,7 +2,6 @@ import type {
   CollectionDetail,
   CollectionSummary,
   CreateCollectionInput,
-  ShelfBookItem,
   UpdateCollectionInput,
 } from '../../types/api';
 import { apiRequest } from './client';
@@ -67,45 +66,6 @@ export const collectionsApi = {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ bookIds }),
       }
-    );
-  },
-};
-
-export const queueApi = {
-  getQueue() {
-    return apiRequest<{ items: ShelfBookItem[] }>('/api/queue');
-  },
-
-  addToQueue(bookIds: string[], position: 'end' | 'next' = 'end') {
-    return apiRequest<{ items: ShelfBookItem[] }>('/api/queue', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ bookIds, position }),
-    });
-  },
-
-  removeFromQueue(bookId: string) {
-    return apiRequest<{ items: ShelfBookItem[] }>(`/api/queue/${encodeURIComponent(bookId)}`, {
-      method: 'DELETE',
-    });
-  },
-
-  clearQueue() {
-    return apiRequest<{ items: ShelfBookItem[] }>('/api/queue', { method: 'DELETE' });
-  },
-
-  reorderQueue(bookIds: string[]) {
-    return apiRequest<{ items: ShelfBookItem[] }>('/api/queue/reorder', {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ bookIds }),
-    });
-  },
-
-  popQueue() {
-    return apiRequest<{ nextBook: ShelfBookItem | null; items: ShelfBookItem[] }>(
-      '/api/queue/pop',
-      { method: 'POST' }
     );
   },
 };
