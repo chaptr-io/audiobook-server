@@ -75,9 +75,6 @@ export interface SearchResultsPageProps {
   authorsList: AuthorSummary[];
   narratorsList: NarratorSummary[];
   coverVersions: Record<string, number>;
-  activeBookId: string | null;
-  isPlaying: boolean;
-  onQuickPlay: (book: BookSummary) => void;
 }
 
 export function SearchResultsPage({
@@ -91,9 +88,6 @@ export function SearchResultsPage({
   authorsList,
   narratorsList,
   coverVersions,
-  activeBookId,
-  isPlaying,
-  onQuickPlay,
 }: SearchResultsPageProps) {
   const [searchParams, setSearchParams] = useSearchParams();
   const canSearchAllLibraries = libraries.length > 1 && Boolean(onToggleSearchAllLibraries);
@@ -389,7 +383,6 @@ export function SearchResultsPage({
                 className="grid grid-cols-2 gap-4 sm:grid-cols-[repeat(auto-fill,minmax(var(--search-card-size),1fr))]"
               >
                 {visibleBooks.map((book, index) => {
-                  const isActiveBook = activeBookId === book.id;
                   const bookLibraryName =
                     isSearchingAllLibraries && book.libraryId
                       ? (libraryNameMap.get(book.libraryId) ?? null)
@@ -399,9 +392,6 @@ export function SearchResultsPage({
                       key={book.id}
                       book={book}
                       coverVersion={coverVersions[book.id] ?? 0}
-                      isActiveBook={isActiveBook}
-                      isPlaying={isActiveBook && isPlaying}
-                      onQuickPlay={onQuickPlay}
                       metaLine={bookLibraryName}
                       compact={compactCards}
                       priority={index < 18}

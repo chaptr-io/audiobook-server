@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, spyOn } from 'bun:test';
 import { join } from 'node:path';
+import { OpenAPIHono } from '@hono/zod-openapi';
 import type { AndroidApkInfo } from '../src/lib/android-apk';
+import { createEventRoutes } from '../src/routes/events';
 import type { EmbedJobState } from '../src/services/events';
 import { createMp3Fixture } from './helpers/fixtures';
 import { createTestContext, registerUser, type TestContext } from './helpers/test-app';
@@ -450,6 +452,70 @@ describe('Server-Sent Events (GET /api/events)', () => {
     } finally {
       prodAbort.abort();
       await prodReader.cancel();
+    }
+  });
+
+  it('emits named ping heartbeats on idle streams', async () => {
+    ctx = createTestContext();
+    const admin = await registerUser(ctx.app, 'alice', 'password1234', 'Admin Desktop');
+
+    const fastEventsApp = new OpenAPIHono();
+    fastEventsApp.route('/api', createEventRoutes(ctx.deps, { heartbeatMs: 40 }));
+
+    const abortCtrl = new AbortController();
+    const res = await fastEventsApp.request('/api/events', {
+      headers: { Authorization: `Bearer ${admin.body.accessToken}` },
+      signal: abortCtrl.signal,
+    });
+    expect(res.status).toBe(200);
+    const reader = res.body!.getReader();
+
+    try {
+      const events = await collectSseEventsUntil(
+        reader,
+        (evs) => evs.some((e) => e.event === 'ping'),
+        2000
+      );
+      expect(events.some((e) => e.event === 'connected')).toBe(true);
+      expect(events.some((e) => e.event === 'ping')).toBe(true);
+    } finally {
+      abortCtrl.abort();
+      await reader.cancel();
+    }
+  });
+
+  it('closes open SSE streams on shutdown and rejects new connections with 503', async () => {
+    ctx = createTestContext();
+    const admin = await registerUser(ctx.app, 'alice', 'password1234', 'Admin Desktop');
+
+    const res = await ctx.app.request('/api/events', {
+      headers: { Authorization: `Bearer ${admin.body.accessToken}` },
+    });
+    expect(res.status).toBe(200);
+    const reader = res.body!.getReader();
+
+    try {
+      const chunk1 = await readSseChunk(reader);
+      expect(chunk1).toContain('event: connected');
+
+      ctx.deps.events.emitShutdown();
+
+      const endResult = await Promise.race([
+        reader.read(),
+        new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error('SSE stream did not close on shutdown')), 1000)
+        ),
+      ]);
+      expect(endResult.done).toBe(true);
+
+      ctx.deps.isShuttingDown = () => true;
+      const rejected = await ctx.app.request('/api/events', {
+        headers: { Authorization: `Bearer ${admin.body.accessToken}` },
+      });
+      expect(rejected.status).toBe(503);
+      expect(rejected.headers.get('retry-after')).toBe('2');
+    } finally {
+      await reader.cancel();
     }
   });
 });

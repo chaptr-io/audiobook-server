@@ -193,6 +193,47 @@ class ApiClient(
         failedAccessToken: String? = null,
     ): Boolean = refreshTokensDetailed(force, failedAccessToken) == TokenRefreshResult.OK
 
+    suspend fun exchangeSsoTicket(
+        ticket: String,
+        deviceName: String? = null,
+    ): Result<AuthTokensResponse> = withContext(Dispatchers.IO) {
+        val base = baseUrl() ?: return@withContext Result.failure(IOException("No server configured"))
+        val bodyJson = json.encodeToString(
+            SsoExchangeRequest(
+                ticket = ticket,
+                deviceName = deviceName,
+                setCookies = false,
+            )
+        )
+        val req = Request.Builder()
+            .url("$base/api/auth/sso/exchange")
+            .post(bodyJson.toRequestBody(jsonMediaType))
+            .build()
+
+        try {
+            httpClient.newCall(req).execute().use { res ->
+                val body = res.body.string()
+                if (!res.isSuccessful) {
+                    return@withContext Result.failure(
+                        ApiHttpException(res.code, "SSO exchange failed (${res.code})")
+                    )
+                }
+                val parsed = json.decodeFromString<AuthTokensResponse>(body)
+                authTokenStore.saveTokens(
+                    accessToken = parsed.accessToken,
+                    refreshToken = parsed.refreshToken,
+                    sessionId = parsed.sessionId,
+                    username = parsed.user.username,
+                )
+                lastRefreshTimeMs = System.currentTimeMillis()
+                cookieSyncer.syncCookies(base, parsed.accessToken, parsed.refreshToken)
+                Result.success(parsed)
+            }
+        } catch (t: Throwable) {
+            Result.failure(t)
+        }
+    }
+
     private suspend inline fun <reified T> getJson(path: String): T {
         val body = executeAuthorized(path) { url, token ->
             Request.Builder()

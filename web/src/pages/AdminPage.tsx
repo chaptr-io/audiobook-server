@@ -13,19 +13,24 @@ import {
   Square,
   Terminal,
   Trash2,
+  Unlink,
+  UserPlus,
   Users,
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { BackupsTab } from '../components/admin/BackupsTab';
 import { ClientFolderSetupPanel } from '../components/admin/ClientFolderSetupPanel';
+import { CreateUserModal } from '../components/admin/CreateUserModal';
 import { RecycleBinSection } from '../components/admin/RecycleBinSection';
 import { ScanHistorySection } from '../components/admin/ScanHistorySection';
 import { ScanModeModal } from '../components/admin/ScanModeModal';
 import { SchedulesTab } from '../components/admin/SchedulesTab';
 import { ServerLogViewer } from '../components/admin/ServerLogViewer';
+import { SsoSettingsSection } from '../components/admin/SsoSettingsSection';
 import { SystemMemoryCard } from '../components/admin/SystemMemoryCard';
 import { PageHeader } from '../components/layout/PageHeader';
+import { ClearableInput } from '../components/ui/ClearableInput';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { SegmentedTabs } from '../components/ui/SegmentedTabs';
 import { ApiError, api } from '../lib/api';
@@ -144,6 +149,10 @@ export function AdminPage({
   const [users, setUsers] = useState<User[]>([]);
   const [allowRegistration, setAllowRegistration] = useState<boolean>(true);
   const [savingRegistration, setSavingRegistration] = useState(false);
+  const [disableLocalLogin, setDisableLocalLogin] = useState<boolean>(false);
+  const [savingDisableLocalLogin, setSavingDisableLocalLogin] = useState(false);
+  const [createUserModalOpen, setCreateUserModalOpen] = useState(false);
+  const [unlinkingIdentityId, setUnlinkingIdentityId] = useState<string | null>(null);
   const [bookHistoryEnabled, setBookHistoryEnabled] = useState<boolean>(true);
   const [bookHistoryStats, setBookHistoryStats] = useState<{
     totalEntries: number;
@@ -167,6 +176,7 @@ export function AdminPage({
 
   // User permissions editor state
   const [editingUserId, setEditingUserId] = useState<string | null>(null);
+  const [draftEmail, setDraftEmail] = useState('');
   const [draftRole, setDraftRole] = useState<'admin' | 'user'>('user');
   const [draftIsActive, setDraftIsActive] = useState(true);
   const [draftCanAccessAllLibraries, setDraftCanAccessAllLibraries] = useState(true);
@@ -186,6 +196,7 @@ export function AdminPage({
         setScanning(scanRes.isRunning);
         setUsers(usersRes.users);
         setAllowRegistration(settingsRes.allowRegistration);
+        setDisableLocalLogin(settingsRes.disableLocalLogin ?? false);
         setBookHistoryEnabled(settingsRes.bookHistoryEnabled);
         setBookHistoryStats(settingsRes.bookHistoryStats);
       })
@@ -217,6 +228,25 @@ export function AdminPage({
       setError(err instanceof ApiError ? err.message : 'Failed to update registration setting');
     } finally {
       setSavingRegistration(false);
+    }
+  };
+
+  const handleToggleDisableLocalLogin = async (nextValue: boolean) => {
+    setSavingDisableLocalLogin(true);
+    setError(null);
+    setMessage(null);
+    try {
+      const updated = await api.updateAdminSettings({ disableLocalLogin: nextValue });
+      setDisableLocalLogin(updated.disableLocalLogin);
+      setMessage(
+        updated.disableLocalLogin
+          ? 'Local password login hidden for regular users.'
+          : 'Local password login enabled.'
+      );
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Failed to update local login setting');
+    } finally {
+      setSavingDisableLocalLogin(false);
     }
   };
 
@@ -533,6 +563,7 @@ export function AdminPage({
       return;
     }
     setEditingUserId(target.id);
+    setDraftEmail(target.email ?? '');
     setDraftRole(target.role);
     setDraftIsActive(target.isActive ?? true);
     setDraftCanAccessAllLibraries(target.permissions?.canAccessAllLibraries ?? true);
@@ -555,6 +586,7 @@ export function AdminPage({
     setMessage(null);
     try {
       const res = await api.updateAdminUser(target.id, {
+        email: draftEmail.trim() || null,
         role: draftRole,
         isActive: draftIsActive,
         canAccessAllLibraries: draftCanAccessAllLibraries,
@@ -569,6 +601,26 @@ export function AdminPage({
       setUserEditError(err instanceof ApiError ? err.message : 'Failed to update user permissions');
     } finally {
       setSavingUser(false);
+    }
+  };
+
+  const handleUnlinkSsoIdentity = async (userId: string, identityId: string) => {
+    setUnlinkingIdentityId(identityId);
+    setUserEditError(null);
+    try {
+      await api.unlinkUserSsoIdentity(userId, identityId);
+      setUsers((prev) =>
+        prev.map((u) =>
+          u.id === userId
+            ? { ...u, ssoIdentities: (u.ssoIdentities ?? []).filter((id) => id.id !== identityId) }
+            : u
+        )
+      );
+      setMessage('Unlinked SSO identity.');
+    } catch (err) {
+      setUserEditError(err instanceof ApiError ? err.message : 'Failed to unlink SSO identity');
+    } finally {
+      setUnlinkingIdentityId(null);
     }
   };
 
@@ -1122,9 +1174,19 @@ export function AdminPage({
             </div>
           ) : (
             <>
-              <div className="mb-4 flex items-center gap-2">
-                <Users className="h-4 w-4 text-amber-400" />
-                <h2 className="text-base font-semibold text-stone-100">Users ({users.length})</h2>
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Users className="h-4 w-4 text-amber-400" />
+                  <h2 className="text-base font-semibold text-stone-100">Users ({users.length})</h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setCreateUserModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3 py-1.5 text-xs font-semibold text-stone-950 transition hover:bg-amber-400"
+                >
+                  <UserPlus className="h-3.5 w-3.5" />
+                  Add User
+                </button>
               </div>
 
               <div className="mb-4 flex items-center justify-between gap-4 rounded-xl border border-stone-800/90 bg-stone-950/60 px-4 py-3">
@@ -1171,11 +1233,19 @@ export function AdminPage({
                   return (
                     <div key={u.id} className="py-3">
                       <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
-                        <div className="flex min-w-0 items-center gap-2">
+                        <div className="flex min-w-0 flex-wrap items-center gap-2">
                           <span className="truncate font-medium text-stone-200">{u.username}</span>
+                          {u.email && (
+                            <span className="truncate text-xs text-stone-400">{u.email}</span>
+                          )}
                           {isSelf && <span className="text-[11px] text-stone-500">(you)</span>}
                         </div>
                         <div className="flex flex-wrap items-center gap-1.5">
+                          {u.hasPassword === false && (
+                            <span className="rounded-full bg-sky-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase text-sky-300">
+                              SSO-only
+                            </span>
+                          )}
                           <span
                             className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${
                               u.role === 'admin'
@@ -1225,6 +1295,67 @@ export function AdminPage({
                               {userEditError}
                             </div>
                           )}
+
+                          {/* Email & SSO identities */}
+                          <div className="space-y-2.5 border-b border-stone-800/80 pb-3">
+                            <div>
+                              <label
+                                htmlFor={`user-email-${u.id}`}
+                                className="mb-1 block font-medium text-stone-200"
+                              >
+                                Email (for SSO matching)
+                              </label>
+                              <ClearableInput
+                                id={`user-email-${u.id}`}
+                                name="email"
+                                type="email"
+                                disabled={savingUser}
+                                value={draftEmail}
+                                onChange={(e) => setDraftEmail(e.target.value)}
+                                onClear={() => setDraftEmail('')}
+                                clearLabel="Clear email"
+                                placeholder="user@example.com"
+                                className="w-full rounded-lg border border-stone-700/80 bg-stone-900 px-3 py-1.5 text-xs text-stone-100 placeholder-stone-500 outline-none focus:border-amber-500/70"
+                              />
+                            </div>
+                            {(u.ssoIdentities?.length ?? 0) > 0 && (
+                              <div className="space-y-1.5">
+                                <div className="font-medium text-stone-300">
+                                  Linked SSO Identities
+                                </div>
+                                {u.ssoIdentities?.map((ident) => (
+                                  <div
+                                    key={ident.id}
+                                    className="flex items-center justify-between gap-2 rounded-lg border border-stone-800 bg-stone-900/70 px-2.5 py-1.5"
+                                  >
+                                    <div className="min-w-0">
+                                      <span className="font-medium text-stone-200">
+                                        {ident.providerName}
+                                      </span>
+                                      {ident.email && (
+                                        <span className="ml-1.5 text-stone-400">
+                                          ({ident.email})
+                                        </span>
+                                      )}
+                                    </div>
+                                    <button
+                                      type="button"
+                                      disabled={unlinkingIdentityId === ident.id}
+                                      onClick={() => void handleUnlinkSsoIdentity(u.id, ident.id)}
+                                      className="inline-flex items-center gap-1 rounded-md border border-stone-700 bg-stone-950 px-2 py-0.5 text-[11px] text-stone-300 transition hover:border-rose-500/50 hover:text-rose-300 disabled:opacity-50"
+                                    >
+                                      {unlinkingIdentityId === ident.id ? (
+                                        <Loader2 className="h-3 w-3 animate-spin" />
+                                      ) : (
+                                        <Unlink className="h-3 w-3" />
+                                      )}
+                                      Unlink
+                                    </button>
+                                  </div>
+                                ))}
+                              </div>
+                            )}
+                          </div>
 
                           {/* Role */}
                           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1493,6 +1624,24 @@ export function AdminPage({
                   );
                 })}
               </div>
+
+              <SsoSettingsSection
+                disableLocalLogin={disableLocalLogin}
+                savingDisableLocalLogin={savingDisableLocalLogin}
+                onToggleDisableLocalLogin={(nextVal) => void handleToggleDisableLocalLogin(nextVal)}
+                onStatusMessage={(msg) => setMessage(msg)}
+              />
+
+              {createUserModalOpen && (
+                <CreateUserModal
+                  onClose={() => setCreateUserModalOpen(false)}
+                  onCreated={(created) => {
+                    setUsers((prev) => [...prev, created]);
+                    setCreateUserModalOpen(false);
+                    setMessage(`Created user "${created.username}".`);
+                  }}
+                />
+              )}
             </>
           )}
         </div>

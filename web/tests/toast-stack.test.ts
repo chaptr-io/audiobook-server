@@ -13,6 +13,7 @@ import {
   isBatchJobRunning,
   isEmbedRunning,
   isScanRunning,
+  isServerBackedBatchJob,
   mergeBatchJobUpdate,
 } from '../src/lib/toast-stack';
 import type { BatchJob, EmbedJob, ScanProgress } from '../src/types/api';
@@ -466,6 +467,56 @@ describe('mergeBatchJobUpdate', () => {
     expect(mergedImport.transferBytesPerSec).toBe(12_500_000);
     expect(mergedImport.currentFile).toBe('Part 1.m4b');
   });
+
+  it('accepts multi-stage inbox_scan transitions where completedBooks resets at a higher percent and rejects stale earlier-stage snapshots', () => {
+    const probing = makeBatchJob({
+      kind: 'inbox_scan',
+      status: 'running',
+      totalBooks: 6,
+      completedBooks: 5,
+      currentBookId: null,
+      currentBookTitle: 'Etherious: Originator',
+      percent: 48,
+      stage: 'Probing audio files',
+      finishedAt: null,
+    });
+    const matchingStart = makeBatchJob({
+      kind: 'inbox_scan',
+      status: 'running',
+      totalBooks: 6,
+      completedBooks: 0,
+      currentBookId: null,
+      currentBookTitle: 'Father of Nations',
+      percent: 55,
+      stage: 'Matching on Audible',
+      finishedAt: null,
+    });
+    const matchingNext = makeBatchJob({
+      kind: 'inbox_scan',
+      status: 'running',
+      totalBooks: 6,
+      completedBooks: 1,
+      currentBookId: null,
+      currentBookTitle: 'Orcs',
+      percent: 61,
+      stage: 'Matching on Audible',
+      finishedAt: null,
+    });
+
+    const transitioned = mergeBatchJobUpdate(probing, matchingStart);
+    expect(transitioned.stage).toBe('Matching on Audible');
+    expect(transitioned.completedBooks).toBe(0);
+    expect(transitioned.percent).toBe(55);
+    expect(transitioned.currentBookTitle).toBe('Father of Nations');
+
+    const advanced = mergeBatchJobUpdate(transitioned, matchingNext);
+    expect(advanced.stage).toBe('Matching on Audible');
+    expect(advanced.completedBooks).toBe(1);
+    expect(advanced.percent).toBe(61);
+
+    // Out-of-order earlier-stage snapshot must still be rejected
+    expect(mergeBatchJobUpdate(transitioned, probing)).toBe(transitioned);
+  });
 });
 
 describe('getBatchJobItemHref', () => {
@@ -830,5 +881,87 @@ describe('backup batch job toast helpers', () => {
         status: 'succeeded',
       })
     ).toBeNull();
+  });
+});
+
+describe('isServerBackedBatchJob and mergeBatchJobUpdate polish', () => {
+  it('distinguishes server-backed jobs from client-only synthetic batch jobs', () => {
+    expect(isServerBackedBatchJob('merge_authors')).toBe(false);
+    expect(isServerBackedBatchJob('merge_narrators')).toBe(false);
+    expect(isServerBackedBatchJob('recycle_restore')).toBe(false);
+    expect(isServerBackedBatchJob('recycle_delete')).toBe(false);
+
+    expect(isServerBackedBatchJob('import')).toBe(true);
+    expect(isServerBackedBatchJob('inbox_scan')).toBe(true);
+    expect(isServerBackedBatchJob('organize')).toBe(true);
+    expect(isServerBackedBatchJob('analyze_loudness')).toBe(true);
+    expect(isServerBackedBatchJob('backup')).toBe(true);
+    expect(isServerBackedBatchJob('hardcover_sync')).toBe(true);
+  });
+
+  it('returns the existing reference when an incoming snapshot is identical', () => {
+    const existing = makeBatchJob({
+      kind: 'import',
+      status: 'running',
+      totalBooks: 5,
+      completedBooks: 1,
+      succeededCount: 1,
+      currentBookId: 'book-2',
+      currentBookTitle: 'Book 2',
+      percent: 25,
+      stage: 'Copying files',
+      currentFile: 'part1.mp3',
+      transferredBytes: 1024,
+      totalBytes: 4096,
+      transferBytesPerSec: 512,
+      finishedAt: null,
+      results: [
+        { bookId: 'book-1', importedBookId: 'lib-1', title: 'Book 1', status: 'succeeded' },
+      ],
+    });
+    const identicalClone = makeBatchJob({
+      ...existing,
+      results: existing.results.map((r) => ({ ...r })),
+    });
+
+    expect(mergeBatchJobUpdate(existing, identicalClone)).toBe(existing);
+
+    const terminalExisting = makeBatchJob({
+      kind: 'import',
+      status: 'completed',
+      totalBooks: 1,
+      completedBooks: 1,
+      succeededCount: 1,
+      percent: 100,
+      results: [
+        { bookId: 'book-1', importedBookId: 'lib-1', title: 'Book 1', status: 'succeeded' },
+      ],
+    });
+    const terminalClone = makeBatchJob({
+      ...terminalExisting,
+      results: terminalExisting.results.map((r) => ({ ...r })),
+    });
+    expect(mergeBatchJobUpdate(terminalExisting, terminalClone)).toBe(terminalExisting);
+  });
+
+  it('ignores an out-of-order active snapshot with stage: null when existing already has a live stage', () => {
+    const withStage = makeBatchJob({
+      kind: 'import',
+      status: 'running',
+      totalBooks: 5,
+      completedBooks: 0,
+      succeededCount: 0,
+      currentBookId: 'book-1',
+      currentBookTitle: 'The Rocky Road to Success',
+      percent: 0,
+      stage: 'Moving files',
+      finishedAt: null,
+    });
+    const withoutStage = makeBatchJob({
+      ...withStage,
+      stage: null,
+    });
+
+    expect(mergeBatchJobUpdate(withStage, withoutStage)).toBe(withStage);
   });
 });

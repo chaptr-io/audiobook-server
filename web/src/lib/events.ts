@@ -13,6 +13,27 @@ import { ensureFreshSessionDetailed } from './api';
 export const SERVER_RECONNECTED_EVENT = 'audiobook:server-reconnected';
 export const ACTIVITY_LOGGED_EVENT = 'audiobook:activity-logged';
 export const SCHEDULED_TASK_UPDATED_EVENT = 'audiobook:scheduled-task-updated';
+export const SERVER_EVENTS_RECONNECT_EVENT = 'audiobook:server-events-reconnect';
+
+const DEFAULT_HEARTBEAT_TIMEOUT_MS = 35_000;
+const DEFAULT_CONNECT_TIMEOUT_MS = 15_000;
+const DEFAULT_INITIAL_BACKOFF_MS = 2_000;
+const DEFAULT_MAX_BACKOFF_MS = 30_000;
+const STALE_COOKIE_REFRESH_MAX_AGE_MS = 10_000;
+
+export function requestServerEventsReconnect(): void {
+  if (typeof window === 'undefined') return;
+  window.dispatchEvent(new CustomEvent(SERVER_EVENTS_RECONNECT_EVENT));
+}
+
+export interface SubscribeServerEventsOptions {
+  heartbeatTimeoutMs?: number;
+  connectTimeoutMs?: number;
+  initialBackoffMs?: number;
+  maxBackoffMs?: number;
+  ensureFreshSession?: (maxAgeMs?: number) => Promise<'ok' | 'unauthorized' | 'transient_error'>;
+  eventSourceFactory?: (url: string, init: EventSourceInit) => EventSource;
+}
 
 export interface ProgressPushEvent {
   originSessionId: string;
@@ -64,11 +85,26 @@ export interface ServerEventHandlers {
  * - Immediately closes on tab hide, and runs ensureFreshSession() + onReconnect() delta catch-up
  *   when returning to the foreground or recovering from a dropped connection.
  */
-export function subscribeServerEvents(handlers: ServerEventHandlers): () => void {
+export function subscribeServerEvents(
+  handlers: ServerEventHandlers,
+  options?: SubscribeServerEventsOptions
+): () => void {
+  const heartbeatTimeoutMs = options?.heartbeatTimeoutMs ?? DEFAULT_HEARTBEAT_TIMEOUT_MS;
+  const connectTimeoutMs = options?.connectTimeoutMs ?? DEFAULT_CONNECT_TIMEOUT_MS;
+  const initialBackoffMs = options?.initialBackoffMs ?? DEFAULT_INITIAL_BACKOFF_MS;
+  const maxBackoffMs = options?.maxBackoffMs ?? DEFAULT_MAX_BACKOFF_MS;
+  const ensureFresh = options?.ensureFreshSession ?? ensureFreshSessionDetailed;
+  const createEventSource =
+    options?.eventSourceFactory ?? ((url, init) => new EventSource(url, init));
+
   let disposed = false;
   let source: EventSource | null = null;
   let reconnectTimer: number | null = null;
-  let backoffMs = 2000;
+  let watchdogTimer: number | null = null;
+  let connectSeq = 0;
+  let connectedThisAttempt = false;
+  let forceRefreshNextConnect = false;
+  let backoffMs = initialBackoffMs;
   let hasConnectedOnce = false;
   let hadFailedAttempt = typeof navigator !== 'undefined' && navigator.onLine === false;
 
@@ -79,8 +115,17 @@ export function subscribeServerEvents(handlers: ServerEventHandlers): () => void
     }
   };
 
+  const clearWatchdog = () => {
+    if (watchdogTimer !== null) {
+      window.clearTimeout(watchdogTimer);
+      watchdogTimer = null;
+    }
+  };
+
   const closeSource = () => {
     clearReconnect();
+    clearWatchdog();
+    connectedThisAttempt = false;
     if (source) {
       source.close();
       source = null;
@@ -94,33 +139,66 @@ export function subscribeServerEvents(handlers: ServerEventHandlers): () => void
     if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
     clearReconnect();
     const waitMs = backoffMs;
-    backoffMs = Math.min(30_000, backoffMs * 2);
+    backoffMs = Math.min(maxBackoffMs, backoffMs * 2);
     reconnectTimer = window.setTimeout(() => {
       void connect(true);
     }, waitMs);
   };
 
+  const armWatchdog = (es: EventSource, timeoutMs: number) => {
+    clearWatchdog();
+    watchdogTimer = window.setTimeout(() => {
+      watchdogTimer = null;
+      if (disposed || document.visibilityState !== 'visible' || source !== es) return;
+      const wasOpen = connectedThisAttempt;
+      hadFailedAttempt = true;
+      if (!wasOpen) {
+        forceRefreshNextConnect = true;
+      }
+      closeSource();
+      if (wasOpen) {
+        backoffMs = initialBackoffMs;
+        void connect(true);
+      } else {
+        scheduleReconnect();
+      }
+    }, timeoutMs);
+  };
+
+  const markAlive = (es: EventSource): boolean => {
+    if (disposed || source !== es) return false;
+    armWatchdog(es, heartbeatTimeoutMs);
+    return true;
+  };
+
   const connect = async (isResumeOrRetry: boolean) => {
     if (disposed || document.visibilityState !== 'visible') return;
 
+    const seq = ++connectSeq;
     closeSource();
 
-    // Refresh HttpOnly access cookie if near expiry before opening SSE
-    const sessionStatus = await ensureFreshSessionDetailed();
-    if (disposed || document.visibilityState !== 'visible') return;
+    // Refresh HttpOnly access cookie if near expiry (or sooner after a failed pre-connect attempt)
+    const maxAgeMs = forceRefreshNextConnect ? STALE_COOKIE_REFRESH_MAX_AGE_MS : undefined;
+    forceRefreshNextConnect = false;
+    const sessionStatus = await ensureFresh(maxAgeMs);
+    if (disposed || seq !== connectSeq || document.visibilityState !== 'visible') return;
     if (sessionStatus === 'unauthorized') return;
     if (sessionStatus === 'transient_error') {
       scheduleReconnect();
       return;
     }
 
-    const es = new EventSource('/api/events', { withCredentials: true });
+    const es = createEventSource('/api/events', { withCredentials: true });
     source = es;
+    connectedThisAttempt = false;
+    armWatchdog(es, connectTimeoutMs);
 
     es.addEventListener('connected', () => {
-      if (disposed) return;
+      if (!markAlive(es)) return;
+      connectedThisAttempt = true;
+      forceRefreshNextConnect = false;
       const wasReconnect = (hasConnectedOnce && isResumeOrRetry) || hadFailedAttempt;
-      backoffMs = 2000;
+      backoffMs = initialBackoffMs;
       hasConnectedOnce = true;
       hadFailedAttempt = false;
       handlers.onConnectionChange?.(true);
@@ -130,12 +208,17 @@ export function subscribeServerEvents(handlers: ServerEventHandlers): () => void
       }
     });
 
+    es.addEventListener('ping', () => {
+      markAlive(es);
+    });
+
     es.addEventListener('activity_logged', () => {
-      if (disposed) return;
+      if (!markAlive(es)) return;
       window.dispatchEvent(new CustomEvent(ACTIVITY_LOGGED_EVENT));
     });
 
     es.addEventListener('progress', (ev) => {
+      if (!markAlive(es)) return;
       try {
         const payload = JSON.parse((ev as MessageEvent<string>).data) as ProgressPushEvent;
         handlers.onProgress?.(payload);
@@ -145,6 +228,7 @@ export function subscribeServerEvents(handlers: ServerEventHandlers): () => void
     });
 
     es.addEventListener('bookmarks_updated', (ev) => {
+      if (!markAlive(es)) return;
       try {
         const payload = JSON.parse((ev as MessageEvent<string>).data) as BookmarksUpdatedPushEvent;
         handlers.onBookmarksUpdated?.(payload);
@@ -154,6 +238,7 @@ export function subscribeServerEvents(handlers: ServerEventHandlers): () => void
     });
 
     es.addEventListener('preferences_updated', (ev) => {
+      if (!markAlive(es)) return;
       try {
         const payload = JSON.parse(
           (ev as MessageEvent<string>).data
@@ -165,6 +250,7 @@ export function subscribeServerEvents(handlers: ServerEventHandlers): () => void
     });
 
     es.addEventListener('library_updated', (ev) => {
+      if (!markAlive(es)) return;
       try {
         const payload = JSON.parse((ev as MessageEvent<string>).data) as LibraryUpdatedPushEvent;
         handlers.onLibraryUpdated?.(payload);
@@ -174,6 +260,7 @@ export function subscribeServerEvents(handlers: ServerEventHandlers): () => void
     });
 
     es.addEventListener('scan_status', (ev) => {
+      if (!markAlive(es)) return;
       try {
         const payload = JSON.parse((ev as MessageEvent<string>).data) as ScanRun;
         handlers.onScanStatus?.(payload);
@@ -183,6 +270,7 @@ export function subscribeServerEvents(handlers: ServerEventHandlers): () => void
     });
 
     es.addEventListener('scan_progress', (ev) => {
+      if (!markAlive(es)) return;
       try {
         const payload = JSON.parse((ev as MessageEvent<string>).data) as ScanProgress;
         handlers.onScanProgress?.(payload);
@@ -192,6 +280,7 @@ export function subscribeServerEvents(handlers: ServerEventHandlers): () => void
     });
 
     es.addEventListener('scan_books', (ev) => {
+      if (!markAlive(es)) return;
       try {
         const payload = JSON.parse((ev as MessageEvent<string>).data) as ScanBooksEvent;
         handlers.onScanBooks?.(payload);
@@ -201,6 +290,7 @@ export function subscribeServerEvents(handlers: ServerEventHandlers): () => void
     });
 
     es.addEventListener('embed_progress', (ev) => {
+      if (!markAlive(es)) return;
       try {
         const payload = JSON.parse((ev as MessageEvent<string>).data) as EmbedJob;
         handlers.onEmbedProgress?.(payload);
@@ -210,6 +300,7 @@ export function subscribeServerEvents(handlers: ServerEventHandlers): () => void
     });
 
     es.addEventListener('batch_progress', (ev) => {
+      if (!markAlive(es)) return;
       try {
         const payload = JSON.parse((ev as MessageEvent<string>).data) as BatchJob;
         handlers.onBatchProgress?.(payload);
@@ -219,6 +310,7 @@ export function subscribeServerEvents(handlers: ServerEventHandlers): () => void
     });
 
     es.addEventListener('android_apk_updated', (ev) => {
+      if (!markAlive(es)) return;
       try {
         const payload = JSON.parse((ev as MessageEvent<string>).data) as AndroidApkInfo;
         handlers.onAndroidApkUpdated?.(payload);
@@ -228,6 +320,7 @@ export function subscribeServerEvents(handlers: ServerEventHandlers): () => void
     });
 
     es.addEventListener('user_updated', (ev) => {
+      if (!markAlive(es)) return;
       try {
         const payload = JSON.parse((ev as MessageEvent<string>).data) as { isActive: boolean };
         handlers.onUserUpdated?.(payload);
@@ -237,6 +330,7 @@ export function subscribeServerEvents(handlers: ServerEventHandlers): () => void
     });
 
     es.addEventListener('scheduled_task_updated', (ev) => {
+      if (!markAlive(es)) return;
       try {
         const payload = JSON.parse((ev as MessageEvent<string>).data) as {
           taskId: string;
@@ -249,7 +343,10 @@ export function subscribeServerEvents(handlers: ServerEventHandlers): () => void
     });
 
     es.onerror = () => {
-      if (disposed) return;
+      if (disposed || source !== es) return;
+      if (!connectedThisAttempt) {
+        forceRefreshNextConnect = true;
+      }
       closeSource();
       scheduleReconnect();
     };
@@ -258,27 +355,39 @@ export function subscribeServerEvents(handlers: ServerEventHandlers): () => void
   const onVisibilityChange = () => {
     if (disposed) return;
     if (document.visibilityState === 'hidden') {
+      connectSeq++;
       closeSource();
     } else if (document.visibilityState === 'visible') {
-      backoffMs = 2000;
+      backoffMs = initialBackoffMs;
       void connect(true);
     }
   };
 
   const onOnline = () => {
     if (disposed || document.visibilityState !== 'visible') return;
-    backoffMs = 2000;
+    backoffMs = initialBackoffMs;
     void connect(true);
   };
 
   const onOffline = () => {
     if (disposed) return;
+    connectSeq++;
     closeSource();
+  };
+
+  const onReconnectRequested = () => {
+    if (disposed || document.visibilityState !== 'visible') return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    if (source !== null) return;
+    backoffMs = initialBackoffMs;
+    clearReconnect();
+    void connect(true);
   };
 
   document.addEventListener('visibilitychange', onVisibilityChange);
   window.addEventListener('online', onOnline);
   window.addEventListener('offline', onOffline);
+  window.addEventListener(SERVER_EVENTS_RECONNECT_EVENT, onReconnectRequested);
 
   if (document.visibilityState === 'visible') {
     void connect(false);
@@ -286,9 +395,11 @@ export function subscribeServerEvents(handlers: ServerEventHandlers): () => void
 
   return () => {
     disposed = true;
+    connectSeq++;
     document.removeEventListener('visibilitychange', onVisibilityChange);
     window.removeEventListener('online', onOnline);
     window.removeEventListener('offline', onOffline);
+    window.removeEventListener(SERVER_EVENTS_RECONNECT_EVENT, onReconnectRequested);
     closeSource();
   };
 }

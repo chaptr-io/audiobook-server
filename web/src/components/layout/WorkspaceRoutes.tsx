@@ -307,9 +307,6 @@ export function WorkspaceRoutes({
             authorsList={authorsList}
             narratorsList={narratorsList}
             coverVersions={coverVersions}
-            activeBookId={player.book?.id ?? null}
-            isPlaying={player.isPlaying}
-            onQuickPlay={onQuickPlay}
           />
         }
       />
@@ -365,9 +362,6 @@ export function WorkspaceRoutes({
             libraries={libraries}
             coverVersions={coverVersions}
             refreshKey={refreshKey}
-            activeBookId={player.book?.id ?? null}
-            isPlaying={player.isPlaying}
-            onQuickPlay={onQuickPlay}
             onEntityUpdated={onEntityUpdated}
             selection={bookSelection}
             selectionBatchActions={selectionBatchActions}

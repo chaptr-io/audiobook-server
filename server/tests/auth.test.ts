@@ -345,6 +345,8 @@ describe('Multi-device Auth & Sessions', () => {
     expect(await statusBefore.json()).toEqual({
       registrationOpen: true,
       isInitialSetup: true,
+      localLoginEnabled: true,
+      ssoProviders: [],
     });
 
     // First user becomes admin
@@ -358,6 +360,8 @@ describe('Multi-device Auth & Sessions', () => {
     expect(await statusAfterFirst.json()).toEqual({
       registrationOpen: false,
       isInitialSetup: false,
+      localLoginEnabled: true,
+      ssoProviders: [],
     });
 
     // Unauthenticated access to admin settings returns 401
@@ -389,6 +393,8 @@ describe('Multi-device Auth & Sessions', () => {
     expect(await statusEnabled.json()).toEqual({
       registrationOpen: true,
       isInitialSetup: false,
+      localLoginEnabled: true,
+      ssoProviders: [],
     });
 
     // New user can now register
@@ -430,6 +436,8 @@ describe('Multi-device Auth & Sessions', () => {
     expect(await statusDisabled.json()).toEqual({
       registrationOpen: false,
       isInitialSetup: false,
+      localLoginEnabled: true,
+      ssoProviders: [],
     });
 
     const blocked = await registerUser(ctx.app, 'blocked_user', 'secretpass123');

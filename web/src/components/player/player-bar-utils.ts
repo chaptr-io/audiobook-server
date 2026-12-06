@@ -1,3 +1,29 @@
+export const MOBILE_COMPACT_VIEWPORT_HEIGHT = 780;
+const MOBILE_MIN_COVER_PX = 136;
+const MOBILE_MAX_COVER_PX = 340;
+const MOBILE_COMPACT_CHROME_HEIGHT_PX = 465;
+const MOBILE_STANDARD_CHROME_HEIGHT_PX = 505;
+
+export interface MobilePlayerLayout {
+  isCompact: boolean;
+  coverMaxWidthPx: number;
+}
+
+export function computeMobilePlayerLayout(viewportHeight: number): MobilePlayerLayout {
+  const safeHeight = Number.isFinite(viewportHeight) && viewportHeight > 0 ? viewportHeight : 800;
+  const isCompact = safeHeight < MOBILE_COMPACT_VIEWPORT_HEIGHT;
+  const reservedChromePx = isCompact
+    ? MOBILE_COMPACT_CHROME_HEIGHT_PX
+    : MOBILE_STANDARD_CHROME_HEIGHT_PX;
+  const availableForCoverPx = Math.round(safeHeight - reservedChromePx);
+  const ratioCapPx = Math.round(safeHeight * 0.42);
+  const coverMaxWidthPx = Math.max(
+    MOBILE_MIN_COVER_PX,
+    Math.min(MOBILE_MAX_COVER_PX, availableForCoverPx, ratioCapPx)
+  );
+  return { isCompact, coverMaxWidthPx };
+}
+
 export function formatRate(rate: number): string {
   return `${rate.toFixed(3).replace(/\.?0+$/, '')}x`;
 }

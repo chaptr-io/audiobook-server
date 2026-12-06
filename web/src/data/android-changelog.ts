@@ -9,6 +9,38 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.1.0',
+    date: '2026-12-06',
+    title: 'OpenID Connect (OIDC) SSO',
+    changes: [
+      'Added Android SSO sign-in using Chrome Custom Tabs and audiobookserver://auth/sso-callback deep link with single-use token exchange',
+    ],
+  },
+  {
+    version: '1.0.9',
+    date: '2026-12-06',
+    title: 'Instant Full-Screen Player Colors',
+    changes: [
+      'Pre-warmed and cached cover art ambient palettes when loading the active book cover so the Android full-screen player expands with the final cover colors immediately without an orange flash.',
+    ],
+  },
+  {
+    version: '1.0.8',
+    date: '2026-12-06',
+    title: 'Dynamic Full-Screen Player Backdrop',
+    changes: [
+      'Enhanced the Android full-screen player ambient cover-art backdrop with wider, more fluid color-wash motion, gentle alpha pulsing, and reduced-motion support while playing.',
+    ],
+  },
+  {
+    version: '1.0.7',
+    date: '2026-12-06',
+    title: 'Scrubber Unlock Icon',
+    changes: [
+      'Show unlock padlock icon when the Android player scrubber is unlocked to match web.',
+    ],
+  },
+  {
     version: '1.0.6',
     date: '2026-12-06',
     title: 'Collections Icon & Mobile Nav',

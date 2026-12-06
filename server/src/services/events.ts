@@ -221,6 +221,9 @@ export type ServerEvent =
       type: 'scheduled_task_updated';
       taskId: string;
       timestamp: string;
+    }
+  | {
+      type: 'shutdown';
     };
 
 export type EventListener = (event: ServerEvent) => void;
@@ -337,5 +340,9 @@ export class EventBus {
       taskId,
       timestamp: new Date().toISOString(),
     });
+  }
+
+  emitShutdown(): void {
+    this.emit({ type: 'shutdown' });
   }
 }

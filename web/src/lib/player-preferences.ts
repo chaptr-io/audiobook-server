@@ -1,5 +1,6 @@
 import type {
   CustomSearchLink,
+  HomeSectionItem,
   ShakeIntensity,
   SingleTonePreset,
   SleepTimerKind,
@@ -69,4 +70,5 @@ export interface PlayerPreferencesPatch {
   customThemes?: SavedCustomVisualTheme[];
   customSearchLinks?: CustomSearchLink[];
   searchAllLibraries?: boolean;
+  homeLayout?: HomeSectionItem[] | null;
 }

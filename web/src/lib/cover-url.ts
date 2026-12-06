@@ -65,6 +65,6 @@ export function buildSeriesCollageUrl(
   const params = new URLSearchParams();
   params.set('ids', ids.join(','));
   params.set('size', size);
-  params.set('v', versionTokens.join('-'));
+  params.set('v', `v2-${versionTokens.join('-')}`);
   return `/api/books/series-collage?${params.toString()}`;
 }

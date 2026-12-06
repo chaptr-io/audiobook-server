@@ -6,6 +6,7 @@ import { AUDIBLE_REGIONS, type AudibleRegion } from './audible';
 import { generateId } from './crypto';
 
 const ALLOW_REGISTRATION_KEY = 'allow_registration';
+const DISABLE_LOCAL_LOGIN_KEY = 'disable_local_login';
 const INBOX_CONFIG_KEY = 'inbox_config';
 const BOOK_HISTORY_ENABLED_KEY = 'book_history_enabled';
 
@@ -319,6 +320,49 @@ export function getRecycleBinRetentionDays(db: AppDatabase): number {
   }
 
   return DEFAULT_RECYCLE_BIN_RETENTION_DAYS;
+}
+
+export function getDisableLocalLogin(db: AppDatabase): boolean {
+  const row = db
+    .select({ valueJson: appSettings.valueJson })
+    .from(appSettings)
+    .where(eq(appSettings.key, DISABLE_LOCAL_LOGIN_KEY))
+    .get();
+
+  if (row) {
+    try {
+      const parsed: unknown = JSON.parse(row.valueJson);
+      if (typeof parsed === 'boolean') {
+        return parsed;
+      }
+    } catch {
+      // Fall back to default
+    }
+  }
+
+  return false;
+}
+
+export function setDisableLocalLogin(db: AppDatabase, disableLocalLogin: boolean): boolean {
+  const nowIso = new Date().toISOString();
+  const valueJson = JSON.stringify(disableLocalLogin);
+
+  db.insert(appSettings)
+    .values({
+      key: DISABLE_LOCAL_LOGIN_KEY,
+      valueJson,
+      updatedAt: nowIso,
+    })
+    .onConflictDoUpdate({
+      target: appSettings.key,
+      set: {
+        valueJson,
+        updatedAt: nowIso,
+      },
+    })
+    .run();
+
+  return disableLocalLogin;
 }
 
 export function setRecycleBinRetentionDays(db: AppDatabase, days: number): number {

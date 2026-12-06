@@ -1,4 +1,4 @@
-import { Eye, EyeOff, Headphones, Loader2, X } from 'lucide-react';
+import { Eye, EyeOff, Headphones, KeyRound, Loader2, ShieldCheck, X } from 'lucide-react';
 import { type FormEvent, useEffect, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { ApiError, api } from '../../lib/api';
@@ -7,16 +7,62 @@ import {
   getNativeCurrentServerAccounts,
   isNativeAndroid,
   removeNativeServerProfile,
+  startNativeSsoLogin,
   switchNativeServerProfile,
 } from '../../lib/native-bridge';
+import type { SsoProviderPreset, SsoProviderPublic } from '../../types/api';
 import { ClearableInput } from '../ui/ClearableInput';
 import { RemoveSavedAccountModal } from './RemoveSavedAccountModal';
+
+const SSO_ERROR_MESSAGES: Record<string, string> = {
+  provider_not_found: 'This SSO provider is not available or has been disabled.',
+  provider_discovery_failed: 'Could not connect to the SSO identity provider. Please try again.',
+  provider_misconfigured: 'This SSO provider is misconfigured. Contact your server administrator.',
+  invalid_state: 'Your SSO sign-in session expired. Please try again.',
+  idp_denied: 'Sign-in was cancelled or denied by the identity provider.',
+  missing_code: 'The identity provider did not return an authorization code.',
+  token_exchange_failed: 'Could not verify your identity with the SSO provider.',
+  email_not_allowed: 'Your email address is not allowed to sign in with this provider.',
+  domain_not_allowed: 'Your email domain is not allowed to sign in with this provider.',
+  group_not_allowed: 'Your account is not in an authorized group for this server.',
+  email_unverified: 'Your SSO account email is not verified. Verify your email and try again.',
+  account_not_provisioned:
+    'No account is provisioned for your email address. Ask your administrator to add you.',
+  account_disabled: 'Your account has been disabled by an administrator.',
+};
+
+function SsoPresetIcon({ preset }: { preset: SsoProviderPreset }) {
+  if (preset === 'google') {
+    return (
+      <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+        <path
+          fill="#EA4335"
+          d="M12 10.2v3.9h5.4c-.2 1.2-1.4 3.6-5.4 3.6-3.2 0-5.9-2.7-5.9-6s2.7-6 5.9-6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.8 3.2 14.6 2.2 12 2.2 6.6 2.2 2.2 6.6 2.2 12S6.6 21.8 12 21.8c6.9 0 9.6-4.8 9.6-7.3 0-.5-.1-.9-.1-1.3H12z"
+        />
+      </svg>
+    );
+  }
+  if (preset === 'pocket_id') {
+    return <KeyRound className="h-4 w-4 shrink-0 text-amber-400" />;
+  }
+  if (preset === 'authentik') {
+    return <ShieldCheck className="h-4 w-4 shrink-0 text-orange-400" />;
+  }
+  return <KeyRound className="h-4 w-4 shrink-0 text-stone-300" />;
+}
 
 export function AuthScreen() {
   const { login, register, savedAccounts, switchAccount, removeSavedAccount } = useAuth();
   const [mode, setMode] = useState<'login' | 'register'>('login');
   const [registrationOpen, setRegistrationOpen] = useState(false);
   const [isInitialSetup, setIsInitialSetup] = useState(false);
+  const [localLoginEnabled, setLocalLoginEnabled] = useState(true);
+  const [ssoProviders, setSsoProviders] = useState<SsoProviderPublic[]>([]);
+  const [forceLocalLogin, setForceLocalLogin] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get('local') === '1';
+  });
+  const [ssoRedirectingSlug, setSsoRedirectingSlug] = useState<string | null>(null);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [deviceName, setDeviceName] = useState(() => detectDeviceName());
@@ -28,7 +74,12 @@ export function AuthScreen() {
     id: string;
     username: string;
   } | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(() => {
+    const params = new URLSearchParams(window.location.search);
+    const ssoErr = params.get('sso_error');
+    if (!ssoErr) return null;
+    return SSO_ERROR_MESSAGES[ssoErr] ?? `SSO sign-in failed (${ssoErr}).`;
+  });
 
   const isNative = isNativeAndroid();
   const displayedAccounts = isNative
@@ -42,6 +93,15 @@ export function AuthScreen() {
       }));
 
   useEffect(() => {
+    // Clean up ?sso_error=... from URL bar after displaying it
+    const params = new URLSearchParams(window.location.search);
+    if (params.has('sso_error')) {
+      params.delete('sso_error');
+      const nextSearch = params.toString();
+      const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
+      window.history.replaceState(null, '', nextUrl);
+    }
+
     let active = true;
     api
       .authStatus()
@@ -49,6 +109,8 @@ export function AuthScreen() {
         if (!active) return;
         setRegistrationOpen(status.registrationOpen);
         setIsInitialSetup(status.isInitialSetup);
+        setLocalLoginEnabled(status.localLoginEnabled ?? true);
+        setSsoProviders(status.ssoProviders ?? []);
         if (!status.registrationOpen) {
           setMode('login');
         } else if (status.isInitialSetup) {
@@ -62,6 +124,26 @@ export function AuthScreen() {
       active = false;
     };
   }, []);
+
+  const handleSsoLogin = (provider: SsoProviderPublic) => {
+    setError(null);
+    setSsoRedirectingSlug(provider.slug);
+    if (isNative && startNativeSsoLogin(provider.slug)) {
+      // Android Chrome Custom Tab launched; clear spinner after a brief delay in case user cancels
+      setTimeout(() => setSsoRedirectingSlug(null), 2000);
+      return;
+    }
+    const qs = new URLSearchParams({ client: 'web' });
+    if (deviceName.trim()) {
+      qs.set('deviceName', deviceName.trim());
+    }
+    window.location.assign(
+      `/api/auth/sso/${encodeURIComponent(provider.slug)}/start?${qs.toString()}`
+    );
+  };
+
+  const showLocalForm =
+    localLoginEnabled || forceLocalLogin || isInitialSetup || ssoProviders.length === 0;
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -188,139 +270,202 @@ export function AuthScreen() {
         )}
 
         <div className="rounded-2xl border border-stone-800 bg-stone-900/70 p-6 shadow-2xl backdrop-blur">
-          {registrationOpen ? (
-            <div className="mb-6 grid grid-cols-2 rounded-xl bg-stone-950 p-1 text-sm font-medium">
-              <button
-                type="button"
-                onClick={() => {
-                  setMode('login');
-                  setError(null);
-                }}
-                className={`rounded-lg py-2 transition ${
-                  mode === 'login'
-                    ? 'bg-stone-800 text-stone-100 shadow-sm'
-                    : 'text-stone-400 hover:text-stone-200'
-                }`}
-              >
-                Sign In
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setMode('register');
-                  setError(null);
-                }}
-                className={`rounded-lg py-2 transition ${
-                  mode === 'register'
-                    ? 'bg-stone-800 text-stone-100 shadow-sm'
-                    : 'text-stone-400 hover:text-stone-200'
-                }`}
-              >
-                Create Account
-              </button>
-            </div>
-          ) : (
-            <div className="mb-6 text-center">
-              <h2 className="text-base font-semibold text-stone-100">Sign In</h2>
+          {ssoProviders.length > 0 && (
+            <div className="space-y-2.5">
+              {!showLocalForm && (
+                <div className="mb-4 text-center">
+                  <h2 className="text-base font-semibold text-stone-100">Sign In</h2>
+                </div>
+              )}
+              {ssoProviders.map((provider) => {
+                const isBusy = ssoRedirectingSlug === provider.slug;
+                return (
+                  <button
+                    key={provider.id}
+                    type="button"
+                    disabled={submitting || ssoRedirectingSlug !== null}
+                    onClick={() => handleSsoLogin(provider)}
+                    className="flex w-full items-center justify-center gap-2.5 rounded-xl border border-stone-700/80 bg-stone-950 px-4 py-2.5 text-sm font-medium text-stone-100 transition hover:border-amber-500/50 hover:bg-stone-900 disabled:opacity-60"
+                  >
+                    {isBusy ? (
+                      <Loader2 className="h-4 w-4 animate-spin text-amber-400" />
+                    ) : (
+                      <SsoPresetIcon preset={provider.preset} />
+                    )}
+                    <span>Continue with {provider.displayName}</span>
+                  </button>
+                );
+              })}
+
+              {!showLocalForm && error && (
+                <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-300">
+                  {error}
+                </div>
+              )}
+
+              {!showLocalForm && (
+                <div className="pt-2 text-center">
+                  <button
+                    type="button"
+                    onClick={() => setForceLocalLogin(true)}
+                    className="text-xs text-stone-500 underline decoration-stone-700 underline-offset-2 transition hover:text-stone-300"
+                  >
+                    Admin local sign-in
+                  </button>
+                </div>
+              )}
+
+              {showLocalForm && (
+                <div className="relative my-5 flex items-center">
+                  <div className="flex-grow border-t border-stone-800" />
+                  <span className="mx-3 shrink-0 text-[11px] uppercase tracking-wider text-stone-500">
+                    or continue with password
+                  </span>
+                  <div className="flex-grow border-t border-stone-800" />
+                </div>
+              )}
             </div>
           )}
 
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div>
-              <label
-                htmlFor="auth-username"
-                className="mb-1.5 block text-xs font-medium text-stone-300"
-              >
-                Username
-              </label>
-              <ClearableInput
-                id="auth-username"
-                name="username"
-                type="text"
-                required
-                autoFocus
-                autoComplete="username"
-                value={username}
-                onChange={(e) => setUsername(e.target.value)}
-                onClear={() => setUsername('')}
-                clearLabel="Clear username"
-                placeholder="admin"
-                className="w-full rounded-xl border border-stone-700/80 bg-stone-950 px-3.5 py-2.5 text-sm text-stone-100 placeholder-stone-500 outline-none focus:border-amber-500/70 focus:ring-2 focus:ring-amber-500/20"
-              />
-            </div>
+          {showLocalForm && (
+            <>
+              {registrationOpen ? (
+                <div className="mb-6 grid grid-cols-2 rounded-xl bg-stone-950 p-1 text-sm font-medium">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMode('login');
+                      setError(null);
+                    }}
+                    className={`rounded-lg py-2 transition ${
+                      mode === 'login'
+                        ? 'bg-stone-800 text-stone-100 shadow-sm'
+                        : 'text-stone-400 hover:text-stone-200'
+                    }`}
+                  >
+                    Sign In
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMode('register');
+                      setError(null);
+                    }}
+                    className={`rounded-lg py-2 transition ${
+                      mode === 'register'
+                        ? 'bg-stone-800 text-stone-100 shadow-sm'
+                        : 'text-stone-400 hover:text-stone-200'
+                    }`}
+                  >
+                    Create Account
+                  </button>
+                </div>
+              ) : (
+                ssoProviders.length === 0 && (
+                  <div className="mb-6 text-center">
+                    <h2 className="text-base font-semibold text-stone-100">Sign In</h2>
+                  </div>
+                )
+              )}
 
-            <div>
-              <label
-                htmlFor="auth-password"
-                className="mb-1.5 block text-xs font-medium text-stone-300"
-              >
-                Password
-              </label>
-              <div className="relative">
-                <input
-                  id="auth-password"
-                  name="password"
-                  type={showPassword ? 'text' : 'password'}
-                  required
-                  minLength={mode === 'register' ? 8 : 1}
-                  autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder={mode === 'register' ? 'At least 8 characters' : '••••••••'}
-                  className="w-full rounded-xl border border-stone-700/80 bg-stone-950 px-3.5 py-2.5 pr-10 text-sm text-stone-100 placeholder-stone-500 outline-none focus:border-amber-500/70 focus:ring-2 focus:ring-amber-500/20"
-                />
+              <form onSubmit={handleSubmit} className="space-y-4">
+                <div>
+                  <label
+                    htmlFor="auth-username"
+                    className="mb-1.5 block text-xs font-medium text-stone-300"
+                  >
+                    Username
+                  </label>
+                  <ClearableInput
+                    id="auth-username"
+                    name="username"
+                    type="text"
+                    required
+                    autoFocus
+                    autoComplete="username"
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                    onClear={() => setUsername('')}
+                    clearLabel="Clear username"
+                    placeholder="admin"
+                    className="w-full rounded-xl border border-stone-700/80 bg-stone-950 px-3.5 py-2.5 text-sm text-stone-100 placeholder-stone-500 outline-none focus:border-amber-500/70 focus:ring-2 focus:ring-amber-500/20"
+                  />
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="auth-password"
+                    className="mb-1.5 block text-xs font-medium text-stone-300"
+                  >
+                    Password
+                  </label>
+                  <div className="relative">
+                    <input
+                      id="auth-password"
+                      name="password"
+                      type={showPassword ? 'text' : 'password'}
+                      required
+                      minLength={mode === 'register' ? 8 : 1}
+                      autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder={mode === 'register' ? 'At least 8 characters' : '••••••••'}
+                      className="w-full rounded-xl border border-stone-700/80 bg-stone-950 px-3.5 py-2.5 pr-10 text-sm text-stone-100 placeholder-stone-500 outline-none focus:border-amber-500/70 focus:ring-2 focus:ring-amber-500/20"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((v) => !v)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-200"
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    >
+                      {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="auth-device-name"
+                    className="mb-1.5 block text-xs font-medium text-stone-300"
+                  >
+                    Device Name
+                  </label>
+                  <ClearableInput
+                    id="auth-device-name"
+                    name="deviceName"
+                    type="text"
+                    value={deviceName}
+                    onChange={(e) => setDeviceName(e.target.value)}
+                    onClear={() => setDeviceName('')}
+                    clearLabel="Clear device name"
+                    placeholder="Chrome on Windows"
+                    className="w-full rounded-xl border border-stone-700/80 bg-stone-950 px-3.5 py-2.5 text-sm text-stone-100 placeholder-stone-500 outline-none focus:border-amber-500/70 focus:ring-2 focus:ring-amber-500/20"
+                  />
+                </div>
+
+                {error && (
+                  <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-300">
+                    {error}
+                  </div>
+                )}
+
                 <button
-                  type="button"
-                  onClick={() => setShowPassword((v) => !v)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-200"
-                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                  type="submit"
+                  disabled={submitting}
+                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 py-2.5 text-sm font-semibold text-stone-950 transition hover:bg-amber-400 disabled:opacity-60"
                 >
-                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
+                  {mode === 'login' ? 'Sign In' : 'Create Account'}
                 </button>
-              </div>
-            </div>
 
-            <div>
-              <label
-                htmlFor="auth-device-name"
-                className="mb-1.5 block text-xs font-medium text-stone-300"
-              >
-                Device Name
-              </label>
-              <ClearableInput
-                id="auth-device-name"
-                name="deviceName"
-                type="text"
-                value={deviceName}
-                onChange={(e) => setDeviceName(e.target.value)}
-                onClear={() => setDeviceName('')}
-                clearLabel="Clear device name"
-                placeholder="Chrome on Windows"
-                className="w-full rounded-xl border border-stone-700/80 bg-stone-950 px-3.5 py-2.5 text-sm text-stone-100 placeholder-stone-500 outline-none focus:border-amber-500/70 focus:ring-2 focus:ring-amber-500/20"
-              />
-            </div>
-
-            {error && (
-              <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-300">
-                {error}
-              </div>
-            )}
-
-            <button
-              type="submit"
-              disabled={submitting}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 py-2.5 text-sm font-semibold text-stone-950 transition hover:bg-amber-400 disabled:opacity-60"
-            >
-              {submitting && <Loader2 className="h-4 w-4 animate-spin" />}
-              {mode === 'login' ? 'Sign In' : 'Create Account'}
-            </button>
-
-            {mode === 'register' && isInitialSetup && (
-              <p className="text-center text-xs text-stone-500">
-                The first account created automatically becomes server admin.
-              </p>
-            )}
-          </form>
+                {mode === 'register' && isInitialSetup && (
+                  <p className="text-center text-xs text-stone-500">
+                    The first account created automatically becomes server admin.
+                  </p>
+                )}
+              </form>
+            </>
+          )}
         </div>
       </div>
 

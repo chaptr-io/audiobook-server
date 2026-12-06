@@ -24,6 +24,7 @@ import {
 import type {
   Bookmark,
   CustomSearchLink,
+  HomeSectionItem,
   Progress,
   ShakeIntensity,
   SingleTonePreset,
@@ -81,6 +82,7 @@ export interface StoredPlayerPreferences {
   customThemes: SavedCustomVisualTheme[];
   customSearchLinks: CustomSearchLink[];
   searchAllLibraries: boolean;
+  homeLayout: HomeSectionItem[] | null;
 }
 
 export const DEFAULT_PREFS: StoredPlayerPreferences = {
@@ -114,6 +116,7 @@ export const DEFAULT_PREFS: StoredPlayerPreferences = {
   customThemes: [],
   customSearchLinks: [],
   searchAllLibraries: false,
+  homeLayout: null,
 };
 
 export function clampSkipSeconds(value: unknown, fallback: number): number {
@@ -227,6 +230,17 @@ export function normalizePreferences(
         ? normalizeCustomSearchLinks(raw.customSearchLinks)
         : readStoredCustomSearchLinks(),
     searchAllLibraries: Boolean(raw.searchAllLibraries),
+    homeLayout: Array.isArray(raw.homeLayout)
+      ? raw.homeLayout
+          .filter(
+            (item): item is HomeSectionItem =>
+              Boolean(item) &&
+              typeof item === 'object' &&
+              typeof (item as HomeSectionItem).id === 'string' &&
+              typeof (item as HomeSectionItem).visible === 'boolean'
+          )
+          .map((item) => ({ id: item.id, visible: item.visible }))
+      : null,
   };
 }
 

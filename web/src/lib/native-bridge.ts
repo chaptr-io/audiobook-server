@@ -79,6 +79,7 @@ export interface AudiobookNativeBridge {
   switchServerProfile?: (profileId: string) => void;
   addAccountForCurrentServer?: () => void;
   removeServerProfile?: (profileId: string) => void;
+  startSsoLogin?: (slug: string) => void;
   setAuthTokens(json: string): void;
   clearAuth(): void;
   refreshAuth(requestId: string): void;
@@ -749,6 +750,17 @@ export function nativeRefreshAuthDetailed(timeoutMs = 15_000): Promise<NativeAut
 
 export async function nativeRefreshAuth(timeoutMs = 15_000): Promise<boolean> {
   return (await nativeRefreshAuthDetailed(timeoutMs)) === 'ok';
+}
+
+export function startNativeSsoLogin(slug: string): boolean {
+  const bridge = getNativeBridge();
+  if (!bridge?.startSsoLogin) return false;
+  try {
+    bridge.startSsoLogin(slug);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 ensureNativeCallbacksRegistered();

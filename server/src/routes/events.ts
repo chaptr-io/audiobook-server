@@ -35,14 +35,26 @@ const eventsRoute = createRoute({
       description: 'Unauthorized',
       content: { 'application/json': { schema: ErrorSchema } },
     },
+    503: {
+      description: 'Server is shutting down',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
-export function createEventRoutes(deps: AppDependencies) {
+export function createEventRoutes(deps: AppDependencies, options?: { heartbeatMs?: number }) {
+  const heartbeatMs = Math.max(10, options?.heartbeatMs ?? HEARTBEAT_MS);
   const router = new OpenAPIHono<HonoEnv>();
   const requireAuth = createAuthMiddleware(deps);
 
   router.use('/events', requireAuth);
+  router.use('/events', async (c, next) => {
+    if (deps.isShuttingDown?.()) {
+      c.header('Retry-After', '2');
+      return c.json({ error: 'Server is restarting' }, 503);
+    }
+    await next();
+  });
 
   router.openapi(eventsRoute, (c) => {
     const initialAuth = c.get('auth');
@@ -62,6 +74,24 @@ export function createEventRoutes(deps: AppDependencies) {
     return streamSSE(c, async (stream) => {
       let closed = false;
       let eventSeq = 0;
+      let heartbeat: ReturnType<typeof setInterval> | null = null;
+      let resolveStream: (() => void) | null = null;
+      let unsubscribe: (() => void) | null = null;
+
+      const closeStream = () => {
+        if (closed) return;
+        closed = true;
+        if (heartbeat !== null) {
+          clearInterval(heartbeat);
+          heartbeat = null;
+        }
+        if (unsubscribe) {
+          const unsub = unsubscribe;
+          unsubscribe = null;
+          unsub();
+        }
+        resolveStream?.();
+      };
 
       await stream.writeSSE({
         id: String(++eventSeq),
@@ -111,8 +141,13 @@ export function createEventRoutes(deps: AppDependencies) {
         });
       }
 
-      const unsubscribe = deps.events.subscribe((event: ServerEvent) => {
+      unsubscribe = deps.events.subscribe((event: ServerEvent) => {
         if (closed) return;
+
+        if (event.type === 'shutdown') {
+          closeStream();
+          return;
+        }
 
         if (event.type === 'progress') {
           if (event.userId !== currentAuth.userId) return;
@@ -126,7 +161,7 @@ export function createEventRoutes(deps: AppDependencies) {
               }),
             })
             .catch(() => {
-              closed = true;
+              closeStream();
             });
         } else if (event.type === 'bookmarks_updated') {
           if (event.userId !== currentAuth.userId) return;
@@ -140,7 +175,7 @@ export function createEventRoutes(deps: AppDependencies) {
               }),
             })
             .catch(() => {
-              closed = true;
+              closeStream();
             });
         } else if (event.type === 'preferences_updated') {
           if (event.userId !== currentAuth.userId) return;
@@ -154,7 +189,7 @@ export function createEventRoutes(deps: AppDependencies) {
               }),
             })
             .catch(() => {
-              closed = true;
+              closeStream();
             });
         } else if (event.type === 'library_updated') {
           if (event.libraryId && !canAccessLibrary(currentAuth, event.libraryId)) return;
@@ -170,7 +205,7 @@ export function createEventRoutes(deps: AppDependencies) {
               }),
             })
             .catch(() => {
-              closed = true;
+              closeStream();
             });
         } else if (event.type === 'scan_status') {
           if (currentAuth.role !== 'admin') return;
@@ -181,7 +216,7 @@ export function createEventRoutes(deps: AppDependencies) {
               data: JSON.stringify(event.run),
             })
             .catch(() => {
-              closed = true;
+              closeStream();
             });
         } else if (event.type === 'activity_logged') {
           if (currentAuth.role !== 'admin') return;
@@ -192,7 +227,7 @@ export function createEventRoutes(deps: AppDependencies) {
               data: JSON.stringify({ timestamp: event.timestamp }),
             })
             .catch(() => {
-              closed = true;
+              closeStream();
             });
         } else if (event.type === 'scheduled_task_updated') {
           if (currentAuth.role !== 'admin') return;
@@ -203,7 +238,7 @@ export function createEventRoutes(deps: AppDependencies) {
               data: JSON.stringify({ taskId: event.taskId, timestamp: event.timestamp }),
             })
             .catch(() => {
-              closed = true;
+              closeStream();
             });
         } else if (event.type === 'scan_progress') {
           if (
@@ -221,7 +256,7 @@ export function createEventRoutes(deps: AppDependencies) {
               data: JSON.stringify(safeProgress),
             })
             .catch(() => {
-              closed = true;
+              closeStream();
             });
         } else if (event.type === 'scan_books') {
           if (!canAccessLibrary(currentAuth, event.payload.libraryId)) return;
@@ -248,7 +283,7 @@ export function createEventRoutes(deps: AppDependencies) {
               data: JSON.stringify(payload),
             })
             .catch(() => {
-              closed = true;
+              closeStream();
             });
         } else if (event.type === 'embed_progress') {
           if (currentAuth.role !== 'admin') return;
@@ -259,7 +294,7 @@ export function createEventRoutes(deps: AppDependencies) {
               data: JSON.stringify(event.job),
             })
             .catch(() => {
-              closed = true;
+              closeStream();
             });
         } else if (event.type === 'batch_progress') {
           const canSeeBatch = event.job.ownerUserId
@@ -273,7 +308,7 @@ export function createEventRoutes(deps: AppDependencies) {
               data: JSON.stringify(event.job),
             })
             .catch(() => {
-              closed = true;
+              closeStream();
             });
         } else if (event.type === 'user_updated') {
           if (event.userId !== currentAuth.userId) return;
@@ -308,11 +343,11 @@ export function createEventRoutes(deps: AppDependencies) {
             })
             .then(() => {
               if (!event.isActive) {
-                closed = true;
+                closeStream();
               }
             })
             .catch(() => {
-              closed = true;
+              closeStream();
             });
         } else if (event.type === 'android_apk_updated') {
           if (deps.config.NODE_ENV === 'production') return;
@@ -323,27 +358,37 @@ export function createEventRoutes(deps: AppDependencies) {
               data: JSON.stringify(event.apk),
             })
             .catch(() => {
-              closed = true;
+              closeStream();
             });
         }
       });
 
+      if (deps.isShuttingDown?.()) {
+        closeStream();
+        return;
+      }
+
+      if (closed) return;
       await new Promise<void>((resolve) => {
-        const heartbeat = setInterval(() => {
+        resolveStream = resolve;
+        if (closed) {
+          resolve();
+          return;
+        }
+        heartbeat = setInterval(() => {
           if (closed) return;
-          void stream.write(': ping\n\n').catch(() => {
-            closed = true;
-            clearInterval(heartbeat);
-            unsubscribe();
-            resolve();
-          });
-        }, HEARTBEAT_MS);
+          void stream
+            .writeSSE({
+              event: 'ping',
+              data: '{}',
+            })
+            .catch(() => {
+              closeStream();
+            });
+        }, heartbeatMs);
 
         stream.onAbort(() => {
-          closed = true;
-          clearInterval(heartbeat);
-          unsubscribe();
-          resolve();
+          closeStream();
         });
       });
     });

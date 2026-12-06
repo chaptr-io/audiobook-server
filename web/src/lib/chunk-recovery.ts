@@ -1,6 +1,32 @@
 const CHUNK_RELOAD_STORAGE_KEY = 'audiobook_chunk_reload_at';
 const CHUNK_RELOAD_COOLDOWN_MS = 15_000;
 
+let activeSpeculativePreloads = 0;
+
+/**
+ * Returns true while any speculative (background/hover/menu-open) route preload
+ * is in flight so global `vite:preloadError` listeners can ignore stale-chunk
+ * failures from speculative preloads instead of forcing a surprise page reload.
+ */
+export function isSpeculativePreloadActive(): boolean {
+  return activeSpeculativePreloads > 0;
+}
+
+/**
+ * Runs a speculative lazy-chunk preload while suppressing global chunk-error
+ * auto-reloads for the duration of the attempt.
+ */
+export async function runSpeculativePreload(loader: () => Promise<unknown>): Promise<void> {
+  activeSpeculativePreloads += 1;
+  try {
+    await loader();
+  } catch {
+    // Swallow transient or stale-chunk errors during speculative preloading
+  } finally {
+    activeSpeculativePreloads = Math.max(0, activeSpeculativePreloads - 1);
+  }
+}
+
 const CHUNK_ERROR_PATTERNS = [
   /failed to fetch dynamically imported module/i,
   /importing a module script failed/i,

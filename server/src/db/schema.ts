@@ -12,7 +12,9 @@ export const users = sqliteTable('users', {
   id: text('id').primaryKey(),
   username: text('username').notNull(),
   usernameLower: text('username_lower').notNull().unique(),
-  passwordHash: text('password_hash').notNull(),
+  email: text('email'),
+  emailLower: text('email_lower').unique(),
+  passwordHash: text('password_hash'),
   role: text('role', { enum: ['admin', 'user'] })
     .notNull()
     .default('user'),
@@ -25,6 +27,53 @@ export const users = sqliteTable('users', {
   createdAt: text('created_at').notNull(),
   updatedAt: text('updated_at').notNull(),
 });
+
+export const ssoProviders = sqliteTable(
+  'sso_providers',
+  {
+    id: text('id').primaryKey(),
+    slug: text('slug').notNull().unique(),
+    displayName: text('display_name').notNull(),
+    preset: text('preset', { enum: ['google', 'pocket_id', 'authentik', 'generic'] })
+      .notNull()
+      .default('generic'),
+    enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
+    displayOrder: integer('display_order').notNull().default(0),
+    issuerUrl: text('issuer_url').notNull(),
+    clientId: text('client_id').notNull(),
+    clientSecretEncrypted: text('client_secret_encrypted'),
+    scopes: text('scopes').notNull().default('openid email profile'),
+    autoRegister: integer('auto_register', { mode: 'boolean' }).notNull().default(false),
+    allowedEmailsJson: text('allowed_emails_json').notNull().default('[]'),
+    allowedDomainsJson: text('allowed_domains_json').notNull().default('[]'),
+    allowedGroupsJson: text('allowed_groups_json').notNull().default('[]'),
+    groupsClaim: text('groups_claim').notNull().default('groups'),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+  },
+  (table) => [index('idx_sso_providers_enabled_order').on(table.enabled, table.displayOrder)]
+);
+
+export const userIdentities = sqliteTable(
+  'user_identities',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    providerId: text('provider_id')
+      .notNull()
+      .references(() => ssoProviders.id, { onDelete: 'cascade' }),
+    subject: text('subject').notNull(),
+    email: text('email'),
+    createdAt: text('created_at').notNull(),
+    lastLoginAt: text('last_login_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('idx_user_identities_provider_subject').on(table.providerId, table.subject),
+    index('idx_user_identities_user_id').on(table.userId),
+  ]
+);
 
 export const sessions = sqliteTable(
   'sessions',
@@ -482,6 +531,7 @@ export const userPreferences = sqliteTable('user_preferences', {
   searchAllLibraries: integer('search_all_libraries', { mode: 'boolean' }).notNull().default(false),
   dailyGoalMinutes: integer('daily_goal_minutes').notNull().default(30),
   annualBooksGoal: integer('annual_books_goal').notNull().default(0),
+  homeLayout: text('home_layout'),
   updatedAt: text('updated_at').notNull(),
 });
 
@@ -791,6 +841,10 @@ export type ScheduledTaskRunRow = typeof scheduledTaskRuns.$inferSelect;
 export type NewScheduledTaskRunRow = typeof scheduledTaskRuns.$inferInsert;
 
 export type User = typeof users.$inferSelect;
+export type SsoProviderRow = typeof ssoProviders.$inferSelect;
+export type NewSsoProviderRow = typeof ssoProviders.$inferInsert;
+export type UserIdentityRow = typeof userIdentities.$inferSelect;
+export type NewUserIdentityRow = typeof userIdentities.$inferInsert;
 export type BookPathHistoryRow = typeof bookPathHistory.$inferSelect;
 export type NewBookPathHistoryRow = typeof bookPathHistory.$inferInsert;
 export type UserNote = typeof userNotes.$inferSelect;

@@ -33,3 +33,31 @@ export function isRequestSecure(
 
   return false;
 }
+
+/**
+ * Resolves the external origin (`scheme://host`) of a request, honoring
+ * `X-Forwarded-Proto` and `X-Forwarded-Host` when `TRUST_PROXY` is enabled.
+ */
+export function getRequestOrigin(
+  c: Context,
+  config: { COOKIE_SECURE: CookieSecureMode; TRUST_PROXY?: boolean }
+): string {
+  const parsed = new URL(c.req.url);
+  let proto = parsed.protocol.replace(/:$/, '');
+  let host = c.req.header('host')?.trim() || parsed.host;
+
+  if (config.TRUST_PROXY) {
+    const forwardedProto = c.req.header('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase();
+    if (forwardedProto === 'https' || forwardedProto === 'http') {
+      proto = forwardedProto;
+    }
+    const forwardedHost = c.req.header('x-forwarded-host')?.split(',')[0]?.trim();
+    if (forwardedHost) {
+      host = forwardedHost;
+    }
+  } else if (config.COOKIE_SECURE === true) {
+    proto = 'https';
+  }
+
+  return `${proto}://${host}`;
+}

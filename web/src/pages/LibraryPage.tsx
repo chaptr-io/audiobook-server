@@ -2761,15 +2761,11 @@ export function LibraryPage({
                           }
 
                           const book = entry.book;
-                          const isActiveBook = activeBookId === book.id;
                           return (
                             <BookCard
                               key={book.id}
                               book={book}
                               coverVersion={coverVersions[book.id] ?? 0}
-                              isActiveBook={isActiveBook}
-                              isPlaying={isActiveBook && isPlaying}
-                              onQuickPlay={onQuickPlay}
                               metaLine={getBookSortMetaLine(
                                 book,
                                 sort,

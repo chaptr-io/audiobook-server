@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'bun:test';
-import { isChunkLoadError } from '../src/lib/chunk-recovery';
+import {
+  isChunkLoadError,
+  isSpeculativePreloadActive,
+  runSpeculativePreload,
+} from '../src/lib/chunk-recovery';
 import {
   createMemoizedLoader,
   createRoutePreloader,
@@ -217,5 +221,32 @@ describe('createRoutePreloader', () => {
 
     expect(() => preloadNavRoute('library')).not.toThrow();
     await Promise.resolve();
+  });
+
+  it('tracks active speculative preloads across resolve, reject, and overlap', async () => {
+    expect(isSpeculativePreloadActive()).toBe(false);
+
+    let resolveFirst!: () => void;
+    let rejectSecond!: (err: Error) => void;
+    const first = new Promise<void>((resolve) => {
+      resolveFirst = resolve;
+    });
+    const second = new Promise<void>((_resolve, reject) => {
+      rejectSecond = reject;
+    });
+
+    const p1 = runSpeculativePreload(() => first);
+    expect(isSpeculativePreloadActive()).toBe(true);
+
+    const p2 = runSpeculativePreload(() => second);
+    expect(isSpeculativePreloadActive()).toBe(true);
+
+    resolveFirst();
+    await p1;
+    expect(isSpeculativePreloadActive()).toBe(true);
+
+    rejectSecond(new Error('Failed to fetch dynamically imported module'));
+    await p2;
+    expect(isSpeculativePreloadActive()).toBe(false);
   });
 });

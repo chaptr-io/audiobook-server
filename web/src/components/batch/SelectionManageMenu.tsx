@@ -49,9 +49,15 @@ export interface SelectionBatchActions {
 export interface SelectionManageMenuProps {
   actions: SelectionBatchActions;
   size?: 'sm' | 'md';
+  /** Collapse label & chevron to icon+count badge below sm (default true when size="sm"). */
+  iconOnlyOnMobile?: boolean;
 }
 
-export function SelectionManageMenu({ actions, size = 'md' }: SelectionManageMenuProps) {
+export function SelectionManageMenu({
+  actions,
+  size = 'md',
+  iconOnlyOnMobile = size === 'sm',
+}: SelectionManageMenuProps) {
   const {
     selectedCount,
     visibleCount,
@@ -117,7 +123,13 @@ export function SelectionManageMenu({ actions, size = 'md' }: SelectionManageMen
     hasOfflineDownloadAction(offlineDownloadSummary, selectedCount, canDownload);
   const showDownloadsSection = showOfflineDownload || canDownload;
 
-  const triggerSizeClass = size === 'sm' ? 'px-2 py-1.5 sm:px-3' : 'h-10 px-3.5';
+  const collapseOnMobile = size === 'sm' && iconOnlyOnMobile;
+  const triggerSizeClass =
+    size === 'sm'
+      ? collapseOnMobile
+        ? 'px-2 py-1.5 sm:px-3'
+        : 'px-2.5 py-1.5 sm:px-3'
+      : 'h-10 px-3.5';
   const iconSizeClass = size === 'sm' ? 'h-3.5 w-3.5' : 'h-4 w-4';
 
   const runAction = (fn: () => void) => {
@@ -126,7 +138,7 @@ export function SelectionManageMenu({ actions, size = 'md' }: SelectionManageMen
   };
 
   return (
-    <div ref={containerRef} className="relative shrink-0">
+    <div ref={containerRef} data-adaptive-manage className="relative shrink-0">
       <button
         ref={triggerRef}
         type="button"
@@ -143,7 +155,7 @@ export function SelectionManageMenu({ actions, size = 'md' }: SelectionManageMen
         ) : (
           <Settings2 className={`${iconSizeClass} shrink-0 text-amber-300`} />
         )}
-        {size === 'sm' ? (
+        {collapseOnMobile ? (
           <>
             <span className="rounded-full bg-amber-500 px-1.5 py-0.2 text-[10px] font-semibold text-stone-950 sm:hidden">
               {selectedCount}
@@ -154,7 +166,7 @@ export function SelectionManageMenu({ actions, size = 'md' }: SelectionManageMen
           <span>Manage ({selectedCount})</span>
         )}
         <ChevronDown
-          className={`${size === 'sm' ? 'hidden sm:inline ' : ''}h-3.5 w-3.5 shrink-0 text-amber-300/80 transition-transform ${
+          className={`${collapseOnMobile ? 'hidden sm:inline ' : ''}h-3.5 w-3.5 shrink-0 text-amber-300/80 transition-transform ${
             open ? 'rotate-180 text-amber-300' : ''
           }`}
         />

@@ -1,5 +1,6 @@
 package com.audiobookserver.app.ui
 
+import android.provider.Settings
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -14,12 +15,80 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
 
 private const val TWO_PI = (2.0 * PI).toFloat()
-private const val CYCLE_DURATION_SEC = 22f
+private const val CYCLE_DURATION_SEC = 13f
+
+internal data class AmbientOrbState(
+    val centerX: Float,
+    val centerY: Float,
+    val radius: Float,
+    val coreAlpha: Float,
+    val midAlpha: Float,
+    val midStop: Float,
+)
+
+/**
+ * Computes the positions, radii, and alpha intensities for the 3 ambient color orbs
+ * at the given animation [phase] (in radians).
+ *
+ * Uses non-harmonic frequency multipliers so the washes smoothly cross, swirl, and
+ * blend behind the cover art without feeling like a stiff repeating loop.
+ */
+internal fun computeAmbientOrbs(
+    phase: Float,
+    width: Float,
+    height: Float,
+    isLightTheme: Boolean,
+): List<AmbientOrbState> {
+    val orbScale = if (isLightTheme) 0.58f else 1f
+
+    val sin1 = sin(phase)
+    val cos1 = cos(phase)
+    val sin2 = sin(phase * 0.73f + 1.4f)
+    val cos2 = cos(phase * 0.73f + 1.4f)
+    val sin3 = sin(phase * 1.31f + 2.6f)
+    val cos3 = cos(phase * 1.31f + 2.6f)
+
+    // Orb 1: Primary color — sweeps broadly across upper-left & top-center
+    val primaryPulse = 1f + 0.14f * sin(phase * 1.15f)
+    val primaryOrb = AmbientOrbState(
+        centerX = width * (0.34f + 0.22f * sin1),
+        centerY = height * (0.20f + 0.10f * cos1),
+        radius = (width * 0.94f) * (1f + 0.11f * sin3),
+        coreAlpha = (0.62f * orbScale * primaryPulse).coerceIn(0f, 1f),
+        midAlpha = (0.28f * orbScale * primaryPulse).coerceIn(0f, 1f),
+        midStop = 0.48f,
+    )
+
+    // Orb 2: Secondary color — counter-orbits across upper-right & behind cover
+    val secondaryPulse = 1f + 0.15f * cos(phase * 0.89f + 0.8f)
+    val secondaryOrb = AmbientOrbState(
+        centerX = width * (0.68f + 0.20f * cos2),
+        centerY = height * (0.29f + 0.12f * sin2),
+        radius = (width * 0.88f) * (1f + 0.10f * cos1),
+        coreAlpha = (0.54f * orbScale * secondaryPulse).coerceIn(0f, 1f),
+        midAlpha = (0.22f * orbScale * secondaryPulse).coerceIn(0f, 1f),
+        midStop = 0.50f,
+    )
+
+    // Orb 3: Accent color — weaves behind the cover art center-lower halo
+    val accentPulse = 1f + 0.16f * sin(phase * 1.43f + 1.9f)
+    val accentOrb = AmbientOrbState(
+        centerX = width * (0.50f + 0.18f * cos3),
+        centerY = height * (0.37f + 0.09f * sin3),
+        radius = (width * 0.80f) * (1f + 0.10f * sin2),
+        coreAlpha = (0.42f * orbScale * accentPulse).coerceIn(0f, 1f),
+        midAlpha = (0.16f * orbScale * accentPulse).coerceIn(0f, 1f),
+        midStop = 0.55f,
+    )
+
+    return listOf(primaryOrb, secondaryOrb, accentOrb)
+}
 
 /**
  * Multi-color ambient aura backdrop for the Android full-screen player.
@@ -28,8 +97,9 @@ private const val CYCLE_DURATION_SEC = 22f
  * concentrated in the upper half and behind the cover art, fading cleanly into
  * the theme background behind the playback controls for crisp legibility.
  *
- * When [isPlaying] is true, the washes gently drift and breathe; when paused,
- * they settle smoothly in place without jumping. Color changes crossfade smoothly.
+ * When [isPlaying] is true (and system animations are enabled), the washes smoothly
+ * orbit, breathe, and pulse; when paused, they settle in place without jumping.
+ * Color changes crossfade smoothly.
  */
 @Composable
 fun AmbientPlayerBackdrop(
@@ -37,9 +107,19 @@ fun AmbientPlayerBackdrop(
     isPlaying: Boolean,
     modifier: Modifier = Modifier,
 ) {
+    val context = LocalContext.current
+    val animationsEnabled = remember(context) {
+        runCatching {
+            Settings.Global.getFloat(
+                context.contentResolver,
+                Settings.Global.ANIMATOR_DURATION_SCALE,
+                1f,
+            ) > 0f
+        }.getOrDefault(true)
+    }
+
     val theme = LocalVisualTheme.current
     val baseColor = theme.bg
-    val orbScale = if (theme.isLight) 0.45f else 1f
     val primaryColor by animateColorAsState(
         targetValue = palette.primary,
         animationSpec = tween(durationMillis = 700),
@@ -58,14 +138,14 @@ fun AmbientPlayerBackdrop(
 
     var phase by remember { mutableFloatStateOf(0f) }
 
-    LaunchedEffect(isPlaying) {
-        if (!isPlaying) return@LaunchedEffect
+    LaunchedEffect(isPlaying, animationsEnabled) {
+        if (!isPlaying || !animationsEnabled) return@LaunchedEffect
         var lastNanos = 0L
         while (true) {
             withFrameNanos { frameNanos ->
                 if (lastNanos != 0L) {
                     val deltaSec = ((frameNanos - lastNanos) / 1_000_000_000f).coerceIn(0f, 0.1f)
-                    phase = (phase + (deltaSec / CYCLE_DURATION_SEC) * TWO_PI) % TWO_PI
+                    phase = (phase + (deltaSec / CYCLE_DURATION_SEC) * TWO_PI) % (TWO_PI * 100f)
                 }
                 lastNanos = frameNanos
             }
@@ -80,80 +160,40 @@ fun AmbientPlayerBackdrop(
         // Solid theme background base
         drawRect(color = baseColor)
 
-        val sin1 = sin(phase)
-        val cos1 = cos(phase)
-        val sin2 = sin(phase * 0.7f + 1.4f)
-        val cos2 = cos(phase * 0.7f + 1.4f)
-        val breathe = 1f + 0.06f * sin(phase * 1.3f)
+        val orbs = computeAmbientOrbs(
+            phase = phase,
+            width = w,
+            height = h,
+            isLightTheme = theme.isLight,
+        )
+        val orbColors = listOf(primaryColor, secondaryColor, accentColor)
 
-        // Orb 1: Primary color — upper-left / top-center behind header & cover art
-        val primaryCenter = Offset(
-            x = w * (0.28f + 0.08f * sin1),
-            y = h * (0.18f + 0.04f * cos1),
-        )
-        val primaryRadius = (w * 0.92f) * breathe
-        drawCircle(
-            brush = Brush.radialGradient(
-                colorStops = arrayOf(
-                    0.0f to primaryColor.copy(alpha = 0.56f * orbScale),
-                    0.48f to primaryColor.copy(alpha = 0.24f * orbScale),
-                    1.0f to Color.Transparent,
+        orbs.forEachIndexed { index, orb ->
+            val color = orbColors[index]
+            val center = Offset(orb.centerX, orb.centerY)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colorStops = arrayOf(
+                        0.0f to color.copy(alpha = orb.coreAlpha),
+                        orb.midStop to color.copy(alpha = orb.midAlpha),
+                        1.0f to Color.Transparent,
+                    ),
+                    center = center,
+                    radius = orb.radius,
                 ),
-                center = primaryCenter,
-                radius = primaryRadius,
-            ),
-            radius = primaryRadius,
-            center = primaryCenter,
-        )
-
-        // Orb 2: Secondary color — upper-right behind cover art
-        val secondaryCenter = Offset(
-            x = w * (0.78f + 0.07f * cos2),
-            y = h * (0.28f + 0.05f * sin2),
-        )
-        val secondaryRadius = (w * 0.85f) * (1f + 0.05f * cos1)
-        drawCircle(
-            brush = Brush.radialGradient(
-                colorStops = arrayOf(
-                    0.0f to secondaryColor.copy(alpha = 0.48f * orbScale),
-                    0.50f to secondaryColor.copy(alpha = 0.18f * orbScale),
-                    1.0f to Color.Transparent,
-                ),
-                center = secondaryCenter,
-                radius = secondaryRadius,
-            ),
-            radius = secondaryRadius,
-            center = secondaryCenter,
-        )
-
-        // Orb 3: Accent color — soft center-lower halo right behind the cover art
-        val accentCenter = Offset(
-            x = w * (0.50f + 0.06f * cos1),
-            y = h * (0.38f + 0.04f * sin1),
-        )
-        val accentRadius = (w * 0.78f) * (1f + 0.04f * sin2)
-        drawCircle(
-            brush = Brush.radialGradient(
-                colorStops = arrayOf(
-                    0.0f to accentColor.copy(alpha = 0.34f * orbScale),
-                    0.55f to accentColor.copy(alpha = 0.12f * orbScale),
-                    1.0f to Color.Transparent,
-                ),
-                center = accentCenter,
-                radius = accentRadius,
-            ),
-            radius = accentRadius,
-            center = accentCenter,
-        )
+                radius = orb.radius,
+                center = center,
+            )
+        }
 
         // Vertical theme scrim so the bottom half (controls, scrubber, utility bar)
-        // stays calm and high-contrast.
+        // stays calm and high-contrast while the upper aura stays vivid.
         drawRect(
             brush = Brush.verticalGradient(
                 colorStops = arrayOf(
-                    0.0f to baseColor.copy(alpha = 0.18f),
-                    0.38f to baseColor.copy(alpha = 0.26f),
-                    0.62f to baseColor.copy(alpha = 0.82f),
+                    0.0f to baseColor.copy(alpha = 0.10f),
+                    0.38f to baseColor.copy(alpha = 0.16f),
+                    0.62f to baseColor.copy(alpha = 0.80f),
                     0.80f to baseColor.copy(alpha = 0.97f),
                     1.0f to baseColor,
                 )

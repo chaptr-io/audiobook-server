@@ -55,9 +55,34 @@ export function runMigrations(
   db: AppDatabase,
   migrationsFolder = resolve(import.meta.dir, '../../drizzle')
 ): void {
-  migrate(db, { migrationsFolder });
   const sqlite = (db as unknown as { $client?: Database }).$client;
+  const fkPreviouslyOn = sqlite
+    ? (sqlite.query('PRAGMA foreign_keys;').get() as { foreign_keys?: number } | null)
+        ?.foreign_keys === 1
+    : false;
+
+  if (sqlite && fkPreviouslyOn) {
+    // SQLite ignores PRAGMA foreign_keys = OFF inside a transaction, and Drizzle wraps each migration
+    // in a transaction. Disable foreign keys outside migrate() so table-rebuild migrations cannot
+    // trigger ON DELETE CASCADE across child tables.
+    sqlite.exec('PRAGMA foreign_keys = OFF;');
+  }
+
+  try {
+    migrate(db, { migrationsFolder });
+  } finally {
+    if (sqlite && fkPreviouslyOn) {
+      sqlite.exec('PRAGMA foreign_keys = ON;');
+    }
+  }
+
   if (sqlite) {
+    const violations = sqlite.query('PRAGMA foreign_key_check;').all();
+    if (violations.length > 0) {
+      throw new Error(
+        `Database foreign key integrity check failed after migrations (${violations.length} violation(s))`
+      );
+    }
     sqlite.exec(`
       CREATE INDEX IF NOT EXISTS idx_books_library_missing_trashed ON books (library_id, missing_at, trashed_at);
       CREATE INDEX IF NOT EXISTS idx_books_library_created ON books (library_id, created_at);

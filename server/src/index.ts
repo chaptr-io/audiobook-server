@@ -168,6 +168,8 @@ const shutdown = async (signal: string) => {
     // ignore job cancellation errors during shutdown
   }
 
+  events.emitShutdown();
+
   try {
     await Promise.race([server.stop(), new Promise((resolve) => setTimeout(resolve, 5000))]);
   } catch {

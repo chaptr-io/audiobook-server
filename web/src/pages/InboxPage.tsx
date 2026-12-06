@@ -272,7 +272,7 @@ export function InboxPage({
         onInboxCountChanged?.(detectedCount);
       }
 
-      if (scanOutcome.status === 'fulfilled') {
+      if (scanOutcome.status === 'fulfilled' && scanOutcome.value) {
         setItems(
           sortInboxStagedItemsByDestination(scanOutcome.value.items, libraryByIdRef.current)
         );
@@ -328,6 +328,10 @@ export function InboxPage({
           void (async () => {
             try {
               const res = await api.getInboxScanResult(job.jobId);
+              if (!res) {
+                setScanError('Inbox scan result not found');
+                return;
+              }
               setItems(sortInboxStagedItemsByDestination(res.items, libraryByIdRef.current));
               setScannedAt(res.scannedAt);
               setExpandedTracksById(new Set());
@@ -1305,14 +1309,15 @@ export function InboxPage({
 
       {activeImportJob && (
         <div className="flex items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
-          <div className="flex items-center gap-2.5">
-            <Loader2 className="h-4 w-4 animate-spin text-amber-400" />
-            <span>
+          <div className="flex min-w-0 items-center gap-2.5">
+            <Loader2 className="h-4 w-4 shrink-0 animate-spin text-amber-400" />
+            <span className="truncate">
               Importing audiobooks ({activeImportJob.completedBooks}/{activeImportJob.totalBooks})
               {activeImportJob.currentBookTitle ? ` — ${activeImportJob.currentBookTitle}` : ''}
+              {activeImportJob.stage ? ` · ${activeImportJob.stage}` : ''}
             </span>
           </div>
-          <span className="font-mono text-xs font-semibold text-amber-300">
+          <span className="shrink-0 font-mono text-xs font-semibold text-amber-300">
             {activeImportJob.percent}%
           </span>
         </div>

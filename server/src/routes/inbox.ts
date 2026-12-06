@@ -436,6 +436,9 @@ const getInboxScanResultRoute = createRoute({
       description: 'Staged inbox items from completed scan job',
       content: { 'application/json': { schema: InboxScanResponseSchema } },
     },
+    204: {
+      description: 'No fresh cached inbox scan result available',
+    },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
     403: {
       description: 'Admin privileges required',
@@ -745,13 +748,16 @@ export function createInboxRoutes(deps: AppDependencies) {
     const { jobId } = c.req.valid('query');
     const result = deps.batchJobs.getInboxScanResult(jobId);
     if (!result) {
-      return c.json({ error: 'Inbox scan result not found' }, 404);
+      if (jobId) {
+        return c.json({ error: 'Inbox scan result not found' }, 404);
+      }
+      return c.body(null, 204);
     }
 
     if (!jobId) {
       const live = await listInboxBookRelativePaths({ config: deps.config, db: deps.db });
       if (!live.valid || !live.inboxPath || live.inboxPath !== result.inboxPath) {
-        return c.json({ error: 'Inbox scan result is stale' }, 404);
+        return c.body(null, 204);
       }
 
       const cachedPaths = new Set(
@@ -763,7 +769,7 @@ export function createInboxRoutes(deps: AppDependencies) {
         live.bookPaths.length !== cachedPaths.size ||
         live.bookPaths.some((p) => !cachedPaths.has(p))
       ) {
-        return c.json({ error: 'Inbox scan result is stale' }, 404);
+        return c.body(null, 204);
       }
     }
 

@@ -7,6 +7,7 @@ import { logger } from 'hono/logger';
 import { createSecurityHeadersMiddleware } from './middleware/security-headers';
 import { createActivityRoutes } from './routes/activity';
 import { createAdminRoutes } from './routes/admin';
+import { createAdminSsoRoutes } from './routes/admin-sso';
 import { createAuthRoutes } from './routes/auth';
 import { createBackupRoutes } from './routes/backups';
 import { createBatchRoutes } from './routes/batch';
@@ -27,6 +28,7 @@ import { createPreferenceRoutes } from './routes/preferences';
 import { createProgressRoutes } from './routes/progress';
 import { createScheduleRoutes } from './routes/schedules';
 import { createSearchRoutes } from './routes/search';
+import { createSsoRoutes } from './routes/sso';
 import { createStatsRoutes } from './routes/stats';
 import { createStreamRoutes } from './routes/stream';
 import {
@@ -153,6 +155,7 @@ export function createApp(deps: AppDependencies) {
   app.use('/api/*', createActivityAuditMiddleware(deps.db));
 
   app.route('/', createHealthRoutes(deps));
+  app.route('/api/auth/sso', createSsoRoutes(deps));
   app.route('/api/auth', createAuthRoutes(deps));
   app.route('/api/libraries', createLibraryRoutes(deps));
   app.route('/api/inbox', createInboxRoutes(deps));
@@ -175,6 +178,7 @@ export function createApp(deps: AppDependencies) {
   app.route('/api', createActivityRoutes(deps));
   app.route('/api/admin/backups', createBackupRoutes(deps));
   app.route('/api/admin/schedules', createScheduleRoutes(deps));
+  app.route('/api/admin/sso', createAdminSsoRoutes(deps));
   app.route('/api/admin', createAdminRoutes(deps));
 
   attachActivityEventRecorder(deps.db, deps.events);

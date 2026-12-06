@@ -29,7 +29,7 @@ export function computeSeriesCollageCacheKey(
   variant: SeriesCollageVariant
 ): string {
   const hash = createHash('sha256');
-  hash.update(`v1:${variant}:`);
+  hash.update(`v2:${variant}:`);
   for (const s of sources) {
     hash.update(`${s.bookId}:${s.versionToken}|`);
   }
@@ -57,7 +57,7 @@ function findCachedCollage(collagesDir: string, cacheKey: string): CoverThumbRes
   return null;
 }
 
-function buildCollageFilterComplex(count: number, size: number): string {
+export function buildCollageFilterComplex(count: number, size: number): string {
   const gap = size >= 300 ? 2 : 1;
   const half = Math.floor((size - gap) / 2);
   const rightX = half + gap;
@@ -66,41 +66,32 @@ function buildCollageFilterComplex(count: number, size: number): string {
   const bottomH = size - bottomY;
 
   const tile = (idx: number, w: number, h: number) =>
-    `[${idx}:v]scale=${w}:${h}:force_original_aspect_ratio=increase,crop=${w}:${h},setsar=1[t${idx}]`;
+    `[${idx}:v]scale=${w}:${h}:force_original_aspect_ratio=increase,crop=${w}:${h},setsar=1,setpts=0,format=rgb24[t${idx}]`;
 
   if (count === 2) {
     return [
-      `color=c=0x0c0a09:s=${size}x${size}[bg]`,
       tile(0, half, size),
       tile(1, rightW, size),
-      `[bg][t0]overlay=0:0[o0]`,
-      `[o0][t1]overlay=${rightX}:0[out]`,
+      `[t0][t1]xstack=inputs=2:layout=0_0|${rightX}_0:fill=0x0c0a09[out]`,
     ].join(';');
   }
 
   if (count === 3) {
     return [
-      `color=c=0x0c0a09:s=${size}x${size}[bg]`,
       tile(0, half, size),
       tile(1, rightW, half),
       tile(2, rightW, bottomH),
-      `[bg][t0]overlay=0:0[o0]`,
-      `[o0][t1]overlay=${rightX}:0[o1]`,
-      `[o1][t2]overlay=${rightX}:${bottomY}[out]`,
+      `[t0][t1][t2]xstack=inputs=3:layout=0_0|${rightX}_0|${rightX}_${bottomY}:fill=0x0c0a09[out]`,
     ].join(';');
   }
 
   // count === 4
   return [
-    `color=c=0x0c0a09:s=${size}x${size}[bg]`,
     tile(0, half, half),
     tile(1, rightW, half),
     tile(2, half, bottomH),
     tile(3, rightW, bottomH),
-    `[bg][t0]overlay=0:0[o0]`,
-    `[o0][t1]overlay=${rightX}:0[o1]`,
-    `[o1][t2]overlay=0:${bottomY}[o2]`,
-    `[o2][t3]overlay=${rightX}:${bottomY}[out]`,
+    `[t0][t1][t2][t3]xstack=inputs=4:layout=0_0|${rightX}_0|0_${bottomY}|${rightX}_${bottomY}:fill=0x0c0a09[out]`,
   ].join(';');
 }
 

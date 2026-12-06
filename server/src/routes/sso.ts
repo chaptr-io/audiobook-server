@@ -1,0 +1,449 @@
+import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
+import { and, eq } from 'drizzle-orm';
+import { ssoProviders, type User, userIdentities, users } from '../db/schema';
+import { decryptSecret, generateId } from '../lib/crypto';
+import {
+  buildAuthorizationUrl,
+  deriveUniqueUsername,
+  discoverOidcProvider,
+  evaluateSsoAccessPolicy,
+  exchangeAuthorizationCode,
+  extractOidcClaims,
+  type FetchLike,
+  fetchOidcUserInfo,
+  generateOidcToken,
+  generatePkcePair,
+  verifyIdToken,
+} from '../lib/oidc';
+import { getRequestOrigin } from '../lib/request-security';
+import { recordActivity } from '../services/activity-log';
+import type { AppDependencies, HonoEnv } from '../types';
+import { createDeviceSession } from './auth';
+import { AuthTokensResponseSchema, ErrorSchema } from './schemas';
+
+export const SSO_CLIENT_SECRET_PURPOSE = 'sso-client-secret';
+export const ANDROID_SSO_CALLBACK_URI = 'audiobookserver://auth/sso-callback';
+
+const OIDC_TX_TTL_MS = 10 * 60 * 1000;
+const ANDROID_TICKET_TTL_MS = 60 * 1000;
+const MAX_PENDING_ENTRIES = 1000;
+
+interface PendingOidcTransaction {
+  providerId: string;
+  providerSlug: string;
+  codeVerifier: string;
+  nonce: string;
+  redirectUri: string;
+  client: 'web' | 'android';
+  deviceName?: string;
+  expiresAtMs: number;
+}
+
+interface PendingAndroidTicket {
+  userId: string;
+  providerName: string;
+  deviceName?: string;
+  expiresAtMs: number;
+}
+
+const ExchangeBodySchema = z
+  .object({
+    ticket: z.string().min(1),
+    deviceName: z.string().trim().max(120).optional(),
+    setCookies: z.boolean().optional().default(true),
+  })
+  .openapi('SsoExchangeRequest');
+
+const exchangeRoute = createRoute({
+  method: 'post',
+  path: '/exchange',
+  tags: ['Auth'],
+  summary: 'Exchange a single-use Android SSO ticket for session tokens',
+  request: {
+    body: {
+      content: { 'application/json': { schema: ExchangeBodySchema } },
+      required: true,
+    },
+  },
+  responses: {
+    200: {
+      description: 'SSO ticket exchanged for access and refresh tokens',
+      content: { 'application/json': { schema: AuthTokensResponseSchema } },
+    },
+    400: {
+      description: 'Invalid or expired ticket',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    403: {
+      description: 'User account is disabled',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+function pruneMap<T extends { expiresAtMs: number }>(map: Map<string, T>, nowMs: number): void {
+  for (const [key, value] of map.entries()) {
+    if (value.expiresAtMs <= nowMs) {
+      map.delete(key);
+    }
+  }
+  while (map.size >= MAX_PENDING_ENTRIES) {
+    const oldestKey = map.keys().next().value;
+    if (oldestKey === undefined) break;
+    map.delete(oldestKey);
+  }
+}
+
+function buildErrorRedirect(client: 'web' | 'android', code: string): string {
+  const encoded = encodeURIComponent(code);
+  if (client === 'android') {
+    return `${ANDROID_SSO_CALLBACK_URI}?error=${encoded}`;
+  }
+  return `/?sso_error=${encoded}`;
+}
+
+export function createSsoRoutes(deps: AppDependencies, fetchFn: FetchLike = fetch) {
+  const app = new OpenAPIHono<HonoEnv>();
+  const pendingTxs = new Map<string, PendingOidcTransaction>();
+  const pendingTickets = new Map<string, PendingAndroidTicket>();
+
+  app.get('/:slug/start', async (c) => {
+    const slug = c.req.param('slug').trim().toLowerCase();
+    const clientParam = c.req.query('client') === 'android' ? 'android' : 'web';
+    const deviceName = c.req.query('deviceName')?.trim().slice(0, 120) || undefined;
+
+    const provider = deps.db
+      .select()
+      .from(ssoProviders)
+      .where(and(eq(ssoProviders.slug, slug), eq(ssoProviders.enabled, true)))
+      .get();
+
+    if (!provider) {
+      return c.redirect(buildErrorRedirect(clientParam, 'provider_not_found'), 302);
+    }
+
+    try {
+      const discovery = await discoverOidcProvider(provider.issuerUrl, fetchFn);
+      const { codeVerifier, codeChallenge } = generatePkcePair();
+      const state = generateOidcToken(24);
+      const nonce = generateOidcToken(24);
+      const origin = getRequestOrigin(c, deps.config);
+      const redirectUri = `${origin}/api/auth/sso/${encodeURIComponent(provider.slug)}/callback`;
+
+      const nowMs = Date.now();
+      pruneMap(pendingTxs, nowMs);
+      pendingTxs.set(state, {
+        providerId: provider.id,
+        providerSlug: provider.slug,
+        codeVerifier,
+        nonce,
+        redirectUri,
+        client: clientParam,
+        deviceName,
+        expiresAtMs: nowMs + OIDC_TX_TTL_MS,
+      });
+
+      const authUrl = buildAuthorizationUrl({
+        authorizationEndpoint: discovery.authorization_endpoint,
+        clientId: provider.clientId,
+        redirectUri,
+        scopes: provider.scopes,
+        state,
+        nonce,
+        codeChallenge,
+      });
+
+      return c.redirect(authUrl, 302);
+    } catch {
+      return c.redirect(buildErrorRedirect(clientParam, 'provider_discovery_failed'), 302);
+    }
+  });
+
+  app.get('/:slug/callback', async (c) => {
+    const slug = c.req.param('slug').trim().toLowerCase();
+    const state = c.req.query('state')?.trim() ?? '';
+    const code = c.req.query('code')?.trim() ?? '';
+    const idpError = c.req.query('error')?.trim();
+
+    const tx = state ? pendingTxs.get(state) : undefined;
+    if (state) {
+      pendingTxs.delete(state);
+    }
+
+    const clientMode = tx?.client ?? 'web';
+    const nowMs = Date.now();
+
+    if (!tx || tx.expiresAtMs <= nowMs || tx.providerSlug !== slug) {
+      return c.redirect(buildErrorRedirect(clientMode, 'invalid_state'), 302);
+    }
+
+    if (idpError) {
+      return c.redirect(buildErrorRedirect(clientMode, 'idp_denied'), 302);
+    }
+
+    if (!code) {
+      return c.redirect(buildErrorRedirect(clientMode, 'missing_code'), 302);
+    }
+
+    const provider = deps.db
+      .select()
+      .from(ssoProviders)
+      .where(and(eq(ssoProviders.id, tx.providerId), eq(ssoProviders.enabled, true)))
+      .get();
+
+    if (!provider) {
+      return c.redirect(buildErrorRedirect(clientMode, 'provider_not_found'), 302);
+    }
+
+    let clientSecret: string | null = null;
+    if (provider.clientSecretEncrypted) {
+      try {
+        clientSecret = decryptSecret(
+          provider.clientSecretEncrypted,
+          deps.config.JWT_SECRET,
+          SSO_CLIENT_SECRET_PURPOSE
+        );
+      } catch {
+        return c.redirect(buildErrorRedirect(clientMode, 'provider_misconfigured'), 302);
+      }
+    }
+
+    try {
+      const discovery = await discoverOidcProvider(provider.issuerUrl, fetchFn);
+      const tokenResult = await exchangeAuthorizationCode(
+        {
+          tokenEndpoint: discovery.token_endpoint,
+          code,
+          redirectUri: tx.redirectUri,
+          clientId: provider.clientId,
+          clientSecret,
+          codeVerifier: tx.codeVerifier,
+        },
+        fetchFn
+      );
+
+      const idTokenPayload = await verifyIdToken(
+        {
+          idToken: tokenResult.idToken,
+          expectedIssuer: discovery.issuer,
+          expectedAudience: provider.clientId,
+          expectedNonce: tx.nonce,
+          jwksUri: discovery.jwks_uri,
+        },
+        fetchFn
+      );
+
+      let userInfoPayload: Record<string, unknown> | null = null;
+      const needsUserInfo =
+        Boolean(discovery.userinfo_endpoint) &&
+        Boolean(tokenResult.accessToken) &&
+        (typeof idTokenPayload.email !== 'string' ||
+          idTokenPayload[provider.groupsClaim] === undefined);
+
+      if (needsUserInfo && discovery.userinfo_endpoint && tokenResult.accessToken) {
+        userInfoPayload = await fetchOidcUserInfo(
+          discovery.userinfo_endpoint,
+          tokenResult.accessToken,
+          fetchFn
+        );
+      }
+
+      const claims = extractOidcClaims(idTokenPayload, userInfoPayload, provider.groupsClaim);
+      const policy = evaluateSsoAccessPolicy(provider, claims);
+      if (!policy.allowed) {
+        recordActivity(deps.db, {
+          category: 'auth',
+          action: 'sso_login_denied',
+          status: 'failed',
+          summary: `SSO sign-in denied by ${provider.displayName} policy (${policy.code})`,
+          details: { providerSlug: provider.slug, reason: policy.code, email: claims.email },
+        });
+        return c.redirect(buildErrorRedirect(clientMode, policy.code), 302);
+      }
+
+      const nowIso = new Date().toISOString();
+      const resolved = deps.db.transaction(
+        (): { ok: true; user: User; created: boolean } | { ok: false; code: string } => {
+          // 1. Existing linked identity by (providerId, subject)
+          const existingIdentity = deps.db
+            .select()
+            .from(userIdentities)
+            .where(
+              and(
+                eq(userIdentities.providerId, provider.id),
+                eq(userIdentities.subject, claims.subject)
+              )
+            )
+            .get();
+
+          if (existingIdentity) {
+            const user = deps.db
+              .select()
+              .from(users)
+              .where(eq(users.id, existingIdentity.userId))
+              .get();
+            if (!user) {
+              return { ok: false, code: 'account_not_provisioned' };
+            }
+            if (!user.isActive) {
+              return { ok: false, code: 'account_disabled' };
+            }
+            deps.db
+              .update(userIdentities)
+              .set({
+                email: claims.email ?? existingIdentity.email,
+                lastLoginAt: nowIso,
+              })
+              .where(eq(userIdentities.id, existingIdentity.id))
+              .run();
+            return { ok: true, user, created: false };
+          }
+
+          // 2. Match pre-created user by verified email
+          if (claims.email && claims.emailVerified) {
+            const emailLower = claims.email.toLowerCase();
+            const matchedUser = deps.db
+              .select()
+              .from(users)
+              .where(eq(users.emailLower, emailLower))
+              .get();
+
+            if (matchedUser) {
+              if (!matchedUser.isActive) {
+                return { ok: false, code: 'account_disabled' };
+              }
+              deps.db
+                .insert(userIdentities)
+                .values({
+                  id: generateId(),
+                  userId: matchedUser.id,
+                  providerId: provider.id,
+                  subject: claims.subject,
+                  email: claims.email,
+                  createdAt: nowIso,
+                  lastLoginAt: nowIso,
+                })
+                .run();
+              return { ok: true, user: matchedUser, created: false };
+            }
+          }
+
+          // 3. Optional auto-register (JIT provisioning)
+          if (provider.autoRegister) {
+            const username = deriveUniqueUsername(deps.db, claims.usernameHint, claims.email);
+            const verifiedEmail = claims.emailVerified && claims.email ? claims.email : null;
+            const userId = generateId();
+            const newUser: User = {
+              id: userId,
+              username,
+              usernameLower: username.toLowerCase(),
+              email: verifiedEmail,
+              emailLower: verifiedEmail ? verifiedEmail.toLowerCase() : null,
+              passwordHash: null,
+              role: 'user',
+              isActive: true,
+              canAccessAllLibraries: true,
+              canDownload: true,
+              canAccessExplicit: true,
+              createdAt: nowIso,
+              updatedAt: nowIso,
+            };
+            deps.db.insert(users).values(newUser).run();
+            deps.db
+              .insert(userIdentities)
+              .values({
+                id: generateId(),
+                userId,
+                providerId: provider.id,
+                subject: claims.subject,
+                email: claims.email,
+                createdAt: nowIso,
+                lastLoginAt: nowIso,
+              })
+              .run();
+            return { ok: true, user: newUser, created: true };
+          }
+
+          return {
+            ok: false,
+            code:
+              claims.email && !claims.emailVerified
+                ? 'email_unverified'
+                : 'account_not_provisioned',
+          };
+        }
+      );
+
+      if (!resolved.ok) {
+        recordActivity(deps.db, {
+          category: 'auth',
+          action: 'sso_login_denied',
+          status: 'failed',
+          summary: `SSO sign-in rejected via ${provider.displayName} (${resolved.code})`,
+          details: { providerSlug: provider.slug, reason: resolved.code, email: claims.email },
+        });
+        return c.redirect(buildErrorRedirect(clientMode, resolved.code), 302);
+      }
+
+      recordActivity(deps.db, {
+        category: 'auth',
+        action: resolved.created ? 'sso_auto_register' : 'sso_login',
+        status: 'info',
+        actorUserId: resolved.user.id,
+        actorUsername: resolved.user.username,
+        summary: resolved.created
+          ? `Auto-registered ${resolved.user.username} via ${provider.displayName}`
+          : `${resolved.user.username} signed in via ${provider.displayName}`,
+        details: { providerSlug: provider.slug, client: clientMode },
+      });
+
+      if (clientMode === 'android') {
+        const ticket = generateOidcToken(32);
+        const ticketNowMs = Date.now();
+        pruneMap(pendingTickets, ticketNowMs);
+        pendingTickets.set(ticket, {
+          userId: resolved.user.id,
+          providerName: provider.displayName,
+          deviceName: tx.deviceName,
+          expiresAtMs: ticketNowMs + ANDROID_TICKET_TTL_MS,
+        });
+        return c.redirect(`${ANDROID_SSO_CALLBACK_URI}?ticket=${encodeURIComponent(ticket)}`, 302);
+      }
+
+      await createDeviceSession(c, deps, resolved.user, tx.deviceName ?? 'Web Browser', true);
+      return c.redirect('/', 302);
+    } catch {
+      return c.redirect(buildErrorRedirect(clientMode, 'token_exchange_failed'), 302);
+    }
+  });
+
+  app.openapi(exchangeRoute, async (c) => {
+    const body = c.req.valid('json');
+    const ticketEntry = pendingTickets.get(body.ticket);
+    pendingTickets.delete(body.ticket);
+
+    if (!ticketEntry || ticketEntry.expiresAtMs <= Date.now()) {
+      return c.json({ error: 'Invalid or expired SSO exchange ticket' }, 400);
+    }
+
+    const user = deps.db.select().from(users).where(eq(users.id, ticketEntry.userId)).get();
+    if (!user) {
+      return c.json({ error: 'User account not found' }, 400);
+    }
+    if (!user.isActive) {
+      return c.json({ error: 'Account is disabled' }, 403);
+    }
+
+    const sessionResult = await createDeviceSession(
+      c,
+      deps,
+      user,
+      body.deviceName ?? ticketEntry.deviceName ?? 'Android App',
+      body.setCookies
+    );
+
+    return c.json(sessionResult, 200);
+  });
+
+  return app;
+}

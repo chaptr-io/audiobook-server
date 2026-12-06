@@ -1935,6 +1935,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     if (patch.searchAllLibraries !== undefined) {
       sanitizedPatch.searchAllLibraries = Boolean(patch.searchAllLibraries);
     }
+    if (patch.homeLayout !== undefined) {
+      sanitizedPatch.homeLayout = patch.homeLayout;
+    }
     if (Object.keys(sanitizedPatch).length === 0) return;
 
     const next = normalizePreferences({
@@ -3890,6 +3893,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       customThemes: prefs.customThemes,
       customSearchLinks: prefs.customSearchLinks,
       searchAllLibraries: prefs.searchAllLibraries,
+      homeLayout: prefs.homeLayout,
       bookmarks,
       bookmarkReturnPosition,
       sleepTimer,
@@ -3998,6 +4002,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       prefs.customThemes,
       prefs.customSearchLinks,
       prefs.searchAllLibraries,
+      prefs.homeLayout,
       prefs.rewindSec,
       prefs.smartRewindEnabled,
       prefs.smartRewindMaxSec,

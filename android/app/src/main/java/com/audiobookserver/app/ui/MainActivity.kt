@@ -49,6 +49,7 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.browser.customtabs.CustomTabsIntent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -371,6 +372,9 @@ class MainActivity : ComponentActivity() {
             },
             onRemoveServerProfile = { profileId ->
                 removeSavedServer(profileId)
+            },
+            onStartSsoLogin = { slug ->
+                launchSsoCustomTab(slug)
             },
             onAuthTokensSaved = {
                 returnToServerIdOnBack = null
@@ -870,6 +874,9 @@ class MainActivity : ComponentActivity() {
                 val bytes = app.apiClient.fetchCoverBytes(bookId, 512) ?: return@runCatching null
                 android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
             }.getOrNull()
+            if (bitmap != null) {
+                CoverPaletteExtractor.extractAndCache(bookId, bitmap)
+            }
             withContext(Dispatchers.Main) {
                 activeCoverLoadedBookId = bookId
                 nativeChromeState.activeCoverBitmap = bitmap
@@ -1635,8 +1642,57 @@ class MainActivity : ComponentActivity() {
         handleLaunchIntent(intent)
     }
 
+    private fun launchSsoCustomTab(slug: String) {
+        val base = savedServerUrl?.trimEnd('/') ?: app.serverConfigStore.serverUrl?.trimEnd('/') ?: return
+        val deviceName = "${Build.MANUFACTURER} ${Build.MODEL}".trim()
+        val url = "$base/api/auth/sso/${Uri.encode(slug)}/start?client=android&deviceName=${Uri.encode(deviceName)}"
+        val uri = Uri.parse(url)
+        try {
+            val customTabsIntent = CustomTabsIntent.Builder()
+                .setShowTitle(true)
+                .build()
+            customTabsIntent.launchUrl(this, uri)
+        } catch (_: Throwable) {
+            runCatching {
+                startActivity(Intent(Intent.ACTION_VIEW, uri))
+            }
+        }
+    }
+
+    private fun handleSsoCallbackUri(data: Uri) {
+        val base = savedServerUrl?.trimEnd('/') ?: app.serverConfigStore.serverUrl?.trimEnd('/') ?: return
+        val errorCode = data.getQueryParameter("error")?.takeIf { it.isNotBlank() }
+        if (errorCode != null) {
+            webView?.loadUrl("$base/?sso_error=${Uri.encode(errorCode)}")
+            return
+        }
+        val ticket = data.getQueryParameter("ticket")?.takeIf { it.isNotBlank() } ?: return
+        val deviceName = "${Build.MANUFACTURER} ${Build.MODEL}".trim()
+        lifecycleScope.launch {
+            val result = app.apiClient.exchangeSsoTicket(ticket, deviceName)
+            if (result.isSuccess) {
+                returnToServerIdOnBack = null
+                webView?.loadUrl("$base/")
+            } else {
+                webView?.loadUrl("$base/?sso_error=token_exchange_failed")
+            }
+        }
+    }
+
     private fun handleLaunchIntent(launchIntent: Intent?) {
         if (launchIntent == null) return
+        val intentData = launchIntent.data
+        if (
+            launchIntent.action == Intent.ACTION_VIEW &&
+            intentData != null &&
+            intentData.scheme == "audiobookserver" &&
+            intentData.host == "auth" &&
+            intentData.path == "/sso-callback"
+        ) {
+            launchIntent.data = null
+            handleSsoCallbackUri(intentData)
+            return
+        }
         val shouldExpand = launchIntent.action == ACTION_OPEN_EXPANDED_PLAYER ||
             launchIntent.getBooleanExtra(EXTRA_EXPAND_PLAYER, false)
         if (!shouldExpand) return

@@ -231,6 +231,7 @@ export async function apiRequest<T>(
         timeoutMs
       );
       if (retryRes.ok) {
+        if (retryRes.status === 204) return undefined as T;
         return (await retryRes.json()) as T;
       }
       throw new ApiError(retryRes.status, await parseErrorMessage(retryRes));
@@ -242,6 +243,10 @@ export async function apiRequest<T>(
 
   if (!res.ok) {
     throw new ApiError(res.status, await parseErrorMessage(res));
+  }
+
+  if (res.status === 204) {
+    return undefined as T;
   }
 
   return (await res.json()) as T;

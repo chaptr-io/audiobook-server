@@ -90,4 +90,34 @@ class CoverPaletteExtractorTest {
             assertEquals(1f, c.alpha, 0.001f)
         }
     }
+
+    @Test
+    fun paletteCacheStoresRetrievesAndEvictsLruEntries() {
+        CoverPaletteExtractor.clearCache()
+        val sample = CoverPaletteExtractor.extractFromPixels(IntArray(16) { argb(20, 120, 220) })
+
+        CoverPaletteExtractor.putCached("book-1", sample)
+        assertEquals(sample, CoverPaletteExtractor.getCached("book-1"))
+        assertEquals(null, CoverPaletteExtractor.getCached(null))
+        assertEquals(null, CoverPaletteExtractor.getCached(""))
+
+        // Fill beyond MAX_CACHE_ENTRIES (32) and verify oldest entry is evicted
+        for (i in 2..40) {
+            CoverPaletteExtractor.putCached("book-$i", sample)
+        }
+        assertEquals(null, CoverPaletteExtractor.getCached("book-1"))
+        assertEquals(sample, CoverPaletteExtractor.getCached("book-40"))
+
+        CoverPaletteExtractor.clearCache()
+        assertEquals(null, CoverPaletteExtractor.getCached("book-40"))
+    }
+
+    @Test
+    fun neutralPaletteIsFullyTransparent() {
+        val neutral = CoverAmbientPalette.Neutral
+        assertEquals(0f, neutral.primary.alpha, 0.001f)
+        assertEquals(0f, neutral.secondary.alpha, 0.001f)
+        assertEquals(0f, neutral.accent.alpha, 0.001f)
+        assertEquals(0f, neutral.glow.alpha, 0.001f)
+    }
 }

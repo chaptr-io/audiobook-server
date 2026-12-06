@@ -193,9 +193,6 @@ export function SeriesDetailView({
   libraries = [],
   coverVersions,
   refreshKey,
-  activeBookId,
-  isPlaying,
-  onQuickPlay,
   onEntityUpdated,
   selection,
   selectionBatchActions,
@@ -211,9 +208,6 @@ export function SeriesDetailView({
   libraries?: LibrarySummary[];
   coverVersions: Record<string, number>;
   refreshKey: number;
-  activeBookId: string | null;
-  isPlaying: boolean;
-  onQuickPlay: (book: BookSummary) => void;
   onEntityUpdated: () => void;
   selection?: BookSelectionProps;
   selectionBatchActions?: SelectionBatchActions;
@@ -619,14 +613,16 @@ export function SeriesDetailView({
       : downloadSummary?.isDownloading
         ? `Downloading ${downloadSummary.activePercent}%`
         : 'Manage';
+  const selectedCount = selectionBatchActions?.selectedCount ?? 0;
+  const hasSelection = selectedCount > 0;
   const collapseManageLabel = useAdaptiveRowLabel({
     rowRef: headerRowRef,
     leftRef: headerLeftRef,
     titleRef: headerTitleRef,
     controlsRef: headerControlsRef,
     title: detail?.name ?? '',
-    label: seriesManageLabel,
-    enabled: showSeriesManageMenu,
+    label: hasSelection ? `Manage (${selectedCount})` : seriesManageLabel,
+    enabled: hasSelection || showSeriesManageMenu,
   });
 
   if (loading && !detail) {
@@ -684,7 +680,11 @@ export function SeriesDetailView({
         controls={
           <>
             {selectionBatchActions && selectionBatchActions.selectedCount > 0 ? (
-              <SelectionManageMenu actions={selectionBatchActions} size="sm" />
+              <SelectionManageMenu
+                actions={selectionBatchActions}
+                size="sm"
+                iconOnlyOnMobile={collapseManageLabel}
+              />
             ) : isAdmin ||
               hasOfflineDownloadAction(downloadSummary, detail.books.length, canDownload) ? (
               <SeriesManageMenu
@@ -1413,15 +1413,11 @@ export function SeriesDetailView({
                     );
                   }
                   const book = item.book;
-                  const isActiveBook = activeBookId === book.id;
                   return (
                     <BookCard
                       key={book.id}
                       book={book}
                       coverVersion={coverVersions[book.id] ?? 0}
-                      isActiveBook={isActiveBook}
-                      isPlaying={isActiveBook && isPlaying}
-                      onQuickPlay={onQuickPlay}
                       sequenceBadge={book.sequence}
                       selectionMode={selection?.selectionMode}
                       isSelected={selection?.selectedIds.has(book.id)}

@@ -400,6 +400,20 @@
       "when": 1796580000000,
       "tag": "0057_drop_user_queue_items",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "6",
+      "when": 1796587586124,
+      "tag": "0058_true_namora",
+      "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "6",
+      "when": 1796595296349,
+      "tag": "0059_oidc_sso",
+      "breakpoints": true
     }
   ]
 }

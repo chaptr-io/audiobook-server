@@ -1210,6 +1210,10 @@ export function createBookRoutes(deps: AppDependencies) {
     return c.json({ items }, 200);
   });
 
+  // Register cover routes before parameterized `/{id}` so static `/series-collage`
+  // is not captured by `GET /{id}` UUID validation.
+  registerBookCoverRoutes(router, deps);
+
   router.openapi(getBookRoute, (c) => {
     const auth = c.get('auth');
     const { id } = c.req.valid('param');
@@ -1646,7 +1650,6 @@ export function createBookRoutes(deps: AppDependencies) {
     );
   });
 
-  registerBookCoverRoutes(router, deps);
   registerBookEmbedRoutes(router, deps);
   registerBookChapterRoutes(router, deps);
   registerBookFileRoutes(router, deps);

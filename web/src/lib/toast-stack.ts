@@ -23,6 +23,60 @@ export function isEmbedRunning(status: EmbedJob['status']): boolean {
   return status === 'running';
 }
 
+const CLIENT_ONLY_BATCH_JOB_KINDS: ReadonlySet<BatchJobKind> = new Set([
+  'merge_authors',
+  'merge_narrators',
+  'recycle_restore',
+  'recycle_delete',
+]);
+
+export function isServerBackedBatchJob(kind: BatchJobKind): boolean {
+  return !CLIENT_ONLY_BATCH_JOB_KINDS.has(kind);
+}
+
+function isBatchJobSnapshotEqual(a: BatchJob, b: BatchJob): boolean {
+  if (a === b) return true;
+  if (
+    a.jobId !== b.jobId ||
+    a.kind !== b.kind ||
+    (a.ownerUserId ?? null) !== (b.ownerUserId ?? null) ||
+    a.status !== b.status ||
+    a.totalBooks !== b.totalBooks ||
+    a.completedBooks !== b.completedBooks ||
+    a.succeededCount !== b.succeededCount ||
+    a.skippedCount !== b.skippedCount ||
+    a.failedCount !== b.failedCount ||
+    a.currentBookId !== b.currentBookId ||
+    a.currentBookTitle !== b.currentBookTitle ||
+    a.percent !== b.percent ||
+    (a.stage ?? null) !== (b.stage ?? null) ||
+    (a.currentFile ?? null) !== (b.currentFile ?? null) ||
+    (a.transferredBytes ?? null) !== (b.transferredBytes ?? null) ||
+    (a.totalBytes ?? null) !== (b.totalBytes ?? null) ||
+    (a.transferBytesPerSec ?? null) !== (b.transferBytesPerSec ?? null) ||
+    a.startedAt !== b.startedAt ||
+    a.finishedAt !== b.finishedAt ||
+    a.error !== b.error ||
+    a.results.length !== b.results.length
+  ) {
+    return false;
+  }
+  for (let i = a.results.length - 1; i >= 0; i--) {
+    const ar = a.results[i]!;
+    const br = b.results[i]!;
+    if (
+      ar.bookId !== br.bookId ||
+      ar.importedBookId !== br.importedBookId ||
+      ar.title !== br.title ||
+      ar.status !== br.status ||
+      ar.message !== br.message
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 /**
  * Merges an incoming batch job snapshot into an existing tracked job while preventing
  * stale initial HTTP responses (e.g. `currentBookId: null`) or out-of-order polls from
@@ -43,27 +97,34 @@ export function mergeBatchJobUpdate(existing: BatchJob, incoming: BatchJob): Bat
         : 'running';
 
     const queueExpanded = incoming.totalBooks > existing.totalBooks;
+    const stageAdvanced =
+      Boolean(incoming.stage) &&
+      incoming.stage !== existing.stage &&
+      incoming.percent > existing.percent;
     const isStaleRegression =
       incoming.totalBooks < existing.totalBooks ||
-      incoming.completedBooks < existing.completedBooks ||
+      (!stageAdvanced && incoming.completedBooks < existing.completedBooks) ||
       incoming.results.length < existing.results.length ||
       (!queueExpanded &&
         (incoming.percent < existing.percent ||
           (incoming.completedBooks === existing.completedBooks &&
             incoming.percent <= existing.percent &&
             !incoming.stage &&
-            incoming.currentBookId === null &&
-            incoming.currentBookTitle === null &&
-            (existing.currentBookId !== null || existing.currentBookTitle !== null))));
+            ((incoming.currentBookId === null &&
+              incoming.currentBookTitle === null &&
+              (existing.currentBookId !== null || existing.currentBookTitle !== null)) ||
+              (Boolean(existing.stage) && incoming.currentBookId === existing.currentBookId)))));
 
     if (isStaleRegression) {
       return nextStatus !== existing.status ? { ...existing, status: nextStatus } : existing;
     }
 
-    return nextStatus !== incoming.status ? { ...incoming, status: nextStatus } : incoming;
+    const candidate =
+      nextStatus !== incoming.status ? { ...incoming, status: nextStatus } : incoming;
+    return isBatchJobSnapshotEqual(existing, candidate) ? existing : candidate;
   }
 
-  return incoming;
+  return isBatchJobSnapshotEqual(existing, incoming) ? existing : incoming;
 }
 
 export interface DismissibleToastSummary {

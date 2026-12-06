@@ -1,4 +1,4 @@
-import { Check, CheckCircle2, HardDriveDownload, Pause, Play } from 'lucide-react';
+import { Check, CheckCircle2, HardDriveDownload } from 'lucide-react';
 import { type MouseEvent, memo, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { useDownloadsOptional } from '../../context/DownloadsContext';
@@ -45,9 +45,6 @@ export function SeriesSequenceBadge({
 interface BookCardProps {
   book: BookSummary;
   coverVersion: number;
-  isActiveBook: boolean;
-  isPlaying: boolean;
-  onQuickPlay: (book: BookSummary) => void;
   sequenceBadge?: string | null;
   subtitle?: string | null;
   metaLine?: string | null;
@@ -62,9 +59,6 @@ interface BookCardProps {
 export const BookCard = memo(function BookCard({
   book,
   coverVersion,
-  isActiveBook,
-  isPlaying,
-  onQuickPlay,
   sequenceBadge,
   subtitle,
   metaLine,
@@ -209,27 +203,6 @@ export const BookCard = memo(function BookCard({
         )}
 
         <SeriesSequenceBadge sequence={resolvedSequence} />
-
-        {!selectionMode && (
-          <button
-            type="button"
-            onClick={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              onQuickPlay(book);
-            }}
-            aria-label={isActiveBook && isPlaying ? `Pause ${book.title}` : `Play ${book.title}`}
-            className={`absolute bottom-2.5 right-2.5 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-amber-500 text-stone-950 shadow-lg shadow-black/50 transition hover:scale-105 hover:bg-amber-400 ${
-              isActiveBook ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
-            }`}
-          >
-            {isActiveBook && isPlaying ? (
-              <Pause className="h-4 w-4 fill-current" />
-            ) : (
-              <Play className="ml-0.5 h-4 w-4 fill-current" />
-            )}
-          </button>
-        )}
 
         {(hasStarted || isFinished) && (
           <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1 bg-stone-950/80">

@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
+import { runSpeculativePreload } from '../../lib/chunk-recovery';
 import { loadAdminPage, loadSettingsPage } from '../../lib/route-preload';
 import { usePopoverPosition } from '../../lib/usePopoverPosition';
 import type { User } from '../../types/api';
@@ -80,16 +81,12 @@ export function UserMenu({
   });
 
   useEffect(() => {
-    if (!open) return;
-    void loadSettingsPage().catch(() => {
-      // Ignore speculative preload errors
-    });
+    if (!open || hasAppUpdate) return;
+    void runSpeculativePreload(loadSettingsPage);
     if (isAdmin) {
-      void loadAdminPage().catch(() => {
-        // Ignore speculative preload errors
-      });
+      void runSpeculativePreload(loadAdminPage);
     }
-  }, [open, isAdmin]);
+  }, [open, isAdmin, hasAppUpdate]);
 
   useEffect(() => {
     if (!open) {

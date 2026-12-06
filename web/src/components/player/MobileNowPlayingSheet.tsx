@@ -72,12 +72,20 @@ import { BookCover } from '../library/BookCover';
 import { AudioEqControl } from './AudioEqControl';
 import { CustomSleepTimerForm } from './CustomSleepTimerForm';
 import { formatRate } from './PlayerBar';
+import { computeMobilePlayerLayout } from './player-bar-utils';
 import { ThumbOnlyScrubber } from './ThumbOnlyScrubber';
 
 export type ActivePlayerModal = 'chapters' | 'bookmarks' | 'settings' | null;
 
 const LONG_SKIP_SEC = 300;
 const DESKTOP_MEDIA_QUERY = '(min-width: 768px)';
+
+function readViewportHeight(): number {
+  if (typeof window === 'undefined') return 800;
+  const visualHeight = window.visualViewport?.height;
+  if (typeof visualHeight === 'number' && visualHeight > 0) return visualHeight;
+  return window.innerHeight > 0 ? window.innerHeight : 800;
+}
 
 function isReducedMotionPreferred(): boolean {
   return (
@@ -144,7 +152,22 @@ function MobileNowPlayingSheetImpl({
   const [showHeaderMenu, setShowHeaderMenu] = useState(false);
   const [controlsLocked, setControlsLocked] = useState(false);
   const [unlockHolding, setUnlockHolding] = useState(false);
+  const [viewportH, setViewportH] = useState<number>(readViewportHeight);
   const unlockTimeoutRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const updateHeight = () => {
+      const next = Math.round(readViewportHeight());
+      setViewportH((prev) => (prev === next ? prev : next));
+    };
+    updateHeight();
+    window.addEventListener('resize', updateHeight);
+    window.visualViewport?.addEventListener('resize', updateHeight);
+    return () => {
+      window.removeEventListener('resize', updateHeight);
+      window.visualViewport?.removeEventListener('resize', updateHeight);
+    };
+  }, []);
 
   const cancelUnlockHold = useCallback(() => {
     setUnlockHolding(false);
@@ -1140,9 +1163,7 @@ function MobileNowPlayingSheetImpl({
     version: player.coverVersion,
     size: 'thumb',
   });
-  const viewportH =
-    typeof window !== 'undefined' && window.innerHeight > 0 ? window.innerHeight : 800;
-  const coverMaxWidthPx = Math.max(180, Math.min(340, Math.round(viewportH * 0.42)));
+  const { isCompact, coverMaxWidthPx } = computeMobilePlayerLayout(viewportH);
   const overallRemainingSec = Math.max(0, scrubber.overallDuration - scrubber.overallTime);
   const soundActive = player.volumeBoostDb > 0 || isEqActive(player.eqPreset, player.eqBands);
 
@@ -1184,11 +1205,11 @@ function MobileNowPlayingSheetImpl({
 
         {/* Drag handle & Header */}
         <div ref={headerRef} className="relative z-30 shrink-0 touch-none select-none">
-          <div className="flex justify-center pt-2">
+          <div className={`flex justify-center ${isCompact ? 'pt-1.5' : 'pt-2'}`}>
             <span aria-hidden="true" className="h-1 w-10 rounded-full bg-white/25" />
           </div>
 
-          <div className="flex items-center justify-between px-4 pt-2">
+          <div className={`flex items-center justify-between px-4 ${isCompact ? 'pt-1' : 'pt-2'}`}>
             <button
               type="button"
               onClick={onMinimize}
@@ -1268,7 +1289,7 @@ function MobileNowPlayingSheetImpl({
             </div>
           </div>
 
-          <div className="min-w-0 px-4 pb-2 pt-0.5 text-center">
+          <div className={`min-w-0 px-4 pt-0.5 text-center ${isCompact ? 'pb-1.5' : 'pb-2'}`}>
             {(() => {
               const isDownloading =
                 dl?.status === 'downloading' || dl?.status === 'queued' || dl?.status === 'saving';
@@ -1355,7 +1376,11 @@ function MobileNowPlayingSheetImpl({
           className="no-scrollbar relative z-10 flex min-h-0 flex-1 flex-col justify-between overflow-y-auto overscroll-y-contain"
         >
           {/* Artwork & Metadata */}
-          <div className="flex w-full min-w-0 flex-1 touch-none select-none flex-col items-center justify-center gap-4 px-5 py-2">
+          <div
+            className={`flex w-full min-w-0 flex-1 touch-none select-none flex-col items-center justify-center px-5 ${
+              isCompact ? 'gap-2.5 py-1' : 'gap-4 py-2'
+            }`}
+          >
             <div
               ref={fullCoverRef}
               className="relative aspect-square w-[86%] shrink-0 overflow-hidden rounded-[18px] bg-stone-900 shadow-[0_24px_60px_rgba(0,0,0,0.75)] after:pointer-events-none after:absolute after:inset-0 after:rounded-[18px] after:border after:border-white/10"
@@ -1423,7 +1448,7 @@ function MobileNowPlayingSheetImpl({
             <div className="px-5 pb-2">
               {/* Chapter navigation row above progress bar */}
               <div
-                className={`mb-6 flex items-center gap-2 ${
+                className={`flex items-center gap-2 ${isCompact ? 'mb-3' : 'mb-6'} ${
                   hasChapters && player.showChapterSkipButtons
                     ? 'justify-between'
                     : 'justify-center'
@@ -1620,7 +1645,7 @@ function MobileNowPlayingSheetImpl({
             {/* Primary transport controls */}
             <div
               className={`flex items-center justify-center gap-6 px-4 pt-2 ${
-                activePanel === null ? 'pb-8' : 'pb-4'
+                activePanel === null ? (isCompact ? 'pb-4' : 'pb-8') : 'pb-4'
               }`}
             >
               <button
@@ -2045,7 +2070,7 @@ function MobileNowPlayingSheetImpl({
             )}
 
             {/* Bottom Utility Row (5 primary actions) */}
-            <div className="px-3 pb-3 pt-2">
+            <div className={`px-3 ${isCompact ? 'pb-2 pt-1' : 'pb-3 pt-2'}`}>
               <div className="flex items-center gap-1 rounded-2xl border border-white/10 bg-stone-900/80 px-2 py-2">
                 <button
                   type="button"

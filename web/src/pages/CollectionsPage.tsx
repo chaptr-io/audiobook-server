@@ -1,10 +1,12 @@
-import { Folders, Globe, Loader2, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { Folders, Globe, Loader2, Pencil, Pin, PinOff, Plus, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { PageHeader } from '../components/layout/PageHeader';
 import { ClearableInput } from '../components/ui/ClearableInput';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
+import { usePlayer } from '../context/PlayerContext';
 import { ApiError, api } from '../lib/api';
+import { isCollectionPinned, toggleCollectionPin } from '../lib/home-layout';
 import { useModalBackHandler } from '../lib/useModalBackHandler';
 import type { CollectionSummary } from '../types/api';
 
@@ -13,6 +15,7 @@ interface CollectionsPageProps {
 }
 
 export function CollectionsPage({ isAdmin }: CollectionsPageProps) {
+  const { homeLayout, updatePreferences } = usePlayer();
   const [collections, setCollections] = useState<CollectionSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -26,6 +29,7 @@ export function CollectionsPage({ isAdmin }: CollectionsPageProps) {
 
   const [deleteTarget, setDeleteTarget] = useState<CollectionSummary | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [unpinTarget, setUnpinTarget] = useState<CollectionSummary | null>(null);
 
   useModalBackHandler(
     () => {
@@ -216,26 +220,54 @@ export function CollectionsPage({ isAdmin }: CollectionsPageProps) {
                 </div>
               </Link>
 
-              {col.canEdit && (
-                <div className="mt-auto flex items-center justify-end gap-1.5 border-t border-stone-800/70 px-3 py-2">
-                  <button
-                    type="button"
-                    onClick={() => openEditModal(col)}
-                    className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-stone-400 transition hover:bg-stone-800 hover:text-stone-100"
-                  >
-                    <Pencil className="h-3 w-3" />
-                    Edit
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setDeleteTarget(col)}
-                    className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-stone-400 transition hover:bg-red-500/10 hover:text-red-300"
-                  >
-                    <Trash2 className="h-3 w-3" />
-                    Delete
-                  </button>
-                </div>
-              )}
+              <div className="mt-auto flex items-center justify-between gap-1.5 border-t border-stone-800/70 px-3 py-2">
+                {(() => {
+                  const pinned = isCollectionPinned(homeLayout, col.id);
+                  return (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (pinned) {
+                          setUnpinTarget(col);
+                        } else {
+                          updatePreferences({
+                            homeLayout: toggleCollectionPin(homeLayout, col.id, collections),
+                          });
+                        }
+                      }}
+                      className={`inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs transition ${
+                        pinned
+                          ? 'bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'
+                          : 'text-stone-400 hover:bg-stone-800 hover:text-stone-100'
+                      }`}
+                      title={pinned ? 'Unpin from Home' : 'Pin to Home'}
+                    >
+                      {pinned ? <PinOff className="h-3 w-3" /> : <Pin className="h-3 w-3" />}
+                      {pinned ? 'Pinned' : 'Pin to Home'}
+                    </button>
+                  );
+                })()}
+                {col.canEdit && (
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => openEditModal(col)}
+                      className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-stone-400 transition hover:bg-stone-800 hover:text-stone-100"
+                    >
+                      <Pencil className="h-3 w-3" />
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDeleteTarget(col)}
+                      className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs text-stone-400 transition hover:bg-red-500/10 hover:text-red-300"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                      Delete
+                    </button>
+                  </div>
+                )}
+              </div>
             </div>
           ))}
         </div>
@@ -366,6 +398,27 @@ export function CollectionsPage({ isAdmin }: CollectionsPageProps) {
           busy={deleting}
           onConfirm={handleConfirmDelete}
           onClose={() => setDeleteTarget(null)}
+        />
+      )}
+
+      {unpinTarget && (
+        <ConfirmModal
+          title="Unpin Collection from Home?"
+          message={
+            <>
+              Unpin <span className="font-semibold text-stone-100">{unpinTarget.name}</span> from
+              Home? Its current position in your Home layout will be lost if you pin it again later.
+            </>
+          }
+          confirmLabel="Unpin"
+          tone="warning"
+          onConfirm={() => {
+            updatePreferences({
+              homeLayout: toggleCollectionPin(homeLayout, unpinTarget.id, collections),
+            });
+            setUnpinTarget(null);
+          }}
+          onClose={() => setUnpinTarget(null)}
         />
       )}
     </div>

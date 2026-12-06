@@ -21,6 +21,17 @@ data class CoverAmbientPalette(
 ) {
     companion object {
         /**
+         * Transparent neutral palette used while a cover bitmap is still loading,
+         * preventing an orange flash before the real cover colors arrive.
+         */
+        val Neutral = CoverAmbientPalette(
+            primary = Color.Transparent,
+            secondary = Color.Transparent,
+            accent = Color.Transparent,
+            glow = Color.Transparent,
+        )
+
+        /**
          * Warm amber & deep bronze fallback used when no cover art is available
          * or when a cover is completely transparent/empty.
          */
@@ -43,6 +54,41 @@ object CoverPaletteExtractor {
     private const val SAMPLE_GRID = 24
     private const val HUE_BUCKETS = 24 // 15° per bucket
     private const val MIN_HUE_SEPARATION_DEG = 34f
+    private const val MAX_CACHE_ENTRIES = 32
+
+    private val cacheLock = Any()
+    private val paletteCache = object : LinkedHashMap<String, CoverAmbientPalette>(
+        MAX_CACHE_ENTRIES + 1,
+        0.75f,
+        true,
+    ) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, CoverAmbientPalette>?): Boolean {
+            return size > MAX_CACHE_ENTRIES
+        }
+    }
+
+    fun getCached(key: String?): CoverAmbientPalette? {
+        if (key.isNullOrBlank()) return null
+        return synchronized(cacheLock) { paletteCache[key] }
+    }
+
+    fun putCached(key: String?, palette: CoverAmbientPalette) {
+        if (key.isNullOrBlank()) return
+        synchronized(cacheLock) { paletteCache[key] = palette }
+    }
+
+    fun extractAndCache(key: String?, bitmap: Bitmap?): CoverAmbientPalette {
+        getCached(key)?.let { return it }
+        val extracted = extractFromBitmap(bitmap)
+        if (!key.isNullOrBlank() && bitmap != null && !bitmap.isRecycled) {
+            putCached(key, extracted)
+        }
+        return extracted
+    }
+
+    fun clearCache() {
+        synchronized(cacheLock) { paletteCache.clear() }
+    }
 
     private data class Hsl(val h: Float, val s: Float, val l: Float)
 

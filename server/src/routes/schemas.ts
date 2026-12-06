@@ -15,13 +15,30 @@ export const UserPermissionsSchema = z
   })
   .openapi('UserPermissions');
 
+export const UserSsoIdentitySchema = z
+  .object({
+    id: z.string().uuid(),
+    providerId: z.string().uuid(),
+    providerSlug: z.string(),
+    providerName: z.string(),
+    providerPreset: z.enum(['google', 'pocket_id', 'authentik', 'generic']),
+    subject: z.string(),
+    email: z.string().nullable(),
+    createdAt: z.string(),
+    lastLoginAt: z.string(),
+  })
+  .openapi('UserSsoIdentity');
+
 export const UserSchema = z
   .object({
     id: z.string().uuid(),
     username: z.string(),
+    email: z.string().nullable().optional(),
+    hasPassword: z.boolean().optional(),
     role: z.enum(['admin', 'user']),
     isActive: z.boolean(),
     permissions: UserPermissionsSchema,
+    ssoIdentities: z.array(UserSsoIdentitySchema).optional(),
     createdAt: z.string().datetime(),
   })
   .openapi('User');
@@ -48,10 +65,21 @@ export const AuthTokensResponseSchema = z
   })
   .openapi('AuthTokensResponse');
 
+export const SsoProviderPublicSchema = z
+  .object({
+    id: z.string().uuid(),
+    slug: z.string(),
+    displayName: z.string(),
+    preset: z.enum(['google', 'pocket_id', 'authentik', 'generic']),
+  })
+  .openapi('SsoProviderPublic');
+
 export const AuthStatusSchema = z
   .object({
     registrationOpen: z.boolean(),
     isInitialSetup: z.boolean(),
+    localLoginEnabled: z.boolean(),
+    ssoProviders: z.array(SsoProviderPublicSchema),
   })
   .openapi('AuthStatus');
 
@@ -165,6 +193,7 @@ export const InboxHistoryResponseSchema = z
 export const AdminSettingsSchema = z
   .object({
     allowRegistration: z.boolean(),
+    disableLocalLogin: z.boolean(),
     bookHistoryEnabled: z.boolean(),
     bookHistoryStats: BookHistoryStatsSchema,
   })
@@ -173,6 +202,7 @@ export const AdminSettingsSchema = z
 export const UpdateAdminSettingsSchema = z
   .object({
     allowRegistration: z.boolean().optional(),
+    disableLocalLogin: z.boolean().optional(),
     bookHistoryEnabled: z.boolean().optional(),
   })
   .openapi('UpdateAdminSettingsRequest');
@@ -425,6 +455,13 @@ export const CustomSearchLinkSchema = z
   })
   .openapi('CustomSearchLink');
 
+export const HomeSectionItemSchema = z
+  .object({
+    id: z.string().min(1).max(120),
+    visible: z.boolean(),
+  })
+  .openapi('HomeSectionItem');
+
 export const PlayerPreferencesSchema = z
   .object({
     useChapterTrack: z.boolean(),
@@ -459,6 +496,7 @@ export const PlayerPreferencesSchema = z
     searchAllLibraries: z.boolean(),
     dailyGoalMinutes: z.number().int().min(0).max(600),
     annualBooksGoal: z.number().int().min(0).max(500),
+    homeLayout: z.array(HomeSectionItemSchema).max(60).nullable(),
     updatedAt: z.string().datetime().nullable(),
   })
   .openapi('PlayerPreferences');

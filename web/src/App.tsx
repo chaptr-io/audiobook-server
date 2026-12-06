@@ -31,7 +31,11 @@ import { scheduleCoverPreload } from './lib/cover-preload';
 import { buildCoverUrl, buildSeriesCollageUrl } from './lib/cover-url';
 import { clearDetailCache } from './lib/detail-cache';
 import { buildDownloadToastSummary, syncTrackedDownloadIds } from './lib/download-toast';
-import { SCHEDULED_TASK_UPDATED_EVENT, subscribeServerEvents } from './lib/events';
+import {
+  requestServerEventsReconnect,
+  SCHEDULED_TASK_UPDATED_EVENT,
+  subscribeServerEvents,
+} from './lib/events';
 import {
   clearHomeCaches,
   readCachedBrowseLists,
@@ -67,6 +71,7 @@ import {
   isBatchJobRunning,
   isEmbedRunning,
   isScanRunning,
+  isServerBackedBatchJob,
   mergeBatchJobUpdate,
 } from './lib/toast-stack';
 import { useBatchActions } from './lib/useBatchActions';
@@ -498,6 +503,12 @@ function LibraryWorkspace() {
   const scanningLibraryIdsRef = useRef<Set<string>>(scanningLibraryIds);
   const scanProgressListRef = useRef<ScanProgress[]>(scanProgressList);
   const loadAllRef = useRef<() => Promise<void>>(async () => {});
+  const loadLibrariesRef = useRef<() => Promise<void>>(async () => {});
+  const lastBatchProgressSseAtRef = useRef(0);
+  const lastScanProgressSseAtRef = useRef(0);
+  const batchPollInFlightRef = useRef(false);
+  const scanPollInFlightRef = useRef(false);
+  const missingServerBatchJobPollsRef = useRef<Map<string, number>>(new Map());
   liveConnectedRef.current = liveConnected;
   batchJobsRef.current = batchJobs;
   scanningLibraryIdsRef.current = scanningLibraryIds;
@@ -544,7 +555,12 @@ function LibraryWorkspace() {
       return prev.map((j) => (j.jobId === incoming.jobId ? merged : j));
     });
 
-    if (!isActive(incoming.status)) {
+    if (isActive(incoming.status)) {
+      if (isServerBackedBatchJob(incoming.kind) && !liveConnectedRef.current) {
+        requestServerEventsReconnect();
+      }
+    } else {
+      missingServerBatchJobPollsRef.current.delete(incoming.jobId);
       setCancellingBatchJobIds((prev) => {
         if (!prev.has(incoming.jobId)) return prev;
         const next = new Set(prev);
@@ -563,15 +579,21 @@ function LibraryWorkspace() {
   }, []);
 
   const refreshRunningBatchJobs = useCallback(() => {
-    const trackedIds = new Set(batchJobsRef.current.map((j) => j.jobId));
-    const hasActive = batchJobsRef.current.some(
-      (j) => j.status === 'running' || j.status === 'cancelling'
+    const activeTracked = batchJobsRef.current.filter(
+      (j) => isBatchJobRunning(j.status) && isServerBackedBatchJob(j.kind)
     );
-    if (!hasActive) return;
+    if (activeTracked.length === 0) return;
+    if (batchPollInFlightRef.current) return;
+    batchPollInFlightRef.current = true;
+
+    const trackedIds = new Set(batchJobsRef.current.map((j) => j.jobId));
     void api
       .listBatchJobs()
       .then((res) => {
+        const returnedIds = new Set<string>();
         for (const job of res.items) {
+          returnedIds.add(job.jobId);
+          missingServerBatchJobPollsRef.current.delete(job.jobId);
           if (
             trackedIds.has(job.jobId) ||
             job.status === 'running' ||
@@ -580,16 +602,41 @@ function LibraryWorkspace() {
             upsertBatchJob(job);
           }
         }
+        const now = Date.now();
+        for (const tracked of activeTracked) {
+          if (returnedIds.has(tracked.jobId)) continue;
+          const startedMs = Date.parse(tracked.startedAt);
+          if (!Number.isFinite(startedMs) || now - startedMs < 5_000) continue;
+          const misses = (missingServerBatchJobPollsRef.current.get(tracked.jobId) ?? 0) + 1;
+          if (misses < 2) {
+            missingServerBatchJobPollsRef.current.set(tracked.jobId, misses);
+            continue;
+          }
+          missingServerBatchJobPollsRef.current.delete(tracked.jobId);
+          upsertBatchJob({
+            ...tracked,
+            status: 'failed',
+            currentBookId: null,
+            currentBookTitle: null,
+            finishedAt: new Date().toISOString(),
+            error: 'Server restarted or lost track of this job before it finished',
+          });
+        }
       })
       .catch(() => {
         // ignore
+      })
+      .finally(() => {
+        batchPollInFlightRef.current = false;
       });
-  }, [isAdmin, upsertBatchJob]);
+  }, [upsertBatchJob]);
 
   const refreshRunningScans = useCallback(() => {
     if (!isAdmin) return;
     const activeScans = scanProgressListRef.current.filter((s) => isScanRunning(s.phase));
     if (activeScans.length === 0 && scanningLibraryIdsRef.current.size === 0) return;
+    if (scanPollInFlightRef.current) return;
+    scanPollInFlightRef.current = true;
 
     void api
       .getScanStatus()
@@ -656,9 +703,18 @@ function LibraryWorkspace() {
           }
           return next.size === prev.size ? prev : next;
         });
+
+        if (updates.some((u) => u.patch.phase === 'completed')) {
+          void loadLibrariesRef.current();
+          void loadAllRef.current();
+          setRefreshKey((k) => k + 1);
+        }
       })
       .catch(() => {
         // ignore
+      })
+      .finally(() => {
+        scanPollInFlightRef.current = false;
       });
   }, [isAdmin]);
 
@@ -953,6 +1009,8 @@ function LibraryWorkspace() {
       }
     }
   }, []);
+
+  loadLibrariesRef.current = loadLibraries;
 
   useEffect(() => {
     void loadLibraries();
@@ -1339,6 +1397,7 @@ function LibraryWorkspace() {
         setRefreshKey((k) => k + 1);
       },
       onScanProgress: (progress) => {
+        lastScanProgressSseAtRef.current = Date.now();
         const isRunningPhase =
           progress.phase === 'discovering' ||
           progress.phase === 'scanning' ||
@@ -1444,6 +1503,7 @@ function LibraryWorkspace() {
         sseCallbacksRef.current.upsertEmbedJob(job);
       },
       onBatchProgress: (job) => {
+        lastBatchProgressSseAtRef.current = Date.now();
         sseCallbacksRef.current.upsertBatchJob(job);
       },
       onAndroidApkUpdated: (info) => {
@@ -1475,6 +1535,52 @@ function LibraryWorkspace() {
     }, 1500);
     return () => window.clearInterval(id);
   }, [isAdmin, refreshRunningEmbedJobs, runningEmbedBookIdsKey]);
+
+  const runningServerBatchJobIdsKey = useMemo(
+    () =>
+      batchJobs
+        .filter((job) => isBatchJobRunning(job.status) && isServerBackedBatchJob(job.kind))
+        .map((job) => job.jobId)
+        .sort()
+        .join(','),
+    [batchJobs]
+  );
+
+  // Lightweight fallback poll while server-backed batch jobs (imports, scans, etc.) are active
+  // and SSE is either disconnected or has not delivered batch_progress recently.
+  useEffect(() => {
+    if (!runningServerBatchJobIdsKey) return;
+    const id = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      if (liveConnectedRef.current && Date.now() - lastBatchProgressSseAtRef.current < 1500) {
+        return;
+      }
+      refreshRunningBatchJobs();
+    }, 1500);
+    return () => window.clearInterval(id);
+  }, [refreshRunningBatchJobs, runningServerBatchJobIdsKey]);
+
+  const runningScanRunIdsKey = useMemo(() => {
+    const activeRunIds = scanProgressList
+      .filter((s) => isScanRunning(s.phase))
+      .map((s) => s.runId)
+      .sort();
+    const activeLibIds = Array.from(scanningLibraryIds).sort();
+    return [...activeRunIds, ...activeLibIds].join(',');
+  }, [scanProgressList, scanningLibraryIds]);
+
+  // Lightweight fallback poll while library scans are active and SSE is disconnected or quiet.
+  useEffect(() => {
+    if (!isAdmin || !runningScanRunIdsKey) return;
+    const id = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return;
+      if (liveConnectedRef.current && Date.now() - lastScanProgressSseAtRef.current < 2500) {
+        return;
+      }
+      refreshRunningScans();
+    }, 2500);
+    return () => window.clearInterval(id);
+  }, [isAdmin, refreshRunningScans, runningScanRunIdsKey]);
 
   // Hydrate any in-progress batch jobs for admins on load
   useEffect(() => {

@@ -7,6 +7,121 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.9.3',
+    date: '2026-12-06',
+    title: 'Fix stalled import & batch progress',
+    changes: [
+      'Added SSE heartbeat liveness watchdog and clean server shutdown stream termination so silent disconnects self-heal automatically',
+      'Added lightweight fallback polling for active server batch jobs (including Inbox imports) and library scans when SSE is quiet or disconnected',
+      'Populated the first book title immediately on Inbox import start and surfaced live stage text in the Inbox import banner',
+    ],
+  },
+  {
+    version: '1.9.2',
+    date: '2026-12-06',
+    title: 'Fix inbox scan multi-stage progress freeze',
+    changes: [
+      'Allow frontend batch progress merging to accept multi-stage jobs when completedBooks resets on a forward stage transition',
+      'Emit Audible quick-match completions before releasing the concurrency limiter slot so SSE throttling never drops progress counts',
+    ],
+  },
+  {
+    version: '1.9.1',
+    date: '2026-12-06',
+    title: 'Safe SQLite migrations',
+    changes: [
+      'Disabled SQLite foreign-key cascades outside migration transactions to prevent table-rebuild migrations from clearing user data',
+    ],
+  },
+  {
+    version: '1.9.0',
+    date: '2026-12-06',
+    title: 'OpenID Connect (OIDC) SSO',
+    changes: [
+      'Added multi-provider OpenID Connect (OIDC) SSO with presets for Google, Pocket ID, Authentik, and Generic OIDC',
+      'Added Admin UI for SSO provider management, OIDC discovery testing, per-provider access policies, and optional local login hiding',
+      'Added admin user creation with SSO-only (passwordless) accounts and linked identity management',
+    ],
+  },
+  {
+    version: '1.8.5',
+    date: '2026-12-06',
+    title: 'Fix inbox scan progress stall',
+    changes: [
+      'Transition inbox scan progress immediately to Matching on Audible once audio probing finishes instead of appearing stuck on the second-to-last book',
+      'Ensure final phase completion updates bypass the 150ms SSE telemetry throttle',
+    ],
+  },
+  {
+    version: '1.8.4',
+    date: '2026-12-06',
+    title: 'Fix series cover collages & active card highlight',
+    changes: [
+      'Fixed black quadrants in FFmpeg-generated series cover collages by switching to xstack with normalized timestamps and pixel formats, and busted cached collage URLs',
+      'Removed the amber highlight ring around collapsed series cards when a book is loaded in the player',
+    ],
+  },
+  {
+    version: '1.8.3',
+    date: '2026-12-06',
+    title: 'Confirm before unpinning collections',
+    changes: [
+      'Add a confirmation modal before unpinning collections from Home to prevent accidentally losing their Home layout position',
+    ],
+  },
+  {
+    version: '1.8.2',
+    date: '2026-12-06',
+    title: 'Mobile player viewport fit',
+    changes: [
+      'Fit the mobile fullscreen player without vertical scrolling when a browser address bar is visible by tracking visualViewport height and scaling cover and spacing on compact viewports',
+    ],
+  },
+  {
+    version: '1.8.1',
+    date: '2026-12-06',
+    title: 'Single-line mobile shelf headers',
+    changes: [
+      "Use a compact 'Up Next' heading on mobile while keeping 'Up Next in Your Series' on desktop",
+      'Hide horizontal shelf scroll arrows on mobile and keep shelf action links on a single line',
+    ],
+  },
+  {
+    version: '1.8.0',
+    date: '2026-12-06',
+    title: 'Customizable Home Layout & Pinned Collections',
+    changes: [
+      'Added Customize Home modal with drag-and-drop and arrow reordering, visibility toggles for all sections (including Hero Spotlight and Listening Pulse), and Reset to Default',
+      'Added ability to pin collections as horizontal shelves on the Home page from Customize Home, Collections, and Collection Detail pages',
+      'Synced Home layout preferences per user across devices via /api/preferences',
+    ],
+  },
+  {
+    version: '1.7.5',
+    date: '2026-12-06',
+    title: 'Remove card play buttons',
+    changes: [
+      'Remove the lower-right play/pause button overlay from all book and series cards across the app',
+    ],
+  },
+  {
+    version: '1.7.4',
+    date: '2026-12-06',
+    title: 'Fix CSP inline script & series collage route',
+    changes: [
+      "Externalize theme preload script to /theme-init.js to satisfy strict CSP script-src 'self'",
+      'Fix GET /api/books/series-collage route precedence so it is not shadowed by GET /api/books/{id}',
+    ],
+  },
+  {
+    version: '1.7.3',
+    date: '2026-12-06',
+    title: 'Prevent dropdown preload reloads',
+    changes: [
+      'Prevent speculative route preloads (such as opening the account menu) from triggering a full-page reload when an app update is pending',
+    ],
+  },
+  {
     version: '1.7.2',
     date: '2026-12-06',
     title: 'Mobile Navigation Update',

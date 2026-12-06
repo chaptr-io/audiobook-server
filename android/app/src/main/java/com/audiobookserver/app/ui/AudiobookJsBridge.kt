@@ -98,6 +98,7 @@ class AudiobookJsBridge(
     private val onSwitchServerProfile: (String) -> Unit = {},
     private val onAddAccountForCurrentServer: () -> Unit = {},
     private val onRemoveServerProfile: (String) -> Unit = {},
+    private val onStartSsoLogin: (String) -> Unit = {},
     private val onAuthTokensSaved: () -> Unit = {},
     private val onSyncNavState: (String) -> Unit = {},
     private val onSetVisualTheme: (String) -> Unit = {},
@@ -172,6 +173,13 @@ class AudiobookJsBridge(
     fun removeServerProfile(profileId: String) {
         scope.launch(Dispatchers.Main) {
             onRemoveServerProfile(profileId)
+        }
+    }
+
+    @JavascriptInterface
+    fun startSsoLogin(slug: String) {
+        scope.launch(Dispatchers.Main) {
+            onStartSsoLogin(slug)
         }
     }
 

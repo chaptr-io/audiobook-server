@@ -52,7 +52,7 @@ cmd_help() {
 Usage: ./dev <command> [args...]
 
 Verification & Builds (uses fast `docker compose exec -T` when containers are up):
-  check [--all] [--base <ref>]   Smart check for changed stacks (or --all) + version sync
+  check [--all] [--build] [--base <ref>] Smart check for changed stacks (or --all) + version sync
   test [api|web|android|all]     Run unit tests (default: all)
   e2e                            Run Playwright browser E2E smoke tests against prod image
   lint [api|web|all]             Run Biome lint & format check (default: all)
@@ -478,11 +478,13 @@ cmd_bump_android() {
 
 cmd_check() {
   local run_all=0
+  local run_build=0
   local base_ref=""
 
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --all) run_all=1; shift ;;
+      --build) run_build=1; shift ;;
       --base) base_ref="${2:-}"; shift 2 ;;
       *) log_err "Unknown option for check: $1"; exit 1 ;;
     esac
@@ -532,7 +534,11 @@ cmd_check() {
     ) &
     pid_server=$!
     (
-      run_in web bun run check && run_in web bun run test && run_in web bun run build
+      if [[ $run_build -eq 1 ]]; then
+        run_in web bun run check && run_in web bun run test && run_in web bun run build
+      else
+        run_in web bun run check && run_in web bun run typecheck && run_in web bun run test
+      fi
     ) &
     pid_web=$!
 
@@ -546,7 +552,11 @@ cmd_check() {
       log_err "Web checks failed"
       fail=1
     else
-      log_ok "Web lint + tests + build passed"
+      if [[ $run_build -eq 1 ]]; then
+        log_ok "Web lint + tests + build passed"
+      else
+        log_ok "Web lint + typecheck + tests passed"
+      fi
     fi
   else
     if [[ $check_server -eq 1 ]]; then
@@ -556,8 +566,13 @@ cmd_check() {
     fi
     if [[ $check_web -eq 1 ]]; then
       cmd_lint web || fail=1
-      cmd_test web || fail=1
-      cmd_build web || fail=1
+      if [[ $run_build -eq 1 ]]; then
+        cmd_test web || fail=1
+        cmd_build web || fail=1
+      else
+        cmd_typecheck web || fail=1
+        cmd_test web || fail=1
+      fi
     fi
   fi
 

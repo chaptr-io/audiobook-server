@@ -333,6 +333,7 @@ describe('Bookmarks & Player Preferences API', () => {
       searchAllLibraries: false,
       dailyGoalMinutes: 30,
       annualBooksGoal: 0,
+      homeLayout: null,
       updatedAt: null,
     });
 

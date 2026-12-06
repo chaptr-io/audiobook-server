@@ -742,11 +742,20 @@ describe('Audiobook Inbox Importer', () => {
       }),
     });
 
-    // 404 before any async scan has completed
+    // 204 before any async scan has completed (without jobId)
     const emptyResultRes = await ctx.app.request('/api/inbox/scan/result', {
       headers: { Authorization: `Bearer ${token}` },
     });
-    expect(emptyResultRes.status).toBe(404);
+    expect(emptyResultRes.status).toBe(204);
+
+    // 404 when requesting a specific unknown jobId
+    const unknownJobRes = await ctx.app.request(
+      '/api/inbox/scan/result?jobId=00000000-0000-4000-8000-000000000000',
+      {
+        headers: { Authorization: `Bearer ${token}` },
+      }
+    );
+    expect(unknownJobRes.status).toBe(404);
 
     await createM4bWithChaptersAndCover(
       join(inboxDir, 'Async Scan Book', 'Chapter 01.m4b'),
@@ -938,7 +947,7 @@ describe('Audiobook Inbox Importer', () => {
     const freshBody = (await freshRes.json()) as { items: InboxStagedItem[] };
     expect(freshBody.items).toHaveLength(1);
 
-    // Add a second book on disk -> cached result without jobId becomes stale (404)
+    // Add a second book on disk -> cached result without jobId becomes stale (204)
     const bookBDir = join(inboxDir, 'Book B');
     mkdirSync(bookBDir, { recursive: true });
     await createMp3Fixture(join(bookBDir, '01.mp3'), {
@@ -948,7 +957,7 @@ describe('Audiobook Inbox Importer', () => {
     });
 
     const staleRes = await ctx.app.request('/api/inbox/scan/result', { headers });
-    expect(staleRes.status).toBe(404);
+    expect(staleRes.status).toBe(204);
 
     // Re-scan to pick up both books
     const start2 = await ctx.app.request('/api/inbox/scan/start', {
@@ -1324,5 +1333,92 @@ describe('Audiobook Inbox Importer', () => {
     const destCompDir = join(ctx.audiobooksDir, compItem.targetRelativePath);
     expect(existsSync(join(destCompDir, 'notes.txt'))).toBe(true);
     expect(existsSync(join(destCompDir, 'notes (2).txt'))).toBe(true);
+  });
+
+  it('transitions to Matching on Audible immediately after probing completes before the first Audible lookup resolves', async () => {
+    ctx = createTestContext();
+    const admin = await registerUser(ctx.app, 'admin');
+    const jsonHeaders = {
+      Authorization: `Bearer ${admin.body.accessToken}`,
+      'Content-Type': 'application/json',
+    };
+
+    const inboxDir = join(ctx.rootDir, 'inbox');
+    mkdirSync(inboxDir, { recursive: true });
+    await ctx.app.request('/api/inbox/config', {
+      method: 'PATCH',
+      headers: jsonHeaders,
+      body: JSON.stringify({ inboxPath: inboxDir, autoQuickMatch: true }),
+    });
+
+    const book1Dir = join(inboxDir, 'First Book');
+    const book2Dir = join(inboxDir, 'Second Book');
+    mkdirSync(book1Dir, { recursive: true });
+    mkdirSync(book2Dir, { recursive: true });
+    await createMp3Fixture(join(book1Dir, '01.mp3'), {
+      title: 'First Book',
+      album: 'First Book',
+      artist: 'Author One',
+    });
+    await createMp3Fixture(join(book2Dir, '01.mp3'), {
+      title: 'Second Book',
+      album: 'Second Book',
+      artist: 'Author Two',
+    });
+
+    const { scanInbox } = await import('../src/services/inbox');
+    const updates: Array<{
+      stage: string;
+      completedBooks: number;
+      totalBooks: number;
+      percent: number;
+    }> = [];
+    let audibleResolved = false;
+    let sawMatchingBeforeAudibleResolved = false;
+
+    const mockFetch = (async () => {
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      audibleResolved = true;
+      return new Response(JSON.stringify({ products: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }) as unknown as typeof fetch;
+
+    await scanInbox(
+      { config: ctx.deps.config, db: ctx.deps.db, fetchFn: mockFetch },
+      {
+        autoQuickMatch: true,
+        onProgress: (u) => {
+          updates.push({
+            stage: u.stage,
+            completedBooks: u.completedBooks,
+            totalBooks: u.totalBooks,
+            percent: u.percent,
+          });
+          if (u.stage === 'Matching on Audible' && !audibleResolved) {
+            sawMatchingBeforeAudibleResolved = true;
+          }
+        },
+      }
+    );
+
+    expect(sawMatchingBeforeAudibleResolved).toBe(true);
+    expect(
+      updates.some(
+        (u) => u.stage === 'Matching on Audible' && u.completedBooks === 0 && u.percent === 55
+      )
+    ).toBe(true);
+
+    const probingUpdates = updates.filter((u) => u.stage === 'Probing audio files');
+    expect(probingUpdates.every((u) => u.percent < 55)).toBe(true);
+
+    const matchingUpdates = updates.filter((u) => u.stage === 'Matching on Audible');
+    for (let i = 1; i < matchingUpdates.length; i++) {
+      expect(matchingUpdates[i]!.completedBooks).toBeGreaterThanOrEqual(
+        matchingUpdates[i - 1]!.completedBooks
+      );
+    }
+    expect(matchingUpdates[matchingUpdates.length - 1]?.completedBooks).toBe(2);
   });
 });

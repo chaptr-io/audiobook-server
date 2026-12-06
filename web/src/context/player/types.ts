@@ -9,6 +9,7 @@ import type {
   Bookmark,
   Chapter,
   CustomSearchLink,
+  HomeSectionItem,
   PlaybackPositionHistoryEntry,
   PlaybackPositionHistoryReason,
   PlayerPreferences,
@@ -84,6 +85,7 @@ export interface PlayerStateContextValue {
   customThemes: SavedCustomVisualTheme[];
   customSearchLinks: CustomSearchLink[];
   searchAllLibraries: boolean;
+  homeLayout: HomeSectionItem[] | null;
   bookmarks: Bookmark[];
   bookmarkReturnPosition: BookmarkReturnPosition | null;
   sleepTimer: SleepTimerMode;

@@ -110,13 +110,17 @@ export function HorizontalShelf({
   return (
     <section className="min-w-0 space-y-3">
       <div className="flex min-h-8 items-center justify-between gap-3">
-        {heading ?? (
-          <h2 className="text-sm font-semibold uppercase tracking-wider text-stone-400">{title}</h2>
-        )}
-        <div className="flex items-center gap-3">
+        <div className="min-w-0">
+          {heading ?? (
+            <h2 className="truncate text-sm font-semibold uppercase tracking-wider text-stone-400">
+              {title}
+            </h2>
+          )}
+        </div>
+        <div className="flex shrink-0 items-center gap-3 whitespace-nowrap">
           {action}
           {hasOverflow && (
-            <div className="flex items-center gap-1">
+            <div className="hidden items-center gap-1 sm:flex">
               <button
                 type="button"
                 onClick={() => scrollByPage(-1)}

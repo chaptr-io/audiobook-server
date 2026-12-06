@@ -2,6 +2,7 @@ import type {
   Bookmark,
   CustomSearchLink,
   EqPreset,
+  HomeSectionItem,
   LibraryStatsResponse,
   ListeningSessionItem,
   ListeningSessionsListResponse,
@@ -132,6 +133,7 @@ export const playerApi = {
     searchAllLibraries?: boolean;
     dailyGoalMinutes?: number;
     annualBooksGoal?: number;
+    homeLayout?: HomeSectionItem[] | null;
   }) =>
     apiRequest<PlayerPreferences>('/api/preferences', {
       method: 'PATCH',

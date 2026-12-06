@@ -59,13 +59,7 @@ export const CollapsedSeriesGridCard = memo(function CollapsedSeriesGridCard({
     <div id={anchorId} className="group relative flex scroll-mt-24 flex-col" {...longPressHandlers}>
       <div
         className={`relative isolate aspect-square w-full overflow-hidden bg-stone-950 shadow-lg shadow-black/45 transition [-webkit-touch-callout:none] select-none ${
-          allSelected
-            ? 'ring-2 ring-amber-400'
-            : someSelected
-              ? 'ring-2 ring-amber-400/60'
-              : isActiveSeries
-                ? 'ring-2 ring-amber-400/80'
-                : ''
+          allSelected ? 'ring-2 ring-amber-400' : someSelected ? 'ring-2 ring-amber-400/60' : ''
         }`}
       >
         <Link to={targetUrl} onClick={handleLinkClick} className="block h-full w-full">

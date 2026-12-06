@@ -9,6 +9,7 @@ import {
   EqBandsSchema,
   EqPresetSchema,
   ErrorSchema,
+  HomeSectionItemSchema,
   PlayerPreferencesSchema,
   SavedCustomVisualThemeSchema,
   ShakeIntensitySchema,
@@ -24,6 +25,7 @@ export type VisualTheme = z.infer<typeof VisualThemeSchema>;
 export type SavedCustomVisualTheme = z.infer<typeof SavedCustomVisualThemeSchema>;
 export type EqPreset = z.infer<typeof EqPresetSchema>;
 export type CustomSearchLink = z.infer<typeof CustomSearchLinkSchema>;
+export type HomeSectionItem = z.infer<typeof HomeSectionItemSchema>;
 
 const VALID_TONE_PRESETS = new Set<string>(TonePresetSchema.options);
 const VALID_SINGLE_TONE_PRESETS = new Set<string>(SingleTonePresetSchema.options);
@@ -35,6 +37,50 @@ const DEFAULT_EQ_BANDS: number[] = [0, 0, 0, 0, 0];
 const DEFAULT_CUSTOM_SEARCH_LINKS: CustomSearchLink[] = [];
 const DEFAULT_CUSTOM_THEMES: SavedCustomVisualTheme[] = [];
 const MAX_CUSTOM_SEARCH_LINKS = 10;
+const MAX_HOME_LAYOUT_ITEMS = 60;
+const VALID_HOME_BUILTIN_SECTIONS = new Set<string>([
+  'hero',
+  'listening_pulse',
+  'more_in_progress',
+  'up_next_series',
+  'recently_added',
+  'upcoming_releases',
+  'series',
+  'short_listens',
+  'recently_finished',
+]);
+const HOME_COLLECTION_SECTION_RE = /^collection:[a-zA-Z0-9_-]{1,100}$/;
+
+function normalizeHomeLayout(raw: unknown): HomeSectionItem[] | null {
+  if (raw === null || raw === undefined) return null;
+  let parsed: unknown = raw;
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (!trimmed || trimmed === 'null') return null;
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch {
+      return null;
+    }
+  }
+  if (!Array.isArray(parsed)) return null;
+  const seen = new Set<string>();
+  const result: HomeSectionItem[] = [];
+  for (const item of parsed) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as Record<string, unknown>;
+    const id = typeof rec.id === 'string' ? rec.id.trim() : '';
+    if (!id || seen.has(id)) continue;
+    if (!VALID_HOME_BUILTIN_SECTIONS.has(id) && !HOME_COLLECTION_SECTION_RE.test(id)) continue;
+    seen.add(id);
+    result.push({
+      id,
+      visible: typeof rec.visible === 'boolean' ? rec.visible : true,
+    });
+    if (result.length >= MAX_HOME_LAYOUT_ITEMS) break;
+  }
+  return result.length > 0 ? result : null;
+}
 
 const DEFAULT_PLAYER_PREFERENCES = {
   useChapterTrack: true,
@@ -69,6 +115,7 @@ const DEFAULT_PLAYER_PREFERENCES = {
   searchAllLibraries: false,
   dailyGoalMinutes: 30,
   annualBooksGoal: 0,
+  homeLayout: null as HomeSectionItem[] | null,
 };
 
 function normalizeShakeIntensity(raw: unknown): number {
@@ -283,6 +330,7 @@ function serializePreferences(row: UserPreference | undefined) {
       searchAllLibraries: DEFAULT_PLAYER_PREFERENCES.searchAllLibraries,
       dailyGoalMinutes: DEFAULT_PLAYER_PREFERENCES.dailyGoalMinutes,
       annualBooksGoal: DEFAULT_PLAYER_PREFERENCES.annualBooksGoal,
+      homeLayout: null,
       updatedAt: null,
     };
   }
@@ -342,6 +390,7 @@ function serializePreferences(row: UserPreference | undefined) {
       typeof row.annualBooksGoal === 'number' && Number.isFinite(row.annualBooksGoal)
         ? Math.max(0, Math.min(500, Math.round(row.annualBooksGoal)))
         : DEFAULT_PLAYER_PREFERENCES.annualBooksGoal,
+    homeLayout: normalizeHomeLayout(row.homeLayout),
     updatedAt: row.updatedAt,
   };
 }
@@ -380,6 +429,7 @@ const UpdatePreferencesBodySchema = z
     searchAllLibraries: z.boolean().optional(),
     dailyGoalMinutes: z.number().int().min(0).max(600).optional(),
     annualBooksGoal: z.number().int().min(0).max(500).optional(),
+    homeLayout: z.array(HomeSectionItemSchema).max(MAX_HOME_LAYOUT_ITEMS).nullable().optional(),
   })
   .openapi('UpdatePlayerPreferencesRequest');
 
@@ -621,6 +671,15 @@ export function createPreferenceRoutes(deps: AppDependencies) {
               Number.isFinite(existing.annualBooksGoal)
             ? Math.max(0, Math.min(500, Math.round(existing.annualBooksGoal)))
             : DEFAULT_PLAYER_PREFERENCES.annualBooksGoal,
+      homeLayout: (() => {
+        const normalized =
+          body.homeLayout !== undefined
+            ? normalizeHomeLayout(body.homeLayout)
+            : existing
+              ? normalizeHomeLayout(existing.homeLayout)
+              : null;
+        return normalized ? JSON.stringify(normalized) : null;
+      })(),
       updatedAt: nowIso,
     };
 
@@ -660,6 +719,7 @@ export function createPreferenceRoutes(deps: AppDependencies) {
           searchAllLibraries: nextRow.searchAllLibraries,
           dailyGoalMinutes: nextRow.dailyGoalMinutes,
           annualBooksGoal: nextRow.annualBooksGoal,
+          homeLayout: nextRow.homeLayout,
           updatedAt: nextRow.updatedAt,
         })
         .where(eq(userPreferences.userId, auth.userId))

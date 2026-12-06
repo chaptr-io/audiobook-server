@@ -216,12 +216,31 @@ fun OfflineNowPlayingSheet(
     var controlsLocked by remember { mutableStateOf(false) }
     var longSkipFeedback by remember { mutableStateOf<String?>(null) }
 
+    val paletteCacheKey = remember(bookDetail?.id, playerState.bookId, coverBitmap) {
+        bookDetail?.id?.takeIf { it.isNotBlank() }
+            ?: playerState.bookId?.takeIf { it.isNotBlank() }
+            ?: coverBitmap?.let { "bmp:${System.identityHashCode(it)}" }
+    }
+    val initialAmbientPalette = remember(paletteCacheKey, coverBitmap) {
+        CoverPaletteExtractor.getCached(paletteCacheKey)
+            ?: if (coverBitmap != null) {
+                CoverPaletteExtractor.extractAndCache(paletteCacheKey, coverBitmap)
+            } else {
+                CoverAmbientPalette.Neutral
+            }
+    }
     val ambientPalette by produceState(
-        initialValue = CoverAmbientPalette.DefaultFallback,
-        key1 = coverBitmap,
+        initialValue = initialAmbientPalette,
+        key1 = paletteCacheKey,
+        key2 = coverBitmap,
     ) {
-        value = withContext(Dispatchers.Default) {
-            CoverPaletteExtractor.extractFromBitmap(coverBitmap)
+        val cached = CoverPaletteExtractor.getCached(paletteCacheKey)
+        if (cached != null) {
+            value = cached
+        } else if (coverBitmap != null) {
+            value = withContext(Dispatchers.Default) {
+                CoverPaletteExtractor.extractAndCache(paletteCacheKey, coverBitmap)
+            }
         }
     }
     val coverGlowColor by animateColorAsState(
@@ -822,7 +841,9 @@ fun OfflineNowPlayingSheet(
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
-                            painter = painterResource(R.drawable.ic_lucide_lock),
+                            painter = painterResource(
+                                if (scrubberLocked) R.drawable.ic_lucide_lock else R.drawable.ic_lucide_unlock,
+                            ),
                             contentDescription = if (scrubberLocked) "Unlock scrubber" else "Lock scrubber",
                             tint = if (scrubberLocked) theme.accent else theme.muted.copy(alpha = 0.65f),
                             modifier = Modifier.size(15.dp),

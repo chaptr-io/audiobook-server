@@ -26,6 +26,13 @@ data class RefreshRequest(
 )
 
 @Serializable
+data class SsoExchangeRequest(
+    val ticket: String,
+    val deviceName: String? = null,
+    val setCookies: Boolean = false,
+)
+
+@Serializable
 data class AuthorRefDto(
     val id: String,
     val name: String,

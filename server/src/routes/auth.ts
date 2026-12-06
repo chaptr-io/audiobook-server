@@ -1,14 +1,14 @@
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
-import { and, count, desc, eq, gt, isNull, ne } from 'drizzle-orm';
+import { and, asc, count, desc, eq, gt, isNull, ne } from 'drizzle-orm';
 import type { Context } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
-import { sessions, type User, users } from '../db/schema';
+import { sessions, ssoProviders, type User, users } from '../db/schema';
 import {
   readSavedAccountJar,
   removeSavedAccountFromJar,
   upsertSavedAccountInJar,
 } from '../lib/account-jar';
-import { getAllowRegistration } from '../lib/app-settings';
+import { getAllowRegistration, getDisableLocalLogin } from '../lib/app-settings';
 import { generateId, generateRefreshToken, sha256Hex } from '../lib/crypto';
 import { signAccessToken } from '../lib/jwt';
 import { loadUserAllowedLibraryIds, serializeUserPermissions } from '../lib/permissions';
@@ -78,11 +78,25 @@ const ChangePasswordBodySchema = z
   })
   .openapi('ChangePasswordRequest');
 
+export interface SerializedUserSsoIdentity {
+  id: string;
+  providerId: string;
+  providerSlug: string;
+  providerName: string;
+  providerPreset: 'google' | 'pocket_id' | 'authentik' | 'generic';
+  subject: string;
+  email: string | null;
+  createdAt: string;
+  lastLoginAt: string;
+}
+
 export function serializeUser(
   u: Pick<
     User,
     | 'id'
     | 'username'
+    | 'email'
+    | 'passwordHash'
     | 'role'
     | 'isActive'
     | 'canAccessAllLibraries'
@@ -91,14 +105,18 @@ export function serializeUser(
     | 'createdAt'
   >,
   allowedLibraryIds: string[] = [],
-  effective = true
+  effective = true,
+  ssoIdentities?: SerializedUserSsoIdentity[]
 ) {
   return {
     id: u.id,
     username: u.username,
+    email: u.email ?? null,
+    hasPassword: Boolean(u.passwordHash),
     role: u.role,
     isActive: u.isActive,
     permissions: serializeUserPermissions(u, allowedLibraryIds, effective),
+    ...(ssoIdentities !== undefined ? { ssoIdentities } : {}),
     createdAt: u.createdAt,
   };
 }
@@ -141,7 +159,7 @@ function pruneExpiredGraceEntries(deps: AppDependencies): void {
   }
 }
 
-async function createDeviceSession(
+export async function createDeviceSession(
   c: Context,
   deps: AppDependencies,
   user: User,
@@ -478,7 +496,30 @@ export function createAuthRoutes(deps: AppDependencies) {
     const totalRow = deps.db.select({ value: count() }).from(users).get();
     const isInitialSetup = (totalRow?.value ?? 0) === 0;
     const registrationOpen = isInitialSetup || getAllowRegistration(deps.db, deps.config);
-    return c.json({ registrationOpen, isInitialSetup }, 200);
+    const enabledProviders = deps.db
+      .select({
+        id: ssoProviders.id,
+        slug: ssoProviders.slug,
+        displayName: ssoProviders.displayName,
+        preset: ssoProviders.preset,
+      })
+      .from(ssoProviders)
+      .where(eq(ssoProviders.enabled, true))
+      .orderBy(asc(ssoProviders.displayOrder), asc(ssoProviders.displayName))
+      .all();
+
+    const disableLocal =
+      !isInitialSetup && enabledProviders.length > 0 && getDisableLocalLogin(deps.db);
+
+    return c.json(
+      {
+        registrationOpen,
+        isInitialSetup,
+        localLoginEnabled: !disableLocal,
+        ssoProviders: enabledProviders,
+      },
+      200
+    );
   });
 
   router.openapi(registerRoute, async (c) => {
@@ -510,6 +551,8 @@ export function createAuthRoutes(deps: AppDependencies) {
           id: generateId(),
           username: body.username,
           usernameLower,
+          email: null,
+          emailLower: null,
           passwordHash,
           role: isFirstUser ? 'admin' : 'user',
           isActive: true,
@@ -581,6 +624,14 @@ export function createAuthRoutes(deps: AppDependencies) {
       return c.json({ error: 'Invalid username or password' }, 401);
     }
 
+    if (!user.passwordHash) {
+      await Bun.password.verify(body.password, await getDummyPasswordHash());
+      return c.json(
+        { error: 'This account uses Single Sign-On. Please sign in with your SSO provider.' },
+        401
+      );
+    }
+
     const valid = await Bun.password.verify(body.password, user.passwordHash);
     if (!valid) {
       recordFailedAttempt();
@@ -589,6 +640,21 @@ export function createAuthRoutes(deps: AppDependencies) {
 
     if (!user.isActive) {
       return c.json({ error: 'Account is disabled' }, 403);
+    }
+
+    if (user.role !== 'admin' && getDisableLocalLogin(deps.db)) {
+      const enabledSsoCount =
+        deps.db
+          .select({ value: count() })
+          .from(ssoProviders)
+          .where(eq(ssoProviders.enabled, true))
+          .get()?.value ?? 0;
+      if (enabledSsoCount > 0) {
+        return c.json(
+          { error: 'Local password sign-in is disabled. Please sign in with SSO.' },
+          403
+        );
+      }
     }
 
     accountLockout.recordSuccess(usernameLower);
@@ -1000,6 +1066,10 @@ export function createAuthRoutes(deps: AppDependencies) {
     const user = deps.db.select().from(users).where(eq(users.id, auth.userId)).get();
     if (!user) {
       return c.json({ error: 'User not found' }, 401);
+    }
+
+    if (!user.passwordHash) {
+      return c.json({ error: 'Password change is not available for SSO-only accounts' }, 400);
     }
 
     const valid = await Bun.password.verify(body.currentPassword, user.passwordHash);

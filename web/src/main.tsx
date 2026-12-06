@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import App from './App';
 import { AppErrorBoundary } from './components/AppErrorBoundary';
-import { tryRecoverFromChunkError } from './lib/chunk-recovery';
+import { isSpeculativePreloadActive, tryRecoverFromChunkError } from './lib/chunk-recovery';
 import { isNativeAndroid } from './lib/native-bridge';
 import { installTouchFocusGuards } from './lib/touch-focus';
 
@@ -12,6 +12,10 @@ installTouchFocusGuards();
 
 if (typeof window !== 'undefined') {
   window.addEventListener('vite:preloadError', (event) => {
+    if (isSpeculativePreloadActive()) {
+      event.preventDefault();
+      return;
+    }
     if (tryRecoverFromChunkError()) {
       event.preventDefault();
     }

@@ -44,9 +44,10 @@ export const inboxApi = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(options ?? {}),
     }),
-  getInboxScanResult: (jobId?: string) => {
+  getInboxScanResult: async (jobId?: string): Promise<InboxScanResponse | null> => {
     const qs = jobId ? `?jobId=${encodeURIComponent(jobId)}` : '';
-    return apiRequest<InboxScanResponse>(`/api/inbox/scan/result${qs}`);
+    const result = await apiRequest<InboxScanResponse | undefined>(`/api/inbox/scan/result${qs}`);
+    return result ?? null;
   },
   previewInbox: (items: InboxStagedItem[]) =>
     apiRequest<{ items: InboxStagedItem[] }>('/api/inbox/preview', {

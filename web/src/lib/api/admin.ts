@@ -1,10 +1,14 @@
 import type {
   AdminSettings,
+  AdminSsoProvider,
   AdminSystemDiagnostics,
   AndroidApkInfo,
   BookDetail,
   BookHistoryResponse,
   BookPathHistoryResponse,
+  CreateAdminUserPayload,
+  CreateSsoProviderPayload,
+  DiscoverSsoProviderResponse,
   InboxHistoryResponse,
   MissingLibraryResponse,
   RecycleBinListResponse,
@@ -15,6 +19,8 @@ import type {
   ScanHistoryResponse,
   ScanRun,
   ScanRunItemsResponse,
+  UpdateAdminUserPayload,
+  UpdateSsoProviderPayload,
   User,
 } from '../../types/api';
 import { apiRequest } from './client';
@@ -69,24 +75,51 @@ export const adminApi = {
       method: 'DELETE',
     }),
   listUsers: () => apiRequest<{ users: User[] }>('/api/admin/users'),
-  updateAdminUser: (
-    userId: string,
-    payload: {
-      role?: 'admin' | 'user';
-      isActive?: boolean;
-      canAccessAllLibraries?: boolean;
-      allowedLibraryIds?: string[];
-      canDownload?: boolean;
-      canAccessExplicit?: boolean;
-    }
-  ) =>
+  createAdminUser: (payload: CreateAdminUserPayload) =>
+    apiRequest<{ user: User }>('/api/admin/users', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  updateAdminUser: (userId: string, payload: UpdateAdminUserPayload) =>
     apiRequest<{ user: User }>(`/api/admin/users/${userId}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     }),
+  unlinkUserSsoIdentity: (userId: string, identityId: string) =>
+    apiRequest<{ ok: boolean }>(`/api/admin/users/${userId}/identities/${identityId}`, {
+      method: 'DELETE',
+    }),
+  listSsoProviders: () => apiRequest<{ providers: AdminSsoProvider[] }>('/api/admin/sso/providers'),
+  createSsoProvider: (payload: CreateSsoProviderPayload) =>
+    apiRequest<{ provider: AdminSsoProvider }>('/api/admin/sso/providers', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  updateSsoProvider: (providerId: string, payload: UpdateSsoProviderPayload) =>
+    apiRequest<{ provider: AdminSsoProvider }>(`/api/admin/sso/providers/${providerId}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
+  deleteSsoProvider: (providerId: string) =>
+    apiRequest<{ ok: boolean }>(`/api/admin/sso/providers/${providerId}`, {
+      method: 'DELETE',
+    }),
+  discoverSsoProvider: (issuerUrl: string) =>
+    apiRequest<DiscoverSsoProviderResponse>('/api/admin/sso/providers/discover', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ issuerUrl }),
+    }),
   getAdminSettings: () => apiRequest<AdminSettings>('/api/admin/settings'),
-  updateAdminSettings: (data: { allowRegistration?: boolean; bookHistoryEnabled?: boolean }) =>
+  updateAdminSettings: (data: {
+    allowRegistration?: boolean;
+    disableLocalLogin?: boolean;
+    bookHistoryEnabled?: boolean;
+  }) =>
     apiRequest<AdminSettings>('/api/admin/settings', {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },

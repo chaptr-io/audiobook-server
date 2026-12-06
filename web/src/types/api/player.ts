@@ -154,6 +154,11 @@ export interface CustomSearchLink {
   urlTemplate: string;
 }
 
+export interface HomeSectionItem {
+  id: string;
+  visible: boolean;
+}
+
 export interface PlayerPreferences {
   useChapterTrack: boolean;
   showChapterSkipButtons: boolean;
@@ -187,5 +192,6 @@ export interface PlayerPreferences {
   searchAllLibraries?: boolean;
   dailyGoalMinutes?: number;
   annualBooksGoal?: number;
+  homeLayout?: HomeSectionItem[] | null;
   updatedAt: string | null;
 }

@@ -1221,6 +1221,7 @@ export async function scanInbox(
 
   let probedCount = 0;
   let matchedCount = 0;
+  const activeAudibleTitles: string[] = [];
 
   const rawStagedInputs: Array<InboxPreviewInput | null> = await Promise.all(
     groups.map(async (group) => {
@@ -1271,13 +1272,23 @@ export async function scanInbox(
       probedCount += 1;
       if (autoQuickMatch) {
         if (matchedCount === 0) {
-          onProgress?.({
-            stage: 'Probing audio files',
-            totalBooks: groups.length,
-            completedBooks: probedCount,
-            currentTitle: localMeta.title,
-            percent: 10 + Math.round((probedCount / groups.length) * 45),
-          });
+          if (probedCount === groups.length) {
+            onProgress?.({
+              stage: 'Matching on Audible',
+              totalBooks: groups.length,
+              completedBooks: 0,
+              currentTitle: activeAudibleTitles[0] ?? localMeta.title,
+              percent: 55,
+            });
+          } else {
+            onProgress?.({
+              stage: 'Probing audio files',
+              totalBooks: groups.length,
+              completedBooks: probedCount,
+              currentTitle: localMeta.title,
+              percent: Math.min(54, 10 + Math.round((probedCount / groups.length) * 44)),
+            });
+          }
         }
       } else {
         onProgress?.({
@@ -1345,18 +1356,51 @@ export async function scanInbox(
           trackFilenames: probedFiles.map((p) => p.file.filename),
         };
 
-        try {
-          const quickRes = await audibleLimiter.run(
-            () =>
-              runAutoQuickMatchForStagedBook({
-                input: quickInput,
-                region,
-                fetchFn,
-                signal: options.signal,
-              }),
-            options.signal
-          );
+        const quickRes = await audibleLimiter.run(async () => {
+          activeAudibleTitles.push(localMeta.title);
+          if (probedCount === groups.length && activeAudibleTitles.length === 1) {
+            onProgress?.({
+              stage: 'Matching on Audible',
+              totalBooks: groups.length,
+              completedBooks: matchedCount,
+              currentTitle: localMeta.title,
+              percent: 55 + Math.round((matchedCount / groups.length) * 35),
+            });
+          }
 
+          let res: Awaited<ReturnType<typeof runAutoQuickMatchForStagedBook>> | null = null;
+          try {
+            res = await runAutoQuickMatchForStagedBook({
+              input: quickInput,
+              region,
+              fetchFn,
+              signal: options.signal,
+            });
+          } catch (err) {
+            if (isAbortError(err) || options.signal?.aborted) {
+              throw err;
+            }
+            // Non-fatal: fall back to local tags/path metadata when Audible lookup fails
+          } finally {
+            const idx = activeAudibleTitles.indexOf(localMeta.title);
+            if (idx !== -1) {
+              activeAudibleTitles.splice(idx, 1);
+            }
+          }
+
+          matchedCount += 1;
+          const resolvedTitle = res?.match?.title || title;
+          onProgress?.({
+            stage: 'Matching on Audible',
+            totalBooks: groups.length,
+            completedBooks: matchedCount,
+            currentTitle: activeAudibleTitles[0] ?? resolvedTitle,
+            percent: 55 + Math.round((matchedCount / groups.length) * 35),
+          });
+          return res;
+        }, options.signal);
+
+        if (quickRes) {
           matchConfidence = quickRes.confidence;
           matchBreakdown = quickRes.breakdown;
 
@@ -1387,20 +1431,7 @@ export async function scanInbox(
             matchedAt = new Date().toISOString();
             matchStatus = (quickRes.confidence ?? 0) >= 75 ? 'matched' : 'low_confidence';
           }
-        } catch (err) {
-          if (isAbortError(err) || options.signal?.aborted) {
-            throw err;
-          }
-          // Non-fatal: fall back to local tags/path metadata when Audible lookup fails
         }
-        matchedCount += 1;
-        onProgress?.({
-          stage: 'Matching on Audible',
-          totalBooks: groups.length,
-          completedBooks: matchedCount,
-          currentTitle: title,
-          percent: 55 + Math.round((matchedCount / groups.length) * 35),
-        });
       }
 
       const suggestion = suggestTargetLibrary(

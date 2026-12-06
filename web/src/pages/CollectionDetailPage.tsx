@@ -1,9 +1,22 @@
-import { ArrowDown, ArrowLeft, ArrowUp, Folders, Globe, Loader2, Play, Trash2 } from 'lucide-react';
+import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowUp,
+  Folders,
+  Globe,
+  Loader2,
+  Pin,
+  PinOff,
+  Play,
+  Trash2,
+} from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
+import { usePlayer } from '../context/PlayerContext';
 import { ApiError, api } from '../lib/api';
 import { formatDuration } from '../lib/format';
+import { isCollectionPinned, toggleCollectionPin } from '../lib/home-layout';
 import type { CollectionDetail, ShelfBookItem } from '../types/api';
 
 interface CollectionDetailPageProps {
@@ -13,12 +26,14 @@ interface CollectionDetailPageProps {
 export function CollectionDetailPage({ onPlayBookId }: CollectionDetailPageProps) {
   const { collectionId } = useParams<{ collectionId: string }>();
   const navigate = useNavigate();
+  const { homeLayout, updatePreferences } = usePlayer();
 
   const [collection, setCollection] = useState<CollectionDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [unpinOpen, setUnpinOpen] = useState(false);
 
   const loadCollection = useCallback(async () => {
     if (!collectionId) return;
@@ -152,6 +167,31 @@ export function CollectionDetailPage({ onPlayBookId }: CollectionDetailPageProps
               Play First
             </button>
           )}
+          {(() => {
+            const pinned = isCollectionPinned(homeLayout, collection.id);
+            return (
+              <button
+                type="button"
+                onClick={() => {
+                  if (pinned) {
+                    setUnpinOpen(true);
+                  } else {
+                    updatePreferences({
+                      homeLayout: toggleCollectionPin(homeLayout, collection.id),
+                    });
+                  }
+                }}
+                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition ${
+                  pinned
+                    ? 'border-amber-500/40 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'
+                    : 'border-stone-700 bg-stone-900 text-stone-300 hover:border-stone-600 hover:text-stone-100'
+                }`}
+              >
+                {pinned ? <PinOff className="h-3.5 w-3.5" /> : <Pin className="h-3.5 w-3.5" />}
+                {pinned ? 'Pinned to Home' : 'Pin to Home'}
+              </button>
+            );
+          })()}
           {collection.canEdit && (
             <button
               type="button"
@@ -281,6 +321,27 @@ export function CollectionDetailPage({ onPlayBookId }: CollectionDetailPageProps
           busy={deleting}
           onConfirm={handleDeleteCollection}
           onClose={() => setDeleteOpen(false)}
+        />
+      )}
+
+      {unpinOpen && (
+        <ConfirmModal
+          title="Unpin Collection from Home?"
+          message={
+            <>
+              Unpin <span className="font-semibold text-stone-100">{collection.name}</span> from
+              Home? Its current position in your Home layout will be lost if you pin it again later.
+            </>
+          }
+          confirmLabel="Unpin"
+          tone="warning"
+          onConfirm={() => {
+            updatePreferences({
+              homeLayout: toggleCollectionPin(homeLayout, collection.id),
+            });
+            setUnpinOpen(false);
+          }}
+          onClose={() => setUnpinOpen(false)}
         />
       )}
     </div>

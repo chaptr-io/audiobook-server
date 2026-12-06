@@ -1,3 +1,4 @@
+import { runSpeculativePreload } from './chunk-recovery';
 import type { NavPageKey } from './library-routes';
 
 const DEFAULT_CHUNK_LOAD_TIMEOUT_MS = 12_000;
@@ -96,9 +97,7 @@ export interface SchedulePreloadOptions {
 
 export function createRoutePreloader(targets: RoutePreloadTargets = DEFAULT_PRELOAD_TARGETS) {
   const safeCall = (loader: () => Promise<unknown>) => {
-    void loader().catch(() => {
-      // Swallow transient network errors during speculative preloading
-    });
+    void runSpeculativePreload(loader);
   };
 
   const preloadNavRoute = (key: NavPageKey): void => {

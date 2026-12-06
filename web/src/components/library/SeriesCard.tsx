@@ -1,4 +1,4 @@
-import { Check, CheckCircle2, Layers, Minus, Pause, Play } from 'lucide-react';
+import { Check, CheckCircle2, Layers, Minus } from 'lucide-react';
 import {
   type MouseEvent,
   memo,
@@ -233,10 +233,6 @@ export const SeriesCard = memo(function SeriesCard({
   metaLine,
   missingLine,
   anchorId,
-  nextPlayTitle,
-  isActiveSeries = false,
-  isPlaying = false,
-  onQuickPlay,
   selectionMode = false,
   allSelected = false,
   someSelected = false,
@@ -255,10 +251,6 @@ export const SeriesCard = memo(function SeriesCard({
   metaLine?: string | null;
   missingLine?: string | null;
   anchorId?: string;
-  nextPlayTitle?: string | null;
-  isActiveSeries?: boolean;
-  isPlaying?: boolean;
-  onQuickPlay?: (series: SeriesSummary) => void;
   selectionMode?: boolean;
   allSelected?: boolean;
   someSelected?: boolean;
@@ -390,39 +382,6 @@ export const SeriesCard = memo(function SeriesCard({
             <CheckCircle2 className="h-3 w-3" />
             Complete
           </div>
-        )}
-
-        {/* Bottom-right: Quick Play / Resume Next Book */}
-        {!selectionMode && onQuickPlay && (
-          <button
-            type="button"
-            onClick={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              onQuickPlay(series);
-            }}
-            title={
-              isActiveSeries && isPlaying
-                ? `Pause ${nextPlayTitle ?? series.name}`
-                : nextPlayTitle
-                  ? `Play ${nextPlayTitle}`
-                  : `Play ${series.name}`
-            }
-            aria-label={
-              isActiveSeries && isPlaying
-                ? `Pause ${series.name}`
-                : `Play ${nextPlayTitle ?? series.name}`
-            }
-            className={`absolute bottom-2.5 right-2.5 z-20 flex h-10 w-10 items-center justify-center rounded-full bg-amber-500 text-stone-950 shadow-lg shadow-black/50 transition hover:scale-105 hover:bg-amber-400 ${
-              isActiveSeries ? 'opacity-100' : 'opacity-0 focus:opacity-100 group-hover:opacity-100'
-            }`}
-          >
-            {isActiveSeries && isPlaying ? (
-              <Pause className="h-4 w-4 fill-current" />
-            ) : (
-              <Play className="ml-0.5 h-4 w-4 fill-current" />
-            )}
-          </button>
         )}
 
         {/* Bottom progress bar */}

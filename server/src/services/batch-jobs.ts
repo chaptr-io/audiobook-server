@@ -1923,201 +1923,232 @@ export class BatchJobManager {
     }
 
     const total = items.length;
+    const firstItem = items[0];
 
-    return this.launchJob('import', total, async (jobId, signal) => {
-      let locksReleased = false;
-      const releaseLocks = () => {
-        if (locksReleased) return;
-        locksReleased = true;
-        for (const libId of lockIds) {
-          this.organizingLibraryIds.delete(libId);
-        }
-      };
+    return this.launchJob(
+      'import',
+      total,
+      async (jobId, signal) => {
+        let locksReleased = false;
+        const releaseLocks = () => {
+          if (locksReleased) return;
+          locksReleased = true;
+          for (const libId of lockIds) {
+            this.organizingLibraryIds.delete(libId);
+          }
+        };
 
-      try {
-        if (total === 0) {
-          releaseLocks();
-          const done = this.jobs.get(jobId)!;
-          done.status = 'completed';
-          done.percent = 100;
-          done.finishedAt = new Date().toISOString();
-          this.events.emitBatchProgress(done);
-          return this.cloneJob(done);
-        }
-
-        const affectedLibraryIds = new Set<string>();
-        let cancelled = false;
-
-        for (let i = 0; i < items.length; i++) {
-          if (signal.aborted) {
-            cancelled = true;
-            break;
+        try {
+          if (total === 0) {
+            releaseLocks();
+            const done = this.jobs.get(jobId)!;
+            done.status = 'completed';
+            done.percent = 100;
+            done.finishedAt = new Date().toISOString();
+            this.events.emitBatchProgress(done);
+            return this.cloneJob(done);
           }
 
-          const item = items[i]!;
-          const current = this.jobs.get(jobId)!;
-          current.currentBookId = item.id;
-          current.currentBookTitle = item.title;
-          current.percent = Math.round((current.completedBooks / Math.max(1, total)) * 100);
-          this.events.emitBatchProgress(current);
+          const affectedLibraryIds = new Set<string>();
+          let cancelled = false;
 
-          let itemResult: BatchJobItemResult;
-          try {
-            const outcome = await executeInboxImportItem(
-              { config: this.config, db: this.db, fetchFn: this.getFetchFn() },
-              {
-                inboxPath: options.inboxPath,
-                item,
-                writeSidecar: options.writeSidecar,
-                signal,
-                onProgress: (update) => {
-                  const active = this.jobs.get(jobId);
-                  if (!active || active.currentBookId !== item.id) return;
-                  this.applyBookTelemetry(active, update);
-                },
-              }
-            );
-            let importedBookId: string | undefined;
-            if (outcome.status === 'succeeded') {
-              const active = this.jobs.get(jobId);
-              if (active && active.currentBookId === item.id) {
-                this.applyBookTelemetry(active, {
-                  stage: 'Indexing into library',
-                  currentFile: null,
-                  transferBytesPerSec: null,
-                  bookFraction: 0.96,
-                });
-              }
-              const indexResult = await this.scanner.indexBookFolder({
-                libraryId: outcome.libraryId,
-                folderId: item.targetFolderId,
-                relativePath: outcome.targetRelativePath,
-                signal,
-              });
-              if (indexResult.ok && indexResult.bookId) {
-                importedBookId = indexResult.bookId;
-                recordBookHistory(this.db, {
-                  bookId: importedBookId,
-                  action: 'inbox_import',
-                  source: 'inbox',
-                  changes: [
-                    ...(outcome.libraryId
-                      ? [
-                          {
-                            field: 'libraryId',
-                            before: null,
-                            after: outcome.libraryId,
-                            revertible: false,
-                          },
-                        ]
-                      : []),
-                    {
-                      field: 'relativePath',
-                      before: null,
-                      after: outcome.targetRelativePath,
-                      revertible: false,
-                    },
-                  ],
-                  actor: {
-                    userId: options.triggeredByUserId ?? null,
-                    username: options.triggeredByUsername ?? null,
+          for (let i = 0; i < items.length; i++) {
+            if (signal.aborted) {
+              cancelled = true;
+              break;
+            }
+
+            const item = items[i]!;
+            const current = this.jobs.get(jobId)!;
+            current.currentBookId = item.id;
+            current.currentBookTitle = item.title;
+            current.percent = Math.round((current.completedBooks / Math.max(1, total)) * 100);
+            this.events.emitBatchProgress(current);
+
+            let itemResult: BatchJobItemResult;
+            try {
+              const outcome = await executeInboxImportItem(
+                { config: this.config, db: this.db, fetchFn: this.getFetchFn() },
+                {
+                  inboxPath: options.inboxPath,
+                  item,
+                  writeSidecar: options.writeSidecar,
+                  signal,
+                  onProgress: (update) => {
+                    const active = this.jobs.get(jobId);
+                    if (!active || active.currentBookId !== item.id) return;
+                    this.applyBookTelemetry(active, update);
                   },
-                  recordIfEmpty: true,
+                }
+              );
+              let importedBookId: string | undefined;
+              if (outcome.status === 'succeeded') {
+                const active = this.jobs.get(jobId);
+                if (active && active.currentBookId === item.id) {
+                  this.applyBookTelemetry(active, {
+                    stage: 'Indexing into library',
+                    currentFile: null,
+                    transferBytesPerSec: null,
+                    bookFraction: 0.96,
+                  });
+                }
+                const indexResult = await this.scanner.indexBookFolder({
+                  libraryId: outcome.libraryId,
+                  folderId: item.targetFolderId,
+                  relativePath: outcome.targetRelativePath,
+                  signal,
                 });
+                if (indexResult.ok && indexResult.bookId) {
+                  importedBookId = indexResult.bookId;
+                  recordBookHistory(this.db, {
+                    bookId: importedBookId,
+                    action: 'inbox_import',
+                    source: 'inbox',
+                    changes: [
+                      ...(outcome.libraryId
+                        ? [
+                            {
+                              field: 'libraryId',
+                              before: null,
+                              after: outcome.libraryId,
+                              revertible: false,
+                            },
+                          ]
+                        : []),
+                      {
+                        field: 'relativePath',
+                        before: null,
+                        after: outcome.targetRelativePath,
+                        revertible: false,
+                      },
+                    ],
+                    actor: {
+                      userId: options.triggeredByUserId ?? null,
+                      username: options.triggeredByUsername ?? null,
+                    },
+                    recordIfEmpty: true,
+                  });
 
-                if (options.analyzeLoudness !== false && !signal.aborted) {
-                  try {
-                    const activeTracks = this.db
-                      .select()
-                      .from(tracks)
-                      .where(and(eq(tracks.bookId, importedBookId), isNull(tracks.missingAt)))
-                      .orderBy(asc(tracks.trackIndex))
-                      .all();
+                  if (options.analyzeLoudness !== false && !signal.aborted) {
+                    try {
+                      const activeTracks = this.db
+                        .select()
+                        .from(tracks)
+                        .where(and(eq(tracks.bookId, importedBookId), isNull(tracks.missingAt)))
+                        .orderBy(asc(tracks.trackIndex))
+                        .all();
 
-                    const trackInputs: Array<{ path: string; durationSec: number }> = [];
-                    for (const t of activeTracks) {
-                      const trackRoot = resolve(getTrackRootDir(this.db, this.config, t));
-                      const absTrackPath = resolve(trackRoot, t.relativePath);
-                      if (absTrackPath === trackRoot || absTrackPath.startsWith(trackRoot + sep)) {
-                        trackInputs.push({ path: absTrackPath, durationSec: t.durationSec });
-                      }
-                    }
-
-                    if (trackInputs.length > 0) {
-                      const activeForLoudness = this.jobs.get(jobId);
-                      if (activeForLoudness && activeForLoudness.currentBookId === item.id) {
-                        this.applyBookTelemetry(activeForLoudness, {
-                          stage: 'Analyzing loudness',
-                          currentFile: activeTracks[0]?.filename ?? null,
-                          transferBytesPerSec: null,
-                          bookFraction: 0.96,
-                        });
-                        this.events.emitBatchProgress(activeForLoudness);
-                      }
-
-                      let lastWindowIndex = -1;
-                      let lastEmitAt = 0;
-                      const { measurement } = await analyzeBookLoudness(
-                        trackInputs,
-                        signal,
-                        (progress) => {
-                          const active = this.jobs.get(jobId);
-                          if (!active || active.currentBookId !== item.id) return;
-                          const now = Date.now();
-                          const windowChanged = progress.windowIndex !== lastWindowIndex;
-                          if (!windowChanged && now - lastEmitAt < 150) return;
-                          lastEmitAt = now;
-                          lastWindowIndex = progress.windowIndex;
-
-                          this.applyBookTelemetry(active, {
-                            stage:
-                              progress.totalWindows > 1
-                                ? `Analyzing sample ${progress.windowIndex + 1}/${progress.totalWindows}`
-                                : 'Analyzing loudness',
-                            currentFile: basename(progress.filePath),
-                            transferBytesPerSec: null,
-                            bookFraction: 0.96 + progress.overallFraction * 0.04,
-                          });
-                          this.events.emitBatchProgress(active);
+                      const trackInputs: Array<{ path: string; durationSec: number }> = [];
+                      for (const t of activeTracks) {
+                        const trackRoot = resolve(getTrackRootDir(this.db, this.config, t));
+                        const absTrackPath = resolve(trackRoot, t.relativePath);
+                        if (
+                          absTrackPath === trackRoot ||
+                          absTrackPath.startsWith(trackRoot + sep)
+                        ) {
+                          trackInputs.push({ path: absTrackPath, durationSec: t.durationSec });
                         }
-                      );
-
-                      if (measurement) {
-                        const nowIso = new Date().toISOString();
-                        this.db
-                          .update(books)
-                          .set({
-                            loudnessI: measurement.integratedLufs,
-                            loudnessTp: measurement.truePeakDb,
-                            loudnessLra: measurement.lra,
-                            loudnessAnalyzedAt: nowIso,
-                            updatedAt: nowIso,
-                          })
-                          .where(eq(books.id, importedBookId))
-                          .run();
                       }
+
+                      if (trackInputs.length > 0) {
+                        const activeForLoudness = this.jobs.get(jobId);
+                        if (activeForLoudness && activeForLoudness.currentBookId === item.id) {
+                          this.applyBookTelemetry(activeForLoudness, {
+                            stage: 'Analyzing loudness',
+                            currentFile: activeTracks[0]?.filename ?? null,
+                            transferBytesPerSec: null,
+                            bookFraction: 0.96,
+                          });
+                          this.events.emitBatchProgress(activeForLoudness);
+                        }
+
+                        let lastWindowIndex = -1;
+                        let lastEmitAt = 0;
+                        const { measurement } = await analyzeBookLoudness(
+                          trackInputs,
+                          signal,
+                          (progress) => {
+                            const active = this.jobs.get(jobId);
+                            if (!active || active.currentBookId !== item.id) return;
+                            const now = Date.now();
+                            const windowChanged = progress.windowIndex !== lastWindowIndex;
+                            if (!windowChanged && now - lastEmitAt < 150) return;
+                            lastEmitAt = now;
+                            lastWindowIndex = progress.windowIndex;
+
+                            this.applyBookTelemetry(active, {
+                              stage:
+                                progress.totalWindows > 1
+                                  ? `Analyzing sample ${progress.windowIndex + 1}/${progress.totalWindows}`
+                                  : 'Analyzing loudness',
+                              currentFile: basename(progress.filePath),
+                              transferBytesPerSec: null,
+                              bookFraction: 0.96 + progress.overallFraction * 0.04,
+                            });
+                            this.events.emitBatchProgress(active);
+                          }
+                        );
+
+                        if (measurement) {
+                          const nowIso = new Date().toISOString();
+                          this.db
+                            .update(books)
+                            .set({
+                              loudnessI: measurement.integratedLufs,
+                              loudnessTp: measurement.truePeakDb,
+                              loudnessLra: measurement.lra,
+                              loudnessAnalyzedAt: nowIso,
+                              updatedAt: nowIso,
+                            })
+                            .where(eq(books.id, importedBookId))
+                            .run();
+                        }
+                      }
+                    } catch (loudnessErr) {
+                      if (isAbortError(loudnessErr) || signal.aborted) {
+                        throw loudnessErr;
+                      }
+                      // Non-fatal: the book is already imported and indexed
                     }
-                  } catch (loudnessErr) {
-                    if (isAbortError(loudnessErr) || signal.aborted) {
-                      throw loudnessErr;
-                    }
-                    // Non-fatal: the book is already imported and indexed
                   }
                 }
+                recordInboxHistory(this.db, {
+                  action: 'imported',
+                  sourcePath: item.sourceRelativePath,
+                  title: item.title,
+                  author: item.authors.length > 0 ? item.authors.join(', ') : null,
+                  bookId: importedBookId ?? null,
+                  libraryId: outcome.libraryId,
+                  audibleMatched: Boolean(item.asin),
+                  actorUserId: options.triggeredByUserId ?? null,
+                  actorUsername: options.triggeredByUsername ?? null,
+                });
+                affectedLibraryIds.add(outcome.libraryId);
+              } else {
+                recordInboxHistory(this.db, {
+                  action: 'failed',
+                  sourcePath: item.sourceRelativePath,
+                  title: item.title,
+                  author: item.authors.length > 0 ? item.authors.join(', ') : null,
+                  libraryId: item.targetLibraryId ?? null,
+                  actorUserId: options.triggeredByUserId ?? null,
+                  actorUsername: options.triggeredByUsername ?? null,
+                  error: outcome.message ?? 'Import failed',
+                });
               }
-              recordInboxHistory(this.db, {
-                action: 'imported',
-                sourcePath: item.sourceRelativePath,
+              itemResult = {
+                bookId: item.id,
+                ...(importedBookId ? { importedBookId } : {}),
                 title: item.title,
-                author: item.authors.length > 0 ? item.authors.join(', ') : null,
-                bookId: importedBookId ?? null,
-                libraryId: outcome.libraryId,
-                audibleMatched: Boolean(item.asin),
-                actorUserId: options.triggeredByUserId ?? null,
-                actorUsername: options.triggeredByUsername ?? null,
-              });
-              affectedLibraryIds.add(outcome.libraryId);
-            } else {
+                status: outcome.status,
+                message: outcome.message,
+              };
+            } catch (err) {
+              if (isAbortError(err) || signal.aborted) {
+                cancelled = true;
+                break;
+              }
+              const errMsg = err instanceof Error ? err.message : String(err);
               recordInboxHistory(this.db, {
                 action: 'failed',
                 sourcePath: item.sourceRelativePath,
@@ -2126,122 +2157,104 @@ export class BatchJobManager {
                 libraryId: item.targetLibraryId ?? null,
                 actorUserId: options.triggeredByUserId ?? null,
                 actorUsername: options.triggeredByUsername ?? null,
-                error: outcome.message ?? 'Import failed',
+                error: errMsg,
               });
+              itemResult = {
+                bookId: item.id,
+                title: item.title,
+                status: 'failed',
+                message: errMsg,
+              };
             }
-            itemResult = {
-              bookId: item.id,
-              ...(importedBookId ? { importedBookId } : {}),
-              title: item.title,
-              status: outcome.status,
-              message: outcome.message,
-            };
-          } catch (err) {
-            if (isAbortError(err) || signal.aborted) {
+
+            const next = this.jobs.get(jobId)!;
+            this.clearJobTelemetry(next);
+            next.results.push(itemResult);
+            next.completedBooks = next.results.length;
+            if (itemResult.status === 'succeeded') next.succeededCount++;
+            else next.failedCount++;
+            next.percent = Math.round((next.completedBooks / Math.max(1, total)) * 100);
+            this.events.emitBatchProgress(next);
+
+            if (signal.aborted && next.completedBooks < items.length) {
               cancelled = true;
               break;
             }
-            const errMsg = err instanceof Error ? err.message : String(err);
-            recordInboxHistory(this.db, {
-              action: 'failed',
-              sourcePath: item.sourceRelativePath,
-              title: item.title,
-              author: item.authors.length > 0 ? item.authors.join(', ') : null,
-              libraryId: item.targetLibraryId ?? null,
-              actorUserId: options.triggeredByUserId ?? null,
-              actorUsername: options.triggeredByUsername ?? null,
-              error: errMsg,
-            });
-            itemResult = {
-              bookId: item.id,
-              title: item.title,
-              status: 'failed',
-              message: errMsg,
-            };
           }
 
-          const next = this.jobs.get(jobId)!;
-          this.clearJobTelemetry(next);
-          next.results.push(itemResult);
-          next.completedBooks = next.results.length;
-          if (itemResult.status === 'succeeded') next.succeededCount++;
-          else next.failedCount++;
-          next.percent = Math.round((next.completedBooks / Math.max(1, total)) * 100);
-          this.events.emitBatchProgress(next);
+          releaseLocks();
 
-          if (signal.aborted && next.completedBooks < items.length) {
-            cancelled = true;
-            break;
-          }
-        }
-
-        releaseLocks();
-
-        const succeededIds = new Set<string>();
-        const succeededSourcePaths = new Set<string>();
-        const completedJob = this.jobs.get(jobId);
-        if (completedJob) {
-          for (const res of completedJob.results) {
-            if (res.status === 'succeeded') {
-              succeededIds.add(res.bookId);
+          const succeededIds = new Set<string>();
+          const succeededSourcePaths = new Set<string>();
+          const completedJob = this.jobs.get(jobId);
+          if (completedJob) {
+            for (const res of completedJob.results) {
+              if (res.status === 'succeeded') {
+                succeededIds.add(res.bookId);
+              }
+            }
+            for (const it of items) {
+              if (succeededIds.has(it.id)) {
+                succeededSourcePaths.add(
+                  it.sourceRelativePath.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')
+                );
+              }
             }
           }
-          for (const it of items) {
-            if (succeededIds.has(it.id)) {
-              succeededSourcePaths.add(
-                it.sourceRelativePath.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')
-              );
+          if (succeededIds.size > 0) {
+            for (const [scanJobId, cached] of this.inboxScanResults.entries()) {
+              const filtered = cached.items.filter((it) => {
+                const normPath = it.sourceRelativePath
+                  .replace(/\\/g, '/')
+                  .replace(/^\/+|\/+$/g, '');
+                return !succeededIds.has(it.id) && !succeededSourcePaths.has(normPath);
+              });
+              if (filtered.length !== cached.items.length) {
+                this.inboxScanResults.set(scanJobId, { ...cached, items: filtered });
+              }
             }
           }
-        }
-        if (succeededIds.size > 0) {
-          for (const [scanJobId, cached] of this.inboxScanResults.entries()) {
-            const filtered = cached.items.filter((it) => {
-              const normPath = it.sourceRelativePath.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
-              return !succeededIds.has(it.id) && !succeededSourcePaths.has(normPath);
-            });
-            if (filtered.length !== cached.items.length) {
-              this.inboxScanResults.set(scanJobId, { ...cached, items: filtered });
-            }
+
+          // Notify clients for affected libraries without walking unrelated library folders
+          for (const libId of affectedLibraryIds) {
+            this.events.emitLibraryUpdated('scan', undefined, libId);
           }
-        }
 
-        // Notify clients for affected libraries without walking unrelated library folders
-        for (const libId of affectedLibraryIds) {
-          this.events.emitLibraryUpdated('scan', undefined, libId);
-        }
+          const done = this.jobs.get(jobId)!;
+          done.currentBookId = null;
+          done.currentBookTitle = null;
+          this.clearJobTelemetry(done);
+          done.finishedAt = new Date().toISOString();
+          if (cancelled) {
+            done.status = 'cancelled';
+            done.percent = Math.round((done.completedBooks / Math.max(1, total)) * 100);
+          } else {
+            done.status = 'completed';
+            done.percent = 100;
+          }
+          this.events.emitBatchProgress(done);
 
-        const done = this.jobs.get(jobId)!;
-        done.currentBookId = null;
-        done.currentBookTitle = null;
-        this.clearJobTelemetry(done);
-        done.finishedAt = new Date().toISOString();
-        if (cancelled) {
-          done.status = 'cancelled';
-          done.percent = Math.round((done.completedBooks / Math.max(1, total)) * 100);
-        } else {
-          done.status = 'completed';
-          done.percent = 100;
+          return this.cloneJob(done);
+        } catch (err) {
+          const failed = this.jobs.get(jobId)!;
+          failed.status = 'failed';
+          failed.currentBookId = null;
+          failed.currentBookTitle = null;
+          this.clearJobTelemetry(failed);
+          failed.error = err instanceof Error ? err.message : String(err);
+          failed.finishedAt = new Date().toISOString();
+          this.events.emitBatchProgress(failed);
+          return this.cloneJob(failed);
+        } finally {
+          releaseLocks();
+          this.lastTelemetryEmitMs.delete(jobId);
+          this.activeJobs.delete(jobId);
         }
-        this.events.emitBatchProgress(done);
-
-        return this.cloneJob(done);
-      } catch (err) {
-        const failed = this.jobs.get(jobId)!;
-        failed.status = 'failed';
-        failed.currentBookId = null;
-        failed.currentBookTitle = null;
-        this.clearJobTelemetry(failed);
-        failed.error = err instanceof Error ? err.message : String(err);
-        failed.finishedAt = new Date().toISOString();
-        this.events.emitBatchProgress(failed);
-        return this.cloneJob(failed);
-      } finally {
-        releaseLocks();
-        this.lastTelemetryEmitMs.delete(jobId);
-        this.activeJobs.delete(jobId);
-      }
-    });
+      },
+      undefined,
+      null,
+      firstItem ? { bookId: firstItem.id, bookTitle: firstItem.title } : undefined
+    );
   }
 
   getInboxScanResult(jobId?: string): InboxScanResult | null {
@@ -2311,7 +2324,9 @@ export class BatchJobManager {
 
               const now = Date.now();
               const lastEmit = this.lastTelemetryEmitMs.get(jobId) ?? 0;
-              if (stageChanged || now - lastEmit >= 150) {
+              const phaseFinished =
+                update.totalBooks > 0 && update.completedBooks >= update.totalBooks;
+              if (stageChanged || phaseFinished || now - lastEmit >= 150) {
                 this.lastTelemetryEmitMs.set(jobId, now);
                 this.events.emitBatchProgress(current);
               }
@@ -2723,9 +2738,14 @@ export class BatchJobManager {
     totalBooks: number,
     runner: (jobId: string, signal: AbortSignal) => Promise<BatchJobState>,
     enqueue?: (ids: string[], options: unknown) => number,
-    ownerUserId?: string | null
+    ownerUserId?: string | null,
+    initialCurrent?: { bookId: string | null; bookTitle: string | null }
   ): BatchJobState {
     const job = this.createJob(kind, totalBooks, ownerUserId);
+    if (initialCurrent) {
+      job.currentBookId = initialCurrent.bookId;
+      job.currentBookTitle = initialCurrent.bookTitle;
+    }
     const abortController = new AbortController();
     const promise = Promise.resolve().then(() => runner(job.jobId, abortController.signal));
     this.activeJobs.set(job.jobId, {
