@@ -5,14 +5,22 @@ import { searchOpenLibrary } from './open-library';
 import type { MetadataProvider, ProviderSearchOptions } from './types';
 
 export {
-  METADATA_PROVIDERS,
+  parseGoogleBooksVolume,
+  searchGoogleBooks,
+  upgradeGoogleBooksCoverUrl,
+} from './google-books';
+export {
+  parseItunesAudiobookItem,
+  searchItunesAudiobooks,
+  upgradeItunesArtworkUrl,
+} from './itunes';
+export { parseOpenLibraryDoc, searchOpenLibrary } from './open-library';
+export {
   getMatchKey,
+  METADATA_PROVIDERS,
   type MetadataProvider,
   type ProviderSearchOptions,
 } from './types';
-export { searchItunesAudiobooks, parseItunesAudiobookItem, upgradeItunesArtworkUrl } from './itunes';
-export { searchGoogleBooks, parseGoogleBooksVolume, upgradeGoogleBooksCoverUrl } from './google-books';
-export { searchOpenLibrary, parseOpenLibraryDoc } from './open-library';
 
 export async function searchExternalMetadataProvider(
   provider: Exclude<MetadataProvider, 'audible'>,

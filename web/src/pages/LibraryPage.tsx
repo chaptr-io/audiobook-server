@@ -23,24 +23,27 @@ import {
   X,
 } from 'lucide-react';
 import {
+  type CSSProperties,
   Fragment,
+  type MouseEvent,
+  type ReactNode,
   useCallback,
   useDeferredValue,
   useEffect,
   useMemo,
   useRef,
   useState,
-  type CSSProperties,
-  type MouseEvent,
-  type ReactNode,
 } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
+import {
+  type SelectionBatchActions,
+  SelectionManageMenu,
+} from '../components/batch/SelectionManageMenu';
 import { BookCard, getBookSeriesSequence } from '../components/library/BookCard';
 import { BookCover } from '../components/library/BookCover';
 import { CollapsedSeriesGridCard } from '../components/library/CollapsedSeriesGridCard';
-import { MissingSeriesBookCard } from '../components/library/MissingSeriesBookCard';
-import { SeriesBookCountBadge, SeriesCoverGrid } from '../components/library/SeriesCard';
 import {
+  type FilterOptionCount,
   isValidLibraryFileMetadataFilter,
   isValidLibraryIssueFilter,
   isValidLibraryMatchFilter,
@@ -51,15 +54,28 @@ import {
   LIBRARY_MATCH_LABELS,
   LIBRARY_ORGANIZATION_LABELS,
   LIBRARY_TYPE_LABELS,
-  LibraryFilterPopover,
-  type FilterOptionCount,
   type LibraryFileMetadataFilter,
+  LibraryFilterPopover,
   type LibraryIssueFilter,
   type LibraryMatchFilter,
   type LibraryOrganizationFilter,
   type LibraryTypeFilter,
 } from '../components/library/LibraryFilterPopover';
+import { MissingSeriesBookCard } from '../components/library/MissingSeriesBookCard';
+import {
+  DownloadZipMenuItem,
+  hasOfflineDownloadAction,
+  OfflineDownloadMenuItem,
+} from '../components/library/OfflineDownloadMenuItem';
+import { SeriesBookCountBadge, SeriesCoverGrid } from '../components/library/SeriesCard';
 import { CardSizeStepper } from '../components/ui/CardSizeStepper';
+import { SortDropdown } from '../components/ui/SortDropdown';
+import { StickyToolbar } from '../components/ui/StickyToolbar';
+import { ToolbarMenu, ToolbarMenuSection } from '../components/ui/ToolbarMenu';
+import { ViewModeToggle } from '../components/ui/ViewModeToggle';
+import { useDownloads } from '../context/DownloadsContext';
+import { usePlayerState } from '../context/PlayerContext';
+import { api } from '../lib/api';
 import {
   CARD_SIZE_STEPS,
   COMPACT_CARD_SIZE_THRESHOLD,
@@ -67,60 +83,32 @@ import {
   stepCardSize,
   writeStoredCardSize,
 } from '../lib/card-size';
-import { SortDropdown } from '../components/ui/SortDropdown';
-import { StickyToolbar } from '../components/ui/StickyToolbar';
-import { ToolbarMenu, ToolbarMenuSection } from '../components/ui/ToolbarMenu';
-import { ViewModeToggle } from '../components/ui/ViewModeToggle';
-import {
-  SelectionManageMenu,
-  type SelectionBatchActions,
-} from '../components/batch/SelectionManageMenu';
-import {
-  DownloadZipMenuItem,
-  OfflineDownloadMenuItem,
-  hasOfflineDownloadAction,
-} from '../components/library/OfflineDownloadMenuItem';
-import type { SeriesDownloadSummary } from '../lib/series-downloads';
-import { useDownloads } from '../context/DownloadsContext';
-import { usePlayerState } from '../context/PlayerContext';
-import { api } from '../lib/api';
 import { readStoredAudibleRegion } from '../lib/external-links';
+import { matchesBookFileMetadataFilter } from '../lib/file-metadata-status';
+import { formatBytes, formatDuration, formatPublishedDate } from '../lib/format';
 import {
   ALPHABET_KEYS,
+  type CollapsedSeriesGroup,
   compareDisplayEntries,
   getBookSortMetaLine,
   getDisplayEntryAlphaKey,
   getSeriesSortMetaLine,
   LIBRARY_SORT_OPTIONS,
-  matchesBookIssue,
-  shouldFlattenSingleBookSeries,
-  type CollapsedSeriesGroup,
   type LibraryDisplayEntry,
+  matchesBookIssue,
   type SingleBookEntry,
+  shouldFlattenSingleBookSeries,
 } from '../lib/library-display';
-import {
-  getMissingBookUnmonitorKey,
-  mergeSeriesBooksWithMissing,
-  type AuthorMissingBookEntry,
-  type MissingSeriesBookItem,
-} from '../lib/series-missing';
-import { useUnmonitoredMissingBooks } from '../lib/useUnmonitoredMissingBooks';
-import {
-  formatBytes,
-  formatDuration,
-  formatPublishedDate,
-} from '../lib/format';
 import {
   applyLibraryFiltersToSearchParams,
   extractLibraryFiltersFromSearchParams,
   hasAnyPersistedLibraryFilters,
   hasExplicitLibraryFilterParams,
   isLibraryFilterQueryKey,
+  type LibraryStatusFilter,
   loadPersistedLibraryFilters,
   savePersistedLibraryFilters,
-  type LibraryStatusFilter,
 } from '../lib/library-filters';
-import { matchesBookFileMetadataFilter } from '../lib/file-metadata-status';
 import { libraryPaths } from '../lib/library-routes';
 import { matchesBookMatchFilter } from '../lib/match-sources';
 import { matchesBookOrganizationFilter } from '../lib/organization-status';
@@ -130,6 +118,13 @@ import {
   isBookInProgress,
   isBookUnread,
 } from '../lib/progress';
+import type { SeriesDownloadSummary } from '../lib/series-downloads';
+import {
+  type AuthorMissingBookEntry,
+  getMissingBookUnmonitorKey,
+  type MissingSeriesBookItem,
+  mergeSeriesBooksWithMissing,
+} from '../lib/series-missing';
 import {
   buildSeriesBookCountMap,
   compareBooks,
@@ -142,10 +137,11 @@ import {
   getBookPublishedSortKey,
   isValidLibrarySort,
   LIBRARY_SORT_DEFAULTS,
-  naturalCompare,
   type LibrarySort,
+  naturalCompare,
   type SortDirection,
 } from '../lib/sort';
+import { useUnmonitoredMissingBooks } from '../lib/useUnmonitoredMissingBooks';
 import {
   computeGridColumnCount,
   useContainerWidth,
@@ -375,7 +371,15 @@ export function LibraryPage({
       allUpcomingBooks: upcomingItems,
       totalUnmonitoredMissingCount: unmonitoredTotal,
     };
-  }, [seriesList, books, audibleRegion, customSearchLinks, paths, unmonitoredKeys, showUnmonitoredMissing]);
+  }, [
+    seriesList,
+    books,
+    audibleRegion,
+    customSearchLinks,
+    paths,
+    unmonitoredKeys,
+    showUnmonitoredMissing,
+  ]);
 
   const sortFieldStorageKey = `${storageKeyPrefix}_sort_field`;
   const sortDirStorageKey = `${storageKeyPrefix}_sort_dir`;
@@ -688,216 +692,210 @@ export function LibraryPage({
     let noGenres = 0;
     let noChapters = 0;
 
-      for (const b of books) {
-        const seenA = new Set<string>();
-        const bookAuthors =
-          b.authors.length > 0
-            ? b.authors.map((a) => {
-                const key = a.name.trim().toLowerCase();
-                if (key && !authorIds.has(key)) authorIds.set(key, a.id);
-                return a.name;
-              })
-            : b.author
-              ? [b.author]
-              : [];
-        for (const a of bookAuthors) {
-          const key = a.trim().toLowerCase();
-          if (!key || seenA.has(key)) continue;
-          seenA.add(key);
-          const existing = authorMap.get(key);
-          if (existing) existing.count++;
-          else authorMap.set(key, { label: a.trim(), count: 1 });
-        }
-
-        const seenG = new Set<string>();
-        for (const g of b.genres) {
-          const key = g.trim().toLowerCase();
-          if (!key || seenG.has(key)) continue;
-          seenG.add(key);
-          const existing = genreMap.get(key);
-          if (existing) existing.count++;
-          else genreMap.set(key, { label: g.trim(), count: 1 });
-        }
-
-        const seenT = new Set<string>();
-        for (const t of b.tags) {
-          const key = t.trim().toLowerCase();
-          if (!key || seenT.has(key)) continue;
-          seenT.add(key);
-          const existing = tagMap.get(key);
-          if (existing) existing.count++;
-          else tagMap.set(key, { label: t.trim(), count: 1 });
-        }
-
-        const seenN = new Set<string>();
-        const bookNarrators =
-          b.narrators.length > 0
-            ? b.narrators.map((n) => n.name)
-            : b.narrator
-              ? [b.narrator]
-              : [];
-        for (const n of bookNarrators) {
-          const key = n.trim().toLowerCase();
-          if (!key || seenN.has(key)) continue;
-          seenN.add(key);
-          const existing = narratorMap.get(key);
-          if (existing) existing.count++;
-          else narratorMap.set(key, { label: n.trim(), count: 1 });
-        }
-
-        const primarySeries = getBookPrimarySeries(b);
-        if (primarySeries.name) {
-          const seriesKey = primarySeries.id ?? `name:${primarySeries.name.toLowerCase()}`;
-          distinctSeriesKeys.add(seriesKey);
-          if (seriesIssueSets.splitFolders.has(seriesKey)) splitFoldersCount++;
-          if (seriesIssueSets.sequenceGaps.has(seriesKey)) sequenceGapsCount++;
-          if (!primarySeries.sequence?.trim()) missingSequenceCount++;
-        } else {
-          standaloneCount++;
-        }
-
-        if (b.isMatched) matchedCount++;
-        else unmatchedCount++;
-        if (b.isOrganized === true) organizedCount++;
-        else if (b.isOrganized === false) {
-          unorganizedCount++;
-          if (b.isMatched) matchedUnorganizedCount++;
-        }
-        if (b.fileMetadataSynced === false) fileMetaOutOfSyncCount++;
-        else if (b.fileMetadataSynced === true) fileMetaInSyncCount++;
-        else fileMetaUncheckedCount++;
-        if (!b.hasCover) missingCover++;
-        if (!b.asin) noAsin++;
-        if (b.seriesList.length === 0 && !b.series?.trim()) noSeries++;
-        if (b.narrators.length === 0 && !b.narrator?.trim()) noNarrator++;
-        if (b.genres.length === 0) noGenres++;
-        if ((b.chapterCount ?? 0) === 0) noChapters++;
+    for (const b of books) {
+      const seenA = new Set<string>();
+      const bookAuthors =
+        b.authors.length > 0
+          ? b.authors.map((a) => {
+              const key = a.name.trim().toLowerCase();
+              if (key && !authorIds.has(key)) authorIds.set(key, a.id);
+              return a.name;
+            })
+          : b.author
+            ? [b.author]
+            : [];
+      for (const a of bookAuthors) {
+        const key = a.trim().toLowerCase();
+        if (!key || seenA.has(key)) continue;
+        seenA.add(key);
+        const existing = authorMap.get(key);
+        if (existing) existing.count++;
+        else authorMap.set(key, { label: a.trim(), count: 1 });
       }
 
-      const toSortedList = (
-        m: Map<string, { label: string; count: number }>
-      ): FilterOptionCount[] =>
-        Array.from(m.values())
-          .map((v) => ({ value: v.label, label: v.label, count: v.count }))
-          .sort((a, b) => naturalCompare(a.label, b.label));
+      const seenG = new Set<string>();
+      for (const g of b.genres) {
+        const key = g.trim().toLowerCase();
+        if (!key || seenG.has(key)) continue;
+        seenG.add(key);
+        const existing = genreMap.get(key);
+        if (existing) existing.count++;
+        else genreMap.set(key, { label: g.trim(), count: 1 });
+      }
 
-      return {
-        typeOptions: [
-          {
-            value: 'series' as const,
-            label: LIBRARY_TYPE_LABELS.series,
-            count: distinctSeriesKeys.size,
-          },
-          {
-            value: 'standalone' as const,
-            label: LIBRARY_TYPE_LABELS.standalone,
-            count: standaloneCount,
-          },
-        ],
-        authorOptions: toSortedList(authorMap),
-        authorIdByName: authorIds,
-        genreOptions: toSortedList(genreMap),
-        tagOptions: toSortedList(tagMap),
-        narratorOptions: toSortedList(narratorMap),
-        matchOptions: [
-          {
-            value: 'matched' as const,
-            label: LIBRARY_MATCH_LABELS.matched,
-            count: matchedCount,
-          },
-          {
-            value: 'unmatched' as const,
-            label: LIBRARY_MATCH_LABELS.unmatched,
-            count: unmatchedCount,
-          },
-        ],
-        organizationOptions: [
-          {
-            value: 'organized' as const,
-            label: LIBRARY_ORGANIZATION_LABELS.organized,
-            count: organizedCount,
-          },
-          {
-            value: 'unorganized' as const,
-            label: LIBRARY_ORGANIZATION_LABELS.unorganized,
-            count: unorganizedCount,
-          },
-        ],
-        matchedUnorganizedCount,
-        fileMetadataOptions: [
-          {
-            value: 'out_of_sync' as const,
-            label: LIBRARY_FILE_METADATA_LABELS.out_of_sync,
-            count: fileMetaOutOfSyncCount,
-          },
-          {
-            value: 'in_sync' as const,
-            label: LIBRARY_FILE_METADATA_LABELS.in_sync,
-            count: fileMetaInSyncCount,
-          },
-          {
-            value: 'unchecked' as const,
-            label: LIBRARY_FILE_METADATA_LABELS.unchecked,
-            count: fileMetaUncheckedCount,
-          },
-        ],
-        uncheckedFileMetadataCount: fileMetaUncheckedCount,
-        issueOptions: [
-          {
-            value: 'missing_released' as const,
-            label: LIBRARY_ISSUE_LABELS.missing_released,
-            count: allMissingReleasedBooks.length,
-          },
-          {
-            value: 'upcoming_releases' as const,
-            label: LIBRARY_ISSUE_LABELS.upcoming_releases,
-            count: allUpcomingBooks.length,
-          },
-          {
-            value: 'split_folders' as const,
-            label: LIBRARY_ISSUE_LABELS.split_folders,
-            count: splitFoldersCount,
-          },
-          {
-            value: 'sequence_gaps' as const,
-            label: LIBRARY_ISSUE_LABELS.sequence_gaps,
-            count: sequenceGapsCount,
-          },
-          {
-            value: 'missing_sequence' as const,
-            label: LIBRARY_ISSUE_LABELS.missing_sequence,
-            count: missingSequenceCount,
-          },
-          {
-            value: 'missing_cover' as const,
-            label: LIBRARY_ISSUE_LABELS.missing_cover,
-            count: missingCover,
-          },
-          { value: 'no_asin' as const, label: LIBRARY_ISSUE_LABELS.no_asin, count: noAsin },
-          { value: 'no_series' as const, label: LIBRARY_ISSUE_LABELS.no_series, count: noSeries },
-          {
-            value: 'no_narrator' as const,
-            label: LIBRARY_ISSUE_LABELS.no_narrator,
-            count: noNarrator,
-          },
-          { value: 'no_genres' as const, label: LIBRARY_ISSUE_LABELS.no_genres, count: noGenres },
-          {
-            value: 'no_chapters' as const,
-            label: LIBRARY_ISSUE_LABELS.no_chapters,
-            count: noChapters,
-          },
-        ],
-      };
-    }, [
-      books,
-      allMissingReleasedBooks.length,
-      allUpcomingBooks.length,
-      seriesIssueSets,
-      seriesMissingReleasedCounts,
-    ]);
+      const seenT = new Set<string>();
+      for (const t of b.tags) {
+        const key = t.trim().toLowerCase();
+        if (!key || seenT.has(key)) continue;
+        seenT.add(key);
+        const existing = tagMap.get(key);
+        if (existing) existing.count++;
+        else tagMap.set(key, { label: t.trim(), count: 1 });
+      }
+
+      const seenN = new Set<string>();
+      const bookNarrators =
+        b.narrators.length > 0 ? b.narrators.map((n) => n.name) : b.narrator ? [b.narrator] : [];
+      for (const n of bookNarrators) {
+        const key = n.trim().toLowerCase();
+        if (!key || seenN.has(key)) continue;
+        seenN.add(key);
+        const existing = narratorMap.get(key);
+        if (existing) existing.count++;
+        else narratorMap.set(key, { label: n.trim(), count: 1 });
+      }
+
+      const primarySeries = getBookPrimarySeries(b);
+      if (primarySeries.name) {
+        const seriesKey = primarySeries.id ?? `name:${primarySeries.name.toLowerCase()}`;
+        distinctSeriesKeys.add(seriesKey);
+        if (seriesIssueSets.splitFolders.has(seriesKey)) splitFoldersCount++;
+        if (seriesIssueSets.sequenceGaps.has(seriesKey)) sequenceGapsCount++;
+        if (!primarySeries.sequence?.trim()) missingSequenceCount++;
+      } else {
+        standaloneCount++;
+      }
+
+      if (b.isMatched) matchedCount++;
+      else unmatchedCount++;
+      if (b.isOrganized === true) organizedCount++;
+      else if (b.isOrganized === false) {
+        unorganizedCount++;
+        if (b.isMatched) matchedUnorganizedCount++;
+      }
+      if (b.fileMetadataSynced === false) fileMetaOutOfSyncCount++;
+      else if (b.fileMetadataSynced === true) fileMetaInSyncCount++;
+      else fileMetaUncheckedCount++;
+      if (!b.hasCover) missingCover++;
+      if (!b.asin) noAsin++;
+      if (b.seriesList.length === 0 && !b.series?.trim()) noSeries++;
+      if (b.narrators.length === 0 && !b.narrator?.trim()) noNarrator++;
+      if (b.genres.length === 0) noGenres++;
+      if ((b.chapterCount ?? 0) === 0) noChapters++;
+    }
+
+    const toSortedList = (m: Map<string, { label: string; count: number }>): FilterOptionCount[] =>
+      Array.from(m.values())
+        .map((v) => ({ value: v.label, label: v.label, count: v.count }))
+        .sort((a, b) => naturalCompare(a.label, b.label));
+
+    return {
+      typeOptions: [
+        {
+          value: 'series' as const,
+          label: LIBRARY_TYPE_LABELS.series,
+          count: distinctSeriesKeys.size,
+        },
+        {
+          value: 'standalone' as const,
+          label: LIBRARY_TYPE_LABELS.standalone,
+          count: standaloneCount,
+        },
+      ],
+      authorOptions: toSortedList(authorMap),
+      authorIdByName: authorIds,
+      genreOptions: toSortedList(genreMap),
+      tagOptions: toSortedList(tagMap),
+      narratorOptions: toSortedList(narratorMap),
+      matchOptions: [
+        {
+          value: 'matched' as const,
+          label: LIBRARY_MATCH_LABELS.matched,
+          count: matchedCount,
+        },
+        {
+          value: 'unmatched' as const,
+          label: LIBRARY_MATCH_LABELS.unmatched,
+          count: unmatchedCount,
+        },
+      ],
+      organizationOptions: [
+        {
+          value: 'organized' as const,
+          label: LIBRARY_ORGANIZATION_LABELS.organized,
+          count: organizedCount,
+        },
+        {
+          value: 'unorganized' as const,
+          label: LIBRARY_ORGANIZATION_LABELS.unorganized,
+          count: unorganizedCount,
+        },
+      ],
+      matchedUnorganizedCount,
+      fileMetadataOptions: [
+        {
+          value: 'out_of_sync' as const,
+          label: LIBRARY_FILE_METADATA_LABELS.out_of_sync,
+          count: fileMetaOutOfSyncCount,
+        },
+        {
+          value: 'in_sync' as const,
+          label: LIBRARY_FILE_METADATA_LABELS.in_sync,
+          count: fileMetaInSyncCount,
+        },
+        {
+          value: 'unchecked' as const,
+          label: LIBRARY_FILE_METADATA_LABELS.unchecked,
+          count: fileMetaUncheckedCount,
+        },
+      ],
+      uncheckedFileMetadataCount: fileMetaUncheckedCount,
+      issueOptions: [
+        {
+          value: 'missing_released' as const,
+          label: LIBRARY_ISSUE_LABELS.missing_released,
+          count: allMissingReleasedBooks.length,
+        },
+        {
+          value: 'upcoming_releases' as const,
+          label: LIBRARY_ISSUE_LABELS.upcoming_releases,
+          count: allUpcomingBooks.length,
+        },
+        {
+          value: 'split_folders' as const,
+          label: LIBRARY_ISSUE_LABELS.split_folders,
+          count: splitFoldersCount,
+        },
+        {
+          value: 'sequence_gaps' as const,
+          label: LIBRARY_ISSUE_LABELS.sequence_gaps,
+          count: sequenceGapsCount,
+        },
+        {
+          value: 'missing_sequence' as const,
+          label: LIBRARY_ISSUE_LABELS.missing_sequence,
+          count: missingSequenceCount,
+        },
+        {
+          value: 'missing_cover' as const,
+          label: LIBRARY_ISSUE_LABELS.missing_cover,
+          count: missingCover,
+        },
+        { value: 'no_asin' as const, label: LIBRARY_ISSUE_LABELS.no_asin, count: noAsin },
+        { value: 'no_series' as const, label: LIBRARY_ISSUE_LABELS.no_series, count: noSeries },
+        {
+          value: 'no_narrator' as const,
+          label: LIBRARY_ISSUE_LABELS.no_narrator,
+          count: noNarrator,
+        },
+        { value: 'no_genres' as const, label: LIBRARY_ISSUE_LABELS.no_genres, count: noGenres },
+        {
+          value: 'no_chapters' as const,
+          label: LIBRARY_ISSUE_LABELS.no_chapters,
+          count: noChapters,
+        },
+      ],
+    };
+  }, [
+    books,
+    allMissingReleasedBooks.length,
+    allUpcomingBooks.length,
+    seriesIssueSets,
+    seriesMissingReleasedCounts,
+  ]);
 
   const selectedAuthorId = selectedAuthor
-    ? authorIdByName.get(selectedAuthor.trim().toLowerCase()) ?? null
+    ? (authorIdByName.get(selectedAuthor.trim().toLowerCase()) ?? null)
     : null;
 
   const deferredSearch = useDeferredValue(search);
@@ -916,7 +914,8 @@ export function LibraryPage({
         if (!author.includes(targetAuthor)) return false;
       }
       if (!q) return true;
-      const haystack = `${entry.missing.title} ${entry.missing.authorLabel ?? ''} ${entry.seriesName} ${entry.missing.asin ?? ''}`.toLowerCase();
+      const haystack =
+        `${entry.missing.title} ${entry.missing.authorLabel ?? ''} ${entry.seriesName} ${entry.missing.asin ?? ''}`.toLowerCase();
       return haystack.includes(q);
     });
 
@@ -974,14 +973,7 @@ export function LibraryPage({
     });
 
     return list;
-  }, [
-    isShowingMissingBooks,
-    activeMissingPool,
-    deferredSearch,
-    selectedAuthor,
-    sort,
-    sortDir,
-  ]);
+  }, [isShowingMissingBooks, activeMissingPool, deferredSearch, selectedAuthor, sort, sortDir]);
 
   // Base-filtered books (everything except status pill, so status pill counts stay accurate for active facets/search)
   const baseFilteredBooks = useMemo(() => {
@@ -1031,7 +1023,8 @@ export function LibraryPage({
 
       if (!q) return true;
       const seriesNames = b.seriesList.map((s) => s.name).join(' ');
-      const haystack = `${b.title} ${b.subtitle ?? ''} ${b.author ?? ''} ${b.narrator ?? ''} ${b.publisher ?? ''} ${b.series ?? ''} ${seriesNames} ${b.genres.join(' ')} ${b.tags.join(' ')} ${b.asin ?? ''} ${b.isbn ?? ''}`.toLowerCase();
+      const haystack =
+        `${b.title} ${b.subtitle ?? ''} ${b.author ?? ''} ${b.narrator ?? ''} ${b.publisher ?? ''} ${b.series ?? ''} ${seriesNames} ${b.genres.join(' ')} ${b.tags.join(' ')} ${b.asin ?? ''} ${b.isbn ?? ''}`.toLowerCase();
       return haystack.includes(q);
     });
   }, [
@@ -1428,7 +1421,13 @@ export function LibraryPage({
       }
     }
     return rows;
-  }, [autoExpandListSeries, collapsedSeriesOverrides, displayEntries, expandedSeriesKeys, viewMode]);
+  }, [
+    autoExpandListSeries,
+    collapsedSeriesOverrides,
+    displayEntries,
+    expandedSeriesKeys,
+    viewMode,
+  ]);
 
   const gridContainerRef = useRef<HTMLDivElement | null>(null);
   const listContainerRef = useRef<HTMLTableSectionElement | null>(null);
@@ -1437,8 +1436,7 @@ export function LibraryPage({
     () => computeGridColumnCount(gridWidth, cardSizePx, 16, 640, windowWidth),
     [gridWidth, cardSizePx, windowWidth]
   );
-  const colWidth =
-    gridWidth > 0 ? (gridWidth - (columnCount - 1) * 16) / columnCount : cardSizePx;
+  const colWidth = gridWidth > 0 ? (gridWidth - (columnCount - 1) * 16) / columnCount : cardSizePx;
   const compactCards = cardSizePx <= COMPACT_CARD_SIZE_THRESHOLD;
   const hasSortMetaLine =
     sort === 'size' ||
@@ -1469,8 +1467,7 @@ export function LibraryPage({
   });
 
   // A–Z quick-jump buckets (active for alphabetical sorts when list is large enough)
-  const isAlphabeticalSort =
-    sort === 'title' || sort === 'author' || sort === 'author_last_first';
+  const isAlphabeticalSort = sort === 'title' || sort === 'author' || sort === 'author_last_first';
 
   const { firstEntryIndexByLetter, availableAlphaLetters } = useMemo(() => {
     const indexMap = new Map<string, number>();
@@ -1513,7 +1510,8 @@ export function LibraryPage({
     return indexMap;
   }, [displayEntries, firstEntryIndexByLetter, isAlphabeticalSort, listRows, viewMode]);
 
-  const showAlphaRail = isAlphabeticalSort && displayEntries.length >= 8 && availableAlphaLetters.size >= 2;
+  const showAlphaRail =
+    isAlphabeticalSort && displayEntries.length >= 8 && availableAlphaLetters.size >= 2;
   const orderedAlphaKeys = useMemo(
     () => (sortDir === 'desc' ? [...ALPHABET_KEYS].reverse() : [...ALPHABET_KEYS]),
     [sortDir]
@@ -1543,7 +1541,9 @@ export function LibraryPage({
   const sortOptions = useMemo(
     () =>
       hideAuthorFilter
-        ? LIBRARY_SORT_OPTIONS.filter((o) => o.value !== 'author' && o.value !== 'author_last_first')
+        ? LIBRARY_SORT_OPTIONS.filter(
+            (o) => o.value !== 'author' && o.value !== 'author_last_first'
+          )
         : LIBRARY_SORT_OPTIONS,
     [hideAuthorFilter]
   );
@@ -1574,8 +1574,7 @@ export function LibraryPage({
   ];
 
   const renderSortIcon = (field: LibrarySort) => {
-    const matches =
-      sort === field || (field === 'author' && sort === 'author_last_first');
+    const matches = sort === field || (field === 'author' && sort === 'author_last_first');
     if (!matches) return null;
     return sortDir === 'asc' ? (
       <ArrowUp className="h-3 w-3 shrink-0 text-amber-400" />
@@ -1735,7 +1734,11 @@ export function LibraryPage({
             sort === 'size' ? 'table-cell' : 'hidden xl:table-cell'
           }`}
         >
-          {book.sizeBytes > 0 ? formatBytes(book.sizeBytes) : <span className="text-stone-600">—</span>}
+          {book.sizeBytes > 0 ? (
+            formatBytes(book.sizeBytes)
+          ) : (
+            <span className="text-stone-600">—</span>
+          )}
         </td>
 
         {/* Length */}
@@ -1784,7 +1787,7 @@ export function LibraryPage({
                 filteredMissingBooks.length !== activeMissingPool.length ? (
                   `${filteredMissingBooks.length} of ${activeMissingPool.length} ${isShowingUpcomingBooks ? 'Upcoming Releases' : 'Missing Books'}`
                 ) : (
-                  `${activeMissingPool.length} ${isShowingUpcomingBooks ? (activeMissingPool.length === 1 ? 'Upcoming Release' : 'Upcoming Releases') : (activeMissingPool.length === 1 ? 'Missing Book' : 'Missing Books')}`
+                  `${activeMissingPool.length} ${isShowingUpcomingBooks ? (activeMissingPool.length === 1 ? 'Upcoming Release' : 'Upcoming Releases') : activeMissingPool.length === 1 ? 'Missing Book' : 'Missing Books'}`
                 )
               ) : (
                 <>
@@ -1869,381 +1872,382 @@ export function LibraryPage({
                     authorMissingActions?.downloadSummary?.isDownloading
                 )}
               >
-                  {authorMissingActions && (
-                    <>
-                      {authorMissingActions.downloadSummary &&
-                        authorMissingActions.onOpenDownloadModal &&
-                        authorMissingActions.onCancelDownloads &&
-                        hasOfflineDownloadAction(
-                          authorMissingActions.downloadSummary,
-                          books.length,
-                          Boolean(authorMissingActions.canDownload)
-                        ) && (
-                          <>
-                            <ToolbarMenuSection label="Downloads" first />
-                            <OfflineDownloadMenuItem
-                              summary={authorMissingActions.downloadSummary}
-                              isOnline={downloads.isOnline}
-                              canDownload={Boolean(authorMissingActions.canDownload)}
-                              entityLabel="Author"
-                              onOpenModal={authorMissingActions.onOpenDownloadModal}
-                              onCancelDownloads={authorMissingActions.onCancelDownloads}
-                              onCloseMenu={() => setManageMenuOpen(false)}
-                            />
-                            <DownloadZipMenuItem
-                              availableBookIds={authorMissingActions.downloadSummary.availableBooks.map(
-                                (b) => b.id
-                              )}
-                              isOnline={downloads.isOnline}
-                              canDownload={Boolean(authorMissingActions.canDownload)}
-                              onCloseMenu={() => setManageMenuOpen(false)}
-                            />
-                          </>
-                        )}
-                      <ToolbarMenuSection
-                        label="Metadata & Matching"
-                        first={
-                          !(
-                            authorMissingActions.downloadSummary &&
-                            authorMissingActions.onOpenDownloadModal &&
-                            authorMissingActions.onCancelDownloads &&
-                            hasOfflineDownloadAction(
-                              authorMissingActions.downloadSummary,
-                              books.length,
-                              Boolean(authorMissingActions.canDownload)
-                            )
-                          )
-                        }
-                      />
-                      <button
-                        type="button"
-                        role="menuitem"
-                        disabled={authorMissingActions.checking || !downloads.isOnline}
-                        onClick={() => {
-                          setManageMenuOpen(false);
-                          authorMissingActions.onCheckAudible();
-                        }}
-                        className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
-                      >
-                        <span
-                          aria-hidden="true"
-                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/25"
-                        >
-                          {authorMissingActions.checking ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          ) : authorMissingActions.checkedAt ? (
-                            <RefreshCw className="h-3.5 w-3.5" />
-                          ) : (
-                            <BookDashed className="h-3.5 w-3.5" />
-                          )}
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200">
-                            {authorMissingActions.checking
-                              ? 'Checking Audible…'
-                              : authorMissingActions.checkedAt
-                                ? 'Refresh Missing Books'
-                                : 'Check Audible for Missing'}
-                          </span>
-                          <span className="block truncate text-[11px] text-stone-400">
-                            {!downloads.isOnline
-                              ? 'Reconnect to check Audible'
-                              : authorMissingActions.checkedAt
-                                ? `Last checked ${new Date(authorMissingActions.checkedAt).toLocaleDateString()}`
-                                : 'Find missing series & standalone books'}
-                          </span>
-                        </span>
-                      </button>
-
-                      {(authorMissingActions.missingCount > 0 ||
-                        (authorMissingActions.upcomingCount ?? 0) > 0) && (
-                        <button
-                          type="button"
-                          role="menuitemcheckbox"
-                          aria-checked={authorMissingActions.showMissing}
-                          onClick={() => {
-                            setManageMenuOpen(false);
-                            authorMissingActions.onToggleShowMissing();
-                          }}
-                          className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none"
-                        >
-                          <span
-                            aria-hidden="true"
-                            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ring-1 ${
-                              authorMissingActions.showMissing
-                                ? 'bg-amber-500/20 text-amber-300 ring-amber-500/40'
-                                : 'bg-stone-800/80 text-stone-400 ring-stone-700/80'
-                            }`}
-                          >
-                            <BookDashed className="h-3.5 w-3.5" />
-                          </span>
-                          <span className="min-w-0 flex-1">
-                            <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200">
-                              {(() => {
-                                const total =
-                                  authorMissingActions.missingCount +
-                                  (authorMissingActions.upcomingCount ?? 0);
-                                const label =
-                                  authorMissingActions.missingCount > 0
-                                    ? 'Missing'
-                                    : 'Upcoming';
-                                return authorMissingActions.showMissing
-                                  ? `Hide ${label} (${total})`
-                                  : `Show ${label} (${total})`;
-                              })()}
-                            </span>
-                            <span className="block truncate text-[11px] text-stone-400">
-                              {authorMissingActions.showMissing
-                                ? 'Currently showing missing & upcoming books below'
-                                : 'Display cached missing & upcoming books on this page'}
-                            </span>
-                          </span>
-                        </button>
-                      )}
-
-                      {(authorMissingActions.onToggleEdit || authorMissingActions.onToggleMatch) && (
+                {authorMissingActions && (
+                  <>
+                    {authorMissingActions.downloadSummary &&
+                      authorMissingActions.onOpenDownloadModal &&
+                      authorMissingActions.onCancelDownloads &&
+                      hasOfflineDownloadAction(
+                        authorMissingActions.downloadSummary,
+                        books.length,
+                        Boolean(authorMissingActions.canDownload)
+                      ) && (
                         <>
-                          <div className="my-1 border-t border-stone-800/80" />
-                          {authorMissingActions.onToggleEdit && (
-                            <button
-                              type="button"
-                              role="menuitem"
-                              onClick={() => {
-                                setManageMenuOpen(false);
-                                authorMissingActions.onToggleEdit?.();
-                              }}
-                              className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none"
-                            >
-                              <span
-                                aria-hidden="true"
-                                className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ring-1 ${
-                                  authorMissingActions.editing
-                                    ? 'bg-amber-500/20 text-amber-300 ring-amber-500/40'
-                                    : 'bg-stone-800/80 text-stone-300 ring-stone-700/80'
-                                }`}
-                              >
-                                <Pencil className="h-3.5 w-3.5" />
-                              </span>
-                              <span className="min-w-0 flex-1">
-                                <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200">
-                                  {authorMissingActions.editing ? 'Close Author Editor' : 'Edit Author'}
-                                </span>
-                                <span className="block truncate text-[11px] text-stone-400">
-                                  Edit name, bio, or portrait photo
-                                </span>
-                              </span>
-                            </button>
-                          )}
-                          {authorMissingActions.onToggleMatch && (
-                            <button
-                              type="button"
-                              role="menuitem"
-                              onClick={() => {
-                                setManageMenuOpen(false);
-                                authorMissingActions.onToggleMatch?.();
-                              }}
-                              className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none"
-                            >
-                              <span
-                                aria-hidden="true"
-                                className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ring-1 ${
-                                  authorMissingActions.matching
-                                    ? 'bg-amber-500/20 text-amber-300 ring-amber-500/40'
-                                    : 'bg-stone-800/80 text-stone-300 ring-stone-700/80'
-                                }`}
-                              >
-                                <Sparkles className="h-3.5 w-3.5" />
-                              </span>
-                              <span className="min-w-0 flex-1">
-                                <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200">
-                                  {authorMissingActions.matching ? 'Close Audnexus Match' : 'Match Author'}
-                                </span>
-                                <span className="block truncate text-[11px] text-stone-400">
-                                  Fetch photo &amp; bio from Audnexus
-                                </span>
-                              </span>
-                            </button>
-                          )}
+                          <ToolbarMenuSection label="Downloads" first />
+                          <OfflineDownloadMenuItem
+                            summary={authorMissingActions.downloadSummary}
+                            isOnline={downloads.isOnline}
+                            canDownload={Boolean(authorMissingActions.canDownload)}
+                            entityLabel="Author"
+                            onOpenModal={authorMissingActions.onOpenDownloadModal}
+                            onCancelDownloads={authorMissingActions.onCancelDownloads}
+                            onCloseMenu={() => setManageMenuOpen(false)}
+                          />
+                          <DownloadZipMenuItem
+                            availableBookIds={authorMissingActions.downloadSummary.availableBooks.map(
+                              (b) => b.id
+                            )}
+                            isOnline={downloads.isOnline}
+                            canDownload={Boolean(authorMissingActions.canDownload)}
+                            onCloseMenu={() => setManageMenuOpen(false)}
+                          />
                         </>
                       )}
-                    </>
-                  )}
-                  {!authorMissingActions && isAdmin && seriesList.length > 0 && (
-                    <>
-                      <button
-                        type="button"
-                        role="menuitem"
-                        disabled={startingAudibleCheck || !downloads.isOnline}
-                        title={
-                          !downloads.isOnline
-                            ? 'Reconnect to check series on Audible'
-                            : 'Check all series on Audible for missing released books'
-                        }
-                        onClick={() => {
-                          setManageMenuOpen(false);
-                          void handleStartCheckSeriesAudible();
-                        }}
-                        className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
+                    <ToolbarMenuSection
+                      label="Metadata & Matching"
+                      first={
+                        !(
+                          authorMissingActions.downloadSummary &&
+                          authorMissingActions.onOpenDownloadModal &&
+                          authorMissingActions.onCancelDownloads &&
+                          hasOfflineDownloadAction(
+                            authorMissingActions.downloadSummary,
+                            books.length,
+                            Boolean(authorMissingActions.canDownload)
+                          )
+                        )
+                      }
+                    />
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={authorMissingActions.checking || !downloads.isOnline}
+                      onClick={() => {
+                        setManageMenuOpen(false);
+                        authorMissingActions.onCheckAudible();
+                      }}
+                      className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/25"
                       >
-                        <span
-                          aria-hidden="true"
-                          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/25"
-                        >
-                          {startingAudibleCheck ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          ) : (
-                            <Search className="h-3.5 w-3.5" />
-                          )}
+                        {authorMissingActions.checking ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : authorMissingActions.checkedAt ? (
+                          <RefreshCw className="h-3.5 w-3.5" />
+                        ) : (
+                          <BookDashed className="h-3.5 w-3.5" />
+                        )}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200">
+                          {authorMissingActions.checking
+                            ? 'Checking Audible…'
+                            : authorMissingActions.checkedAt
+                              ? 'Refresh Missing Books'
+                              : 'Check Audible for Missing'}
                         </span>
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200 group-disabled:text-stone-300">
-                            {startingAudibleCheck ? 'Checking Audible…' : 'Check Audible'}
-                          </span>
-                          <span className="block truncate text-[11px] text-stone-400">
-                            {!downloads.isOnline
-                              ? 'Reconnect to check Audible'
-                              : 'Find missing & newer books across all series'}
-                          </span>
+                        <span className="block truncate text-[11px] text-stone-400">
+                          {!downloads.isOnline
+                            ? 'Reconnect to check Audible'
+                            : authorMissingActions.checkedAt
+                              ? `Last checked ${new Date(authorMissingActions.checkedAt).toLocaleDateString()}`
+                              : 'Find missing series & standalone books'}
                         </span>
-                      </button>
+                      </span>
+                    </button>
 
+                    {(authorMissingActions.missingCount > 0 ||
+                      (authorMissingActions.upcomingCount ?? 0) > 0) && (
                       <button
                         type="button"
                         role="menuitemcheckbox"
-                        aria-checked={isShowingUpcomingBooks}
+                        aria-checked={authorMissingActions.showMissing}
                         onClick={() => {
                           setManageMenuOpen(false);
-                          if (isShowingUpcomingBooks) {
-                            updateQueryParam('issue', null);
-                          } else {
-                            applyExclusiveManageFilters({
-                              issue: 'upcoming_releases',
-                              sort: 'upcoming_releases',
-                              dir: 'asc',
-                            });
-                          }
+                          authorMissingActions.onToggleShowMissing();
                         }}
                         className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none"
                       >
                         <span
                           aria-hidden="true"
                           className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ring-1 ${
-                            isShowingUpcomingBooks
-                              ? 'bg-sky-500/20 text-sky-300 ring-sky-500/40'
-                              : 'bg-sky-500/15 text-sky-400 ring-sky-500/25'
+                            authorMissingActions.showMissing
+                              ? 'bg-amber-500/20 text-amber-300 ring-amber-500/40'
+                              : 'bg-stone-800/80 text-stone-400 ring-stone-700/80'
                           }`}
                         >
-                          <CalendarClock className="h-3.5 w-3.5" />
+                          <BookDashed className="h-3.5 w-3.5" />
                         </span>
                         <span className="min-w-0 flex-1">
-                          <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-sky-200">
-                            Upcoming Releases{allUpcomingBooks.length > 0 ? ` (${allUpcomingBooks.length})` : ''}
+                          <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200">
+                            {(() => {
+                              const total =
+                                authorMissingActions.missingCount +
+                                (authorMissingActions.upcomingCount ?? 0);
+                              const label =
+                                authorMissingActions.missingCount > 0 ? 'Missing' : 'Upcoming';
+                              return authorMissingActions.showMissing
+                                ? `Hide ${label} (${total})`
+                                : `Show ${label} (${total})`;
+                            })()}
                           </span>
                           <span className="block truncate text-[11px] text-stone-400">
-                            {isShowingUpcomingBooks
-                              ? 'Showing future-dated releases (click to clear)'
-                              : 'View future-dated releases across your series'}
+                            {authorMissingActions.showMissing
+                              ? 'Currently showing missing & upcoming books below'
+                              : 'Display cached missing & upcoming books on this page'}
                           </span>
                         </span>
                       </button>
-                    </>
-                  )}
+                    )}
+
+                    {(authorMissingActions.onToggleEdit || authorMissingActions.onToggleMatch) && (
+                      <>
+                        <div className="my-1 border-t border-stone-800/80" />
+                        {authorMissingActions.onToggleEdit && (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setManageMenuOpen(false);
+                              authorMissingActions.onToggleEdit?.();
+                            }}
+                            className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none"
+                          >
+                            <span
+                              aria-hidden="true"
+                              className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ring-1 ${
+                                authorMissingActions.editing
+                                  ? 'bg-amber-500/20 text-amber-300 ring-amber-500/40'
+                                  : 'bg-stone-800/80 text-stone-300 ring-stone-700/80'
+                              }`}
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </span>
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200">
+                                {authorMissingActions.editing
+                                  ? 'Close Author Editor'
+                                  : 'Edit Author'}
+                              </span>
+                              <span className="block truncate text-[11px] text-stone-400">
+                                Edit name, bio, or portrait photo
+                              </span>
+                            </span>
+                          </button>
+                        )}
+                        {authorMissingActions.onToggleMatch && (
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setManageMenuOpen(false);
+                              authorMissingActions.onToggleMatch?.();
+                            }}
+                            className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none"
+                          >
+                            <span
+                              aria-hidden="true"
+                              className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ring-1 ${
+                                authorMissingActions.matching
+                                  ? 'bg-amber-500/20 text-amber-300 ring-amber-500/40'
+                                  : 'bg-stone-800/80 text-stone-300 ring-stone-700/80'
+                              }`}
+                            >
+                              <Sparkles className="h-3.5 w-3.5" />
+                            </span>
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200">
+                                {authorMissingActions.matching
+                                  ? 'Close Audnexus Match'
+                                  : 'Match Author'}
+                              </span>
+                              <span className="block truncate text-[11px] text-stone-400">
+                                Fetch photo &amp; bio from Audnexus
+                              </span>
+                            </span>
+                          </button>
+                        )}
+                      </>
+                    )}
+                  </>
+                )}
+                {!authorMissingActions && isAdmin && seriesList.length > 0 && (
+                  <>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={startingAudibleCheck || !downloads.isOnline}
+                      title={
+                        !downloads.isOnline
+                          ? 'Reconnect to check series on Audible'
+                          : 'Check all series on Audible for missing released books'
+                      }
+                      onClick={() => {
+                        setManageMenuOpen(false);
+                        void handleStartCheckSeriesAudible();
+                      }}
+                      className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/25"
+                      >
+                        {startingAudibleCheck ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Search className="h-3.5 w-3.5" />
+                        )}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200 group-disabled:text-stone-300">
+                          {startingAudibleCheck ? 'Checking Audible…' : 'Check Audible'}
+                        </span>
+                        <span className="block truncate text-[11px] text-stone-400">
+                          {!downloads.isOnline
+                            ? 'Reconnect to check Audible'
+                            : 'Find missing & newer books across all series'}
+                        </span>
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitemcheckbox"
+                      aria-checked={isShowingUpcomingBooks}
+                      onClick={() => {
+                        setManageMenuOpen(false);
+                        if (isShowingUpcomingBooks) {
+                          updateQueryParam('issue', null);
+                        } else {
+                          applyExclusiveManageFilters({
+                            issue: 'upcoming_releases',
+                            sort: 'upcoming_releases',
+                            dir: 'asc',
+                          });
+                        }
+                      }}
+                      className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ring-1 ${
+                          isShowingUpcomingBooks
+                            ? 'bg-sky-500/20 text-sky-300 ring-sky-500/40'
+                            : 'bg-sky-500/15 text-sky-400 ring-sky-500/25'
+                        }`}
+                      >
+                        <CalendarClock className="h-3.5 w-3.5" />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-sky-200">
+                          Upcoming Releases
+                          {allUpcomingBooks.length > 0 ? ` (${allUpcomingBooks.length})` : ''}
+                        </span>
+                        <span className="block truncate text-[11px] text-stone-400">
+                          {isShowingUpcomingBooks
+                            ? 'Showing future-dated releases (click to clear)'
+                            : 'View future-dated releases across your series'}
+                        </span>
+                      </span>
+                    </button>
+                  </>
+                )}
               </ToolbarMenu>
             ) : null}
 
-          {/* Unified custom Filter popover */}
-          <LibraryFilterPopover
-            quickFilters={
-              isAdmin
-                ? [
-                    ...(seriesList.length > 0
-                      ? [
-                          {
-                            id: 'missing_released',
-                            label: 'Missing Released Books',
-                            count:
-                              issueOptions.find((opt) => opt.value === 'missing_released')?.count ??
-                              0,
-                            active: selectedIssue === 'missing_released',
-                            onToggle: () => {
-                              if (selectedIssue === 'missing_released') {
-                                updateQueryParam('issue', null);
-                              } else {
-                                applyExclusiveManageFilters({ issue: 'missing_released' });
-                              }
+            {/* Unified custom Filter popover */}
+            <LibraryFilterPopover
+              quickFilters={
+                isAdmin
+                  ? [
+                      ...(seriesList.length > 0
+                        ? [
+                            {
+                              id: 'missing_released',
+                              label: 'Missing Released Books',
+                              count:
+                                issueOptions.find((opt) => opt.value === 'missing_released')
+                                  ?.count ?? 0,
+                              active: selectedIssue === 'missing_released',
+                              onToggle: () => {
+                                if (selectedIssue === 'missing_released') {
+                                  updateQueryParam('issue', null);
+                                } else {
+                                  applyExclusiveManageFilters({ issue: 'missing_released' });
+                                }
+                              },
                             },
-                          },
-                        ]
-                      : []),
-                    {
-                      id: 'organize_matched',
-                      label: 'Organize Matched Books',
-                      count: matchedUnorganizedCount,
-                      active:
-                        selectedMatch === 'matched' && selectedOrganization === 'unorganized',
-                      onToggle: () => {
-                        if (
-                          selectedMatch === 'matched' &&
-                          selectedOrganization === 'unorganized'
-                        ) {
-                          updateQueryParams({ matched: null, organized: null });
-                        } else {
-                          applyExclusiveManageFilters({
-                            matched: 'matched',
-                            organized: 'unorganized',
-                          });
-                        }
+                          ]
+                        : []),
+                      {
+                        id: 'organize_matched',
+                        label: 'Organize Matched Books',
+                        count: matchedUnorganizedCount,
+                        active:
+                          selectedMatch === 'matched' && selectedOrganization === 'unorganized',
+                        onToggle: () => {
+                          if (
+                            selectedMatch === 'matched' &&
+                            selectedOrganization === 'unorganized'
+                          ) {
+                            updateQueryParams({ matched: null, organized: null });
+                          } else {
+                            applyExclusiveManageFilters({
+                              matched: 'matched',
+                              organized: 'unorganized',
+                            });
+                          }
+                        },
                       },
-                    },
-                  ]
-                : undefined
-            }
-            authors={hideAuthorFilter ? [] : authorOptions}
-            genres={genreOptions}
-            tags={tagOptions}
-            narrators={hideNarratorFilter ? [] : narratorOptions}
-            matchOptions={matchOptions}
-            organizationOptions={organizationOptions}
-            fileMetadataOptions={fileMetadataOptions}
-            issues={issueOptions}
-            selectedAuthor={hideAuthorFilter ? '' : selectedAuthor}
-            selectedGenre={selectedGenre}
-            selectedTag={selectedTag}
-            selectedNarrator={hideNarratorFilter ? '' : selectedNarrator}
-            selectedMatch={selectedMatch}
-            selectedOrganization={selectedOrganization}
-            selectedFileMetadata={selectedFileMetadata}
-            selectedIssue={selectedIssue}
-            isAdmin={isAdmin}
-            isCheckingFileMetadata={isCheckingFileMetadata}
-            onSelectAuthor={(v) => updateQueryParam('author', v)}
-            onSelectGenre={(v) => updateQueryParam('genre', v)}
-            onSelectTag={(v) => updateQueryParam('tag', v)}
-            onSelectNarrator={(v) => updateQueryParam('narrator', v)}
-            onSelectMatch={(v) => updateQueryParam('matched', v)}
-            onSelectOrganization={(v) => updateQueryParam('organized', v)}
-            onSelectFileMetadata={(v) => updateQueryParam('file_meta', v)}
-            onSelectIssue={(v) => updateQueryParam('issue', v)}
-            onCheckFileMetadata={onCheckFileMetadata}
-            statusOptions={
-              !isShowingMissingBooks && books.length > 0
-                ? statusPills
-                    .filter((p) => p.key !== 'all')
-                    .map((p) => ({ value: p.key, label: p.label, count: p.count }))
-                : undefined
-            }
-            selectedStatus={statusFilter}
-            onSelectStatus={(v) => updateQueryParam('filter', v)}
-            typeOptions={
-              !isShowingMissingBooks && books.length > 0 ? typeOptions : undefined
-            }
-            selectedType={selectedType}
-            onSelectType={(v) => updateQueryParam('type', v)}
-            onClearAll={() => {
-              handleClearSecondaryFilters();
-              if (statusFilter !== 'all') updateQueryParam('filter', 'all');
-            }}
-          />
+                    ]
+                  : undefined
+              }
+              authors={hideAuthorFilter ? [] : authorOptions}
+              genres={genreOptions}
+              tags={tagOptions}
+              narrators={hideNarratorFilter ? [] : narratorOptions}
+              matchOptions={matchOptions}
+              organizationOptions={organizationOptions}
+              fileMetadataOptions={fileMetadataOptions}
+              issues={issueOptions}
+              selectedAuthor={hideAuthorFilter ? '' : selectedAuthor}
+              selectedGenre={selectedGenre}
+              selectedTag={selectedTag}
+              selectedNarrator={hideNarratorFilter ? '' : selectedNarrator}
+              selectedMatch={selectedMatch}
+              selectedOrganization={selectedOrganization}
+              selectedFileMetadata={selectedFileMetadata}
+              selectedIssue={selectedIssue}
+              isAdmin={isAdmin}
+              isCheckingFileMetadata={isCheckingFileMetadata}
+              onSelectAuthor={(v) => updateQueryParam('author', v)}
+              onSelectGenre={(v) => updateQueryParam('genre', v)}
+              onSelectTag={(v) => updateQueryParam('tag', v)}
+              onSelectNarrator={(v) => updateQueryParam('narrator', v)}
+              onSelectMatch={(v) => updateQueryParam('matched', v)}
+              onSelectOrganization={(v) => updateQueryParam('organized', v)}
+              onSelectFileMetadata={(v) => updateQueryParam('file_meta', v)}
+              onSelectIssue={(v) => updateQueryParam('issue', v)}
+              onCheckFileMetadata={onCheckFileMetadata}
+              statusOptions={
+                !isShowingMissingBooks && books.length > 0
+                  ? statusPills
+                      .filter((p) => p.key !== 'all')
+                      .map((p) => ({ value: p.key, label: p.label, count: p.count }))
+                  : undefined
+              }
+              selectedStatus={statusFilter}
+              onSelectStatus={(v) => updateQueryParam('filter', v)}
+              typeOptions={!isShowingMissingBooks && books.length > 0 ? typeOptions : undefined}
+              selectedType={selectedType}
+              onSelectType={(v) => updateQueryParam('type', v)}
+              onClearAll={() => {
+                handleClearSecondaryFilters();
+                if (statusFilter !== 'all') updateQueryParam('filter', 'all');
+              }}
+            />
 
             {/* Click-twice-to-reverse Sort dropdown */}
             <SortDropdown
@@ -2395,9 +2399,7 @@ export function LibraryPage({
         uncheckedFileMetadataCount > 0 && (
           <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-amber-500/25 bg-amber-500/[0.07] px-3.5 py-2 text-xs text-amber-200/90">
             <span>
-              <strong className="font-semibold text-amber-200">
-                {uncheckedFileMetadataCount}
-              </strong>{' '}
+              <strong className="font-semibold text-amber-200">{uncheckedFileMetadataCount}</strong>{' '}
               {uncheckedFileMetadataCount === 1
                 ? "book hasn't had its embedded file metadata checked yet."
                 : "books haven't had their embedded file metadata checked yet."}
@@ -2434,14 +2436,15 @@ export function LibraryPage({
                 {isAdmin && (
                   <p className="text-xs text-stone-500">
                     Use <strong className="text-stone-300">Manage → Check Audible</strong> to scan
-                    all series for {isShowingUpcomingBooks ? 'upcoming releases' : 'missing released books'}.
+                    all series for{' '}
+                    {isShowingUpcomingBooks ? 'upcoming releases' : 'missing released books'}.
                   </p>
                 )}
               </div>
+            ) : isShowingUpcomingBooks ? (
+              'No upcoming releases match your current search or author filter.'
             ) : (
-              isShowingUpcomingBooks
-                ? 'No upcoming releases match your current search or author filter.'
-                : 'No missing released books match your current search or author filter.'
+              'No missing released books match your current search or author filter.'
             )}
           </div>
         ) : viewMode === 'grid' ? (
@@ -2459,7 +2462,8 @@ export function LibraryPage({
                 >
                   <EyeOff className="h-3.5 w-3.5 shrink-0" />
                   <span>
-                    {showUnmonitoredMissing ? 'Hide' : 'Show'} unmonitored ({totalUnmonitoredMissingCount})
+                    {showUnmonitoredMissing ? 'Hide' : 'Show'} unmonitored (
+                    {totalUnmonitoredMissingCount})
                   </span>
                 </button>
               </div>
@@ -2641,46 +2645,50 @@ export function LibraryPage({
                               <ExternalLink className="h-3 w-3 shrink-0" />
                             </a>
                           ))}
-                          {isAdmin && (() => {
-                            const unmonitorKey = getMissingBookUnmonitorKey(missing, entry.seriesId);
-                            const isUnmonitored = Boolean(missing.isUnmonitored);
-                            const isBusy = togglingKey === unmonitorKey;
-                            return (
-                              <button
-                                type="button"
-                                disabled={isBusy}
-                                onClick={() =>
-                                  void toggleUnmonitor(missing, {
-                                    seriesId: entry.seriesId,
-                                    seriesName: entry.seriesName,
-                                  })
-                                }
-                                aria-label={
-                                  isUnmonitored
-                                    ? `Re-monitor ${missing.title}`
-                                    : `Unmonitor ${missing.title}`
-                                }
-                                title={
-                                  isUnmonitored
-                                    ? 'Re-monitor this missing book'
-                                    : 'Unmonitor this missing book'
-                                }
-                                className={`inline-flex h-7 w-7 items-center justify-center rounded-lg border transition disabled:opacity-50 ${
-                                  isUnmonitored
-                                    ? 'border-amber-500/40 bg-amber-500/10 text-amber-300 hover:border-amber-400/70'
-                                    : 'border-stone-700 bg-stone-950/80 text-stone-400 hover:border-stone-500 hover:text-stone-100'
-                                }`}
-                              >
-                                {isBusy ? (
-                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                ) : isUnmonitored ? (
-                                  <Eye className="h-3.5 w-3.5" />
-                                ) : (
-                                  <EyeOff className="h-3.5 w-3.5" />
-                                )}
-                              </button>
-                            );
-                          })()}
+                          {isAdmin &&
+                            (() => {
+                              const unmonitorKey = getMissingBookUnmonitorKey(
+                                missing,
+                                entry.seriesId
+                              );
+                              const isUnmonitored = Boolean(missing.isUnmonitored);
+                              const isBusy = togglingKey === unmonitorKey;
+                              return (
+                                <button
+                                  type="button"
+                                  disabled={isBusy}
+                                  onClick={() =>
+                                    void toggleUnmonitor(missing, {
+                                      seriesId: entry.seriesId,
+                                      seriesName: entry.seriesName,
+                                    })
+                                  }
+                                  aria-label={
+                                    isUnmonitored
+                                      ? `Re-monitor ${missing.title}`
+                                      : `Unmonitor ${missing.title}`
+                                  }
+                                  title={
+                                    isUnmonitored
+                                      ? 'Re-monitor this missing book'
+                                      : 'Unmonitor this missing book'
+                                  }
+                                  className={`inline-flex h-7 w-7 items-center justify-center rounded-lg border transition disabled:opacity-50 ${
+                                    isUnmonitored
+                                      ? 'border-amber-500/40 bg-amber-500/10 text-amber-300 hover:border-amber-400/70'
+                                      : 'border-stone-700 bg-stone-950/80 text-stone-400 hover:border-stone-500 hover:text-stone-100'
+                                  }`}
+                                >
+                                  {isBusy ? (
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                  ) : isUnmonitored ? (
+                                    <Eye className="h-3.5 w-3.5" />
+                                  ) : (
+                                    <EyeOff className="h-3.5 w-3.5" />
+                                  )}
+                                </button>
+                              );
+                            })()}
                         </div>
                       </td>
                     </tr>
@@ -2734,8 +2742,7 @@ export function LibraryPage({
                               if (selectedIds.has(b.id)) selectedCountInGroup++;
                             }
                             const selectionState: 'none' | 'some' | 'all' =
-                              entry.books.length > 0 &&
-                              selectedCountInGroup === entry.books.length
+                              entry.books.length > 0 && selectedCountInGroup === entry.books.length
                                 ? 'all'
                                 : selectedCountInGroup > 0
                                   ? 'some'
@@ -2991,7 +2998,10 @@ export function LibraryPage({
                                     <span className="truncate">{entry.name}</span>
                                   </Link>
                                   <p className="mt-0.5 truncate text-[11px] text-stone-400">
-                                    Series · {entry.books.length === 1 ? '1 book' : `${entry.books.length} books`}
+                                    Series ·{' '}
+                                    {entry.books.length === 1
+                                      ? '1 book'
+                                      : `${entry.books.length} books`}
                                   </p>
                                 </div>
                               </div>
@@ -3044,7 +3054,9 @@ export function LibraryPage({
                                   </div>
                                 </div>
                               ) : (
-                                <span className="text-[11px] text-stone-500">0/{entry.books.length}</span>
+                                <span className="text-[11px] text-stone-500">
+                                  0/{entry.books.length}
+                                </span>
                               )}
                             </td>
                           </tr>
@@ -3100,9 +3112,7 @@ export function LibraryPage({
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="flex items-center gap-2 text-sm font-semibold text-amber-300">
               <BookDashed className="h-4 w-4" />
-              <span>
-                Missing from Library ({filteredAuthorMissingBooks.length})
-              </span>
+              <span>Missing from Library ({filteredAuthorMissingBooks.length})</span>
             </h3>
             <div className="flex flex-wrap items-center gap-2">
               {authorUnmonitoredCount > 0 && (
@@ -3117,7 +3127,8 @@ export function LibraryPage({
                 >
                   <EyeOff className="h-3 w-3 shrink-0" />
                   <span>
-                    {showUnmonitoredMissing ? 'Hide' : 'Show'} unmonitored ({authorUnmonitoredCount})
+                    {showUnmonitoredMissing ? 'Hide' : 'Show'} unmonitored ({authorUnmonitoredCount}
+                    )
                   </span>
                 </button>
               )}
@@ -3196,7 +3207,9 @@ export function LibraryPage({
                                 {group.seriesName}
                               </p>
                               <p className="text-[11px] text-stone-400">
-                                {group.seriesId ? 'Partially owned series' : 'Series not in library'}
+                                {group.seriesId
+                                  ? 'Partially owned series'
+                                  : 'Series not in library'}
                               </p>
                             </div>
                           </button>
@@ -3278,12 +3291,9 @@ export function LibraryPage({
                 >
                   {authorMissingCollapsed.standalones.map((entry) => {
                     const matchedSeriesId = entry.seriesName
-                      ? seriesIdByName.get(entry.seriesName.toLowerCase()) ?? null
+                      ? (seriesIdByName.get(entry.seriesName.toLowerCase()) ?? null)
                       : null;
-                    const unmonitorKey = getMissingBookUnmonitorKey(
-                      entry.missing,
-                      matchedSeriesId
-                    );
+                    const unmonitorKey = getMissingBookUnmonitorKey(entry.missing, matchedSeriesId);
                     return (
                       <MissingSeriesBookCard
                         key={entry.key}
@@ -3323,110 +3333,110 @@ export function LibraryPage({
                 </thead>
                 <tbody>
                   {authorMissingCollapsed.groups.map((group) => {
-                      const isExpanded = expandedMissingSeriesKeys.has(group.key);
-                      return [
-                        <tr
-                          key={`group-row-${group.key}`}
-                          onClick={() => toggleMissingSeriesExpanded(group.key)}
-                          className="cursor-pointer border-b border-stone-800/70 bg-stone-900/50 transition hover:bg-stone-800/60"
-                        >
-                          <td className="py-2.5 pl-4 pr-3 font-semibold text-amber-200">
-                            <span className="inline-flex items-center gap-2">
-                              {isExpanded ? (
-                                <ChevronDown className="h-4 w-4 text-amber-400" />
-                              ) : (
-                                <ChevronRight className="h-4 w-4 text-amber-400" />
-                              )}
-                              <span>{group.seriesName}</span>
-                              <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-300">
-                                {group.items.length} missing
-                              </span>
-                            </span>
-                          </td>
-                          <td className="hidden px-3 py-2.5 sm:table-cell" />
-                          <td className="px-3 py-2.5" />
-                          <td className="hidden px-3 py-2.5 lg:table-cell" />
-                          <td className="py-2.5 pl-3 pr-4 text-right text-xs text-stone-400">
-                            {group.seriesId ? (
-                              <Link
-                                to={paths.seriesDetail(group.seriesId)}
-                                onClick={(e) => e.stopPropagation()}
-                                className="text-amber-400 hover:underline"
-                              >
-                                Series →
-                              </Link>
+                    const isExpanded = expandedMissingSeriesKeys.has(group.key);
+                    return [
+                      <tr
+                        key={`group-row-${group.key}`}
+                        onClick={() => toggleMissingSeriesExpanded(group.key)}
+                        className="cursor-pointer border-b border-stone-800/70 bg-stone-900/50 transition hover:bg-stone-800/60"
+                      >
+                        <td className="py-2.5 pl-4 pr-3 font-semibold text-amber-200">
+                          <span className="inline-flex items-center gap-2">
+                            {isExpanded ? (
+                              <ChevronDown className="h-4 w-4 text-amber-400" />
                             ) : (
-                              'Not in library'
+                              <ChevronRight className="h-4 w-4 text-amber-400" />
                             )}
-                          </td>
-                        </tr>,
-                        ...(isExpanded
-                          ? group.items.map((entry) => {
-                              const releaseDateLabel = formatPublishedDate(
-                                entry.missing.publishedDate,
-                                entry.missing.publishedYear
-                              );
-                              return (
-                                <tr
-                                  key={`group-item-${entry.key}`}
-                                  className="border-b border-stone-800/50 bg-stone-950/30 transition hover:bg-stone-900/50"
+                            <span>{group.seriesName}</span>
+                            <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-300">
+                              {group.items.length} missing
+                            </span>
+                          </span>
+                        </td>
+                        <td className="hidden px-3 py-2.5 sm:table-cell" />
+                        <td className="px-3 py-2.5" />
+                        <td className="hidden px-3 py-2.5 lg:table-cell" />
+                        <td className="py-2.5 pl-3 pr-4 text-right text-xs text-stone-400">
+                          {group.seriesId ? (
+                            <Link
+                              to={paths.seriesDetail(group.seriesId)}
+                              onClick={(e) => e.stopPropagation()}
+                              className="text-amber-400 hover:underline"
+                            >
+                              Series →
+                            </Link>
+                          ) : (
+                            'Not in library'
+                          )}
+                        </td>
+                      </tr>,
+                      ...(isExpanded
+                        ? group.items.map((entry) => {
+                            const releaseDateLabel = formatPublishedDate(
+                              entry.missing.publishedDate,
+                              entry.missing.publishedYear
+                            );
+                            return (
+                              <tr
+                                key={`group-item-${entry.key}`}
+                                className="border-b border-stone-800/50 bg-stone-950/30 transition hover:bg-stone-900/50"
+                              >
+                                <td className="py-2 pl-10 pr-3 text-stone-200">
+                                  <div>{entry.missing.title}</div>
+                                  {entry.missing.sequence && (
+                                    <div className="text-[11px] text-stone-400 sm:hidden">
+                                      #{entry.missing.sequence}
+                                    </div>
+                                  )}
+                                </td>
+                                <td className="hidden px-3 py-2 text-xs text-stone-400 sm:table-cell">
+                                  {entry.missing.sequence ? `#${entry.missing.sequence}` : '—'}
+                                </td>
+                                <td
+                                  className={`whitespace-nowrap px-3 py-2 text-xs tabular-nums ${
+                                    entry.missing.isUpcoming && releaseDateLabel
+                                      ? 'text-sky-300/90'
+                                      : 'text-stone-400'
+                                  }`}
                                 >
-                                  <td className="py-2 pl-10 pr-3 text-stone-200">
-                                    <div>{entry.missing.title}</div>
-                                    {entry.missing.sequence && (
-                                      <div className="text-[11px] text-stone-400 sm:hidden">
-                                        #{entry.missing.sequence}
-                                      </div>
-                                    )}
-                                  </td>
-                                  <td className="hidden px-3 py-2 text-xs text-stone-400 sm:table-cell">
-                                    {entry.missing.sequence ? `#${entry.missing.sequence}` : '—'}
-                                  </td>
-                                  <td
-                                    className={`whitespace-nowrap px-3 py-2 text-xs tabular-nums ${
-                                      entry.missing.isUpcoming && releaseDateLabel
-                                        ? 'text-sky-300/90'
-                                        : 'text-stone-400'
-                                    }`}
-                                  >
-                                    {releaseDateLabel ?? '—'}
-                                  </td>
-                                  <td className="hidden px-3 py-2 text-xs text-stone-400 lg:table-cell">
-                                    {entry.missing.durationSec
-                                      ? formatDuration(entry.missing.durationSec)
-                                      : '—'}
-                                  </td>
-                                  <td className="py-2 pl-3 pr-4 text-right">
-                                    <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                                  {releaseDateLabel ?? '—'}
+                                </td>
+                                <td className="hidden px-3 py-2 text-xs text-stone-400 lg:table-cell">
+                                  {entry.missing.durationSec
+                                    ? formatDuration(entry.missing.durationSec)
+                                    : '—'}
+                                </td>
+                                <td className="py-2 pl-3 pr-4 text-right">
+                                  <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                                    <a
+                                      href={entry.missing.audibleUrl}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-stone-950/80 px-2.5 py-0.5 text-xs font-medium text-amber-300 hover:bg-amber-500/20"
+                                    >
+                                      <span>Audible</span>
+                                      <ExternalLink className="h-3 w-3" />
+                                    </a>
+                                    {entry.missing.customSearchLinks.map((custom) => (
                                       <a
-                                        href={entry.missing.audibleUrl}
+                                        key={custom.id}
+                                        href={custom.href}
                                         target="_blank"
                                         rel="noopener noreferrer"
-                                        className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-stone-950/80 px-2.5 py-0.5 text-xs font-medium text-amber-300 hover:bg-amber-500/20"
+                                        className="inline-flex max-w-[8rem] items-center gap-1 rounded-full border border-stone-600/70 bg-stone-950/80 px-2.5 py-0.5 text-xs font-medium text-stone-200 hover:border-stone-400 hover:bg-stone-800 hover:text-white"
                                       >
-                                        <span>Audible</span>
-                                        <ExternalLink className="h-3 w-3" />
+                                        <span className="truncate">{custom.label}</span>
+                                        <ExternalLink className="h-3 w-3 shrink-0" />
                                       </a>
-                                      {entry.missing.customSearchLinks.map((custom) => (
-                                        <a
-                                          key={custom.id}
-                                          href={custom.href}
-                                          target="_blank"
-                                          rel="noopener noreferrer"
-                                          className="inline-flex max-w-[8rem] items-center gap-1 rounded-full border border-stone-600/70 bg-stone-950/80 px-2.5 py-0.5 text-xs font-medium text-stone-200 hover:border-stone-400 hover:bg-stone-800 hover:text-white"
-                                        >
-                                          <span className="truncate">{custom.label}</span>
-                                          <ExternalLink className="h-3 w-3 shrink-0" />
-                                        </a>
-                                      ))}
-                                    </div>
-                                  </td>
-                                </tr>
-                              );
-                            })
-                          : []),
-                      ];
-                    })}
+                                    ))}
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })
+                        : []),
+                    ];
+                  })}
 
                   {authorMissingCollapsed.standalones.map((entry) => {
                     const releaseDateLabel = formatPublishedDate(

@@ -8,11 +8,7 @@ export interface SignOutConfirmModalProps {
   onConfirm: () => Promise<void> | void;
 }
 
-export function SignOutConfirmModal({
-  username,
-  onClose,
-  onConfirm,
-}: SignOutConfirmModalProps) {
+export function SignOutConfirmModal({ username, onClose, onConfirm }: SignOutConfirmModalProps) {
   const [signingOut, setSigningOut] = useState(false);
 
   useModalBackHandler(onClose, { canClose: () => !signingOut });

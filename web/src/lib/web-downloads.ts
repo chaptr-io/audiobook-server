@@ -18,12 +18,12 @@ import {
   listPendingBookmarkOps,
   listPendingProgress,
   listPendingSessions,
+  type OfflineBookRecord,
   putOfflineBook,
   saveTrackAudio,
   saveTrackAudioStream,
   updateOfflineBookDetail,
   updateOfflineBookProgress,
-  type OfflineBookRecord,
 } from './offline-db';
 
 const TRACK_STREAM_STALL_TIMEOUT_MS = 30_000;
@@ -114,10 +114,7 @@ export async function downloadBookToWeb(
     throw new Error('This book has no downloadable audio tracks.');
   }
 
-  const expectedTotalBytes = detail.tracks.reduce(
-    (sum, t) => sum + (t.sizeBytes > 0 ? t.sizeBytes : 0),
-    0
-  );
+  const expectedTotalBytes = detail.tracks.reduce((sum, t) => sum + Math.max(t.sizeBytes, 0), 0);
   let bytesDownloaded = 0;
   let totalBytes = expectedTotalBytes;
   let storageBackend: 'cache' | 'idb' = 'cache';
@@ -323,12 +320,7 @@ export async function downloadBookToWeb(
           : null;
         let backend: 'cache' | 'idb';
         try {
-          backend = await saveTrackAudio(
-            detail.id,
-            track.id,
-            blob,
-            track.mimeType || 'audio/mpeg'
-          );
+          backend = await saveTrackAudio(detail.id, track.id, blob, track.mimeType || 'audio/mpeg');
         } finally {
           if (saveTimer !== null) {
             clearTimeout(saveTimer);
@@ -351,12 +343,7 @@ export async function downloadBookToWeb(
 
     if (previous && !canDirectStream && stagedTracks.length > 0) {
       for (const item of stagedTracks) {
-        const backend = await saveTrackAudio(
-          detail.id,
-          item.trackId,
-          item.blob,
-          item.mimeType
-        );
+        const backend = await saveTrackAudio(detail.id, item.trackId, item.blob, item.mimeType);
         if (backend === 'idb') {
           storageBackend = 'idb';
         }
@@ -483,7 +470,7 @@ export interface OfflineSyncFlushDeps {
   deletePendingProgressIfUnchanged: (
     bookId: string,
     expectedUpdatedAt: string
-  ) => Promise<boolean | void>;
+  ) => Promise<boolean | undefined>;
   updateOfflineBookProgress: typeof updateOfflineBookProgress;
   listPendingSessions: typeof listPendingSessions;
   upsertListeningSession: typeof api.upsertListeningSession;
@@ -496,9 +483,7 @@ export interface OfflineSyncFlushDeps {
   countPendingSyncItems: typeof countPendingSyncItems;
 }
 
-export async function flushWebOfflineSyncQueueWithDeps(
-  deps: OfflineSyncFlushDeps
-): Promise<{
+export async function flushWebOfflineSyncQueueWithDeps(deps: OfflineSyncFlushDeps): Promise<{
   syncedProgress: Progress[];
   remainingCount: number;
 }> {

@@ -178,7 +178,11 @@ describe('Multi-device Auth & Sessions', () => {
     const phoneRes = await ctx.app.request('/api/auth/login', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: 'alice', password: 'password1234', deviceName: 'Lost Phone' }),
+      body: JSON.stringify({
+        username: 'alice',
+        password: 'password1234',
+        deviceName: 'Lost Phone',
+      }),
     });
     const phone = (await phoneRes.json()) as { accessToken: string; sessionId: string };
 

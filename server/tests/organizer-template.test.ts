@@ -4,6 +4,7 @@ import {
   extractSequenceMaxInt,
   formatAuthorSort,
   formatBookNumber,
+  type LibraryOrganizationConfig,
   mergeDistinctTitleFilters,
   normalizeDistinctTitleFilters,
   parseLibraryOrganizationConfig,
@@ -16,7 +17,6 @@ import {
   validateDistinctTitleFilters,
   validateLibraryOrganizationConfig,
   validateTemplateString,
-  type LibraryOrganizationConfig,
 } from '../src/lib/organizer-template';
 
 describe('Organizer Template Engine', () => {
@@ -93,7 +93,9 @@ describe('Organizer Template Engine', () => {
         seriesIndex: '1.5',
         seriesMaxInt: 7,
       });
-      expect(decimal.relativePath).toBe('Brandon Sanderson/Mistborn/Mistborn 01.5 - The Eleventh Metal');
+      expect(decimal.relativePath).toBe(
+        'Brandon Sanderson/Mistborn/Mistborn 01.5 - The Eleventh Metal'
+      );
 
       // Missing book number falls back leaf folder cleanly to book title (never collides with parent series folder)
       const unnumbered = renderBookFolderPath(cfg, {
@@ -132,9 +134,7 @@ describe('Organizer Template Engine', () => {
         seriesMaxInt: 6,
         asin: 'B002V1OF70',
       });
-      expect(full.relativePath).toBe(
-        'Herbert, Frank/Dune/Dune 02 - Dune Messiah [B002V1OF70]'
-      );
+      expect(full.relativePath).toBe('Herbert, Frank/Dune/Dune 02 - Dune Messiah [B002V1OF70]');
 
       // Missing book_number & missing ASIN
       const sparse = renderBookFolderPath(customCfg, {
@@ -193,9 +193,9 @@ describe('Organizer Template Engine', () => {
       expect(
         resolveDistinctTitle('Path of the Deathless, Book One', 'Path of the Deathless', '1')
       ).toBe('');
-      expect(
-        resolveDistinctTitle('Path of the Deathless 1', 'Path of the Deathless', '01')
-      ).toBe('');
+      expect(resolveDistinctTitle('Path of the Deathless 1', 'Path of the Deathless', '01')).toBe(
+        ''
+      );
       expect(
         resolveDistinctTitle('Path of the Deathless: Book 1', 'Path of the Deathless', '1')
       ).toBe('');
@@ -209,7 +209,11 @@ describe('Organizer Template Engine', () => {
         resolveDistinctTitle('Path of the Deathless, Book IV', 'Path of the Deathless', '4')
       ).toBe('');
       expect(
-        resolveDistinctTitle('Path of the Deathless, Book Twenty-One', 'Path of the Deathless', '21')
+        resolveDistinctTitle(
+          'Path of the Deathless, Book Twenty-One',
+          'Path of the Deathless',
+          '21'
+        )
       ).toBe('');
       expect(
         resolveDistinctTitle('Book 1: Path of the Deathless', 'Path of the Deathless', '1')
@@ -224,9 +228,9 @@ describe('Organizer Template Engine', () => {
     });
 
     it('smart-strips redundant leading prefixes, trailing suffixes, and parentheticals while keeping unique titles', () => {
-      expect(
-        resolveDistinctTitle('The Way of Kings', 'The Stormlight Archive', '1')
-      ).toBe('The Way of Kings');
+      expect(resolveDistinctTitle('The Way of Kings', 'The Stormlight Archive', '1')).toBe(
+        'The Way of Kings'
+      );
       expect(
         resolveDistinctTitle(
           'Path of the Deathless 2: The Ashen Crown',
@@ -248,15 +252,13 @@ describe('Organizer Template Engine', () => {
           '2'
         )
       ).toBe('The Ashen Crown');
-      expect(
-        resolveDistinctTitle('Mistborn: The Final Empire', 'Mistborn', '1')
-      ).toBe('The Final Empire');
+      expect(resolveDistinctTitle('Mistborn: The Final Empire', 'Mistborn', '1')).toBe(
+        'The Final Empire'
+      );
       expect(
         resolveDistinctTitle('Leviathan Wakes (The Expanse, Book 1)', 'The Expanse', '1')
       ).toBe('Leviathan Wakes');
-      expect(
-        resolveDistinctTitle('Unsouled [Cradle #1]', 'Cradle', '1')
-      ).toBe('Unsouled');
+      expect(resolveDistinctTitle('Unsouled [Cradle #1]', 'Cradle', '1')).toBe('Unsouled');
       expect(
         resolveDistinctTitle(
           'The Ashen Crown - Path of the Deathless, Book 2',
@@ -264,9 +266,9 @@ describe('Organizer Template Engine', () => {
           '2'
         )
       ).toBe('The Ashen Crown');
-      expect(
-        resolveDistinctTitle('Book 1: The Way of Kings', 'The Stormlight Archive', '1')
-      ).toBe('The Way of Kings');
+      expect(resolveDistinctTitle('Book 1: The Way of Kings', 'The Stormlight Archive', '1')).toBe(
+        'The Way of Kings'
+      );
     });
 
     it('strips generic genre and format taglines while preserving real "A ..." titles', () => {
@@ -299,17 +301,17 @@ describe('Organizer Template Engine', () => {
         )
       ).toBe('The Ashen Crown');
       expect(resolveDistinctTitle('Unsouled (Unabridged)', 'Cradle', '1')).toBe('Unsouled');
-      expect(
-        resolveDistinctTitle('Leviathan Wakes (A Sci-Fi Novel)', 'The Expanse', '1')
-      ).toBe('Leviathan Wakes');
+      expect(resolveDistinctTitle('Leviathan Wakes (A Sci-Fi Novel)', 'The Expanse', '1')).toBe(
+        'Leviathan Wakes'
+      );
 
       // Real titles starting with "A"/"An" are never falsely stripped
-      expect(
-        resolveDistinctTitle('A Game of Thrones', 'A Song of Ice and Fire', '1')
-      ).toBe('A Game of Thrones');
-      expect(
-        resolveDistinctTitle('A Storm of Swords', 'A Song of Ice and Fire', '3')
-      ).toBe('A Storm of Swords');
+      expect(resolveDistinctTitle('A Game of Thrones', 'A Song of Ice and Fire', '1')).toBe(
+        'A Game of Thrones'
+      );
+      expect(resolveDistinctTitle('A Storm of Swords', 'A Song of Ice and Fire', '3')).toBe(
+        'A Storm of Swords'
+      );
       expect(resolveDistinctTitle('A Wizard of Earthsea', 'Earthsea Cycle', '1')).toBe(
         'A Wizard of Earthsea'
       );
@@ -348,9 +350,9 @@ describe('Organizer Template Engine', () => {
       expect(merged.extraGenreKeywords).toEqual(['deckbuilding', 'regressor', 'tower']);
 
       // Exact ignored phrase in parenthetical or suffix
-      expect(
-        resolveDistinctTitle('Unsouled (Dramatized Adaptation)', 'Cradle', '1', merged)
-      ).toBe('Unsouled');
+      expect(resolveDistinctTitle('Unsouled (Dramatized Adaptation)', 'Cradle', '1', merged)).toBe(
+        'Unsouled'
+      );
       expect(
         resolveDistinctTitle(
           'Path of the Deathless Book 4: Dramatized Adaptation',
@@ -370,7 +372,12 @@ describe('Organizer Template Engine', () => {
         )
       ).toBe('');
       expect(
-        resolveDistinctTitle('The Way of Kings (GraphicAudio Edition)', 'The Stormlight Archive', '1', merged)
+        resolveDistinctTitle(
+          'The Way of Kings (GraphicAudio Edition)',
+          'The Stormlight Archive',
+          '1',
+          merged
+        )
       ).toBe('The Way of Kings');
 
       // Extra genre keyword works inside A/An ... taglines
@@ -392,9 +399,9 @@ describe('Organizer Template Engine', () => {
       ).toBe('');
 
       // Real titles remain safe
-      expect(
-        resolveDistinctTitle('A Game of Thrones', 'A Song of Ice and Fire', '1', merged)
-      ).toBe('A Game of Thrones');
+      expect(resolveDistinctTitle('A Game of Thrones', 'A Song of Ice and Fire', '1', merged)).toBe(
+        'A Game of Thrones'
+      );
 
       // Validation rejects multi-word genre keywords
       expect(validateDistinctTitleFilters({ extraGenreKeywords: ['two words'] })).toContain(
@@ -423,20 +430,14 @@ describe('Organizer Template Engine', () => {
 
       // Ignored phrase copied from sanitized path (without colon or question mark) still matches
       expect(
-        resolveDistinctTitle(
-          'Book 3: Special: Bonus Story?',
-          'My Saga',
-          '3',
-          { ignoredPhrases: ['Special Bonus Story'] }
-        )
+        resolveDistinctTitle('Book 3: Special: Bonus Story?', 'My Saga', '3', {
+          ignoredPhrases: ['Special Bonus Story'],
+        })
       ).toBe('');
       expect(
-        resolveDistinctTitle(
-          'Hero Rising: Part One (Bonus: Director Cut)',
-          'My Saga',
-          '2',
-          { ignoredPhrases: ['Bonus Director Cut'] }
-        )
+        resolveDistinctTitle('Hero Rising: Part One (Bonus: Director Cut)', 'My Saga', '2', {
+          ignoredPhrases: ['Bonus Director Cut'],
+        })
       ).toBe('Hero Rising: Part One');
     });
 
@@ -652,9 +653,7 @@ describe('Organizer Template Engine', () => {
       });
 
       // Normalizes Windows backslashes and strips trailing slash
-      expect(
-        validateAndNormalizeManualFolderPath('  Author\\Series\\Book 01/  ')
-      ).toEqual({
+      expect(validateAndNormalizeManualFolderPath('  Author\\Series\\Book 01/  ')).toEqual({
         normalizedPath: 'Author/Series/Book 01',
         folderName: 'Book 01',
         error: null,

@@ -226,13 +226,15 @@ export async function getOrCreateSeriesCollageThumbnail(
   const existing = inFlightCollages.get(cacheKey);
   if (existing) return existing;
 
-  const pending = collageEncodeLimiter.run(async () => {
-    const rechecked = findCachedCollage(collagesDir, cacheKey);
-    if (rechecked) return rechecked;
-    return generateCollage(collagesDir, cacheKey, sources, variant);
-  }).finally(() => {
-    inFlightCollages.delete(cacheKey);
-  });
+  const pending = collageEncodeLimiter
+    .run(async () => {
+      const rechecked = findCachedCollage(collagesDir, cacheKey);
+      if (rechecked) return rechecked;
+      return generateCollage(collagesDir, cacheKey, sources, variant);
+    })
+    .finally(() => {
+      inFlightCollages.delete(cacheKey);
+    });
 
   inFlightCollages.set(cacheKey, pending);
   return pending;

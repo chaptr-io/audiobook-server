@@ -2,9 +2,9 @@ import { describe, expect, test } from 'bun:test';
 import {
   EMBED_TMP_PREFIX,
   INBOX_UPLOAD_TMP_PREFIX,
+  isInternalTempName,
   ORG_DIR_TMP_PREFIX,
   ORG_TRACK_TMP_PREFIX,
-  isInternalTempName,
 } from './temp-names';
 
 describe('temp-names', () => {
@@ -27,7 +27,7 @@ describe('temp-names', () => {
   });
 
   test('isInternalTempName does not match normal audiobook files or folders', () => {
-    expect(isInternalTempName('Starship\'s Mage 10 - A Darker Magic - Part 01.m4b')).toBe(false);
+    expect(isInternalTempName("Starship's Mage 10 - A Darker Magic - Part 01.m4b")).toBe(false);
     expect(isInternalTempName('_scifi')).toBe(false);
     expect(isInternalTempName('_inbox')).toBe(false);
     expect(isInternalTempName('cover.jpg')).toBe(false);

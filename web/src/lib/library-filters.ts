@@ -2,10 +2,7 @@ import {
   isValidLibraryFileMetadataFilter,
   type LibraryFileMetadataFilter,
 } from './file-metadata-status';
-import {
-  isValidLibraryMatchFilter,
-  type LibraryMatchFilter,
-} from './match-sources';
+import { isValidLibraryMatchFilter, type LibraryMatchFilter } from './match-sources';
 import {
   isValidLibraryOrganizationFilter,
   type LibraryOrganizationFilter,

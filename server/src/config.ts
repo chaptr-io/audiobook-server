@@ -1,11 +1,9 @@
 import { z } from 'zod';
 
-const boolString = z
-  .union([z.boolean(), z.string()])
-  .transform((val) => {
-    if (typeof val === 'boolean') return val;
-    return val.toLowerCase() === 'true' || val === '1';
-  });
+const boolString = z.union([z.boolean(), z.string()]).transform((val) => {
+  if (typeof val === 'boolean') return val;
+  return val.toLowerCase() === 'true' || val === '1';
+});
 
 const envSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
@@ -63,7 +61,9 @@ export function createConfig(env: Record<string, string | undefined> = process.e
       throw new Error('JWT_SECRET cannot use a default development placeholder in production');
     }
     if (parsed.CORS_ORIGINS.includes('*')) {
-      throw new Error('CORS_ORIGINS cannot contain wildcard "*" in production when credentials are enabled');
+      throw new Error(
+        'CORS_ORIGINS cannot contain wildcard "*" in production when credentials are enabled'
+      );
     }
   }
   const cookieSecure = parsed.COOKIE_SECURE ?? parsed.NODE_ENV === 'production';

@@ -11,6 +11,7 @@ import {
   Headphones,
   Heart,
   Library,
+  type LucideIcon,
   Mic,
   Music,
   Radio,
@@ -23,7 +24,6 @@ import {
   Sword,
   Wand2,
   Zap,
-  type LucideIcon,
 } from 'lucide-react';
 import type { LibraryIconName } from '../types/api';
 
@@ -66,13 +66,7 @@ export function isLibraryIconName(val: string): val is LibraryIconName {
   return ICON_MAP.has(val);
 }
 
-export function LibraryIcon({
-  name,
-  className = 'h-4 w-4',
-}: {
-  name: string;
-  className?: string;
-}) {
+export function LibraryIcon({ name, className = 'h-4 w-4' }: { name: string; className?: string }) {
   const Icon = ICON_MAP.get(name) ?? Headphones;
   return <Icon className={className} />;
 }

@@ -1,8 +1,5 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import {
-  parseCustomSleepDuration,
-  SLEEP_TIMER_MAX_MINUTES,
-} from '../../lib/sleep-timer';
+import { type FormEvent, useEffect, useState } from 'react';
+import { parseCustomSleepDuration, SLEEP_TIMER_MAX_MINUTES } from '../../lib/sleep-timer';
 
 interface CustomSleepTimerFormProps {
   inputId: string;

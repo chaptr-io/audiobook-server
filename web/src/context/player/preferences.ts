@@ -1,7 +1,4 @@
-import {
-  normalizeCustomSearchLinks,
-  readStoredCustomSearchLinks,
-} from '../../lib/external-links';
+import { normalizeCustomSearchLinks, readStoredCustomSearchLinks } from '../../lib/external-links';
 import type { SleepTimerMode } from '../../lib/player-time-gate';
 import {
   clampSmartRewindMaxSec,
@@ -9,6 +6,7 @@ import {
   DEFAULT_SMART_REWIND_MAX_SEC,
 } from '../../lib/smart-rewind';
 import {
+  type CustomVisualTheme,
   DEFAULT_VISUAL_THEME,
   normalizeCustomVisualTheme,
   normalizeSavedCustomVisualThemes,
@@ -16,7 +14,6 @@ import {
   readStoredCustomVisualTheme,
   readStoredCustomVisualThemes,
   readStoredVisualTheme,
-  type CustomVisualTheme,
   type SavedCustomVisualTheme,
   type VisualThemeId,
 } from '../../lib/themes';
@@ -302,7 +299,6 @@ export function readStoredNumber(key: string, fallback: number, min: number, max
   }
   return fallback;
 }
-
 
 export function resolveActivePositionSec(params: {
   useNativeBridge: boolean;

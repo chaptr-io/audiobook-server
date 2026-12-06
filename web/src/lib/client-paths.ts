@@ -45,7 +45,8 @@ export interface EffectiveFolderMapping {
 
 export function isLikelyMobileDevice(userAgent?: string): boolean {
   const ua =
-    userAgent ?? (typeof navigator !== 'undefined' && navigator.userAgent ? navigator.userAgent : '');
+    userAgent ??
+    (typeof navigator !== 'undefined' && navigator.userAgent ? navigator.userAgent : '');
   return /Android|iPhone|iPad|iPod|Mobile/i.test(ua);
 }
 
@@ -161,9 +162,7 @@ export function buildOpenFolderUri(
   return `${PROTOCOL_SCHEME}://open?path=${encodedPath}`;
 }
 
-export function getEffectiveFolderMappings(
-  libraries: LibrarySummary[]
-): EffectiveFolderMapping[] {
+export function getEffectiveFolderMappings(libraries: LibrarySummary[]): EffectiveFolderMapping[] {
   const result: EffectiveFolderMapping[] = [];
   for (const lib of libraries) {
     for (const folder of lib.folders) {
@@ -285,7 +284,7 @@ export function resolveClientTarget(
     }
   }
 
-  if (!bestMatch || !bestMatch.mapping.effectiveClientPath) {
+  if (!bestMatch?.mapping.effectiveClientPath) {
     return null;
   }
 

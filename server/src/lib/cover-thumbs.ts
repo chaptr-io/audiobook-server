@@ -20,7 +20,9 @@ function getVariantMaxDimension(variant: CoverThumbVariant): number {
 }
 
 function getVariantPassthroughMaxBytes(variant: CoverThumbVariant): number {
-  return variant === 'small' ? COVER_SMALL_PASSTHROUGH_MAX_BYTES : COVER_THUMB_PASSTHROUGH_MAX_BYTES;
+  return variant === 'small'
+    ? COVER_SMALL_PASSTHROUGH_MAX_BYTES
+    : COVER_THUMB_PASSTHROUGH_MAX_BYTES;
 }
 
 export interface CoverThumbResult {

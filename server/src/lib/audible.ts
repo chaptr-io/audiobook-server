@@ -1,12 +1,9 @@
-import { sanitizeAudibleHtml, stripHtmlToText } from './audible/html-sanitize';
+import { sanitizeAudibleHtml } from './audible/html-sanitize';
+
 export { sanitizeAudibleHtml, stripHtmlToText } from './audible/html-sanitize';
 export {
-  fetchAudibleCoverImage,
-  fetchRemoteImage,
-  isAllowedAudibleCoverUrl,
-  isSafeRemoteImageUrl,
-} from './audible/remote-image';
-export {
+  type AudibleAuthorBookItem,
+  type AudibleSeriesBookItem,
   buildAudibleProductUrl,
   countReleasedMissingBooks,
   filterMissingAudibleAuthorBooks,
@@ -18,9 +15,13 @@ export {
   normalizeSeriesMatchKey,
   searchAudibleAuthorBooks,
   searchAudibleSeriesBooks,
-  type AudibleAuthorBookItem,
-  type AudibleSeriesBookItem,
 } from './audible/missing-books';
+export {
+  fetchAudibleCoverImage,
+  fetchRemoteImage,
+  isAllowedAudibleCoverUrl,
+  isSafeRemoteImageUrl,
+} from './audible/remote-image';
 
 import {
   cleanQueryAuthor,
@@ -34,7 +35,6 @@ import {
 } from './audible-match';
 import { createAbortError } from './ffprobe';
 import { normalizeStringList, parsePublishedDateString } from './metadata-utils';
-import { BodyTooLargeError, readStreamWithLimit } from './read-body';
 
 export const AUDIBLE_REGIONS = [
   'us',
@@ -112,11 +112,7 @@ export interface AudnexusAuthorMatch {
   imageUrl: string | null;
 }
 
-export type FetchLike = (
-  input: string | URL | Request,
-  init?: RequestInit
-) => Promise<Response>;
-
+export type FetchLike = (input: string | URL | Request, init?: RequestInit) => Promise<Response>;
 
 export function cleanString(val: unknown): string | null {
   if (typeof val !== 'string') return null;
@@ -139,7 +135,9 @@ export function cleanSeriesSequence(val: unknown): string | null {
   const trimmed = val.trim();
   if (!trimmed) return null;
   // Normalize "Book 1", "Volume 2.5", "#3" -> "1", "2.5", "3"
-  const match = trimmed.match(/(?:book|vol\.?|volume|part|#)?\s*(\d+(?:\.\d+)?(?:-\d+(?:\.\d+)?)?)/i);
+  const match = trimmed.match(
+    /(?:book|vol\.?|volume|part|#)?\s*(\d+(?:\.\d+)?(?:-\d+(?:\.\d+)?)?)/i
+  );
   if (match?.[1]) return match[1];
   return trimmed;
 }
@@ -158,7 +156,10 @@ export function dedupeStrings(values: Array<string | null | undefined>): string[
   return out;
 }
 
-export function parseReleaseDate(raw: unknown): { publishedYear: number | null; publishedDate: string | null } {
+export function parseReleaseDate(raw: unknown): {
+  publishedYear: number | null;
+  publishedDate: string | null;
+} {
   if (typeof raw !== 'string') return { publishedYear: null, publishedDate: null };
   const trimmed = raw.trim();
   if (!trimmed) return { publishedYear: null, publishedDate: null };
@@ -188,7 +189,10 @@ interface RawAudnexusBook {
   runtimeLengthMin?: number;
 }
 
-export function parseAudnexusBook(raw: RawAudnexusBook, region: AudibleRegion): AudibleBookMatch | null {
+export function parseAudnexusBook(
+  raw: RawAudnexusBook,
+  region: AudibleRegion
+): AudibleBookMatch | null {
   const asin = cleanString(raw.asin);
   const title = cleanString(raw.title);
   if (!asin || !title) return null;
@@ -221,7 +225,9 @@ export function parseAudnexusBook(raw: RawAudnexusBook, region: AudibleRegion): 
 
   const dateInfo = parseReleaseDate(raw.releaseDate);
   const durationSec =
-    typeof raw.runtimeLengthMin === 'number' && Number.isFinite(raw.runtimeLengthMin) && raw.runtimeLengthMin > 0
+    typeof raw.runtimeLengthMin === 'number' &&
+    Number.isFinite(raw.runtimeLengthMin) &&
+    raw.runtimeLengthMin > 0
       ? Math.round(raw.runtimeLengthMin * 60)
       : null;
 
@@ -675,9 +681,7 @@ export async function enrichAudibleCandidates(
     throw createAbortError('Audible search cancelled');
   }
   const capped = candidates.slice(0, Math.max(1, limit));
-  return Promise.all(
-    capped.map((cand) => enrichAudibleCandidate(cand, region, fetchFn, signal))
-  );
+  return Promise.all(capped.map((cand) => enrichAudibleCandidate(cand, region, fetchFn, signal)));
 }
 
 /**
@@ -883,7 +887,6 @@ export async function searchAudibleBooks(
   return result.items;
 }
 
-
 interface RawAudnexusAuthorSummary {
   asin?: string;
   name?: string;
@@ -895,8 +898,6 @@ interface RawAudnexusAuthor {
   description?: string;
   image?: string;
 }
-
-
 
 export function parseAudnexusAuthor(
   raw: RawAudnexusAuthor,
@@ -1087,5 +1088,3 @@ export async function fetchAudibleChapters(
     chapters,
   };
 }
-
-

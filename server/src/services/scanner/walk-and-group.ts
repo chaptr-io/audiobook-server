@@ -102,7 +102,7 @@ const TRAILING_EXPLICIT_PART_REGEX = new RegExp(
 const TRAILING_DELIMITED_NUMBER_REGEX = /^(.+?)\s*[-–_.]+\s*(\d+)$/;
 const TRAILING_BRACKET_NUMBER_REGEX = /^(.+?)\s*(?:\((\d+)\)|\[(\d+)\])$/;
 const TRAILING_SPACE_NUMBER_REGEX = /^(.+?)\s+(\d+)$/;
-const TRAILING_BOOK_KEYWORD_REGEX = /(?:^|[\s\-–_,.:(\[])(?:book|bk\.?|vol\.?|volume|tome|#)\s*$/i;
+const TRAILING_BOOK_KEYWORD_REGEX = /(?:^|[\s\-–_,.:([])(?:book|bk\.?|vol\.?|volume|tome|#)\s*$/i;
 
 function normalizeMatchBase(value: string): string {
   return value.toLowerCase().replace(/\s+/g, ' ').trim();
@@ -110,9 +110,7 @@ function normalizeMatchBase(value: string): string {
 
 function hasGenericFolderCover(images: string[] | undefined): boolean {
   if (!images || images.length === 0) return false;
-  return images.some((p) =>
-    PREFERRED_COVER_NAMES.includes(basename(p, extname(p)).toLowerCase())
-  );
+  return images.some((p) => PREFERRED_COVER_NAMES.includes(basename(p, extname(p)).toLowerCase()));
 }
 
 /**
@@ -190,8 +188,7 @@ export function areSequentialBookPartFiles(filenames: string[]): boolean {
     let allMatched = true;
     for (const stem of stems) {
       const m =
-        stem.match(TRAILING_DELIMITED_NUMBER_REGEX) ??
-        stem.match(TRAILING_BRACKET_NUMBER_REGEX);
+        stem.match(TRAILING_DELIMITED_NUMBER_REGEX) ?? stem.match(TRAILING_BRACKET_NUMBER_REGEX);
       const rawBase = m?.[1];
       const rawNum = m?.[2] ?? m?.[3];
       if (!rawBase || !rawNum || TRAILING_BOOK_KEYWORD_REGEX.test(rawBase)) {
@@ -329,7 +326,9 @@ export async function walkAudioFiles(
       }
       const code = getFsErrorCode(err);
       if (currentDir !== startDir && code && SKIPPABLE_WALK_ERROR_CODES.has(code)) {
-        console.warn(`[scanner] Skipping inaccessible or vanished directory (${code}): ${currentDir}`);
+        console.warn(
+          `[scanner] Skipping inaccessible or vanished directory (${code}): ${currentDir}`
+        );
         return;
       }
       throw err;
@@ -349,7 +348,8 @@ export async function walkAudioFiles(
     }> = [];
 
     for (const entry of entries) {
-      if (entry.name.startsWith('.') || entry.name === '@eaDir' || isInternalTempName(entry.name)) continue;
+      if (entry.name.startsWith('.') || entry.name === '@eaDir' || isInternalTempName(entry.name))
+        continue;
       const absPath = join(currentDir, entry.name);
 
       if (entry.isDirectory()) {
@@ -401,7 +401,9 @@ export async function walkAudioFiles(
             }
             const code = getFsErrorCode(err);
             if (code && SKIPPABLE_WALK_ERROR_CODES.has(code)) {
-              console.warn(`[scanner] Skipping inaccessible or vanished file (${code}): ${item.absPath}`);
+              console.warn(
+                `[scanner] Skipping inaccessible or vanished file (${code}): ${item.absPath}`
+              );
               return;
             }
             throw err;
@@ -421,7 +423,11 @@ export async function walkAudioFiles(
       );
     }
 
-    if (pendingAudio.length > 0 && currentDirRelPath !== '' && !dirMtimeByRelPath.has(currentDirRelPath)) {
+    if (
+      pendingAudio.length > 0 &&
+      currentDirRelPath !== '' &&
+      !dirMtimeByRelPath.has(currentDirRelPath)
+    ) {
       childTasks.push(
         statLimiter.run(async () => {
           try {

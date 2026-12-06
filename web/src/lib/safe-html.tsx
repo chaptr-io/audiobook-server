@@ -337,7 +337,11 @@ function convertChildNodes(
       }
     }
     // Trim leading/trailing pure whitespace text
-    while (results.length > 0 && typeof results[0] === 'string' && isWhitespaceOnlyText(results[0])) {
+    while (
+      results.length > 0 &&
+      typeof results[0] === 'string' &&
+      isWhitespaceOnlyText(results[0])
+    ) {
       results.shift();
     }
     while (
@@ -606,7 +610,14 @@ function convertElement(
     return <p key={key}>{children}</p>;
   }
 
-  if (tag === 'h1' || tag === 'h2' || tag === 'h3' || tag === 'h4' || tag === 'h5' || tag === 'h6') {
+  if (
+    tag === 'h1' ||
+    tag === 'h2' ||
+    tag === 'h3' ||
+    tag === 'h4' ||
+    tag === 'h5' ||
+    tag === 'h6'
+  ) {
     const children = normalizeInlineChildren(
       convertChildNodes(el, key, { ...ctx, insideInline: true }),
       true
@@ -691,11 +702,7 @@ function convertElement(
         );
     if (!hasMeaningfulNodes(children)) return null;
     if (!ctx.insideList) {
-      return (
-        <p key={key}>
-          • {children}
-        </p>
-      );
+      return <p key={key}>• {children}</p>;
     }
     return (
       <li key={key} className="space-y-1.5">
@@ -715,7 +722,10 @@ function convertElement(
       : normalizeInlineChildren(children, true);
     if (!hasMeaningfulNodes(cleaned)) return null;
     return (
-      <blockquote key={key} className="space-y-2 border-l-2 border-stone-700 pl-3 italic text-stone-400">
+      <blockquote
+        key={key}
+        className="space-y-2 border-l-2 border-stone-700 pl-3 italic text-stone-400"
+      >
         {cleaned}
       </blockquote>
     );
@@ -815,9 +825,7 @@ export function renderSafeHtml(
         BLOCK_CONTAINER_TAGS.has((n as Element).tagName.toLowerCase())
     );
 
-  const nodes = hasRenderedBlock
-    ? rawNodes
-    : normalizeInlineChildren(rawNodes, hasBlockOrBreak);
+  const nodes = hasRenderedBlock ? rawNodes : normalizeInlineChildren(rawNodes, hasBlockOrBreak);
 
   return {
     mode: hasBlockOrBreak ? 'block-html' : 'inline-html',
@@ -826,10 +834,7 @@ export function renderSafeHtml(
 }
 
 function escapeHtmlText(text: string): string {
-  return text
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;');
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
 function escapeHtmlAttr(value: string): string {
@@ -1024,7 +1029,14 @@ function serializeEditorElement(
     return `<a href="${escapeHtmlAttr(safeHref)}" target="_blank" rel="noopener noreferrer">${inner}</a>`;
   }
 
-  if (tag === 'h1' || tag === 'h2' || tag === 'h3' || tag === 'h4' || tag === 'h5' || tag === 'h6') {
+  if (
+    tag === 'h1' ||
+    tag === 'h2' ||
+    tag === 'h3' ||
+    tag === 'h4' ||
+    tag === 'h5' ||
+    tag === 'h6'
+  ) {
     const inner = serializeEditorChildNodes(el, {
       ...opts,
       isBlockContainer: false,
@@ -1118,7 +1130,7 @@ function serializeEditorElement(
  * sanitized, Tiptap-ready HTML using the same strict allowlist as renderSafeHtml.
  */
 export function prepareEditorHtml(input: string): string {
-  if (!input || !input.trim()) return '';
+  if (!input?.trim()) return '';
   if (!hasHtmlMarkup(input)) {
     return plainTextToEditorHtml(input);
   }

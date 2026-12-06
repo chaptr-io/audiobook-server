@@ -1,17 +1,18 @@
 import { ArrowLeft, ImagePlus, Link2, Loader2, Save, Sparkles, Trash2 } from 'lucide-react';
 import { type ChangeEvent, type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { AuthorMatchPanel } from '../components/library/AuthorMatchPanel';
+import type { SelectionBatchActions } from '../components/batch/SelectionManageMenu';
 import { PageLoadingPlaceholder } from '../components/layout/PageLoadingBar';
+import { AuthorMatchPanel } from '../components/library/AuthorMatchPanel';
 import { AuthorPortrait } from '../components/library/BrowseViews';
 import { SeriesDownloadModal } from '../components/library/SeriesDownloadModal';
 import { ClearableInput } from '../components/ui/ClearableInput';
-import { ExpandableRichText } from '../components/ui/RichText';
 import { LazyRichTextEditor } from '../components/ui/LazyRichTextEditor';
+import { ExpandableRichText } from '../components/ui/RichText';
 import { useAuth } from '../context/AuthContext';
 import { useDownloads } from '../context/DownloadsContext';
 import { usePlayerState } from '../context/PlayerContext';
-import { api, ApiError } from '../lib/api';
+import { ApiError, api } from '../lib/api';
 import { getCachedDetail, setCachedDetail } from '../lib/detail-cache';
 import { libraryPaths } from '../lib/library-routes';
 import { canUserDownload } from '../lib/permissions';
@@ -21,7 +22,6 @@ import { buildAuthorMissingBookItems } from '../lib/series-missing';
 import { useUnmonitoredMissingBooks } from '../lib/useUnmonitoredMissingBooks';
 import type { AuthorDetail, BookSummary, SeriesSummary } from '../types/api';
 import { LibraryPage } from './LibraryPage';
-import type { SelectionBatchActions } from '../components/batch/SelectionManageMenu';
 
 interface AuthorDetailPageProps {
   libraryId: string | null;
@@ -78,7 +78,7 @@ export function AuthorDetailPage({
   const [showDownloadModal, setShowDownloadModal] = useState(false);
 
   const cacheKey = authorId ? `author:${libraryId ?? 'all'}:${authorId}` : null;
-  const initialCachedDetail = cacheKey ? getCachedDetail<AuthorDetail>(cacheKey) ?? null : null;
+  const initialCachedDetail = cacheKey ? (getCachedDetail<AuthorDetail>(cacheKey) ?? null) : null;
   const [detail, setDetail] = useState<AuthorDetail | null>(initialCachedDetail);
   const [loading, setLoading] = useState(!initialCachedDetail);
   const [editing, setEditing] = useState(false);
@@ -159,9 +159,7 @@ export function AuthorDetailPage({
       progressById.set(b.id, b.progress);
     }
     return detail.books.map((book) =>
-      progressById.has(book.id)
-        ? { ...book, progress: progressById.get(book.id) ?? null }
-        : book
+      progressById.has(book.id) ? { ...book, progress: progressById.get(book.id) ?? null } : book
     );
   }, [detail, libraryBooks]);
 

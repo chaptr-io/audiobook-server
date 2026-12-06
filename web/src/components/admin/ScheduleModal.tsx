@@ -1,19 +1,19 @@
-import { useEffect, useMemo, useState } from 'react';
 import { CalendarClock, Loader2, X } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
 import { api } from '../../lib/api';
 import { useModalBackHandler } from '../../lib/useModalBackHandler';
-import { ClearableInput } from '../ui/ClearableInput';
 import type {
   AudibleRegion,
   CreateScheduledTaskPayload,
   LibrarySummary,
   ScheduleBuilderConfig,
-  SchedulePresetMode,
   ScheduledTask,
   ScheduledTaskOptions,
   ScheduledTaskType,
+  SchedulePresetMode,
   UpdateScheduledTaskPayload,
 } from '../../types/api';
+import { ClearableInput } from '../ui/ClearableInput';
 
 interface ScheduleModalProps {
   isOpen: boolean;
@@ -330,7 +330,12 @@ export function ScheduleModal({
           {/* Task Type */}
           {!editingTask && (
             <div className="space-y-1.5">
-              <label htmlFor="schedule-task-type" className="block text-xs font-medium text-stone-300">Task Type</label>
+              <label
+                htmlFor="schedule-task-type"
+                className="block text-xs font-medium text-stone-300"
+              >
+                Task Type
+              </label>
               <select
                 id="schedule-task-type"
                 name="taskType"
@@ -353,7 +358,9 @@ export function ScheduleModal({
           {/* Name & Enabled */}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
             <div className="space-y-1.5">
-              <label htmlFor="schedule-name" className="block text-xs font-medium text-stone-300">Name</label>
+              <label htmlFor="schedule-name" className="block text-xs font-medium text-stone-300">
+                Name
+              </label>
               <ClearableInput
                 id="schedule-name"
                 name="name"
@@ -539,7 +546,9 @@ export function ScheduleModal({
             ) : (
               <>
                 <div className="space-y-1.5">
-                  <label htmlFor="schedule-library" className="block text-xs text-stone-400">Target Library</label>
+                  <label htmlFor="schedule-library" className="block text-xs text-stone-400">
+                    Target Library
+                  </label>
                   <select
                     id="schedule-library"
                     name="libraryId"
@@ -578,7 +587,12 @@ export function ScheduleModal({
                 {taskType === 'audible_series_check' && (
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <div className="space-y-1.5">
-                      <label htmlFor="schedule-audible-region" className="block text-xs text-stone-400">Audible Region</label>
+                      <label
+                        htmlFor="schedule-audible-region"
+                        className="block text-xs text-stone-400"
+                      >
+                        Audible Region
+                      </label>
                       <select
                         id="schedule-audible-region"
                         name="region"

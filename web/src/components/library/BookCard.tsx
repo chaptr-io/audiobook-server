@@ -1,5 +1,5 @@
 import { Check, CheckCircle2, HardDriveDownload, Pause, Play } from 'lucide-react';
-import { memo, type MouseEvent } from 'react';
+import { type MouseEvent, memo } from 'react';
 import { Link } from 'react-router-dom';
 import { useDownloadsOptional } from '../../context/DownloadsContext';
 import { getBookOverallPositionSec, isBookFinished, isBookInProgress } from '../../lib/progress';
@@ -81,12 +81,11 @@ export const BookCard = memo(function BookCard({
   const isDownloaded = downloads?.isDownloaded(book.id) ?? false;
   const isFinished = isBookFinished(book);
   const hasStarted = isBookInProgress(book);
-  const rawPct =
-    isFinished
-      ? 100
-      : hasStarted && book.durationSec > 0 && book.progress
-        ? Math.min(100, Math.max(2, (getBookOverallPositionSec(book) / book.durationSec) * 100))
-        : 0;
+  const rawPct = isFinished
+    ? 100
+    : hasStarted && book.durationSec > 0 && book.progress
+      ? Math.min(100, Math.max(2, (getBookOverallPositionSec(book) / book.durationSec) * 100))
+      : 0;
 
   const longPressHandlers = useLongPress({
     enabled: Boolean(onToggleSelect) && !selectionMode,
@@ -101,11 +100,7 @@ export const BookCard = memo(function BookCard({
   };
 
   return (
-    <div
-      id={anchorId}
-      className="group relative flex scroll-mt-24 flex-col"
-      {...longPressHandlers}
-    >
+    <div id={anchorId} className="group relative flex scroll-mt-24 flex-col" {...longPressHandlers}>
       <div
         className={`relative isolate aspect-square w-full overflow-hidden bg-stone-950 shadow-lg shadow-black/45 transition ${
           onToggleSelect ? '[-webkit-touch-callout:none] select-none' : ''
@@ -140,7 +135,9 @@ export const BookCard = memo(function BookCard({
             }}
             aria-label={isSelected ? `Deselect ${book.title}` : `Select ${book.title}`}
             aria-pressed={isSelected}
-            title={isSelected ? 'Deselect (Shift+Click for range)' : 'Select (Shift+Click for range)'}
+            title={
+              isSelected ? 'Deselect (Shift+Click for range)' : 'Select (Shift+Click for range)'
+            }
             className={`absolute left-2 top-2 z-20 flex h-6 w-6 items-center justify-center rounded-full border transition ${
               isSelected
                 ? 'border-amber-300 bg-amber-400 text-stone-950 opacity-100 shadow-md shadow-black/60'
@@ -197,9 +194,7 @@ export const BookCard = memo(function BookCard({
         {(hasStarted || isFinished) && (
           <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1 bg-stone-950/80">
             <div
-              className={`h-full transition-all ${
-                isFinished ? 'bg-emerald-500' : 'bg-amber-400'
-              }`}
+              className={`h-full transition-all ${isFinished ? 'bg-emerald-500' : 'bg-amber-400'}`}
               style={{ width: `${rawPct}%` }}
             />
           </div>
@@ -220,9 +215,7 @@ export const BookCard = memo(function BookCard({
         </h3>
         {resolvedSubtitle && (
           <p
-            className={`mt-0.5 line-clamp-1 text-stone-400 ${
-              compact ? 'text-[11px]' : 'text-xs'
-            }`}
+            className={`mt-0.5 line-clamp-1 text-stone-400 ${compact ? 'text-[11px]' : 'text-xs'}`}
           >
             {resolvedSubtitle}
           </p>

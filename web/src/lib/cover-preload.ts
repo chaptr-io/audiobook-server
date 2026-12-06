@@ -5,9 +5,11 @@ function shouldSkipPreload(): boolean {
   if (typeof window === 'undefined' || typeof Image === 'undefined') return true;
   if (typeof navigator !== 'undefined') {
     if (navigator.onLine === false) return true;
-    const conn = (navigator as Navigator & {
-      connection?: { saveData?: boolean; effectiveType?: string };
-    }).connection;
+    const conn = (
+      navigator as Navigator & {
+        connection?: { saveData?: boolean; effectiveType?: string };
+      }
+    ).connection;
     if (conn?.saveData) return true;
     if (conn?.effectiveType === 'slow-2g' || conn?.effectiveType === '2g') return true;
   }

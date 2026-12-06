@@ -82,11 +82,7 @@ describe('DELETE /api/series/:id', () => {
     });
 
     // Series row is gone
-    const remainingSeries = ctx.deps.db
-      .select()
-      .from(series)
-      .where(eq(series.id, seriesId))
-      .get();
+    const remainingSeries = ctx.deps.db.select().from(series).where(eq(series.id, seriesId)).get();
     expect(remainingSeries).toBeUndefined();
 
     // Link row is gone
@@ -156,29 +152,17 @@ describe('DELETE /api/series/:id', () => {
     expect(remainingEmpty).toBeUndefined();
 
     // Linked series is still preserved
-    const remainingLinked = ctx.deps.db
-      .select()
-      .from(series)
-      .where(eq(series.id, seriesId))
-      .get();
+    const remainingLinked = ctx.deps.db.select().from(series).where(eq(series.id, seriesId)).get();
     expect(remainingLinked).toBeDefined();
   });
 
   it('cleanupOrphanedEntities preserves series linked to a temporarily missing book', () => {
     const nowIso = new Date().toISOString();
-    ctx.deps.db
-      .update(books)
-      .set({ missingAt: nowIso })
-      .where(eq(books.id, bookId))
-      .run();
+    ctx.deps.db.update(books).set({ missingAt: nowIso }).where(eq(books.id, bookId)).run();
 
     cleanupOrphanedEntities(ctx.deps.db);
 
-    const remainingLinked = ctx.deps.db
-      .select()
-      .from(series)
-      .where(eq(series.id, seriesId))
-      .get();
+    const remainingLinked = ctx.deps.db.select().from(series).where(eq(series.id, seriesId)).get();
     expect(remainingLinked).toBeDefined();
   });
 });

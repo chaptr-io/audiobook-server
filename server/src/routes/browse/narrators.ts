@@ -1,39 +1,14 @@
-import {
-  createRoute,
-  OpenAPIHono,
-  z,
-} from '@hono/zod-openapi';
-import {
-  and,
-  asc,
-  eq,
-  inArray,
-  isNull,
-  ne,
-} from 'drizzle-orm';
-import {
-  bookNarrators,
-  books,
-  narrators,
-  unmonitoredMissingBooks,
-} from '../../db/schema';
+import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
+import { and, asc, eq, inArray, isNull, ne } from 'drizzle-orm';
+import { bookNarrators, books, narrators, unmonitoredMissingBooks } from '../../db/schema';
 import { countReleasedMissingBooks } from '../../lib/audible';
 import { naturalCompare } from '../../lib/natural-sort';
-import {
-  buildAccessibleBooksConditions,
-  isContentRestricted,
-} from '../../lib/permissions';
-import { buildBookCoverUrl } from '../../lib/serializers';
-import {
-  loadBookRelationsMap,
-  refreshBookSummaries,
-} from '../../services/relations';
-import type {
-  AppDependencies,
-  HonoEnv,
-} from '../../types';
-import { serializeBookSummary } from '../books';
+import { buildAccessibleBooksConditions, isContentRestricted } from '../../lib/permissions';
 import { computeProgressTrackOffsets } from '../../lib/progress-offset';
+import { buildBookCoverUrl } from '../../lib/serializers';
+import { loadBookRelationsMap, refreshBookSummaries } from '../../services/relations';
+import type { AppDependencies, HonoEnv } from '../../types';
+import { serializeBookSummary } from '../books';
 import {
   CreateUnmonitoredMissingBookSchema,
   ErrorSchema,
@@ -43,7 +18,13 @@ import {
   UnmonitoredMissingBooksResponseSchema,
 } from '../schemas';
 
-import { getUserProgressMap, idParam, libraryFilterQuery, searchQuery, syncBookSidecars } from './shared';
+import {
+  getUserProgressMap,
+  idParam,
+  libraryFilterQuery,
+  searchQuery,
+  syncBookSidecars,
+} from './shared';
 
 // ─── Narrator Routes ──────────────────────────────────────────────────────────
 
@@ -57,7 +38,9 @@ const listNarratorsRoute = createRoute({
   responses: {
     200: {
       description: 'All narrators',
-      content: { 'application/json': { schema: z.object({ items: z.array(NarratorSummarySchema) }) } },
+      content: {
+        'application/json': { schema: z.object({ items: z.array(NarratorSummarySchema) }) },
+      },
     },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
   },
@@ -71,9 +54,15 @@ const getNarratorRoute = createRoute({
   security: [{ BearerAuth: [] }],
   request: { params: idParam, query: libraryFilterQuery },
   responses: {
-    200: { description: 'Narrator detail', content: { 'application/json': { schema: NarratorDetailSchema } } },
+    200: {
+      description: 'Narrator detail',
+      content: { 'application/json': { schema: NarratorDetailSchema } },
+    },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-    404: { description: 'Narrator not found', content: { 'application/json': { schema: ErrorSchema } } },
+    404: {
+      description: 'Narrator not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -99,12 +88,23 @@ const updateNarratorRoute = createRoute({
   responses: {
     200: {
       description: 'Updated narrator',
-      content: { 'application/json': { schema: z.object({ id: z.string().uuid(), name: z.string() }) } },
+      content: {
+        'application/json': { schema: z.object({ id: z.string().uuid(), name: z.string() }) },
+      },
     },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-    403: { description: 'Admin privileges required', content: { 'application/json': { schema: ErrorSchema } } },
-    404: { description: 'Narrator not found', content: { 'application/json': { schema: ErrorSchema } } },
-    409: { description: 'Narrator name already exists', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    404: {
+      description: 'Narrator not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    409: {
+      description: 'Narrator name already exists',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -140,10 +140,19 @@ const mergeNarratorsRoute = createRoute({
         },
       },
     },
-    400: { description: 'Invalid merge request', content: { 'application/json': { schema: ErrorSchema } } },
+    400: {
+      description: 'Invalid merge request',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-    403: { description: 'Admin privileges required', content: { 'application/json': { schema: ErrorSchema } } },
-    404: { description: 'Narrator not found', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    404: {
+      description: 'Narrator not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -175,7 +184,10 @@ const createUnmonitoredMissingBookRoute = createRoute({
       description: 'Unmonitored missing book record',
       content: { 'application/json': { schema: UnmonitoredMissingBookSchema } },
     },
-    400: { description: 'Invalid request', content: { 'application/json': { schema: ErrorSchema } } },
+    400: {
+      description: 'Invalid request',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -194,8 +206,6 @@ const deleteUnmonitoredMissingBookRoute = createRoute({
     },
   },
 });
-
-
 
 export function registerNarratorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDependencies) {
   router.openapi(listNarratorsRoute, (c) => {
@@ -296,7 +306,8 @@ export function registerNarratorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps:
     }
 
     narratorBooks.sort((x, y) => naturalCompare(x.title, y.title));
-    const progressMap = getUserProgressMap(deps, 
+    const progressMap = getUserProgressMap(
+      deps,
       auth.userId,
       narratorBooks.map((b) => b.id)
     );
@@ -383,7 +394,11 @@ export function registerNarratorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps:
       return c.json({ error: 'Target narrator cannot also be a source narrator' }, 400);
     }
 
-    const target = deps.db.select().from(narrators).where(eq(narrators.id, body.targetNarratorId)).get();
+    const target = deps.db
+      .select()
+      .from(narrators)
+      .where(eq(narrators.id, body.targetNarratorId))
+      .get();
     if (!target) {
       return c.json({ error: 'Target narrator not found' }, 404);
     }

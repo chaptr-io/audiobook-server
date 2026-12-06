@@ -1,4 +1,4 @@
-import { open, type FileHandle } from 'node:fs/promises';
+import { type FileHandle, open } from 'node:fs/promises';
 
 const MAX_MP4_META_BYTES = 32 * 1024 * 1024; // 32 MB safety limit
 const MAX_BOX_ITERATIONS = 4096;
@@ -31,12 +31,7 @@ function readUint64BE(buf: Uint8Array, offset: number): number {
 }
 
 function readFourCC(buf: Uint8Array, offset: number): string {
-  return String.fromCharCode(
-    buf[offset]!,
-    buf[offset + 1]!,
-    buf[offset + 2]!,
-    buf[offset + 3]!
-  );
+  return String.fromCharCode(buf[offset]!, buf[offset + 1]!, buf[offset + 2]!, buf[offset + 3]!);
 }
 
 function isPrintableFourCC(buf: Uint8Array, offset: number): boolean {
@@ -162,12 +157,7 @@ function looksLikeImageBytes(bytes: Uint8Array): boolean {
   // JPEG: FF D8 FF
   if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return true;
   // PNG: 89 50 4E 47 0D 0A 1A 0A
-  if (
-    bytes[0] === 0x89 &&
-    bytes[1] === 0x50 &&
-    bytes[2] === 0x4e &&
-    bytes[3] === 0x47
-  ) {
+  if (bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
     return true;
   }
   // WebP: RIFF....WEBP
@@ -185,12 +175,7 @@ function looksLikeImageBytes(bytes: Uint8Array): boolean {
     return true;
   }
   // GIF: GIF8
-  if (
-    bytes[0] === 0x47 &&
-    bytes[1] === 0x49 &&
-    bytes[2] === 0x46 &&
-    bytes[3] === 0x38
-  ) {
+  if (bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x38) {
     return true;
   }
   // BMP: BM

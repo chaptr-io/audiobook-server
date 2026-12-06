@@ -1,9 +1,4 @@
-export type InboxUploadFileStatus =
-  | 'queued'
-  | 'uploading'
-  | 'uploaded'
-  | 'failed'
-  | 'cancelled';
+export type InboxUploadFileStatus = 'queued' | 'uploading' | 'uploaded' | 'failed' | 'cancelled';
 
 export interface InboxUploadFileEntry {
   id: string;
@@ -65,8 +60,7 @@ export function buildUploadToastSummary(
     }
   }
 
-  const currentItem =
-    activeItems.find((i) => i.status === 'uploading') ?? activeItems[0] ?? null;
+  const currentItem = activeItems.find((i) => i.status === 'uploading') ?? activeItems[0] ?? null;
 
   let bytesUploaded = 0;
   let totalBytes = 0;
@@ -81,9 +75,7 @@ export function buildUploadToastSummary(
   for (const item of activeItems) {
     const size = Math.max(0, item.totalBytes);
     const done =
-      size > 0
-        ? Math.min(size, Math.max(0, item.bytesUploaded))
-        : Math.max(0, item.bytesUploaded);
+      size > 0 ? Math.min(size, Math.max(0, item.bytesUploaded)) : Math.max(0, item.bytesUploaded);
     bytesUploaded += done;
     totalBytes += size;
     if (
@@ -109,8 +101,7 @@ export function buildUploadToastSummary(
       ? Math.min(100, Math.round((bytesUploaded / totalBytes) * 100))
       : items.length > 0
         ? Math.round(
-            ((completedItems.length + failedItems.length + cancelledItems.length) /
-              items.length) *
+            ((completedItems.length + failedItems.length + cancelledItems.length) / items.length) *
               100
           )
         : 0;

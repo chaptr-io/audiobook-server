@@ -134,10 +134,7 @@ export function useBookSelection({
     return map;
   }, [books, detailVisibleBooks]);
 
-  const lookupBookSummary = useCallback(
-    (id: string) => booksById.get(id) ?? null,
-    [booksById]
-  );
+  const lookupBookSummary = useCallback((id: string) => booksById.get(id) ?? null, [booksById]);
 
   const selectedBooks = useMemo(() => {
     if (selectedIds.size === 0) return [];
@@ -150,8 +147,7 @@ export function useBookSelection({
   }, [booksById, selectedIds]);
 
   const allVisibleSelected =
-    currentVisibleBooks.length > 0 &&
-    currentVisibleBooks.every((b) => selectedIds.has(b.id));
+    currentVisibleBooks.length > 0 && currentVisibleBooks.every((b) => selectedIds.has(b.id));
 
   const selectionProgress = useMemo(
     () => getSelectionProgressState(selectedBooks),
@@ -166,7 +162,13 @@ export function useBookSelection({
       onToggleSelectionMode: handleToggleSelectionMode,
       onVisibleBooksChange: handleVisibleBooksChange,
     }),
-    [handleToggleSelect, handleToggleSelectionMode, handleVisibleBooksChange, selectedIds, selectionMode]
+    [
+      handleToggleSelect,
+      handleToggleSelectionMode,
+      handleVisibleBooksChange,
+      selectedIds,
+      selectionMode,
+    ]
   );
 
   return {

@@ -75,7 +75,9 @@ export const BookCover = memo(function BookCover({
     : null;
 
   const networkSrc = buildCoverUrl(coverUrl, { version: coverVersion, size });
-  const preferLocal = Boolean(localCoverUrl && !localImgFailed && (!downloads?.isOnline || imgFailed));
+  const preferLocal = Boolean(
+    localCoverUrl && !localImgFailed && (!downloads?.isOnline || imgFailed)
+  );
   const src = preferLocal ? localCoverUrl : !imgFailed ? networkSrc : null;
 
   useEffect(() => {
@@ -90,7 +92,7 @@ export const BookCover = memo(function BookCover({
       return;
     }
     const el = imgRef.current;
-    if (el && el.complete && el.naturalWidth > 0) {
+    if (el?.complete && el.naturalWidth > 0) {
       setLoaded(true);
       return;
     }

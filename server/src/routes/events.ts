@@ -202,7 +202,10 @@ export function createEventRoutes(deps: AppDependencies) {
               closed = true;
             });
         } else if (event.type === 'scan_progress') {
-          if (event.progress.libraryId && !canAccessLibrary(currentAuth, event.progress.libraryId)) {
+          if (
+            event.progress.libraryId &&
+            !canAccessLibrary(currentAuth, event.progress.libraryId)
+          ) {
             return;
           }
           const safeProgress =

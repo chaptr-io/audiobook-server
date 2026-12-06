@@ -48,9 +48,7 @@ export function PlayerSettingsModal({
               <Settings className="h-4 w-4 shrink-0 text-amber-400" />
               <h2 className="text-base font-semibold text-stone-100">Player Settings</h2>
             </div>
-            <p className="mt-0.5 text-xs text-stone-400">
-              Synced to your account across devices.
-            </p>
+            <p className="mt-0.5 text-xs text-stone-400">Synced to your account across devices.</p>
           </div>
           <button
             type="button"

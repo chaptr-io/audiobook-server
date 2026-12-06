@@ -428,8 +428,7 @@ export function resolveCustomVisualTheme(
 
 export function isValidVisualTheme(value: unknown): value is VisualThemeId {
   return (
-    typeof value === 'string' &&
-    (isCustomThemeId(value) || THEME_BY_ID.has(value as VisualThemeId))
+    typeof value === 'string' && (isCustomThemeId(value) || THEME_BY_ID.has(value as VisualThemeId))
   );
 }
 
@@ -469,7 +468,9 @@ export function getVisualThemeDefinition(
 }
 
 export function readStoredVisualTheme(
-  storage: Pick<Storage, 'getItem'> | null = typeof window !== 'undefined' ? window.localStorage : null
+  storage: Pick<Storage, 'getItem'> | null = typeof window !== 'undefined'
+    ? window.localStorage
+    : null
 ): VisualThemeId {
   if (!storage) return DEFAULT_VISUAL_THEME;
   try {
@@ -482,7 +483,9 @@ export function readStoredVisualTheme(
 
 export function writeStoredVisualTheme(
   themeId: VisualThemeId,
-  storage: Pick<Storage, 'setItem'> | null = typeof window !== 'undefined' ? window.localStorage : null
+  storage: Pick<Storage, 'setItem'> | null = typeof window !== 'undefined'
+    ? window.localStorage
+    : null
 ): void {
   if (!storage || !isValidVisualTheme(themeId)) return;
   try {
@@ -493,7 +496,9 @@ export function writeStoredVisualTheme(
 }
 
 export function readStoredCustomVisualTheme(
-  storage: Pick<Storage, 'getItem'> | null = typeof window !== 'undefined' ? window.localStorage : null
+  storage: Pick<Storage, 'getItem'> | null = typeof window !== 'undefined'
+    ? window.localStorage
+    : null
 ): CustomVisualTheme | null {
   if (!storage) return null;
   try {
@@ -533,12 +538,7 @@ function parseHexRgb(hex: string): [number, number, number] {
 
 function rgbToHex(r: number, g: number, b: number): string {
   const clamp = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
-  return (
-    '#' +
-    [clamp(r), clamp(g), clamp(b)]
-      .map((c) => c.toString(16).padStart(2, '0'))
-      .join('')
-  );
+  return `#${[clamp(r), clamp(g), clamp(b)].map((c) => c.toString(16).padStart(2, '0')).join('')}`;
 }
 
 function mixHex(hexA: string, hexB: string, weightB: number): string {
@@ -661,7 +661,9 @@ export function buildCustomThemeCssVars(custom: CustomVisualTheme): Record<strin
 }
 
 export function readStoredCustomVisualThemes(
-  storage: Pick<Storage, 'getItem'> | null = typeof window !== 'undefined' ? window.localStorage : null
+  storage: Pick<Storage, 'getItem'> | null = typeof window !== 'undefined'
+    ? window.localStorage
+    : null
 ): SavedCustomVisualTheme[] {
   if (!storage) return [];
   try {

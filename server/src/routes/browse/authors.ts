@@ -1,28 +1,9 @@
 import { rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { extractAndResizeCover } from '../../lib/ffprobe';
-import {
-  createRoute,
-  OpenAPIHono,
-  z,
-} from '@hono/zod-openapi';
-import {
-  and,
-  asc,
-  eq,
-  inArray,
-  isNull,
-  ne,
-} from 'drizzle-orm';
-import {
-  authors,
-  bookAuthors,
-  books,
-  bookSeries,
-  series,
-  type Book,
-} from '../../db/schema';
+import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
+import { and, asc, eq, inArray, isNull, ne } from 'drizzle-orm';
+import { authors, type Book, bookAuthors, bookSeries, books, series } from '../../db/schema';
 import {
   fetchRemoteImage,
   filterMissingAudibleAuthorBooks,
@@ -30,32 +11,20 @@ import {
   searchAudibleAuthorBooks,
   searchAudnexusAuthors,
 } from '../../lib/audible';
-import {
-  imageExtFromMime,
-  inspectImageBytes,
-  inspectImageFile,
-} from '../../lib/image-info';
+import { extractAndResizeCover } from '../../lib/ffprobe';
+import { imageExtFromMime, inspectImageBytes, inspectImageFile } from '../../lib/image-info';
 import { naturalCompare } from '../../lib/natural-sort';
-import {
-  buildAccessibleBooksConditions,
-  isContentRestricted,
-} from '../../lib/permissions';
+import { buildAccessibleBooksConditions, isContentRestricted } from '../../lib/permissions';
+import { computeProgressTrackOffsets } from '../../lib/progress-offset';
+import { BodyTooLargeError, readStreamWithLimit } from '../../lib/read-body';
 import { buildBookCoverUrl } from '../../lib/serializers';
-import {
-  BodyTooLargeError,
-  readStreamWithLimit,
-} from '../../lib/read-body';
 import {
   compareSeriesSequence,
   loadBookRelationsMap,
   refreshBookSummaries,
 } from '../../services/relations';
-import type {
-  AppDependencies,
-  HonoEnv,
-} from '../../types';
+import type { AppDependencies, HonoEnv } from '../../types';
 import { serializeBookSummary } from '../books';
-import { computeProgressTrackOffsets } from '../../lib/progress-offset';
 import {
   AudibleRegionSchema,
   AudnexusAuthorMatchSchema,
@@ -65,9 +34,16 @@ import {
   BatchJobSchema,
   ErrorSchema,
 } from '../schemas';
-
-import { getUserProgressMap, idParam, libraryFilterQuery, MAX_AUTHOR_IMAGE_BYTES, resolveAuthorImageFullPath, searchQuery, syncBookSidecars } from './shared';
 import { countMonitoredReleasedMissingBooks, loadUnmonitoredMissingKeySet } from './narrators';
+import {
+  getUserProgressMap,
+  idParam,
+  libraryFilterQuery,
+  MAX_AUTHOR_IMAGE_BYTES,
+  resolveAuthorImageFullPath,
+  searchQuery,
+  syncBookSidecars,
+} from './shared';
 
 // ─── Author Routes ────────────────────────────────────────────────────────────
 
@@ -81,7 +57,9 @@ const listAuthorsRoute = createRoute({
   responses: {
     200: {
       description: 'All authors',
-      content: { 'application/json': { schema: z.object({ items: z.array(AuthorSummarySchema) }) } },
+      content: {
+        'application/json': { schema: z.object({ items: z.array(AuthorSummarySchema) }) },
+      },
     },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
   },
@@ -95,9 +73,15 @@ const getAuthorRoute = createRoute({
   security: [{ BearerAuth: [] }],
   request: { params: idParam, query: libraryFilterQuery },
   responses: {
-    200: { description: 'Author detail', content: { 'application/json': { schema: AuthorDetailSchema } } },
+    200: {
+      description: 'Author detail',
+      content: { 'application/json': { schema: AuthorDetailSchema } },
+    },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-    404: { description: 'Author not found', content: { 'application/json': { schema: ErrorSchema } } },
+    404: {
+      description: 'Author not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -120,8 +104,14 @@ const getAuthorAudibleMissingRoute = createRoute({
       content: { 'application/json': { schema: AuthorAudibleMissingResponseSchema } },
     },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-    404: { description: 'Author not found', content: { 'application/json': { schema: ErrorSchema } } },
-    502: { description: 'Audible lookup failed', content: { 'application/json': { schema: ErrorSchema } } },
+    404: {
+      description: 'Author not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    502: {
+      description: 'Audible lookup failed',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -161,9 +151,18 @@ const updateAuthorRoute = createRoute({
       },
     },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-    403: { description: 'Admin privileges required', content: { 'application/json': { schema: ErrorSchema } } },
-    404: { description: 'Author not found', content: { 'application/json': { schema: ErrorSchema } } },
-    409: { description: 'Author name already exists', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    404: {
+      description: 'Author not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    409: {
+      description: 'Author name already exists',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -191,7 +190,10 @@ const searchAudnexusAuthorsRoute = createRoute({
     },
     400: { description: 'Invalid query', content: { 'application/json': { schema: ErrorSchema } } },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-    403: { description: 'Admin privileges required', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -222,9 +224,15 @@ const batchMatchAuthorsRoute = createRoute({
       description: 'Batch author match job started',
       content: { 'application/json': { schema: BatchJobSchema } },
     },
-    400: { description: 'No authors to match', content: { 'application/json': { schema: ErrorSchema } } },
+    400: {
+      description: 'No authors to match',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-    403: { description: 'Admin privileges required', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -254,9 +262,15 @@ const batchCheckAuthorsAudibleRoute = createRoute({
       description: 'Batch author Audible check job started',
       content: { 'application/json': { schema: BatchJobSchema } },
     },
-    400: { description: 'No authors to check', content: { 'application/json': { schema: ErrorSchema } } },
+    400: {
+      description: 'No authors to check',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-    403: { description: 'Admin privileges required', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -292,10 +306,19 @@ const mergeAuthorsRoute = createRoute({
         },
       },
     },
-    400: { description: 'Invalid merge request', content: { 'application/json': { schema: ErrorSchema } } },
+    400: {
+      description: 'Invalid merge request',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-    403: { description: 'Admin privileges required', content: { 'application/json': { schema: ErrorSchema } } },
-    404: { description: 'Author not found', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    404: {
+      description: 'Author not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -315,7 +338,10 @@ const getAuthorImageRoute = createRoute({
     200: { description: 'Author portrait image' },
     304: { description: 'Not Modified' },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-    404: { description: 'Image not found', content: { 'application/json': { schema: ErrorSchema } } },
+    404: {
+      description: 'Image not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -338,10 +364,19 @@ const uploadAuthorImageRoute = createRoute({
         },
       },
     },
-    400: { description: 'Invalid image or URL', content: { 'application/json': { schema: ErrorSchema } } },
+    400: {
+      description: 'Invalid image or URL',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-    403: { description: 'Admin privileges required', content: { 'application/json': { schema: ErrorSchema } } },
-    404: { description: 'Author not found', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    404: {
+      description: 'Author not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -365,8 +400,14 @@ const deleteAuthorImageRoute = createRoute({
       },
     },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-    403: { description: 'Admin privileges required', content: { 'application/json': { schema: ErrorSchema } } },
-    404: { description: 'Author not found', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    404: {
+      description: 'Author not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -411,13 +452,20 @@ const applyAudnexusAuthorRoute = createRoute({
       },
     },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-    403: { description: 'Admin privileges required', content: { 'application/json': { schema: ErrorSchema } } },
-    404: { description: 'Author not found', content: { 'application/json': { schema: ErrorSchema } } },
-    409: { description: 'Author name already exists', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    404: {
+      description: 'Author not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    409: {
+      description: 'Author name already exists',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
-
-
 
 export function registerAuthorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDependencies) {
   async function saveAuthorPortraitBytes(
@@ -487,7 +535,11 @@ export function registerAuthorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
     }
 
     standalones.sort((x, y) => {
-      if (x.publishedYear !== null && y.publishedYear !== null && x.publishedYear !== y.publishedYear) {
+      if (
+        x.publishedYear !== null &&
+        y.publishedYear !== null &&
+        x.publishedYear !== y.publishedYear
+      ) {
         return x.publishedYear - y.publishedYear;
       }
       if (x.publishedYear !== null && y.publishedYear === null) return -1;
@@ -544,8 +596,6 @@ export function registerAuthorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
 
     return picked;
   }
-
-
 
   router.openapi(listAuthorsRoute, (c) => {
     const auth = c.get('auth');
@@ -663,10 +713,7 @@ export function registerAuthorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
     if (!name && !asin) {
       return c.json({ error: 'Provide an author name or ASIN to search' }, 400);
     }
-    const items = await searchAudnexusAuthors(
-      { name, asin, region: region ?? 'us' },
-      deps.fetchFn
-    );
+    const items = await searchAudnexusAuthors({ name, asin, region: region ?? 'us' }, deps.fetchFn);
     return c.json({ items }, 200);
   });
 
@@ -902,7 +949,8 @@ export function registerAuthorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
       return c.json({ error: 'Author not found' }, 404);
     }
 
-    const progressMap = getUserProgressMap(deps, 
+    const progressMap = getUserProgressMap(
+      deps,
       auth.userId,
       authorBooks.map((b) => b.id)
     );
@@ -923,7 +971,11 @@ export function registerAuthorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
       }
       if (sx) return -1;
       if (sy) return 1;
-      if (x.publishedYear !== null && y.publishedYear !== null && x.publishedYear !== y.publishedYear) {
+      if (
+        x.publishedYear !== null &&
+        y.publishedYear !== null &&
+        x.publishedYear !== y.publishedYear
+      ) {
         return x.publishedYear - y.publishedYear;
       }
       if (x.publishedYear !== null && y.publishedYear === null) return -1;
@@ -1076,10 +1128,7 @@ export function registerAuthorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
         language: preferredLanguage,
       });
     } catch (err) {
-      return c.json(
-        { error: err instanceof Error ? err.message : 'Audible lookup failed' },
-        502
-      );
+      return c.json({ error: err instanceof Error ? err.message : 'Audible lookup failed' }, 502);
     }
 
     const ownedForFilter = ownedRows.map((b) => ({
@@ -1187,7 +1236,7 @@ export function registerAuthorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
     const { id } = c.req.valid('param');
     const { v } = c.req.valid('query');
     const author = deps.db.select().from(authors).where(eq(authors.id, id)).get();
-    if (!author || !author.imagePath) {
+    if (!author?.imagePath) {
       return c.json({ error: 'Author image not found' }, 404);
     }
 
@@ -1299,7 +1348,11 @@ export function registerAuthorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
       }
     }
 
-    if (!imageBytes || imageBytes.byteLength === 0 || imageBytes.byteLength > MAX_AUTHOR_IMAGE_BYTES) {
+    if (
+      !imageBytes ||
+      imageBytes.byteLength === 0 ||
+      imageBytes.byteLength > MAX_AUTHOR_IMAGE_BYTES
+    ) {
       return c.json({ error: 'Author image must be between 1 byte and 15 MB' }, 400);
     }
 
@@ -1374,7 +1427,11 @@ export function registerAuthorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
     if (body.imageUrl) {
       try {
         const downloaded = await fetchRemoteImage(body.imageUrl, deps.fetchFn);
-        nextImagePath = await saveAuthorPortraitBytes(existing.id, downloaded.bytes, downloaded.ext);
+        nextImagePath = await saveAuthorPortraitBytes(
+          existing.id,
+          downloaded.bytes,
+          downloaded.ext
+        );
         imageUpdated = true;
       } catch (err) {
         imageError = err instanceof Error ? err.message : 'Failed to download author portrait';
@@ -1434,6 +1491,4 @@ export function registerAuthorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
   });
 
   // ── Narrator Handlers ───────────────────────────────────────────────────────
-
-
 }

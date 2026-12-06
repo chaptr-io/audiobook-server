@@ -1,8 +1,6 @@
+import { ALLOWED_COVER_HOSTS, type FetchLike, MAX_REMOTE_COVER_BYTES } from '../audible';
 import { createAbortError } from '../ffprobe';
 import { BodyTooLargeError, readStreamWithLimit } from '../read-body';
-import { ALLOWED_COVER_HOSTS, MAX_REMOTE_COVER_BYTES, type FetchLike } from '../audible';
-
-const USER_AGENT = 'AudiobookServer/1.0 (+https://github.com/audiobook-server)';
 
 export function isAllowedAudibleCoverUrl(rawUrl: string): boolean {
   try {
@@ -16,7 +14,10 @@ export function isAllowedAudibleCoverUrl(rawUrl: string): boolean {
   }
 }
 
-function detectImageExt(bytes: Uint8Array, contentType: string | null): '.jpg' | '.png' | '.webp' | null {
+function detectImageExt(
+  bytes: Uint8Array,
+  contentType: string | null
+): '.jpg' | '.png' | '.webp' | null {
   if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
     return '.jpg';
   }
@@ -161,7 +162,6 @@ export function isSafeRemoteImageUrl(rawUrl: string): boolean {
     return false;
   }
 }
-
 
 export async function fetchRemoteImage(
   imageUrl: string,

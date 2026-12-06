@@ -1,8 +1,8 @@
 import {
-  cleanString,
-  sanitizeAudibleHtml,
   type AudibleBookMatch,
   type AudibleRegion,
+  cleanString,
+  sanitizeAudibleHtml,
 } from '../audible';
 import { normalizeStringList, parsePublishedDateString } from '../metadata-utils';
 import type { ProviderSearchOptions } from './types';
@@ -51,9 +51,7 @@ export function upgradeItunesArtworkUrl(url: string | null | undefined): string 
 
 function stripUnabridgedSuffix(title: string): { title: string; abridged: boolean } {
   const abridgedMatch = /\s*\((Abridged)\)\s*$/i.test(title);
-  const cleaned = title
-    .replace(/\s*\((Unabridged|Abridged)\)\s*$/i, '')
-    .trim();
+  const cleaned = title.replace(/\s*\((Unabridged|Abridged)\)\s*$/i, '').trim();
   return { title: cleaned || title, abridged: abridgedMatch };
 }
 
@@ -66,23 +64,24 @@ export function parseItunesAudiobookItem(
 
   const { title, abridged } = stripUnabridgedSuffix(rawTitle);
   const authors = normalizeStringList(
-    cleanString(item.artistName)
-      ? item.artistName!.split(/\s*[,&]\s*|\s+and\s+/i)
-      : []
+    cleanString(item.artistName) ? item.artistName!.split(/\s*[,&]\s*|\s+and\s+/i) : []
   );
 
   const rawDate = cleanString(item.releaseDate);
   const dateOnly = rawDate ? rawDate.slice(0, 10) : null;
   const parsedDate = parsePublishedDateString(dateOnly);
 
-  const publisher = cleanString(item.copyright)
-    ?.replace(/^(?:©|℗|\(P\)|\(C\))\s*\d{4}\s*/i, '')
-    .trim() || null;
+  const publisher =
+    cleanString(item.copyright)
+      ?.replace(/^(?:©|℗|\(P\)|\(C\))\s*\d{4}\s*/i, '')
+      .trim() || null;
 
   const genres = normalizeStringList(item.primaryGenreName ? [item.primaryGenreName] : []);
   const description = item.description ? sanitizeAudibleHtml(item.description) : null;
   const coverUrl = upgradeItunesArtworkUrl(item.artworkUrl100 ?? item.artworkUrl60);
-  const externalId = item.collectionId ? `itunes:${item.collectionId}` : `itunes:${title.toLowerCase()}`;
+  const externalId = item.collectionId
+    ? `itunes:${item.collectionId}`
+    : `itunes:${title.toLowerCase()}`;
 
   return {
     asin: '',

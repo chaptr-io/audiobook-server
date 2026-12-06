@@ -541,9 +541,8 @@ export const LibraryOrganizationConfigSchema = z
   })
   .openapi('LibraryOrganizationConfig');
 
-export const LibraryOrganizationConfigPatchSchema = LibraryOrganizationConfigSchema.partial().openapi(
-  'LibraryOrganizationConfigPatch'
-);
+export const LibraryOrganizationConfigPatchSchema =
+  LibraryOrganizationConfigSchema.partial().openapi('LibraryOrganizationConfigPatch');
 
 export const LibrarySummarySchema = z
   .object({

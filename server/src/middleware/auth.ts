@@ -53,7 +53,12 @@ function getCachedAuth(token: string, nowMs: number): AuthContext | null {
   return entry.auth;
 }
 
-function setCachedAuth(token: string, auth: AuthContext, sessionExpiresAtIso: string, nowMs: number): void {
+function setCachedAuth(
+  token: string,
+  auth: AuthContext,
+  sessionExpiresAtIso: string,
+  nowMs: number
+): void {
   const sessionExpMs = Date.parse(sessionExpiresAtIso);
   const expiresAtMs = Number.isFinite(sessionExpMs)
     ? Math.min(nowMs + AUTH_CACHE_TTL_MS, sessionExpMs)
@@ -74,7 +79,7 @@ export function createAuthMiddleware(deps: AppDependencies) {
     let token: string | undefined;
 
     const authHeader = c.req.header('authorization');
-    if (authHeader && authHeader.toLowerCase().startsWith('bearer ')) {
+    if (authHeader?.toLowerCase().startsWith('bearer ')) {
       token = authHeader.slice(7).trim();
     }
 
@@ -116,7 +121,13 @@ export function createAuthMiddleware(deps: AppDependencies) {
       })
       .from(sessions)
       .innerJoin(users, eq(sessions.userId, users.id))
-      .where(and(eq(sessions.id, payload.sid), eq(sessions.userId, payload.sub), isNull(sessions.revokedAt)))
+      .where(
+        and(
+          eq(sessions.id, payload.sid),
+          eq(sessions.userId, payload.sub),
+          isNull(sessions.revokedAt)
+        )
+      )
       .get();
 
     if (!sessionRow || sessionRow.expiresAt <= nowIso) {
@@ -148,7 +159,7 @@ export function createAuthMiddleware(deps: AppDependencies) {
 
 export const requireAdmin = createMiddleware<HonoEnv>(async (c, next) => {
   const auth = c.get('auth');
-  if (!auth || auth.role !== 'admin') {
+  if (auth?.role !== 'admin') {
     return c.json({ error: 'Admin privileges required' }, 403);
   }
   await next();

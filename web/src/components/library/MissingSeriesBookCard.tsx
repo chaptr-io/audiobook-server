@@ -149,25 +149,23 @@ export const MissingSeriesBookCard = memo(function MissingSeriesBookCard({
         <div className="flex items-center justify-between gap-1.5">
           <p
             className="min-w-0 flex-1 truncate text-[11px] text-stone-400"
-            title={metaLine || item.authorLabel || (isUpcoming ? 'Upcoming release' : 'Missing from series')}
+            title={
+              metaLine ||
+              item.authorLabel ||
+              (isUpcoming ? 'Upcoming release' : 'Missing from series')
+            }
           >
-            {metaLine || item.authorLabel || (isUpcoming ? 'Upcoming release' : 'Missing from series')}
+            {metaLine ||
+              item.authorLabel ||
+              (isUpcoming ? 'Upcoming release' : 'Missing from series')}
           </p>
           {onToggleUnmonitor && (
             <button
               type="button"
               onClick={onToggleUnmonitor}
               disabled={togglingUnmonitor}
-              aria-label={
-                isUnmonitored
-                  ? `Re-monitor ${item.title}`
-                  : `Unmonitor ${item.title}`
-              }
-              title={
-                isUnmonitored
-                  ? 'Re-monitor this missing book'
-                  : 'Unmonitor this missing book'
-              }
+              aria-label={isUnmonitored ? `Re-monitor ${item.title}` : `Unmonitor ${item.title}`}
+              title={isUnmonitored ? 'Re-monitor this missing book' : 'Unmonitor this missing book'}
               className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 disabled:cursor-not-allowed disabled:opacity-50 ${
                 isUnmonitored
                   ? 'border-amber-500/40 bg-amber-500/10 text-amber-300 hover:border-amber-400/70 hover:bg-amber-500/20'

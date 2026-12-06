@@ -138,7 +138,12 @@ export const inboxApi = {
 
       xhr.onload = () => {
         cleanup();
-        let data: { error?: string; relativePath?: string; filename?: string; sizeBytes?: number } | null = null;
+        let data: {
+          error?: string;
+          relativePath?: string;
+          filename?: string;
+          sizeBytes?: number;
+        } | null = null;
         try {
           data = JSON.parse(xhr.responseText);
         } catch {

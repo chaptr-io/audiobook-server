@@ -1,5 +1,3 @@
-import { ClearableInput } from '../components/ui/ClearableInput';
-import { CoverLightbox } from '../components/ui/CoverLightbox';
 import {
   AlertCircle,
   AlertTriangle,
@@ -32,37 +30,39 @@ import {
   Upload,
   X,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { BookExternalLinksMenu } from '../components/library/BookExternalLinksMenu';
+import { InboxHistorySection } from '../components/admin/InboxHistorySection';
 import {
   InboxUploadModal,
   type PreparedInboxUploadFile,
 } from '../components/admin/InboxUploadModal';
-import { InboxHistorySection } from '../components/admin/InboxHistorySection';
-import { usePlayerState } from '../context/PlayerContext';
-import { api, ApiError } from '../lib/api';
-import { writeStoredAudibleRegion } from '../lib/external-links';
-import { formatBytes, formatClock, formatDuration } from '../lib/format';
-import { isBatchJobRunning } from '../lib/toast-stack';
-import { useModalBackHandler } from '../lib/useModalBackHandler';
-import {
-  applySeriesEditToItems,
-  AUDIBLE_REGION_LABELS,
-  findSameSeriesItemIds,
-  getInboxPreviewTrackPath,
-  getSourceDisplayInfo,
-  getSuggestionBadgeClass,
-  resolveInboxAudibleRegion,
-  ROUTING_RULE_FIELD_LABELS,
-  sortInboxStagedItemsByDestination,
-} from '../lib/inbox-helpers';
 import {
   InboxDeleteConfirmModal,
   type InboxDeleteMode,
 } from '../components/inbox/InboxDeleteConfirmModal';
 import { InboxDirBrowserModal } from '../components/inbox/InboxDirBrowserModal';
 import { InboxManualMatchModal } from '../components/inbox/InboxManualMatchModal';
+import { BookExternalLinksMenu } from '../components/library/BookExternalLinksMenu';
+import { ClearableInput } from '../components/ui/ClearableInput';
+import { CoverLightbox } from '../components/ui/CoverLightbox';
+import { usePlayerState } from '../context/PlayerContext';
+import { ApiError, api } from '../lib/api';
+import { writeStoredAudibleRegion } from '../lib/external-links';
+import { formatBytes, formatClock, formatDuration } from '../lib/format';
+import {
+  AUDIBLE_REGION_LABELS,
+  applySeriesEditToItems,
+  findSameSeriesItemIds,
+  getInboxPreviewTrackPath,
+  getSourceDisplayInfo,
+  getSuggestionBadgeClass,
+  ROUTING_RULE_FIELD_LABELS,
+  resolveInboxAudibleRegion,
+  sortInboxStagedItemsByDestination,
+} from '../lib/inbox-helpers';
+import { isBatchJobRunning } from '../lib/toast-stack';
+import { useModalBackHandler } from '../lib/useModalBackHandler';
 import type {
   AudibleBookMatch,
   AudibleRegion,
@@ -163,7 +163,9 @@ export function InboxPage({
   const [previewPlaying, setPreviewPlaying] = useState(false);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [previewTimeSec, setPreviewTimeSec] = useState(0);
-  const [previewError, setPreviewError] = useState<{ itemId: string; message: string } | null>(null);
+  const [previewError, setPreviewError] = useState<{ itemId: string; message: string } | null>(
+    null
+  );
 
   // Audible manual search modal state
   const [matchingItem, setMatchingItem] = useState<InboxStagedItem | null>(null);
@@ -207,16 +209,12 @@ export function InboxPage({
   );
   const recoveredInitialScanRef = useRef(false);
 
-  const libraryById = useMemo(
-    () => new Map(libraries.map((lib) => [lib.id, lib])),
-    [libraries]
-  );
+  const libraryById = useMemo(() => new Map(libraries.map((lib) => [lib.id, lib])), [libraries]);
   const libraryByIdRef = useRef(libraryById);
   libraryByIdRef.current = libraryById;
 
   const activeImportJob = useMemo(
-    () =>
-      batchJobs.find((job) => job.kind === 'import' && isBatchJobRunning(job.status)) ?? null,
+    () => batchJobs.find((job) => job.kind === 'import' && isBatchJobRunning(job.status)) ?? null,
     [batchJobs]
   );
 
@@ -503,11 +501,7 @@ export function InboxPage({
   );
 
   const updateItemAndPreview = useCallback(
-    (
-      itemId: string,
-      updater: (item: InboxStagedItem) => InboxStagedItem,
-      debounceMs = 0
-    ) => {
+    (itemId: string, updater: (item: InboxStagedItem) => InboxStagedItem, debounceMs = 0) => {
       updateItemsAndPreview(
         (prev) => prev.map((it) => (it.id === itemId ? updater(it) : it)),
         debounceMs
@@ -923,7 +917,8 @@ export function InboxPage({
             <div>
               <h2 className="text-base font-semibold text-stone-100">Inbox Configuration</h2>
               <p className="text-xs text-stone-400">
-                Choose a server directory separate from your library folders where new downloads land.
+                Choose a server directory separate from your library folders where new downloads
+                land.
               </p>
             </div>
             {config?.valid && (
@@ -1620,13 +1615,15 @@ export function InboxPage({
                       {item.matchStatus === 'matched' && (
                         <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-medium text-emerald-300 ring-1 ring-emerald-500/30">
                           <Sparkles className="h-3 w-3" />
-                          Audible Match{item.matchConfidence !== null ? ` • ${item.matchConfidence}%` : ''}
+                          Audible Match
+                          {item.matchConfidence !== null ? ` • ${item.matchConfidence}%` : ''}
                         </span>
                       )}
                       {item.matchStatus === 'low_confidence' && (
                         <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-0.5 text-xs font-medium text-amber-300 ring-1 ring-amber-500/30">
                           <AlertTriangle className="h-3 w-3" />
-                          Low Confidence{item.matchConfidence !== null ? ` • ${item.matchConfidence}%` : ''}
+                          Low Confidence
+                          {item.matchConfidence !== null ? ` • ${item.matchConfidence}%` : ''}
                         </span>
                       )}
                       {item.matchStatus === 'manual' && (
@@ -1730,18 +1727,10 @@ export function InboxPage({
                         value={item.title}
                         onChange={(e) => {
                           const val = e.target.value;
-                          updateItemAndPreview(
-                            item.id,
-                            (cur) => ({ ...cur, title: val }),
-                            350
-                          );
+                          updateItemAndPreview(item.id, (cur) => ({ ...cur, title: val }), 350);
                         }}
                         onClear={() => {
-                          updateItemAndPreview(
-                            item.id,
-                            (cur) => ({ ...cur, title: '' }),
-                            350
-                          );
+                          updateItemAndPreview(item.id, (cur) => ({ ...cur, title: '' }), 350);
                         }}
                         className="w-full rounded-lg border border-stone-700 bg-stone-950 px-2.5 py-1.5 text-sm text-stone-100 focus:border-amber-500 focus:outline-none"
                       />
@@ -1771,11 +1760,7 @@ export function InboxPage({
                           );
                         }}
                         onClear={() => {
-                          updateItemAndPreview(
-                            item.id,
-                            (cur) => ({ ...cur, authors: [] }),
-                            350
-                          );
+                          updateItemAndPreview(item.id, (cur) => ({ ...cur, authors: [] }), 350);
                         }}
                         placeholder="Author Name"
                         className="w-full rounded-lg border border-stone-700 bg-stone-950 px-2.5 py-1.5 text-sm text-stone-100 placeholder-stone-600 focus:border-amber-500 focus:outline-none"
@@ -1833,9 +1818,7 @@ export function InboxPage({
                           });
                         }}
                         onBlur={() => {
-                          setSeriesEditSession((prev) =>
-                            prev?.itemId === item.id ? null : prev
-                          );
+                          setSeriesEditSession((prev) => (prev?.itemId === item.id ? null : prev));
                         }}
                         onChange={(e) => {
                           const val = e.target.value || null;

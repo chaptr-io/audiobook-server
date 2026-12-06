@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react';
+import { type MutableRefObject, useCallback, useEffect, useRef, useState } from 'react';
 import { getNativeBridge, isNativeAndroid } from '../../lib/native-bridge';
 import type { PlayerPreferencesPatch } from '../../lib/player-preferences';
 import type { SleepTimerMode, TimeUpdateGate } from '../../lib/player-time-gate';
@@ -16,8 +16,8 @@ import {
 } from '../../lib/tones';
 import {
   clampSleepMinutes,
-  sleepTimerModeFromPrefs,
   type StoredPlayerPreferences,
+  sleepTimerModeFromPrefs,
 } from './preferences';
 
 interface UseSleepTimerParams {
@@ -226,11 +226,7 @@ export function useSleepTimer({
             getToneDurationMs('sleep_timer_warning', currentPrefs.sleepTimerWarningTonePreset)
           );
         }
-        playTone(
-          'sleep_timer_warning',
-          currentPrefs.sleepTimerWarningTonePreset,
-          loudness
-        );
+        playTone('sleep_timer_warning', currentPrefs.sleepTimerWarningTonePreset, loudness);
       }
       if (rem <= 0) {
         sleepWarningFiredKeyRef.current = null;

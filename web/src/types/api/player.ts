@@ -191,4 +191,3 @@ export interface PlayerPreferences {
   annualBooksGoal?: number;
   updatedAt: string | null;
 }
-

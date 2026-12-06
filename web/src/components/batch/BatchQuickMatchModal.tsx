@@ -1,8 +1,7 @@
 import { Check, ChevronDown, Loader2, Sparkles, X } from 'lucide-react';
 import { type FormEvent, useEffect, useState } from 'react';
-import { api, ApiError } from '../../lib/api';
+import { ApiError, api } from '../../lib/api';
 import { formatMatchDate, formatMatchSourceLabel } from '../../lib/match-sources';
-import { useModalBackHandler } from '../../lib/useModalBackHandler';
 import {
   ALL_QUICK_MATCH_OVERWRITE_FIELDS,
   QUICK_MATCH_FIELD_OPTIONS,
@@ -11,6 +10,7 @@ import {
   writeStoredExcludeTranslators,
   writeStoredQuickMatchOverwriteFields,
 } from '../../lib/quick-match-fields';
+import { useModalBackHandler } from '../../lib/useModalBackHandler';
 import type {
   AudibleRegion,
   BatchJob,
@@ -199,7 +199,10 @@ export function BatchQuickMatchModal({
             )}
 
             <div>
-              <label htmlFor="batch-quick-match-provider" className="mb-1.5 block text-xs font-medium text-stone-300">
+              <label
+                htmlFor="batch-quick-match-provider"
+                className="mb-1.5 block text-xs font-medium text-stone-300"
+              >
                 Metadata Provider
               </label>
               <div className="relative">
@@ -221,7 +224,10 @@ export function BatchQuickMatchModal({
             </div>
 
             <div>
-              <label htmlFor="batch-quick-match-region" className="mb-1.5 block text-xs font-medium text-stone-300">
+              <label
+                htmlFor="batch-quick-match-region"
+                className="mb-1.5 block text-xs font-medium text-stone-300"
+              >
                 Storefront Region
               </label>
               <div className="relative">

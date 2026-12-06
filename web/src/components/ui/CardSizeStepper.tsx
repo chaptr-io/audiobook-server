@@ -34,9 +34,7 @@ export function CardSizeStepper({
       >
         <Minus className="h-3.5 w-3.5" />
       </button>
-      <span className="min-w-[36px] text-center font-mono text-[11px] text-stone-400">
-        {value}
-      </span>
+      <span className="min-w-[36px] text-center font-mono text-[11px] text-stone-400">{value}</span>
       <button
         type="button"
         disabled={!canGrow}

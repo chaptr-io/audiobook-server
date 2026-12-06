@@ -2,11 +2,11 @@ import { describe, expect, test } from 'bun:test';
 import {
   computeRubberBandPull,
   createPullToRefreshController,
+  type DialogElementLike,
   hasOpenModalDialog,
   PULL_MAX_VISUAL_PX,
   PULL_SLOP_PX,
   PULL_THRESHOLD_PX,
-  type DialogElementLike,
 } from '../src/lib/pull-to-refresh';
 
 describe('computeRubberBandPull', () => {
@@ -149,10 +149,13 @@ describe('hasOpenModalDialog', () => {
     const computedNoneDialog = makeDialog();
 
     expect(
-      hasOpenModalDialog(makeRoot([ariaHiddenDialog, inlineHiddenDialog, inlineNoneDialog]), () => ({
-        display: 'flex',
-        visibility: 'visible',
-      }))
+      hasOpenModalDialog(
+        makeRoot([ariaHiddenDialog, inlineHiddenDialog, inlineNoneDialog]),
+        () => ({
+          display: 'flex',
+          visibility: 'visible',
+        })
+      )
     ).toBe(false);
 
     expect(

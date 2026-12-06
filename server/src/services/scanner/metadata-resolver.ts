@@ -1,19 +1,18 @@
-import { basename, dirname, extname, posix } from 'node:path';
+import { basename, extname } from 'node:path';
 import { asc, eq } from 'drizzle-orm';
 import type { AppDatabase } from '../../db';
-import { chapters, type Book } from '../../db/schema';
+import { type Book, chapters } from '../../db/schema';
 import { mapBookChaptersToTracks } from '../../lib/chapters';
 import { resolveCueChaptersForTracks } from '../../lib/cue';
 import type { ProbedChapter, ProbeResult } from '../../lib/ffprobe';
 import { isBookMatched } from '../../lib/match-status';
 import { parseStringListJson, serializeStringListJson } from '../../lib/metadata-utils';
-import { naturalCompare } from '../../lib/natural-sort';
 import {
   isPlaceholderAuthorTag,
   isPlaceholderTitleTag,
   isSeriesPlaceholderTitle,
-  resolvePathFallbackMetadata,
   type ResolvedPathFallback,
+  resolvePathFallbackMetadata,
 } from '../../lib/path-metadata';
 import {
   readSidecarMetadataAsync,
@@ -21,11 +20,11 @@ import {
   type SidecarMetadata,
 } from '../../lib/sidecar';
 import type { MetadataPrecedence } from '../libraries';
-import { splitNames, type BookRelationsDTO, type SeriesEntryInput } from '../relations';
+import { type BookRelationsDTO, type SeriesEntryInput, splitNames } from '../relations';
 import {
   AUDIO_EXTENSIONS,
-  PREFERRED_COVER_NAMES,
   type BookGroup,
+  PREFERRED_COVER_NAMES,
   type PreparedTrack,
 } from './walk-and-group';
 
@@ -201,9 +200,7 @@ export function findExternalCover(
     const file = group.files[0]!;
     const imgs = imagesByDir.get(file.dirRelPath) ?? [];
     const expectedStem = basename(file.filename, file.ext).toLowerCase();
-    const match = imgs.find(
-      (p) => basename(p, extname(p)).toLowerCase() === expectedStem
-    );
+    const match = imgs.find((p) => basename(p, extname(p)).toLowerCase() === expectedStem);
     return match ?? null;
   }
 
@@ -215,9 +212,7 @@ export function findExternalCover(
   if (candidates.length === 0) return null;
 
   for (const pref of PREFERRED_COVER_NAMES) {
-    const match = candidates.find(
-      (p) => basename(p, extname(p)).toLowerCase() === pref
-    );
+    const match = candidates.find((p) => basename(p, extname(p)).toLowerCase() === pref);
     if (match) return match;
   }
 
@@ -501,11 +496,19 @@ export function resolveBookMetadata(params: {
           : sidecar?.seriesList
             ? sidecar.seriesList
             : pathFallback?.series
-              ? [{ name: pathFallback.series, sequence: taggedSeriesIndex ?? pathFallback.seriesIndex }]
+              ? [
+                  {
+                    name: pathFallback.series,
+                    sequence: taggedSeriesIndex ?? pathFallback.seriesIndex,
+                  },
+                ]
               : [];
 
       const finalTitle =
-        taggedTitle || sidecar?.title || pathFallback?.title || getRawFallbackTitle(group.bookRelPath);
+        taggedTitle ||
+        sidecar?.title ||
+        pathFallback?.title ||
+        getRawFallbackTitle(group.bookRelPath);
       const finalSubtitle =
         firstProbe.subtitle ?? (sidecar?.subtitle !== undefined ? sidecar.subtitle : null);
       const finalAuthor = finalAuthors.length > 0 ? finalAuthors.join(', ') : null;
@@ -515,8 +518,7 @@ export function resolveBookMetadata(params: {
       const finalPublisher =
         firstProbe.publisher ?? (sidecar?.publisher !== undefined ? sidecar.publisher : null);
       const finalDescription =
-        firstProbe.description ??
-        (sidecar?.description !== undefined ? sidecar.description : null);
+        firstProbe.description ?? (sidecar?.description !== undefined ? sidecar.description : null);
       const finalPublishedYear =
         firstProbe.publishedYear ??
         (sidecar?.publishedYear !== undefined
@@ -614,7 +616,7 @@ export function resolveBookMetadata(params: {
           sidecar?.title ||
           pathFallback?.title ||
           getRawFallbackTitle(group.bookRelPath),
-        finalSubtitle: targetBook.subtitle ?? (sidecar?.subtitle ?? null),
+        finalSubtitle: targetBook.subtitle ?? sidecar?.subtitle ?? null,
         finalAuthors,
         finalAuthor: finalAuthors.length > 0 ? finalAuthors.join(', ') : null,
         finalNarrators,
@@ -622,19 +624,17 @@ export function resolveBookMetadata(params: {
         finalSeriesList,
         finalSeries: finalSeriesList[0]?.name ?? null,
         finalSeriesIndex: finalSeriesList[0]?.sequence ?? null,
-        finalPublisher: targetBook.publisher ?? (sidecar?.publisher ?? null),
-        finalDescription: targetBook.description ?? (sidecar?.description ?? null),
-        finalPublishedYear: targetBook.publishedYear ?? (sidecar?.publishedYear ?? null),
-        finalPublishedDate: targetBook.publishedDate ?? (sidecar?.publishedDate ?? null),
+        finalPublisher: targetBook.publisher ?? sidecar?.publisher ?? null,
+        finalDescription: targetBook.description ?? sidecar?.description ?? null,
+        finalPublishedYear: targetBook.publishedYear ?? sidecar?.publishedYear ?? null,
+        finalPublishedDate: targetBook.publishedDate ?? sidecar?.publishedDate ?? null,
         finalGenresJson: serializeStringListJson(
           dbGenres.length > 0 ? dbGenres : (sidecar?.genres ?? [])
         ),
-        finalTagsJson: serializeStringListJson(
-          dbTags.length > 0 ? dbTags : (sidecar?.tags ?? [])
-        ),
-        finalLanguage: targetBook.language ?? (sidecar?.language ?? null),
-        finalAsin: targetBook.asin ?? (sidecar?.asin ?? null),
-        finalIsbn: targetBook.isbn ?? (sidecar?.isbn ?? null),
+        finalTagsJson: serializeStringListJson(dbTags.length > 0 ? dbTags : (sidecar?.tags ?? [])),
+        finalLanguage: targetBook.language ?? sidecar?.language ?? null,
+        finalAsin: targetBook.asin ?? sidecar?.asin ?? null,
+        finalIsbn: targetBook.isbn ?? sidecar?.isbn ?? null,
         finalExplicit: targetBook.explicit,
         finalAbridged: targetBook.abridged,
         ...resolvedMatch,
@@ -654,12 +654,8 @@ export function resolveBookMetadata(params: {
   const baseSeriesIndex = inferred ? inferred.seriesIndex : (targetBook?.seriesIndex ?? null);
   const basePublisher = inferred ? inferred.publisher : (targetBook?.publisher ?? null);
   const baseDescription = inferred ? inferred.description : (targetBook?.description ?? null);
-  const basePublishedYear = inferred
-    ? inferred.publishedYear
-    : (targetBook?.publishedYear ?? null);
-  const basePublishedDate = inferred
-    ? inferred.publishedDate
-    : (targetBook?.publishedDate ?? null);
+  const basePublishedYear = inferred ? inferred.publishedYear : (targetBook?.publishedYear ?? null);
+  const basePublishedDate = inferred ? inferred.publishedDate : (targetBook?.publishedDate ?? null);
   const baseGenres = inferred ? inferred.genres : parseStringListJson(targetBook?.genresJson);
   const baseTags = inferred ? inferred.tags : parseStringListJson(targetBook?.tagsJson);
   const baseLanguage = inferred ? inferred.language : (targetBook?.language ?? null);

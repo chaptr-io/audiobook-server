@@ -7,11 +7,6 @@ import { logger } from 'hono/logger';
 import { createSecurityHeadersMiddleware } from './middleware/security-headers';
 import { createActivityRoutes } from './routes/activity';
 import { createAdminRoutes } from './routes/admin';
-import { createScheduleRoutes } from './routes/schedules';
-import {
-  attachActivityEventRecorder,
-  createActivityAuditMiddleware,
-} from './services/activity-log';
 import { createAuthRoutes } from './routes/auth';
 import { createBatchRoutes } from './routes/batch';
 import { createBookmarkRoutes } from './routes/bookmarks';
@@ -27,8 +22,13 @@ import { createOrganizeRoutes } from './routes/organize';
 import { createPlaybackHistoryRoutes } from './routes/playback-history';
 import { createPreferenceRoutes } from './routes/preferences';
 import { createProgressRoutes } from './routes/progress';
+import { createScheduleRoutes } from './routes/schedules';
 import { createStatsRoutes } from './routes/stats';
 import { createStreamRoutes } from './routes/stream';
+import {
+  attachActivityEventRecorder,
+  createActivityAuditMiddleware,
+} from './services/activity-log';
 import type { AppDependencies, HonoEnv } from './types';
 
 export function createApp(deps: AppDependencies) {
@@ -81,7 +81,7 @@ export function createApp(deps: AppDependencies) {
     }
 
     const res = c.res;
-    if (!res || res.status !== 200 || !res.body) return;
+    if (res?.status !== 200 || !res.body) return;
     if (res.headers.get('content-encoding')) return;
 
     const contentType = (res.headers.get('content-type') ?? '').toLowerCase();

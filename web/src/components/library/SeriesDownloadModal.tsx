@@ -135,9 +135,7 @@ export function SeriesDownloadModal({
                   {isNativeAndroid() ? 'Available storage' : 'Browser storage quota'}
                 </span>
                 <span
-                  className={`font-medium ${
-                    exceedsStorage ? 'text-amber-300' : 'text-stone-200'
-                  }`}
+                  className={`font-medium ${exceedsStorage ? 'text-amber-300' : 'text-stone-200'}`}
                 >
                   {formatBytes(downloads.availableBytes)}
                 </span>

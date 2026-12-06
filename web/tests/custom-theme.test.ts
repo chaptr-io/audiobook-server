@@ -2,12 +2,12 @@ import { describe, expect, test } from 'bun:test';
 import {
   buildCustomThemeCssVars,
   CUSTOM_THEME_CSS_VAR_KEYS,
+  type CustomVisualTheme,
   DEFAULT_CUSTOM_VISUAL_THEME,
   getVisualThemeDefinition,
   isValidCustomVisualTheme,
   isValidVisualTheme,
   normalizeCustomVisualTheme,
-  type CustomVisualTheme,
 } from '../src/lib/themes';
 
 describe('custom visual theme helpers', () => {

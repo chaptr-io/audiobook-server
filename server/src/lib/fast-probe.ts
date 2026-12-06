@@ -3,9 +3,9 @@ import { parseFile } from 'music-metadata';
 import {
   createAbortError,
   isAbortError,
+  type ProbeResult,
   parseMetadataFromTags,
   probeAudioFile,
-  type ProbeResult,
 } from './ffprobe';
 import { readId3v2MultiValueTagsAsync } from './id3v2';
 
@@ -129,7 +129,7 @@ export async function probeMp3InProcess(
           typeof c === 'string'
             ? c.trim()
             : c && typeof c === 'object' && typeof (c as { text?: unknown }).text === 'string'
-              ? ((c as { text: string }).text).trim()
+              ? (c as { text: string }).text.trim()
               : ''
         )
         .find((t: string) => t.length > 0);
@@ -183,9 +183,11 @@ export async function probeMp3InProcess(
 
     return {
       durationSec,
-      codec: meta.format.codec?.toLowerCase().includes('mp3') || meta.format.codec?.toLowerCase().includes('mpeg')
-        ? 'mp3'
-        : (meta.format.codec?.toLowerCase() ?? 'mp3'),
+      codec:
+        meta.format.codec?.toLowerCase().includes('mp3') ||
+        meta.format.codec?.toLowerCase().includes('mpeg')
+          ? 'mp3'
+          : (meta.format.codec?.toLowerCase() ?? 'mp3'),
       bitrate,
       ...parsedMeta,
       hasEmbeddedCover,

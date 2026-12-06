@@ -1,7 +1,7 @@
+import { afterEach, describe, expect, it } from 'bun:test';
 import { mkdtempSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'bun:test';
 import type { AndroidApkInfo } from '../src/lib/android-apk';
 import { AndroidApkWatcher } from '../src/services/android-apk-watcher';
 import { EventBus, type ServerEvent } from '../src/services/events';

@@ -99,13 +99,7 @@ describe('stats aggregations', () => {
   });
 
   test('bucketBookLengths categorizes short, medium, long, and epic books', () => {
-    const buckets = bucketBookLengths([
-      3 * 3600,
-      8 * 3600,
-      15 * 3600,
-      30 * 3600,
-      0,
-    ]);
+    const buckets = bucketBookLengths([3 * 3600, 8 * 3600, 15 * 3600, 30 * 3600, 0]);
     expect(buckets.map((b) => b.count)).toEqual([1, 1, 1, 1]);
     expect(buckets.map((b) => b.percentage)).toEqual([25, 25, 25, 25]);
   });

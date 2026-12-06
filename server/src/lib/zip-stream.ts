@@ -267,7 +267,11 @@ export function createStoreZipStream(entries: ZipStreamEntry[]): ReadableStream<
         ev.setUint16(8, entryCount >= BigInt(MAX_UINT16) ? MAX_UINT16 : Number(entryCount), true);
         ev.setUint16(10, entryCount >= BigInt(MAX_UINT16) ? MAX_UINT16 : Number(entryCount), true);
         ev.setUint32(12, cdSize >= BigInt(MAX_UINT32) ? MAX_UINT32 : Number(cdSize), true);
-        ev.setUint32(16, cdStartOffset >= BigInt(MAX_UINT32) ? MAX_UINT32 : Number(cdStartOffset), true);
+        ev.setUint32(
+          16,
+          cdStartOffset >= BigInt(MAX_UINT32) ? MAX_UINT32 : Number(cdStartOffset),
+          true
+        );
         ev.setUint16(20, 0, true);
         pushChunk(eocd);
 

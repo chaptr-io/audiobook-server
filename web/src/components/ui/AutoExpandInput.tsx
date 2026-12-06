@@ -1,12 +1,12 @@
 import {
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
   type ChangeEvent,
   type KeyboardEvent,
   type Ref,
   type TextareaHTMLAttributes,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
 } from 'react';
 
 export type AutoExpandInputType = 'text' | 'search' | 'url' | 'email';

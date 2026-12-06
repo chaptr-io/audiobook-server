@@ -1,7 +1,7 @@
+import { and, count, desc, eq, lt, or, type SQL, sql } from 'drizzle-orm';
 import type { MiddlewareHandler } from 'hono';
-import { and, count, desc, eq, lt, or, sql, type SQL } from 'drizzle-orm';
 import type { AppDatabase } from '../db';
-import { activityLog, users, type ActivityLogRow } from '../db/schema';
+import { type ActivityLogRow, activityLog, users } from '../db/schema';
 import { generateId } from '../lib/crypto';
 import type { HonoEnv } from '../types';
 import type { EventBus, ServerEvent } from './events';
@@ -242,7 +242,10 @@ export function pruneActivityLog(
   return { deletedCount: existing?.value ?? 0 };
 }
 
-function durationMsBetween(startedAt?: string | null, finishedAt?: string | null): number | undefined {
+function durationMsBetween(
+  startedAt?: string | null,
+  finishedAt?: string | null
+): number | undefined {
   if (!startedAt || !finishedAt) return undefined;
   const start = Date.parse(startedAt);
   const end = Date.parse(finishedAt);
@@ -445,19 +448,43 @@ function classifyHttpMutation(
     const rest = path.slice('/api/admin/'.length);
     if (rest.startsWith('users')) {
       const verb = method === 'POST' ? 'Created' : method === 'DELETE' ? 'Deleted' : 'Updated';
-      return { category: 'admin', action: `admin_user_${method.toLowerCase()}`, summary: `${verb} user account` };
+      return {
+        category: 'admin',
+        action: `admin_user_${method.toLowerCase()}`,
+        summary: `${verb} user account`,
+      };
     }
     if (rest.startsWith('settings')) {
-      return { category: 'admin', action: 'admin_settings_update', summary: 'Updated server settings' };
+      return {
+        category: 'admin',
+        action: 'admin_settings_update',
+        summary: 'Updated server settings',
+      };
     }
     if (rest.startsWith('recycle-bin')) {
-      const verb = rest.includes('restore') ? 'Restored' : method === 'DELETE' ? 'Purged' : 'Updated';
-      return { category: 'admin', action: `recycle_bin_${method.toLowerCase()}`, summary: `${verb} recycle bin items` };
+      const verb = rest.includes('restore')
+        ? 'Restored'
+        : method === 'DELETE'
+          ? 'Purged'
+          : 'Updated';
+      return {
+        category: 'admin',
+        action: `recycle_bin_${method.toLowerCase()}`,
+        summary: `${verb} recycle bin items`,
+      };
     }
     if (rest.startsWith('book-history')) {
-      return { category: 'admin', action: 'clear_book_history', summary: 'Cleared book change history' };
+      return {
+        category: 'admin',
+        action: 'clear_book_history',
+        summary: 'Cleared book change history',
+      };
     }
-    return { category: 'admin', action: `admin_${method.toLowerCase()}`, summary: `Admin action: ${method} /api/admin/${rest}` };
+    return {
+      category: 'admin',
+      action: `admin_${method.toLowerCase()}`,
+      summary: `Admin action: ${method} /api/admin/${rest}`,
+    };
   }
 
   // Libraries
@@ -475,7 +502,11 @@ function classifyHttpMutation(
   // Bookmarks
   if (path.includes('/bookmarks')) {
     const verb = method === 'POST' ? 'Created' : method === 'DELETE' ? 'Deleted' : 'Updated';
-    return { category: 'user', action: `bookmark_${method.toLowerCase()}`, summary: `${verb} bookmark` };
+    return {
+      category: 'user',
+      action: `bookmark_${method.toLowerCase()}`,
+      summary: `${verb} bookmark`,
+    };
   }
 
   // Notes
@@ -491,7 +522,11 @@ function classifyHttpMutation(
   // Inbox (non-import/upload, e.g. delete/dismiss)
   if (path.startsWith('/api/inbox')) {
     const verb = method === 'DELETE' ? 'Deleted' : 'Updated';
-    return { category: 'inbox', action: `inbox_${method.toLowerCase()}`, summary: `${verb} inbox item` };
+    return {
+      category: 'inbox',
+      action: `inbox_${method.toLowerCase()}`,
+      summary: `${verb} inbox item`,
+    };
   }
 
   // Books (deletes, restores, etc. — edits/covers/chapters are already logged by bookHistory)

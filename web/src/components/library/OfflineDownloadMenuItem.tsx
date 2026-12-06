@@ -59,7 +59,10 @@ export function OfflineDownloadMenuItem({
             Click to cancel offline downloads
           </span>
         </span>
-        <X className="h-3.5 w-3.5 shrink-0 text-stone-400 group-hover:text-rose-300" aria-hidden="true" />
+        <X
+          className="h-3.5 w-3.5 shrink-0 text-stone-400 group-hover:text-rose-300"
+          aria-hidden="true"
+        />
       </button>
     );
   }

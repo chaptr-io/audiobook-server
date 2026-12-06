@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'bun:test';
 import {
   MODAL_HISTORY_STATE_KEY,
-  ModalHistoryManager,
   type ModalHistoryLike,
+  ModalHistoryManager,
   type PopStateTargetLike,
 } from '../src/lib/modal-history';
 
@@ -101,7 +101,11 @@ describe('ModalHistoryManager', () => {
   it('closes a single modal on browser Back and does not call history.back() on unmount', () => {
     const h = createHarness();
     let closed = 0;
-    const reg = h.manager.register({ onClose: () => { closed += 1; } });
+    const reg = h.manager.register({
+      onClose: () => {
+        closed += 1;
+      },
+    });
 
     expect(h.history.index).toBe(1);
     expect((h.history.state as Record<string, unknown>)[MODAL_HISTORY_STATE_KEY]).toBe(1);
@@ -122,7 +126,11 @@ describe('ModalHistoryManager', () => {
   it('pops the pushed history entry when closed manually without invoking onClose', () => {
     const h = createHarness();
     let closed = 0;
-    const reg = h.manager.register({ onClose: () => { closed += 1; } });
+    const reg = h.manager.register({
+      onClose: () => {
+        closed += 1;
+      },
+    });
 
     expect(h.history.index).toBe(1);
 
@@ -185,9 +193,17 @@ describe('ModalHistoryManager', () => {
     let closedB = 0;
 
     // StrictMode mount -> unmount -> remount in same commit
-    const regA1 = h.manager.register({ onClose: () => { closedA += 1; } });
+    const regA1 = h.manager.register({
+      onClose: () => {
+        closedA += 1;
+      },
+    });
     regA1.unregister();
-    const regA2 = h.manager.register({ onClose: () => { closedA += 1; } });
+    const regA2 = h.manager.register({
+      onClose: () => {
+        closedA += 1;
+      },
+    });
     h.flushMicrotasks();
 
     expect(h.history.index).toBe(1);
@@ -196,7 +212,11 @@ describe('ModalHistoryManager', () => {
 
     // Modal A closes and opens Modal B in the same click (e.g. Sessions -> ClientFolderSetup)
     regA2.unregister();
-    const regB = h.manager.register({ onClose: () => { closedB += 1; } });
+    const regB = h.manager.register({
+      onClose: () => {
+        closedB += 1;
+      },
+    });
     h.flushMicrotasks();
 
     expect(h.history.index).toBe(1);
@@ -231,7 +251,9 @@ describe('ModalHistoryManager', () => {
     let busy = true;
     let closed = 0;
     const reg = h.manager.register({
-      onClose: () => { closed += 1; },
+      onClose: () => {
+        closed += 1;
+      },
       canClose: () => !busy,
     });
 

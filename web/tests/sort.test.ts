@@ -90,9 +90,7 @@ describe('library sort: series_books', () => {
     );
     expect(sortedDesc.map((b) => b.id)).toEqual(['t1', 't2', 't3', 'b2', 'b1', 's2', 's1']);
 
-    const sortedAsc = [...books].sort((a, b) =>
-      compareBooks(a, b, 'series_books', 'asc', counts)
-    );
+    const sortedAsc = [...books].sort((a, b) => compareBooks(a, b, 'series_books', 'asc', counts));
     expect(sortedAsc.map((b) => b.id)).toEqual(['b2', 'b1', 't1', 't2', 't3', 's2', 's1']);
   });
 });

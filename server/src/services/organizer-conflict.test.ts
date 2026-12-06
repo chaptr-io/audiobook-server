@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import {
-  mkdtempSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
   renameSync,
@@ -12,8 +12,10 @@ import {
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { eq } from 'drizzle-orm';
-import { createDatabase, runMigrations, type DatabaseConnection } from '../db';
+import type { AppConfig } from '../config';
+import { createDatabase, type DatabaseConnection, runMigrations } from '../db';
 import { books, libraries, libraryFolders, tracks } from '../db/schema';
+import type { MetadataEmbedder } from './embedder';
 import {
   describeBookPathConflict,
   ensureAncestorDirCasing,
@@ -21,8 +23,6 @@ import {
   executeOrganizePlan,
   planOrganization,
 } from './organizer';
-import type { AppConfig } from '../config';
-import type { MetadataEmbedder } from './embedder';
 
 describe('describeBookPathConflict', () => {
   test('explains ancestor folder conflict with actionable guidance', () => {
@@ -283,7 +283,9 @@ describe('ensureAncestorDirCasing', () => {
           },
         },
       })
-    ).rejects.toThrow("Filesystem did not apply case-only directory rename 'Xkarnation' -> 'XKarnation'");
+    ).rejects.toThrow(
+      "Filesystem did not apply case-only directory rename 'Xkarnation' -> 'XKarnation'"
+    );
 
     const unchangedBook = conn.db.select().from(books).where(eq(books.id, 'book-2')).get();
     expect(unchangedBook?.relativePath).toBe(bookRel);
@@ -364,11 +366,7 @@ describe('ensureAncestorDirCasing', () => {
     expect(finished[0]?.status).toBe('succeeded');
 
     const updatedBook = conn.db.select().from(books).where(eq(books.id, 'book-m4b-dir')).get();
-    const updatedTrack = conn.db
-      .select()
-      .from(tracks)
-      .where(eq(tracks.id, 'track-m4b-dir'))
-      .get();
+    const updatedTrack = conn.db.select().from(tracks).where(eq(tracks.id, 'track-m4b-dir')).get();
 
     expect(updatedBook).toBeDefined();
     expect(updatedTrack).toBeDefined();

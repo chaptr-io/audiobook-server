@@ -129,16 +129,12 @@ describe('Optional Sidecar metadata.json & cover.jpg/cover.png Support', () => {
     };
 
     const bookDir = join(ctx.audiobooksDir, 'Terry Pratchett', 'Guards! Guards!');
-    await createM4bWithChaptersAndCover(
-      join(bookDir, 'guards.m4b'),
-      ctx.rootDir,
-      {
-        title: 'Guards Guards',
-        artist: 'Terry Pratchett',
-        chapters: [{ title: 'Chapter 1', startMs: 0, endMs: 1500 }],
-        includeCover: true,
-      }
-    );
+    await createM4bWithChaptersAndCover(join(bookDir, 'guards.m4b'), ctx.rootDir, {
+      title: 'Guards Guards',
+      artist: 'Terry Pratchett',
+      chapters: [{ title: 'Chapter 1', startMs: 0, endMs: 1500 }],
+      includeCover: true,
+    });
 
     await ctx.app.request('/api/admin/scan', { method: 'POST', headers: adminHeaders });
     const list = (await (
@@ -172,7 +168,13 @@ describe('Optional Sidecar metadata.json & cover.jpg/cover.png Support', () => {
     expect(patchRes.status).toBe(200);
     const patched = (await patchRes.json()) as {
       sidecarWritten: boolean;
-      book: { title: string; narrator: string; series: string; seriesIndex: string; publishedYear: number };
+      book: {
+        title: string;
+        narrator: string;
+        series: string;
+        seriesIndex: string;
+        publishedYear: number;
+      };
     };
     expect(patched.sidecarWritten).toBe(true);
     expect(patched.book.title).toBe('Guards! Guards!');
@@ -220,7 +222,9 @@ describe('Optional Sidecar metadata.json & cover.jpg/cover.png Support', () => {
     expect(updatedCoverRes.status).toBe(200);
     const updatedCoverBytes = new Uint8Array(await updatedCoverRes.arrayBuffer());
     expect(updatedCoverBytes.byteLength).toBeGreaterThan(0);
-    expect(Buffer.compare(Buffer.from(originalCoverBytes), Buffer.from(updatedCoverBytes))).not.toBe(0);
+    expect(
+      Buffer.compare(Buffer.from(originalCoverBytes), Buffer.from(updatedCoverBytes))
+    ).not.toBe(0);
 
     // Immediate scan right after PUT /cover with sidecar write must NOT report Cover refreshed
     const postUploadScanRes = await ctx.app.request('/api/admin/scan', {

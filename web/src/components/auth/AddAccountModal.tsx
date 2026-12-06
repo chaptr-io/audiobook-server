@@ -1,5 +1,5 @@
 import { Eye, EyeOff, Loader2, UserPlus, X } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import { type FormEvent, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { ApiError } from '../../lib/api';
 import { detectDeviceName } from '../../lib/format';
@@ -81,7 +81,10 @@ export function AddAccountModal({
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label htmlFor="add-acc-username" className="mb-1.5 block text-xs font-medium text-stone-300">
+            <label
+              htmlFor="add-acc-username"
+              className="mb-1.5 block text-xs font-medium text-stone-300"
+            >
               Username
             </label>
             <ClearableInput
@@ -101,7 +104,10 @@ export function AddAccountModal({
           </div>
 
           <div>
-            <label htmlFor="add-acc-password" className="mb-1.5 block text-xs font-medium text-stone-300">
+            <label
+              htmlFor="add-acc-password"
+              className="mb-1.5 block text-xs font-medium text-stone-300"
+            >
               Password
             </label>
             <div className="relative">
@@ -129,7 +135,10 @@ export function AddAccountModal({
           </div>
 
           <div>
-            <label htmlFor="add-acc-device" className="mb-1.5 block text-xs font-medium text-stone-300">
+            <label
+              htmlFor="add-acc-device"
+              className="mb-1.5 block text-xs font-medium text-stone-300"
+            >
               Device Name
             </label>
             <ClearableInput

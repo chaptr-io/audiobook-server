@@ -85,7 +85,11 @@ describe('resolveHomeHero', () => {
   it('ignores a cross-library active book while playing and shows the current library hero instead', () => {
     const scifiBook1 = makeBook({ id: 'scifi-1', libraryId: 'lib-scifi', title: 'Left Hand' });
     const scifiBook2 = makeBook({ id: 'scifi-2', libraryId: 'lib-scifi', title: 'Right Hand' });
-    const litrpgBook = makeBook({ id: 'litrpg-1', libraryId: 'lib-litrpg', title: 'Murder Medic 1' });
+    const litrpgBook = makeBook({
+      id: 'litrpg-1',
+      libraryId: 'lib-litrpg',
+      title: 'Murder Medic 1',
+    });
     const bookById = new Map([
       [scifiBook1.id, scifiBook1],
       [scifiBook2.id, scifiBook2],
@@ -267,9 +271,9 @@ describe('getHomeSurpriseMePool', () => {
     const s2Unread = makeSeriesBook('s-2', 'ser-1', 'Dune', '2');
     const s3Unread = makeSeriesBook('s-3', 'ser-1', 'Dune', '3');
 
-    expect(getHomeSurpriseMePool([standalone, s3Unread, s1InProgress, s2Unread]).map((b) => b.id)).toEqual([
-      'standalone-1',
-    ]);
+    expect(
+      getHomeSurpriseMePool([standalone, s3Unread, s1InProgress, s2Unread]).map((b) => b.id)
+    ).toEqual(['standalone-1']);
 
     expect(getHomeSurpriseMePool([s3Unread, s1InProgress, s2Unread]).map((b) => b.id)).toEqual([
       's-2',
@@ -285,9 +289,9 @@ describe('getHomeSurpriseMePool', () => {
       progress: makeProgress({ bookId: 'f-2', isFinished: true }),
     });
 
-    expect(getHomeSurpriseMePool([finishedSeries1, finishedSeries2, standalone]).map((b) => b.id)).toEqual([
-      'standalone-1',
-    ]);
+    expect(
+      getHomeSurpriseMePool([finishedSeries1, finishedSeries2, standalone]).map((b) => b.id)
+    ).toEqual(['standalone-1']);
   });
 
   it('falls back to standalone books and only the lowest-numbered book of each series when all books are finished', () => {

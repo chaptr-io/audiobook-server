@@ -1,5 +1,5 @@
-import type { ActivityLogEntry } from './api/activity';
 import type { BatchJobItemResult, BatchJobKind } from '../types/api';
+import type { ActivityLogEntry } from './api/activity';
 import { getBatchJobResultHref } from './toast-stack';
 
 export interface HistoryJobResultItem {
@@ -29,9 +29,7 @@ export function getHistoryJobResultHref(
   item: HistoryJobResultItem
 ): string | null {
   const detailsKind = typeof entry.details?.kind === 'string' ? entry.details.kind : null;
-  const actionKind = entry.action.startsWith('batch_')
-    ? entry.action.slice('batch_'.length)
-    : null;
+  const actionKind = entry.action.startsWith('batch_') ? entry.action.slice('batch_'.length) : null;
   const kind = (detailsKind ?? actionKind) as BatchJobKind | null;
 
   if (kind) {

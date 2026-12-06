@@ -255,7 +255,9 @@ export function ServerLogViewer() {
               onClick={() => void fetchInitial()}
               className="rounded-lg border border-stone-700 bg-stone-900 p-1.5 text-stone-300 transition hover:bg-stone-800"
             >
-              <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin text-amber-400' : ''}`} />
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${loading ? 'animate-spin text-amber-400' : ''}`}
+              />
             </button>
 
             <button
@@ -382,9 +384,7 @@ export function ServerLogViewer() {
                 </span>
                 <span
                   className={
-                    wrapLines
-                      ? 'min-w-0 flex-1 whitespace-pre-wrap break-words'
-                      : 'whitespace-pre'
+                    wrapLines ? 'min-w-0 flex-1 whitespace-pre-wrap break-words' : 'whitespace-pre'
                   }
                 >
                   {entry.message}

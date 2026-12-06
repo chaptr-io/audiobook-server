@@ -3,8 +3,17 @@ import { basename, dirname, join, resolve, sep } from 'node:path';
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import { and, asc, count, desc, eq, inArray, isNotNull, isNull, ne } from 'drizzle-orm';
 import type { Context } from 'hono';
-import { books, libraries, libraryFolders, progress, sessions, tracks, userLibraries, users, type Progress } from '../db/schema';
-import { serveAudioFile } from '../lib/range';
+import {
+  books,
+  libraries,
+  libraryFolders,
+  type Progress,
+  progress,
+  sessions,
+  tracks,
+  userLibraries,
+  users,
+} from '../db/schema';
 import {
   getAllowRegistration,
   getBookHistoryEnabled,
@@ -13,6 +22,18 @@ import {
   setBookHistoryEnabled,
   setRecycleBinRetentionDays,
 } from '../lib/app-settings';
+import { naturalCompare } from '../lib/natural-sort';
+import { loadAllowedLibraryIdsMap, loadUserAllowedLibraryIds } from '../lib/permissions';
+import { computeProgressTrackOffsets } from '../lib/progress-offset';
+import { serveAudioFile } from '../lib/range';
+import { isInternalTempName } from '../lib/temp-names';
+import { createAuthMiddleware, invalidateAuthCacheForUser, requireAdmin } from '../middleware/auth';
+import {
+  clearAllBookHistory,
+  getBookHistoryChangesByScanRun,
+  getBookHistoryStats,
+} from '../services/book-history';
+import { normalizeFolderPath } from '../services/libraries';
 import {
   emptyRecycleBin,
   getRecycledInboxPlaybackDetail,
@@ -22,27 +43,12 @@ import {
   resolveRecycledInboxPreviewFile,
   restoreRecycledBooks,
 } from '../services/recycle-bin';
+import { loadBookRelationsMap } from '../services/relations';
 import { formatServerLogsAsText, getServerLogBuffer } from '../services/server-logs';
 import { getSystemDiagnosticsTracker } from '../services/system-diagnostics';
-import {
-  clearAllBookHistory,
-  getBookHistoryChangesByScanRun,
-  getBookHistoryStats,
-} from '../services/book-history';
-import { naturalCompare } from '../lib/natural-sort';
-import { isInternalTempName } from '../lib/temp-names';
-import { loadAllowedLibraryIdsMap, loadUserAllowedLibraryIds } from '../lib/permissions';
-import {
-  createAuthMiddleware,
-  invalidateAuthCacheForUser,
-  requireAdmin,
-} from '../middleware/auth';
-import { normalizeFolderPath } from '../services/libraries';
-import { loadBookRelationsMap } from '../services/relations';
 import type { AppDependencies, HonoEnv } from '../types';
 import { serializeUser } from './auth';
 import { serializeBookSummary } from './books';
-import { computeProgressTrackOffsets } from '../lib/progress-offset';
 import {
   AdminSettingsSchema,
   ErrorSchema,
@@ -597,10 +603,7 @@ export function createAdminRoutes(deps: AppDependencies) {
     const { libraryId, force, async: isAsync } = c.req.valid('query');
 
     if (deps.batchJobs.isOrganizingLibrary(libraryId)) {
-      return c.json(
-        { error: 'Cannot scan library while file organization is in progress' },
-        409
-      );
+      return c.json({ error: 'Cannot scan library while file organization is in progress' }, 409);
     }
 
     const scanOpts = {
@@ -736,7 +739,9 @@ export function createAdminRoutes(deps: AppDependencies) {
       .select({ id: books.id })
       .from(books)
       .where(
-        libraryId ? and(eq(books.libraryId, libraryId), isNull(books.trashedAt)) : isNull(books.trashedAt)
+        libraryId
+          ? and(eq(books.libraryId, libraryId), isNull(books.trashedAt))
+          : isNull(books.trashedAt)
       )
       .all()
       .map((b) => b.id);
@@ -783,9 +788,16 @@ export function createAdminRoutes(deps: AppDependencies) {
         total: missingBooks.length,
         orphanedTracksCount,
         items: missingBooks.map((b) => ({
-          ...serializeBookSummary(b, progressByBook.get(b.id), relMap.get(b.id), undefined, undefined, {
-            trackOffsetSec: trackOffsets.get(b.id) ?? 0,
-          }),
+          ...serializeBookSummary(
+            b,
+            progressByBook.get(b.id),
+            relMap.get(b.id),
+            undefined,
+            undefined,
+            {
+              trackOffsetSec: trackOffsets.get(b.id) ?? 0,
+            }
+          ),
           relativePath: b.relativePath,
           missingTrackCount: missingTrackCountByBook.get(b.id) ?? 0,
         })),
@@ -814,11 +826,7 @@ export function createAdminRoutes(deps: AppDependencies) {
   });
 
   router.openapi(listUsersRoute, (c) => {
-    const rows = deps.db
-      .select()
-      .from(users)
-      .orderBy(asc(users.createdAt))
-      .all();
+    const rows = deps.db.select().from(users).orderBy(asc(users.createdAt)).all();
 
     const allowedMap = loadAllowedLibraryIdsMap(
       deps.db,
@@ -896,8 +904,7 @@ export function createAdminRoutes(deps: AppDependencies) {
       }
 
       const nowIso = new Date().toISOString();
-      const nextCanAccessAllLibraries =
-        body.canAccessAllLibraries ?? target.canAccessAllLibraries;
+      const nextCanAccessAllLibraries = body.canAccessAllLibraries ?? target.canAccessAllLibraries;
       const nextCanDownload = body.canDownload ?? target.canDownload;
       const nextCanAccessExplicit = body.canAccessExplicit ?? target.canAccessExplicit;
 
@@ -937,8 +944,7 @@ export function createAdminRoutes(deps: AppDependencies) {
       }
 
       const updated = deps.db.select().from(users).where(eq(users.id, target.id)).get()!;
-      const allowedLibraryIds =
-        dedupedLibraryIds ?? loadUserAllowedLibraryIds(deps.db, target.id);
+      const allowedLibraryIds = dedupedLibraryIds ?? loadUserAllowedLibraryIds(deps.db, target.id);
 
       return { status: 'ok', user: updated, allowedLibraryIds };
     })();
@@ -969,14 +975,20 @@ export function createAdminRoutes(deps: AppDependencies) {
     if (deps.config.INBOX_DIR) {
       allowedRoots.add(normalizeFolderPath(deps.config.INBOX_DIR));
     }
-    for (const folder of deps.db.select({ fullPath: libraryFolders.fullPath }).from(libraryFolders).all()) {
+    for (const folder of deps.db
+      .select({ fullPath: libraryFolders.fullPath })
+      .from(libraryFolders)
+      .all()) {
       if (folder.fullPath) {
         allowedRoots.add(normalizeFolderPath(folder.fullPath));
       }
     }
     const isWithinAllowedRoots = (candidate: string): boolean => {
       for (const root of allowedRoots) {
-        if (candidate === root || candidate.startsWith(root.endsWith(sep) ? root : `${root}${sep}`)) {
+        if (
+          candidate === root ||
+          candidate.startsWith(root.endsWith(sep) ? root : `${root}${sep}`)
+        ) {
           return true;
         }
       }
@@ -984,7 +996,10 @@ export function createAdminRoutes(deps: AppDependencies) {
     };
 
     if (!isWithinAllowedRoots(targetPath)) {
-      return c.json({ error: `Access denied: ${targetPath} is outside configured media roots` }, 400);
+      return c.json(
+        { error: `Access denied: ${targetPath} is outside configured media roots` },
+        400
+      );
     }
 
     try {
@@ -999,7 +1014,8 @@ export function createAdminRoutes(deps: AppDependencies) {
       const entries = readdirSync(targetPath, { withFileTypes: true });
       const directories: Array<{ name: string; fullPath: string }> = [];
       for (const entry of entries) {
-        if (entry.name.startsWith('.') || entry.name === '@eaDir' || isInternalTempName(entry.name)) continue;
+        if (entry.name.startsWith('.') || entry.name === '@eaDir' || isInternalTempName(entry.name))
+          continue;
         const fullPath = resolve(join(targetPath, entry.name));
         let isDir = entry.isDirectory();
         if (!isDir && entry.isSymbolicLink()) {
@@ -1115,8 +1131,14 @@ export function createAdminRoutes(deps: AppDependencies) {
           },
         },
       },
-      401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-      403: { description: 'Admin privileges required', content: { 'application/json': { schema: ErrorSchema } } },
+      401: {
+        description: 'Unauthorized',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      403: {
+        description: 'Admin privileges required',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
     },
   });
 
@@ -1158,8 +1180,14 @@ export function createAdminRoutes(deps: AppDependencies) {
           },
         },
       },
-      401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-      403: { description: 'Admin privileges required', content: { 'application/json': { schema: ErrorSchema } } },
+      401: {
+        description: 'Unauthorized',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      403: {
+        description: 'Admin privileges required',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
     },
   });
 
@@ -1199,8 +1227,14 @@ export function createAdminRoutes(deps: AppDependencies) {
           },
         },
       },
-      401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-      403: { description: 'Admin privileges required', content: { 'application/json': { schema: ErrorSchema } } },
+      401: {
+        description: 'Unauthorized',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      403: {
+        description: 'Admin privileges required',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
     },
   });
 
@@ -1233,8 +1267,14 @@ export function createAdminRoutes(deps: AppDependencies) {
           },
         },
       },
-      401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-      403: { description: 'Admin privileges required', content: { 'application/json': { schema: ErrorSchema } } },
+      401: {
+        description: 'Unauthorized',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      403: {
+        description: 'Admin privileges required',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
     },
   });
 
@@ -1284,8 +1324,14 @@ export function createAdminRoutes(deps: AppDependencies) {
     206: { description: 'Partial audio stream (Range request)' },
     304: { description: 'Not Modified' },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-    403: { description: 'Admin privileges required', content: { 'application/json': { schema: ErrorSchema } } },
-    404: { description: 'Audio file not found', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    404: {
+      description: 'Audio file not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
     416: { description: 'Range Not Satisfiable' },
   };
 
@@ -1309,11 +1355,7 @@ export function createAdminRoutes(deps: AppDependencies) {
     responses: streamRecycledInboxResponses,
   });
 
-  async function handleRecycledInboxStream(
-    c: Context<HonoEnv>,
-    id: string,
-    trackIndex: number
-  ) {
+  async function handleRecycledInboxStream(c: Context<HonoEnv>, id: string, trackIndex: number) {
     const resolved = resolveRecycledInboxPreviewFile(deps, id, trackIndex);
     if (!resolved) {
       return c.json({ error: 'Audio preview not found' }, 404);
@@ -1368,9 +1410,18 @@ export function createAdminRoutes(deps: AppDependencies) {
           },
         },
       },
-      401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-      403: { description: 'Admin privileges required', content: { 'application/json': { schema: ErrorSchema } } },
-      404: { description: 'Recycled inbox item or audio not found', content: { 'application/json': { schema: ErrorSchema } } },
+      401: {
+        description: 'Unauthorized',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      403: {
+        description: 'Admin privileges required',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      404: {
+        description: 'Recycled inbox item or audio not found',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
     },
   });
 
@@ -1393,9 +1444,18 @@ export function createAdminRoutes(deps: AppDependencies) {
     responses: {
       200: { description: 'Cover image bytes' },
       304: { description: 'Not Modified' },
-      401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-      403: { description: 'Admin privileges required', content: { 'application/json': { schema: ErrorSchema } } },
-      404: { description: 'Cover not found', content: { 'application/json': { schema: ErrorSchema } } },
+      401: {
+        description: 'Unauthorized',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      403: {
+        description: 'Admin privileges required',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      404: {
+        description: 'Cover not found',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
     },
   });
 
@@ -1460,8 +1520,14 @@ export function createAdminRoutes(deps: AppDependencies) {
           },
         },
       },
-      401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-      403: { description: 'Admin privileges required', content: { 'application/json': { schema: ErrorSchema } } },
+      401: {
+        description: 'Unauthorized',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      403: {
+        description: 'Admin privileges required',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
     },
   });
 
@@ -1476,8 +1542,14 @@ export function createAdminRoutes(deps: AppDependencies) {
         description: 'Buffer cleared',
         content: { 'application/json': { schema: z.object({ cleared: z.boolean() }) } },
       },
-      401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-      403: { description: 'Admin privileges required', content: { 'application/json': { schema: ErrorSchema } } },
+      401: {
+        description: 'Unauthorized',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      403: {
+        description: 'Admin privileges required',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
     },
   });
 
@@ -1498,7 +1570,7 @@ export function createAdminRoutes(deps: AppDependencies) {
     return c.json({ cleared: true }, 200);
   });
 
-  router.get('/logs/download', (c) => {
+  router.get('/logs/download', (_c) => {
     const text = formatServerLogsAsText(getServerLogBuffer().getAll());
     return new Response(`${text}\n`, {
       status: 200,
@@ -1558,8 +1630,14 @@ export function createAdminRoutes(deps: AppDependencies) {
           },
         },
       },
-      401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-      403: { description: 'Admin privileges required', content: { 'application/json': { schema: ErrorSchema } } },
+      401: {
+        description: 'Unauthorized',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      403: {
+        description: 'Admin privileges required',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
     },
   });
 

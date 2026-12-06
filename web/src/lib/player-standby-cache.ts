@@ -64,9 +64,7 @@ export function readCachedPlayerStandby(
         ? parsed.duration
         : fallbackDuration;
     const savedAt =
-      typeof parsed?.savedAt === 'number' && Number.isFinite(parsed.savedAt)
-        ? parsed.savedAt
-        : 0;
+      typeof parsed?.savedAt === 'number' && Number.isFinite(parsed.savedAt) ? parsed.savedAt : 0;
 
     return {
       book: stripBookForStandbyCache(book),
@@ -98,9 +96,7 @@ export function writeCachedPlayerStandby(
     const rawIdx = Number.isFinite(snapshot.trackIndex) ? Math.floor(snapshot.trackIndex) : 0;
     const trackIndex = Math.max(0, Math.min(rawIdx, snapshot.book.tracks.length - 1));
     const currentTime =
-      Number.isFinite(snapshot.currentTime) && snapshot.currentTime >= 0
-        ? snapshot.currentTime
-        : 0;
+      Number.isFinite(snapshot.currentTime) && snapshot.currentTime >= 0 ? snapshot.currentTime : 0;
     const trackDuration = snapshot.book.tracks[trackIndex]?.durationSec;
     const fallbackDuration =
       typeof trackDuration === 'number' && Number.isFinite(trackDuration) && trackDuration >= 0

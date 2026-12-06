@@ -4,15 +4,15 @@ import {
   authors,
   bookAuthors,
   bookNarrators,
-  books,
   bookSeries,
+  books,
+  type ListeningSession,
   listeningSessions,
   narrators,
   progress,
   series,
   tracks,
   users,
-  type ListeningSession,
 } from '../db/schema';
 import {
   buildAccessibleBooksConditions,
@@ -109,10 +109,7 @@ const WeekdayListeningBucketSchema = z.object({
 const StatsRangeSchema = z.enum(['7d', '30d', '90d', 'year', 'all']);
 const TrendGranularitySchema = z.enum(['daily', 'weekly', 'monthly']);
 
-const YearParamSchema = z.union([
-  z.literal('all'),
-  z.coerce.number().int().min(2000).max(2100),
-]);
+const YearParamSchema = z.union([z.literal('all'), z.coerce.number().int().min(2000).max(2100)]);
 
 const UserStatsResponseSchema = z
   .object({
@@ -396,7 +393,10 @@ const upsertSessionRoute = createRoute({
     },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
     403: { description: 'Forbidden', content: { 'application/json': { schema: ErrorSchema } } },
-    404: { description: 'Book not found', content: { 'application/json': { schema: ErrorSchema } } },
+    404: {
+      description: 'Book not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -457,7 +457,10 @@ const deleteSessionRoute = createRoute({
       content: { 'application/json': { schema: z.object({ deleted: z.boolean() }) } },
     },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-    404: { description: 'Session not found', content: { 'application/json': { schema: ErrorSchema } } },
+    404: {
+      description: 'Session not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -570,7 +573,10 @@ const getServerYearInReviewRoute = createRoute({
       content: { 'application/json': { schema: ServerYearInReviewSchema } },
     },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-    403: { description: 'Admin access required', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin access required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -634,9 +640,7 @@ export function createStatsRoutes(deps: AppDependencies) {
           ? normalizedEndedIso
           : existing.endedAt;
       const nextStartedAt =
-        Date.parse(startedIso) < Date.parse(existing.startedAt)
-          ? startedIso
-          : existing.startedAt;
+        Date.parse(startedIso) < Date.parse(existing.startedAt) ? startedIso : existing.startedAt;
 
       deps.db
         .update(listeningSessions)
@@ -690,8 +694,17 @@ export function createStatsRoutes(deps: AppDependencies) {
   // 2. Paginated listening sessions list
   router.openapi(listSessionsRoute, (c) => {
     const auth = c.get('auth');
-    const { libraryId, bookId, date, range, tz: rawTz, q, limit, offset, minDurationSec } =
-      c.req.valid('query');
+    const {
+      libraryId,
+      bookId,
+      date,
+      range,
+      tz: rawTz,
+      q,
+      limit,
+      offset,
+      minDurationSec,
+    } = c.req.valid('query');
     const scope = buildAccessibleBooksConditions(auth, libraryId);
     if (scope.impossible) {
       return c.json({ total: 0, totalDurationSec: 0, avgDurationSec: 0, items: [] }, 200);
@@ -1097,12 +1110,7 @@ export function createStatsRoutes(deps: AppDependencies) {
           maxCreatedAt: sql<string>`MAX(${books.createdAt})`,
         })
         .from(books)
-        .where(
-          and(
-            isNull(books.missingAt),
-            ...(libraryId ? [eq(books.libraryId, libraryId)] : [])
-          )
-        )
+        .where(and(isNull(books.missingAt), ...(libraryId ? [eq(books.libraryId, libraryId)] : [])))
         .groupBy(sql`substr(${books.createdAt}, 1, 4)`)
         .all();
       for (const row of bookYearBounds) {
@@ -1162,15 +1170,13 @@ export function createStatsRoutes(deps: AppDependencies) {
       meaningfulSessions.length > 0
         ? meaningfulSessions
         : sessionRows.filter((r) => r.session.timeListeningSec >= 1);
-    const recentSessions = recentPool
-      .slice(0, 10)
-      .map((r) =>
-        serializeListeningSession(r.session, {
-          coverPath: r.coverPath,
-          coverHash: r.coverHash,
-          updatedAt: r.bookUpdatedAt,
-        })
-      );
+    const recentSessions = recentPool.slice(0, 10).map((r) =>
+      serializeListeningSession(r.session, {
+        coverPath: r.coverPath,
+        coverHash: r.coverHash,
+        updatedAt: r.bookUpdatedAt,
+      })
+    );
 
     const availableYears = Array.from(yearsSet).sort((a, b) => b - a);
 
@@ -1413,8 +1419,14 @@ export function createStatsRoutes(deps: AppDependencies) {
     }
 
     // Aggregate top authors, narrators, genres
-    const authorStats = new Map<string, { id: string | null; name: string; sec: number; books: Set<string> }>();
-    const narratorStats = new Map<string, { id: string | null; name: string; sec: number; books: Set<string> }>();
+    const authorStats = new Map<
+      string,
+      { id: string | null; name: string; sec: number; books: Set<string> }
+    >();
+    const narratorStats = new Map<
+      string,
+      { id: string | null; name: string; sec: number; books: Set<string> }
+    >();
     const genreStats = new Map<string, { name: string; sec: number; books: Set<string> }>();
 
     for (const bookId of involvedBookIds) {
@@ -1425,12 +1437,17 @@ export function createStatsRoutes(deps: AppDependencies) {
       const bookAuthorList = authorsByBook.get(bookId);
       if (bookAuthorList && bookAuthorList.length > 0) {
         for (const a of bookAuthorList) {
-          const entry = authorStats.get(a.id) ?? { id: a.id, name: a.name, sec: 0, books: new Set() };
+          const entry = authorStats.get(a.id) ?? {
+            id: a.id,
+            name: a.name,
+            sec: 0,
+            books: new Set(),
+          };
           entry.sec += sec;
           entry.books.add(bookId);
           authorStats.set(a.id, entry);
         }
-      } else if (meta.author && meta.author.trim()) {
+      } else if (meta.author?.trim()) {
         const key = meta.author.trim().toLowerCase();
         const entry = authorStats.get(key) ?? {
           id: null,
@@ -1446,12 +1463,17 @@ export function createStatsRoutes(deps: AppDependencies) {
       const bookNarratorList = narratorsByBook.get(bookId);
       if (bookNarratorList && bookNarratorList.length > 0) {
         for (const n of bookNarratorList) {
-          const entry = narratorStats.get(n.id) ?? { id: n.id, name: n.name, sec: 0, books: new Set() };
+          const entry = narratorStats.get(n.id) ?? {
+            id: n.id,
+            name: n.name,
+            sec: 0,
+            books: new Set(),
+          };
           entry.sec += sec;
           entry.books.add(bookId);
           narratorStats.set(n.id, entry);
         }
-      } else if (meta.narrator && meta.narrator.trim()) {
+      } else if (meta.narrator?.trim()) {
         const key = meta.narrator.trim().toLowerCase();
         const entry = narratorStats.get(key) ?? {
           id: null,
@@ -1596,12 +1618,7 @@ export function createStatsRoutes(deps: AppDependencies) {
         updatedAt: books.updatedAt,
       })
       .from(books)
-      .where(
-        and(
-          isNull(books.missingAt),
-          ...(libraryId ? [eq(books.libraryId, libraryId)] : [])
-        )
-      )
+      .where(and(isNull(books.missingAt), ...(libraryId ? [eq(books.libraryId, libraryId)] : [])))
       .orderBy(desc(books.createdAt))
       .all();
 
@@ -1696,9 +1713,8 @@ export function createStatsRoutes(deps: AppDependencies) {
         .all();
       authorsAdded = isAllTime
         ? allAuthors.length
-        : allAuthors.filter(
-            (a) => parseDateKey(toDateKey(new Date(a.createdAt))).year === year
-          ).length;
+        : allAuthors.filter((a) => parseDateKey(toDateKey(new Date(a.createdAt))).year === year)
+            .length;
     }
 
     // Top genres in collection up to year
@@ -1760,10 +1776,7 @@ export function createStatsRoutes(deps: AppDependencies) {
       .from(progress)
       .innerJoin(books, eq(progress.bookId, books.id))
       .where(
-        and(
-          eq(progress.isFinished, true),
-          ...(libraryId ? [eq(books.libraryId, libraryId)] : [])
-        )
+        and(eq(progress.isFinished, true), ...(libraryId ? [eq(books.libraryId, libraryId)] : []))
       )
       .all();
 
@@ -1780,19 +1793,20 @@ export function createStatsRoutes(deps: AppDependencies) {
     // Sample additions (preferring books with covers, up to 20 so UI can pick 5 and shuffle on Refresh)
     const addedWithCovers = booksAddedInYear.filter((b) => Boolean(b.coverPath));
     const addedWithoutCovers = booksAddedInYear.filter((b) => !b.coverPath);
-    const sampleAdditions = [...addedWithCovers, ...addedWithoutCovers]
-      .slice(0, 20)
-      .map((b) => ({
-        id: b.id,
-        title: b.title,
-        author: b.author,
-        coverUrl: buildBookCoverUrl(b.id, b.coverPath, b.coverHash, b.updatedAt),
-        durationSec: b.durationSec,
-        createdAt: b.createdAt,
-      }));
+    const sampleAdditions = [...addedWithCovers, ...addedWithoutCovers].slice(0, 20).map((b) => ({
+      id: b.id,
+      title: b.title,
+      author: b.author,
+      coverUrl: buildBookCoverUrl(b.id, b.coverPath, b.coverHash, b.updatedAt),
+      durationSec: b.durationSec,
+      createdAt: b.createdAt,
+    }));
 
     // Collage covers
-    const collageSource = addedWithCovers.length > 0 ? addedWithCovers : booksUpToYear.filter((b) => Boolean(b.coverPath));
+    const collageSource =
+      addedWithCovers.length > 0
+        ? addedWithCovers
+        : booksUpToYear.filter((b) => Boolean(b.coverPath));
     const collageCovers = collageSource
       .slice(0, 24)
       .map((b) => buildBookCoverUrl(b.id, b.coverPath, b.coverHash, b.updatedAt))
@@ -1891,7 +1905,10 @@ export function createStatsRoutes(deps: AppDependencies) {
     for (const row of allSessions) {
       const sec = Math.max(0, row.session.timeListeningSec);
       if (row.session.bookId) {
-        allLoggedByBook.set(row.session.bookId, (allLoggedByBook.get(row.session.bookId) ?? 0) + sec);
+        allLoggedByBook.set(
+          row.session.bookId,
+          (allLoggedByBook.get(row.session.bookId) ?? 0) + sec
+        );
         const prevFirst = firstSessionByBook.get(row.session.bookId);
         if (!prevFirst || row.session.startedAt < prevFirst) {
           firstSessionByBook.set(row.session.bookId, row.session.startedAt);
@@ -1987,31 +2004,59 @@ export function createStatsRoutes(deps: AppDependencies) {
       }
     }
 
-    const relevantBookIds = Array.from(
-      new Set([...rangeBookSec.keys(), ...rangeFinishedBookIds])
-    );
+    const relevantBookIds = Array.from(new Set([...rangeBookSec.keys(), ...rangeFinishedBookIds]));
 
     const authorAcc = new Map<
       string,
-      { id: string | null; name: string; listeningSec: number; books: Set<string>; finished: Set<string> }
+      {
+        id: string | null;
+        name: string;
+        listeningSec: number;
+        books: Set<string>;
+        finished: Set<string>;
+      }
     >();
     const narratorAcc = new Map<
       string,
-      { id: string | null; name: string; listeningSec: number; books: Set<string>; finished: Set<string> }
+      {
+        id: string | null;
+        name: string;
+        listeningSec: number;
+        books: Set<string>;
+        finished: Set<string>;
+      }
     >();
     const seriesAcc = new Map<
       string,
-      { id: string | null; name: string; listeningSec: number; books: Set<string>; finished: Set<string> }
+      {
+        id: string | null;
+        name: string;
+        listeningSec: number;
+        books: Set<string>;
+        finished: Set<string>;
+      }
     >();
     const genreAcc = new Map<
       string,
-      { id: string | null; name: string; listeningSec: number; books: Set<string>; finished: Set<string> }
+      {
+        id: string | null;
+        name: string;
+        listeningSec: number;
+        books: Set<string>;
+        finished: Set<string>;
+      }
     >();
 
     const addBucket = (
       map: Map<
         string,
-        { id: string | null; name: string; listeningSec: number; books: Set<string>; finished: Set<string> }
+        {
+          id: string | null;
+          name: string;
+          listeningSec: number;
+          books: Set<string>;
+          finished: Set<string>;
+        }
       >,
       key: string,
       id: string | null,
@@ -2046,7 +2091,11 @@ export function createStatsRoutes(deps: AppDependencies) {
       }
 
       const bnRows = deps.db
-        .select({ bookId: bookNarrators.bookId, narratorId: narrators.id, narratorName: narrators.name })
+        .select({
+          bookId: bookNarrators.bookId,
+          narratorId: narrators.id,
+          narratorName: narrators.name,
+        })
         .from(bookNarrators)
         .innerJoin(narrators, eq(bookNarrators.narratorId, narrators.id))
         .where(inArray(bookNarrators.bookId, relevantBookIds))
@@ -2087,7 +2136,13 @@ export function createStatsRoutes(deps: AppDependencies) {
     const toLeaderboard = (
       map: Map<
         string,
-        { id: string | null; name: string; listeningSec: number; books: Set<string>; finished: Set<string> }
+        {
+          id: string | null;
+          name: string;
+          listeningSec: number;
+          books: Set<string>;
+          finished: Set<string>;
+        }
       >
     ) =>
       Array.from(map.values())
@@ -2395,8 +2450,7 @@ export function createStatsRoutes(deps: AppDependencies) {
       }
 
       const totalTracks = trackRows.length;
-      const avgBitrateKbps =
-        bitrateCount > 0 ? Math.round(bitrateSum / bitrateCount / 1000) : 0;
+      const avgBitrateKbps = bitrateCount > 0 ? Math.round(bitrateSum / bitrateCount / 1000) : 0;
       const codecs = Array.from(codecMap.values())
         .sort((a, b) => b.sizeBytes - a.sizeBytes)
         .slice(0, 6)
@@ -2427,10 +2481,7 @@ export function createStatsRoutes(deps: AppDependencies) {
         .map(([source, count]) => ({ source, count }));
 
       const thirtyDaysAgoIso = new Date(Date.now() - 30 * 86_400_000).toISOString();
-      const totalUsersRow = deps.db
-        .select({ count: sql<number>`COUNT(*)` })
-        .from(users)
-        .get();
+      const totalUsersRow = deps.db.select({ count: sql<number>`COUNT(*)` }).from(users).get();
       const recentServerSessions = deps.db
         .select({
           userId: listeningSessions.userId,

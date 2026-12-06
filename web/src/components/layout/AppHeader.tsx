@@ -11,7 +11,7 @@ import type {
 } from '../../types/api';
 import { GlobalSearchBar } from './GlobalSearchBar';
 import { LibrarySwitcher } from './LibrarySwitcher';
-import { UserMenu, type SwitchableAccount } from './UserMenu';
+import { type SwitchableAccount, UserMenu } from './UserMenu';
 
 export interface AppHeaderProps {
   homePath: string;
@@ -186,7 +186,9 @@ export function AppHeader({
           )}
           {nativeAppVersion ? (
             <Link
-              to={hasWebUpdate && !hasAndroidUpdate ? '/changelog?tab=web' : '/changelog?tab=android'}
+              to={
+                hasWebUpdate && !hasAndroidUpdate ? '/changelog?tab=web' : '/changelog?tab=android'
+              }
               title={
                 hasAndroidUpdate && androidApkVersion
                   ? `Android app v${nativeAppVersion} — v${androidApkVersion} available (view changelog)`
@@ -261,7 +263,9 @@ export function AppHeader({
               }
               className="inline-flex h-9 w-9 items-center justify-center gap-1.5 rounded-xl border border-stone-800 bg-stone-900 text-xs font-medium text-stone-200 transition hover:border-amber-500/40 hover:text-amber-300 disabled:opacity-50 md:w-auto md:px-3"
             >
-              <RefreshCw className={`h-3.5 w-3.5 shrink-0 ${quickScanning ? 'animate-spin' : ''}`} />
+              <RefreshCw
+                className={`h-3.5 w-3.5 shrink-0 ${quickScanning ? 'animate-spin' : ''}`}
+              />
               <span className="hidden md:inline">Scan</span>
             </button>
           )}

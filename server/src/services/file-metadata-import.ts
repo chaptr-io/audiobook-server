@@ -4,15 +4,15 @@ import { extname, join, resolve, sep } from 'node:path';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import type { AppConfig } from '../config';
 import type { AppDatabase } from '../db';
-import { books, tracks, type Book, type Track } from '../db/schema';
+import { type Book, books, type Track, tracks } from '../db/schema';
 import { invalidateCoverThumbnail } from '../lib/cover-thumbs';
 import {
   createAbortError,
   extractAndResizeCover,
   isAbortError,
+  type ProbeResult,
   parseMetadataFromTags,
   probeAudioFile,
-  type ProbeResult,
 } from '../lib/ffprobe';
 import {
   buildCachedFileMetadataSnapshotFromProbe,
@@ -41,9 +41,9 @@ import { getBookRootDir, getTrackRootDir } from './libraries';
 import {
   cleanupOrphanedEntities,
   loadBookRelationsMap,
+  type SeriesEntryInput,
   splitNames,
   syncBookRelations,
-  type SeriesEntryInput,
 } from './relations';
 
 export interface ImportFileMetadataProgressUpdate {
@@ -158,8 +158,7 @@ export async function importFileMetadataForBook(params: {
 
   try {
     const isMp3 =
-      extname(absTrackPath).toLowerCase() === '.mp3' ||
-      targetTrack.codec?.toLowerCase() === 'mp3';
+      extname(absTrackPath).toLowerCase() === '.mp3' || targetTrack.codec?.toLowerCase() === 'mp3';
 
     if (isMp3) {
       const id3 = readId3v2Metadata(absTrackPath, { includeCover: importCover });

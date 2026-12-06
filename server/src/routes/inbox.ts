@@ -4,24 +4,20 @@ import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import { eq, inArray } from 'drizzle-orm';
 import type { Context } from 'hono';
 import { libraries } from '../db/schema';
+import { getInboxConfig, INBOX_ROUTING_RULE_FIELDS, setInboxConfig } from '../lib/app-settings';
 import { searchAudibleBooksWithMeta } from '../lib/audible';
 import { serveAudioFile } from '../lib/range';
-import {
-  getInboxConfig,
-  INBOX_ROUTING_RULE_FIELDS,
-  setInboxConfig,
-} from '../lib/app-settings';
 import { createAuthMiddleware, requireAdmin } from '../middleware/auth';
 import {
   countInboxBooks,
   deleteInboxItems,
+  type InboxPreviewInput,
   InboxValidationError,
   listInboxBookRelativePaths,
   previewInboxItems,
   saveInboxUploadStream,
   scanInbox,
   validateInboxPath,
-  type InboxPreviewInput,
 } from '../services/inbox';
 import {
   clearInboxHistory,
@@ -306,7 +302,10 @@ const getInboxConfigRoute = createRoute({
       content: { 'application/json': { schema: InboxConfigResponseSchema } },
     },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-    403: { description: 'Admin privileges required', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -322,7 +321,10 @@ const getInboxCountRoute = createRoute({
       content: { 'application/json': { schema: InboxCountResponseSchema } },
     },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-    403: { description: 'Admin privileges required', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -343,9 +345,15 @@ const updateInboxConfigRoute = createRoute({
       description: 'Updated inbox configuration',
       content: { 'application/json': { schema: InboxConfigResponseSchema } },
     },
-    400: { description: 'Invalid inbox folder or default library', content: { 'application/json': { schema: ErrorSchema } } },
+    400: {
+      description: 'Invalid inbox folder or default library',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-    403: { description: 'Admin privileges required', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -353,7 +361,8 @@ const scanInboxRoute = createRoute({
   method: 'post',
   path: '/scan',
   tags: ['Inbox'],
-  summary: 'Scan the inbox folder, probe audio tags, run Audible Quick Match, and preview target placements (admin only)',
+  summary:
+    'Scan the inbox folder, probe audio tags, run Audible Quick Match, and preview target placements (admin only)',
   security: [{ BearerAuth: [] }],
   request: {
     body: {
@@ -366,9 +375,15 @@ const scanInboxRoute = createRoute({
       description: 'Staged inbox items ready for review',
       content: { 'application/json': { schema: InboxScanResponseSchema } },
     },
-    400: { description: 'Inbox path not configured or invalid', content: { 'application/json': { schema: ErrorSchema } } },
+    400: {
+      description: 'Inbox path not configured or invalid',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-    403: { description: 'Admin privileges required', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -389,10 +404,19 @@ const startInboxScanRoute = createRoute({
       description: 'Inbox scan batch job started',
       content: { 'application/json': { schema: BatchJobSchema } },
     },
-    400: { description: 'Inbox path not configured or invalid', content: { 'application/json': { schema: ErrorSchema } } },
+    400: {
+      description: 'Inbox path not configured or invalid',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-    403: { description: 'Admin privileges required', content: { 'application/json': { schema: ErrorSchema } } },
-    409: { description: 'An inbox scan is already running', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    409: {
+      description: 'An inbox scan is already running',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -413,8 +437,14 @@ const getInboxScanResultRoute = createRoute({
       content: { 'application/json': { schema: InboxScanResponseSchema } },
     },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-    403: { description: 'Admin privileges required', content: { 'application/json': { schema: ErrorSchema } } },
-    404: { description: 'Inbox scan result not found', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    404: {
+      description: 'Inbox scan result not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -422,7 +452,8 @@ const previewInboxRoute = createRoute({
   method: 'post',
   path: '/preview',
   tags: ['Inbox'],
-  summary: 'Recompute destination paths, track renames, duplicates, and conflicts after edits (admin only)',
+  summary:
+    'Recompute destination paths, track renames, duplicates, and conflicts after edits (admin only)',
   security: [{ BearerAuth: [] }],
   request: {
     body: {
@@ -435,9 +466,15 @@ const previewInboxRoute = createRoute({
       description: 'Updated staged inbox items with recomputed targets',
       content: { 'application/json': { schema: InboxPreviewResponseSchema } },
     },
-    400: { description: 'Invalid preview request', content: { 'application/json': { schema: ErrorSchema } } },
+    400: {
+      description: 'Invalid preview request',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-    403: { description: 'Admin privileges required', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -460,9 +497,15 @@ const audibleSearchInboxRoute = createRoute({
       description: 'Audible search results',
       content: { 'application/json': { schema: InboxAudibleSearchResponseSchema } },
     },
-    400: { description: 'Missing search query', content: { 'application/json': { schema: ErrorSchema } } },
+    400: {
+      description: 'Missing search query',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-    403: { description: 'Admin privileges required', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -470,7 +513,8 @@ const executeInboxImportRoute = createRoute({
   method: 'post',
   path: '/import',
   tags: ['Inbox'],
-  summary: 'Move selected staged audiobooks from the inbox into their target libraries and scan them (admin only)',
+  summary:
+    'Move selected staged audiobooks from the inbox into their target libraries and scan them (admin only)',
   security: [{ BearerAuth: [] }],
   request: {
     body: {
@@ -483,10 +527,19 @@ const executeInboxImportRoute = createRoute({
       description: 'Inbox import batch job started',
       content: { 'application/json': { schema: BatchJobSchema } },
     },
-    400: { description: 'Invalid import payload or conflicts present', content: { 'application/json': { schema: ErrorSchema } } },
+    400: {
+      description: 'Invalid import payload or conflicts present',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-    403: { description: 'Admin privileges required', content: { 'application/json': { schema: ErrorSchema } } },
-    409: { description: 'Target library is currently scanning or organizing', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    409: {
+      description: 'Target library is currently scanning or organizing',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -506,10 +559,19 @@ const uploadInboxFileRoute = createRoute({
       description: 'File uploaded to inbox folder',
       content: { 'application/json': { schema: InboxUploadResponseSchema } },
     },
-    400: { description: 'Inbox not configured or invalid upload path/file', content: { 'application/json': { schema: ErrorSchema } } },
+    400: {
+      description: 'Inbox not configured or invalid upload path/file',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-    403: { description: 'Admin privileges required', content: { 'application/json': { schema: ErrorSchema } } },
-    409: { description: 'File already exists at target inbox path', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    409: {
+      description: 'File already exists at target inbox path',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -530,10 +592,19 @@ const deleteInboxItemsRoute = createRoute({
       description: 'Inbox items deleted from disk',
       content: { 'application/json': { schema: InboxDeleteResponseSchema } },
     },
-    400: { description: 'Invalid inbox path or item', content: { 'application/json': { schema: ErrorSchema } } },
+    400: {
+      description: 'Invalid inbox path or item',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-    403: { description: 'Admin privileges required', content: { 'application/json': { schema: ErrorSchema } } },
-    409: { description: 'An inbox scan or import is currently running', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    409: {
+      description: 'An inbox scan or import is currently running',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -684,7 +755,9 @@ export function createInboxRoutes(deps: AppDependencies) {
       }
 
       const cachedPaths = new Set(
-        result.items.map((it) => it.sourceRelativePath.replace(/\\/g, '/').replace(/^\/+|\/+$/g, ''))
+        result.items.map((it) =>
+          it.sourceRelativePath.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '')
+        )
       );
       if (
         live.bookPaths.length !== cachedPaths.size ||
@@ -854,7 +927,10 @@ export function createInboxRoutes(deps: AppDependencies) {
         description: 'Inbox history',
         content: { 'application/json': { schema: InboxHistoryResponseSchema } },
       },
-      401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+      401: {
+        description: 'Unauthorized',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
       403: { description: 'Forbidden', content: { 'application/json': { schema: ErrorSchema } } },
     },
   });
@@ -874,7 +950,10 @@ export function createInboxRoutes(deps: AppDependencies) {
           },
         },
       },
-      401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+      401: {
+        description: 'Unauthorized',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
       403: { description: 'Forbidden', content: { 'application/json': { schema: ErrorSchema } } },
     },
   });
@@ -911,10 +990,16 @@ export function createInboxRoutes(deps: AppDependencies) {
     200: { description: 'Full audio stream' },
     206: { description: 'Partial audio stream (Range request)' },
     304: { description: 'Not Modified' },
-    400: { description: 'Invalid path or inbox not configured', content: { 'application/json': { schema: ErrorSchema } } },
+    400: {
+      description: 'Invalid path or inbox not configured',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
     403: { description: 'Forbidden', content: { 'application/json': { schema: ErrorSchema } } },
-    404: { description: 'Audio file not found', content: { 'application/json': { schema: ErrorSchema } } },
+    404: {
+      description: 'Audio file not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
     416: { description: 'Range Not Satisfiable' },
   };
 

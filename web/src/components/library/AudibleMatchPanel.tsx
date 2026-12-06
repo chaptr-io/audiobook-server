@@ -10,8 +10,8 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { api, ApiError } from '../../lib/api';
+import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ApiError, api } from '../../lib/api';
 import { buildCoverUrl } from '../../lib/cover-url';
 import {
   isValidAudibleRegion,
@@ -24,8 +24,6 @@ import {
   readStoredExcludeTranslators,
   writeStoredExcludeTranslators,
 } from '../../lib/quick-match-fields';
-import { ClearableInput } from '../ui/ClearableInput';
-import { RichText } from '../ui/RichText';
 import type {
   ApplyAudibleMatchInput,
   AudibleBookMatch,
@@ -38,6 +36,8 @@ import type {
   MetadataProvider,
   SuggestedAudibleQuery,
 } from '../../types/api';
+import { ClearableInput } from '../ui/ClearableInput';
+import { RichText } from '../ui/RichText';
 
 const REGION_OPTIONS: Array<{ value: AudibleRegion; label: string }> = [
   { value: 'us', label: 'US (.com)' },
@@ -406,14 +406,18 @@ export function AudibleMatchPanel({
       const res = await api.applyAudibleMatch(detail.id, payload);
       onApplied(res);
     } catch (err) {
-      setApplyError(err instanceof ApiError ? err.message : `Failed to apply ${providerLabel} metadata`);
+      setApplyError(
+        err instanceof ApiError ? err.message : `Failed to apply ${providerLabel} metadata`
+      );
     } finally {
       setApplying(false);
     }
   };
 
   const currentAuthors =
-    detail.authors.length > 0 ? detail.authors.map((a) => a.name).join(', ') : (detail.author ?? '');
+    detail.authors.length > 0
+      ? detail.authors.map((a) => a.name).join(', ')
+      : (detail.author ?? '');
   const currentNarrators =
     detail.narrators.length > 0
       ? detail.narrators.map((n) => n.name).join(', ')
@@ -562,8 +566,7 @@ export function AudibleMatchPanel({
     }));
   }, [results, confidences]);
 
-  const primaryFilePath =
-    detail.tracks[0]?.fullPath ?? detail.fullPath ?? null;
+  const primaryFilePath = detail.tracks[0]?.fullPath ?? detail.fullPath ?? null;
   const extraTrackCount = detail.tracks.length > 1 ? detail.tracks.length - 1 : 0;
   const splitFilePath = useMemo(() => {
     if (!primaryFilePath) return null;
@@ -629,7 +632,10 @@ export function AudibleMatchPanel({
                 </select>
               </div>
               <div className="sm:col-span-3">
-                <label htmlFor="audible-match-title" className="mb-1 block text-[11px] text-stone-400">
+                <label
+                  htmlFor="audible-match-title"
+                  className="mb-1 block text-[11px] text-stone-400"
+                >
                   Title
                 </label>
                 <ClearableInput
@@ -646,7 +652,10 @@ export function AudibleMatchPanel({
                 />
               </div>
               <div className="sm:col-span-2">
-                <label htmlFor="audible-match-author" className="mb-1 block text-[11px] text-stone-400">
+                <label
+                  htmlFor="audible-match-author"
+                  className="mb-1 block text-[11px] text-stone-400"
+                >
                   Author
                 </label>
                 <ClearableInput
@@ -664,7 +673,10 @@ export function AudibleMatchPanel({
               </div>
               {provider === 'audible' ? (
                 <div className="sm:col-span-2">
-                  <label htmlFor="audible-match-asin" className="mb-1 block text-[11px] text-stone-400">
+                  <label
+                    htmlFor="audible-match-asin"
+                    className="mb-1 block text-[11px] text-stone-400"
+                  >
                     ASIN (direct)
                   </label>
                   <ClearableInput
@@ -682,7 +694,10 @@ export function AudibleMatchPanel({
                 </div>
               ) : (
                 <div className="sm:col-span-2">
-                  <label htmlFor="audible-match-isbn" className="mb-1 block text-[11px] text-stone-400">
+                  <label
+                    htmlFor="audible-match-isbn"
+                    className="mb-1 block text-[11px] text-stone-400"
+                  >
                     ISBN (optional)
                   </label>
                   <ClearableInput
@@ -700,7 +715,10 @@ export function AudibleMatchPanel({
                 </div>
               )}
               <div className="sm:col-span-2">
-                <label htmlFor="audible-match-region" className="mb-1 block text-[11px] text-stone-400">
+                <label
+                  htmlFor="audible-match-region"
+                  className="mb-1 block text-[11px] text-stone-400"
+                >
                   Region
                 </label>
                 <select
@@ -822,8 +840,10 @@ export function AudibleMatchPanel({
             <div className="space-y-3 rounded-xl border border-stone-800 bg-stone-950/60 px-4 py-6 text-center text-xs text-stone-400">
               <p>
                 No matches found on {providerLabel}
-                {provider === 'audible' || provider === 'itunes' ? ` (${region.toUpperCase()})` : ''}.
-                Try simplifying the title, clearing the author, or entering{' '}
+                {provider === 'audible' || provider === 'itunes'
+                  ? ` (${region.toUpperCase()})`
+                  : ''}
+                . Try simplifying the title, clearing the author, or entering{' '}
                 {provider === 'audible' ? 'the Audible ASIN' : 'an ISBN'} directly.
               </p>
               <div className="flex flex-wrap items-center justify-center gap-2">
@@ -888,10 +908,9 @@ export function AudibleMatchPanel({
             <div className="max-h-96 space-y-2 overflow-y-auto pr-1">
               {scoredResults.map(({ match, confidence }) => {
                 const seriesText = formatSeriesList(match.seriesList);
-                const pubYearText =
-                  match.publishedYear
-                    ? String(match.publishedYear)
-                    : formatPublishedDate(match.publishedDate, match.publishedYear);
+                const pubYearText = match.publishedYear
+                  ? String(match.publishedYear)
+                  : formatPublishedDate(match.publishedDate, match.publishedYear);
                 const confidenceBadgeClass =
                   confidence.score >= 85
                     ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40'
@@ -1102,94 +1121,140 @@ export function AudibleMatchPanel({
           )}
 
           {/* Side-by-side Cover Comparison Row */}
-          {selectedMatch.coverUrl && (() => {
-            const currentCoverSrc = buildCoverUrl(detail.coverUrl, {
-              version: coverVersion,
-              size: 'full',
-            });
+          {selectedMatch.coverUrl &&
+            (() => {
+              const currentCoverSrc = buildCoverUrl(detail.coverUrl, {
+                version: coverVersion,
+                size: 'full',
+              });
 
-            const currentPixels = currentCoverDims
-              ? currentCoverDims.w * currentCoverDims.h
-              : null;
-            const audiblePixels = audibleCoverDims
-              ? audibleCoverDims.w * audibleCoverDims.h
-              : null;
+              const currentPixels = currentCoverDims
+                ? currentCoverDims.w * currentCoverDims.h
+                : null;
+              const audiblePixels = audibleCoverDims
+                ? audibleCoverDims.w * audibleCoverDims.h
+                : null;
 
-            let resolutionBadge: { label: string; className: string } | null = null;
-            if (!currentCoverSrc && audibleCoverDims) {
-              resolutionBadge = {
-                label: 'New cover',
-                className: 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40',
-              };
-            } else if (currentPixels !== null && audiblePixels !== null) {
-              if (audiblePixels > currentPixels) {
+              let resolutionBadge: { label: string; className: string } | null = null;
+              if (!currentCoverSrc && audibleCoverDims) {
                 resolutionBadge = {
-                  label: 'Higher resolution',
+                  label: 'New cover',
                   className: 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40',
                 };
-              } else if (audiblePixels === currentPixels) {
-                resolutionBadge = {
-                  label: 'Same resolution',
-                  className: 'bg-stone-800 text-stone-300 ring-1 ring-stone-700',
-                };
-              } else {
-                resolutionBadge = {
-                  label: 'Lower resolution',
-                  className: 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/40',
-                };
+              } else if (currentPixels !== null && audiblePixels !== null) {
+                if (audiblePixels > currentPixels) {
+                  resolutionBadge = {
+                    label: 'Higher resolution',
+                    className: 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40',
+                  };
+                } else if (audiblePixels === currentPixels) {
+                  resolutionBadge = {
+                    label: 'Same resolution',
+                    className: 'bg-stone-800 text-stone-300 ring-1 ring-stone-700',
+                  };
+                } else {
+                  resolutionBadge = {
+                    label: 'Lower resolution',
+                    className: 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/40',
+                  };
+                }
               }
-            }
 
-            return (
-              <div
-                onClick={() => toggleField('cover')}
-                className={`cursor-pointer rounded-xl border p-3.5 transition ${
-                  selectedFields.cover
-                    ? 'border-amber-500/35 bg-amber-500/[0.06]'
-                    : 'border-stone-800 bg-stone-950/60 opacity-70 hover:opacity-100'
-                }`}
-              >
-                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                  <label
-                    onClick={(e) => e.stopPropagation()}
-                    className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-stone-100"
-                  >
-                    <input
-                      id="audible-match-field-cover"
-                      name="selectedFields.cover"
-                      type="checkbox"
-                      checked={selectedFields.cover}
-                      onChange={() => toggleField('cover')}
-                      className="h-4 w-4 rounded border-stone-700 bg-stone-950 accent-amber-500"
-                    />
-                    Update Cover Art from {providerLabel}
-                  </label>
-                  {resolutionBadge && (
-                    <span
-                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${resolutionBadge.className}`}
+              return (
+                <div
+                  onClick={() => toggleField('cover')}
+                  className={`cursor-pointer rounded-xl border p-3.5 transition ${
+                    selectedFields.cover
+                      ? 'border-amber-500/35 bg-amber-500/[0.06]'
+                      : 'border-stone-800 bg-stone-950/60 opacity-70 hover:opacity-100'
+                  }`}
+                >
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <label
+                      onClick={(e) => e.stopPropagation()}
+                      className="flex cursor-pointer items-center gap-2 text-xs font-semibold text-stone-100"
                     >
-                      {resolutionBadge.label}
-                    </span>
-                  )}
-                </div>
+                      <input
+                        id="audible-match-field-cover"
+                        name="selectedFields.cover"
+                        type="checkbox"
+                        checked={selectedFields.cover}
+                        onChange={() => toggleField('cover')}
+                        className="h-4 w-4 rounded border-stone-700 bg-stone-950 accent-amber-500"
+                      />
+                      Update Cover Art from {providerLabel}
+                    </label>
+                    {resolutionBadge && (
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${resolutionBadge.className}`}
+                      >
+                        {resolutionBadge.label}
+                      </span>
+                    )}
+                  </div>
 
-                <div className="grid grid-cols-1 items-center gap-3 sm:grid-cols-[1fr_auto_1fr]">
-                  {/* Current Cover */}
-                  <div className="flex items-center gap-3 rounded-lg border border-stone-800/80 bg-stone-950/70 p-2.5">
-                    {currentCoverSrc ? (
+                  <div className="grid grid-cols-1 items-center gap-3 sm:grid-cols-[1fr_auto_1fr]">
+                    {/* Current Cover */}
+                    <div className="flex items-center gap-3 rounded-lg border border-stone-800/80 bg-stone-950/70 p-2.5">
+                      {currentCoverSrc ? (
+                        <a
+                          href={currentCoverSrc}
+                          target="_blank"
+                          rel="noreferrer"
+                          onClick={(e) => e.stopPropagation()}
+                          title="Open current cover full size"
+                          className="h-24 w-24 shrink-0 overflow-hidden rounded-lg border border-stone-700 bg-stone-900 transition hover:border-amber-400"
+                        >
+                          <img
+                            src={currentCoverSrc}
+                            alt="Current cover"
+                            onLoad={(e) =>
+                              setCurrentCoverDims({
+                                w: e.currentTarget.naturalWidth,
+                                h: e.currentTarget.naturalHeight,
+                              })
+                            }
+                            className="h-full w-full object-cover"
+                          />
+                        </a>
+                      ) : (
+                        <div className="flex h-24 w-24 shrink-0 items-center justify-center rounded-lg border border-stone-800 bg-stone-900 text-[10px] text-stone-500">
+                          None
+                        </div>
+                      )}
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="text-[11px] font-medium uppercase tracking-wider text-stone-400">
+                          Current
+                        </div>
+                        <div className="font-mono text-xs text-stone-200">
+                          {currentCoverSrc
+                            ? currentCoverDims
+                              ? `${currentCoverDims.w} × ${currentCoverDims.h} px`
+                              : 'Loading…'
+                            : 'No cover'}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="hidden justify-center text-stone-500 sm:flex">
+                      <ArrowRight className="h-4 w-4" />
+                    </div>
+
+                    {/* Audible Cover */}
+                    <div className="flex items-center gap-3 rounded-lg border border-amber-500/25 bg-stone-950/70 p-2.5">
                       <a
-                        href={currentCoverSrc}
+                        href={selectedMatch.coverUrl}
                         target="_blank"
                         rel="noreferrer"
                         onClick={(e) => e.stopPropagation()}
-                        title="Open current cover full size"
+                        title={`Open ${providerLabel} cover full size`}
                         className="h-24 w-24 shrink-0 overflow-hidden rounded-lg border border-stone-700 bg-stone-900 transition hover:border-amber-400"
                       >
                         <img
-                          src={currentCoverSrc}
-                          alt="Current cover"
+                          src={selectedMatch.coverUrl}
+                          alt={selectedMatch.title}
                           onLoad={(e) =>
-                            setCurrentCoverDims({
+                            setAudibleCoverDims({
                               w: e.currentTarget.naturalWidth,
                               h: e.currentTarget.naturalHeight,
                             })
@@ -1197,69 +1262,24 @@ export function AudibleMatchPanel({
                           className="h-full w-full object-cover"
                         />
                       </a>
-                    ) : (
-                      <div className="flex h-24 w-24 shrink-0 items-center justify-center rounded-lg border border-stone-800 bg-stone-900 text-[10px] text-stone-500">
-                        None
-                      </div>
-                    )}
-                    <div className="min-w-0 space-y-0.5">
-                      <div className="text-[11px] font-medium uppercase tracking-wider text-stone-400">
-                        Current
-                      </div>
-                      <div className="font-mono text-xs text-stone-200">
-                        {currentCoverSrc
-                          ? currentCoverDims
-                            ? `${currentCoverDims.w} × ${currentCoverDims.h} px`
-                            : 'Loading…'
-                          : 'No cover'}
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="hidden justify-center text-stone-500 sm:flex">
-                    <ArrowRight className="h-4 w-4" />
-                  </div>
-
-                  {/* Audible Cover */}
-                  <div className="flex items-center gap-3 rounded-lg border border-amber-500/25 bg-stone-950/70 p-2.5">
-                    <a
-                      href={selectedMatch.coverUrl}
-                      target="_blank"
-                      rel="noreferrer"
-                      onClick={(e) => e.stopPropagation()}
-                      title={`Open ${providerLabel} cover full size`}
-                      className="h-24 w-24 shrink-0 overflow-hidden rounded-lg border border-stone-700 bg-stone-900 transition hover:border-amber-400"
-                    >
-                      <img
-                        src={selectedMatch.coverUrl}
-                        alt={selectedMatch.title}
-                        onLoad={(e) =>
-                          setAudibleCoverDims({
-                            w: e.currentTarget.naturalWidth,
-                            h: e.currentTarget.naturalHeight,
-                          })
-                        }
-                        className="h-full w-full object-cover"
-                      />
-                    </a>
-                    <div className="min-w-0 space-y-0.5">
-                      <div className="text-[11px] font-medium uppercase tracking-wider text-amber-300">
-                        {providerLabel}
-                      </div>
-                      <div className="font-mono text-xs font-semibold text-stone-100">
-                        {audibleCoverDims
-                          ? `${audibleCoverDims.w} × ${audibleCoverDims.h} px`
-                          : 'Loading…'}
-                      </div>
-                      <div className="text-[10px] text-stone-400">
-                        Preserves up to 2400 × 2400 px
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="text-[11px] font-medium uppercase tracking-wider text-amber-300">
+                          {providerLabel}
+                        </div>
+                        <div className="font-mono text-xs font-semibold text-stone-100">
+                          {audibleCoverDims
+                            ? `${audibleCoverDims.w} × ${audibleCoverDims.h} px`
+                            : 'Loading…'}
+                        </div>
+                        <div className="text-[10px] text-stone-400">
+                          Preserves up to 2400 × 2400 px
+                        </div>
                       </div>
                     </div>
                   </div>
                 </div>
-              </div>
-            );
-          })()}
+              );
+            })()}
 
           {/* Field Comparison Table */}
           <div className="max-h-[34rem] overflow-auto rounded-xl border border-stone-800 bg-stone-950/50">

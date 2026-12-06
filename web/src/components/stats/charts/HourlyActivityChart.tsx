@@ -13,7 +13,7 @@ export function HourlyActivityChart({ buckets }: HourlyActivityChartProps) {
     (best, cur) => (cur.seconds > (best?.seconds ?? 0) ? cur : best),
     null
   );
-  const active = hoveredHour !== null ? buckets[hoveredHour] ?? null : null;
+  const active = hoveredHour !== null ? (buckets[hoveredHour] ?? null) : null;
 
   return (
     <div className="space-y-2.5 select-none">
@@ -27,8 +27,7 @@ export function HourlyActivityChart({ buckets }: HourlyActivityChartProps) {
           </span>
         ) : peakBucket && peakBucket.seconds > 0 ? (
           <span className="text-stone-400">
-            Peak hour:{' '}
-            <span className="font-semibold text-amber-300">{peakBucket.label}</span> (
+            Peak hour: <span className="font-semibold text-amber-300">{peakBucket.label}</span> (
             {peakBucket.percentage}%)
           </span>
         ) : (

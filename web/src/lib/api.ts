@@ -6,6 +6,7 @@ import { booksApi } from './api/books';
 import { browseApi } from './api/browse';
 import {
   ApiError,
+  type AuthRefreshResult,
   apiRequest,
   ensureFreshSession,
   ensureFreshSessionDetailed,
@@ -14,7 +15,6 @@ import {
   refreshAuthCookieDetailed,
   setAuthExpiredHandler,
   waitForInFlightAuthRefresh,
-  type AuthRefreshResult,
 } from './api/client';
 import { inboxApi } from './api/inbox';
 import { librariesApi } from './api/libraries';
@@ -23,6 +23,7 @@ import { schedulesApi } from './api/schedules';
 
 export {
   ApiError,
+  type AuthRefreshResult,
   apiRequest,
   ensureFreshSession,
   ensureFreshSessionDetailed,
@@ -31,7 +32,6 @@ export {
   refreshAuthCookieDetailed,
   setAuthExpiredHandler,
   waitForInFlightAuthRefresh,
-  type AuthRefreshResult,
 };
 
 export const api = {

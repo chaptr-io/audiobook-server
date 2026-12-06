@@ -155,7 +155,11 @@ export function usePopoverPosition({
     const measureScrollMask = (panelEl: HTMLElement): string | undefined => {
       const overflowY = getComputedStyle(panelEl).overflowY;
       if (overflowY !== 'auto' && overflowY !== 'scroll') return undefined;
-      return computePopoverScrollMask(panelEl.scrollTop, panelEl.clientHeight, panelEl.scrollHeight);
+      return computePopoverScrollMask(
+        panelEl.scrollTop,
+        panelEl.clientHeight,
+        panelEl.scrollHeight
+      );
     };
 
     const updateScrollMask = () => {

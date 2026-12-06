@@ -85,19 +85,15 @@ describe('Bookmarks & Player Preferences API', () => {
     };
 
     // Create a single-file M4B with chapters and a multi-track MP3 folder book
-    await createM4bWithChaptersAndCover(
-      join(ctx.audiobooksDir, 'ChapterBook.m4b'),
-      ctx.rootDir,
-      {
-        title: 'Chapter Book',
-        artist: 'Author One',
-        chapters: [
-          { title: 'Prologue', startMs: 0, endMs: 1500 },
-          { title: 'Chapter 1', startMs: 1500, endMs: 3000 },
-        ],
-        includeCover: false,
-      }
-    );
+    await createM4bWithChaptersAndCover(join(ctx.audiobooksDir, 'ChapterBook.m4b'), ctx.rootDir, {
+      title: 'Chapter Book',
+      artist: 'Author One',
+      chapters: [
+        { title: 'Prologue', startMs: 0, endMs: 1500 },
+        { title: 'Chapter 1', startMs: 1500, endMs: 3000 },
+      ],
+      includeCover: false,
+    });
 
     const multiDir = join(ctx.audiobooksDir, 'Author Two', 'Multi Track Book');
     await createMp3Fixture(join(multiDir, '01.mp3'), {
@@ -737,8 +733,16 @@ describe('Bookmarks & Player Preferences API', () => {
           shakeToResetIntensity: 'strong',
           pageTransitionMs: 300,
           customSearchLinks: [
-            { id: 'cat', label: 'Library Catalog', urlTemplate: 'https://catalog.example.org/?q={author}{title}' },
-            { id: 'search', label: 'Author Search', urlTemplate: 'https://search.example.org/?s={author}' },
+            {
+              id: 'cat',
+              label: 'Library Catalog',
+              urlTemplate: 'https://catalog.example.org/?q={author}{title}',
+            },
+            {
+              id: 'search',
+              label: 'Author Search',
+              urlTemplate: 'https://search.example.org/?s={author}',
+            },
             { id: 'bad', label: 'Bad Link', urlTemplate: 'javascript:alert({title})' },
             { id: 'legacy-query', label: 'Legacy', urlTemplate: 'https://example.org/?q={query}' },
             { id: 'no-placeholder', label: 'Static', urlTemplate: 'https://example.org/search' },
@@ -789,8 +793,16 @@ describe('Bookmarks & Player Preferences API', () => {
         shakeToResetIntensity: 80,
         pageTransitionMs: 300,
         customSearchLinks: [
-          { id: 'cat', label: 'Library Catalog', urlTemplate: 'https://catalog.example.org/?q={author}{title}' },
-          { id: 'search', label: 'Author Search', urlTemplate: 'https://search.example.org/?s={author}' },
+          {
+            id: 'cat',
+            label: 'Library Catalog',
+            urlTemplate: 'https://catalog.example.org/?q={author}{title}',
+          },
+          {
+            id: 'search',
+            label: 'Author Search',
+            urlTemplate: 'https://search.example.org/?s={author}',
+          },
         ],
       });
 

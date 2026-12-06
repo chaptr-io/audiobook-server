@@ -3,7 +3,7 @@ import { useEffect, useRef } from 'react';
 import { formatChapterDuration, type TimelineChapter } from '../../lib/chapters';
 import { formatClock } from '../../lib/format';
 import { useModalBackHandler } from '../../lib/useModalBackHandler';
-import { PlayerModalTabs, type PlayerModalTab } from './PlayerModalTabs';
+import { type PlayerModalTab, PlayerModalTabs } from './PlayerModalTabs';
 
 interface ChaptersModalProps {
   bookTitle: string;

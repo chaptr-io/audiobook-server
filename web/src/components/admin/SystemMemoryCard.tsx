@@ -121,15 +121,9 @@ export function SystemMemoryCard() {
   const usagePercent =
     limitBytes > 0 ? Math.min(100, Math.max(0, (currentBytes / limitBytes) * 100)) : 0;
   const barColor =
-    usagePercent >= 85
-      ? 'bg-red-500'
-      : usagePercent >= 65
-        ? 'bg-amber-400'
-        : 'bg-emerald-400';
+    usagePercent >= 85 ? 'bg-red-500' : usagePercent >= 65 ? 'bg-amber-400' : 'bg-emerald-400';
 
-  const peakBytes = data
-    ? Math.max(data.process.peakRssBytes, data.container.peakBytes ?? 0)
-    : 0;
+  const peakBytes = data ? Math.max(data.process.peakRssBytes, data.container.peakBytes ?? 0) : 0;
 
   return (
     <section className="rounded-2xl border border-stone-800 bg-stone-900/70 p-4 shadow-sm">

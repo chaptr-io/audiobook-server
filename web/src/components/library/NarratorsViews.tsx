@@ -9,52 +9,23 @@ import {
   Save,
   UserRound,
 } from 'lucide-react';
-import {
-  memo,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type FormEvent,
-} from 'react';
-import {
-  Link,
-  useParams,
-  useSearchParams,
-} from 'react-router-dom';
-import { CardSizeStepper } from '../ui/CardSizeStepper';
+import { type FormEvent, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { useAuth } from '../../context/AuthContext';
+import { useDownloads } from '../../context/DownloadsContext';
+import { ApiError, api } from '../../lib/api';
 import {
   CARD_SIZE_STEPS,
   readStoredCardSize,
   stepCardSize,
   writeStoredCardSize,
 } from '../../lib/card-size';
-import { FilterDropdown, type FilterDropdownOption } from '../ui/FilterDropdown';
-import { SortDropdown, type SortDropdownOption } from '../ui/SortDropdown';
-import { StickyToolbar } from '../ui/StickyToolbar';
-import { ToolbarMenu, ToolbarMenuSection } from '../ui/ToolbarMenu';
-import { ViewModeToggle } from '../ui/ViewModeToggle';
-import {
-  compareNarrators,
-  type NarratorSortField,
-  type SortDirection,
-} from '../../lib/sort';
-import { useAuth } from '../../context/AuthContext';
-import { useDownloads } from '../../context/DownloadsContext';
-import { canUserDownload } from '../../lib/permissions';
-import {
-  api,
-  ApiError,
-} from '../../lib/api';
+import { getCachedDetail, setCachedDetail } from '../../lib/detail-cache';
 import { formatDuration } from '../../lib/format';
-import {
-  getCachedDetail,
-  setCachedDetail,
-} from '../../lib/detail-cache';
 import { libraryPaths } from '../../lib/library-routes';
+import { canUserDownload } from '../../lib/permissions';
 import { summarizeSeriesDownloads } from '../../lib/series-downloads';
-import { PageLoadingPlaceholder } from '../layout/PageLoadingBar';
+import { compareNarrators, type NarratorSortField, type SortDirection } from '../../lib/sort';
 import {
   computeGridColumnCount,
   useContainerWidth,
@@ -69,21 +40,28 @@ import type {
   PreviewBook,
   SeriesSummary,
 } from '../../types/api';
-import { SeriesDownloadModal } from './SeriesDownloadModal';
-import {
-  DownloadZipMenuItem,
-  OfflineDownloadMenuItem,
-  hasOfflineDownloadAction,
-} from './OfflineDownloadMenuItem';
 import type { SelectionBatchActions } from '../batch/SelectionManageMenu';
+import { PageLoadingPlaceholder } from '../layout/PageLoadingBar';
+import { CardSizeStepper } from '../ui/CardSizeStepper';
 import { ClearableInput } from '../ui/ClearableInput';
+import { FilterDropdown, type FilterDropdownOption } from '../ui/FilterDropdown';
+import { SortDropdown, type SortDropdownOption } from '../ui/SortDropdown';
+import { StickyToolbar } from '../ui/StickyToolbar';
+import { ToolbarMenu, ToolbarMenuSection } from '../ui/ToolbarMenu';
+import { ViewModeToggle } from '../ui/ViewModeToggle';
 import { BookCover } from './BookCover';
 import {
   findDuplicateNarratorGroups,
   MergeDuplicateNarratorsModal,
 } from './MergeDuplicateNarratorsModal';
+import {
+  DownloadZipMenuItem,
+  hasOfflineDownloadAction,
+  OfflineDownloadMenuItem,
+} from './OfflineDownloadMenuItem';
+import { SeriesDownloadModal } from './SeriesDownloadModal';
 
-import { type BookSelectionProps } from './SeriesViews';
+import type { BookSelectionProps } from './SeriesViews';
 // ─── Shared Cover Visuals ─────────────────────────────────────────────────────
 
 export const CoverCollage = memo(function CoverCollage({
@@ -165,7 +143,6 @@ export const CoverCollage = memo(function CoverCollage({
 
 // ─── Series Grid & Detail ─────────────────────────────────────────────────────
 
-
 const NarratorGridCard = memo(function NarratorGridCard({
   narrator,
   detailPath,
@@ -192,9 +169,7 @@ const NarratorGridCard = memo(function NarratorGridCard({
         </div>
       </div>
       <div className="pt-2">
-        <h3 className="line-clamp-1 text-sm font-medium text-stone-100">
-          {narrator.name}
-        </h3>
+        <h3 className="line-clamp-1 text-sm font-medium text-stone-100">{narrator.name}</h3>
         <p className="mt-0.5 text-xs text-stone-400">
           {narrator.bookCount} {narrator.bookCount === 1 ? 'book' : 'books'}
         </p>
@@ -216,16 +191,10 @@ const NARRATOR_SORT_OPTIONS: Array<SortDropdownOption<NarratorSortField>> = [
   { value: 'duration', label: 'Total Duration', defaultDirection: 'desc' },
 ];
 
-
 type NarratorFilter = 'all' | 'multiple_books' | 'single_book' | 'duplicates';
 
 function isValidNarratorFilter(val: string | null): val is NarratorFilter {
-  return (
-    val === 'all' ||
-    val === 'multiple_books' ||
-    val === 'single_book' ||
-    val === 'duplicates'
-  );
+  return val === 'all' || val === 'multiple_books' || val === 'single_book' || val === 'duplicates';
 }
 
 function isValidNarratorSortField(val: string | null): val is NarratorSortField {
@@ -316,7 +285,13 @@ export function NarratorsGridView({
     { key: 'multiple_books', label: 'Multiple Books', count: filterCounts.multipleBooks },
     { key: 'single_book', label: 'Single Book', count: filterCounts.singleBook },
     ...(filterCounts.duplicates > 0
-      ? [{ key: 'duplicates' as const, label: 'Potential Duplicates', count: filterCounts.duplicates }]
+      ? [
+          {
+            key: 'duplicates' as const,
+            label: 'Potential Duplicates',
+            count: filterCounts.duplicates,
+          },
+        ]
       : []),
   ];
 
@@ -415,8 +390,7 @@ export function NarratorsGridView({
     () => computeGridColumnCount(gridWidth, cardSizePx, 16, 640, windowWidth),
     [gridWidth, cardSizePx, windowWidth]
   );
-  const colWidth =
-    gridWidth > 0 ? (gridWidth - (columnCount - 1) * 16) / columnCount : cardSizePx;
+  const colWidth = gridWidth > 0 ? (gridWidth - (columnCount - 1) * 16) / columnCount : cardSizePx;
   const rowHeight = Math.round(colWidth + 48 + 16);
   const rowCount = Math.ceil(sortedItems.length / columnCount);
 
@@ -436,8 +410,7 @@ export function NarratorsGridView({
   });
 
   const renderSortIcon = (field: NarratorSortField) => {
-    const isNameGroup =
-      field === 'name' && (sortField === 'name' || sortField === 'last_first');
+    const isNameGroup = field === 'name' && (sortField === 'name' || sortField === 'last_first');
     if (sortField !== field && !isNameGroup) return null;
     return sortDir === 'asc' ? (
       <ArrowUp className="h-3 w-3 text-amber-400" />
@@ -624,8 +597,7 @@ export function NarratorsGridView({
                             {narrator.name}
                           </span>
                           <span className="block truncate text-xs text-stone-400 sm:hidden">
-                            {narrator.bookCount}{' '}
-                            {narrator.bookCount === 1 ? 'book' : 'books'}
+                            {narrator.bookCount} {narrator.bookCount === 1 ? 'book' : 'books'}
                             {narrator.totalDurationSec > 0
                               ? ` · ${formatDuration(narrator.totalDurationSec)}`
                               : ''}
@@ -751,7 +723,7 @@ export function NarratorDetailView({
   const isAdmin = user?.role === 'admin';
   const narratorCacheKey = narratorId ? `narrator:${libraryId ?? 'all'}:${narratorId}` : null;
   const initialCachedNarrator = narratorCacheKey
-    ? getCachedDetail<NarratorDetail>(narratorCacheKey) ?? null
+    ? (getCachedDetail<NarratorDetail>(narratorCacheKey) ?? null)
     : null;
   const [detail, setDetail] = useState<NarratorDetail | null>(initialCachedNarrator);
   const [loading, setLoading] = useState(!initialCachedNarrator);
@@ -767,9 +739,7 @@ export function NarratorDetailView({
     if (!narratorId) return;
     let active = true;
     const isNarratorSwitch = loadedNarratorIdRef.current !== narratorId;
-    const cached = narratorCacheKey
-      ? getCachedDetail<NarratorDetail>(narratorCacheKey)
-      : undefined;
+    const cached = narratorCacheKey ? getCachedDetail<NarratorDetail>(narratorCacheKey) : undefined;
     if (isNarratorSwitch) {
       if (cached) {
         loadedNarratorIdRef.current = narratorId;
@@ -860,9 +830,7 @@ export function NarratorDetailView({
       open={manageMenuOpen}
       onOpenChange={setManageMenuOpen}
       label={
-        downloadSummary?.isDownloading
-          ? `Downloading ${downloadSummary.activePercent}%`
-          : 'Manage'
+        downloadSummary?.isDownloading ? `Downloading ${downloadSummary.activePercent}%` : 'Manage'
       }
       menuAriaLabel={`Manage ${detail.name}`}
       title="Manage narrator"
@@ -880,9 +848,7 @@ export function NarratorDetailView({
               entityLabel="Narrator"
               onOpenModal={() => setShowDownloadModal(true)}
               onCancelDownloads={() =>
-                void downloads.cancelDownloads(
-                  downloadSummary.activeBooks.map((b) => b.id)
-                )
+                void downloads.cancelDownloads(downloadSummary.activeBooks.map((b) => b.id))
               }
               onCloseMenu={() => setManageMenuOpen(false)}
             />
@@ -907,51 +873,51 @@ export function NarratorDetailView({
             }
           />
           <button
-          type="button"
-          role="menuitem"
-          onClick={() => {
-            setManageMenuOpen(false);
-            if (editing) {
-              setName(detail.name);
-            }
-            setEditing((v) => !v);
-          }}
-          className={`group flex w-full items-center gap-2.5 px-3 py-2 text-left transition focus:outline-none ${
-            editing
-              ? 'bg-amber-500/10 hover:bg-amber-500/15 focus:bg-amber-500/15'
-              : 'hover:bg-stone-800/90 focus:bg-stone-800/90'
-          }`}
-        >
-          <span
-            aria-hidden="true"
-            className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ring-1 ${
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setManageMenuOpen(false);
+              if (editing) {
+                setName(detail.name);
+              }
+              setEditing((v) => !v);
+            }}
+            className={`group flex w-full items-center gap-2.5 px-3 py-2 text-left transition focus:outline-none ${
               editing
-                ? 'bg-amber-500/15 text-amber-300 ring-amber-500/30'
-                : 'bg-stone-800 text-stone-300 ring-stone-700/80'
+                ? 'bg-amber-500/10 hover:bg-amber-500/15 focus:bg-amber-500/15'
+                : 'hover:bg-stone-800/90 focus:bg-stone-800/90'
             }`}
           >
-            <Pencil className="h-3.5 w-3.5" />
-          </span>
-          <span className="min-w-0 flex-1">
             <span
-              className={`block truncate text-xs font-medium transition ${
-                editing ? 'text-amber-200' : 'text-stone-100 group-hover:text-amber-200'
+              aria-hidden="true"
+              className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ring-1 ${
+                editing
+                  ? 'bg-amber-500/15 text-amber-300 ring-amber-500/30'
+                  : 'bg-stone-800 text-stone-300 ring-stone-700/80'
               }`}
             >
-              {editing ? 'Close Editor' : 'Rename Narrator'}
+              <Pencil className="h-3.5 w-3.5" />
             </span>
-            <span className="block truncate text-[11px] text-stone-400">
-              {editing
-                ? 'Close the inline narrator rename form'
-                : 'Rename this narrator globally'}
+            <span className="min-w-0 flex-1">
+              <span
+                className={`block truncate text-xs font-medium transition ${
+                  editing ? 'text-amber-200' : 'text-stone-100 group-hover:text-amber-200'
+                }`}
+              >
+                {editing ? 'Close Editor' : 'Rename Narrator'}
+              </span>
+              <span className="block truncate text-[11px] text-stone-400">
+                {editing
+                  ? 'Close the inline narrator rename form'
+                  : 'Rename this narrator globally'}
+              </span>
             </span>
-          </span>
-          {editing && (
-            <span className="shrink-0 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300 ring-1 ring-amber-500/30">
-              Open
-            </span>
-          )}
-        </button>
+            {editing && (
+              <span className="shrink-0 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300 ring-1 ring-amber-500/30">
+                Open
+              </span>
+            )}
+          </button>
         </>
       )}
     </ToolbarMenu>
@@ -990,7 +956,11 @@ export function NarratorDetailView({
               disabled={saving}
               className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-4 py-2 text-xs font-semibold text-stone-950 hover:bg-amber-400 disabled:opacity-60"
             >
-              {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+              {saving ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Save className="h-3.5 w-3.5" />
+              )}
               Save
             </button>
           </form>

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type MutableRefObject } from 'react';
+import { type MutableRefObject, useCallback, useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import { getNativeBridge } from '../../lib/native-bridge';
 import {

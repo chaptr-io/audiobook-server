@@ -116,7 +116,9 @@ export function parseEbur128Summary(stderr: string): LoudnessMeasurement | null 
   const summaryIdx = stderr.lastIndexOf('Summary:');
   const section = summaryIdx >= 0 ? stderr.slice(summaryIdx) : stderr;
 
-  const integratedMatch = section.match(/Integrated loudness:[\s\S]*?\bI:\s*(-?\d+(?:\.\d+)?)\s*LUFS/i);
+  const integratedMatch = section.match(
+    /Integrated loudness:[\s\S]*?\bI:\s*(-?\d+(?:\.\d+)?)\s*LUFS/i
+  );
   if (!integratedMatch?.[1]) return null;
   const integratedLufs = Number.parseFloat(integratedMatch[1]);
   if (!Number.isFinite(integratedLufs) || integratedLufs <= -70) {
@@ -152,7 +154,7 @@ export function combineLoudnessMeasurements(
   let lraCount = 0;
 
   for (const s of samples) {
-    linearPowerSum += Math.pow(10, s.integratedLufs / 10);
+    linearPowerSum += 10 ** (s.integratedLufs / 10);
     if (s.truePeakDb > maxTruePeak) maxTruePeak = s.truePeakDb;
     if (s.lra !== null && Number.isFinite(s.lra)) {
       lraSum += s.lra;
@@ -190,7 +192,9 @@ export function extractFfmpegErrorReason(stderr: string): string | null {
   const lines = stderr
     .split(/\r?\n/)
     .map((line) => line.trim())
-    .filter((line) => line.length > 0 && !line.startsWith('size=') && !line.startsWith('[Parsed_ebur128'));
+    .filter(
+      (line) => line.length > 0 && !line.startsWith('size=') && !line.startsWith('[Parsed_ebur128')
+    );
 
   for (let i = lines.length - 1; i >= 0; i--) {
     const line = lines[i]!;
@@ -392,7 +396,8 @@ export function buildLoudnessSampleWindows(tracks: LoudnessTrackInput[]): Sample
 
     let acc = 0;
     for (const track of validTracks) {
-      const dur = Number.isFinite(track.durationSec) && track.durationSec > 0 ? track.durationSec : 0;
+      const dur =
+        Number.isFinite(track.durationSec) && track.durationSec > 0 ? track.durationSec : 0;
       if (targetOffset <= acc + dur || track === validTracks[validTracks.length - 1]) {
         const localStart = Math.max(0, targetOffset - acc);
         windows.push({

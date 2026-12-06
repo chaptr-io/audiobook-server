@@ -174,17 +174,11 @@ export interface NativeNavStatePayload {
   hasMoreBadge: boolean;
 }
 
-export function syncNativeVisualTheme(
-  themeId: string,
-  customThemeJson?: string | null
-): void {
+export function syncNativeVisualTheme(themeId: string, customThemeJson?: string | null): void {
   const bridge = getNativeBridge();
   if (!bridge) return;
   try {
-    if (
-      customThemeJson !== undefined &&
-      typeof bridge.setCustomVisualTheme === 'function'
-    ) {
+    if (customThemeJson !== undefined && typeof bridge.setCustomVisualTheme === 'function') {
       bridge.setCustomVisualTheme(customThemeJson ?? '');
     }
     if (typeof bridge.setVisualTheme === 'function') {
@@ -206,9 +200,7 @@ export function canToggleNativeAndroidPlayer(
   return isDev && supportsNativeBottomChrome();
 }
 
-export function getUseNativeAndroidPlayer(
-  isDev: boolean = Boolean(import.meta.env?.DEV)
-): boolean {
+export function getUseNativeAndroidPlayer(isDev: boolean = Boolean(import.meta.env?.DEV)): boolean {
   if (!isDev) return true;
   if (typeof window === 'undefined') return true;
   try {
@@ -230,9 +222,7 @@ export function setUseNativeAndroidPlayer(enabled: boolean): void {
   window.dispatchEvent(new CustomEvent<boolean>(NATIVE_PLAYER_PREF_EVENT, { detail: enabled }));
 }
 
-export function hasNativeBottomChrome(
-  isDev: boolean = Boolean(import.meta.env?.DEV)
-): boolean {
+export function hasNativeBottomChrome(isDev: boolean = Boolean(import.meta.env?.DEV)): boolean {
   return supportsNativeBottomChrome() && getUseNativeAndroidPlayer(isDev);
 }
 
@@ -253,11 +243,7 @@ function subscribeNativePlayerPref(onStoreChange: () => void): () => void {
 }
 
 export function useNativeBottomChrome(): boolean {
-  return useSyncExternalStore(
-    subscribeNativePlayerPref,
-    hasNativeBottomChrome,
-    () => false
-  );
+  return useSyncExternalStore(subscribeNativePlayerPref, hasNativeBottomChrome, () => false);
 }
 
 export function syncNativeNavState(state: NativeNavStatePayload): boolean {
@@ -396,11 +382,7 @@ export function ensureNativeCallbacksRegistered(): void {
   }
 
   if (!window.__onAudiobookNativeRefreshResult) {
-    window.__onAudiobookNativeRefreshResult = (
-      requestId: string,
-      ok: boolean,
-      status?: string
-    ) => {
+    window.__onAudiobookNativeRefreshResult = (requestId: string, ok: boolean, status?: string) => {
       const resolve = pendingRefreshResolvers.get(requestId);
       if (resolve) {
         pendingRefreshResolvers.delete(requestId);
@@ -437,11 +419,14 @@ export function ensureNativeCallbacksRegistered(): void {
   if (!window.__onAudiobookNativeExpandPlayer) {
     window.__onAudiobookNativeExpandPlayer = (payload?: { bookId?: string | null }) => {
       const normalized: NativeExpandPlayerRequest = {
-        bookId: typeof payload?.bookId === 'string' && payload.bookId.trim() ? payload.bookId : null,
+        bookId:
+          typeof payload?.bookId === 'string' && payload.bookId.trim() ? payload.bookId : null,
       };
       pendingExpandPlayerRequest = normalized;
       window.dispatchEvent(
-        new CustomEvent<NativeExpandPlayerRequest>(NATIVE_EXPAND_PLAYER_EVENT, { detail: normalized })
+        new CustomEvent<NativeExpandPlayerRequest>(NATIVE_EXPAND_PLAYER_EVENT, {
+          detail: normalized,
+        })
       );
     };
   }
@@ -500,8 +485,14 @@ function normalizeNativeOfflineBookDetail(raw: Partial<BookDetail> & { id: strin
         relativePath: track.relativePath ?? track.filename ?? '',
         fullPath: track.fullPath ?? '',
         title: track.title ?? null,
-        durationSec: typeof track.durationSec === 'number' && Number.isFinite(track.durationSec) ? track.durationSec : 0,
-        sizeBytes: typeof track.sizeBytes === 'number' && Number.isFinite(track.sizeBytes) ? track.sizeBytes : 0,
+        durationSec:
+          typeof track.durationSec === 'number' && Number.isFinite(track.durationSec)
+            ? track.durationSec
+            : 0,
+        sizeBytes:
+          typeof track.sizeBytes === 'number' && Number.isFinite(track.sizeBytes)
+            ? track.sizeBytes
+            : 0,
         mimeType: track.mimeType ?? 'audio/mpeg',
         codec: track.codec ?? null,
         bitrate: track.bitrate ?? null,
@@ -546,8 +537,10 @@ function normalizeNativeOfflineBookDetail(raw: Partial<BookDetail> & { id: strin
     isbn: raw.isbn ?? null,
     explicit: Boolean(raw.explicit),
     abridged: Boolean(raw.abridged),
-    durationSec: typeof raw.durationSec === 'number' && Number.isFinite(raw.durationSec) ? raw.durationSec : 0,
-    sizeBytes: typeof raw.sizeBytes === 'number' && Number.isFinite(raw.sizeBytes) ? raw.sizeBytes : 0,
+    durationSec:
+      typeof raw.durationSec === 'number' && Number.isFinite(raw.durationSec) ? raw.durationSec : 0,
+    sizeBytes:
+      typeof raw.sizeBytes === 'number' && Number.isFinite(raw.sizeBytes) ? raw.sizeBytes : 0,
     isSingleFile: typeof raw.isSingleFile === 'boolean' ? raw.isSingleFile : tracks.length <= 1,
     organizePathPinned: Boolean(raw.organizePathPinned),
     isOrganized: raw.isOrganized ?? null,
@@ -593,7 +586,9 @@ export function getNativeOfflineBookDetail(bookId: string): BookDetail | null {
   }
 
   const snapshot = getNativeDownloadsSnapshot();
-  const item = snapshot?.items.find((entry) => entry.bookId === bookId && entry.status === 'downloaded');
+  const item = snapshot?.items.find(
+    (entry) => entry.bookId === bookId && entry.status === 'downloaded'
+  );
   if (!item) return null;
 
   const tracks: Track[] = (item.tracks ?? []).map((t, idx) => ({
@@ -604,7 +599,8 @@ export function getNativeOfflineBookDetail(bookId: string): BookDetail | null {
     relativePath: t.filename ?? '',
     fullPath: '',
     title: null,
-    durationSec: typeof t.durationSec === 'number' && Number.isFinite(t.durationSec) ? t.durationSec : 0,
+    durationSec:
+      typeof t.durationSec === 'number' && Number.isFinite(t.durationSec) ? t.durationSec : 0,
     sizeBytes: typeof t.sizeBytes === 'number' && Number.isFinite(t.sizeBytes) ? t.sizeBytes : 0,
     mimeType: 'audio/mpeg',
     codec: t.codec ?? null,
@@ -686,10 +682,7 @@ export function nativeApplyRemoteProgress(progress: Progress): boolean {
   return true;
 }
 
-export function nativeNotifyBookMetadataUpdated(
-  bookId: string,
-  coverChanged: boolean
-): boolean {
+export function nativeNotifyBookMetadataUpdated(bookId: string, coverChanged: boolean): boolean {
   const bridge = getNativeBridge();
   if (!bridge || typeof bridge.notifyBookMetadataUpdated !== 'function') return false;
   bridge.notifyBookMetadataUpdated(bookId, coverChanged);

@@ -1,20 +1,20 @@
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import {
-  books,
   bookSeries,
+  books,
+  type ScheduledTaskRow,
+  type ScheduledTaskRunRow,
   scheduledTaskRuns,
   scheduledTasks,
   series,
-  type ScheduledTaskRow,
-  type ScheduledTaskRunRow,
 } from '../db/schema';
 import type { AudibleRegion } from '../lib/audible';
 import {
   buildCronFromConfig,
   describeCronExpression,
   getNextCronDate,
-  validateCronExpression,
   type ScheduleBuilderConfig,
+  validateCronExpression,
 } from '../lib/cron';
 import { generateId } from '../lib/crypto';
 import type { AppDependencies } from '../types';
@@ -265,7 +265,10 @@ export class TaskScheduler {
   }
 
   serializeTask(row: ScheduledTaskRow): SerializedScheduledTask {
-    const scheduleConfig = parseJsonSafe<ScheduleBuilderConfig | null>(row.scheduleConfigJson, null);
+    const scheduleConfig = parseJsonSafe<ScheduleBuilderConfig | null>(
+      row.scheduleConfigJson,
+      null
+    );
     const options = parseJsonSafe<ScheduledTaskOptions>(row.optionsJson, {});
     return {
       id: row.id,
@@ -287,20 +290,12 @@ export class TaskScheduler {
   }
 
   listTasks(): SerializedScheduledTask[] {
-    const rows = this.deps.db
-      .select()
-      .from(scheduledTasks)
-      .orderBy(scheduledTasks.createdAt)
-      .all();
+    const rows = this.deps.db.select().from(scheduledTasks).orderBy(scheduledTasks.createdAt).all();
     return rows.map((row) => this.serializeTask(row));
   }
 
   getTask(id: string): SerializedScheduledTask | null {
-    const row = this.deps.db
-      .select()
-      .from(scheduledTasks)
-      .where(eq(scheduledTasks.id, id))
-      .get();
+    const row = this.deps.db.select().from(scheduledTasks).where(eq(scheduledTasks.id, id)).get();
     return row ? this.serializeTask(row) : null;
   }
 
@@ -358,7 +353,10 @@ export class TaskScheduler {
 
     let nextCron = existing.cronExpression;
     if (input.scheduleConfig !== undefined && input.scheduleConfig !== null) {
-      nextCron = buildCronFromConfig(input.scheduleConfig, input.cronExpression ?? existing.cronExpression);
+      nextCron = buildCronFromConfig(
+        input.scheduleConfig,
+        input.cronExpression ?? existing.cronExpression
+      );
     } else if (input.cronExpression !== undefined) {
       nextCron = input.cronExpression.trim();
     }
@@ -370,9 +368,7 @@ export class TaskScheduler {
 
     const nextEnabled = input.enabled !== undefined ? input.enabled : Boolean(existing.enabled);
     const now = new Date();
-    const nextRunAt = nextEnabled
-      ? (getNextCronDate(nextCron, now)?.toISOString() ?? null)
-      : null;
+    const nextRunAt = nextEnabled ? (getNextCronDate(nextCron, now)?.toISOString() ?? null) : null;
 
     const nextOptions =
       input.options !== undefined
@@ -763,11 +759,7 @@ export class TaskScheduler {
   }
 
   private collectBookIdsMissingLoudness(libraryId: string | null): string[] {
-    const conditions = [
-      isNull(books.missingAt),
-      isNull(books.trashedAt),
-      isNull(books.loudnessI),
-    ];
+    const conditions = [isNull(books.missingAt), isNull(books.trashedAt), isNull(books.loudnessI)];
     if (libraryId) {
       conditions.push(eq(books.libraryId, libraryId));
     }
@@ -814,9 +806,6 @@ export class TaskScheduler {
 
     if (runs.length <= MAX_RUNS_PER_TASK) return;
     const toDelete = runs.slice(MAX_RUNS_PER_TASK).map((r) => r.id);
-    this.deps.db
-      .delete(scheduledTaskRuns)
-      .where(inArray(scheduledTaskRuns.id, toDelete))
-      .run();
+    this.deps.db.delete(scheduledTaskRuns).where(inArray(scheduledTaskRuns.id, toDelete)).run();
   }
 }

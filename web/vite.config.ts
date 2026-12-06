@@ -96,7 +96,9 @@ function emitPrecacheManifest(): Plugin {
     apply: 'build',
     generateBundle(_options, bundle) {
       const assets = Object.keys(bundle)
-        .filter((file) => file.startsWith('assets/') && (file.endsWith('.js') || file.endsWith('.css')))
+        .filter(
+          (file) => file.startsWith('assets/') && (file.endsWith('.js') || file.endsWith('.css'))
+        )
         .map((file) => `/${file}`)
         .sort();
       this.emitFile({

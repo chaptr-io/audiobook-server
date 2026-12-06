@@ -11,8 +11,8 @@ import {
   flushFileData,
   parseProcIoCounters,
   parseProcIoWchar,
-  remuxMp4Container,
   removeFileWithRetry,
+  remuxMp4Container,
   runMutagenTag,
 } from '../src/services/embedder';
 import type { EmbedJobState } from '../src/services/events';
@@ -202,14 +202,17 @@ describe('Embed Metadata into Audio Files (with Live Progress)', () => {
       }),
     });
 
-    const mp3CoverUpload = await ctx.app.request(`/api/books/${mp3Book.id}/cover?writeSidecar=false`, {
-      method: 'PUT',
-      headers: {
-        Authorization: `Bearer ${admin.body.accessToken}`,
-        'Content-Type': 'image/jpeg',
-      },
-      body: coverBytes,
-    });
+    const mp3CoverUpload = await ctx.app.request(
+      `/api/books/${mp3Book.id}/cover?writeSidecar=false`,
+      {
+        method: 'PUT',
+        headers: {
+          Authorization: `Bearer ${admin.body.accessToken}`,
+          'Content-Type': 'image/jpeg',
+        },
+        body: coverBytes,
+      }
+    );
     expect(mp3CoverUpload.status).toBe(200);
 
     const startMp3 = await ctx.app.request(`/api/books/${mp3Book.id}/embed`, {
@@ -356,15 +359,9 @@ describe('Embed Metadata into Audio Files (with Live Progress)', () => {
 
     const mp3Sources1 = await fetchSeriesSync(mp3Book.id);
     const m4bSources1 = await fetchSeriesSync(m4bBook.id);
-    expect(mp3Sources1.file.metadata?.series).toEqual([
-      'Discworld #1',
-      'Discworld: Rincewind #1',
-    ]);
+    expect(mp3Sources1.file.metadata?.series).toEqual(['Discworld #1', 'Discworld: Rincewind #1']);
     expect(mp3Sources1.file.metadata?.series).toEqual(mp3Sources1.database.series);
-    expect(m4bSources1.file.metadata?.series).toEqual([
-      'Discworld #1',
-      'Discworld: Rincewind #1',
-    ]);
+    expect(m4bSources1.file.metadata?.series).toEqual(['Discworld #1', 'Discworld: Rincewind #1']);
     expect(m4bSources1.file.metadata?.series).toEqual(m4bSources1.database.series);
 
     // Re-embedding unchanged multi-series MP3 skips rewriting the file (tone unchanged)
@@ -805,21 +802,15 @@ describe('copyFileWithProgress periodic flush behavior', () => {
 
       const fractions: number[] = [];
       await expect(
-        copyFileWithProgress(
-          srcPath,
-          dstPath,
-          payload.length,
-          (frac) => fractions.push(frac),
-          {
-            chunkBytes: 16 * 1024,
-            flushIntervalBytes: 32 * 1024,
-            flushHandle: async () => {
-              const err = new Error('SMB flush I/O error') as NodeJS.ErrnoException;
-              err.code = 'EIO';
-              throw err;
-            },
-          }
-        )
+        copyFileWithProgress(srcPath, dstPath, payload.length, (frac) => fractions.push(frac), {
+          chunkBytes: 16 * 1024,
+          flushIntervalBytes: 32 * 1024,
+          flushHandle: async () => {
+            const err = new Error('SMB flush I/O error') as NodeJS.ErrnoException;
+            err.code = 'EIO';
+            throw err;
+          },
+        })
       ).rejects.toThrow('SMB flush I/O error');
       expect(fractions).not.toContain(1);
 

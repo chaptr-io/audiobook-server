@@ -816,10 +816,7 @@ describe('embed toast waiting-for-storage helpers', () => {
     expect(formatEmbedRunningSubtitle(baseEmbed, 1)).toContain('Staging file locally');
     expect(formatEmbedRunningSubtitle(baseEmbed, 2)).toContain('Waiting for storage…');
     expect(
-      formatEmbedRunningSubtitle(
-        { ...baseEmbed, percent: 1, transferredBytes: 1024 * 1024 },
-        8
-      )
+      formatEmbedRunningSubtitle({ ...baseEmbed, percent: 1, transferredBytes: 1024 * 1024 }, 8)
     ).toContain('Staging file locally');
   });
 });

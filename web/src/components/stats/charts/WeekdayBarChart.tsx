@@ -9,7 +9,7 @@ interface WeekdayBarChartProps {
 export function WeekdayBarChart({ buckets }: WeekdayBarChartProps) {
   const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
   const maxAvg = Math.max(...buckets.map((b) => b.avgSeconds), 1);
-  const active = hoveredIdx !== null ? buckets[hoveredIdx] ?? null : null;
+  const active = hoveredIdx !== null ? (buckets[hoveredIdx] ?? null) : null;
 
   return (
     <div className="space-y-2.5 select-none">

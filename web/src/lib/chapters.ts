@@ -144,7 +144,11 @@ export function buildBookTimeline(
       let trackEndSec = ch.endSec;
       if (!Number.isFinite(trackEndSec) || trackEndSec <= trackStartSec) {
         const nextSameTrack = orderedEmbedded[idx + 1];
-        if (nextSameTrack && nextSameTrack.trackId === ch.trackId && nextSameTrack.startSec > trackStartSec) {
+        if (
+          nextSameTrack &&
+          nextSameTrack.trackId === ch.trackId &&
+          nextSameTrack.startSec > trackStartSec
+        ) {
           trackEndSec = nextSameTrack.startSec;
         } else {
           trackEndSec = Math.max(trackStartSec, track.durationSec || 0);
@@ -291,9 +295,7 @@ export function resolveBookPosition(
   const tracksTotal = tracks.reduce((sum, t) => sum + Math.max(0, t.durationSec || 0), 0);
   const maxDuration = tracksTotal > 0 ? tracksTotal : Math.max(0, fallbackTotalDuration);
   const clampedOverall =
-    maxDuration > 0
-      ? Math.max(0, Math.min(overallSec, maxDuration))
-      : Math.max(0, overallSec);
+    maxDuration > 0 ? Math.max(0, Math.min(overallSec, maxDuration)) : Math.max(0, overallSec);
 
   let elapsed = 0;
   for (let i = 0; i < tracks.length; i++) {
@@ -334,8 +336,14 @@ export function computeScrubberState(params: {
   currentTime: number;
   trackDuration: number;
 }): ScrubberState {
-  const { useChapterTrack, timeline, activeChapter, currentTrackIndex, currentTime, trackDuration } =
-    params;
+  const {
+    useChapterTrack,
+    timeline,
+    activeChapter,
+    currentTrackIndex,
+    currentTime,
+    trackDuration,
+  } = params;
 
   const liveTrackDur =
     trackDuration > 0
@@ -348,7 +356,9 @@ export function computeScrubberState(params: {
 
   const rawOverall = trackOffset + Math.max(0, currentTime);
   const overallTime =
-    overallDuration > 0 ? Math.max(0, Math.min(rawOverall, overallDuration)) : Math.max(0, rawOverall);
+    overallDuration > 0
+      ? Math.max(0, Math.min(rawOverall, overallDuration))
+      : Math.max(0, rawOverall);
 
   if (useChapterTrack && activeChapter && activeChapter.durationSec > 0) {
     const max = activeChapter.durationSec;

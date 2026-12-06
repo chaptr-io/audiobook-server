@@ -252,10 +252,9 @@ describe('Listening Sessions, User Stats & Year in Review', () => {
     expect(stats.availableYears).toContain(prevYear);
 
     // 4. Check Personal Year in Review for current year vs previous year
-    const yirCurrentRes = await ctx.app.request(
-      `/api/stats/year-in-review/${currentYear}?tz=UTC`,
-      { headers: adminHeaders }
-    );
+    const yirCurrentRes = await ctx.app.request(`/api/stats/year-in-review/${currentYear}?tz=UTC`, {
+      headers: adminHeaders,
+    });
     expect(yirCurrentRes.status).toBe(200);
     const yirCurrent = (await yirCurrentRes.json()) as {
       booksFinished: number;
@@ -333,10 +332,9 @@ describe('Listening Sessions, User Stats & Year in Review', () => {
     expect(yirAll.booksFinished).toBeGreaterThanOrEqual(2);
     expect(yirAll.sessionsCount).toBe(3);
 
-    const serverYirAllRes = await ctx.app.request(
-      '/api/stats/server-year-in-review/all?tz=UTC',
-      { headers: adminHeaders }
-    );
+    const serverYirAllRes = await ctx.app.request('/api/stats/server-year-in-review/all?tz=UTC', {
+      headers: adminHeaders,
+    });
     expect(serverYirAllRes.status).toBe(200);
     const serverYirAll = (await serverYirAllRes.json()) as {
       year: number | 'all';
@@ -356,7 +354,12 @@ describe('Listening Sessions, User Stats & Year in Review', () => {
       avgPlaybackRate: number;
       effectiveBookListeningSec: number;
       timeOfDayBreakdown: Array<{ key: string; seconds: number; percentage: number }>;
-      weekdayBreakdown: Array<{ dayIndex: number; label: string; totalSeconds: number; avgSeconds: number }>;
+      weekdayBreakdown: Array<{
+        dayIndex: number;
+        label: string;
+        totalSeconds: number;
+        avgSeconds: number;
+      }>;
     };
     expect(meHabits.avgPlaybackRate).toBeGreaterThan(0);
     expect(meHabits.effectiveBookListeningSec).toBeGreaterThan(0);
@@ -376,10 +379,9 @@ describe('Listening Sessions, User Stats & Year in Review', () => {
     expect(listJson.items).toHaveLength(2);
 
     const firstDate = listJson.items[0]!.startedAt.slice(0, 10);
-    const dateFilteredRes = await ctx.app.request(
-      `/api/stats/sessions?date=${firstDate}&tz=UTC`,
-      { headers: adminHeaders }
-    );
+    const dateFilteredRes = await ctx.app.request(`/api/stats/sessions?date=${firstDate}&tz=UTC`, {
+      headers: adminHeaders,
+    });
     expect(dateFilteredRes.status).toBe(200);
     const dateFiltered = (await dateFilteredRes.json()) as { total: number };
     expect(dateFiltered.total).toBeGreaterThanOrEqual(1);

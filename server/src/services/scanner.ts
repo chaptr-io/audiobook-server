@@ -1,46 +1,36 @@
 import type { Database } from 'bun:sqlite';
 import { existsSync, readdirSync, rmSync, statSync } from 'node:fs';
-import { readdir, stat } from 'node:fs/promises';
-import { basename, dirname, extname, join, posix, relative, resolve, sep } from 'node:path';
+import { stat } from 'node:fs/promises';
+import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, notInArray } from 'drizzle-orm';
 import type { AppConfig } from '../config';
 import type { AppDatabase } from '../db';
 import {
-  chaptersSnapshotsEqual,
-  recordBookDiff,
-  recordBookHistory,
-  snapshotBookChapters,
-  type BookChapterSnapshot,
-  type BookHistoryChange,
-} from './book-history';
-import {
+  type Book,
   bookmarks,
   books,
   chapters,
+  type Library,
   libraries,
   libraryFolders,
   progress,
+  type ScanRun,
   scanRunItems,
   scanRuns,
+  type Track,
   tracks,
   users,
-  type Book,
-  type Library,
-  type ScanRun,
-  type Track,
 } from '../db/schema';
 import { createConcurrencyLimiter } from '../lib/concurrency';
 import { invalidateCoverThumbnail } from '../lib/cover-thumbs';
-import { resolveCueChaptersForTracks } from '../lib/cue';
 import { computeFileFingerprint, generateId } from '../lib/crypto';
+import { probeAudioFileFast as probeAudioFile } from '../lib/fast-probe';
 import {
   createAbortError,
   extractAndResizeCover,
   isAbortError,
-  type ProbedChapter,
   type ProbeResult,
 } from '../lib/ffprobe';
-import { probeAudioFileFast as probeAudioFile } from '../lib/fast-probe';
 import {
   buildCachedFileMetadataSnapshotFromProbe,
   isCachedFileMetadataFresh,
@@ -48,29 +38,29 @@ import {
   serializeCachedFileMetadataSnapshot,
 } from '../lib/file-metadata-sync';
 import { extractEmbeddedCoverBytes, inspectImageFile } from '../lib/image-info';
-import { isBookMatched } from '../lib/match-status';
 import { parseStringListJson, serializeStringListJson } from '../lib/metadata-utils';
 import { compareTracks, naturalCompare } from '../lib/natural-sort';
 import {
-  isPlaceholderAuthorTag,
-  isPlaceholderTitleTag,
-  isSeriesPlaceholderTitle,
-  resolvePathFallbackMetadata,
-  type ResolvedPathFallback,
-} from '../lib/path-metadata';
-import {
+  type SerializedBookSummary,
   serializeBookSummary,
   toCoverHashToken,
-  type SerializedBookSummary,
 } from '../lib/serializers';
 import { isStandaloneFileBook } from '../lib/series-folder';
 import {
   readSidecarMetadataAsync,
   resolveSidecarMetadataPath,
-  syncCachedCoverMtime,
   type SidecarMetadata,
+  syncCachedCoverMtime,
 } from '../lib/sidecar';
 import { isInternalTempName } from '../lib/temp-names';
+import {
+  type BookChapterSnapshot,
+  type BookHistoryChange,
+  chaptersSnapshotsEqual,
+  recordBookDiff,
+  recordBookHistory,
+  snapshotBookChapters,
+} from './book-history';
 import type { EventBus, ScanBookAction, ScanChangedBook, ScanProgressState } from './events';
 import { getBookRootDir, getTrackRootDir, type MetadataPrecedence } from './libraries';
 import { evaluateBooksOrganizationStatus } from './organizer';
@@ -78,51 +68,41 @@ import {
   cleanupOrphanedEntities,
   loadBookRelationsMap,
   resolveCanonicalBookEntities,
-  splitNames,
   syncBookRelations,
-  type BookRelationsDTO,
-  type SeriesEntryInput,
 } from './relations';
-
 import {
-  areSequentialBookPartFiles,
-  AUDIO_EXTENSIONS,
-  COVER_EXTENSIONS,
-  getMimeTypeForExt,
-  groupFilesIntoBooks,
-  pathKey,
-  PREFERRED_COVER_NAMES,
-  runWithConcurrency,
-  toPosixRelative,
-  walkAudioFiles,
-  type BookGroup,
-  type DiscoveredFile,
-  type PreparedTrack,
-  type WalkDirentLike,
-  type WalkFsOps,
-  type WalkStatLike,
-} from './scanner/walk-and-group';
-import {
-  areChapterListsEqual,
-  collectCandidateCuePaths,
   findExternalCover,
-  getRawFallbackTitle,
-  inferBookMetadata,
-  inferFolderFallback,
   resolveBookMetadata,
   resolveEffectiveChaptersForBook,
 } from './scanner/metadata-resolver';
+import {
+  AUDIO_EXTENSIONS,
+  areSequentialBookPartFiles,
+  type BookGroup,
+  COVER_EXTENSIONS,
+  type DiscoveredFile,
+  getMimeTypeForExt,
+  groupFilesIntoBooks,
+  type PreparedTrack,
+  pathKey,
+  runWithConcurrency,
+  toPosixRelative,
+  type WalkDirentLike,
+  type WalkFsOps,
+  type WalkStatLike,
+  walkAudioFiles,
+} from './scanner/walk-and-group';
 
 export {
   areSequentialBookPartFiles,
-  groupFilesIntoBooks,
-  walkAudioFiles,
   type BookGroup,
   type DiscoveredFile,
+  groupFilesIntoBooks,
   type PreparedTrack,
   type WalkDirentLike,
   type WalkFsOps,
   type WalkStatLike,
+  walkAudioFiles,
 };
 
 export interface ScanOptions {
@@ -276,15 +256,10 @@ export class LibraryScanner {
     return rows[0] ?? null;
   }
 
-  getScanHistory(options: {
-    libraryId?: string;
-    status?: string;
-    limit?: number;
-    offset?: number;
-  } = {}): {
-    runs: Array<
-      ScanRun & { libraryName: string | null; triggeredByUsername: string | null }
-    >;
+  getScanHistory(
+    options: { libraryId?: string; status?: string; limit?: number; offset?: number } = {}
+  ): {
+    runs: Array<ScanRun & { libraryName: string | null; triggeredByUsername: string | null }>;
     total: number;
   } {
     const limit = Math.min(Math.max(1, options.limit ?? 30), 200);
@@ -302,7 +277,10 @@ export class LibraryScanner {
     const total = allRuns.length;
     const page = allRuns.slice(offset, offset + limit);
 
-    const allLibs = this.db.select({ id: libraries.id, name: libraries.name }).from(libraries).all();
+    const allLibs = this.db
+      .select({ id: libraries.id, name: libraries.name })
+      .from(libraries)
+      .all();
     const libNameById = new Map(allLibs.map((l) => [l.id, l.name]));
 
     const userIds = Array.from(
@@ -442,8 +420,7 @@ export class LibraryScanner {
     const progress: ScanProgressState = {
       runId,
       libraryId: runLibraryId,
-      libraryName:
-        singleTargetLib?.name ?? (targetLibraries.length > 1 ? 'All Libraries' : null),
+      libraryName: singleTargetLib?.name ?? (targetLibraries.length > 1 ? 'All Libraries' : null),
       phase: 'discovering',
       processedBooks: 0,
       totalBooks: 0,
@@ -504,11 +481,7 @@ export class LibraryScanner {
 
     if (!entry) {
       if (target.runId) {
-        const existing = this.db
-          .select()
-          .from(scanRuns)
-          .where(eq(scanRuns.id, target.runId))
-          .get();
+        const existing = this.db.select().from(scanRuns).where(eq(scanRuns.id, target.runId)).get();
         if (existing) {
           return { outcome: 'not_running', run: existing };
         }
@@ -540,11 +513,7 @@ export class LibraryScanner {
       };
     }
 
-    const currentRun = this.db
-      .select()
-      .from(scanRuns)
-      .where(eq(scanRuns.id, entry.runId))
-      .get();
+    const currentRun = this.db.select().from(scanRuns).where(eq(scanRuns.id, entry.runId)).get();
 
     if (!currentRun) {
       return { outcome: 'not_found' };
@@ -720,14 +689,7 @@ export class LibraryScanner {
         });
       }
 
-      const res = await this.scanSingleLibrary(
-        runId,
-        lib,
-        options,
-        totals,
-        updateProgress,
-        signal
-      );
+      const res = await this.scanSingleLibrary(runId, lib, options, totals, updateProgress, signal);
       if (!res.ok) {
         if (res.status === 'cancelled') {
           for (const srcId of res.movedFromLibraryIds) movedFromLibraryIds.add(srcId);
@@ -878,11 +840,7 @@ export class LibraryScanner {
       const existingBookIds = existingBooks.map((b) => b.id);
       const existingTracks =
         existingBookIds.length > 0
-          ? this.db
-              .select()
-              .from(tracks)
-              .where(inArray(tracks.bookId, existingBookIds))
-              .all()
+          ? this.db.select().from(tracks).where(inArray(tracks.bookId, existingBookIds)).all()
           : [];
       const activeExistingBooks = existingBooks.filter((b) => b.missingAt === null);
       const booksWithProgress = new Set(
@@ -929,11 +887,7 @@ export class LibraryScanner {
         }
 
         // 2a. Per-folder empty-mount guardrail
-        if (
-          audioFiles.length === 0 &&
-          activeInFolder.length > 0 &&
-          !options.force
-        ) {
+        if (audioFiles.length === 0 && activeInFolder.length > 0 && !options.force) {
           return {
             ok: false,
             status: 'aborted',
@@ -962,11 +916,7 @@ export class LibraryScanner {
       }
 
       // 2b. Whole-library empty-mount guardrail
-      if (
-        allAudioFiles.length === 0 &&
-        activeExistingBooks.length > 0 &&
-        !options.force
-      ) {
+      if (allAudioFiles.length === 0 && activeExistingBooks.length > 0 && !options.force) {
         return {
           ok: false,
           status: 'aborted',
@@ -1000,7 +950,9 @@ export class LibraryScanner {
         }
       }
 
-      const discoveredBookPaths = new Set(bookGroups.map((g) => pathKey(g.folderId, g.bookRelPath)));
+      const discoveredBookPaths = new Set(
+        bookGroups.map((g) => pathKey(g.folderId, g.bookRelPath))
+      );
 
       const hasOtherLibraryTracks = Boolean(
         this.db
@@ -1092,10 +1044,7 @@ export class LibraryScanner {
             const byPath = existingTracksByPath.get(pathKey(file.folderId, file.relPath));
             if (byPath) {
               // Step 1: exact (folderId, relative_path) match
-              if (
-                byPath.sizeBytes === file.sizeBytes &&
-                byPath.mtimeMs === file.mtimeMs
-              ) {
+              if (byPath.sizeBytes === file.sizeBytes && byPath.mtimeMs === file.mtimeMs) {
                 return {
                   existingTrack: byPath,
                   wasMoved: false,
@@ -1153,7 +1102,9 @@ export class LibraryScanner {
                 throw createAbortError('Library scan cancelled');
               }
               const candidates = unmatchedByFingerprint.get(fingerprint) ?? [];
-              let movedMatch: Track | undefined = candidates.find((c) => !claimedTrackIds.has(c.id));
+              let movedMatch: Track | undefined = candidates.find(
+                (c) => !claimedTrackIds.has(c.id)
+              );
 
               if (!movedMatch && hasOtherLibraryTracks) {
                 const crossMatch = findCrossLibraryMovedTrack(fingerprint);
@@ -1208,7 +1159,8 @@ export class LibraryScanner {
         if (workerSignal.aborted) return;
 
         // Stage 2 (synchronous): Determine & reserve target book record (preserving book.id on renames/moves)
-        let targetBook = existingBooksByPath.get(pathKey(group.folderId, group.bookRelPath)) ?? null;
+        let targetBook =
+          existingBooksByPath.get(pathKey(group.folderId, group.bookRelPath)) ?? null;
         let bookWasRenamed = false;
 
         const orderedPreps = [...preparedTracks].sort((a, b) =>
@@ -1269,16 +1221,18 @@ export class LibraryScanner {
             id: existing?.id ?? generateId(),
             relativePath: prep.file.relPath,
             filename: prep.file.filename,
-            title: probe ? probe.title ?? basename(prep.file.filename, prep.file.ext) : existing?.title ?? basename(prep.file.filename, prep.file.ext),
-            discNumber: probe ? probe.discNumber : existing?.discNumber ?? null,
-            trackNumber: probe ? probe.trackNumber : existing?.trackNumber ?? null,
-            durationSec: probe ? probe.durationSec : existing?.durationSec ?? 0,
+            title: probe
+              ? (probe.title ?? basename(prep.file.filename, prep.file.ext))
+              : (existing?.title ?? basename(prep.file.filename, prep.file.ext)),
+            discNumber: probe ? probe.discNumber : (existing?.discNumber ?? null),
+            trackNumber: probe ? probe.trackNumber : (existing?.trackNumber ?? null),
+            durationSec: probe ? probe.durationSec : (existing?.durationSec ?? 0),
             sizeBytes: prep.file.sizeBytes,
             mtimeMs: prep.file.mtimeMs,
             fingerprint: prep.fingerprint,
             mimeType: getMimeTypeForExt(prep.file.ext),
-            codec: probe ? probe.codec : existing?.codec ?? null,
-            bitrate: probe ? probe.bitrate : existing?.bitrate ?? null,
+            codec: probe ? probe.codec : (existing?.codec ?? null),
+            bitrate: probe ? probe.bitrate : (existing?.bitrate ?? null),
           };
         });
 
@@ -1296,7 +1250,8 @@ export class LibraryScanner {
           );
           firstTrack.prep.probe = probed;
           firstTrack.prep.wasSkipped = false;
-          firstTrack.title = probed.title ?? basename(firstTrack.filename, firstTrack.prep.file.ext);
+          firstTrack.title =
+            probed.title ?? basename(firstTrack.filename, firstTrack.prep.file.ext);
           firstTrack.discNumber = probed.discNumber;
           firstTrack.trackNumber = probed.trackNumber;
           firstTrack.durationSec = probed.durationSec;
@@ -1444,8 +1399,7 @@ export class LibraryScanner {
                   ? await getPrimaryEmbeddedCoverBytes()
                   : null;
               const ok = await probeLimiter.run(
-                () =>
-                  extractAndResizeCover(coverSource, destPath, workerSignal, preExtractedBytes),
+                () => extractAndResizeCover(coverSource, destPath, workerSignal, preExtractedBytes),
                 workerSignal
               );
               if (ok) {
@@ -1870,11 +1824,7 @@ export class LibraryScanner {
                   .run();
               }
             } else if (trackBookChanged) {
-              this.db
-                .update(chapters)
-                .set({ bookId })
-                .where(eq(chapters.trackId, tp.id))
-                .run();
+              this.db.update(chapters).set({ bookId }).where(eq(chapters.trackId, tp.id)).run();
             }
           }
 
@@ -1917,10 +1867,8 @@ export class LibraryScanner {
         const beforeBook = !isNewBook
           ? this.db.select().from(books).where(eq(books.id, bookId)).get()
           : undefined;
-        const beforeChapters =
-          beforeBook && anyChanged ? this.loadChapterSnapshot(bookId) : null;
-        const beforeTrackCount =
-          beforeBook && anyChanged ? this.countActiveTracks(bookId) : null;
+        const beforeChapters = beforeBook && anyChanged ? this.loadChapterSnapshot(bookId) : null;
+        const beforeTrackCount = beforeBook && anyChanged ? this.countActiveTracks(bookId) : null;
         writeBookTx();
         if (isNewBook) {
           const addedBook = this.db.select().from(books).where(eq(books.id, bookId)).get();
@@ -2079,7 +2027,9 @@ export class LibraryScanner {
             tracksMoved: priorTotals.tracksMoved + tracksMoved,
             currentBookTitle: finalTitle,
             percent:
-              totalBooks > 0 ? Math.min(95, Math.max(2, Math.round((processedBooks / totalBooks) * 95))) : 95,
+              totalBooks > 0
+                ? Math.min(95, Math.max(2, Math.round((processedBooks / totalBooks) * 95)))
+                : 95,
           },
           shouldEmitProgress
         );
@@ -2248,7 +2198,9 @@ export class LibraryScanner {
       .select({ id: books.id })
       .from(books)
       .where(
-        libraryId ? and(eq(books.libraryId, libraryId), isNull(books.trashedAt)) : isNull(books.trashedAt)
+        libraryId
+          ? and(eq(books.libraryId, libraryId), isNull(books.trashedAt))
+          : isNull(books.trashedAt)
       )
       .all()
       .map((b) => b.id);
@@ -2299,11 +2251,7 @@ export class LibraryScanner {
       )
       .all();
     for (const b of activeBooks) {
-      const activeTracks = this.db
-        .select()
-        .from(tracks)
-        .where(eq(tracks.bookId, b.id))
-        .all();
+      const activeTracks = this.db.select().from(tracks).where(eq(tracks.bookId, b.id)).all();
       const total = activeTracks.reduce((sum, t) => sum + t.durationSec, 0);
       if (Math.abs(total - b.durationSec) > 0.01) {
         this.db
@@ -2427,11 +2375,7 @@ export class LibraryScanner {
 
     const nowIso = new Date().toISOString();
     const folderId = book.folderId ?? '';
-    const existingTracks = this.db
-      .select()
-      .from(tracks)
-      .where(eq(tracks.bookId, book.id))
-      .all();
+    const existingTracks = this.db.select().from(tracks).where(eq(tracks.bookId, book.id)).all();
 
     const isStandaloneFile =
       AUDIO_EXTENSIONS.has(extname(book.relativePath).toLowerCase()) &&
@@ -2499,7 +2443,8 @@ export class LibraryScanner {
           const imgs: string[] = [];
           const cues: string[] = [];
           for (const entry of entries) {
-            if (!entry.isFile() || entry.name.startsWith('.') || isInternalTempName(entry.name)) continue;
+            if (!entry.isFile() || entry.name.startsWith('.') || isInternalTempName(entry.name))
+              continue;
             const entryExt = extname(entry.name).toLowerCase();
             if (COVER_EXTENSIONS.has(entryExt)) {
               imgs.push(join(parentAbsDir, entry.name));
@@ -2672,9 +2617,7 @@ export class LibraryScanner {
         if (movedMatch) {
           claimedTrackIds.add(movedMatch.id);
           const probe =
-            rescanMetadata ||
-            movedMatch.sizeBytes !== file.sizeBytes ||
-            movedMatch.durationSec <= 0
+            rescanMetadata || movedMatch.sizeBytes !== file.sizeBytes || movedMatch.durationSec <= 0
               ? await probeAudioFile(file.absPath, signal)
               : null;
           return finishFile({
@@ -3057,7 +3000,9 @@ export class LibraryScanner {
       ).length;
       const movedTracksCount = preparedTracks.filter((p) => p.wasMoved).length;
       if (movedTracksCount > 0) {
-        rescanReasons.push(movedTracksCount === 1 ? 'Track file moved' : `${movedTracksCount} track files moved`);
+        rescanReasons.push(
+          movedTracksCount === 1 ? 'Track file moved' : `${movedTracksCount} track files moved`
+        );
       }
       if (newTracksCount > 0) {
         rescanReasons.push(newTracksCount === 1 ? '1 new track' : `${newTracksCount} new tracks`);
@@ -3158,10 +3103,7 @@ export class LibraryScanner {
       .select()
       .from(libraryFolders)
       .where(
-        and(
-          eq(libraryFolders.id, params.folderId),
-          eq(libraryFolders.libraryId, params.libraryId)
-        )
+        and(eq(libraryFolders.id, params.folderId), eq(libraryFolders.libraryId, params.libraryId))
       )
       .get();
     if (!folder) {

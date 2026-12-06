@@ -1,8 +1,15 @@
-import { useCallback, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
+import {
+  type Dispatch,
+  type MutableRefObject,
+  type SetStateAction,
+  useCallback,
+  useRef,
+  useState,
+} from 'react';
 import { api } from '../../lib/api';
 import {
-  captureBookmarkReturnPosition,
   type BookmarkReturnPosition,
+  captureBookmarkReturnPosition,
 } from '../../lib/bookmark-return';
 import { resolveBookPosition } from '../../lib/chapters';
 import { getNativeBridge } from '../../lib/native-bridge';
@@ -315,12 +322,7 @@ export function useBookmarks({
     hasUnsyncedLocalChangeRef.current = true;
     lastLocalProgressMsRef.current = Date.now();
     await actionsRef.current.syncProgressNow();
-  }, [
-    actionsRef,
-    hasUnsyncedLocalChangeRef,
-    lastLocalProgressMsRef,
-    setBookmarkReturnPosition,
-  ]);
+  }, [actionsRef, hasUnsyncedLocalChangeRef, lastLocalProgressMsRef, setBookmarkReturnPosition]);
 
   const handleRemoteBookmarksUpdated = useCallback(
     async (bookId: string): Promise<void> => {

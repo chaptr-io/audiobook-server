@@ -18,7 +18,9 @@ describe('Organizer Client Preview & Validation', () => {
     const examples = buildOrganizationExamples(DEFAULT_ORGANIZATION_CONFIG, 'Fantasy');
     expect(examples.length).toBe(5);
 
-    expect(examples[0]!.folderPath).toBe('Brandon Sanderson/Mistborn/Mistborn 01 - The Final Empire');
+    expect(examples[0]!.folderPath).toBe(
+      'Brandon Sanderson/Mistborn/Mistborn 01 - The Final Empire'
+    );
     expect(examples[0]!.sampleFiles).toEqual([
       'Mistborn 01 - The Final Empire.m4b',
       'Mistborn 01 - The Final Empire - Part 01.mp3',
@@ -71,7 +73,11 @@ describe('Organizer Client Preview & Validation', () => {
       resolveDistinctTitleClient('Path of the Deathless, Book One', 'Path of the Deathless', '1')
     ).toBe('');
     expect(
-      resolveDistinctTitleClient('Path of the Deathless 2: The Ashen Crown', 'Path of the Deathless', '2')
+      resolveDistinctTitleClient(
+        'Path of the Deathless 2: The Ashen Crown',
+        'Path of the Deathless',
+        '2'
+      )
     ).toBe('The Ashen Crown');
     expect(
       resolveDistinctTitleClient('Leviathan Wakes (The Expanse, Book 1)', 'The Expanse', '1')
@@ -83,9 +89,9 @@ describe('Organizer Client Preview & Validation', () => {
         '4'
       )
     ).toBe('');
-    expect(
-      resolveDistinctTitleClient('A Game of Thrones', 'A Song of Ice and Fire', '1')
-    ).toBe('A Game of Thrones');
+    expect(resolveDistinctTitleClient('A Game of Thrones', 'A Song of Ice and Fire', '1')).toBe(
+      'A Game of Thrones'
+    );
 
     const customFilters = {
       ignoredPhrases: ['A * LitRPG', 'Dramatized Adaptation'],

@@ -1,4 +1,3 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   CalendarClock,
   CheckCircle2,
@@ -14,6 +13,7 @@ import {
   Trash2,
   XCircle,
 } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../lib/api';
 import { SCHEDULED_TASK_UPDATED_EVENT } from '../../lib/events';
 import type {
@@ -237,9 +237,7 @@ export function SchedulesTab({ libraries }: SchedulesTabProps) {
       } else {
         setTransientRunFeedback(task.id, {
           kind: 'completed',
-          message: refreshed?.lastSummary
-            ? `Completed — ${refreshed.lastSummary}`
-            : 'Completed',
+          message: refreshed?.lastSummary ? `Completed — ${refreshed.lastSummary}` : 'Completed',
         });
       }
     } catch (err) {
@@ -537,8 +535,8 @@ export function SchedulesTab({ libraries }: SchedulesTabProps) {
           message={
             <>
               Delete scheduled task{' '}
-              <span className="font-semibold text-stone-100">{deletingTask.name}</span>? This
-              cannot be undone.
+              <span className="font-semibold text-stone-100">{deletingTask.name}</span>? This cannot
+              be undone.
             </>
           }
           confirmLabel="Delete"

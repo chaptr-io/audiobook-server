@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
-import type { BookDetail } from '../src/types/api';
 import { fetchServerBookWithTimeout } from '../src/lib/download-sync';
+import type { BookDetail } from '../src/types/api';
 
 function makeBookDetail(id: string, positionSec: number): BookDetail {
   return {

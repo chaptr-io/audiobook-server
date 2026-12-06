@@ -141,7 +141,8 @@ describe('chapters helpers', () => {
         noiseDb: -35,
         minSilenceSec: 1.5,
         minChapterSec: 2,
-        onProgress: (p) => progressEvents.push({ percent: p.percent, silenceCount: p.silenceCount }),
+        onProgress: (p) =>
+          progressEvents.push({ percent: p.percent, silenceCount: p.silenceCount }),
       });
 
       expect(res.silenceCount).toBeGreaterThanOrEqual(1);

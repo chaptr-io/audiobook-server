@@ -37,7 +37,9 @@ describe('Authenticated HTTP Range Streaming & Resumable Downloads', () => {
 
     const m4bDetail = (await (
       await ctx.app.request(`/api/books/${m4bBook.id}`, { headers: bearerHeaders })
-    ).json()) as { tracks: Array<{ id: string; sizeBytes: number; streamUrl: string; downloadUrl: string }> };
+    ).json()) as {
+      tracks: Array<{ id: string; sizeBytes: number; streamUrl: string; downloadUrl: string }>;
+    };
     const mp3Detail = (await (
       await ctx.app.request(`/api/books/${mp3Book.id}`, { headers: bearerHeaders })
     ).json()) as { tracks: Array<{ id: string; streamUrl: string }> };
@@ -119,7 +121,9 @@ describe('Authenticated HTTP Range Streaming & Resumable Downloads', () => {
       headers: { ...bearerHeaders, Range: 'bytes=0-15' },
     });
     expect(dlRes.status).toBe(206);
-    expect(dlRes.headers.get('content-disposition')).toContain('attachment; filename="RangeBook.m4b"');
+    expect(dlRes.headers.get('content-disposition')).toContain(
+      'attachment; filename="RangeBook.m4b"'
+    );
     expect((await dlRes.arrayBuffer()).byteLength).toBe(16);
   });
 

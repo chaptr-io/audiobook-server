@@ -44,13 +44,16 @@ export function summarizeSeriesDownloads(
     }
   }
 
-  const finishedRemainingCount = remainingBooks.filter((b) => Boolean(b.progress?.isFinished)).length;
+  const finishedRemainingCount = remainingBooks.filter((b) =>
+    Boolean(b.progress?.isFinished)
+  ).length;
   const targetBooks = skipFinished
     ? remainingBooks.filter((b) => !b.progress?.isFinished)
     : remainingBooks;
   const targetBytes = targetBooks.reduce((sum, b) => sum + Math.max(0, b.sizeBytes ?? 0), 0);
 
-  const allDownloaded = availableBooks.length > 0 && downloadedBooks.length === availableBooks.length;
+  const allDownloaded =
+    availableBooks.length > 0 && downloadedBooks.length === availableBooks.length;
   const isDownloading = activeBooks.length > 0;
   const activeCompletedCount = downloadedBooks.length;
   const activeTotalCount = downloadedBooks.length + activeBooks.length;
@@ -68,12 +71,14 @@ export function summarizeSeriesDownloads(
     for (const book of activeBooks) {
       const dl = getDownload(book.id);
       const size = Math.max(0, dl?.totalBytes || book.sizeBytes || 0);
-      const done = size > 0 ? Math.min(size, Math.max(0, dl?.bytesDownloaded ?? 0)) : Math.max(0, dl?.bytesDownloaded ?? 0);
+      const done =
+        size > 0
+          ? Math.min(size, Math.max(0, dl?.bytesDownloaded ?? 0))
+          : Math.max(0, dl?.bytesDownloaded ?? 0);
       bytesDone += done;
       bytesTotal += size;
     }
-    activePercent =
-      bytesTotal > 0 ? Math.min(100, Math.round((bytesDone / bytesTotal) * 100)) : 0;
+    activePercent = bytesTotal > 0 ? Math.min(100, Math.round((bytesDone / bytesTotal) * 100)) : 0;
   }
 
   return {

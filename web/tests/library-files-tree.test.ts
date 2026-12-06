@@ -1,8 +1,5 @@
 import { describe, expect, it } from 'bun:test';
-import {
-  buildAudioTracksTreeRows,
-  buildLibraryFilesTreeRows,
-} from '../src/lib/library-files-tree';
+import { buildAudioTracksTreeRows, buildLibraryFilesTreeRows } from '../src/lib/library-files-tree';
 import type { LibraryFile, LibraryParentDirectory, Track } from '../src/types/api';
 
 const makeBookFile = (filename: string, relativePath: string): LibraryFile => ({

@@ -1,4 +1,4 @@
-import { createRoute, z, type OpenAPIHono } from '@hono/zod-openapi';
+import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 import { requireAdmin } from '../middleware/auth';
 import type { AppDependencies, HonoEnv } from '../types';
 import { EmbedJobSchema, ErrorSchema } from './schemas';
@@ -132,10 +132,7 @@ const cancelEmbedRoute = createRoute({
   },
 });
 
-export function registerBookEmbedRoutes(
-  router: OpenAPIHono<HonoEnv>,
-  deps: AppDependencies
-): void {
+export function registerBookEmbedRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDependencies): void {
   router.use('/:id/embed', requireAdmin);
   router.use('/:id/embed/cancel', requireAdmin);
 

@@ -34,6 +34,9 @@ jobs:
       - name: Install server dependencies
         working-directory: server
         run: bun install --frozen-lockfile || bun install
+      - name: Server lint & format check
+        working-directory: server
+        run: bun run check
       - name: Server typecheck
         working-directory: server
         run: bun run typecheck
@@ -52,9 +55,64 @@ jobs:
       - name: Install web dependencies
         working-directory: web
         run: bun install --frozen-lockfile || bun install
+      - name: Web lint & format check
+        working-directory: web
+        run: bun run check
       - name: Web tests
         working-directory: web
-        run: bun test
+        run: bun run test
       - name: Web typecheck & build
         working-directory: web
         run: bun run build
+
+  android:
+    name: Android (Unit Tests & Debug Build)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Android SDK 37.2 & build-tools
+        run: |
+          SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" "platform-tools" "platforms;android-37.2" "build-tools;37.0.0"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Android unit tests & debug APK check
+        working-directory: android
+        run: ./gradlew testDebugUnitTest assembleDebug -PskipVersionBump --stacktrace
+
+  docker-prod:
+    name: Docker (Production Image)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: docker/setup-buildx-action@v3
+      - name: Build production Docker image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile
+          target: prod
+          load: true
+          tags: audiobook-server:ci-prod
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Smoke test production container (/health & web root)
+        run: |
+          cid=$(docker run -d --rm -p 3000:3000 \
+            -e JWT_SECRET=ci-smoke-test-secret-0123456789abcdef \
+            -e COOKIE_SECURE=false \
+            audiobook-server:ci-prod)
+          trap 'docker stop "$cid" >/dev/null 2>&1 || true' EXIT
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:3000/health && curl -fsSI http://127.0.0.1:3000/ >/dev/null; then
+              echo ""
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs "$cid"
+          exit 1

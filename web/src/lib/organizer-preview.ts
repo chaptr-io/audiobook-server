@@ -220,7 +220,9 @@ function resolveToken(raw: string): string | null {
 
 function parseAst(
   input: string
-): { nodes: AstNode[]; tokens: Set<string>; error: null } | { nodes: null; tokens: null; error: string } {
+):
+  | { nodes: AstNode[]; tokens: Set<string>; error: null }
+  | { nodes: null; tokens: null; error: string } {
   const tokens = new Set<string>();
   let pos = 0;
 
@@ -447,7 +449,11 @@ function sanitizeSegment(raw: string): string {
     .replace(/\s+/g, ' ')
     .trim();
   s = s.replace(/\s*-\s*(?:-\s*)+/g, ' - ');
-  s = s.replace(/^[\s.\-]+/, '').replace(/[\s.]+$/, '').replace(/\s+-\s*$/, '').trim();
+  s = s
+    .replace(/^[\s.-]+/, '')
+    .replace(/[\s.]+$/, '')
+    .replace(/\s+-\s*$/, '')
+    .trim();
   s = s.replace(/^[\s.]+/, '').replace(/[\s.]+$/, '');
   if (!s || s === '.' || s === '..') return '';
   if (WINDOWS_RESERVED_REGEX.test(s)) s = `${s}_`;
@@ -777,8 +783,7 @@ function buildSeriesRegexSource(rawSeries: string): string | null {
     .filter(Boolean);
   if (words.length === 0) return null;
 
-  const encodeWord = (w: string) =>
-    escapeRegexLiteral(w).replace(/['’]/g, "['’]?");
+  const encodeWord = (w: string) => escapeRegexLiteral(w).replace(/['’]/g, "['’]?");
 
   const sep = '[\\s:,\\-–—".!?/\\\\|]+';
   let coreWords = words;
@@ -805,7 +810,10 @@ function isMatchingBookNumberMarker(
   requireLabel = false
 ): boolean {
   if (!targetNormNum) return false;
-  const cleaned = raw.trim().replace(/^[\s,:\-–—]+|[\s,:\-–—.]+$/g, '').trim();
+  const cleaned = raw
+    .trim()
+    .replace(/^[\s,:\-–—]+|[\s,:\-–—.]+$/g, '')
+    .trim();
   if (!cleaned) return false;
 
   const labelMatch = cleaned.match(BOOK_LABEL_PREFIX_REGEX);
@@ -828,12 +836,14 @@ export function resolveDistinctTitleClient(
 ): string {
   const initial = rawTitle.trim();
   if (!initial) return '';
-  if (!rawSeries || !rawSeries.trim()) return initial;
+  if (!rawSeries?.trim()) return initial;
 
   const seriesSource = buildSeriesRegexSource(rawSeries);
   if (!seriesSource) return initial;
 
-  const normalizedFilters = customFilters ? normalizeDistinctTitleFiltersClient(customFilters) : null;
+  const normalizedFilters = customFilters
+    ? normalizeDistinctTitleFiltersClient(customFilters)
+    : null;
   const extraKeywordSet =
     normalizedFilters && normalizedFilters.extraGenreKeywords.length > 0
       ? new Set(
@@ -857,13 +867,19 @@ export function resolveDistinctTitleClient(
   const trailingSeriesRe = new RegExp(`(?:^|[\\s:,\\-–—|])${seriesSource}$`, 'i');
 
   const matchesSeriesOnly = (s: string): boolean => {
-    const trimmed = s.trim().replace(/^[\s,:\-–—|]+|[\s,:\-–—|.]+$/g, '').trim();
+    const trimmed = s
+      .trim()
+      .replace(/^[\s,:\-–—|]+|[\s,:\-–—|.]+$/g, '')
+      .trim();
     return Boolean(trimmed) && exactSeriesRe.test(trimmed);
   };
 
   const matchesSeriesAndNumber = (s: string): boolean => {
     if (!targetNormNum) return false;
-    const trimmed = s.trim().replace(/^[\s,:\-–—|]+|[\s,:\-–—|.]+$/g, '').trim();
+    const trimmed = s
+      .trim()
+      .replace(/^[\s,:\-–—|]+|[\s,:\-–—|.]+$/g, '')
+      .trim();
     if (!trimmed) return false;
 
     const lead = trimmed.match(leadingSeriesRe);
@@ -900,7 +916,7 @@ export function resolveDistinctTitleClient(
   let working = initial;
 
   while (working) {
-    const parenMatch = working.match(/\s*(?:\(([^()]+)\)|\[([^\[\]]+)\])\s*$/);
+    const parenMatch = working.match(/\s*(?:\(([^()]+)\)|\[([^[\]]+)\])\s*$/);
     if (!parenMatch || parenMatch.index === undefined) break;
     const inner = (parenMatch[1] ?? parenMatch[2] ?? '').trim();
     const isRedundantTag =
@@ -921,7 +937,7 @@ export function resolveDistinctTitleClient(
 
     if (targetNormNum) {
       const numDelimRe =
-        /^([\s,:\-–—#]*[^\s,:\|–—]+(?:\s+[^\s,:\|–—]+){0,2}?)\s*(?:[:|–—]|\s+-\s+|,\s+)\s*(.+)$/;
+        /^([\s,:\-–—#]*[^\s,:|–—]+(?:\s+[^\s,:|–—]+){0,2}?)\s*(?:[:|–—]|\s+-\s+|,\s+)\s*(.+)$/;
       const numDelimMatch = afterSeries.match(numDelimRe);
       if (numDelimMatch?.[1] && numDelimMatch[2]) {
         if (isMatchingBookNumberMarker(numDelimMatch[1], targetNormNum, false)) {
@@ -995,7 +1011,8 @@ function formatNum(raw: string | null, padding: BookNumberPadding, maxInt = 10):
     return f !== undefined ? `${p}.${f}` : p;
   };
   const range = raw.match(/^0*(\d+)(?:\.(\d+))?\s*[-–—]\s*0*(\d+)(?:\.(\d+))?$/);
-  if (range?.[1] && range[3]) return `${padPart(range[1], range[2])}-${padPart(range[3], range[4])}`;
+  if (range?.[1] && range[3])
+    return `${padPart(range[1], range[2])}-${padPart(range[3], range[4])}`;
   const single = raw.match(/^0*(\d+)(?:\.(\d+))?$/);
   if (single?.[1]) return padPart(single[1], single[2]);
   return raw;
@@ -1004,7 +1021,12 @@ function formatNum(raw: string | null, padding: BookNumberPadding, maxInt = 10):
 function evalAst(
   nodes: AstNode[],
   values: Record<string, string>
-): { text: string; hasDirectToken: boolean; allDirectTokensNonEmpty: boolean; renderedChildConditional: boolean } {
+): {
+  text: string;
+  hasDirectToken: boolean;
+  allDirectTokensNonEmpty: boolean;
+  renderedChildConditional: boolean;
+} {
   let text = '';
   let hasDirectToken = false;
   let allDirectTokensNonEmpty = true;
@@ -1019,7 +1041,9 @@ function evalAst(
       else text += v;
     } else {
       const inner = evalAst(n.children, values);
-      const keep = inner.hasDirectToken ? inner.allDirectTokensNonEmpty : inner.renderedChildConditional;
+      const keep = inner.hasDirectToken
+        ? inner.allDirectTokensNonEmpty
+        : inner.renderedChildConditional;
       if (keep && inner.text.length > 0) {
         text += inner.text;
         renderedChildConditional = true;
@@ -1029,7 +1053,10 @@ function evalAst(
   return { text, hasDirectToken, allDirectTokensNonEmpty, renderedChildConditional };
 }
 
-function renderFolder(template: string, values: Record<string, string>): { path: string; folderName: string } {
+function renderFolder(
+  template: string,
+  values: Record<string, string>
+): { path: string; folderName: string } {
   const rawSegs = template.trim().split('/');
   const segs: string[] = [];
   for (let i = 0; i < rawSegs.length; i++) {
@@ -1288,7 +1315,8 @@ export function validateManualFolderPathClient(raw: string): string | null {
     const seg = rawSeg.trim();
     if (!seg) return 'Folder path cannot contain empty segments ("//")';
     if (seg === '.' || seg === '..') return 'Folder path cannot contain "." or ".."';
-    if (seg.startsWith('.')) return 'Folder names cannot start with "." (hidden folders are ignored)';
+    if (seg.startsWith('.'))
+      return 'Folder names cannot start with "." (hidden folders are ignored)';
     if (seg.endsWith('.')) return 'Folder names cannot end with "."';
     if (seg.toLowerCase() === '@eadir') return 'Folder name "@eaDir" is ignored by scanner';
     if (ILLEGAL_PATH_CHARS_REGEX.test(seg)) {

@@ -12,7 +12,13 @@ import {
 } from '../src/lib/chapters';
 import type { Bookmark, Chapter, Track } from '../src/types/api';
 
-function makeTrack(id: string, trackIndex: number, durationSec: number, title: string | null = null, filename = `track-${trackIndex + 1}.mp3`): Track {
+function makeTrack(
+  id: string,
+  trackIndex: number,
+  durationSec: number,
+  title: string | null = null,
+  filename = `track-${trackIndex + 1}.mp3`
+): Track {
   return {
     id,
     bookId: 'book-1',
@@ -111,7 +117,9 @@ describe('chapter timeline & scrubber helpers', () => {
     const timeline = buildBookTimeline({ tracks, chapters: [], durationSec: 1500 });
     expect(timeline.chapterSource).toBe('track');
     expect(timeline.hasSelectableChapters).toBe(true);
-    expect(timeline.chapters.map((c) => ({ title: c.title, start: c.bookStartSec, dur: c.durationSec }))).toEqual([
+    expect(
+      timeline.chapters.map((c) => ({ title: c.title, start: c.bookStartSec, dur: c.durationSec }))
+    ).toEqual([
       { title: 'Chapter One', start: 0, dur: 600 },
       { title: '02 - The Journey', start: 600, dur: 900 },
     ]);
@@ -224,10 +232,12 @@ describe('chapter timeline & scrubber helpers', () => {
 
     // Bookmark markers filter to active chapter in chapter track mode
     const bms = [makeBookmark('b1', 50), makeBookmark('b2', 300), makeBookmark('b3', 700)];
-    expect(computeScrubberBookmarkMarkers(bms, bookScrubber).map((m) => m.pct)).toEqual([5, 30, 70]);
-    expect(computeScrubberBookmarkMarkers(bms, chapterScrubber).map((m) => [m.bookmark.id, m.pct])).toEqual([
-      ['b2', 25],
+    expect(computeScrubberBookmarkMarkers(bms, bookScrubber).map((m) => m.pct)).toEqual([
+      5, 30, 70,
     ]);
+    expect(
+      computeScrubberBookmarkMarkers(bms, chapterScrubber).map((m) => [m.bookmark.id, m.pct])
+    ).toEqual([['b2', 25]]);
   });
 
   it('computes prev/next chapter targets with 5s restart threshold', () => {
@@ -270,10 +280,7 @@ describe('chapter timeline & scrubber helpers', () => {
   it('preserves full duration and active chapter across track boundaries when a chapter starts near the end of a track', () => {
     const timeline = buildBookTimeline({
       durationSec: 600,
-      tracks: [
-        makeTrack('t1', 0, 300),
-        makeTrack('t2', 1, 300),
-      ],
+      tracks: [makeTrack('t1', 0, 300), makeTrack('t2', 1, 300)],
       chapters: [
         // Chapter 1 starts at 0 on Track 1, ends at 297s (3s before Track 1 ends)
         makeChapter('c1', 't1', 1, 'Chapter 1', 0, 297),

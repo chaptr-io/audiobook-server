@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { useCallback, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { type ReactNode, useCallback, useLayoutEffect, useRef, useState } from 'react';
 
 interface HorizontalShelfProps {
   title: string;
@@ -111,9 +111,7 @@ export function HorizontalShelf({
     <section className="min-w-0 space-y-3">
       <div className="flex min-h-8 items-center justify-between gap-3">
         {heading ?? (
-          <h2 className="text-sm font-semibold uppercase tracking-wider text-stone-400">
-            {title}
-          </h2>
+          <h2 className="text-sm font-semibold uppercase tracking-wider text-stone-400">{title}</h2>
         )}
         <div className="flex items-center gap-3">
           {action}

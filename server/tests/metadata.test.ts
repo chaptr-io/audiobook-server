@@ -147,7 +147,9 @@ describe('Extended Metadata Fields, PublishedDate & Tag/Genre Filtering', () => 
     const tagFav = (await tagFavRes.json()) as { total: number };
     expect(tagFav.total).toBe(2);
 
-    const tagProgRes = await ctx.app.request('/api/books?tag=Progression', { headers: authHeaders });
+    const tagProgRes = await ctx.app.request('/api/books?tag=Progression', {
+      headers: authHeaders,
+    });
     const tagProg = (await tagProgRes.json()) as { total: number; items: Array<{ id: string }> };
     expect(tagProg.total).toBe(1);
     expect(tagProg.items[0]!.id).toBe(book1.id);
@@ -230,14 +232,12 @@ describe('Extended Metadata Fields, PublishedDate & Tag/Genre Filtering', () => 
     expect(isTranslatorAuthor('Translator Smith')).toBe(false);
     expect(isTranslatorAuthor('   ')).toBe(false);
 
-    expect(
-      filterTranslatorAuthors(['Dem Mikhailov', 'Mikhail Yagupov - translator'])
-    ).toEqual(['Dem Mikhailov']);
+    expect(filterTranslatorAuthors(['Dem Mikhailov', 'Mikhail Yagupov - translator'])).toEqual([
+      'Dem Mikhailov',
+    ]);
 
     // Guardrail: if all entries are tagged as translators, keep the original list
-    expect(filterTranslatorAuthors(['Jane Doe - translator'])).toEqual([
-      'Jane Doe - translator',
-    ]);
+    expect(filterTranslatorAuthors(['Jane Doe - translator'])).toEqual(['Jane Doe - translator']);
   });
 
   it('filters translator authors on POST /api/books/:id/audible/apply when excludeTranslators is true', async () => {
@@ -255,9 +255,9 @@ describe('Extended Metadata Fields, PublishedDate & Tag/Genre Filtering', () => 
     });
 
     await ctx.app.request('/api/admin/scan', { method: 'POST', headers: authHeaders });
-    const list = (await (
-      await ctx.app.request('/api/books', { headers: authHeaders })
-    ).json()) as { items: Array<{ id: string }> };
+    const list = (await (await ctx.app.request('/api/books', { headers: authHeaders })).json()) as {
+      items: Array<{ id: string }>;
+    };
     const bookId = list.items[0]!.id;
 
     const applyExcludedRes = await ctx.app.request(`/api/books/${bookId}/audible/apply`, {

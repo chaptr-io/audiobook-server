@@ -10,7 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import type { FormEvent, ReactNode } from 'react';
-import { findChapterAtOverallTime, type BookTimeline } from '../../lib/chapters';
+import { type BookTimeline, findChapterAtOverallTime } from '../../lib/chapters';
 import { formatClock, formatRelativeTime } from '../../lib/format';
 import type { BookDetail, Bookmark } from '../../types/api';
 import { ClearableInput } from '../ui/ClearableInput';

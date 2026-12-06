@@ -15,30 +15,31 @@ import {
   unlinkSync,
 } from 'node:fs';
 import { basename, dirname, extname, join, posix, resolve, sep } from 'node:path';
-import { and, asc, eq, isNull } from 'drizzle-orm';
+import { asc, eq, isNull } from 'drizzle-orm';
 import type { AppConfig } from '../config';
 import type { AppDatabase } from '../db';
 import {
   books,
+  type Library,
+  type LibraryFolder,
   libraries,
   libraryFolders,
   recycledInboxItems,
-  type Library,
-  type LibraryFolder,
 } from '../db/schema';
+import { getInboxConfig, type InboxRoutingRule } from '../lib/app-settings';
 import {
-  enrichAudibleCandidate,
-  fetchAudibleCoverImage,
-  searchAudibleCatalog,
   type AudibleBookMatch,
   type AudibleRegion,
+  enrichAudibleCandidate,
   type FetchLike,
+  fetchAudibleCoverImage,
+  searchAudibleCatalog,
 } from '../lib/audible';
 import {
   buildQuickMatchSearchQueries,
   pickBestAudibleMatch,
-  scoreAudibleCandidate,
   type QuickMatchBookInput,
+  scoreAudibleCandidate,
 } from '../lib/audible-match';
 import { createConcurrencyLimiter } from '../lib/concurrency';
 import { generateId } from '../lib/crypto';
@@ -47,8 +48,8 @@ import {
   createAbortError,
   isAbortError,
   isAudioOnlyMedia,
-  probeAudioFile,
   type ProbeResult,
+  probeAudioFile,
 } from '../lib/ffprobe';
 import type { FileTransferProgress } from '../lib/file-transfer';
 import type { MatchMethod } from '../lib/match-status';
@@ -56,12 +57,12 @@ import { parseStringListJson } from '../lib/metadata-utils';
 import { compareTracks, naturalCompare } from '../lib/natural-sort';
 import {
   extractSequenceMaxInt,
+  type LibraryOrganizationConfig,
+  type OrganizeBookTemplateContext,
   parseLibraryOrganizationConfig,
   renderBookFolderPath,
   renderTrackFilename,
   validateAndNormalizeManualFolderPath,
-  type LibraryOrganizationConfig,
-  type OrganizeBookTemplateContext,
 } from '../lib/organizer-template';
 import {
   isPlaceholderAuthorTag,
@@ -70,7 +71,6 @@ import {
   normalizeForMatch,
   resolvePathFallbackMetadata,
 } from '../lib/path-metadata';
-import { isStandaloneAudioRelativePath } from '../lib/series-folder';
 import {
   isEmptyDir,
   isStrictlyDescendantCaseInsensitive,
@@ -78,17 +78,17 @@ import {
   normalizeRelPosix,
   pathsOverlapCaseInsensitive,
 } from '../lib/path-safety';
+import { isStandaloneAudioRelativePath } from '../lib/series-folder';
 import {
   readSidecarMetadataAsync,
   resolveSidecarCoverPath,
   resolveSidecarCuePath,
   resolveSidecarMetadataPath,
   SIDECAR_COVER_EXTENSIONS,
+  type SidecarMetadata,
   writeSidecarCover,
   writeSidecarMetadata,
-  type SidecarMetadata,
 } from '../lib/sidecar';
-import { getInboxConfig, type InboxRoutingRule } from '../lib/app-settings';
 import { INBOX_UPLOAD_TMP_PREFIX, isInternalTempName } from '../lib/temp-names';
 import { normalizeFolderPath } from './libraries';
 import {
@@ -97,8 +97,8 @@ import {
   movePathSafe,
   type SeriesAggregateStats,
 } from './organizer';
-import { loadBookRelationsMap, splitNames, type SeriesEntryInput } from './relations';
-import { groupFilesIntoBooks, walkAudioFiles, type BookGroup } from './scanner';
+import { loadBookRelationsMap, type SeriesEntryInput, splitNames } from './relations';
+import { type BookGroup, groupFilesIntoBooks, walkAudioFiles } from './scanner';
 
 const AUDIO_EXTENSIONS = new Set(['.mp3', '.m4b', '.m4a', '.mp4']);
 const COVER_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
@@ -294,8 +294,11 @@ export interface InboxDeps {
   fetchFn?: FetchLike;
 }
 
-export function validateInboxPath(db: AppDatabase, rawPath: string | null | undefined): InboxPathValidation {
-  if (!rawPath || !rawPath.trim()) {
+export function validateInboxPath(
+  db: AppDatabase,
+  rawPath: string | null | undefined
+): InboxPathValidation {
+  if (!rawPath?.trim()) {
     return {
       valid: false,
       normalizedPath: null,
@@ -396,11 +399,7 @@ function buildLibraryLookupContext(db: AppDatabase): LibraryLookupContext {
     }
   }
 
-  const allFolders = db
-    .select()
-    .from(libraryFolders)
-    .orderBy(asc(libraryFolders.createdAt))
-    .all();
+  const allFolders = db.select().from(libraryFolders).orderBy(asc(libraryFolders.createdAt)).all();
   const foldersByLibraryId = new Map<string, LibraryFolder[]>();
   for (const f of allFolders) {
     const list = foldersByLibraryId.get(f.libraryId) ?? [];
@@ -408,11 +407,7 @@ function buildLibraryLookupContext(db: AppDatabase): LibraryLookupContext {
     foldersByLibraryId.set(f.libraryId, list);
   }
 
-  const activeBooks = db
-    .select()
-    .from(books)
-    .where(isNull(books.missingAt))
-    .all();
+  const activeBooks = db.select().from(books).where(isNull(books.missingAt)).all();
   const relMap = loadBookRelationsMap(
     db,
     activeBooks.map((b) => b.id)
@@ -709,7 +704,11 @@ export function suggestTargetLibrary(
           if (!entry || entry.count <= 0 || totalInLib <= 0) continue;
           const prop = entry.count / totalInLib;
           totalProp += prop;
-          propByLib.set(libId, { prop, count: entry.count, label: entry.displayName || displayLabel });
+          propByLib.set(libId, {
+            prop,
+            count: entry.count,
+            label: entry.displayName || displayLabel,
+          });
         }
 
         if (totalProp <= 0) continue;
@@ -792,11 +791,7 @@ function getRawFallbackTitle(bookRelPath: string): string {
   return base || 'Untitled';
 }
 
-function groupHasLocalCover(
-  group: BookGroup,
-  probes: ProbeResult[],
-  inboxPath: string
-): boolean {
+function groupHasLocalCover(group: BookGroup, probes: ProbeResult[], inboxPath: string): boolean {
   if (probes.some((p) => p.hasEmbeddedCover)) {
     return true;
   }
@@ -957,7 +952,11 @@ async function runAutoQuickMatchForStagedBook(params: {
   const seenAsins = new Set<string>();
 
   if (input.asin && input.asin.trim().length > 0) {
-    const asinRes = await searchAudibleCatalog({ asin: input.asin.trim(), region }, fetchFn, signal);
+    const asinRes = await searchAudibleCatalog(
+      { asin: input.asin.trim(), region },
+      fetchFn,
+      signal
+    );
     for (const item of asinRes.items) {
       const key = item.asin.toUpperCase();
       if (!seenAsins.has(key)) {
@@ -1078,7 +1077,7 @@ export async function listInboxBookRelativePaths(
   options: { signal?: AbortSignal } = {}
 ): Promise<InboxBookPathListResult> {
   const inboxConfig = getInboxConfig(deps.db, deps.config);
-  if (!inboxConfig.inboxPath || !inboxConfig.inboxPath.trim()) {
+  if (!inboxConfig.inboxPath?.trim()) {
     return { inboxPath: null, configured: false, valid: false, bookPaths: [] };
   }
 
@@ -1264,9 +1263,7 @@ export async function scanInbox(
         )
       );
 
-      const probes = probedFiles
-        .map((p) => p.probe)
-        .filter((p): p is ProbeResult => p !== null);
+      const probes = probedFiles.map((p) => p.probe).filter((p): p is ProbeResult => p !== null);
 
       const sidecar = await readInboxGroupSidecar(group, inboxPath);
       const localMeta = buildInitialGroupMetadata(group, probes, sidecar);
@@ -1298,10 +1295,7 @@ export async function scanInbox(
         ? 'file'
         : 'folder';
 
-      const totalDurationSec = probedFiles.reduce(
-        (sum, p) => sum + (p.probe?.durationSec ?? 0),
-        0
-      );
+      const totalDurationSec = probedFiles.reduce((sum, p) => sum + (p.probe?.durationSec ?? 0), 0);
       const totalSizeBytes = probedFiles.reduce((sum, p) => sum + p.file.sizeBytes, 0);
       const hasLocalCover = groupHasLocalCover(group, probes, inboxPath);
 
@@ -1502,10 +1496,7 @@ export async function scanInbox(
   };
 }
 
-export function previewInboxItems(
-  deps: InboxDeps,
-  inputs: InboxPreviewInput[]
-): InboxStagedItem[] {
+export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]): InboxStagedItem[] {
   const { db } = deps;
   if (inputs.length === 0) return [];
 
@@ -1516,11 +1507,7 @@ export function previewInboxItems(
     .all();
   const libById = new Map(allLibraries.map((l) => [l.id, l]));
 
-  const allFolders = db
-    .select()
-    .from(libraryFolders)
-    .orderBy(asc(libraryFolders.createdAt))
-    .all();
+  const allFolders = db.select().from(libraryFolders).orderBy(asc(libraryFolders.createdAt)).all();
   const folderById = new Map(allFolders.map((f) => [f.id, f]));
   const foldersByLibId = new Map<string, LibraryFolder[]>();
   for (const f of allFolders) {
@@ -1559,7 +1546,7 @@ export function previewInboxItems(
   const dbByTitlePrimaryAuthor = new Map<string, typeof orderedDbBooks>();
 
   for (const b of orderedDbBooks) {
-    if (b.asin && b.asin.trim()) {
+    if (b.asin?.trim()) {
       const k = b.asin.trim().toUpperCase();
       const list = dbByAsin.get(k) ?? [];
       list.push(b);
@@ -1910,7 +1897,9 @@ export function previewInboxItems(
 
   // Intra-batch duplicate book detection among selected items
   const inboxCfgForPreview = getInboxConfig(db, deps.config);
-  const previewInboxRoot = inboxCfgForPreview.inboxPath ? resolve(inboxCfgForPreview.inboxPath) : null;
+  const previewInboxRoot = inboxCfgForPreview.inboxPath
+    ? resolve(inboxCfgForPreview.inboxPath)
+    : null;
 
   const batchByAsin = new Map<string, InboxStagedItem>();
   const batchByIsbn = new Map<string, InboxStagedItem>();
@@ -1976,7 +1965,8 @@ export function previewInboxItems(
     if (cleanAsin && !batchByAsin.has(cleanAsin)) batchByAsin.set(cleanAsin, item);
     if (cleanIsbn && !batchByIsbn.has(cleanIsbn)) batchByIsbn.set(cleanIsbn, item);
     if (taKey && !batchByTitleAuthors.has(taKey)) batchByTitleAuthors.set(taKey, item);
-    if (fingerprint && !batchByFingerprint.has(fingerprint)) batchByFingerprint.set(fingerprint, item);
+    if (fingerprint && !batchByFingerprint.has(fingerprint))
+      batchByFingerprint.set(fingerprint, item);
   }
 
   // Intra-batch destination collision check among selected items
@@ -2023,7 +2013,8 @@ function collectCompanionFilesRecursive(
   }
 
   for (const entry of entries) {
-    if (entry.name.startsWith('.') || entry.name === '@eaDir' || isInternalTempName(entry.name)) continue;
+    if (entry.name.startsWith('.') || entry.name === '@eaDir' || isInternalTempName(entry.name))
+      continue;
     const absPath = join(currentDirAbs, entry.name);
     if (entry.isDirectory()) {
       collectCompanionFilesRecursive(rootBookAbs, absPath, out);
@@ -2275,8 +2266,7 @@ export async function executeInboxImportItem(
             rmSync(comp.absPath, { force: true });
             continue;
           }
-          const isTopLevelImage =
-            !comp.relFromBook.includes(sep) && COVER_EXTENSIONS.has(comp.ext);
+          const isTopLevelImage = !comp.relFromBook.includes(sep) && COVER_EXTENSIONS.has(comp.ext);
           const isPreferredCover =
             isTopLevelImage &&
             PREFERRED_COVER_NAMES.includes(basename(comp.absPath, comp.ext).toLowerCase());
@@ -2488,7 +2478,10 @@ function commitTempFileExclusively(tmpPath: string, targetAbsPath: string): void
   } catch (err) {
     const code = (err as NodeJS.ErrnoException)?.code;
     if (code === 'EEXIST') {
-      throw new InboxValidationError(`File already exists in inbox: ${basename(targetAbsPath)}`, 409);
+      throw new InboxValidationError(
+        `File already exists in inbox: ${basename(targetAbsPath)}`,
+        409
+      );
     }
     if (code === 'EXDEV' || code === 'EPERM' || code === 'ENOTSUP') {
       if (existsSync(targetAbsPath)) {
@@ -2569,10 +2562,7 @@ export function resolveInboxUploadTarget(
   }
 
   if (existsSync(targetAbsPath) || hasCaseInsensitiveSibling(dirname(targetAbsPath), filename)) {
-    throw new InboxValidationError(
-      `File already exists in inbox: ${normalizedRelativePath}`,
-      409
-    );
+    throw new InboxValidationError(`File already exists in inbox: ${normalizedRelativePath}`, 409);
   }
 
   return { normalizedRelativePath, targetAbsPath, filename };
@@ -2595,10 +2585,7 @@ export async function saveInboxUploadStream(
 
   const reservationKey = `${inboxRoot.toLowerCase()}::${normalizedRelativePath.toLowerCase()}`;
   if (activeInboxUploads.has(reservationKey)) {
-    throw new InboxValidationError(
-      `File already exists in inbox: ${normalizedRelativePath}`,
-      409
-    );
+    throw new InboxValidationError(`File already exists in inbox: ${normalizedRelativePath}`, 409);
   }
   activeInboxUploads.add(reservationKey);
 
@@ -2629,10 +2616,7 @@ export async function saveInboxUploadStream(
       }
     }
 
-    await Promise.race([
-      new Promise<void>((resolveEnd) => ws.end(resolveEnd)),
-      streamError,
-    ]);
+    await Promise.race([new Promise<void>((resolveEnd) => ws.end(resolveEnd)), streamError]);
 
     if (sizeBytes === 0) {
       throw new InboxValidationError('Uploaded file is empty (0 bytes)', 400);
@@ -2742,7 +2726,10 @@ export function deleteInboxItems(
   const inboxConfig = getInboxConfig(deps.db, deps.config);
   const validation = validateInboxPath(deps.db, inboxConfig.inboxPath);
   if (!validation.valid || !validation.normalizedPath) {
-    throw new InboxValidationError(validation.error ?? 'Inbox folder is not configured or invalid', 400);
+    throw new InboxValidationError(
+      validation.error ?? 'Inbox folder is not configured or invalid',
+      400
+    );
   }
 
   const inboxRoot = resolve(validation.normalizedPath);

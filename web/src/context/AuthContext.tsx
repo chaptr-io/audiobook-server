@@ -1,14 +1,7 @@
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useState } from 'react';
 import {
-  createContext,
-  useCallback,
-  useContext,
-  useEffect,
-  useState,
-  type ReactNode,
-} from 'react';
-import {
-  api,
   ApiError,
+  api,
   markSessionFresh,
   refreshAuthCookieDetailed,
   setAuthExpiredHandler,
@@ -29,10 +22,10 @@ import {
   getSavedWebAccount,
   listSavedWebAccounts,
   removeSavedWebAccount,
+  type SavedWebAccount,
   upsertSavedWebAccount,
   WEB_ACCOUNTS_CHANGED_EVENT,
   WEB_ACCOUNTS_KEY,
-  type SavedWebAccount,
 } from '../lib/web-accounts';
 import type { User } from '../types/api';
 
@@ -184,7 +177,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           }
         }
         if (active) {
-          if (refreshResult !== 'unauthorized' && (!isUnauthorized || refreshResult === 'transient_error')) {
+          if (
+            refreshResult !== 'unauthorized' &&
+            (!isUnauthorized || refreshResult === 'transient_error')
+          ) {
             const cached = readCachedAuth();
             if (cached) {
               setUser(cached.user);
@@ -284,8 +280,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [isOfflineAuth]);
 
   const login = useCallback(async (username: string, password: string, deviceName?: string) => {
-    const resolvedDevice =
-      deviceName?.trim() || getNativeDeviceName() || detectDeviceName();
+    const resolvedDevice = deviceName?.trim() || getNativeDeviceName() || detectDeviceName();
     const res = await api.login(username, password, resolvedDevice);
     markSessionFresh();
     writeCachedAuth(res.user, res.sessionId);
@@ -309,8 +304,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const register = useCallback(async (username: string, password: string, deviceName?: string) => {
-    const resolvedDevice =
-      deviceName?.trim() || getNativeDeviceName() || detectDeviceName();
+    const resolvedDevice = deviceName?.trim() || getNativeDeviceName() || detectDeviceName();
     const res = await api.register(username, password, resolvedDevice);
     markSessionFresh();
     writeCachedAuth(res.user, res.sessionId);

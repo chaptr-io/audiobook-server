@@ -15,10 +15,7 @@ describe('unmonitored missing books helpers', () => {
     ).toBe('asin:B08TEST123');
 
     expect(
-      getMissingBookUnmonitorKey(
-        { asin: null, sequence: '2', key: 'missing-gap-2' },
-        'series-1'
-      )
+      getMissingBookUnmonitorKey({ asin: null, sequence: '2', key: 'missing-gap-2' }, 'series-1')
     ).toBe('series-gap:series-1:2');
   });
 

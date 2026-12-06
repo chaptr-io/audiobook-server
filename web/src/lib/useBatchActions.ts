@@ -110,9 +110,7 @@ export function useBatchActions({
   );
 
   const handleBatchProgress = async (markFinished: boolean) => {
-    const ids = markFinished
-      ? selectionProgress.unfinishedIds
-      : selectionProgress.resettableIds;
+    const ids = markFinished ? selectionProgress.unfinishedIds : selectionProgress.resettableIds;
     if (ids.length === 0) return;
     setBatchBusyAction(markFinished ? 'mark-finished' : 'reset-progress');
     try {

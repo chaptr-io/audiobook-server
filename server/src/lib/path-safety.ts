@@ -34,10 +34,7 @@ export function pathsOverlapCaseInsensitive(relA: string, relB: string): boolean
   return a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
 }
 
-export function isStrictlyDescendantCaseInsensitive(
-  childRel: string,
-  parentRel: string
-): boolean {
+export function isStrictlyDescendantCaseInsensitive(childRel: string, parentRel: string): boolean {
   const child = normalizeRelPosix(childRel).toLowerCase();
   const parent = normalizeRelPosix(parentRel).toLowerCase();
   if (!child || !parent) return false;

@@ -37,7 +37,9 @@ export function decryptAccountJar(raw: string | undefined, secret: string): Save
     const key = deriveKey(secret);
     const decipher = createDecipheriv('aes-256-gcm', key, iv);
     decipher.setAuthTag(tag);
-    const decrypted = Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString('utf8');
+    const decrypted = Buffer.concat([decipher.update(ciphertext), decipher.final()]).toString(
+      'utf8'
+    );
     const parsed = JSON.parse(decrypted) as unknown;
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
     const result: SavedAccountJar = {};

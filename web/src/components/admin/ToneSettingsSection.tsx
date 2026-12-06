@@ -1,6 +1,6 @@
 import { Bell, Smartphone, Volume2, VolumeX } from 'lucide-react';
-import { useEffect, useId, useState, type FormEvent } from 'react';
-import { usePlayerState, type PlayerPreferencesPatch } from '../../context/PlayerContext';
+import { type FormEvent, useEffect, useId, useState } from 'react';
+import { type PlayerPreferencesPatch, usePlayerState } from '../../context/PlayerContext';
 import {
   formatShakeIntensityLabel,
   SHAKE_INTENSITY_PRESETS,
@@ -115,11 +115,7 @@ interface PerToneLoudnessProps {
   onChange: (value: number) => void;
 }
 
-function PerToneLoudnessControl({
-  label,
-  loudness,
-  onChange,
-}: PerToneLoudnessProps) {
+function PerToneLoudnessControl({ label, loudness, onChange }: PerToneLoudnessProps) {
   const sliderId = useId();
   const [lastNonZero, setLastNonZero] = useState(() =>
     loudness > 0 ? loudness : DEFAULT_TONE_LOUDNESS
@@ -144,7 +140,9 @@ function PerToneLoudnessControl({
           <button
             type="button"
             onClick={() => onChange(loudness === 0 ? lastNonZero : 0)}
-            aria-label={loudness === 0 ? `Unmute ${label.toLowerCase()}` : `Mute ${label.toLowerCase()}`}
+            aria-label={
+              loudness === 0 ? `Unmute ${label.toLowerCase()}` : `Mute ${label.toLowerCase()}`
+            }
             title={loudness === 0 ? 'Unmute tone' : 'Mute tone'}
             className="rounded-lg border border-stone-700 bg-stone-950 p-1 text-stone-300 transition hover:border-amber-500/50 hover:text-amber-300"
           >
@@ -351,9 +349,7 @@ export function ToneSettingsSection({
             max={100}
             step={1}
             value={shakeToResetIntensity}
-            onChange={(e) =>
-              onUpdatePreferences({ shakeToResetIntensity: Number(e.target.value) })
-            }
+            onChange={(e) => onUpdatePreferences({ shakeToResetIntensity: Number(e.target.value) })}
             className="h-2 w-full cursor-pointer accent-amber-500"
           />
           <div className="flex items-center justify-between gap-1.5">

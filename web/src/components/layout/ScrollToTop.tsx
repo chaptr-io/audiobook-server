@@ -17,9 +17,7 @@ export function ScrollToTop() {
 
   useEffect(() => {
     const hasScrollRestoration = 'scrollRestoration' in window.history;
-    const prevScrollRestoration = hasScrollRestoration
-      ? window.history.scrollRestoration
-      : null;
+    const prevScrollRestoration = hasScrollRestoration ? window.history.scrollRestoration : null;
 
     if (hasScrollRestoration) {
       window.history.scrollRestoration = 'manual';

@@ -10,5 +10,9 @@ data
 coverage
 *.log
 README.md
-CONTEXT.md
 certs
+android
+.github
+.agents
+.githooks
+.devcontainer

@@ -60,9 +60,7 @@ Summary:
   });
 
   test('buildLoudnessSampleWindows returns full tracks for short books and 5 windows for long books', () => {
-    const shortWindows = buildLoudnessSampleWindows([
-      { path: '/books/a.m4b', durationSec: 300 },
-    ]);
+    const shortWindows = buildLoudnessSampleWindows([{ path: '/books/a.m4b', durationSec: 300 }]);
     expect(shortWindows).toEqual([
       {
         path: '/books/a.m4b',
@@ -114,28 +112,30 @@ Summary:
         '[Parsed_ebur128_0 @ 0x55a] t: 12.4    TARGET:-23 LUFS\n[Parsed_ebur128_0 @ 0x55a] t: 27.8    TARGET:-23 LUFS'
       )
     ).toBe(27.8);
-    expect(
-      parseFfmpegLoudnessTimeSec('size=N/A time=00:01:05.50 bitrate=N/A speed=85.2x')
-    ).toBe(65.5);
+    expect(parseFfmpegLoudnessTimeSec('size=N/A time=00:01:05.50 bitrate=N/A speed=85.2x')).toBe(
+      65.5
+    );
     expect(parseFfmpegLoudnessTimeSec('Input #0, mov,mp4,m4a,3gp,3g2,mj2')).toBeNull();
   });
 
   test('extractFfmpegErrorReason maps common FFmpeg errors to clear messages', () => {
+    expect(extractFfmpegErrorReason('/audiobooks/missing.m4b: No such file or directory')).toBe(
+      'Audio file missing on disk (run a library scan)'
+    );
+    expect(extractFfmpegErrorReason('/audiobooks/locked.m4b: Permission denied')).toBe(
+      'Permission denied reading audio file'
+    );
     expect(
-      extractFfmpegErrorReason('/audiobooks/missing.m4b: No such file or directory')
-    ).toBe('Audio file missing on disk (run a library scan)');
-    expect(
-      extractFfmpegErrorReason('/audiobooks/locked.m4b: Permission denied')
-    ).toBe('Permission denied reading audio file');
-    expect(
-      extractFfmpegErrorReason('[mov,mp4,m4a] moov atom not found\nInvalid data found when processing input')
+      extractFfmpegErrorReason(
+        '[mov,mp4,m4a] moov atom not found\nInvalid data found when processing input'
+      )
     ).toBe('Corrupt or unreadable audio file');
-    expect(
-      extractFfmpegErrorReason('Output file #0 does not contain any stream')
-    ).toBe('File contains no audio stream');
-    expect(
-      extractFfmpegErrorReason('Some info line\nDecoder error: unsupported codec xyz')
-    ).toBe('Decoder error: unsupported codec xyz');
+    expect(extractFfmpegErrorReason('Output file #0 does not contain any stream')).toBe(
+      'File contains no audio stream'
+    );
+    expect(extractFfmpegErrorReason('Some info line\nDecoder error: unsupported codec xyz')).toBe(
+      'Decoder error: unsupported codec xyz'
+    );
     expect(extractFfmpegErrorReason('')).toBeNull();
   });
 

@@ -1,5 +1,5 @@
 import { BookDashed, BookOpen, CalendarClock, Layers, Mic, Search, UserRound } from 'lucide-react';
-import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+import { type CSSProperties, useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { BookCard } from '../components/library/BookCard';
 import { MissingSeriesBookCard } from '../components/library/MissingSeriesBookCard';
@@ -18,12 +18,7 @@ import { searchLibraryEntities } from '../lib/global-search';
 import { libraryPaths } from '../lib/library-routes';
 import { getMissingBookUnmonitorKey } from '../lib/series-missing';
 import { useUnmonitoredMissingBooks } from '../lib/useUnmonitoredMissingBooks';
-import type {
-  AuthorSummary,
-  BookSummary,
-  NarratorSummary,
-  SeriesSummary,
-} from '../types/api';
+import type { AuthorSummary, BookSummary, NarratorSummary, SeriesSummary } from '../types/api';
 
 const SEARCH_CARD_SIZE_STORAGE_KEY = 'audiobook_search_card_size';
 
@@ -95,11 +90,9 @@ export function SearchResultsPage({
 
   const results = useMemo(
     () =>
-      searchLibraryEntities(
-        { books, seriesList, authorsList, narratorsList },
-        query,
-        { unmonitoredKeys }
-      ),
+      searchLibraryEntities({ books, seriesList, authorsList, narratorsList }, query, {
+        unmonitoredKeys,
+      }),
     [authorsList, books, narratorsList, query, seriesList, unmonitoredKeys]
   );
 
@@ -130,7 +123,8 @@ export function SearchResultsPage({
   const showMissing =
     (activeTab === 'all' || activeTab === 'missing') && results.missingBooks.length > 0;
   const showSeries = (activeTab === 'all' || activeTab === 'series') && results.series.length > 0;
-  const showAuthors = (activeTab === 'all' || activeTab === 'authors') && results.authors.length > 0;
+  const showAuthors =
+    (activeTab === 'all' || activeTab === 'authors') && results.authors.length > 0;
   const showNarrators =
     (activeTab === 'all' || activeTab === 'narrators') && results.narrators.length > 0;
   const hasCardResults = showBooks || showUpcoming || showMissing || showSeries;
@@ -143,8 +137,7 @@ export function SearchResultsPage({
             <h1 className="text-lg font-bold text-stone-100">Search</h1>
             {query && (
               <span className="truncate text-xs font-medium text-stone-400">
-                {results.totalCount}{' '}
-                {results.totalCount === 1 ? 'result' : 'results'} for “{query}”
+                {results.totalCount} {results.totalCount === 1 ? 'result' : 'results'} for “{query}”
               </span>
             )}
           </>
@@ -167,28 +160,28 @@ export function SearchResultsPage({
                 aria-label="Filter search results by type"
                 className="flex flex-wrap items-center gap-1"
               >
-              {tabs.map((tab) => {
-                const active = activeTab === tab.key;
-                const disabled = tab.key !== 'all' && tab.count === 0;
-                return (
-                  <button
-                    key={tab.key}
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    disabled={disabled}
-                    onClick={() => handleSelectTab(tab.key)}
-                    className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1 text-xs font-medium transition disabled:cursor-not-allowed disabled:opacity-40 ${
-                      active
-                        ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
-                        : 'border-stone-800 bg-stone-900 text-stone-300 hover:border-stone-700 hover:text-stone-100'
-                    }`}
-                  >
-                    <span>{tab.label}</span>
-                    <span className="text-[11px] opacity-75">{tab.count}</span>
-                  </button>
-                );
-              })}
+                {tabs.map((tab) => {
+                  const active = activeTab === tab.key;
+                  const disabled = tab.key !== 'all' && tab.count === 0;
+                  return (
+                    <button
+                      key={tab.key}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      disabled={disabled}
+                      onClick={() => handleSelectTab(tab.key)}
+                      className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1 text-xs font-medium transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                        active
+                          ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
+                          : 'border-stone-800 bg-stone-900 text-stone-300 hover:border-stone-700 hover:text-stone-100'
+                      }`}
+                    >
+                      <span>{tab.label}</span>
+                      <span className="text-[11px] opacity-75">{tab.count}</span>
+                    </button>
+                  );
+                })}
               </div>
             </>
           ) : null
@@ -211,9 +204,7 @@ export function SearchResultsPage({
           <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-stone-800/80 text-stone-400">
             <Search className="h-6 w-6" aria-hidden="true" />
           </div>
-          <h2 className="mt-4 text-base font-semibold text-stone-100">
-            No results for “{query}”
-          </h2>
+          <h2 className="mt-4 text-base font-semibold text-stone-100">No results for “{query}”</h2>
           <p className="mt-1 max-w-md text-sm text-stone-400">
             Try searching by title, author, narrator, series, genre, tag, or ASIN/ISBN.
           </p>
@@ -342,11 +333,7 @@ export function SearchResultsPage({
                     libraryId={libraryId}
                     coverVersions={coverVersions}
                     compact={compactCards}
-                    priority={
-                      !showBooks
-                        ? index < 18
-                        : results.books.length <= 12 && index < 12
-                    }
+                    priority={!showBooks ? index < 18 : results.books.length <= 12 && index < 12}
                   />
                 ))}
               </div>
@@ -371,11 +358,7 @@ export function SearchResultsPage({
                   >
                     <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full border border-stone-800 bg-stone-950 text-stone-400">
                       {author.imageUrl ? (
-                        <img
-                          src={author.imageUrl}
-                          alt=""
-                          className="h-full w-full object-cover"
-                        />
+                        <img src={author.imageUrl} alt="" className="h-full w-full object-cover" />
                       ) : (
                         <UserRound className="h-5 w-5" aria-hidden="true" />
                       )}

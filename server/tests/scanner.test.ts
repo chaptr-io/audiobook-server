@@ -1,7 +1,11 @@
 import { afterEach, describe, expect, it } from 'bun:test';
 import { mkdirSync, renameSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { areSequentialBookPartFiles, walkAudioFiles, type WalkDirentLike } from '../src/services/scanner';
+import {
+  areSequentialBookPartFiles,
+  type WalkDirentLike,
+  walkAudioFiles,
+} from '../src/services/scanner';
 import {
   createCoverImage,
   createM4aFixture,
@@ -41,19 +45,15 @@ describe('Library Scanner, Stable IDs & Safe Re-scans', () => {
     const authHeaders = { Authorization: `Bearer ${admin.body.accessToken}` };
 
     // 1. Standalone root .m4b with 2 embedded chapters + embedded cover
-    await createM4bWithChaptersAndCover(
-      join(ctx.audiobooksDir, 'Dune.m4b'),
-      ctx.rootDir,
-      {
-        title: 'Dune',
-        artist: 'Frank Herbert',
-        chapters: [
-          { title: 'Opening', startMs: 0, endMs: 1000 },
-          { title: 'Arrakis', startMs: 1000, endMs: 2500 },
-        ],
-        includeCover: true,
-      }
-    );
+    await createM4bWithChaptersAndCover(join(ctx.audiobooksDir, 'Dune.m4b'), ctx.rootDir, {
+      title: 'Dune',
+      artist: 'Frank Herbert',
+      chapters: [
+        { title: 'Opening', startMs: 0, endMs: 1000 },
+        { title: 'Arrakis', startMs: 1000, endMs: 2500 },
+      ],
+      includeCover: true,
+    });
 
     // 2. Nested multi-file .mp3 book with natural filename sort (1, 2, 10) + external cover.jpg
     const mp3Dir = join(ctx.audiobooksDir, 'Brandon Sanderson', 'Mistborn');
@@ -109,7 +109,13 @@ describe('Library Scanner, Stable IDs & Safe Re-scans', () => {
     expect(listRes.status).toBe(200);
     const list = (await listRes.json()) as {
       total: number;
-      items: Array<{ id: string; title: string; author: string | null; hasCover: boolean; coverUrl: string | null }>;
+      items: Array<{
+        id: string;
+        title: string;
+        author: string | null;
+        hasCover: boolean;
+        coverUrl: string | null;
+      }>;
     };
     expect(list.total).toBe(3);
 
@@ -190,7 +196,9 @@ describe('Library Scanner, Stable IDs & Safe Re-scans', () => {
     });
 
     await ctx.app.request('/api/admin/scan', { method: 'POST', headers: authHeaders });
-    const list1 = (await (await ctx.app.request('/api/books', { headers: authHeaders })).json()) as {
+    const list1 = (await (
+      await ctx.app.request('/api/books', { headers: authHeaders })
+    ).json()) as {
       items: Array<{ id: string }>;
     };
     const originalBookId = list1.items[0]!.id;
@@ -310,8 +318,16 @@ describe('Library Scanner, Stable IDs & Safe Re-scans', () => {
     const missing1Path = join(ctx.audiobooksDir, 'MissingOne.mp3');
     const missing2Path = join(ctx.audiobooksDir, 'MissingTwo.mp3');
     await createMp3Fixture(keepPath, { durationSec: 1.0, frequency: 440, title: 'Active Book' });
-    await createMp3Fixture(missing1Path, { durationSec: 1.0, frequency: 520, title: 'Missing One' });
-    await createMp3Fixture(missing2Path, { durationSec: 1.0, frequency: 600, title: 'Missing Two' });
+    await createMp3Fixture(missing1Path, {
+      durationSec: 1.0,
+      frequency: 520,
+      title: 'Missing One',
+    });
+    await createMp3Fixture(missing2Path, {
+      durationSec: 1.0,
+      frequency: 600,
+      title: 'Missing Two',
+    });
 
     await ctx.app.request('/api/admin/scan', { method: 'POST', headers: adminHeaders });
 
@@ -396,9 +412,9 @@ describe('Library Scanner, Stable IDs & Safe Re-scans', () => {
       ])
     ).toBe(true);
     expect(areSequentialBookPartFiles(['Dune - Part 1.m4b', 'Dune - Part 2.m4b'])).toBe(true);
-    expect(
-      areSequentialBookPartFiles(['Dune (Part 1 of 3).m4b', 'Dune (Part 2 of 3).m4b'])
-    ).toBe(true);
+    expect(areSequentialBookPartFiles(['Dune (Part 1 of 3).m4b', 'Dune (Part 2 of 3).m4b'])).toBe(
+      true
+    );
     expect(areSequentialBookPartFiles(['Dune (1 of 2).m4b', 'Dune (2 of 2).m4b'])).toBe(true);
     expect(areSequentialBookPartFiles(['01.m4b', '02.m4b', '03.m4b'])).toBe(true);
     expect(
@@ -417,10 +433,7 @@ describe('Library Scanner, Stable IDs & Safe Re-scans', () => {
     expect(areSequentialBookPartFiles(['Mistborn #01.m4b', 'Mistborn #02.m4b'])).toBe(false);
     expect(areSequentialBookPartFiles(['Harry Potter 1.m4b', 'Harry Potter 2.m4b'])).toBe(false);
     expect(
-      areSequentialBookPartFiles([
-        '01 - The Final Empire.m4b',
-        '02 - The Well of Ascension.m4b',
-      ])
+      areSequentialBookPartFiles(['01 - The Final Empire.m4b', '02 - The Well of Ascension.m4b'])
     ).toBe(false);
     expect(areSequentialBookPartFiles(['Dune.m4b', 'Dune Messiah.m4b'])).toBe(false);
   });
@@ -439,15 +452,30 @@ describe('Library Scanner, Stable IDs & Safe Re-scans', () => {
     );
     await createM4aFixture(
       join(seqDir, 'Escape Adventures on Terra, Book 2 (Unabridged) - 01.m4b'),
-      { durationSec: 1.0, frequency: 440, title: 'Escape: Adventures on Terra, Book 2', artist: 'R.A. Mejia' }
+      {
+        durationSec: 1.0,
+        frequency: 440,
+        title: 'Escape: Adventures on Terra, Book 2',
+        artist: 'R.A. Mejia',
+      }
     );
     await createM4aFixture(
       join(seqDir, 'Escape Adventures on Terra, Book 2 (Unabridged) - 02.m4b'),
-      { durationSec: 1.0, frequency: 480, title: 'Escape: Adventures on Terra, Book 2', artist: 'R.A. Mejia' }
+      {
+        durationSec: 1.0,
+        frequency: 480,
+        title: 'Escape: Adventures on Terra, Book 2',
+        artist: 'R.A. Mejia',
+      }
     );
     await createM4aFixture(
       join(seqDir, 'Escape Adventures on Terra, Book 2 (Unabridged) - 10.m4b'),
-      { durationSec: 1.0, frequency: 520, title: 'Escape: Adventures on Terra, Book 2', artist: 'R.A. Mejia' }
+      {
+        durationSec: 1.0,
+        frequency: 520,
+        title: 'Escape: Adventures on Terra, Book 2',
+        artist: 'R.A. Mejia',
+      }
     );
     await createCoverImage(join(seqDir, 'cover.jpg'), 'purple');
     writeFileSync(
@@ -495,7 +523,11 @@ describe('Library Scanner, Stable IDs & Safe Re-scans', () => {
       headers: authHeaders,
     });
     expect(scanRes.status).toBe(200);
-    const scan = (await scanRes.json()) as { status: string; booksAdded: number; tracksScanned: number };
+    const scan = (await scanRes.json()) as {
+      status: string;
+      booksAdded: number;
+      tracksScanned: number;
+    };
     expect(scan.status).toBe('completed');
     // 1 (Escape) + 1 (Split Book) + 2 (Dune, Dune Messiah) = 4 books total
     expect(scan.booksAdded).toBe(4);
@@ -504,7 +536,12 @@ describe('Library Scanner, Stable IDs & Safe Re-scans', () => {
     const listRes = await ctx.app.request('/api/books', { headers: authHeaders });
     const list = (await listRes.json()) as {
       total: number;
-      items: Array<{ id: string; title: string; series: string | null; seriesIndex: string | null }>;
+      items: Array<{
+        id: string;
+        title: string;
+        series: string | null;
+        seriesIndex: string | null;
+      }>;
     };
     expect(list.total).toBe(4);
 
@@ -531,10 +568,14 @@ describe('Library Scanner, Stable IDs & Safe Re-scans', () => {
 
     // Check metadata sources endpoint sees the folder metadata.json
     const metaSources = (await (
-      await ctx.app.request(`/api/books/${escapeBook.id}/metadata-sources`, { headers: authHeaders })
+      await ctx.app.request(`/api/books/${escapeBook.id}/metadata-sources`, {
+        headers: authHeaders,
+      })
     ).json()) as { sidecar: { exists: boolean; relativePath: string | null } };
     expect(metaSources.sidecar.exists).toBe(true);
-    expect(metaSources.sidecar.relativePath).toContain('2 Escape Adventures on Terra/metadata.json');
+    expect(metaSources.sidecar.relativePath).toContain(
+      '2 Escape Adventures on Terra/metadata.json'
+    );
 
     // Split Book should be 1 book with 2 tracks and inferred series "Some Series"
     const splitBook = list.items.find((b) => b.title === 'Split Book')!;
@@ -602,7 +643,10 @@ describe('Library Scanner, Stable IDs & Safe Re-scans', () => {
     // Only 1 active book exists, 0 missing ghost books
     const list2 = (await (
       await ctx.app.request('/api/books?includeMissing=true', { headers: authHeaders })
-    ).json()) as { total: number; items: Array<{ id: string; title: string; series: string | null }> };
+    ).json()) as {
+      total: number;
+      items: Array<{ id: string; title: string; series: string | null }>;
+    };
     expect(list2.total).toBe(1);
     expect(list2.items[0]!.series).toBe('Real Series');
 
@@ -823,10 +867,10 @@ describe('Library Scanner, Stable IDs & Safe Re-scans', () => {
     expect(missingRun.status).toBe(404);
 
     // Already-completed run -> 409 with run details
-    const notRunning = await ctx.app.request(
-      `/api/admin/scan/${completedRun.id}/cancel`,
-      { method: 'POST', headers: adminHeaders }
-    );
+    const notRunning = await ctx.app.request(`/api/admin/scan/${completedRun.id}/cancel`, {
+      method: 'POST',
+      headers: adminHeaders,
+    });
     expect(notRunning.status).toBe(409);
     const notRunningBody = (await notRunning.json()) as { run: { id: string; status: string } };
     expect(notRunningBody.run.id).toBe(completedRun.id);
@@ -839,10 +883,10 @@ describe('Library Scanner, Stable IDs & Safe Re-scans', () => {
     );
     expect(missingLib.status).toBe(404);
 
-    const idleLib = await ctx.app.request(
-      `/api/libraries/${completedRun.libraryId}/scan/cancel`,
-      { method: 'POST', headers: adminHeaders }
-    );
+    const idleLib = await ctx.app.request(`/api/libraries/${completedRun.libraryId}/scan/cancel`, {
+      method: 'POST',
+      headers: adminHeaders,
+    });
     expect(idleLib.status).toBe(409);
   });
 
@@ -853,13 +897,16 @@ describe('Library Scanner, Stable IDs & Safe Re-scans', () => {
 
     // Initial library with 3 existing books
     for (let i = 1; i <= 3; i++) {
-      await createMp3Fixture(join(ctx.audiobooksDir, `Author ${i}`, `Existing Book ${i}`, '01.mp3'), {
-        durationSec: 1.0,
-        frequency: 400 + i * 20,
-        album: `Existing Book ${i}`,
-        artist: `Author ${i}`,
-        title: `Existing Book ${i}`,
-      });
+      await createMp3Fixture(
+        join(ctx.audiobooksDir, `Author ${i}`, `Existing Book ${i}`, '01.mp3'),
+        {
+          durationSec: 1.0,
+          frequency: 400 + i * 20,
+          album: `Existing Book ${i}`,
+          artist: `Author ${i}`,
+          title: `Existing Book ${i}`,
+        }
+      );
     }
 
     const initialScan = (await (
@@ -895,11 +942,7 @@ describe('Library Scanner, Stable IDs & Safe Re-scans', () => {
     const unsubscribe = ctx.deps.events.subscribe((ev) => {
       if (ev.type === 'scan_progress') {
         observedPhases.push(ev.progress.phase);
-        if (
-          ev.progress.phase === 'scanning' &&
-          ev.progress.processedBooks >= 1 &&
-          !cancelPromise
-        ) {
+        if (ev.progress.phase === 'scanning' && ev.progress.processedBooks >= 1 && !cancelPromise) {
           cancelTriggeredAtProcessed = ev.progress.processedBooks;
           cancelPromise = Promise.resolve(
             ctx.app.request(`/api/admin/scan/${ev.progress.runId}/cancel`, {
@@ -914,10 +957,10 @@ describe('Library Scanner, Stable IDs & Safe Re-scans', () => {
     });
 
     try {
-      const startRes = await ctx.app.request(
-        '/api/admin/scan?async=true',
-        { method: 'POST', headers: authHeaders }
-      );
+      const startRes = await ctx.app.request('/api/admin/scan?async=true', {
+        method: 'POST',
+        headers: authHeaders,
+      });
       expect(startRes.status).toBe(202);
       const startedRun = (await startRes.json()) as { id: string; status: string };
       expect(startedRun.status).toBe('running');
@@ -1230,7 +1273,13 @@ describe('Library Scanner, Stable IDs & Safe Re-scans', () => {
       await ctx.app.request('/api/books', { headers: authHeaders })
     ).json()) as {
       total: number;
-      items: Array<{ id: string; title: string; hasCover: boolean; coverUrl: string | null; series: string | null }>;
+      items: Array<{
+        id: string;
+        title: string;
+        hasCover: boolean;
+        coverUrl: string | null;
+        series: string | null;
+      }>;
     };
     expect(booksList.total).toBe(5);
     expect(booksList.items.every((b) => b.hasCover)).toBe(true);
@@ -1273,8 +1322,7 @@ describe('Library Scanner, Stable IDs & Safe Re-scans', () => {
       isDirectory: () => false,
       isFile: () => true,
     });
-    const fsError = (code: string, message: string) =>
-      Object.assign(new Error(message), { code });
+    const fsError = (code: string, message: string) => Object.assign(new Error(message), { code });
 
     const rootDir = '/audiobooks/_litrpg';
     const result = await walkAudioFiles(rootDir, 'folder-1', rootDir, undefined, 4, {
@@ -1319,8 +1367,7 @@ describe('Library Scanner, Stable IDs & Safe Re-scans', () => {
       isDirectory: () => true,
       isFile: () => false,
     });
-    const fsError = (code: string, message: string) =>
-      Object.assign(new Error(message), { code });
+    const fsError = (code: string, message: string) => Object.assign(new Error(message), { code });
 
     const rootDir = '/audiobooks/_litrpg';
 
@@ -1572,7 +1619,10 @@ describe('Library Scanner, Stable IDs & Safe Re-scans', () => {
       frequency: 330,
     });
 
-    await ctx.app.request(`/api/libraries/${libA.id}/scan`, { method: 'POST', headers: authHeaders });
+    await ctx.app.request(`/api/libraries/${libA.id}/scan`, {
+      method: 'POST',
+      headers: authHeaders,
+    });
 
     const listA = (await (
       await ctx.app.request(`/api/books?libraryId=${libA.id}`, { headers: authHeaders })
@@ -1603,8 +1653,14 @@ describe('Library Scanner, Stable IDs & Safe Re-scans', () => {
     // 1) Move Book One to Library B, scan Library A first, then scan Library B
     mkdirSync(join(libBDir, 'Author One'), { recursive: true });
     renameSync(join(libADir, 'Author One', 'Book One'), join(libBDir, 'Author One', 'Book One'));
-    await ctx.app.request(`/api/libraries/${libA.id}/scan`, { method: 'POST', headers: authHeaders });
-    await ctx.app.request(`/api/libraries/${libB.id}/scan`, { method: 'POST', headers: authHeaders });
+    await ctx.app.request(`/api/libraries/${libA.id}/scan`, {
+      method: 'POST',
+      headers: authHeaders,
+    });
+    await ctx.app.request(`/api/libraries/${libB.id}/scan`, {
+      method: 'POST',
+      headers: authHeaders,
+    });
 
     const detailOneAfter = (await (
       await ctx.app.request(`/api/books/${bookOne.id}`, { headers: authHeaders })
@@ -1630,10 +1686,15 @@ describe('Library Scanner, Stable IDs & Safe Re-scans', () => {
       frequency: 600,
     });
     // Overwrite copy with identical bytes so fingerprint matches 100%
-    const srcBytes = await Bun.file(join(libADir, 'Author Three', 'Book Three', '01.mp3')).arrayBuffer();
+    const srcBytes = await Bun.file(
+      join(libADir, 'Author Three', 'Book Three', '01.mp3')
+    ).arrayBuffer();
     await Bun.write(join(libBDir, 'Author Three', 'Book Three', '01.mp3'), srcBytes);
 
-    await ctx.app.request(`/api/libraries/${libB.id}/scan`, { method: 'POST', headers: authHeaders });
+    await ctx.app.request(`/api/libraries/${libB.id}/scan`, {
+      method: 'POST',
+      headers: authHeaders,
+    });
 
     const detailTwoAfter = (await (
       await ctx.app.request(`/api/books/${bookTwo.id}`, { headers: authHeaders })
@@ -1691,7 +1752,10 @@ describe('Library Scanner, Stable IDs & Safe Re-scans', () => {
 
     const fileA = join(libADir, 'Unmounted.mp3');
     await createMp3Fixture(fileA, { title: 'Unmounted Book', artist: 'Someone', durationSec: 1.5 });
-    await ctx.app.request(`/api/libraries/${libA.id}/scan`, { method: 'POST', headers: authHeaders });
+    await ctx.app.request(`/api/libraries/${libA.id}/scan`, {
+      method: 'POST',
+      headers: authHeaders,
+    });
 
     const listA = (await (
       await ctx.app.request(`/api/books?libraryId=${libA.id}`, { headers: authHeaders })
@@ -1703,7 +1767,10 @@ describe('Library Scanner, Stable IDs & Safe Re-scans', () => {
     await Bun.write(join(libBDir, 'Unmounted.mp3'), bytes);
     rmSync(libADir, { recursive: true, force: true });
 
-    await ctx.app.request(`/api/libraries/${libB.id}/scan`, { method: 'POST', headers: authHeaders });
+    await ctx.app.request(`/api/libraries/${libB.id}/scan`, {
+      method: 'POST',
+      headers: authHeaders,
+    });
 
     const listB = (await (
       await ctx.app.request(`/api/books?libraryId=${libB.id}`, { headers: authHeaders })

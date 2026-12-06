@@ -17,8 +17,8 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { formatMatchSourceLabel } from '../../lib/match-sources';
 import { usePopoverDismiss } from '../../lib/usePopoverDismiss';
 import { usePopoverPosition } from '../../lib/usePopoverPosition';
-import { ToolbarMenuSection } from '../ui/ToolbarMenu';
 import type { BookSummary } from '../../types/api';
+import { ToolbarMenuSection } from '../ui/ToolbarMenu';
 
 export interface BookManageMenuProps {
   book: Pick<BookSummary, 'id' | 'title' | 'missingAt'> &
@@ -139,7 +139,9 @@ export function BookManageMenu({
           }`}
         >
           {isCancellingQuickMatch ? (
-            <Loader2 className={`${size === 'sm' ? 'h-3.5 w-3.5' : 'h-4 w-4'} shrink-0 animate-spin`} />
+            <Loader2
+              className={`${size === 'sm' ? 'h-3.5 w-3.5' : 'h-4 w-4'} shrink-0 animate-spin`}
+            />
           ) : (
             <Square className="h-2.5 w-2.5 shrink-0 fill-current" />
           )}
@@ -170,7 +172,9 @@ export function BookManageMenu({
           }`}
         >
           {isQuickMatching || isEmbedding || isAnalyzingLoudness ? (
-            <Loader2 className={`${size === 'sm' ? 'h-3.5 w-3.5' : 'h-4 w-4'} shrink-0 animate-spin text-amber-400`} />
+            <Loader2
+              className={`${size === 'sm' ? 'h-3.5 w-3.5' : 'h-4 w-4'} shrink-0 animate-spin text-amber-400`}
+            />
           ) : (
             <Settings2 className={`${size === 'sm' ? 'h-3.5 w-3.5' : 'h-4 w-4'} shrink-0`} />
           )}
@@ -310,9 +314,7 @@ export function BookManageMenu({
               <span className="min-w-0 flex-1">
                 <span
                   className={`block truncate text-xs font-medium transition ${
-                    matchingAudible
-                      ? 'text-amber-200'
-                      : 'text-stone-100 group-hover:text-amber-200'
+                    matchingAudible ? 'text-amber-200' : 'text-stone-100 group-hover:text-amber-200'
                   }`}
                 >
                   {matchingAudible ? 'Close Match' : 'Match Metadata'}

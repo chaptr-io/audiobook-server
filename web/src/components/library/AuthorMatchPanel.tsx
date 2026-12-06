@@ -1,6 +1,6 @@
 import { AlertCircle, Check, Loader2, Search, Sparkles, UserRound, X } from 'lucide-react';
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import { api, ApiError } from '../../lib/api';
+import { type FormEvent, useCallback, useEffect, useState } from 'react';
+import { ApiError, api } from '../../lib/api';
 import type { AudibleRegion, AudnexusAuthorMatch, AuthorDetail } from '../../types/api';
 import { ClearableInput } from '../ui/ClearableInput';
 import { RichText } from '../ui/RichText';
@@ -124,11 +124,7 @@ export function AuthorMatchPanel({
       payload.imageUrl = selectedMatch.imageUrl;
     }
 
-    if (
-      payload.name === undefined &&
-      payload.bio === undefined &&
-      payload.imageUrl === undefined
-    ) {
+    if (payload.name === undefined && payload.bio === undefined && payload.imageUrl === undefined) {
       setApplyError('Select at least one field to apply.');
       return;
     }
@@ -205,7 +201,10 @@ export function AuthorMatchPanel({
           />
         </div>
         <div className="sm:col-span-2">
-          <label htmlFor="author-match-region" className="mb-1 block text-[11px] font-medium text-stone-400">
+          <label
+            htmlFor="author-match-region"
+            className="mb-1 block text-[11px] font-medium text-stone-400"
+          >
             Region
           </label>
           <select

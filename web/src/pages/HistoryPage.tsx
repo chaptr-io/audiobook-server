@@ -1,6 +1,3 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ClearableInput } from '../components/ui/ClearableInput';
-import { Link, useSearchParams } from 'react-router-dom';
 import {
   Activity,
   BookOpen,
@@ -23,15 +20,21 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
-import { api } from '../lib/api';
-import { ACTIVITY_LOGGED_EVENT } from '../lib/events';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
+import { ServerLogViewer } from '../components/admin/ServerLogViewer';
+import { SystemMemoryCard } from '../components/admin/SystemMemoryCard';
+import { ClearableInput } from '../components/ui/ClearableInput';
+import { SegmentedTabs } from '../components/ui/SegmentedTabs';
 import { usePlayerState } from '../context/PlayerContext';
+import { api } from '../lib/api';
 import type {
   ActivityCategory,
   ActivityLogEntry,
   ActivityStatus,
   AdminHistoryResponse,
 } from '../lib/api/activity';
+import { ACTIVITY_LOGGED_EVENT } from '../lib/events';
 import { formatByteProgress, formatTransferRate } from '../lib/format';
 import {
   getHistoryEntryTargetHref,
@@ -39,9 +42,6 @@ import {
   type HistoryJobResultItem,
 } from '../lib/history-links';
 import { useModalBackHandler } from '../lib/useModalBackHandler';
-import { SegmentedTabs } from '../components/ui/SegmentedTabs';
-import { ServerLogViewer } from '../components/admin/ServerLogViewer';
-import { SystemMemoryCard } from '../components/admin/SystemMemoryCard';
 
 const PAGE_SIZE = 50;
 
@@ -149,7 +149,8 @@ function ActivityDetailsPanel({ entry }: { entry: ActivityLogEntry }) {
     transferredBytes !== null || totalBytes !== null
       ? formatByteProgress(transferredBytes ?? 0, totalBytes ?? transferredBytes ?? 0)
       : null;
-  const speedSummary = bytesPerSec !== null && bytesPerSec > 0 ? formatTransferRate(bytesPerSec) : null;
+  const speedSummary =
+    bytesPerSec !== null && bytesPerSec > 0 ? formatTransferRate(bytesPerSec) : null;
 
   return (
     <div className="mt-3 space-y-2.5 border-t border-stone-800/80 pt-3 text-xs text-stone-300">
@@ -216,7 +217,10 @@ function ActivityDetailsPanel({ entry }: { entry: ActivityLogEntry }) {
           </div>
           <div className="max-h-48 space-y-1 overflow-y-auto rounded-lg bg-stone-950/60 p-2">
             {changes.map((ch, idx) => (
-              <div key={idx} className="flex flex-wrap items-baseline gap-1.5 font-mono text-[11px]">
+              <div
+                key={idx}
+                className="flex flex-wrap items-baseline gap-1.5 font-mono text-[11px]"
+              >
                 <span className="font-semibold text-amber-300">{ch.field ?? 'field'}:</span>
                 <span className="text-red-300/80 line-through">
                   {JSON.stringify(ch.before ?? null)}
@@ -506,286 +510,289 @@ export function HistoryPage() {
       ) : (
         <>
           {/* Search + Dropdowns */}
-      <div className="rounded-xl border border-stone-800/80 bg-stone-900/50 p-3 space-y-3">
-        <div className="flex flex-wrap items-center gap-2">
-          <form onSubmit={handleSearchSubmit} className="flex-1 min-w-[180px]">
-            <ClearableInput
-              id="history-search"
-              name="history-search"
-              type="search"
-              clearSize="sm"
-              leftAdornment={
-                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-stone-500" />
-              }
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              onClear={() => {
-                setSearchInput('');
-                updateParam('search', null);
-              }}
-              clearLabel="Clear search"
-              placeholder="Search summary, book, user, action..."
-              className="w-full rounded-lg border border-stone-800 bg-stone-950/70 py-1.5 pl-8 pr-3 text-xs text-stone-100 placeholder:text-stone-500 focus:border-amber-500/50 focus:outline-none"
-            />
-          </form>
+          <div className="rounded-xl border border-stone-800/80 bg-stone-900/50 p-3 space-y-3">
+            <div className="flex flex-wrap items-center gap-2">
+              <form onSubmit={handleSearchSubmit} className="flex-1 min-w-[180px]">
+                <ClearableInput
+                  id="history-search"
+                  name="history-search"
+                  type="search"
+                  clearSize="sm"
+                  leftAdornment={
+                    <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-stone-500" />
+                  }
+                  value={searchInput}
+                  onChange={(e) => setSearchInput(e.target.value)}
+                  onClear={() => {
+                    setSearchInput('');
+                    updateParam('search', null);
+                  }}
+                  clearLabel="Clear search"
+                  placeholder="Search summary, book, user, action..."
+                  className="w-full rounded-lg border border-stone-800 bg-stone-950/70 py-1.5 pl-8 pr-3 text-xs text-stone-100 placeholder:text-stone-500 focus:border-amber-500/50 focus:outline-none"
+                />
+              </form>
 
-          <div className="flex items-center gap-2">
-            <SlidersHorizontal className="h-3.5 w-3.5 text-stone-500 hidden sm:block" />
-            <select
-              id="history-status-filter"
-              name="history-status-filter"
-              value={status}
-              onChange={(e) => updateParam('status', e.target.value || null)}
-              aria-label="Filter by status"
-              className="rounded-lg border border-stone-800 bg-stone-950/70 px-2.5 py-1.5 text-xs text-stone-200 focus:border-amber-500/50 focus:outline-none"
-            >
-              <option value="">All statuses</option>
-              <option value="completed">Completed</option>
-              <option value="failed">Failed</option>
-              <option value="cancelled">Cancelled</option>
-            </select>
+              <div className="flex items-center gap-2">
+                <SlidersHorizontal className="h-3.5 w-3.5 text-stone-500 hidden sm:block" />
+                <select
+                  id="history-status-filter"
+                  name="history-status-filter"
+                  value={status}
+                  onChange={(e) => updateParam('status', e.target.value || null)}
+                  aria-label="Filter by status"
+                  className="rounded-lg border border-stone-800 bg-stone-950/70 px-2.5 py-1.5 text-xs text-stone-200 focus:border-amber-500/50 focus:outline-none"
+                >
+                  <option value="">All statuses</option>
+                  <option value="completed">Completed</option>
+                  <option value="failed">Failed</option>
+                  <option value="cancelled">Cancelled</option>
+                </select>
 
-            <select
-              id="history-user-filter"
-              name="history-user-filter"
-              value={userId}
-              onChange={(e) => updateParam('userId', e.target.value || null)}
-              aria-label="Filter by user"
-              className="rounded-lg border border-stone-800 bg-stone-950/70 px-2.5 py-1.5 text-xs text-stone-200 focus:border-amber-500/50 focus:outline-none"
-            >
-              <option value="">All users</option>
-              {(data?.actors ?? []).map((actor) => (
-                <option key={actor.id} value={actor.id}>
-                  {actor.username}
-                </option>
-              ))}
-            </select>
-          </div>
-        </div>
+                <select
+                  id="history-user-filter"
+                  name="history-user-filter"
+                  value={userId}
+                  onChange={(e) => updateParam('userId', e.target.value || null)}
+                  aria-label="Filter by user"
+                  className="rounded-lg border border-stone-800 bg-stone-950/70 px-2.5 py-1.5 text-xs text-stone-200 focus:border-amber-500/50 focus:outline-none"
+                >
+                  <option value="">All users</option>
+                  {(data?.actors ?? []).map((actor) => (
+                    <option key={actor.id} value={actor.id}>
+                      {actor.username}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </div>
 
-        {/* Category chips */}
-        <div className="flex flex-wrap gap-1.5">
-          <button
-            type="button"
-            onClick={() => updateParam('category', null)}
-            className={`rounded-full px-2.5 py-1 text-xs font-medium border transition ${
-              !category
-                ? 'border-amber-500/50 bg-amber-500/15 text-amber-300'
-                : 'border-stone-800 bg-stone-950/40 text-stone-400 hover:text-stone-200'
-            }`}
-          >
-            All{totalAll > 0 ? ` (${totalAll})` : ''}
-          </button>
-          {CATEGORY_META.map(({ key, label, icon: Icon }) => {
-            const active = category === key;
-            const count = data?.categoryCounts[key] ?? 0;
-            return (
+            {/* Category chips */}
+            <div className="flex flex-wrap gap-1.5">
               <button
-                key={key}
                 type="button"
-                onClick={() => updateParam('category', active ? null : key)}
-                className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium border transition ${
-                  active
+                onClick={() => updateParam('category', null)}
+                className={`rounded-full px-2.5 py-1 text-xs font-medium border transition ${
+                  !category
                     ? 'border-amber-500/50 bg-amber-500/15 text-amber-300'
                     : 'border-stone-800 bg-stone-950/40 text-stone-400 hover:text-stone-200'
                 }`}
               >
-                <Icon className="h-3 w-3" />
-                {label}
-                {count > 0 && <span className="text-[10px] opacity-75">({count})</span>}
+                All{totalAll > 0 ? ` (${totalAll})` : ''}
               </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* Error */}
-      {error && (
-        <div className="rounded-xl border border-red-500/30 bg-red-950/30 px-4 py-3 text-sm text-red-200">
-          {error}
-        </div>
-      )}
-
-      {/* Timeline list */}
-      {loading && entries.length === 0 ? (
-        <div className="rounded-xl border border-stone-800/80 bg-stone-900/50 p-8 text-center text-sm text-stone-400">
-          Loading history...
-        </div>
-      ) : entries.length === 0 ? (
-        <div className="rounded-xl border border-stone-800/80 bg-stone-900/50 p-8 text-center text-sm text-stone-400">
-          No matching history entries yet.
-        </div>
-      ) : (
-        <div className="space-y-2">
-          {entries.map((entry) => {
-            const expanded = expandedIds.has(entry.id);
-            const meta = CATEGORY_MAP.get(entry.category);
-            const Icon = meta?.icon ?? Activity;
-            return (
-              <div
-                key={entry.id}
-                className="rounded-xl border border-stone-800/80 bg-stone-900/50 px-3.5 py-3 transition hover:border-stone-700/80"
-              >
-                <div className="flex items-start gap-2.5">
+              {CATEGORY_META.map(({ key, label, icon: Icon }) => {
+                const active = category === key;
+                const count = data?.categoryCounts[key] ?? 0;
+                return (
                   <button
+                    key={key}
                     type="button"
-                    onClick={() => toggleExpanded(entry.id)}
-                    aria-label={expanded ? 'Collapse details' : 'Expand details'}
-                    className="mt-0.5 rounded p-0.5 text-stone-400 hover:bg-stone-800 hover:text-stone-200"
+                    onClick={() => updateParam('category', active ? null : key)}
+                    className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-medium border transition ${
+                      active
+                        ? 'border-amber-500/50 bg-amber-500/15 text-amber-300'
+                        : 'border-stone-800 bg-stone-950/40 text-stone-400 hover:text-stone-200'
+                    }`}
                   >
-                    {expanded ? (
-                      <ChevronDown className="h-4 w-4" />
-                    ) : (
-                      <ChevronRight className="h-4 w-4" />
-                    )}
+                    <Icon className="h-3 w-3" />
+                    {label}
+                    {count > 0 && <span className="text-[10px] opacity-75">({count})</span>}
                   </button>
+                );
+              })}
+            </div>
+          </div>
 
-                  <div className="mt-0.5 rounded-lg bg-stone-800/80 p-1.5 text-amber-400 shrink-0">
-                    <Icon className="h-3.5 w-3.5" />
-                  </div>
+          {/* Error */}
+          {error && (
+            <div className="rounded-xl border border-red-500/30 bg-red-950/30 px-4 py-3 text-sm text-red-200">
+              {error}
+            </div>
+          )}
 
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-2">
+          {/* Timeline list */}
+          {loading && entries.length === 0 ? (
+            <div className="rounded-xl border border-stone-800/80 bg-stone-900/50 p-8 text-center text-sm text-stone-400">
+              Loading history...
+            </div>
+          ) : entries.length === 0 ? (
+            <div className="rounded-xl border border-stone-800/80 bg-stone-900/50 p-8 text-center text-sm text-stone-400">
+              No matching history entries yet.
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {entries.map((entry) => {
+                const expanded = expandedIds.has(entry.id);
+                const meta = CATEGORY_MAP.get(entry.category);
+                const Icon = meta?.icon ?? Activity;
+                return (
+                  <div
+                    key={entry.id}
+                    className="rounded-xl border border-stone-800/80 bg-stone-900/50 px-3.5 py-3 transition hover:border-stone-700/80"
+                  >
+                    <div className="flex items-start gap-2.5">
                       <button
                         type="button"
                         onClick={() => toggleExpanded(entry.id)}
-                        className="text-left text-sm font-medium text-stone-100 hover:text-amber-300 break-words"
+                        aria-label={expanded ? 'Collapse details' : 'Expand details'}
+                        className="mt-0.5 rounded p-0.5 text-stone-400 hover:bg-stone-800 hover:text-stone-200"
                       >
-                        {entry.summary}
+                        {expanded ? (
+                          <ChevronDown className="h-4 w-4" />
+                        ) : (
+                          <ChevronRight className="h-4 w-4" />
+                        )}
                       </button>
-                      <StatusBadge status={entry.status} />
-                    </div>
 
-                    <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-stone-400">
-                      <span className="capitalize">{meta?.label ?? entry.category}</span>
-                      {entry.actorUsername && (
-                        <span className="inline-flex items-center gap-1">
-                          <UserIcon className="h-3 w-3" />
-                          {entry.actorUsername}
-                        </span>
-                      )}
-                      {(() => {
-                        const targetHref = getHistoryEntryTargetHref(entry);
-                        if (!targetHref) return null;
-                        return (
-                          <Link
-                            to={targetHref}
-                            className="text-amber-400 hover:underline truncate max-w-[220px]"
-                          >
-                            {entry.targetLabel ??
-                              (entry.targetType === 'series' ? 'View series' : 'View book')}
-                          </Link>
-                        );
-                      })()}
-                      {entry.category === 'playback' &&
-                        entry.targetType === 'book' &&
-                        entry.targetId &&
-                        typeof entry.details.positionSec === 'number' && (
+                      <div className="mt-0.5 rounded-lg bg-stone-800/80 p-1.5 text-amber-400 shrink-0">
+                        <Icon className="h-3.5 w-3.5" />
+                      </div>
+
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
                           <button
                             type="button"
-                            onClick={() => {
-                              const trackId =
-                                typeof entry.details.trackId === 'string'
-                                  ? entry.details.trackId
-                                  : undefined;
-                              void player.playBook(entry.targetId!, {
-                                trackId,
-                                positionSec: entry.details.positionSec as number,
-                                autoplay: true,
-                              });
-                            }}
-                            className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-300 hover:bg-amber-500/20"
+                            onClick={() => toggleExpanded(entry.id)}
+                            className="text-left text-sm font-medium text-stone-100 hover:text-amber-300 break-words"
                           >
-                            <PlayCircle className="h-3 w-3" />
-                            Jump to {formatPositionSec(entry.details.overallPositionSec ?? entry.details.positionSec)}
+                            {entry.summary}
                           </button>
-                        )}
-                      <span
-                        className="inline-flex items-center gap-1"
-                        title={new Date(entry.createdAt).toLocaleString()}
-                      >
-                        <Clock className="h-3 w-3" />
-                        {formatRelativeTime(entry.createdAt)}
-                      </span>
+                          <StatusBadge status={entry.status} />
+                        </div>
+
+                        <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-stone-400">
+                          <span className="capitalize">{meta?.label ?? entry.category}</span>
+                          {entry.actorUsername && (
+                            <span className="inline-flex items-center gap-1">
+                              <UserIcon className="h-3 w-3" />
+                              {entry.actorUsername}
+                            </span>
+                          )}
+                          {(() => {
+                            const targetHref = getHistoryEntryTargetHref(entry);
+                            if (!targetHref) return null;
+                            return (
+                              <Link
+                                to={targetHref}
+                                className="text-amber-400 hover:underline truncate max-w-[220px]"
+                              >
+                                {entry.targetLabel ??
+                                  (entry.targetType === 'series' ? 'View series' : 'View book')}
+                              </Link>
+                            );
+                          })()}
+                          {entry.category === 'playback' &&
+                            entry.targetType === 'book' &&
+                            entry.targetId &&
+                            typeof entry.details.positionSec === 'number' && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const trackId =
+                                    typeof entry.details.trackId === 'string'
+                                      ? entry.details.trackId
+                                      : undefined;
+                                  void player.playBook(entry.targetId!, {
+                                    trackId,
+                                    positionSec: entry.details.positionSec as number,
+                                    autoplay: true,
+                                  });
+                                }}
+                                className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[11px] font-medium text-amber-300 hover:bg-amber-500/20"
+                              >
+                                <PlayCircle className="h-3 w-3" />
+                                Jump to{' '}
+                                {formatPositionSec(
+                                  entry.details.overallPositionSec ?? entry.details.positionSec
+                                )}
+                              </button>
+                            )}
+                          <span
+                            className="inline-flex items-center gap-1"
+                            title={new Date(entry.createdAt).toLocaleString()}
+                          >
+                            <Clock className="h-3 w-3" />
+                            {formatRelativeTime(entry.createdAt)}
+                          </span>
+                        </div>
+
+                        {expanded && <ActivityDetailsPanel entry={entry} />}
+                      </div>
                     </div>
-
-                    {expanded && <ActivityDetailsPanel entry={entry} />}
                   </div>
-                </div>
-              </div>
-            );
-          })}
+                );
+              })}
 
-          {data?.hasMore && (
-            <div className="pt-2 text-center">
-              <button
-                type="button"
-                onClick={() => void fetchPage(entries.length, true)}
-                disabled={loadingMore}
-                className="rounded-lg border border-stone-700/80 bg-stone-900/70 px-4 py-2 text-xs font-medium text-stone-200 hover:bg-stone-800 disabled:opacity-50"
-              >
-                {loadingMore ? 'Loading...' : `Load more (${entries.length} of ${data.total})`}
-              </button>
+              {data?.hasMore && (
+                <div className="pt-2 text-center">
+                  <button
+                    type="button"
+                    onClick={() => void fetchPage(entries.length, true)}
+                    disabled={loadingMore}
+                    className="rounded-lg border border-stone-700/80 bg-stone-900/70 px-4 py-2 text-xs font-medium text-stone-200 hover:bg-stone-800 disabled:opacity-50"
+                  >
+                    {loadingMore ? 'Loading...' : `Load more (${entries.length} of ${data.total})`}
+                  </button>
+                </div>
+              )}
             </div>
           )}
-        </div>
-      )}
 
-      {/* Prune modal */}
-      {showPruneModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-          <div className="w-full max-w-sm rounded-2xl border border-stone-800 bg-stone-900 p-5 shadow-xl space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="text-base font-semibold text-stone-100">Prune History</h2>
-              <button
-                type="button"
-                disabled={isPruning}
-                onClick={() => setShowPruneModal(false)}
-                className="rounded-lg p-1 text-stone-400 hover:bg-stone-800 hover:text-stone-200"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
+          {/* Prune modal */}
+          {showPruneModal && (
+            <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
+              <div className="w-full max-w-sm rounded-2xl border border-stone-800 bg-stone-900 p-5 shadow-xl space-y-4">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-base font-semibold text-stone-100">Prune History</h2>
+                  <button
+                    type="button"
+                    disabled={isPruning}
+                    onClick={() => setShowPruneModal(false)}
+                    className="rounded-lg p-1 text-stone-400 hover:bg-stone-800 hover:text-stone-200"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
 
-            <div className="space-y-2 text-xs text-stone-300">
-              <p>Choose which history entries to remove from the activity log:</p>
-              <select
-                id="history-prune-days"
-                name="history-prune-days"
-                value={String(pruneDays)}
-                onChange={(e) =>
-                  setPruneDays(e.target.value === 'all' ? 'all' : Number(e.target.value))
-                }
-                className="w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 text-xs text-stone-100"
-              >
-                <option value="7">Older than 7 days</option>
-                <option value="30">Older than 30 days</option>
-                <option value="90">Older than 90 days</option>
-                <option value="all">Clear all entries</option>
-              </select>
-            </div>
+                <div className="space-y-2 text-xs text-stone-300">
+                  <p>Choose which history entries to remove from the activity log:</p>
+                  <select
+                    id="history-prune-days"
+                    name="history-prune-days"
+                    value={String(pruneDays)}
+                    onChange={(e) =>
+                      setPruneDays(e.target.value === 'all' ? 'all' : Number(e.target.value))
+                    }
+                    className="w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 text-xs text-stone-100"
+                  >
+                    <option value="7">Older than 7 days</option>
+                    <option value="30">Older than 30 days</option>
+                    <option value="90">Older than 90 days</option>
+                    <option value="all">Clear all entries</option>
+                  </select>
+                </div>
 
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                disabled={isPruning}
-                onClick={() => setShowPruneModal(false)}
-                className="rounded-lg border border-stone-700 px-3 py-1.5 text-xs font-medium text-stone-300 hover:bg-stone-800"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={isPruning}
-                onClick={() => void handlePrune()}
-                className="rounded-lg bg-red-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-red-500 disabled:opacity-50"
-              >
-                {isPruning ? 'Pruning...' : 'Prune'}
-              </button>
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    disabled={isPruning}
+                    onClick={() => setShowPruneModal(false)}
+                    className="rounded-lg border border-stone-700 px-3 py-1.5 text-xs font-medium text-stone-300 hover:bg-stone-800"
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="button"
+                    disabled={isPruning}
+                    onClick={() => void handlePrune()}
+                    className="rounded-lg bg-red-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-red-500 disabled:opacity-50"
+                  >
+                    {isPruning ? 'Pruning...' : 'Prune'}
+                  </button>
+                </div>
+              </div>
             </div>
-          </div>
-        </div>
-      )}
+          )}
         </>
       )}
     </div>

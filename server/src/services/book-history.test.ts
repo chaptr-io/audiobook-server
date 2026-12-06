@@ -1,10 +1,18 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createDatabase, runMigrations, type DatabaseConnection } from '../db';
-import { authors, bookAuthors, bookHistory, books, libraries, libraryFolders, users } from '../db/schema';
 import { eq } from 'drizzle-orm';
+import { createDatabase, type DatabaseConnection, runMigrations } from '../db';
+import {
+  authors,
+  bookAuthors,
+  bookHistory,
+  books,
+  libraries,
+  libraryFolders,
+  users,
+} from '../db/schema';
 import {
   getBookHistoryPage,
   parseBookHistoryChanges,
@@ -90,13 +98,28 @@ describe('book-history tracking', () => {
     );
     expect(
       summarizeChanges('scan_update', [
-        { field: 'scanReasons', before: null, after: ['2 audio files modified'], revertible: false },
+        {
+          field: 'scanReasons',
+          before: null,
+          after: ['2 audio files modified'],
+          revertible: false,
+        },
       ])
     ).toBe('Scanner updated book: 2 audio files modified');
     expect(
       summarizeChanges('scan_update', [
-        { field: 'chapters', before: [], after: [{ title: 'Ch 1', startSec: 0, endSec: 60 }], revertible: true },
-        { field: 'scanReasons', before: null, after: ['Chapters updated from .cue'], revertible: false },
+        {
+          field: 'chapters',
+          before: [],
+          after: [{ title: 'Ch 1', startSec: 0, endSec: 60 }],
+          revertible: true,
+        },
+        {
+          field: 'scanReasons',
+          before: null,
+          after: ['Chapters updated from .cue'],
+          revertible: false,
+        },
       ])
     ).toBe('Scanner updated Chapters (Chapters updated from .cue)');
     expect(
@@ -109,7 +132,12 @@ describe('book-history tracking', () => {
     );
     expect(
       summarizeChanges('embed_metadata', [
-        { field: 'embeddedItems', before: null, after: 'Metadata tags, Cover art', revertible: false },
+        {
+          field: 'embeddedItems',
+          before: null,
+          after: 'Metadata tags, Cover art',
+          revertible: false,
+        },
         { field: 'embeddedFiles', before: null, after: '4 audio files', revertible: false },
       ])
     ).toBe('Embedded metadata tags, cover art into 4 audio files');
@@ -134,7 +162,12 @@ describe('book-history tracking', () => {
       source: 'manual',
       actor: { userId: 'u-1', username: 'admin' },
       extraChanges: [
-        { field: 'deletedFile', before: 'Brandon Sanderson/The Way of Kings/ch1.mp3', after: null, revertible: false },
+        {
+          field: 'deletedFile',
+          before: 'Brandon Sanderson/The Way of Kings/ch1.mp3',
+          after: null,
+          revertible: false,
+        },
       ],
     });
 
@@ -222,11 +255,7 @@ describe('book-history tracking', () => {
     const restoreRes = restoreRecycledBooks(deps, [book.id], { userId: 'u-1', username: 'admin' });
     expect(restoreRes.restoredCount).toBe(1);
 
-    const rows = conn.db
-      .select()
-      .from(bookHistory)
-      .where(eq(bookHistory.bookId, book.id))
-      .all();
+    const rows = conn.db.select().from(bookHistory).where(eq(bookHistory.bookId, book.id)).all();
     expect(rows.map((r) => r.action)).toEqual(['trash', 'restore']);
     expect(rows.every((r) => r.source === 'recycle_bin')).toBe(true);
     expect(rows.every((r) => r.actorUsername === 'admin')).toBe(true);

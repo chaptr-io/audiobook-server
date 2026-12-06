@@ -2,13 +2,13 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { findExistingSidecarCoverPath } from './image-info';
 import { isStandaloneFileBook } from './series-folder';
 import {
   resolveSidecarCoverPath,
   resolveSidecarCuePath,
   resolveSidecarMetadataPath,
 } from './sidecar';
-import { findExistingSidecarCoverPath } from './image-info';
 
 describe('isStandaloneFileBook', () => {
   const tempDirs: string[] = [];

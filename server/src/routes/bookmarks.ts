@@ -1,6 +1,6 @@
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import { and, asc, eq, isNull } from 'drizzle-orm';
-import { bookmarks, books, tracks, type Bookmark } from '../db/schema';
+import { type Bookmark, bookmarks, books, tracks } from '../db/schema';
 import { generateId } from '../lib/crypto';
 import { canAccessBook } from '../lib/permissions';
 import { createAuthMiddleware } from '../middleware/auth';
@@ -287,7 +287,9 @@ export function createBookmarkRoutes(deps: AppDependencies) {
       const tracksTotal = bookTracks.reduce((sum, t) => sum + Math.max(0, t.durationSec), 0);
       const maxBookDuration = tracksTotal > 0 ? tracksTotal : book.durationSec;
       const clampedOverall = round2(
-        maxBookDuration > 0 ? Math.min(Math.max(0, body.timeSec), maxBookDuration) : Math.max(0, body.timeSec)
+        maxBookDuration > 0
+          ? Math.min(Math.max(0, body.timeSec), maxBookDuration)
+          : Math.max(0, body.timeSec)
       );
       resolvedTimeSec = clampedOverall;
 
@@ -321,9 +323,10 @@ export function createBookmarkRoutes(deps: AppDependencies) {
     }
 
     const nowIso = new Date().toISOString();
-    const title = body.title && body.title.length > 0
-      ? body.title
-      : `Bookmark at ${formatClockLabel(resolvedTimeSec)}`;
+    const title =
+      body.title && body.title.length > 0
+        ? body.title
+        : `Bookmark at ${formatClockLabel(resolvedTimeSec)}`;
 
     const row: Bookmark = {
       id: generateId(),

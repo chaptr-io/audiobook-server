@@ -1,7 +1,6 @@
 import { lazy, type ReactNode } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import type { usePlayerState } from '../../context/PlayerContext';
-import type { SelectionBatchActions } from '../batch/SelectionManageMenu';
 import { WEB_APP_VERSION } from '../../lib/app-version';
 import { libraryPaths } from '../../lib/library-routes';
 import {
@@ -36,9 +35,10 @@ import type {
   SeriesSummary,
   User,
 } from '../../types/api';
-import type { BookSelectionProps } from '../library/BrowseViews';
 import type { PreparedInboxUploadFile } from '../admin/InboxUploadModal';
 import type { OrganizeTarget } from '../batch/OrganizeFilesModal';
+import type { SelectionBatchActions } from '../batch/SelectionManageMenu';
+import type { BookSelectionProps } from '../library/BrowseViews';
 import { LegacyEntityRedirect } from './PageTransition';
 import type {
   EmbedSeriesTarget,
@@ -56,48 +56,26 @@ const NarratorsGridView = lazy(() =>
 const SeriesDetailView = lazy(() =>
   loadBrowseViews().then((m) => ({ default: m.SeriesDetailView }))
 );
-const SettingsPage = lazy(() =>
-  loadSettingsPage().then((m) => ({ default: m.SettingsPage }))
-);
+const SettingsPage = lazy(() => loadSettingsPage().then((m) => ({ default: m.SettingsPage })));
 const AuthorDetailPage = lazy(() =>
   loadAuthorDetailPage().then((m) => ({ default: m.AuthorDetailPage }))
 );
-const AuthorsPage = lazy(() =>
-  loadAuthorsPage().then((m) => ({ default: m.AuthorsPage }))
-);
+const AuthorsPage = lazy(() => loadAuthorsPage().then((m) => ({ default: m.AuthorsPage })));
 const BookDetailPage = lazy(() =>
   loadBookDetailPage().then((m) => ({ default: m.BookDetailPage }))
 );
-const ChangelogPage = lazy(() =>
-  loadChangelogPage().then((m) => ({ default: m.ChangelogPage }))
-);
-const NotesPage = lazy(() =>
-  loadNotesPage().then((m) => ({ default: m.NotesPage }))
-);
-const DownloadsPage = lazy(() =>
-  loadDownloadsPage().then((m) => ({ default: m.DownloadsPage }))
-);
-const IssuesPage = lazy(() =>
-  loadIssuesPage().then((m) => ({ default: m.IssuesPage }))
-);
-const InboxPage = lazy(() =>
-  loadInboxPage().then((m) => ({ default: m.InboxPage }))
-);
-const HistoryPage = lazy(() =>
-  loadHistoryPage().then((m) => ({ default: m.HistoryPage }))
-);
-const AdminPage = lazy(() =>
-  loadAdminPage().then((m) => ({ default: m.AdminPage }))
-);
-const LibraryPage = lazy(() =>
-  loadLibraryPage().then((m) => ({ default: m.LibraryPage }))
-);
+const ChangelogPage = lazy(() => loadChangelogPage().then((m) => ({ default: m.ChangelogPage })));
+const NotesPage = lazy(() => loadNotesPage().then((m) => ({ default: m.NotesPage })));
+const DownloadsPage = lazy(() => loadDownloadsPage().then((m) => ({ default: m.DownloadsPage })));
+const IssuesPage = lazy(() => loadIssuesPage().then((m) => ({ default: m.IssuesPage })));
+const InboxPage = lazy(() => loadInboxPage().then((m) => ({ default: m.InboxPage })));
+const HistoryPage = lazy(() => loadHistoryPage().then((m) => ({ default: m.HistoryPage })));
+const AdminPage = lazy(() => loadAdminPage().then((m) => ({ default: m.AdminPage })));
+const LibraryPage = lazy(() => loadLibraryPage().then((m) => ({ default: m.LibraryPage })));
 const SearchResultsPage = lazy(() =>
   loadSearchResultsPage().then((m) => ({ default: m.SearchResultsPage }))
 );
-const StatsPage = lazy(() =>
-  loadStatsPage().then((m) => ({ default: m.StatsPage }))
-);
+const StatsPage = lazy(() => loadStatsPage().then((m) => ({ default: m.StatsPage })));
 
 function buildSeriesFilterRedirect(booksPath: string, currentSearch: string): string {
   const params = new URLSearchParams(currentSearch);
@@ -452,9 +430,7 @@ export function WorkspaceRoutes({
       {/* Legacy library-scoped /series redirect into unified Library filtered to Series */}
       <Route
         path="/library/:libraryId/series"
-        element={
-          <Navigate to={buildSeriesFilterRedirect(paths.books, location.search)} replace />
-        }
+        element={<Navigate to={buildSeriesFilterRedirect(paths.books, location.search)} replace />}
       />
       <Route
         path="/library/:libraryId/series/:id"

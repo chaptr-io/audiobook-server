@@ -1,4 +1,4 @@
-import { resolveAndroidApkInfo, type AndroidApkInfo } from '../lib/android-apk';
+import { type AndroidApkInfo, resolveAndroidApkInfo } from '../lib/android-apk';
 import type { EventBus } from './events';
 
 const DEFAULT_POLL_INTERVAL_MS = 3000;

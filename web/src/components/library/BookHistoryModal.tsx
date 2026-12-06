@@ -113,9 +113,7 @@ function useBookHistory({
         ...(field ? { fields: [field] } : {}),
         writeSidecar: true,
       });
-      setNotice(
-        `Reverted ${res.revertedFields.map((f) => getHistoryFieldLabel(f)).join(', ')}.`
-      );
+      setNotice(`Reverted ${res.revertedFields.map((f) => getHistoryFieldLabel(f)).join(', ')}.`);
       setPendingRevert(null);
       onReverted();
       await loadHistory(0, false);

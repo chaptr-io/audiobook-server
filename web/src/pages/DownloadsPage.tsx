@@ -18,16 +18,23 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { BookCover } from '../components/library/BookCover';
 import { PageHeader } from '../components/layout/PageHeader';
+import { BookCover } from '../components/library/BookCover';
 import { ClearableInput } from '../components/ui/ClearableInput';
 import { SortDropdown } from '../components/ui/SortDropdown';
-import { useDownloads, type DownloadEntry } from '../context/DownloadsContext';
+import { type DownloadEntry, useDownloads } from '../context/DownloadsContext';
 import { usePlayerState } from '../context/PlayerContext';
+import type { TrackDigest } from '../lib/download-sync';
 import {
   buildDownloadsRows,
   DEFAULT_DOWNLOADS_FILTER_STATE,
   DOWNLOADS_SORT_OPTIONS,
+  type DownloadsFilterState,
+  type DownloadsProgressFilter,
+  type DownloadsSeriesGroup,
+  type DownloadsSortField,
+  type DownloadsSyncFilter,
+  type DownloadsViewPrefs,
   extractDownloadAuthors,
   filterDownloadEntries,
   getEntryProgressPct,
@@ -35,15 +42,8 @@ import {
   hasActiveDownloadsFilters,
   loadDownloadsViewPrefs,
   saveDownloadsViewPrefs,
-  type DownloadsFilterState,
-  type DownloadsProgressFilter,
-  type DownloadsSeriesGroup,
-  type DownloadsSortField,
-  type DownloadsSyncFilter,
-  type DownloadsViewPrefs,
 } from '../lib/downloads-view';
 import { formatDuration, formatTransferRate } from '../lib/format';
-import type { TrackDigest } from '../lib/download-sync';
 import { libraryPaths } from '../lib/library-routes';
 import { isNativeAndroid } from '../lib/native-bridge';
 import type { SortDirection } from '../lib/sort';
@@ -193,10 +193,7 @@ export function DownloadsPage() {
       i.status === 'saving' ||
       i.status === 'failed'
   );
-  const downloadedItems = useMemo(
-    () => items.filter((i) => i.status === 'downloaded'),
-    [items]
-  );
+  const downloadedItems = useMemo(() => items.filter((i) => i.status === 'downloaded'), [items]);
 
   const availableAuthors = useMemo(
     () => extractDownloadAuthors(downloadedItems),
@@ -306,178 +303,176 @@ export function DownloadsPage() {
       >
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
           <div className="flex min-w-0 flex-1 items-center gap-3.5">
-          <Link
-            to={`/books/${entry.bookId}`}
-            className="h-16 w-16 shrink-0 overflow-hidden rounded-xl bg-stone-950 ring-1 ring-stone-800"
-          >
-            <BookCover
-              title={entry.title}
-              author={entry.author}
-              coverUrl={entry.localCoverObjectUrl || entry.coverUrl}
-              coverVersion={player.coverVersion}
-            />
-          </Link>
+            <Link
+              to={`/books/${entry.bookId}`}
+              className="h-16 w-16 shrink-0 overflow-hidden rounded-xl bg-stone-950 ring-1 ring-stone-800"
+            >
+              <BookCover
+                title={entry.title}
+                author={entry.author}
+                coverUrl={entry.localCoverObjectUrl || entry.coverUrl}
+                coverVersion={player.coverVersion}
+              />
+            </Link>
 
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2">
-              {options.showSequenceBadge && entry.seriesIndex && (
-                <span className="shrink-0 rounded-md border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
-                  #{entry.seriesIndex}
-                </span>
-              )}
-              <Link
-                to={`/books/${entry.bookId}`}
-                className="block truncate text-sm font-semibold text-stone-100 hover:text-amber-300"
-              >
-                {entry.title}
-              </Link>
-            </div>
-            {entry.author && (
-              <div className="truncate text-xs text-stone-400">{entry.author}</div>
-            )}
-            {options.showSeriesLine && seriesLabel && (
-              <div className="mt-0.5 truncate text-[11px] text-stone-500">
-                {isOnline && entry.seriesId ? (
-                  <Link
-                    to={libraryPaths(entry.libraryId).seriesDetail(entry.seriesId)}
-                    className="hover:text-amber-300"
-                  >
-                    {seriesLabel}
-                  </Link>
-                ) : (
-                  <span>{seriesLabel}</span>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-2">
+                {options.showSequenceBadge && entry.seriesIndex && (
+                  <span className="shrink-0 rounded-md border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
+                    #{entry.seriesIndex}
+                  </span>
                 )}
-                {entry.seriesIndex ? ` · #${entry.seriesIndex}` : ''}
+                <Link
+                  to={`/books/${entry.bookId}`}
+                  className="block truncate text-sm font-semibold text-stone-100 hover:text-amber-300"
+                >
+                  {entry.title}
+                </Link>
               </div>
-            )}
-            <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-stone-500">
-              <span className="inline-flex items-center gap-1 text-emerald-400">
-                <Download className="h-3 w-3" />
-                Downloaded
-              </span>
-              {entry.syncStatus === 'update_available' && (
-                <span
-                  title="Audio tracks on the server have changed since this copy was downloaded"
-                  className="inline-flex items-center rounded-md border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-300"
-                >
-                  Update available
-                </span>
+              {entry.author && (
+                <div className="truncate text-xs text-stone-400">{entry.author}</div>
               )}
-              {entry.syncStatus === 'removed' && (
-                <span
-                  title="This audiobook was removed or replaced on the server. Your local copy still plays offline."
-                  className="inline-flex items-center rounded-md border border-rose-500/30 bg-rose-500/10 px-1.5 py-0.5 text-[10px] font-medium text-rose-300"
-                >
-                  Removed from server
-                </span>
+              {options.showSeriesLine && seriesLabel && (
+                <div className="mt-0.5 truncate text-[11px] text-stone-500">
+                  {isOnline && entry.seriesId ? (
+                    <Link
+                      to={libraryPaths(entry.libraryId).seriesDetail(entry.seriesId)}
+                      className="hover:text-amber-300"
+                    >
+                      {seriesLabel}
+                    </Link>
+                  ) : (
+                    <span>{seriesLabel}</span>
+                  )}
+                  {entry.seriesIndex ? ` · #${entry.seriesIndex}` : ''}
+                </div>
               )}
-              <span>{formatBytes(entry.totalBytes)}</span>
-              {entry.durationSec > 0 && <span>{formatDuration(entry.durationSec)}</span>}
-              {pct > 0 && <span>{pct}% listened</span>}
+              <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-stone-500">
+                <span className="inline-flex items-center gap-1 text-emerald-400">
+                  <Download className="h-3 w-3" />
+                  Downloaded
+                </span>
+                {entry.syncStatus === 'update_available' && (
+                  <span
+                    title="Audio tracks on the server have changed since this copy was downloaded"
+                    className="inline-flex items-center rounded-md border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-300"
+                  >
+                    Update available
+                  </span>
+                )}
+                {entry.syncStatus === 'removed' && (
+                  <span
+                    title="This audiobook was removed or replaced on the server. Your local copy still plays offline."
+                    className="inline-flex items-center rounded-md border border-rose-500/30 bg-rose-500/10 px-1.5 py-0.5 text-[10px] font-medium text-rose-300"
+                  >
+                    Removed from server
+                  </span>
+                )}
+                <span>{formatBytes(entry.totalBytes)}</span>
+                {entry.durationSec > 0 && <span>{formatDuration(entry.durationSec)}</span>}
+                {pct > 0 && <span>{pct}% listened</span>}
+              </div>
             </div>
           </div>
-        </div>
 
-        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
-          {fileCount > 0 && (
-            <button
-              type="button"
-              aria-expanded={isFilesExpanded}
-              aria-label={`${isFilesExpanded ? 'Hide' : 'Show'} ${fileCount} downloaded ${fileCount === 1 ? 'file' : 'files'} for ${entry.title}`}
-              onClick={() => handleToggleBookFiles(entry.bookId)}
-              title={isFilesExpanded ? 'Hide downloaded files' : 'View downloaded files'}
-              className={`inline-flex h-9 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-medium transition ${
-                isFilesExpanded
-                  ? 'border-amber-500/40 bg-amber-500/15 text-amber-200'
-                  : 'border-stone-800 bg-stone-950/70 text-stone-300 hover:border-stone-700 hover:bg-stone-900 hover:text-stone-100'
-              }`}
-            >
-              <FileAudio className="h-3.5 w-3.5 shrink-0" />
-              <span className="tabular-nums">
-                {fileCount} {fileCount === 1 ? 'file' : 'files'}
-              </span>
-              {isFilesExpanded ? (
-                <ChevronUp className="h-3.5 w-3.5 shrink-0" />
-              ) : (
-                <ChevronDown className="h-3.5 w-3.5 shrink-0" />
-              )}
-            </button>
-          )}
-          {entry.syncStatus === 'update_available' && (
-            <button
-              type="button"
-              disabled={!isOnline}
-              onClick={() => void redownloadBook(entry.bookId)}
-              title={
-                isOnline
-                  ? 'Download the updated audio files'
-                  : 'Connect to the server to update'
-              }
-              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 px-3 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/25 disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-              <span>Update</span>
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => {
-              if (isCurrent) {
-                void player.togglePlay();
-              } else {
-                void player.playBook(entry.bookId);
-              }
-            }}
-            className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 text-xs font-semibold text-stone-950 transition hover:bg-amber-400"
-          >
-            {isPlaying ? (
-              <>
-                <Pause className="h-3.5 w-3.5 fill-current" />
-                <span>Pause</span>
-              </>
-            ) : (
-              <>
-                <Play className="h-3.5 w-3.5 fill-current" />
-                <span>Play</span>
-              </>
-            )}
-          </button>
-
-          {isConfirming ? (
-            <div className="flex items-center gap-1.5">
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
+            {fileCount > 0 && (
               <button
                 type="button"
-                disabled={isDeleting}
-                onClick={() => void handleConfirmDelete(entry)}
-                className="inline-flex h-9 items-center gap-1 rounded-xl bg-rose-600 px-3 text-xs font-semibold text-white transition hover:bg-rose-500 disabled:opacity-50"
+                aria-expanded={isFilesExpanded}
+                aria-label={`${isFilesExpanded ? 'Hide' : 'Show'} ${fileCount} downloaded ${fileCount === 1 ? 'file' : 'files'} for ${entry.title}`}
+                onClick={() => handleToggleBookFiles(entry.bookId)}
+                title={isFilesExpanded ? 'Hide downloaded files' : 'View downloaded files'}
+                className={`inline-flex h-9 items-center gap-1.5 rounded-xl border px-2.5 text-xs font-medium transition ${
+                  isFilesExpanded
+                    ? 'border-amber-500/40 bg-amber-500/15 text-amber-200'
+                    : 'border-stone-800 bg-stone-950/70 text-stone-300 hover:border-stone-700 hover:bg-stone-900 hover:text-stone-100'
+                }`}
               >
-                {isDeleting ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <FileAudio className="h-3.5 w-3.5 shrink-0" />
+                <span className="tabular-nums">
+                  {fileCount} {fileCount === 1 ? 'file' : 'files'}
+                </span>
+                {isFilesExpanded ? (
+                  <ChevronUp className="h-3.5 w-3.5 shrink-0" />
                 ) : (
-                  <span>Remove</span>
+                  <ChevronDown className="h-3.5 w-3.5 shrink-0" />
                 )}
               </button>
+            )}
+            {entry.syncStatus === 'update_available' && (
               <button
                 type="button"
-                disabled={isDeleting}
-                onClick={() => setConfirmDeleteId(null)}
-                className="inline-flex h-9 items-center rounded-xl border border-stone-700 bg-stone-800 px-2.5 text-xs text-stone-300 hover:bg-stone-700"
+                disabled={!isOnline}
+                onClick={() => void redownloadBook(entry.bookId)}
+                title={
+                  isOnline ? 'Download the updated audio files' : 'Connect to the server to update'
+                }
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 px-3 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/25 disabled:cursor-not-allowed disabled:opacity-40"
               >
-                Cancel
+                <RefreshCw className="h-3.5 w-3.5" />
+                <span>Update</span>
               </button>
-            </div>
-          ) : (
+            )}
             <button
               type="button"
-              onClick={() => setConfirmDeleteId(entry.bookId)}
-              title="Delete download (switches back to streaming)"
-              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-stone-800 bg-stone-950/70 px-3 text-xs font-medium text-stone-300 transition hover:border-rose-500/40 hover:bg-rose-950/40 hover:text-rose-200"
+              onClick={() => {
+                if (isCurrent) {
+                  void player.togglePlay();
+                } else {
+                  void player.playBook(entry.bookId);
+                }
+              }}
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 text-xs font-semibold text-stone-950 transition hover:bg-amber-400"
             >
-              <Trash2 className="h-3.5 w-3.5" />
-              <span>Delete</span>
+              {isPlaying ? (
+                <>
+                  <Pause className="h-3.5 w-3.5 fill-current" />
+                  <span>Pause</span>
+                </>
+              ) : (
+                <>
+                  <Play className="h-3.5 w-3.5 fill-current" />
+                  <span>Play</span>
+                </>
+              )}
             </button>
-          )}
-        </div>
+
+            {isConfirming ? (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={isDeleting}
+                  onClick={() => void handleConfirmDelete(entry)}
+                  className="inline-flex h-9 items-center gap-1 rounded-xl bg-rose-600 px-3 text-xs font-semibold text-white transition hover:bg-rose-500 disabled:opacity-50"
+                >
+                  {isDeleting ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <span>Remove</span>
+                  )}
+                </button>
+                <button
+                  type="button"
+                  disabled={isDeleting}
+                  onClick={() => setConfirmDeleteId(null)}
+                  className="inline-flex h-9 items-center rounded-xl border border-stone-700 bg-stone-800 px-2.5 text-xs text-stone-300 hover:bg-stone-700"
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteId(entry.bookId)}
+                title="Delete download (switches back to streaming)"
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-stone-800 bg-stone-950/70 px-3 text-xs font-medium text-stone-300 transition hover:border-rose-500/40 hover:bg-rose-950/40 hover:text-rose-200"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span>Delete</span>
+              </button>
+            )}
+          </div>
         </div>
 
         {isFilesExpanded && (
@@ -720,9 +715,7 @@ export function DownloadsPage() {
                     id="downloads-search"
                     name="downloadsSearch"
                     value={filters.query}
-                    onChange={(e) =>
-                      setFilters((prev) => ({ ...prev, query: e.target.value }))
-                    }
+                    onChange={(e) => setFilters((prev) => ({ ...prev, query: e.target.value }))}
                     onClear={() => setFilters((prev) => ({ ...prev, query: '' }))}
                     placeholder="Search title, author, or series..."
                     aria-label="Search downloaded books"
@@ -781,9 +774,7 @@ export function DownloadsPage() {
                           key={opt.value}
                           type="button"
                           aria-pressed={active}
-                          onClick={() =>
-                            setFilters((prev) => ({ ...prev, progress: opt.value }))
-                          }
+                          onClick={() => setFilters((prev) => ({ ...prev, progress: opt.value }))}
                           className={`whitespace-nowrap rounded-lg px-1.5 py-1.5 text-center text-xs font-medium transition sm:px-2.5 sm:py-1 ${
                             active
                               ? 'bg-amber-500/20 text-amber-200'
@@ -863,9 +854,7 @@ export function DownloadsPage() {
         {downloadedItems.length === 0 ? (
           <div className="rounded-2xl border border-dashed border-stone-800 bg-stone-900/30 px-6 py-12 text-center">
             <HardDriveDownload className="mx-auto h-9 w-9 text-stone-600" />
-            <p className="mt-3 text-sm font-medium text-stone-300">
-              No audiobooks downloaded yet
-            </p>
+            <p className="mt-3 text-sm font-medium text-stone-300">No audiobooks downloaded yet</p>
             <p className="mt-1 text-xs text-stone-500">
               Open any book and tap Download to save it for offline listening.
             </p>
@@ -958,9 +947,7 @@ export function DownloadsPage() {
                         </div>
 
                         {row.primaryAuthor && (
-                          <div className="truncate text-xs text-stone-400">
-                            {row.primaryAuthor}
-                          </div>
+                          <div className="truncate text-xs text-stone-400">{row.primaryAuthor}</div>
                         )}
 
                         <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-stone-500">

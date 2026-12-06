@@ -5,9 +5,9 @@ import type { BookRelationsDTO } from '../services/relations';
 import { splitNames } from '../services/relations';
 import {
   createAbortError,
+  type ProbeResult,
   parseMetadataFromTags,
   probeAudioFile,
-  type ProbeResult,
 } from './ffprobe';
 import { readId3v2MetadataAsync } from './id3v2';
 import { extractEmbeddedCoverBytes, inspectImageBytes } from './image-info';

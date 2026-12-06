@@ -108,7 +108,13 @@ describe('Audiobook Inbox Importer', () => {
     // Seed an existing book in Sci-Fi ("The Final Empire", Series "Mistborn", Author "Brandon Sanderson")
     // and an existing book in Main ("Project Hail Mary", Author "Andy Weir")
     await createM4bWithChaptersAndCover(
-      join(scifiDir, 'Brandon Sanderson', 'Mistborn', 'Mistborn 01 - The Final Empire', 'Mistborn 01 - The Final Empire.m4b'),
+      join(
+        scifiDir,
+        'Brandon Sanderson',
+        'Mistborn',
+        'Mistborn 01 - The Final Empire',
+        'Mistborn 01 - The Final Empire.m4b'
+      ),
       ctx.rootDir,
       {
         title: 'The Final Empire',
@@ -117,7 +123,13 @@ describe('Audiobook Inbox Importer', () => {
       }
     );
     writeFileSync(
-      join(scifiDir, 'Brandon Sanderson', 'Mistborn', 'Mistborn 01 - The Final Empire', 'metadata.json'),
+      join(
+        scifiDir,
+        'Brandon Sanderson',
+        'Mistborn',
+        'Mistborn 01 - The Final Empire',
+        'metadata.json'
+      ),
       JSON.stringify({
         title: 'The Final Empire',
         author: 'Brandon Sanderson',
@@ -184,21 +196,21 @@ describe('Audiobook Inbox Importer', () => {
     });
 
     // 3) Duplicate book ("The Final Empire") -> should be flagged as duplicate + destination conflict
-    await createM4bWithChaptersAndCover(
-      join(inboxDir, 'The Final Empire.m4b'),
-      ctx.rootDir,
-      {
-        title: 'The Final Empire',
-        artist: 'Brandon Sanderson',
-        chapters: [{ title: 'Chapter 1', startMs: 0, endMs: 1000 }],
-      }
-    );
+    await createM4bWithChaptersAndCover(join(inboxDir, 'The Final Empire.m4b'), ctx.rootDir, {
+      title: 'The Final Empire',
+      artist: 'Brandon Sanderson',
+      chapters: [{ title: 'Chapter 1', startMs: 0, endMs: 1000 }],
+    });
 
     // Mock Audible + Audnexus responses
     ctx.deps.fetchFn = async (input) => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const url =
+        typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       if (url.includes('api.audible.com/1.0/catalog/products')) {
-        if (url.toLowerCase().includes('well+of+ascension') || url.toLowerCase().includes('well%20of%20ascension')) {
+        if (
+          url.toLowerCase().includes('well+of+ascension') ||
+          url.toLowerCase().includes('well%20of%20ascension')
+        ) {
           return new Response(
             JSON.stringify({
               products: [
@@ -292,7 +304,9 @@ describe('Audiobook Inbox Importer', () => {
       }),
     });
     expect(existingCollisionRes.status).toBe(200);
-    const existingCollisionBody = (await existingCollisionRes.json()) as { items: InboxStagedItem[] };
+    const existingCollisionBody = (await existingCollisionRes.json()) as {
+      items: InboxStagedItem[];
+    };
     expect(existingCollisionBody.items[0]!.status).toBe('conflict');
     expect(existingCollisionBody.items[0]!.conflictReason).toContain('The Final Empire');
 
@@ -357,11 +371,7 @@ describe('Audiobook Inbox Importer', () => {
     expect(existsSync(artemisDir)).toBe(false);
 
     // Verify post-import scan indexed both books in their target libraries
-    const importedWell = ctx.deps.db
-      .select()
-      .from(books)
-      .where(eq(books.asin, 'B002V5H6F4'))
-      .get();
+    const importedWell = ctx.deps.db.select().from(books).where(eq(books.asin, 'B002V5H6F4')).get();
     expect(importedWell).toBeDefined();
     expect(importedWell!.libraryId).toBe(scifiLib.id);
 
@@ -809,9 +819,9 @@ describe('Audiobook Inbox Importer', () => {
       const finishedImport = await ctx.deps.batchJobs.waitForJob(importJob.jobId);
       expect(finishedImport?.status).toBe('completed');
       expect(finishedImport?.stage).toBeNull();
-      expect(emittedImportEvents.some((e) => e.stage === 'Moving files' && (e.totalBytes ?? 0) > 0)).toBe(
-        true
-      );
+      expect(
+        emittedImportEvents.some((e) => e.stage === 'Moving files' && (e.totalBytes ?? 0) > 0)
+      ).toBe(true);
       expect(emittedImportEvents.some((e) => e.stage === 'Indexing into library')).toBe(true);
     } finally {
       unsubscribe();
@@ -1071,9 +1081,24 @@ describe('Audiobook Inbox Importer', () => {
             targetLibraryId: defaultLibId,
             targetFolderId: defaultFolderId,
             tracks: [
-              { filename: 'Chapter 1 (2).mp3', sourceRelativePath: 'MultiDisc/Disc1/Chapter 1 (2).mp3', durationSec: 10, sizeBytes: 100 },
-              { filename: 'Chapter 1.mp3', sourceRelativePath: 'MultiDisc/Disc1/Chapter 1.mp3', durationSec: 10, sizeBytes: 100 },
-              { filename: 'Chapter 1.mp3', sourceRelativePath: 'MultiDisc/Disc2/Chapter 1.mp3', durationSec: 10, sizeBytes: 100 },
+              {
+                filename: 'Chapter 1 (2).mp3',
+                sourceRelativePath: 'MultiDisc/Disc1/Chapter 1 (2).mp3',
+                durationSec: 10,
+                sizeBytes: 100,
+              },
+              {
+                filename: 'Chapter 1.mp3',
+                sourceRelativePath: 'MultiDisc/Disc1/Chapter 1.mp3',
+                durationSec: 10,
+                sizeBytes: 100,
+              },
+              {
+                filename: 'Chapter 1.mp3',
+                sourceRelativePath: 'MultiDisc/Disc2/Chapter 1.mp3',
+                durationSec: 10,
+                sizeBytes: 100,
+              },
             ],
           },
           {
@@ -1087,7 +1112,14 @@ describe('Audiobook Inbox Importer', () => {
             isbn: '9780123456789',
             targetLibraryId: defaultLibId,
             targetFolderId: defaultFolderId,
-            tracks: [{ filename: '01.mp3', sourceRelativePath: 'IsbnCopy/01.mp3', durationSec: 10, sizeBytes: 100 }],
+            tracks: [
+              {
+                filename: '01.mp3',
+                sourceRelativePath: 'IsbnCopy/01.mp3',
+                durationSec: 10,
+                sizeBytes: 100,
+              },
+            ],
           },
           {
             id: idSwapped,
@@ -1100,7 +1132,14 @@ describe('Audiobook Inbox Importer', () => {
             targetLibraryId: defaultLibId,
             targetFolderId: defaultFolderId,
             manualTargetRelativePath: 'Custom/Coauthored Novel',
-            tracks: [{ filename: '01.mp3', sourceRelativePath: 'SwappedCopy/01.mp3', durationSec: 10, sizeBytes: 100 }],
+            tracks: [
+              {
+                filename: '01.mp3',
+                sourceRelativePath: 'SwappedCopy/01.mp3',
+                durationSec: 10,
+                sizeBytes: 100,
+              },
+            ],
           },
           {
             id: idMissing,
@@ -1114,7 +1153,14 @@ describe('Audiobook Inbox Importer', () => {
             targetLibraryId: defaultLibId,
             targetFolderId: defaultFolderId,
             manualTargetRelativePath: 'Custom/Missing Book Copy',
-            tracks: [{ filename: '01.mp3', sourceRelativePath: 'MissingCopy/01.mp3', durationSec: 10, sizeBytes: 100 }],
+            tracks: [
+              {
+                filename: '01.mp3',
+                sourceRelativePath: 'MissingCopy/01.mp3',
+                durationSec: 10,
+                sizeBytes: 100,
+              },
+            ],
           },
           {
             id: idBatch1,
@@ -1128,7 +1174,14 @@ describe('Audiobook Inbox Importer', () => {
             targetLibraryId: defaultLibId,
             targetFolderId: defaultFolderId,
             manualTargetRelativePath: 'Batch/Copy 1',
-            tracks: [{ filename: '01.mp3', sourceRelativePath: 'Batch1/01.mp3', durationSec: 10, sizeBytes: 100 }],
+            tracks: [
+              {
+                filename: '01.mp3',
+                sourceRelativePath: 'Batch1/01.mp3',
+                durationSec: 10,
+                sizeBytes: 100,
+              },
+            ],
           },
           {
             id: idBatch2,
@@ -1142,7 +1195,14 @@ describe('Audiobook Inbox Importer', () => {
             targetLibraryId: defaultLibId,
             targetFolderId: defaultFolderId,
             manualTargetRelativePath: 'Batch/Copy 2',
-            tracks: [{ filename: '01.mp3', sourceRelativePath: 'Batch2/01.mp3', durationSec: 10, sizeBytes: 100 }],
+            tracks: [
+              {
+                filename: '01.mp3',
+                sourceRelativePath: 'Batch2/01.mp3',
+                durationSec: 10,
+                sizeBytes: 100,
+              },
+            ],
           },
         ],
       }),
@@ -1194,7 +1254,14 @@ describe('Audiobook Inbox Importer', () => {
             narrators: [],
             targetLibraryId: defaultLibId,
             targetFolderId: defaultFolderId,
-            tracks: [{ filename: 'MysteryOne.m4b', sourceRelativePath: 'MysteryOne.m4b', durationSec: 10, sizeBytes: 1024 }],
+            tracks: [
+              {
+                filename: 'MysteryOne.m4b',
+                sourceRelativePath: 'MysteryOne.m4b',
+                durationSec: 10,
+                sizeBytes: 1024,
+              },
+            ],
           },
           {
             id: idFp2,
@@ -1206,7 +1273,14 @@ describe('Audiobook Inbox Importer', () => {
             narrators: [],
             targetLibraryId: defaultLibId,
             targetFolderId: defaultFolderId,
-            tracks: [{ filename: 'TotallyDifferentName.m4b', sourceRelativePath: 'TotallyDifferentName.m4b', durationSec: 10, sizeBytes: 1024 }],
+            tracks: [
+              {
+                filename: 'TotallyDifferentName.m4b',
+                sourceRelativePath: 'TotallyDifferentName.m4b',
+                durationSec: 10,
+                sizeBytes: 1024,
+              },
+            ],
           },
         ],
       }),

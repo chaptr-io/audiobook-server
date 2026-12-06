@@ -1,6 +1,6 @@
 import { AlertCircle, AlertTriangle, CheckCircle2, FileAudio, Loader2, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { api, ApiError } from '../../lib/api';
+import { ApiError, api } from '../../lib/api';
 import { getDiffFields, type MetadataFieldDef } from '../../lib/metadata-diff';
 import { useModalBackHandler } from '../../lib/useModalBackHandler';
 import type { EmbedJob, MetadataSourcesResponse } from '../../types/api';
@@ -98,7 +98,7 @@ export function EmbedMetadataModal({
   }, [open, isEmbedding, startingEmbed, onClose]);
 
   const diffFields = useMemo<MetadataFieldDef[] | null>(() => {
-    if (!sources || !sources.file.exists || !sources.file.metadata) return null;
+    if (!sources?.file.exists || !sources.file.metadata) return null;
     return getDiffFields(
       sources.database,
       sources.file.metadata,
@@ -222,7 +222,8 @@ export function EmbedMetadataModal({
                   {diffFields.length === 1 ? 'field differs' : 'fields differ'}
                 </p>
                 <p className="text-[11px] text-amber-200/80">
-                  Embedding will update the following {diffFields.length === 1 ? 'field' : 'fields'}:
+                  Embedding will update the following {diffFields.length === 1 ? 'field' : 'fields'}
+                  :
                 </p>
                 <div className="flex flex-wrap gap-1">
                   {diffFields.map((field) => (

@@ -166,8 +166,12 @@ describe('Shared Path & Filename Metadata Parser', () => {
 
   it('protects numeric titles, hyphenated titles, codes, and 10-letter edition words from false parsing', () => {
     // Numeric book titles stay intact
-    expect(resolvePathFallbackMetadata({ relativePath: 'George Orwell/1984.m4b' }).title).toBe('1984');
-    expect(resolvePathFallbackMetadata({ relativePath: 'George Orwell/1984.m4b' }).publishedYear).toBeNull();
+    expect(resolvePathFallbackMetadata({ relativePath: 'George Orwell/1984.m4b' }).title).toBe(
+      '1984'
+    );
+    expect(
+      resolvePathFallbackMetadata({ relativePath: 'George Orwell/1984.m4b' }).publishedYear
+    ).toBeNull();
 
     const odyssey = resolvePathFallbackMetadata({
       relativePath: 'Arthur C. Clarke/2001: A Space Odyssey.m4b',
@@ -244,7 +248,9 @@ describe('Shared Path & Filename Metadata Parser', () => {
       trackFilenames: ['The_Order_of_Architects_4_by_Oleg_Sapphire_&_Yuri_Vinokuroff.mp3'],
     });
     expect(isSeriesPlaceholderTitle('The Order of Architects', architectsFallback)).toBe(false);
-    expect(isSeriesPlaceholderTitle('The Order of Architects Book 4', architectsFallback)).toBe(false);
+    expect(isSeriesPlaceholderTitle('The Order of Architects Book 4', architectsFallback)).toBe(
+      false
+    );
   });
 
   it('extracts inline multi-file track counters, series-code prefixes, pure-number folders, and paren numbers cleanly', () => {
@@ -257,16 +263,10 @@ describe('Shared Path & Filename Metadata Parser', () => {
       ])
     ).toBe('Eric - Terry Pratchett');
     expect(
-      extractSharedMultiFileStem([
-        'DW09 - Part 01 - Eric.mp3',
-        'DW09 - Part 02 - Eric.mp3',
-      ])
+      extractSharedMultiFileStem(['DW09 - Part 01 - Eric.mp3', 'DW09 - Part 02 - Eric.mp3'])
     ).toBe('DW09 - Eric');
     expect(
-      extractSharedMultiFileStem([
-        '01 Eric - Terry Pratchett.mp3',
-        '02 Eric - Terry Pratchett.mp3',
-      ])
+      extractSharedMultiFileStem(['01 Eric - Terry Pratchett.mp3', '02 Eric - Terry Pratchett.mp3'])
     ).toBe('Eric - Terry Pratchett');
 
     // Exact screenshot layout: _fantasy/Discworld/DW09 - Eric/Eric 01..08 - Terry Pratchett.mp3
@@ -298,7 +298,7 @@ describe('Shared Path & Filename Metadata Parser', () => {
     expect(wot.author).toBeNull();
 
     const hp = resolvePathFallbackMetadata({
-      relativePath: 'Harry Potter/HP1 - Philosopher\'s Stone',
+      relativePath: "Harry Potter/HP1 - Philosopher's Stone",
       trackFilenames: ['01.mp3'],
     });
     expect(hp.title).toBe("Philosopher's Stone");
@@ -418,8 +418,12 @@ describe('Shared Path & Filename Metadata Parser', () => {
 
   it('prioritizes Book/Episode installment markers over broader Part markers in sequence extraction', () => {
     expect(extractExplicitSequenceFromText('The Frontiers Saga Part 3 - Book 01')).toBe('1');
-    expect(extractExplicitSequenceFromText('Frontiers Saga, Part 3: Fringe Worlds, Book 8')).toBe('8');
-    expect(extractExplicitSequenceFromText('The Frontiers Saga, Part 3: Fringe Worlds, Episode 1')).toBe('1');
+    expect(extractExplicitSequenceFromText('Frontiers Saga, Part 3: Fringe Worlds, Book 8')).toBe(
+      '8'
+    );
+    expect(
+      extractExplicitSequenceFromText('The Frontiers Saga, Part 3: Fringe Worlds, Episode 1')
+    ).toBe('1');
     expect(extractExplicitSequenceFromText('Part 3: Episode 8')).toBe('8');
     expect(extractExplicitSequenceFromText('Part Three - Book One')).toBe('1');
     expect(extractExplicitSequenceFromText('Dune Part 2')).toBe('2');

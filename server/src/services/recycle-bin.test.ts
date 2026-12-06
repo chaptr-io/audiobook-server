@@ -4,8 +4,16 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { eq, isNull } from 'drizzle-orm';
 import { createConfig } from '../config';
-import { createDatabase, runMigrations, type DatabaseConnection } from '../db';
-import { books, libraries, libraryFolders, progress, recycledInboxItems, tracks, users } from '../db/schema';
+import { createDatabase, type DatabaseConnection, runMigrations } from '../db';
+import {
+  books,
+  libraries,
+  libraryFolders,
+  progress,
+  recycledInboxItems,
+  tracks,
+  users,
+} from '../db/schema';
 import { setInboxConfig, setRecycleBinRetentionDays } from '../lib/app-settings';
 import { EventBus } from './events';
 import { deleteInboxItems } from './inbox';
@@ -342,7 +350,8 @@ describe('recycle-bin service', () => {
     expect(playback).not.toBeNull();
     expect(playback?.title).toBe('Inbox Folder Book');
     expect(playback?.coverUrl).toBe(`/api/admin/recycle-bin/inbox/${folderRecycledId}/cover`);
-    const playbackTracks = (playback?.tracks as Array<{ streamUrl: string; filename: string }>) ?? [];
+    const playbackTracks =
+      (playback?.tracks as Array<{ streamUrl: string; filename: string }>) ?? [];
     expect(playbackTracks.length).toBe(2);
     expect(playbackTracks[0]?.streamUrl).toBe(
       `/api/admin/recycle-bin/inbox/${folderRecycledId}/stream?track=0`
@@ -377,7 +386,13 @@ describe('recycle-bin service', () => {
     // Delete again and test emptyRecycleBin({ source: 'inbox' }) without touching library bin
     const reTrash = deleteInboxItems(
       { db: conn.db, config: deps.config },
-      [{ sourceRelativePath: 'Inbox Standalone.m4b', sourceKind: 'file', title: 'Inbox Standalone' }],
+      [
+        {
+          sourceRelativePath: 'Inbox Standalone.m4b',
+          sourceKind: 'file',
+          title: 'Inbox Standalone',
+        },
+      ],
       { mode: 'recycle_bin', actorUserId: userId }
     );
     expect(reTrash.recycledIds.length).toBe(1);
@@ -390,7 +405,13 @@ describe('recycle-bin service', () => {
     // Test auto-purge of expired inbox item
     const reTrash2 = deleteInboxItems(
       { db: conn.db, config: deps.config },
-      [{ sourceRelativePath: 'Author A/Inbox Folder Book', sourceKind: 'folder', title: 'Inbox Folder Book' }],
+      [
+        {
+          sourceRelativePath: 'Author A/Inbox Folder Book',
+          sourceKind: 'folder',
+          title: 'Inbox Folder Book',
+        },
+      ],
       { mode: 'recycle_bin', actorUserId: userId }
     );
     const expiredId = reTrash2.recycledIds[0]!;
@@ -415,9 +436,8 @@ describe('recycle-bin service', () => {
 
     // Minimal valid 1x1 PNG header
     const pngBytes = new Uint8Array([
-      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
-      0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52,
-      0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+      0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44,
+      0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
     ]);
 
     const filePath = join(inboxDir, 'WithCover.m4b');

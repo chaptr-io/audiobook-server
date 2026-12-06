@@ -47,9 +47,9 @@ describe('cron helper', () => {
       '0 * * * *'
     );
     expect(buildCronFromConfig({ mode: 'daily', hour: 4, minute: 30 })).toBe('30 4 * * *');
-    expect(
-      buildCronFromConfig({ mode: 'weekly', daysOfWeek: [0, 3], hour: 2, minute: 0 })
-    ).toBe('0 2 * * 0,3');
+    expect(buildCronFromConfig({ mode: 'weekly', daysOfWeek: [0, 3], hour: 2, minute: 0 })).toBe(
+      '0 2 * * 0,3'
+    );
   });
 
   test('describes preset schedules human-readably', () => {

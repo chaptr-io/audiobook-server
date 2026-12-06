@@ -82,10 +82,7 @@ const HeatmapGrid = memo(function HeatmapGrid({
       <div className="inline-block min-w-full">
         {/* Month labels */}
         <div className="mb-1.5 flex pl-9">
-          <div
-            className="relative h-4 flex-1"
-            style={{ minWidth: `${weeks.length * 14}px` }}
-          >
+          <div className="relative h-4 flex-1" style={{ minWidth: `${weeks.length * 14}px` }}>
             {monthLabels.map((m) => (
               <span
                 key={`${m.label}-${m.weekIdx}`}
@@ -205,11 +202,7 @@ export const ActivityHeatmap = memo(function ActivityHeatmap({
         const month = cursor.getUTCMonth();
 
         // Mark month header when the 1st of a month appears in this column (or at col 0)
-        if (
-          inRange &&
-          month !== lastLabeledMonth &&
-          (cursor.getUTCDate() <= 7 || weekIdx === 0)
-        ) {
+        if (inRange && month !== lastLabeledMonth && (cursor.getUTCDate() <= 7 || weekIdx === 0)) {
           if (months.length === 0 || weekIdx - months[months.length - 1]!.weekIdx >= 3) {
             months.push({ weekIdx, label: MONTH_SHORT[month]! });
             lastLabeledMonth = month;

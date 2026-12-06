@@ -4,16 +4,20 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { books } from '../src/db/schema';
 import {
+  type AudibleBookMatch,
   enrichAudibleCandidate,
+  type FetchLike,
   isAllowedAudibleCoverUrl,
   parseAudnexusAuthor,
   sanitizeAudibleHtml,
   searchAudibleCatalog,
-  type AudibleBookMatch,
-  type FetchLike,
 } from '../src/lib/audible';
 import type { BatchJobState } from '../src/services/events';
-import { createCoverImage, createM4bWithChaptersAndCover, createMp3Fixture } from './helpers/fixtures';
+import {
+  createCoverImage,
+  createM4bWithChaptersAndCover,
+  createMp3Fixture,
+} from './helpers/fixtures';
 import { createTestContext, registerUser, type TestContext } from './helpers/test-app';
 
 describe('Audible Metadata Matching (Search, Fallback & Selective Apply)', () => {
@@ -94,7 +98,8 @@ describe('Audible Metadata Matching (Search, Fallback & Selective Apply)', () =>
     const mockCoverBytes = new Uint8Array(await Bun.file(mockCoverFile).arrayBuffer());
 
     const mockFetch: FetchLike = async (input) => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const url =
+        typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
 
       if (url.startsWith('https://api.audible.com/1.0/catalog/products?')) {
         return new Response(
@@ -155,7 +160,8 @@ describe('Audible Metadata Matching (Search, Fallback & Selective Apply)', () =>
             isbn: '9781000000001',
             isAdult: true,
             formatType: 'unabridged',
-            summary: '<p>He didn&apos;t plan on becoming a champion.</p><p>Then the System arrived.</p>',
+            summary:
+              '<p>He didn&apos;t plan on becoming a champion.</p><p>Then the System arrived.</p>',
             image: 'https://m.media-amazon.com/images/I/champion.jpg',
             runtimeLengthMin: 1246,
           }),
@@ -456,7 +462,12 @@ describe('Audible Metadata Matching (Search, Fallback & Selective Apply)', () =>
     expect(fallbackRes.status).toBe(200);
     const fallbackJson = (await fallbackRes.json()) as {
       items: AudibleBookMatch[];
-      searchInfo: { appliedTitle: string; mode: string; fallbackUsed: boolean; note: string | null };
+      searchInfo: {
+        appliedTitle: string;
+        mode: string;
+        fallbackUsed: boolean;
+        note: string | null;
+      };
     };
     expect(fallbackJson.items).toHaveLength(1);
     expect(fallbackJson.items[0]?.asin).toBe('B0FPMQ4TD8');
@@ -486,9 +497,12 @@ describe('Audible Metadata Matching (Search, Fallback & Selective Apply)', () =>
     expect(forbiddenBookSearch.status).toBe(403);
 
     // 4. Book-aware AUTO search finds "Homecoming" via filename cues, scores >= 95%, and returns chips
-    const autoRes = await ctx.app.request(`/api/books/${bookId}/audible/search?mode=auto&region=us`, {
-      headers: adminHeaders,
-    });
+    const autoRes = await ctx.app.request(
+      `/api/books/${bookId}/audible/search?mode=auto&region=us`,
+      {
+        headers: adminHeaders,
+      }
+    );
     expect(autoRes.status).toBe(200);
     const autoJson = (await autoRes.json()) as {
       items: AudibleBookMatch[];
@@ -503,7 +517,9 @@ describe('Audible Metadata Matching (Search, Fallback & Selective Apply)', () =>
     expect(autoJson.searchInfo.appliedAuthor).toBe('D.K. Landtroop');
     expect(autoJson.searchInfo.note).toContain('filename cues');
     expect(
-      autoJson.suggestedQueries.some((q) => q.title === 'Homecoming' && q.author === 'D.K. Landtroop')
+      autoJson.suggestedQueries.some(
+        (q) => q.title === 'Homecoming' && q.author === 'D.K. Landtroop'
+      )
     ).toBe(true);
     expect(autoJson.suggestedQueries.some((q) => q.title === 'Broken Universe 1')).toBe(true);
 
@@ -550,7 +566,8 @@ describe('Audible Metadata Matching (Search, Fallback & Selective Apply)', () =>
     const audibleCoverBytes = new Uint8Array(await Bun.file(audibleCoverPath).arrayBuffer());
 
     ctx.deps.fetchFn = (async (input) => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const url =
+        typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       if (url.includes('m.media-amazon.com/images/I/timeless.jpg')) {
         return new Response(audibleCoverBytes, {
           status: 200,
@@ -718,9 +735,7 @@ describe('Audible Metadata Matching (Search, Fallback & Selective Apply)', () =>
         const authorParam = parsed.searchParams.get('author') ?? '';
         const keywordsParam = parsed.searchParams.get('keywords') ?? '';
         requestedQueries.push(
-          keywordsParam
-            ? `kw:${keywordsParam}`
-            : `strict:${titleParam}|${authorParam}`
+          keywordsParam ? `kw:${keywordsParam}` : `strict:${titleParam}|${authorParam}`
         );
 
         // Simulate Audible failing on "DW09 - Eric", returning garbage for bare "DW09",
@@ -826,9 +841,7 @@ describe('Audible Metadata Matching (Search, Fallback & Selective Apply)', () =>
       ericJson.suggestedQueries.some((q) => q.title === 'Eric' && q.author === 'Terry Pratchett')
     ).toBe(true);
     expect(
-      ericJson.suggestedQueries.some(
-        (q) => q.source === 'series' && q.title === 'Discworld Book 9'
-      )
+      ericJson.suggestedQueries.some((q) => q.source === 'series' && q.title === 'Discworld Book 9')
     ).toBe(true);
     expect(ericJson.suggestedQueries.some((q) => q.title === 'Eric 1')).toBe(false);
     expect(requestedQueries.some((q) => q.toLowerCase() === 'kw:dw09')).toBe(false);
@@ -920,7 +933,8 @@ describe('Audible Metadata Matching (Search, Fallback & Selective Apply)', () =>
     let fetchCalls = 0;
     ctx.deps.fetchFn = async (input) => {
       fetchCalls++;
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const url =
+        typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       if (url.includes('api.audible.com/1.0/catalog/products')) {
         return new Response(
           JSON.stringify({
@@ -1011,7 +1025,8 @@ describe('Audible Metadata Matching (Search, Fallback & Selective Apply)', () =>
 
   it('prefers live Audible cover art over stale Audnexus cache during enrichment and direct ASIN lookup', async () => {
     const mockFetch: FetchLike = async (input) => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const url =
+        typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       if (url === 'https://api.audnex.us/books/B0H1SWYXCJ?region=us') {
         return new Response(
           JSON.stringify({

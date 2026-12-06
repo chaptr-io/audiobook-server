@@ -13,20 +13,19 @@ import { basename, dirname, extname, join, posix, relative, resolve, sep } from 
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import type { AppConfig } from '../config';
 import type { AppDatabase } from '../db';
-import { recordBookDiff } from './book-history';
 import {
+  type Book,
   bookPathHistory,
-  books,
   bookSeries,
+  books,
+  type Library,
+  type LibraryFolder,
   libraries,
   libraryFolders,
   listeningSessions,
   series,
-  tracks,
-  type Book,
-  type Library,
-  type LibraryFolder,
   type Track,
+  tracks,
 } from '../db/schema';
 import { generateId } from '../lib/crypto';
 import { cueReferencesAnyFilename, rewriteCueFileReferences } from '../lib/cue';
@@ -35,7 +34,9 @@ import { copyPathRecursiveWithProgress, type FileTransferProgress } from '../lib
 import { naturalCompare } from '../lib/natural-sort';
 import {
   extractSequenceMaxInt,
+  type LibraryOrganizationConfig,
   mergeLibraryOrganizationConfig,
+  type OrganizeBookTemplateContext,
   parseLibraryOrganizationConfig,
   renderBookFolderPath,
   renderTrackFilename,
@@ -43,18 +44,15 @@ import {
   validateAndNormalizeManualTrackFilename,
   validateDistinctTitleFilters,
   validateLibraryOrganizationConfig,
-  type LibraryOrganizationConfig,
-  type OrganizeBookTemplateContext,
 } from '../lib/organizer-template';
-import { isStandaloneAudioRelativePath, isStandaloneFileBook } from '../lib/series-folder';
 import {
   isEmptyDir,
-  isInsideRoot,
   isStrictlyDescendantCaseInsensitive,
   isStrictlyInsideRoot,
   normalizeRelPosix,
   pathsOverlapCaseInsensitive,
 } from '../lib/path-safety';
+import { isStandaloneAudioRelativePath, isStandaloneFileBook } from '../lib/series-folder';
 import {
   resolveSidecarCoverPath,
   resolveSidecarCuePath,
@@ -62,12 +60,13 @@ import {
   SIDECAR_COVER_EXTENSIONS,
 } from '../lib/sidecar';
 import { ORG_DIR_TMP_PREFIX, ORG_TRACK_TMP_PREFIX } from '../lib/temp-names';
+import { recordBookDiff } from './book-history';
 import type { MetadataEmbedder } from './embedder';
 import {
+  type BookRelationsDTO,
   compareSeriesSequence,
   loadBookRelationsMap,
   splitNames,
-  type BookRelationsDTO,
 } from './relations';
 
 export type OrganizeScope = 'library' | 'series' | 'book' | 'books';
@@ -446,9 +445,7 @@ export function computeLibrarySeriesStats(
     if (!primarySeries?.name.trim()) continue;
     const key = primarySeries.name.trim().toLowerCase();
     const primaryAuthor =
-      rel && rel.authors.length > 0
-        ? rel.authors[0]!.name
-        : (splitNames(book.author)[0] ?? null);
+      rel && rel.authors.length > 0 ? rel.authors[0]!.name : (splitNames(book.author)[0] ?? null);
 
     const list = buckets.get(key) ?? [];
     list.push({
@@ -834,8 +831,7 @@ export function planOrganization(
       .all();
 
     if (req.targetFolderId) {
-      resolvedTargetFolder =
-        targetLibFolders.find((f) => f.id === req.targetFolderId) ?? null;
+      resolvedTargetFolder = targetLibFolders.find((f) => f.id === req.targetFolderId) ?? null;
       if (!resolvedTargetFolder) {
         throw new OrganizeValidationError('Target folder not found in target library', 404);
       }
@@ -852,9 +848,7 @@ export function planOrganization(
   }
 
   const initialAffectedLibraryIds = Array.from(
-    new Set(
-      [req.libraryId, req.targetLibraryId].filter((id): id is string => Boolean(id))
-    )
+    new Set([req.libraryId, req.targetLibraryId].filter((id): id is string => Boolean(id)))
   );
 
   if (targetBooks.length === 0) {
@@ -880,10 +874,7 @@ export function planOrganization(
     .map((b) => b.libraryId)
     .filter((id): id is string => Boolean(id));
   const targetLibIds = Array.from(
-    new Set([
-      ...sourceLibIds,
-      ...(resolvedTargetLibrary ? [resolvedTargetLibrary.id] : []),
-    ])
+    new Set([...sourceLibIds, ...(resolvedTargetLibrary ? [resolvedTargetLibrary.id] : [])])
   );
   const libRows =
     targetLibIds.length > 0
@@ -941,7 +932,9 @@ export function planOrganization(
 
   const dbBooksByFolderKey = new Map<string, Book[]>();
   for (const b of allBooksInTouchedFolders) {
-    const root = b.folderId ? (folderPathById.get(b.folderId) ?? config.AUDIOBOOKS_DIR) : config.AUDIOBOOKS_DIR;
+    const root = b.folderId
+      ? (folderPathById.get(b.folderId) ?? config.AUDIOBOOKS_DIR)
+      : config.AUDIOBOOKS_DIR;
     const key = `${b.folderId ?? ''}::${resolve(root)}`;
     const list = dbBooksByFolderKey.get(key) ?? [];
     list.push(b);
@@ -962,7 +955,9 @@ export function planOrganization(
       : (book.folderId ?? null);
 
     const folderFullPath = resolve(
-      book.folderId ? (folderPathById.get(book.folderId) ?? config.AUDIOBOOKS_DIR) : config.AUDIOBOOKS_DIR
+      book.folderId
+        ? (folderPathById.get(book.folderId) ?? config.AUDIOBOOKS_DIR)
+        : config.AUDIOBOOKS_DIR
     );
     const targetFolderFullPath = resolvedTargetFolder
       ? resolve(resolvedTargetFolder.fullPath)
@@ -1104,9 +1099,7 @@ export function planOrganization(
       return !isStrictlyInsideRoot(folderFullPath, tAbs) || !existsSync(tAbs);
     });
     if (missingTrack) {
-      items.push(
-        makeBaseItem('skipped', `Audio track missing on disk: ${missingTrack.filename}`)
-      );
+      items.push(makeBaseItem('skipped', `Audio track missing on disk: ${missingTrack.filename}`));
       continue;
     }
 
@@ -1146,7 +1139,9 @@ export function planOrganization(
         : splitNames(book.narrator);
 
     const seriesStats = primarySeries?.name
-      ? seriesStatsByLibId.get(effectiveTargetLibraryId)?.get(primarySeries.name.trim().toLowerCase())
+      ? seriesStatsByLibId
+          .get(effectiveTargetLibraryId)
+          ?.get(primarySeries.name.trim().toLowerCase())
       : undefined;
 
     const effectiveAuthor =
@@ -1219,7 +1214,12 @@ export function planOrganization(
       targetFolderRel = manualValidation.normalizedPath;
       effectiveFolderName = manualValidation.folderName;
       warnings = [];
-    } else if (isPathPinned && hasManualTracks && currentPathKind === 'folder' && !isCrossLocationMove) {
+    } else if (
+      isPathPinned &&
+      hasManualTracks &&
+      currentPathKind === 'folder' &&
+      !isCrossLocationMove
+    ) {
       // Track-filename-only manual edit on an already-pinned folder book: keep its pinned folder
       targetFolderRel = currentRel;
       effectiveFolderName = posix.basename(currentRel);
@@ -1275,8 +1275,7 @@ export function planOrganization(
     if (
       !hasManualFolder &&
       targetedSeriesId &&
-      primarySeries &&
-      primarySeries.id &&
+      primarySeries?.id &&
       primarySeries.id !== targetedSeriesId
     ) {
       warnings.push(`Primary series "${primarySeries.name}" determines folder placement`);
@@ -1620,14 +1619,15 @@ export function planOrganization(
           srcAbs.toLowerCase() === dstAbs.toLowerCase();
         if (!isCaseOnlySelfPath && existsSync(dstAbs)) {
           const isCaseOnlySelf =
-            isSameRoot &&
-            item.currentPathKind === 'folder' &&
-            isSameInode(srcAbs, dstAbs);
+            isSameRoot && item.currentPathKind === 'folder' && isSameInode(srcAbs, dstAbs);
 
           const isSelfAncestor =
             isSameRoot &&
             item.currentPathKind === 'folder' &&
-            isStrictlyDescendantCaseInsensitive(item.currentRelativePath, item.targetRelativePath) &&
+            isStrictlyDescendantCaseInsensitive(
+              item.currentRelativePath,
+              item.targetRelativePath
+            ) &&
             ancestorContainsOnlyDescendantChain(dstAbs, srcAbs);
 
           const isSelfDescendant =
@@ -1653,7 +1653,6 @@ export function planOrganization(
             item.status = 'conflict';
             item.reason = 'Destination path already exists on disk and is not empty';
             changed = true;
-            continue;
           }
         }
       }
@@ -2345,7 +2344,10 @@ export async function executeSingleBookMove(deps: {
   const srcAbs = resolve(srcFolderRoot, currentRel);
   const dstAbs = resolve(dstFolderRoot, targetRel);
 
-  if (!isStrictlyInsideRoot(srcFolderRoot, srcAbs) || !isStrictlyInsideRoot(dstFolderRoot, dstAbs)) {
+  if (
+    !isStrictlyInsideRoot(srcFolderRoot, srcAbs) ||
+    !isStrictlyInsideRoot(dstFolderRoot, dstAbs)
+  ) {
     return { status: 'failed', message: 'Unsafe path outside library root' };
   }
 
@@ -2360,9 +2362,7 @@ export async function executeSingleBookMove(deps: {
     folderChanged: item.targetFolderId !== item.folderId,
   };
 
-  const curTracksById = new Map(
-    (overrideSource?.tracks ?? item.tracks).map((t) => [t.trackId, t])
-  );
+  const curTracksById = new Map((overrideSource?.tracks ?? item.tracks).map((t) => [t.trackId, t]));
 
   // Case 1: Standalone single-file book promoted into a dedicated folder
   if (currentPathKind === 'file') {
@@ -2573,7 +2573,8 @@ export async function executeSingleBookMove(deps: {
 
     const isCaseOnlyRename =
       isSameRoot &&
-      (srcAbs.toLowerCase() === dstAbs.toLowerCase() || (existsSync(dstAbs) && isSameInode(srcAbs, dstAbs)));
+      (srcAbs.toLowerCase() === dstAbs.toLowerCase() ||
+        (existsSync(dstAbs) && isSameInode(srcAbs, dstAbs)));
     const isDstInsideSrc = isSameRoot && isStrictlyDescendantCaseInsensitive(targetRel, currentRel);
     const isSrcInsideDst = isSameRoot && isStrictlyDescendantCaseInsensitive(currentRel, targetRel);
 
@@ -2855,7 +2856,8 @@ export async function executeOrganizePlan(params: {
                   transferredBytes: p.transferredBytes,
                   totalBytes: p.totalBytes,
                   transferBytesPerSec: p.bytesPerSec,
-                  bookFraction: p.totalBytes > 0 ? Math.min(0.99, p.transferredBytes / p.totalBytes) : 0,
+                  bookFraction:
+                    p.totalBytes > 0 ? Math.min(0.99, p.transferredBytes / p.totalBytes) : 0,
                 });
               },
             }

@@ -9,13 +9,7 @@ import {
   type SortDirection,
 } from './sort';
 
-export type DownloadsSortField =
-  | 'recent'
-  | 'title'
-  | 'author'
-  | 'size'
-  | 'duration'
-  | 'progress';
+export type DownloadsSortField = 'recent' | 'title' | 'author' | 'size' | 'duration' | 'progress';
 
 export const DOWNLOADS_SORT_DEFAULTS: Record<DownloadsSortField, SortDirection> = {
   recent: 'desc',
@@ -124,10 +118,7 @@ export function loadDownloadsViewPrefs(storage?: Storage | null): DownloadsViewP
 /**
  * Persists view/sort preferences for the Downloads page to localStorage.
  */
-export function saveDownloadsViewPrefs(
-  prefs: DownloadsViewPrefs,
-  storage?: Storage | null
-): void {
+export function saveDownloadsViewPrefs(prefs: DownloadsViewPrefs, storage?: Storage | null): void {
   const store = resolveStorage(storage);
   if (!store) return;
   try {
@@ -585,10 +576,8 @@ export function buildDownloadsRows(
 
   const combined: DownloadsListRow[] = [...seriesRows, ...standaloneRows];
   combined.sort((a, b) => {
-    const rowA =
-      a.kind === 'series' ? seriesGroupToSortableRow(a) : entryToSortableRow(a.entry);
-    const rowB =
-      b.kind === 'series' ? seriesGroupToSortableRow(b) : entryToSortableRow(b.entry);
+    const rowA = a.kind === 'series' ? seriesGroupToSortableRow(a) : entryToSortableRow(a.entry);
+    const rowB = b.kind === 'series' ? seriesGroupToSortableRow(b) : entryToSortableRow(b.entry);
     return compareSortableRows(rowA, rowB, opts.sort, opts.direction);
   });
 
@@ -622,8 +611,7 @@ export function getStorageSpaceCardInfo(opts: {
     return {
       label: 'Browser Storage Free',
       helperText: 'Estimated browser quota for this site',
-      tooltip:
-        'Estimated browser storage quota remaining for this site, not total OS disk space.',
+      tooltip: 'Estimated browser storage quota remaining for this site, not total OS disk space.',
     };
   }
 
@@ -638,7 +626,6 @@ export function getStorageSpaceCardInfo(opts: {
   return {
     label: 'Browser Storage Free',
     helperText: 'Unavailable in this browser',
-    tooltip:
-      'Estimated browser storage quota remaining for this site, not total OS disk space.',
+    tooltip: 'Estimated browser storage quota remaining for this site, not total OS disk space.',
   };
 }

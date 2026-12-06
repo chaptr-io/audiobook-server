@@ -1,63 +1,44 @@
 import { existsSync, rmSync, writeFileSync } from 'node:fs';
-import { rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { basename, join, resolve, sep } from 'node:path';
+import { join, resolve, sep } from 'node:path';
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
-import { and, asc, desc, eq, inArray, isNull, like, or, sql, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, like, or, type SQL, sql } from 'drizzle-orm';
 import {
   bookAuthors,
-  bookHistory,
   bookmarks,
   bookNarrators,
-  books,
   bookSeries,
+  books,
   chapters,
   libraries,
+  type Progress,
   progress,
   tracks,
-  type Progress,
 } from '../db/schema';
-import { getBookHistoryEnabled } from '../lib/app-settings';
 import {
-  clearBookHistory,
-  getBookHistoryPage,
-  parseBookHistoryChanges,
-  recordBookDiff,
-  REVERTIBLE_BOOK_FIELDS,
-} from '../services/book-history';
-import {
+  type AudibleBookMatch,
+  type AudibleSearchAttemptInfo,
   enrichAudibleCandidates,
   fetchAudibleCoverImage,
   fetchRemoteImage,
   searchAudibleBooksWithMeta,
   searchAudibleCatalog,
-  type AudibleBookMatch,
-  type AudibleSearchAttemptInfo,
 } from '../lib/audible';
-import { getMatchKey, searchExternalMetadataProvider } from '../lib/metadata-providers';
 import {
-  buildQuickMatchSearchQueries,
-  buildSuggestedSearchQueries,
-  scoreAudibleCandidate,
-  toConfidenceDTO,
   type AudibleMatchConfidenceDTO,
   type AudibleSearchQuery,
+  buildQuickMatchSearchQueries,
+  buildSuggestedSearchQueries,
   type QuickMatchBookInput,
+  scoreAudibleCandidate,
+  toConfidenceDTO,
 } from '../lib/audible-match';
-import { getOrCreateCoverThumbnail, invalidateCoverThumbnail } from '../lib/cover-thumbs';
-import { imageExtFromMime } from '../lib/image-info';
-import { registerBookCoverRoutes } from './book-covers';
-import { registerBookChapterRoutes } from './book-chapters';
-import { registerBookEmbedRoutes } from './book-embed';
-import { registerBookFileRoutes } from './book-files';
-import { registerBookHistoryRoutes } from './book-history';
-import { BodyTooLargeError, readStreamWithLimit } from '../lib/read-body';
+import { invalidateCoverThumbnail } from '../lib/cover-thumbs';
 import { computeWeakEtag, isNotModified } from '../lib/etag';
 import { extractAndResizeCover } from '../lib/ffprobe';
 import {
   buildCachedFileMetadataSnapshot,
   evaluateBookFileMetadataStatus,
-  parseCachedFileMetadataSnapshot,
   serializeCachedFileMetadataSnapshot,
 } from '../lib/file-metadata-sync';
 import {
@@ -66,13 +47,8 @@ import {
   inspectImageBytes,
   inspectImageFile,
 } from '../lib/image-info';
-import {
-  listBookLibraryFiles,
-  listBookParentDirectories,
-  listBookScopedDirectory,
-  resolveBookOwnedFile,
-} from '../lib/library-files';
 import { isBookMatched } from '../lib/match-status';
+import { getMatchKey, searchExternalMetadataProvider } from '../lib/metadata-providers';
 import { inspectBookMetadataSources } from '../lib/metadata-sources';
 import {
   filterTranslatorAuthors,
@@ -85,17 +61,15 @@ import { naturalCompare } from '../lib/natural-sort';
 import {
   buildAccessibleBooksConditions,
   canAccessBook,
-  canUserDownload,
   getAccessScopeEtagKey,
 } from '../lib/permissions';
+import { computeProgressTrackOffsets } from '../lib/progress-offset';
 import {
   buildBookCoverUrl,
-  getBookCoverVersionToken,
   serializeBookSummary,
   serializeProgress,
   toCoverHashToken,
 } from '../lib/serializers';
-import { computeProgressTrackOffsets } from '../lib/progress-offset';
 import { isStandaloneFileBook } from '../lib/series-folder';
 import {
   readSidecarMetadata,
@@ -105,6 +79,7 @@ import {
   writeSidecarMetadata,
 } from '../lib/sidecar';
 import { createAuthMiddleware, requireAdmin } from '../middleware/auth';
+import { recordBookDiff } from '../services/book-history';
 import { importFileMetadataForBook } from '../services/file-metadata-import';
 import { getBookRootDir, getTrackRootDir } from '../services/libraries';
 import { evaluateBooksOrganizationStatus } from '../services/organizer';
@@ -113,32 +88,31 @@ import {
   compareSeriesSequence,
   loadBookRelationsMap,
   reconcileBookSeriesAudibleMissing,
+  type SeriesEntryInput,
   splitNames,
   syncBookRelations,
-  type SeriesEntryInput,
 } from '../services/relations';
 import type { AppDependencies, HonoEnv } from '../types';
+import { registerBookChapterRoutes } from './book-chapters';
+import { registerBookCoverRoutes } from './book-covers';
+import { registerBookEmbedRoutes } from './book-embed';
+import { registerBookFileRoutes } from './book-files';
+import { registerBookHistoryRoutes } from './book-history';
 import {
   AudibleBookMatchSchema,
   AudibleMatchConfidenceSchema,
   AudibleRegionSchema,
   AudibleSearchInfoSchema,
   BookDetailSchema,
-  BookHistoryResponseSchema,
-  BookLibraryFilesSchema,
   BookSummarySchema,
   DownloadCheckRequestSchema,
   DownloadCheckResponseSchema,
   EmbedJobSchema,
   ErrorSchema,
-  LibraryParentDirectorySchema,
-  MetadataSourcesResponseSchema,
-  RevertBookHistorySchema,
   MetadataProviderSchema,
+  MetadataSourcesResponseSchema,
   SuggestedAudibleQuerySchema,
 } from './schemas';
-
-const MAX_COVER_BYTES = 15 * 1024 * 1024; // 15 MB
 
 export { serializeBookSummary, serializeProgress };
 
@@ -396,14 +370,8 @@ const listBooksRoute = createRoute({
         .enum(['title', 'author', 'series', 'recent', 'duration', 'duration_asc'])
         .optional()
         .default('title'),
-      includeMissing: z
-        .enum(['true', 'false'])
-        .optional()
-        .default('false'),
-      compact: z
-        .enum(['true', 'false'])
-        .optional()
-        .default('false'),
+      includeMissing: z.enum(['true', 'false']).optional().default('false'),
+      compact: z.enum(['true', 'false']).optional().default('false'),
       limit: z.coerce.number().int().min(1).max(5000).optional().default(50),
       offset: z.coerce.number().int().min(0).optional().default(0),
     }),
@@ -972,11 +940,7 @@ export function createBookRoutes(deps: AppDependencies) {
       return c.json({ items: {} }, 200);
     }
 
-    const bookRows = deps.db
-      .select()
-      .from(books)
-      .where(inArray(books.id, uniqueIds))
-      .all();
+    const bookRows = deps.db.select().from(books).where(inArray(books.id, uniqueIds)).all();
     const bookById = new Map(bookRows.map((b) => [b.id, b]));
 
     const activeTrackRows = deps.db
@@ -1033,7 +997,12 @@ export function createBookRoutes(deps: AppDependencies) {
     for (const id of uniqueIds) {
       const book = bookById.get(id);
       const bookTracks = tracksByBookId.get(id) ?? [];
-      if (!book || book.missingAt !== null || !canAccessBook(auth, book) || bookTracks.length === 0) {
+      if (
+        !book ||
+        book.missingAt !== null ||
+        !canAccessBook(auth, book) ||
+        bookTracks.length === 0
+      ) {
         items[id] = {
           status: 'missing',
           updatedAt: null,
@@ -1535,7 +1504,9 @@ export function createBookRoutes(deps: AppDependencies) {
 
     // Transparently refresh cached primary-track file metadata snapshot & backfill missing coverHash
     const isPrimaryTrack =
-      selectedTrack !== null && bookTracks[0] !== undefined && selectedTrack.id === bookTracks[0].id;
+      selectedTrack !== null &&
+      bookTracks[0] !== undefined &&
+      selectedTrack.id === bookTracks[0].id;
     if (isPrimaryTrack && sources.file.exists && sources.file.metadata) {
       const snapshot = buildCachedFileMetadataSnapshot({
         track: selectedTrack,
@@ -1656,7 +1627,10 @@ export function createBookRoutes(deps: AppDependencies) {
       });
 
       if (!result.ok) {
-        return c.json({ error: result.error ?? 'Failed to import embedded audio file metadata' }, 400);
+        return c.json(
+          { error: result.error ?? 'Failed to import embedded audio file metadata' },
+          400
+        );
       }
 
       const updatedBook = deps.db.select().from(books).where(eq(books.id, id)).get()!;
@@ -1764,9 +1738,7 @@ export function createBookRoutes(deps: AppDependencies) {
           matchedMethod: hasSidecarMatch
             ? (rawSidecarForImport?.matchedMethod ?? null)
             : book.matchedMethod,
-          matchedAt: hasSidecarMatch
-            ? (rawSidecarForImport?.matchedAt ?? null)
-            : book.matchedAt,
+          matchedAt: hasSidecarMatch ? (rawSidecarForImport?.matchedAt ?? null) : book.matchedAt,
           updatedAt: nowIso,
         })
         .where(eq(books.id, id))
@@ -1928,13 +1900,15 @@ export function createBookRoutes(deps: AppDependencies) {
 
     if (query.provider !== 'audible') {
       const effectiveTitle =
-        query.title || (query.mode === 'auto' ? (suggestedQueries[0]?.title ?? book.title) : undefined);
+        query.title ||
+        (query.mode === 'auto' ? (suggestedQueries[0]?.title ?? book.title) : undefined);
       const effectiveAuthor =
         query.author ||
         (query.mode === 'auto'
           ? (suggestedQueries[0]?.author ?? existingAuthors[0] ?? book.author ?? undefined)
           : undefined);
-      const effectiveIsbn = query.isbn || (query.mode === 'auto' ? (book.isbn ?? undefined) : undefined);
+      const effectiveIsbn =
+        query.isbn || (query.mode === 'auto' ? (book.isbn ?? undefined) : undefined);
 
       if (!effectiveTitle && !effectiveAuthor && !effectiveIsbn) {
         return c.json({ error: 'Provide at least a title, author, or ISBN to search' }, 400);
@@ -1978,7 +1952,10 @@ export function createBookRoutes(deps: AppDependencies) {
     // Manual mode: honor explicit user inputs with query hygiene & fallback cascade
     if (query.mode === 'manual') {
       if (!query.title && !query.author && !query.asin) {
-        return c.json({ error: 'Provide at least a title, author, or ASIN to search Audible' }, 400);
+        return c.json(
+          { error: 'Provide at least a title, author, or ASIN to search Audible' },
+          400
+        );
       }
       const res = await searchAudibleBooksWithMeta(
         {
@@ -2102,7 +2079,7 @@ export function createBookRoutes(deps: AppDependencies) {
           suggestedQueries,
           searchInfo: {
             appliedTitle: lastInfo?.appliedTitle ?? book.title,
-            appliedAuthor: lastInfo?.appliedAuthor ?? (book.author ?? ''),
+            appliedAuthor: lastInfo?.appliedAuthor ?? book.author ?? '',
             mode: lastInfo?.mode ?? ('title' as const),
             fallbackUsed: totalAttempts > 1 || Boolean(lastInfo?.fallbackUsed),
             note: null,
@@ -2127,7 +2104,7 @@ export function createBookRoutes(deps: AppDependencies) {
     const winningPass = topAsin ? passByAsin.get(topAsin) : undefined;
     const appliedTitle = winningPass?.info.appliedTitle ?? lastInfo?.appliedTitle ?? book.title;
     const appliedAuthor =
-      winningPass?.info.appliedAuthor ?? lastInfo?.appliedAuthor ?? (book.author ?? '');
+      winningPass?.info.appliedAuthor ?? lastInfo?.appliedAuthor ?? book.author ?? '';
     const appliedMode: 'asin' | 'title' | 'keywords' =
       winningPass?.info.mode ?? lastInfo?.mode ?? 'title';
 
@@ -2175,7 +2152,8 @@ export function createBookRoutes(deps: AppDependencies) {
           appliedTitle,
           appliedAuthor,
           mode: appliedMode,
-          fallbackUsed: Boolean(note) || totalAttempts > 1 || Boolean(winningPass?.info.fallbackUsed),
+          fallbackUsed:
+            Boolean(note) || totalAttempts > 1 || Boolean(winningPass?.info.fallbackUsed),
           note,
           attempts: totalAttempts,
         },

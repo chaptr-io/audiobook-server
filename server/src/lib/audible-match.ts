@@ -11,10 +11,10 @@ import {
   extractSharedMultiFileStem,
   normalizeForMatch,
   normalizeSequenceValue,
-  parseSeriesCodePrefixedStem,
   PATH_AUDIO_EXTENSIONS,
-  PLACEHOLDER_AUTHOR_PATTERN,
   type PathMetadataCues,
+  PLACEHOLDER_AUTHOR_PATTERN,
+  parseSeriesCodePrefixedStem,
 } from './path-metadata';
 
 export {
@@ -189,7 +189,7 @@ function stripAudioExtension(filename: string): string {
  */
 export function stripQueryParentheticals(rawTitle: string): string {
   const stripped = rawTitle
-    .replace(/\s*[\(\[][^()\[\]]*[\)\]]\s*/g, ' ')
+    .replace(/\s*[([][^()[\]]*[)\]]\s*/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
   return stripped.length >= 2 ? stripped : rawTitle.trim();
@@ -297,12 +297,12 @@ export function toggleQueryBookPhrase(cleanedTitle: string): string | null {
 
   const hashMatch = trimmed.match(/^(.+?)\s*#\s*(\d+(?:\.\d+)?)$/);
   if (hashMatch?.[1] && hashMatch[2]) {
-    const base = hashMatch[1].replace(/[:,\-]\s*$/, '').trim();
+    const base = hashMatch[1].replace(/[:,-]\s*$/, '').trim();
     if (base.length >= 2) return `${base} Book ${hashMatch[2]}`;
   }
 
   const explicitMatch = trimmed.match(
-    /^(.+?)(?:[:,\-]\s*|\s+)(?:book|bk\.?|vol\.?|volume|part)\s+(\d+(?:\.\d+)?)$/i
+    /^(.+?)(?:[:,-]\s*|\s+)(?:book|bk\.?|vol\.?|volume|part)\s+(\d+(?:\.\d+)?)$/i
   );
   if (explicitMatch?.[1] && explicitMatch[2]) {
     const base = explicitMatch[1].trim();
@@ -330,7 +330,7 @@ export function stripTrailingBookNumber(cleanedTitle: string): string | null {
   if (!trimmed) return null;
 
   const explicitMatch = trimmed.match(
-    /^(.+?)(?:[:,\-]\s*|\s+)(?:(?:book|bk\.?|vol\.?|volume|part|pt\.?|tome)\s*#?\s*|#\s*)\d+(?:\.\d+)?$/i
+    /^(.+?)(?:[:,-]\s*|\s+)(?:(?:book|bk\.?|vol\.?|volume|part|pt\.?|tome)\s*#?\s*|#\s*)\d+(?:\.\d+)?$/i
   );
   if (explicitMatch?.[1]) {
     const base = explicitMatch[1].trim();
@@ -450,10 +450,7 @@ export function extractLocalSequenceInfo(book: QuickMatchBookInput): LocalSequen
 
   // 7. Parsed filename/folder sequence cues (strong folder cue beats weak filename trailing number)
   if (cues.filenameSequence && cues.folderSequence) {
-    if (
-      cues.folderSequenceStrength === 'strong' &&
-      cues.filenameSequenceStrength !== 'strong'
-    ) {
+    if (cues.folderSequenceStrength === 'strong' && cues.filenameSequenceStrength !== 'strong') {
       return { value: cues.folderSequence, strength: 'weak', source: 'path_index' };
     }
     return { value: cues.filenameSequence, strength: 'weak', source: 'path_index' };
@@ -498,7 +495,7 @@ function isOmnibusText(text: string | null | undefined): boolean {
 }
 
 function isSequenceRange(seq: string | null | undefined): boolean {
-  return Boolean(seq && seq.includes('-'));
+  return Boolean(seq?.includes('-'));
 }
 
 function isBookNumberColonSuffix(title: string): boolean {
@@ -994,9 +991,7 @@ export function scoreAudibleCandidate(
   }
 
   const localIsOmnibus =
-    isOmnibusText(book.title) ||
-    isOmnibusText(book.subtitle) ||
-    isSequenceRange(localSeq?.value);
+    isOmnibusText(book.title) || isOmnibusText(book.subtitle) || isSequenceRange(localSeq?.value);
   const candIsOmnibus =
     isOmnibusText(cand.title) ||
     isOmnibusText(cand.subtitle) ||
@@ -1264,7 +1259,8 @@ export function buildQuickMatchSearchQueries(book: QuickMatchBookInput): Audible
     rawQueries.push({ title: cueTitle, author: cueAuthor });
   }
 
-  const toggled = cleanedTitle && !titleIsPureCodeOrNumber ? toggleQueryBookPhrase(cleanedTitle) : null;
+  const toggled =
+    cleanedTitle && !titleIsPureCodeOrNumber ? toggleQueryBookPhrase(cleanedTitle) : null;
   if (toggled) {
     rawQueries.push({ title: toggled, author: primaryAuthor });
   }

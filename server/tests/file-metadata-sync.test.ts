@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, it } from 'bun:test';
-import { eq } from 'drizzle-orm';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
+import { eq } from 'drizzle-orm';
 import { books } from '../src/db/schema';
 import {
+  type CachedFileCoverInfo,
   compareDatabaseToFileMetadata,
   isPublishedDateEquivalentForFile,
-  type CachedFileCoverInfo,
   type MetadataSnapshot,
 } from '../src/lib/file-metadata-sync';
 import {
@@ -312,11 +312,7 @@ describe('Embedded File Metadata Sync Filtering & Batch Check API', () => {
     expect(afterCheckList.items.map((b) => b.id).sort()).toEqual([m4bBook.id, mp3Book.id].sort());
 
     // 7. Opening GET /api/books/:id/metadata-sources also populates cache for unchecked books
-    ctx.deps.db
-      .update(books)
-      .set({ fileMetadataJson: null })
-      .where(eq(books.id, mp3Book.id))
-      .run();
+    ctx.deps.db.update(books).set({ fileMetadataJson: null }).where(eq(books.id, mp3Book.id)).run();
 
     const sourcesRes = await ctx.app.request(`/api/books/${mp3Book.id}/metadata-sources`, {
       headers: adminHeaders,

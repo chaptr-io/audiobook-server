@@ -109,10 +109,7 @@ describe('summarizeSeriesDownloads', () => {
   });
 
   test('marks allDownloaded true when all non-missing books are downloaded', () => {
-    const books = [
-      makeBook('1'),
-      makeBook('2', { missingAt: '2026-01-01T00:00:00.000Z' }),
-    ];
+    const books = [makeBook('1'), makeBook('2', { missingAt: '2026-01-01T00:00:00.000Z' })];
     const downloads: Record<string, DownloadEntry> = {
       '1': makeDownload('1', 'downloaded', 100, 100),
     };

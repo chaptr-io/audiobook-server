@@ -51,7 +51,7 @@ export function FilterDropdown<T extends string>({
   });
 
   const activeOption =
-    value !== defaultValue ? options.find((opt) => opt.key === value) ?? null : null;
+    value !== defaultValue ? (options.find((opt) => opt.key === value) ?? null) : null;
 
   return (
     <div ref={containerRef} className="relative shrink-0">
@@ -79,14 +79,10 @@ export function FilterDropdown<T extends string>({
           }`}
         >
           <Filter
-            className={`h-3.5 w-3.5 shrink-0 ${
-              activeOption ? 'text-amber-400' : 'text-stone-400'
-            }`}
+            className={`h-3.5 w-3.5 shrink-0 ${activeOption ? 'text-amber-400' : 'text-stone-400'}`}
           />
           {activeOption ? (
-            <span className="max-w-[88px] truncate sm:max-w-[140px]">
-              {activeOption.label}
-            </span>
+            <span className="max-w-[88px] truncate sm:max-w-[140px]">{activeOption.label}</span>
           ) : (
             <>
               <span className="hidden sm:inline">{label}</span>

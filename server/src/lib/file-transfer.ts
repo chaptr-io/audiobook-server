@@ -1,5 +1,5 @@
 import { lstatSync, mkdirSync, readdirSync, rmSync } from 'node:fs';
-import { open, utimes, type FileHandle } from 'node:fs/promises';
+import { type FileHandle, open, utimes } from 'node:fs/promises';
 import { basename, dirname, join, relative, sep } from 'node:path';
 import { createAbortError } from './ffprobe';
 
@@ -101,8 +101,7 @@ export async function copyFileWithProgress(
       const dBytes = copied - lastSampleBytes;
       if (dtSec >= 0.05 && dBytes > 0) {
         const instant = dBytes / dtSec;
-        emaBytesPerSec =
-          emaBytesPerSec === null ? instant : emaBytesPerSec * 0.4 + instant * 0.6;
+        emaBytesPerSec = emaBytesPerSec === null ? instant : emaBytesPerSec * 0.4 + instant * 0.6;
         lastSampleMs = nowMs;
         lastSampleBytes = copied;
       }

@@ -1,6 +1,6 @@
+import type { BookSummary } from '../types/api';
 import { isBookFinished, isBookUnread } from './progress';
 import { compareSeriesSequence, getBookPrimarySeries } from './sort';
-import type { BookSummary } from '../types/api';
 
 export interface ResolveHomeHeroInput {
   activeBook: BookSummary | null;
@@ -32,9 +32,7 @@ export function resolveHomeHero({
     if (localBook && (isPlaying || !isBookFinished(localBook))) {
       return {
         heroBook: localBook,
-        otherContinueListening: inProgressBooks
-          .filter((b) => b.id !== localBook.id)
-          .slice(0, 12),
+        otherContinueListening: inProgressBooks.filter((b) => b.id !== localBook.id).slice(0, 12),
         inProgressCount: inProgressBooks.length,
       };
     }
@@ -80,9 +78,7 @@ export function getHomeSurpriseMePool(books: readonly BookSummary[]): BookSummar
   const seriesFirstAll: BookSummary[] = [];
 
   for (const group of seriesGroups.values()) {
-    group.sort((a, b) =>
-      compareSeriesSequence(a.sequence, b.sequence, a.book.title, b.book.title)
-    );
+    group.sort((a, b) => compareSeriesSequence(a.sequence, b.sequence, a.book.title, b.book.title));
     seriesFirstAll.push(group[0]!.book);
 
     const lowestUnfinished = group.find((entry) => !isBookFinished(entry.book));

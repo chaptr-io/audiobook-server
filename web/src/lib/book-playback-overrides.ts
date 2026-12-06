@@ -1,4 +1,4 @@
-import { normalizeEqBands, normalizeEqPreset, type EqBands, type EqPresetId } from './audio-eq';
+import { type EqBands, type EqPresetId, normalizeEqBands, normalizeEqPreset } from './audio-eq';
 import { clampVolumeBoostDb } from './volume-boost';
 
 export interface BookPlaybackOverride {
@@ -66,8 +66,7 @@ export function getBookPlaybackOverride(bookId: string): BookPlaybackOverride {
   const autoNormalizeEnabled =
     typeof entry.autoNormalizeEnabled === 'boolean' ? entry.autoNormalizeEnabled : null;
   const drcEnabled = typeof entry.drcEnabled === 'boolean' ? entry.drcEnabled : null;
-  const eqPreset =
-    typeof entry.eqPreset === 'string' ? normalizeEqPreset(entry.eqPreset) : null;
+  const eqPreset = typeof entry.eqPreset === 'string' ? normalizeEqPreset(entry.eqPreset) : null;
   const eqBands = Array.isArray(entry.eqBands) ? normalizeEqBands(entry.eqBands) : null;
   return {
     playbackRate: rate,

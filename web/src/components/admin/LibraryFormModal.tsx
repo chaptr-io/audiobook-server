@@ -1,4 +1,3 @@
-import { ClearableInput } from '../ui/ClearableInput';
 import {
   ArrowLeft,
   ChevronDown,
@@ -14,13 +13,9 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { api, ApiError } from '../../lib/api';
-import {
-  isLibraryIconName,
-  LIBRARY_ICON_OPTIONS,
-  LibraryIcon,
-} from '../../lib/library-icons';
+import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { ApiError, api } from '../../lib/api';
+import { isLibraryIconName, LIBRARY_ICON_OPTIONS, LibraryIcon } from '../../lib/library-icons';
 import {
   buildOrganizationExamples,
   DEFAULT_ORGANIZATION_CONFIG,
@@ -34,9 +29,8 @@ import {
   STANDALONE_FOLDER_TOKENS,
   validateOrganizationConfigClient,
 } from '../../lib/organizer-preview';
-import { usePopoverPosition } from '../../lib/usePopoverPosition';
 import { useModalBackHandler } from '../../lib/useModalBackHandler';
-import { DistinctTitleFiltersEditor } from './DistinctTitleFiltersEditor';
+import { usePopoverPosition } from '../../lib/usePopoverPosition';
 import type {
   BookNumberPadding,
   FilesystemBrowseResponse,
@@ -45,6 +39,8 @@ import type {
   LibrarySummary,
   MetadataPrecedence,
 } from '../../types/api';
+import { ClearableInput } from '../ui/ClearableInput';
+import { DistinctTitleFiltersEditor } from './DistinctTitleFiltersEditor';
 
 interface EditableFolder {
   id?: string;
@@ -73,9 +69,7 @@ export function LibraryFormModal({
   const [metadataPrecedence, setMetadataPrecedence] = useState<MetadataPrecedence>(
     library?.metadataPrecedence ?? 'sidecar_first'
   );
-  const [usePathFallback, setUsePathFallback] = useState<boolean>(
-    library?.usePathFallback ?? true
-  );
+  const [usePathFallback, setUsePathFallback] = useState<boolean>(library?.usePathFallback ?? true);
   const [showSubtitleUnderTitle, setShowSubtitleUnderTitle] = useState<boolean>(
     library?.showSubtitleUnderTitle ?? false
   );
@@ -587,8 +581,8 @@ export function LibraryFormModal({
                 >
                   <div className="text-xs font-semibold">metadata.json First</div>
                   <p className="mt-0.5 text-[11px] leading-snug text-stone-400">
-                    Sidecar <code className="text-stone-300">metadata.json</code> overrides
-                    embedded audio tags (default).
+                    Sidecar <code className="text-stone-300">metadata.json</code> overrides embedded
+                    audio tags (default).
                   </p>
                 </button>
                 <button
@@ -602,8 +596,8 @@ export function LibraryFormModal({
                 >
                   <div className="text-xs font-semibold">Audio File Tags First</div>
                   <p className="mt-0.5 text-[11px] leading-snug text-stone-400">
-                    Embedded tags override <code className="text-stone-300">metadata.json</code>;
-                    sidecar fills missing fields.
+                    Embedded tags override <code className="text-stone-300">metadata.json</code>
+                    {';'} sidecar fills missing fields.
                   </p>
                 </button>
               </div>
@@ -642,9 +636,7 @@ export function LibraryFormModal({
 
             {/* Display Options */}
             <div className="space-y-2">
-              <label className="block text-xs font-medium text-stone-300">
-                Display Options
-              </label>
+              <label className="block text-xs font-medium text-stone-300">Display Options</label>
               <div className="rounded-xl border border-stone-800 bg-stone-900/60 p-3">
                 <label className="flex cursor-pointer items-start gap-2.5 text-xs">
                   <input
@@ -661,8 +653,8 @@ export function LibraryFormModal({
                     </strong>
                     <span className="text-[11px] leading-snug text-stone-400">
                       When enabled, displays the book&apos;s subtitle directly beneath the title in
-                      the book detail header. Off by default (subtitle still appears in the
-                      metadata table).
+                      the book detail header. Off by default (subtitle still appears in the metadata
+                      table).
                     </span>
                   </span>
                 </label>
@@ -754,9 +746,14 @@ export function LibraryFormModal({
 
                   {/* Series Folder Template */}
                   <div className="space-y-1.5">
-                    <label htmlFor="library-form-series-folder-template" className="block text-[11px] font-medium text-stone-300">
+                    <label
+                      htmlFor="library-form-series-folder-template"
+                      className="block text-[11px] font-medium text-stone-300"
+                    >
                       Series Books Folder Path{' '}
-                      <span className="font-normal text-stone-500">(relative to library folder)</span>
+                      <span className="font-normal text-stone-500">
+                        (relative to library folder)
+                      </span>
                     </label>
                     <ClearableInput
                       id="library-form-series-folder-template"
@@ -804,7 +801,10 @@ export function LibraryFormModal({
 
                   {/* Standalone Folder Template */}
                   <div className="space-y-1.5">
-                    <label htmlFor="library-form-standalone-folder-template" className="block text-[11px] font-medium text-stone-300">
+                    <label
+                      htmlFor="library-form-standalone-folder-template"
+                      className="block text-[11px] font-medium text-stone-300"
+                    >
                       Standalone Books Folder Path
                     </label>
                     <ClearableInput
@@ -910,7 +910,10 @@ export function LibraryFormModal({
                     {organization.renameAudioFiles && (
                       <div className="space-y-3 pt-1">
                         <div className="space-y-1">
-                          <label htmlFor="library-form-single-file-template" className="block text-[11px] font-medium text-stone-300">
+                          <label
+                            htmlFor="library-form-single-file-template"
+                            className="block text-[11px] font-medium text-stone-300"
+                          >
                             Single-File Audio Name
                           </label>
                           <ClearableInput
@@ -953,7 +956,10 @@ export function LibraryFormModal({
                         </div>
 
                         <div className="space-y-1">
-                          <label htmlFor="library-form-multi-file-template" className="block text-[11px] font-medium text-stone-300">
+                          <label
+                            htmlFor="library-form-multi-file-template"
+                            className="block text-[11px] font-medium text-stone-300"
+                          >
                             Multi-File Audio Track Name{' '}
                             <span className="font-normal text-stone-500">
                               (must include {'{track_number}'})

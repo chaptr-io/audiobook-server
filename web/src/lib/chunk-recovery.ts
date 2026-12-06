@@ -42,8 +42,7 @@ export interface ChunkRecoveryDeps {
  */
 export function tryRecoverFromChunkError(deps: ChunkRecoveryDeps = {}): boolean {
   const isOnline =
-    deps.isOnline ??
-    (() => (typeof navigator === 'undefined' ? true : navigator.onLine !== false));
+    deps.isOnline ?? (() => (typeof navigator === 'undefined' ? true : navigator.onLine !== false));
   if (!isOnline()) {
     return false;
   }

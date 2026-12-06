@@ -1,9 +1,4 @@
-import {
-  addDaysToDateKey,
-  MONTH_NAMES,
-  parseDateKey,
-  weekdayLabelForDateKey,
-} from './date-utils';
+import { addDaysToDateKey, MONTH_NAMES, parseDateKey, weekdayLabelForDateKey } from './date-utils';
 
 export type StatsRange = '7d' | '30d' | '90d' | 'year' | 'all';
 export type TrendGranularity = 'daily' | 'weekly' | 'monthly';
@@ -106,8 +101,7 @@ export function buildTrendSeries(
     for (let i = 0; i < bounds.dayCount; i++) {
       const dateKey = addDaysToDateKey(bounds.startDateKey, i);
       const sec = dailySeconds.get(dateKey) ?? 0;
-      const label =
-        range === '7d' ? weekdayLabelForDateKey(dateKey) : formatShortMonthDay(dateKey);
+      const label = range === '7d' ? weekdayLabelForDateKey(dateKey) : formatShortMonthDay(dateKey);
       points.push({
         date: dateKey,
         label,
@@ -260,8 +254,7 @@ export function computeCompletionAndPace(input: PaceInsightsInput): PaceInsights
   const finishedCount = input.finishedBooks.length;
   const inProgressCount = input.inProgressBooks.length;
   const totalStarted = finishedCount + inProgressCount;
-  const completionRate =
-    totalStarted > 0 ? Math.round((finishedCount / totalStarted) * 100) : 0;
+  const completionRate = totalStarted > 0 ? Math.round((finishedCount / totalStarted) * 100) : 0;
 
   let finishedDurationSum = 0;
   let finishedDurationCount = 0;
@@ -291,9 +284,7 @@ export function computeCompletionAndPace(input: PaceInsightsInput): PaceInsights
   const avgBookDurationSec =
     finishedDurationCount > 0 ? Math.round(finishedDurationSum / finishedDurationCount) : 0;
   const avgDaysToFinish =
-    daysToFinishCount > 0
-      ? Math.round((daysToFinishSum / daysToFinishCount) * 10) / 10
-      : null;
+    daysToFinishCount > 0 ? Math.round((daysToFinishSum / daysToFinishCount) * 10) / 10 : null;
 
   let inProgressRemainingSec = 0;
   for (const b of input.inProgressBooks) {

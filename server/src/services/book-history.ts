@@ -1,6 +1,6 @@
 import { count, countDistinct, desc, eq } from 'drizzle-orm';
 import type { AppDatabase } from '../db';
-import { bookHistory, books, type Book, type BookHistoryRow } from '../db/schema';
+import { type Book, type BookHistoryRow, bookHistory, books } from '../db/schema';
 import { getBookHistoryEnabled } from '../lib/app-settings';
 import { generateId } from '../lib/crypto';
 import { parseStringListJson } from '../lib/metadata-utils';
@@ -91,7 +91,13 @@ export interface BookChapterSnapshot {
 
 export function snapshotBookChapters(
   bookTracks: Array<{ id: string; durationSec: number }>,
-  bookChapters: Array<{ trackId: string; chapterIndex: number; title: string; startSec: number; endSec: number }>
+  bookChapters: Array<{
+    trackId: string;
+    chapterIndex: number;
+    title: string;
+    startSec: number;
+    endSec: number;
+  }>
 ): BookChapterSnapshot[] {
   const trackOffsetById = new Map<string, number>();
   const trackOrderById = new Map<string, number>();
@@ -656,11 +662,8 @@ export function getBookHistoryChangesByScanRun(
 
 export function clearBookHistory(db: AppDatabase, bookId: string): number {
   const existingCount =
-    db
-      .select({ value: count() })
-      .from(bookHistory)
-      .where(eq(bookHistory.bookId, bookId))
-      .get()?.value ?? 0;
+    db.select({ value: count() }).from(bookHistory).where(eq(bookHistory.bookId, bookId)).get()
+      ?.value ?? 0;
   db.delete(bookHistory).where(eq(bookHistory.bookId, bookId)).run();
   return existingCount;
 }

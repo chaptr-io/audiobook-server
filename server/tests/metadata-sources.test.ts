@@ -578,7 +578,11 @@ describe('Admin Metadata Sources Inspector (DB vs metadata.json vs Audio File)',
     });
     expect(importRes.status).toBe(200);
     const imported = (await importRes.json()) as {
-      book: { series: string | null; seriesIndex: string | null; seriesList: Array<{ name: string; sequence: string | null }> };
+      book: {
+        series: string | null;
+        seriesIndex: string | null;
+        seriesList: Array<{ name: string; sequence: string | null }>;
+      };
       sidecarWritten: boolean;
     };
     expect(imported.book.series).toBe('Discworld');
@@ -753,7 +757,11 @@ function applyUnsync(bytes: Uint8Array): Uint8Array {
   for (let i = 0; i < bytes.length; i++) {
     const b = bytes[i]!;
     out.push(b);
-    if (b === 0xff && i + 1 < bytes.length && ((bytes[i + 1]! & 0xe0) === 0xe0 || bytes[i + 1] === 0x00)) {
+    if (
+      b === 0xff &&
+      i + 1 < bytes.length &&
+      ((bytes[i + 1]! & 0xe0) === 0xe0 || bytes[i + 1] === 0x00)
+    ) {
       out.push(0x00);
     }
   }
@@ -768,20 +776,37 @@ describe('ID3v2 single-pass metadata & APIC cover parser', () => {
       const backCoverImg = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x01, 0x02]);
       const frontCoverImg = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46]);
 
-      const tit2 = buildId3Frame('TIT2', Buffer.concat([Buffer.from([0x03]), Buffer.from('Test Book\0', 'utf8')]));
-      const tpe1 = buildId3Frame('TPE1', Buffer.concat([Buffer.from([0x03]), Buffer.from('Author One', 'utf8')]));
+      const tit2 = buildId3Frame(
+        'TIT2',
+        Buffer.concat([Buffer.from([0x03]), Buffer.from('Test Book\0', 'utf8')])
+      );
+      const tpe1 = buildId3Frame(
+        'TPE1',
+        Buffer.concat([Buffer.from([0x03]), Buffer.from('Author One', 'utf8')])
+      );
       const tcon = buildId3Frame(
         'TCON',
         Buffer.concat([Buffer.from([0x03]), Buffer.from('(183)\0Fantasy\0', 'utf8')])
       );
-      const tdrc = buildId3Frame('TDRC', Buffer.concat([Buffer.from([0x03]), Buffer.from('2024-05-10', 'utf8')]));
+      const tdrc = buildId3Frame(
+        'TDRC',
+        Buffer.concat([Buffer.from([0x03]), Buffer.from('2024-05-10', 'utf8')])
+      );
       const commIgnored = buildId3Frame(
         'COMM',
-        Buffer.concat([Buffer.from([0x00]), Buffer.from('eng'), Buffer.from('iTunNORM\0 00000000', 'latin1')])
+        Buffer.concat([
+          Buffer.from([0x00]),
+          Buffer.from('eng'),
+          Buffer.from('iTunNORM\0 00000000', 'latin1'),
+        ])
       );
       const commReal = buildId3Frame(
         'COMM',
-        Buffer.concat([Buffer.from([0x03]), Buffer.from('eng'), Buffer.from('\0Real synopsis here.', 'utf8')])
+        Buffer.concat([
+          Buffer.from([0x03]),
+          Buffer.from('eng'),
+          Buffer.from('\0Real synopsis here.', 'utf8'),
+        ])
       );
 
       // CHAP frame with embedded TIT2 sub-frame
@@ -802,7 +827,12 @@ describe('ID3v2 single-pass metadata & APIC cover parser', () => {
       // Non-front APIC first (type 0x04 = back cover), then UTF-16LE front cover APIC (type 0x03)
       const backApic = buildId3Frame(
         'APIC',
-        Buffer.concat([Buffer.from([0x00]), Buffer.from('image/png\0', 'latin1'), Buffer.from([0x04, 0x00]), backCoverImg])
+        Buffer.concat([
+          Buffer.from([0x00]),
+          Buffer.from('image/png\0', 'latin1'),
+          Buffer.from([0x04, 0x00]),
+          backCoverImg,
+        ])
       );
       const frontApic = buildId3Frame(
         'APIC',
@@ -817,8 +847,26 @@ describe('ID3v2 single-pass metadata & APIC cover parser', () => {
         ])
       );
 
-      const body = Buffer.concat([tit2, tpe1, tcon, tdrc, commIgnored, commReal, chap, backApic, frontApic]);
-      const header = Buffer.from([0x49, 0x44, 0x33, 0x04, 0x00, 0x00, ...encodeSynchsafe32(body.length)]);
+      const body = Buffer.concat([
+        tit2,
+        tpe1,
+        tcon,
+        tdrc,
+        commIgnored,
+        commReal,
+        chap,
+        backApic,
+        frontApic,
+      ]);
+      const header = Buffer.from([
+        0x49,
+        0x44,
+        0x33,
+        0x04,
+        0x00,
+        0x00,
+        ...encodeSynchsafe32(body.length),
+      ]);
       writeFileSync(mp3Path, Buffer.concat([header, body]));
 
       const parsed = readId3v2Metadata(mp3Path, { includeCover: true });
@@ -829,9 +877,7 @@ describe('ID3v2 single-pass metadata & APIC cover parser', () => {
       expect(parsed!.rawTags['genre']).toBe('Audiobook; Fantasy');
       expect(parsed!.rawTags['date']).toBe('2024-05-10');
       expect(parsed!.rawTags['comment']).toBe('Real synopsis here.');
-      expect(parsed!.chapters).toEqual([
-        { index: 0, title: 'Prologue', startSec: 0, endSec: 12 },
-      ]);
+      expect(parsed!.chapters).toEqual([{ index: 0, title: 'Prologue', startSec: 0, endSec: 12 }]);
       expect(parsed!.hasEmbeddedCover).toBe(true);
       expect(Array.from(parsed!.coverBytes!)).toEqual(Array.from(frontCoverImg));
 
@@ -851,16 +897,35 @@ describe('ID3v2 single-pass metadata & APIC cover parser', () => {
       // 1. ID3v2.3 with TYER + TDAT and tag-level unsynchronised APIC JPEG bytes (0xFF 0xD8 0xFF 0xE0)
       const v23Path = join(dir, 'v23.mp3');
       const jpegBytes = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0xff, 0x00, 0x42]);
-      const tyer = buildId3Frame('TYER', Buffer.concat([Buffer.from([0x00]), Buffer.from('2021', 'latin1')]), { major: 3 });
-      const tdat = buildId3Frame('TDAT', Buffer.concat([Buffer.from([0x00]), Buffer.from('1508', 'latin1')]), { major: 3 });
+      const tyer = buildId3Frame(
+        'TYER',
+        Buffer.concat([Buffer.from([0x00]), Buffer.from('2021', 'latin1')]),
+        { major: 3 }
+      );
+      const tdat = buildId3Frame(
+        'TDAT',
+        Buffer.concat([Buffer.from([0x00]), Buffer.from('1508', 'latin1')]),
+        { major: 3 }
+      );
       const apic = buildId3Frame(
         'APIC',
-        Buffer.concat([Buffer.from([0x00]), Buffer.from('image/jpeg\0', 'latin1'), Buffer.from([0x03, 0x00]), jpegBytes]),
+        Buffer.concat([
+          Buffer.from([0x00]),
+          Buffer.from('image/jpeg\0', 'latin1'),
+          Buffer.from([0x03, 0x00]),
+          jpegBytes,
+        ]),
         { major: 3 }
       );
       const unsyncedBody = applyUnsync(Buffer.concat([tyer, tdat, apic]));
       const v23Header = Buffer.from([
-        0x49, 0x44, 0x33, 0x03, 0x00, 0x80, ...encodeSynchsafe32(unsyncedBody.length),
+        0x49,
+        0x44,
+        0x33,
+        0x03,
+        0x00,
+        0x80,
+        ...encodeSynchsafe32(unsyncedBody.length),
       ]);
       writeFileSync(v23Path, Buffer.concat([v23Header, unsyncedBody]));
 
@@ -871,8 +936,19 @@ describe('ID3v2 single-pass metadata & APIC cover parser', () => {
 
       // 2. Valid ID3v2.4 header without APIC returns cover status 'none' (no ffmpeg needed)
       const noCoverPath = join(dir, 'nocover.mp3');
-      const onlyTitle = buildId3Frame('TIT2', Buffer.concat([Buffer.from([0x03]), Buffer.from('No Art', 'utf8')]));
-      const ncHeader = Buffer.from([0x49, 0x44, 0x33, 0x04, 0x00, 0x00, ...encodeSynchsafe32(onlyTitle.length)]);
+      const onlyTitle = buildId3Frame(
+        'TIT2',
+        Buffer.concat([Buffer.from([0x03]), Buffer.from('No Art', 'utf8')])
+      );
+      const ncHeader = Buffer.from([
+        0x49,
+        0x44,
+        0x33,
+        0x04,
+        0x00,
+        0x00,
+        ...encodeSynchsafe32(onlyTitle.length),
+      ]);
       writeFileSync(noCoverPath, Buffer.concat([ncHeader, onlyTitle]));
       expect(readId3v2CoverBytes(noCoverPath)).toEqual({ status: 'none' });
 
@@ -882,14 +958,25 @@ describe('ID3v2 single-pass metadata & APIC cover parser', () => {
         major: 4,
         flags1: 0x08,
       });
-      const cHeader = Buffer.from([0x49, 0x44, 0x33, 0x04, 0x00, 0x00, ...encodeSynchsafe32(compFrame.length)]);
+      const cHeader = Buffer.from([
+        0x49,
+        0x44,
+        0x33,
+        0x04,
+        0x00,
+        0x00,
+        ...encodeSynchsafe32(compFrame.length),
+      ]);
       writeFileSync(compressedPath, Buffer.concat([cHeader, compFrame]));
       expect(readId3v2Metadata(compressedPath)?.hasUnsupportedFrame).toBe(true);
       expect(readId3v2CoverBytes(compressedPath)).toEqual({ status: 'fallback' });
 
       // 4. Non-ID3v2 file returns null / fallback
       const rawPath = join(dir, 'noid3.mp3');
-      writeFileSync(rawPath, new Uint8Array([0xff, 0xfb, 0x90, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]));
+      writeFileSync(
+        rawPath,
+        new Uint8Array([0xff, 0xfb, 0x90, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00])
+      );
       expect(readId3v2Metadata(rawPath)).toBeNull();
       expect(readId3v2CoverBytes(rawPath)).toEqual({ status: 'fallback' });
     } finally {
@@ -913,23 +1000,77 @@ describe('ID3v2 single-pass metadata & APIC cover parser', () => {
       const frontImg = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46]);
 
       const frames = Buffer.concat([
-        buildV22Frame('TT2', Buffer.concat([Buffer.from([0x00]), Buffer.from('March to the Stars', 'latin1')])),
-        buildV22Frame('TAL', Buffer.concat([Buffer.from([0x00]), Buffer.from('EoM 03 - March to the Stars', 'latin1')])),
-        buildV22Frame('TP1', Buffer.concat([Buffer.from([0x00]), Buffer.from('David Weber & John Ringo', 'latin1')])),
-        buildV22Frame('TCO', Buffer.concat([Buffer.from([0x00]), Buffer.from('Audiobook', 'latin1')])),
+        buildV22Frame(
+          'TT2',
+          Buffer.concat([Buffer.from([0x00]), Buffer.from('March to the Stars', 'latin1')])
+        ),
+        buildV22Frame(
+          'TAL',
+          Buffer.concat([Buffer.from([0x00]), Buffer.from('EoM 03 - March to the Stars', 'latin1')])
+        ),
+        buildV22Frame(
+          'TP1',
+          Buffer.concat([Buffer.from([0x00]), Buffer.from('David Weber & John Ringo', 'latin1')])
+        ),
+        buildV22Frame(
+          'TCO',
+          Buffer.concat([Buffer.from([0x00]), Buffer.from('Audiobook', 'latin1')])
+        ),
         buildV22Frame('TYE', Buffer.concat([Buffer.from([0x00]), Buffer.from('2003', 'latin1')])),
         buildV22Frame('TDA', Buffer.concat([Buffer.from([0x00]), Buffer.from('0102', 'latin1')])),
-        buildV22Frame('TXX', Buffer.concat([Buffer.from([0x00]), Buffer.from('ASIN\0B00000TEST', 'latin1')])),
-        buildV22Frame('COM', Buffer.concat([Buffer.from([0x00]), Buffer.from('eng', 'ascii'), Buffer.from('\0Prince Roger marches on.', 'latin1')])),
+        buildV22Frame(
+          'TXX',
+          Buffer.concat([Buffer.from([0x00]), Buffer.from('ASIN\0B00000TEST', 'latin1')])
+        ),
+        buildV22Frame(
+          'COM',
+          Buffer.concat([
+            Buffer.from([0x00]),
+            Buffer.from('eng', 'ascii'),
+            Buffer.from('\0Prince Roger marches on.', 'latin1'),
+          ])
+        ),
         // External URL PIC ("-->") should be ignored
-        buildV22Frame('PIC', Buffer.concat([Buffer.from([0x00]), Buffer.from('-->', 'ascii'), Buffer.from([0x03, 0x00]), Buffer.from('https://example.com/a.jpg', 'latin1')])),
+        buildV22Frame(
+          'PIC',
+          Buffer.concat([
+            Buffer.from([0x00]),
+            Buffer.from('-->', 'ascii'),
+            Buffer.from([0x03, 0x00]),
+            Buffer.from('https://example.com/a.jpg', 'latin1'),
+          ])
+        ),
         // Other (0x00) followed by Front Cover (0x03) — Front Cover should win
-        buildV22Frame('PIC', Buffer.concat([Buffer.from([0x00]), Buffer.from('PNG', 'ascii'), Buffer.from([0x00, 0x00]), otherImg])),
-        buildV22Frame('PIC', Buffer.concat([Buffer.from([0x00]), Buffer.from('JPG', 'ascii'), Buffer.from([0x03, 0x00]), frontImg])),
+        buildV22Frame(
+          'PIC',
+          Buffer.concat([
+            Buffer.from([0x00]),
+            Buffer.from('PNG', 'ascii'),
+            Buffer.from([0x00, 0x00]),
+            otherImg,
+          ])
+        ),
+        buildV22Frame(
+          'PIC',
+          Buffer.concat([
+            Buffer.from([0x00]),
+            Buffer.from('JPG', 'ascii'),
+            Buffer.from([0x03, 0x00]),
+            frontImg,
+          ])
+        ),
       ]);
 
       const v22Path = join(dir, 'v22.mp3');
-      const v22Header = Buffer.from([0x49, 0x44, 0x33, 0x02, 0x00, 0x00, ...encodeSynchsafe32(frames.length)]);
+      const v22Header = Buffer.from([
+        0x49,
+        0x44,
+        0x33,
+        0x02,
+        0x00,
+        0x00,
+        ...encodeSynchsafe32(frames.length),
+      ]);
       writeFileSync(v22Path, Buffer.concat([v22Header, frames]));
 
       const parsed = readId3v2Metadata(v22Path, { includeCover: true });
@@ -957,10 +1098,23 @@ describe('ID3v2 single-pass metadata & APIC cover parser', () => {
       const unsyncedPath = join(dir, 'v22-unsync.mp3');
       const unsyncPic = buildV22Frame(
         'PIC',
-        Buffer.concat([Buffer.from([0x00]), Buffer.from('JPG', 'ascii'), Buffer.from([0x03, 0x00]), frontImg])
+        Buffer.concat([
+          Buffer.from([0x00]),
+          Buffer.from('JPG', 'ascii'),
+          Buffer.from([0x03, 0x00]),
+          frontImg,
+        ])
       );
       const unsyncBody = applyUnsync(unsyncPic);
-      const unsyncHeader = Buffer.from([0x49, 0x44, 0x33, 0x02, 0x00, 0x80, ...encodeSynchsafe32(unsyncBody.length)]);
+      const unsyncHeader = Buffer.from([
+        0x49,
+        0x44,
+        0x33,
+        0x02,
+        0x00,
+        0x80,
+        ...encodeSynchsafe32(unsyncBody.length),
+      ]);
       writeFileSync(unsyncedPath, Buffer.concat([unsyncHeader, unsyncBody]));
       const unsyncCover = await readId3v2CoverBytesAsync(unsyncedPath);
       expect(unsyncCover.status).toBe('found');
@@ -970,7 +1124,15 @@ describe('ID3v2 single-pass metadata & APIC cover parser', () => {
 
       // ID3v2.2 compression flag (flags = 0x40) must return null / fallback
       const compPath = join(dir, 'v22-compressed.mp3');
-      const compHeader = Buffer.from([0x49, 0x44, 0x33, 0x02, 0x00, 0x40, ...encodeSynchsafe32(frames.length)]);
+      const compHeader = Buffer.from([
+        0x49,
+        0x44,
+        0x33,
+        0x02,
+        0x00,
+        0x40,
+        ...encodeSynchsafe32(frames.length),
+      ]);
       writeFileSync(compPath, Buffer.concat([compHeader, frames]));
       expect(readId3v2Metadata(compPath)).toBeNull();
       expect(await readId3v2CoverBytesAsync(compPath)).toEqual({ status: 'fallback' });

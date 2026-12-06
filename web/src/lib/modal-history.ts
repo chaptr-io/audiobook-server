@@ -178,11 +178,7 @@ export class ModalHistoryManager {
       this.pendingBackSteps = 0;
       this.pendingAnchorId = null;
 
-      if (
-        steps > 0 &&
-        anchorId !== null &&
-        getModalIdFromState(this.history.state) === anchorId
-      ) {
+      if (steps > 0 && anchorId !== null && getModalIdFromState(this.history.state) === anchorId) {
         if (steps === 1) {
           this.history.back();
         } else {

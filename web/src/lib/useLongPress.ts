@@ -1,9 +1,9 @@
 import {
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
   useEffect,
   useMemo,
   useRef,
-  type MouseEvent as ReactMouseEvent,
-  type PointerEvent as ReactPointerEvent,
 } from 'react';
 
 export const LONG_PRESS_DELAY_MS = 450;
@@ -65,9 +65,7 @@ export function createLongPressController({
   return {
     start(x, y, pointerType, isPrimary, enabled) {
       const supportedPointer =
-        pointerType === 'touch' ||
-        pointerType === 'pen' ||
-        (allowMouse && pointerType === 'mouse');
+        pointerType === 'touch' || pointerType === 'pen' || (allowMouse && pointerType === 'mouse');
       if (!enabled || !isPrimary || !supportedPointer) {
         return false;
       }

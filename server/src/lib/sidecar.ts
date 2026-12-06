@@ -1,11 +1,19 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import {
+  type MatchMethod,
   normalizeMatchMethod,
   normalizeMatchSource,
   normalizeMatchTimestamp,
-  type MatchMethod,
 } from './match-status';
 import {
   parseDelimitedStringList,
@@ -244,10 +252,7 @@ function parseNameList(val: unknown): string[] | undefined {
   return undefined;
 }
 
-function parseSingleSeriesString(
-  input: string,
-  fallbackIndex?: string
-): SidecarSeriesEntry | null {
+function parseSingleSeriesString(input: string, fallbackIndex?: string): SidecarSeriesEntry | null {
   const trimmed = input.trim();
   if (!trimmed) return null;
   const hashMatch = trimmed.match(/^(.+?)\s*#\s*([^#\s]+)$/);
@@ -382,12 +387,8 @@ function parseSidecarMetadataJson(rawText: string): SidecarMetadata | null {
     const isbn = cleanString(parsed['isbn']);
     const explicit = parseLooseBoolean(parsed['explicit']);
     const abridged = parseLooseBoolean(parsed['abridged']);
-    const matchedSource = normalizeMatchSource(
-      parsed['matchedSource'] ?? parsed['matched_source']
-    );
-    const matchedMethod = normalizeMatchMethod(
-      parsed['matchedMethod'] ?? parsed['matched_method']
-    );
+    const matchedSource = normalizeMatchSource(parsed['matchedSource'] ?? parsed['matched_source']);
+    const matchedMethod = normalizeMatchMethod(parsed['matchedMethod'] ?? parsed['matched_method']);
     const matchedAt = normalizeMatchTimestamp(parsed['matchedAt'] ?? parsed['matched_at']);
     const chapters = parseSidecarChapters(parsed['chapters']);
 

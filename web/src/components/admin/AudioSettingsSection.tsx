@@ -4,7 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import { usePlayerState } from '../../context/PlayerContext';
 import { api } from '../../lib/api';
 import type { EqBands, EqPresetId } from '../../lib/audio-eq';
-import { VOLUME_BOOST_PRESETS, formatVolumeBoostLabel } from '../../lib/volume-boost';
+import { formatVolumeBoostLabel, VOLUME_BOOST_PRESETS } from '../../lib/volume-boost';
 import { AudioEqControl } from '../player/AudioEqControl';
 
 export interface AudioSettingsSectionProps {
@@ -80,9 +80,7 @@ export function AudioSettingsSection({
         <div className="divide-y divide-stone-800/70">
           <div className="flex items-start justify-between gap-4 p-4">
             <div className="min-w-0">
-              <p className="text-sm font-medium text-stone-100">
-                Automatic loudness normalization
-              </p>
+              <p className="text-sm font-medium text-stone-100">Automatic loudness normalization</p>
               <p className="mt-0.5 text-xs leading-relaxed text-stone-400">
                 Levels analyzed audiobooks to -16 LUFS so quiet and loud books play at a consistent
                 volume.

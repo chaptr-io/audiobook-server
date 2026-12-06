@@ -1,6 +1,6 @@
 import { eq, inArray, type SQL } from 'drizzle-orm';
 import type { AppDatabase } from '../db';
-import { books, userLibraries, type User } from '../db/schema';
+import { books, type User, userLibraries } from '../db/schema';
 import type { AuthContext, EffectiveUserPermissions } from '../types';
 
 export interface UserPermissionsDTO {
@@ -84,10 +84,7 @@ export function serializeUserPermissions(
   };
 }
 
-export function canAccessLibrary(
-  auth: AuthContext,
-  libraryId: string | null | undefined
-): boolean {
+export function canAccessLibrary(auth: AuthContext, libraryId: string | null | undefined): boolean {
   if (auth.role === 'admin' || auth.permissions.allowedLibraryIds === null) {
     return true;
   }

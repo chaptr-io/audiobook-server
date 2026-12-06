@@ -33,7 +33,9 @@ describe('admin scheduled tasks API & service', () => {
       headers: { Authorization: `Bearer ${adminToken}` },
     });
     expect(listRes.status).toBe(200);
-    const listData = (await listRes.json()) as { tasks: Array<{ id: string; taskType: string; enabled: boolean }> };
+    const listData = (await listRes.json()) as {
+      tasks: Array<{ id: string; taskType: string; enabled: boolean }>;
+    };
     expect(listData.tasks.length).toBe(4);
     const recycleTask = listData.tasks.find((t) => t.taskType === 'recycle_bin_purge');
     expect(recycleTask?.enabled).toBe(true);
@@ -100,7 +102,9 @@ describe('admin scheduled tasks API & service', () => {
       body: JSON.stringify({ enabled: false, name: 'Paused Purge' }),
     });
     expect(patchRes.status).toBe(200);
-    const patched = (await patchRes.json()) as { task: { enabled: boolean; name: string; nextRunAt: string | null } };
+    const patched = (await patchRes.json()) as {
+      task: { enabled: boolean; name: string; nextRunAt: string | null };
+    };
     expect(patched.task.enabled).toBe(false);
     expect(patched.task.name).toBe('Paused Purge');
     expect(patched.task.nextRunAt).toBeNull();

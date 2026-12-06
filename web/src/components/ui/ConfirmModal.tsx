@@ -1,5 +1,5 @@
 import { AlertTriangle, HelpCircle, Loader2, Trash2, X } from 'lucide-react';
-import { useEffect, useId, useState, type ReactNode } from 'react';
+import { type ReactNode, useEffect, useId, useState } from 'react';
 import { useModalBackHandler } from '../../lib/useModalBackHandler';
 
 export type ConfirmModalTone = 'danger' | 'warning' | 'default';
@@ -17,10 +17,7 @@ export interface ConfirmModalProps {
   onClose: () => void;
 }
 
-const TONE_STYLES: Record<
-  ConfirmModalTone,
-  { iconBg: string; confirmBtn: string }
-> = {
+const TONE_STYLES: Record<ConfirmModalTone, { iconBg: string; confirmBtn: string }> = {
   danger: {
     iconBg: 'bg-rose-500/15 text-rose-400',
     confirmBtn: 'bg-rose-600 text-white hover:bg-rose-500',

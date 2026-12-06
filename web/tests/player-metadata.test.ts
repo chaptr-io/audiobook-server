@@ -67,7 +67,9 @@ function makeBookDetail(overrides: Partial<BookDetail> = {}): BookDetail {
         downloadUrl: '/api/tracks/track-1/download',
       },
     ],
-    chapters: [{ id: 'ch-1', trackId: 'track-1', index: 0, title: 'Ch 1', startSec: 0, endSec: 3600 }],
+    chapters: [
+      { id: 'ch-1', trackId: 'track-1', index: 0, title: 'Ch 1', startSec: 0, endSec: 3600 },
+    ],
     bookmarks: [
       {
         id: 'bm-1',

@@ -23,7 +23,12 @@ describe('Multi-Library Support (Audiobookshelf-style)', () => {
     const listRes = await ctx.app.request('/api/libraries', { headers: userHeaders });
     expect(listRes.status).toBe(200);
     const listBody = (await listRes.json()) as {
-      items: Array<{ id: string; name: string; icon: string; folders: Array<{ fullPath: string }> }>;
+      items: Array<{
+        id: string;
+        name: string;
+        icon: string;
+        folders: Array<{ fullPath: string }>;
+      }>;
     };
     expect(listBody.items.length).toBe(1);
     expect(listBody.items[0]!.name).toBe('Audiobooks');
@@ -68,50 +73,40 @@ describe('Multi-Library Support (Audiobookshelf-style)', () => {
     mkdirSync(scifiExtraDir, { recursive: true });
 
     // Populate litrpg with Author/Series/Book + a shared author book with identical relative path to scifi
-    await createMp3Fixture(
-      join(litrpgDir, 'Shared Author', 'Book One', '01.mp3'),
-      {
-        durationSec: 1.5,
-        frequency: 440,
-        album: 'Dungeon Crawler',
-        artist: 'Shared Author',
-        title: 'Dungeon Crawler',
-      }
-    );
-    await createMp3Fixture(
-      join(litrpgDir, 'Matt Dinniman', 'Carl Series', '01 - Carl', '01.mp3'),
-      {
-        durationSec: 1.2,
-        frequency: 480,
-        title: 'Carl',
-        artist: 'Matt Dinniman',
-      }
-    );
+    await createMp3Fixture(join(litrpgDir, 'Shared Author', 'Book One', '01.mp3'), {
+      durationSec: 1.5,
+      frequency: 440,
+      album: 'Dungeon Crawler',
+      artist: 'Shared Author',
+      title: 'Dungeon Crawler',
+    });
+    await createMp3Fixture(join(litrpgDir, 'Matt Dinniman', 'Carl Series', '01 - Carl', '01.mp3'), {
+      durationSec: 1.2,
+      frequency: 480,
+      title: 'Carl',
+      artist: 'Matt Dinniman',
+    });
 
     // Populate scifi with SAME relative path ("Shared Author/Book One/01.mp3") to verify no global path collision!
-    await createMp3Fixture(
-      join(scifiDir, 'Shared Author', 'Book One', '01.mp3'),
-      {
-        durationSec: 1.8,
-        frequency: 520,
-        album: 'Starlight Station',
-        artist: 'Shared Author',
-        title: 'Starlight Station',
-      }
-    );
-    await createMp3Fixture(
-      join(scifiExtraDir, 'Frank Herbert', 'Dune', '01.mp3'),
-      {
-        durationSec: 2.0,
-        frequency: 560,
-        album: 'Dune',
-        artist: 'Frank Herbert',
-        title: 'Dune',
-      }
-    );
+    await createMp3Fixture(join(scifiDir, 'Shared Author', 'Book One', '01.mp3'), {
+      durationSec: 1.8,
+      frequency: 520,
+      album: 'Starlight Station',
+      artist: 'Shared Author',
+      title: 'Starlight Station',
+    });
+    await createMp3Fixture(join(scifiExtraDir, 'Frank Herbert', 'Dune', '01.mp3'), {
+      durationSec: 2.0,
+      frequency: 560,
+      album: 'Dune',
+      artist: 'Frank Herbert',
+      title: 'Dune',
+    });
 
     // Remove the default root library so we have clean litrpg + scifi libraries
-    const initLibs = (await (await ctx.app.request('/api/libraries', { headers: authHeaders })).json()) as {
+    const initLibs = (await (
+      await ctx.app.request('/api/libraries', { headers: authHeaders })
+    ).json()) as {
       items: Array<{ id: string }>;
     };
     const delDefaultRes = await ctx.app.request(`/api/libraries/${initLibs.items[0]!.id}`, {
@@ -176,7 +171,9 @@ describe('Multi-Library Support (Audiobookshelf-style)', () => {
       body: JSON.stringify({ libraryIds: [scifiLib.id, litrpgLib.id] }),
     });
     expect(reorderRes.status).toBe(200);
-    const reordered = (await reorderRes.json()) as { items: Array<{ id: string; displayOrder: number }> };
+    const reordered = (await reorderRes.json()) as {
+      items: Array<{ id: string; displayOrder: number }>;
+    };
     expect(reordered.items.map((l) => l.id)).toEqual([scifiLib.id, litrpgLib.id]);
 
     // Scan litrpg only
@@ -210,53 +207,64 @@ describe('Multi-Library Support (Audiobookshelf-style)', () => {
     expect(scanScifiRun.booksAdded).toBe(2);
 
     // Verify books scoped by libraryId
-    const litrpgBooks = (
-      await (await ctx.app.request(`/api/books?libraryId=${litrpgLib.id}`, { headers: authHeaders })).json()
-    ) as { total: number; items: Array<{ id: string; title: string; author: string; series: string | null; libraryId: string }> };
+    const litrpgBooks = (await (
+      await ctx.app.request(`/api/books?libraryId=${litrpgLib.id}`, { headers: authHeaders })
+    ).json()) as {
+      total: number;
+      items: Array<{
+        id: string;
+        title: string;
+        author: string;
+        series: string | null;
+        libraryId: string;
+      }>;
+    };
     expect(litrpgBooks.total).toBe(2);
     expect(litrpgBooks.items.every((b) => b.libraryId === litrpgLib.id)).toBe(true);
     const carlBook = litrpgBooks.items.find((b) => b.title === 'Carl');
     expect(carlBook?.author).toBe('Matt Dinniman');
     expect(carlBook?.series).toBe('Carl Series');
 
-    const scifiBooks = (
-      await (await ctx.app.request(`/api/books?libraryId=${scifiLib.id}`, { headers: authHeaders })).json()
-    ) as { total: number; items: Array<{ id: string; title: string; author: string; libraryId: string }> };
+    const scifiBooks = (await (
+      await ctx.app.request(`/api/books?libraryId=${scifiLib.id}`, { headers: authHeaders })
+    ).json()) as {
+      total: number;
+      items: Array<{ id: string; title: string; author: string; libraryId: string }>;
+    };
     expect(scifiBooks.total).toBe(2);
     expect(scifiBooks.items.map((b) => b.title).sort()).toEqual(['Dune', 'Starlight Station']);
 
     // Verify Series & Authors browse endpoints respect libraryId
-    const litrpgSeries = (
-      await (await ctx.app.request(`/api/series?libraryId=${litrpgLib.id}`, { headers: authHeaders })).json()
-    ) as { items: Array<{ name: string }> };
+    const litrpgSeries = (await (
+      await ctx.app.request(`/api/series?libraryId=${litrpgLib.id}`, { headers: authHeaders })
+    ).json()) as { items: Array<{ name: string }> };
     expect(litrpgSeries.items.map((s) => s.name)).toEqual(['Carl Series']);
 
-    const scifiSeries = (
-      await (await ctx.app.request(`/api/series?libraryId=${scifiLib.id}`, { headers: authHeaders })).json()
-    ) as { items: Array<{ name: string }> };
+    const scifiSeries = (await (
+      await ctx.app.request(`/api/series?libraryId=${scifiLib.id}`, { headers: authHeaders })
+    ).json()) as { items: Array<{ name: string }> };
     expect(scifiSeries.items).toEqual([]);
 
     // Shared Author should show 1 book in litrpg and 1 book in scifi
-    const litrpgAuthors = (
-      await (await ctx.app.request(`/api/authors?libraryId=${litrpgLib.id}`, { headers: authHeaders })).json()
-    ) as { items: Array<{ id: string; name: string; bookCount: number }> };
+    const litrpgAuthors = (await (
+      await ctx.app.request(`/api/authors?libraryId=${litrpgLib.id}`, { headers: authHeaders })
+    ).json()) as { items: Array<{ id: string; name: string; bookCount: number }> };
     const sharedAuthorInLitrpg = litrpgAuthors.items.find((a) => a.name === 'Shared Author');
     expect(sharedAuthorInLitrpg?.bookCount).toBe(1);
 
-    const sharedAuthorDetailScifi = (
-      await (
-        await ctx.app.request(
-          `/api/authors/${sharedAuthorInLitrpg!.id}?libraryId=${scifiLib.id}`,
-          { headers: authHeaders }
-        )
-      ).json()
-    ) as { bookCount: number; books: Array<{ title: string }> };
+    const sharedAuthorDetailScifi = (await (
+      await ctx.app.request(`/api/authors/${sharedAuthorInLitrpg!.id}?libraryId=${scifiLib.id}`, {
+        headers: authHeaders,
+      })
+    ).json()) as { bookCount: number; books: Array<{ title: string }> };
     expect(sharedAuthorDetailScifi.bookCount).toBe(1);
     expect(sharedAuthorDetailScifi.books[0]!.title).toBe('Starlight Station');
 
     // Verify streaming, book detail fullPath, and sidecar write work for the book in extra-scifi folder!
     const duneBook = scifiBooks.items.find((b) => b.title === 'Dune')!;
-    const duneDetailRes = await ctx.app.request(`/api/books/${duneBook.id}`, { headers: authHeaders });
+    const duneDetailRes = await ctx.app.request(`/api/books/${duneBook.id}`, {
+      headers: authHeaders,
+    });
     expect(duneDetailRes.status).toBe(200);
     const duneDetail = (await duneDetailRes.json()) as {
       tracks: Array<{ id: string; fullPath: string; streamUrl: string }>;
@@ -270,7 +278,9 @@ describe('Multi-Library Support (Audiobookshelf-style)', () => {
     const duneFiles = (await duneFilesRes.json()) as {
       libraryFiles: Array<{ fullPath: string }>;
     };
-    expect(duneFiles.libraryFiles[0]!.fullPath).toBe(join(scifiExtraDir, 'Frank Herbert/Dune/01.mp3'));
+    expect(duneFiles.libraryFiles[0]!.fullPath).toBe(
+      join(scifiExtraDir, 'Frank Herbert/Dune/01.mp3')
+    );
 
     const streamRes = await ctx.app.request(duneDetail.tracks[0]!.streamUrl, {
       headers: { ...authHeaders, Range: 'bytes=0-127' },
@@ -301,9 +311,9 @@ describe('Multi-Library Support (Audiobookshelf-style)', () => {
     expect(moveRun.tracksMoved).toBe(1);
     expect(moveRun.booksAdded).toBe(0);
 
-    const movedDuneDetail = (
-      await (await ctx.app.request(`/api/books/${duneBook.id}`, { headers: authHeaders })).json()
-    ) as { id: string; tracks: Array<{ fullPath: string }> };
+    const movedDuneDetail = (await (
+      await ctx.app.request(`/api/books/${duneBook.id}`, { headers: authHeaders })
+    ).json()) as { id: string; tracks: Array<{ fullPath: string }> };
     expect(movedDuneDetail.id).toBe(duneBook.id);
     expect(movedDuneDetail.tracks[0]!.fullPath).toBe(join(scifiDir, 'Frank Herbert/Dune/01.mp3'));
 
@@ -337,22 +347,18 @@ describe('Multi-Library Support (Audiobookshelf-style)', () => {
       headers: authHeaders,
     });
 
-    const litrpgMissing = (
-      await (
-        await ctx.app.request(`/api/admin/library/missing?libraryId=${litrpgLib.id}`, {
-          headers: authHeaders,
-        })
-      ).json()
-    ) as { total: number };
+    const litrpgMissing = (await (
+      await ctx.app.request(`/api/admin/library/missing?libraryId=${litrpgLib.id}`, {
+        headers: authHeaders,
+      })
+    ).json()) as { total: number };
     expect(litrpgMissing.total).toBe(1);
 
-    const scifiMissing = (
-      await (
-        await ctx.app.request(`/api/admin/library/missing?libraryId=${scifiLib.id}`, {
-          headers: authHeaders,
-        })
-      ).json()
-    ) as { total: number };
+    const scifiMissing = (await (
+      await ctx.app.request(`/api/admin/library/missing?libraryId=${scifiLib.id}`, {
+        headers: authHeaders,
+      })
+    ).json()) as { total: number };
     expect(scifiMissing.total).toBe(0);
 
     // Delete litrpg library -> removes its DB entries without deleting files on disk or touching Sci-Fi
@@ -363,9 +369,9 @@ describe('Multi-Library Support (Audiobookshelf-style)', () => {
     expect(delLitrpgRes.status).toBe(200);
     expect(existsSync(join(litrpgDir, 'Shared Author', 'Book One', '01.mp3'))).toBe(true);
 
-    const remainingBooks = (
-      await (await ctx.app.request('/api/books', { headers: authHeaders })).json()
-    ) as { total: number };
+    const remainingBooks = (await (
+      await ctx.app.request('/api/books', { headers: authHeaders })
+    ).json()) as { total: number };
     expect(remainingBooks.total).toBe(2);
   });
 
@@ -424,9 +430,9 @@ describe('Multi-Library Support (Audiobookshelf-style)', () => {
       headers: authHeaders,
     });
 
-    const firstBooks = (
-      await (await ctx.app.request(`/api/books?libraryId=${lib.id}`, { headers: authHeaders })).json()
-    ) as {
+    const firstBooks = (await (
+      await ctx.app.request(`/api/books?libraryId=${lib.id}`, { headers: authHeaders })
+    ).json()) as {
       items: Array<{
         id: string;
         title: string;
@@ -461,9 +467,9 @@ describe('Multi-Library Support (Audiobookshelf-style)', () => {
     const finishedBatchRescan = await ctx.deps.batchJobs.waitForJob(batchRescanJob.jobId);
     expect(finishedBatchRescan?.status).toBe('completed');
 
-    const audioFirstBooks = (
-      await (await ctx.app.request(`/api/books?libraryId=${lib.id}`, { headers: authHeaders })).json()
-    ) as {
+    const audioFirstBooks = (await (
+      await ctx.app.request(`/api/books?libraryId=${lib.id}`, { headers: authHeaders })
+    ).json()) as {
       items: Array<{
         id: string;
         title: string;
@@ -490,9 +496,9 @@ describe('Multi-Library Support (Audiobookshelf-style)', () => {
       headers: authHeaders,
     });
 
-    const afterIncremental = (
-      await (await ctx.app.request(`/api/books?libraryId=${lib.id}`, { headers: authHeaders })).json()
-    ) as {
+    const afterIncremental = (await (
+      await ctx.app.request(`/api/books?libraryId=${lib.id}`, { headers: authHeaders })
+    ).json()) as {
       items: Array<{ title: string; author: string | null }>;
     };
     expect(afterIncremental.items[0]!.title).toBe('Homecoming');
@@ -787,9 +793,7 @@ describe('Multi-Library Support (Audiobookshelf-style)', () => {
     });
     expect(rescanAudioFirstRes.status).toBe(202);
     const rescanAudioFirstJob = (await rescanAudioFirstRes.json()) as { jobId: string };
-    const finishedAudioFirstRescan = await ctx.deps.batchJobs.waitForJob(
-      rescanAudioFirstJob.jobId
-    );
+    const finishedAudioFirstRescan = await ctx.deps.batchJobs.waitForJob(rescanAudioFirstJob.jobId);
     expect(finishedAudioFirstRescan?.status).toBe('completed');
 
     const audioFirstBooks = await fetchBooks();

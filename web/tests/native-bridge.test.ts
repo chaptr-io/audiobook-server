@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import {
-  NATIVE_PLAYER_PREF_EVENT,
   canToggleNativeAndroidPlayer,
   getUseNativeAndroidPlayer,
   hasNativeBottomChrome,
+  NATIVE_PLAYER_PREF_EVENT,
   nativeDismissBooksWithoutSync,
   setUseNativeAndroidPlayer,
   supportsNativeBottomChrome,

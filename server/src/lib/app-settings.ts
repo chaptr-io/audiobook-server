@@ -166,9 +166,7 @@ export function getInboxConfig(db: AppDatabase, config: AppConfig): InboxConfig 
         : defaults.audibleRegion;
 
     const autoQuickMatch =
-      typeof parsed.autoQuickMatch === 'boolean'
-        ? parsed.autoQuickMatch
-        : defaults.autoQuickMatch;
+      typeof parsed.autoQuickMatch === 'boolean' ? parsed.autoQuickMatch : defaults.autoQuickMatch;
 
     const writeSidecar =
       typeof parsed.writeSidecar === 'boolean' ? parsed.writeSidecar : defaults.writeSidecar;

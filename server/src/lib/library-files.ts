@@ -142,7 +142,8 @@ export async function listBookLibraryFiles(
       }
       for (const entry of entries) {
         // Skip hidden dotfiles (e.g. temp files) and Synology @eaDir
-        if (entry.name.startsWith('.') || entry.name === '@eaDir' || isInternalTempName(entry.name)) continue;
+        if (entry.name.startsWith('.') || entry.name === '@eaDir' || isInternalTempName(entry.name))
+          continue;
         const abs = join(dir, entry.name);
         if (entry.isDirectory()) {
           await visit(abs);
@@ -226,7 +227,8 @@ async function readLibraryDirectoryEntries(
   const entries: LibraryDirectoryEntry[] = [];
   for (const entry of rawEntries) {
     // Skip hidden dotfiles and Synology @eaDir
-    if (entry.name.startsWith('.') || entry.name === '@eaDir' || isInternalTempName(entry.name)) continue;
+    if (entry.name.startsWith('.') || entry.name === '@eaDir' || isInternalTempName(entry.name))
+      continue;
 
     const absChild = join(absDir, entry.name);
     if (!isInsideRoot(audiobooksDir, absChild)) continue;

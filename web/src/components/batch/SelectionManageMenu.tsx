@@ -14,9 +14,9 @@ import {
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import type { SeriesDownloadSummary } from '../../lib/series-downloads';
 import { usePopoverDismiss } from '../../lib/usePopoverDismiss';
 import { usePopoverPosition } from '../../lib/usePopoverPosition';
-import type { SeriesDownloadSummary } from '../../lib/series-downloads';
 import { hasOfflineDownloadAction } from '../library/OfflineDownloadMenuItem';
 import { ToolbarMenuSection } from '../ui/ToolbarMenu';
 
@@ -51,10 +51,7 @@ export interface SelectionManageMenuProps {
   size?: 'sm' | 'md';
 }
 
-export function SelectionManageMenu({
-  actions,
-  size = 'md',
-}: SelectionManageMenuProps) {
+export function SelectionManageMenu({ actions, size = 'md' }: SelectionManageMenuProps) {
   const {
     selectedCount,
     visibleCount,
@@ -120,8 +117,7 @@ export function SelectionManageMenu({
     hasOfflineDownloadAction(offlineDownloadSummary, selectedCount, canDownload);
   const showDownloadsSection = showOfflineDownload || canDownload;
 
-  const triggerSizeClass =
-    size === 'sm' ? 'px-2 py-1.5 sm:px-3' : 'h-10 px-3.5';
+  const triggerSizeClass = size === 'sm' ? 'px-2 py-1.5 sm:px-3' : 'h-10 px-3.5';
   const iconSizeClass = size === 'sm' ? 'h-3.5 w-3.5' : 'h-4 w-4';
 
   const runAction = (fn: () => void) => {
@@ -212,8 +208,11 @@ export function SelectionManageMenu({
           {showDownloadsSection && (
             <>
               <ToolbarMenuSection label="Downloads" first />
-              {showOfflineDownload && offlineDownloadSummary && onOpenOfflineDownload && onCancelOfflineDownloads && (
-                offlineDownloadSummary.isDownloading ? (
+              {showOfflineDownload &&
+                offlineDownloadSummary &&
+                onOpenOfflineDownload &&
+                onCancelOfflineDownloads &&
+                (offlineDownloadSummary.isDownloading ? (
                   <button
                     type="button"
                     role="menuitem"
@@ -224,7 +223,8 @@ export function SelectionManageMenu({
                     <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-amber-400" />
                     <span className="min-w-0 flex-1 truncate">
                       Downloading ({offlineDownloadSummary.activeCompletedCount}/
-                      {offlineDownloadSummary.activeTotalCount} · {offlineDownloadSummary.activePercent}%)
+                      {offlineDownloadSummary.activeTotalCount} ·{' '}
+                      {offlineDownloadSummary.activePercent}%)
                     </span>
                     <X className="h-3 w-3 shrink-0 text-stone-400" />
                   </button>
@@ -246,7 +246,9 @@ export function SelectionManageMenu({
                   <button
                     type="button"
                     role="menuitem"
-                    disabled={busy || !isOnline || offlineDownloadSummary.availableBooks.length === 0}
+                    disabled={
+                      busy || !isOnline || offlineDownloadSummary.availableBooks.length === 0
+                    }
                     onClick={() => runAction(onOpenOfflineDownload)}
                     title={
                       !isOnline
@@ -262,8 +264,7 @@ export function SelectionManageMenu({
                         : 'Download Offline'}
                     </span>
                   </button>
-                )
-              )}
+                ))}
               {canDownload && (
                 <button
                   type="button"

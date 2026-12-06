@@ -1,6 +1,11 @@
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import { and, desc, eq, inArray } from 'drizzle-orm';
-import { books, playbackPositionHistory, tracks, type PlaybackPositionHistoryRow } from '../db/schema';
+import {
+  books,
+  type PlaybackPositionHistoryRow,
+  playbackPositionHistory,
+  tracks,
+} from '../db/schema';
 import { canAccessBook } from '../lib/permissions';
 import { createAuthMiddleware } from '../middleware/auth';
 import type { AppDependencies, HonoEnv } from '../types';
@@ -210,7 +215,9 @@ export function createPlaybackHistoryRoutes(deps: AppDependencies) {
     const nowMs = Date.now();
     const parsedCreatedMs = body.createdAt ? Date.parse(body.createdAt) : nowMs;
     const createdAt = new Date(
-      Number.isFinite(parsedCreatedMs) && parsedCreatedMs <= nowMs + 60_000 ? parsedCreatedMs : nowMs
+      Number.isFinite(parsedCreatedMs) && parsedCreatedMs <= nowMs + 60_000
+        ? parsedCreatedMs
+        : nowMs
     ).toISOString();
 
     const latest = deps.db

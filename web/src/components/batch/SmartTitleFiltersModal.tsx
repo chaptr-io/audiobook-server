@@ -1,13 +1,13 @@
 import { AlertCircle, Filter, Loader2, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { api, ApiError } from '../../lib/api';
+import { ApiError, api } from '../../lib/api';
 import { normalizeDistinctTitleFiltersClient } from '../../lib/organizer-preview';
 import { useModalBackHandler } from '../../lib/useModalBackHandler';
+import type { DistinctTitleFilters, LibrarySummary } from '../../types/api';
 import {
   DistinctTitleFiltersEditor,
   type DistinctTitleTestSample,
 } from '../admin/DistinctTitleFiltersEditor';
-import type { DistinctTitleFilters, LibrarySummary } from '../../types/api';
 
 interface SmartTitleFiltersModalProps {
   library: LibrarySummary;

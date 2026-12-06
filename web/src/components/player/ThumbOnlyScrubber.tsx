@@ -16,7 +16,7 @@ export function computeScrubValueFromClientX(
   rectLeft: number,
   rectWidth: number,
   max: number,
-  step = 0.5,
+  step = 0.5
 ): number {
   if (!Number.isFinite(rectWidth) || rectWidth <= 0) return 0;
   const ratio = (clientX - rectLeft) / rectWidth;
@@ -28,7 +28,7 @@ export function isVerticalDragCancelled(
   clientY: number,
   rectTop: number,
   rectHeight: number,
-  thresholdPx = DEFAULT_SCRUB_CANCEL_DISTANCE_PX,
+  thresholdPx = DEFAULT_SCRUB_CANCEL_DISTANCE_PX
 ): boolean {
   const centerY = rectTop + rectHeight / 2;
   return Math.abs(clientY - centerY) > thresholdPx;
@@ -70,7 +70,8 @@ export function ThumbOnlyScrubber({
 
   const safeMax = Number.isFinite(max) && max > 0 ? max : 1;
   const clampedLiveValue = Math.max(0, Math.min(safeMax, Number.isFinite(value) ? value : 0));
-  const displayValue = isDragging && !isCancelled && draftValue !== null ? draftValue : clampedLiveValue;
+  const displayValue =
+    isDragging && !isCancelled && draftValue !== null ? draftValue : clampedLiveValue;
   const percent = safeMax > 0 ? Math.max(0, Math.min(100, (displayValue / safeMax) * 100)) : 0;
 
   useEffect(() => {
@@ -99,7 +100,7 @@ export function ThumbOnlyScrubber({
       setDraftValue(initial);
       onPreviewChange?.(initial);
     },
-    [locked, clampedLiveValue, safeMax, step, onPreviewChange],
+    [locked, clampedLiveValue, safeMax, step, onPreviewChange]
   );
 
   const handleThumbPointerMove = useCallback(
@@ -127,7 +128,7 @@ export function ThumbOnlyScrubber({
       setDraftValue(nextVal);
       onPreviewChange?.(nextVal);
     },
-    [safeMax, step, onPreviewChange],
+    [safeMax, step, onPreviewChange]
   );
 
   const finishDrag = useCallback(
@@ -155,7 +156,7 @@ export function ThumbOnlyScrubber({
         onCommit(finalValue);
       }
     },
-    [onCommit, onPreviewChange],
+    [onCommit, onPreviewChange]
   );
 
   const handleKeyDown = useCallback(
@@ -194,7 +195,7 @@ export function ThumbOnlyScrubber({
       e.stopPropagation();
       onCommit(nextVal);
     },
-    [locked, clampedLiveValue, safeMax, step, onCommit],
+    [locked, clampedLiveValue, safeMax, step, onCommit]
   );
 
   return (

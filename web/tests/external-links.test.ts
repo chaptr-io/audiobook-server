@@ -171,12 +171,7 @@ describe('external-links', () => {
     };
 
     const links = buildSeriesExternalLinks(series, 'uk');
-    expect(links.map((l) => l.id)).toEqual([
-      'audible',
-      'goodreads',
-      'storygraph',
-      'amazon',
-    ]);
+    expect(links.map((l) => l.id)).toEqual(['audible', 'goodreads', 'storygraph', 'amazon']);
     expect(links[0]).toEqual({
       id: 'audible',
       siteId: 'audible',
@@ -239,15 +234,27 @@ describe('external-links', () => {
     expect(normalizeCustomSearchLinks('invalid json')).toEqual([]);
     expect(
       normalizeCustomSearchLinks([
-        { id: 'ok', label: '  My Catalog  ', urlTemplate: 'https://catalog.example.org/?q={author}{title}' },
+        {
+          id: 'ok',
+          label: '  My Catalog  ',
+          urlTemplate: 'https://catalog.example.org/?q={author}{title}',
+        },
         { id: 'bad-proto', label: 'XSS', urlTemplate: 'javascript:alert({title})' },
         { id: 'no-placeholder', label: 'Static', urlTemplate: 'https://example.org/search' },
-        { id: 'removed-query', label: 'Legacy Query', urlTemplate: 'https://example.org/?q={query}' },
+        {
+          id: 'removed-query',
+          label: 'Legacy Query',
+          urlTemplate: 'https://example.org/?q={query}',
+        },
         { id: 'empty-label', label: '   ', urlTemplate: 'https://example.org/?q={title}' },
         { id: 'ok', label: 'Duplicate ID', urlTemplate: 'https://dup.example.org/?q={title}' },
       ])
     ).toEqual([
-      { id: 'ok', label: 'My Catalog', urlTemplate: 'https://catalog.example.org/?q={author}{title}' },
+      {
+        id: 'ok',
+        label: 'My Catalog',
+        urlTemplate: 'https://catalog.example.org/?q={author}{title}',
+      },
     ]);
   });
 
@@ -287,13 +294,21 @@ describe('external-links', () => {
       )
     ).toBe(true);
     expect(
-      isValidCustomSearchUrlTemplate('https://catalog.example.org/{author_last}/{author_first}?q={title}')
+      isValidCustomSearchUrlTemplate(
+        'https://catalog.example.org/{author_last}/{author_first}?q={title}'
+      )
     ).toBe(true);
-    expect(isValidCustomSearchUrlTemplate('https://search.example.org/?s={author}{title}')).toBe(true);
+    expect(isValidCustomSearchUrlTemplate('https://search.example.org/?s={author}{title}')).toBe(
+      true
+    );
     expect(isValidCustomSearchUrlTemplate('https://search.example.org/?s={author}')).toBe(true);
     expect(isValidCustomSearchUrlTemplate('https://catalog.example.org/?title={title}')).toBe(true);
-    expect(isValidCustomSearchUrlTemplate('https://catalog.example.org/?series={series}&n={sequence}')).toBe(true);
-    expect(isValidCustomSearchUrlTemplate('https://catalog.example.org/?author={author_last}')).toBe(true);
+    expect(
+      isValidCustomSearchUrlTemplate('https://catalog.example.org/?series={series}&n={sequence}')
+    ).toBe(true);
+    expect(
+      isValidCustomSearchUrlTemplate('https://catalog.example.org/?author={author_last}')
+    ).toBe(true);
     expect(isValidCustomSearchUrlTemplate('https://catalog.example.org/?s={query}')).toBe(false);
     expect(isValidCustomSearchUrlTemplate('https://catalog.example.org/?s=static')).toBe(false);
     expect(isValidCustomSearchUrlTemplate('https://catalog.example.org/?s={unknown}')).toBe(false);
@@ -339,7 +354,11 @@ describe('external-links', () => {
     );
 
     const customLinks = [
-      { id: 'cat', label: 'Catalog', urlTemplate: 'https://catalog.example.org/?s={series}{title}{author_last}' },
+      {
+        id: 'cat',
+        label: 'Catalog',
+        urlTemplate: 'https://catalog.example.org/?s={series}{title}{author_last}',
+      },
     ];
     const seriesLinks = buildSeriesExternalLinks(series, 'us', customLinks);
     expect(seriesLinks.find((l) => l.id === 'custom:cat')).toEqual({

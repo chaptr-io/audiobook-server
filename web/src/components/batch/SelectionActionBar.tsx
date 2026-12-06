@@ -203,94 +203,94 @@ export function SelectionActionBar({
 
           {/* Overflow menu (...) */}
           {(isAdmin || canDownload) && (
-          <div className="relative" ref={menuRef}>
-            <button
-              type="button"
-              disabled={actionsDisabled}
-              onClick={() => setMenuOpen((v) => !v)}
-              aria-label="More batch actions"
-              aria-expanded={menuOpen}
-              title="More actions"
-              className={`inline-flex items-center justify-center rounded-lg border p-2 transition disabled:cursor-not-allowed disabled:opacity-40 ${
-                menuOpen
-                  ? 'border-amber-500/50 bg-stone-800 text-amber-300'
-                  : 'border-stone-700 bg-stone-800 text-stone-200 hover:border-stone-600 hover:bg-stone-700'
-              }`}
-            >
-              <MoreVertical className="h-4 w-4" />
-            </button>
-
-            {menuOpen && (
-              <div
-                ref={panelRef}
-                style={popoverStyle}
-                className="absolute z-40 w-56 overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 py-1.5 shadow-2xl shadow-black/70 backdrop-blur-xl"
+            <div className="relative" ref={menuRef}>
+              <button
+                type="button"
+                disabled={actionsDisabled}
+                onClick={() => setMenuOpen((v) => !v)}
+                aria-label="More batch actions"
+                aria-expanded={menuOpen}
+                title="More actions"
+                className={`inline-flex items-center justify-center rounded-lg border p-2 transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                  menuOpen
+                    ? 'border-amber-500/50 bg-stone-800 text-amber-300'
+                    : 'border-stone-700 bg-stone-800 text-stone-200 hover:border-stone-600 hover:bg-stone-700'
+                }`}
               >
-                {isAdmin && (
-                  <>
+                <MoreVertical className="h-4 w-4" />
+              </button>
+
+              {menuOpen && (
+                <div
+                  ref={panelRef}
+                  style={popoverStyle}
+                  className="absolute z-40 w-56 overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 py-1.5 shadow-2xl shadow-black/70 backdrop-blur-xl"
+                >
+                  {isAdmin && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          onOpenQuickMatch();
+                        }}
+                        className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs font-medium text-stone-200 transition hover:bg-stone-800 hover:text-amber-300"
+                      >
+                        <Sparkles className="h-3.5 w-3.5 text-amber-400" />
+                        Quick Match
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          onQuickEmbed();
+                        }}
+                        className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs font-medium text-stone-200 transition hover:bg-stone-800 hover:text-amber-300"
+                      >
+                        <FileAudio className="h-3.5 w-3.5 text-amber-400" />
+                        Quick Embed Metadata
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          onOpenOrganize();
+                        }}
+                        className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs font-medium text-stone-200 transition hover:bg-stone-800 hover:text-amber-300"
+                      >
+                        <FolderSync className="h-3.5 w-3.5 text-amber-400" />
+                        Organize Files…
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMenuOpen(false);
+                          onRescan();
+                        }}
+                        className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs font-medium text-stone-200 transition hover:bg-stone-800 hover:text-amber-300"
+                      >
+                        <RefreshCw className="h-3.5 w-3.5 text-amber-400" />
+                        Re-Scan
+                      </button>
+                      {canDownload && <div className="my-1 border-t border-stone-800" />}
+                    </>
+                  )}
+                  {canDownload && (
                     <button
                       type="button"
                       onClick={() => {
                         setMenuOpen(false);
-                        onOpenQuickMatch();
+                        onDownload();
                       }}
                       className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs font-medium text-stone-200 transition hover:bg-stone-800 hover:text-amber-300"
                     >
-                      <Sparkles className="h-3.5 w-3.5 text-amber-400" />
-                      Quick Match
+                      <Download className="h-3.5 w-3.5 text-stone-400" />
+                      Download (.zip)
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        onQuickEmbed();
-                      }}
-                      className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs font-medium text-stone-200 transition hover:bg-stone-800 hover:text-amber-300"
-                    >
-                      <FileAudio className="h-3.5 w-3.5 text-amber-400" />
-                      Quick Embed Metadata
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        onOpenOrganize();
-                      }}
-                      className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs font-medium text-stone-200 transition hover:bg-stone-800 hover:text-amber-300"
-                    >
-                      <FolderSync className="h-3.5 w-3.5 text-amber-400" />
-                      Organize Files…
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMenuOpen(false);
-                        onRescan();
-                      }}
-                      className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs font-medium text-stone-200 transition hover:bg-stone-800 hover:text-amber-300"
-                    >
-                      <RefreshCw className="h-3.5 w-3.5 text-amber-400" />
-                      Re-Scan
-                    </button>
-                    {canDownload && <div className="my-1 border-t border-stone-800" />}
-                  </>
-                )}
-                {canDownload && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMenuOpen(false);
-                      onDownload();
-                    }}
-                    className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs font-medium text-stone-200 transition hover:bg-stone-800 hover:text-amber-300"
-                  >
-                    <Download className="h-3.5 w-3.5 text-stone-400" />
-                    Download (.zip)
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
+                  )}
+                </div>
+              )}
+            </div>
           )}
 
           {/* Close / Exit selection mode */}

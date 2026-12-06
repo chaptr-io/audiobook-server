@@ -1,21 +1,21 @@
 import { rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createRoute, z, type OpenAPIHono } from '@hono/zod-openapi';
+import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 import { eq, inArray } from 'drizzle-orm';
 import { books } from '../db/schema';
 import { fetchRemoteImage } from '../lib/audible';
 import { getOrCreateCoverThumbnail, invalidateCoverThumbnail } from '../lib/cover-thumbs';
-import {
-  computeSeriesCollageCacheKey,
-  getOrCreateSeriesCollageThumbnail,
-  type SeriesCollageSource,
-} from '../lib/series-cover-thumbs';
 import { extractAndResizeCover } from '../lib/ffprobe';
 import { imageExtFromMime, inspectImageBytes, inspectImageFile } from '../lib/image-info';
 import { canAccessBook } from '../lib/permissions';
 import { BodyTooLargeError, readStreamWithLimit } from '../lib/read-body';
 import { buildBookCoverUrl, getBookCoverVersionToken, toCoverHashToken } from '../lib/serializers';
+import {
+  computeSeriesCollageCacheKey,
+  getOrCreateSeriesCollageThumbnail,
+  type SeriesCollageSource,
+} from '../lib/series-cover-thumbs';
 import { writeSidecarCover } from '../lib/sidecar';
 import { requireAdmin } from '../middleware/auth';
 import { recordBookDiff } from '../services/book-history';
@@ -202,10 +202,7 @@ const uploadCoverRoute = createRoute({
   },
 });
 
-export function registerBookCoverRoutes(
-  router: OpenAPIHono<HonoEnv>,
-  deps: AppDependencies
-): void {
+export function registerBookCoverRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDependencies): void {
   router.openapi(getSeriesCollageRoute, async (c) => {
     const auth = c.get('auth');
     const { ids: rawIds, size, v } = c.req.valid('query');
@@ -222,11 +219,7 @@ export function registerBookCoverRoutes(
       return c.json({ error: 'ids must contain 2 to 4 valid book UUIDs' }, 400);
     }
 
-    const foundBooks = deps.db
-      .select()
-      .from(books)
-      .where(inArray(books.id, requestedIds))
-      .all();
+    const foundBooks = deps.db.select().from(books).where(inArray(books.id, requestedIds)).all();
     const bookById = new Map(foundBooks.map((b) => [b.id, b]));
 
     const sources: SeriesCollageSource[] = [];
@@ -382,7 +375,10 @@ export function registerBookCoverRoutes(
       ext = imageExtFromMime(contentType);
       if (!ext) {
         return c.json(
-          { error: 'Unsupported Content-Type (use image/jpeg, image/png, image/webp, or multipart/form-data)' },
+          {
+            error:
+              'Unsupported Content-Type (use image/jpeg, image/png, image/webp, or multipart/form-data)',
+          },
           400
         );
       }
@@ -427,7 +423,9 @@ export function registerBookCoverRoutes(
       const coverHash = toCoverHashToken(cachedMeta?.sha256);
       const updatedAt = new Date().toISOString();
       invalidateCoverThumbnail(deps.config.coversDir, book.id);
-      void getOrCreateCoverThumbnail(deps.config.coversDir, book.id, cachedDestPath).catch(() => {});
+      void getOrCreateCoverThumbnail(deps.config.coversDir, book.id, cachedDestPath).catch(
+        () => {}
+      );
       deps.db
         .update(books)
         .set({
@@ -516,7 +514,9 @@ export function registerBookCoverRoutes(
       const coverHash = toCoverHashToken(cachedMeta?.sha256);
       const updatedAt = new Date().toISOString();
       invalidateCoverThumbnail(deps.config.coversDir, book.id);
-      void getOrCreateCoverThumbnail(deps.config.coversDir, book.id, cachedDestPath).catch(() => {});
+      void getOrCreateCoverThumbnail(deps.config.coversDir, book.id, cachedDestPath).catch(
+        () => {}
+      );
       deps.db
         .update(books)
         .set({

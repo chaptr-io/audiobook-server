@@ -171,11 +171,16 @@ function resolveTokenAlias(rawName: string): TemplateTokenName | null {
 
 function parseTemplateAst(
   input: string
-): { nodes: TemplateNode[]; tokens: Set<TemplateTokenName>; error: null } | { nodes: null; tokens: null; error: string } {
+):
+  | { nodes: TemplateNode[]; tokens: Set<TemplateTokenName>; error: null }
+  | { nodes: null; tokens: null; error: string } {
   const tokens = new Set<TemplateTokenName>();
   let pos = 0;
 
-  function parseUntil(stopAtCloseBracket: boolean): { nodes: TemplateNode[]; error: string | null } {
+  function parseUntil(stopAtCloseBracket: boolean): {
+    nodes: TemplateNode[];
+    error: string | null;
+  } {
     const nodes: TemplateNode[] = [];
     let textBuf = '';
 
@@ -426,7 +431,9 @@ export function mergeDistinctTitleFilters(
   return normalizeDistinctTitleFilters({ ignoredPhrases, extraGenreKeywords });
 }
 
-export function validateLibraryOrganizationConfig(config: LibraryOrganizationConfig): string | null {
+export function validateLibraryOrganizationConfig(
+  config: LibraryOrganizationConfig
+): string | null {
   if (!BOOK_NUMBER_PADDING_VALUES.includes(config.bookNumberPadding)) {
     return `Invalid book number padding mode "${String(config.bookNumberPadding)}"`;
   }
@@ -494,8 +501,7 @@ export function mergeLibraryOrganizationConfig(
     distinctTitleFilters:
       patch.distinctTitleFilters !== undefined
         ? normalizeDistinctTitleFilters({
-            ignoredPhrases:
-              patch.distinctTitleFilters.ignoredPhrases ?? baseFilters.ignoredPhrases,
+            ignoredPhrases: patch.distinctTitleFilters.ignoredPhrases ?? baseFilters.ignoredPhrases,
             extraGenreKeywords:
               patch.distinctTitleFilters.extraGenreKeywords ?? baseFilters.extraGenreKeywords,
           })
@@ -852,8 +858,7 @@ function buildSeriesRegexSource(rawSeries: string): string | null {
     .filter(Boolean);
   if (words.length === 0) return null;
 
-  const encodeWord = (w: string) =>
-    escapeRegexLiteral(w).replace(/['’]/g, "['’]?");
+  const encodeWord = (w: string) => escapeRegexLiteral(w).replace(/['’]/g, "['’]?");
 
   const sep = '[\\s:,\\-–—".!?/\\\\|]+';
   let coreWords = words;
@@ -880,7 +885,10 @@ function isMatchingBookNumberMarker(
   requireLabel = false
 ): boolean {
   if (!targetNormNum) return false;
-  const cleaned = raw.trim().replace(/^[\s,:\-–—]+|[\s,:\-–—.]+$/g, '').trim();
+  const cleaned = raw
+    .trim()
+    .replace(/^[\s,:\-–—]+|[\s,:\-–—.]+$/g, '')
+    .trim();
   if (!cleaned) return false;
 
   const labelMatch = cleaned.match(BOOK_LABEL_PREFIX_REGEX);
@@ -914,7 +922,7 @@ export function resolveDistinctTitle(
 ): string {
   const initial = rawTitle.trim();
   if (!initial) return '';
-  if (!rawSeries || !rawSeries.trim()) return initial;
+  if (!rawSeries?.trim()) return initial;
 
   const seriesSource = buildSeriesRegexSource(rawSeries);
   if (!seriesSource) return initial;
@@ -943,13 +951,19 @@ export function resolveDistinctTitle(
   const trailingSeriesRe = new RegExp(`(?:^|[\\s:,\\-–—|])${seriesSource}$`, 'i');
 
   const matchesSeriesOnly = (s: string): boolean => {
-    const trimmed = s.trim().replace(/^[\s,:\-–—|]+|[\s,:\-–—|.]+$/g, '').trim();
+    const trimmed = s
+      .trim()
+      .replace(/^[\s,:\-–—|]+|[\s,:\-–—|.]+$/g, '')
+      .trim();
     return Boolean(trimmed) && exactSeriesRe.test(trimmed);
   };
 
   const matchesSeriesAndNumber = (s: string): boolean => {
     if (!targetNormNum) return false;
-    const trimmed = s.trim().replace(/^[\s,:\-–—|]+|[\s,:\-–—|.]+$/g, '').trim();
+    const trimmed = s
+      .trim()
+      .replace(/^[\s,:\-–—|]+|[\s,:\-–—|.]+$/g, '')
+      .trim();
     if (!trimmed) return false;
 
     const lead = trimmed.match(leadingSeriesRe);
@@ -988,7 +1002,7 @@ export function resolveDistinctTitle(
   // Pass A: Strip trailing parenthetical/bracketed series, book-number, or generic tagline tags
   // e.g. "Leviathan Wakes (The Expanse, Book 1)" -> "Leviathan Wakes", "Unsouled (Unabridged)" -> "Unsouled"
   while (working) {
-    const parenMatch = working.match(/\s*(?:\(([^()]+)\)|\[([^\[\]]+)\])\s*$/);
+    const parenMatch = working.match(/\s*(?:\(([^()]+)\)|\[([^[\]]+)\])\s*$/);
     if (!parenMatch || parenMatch.index === undefined) break;
     const inner = (parenMatch[1] ?? parenMatch[2] ?? '').trim();
     const isRedundantTag =
@@ -1012,7 +1026,7 @@ export function resolveDistinctTitle(
     // C1: "<series> <book_number> <delimiter> <distinct>"
     if (targetNormNum) {
       const numDelimRe =
-        /^([\s,:\-–—#]*[^\s,:\|–—]+(?:\s+[^\s,:\|–—]+){0,2}?)\s*(?:[:|–—]|\s+-\s+|,\s+)\s*(.+)$/;
+        /^([\s,:\-–—#]*[^\s,:|–—]+(?:\s+[^\s,:|–—]+){0,2}?)\s*(?:[:|–—]|\s+-\s+|,\s+)\s*(.+)$/;
       const numDelimMatch = afterSeries.match(numDelimRe);
       if (numDelimMatch?.[1] && numDelimMatch[2]) {
         if (isMatchingBookNumberMarker(numDelimMatch[1], targetNormNum, false)) {
@@ -1037,9 +1051,7 @@ export function resolveDistinctTitle(
     }
   } else if (targetNormNum) {
     // C3: Leading labeled book number before strong delimiter (e.g. "Book 1: The Way of Kings")
-    const leadNumMatch = working.match(
-      /^([^:|–—-]+?)\s*(?:[:|–—]|\s+-\s+)\s*(.+)$/
-    );
+    const leadNumMatch = working.match(/^([^:|–—-]+?)\s*(?:[:|–—]|\s+-\s+)\s*(.+)$/);
     if (
       leadNumMatch?.[1] &&
       leadNumMatch[2] &&
@@ -1192,7 +1204,7 @@ function truncateSegment(value: string, maxLen: number): string {
   if (lastSpace >= Math.floor(maxLen * 0.6)) {
     cut = cut.slice(0, lastSpace);
   }
-  return cut.replace(/[\s.\-]+$/g, '').trim() || value.slice(0, maxLen).trim();
+  return cut.replace(/[\s.-]+$/g, '').trim() || value.slice(0, maxLen).trim();
 }
 
 /**
@@ -1209,7 +1221,11 @@ export function sanitizePathSegment(raw: string, maxLen = MAX_SEGMENT_LENGTH): s
   // Collapse repeated dash separators left over when unbracketed tokens are empty
   s = s.replace(/\s*-\s*(?:-\s*)+/g, ' - ');
   // Strip leading/trailing dangling dashes, whitespace, and leading/trailing dots
-  s = s.replace(/^[\s.\-]+/, '').replace(/[\s.]+$/, '').replace(/\s+-\s*$/, '').trim();
+  s = s
+    .replace(/^[\s.-]+/, '')
+    .replace(/[\s.]+$/, '')
+    .replace(/\s+-\s*$/, '')
+    .trim();
   s = s.replace(/^[\s.]+/, '').replace(/[\s.]+$/, '');
 
   if (!s || s === '.' || s === '..') {
@@ -1227,7 +1243,12 @@ export function sanitizePathSegment(raw: string, maxLen = MAX_SEGMENT_LENGTH): s
 function evaluateNodes(
   nodes: TemplateNode[],
   values: Partial<Record<TemplateTokenName, string>>
-): { text: string; hasDirectToken: boolean; allDirectTokensNonEmpty: boolean; renderedChildConditional: boolean } {
+): {
+  text: string;
+  hasDirectToken: boolean;
+  allDirectTokensNonEmpty: boolean;
+  renderedChildConditional: boolean;
+} {
   let text = '';
   let hasDirectToken = false;
   let allDirectTokensNonEmpty = true;
@@ -1397,7 +1418,9 @@ export function renderTrackFilename(
   const trackPadWidth = Math.max(2, String(Math.max(1, track.totalTracks)).length);
   const trackNumStr = String(track.trackIndex + 1).padStart(trackPadWidth, '0');
   const discNumStr =
-    typeof track.discNumber === 'number' && Number.isFinite(track.discNumber) && track.discNumber > 0
+    typeof track.discNumber === 'number' &&
+    Number.isFinite(track.discNumber) &&
+    track.discNumber > 0
       ? String(Math.trunc(track.discNumber)).padStart(2, '0')
       : '';
 
@@ -1424,7 +1447,9 @@ export function renderTrackFilename(
     const lastNumIdx = fullCleanStem.lastIndexOf(trackNumStr);
     if (lastNumIdx !== -1 && lastNumIdx + trackNumStr.length > maxStemLen) {
       const beforeNum = fullCleanStem.slice(0, lastNumIdx);
-      const labelMatch = beforeNum.match(/(\s*[-–_.]\s*(?:(?:part|pt\.?|track|trk|cd|disc)\s*)?|\s+(?:part|pt\.?|track|trk|cd|disc)\s*)$/i);
+      const labelMatch = beforeNum.match(
+        /(\s*[-–_.]\s*(?:(?:part|pt\.?|track|trk|cd|disc)\s*)?|\s+(?:part|pt\.?|track|trk|cd|disc)\s*)$/i
+      );
       const suffixStart = labelMatch ? lastNumIdx - labelMatch[0].length : lastNumIdx;
       const rawSuffix = fullCleanStem.slice(suffixStart);
       const suffix =
@@ -1443,8 +1468,13 @@ export function renderTrackFilename(
   }
 
   if (!stem) {
-    const fallbackBase = sanitizePathSegment(track.folderName || ctx.title || 'Audiobook', maxStemLen);
-    stem = isMultiFile ? `${fallbackBase || 'Track'} - ${trackNumStr}` : fallbackBase || 'Audiobook';
+    const fallbackBase = sanitizePathSegment(
+      track.folderName || ctx.title || 'Audiobook',
+      maxStemLen
+    );
+    stem = isMultiFile
+      ? `${fallbackBase || 'Track'} - ${trackNumStr}`
+      : fallbackBase || 'Audiobook';
   }
 
   return {

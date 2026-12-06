@@ -2,10 +2,7 @@ import { ChevronDown, ChevronRight, History, Loader2, Trash2 } from 'lucide-reac
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ApiError, api } from '../../lib/api';
-import {
-  formatHistoryChangeDisplay,
-  getHistoryFieldLabel,
-} from '../../lib/book-history-format';
+import { formatHistoryChangeDisplay, getHistoryFieldLabel } from '../../lib/book-history-format';
 import type { ScanChangedBook, ScanHistoryEntry } from '../../types/api';
 import { ConfirmModal } from '../ui/ConfirmModal';
 
@@ -319,7 +316,10 @@ export function ScanHistorySection({ libraries, refreshKey }: ScanHistorySection
                                     {item.changes.map((ch, cIdx) => {
                                       const display = formatHistoryChangeDisplay(ch);
                                       return (
-                                        <div key={`${ch.field}-${cIdx}`} className="flex flex-wrap gap-1">
+                                        <div
+                                          key={`${ch.field}-${cIdx}`}
+                                          className="flex flex-wrap gap-1"
+                                        >
                                           <span className="font-medium text-stone-400">
                                             {getHistoryFieldLabel(ch.field)}:
                                           </span>

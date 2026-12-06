@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
-import type { NarratorSummary } from '../src/types/api';
 import { findDuplicateNarratorGroups } from '../src/components/library/MergeDuplicateNarratorsModal';
+import type { NarratorSummary } from '../src/types/api';
 
 function makeNarrator(
   overrides: Partial<NarratorSummary> & { id: string; name: string }

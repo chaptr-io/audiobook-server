@@ -56,8 +56,7 @@ export function libraryPaths(libraryId: string | null | undefined) {
     home: base,
     books: `${base}/books`,
     series: `${base}/books?type=series`,
-    seriesWithParams: (params?: Record<string, string>) =>
-      buildSeriesUrl(`${base}/books`, params),
+    seriesWithParams: (params?: Record<string, string>) => buildSeriesUrl(`${base}/books`, params),
     seriesDetail: (id: string) => `${base}/series/${id}`,
     authors: `${base}/authors`,
     authorDetail: (id: string) => `${base}/authors/${id}`,
@@ -142,11 +141,7 @@ export function getActiveNavKey(
   ) {
     return 'library';
   }
-  if (
-    section === 'authors' ||
-    normalized === '/authors' ||
-    normalized.startsWith('/authors/')
-  ) {
+  if (section === 'authors' || normalized === '/authors' || normalized.startsWith('/authors/')) {
     return 'authors';
   }
   if (
@@ -168,11 +163,7 @@ export function getActiveNavKey(
   if (normalized === '/history' || normalized.startsWith('/history/')) {
     return isAdmin ? 'history' : null;
   }
-  if (
-    section === 'issues' ||
-    normalized === '/issues' ||
-    normalized.startsWith('/issues/')
-  ) {
+  if (section === 'issues' || normalized === '/issues' || normalized.startsWith('/issues/')) {
     return isAdmin ? 'issues' : null;
   }
   if (isAdmin && normalized === '/admin') {
@@ -185,10 +176,7 @@ export function getActiveNavKey(
   return null;
 }
 
-export function getExactTopLevelNavKey(
-  pathname: string,
-  isAdmin: boolean
-): NavPageKey | null {
+export function getExactTopLevelNavKey(pathname: string, isAdmin: boolean): NavPageKey | null {
   const normalized = normalizePathname(pathname);
 
   if (normalized === '/' || /^\/library\/[^/]+$/.test(normalized)) {

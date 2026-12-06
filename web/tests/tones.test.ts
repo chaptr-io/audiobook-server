@@ -13,8 +13,8 @@ import {
   parseShakeWindowMinutesSeconds,
   parseWarningLeadMinutesSeconds,
   resolveToneLoudness,
-  shouldTriggerSleepWarning,
   SINGLE_TONE_PRESET_OPTIONS,
+  shouldTriggerSleepWarning,
   splitDurationMinutesSeconds,
 } from '../src/lib/tones';
 

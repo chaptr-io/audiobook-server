@@ -67,7 +67,9 @@ export interface ProbeResult {
   rawTags: Record<string, string>;
 }
 
-export function isAudioOnlyMedia(probe: Pick<ProbeResult, 'hasAudioStream' | 'hasVideoStream'>): boolean {
+export function isAudioOnlyMedia(
+  probe: Pick<ProbeResult, 'hasAudioStream' | 'hasVideoStream'>
+): boolean {
   return probe.hasAudioStream === true && probe.hasVideoStream !== true;
 }
 
@@ -314,7 +316,9 @@ function parseSeriesListFromTags(tags: Record<string, string>): {
   };
 }
 
-export function parseMetadataFromTags(rawOrNormalizedTags: Record<string, string>): ParsedTagMetadata {
+export function parseMetadataFromTags(
+  rawOrNormalizedTags: Record<string, string>
+): ParsedTagMetadata {
   const tags = normalizeTags(rawOrNormalizedTags);
 
   const { series: seriesName, seriesIndex, seriesList } = parseSeriesListFromTags(tags);
@@ -338,14 +342,14 @@ export function parseMetadataFromTags(rawOrNormalizedTags: Record<string, string
     album: tags['album'] ?? null,
     artist: tags['artist'] ?? null,
     albumArtist: tags['album_artist'] ?? tags['albumartist'] ?? null,
-    narrator:
-      tags['narrator'] ?? tags['txxx:narrator'] ?? tags['composer'] ?? tags['©nrt'] ?? null,
+    narrator: tags['narrator'] ?? tags['txxx:narrator'] ?? tags['composer'] ?? tags['©nrt'] ?? null,
     series: seriesName,
     seriesIndex,
     seriesList,
     publisher: tags['publisher'] ?? tags['©pub'] ?? tags['tpub'] ?? null,
     description: tags['description'] ?? tags['synopsis'] ?? tags['comment'] ?? null,
-    publishedYear: dateInfo.publishedYear ?? parseYear(tags['date'] ?? tags['year'] ?? tags['creation_time']),
+    publishedYear:
+      dateInfo.publishedYear ?? parseYear(tags['date'] ?? tags['year'] ?? tags['creation_time']),
     publishedDate: dateInfo.publishedDate,
     genres,
     tags: embeddedTags,
@@ -359,10 +363,7 @@ export function parseMetadataFromTags(rawOrNormalizedTags: Record<string, string
   };
 }
 
-export async function probeAudioFile(
-  filePath: string,
-  signal?: AbortSignal
-): Promise<ProbeResult> {
+export async function probeAudioFile(filePath: string, signal?: AbortSignal): Promise<ProbeResult> {
   if (signal?.aborted) {
     throw createAbortError('Audio probe cancelled');
   }

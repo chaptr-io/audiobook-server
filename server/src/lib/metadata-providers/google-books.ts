@@ -1,8 +1,8 @@
 import {
-  cleanString,
-  sanitizeAudibleHtml,
   type AudibleBookMatch,
   type AudibleRegion,
+  cleanString,
+  sanitizeAudibleHtml,
 } from '../audible';
 import { normalizeStringList, parsePublishedDateString } from '../metadata-utils';
 import type { ProviderSearchOptions } from './types';
@@ -132,9 +132,7 @@ export function parseGoogleBooksVolume(
   };
 }
 
-export async function searchGoogleBooks(
-  opts: ProviderSearchOptions
-): Promise<AudibleBookMatch[]> {
+export async function searchGoogleBooks(opts: ProviderSearchOptions): Promise<AudibleBookMatch[]> {
   const region = opts.region ?? 'us';
   const fetchFn = opts.fetchFn ?? fetch;
   const limit = Math.min(Math.max(opts.limit ?? 12, 1), 25);

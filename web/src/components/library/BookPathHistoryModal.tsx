@@ -274,7 +274,9 @@ export function BookPathHistoryModal({
                                         <span className="shrink-0 font-semibold">+</span>
                                         <code className="min-w-0 flex-1 break-all font-mono">
                                           <span className="text-stone-500">{afterSplit.dir}</span>
-                                          <span className="text-emerald-200">{afterSplit.name}</span>
+                                          <span className="text-emerald-200">
+                                            {afterSplit.name}
+                                          </span>
                                         </code>
                                       </div>
                                     </div>

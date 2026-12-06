@@ -1,6 +1,6 @@
 import { Loader2, Pencil, Save, X } from 'lucide-react';
 import { type FormEvent, useEffect, useState } from 'react';
-import { api, ApiError } from '../../lib/api';
+import { ApiError, api } from '../../lib/api';
 import { parseDelimitedList } from '../../lib/format';
 import { useModalBackHandler } from '../../lib/useModalBackHandler';
 import type { BatchListMode, BatchMetadataFieldsInput, BookSummary } from '../../types/api';
@@ -112,7 +112,9 @@ export function BatchEditModal({ books, onClose, onSaved }: BatchEditModalProps)
       } else {
         const parsed = Number.parseInt(trimmed, 10);
         if (!Number.isInteger(parsed) || parsed < 1000 || parsed > 2999) {
-          setError('Published year must be a 4-digit year between 1000 and 2999 (or blank to clear).');
+          setError(
+            'Published year must be a 4-digit year between 1000 and 2999 (or blank to clear).'
+          );
           return;
         }
         fields.publishedYear = parsed;
@@ -258,11 +260,7 @@ export function BatchEditModal({ books, onClose, onSaved }: BatchEditModalProps)
 
             {/* Publisher + Year + Language */}
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-              <FieldRow
-                checked={enablePublisher}
-                onToggle={setEnablePublisher}
-                label="Publisher"
-              >
+              <FieldRow checked={enablePublisher} onToggle={setEnablePublisher} label="Publisher">
                 <ClearableInput
                   type="text"
                   disabled={!enablePublisher}
@@ -464,9 +462,7 @@ function FieldRow({
                 disabled={!checked}
                 onClick={() => onModeChange(m)}
                 className={`rounded-md px-2 py-0.5 font-medium transition disabled:opacity-40 ${
-                  mode === m
-                    ? 'bg-amber-500 text-stone-950'
-                    : 'text-stone-400 hover:text-stone-200'
+                  mode === m ? 'bg-amber-500 text-stone-950' : 'text-stone-400 hover:text-stone-200'
                 }`}
               >
                 {MODE_LABELS[m]}

@@ -40,16 +40,10 @@ export function InboxDeleteConfirmModal({
           <div className="flex items-center gap-2.5">
             <div
               className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ${
-                isPermanent
-                  ? 'bg-rose-500/15 text-rose-400'
-                  : 'bg-amber-500/15 text-amber-400'
+                isPermanent ? 'bg-rose-500/15 text-rose-400' : 'bg-amber-500/15 text-amber-400'
               }`}
             >
-              {isPermanent ? (
-                <AlertTriangle className="h-5 w-5" />
-              ) : (
-                <Trash2 className="h-5 w-5" />
-              )}
+              {isPermanent ? <AlertTriangle className="h-5 w-5" /> : <Trash2 className="h-5 w-5" />}
             </div>
             <div>
               <h3 id="inbox-delete-modal-title" className="text-base font-semibold text-stone-100">

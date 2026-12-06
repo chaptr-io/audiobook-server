@@ -3,7 +3,7 @@ import { basename, extname, join, relative, resolve, sep } from 'node:path';
 import type { Book, Track } from '../db/schema';
 import type { BookRelationsDTO } from '../services/relations';
 import { splitNames } from '../services/relations';
-import { parseMetadataFromTags, probeAudioFile, type ProbeResult } from './ffprobe';
+import { type ProbeResult, parseMetadataFromTags, probeAudioFile } from './ffprobe';
 import {
   buildDatabaseMetadataSnapshot,
   buildFileMetadataSnapshotFromProbe,
@@ -11,11 +11,11 @@ import {
 } from './file-metadata-sync';
 import { readId3v2Metadata } from './id3v2';
 import {
+  type CoverImageInfo,
   extractEmbeddedCoverBytes,
   findExistingSidecarCoverPath,
   inspectImageBytes,
   inspectImageFile,
-  type CoverImageInfo,
 } from './image-info';
 import { readSidecarMetadata, resolveSidecarMetadataPath } from './sidecar';
 
@@ -243,8 +243,7 @@ export async function inspectBookMetadataSources(params: {
         // Fast path for MP3: read tags, chapters, and APIC cover art in a single buffered
         // ID3v2 header read without spawning ffprobe/ffmpeg or scanning MPEG audio frames.
         const isMp3 =
-          extname(absTrackPath).toLowerCase() === '.mp3' ||
-          track.codec?.toLowerCase() === 'mp3';
+          extname(absTrackPath).toLowerCase() === '.mp3' || track.codec?.toLowerCase() === 'mp3';
         let probed: ProbeResult | null = null;
         let embeddedBytes: Uint8Array | null = null;
 

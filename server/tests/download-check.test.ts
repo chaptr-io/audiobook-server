@@ -23,7 +23,11 @@ describe('Download Check & Track Fingerprints API', () => {
 
     const book1Path = join(ctx.audiobooksDir, 'Author A', 'Active Book', '01.mp3');
     const book2Path = join(ctx.audiobooksDir, 'Author B', 'To Remove', '01.mp3');
-    await createMp3Fixture(book1Path, { title: 'Active Book', artist: 'Author A', durationSec: 1.5 });
+    await createMp3Fixture(book1Path, {
+      title: 'Active Book',
+      artist: 'Author A',
+      durationSec: 1.5,
+    });
     await createMp3Fixture(book2Path, { title: 'To Remove', artist: 'Author B', durationSec: 1.5 });
 
     await ctx.app.request('/api/admin/scan', { method: 'POST', headers: adminHeaders });
@@ -34,7 +38,9 @@ describe('Download Check & Track Fingerprints API', () => {
     const activeBook = listJson.items.find((b) => b.title === 'Active Book')!;
     const removedBook = listJson.items.find((b) => b.title === 'To Remove')!;
 
-    const detailRes = await ctx.app.request(`/api/books/${activeBook.id}`, { headers: userHeaders });
+    const detailRes = await ctx.app.request(`/api/books/${activeBook.id}`, {
+      headers: userHeaders,
+    });
     expect(detailRes.status).toBe(200);
     const detailBody = (await detailRes.json()) as {
       tracks: Array<{ id: string; fingerprint: string; sizeBytes: number; durationSec: number }>;
@@ -61,7 +67,12 @@ describe('Download Check & Track Fingerprints API', () => {
         {
           status: 'ok' | 'missing';
           title: string | null;
-          tracks: Array<{ id: string; fingerprint: string; sizeBytes: number; durationSec: number }>;
+          tracks: Array<{
+            id: string;
+            fingerprint: string;
+            sizeBytes: number;
+            durationSec: number;
+          }>;
         }
       >;
     };

@@ -18,58 +18,38 @@ import {
   X,
 } from 'lucide-react';
 import {
+  type FormEvent,
+  type MouseEvent,
   useCallback,
   useEffect,
   useMemo,
   useRef,
   useState,
-  type FormEvent,
-  type MouseEvent,
 } from 'react';
-import {
-  Link,
-  useNavigate,
-  useParams,
-} from 'react-router-dom';
-import { StickyToolbar } from '../ui/StickyToolbar';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useDownloads } from '../../context/DownloadsContext';
-import { canUserDownload } from '../../lib/permissions';
-import {
-  api,
-  ApiError,
-} from '../../lib/api';
+import { usePlayerState } from '../../context/PlayerContext';
+import { ApiError, api } from '../../lib/api';
 import {
   copyTextToClipboard,
+  type ResolvedClientTarget,
   resolveClientTarget,
   triggerOpenClientFolder,
   useClientFolderPreferences,
-  type ResolvedClientTarget,
 } from '../../lib/client-paths';
-import {
-  readStoredAudibleRegion,
-  writeStoredAudibleRegion,
-} from '../../lib/external-links';
+import { getCachedDetail, setCachedDetail } from '../../lib/detail-cache';
+import { readStoredAudibleRegion, writeStoredAudibleRegion } from '../../lib/external-links';
 import { formatBytes, formatDurationLong } from '../../lib/format';
-import {
-  getCachedDetail,
-  setCachedDetail,
-} from '../../lib/detail-cache';
 import { libraryPaths } from '../../lib/library-routes';
+import { canUserDownload } from '../../lib/permissions';
 import { summarizeSeriesDownloads } from '../../lib/series-downloads';
-import {
-  formatSeriesBookRef,
-  summarizeSeriesBookStatus,
-} from '../../lib/series-metadata';
-import {
-  getMissingBookUnmonitorKey,
-  mergeSeriesBooksWithMissing,
-} from '../../lib/series-missing';
-import { useUnmonitoredMissingBooks } from '../../lib/useUnmonitoredMissingBooks';
+import { formatSeriesBookRef, summarizeSeriesBookStatus } from '../../lib/series-metadata';
+import { getMissingBookUnmonitorKey, mergeSeriesBooksWithMissing } from '../../lib/series-missing';
 import { detectSeriesSequenceGaps } from '../../lib/sort';
-import { PageLoadingPlaceholder } from '../layout/PageLoadingBar';
-import { useModalBackHandler } from '../../lib/useModalBackHandler';
 import { useAdaptiveRowLabel } from '../../lib/useAdaptiveRowLabel';
+import { useModalBackHandler } from '../../lib/useModalBackHandler';
+import { useUnmonitoredMissingBooks } from '../../lib/useUnmonitoredMissingBooks';
 import {
   computeGridColumnCount,
   useContainerWidth,
@@ -84,21 +64,19 @@ import type {
   SeriesDetail,
   SeriesSummary,
 } from '../../types/api';
-import { SeriesExternalLinksMenu } from './BookExternalLinksMenu';
-import { usePlayerState } from '../../context/PlayerContext';
-import { SeriesDownloadModal } from './SeriesDownloadModal';
-import { SeriesManageMenu } from './SeriesManageMenu';
-import { hasOfflineDownloadAction } from './OfflineDownloadMenuItem';
-import {
-  SelectionManageMenu,
-  type SelectionBatchActions,
-} from '../batch/SelectionManageMenu';
 import { BatchDeleteModal } from '../batch/BatchDeleteModal';
+import { type SelectionBatchActions, SelectionManageMenu } from '../batch/SelectionManageMenu';
+import { PageLoadingPlaceholder } from '../layout/PageLoadingBar';
 import { ClearableInput } from '../ui/ClearableInput';
 import { LazyRichTextEditor } from '../ui/LazyRichTextEditor';
+import { StickyToolbar } from '../ui/StickyToolbar';
 import { BookCard } from './BookCard';
+import { SeriesExternalLinksMenu } from './BookExternalLinksMenu';
 import { MissingSeriesBookCard } from './MissingSeriesBookCard';
+import { hasOfflineDownloadAction } from './OfflineDownloadMenuItem';
 import { SeriesCard } from './SeriesCard';
+import { SeriesDownloadModal } from './SeriesDownloadModal';
+import { SeriesManageMenu } from './SeriesManageMenu';
 
 export function SeriesGridView({
   items,
@@ -115,7 +93,9 @@ export function SeriesGridView({
         <Layers className="mb-3 h-9 w-9 text-stone-600" />
         <h3 className="text-base font-semibold text-stone-200">No series found</h3>
         <p className="mt-1 max-w-md text-xs text-stone-400">
-          Series are detected from embedded audio tags, <code className="text-amber-300">Author/Series/Book</code> folders, <code className="text-amber-300">metadata.json</code>, or manual edits.
+          Series are detected from embedded audio tags,{' '}
+          <code className="text-amber-300">Author/Series/Book</code> folders,{' '}
+          <code className="text-amber-300">metadata.json</code>, or manual edits.
         </p>
       </div>
     );
@@ -253,7 +233,7 @@ export function SeriesDetailView({
   const canDownload = canUserDownload(user);
   const seriesCacheKey = seriesId ? `series:${libraryId ?? 'all'}:${seriesId}` : null;
   const initialCachedSeries = seriesCacheKey
-    ? getCachedDetail<SeriesDetail>(seriesCacheKey) ?? null
+    ? (getCachedDetail<SeriesDetail>(seriesCacheKey) ?? null)
     : null;
   const [detail, setDetail] = useState<SeriesDetail | null>(initialCachedSeries);
   const [loading, setLoading] = useState(!initialCachedSeries);
@@ -493,10 +473,7 @@ export function SeriesDetailView({
     [onToggleSelectBook]
   );
 
-  const seriesAuthors = useMemo(
-    () => (detail ? extractSeriesAuthors(detail.books) : []),
-    [detail]
-  );
+  const seriesAuthors = useMemo(() => (detail ? extractSeriesAuthors(detail.books) : []), [detail]);
   const seriesBookStatus = useMemo(
     () => summarizeSeriesBookStatus(detail?.books ?? []),
     [detail?.books]
@@ -542,8 +519,7 @@ export function SeriesDetailView({
   ]);
 
   const missingBooks = useMemo(
-    () =>
-      mergedGrid.items.flatMap((item) => (item.kind === 'missing' ? [item.missing] : [])),
+    () => mergedGrid.items.flatMap((item) => (item.kind === 'missing' ? [item.missing] : [])),
     [mergedGrid.items]
   );
 
@@ -553,8 +529,7 @@ export function SeriesDetailView({
     () => computeGridColumnCount(gridWidth, 192, 16, 640, windowWidth),
     [gridWidth, windowWidth]
   );
-  const colWidth =
-    gridWidth > 0 ? (gridWidth - (columnCount - 1) * 16) / columnCount : 192;
+  const colWidth = gridWidth > 0 ? (gridWidth - (columnCount - 1) * 16) / columnCount : 192;
   const rowHeight = Math.round(colWidth + 72 + 16);
   const gridItemCount = mergedGrid.items.length;
   const rowCount = Math.ceil(gridItemCount / columnCount);
@@ -629,7 +604,9 @@ export function SeriesDetailView({
 
   const isQuickMatching = Boolean(detail && runningQuickMatchSeriesIds?.has(detail.id));
   const isCancellingQuickMatch = Boolean(detail && cancellingQuickMatchSeriesIds?.has(detail.id));
-  const hasSelectionManage = Boolean(selectionBatchActions && selectionBatchActions.selectedCount > 0);
+  const hasSelectionManage = Boolean(
+    selectionBatchActions && selectionBatchActions.selectedCount > 0
+  );
   const showSeriesManageMenu = Boolean(
     detail &&
       !hasSelectionManage &&
@@ -708,7 +685,8 @@ export function SeriesDetailView({
           <>
             {selectionBatchActions && selectionBatchActions.selectedCount > 0 ? (
               <SelectionManageMenu actions={selectionBatchActions} size="sm" />
-            ) : isAdmin || hasOfflineDownloadAction(downloadSummary, detail.books.length, canDownload) ? (
+            ) : isAdmin ||
+              hasOfflineDownloadAction(downloadSummary, detail.books.length, canDownload) ? (
               <SeriesManageMenu
                 seriesId={detail.id}
                 seriesName={detail.name}
@@ -812,9 +790,7 @@ export function SeriesDetailView({
                   >
                     {author.name}
                   </Link>
-                  {idx < seriesAuthors.length - 1 && (
-                    <span className="text-stone-500">, </span>
-                  )}
+                  {idx < seriesAuthors.length - 1 && <span className="text-stone-500">, </span>}
                 </span>
               ))}
             </dd>
@@ -855,9 +831,7 @@ export function SeriesDetailView({
 
         {seriesBookStatus.genres.length > 0 && (
           <>
-            <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
-              Genres
-            </dt>
+            <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">Genres</dt>
             <dd className="min-w-0 text-stone-200">
               {seriesBookStatus.genres.map((genre, idx) => (
                 <span key={genre}>
@@ -876,9 +850,7 @@ export function SeriesDetailView({
           </>
         )}
 
-        <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
-          Books
-        </dt>
+        <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">Books</dt>
         <dd className="min-w-0 text-stone-200">
           <span>
             {detail.bookCount} {detail.bookCount === 1 ? 'Book' : 'Books'}
@@ -902,9 +874,7 @@ export function SeriesDetailView({
         <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
           Total Duration
         </dt>
-        <dd className="min-w-0 text-stone-200">
-          {formatDurationLong(detail.totalDurationSec)}
-        </dd>
+        <dd className="min-w-0 text-stone-200">{formatDurationLong(detail.totalDurationSec)}</dd>
 
         {seriesBookStatus.totalSizeBytes > 0 && (
           <>
@@ -919,9 +889,7 @@ export function SeriesDetailView({
 
         {isAdmin && detail.books.length > 0 && (
           <>
-            <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
-              Matched
-            </dt>
+            <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">Matched</dt>
             <dd className="min-w-0 text-stone-200">
               {seriesBookStatus.unmatchedBooks.length === 0 ? (
                 <span className="inline-flex items-center gap-1.5 text-emerald-300">
@@ -1021,7 +989,8 @@ export function SeriesDetailView({
               )}
             </dd>
 
-            {(detail.commonFolder || (detail.distinctFolders && detail.distinctFolders.length > 0)) && (
+            {(detail.commonFolder ||
+              (detail.distinctFolders && detail.distinctFolders.length > 0)) && (
               <>
                 <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
                   Path
@@ -1091,7 +1060,9 @@ export function SeriesDetailView({
                         {resolvedCommonFolder && clientFolderPrefs.protocolHandlerEnabled && (
                           <button
                             type="button"
-                            onClick={() => triggerOpenClientFolder(resolvedCommonFolder.protocolUri)}
+                            onClick={() =>
+                              triggerOpenClientFolder(resolvedCommonFolder.protocolUri)
+                            }
                             title="Open folder on this computer"
                             className="inline-flex items-center gap-1 rounded-lg border border-stone-800 bg-stone-900 px-2 py-1 text-xs text-stone-300 transition hover:border-stone-700 hover:bg-stone-800 hover:text-stone-100"
                           >
@@ -1294,7 +1265,8 @@ export function SeriesDetailView({
                     >
                       <EyeOff className="h-3 w-3 shrink-0" />
                       <span>
-                        {showUnmonitored ? 'Hide' : 'Show'} unmonitored ({mergedGrid.unmonitoredCount})
+                        {showUnmonitored ? 'Hide' : 'Show'} unmonitored (
+                        {mergedGrid.unmonitoredCount})
                       </span>
                     </button>
                   )}
@@ -1331,7 +1303,9 @@ export function SeriesDetailView({
           className="space-y-3 rounded-2xl border border-stone-800 bg-stone-900/60 p-4"
         >
           <div>
-            <label className="mb-1 block text-xs text-stone-400">Series Name (renames globally)</label>
+            <label className="mb-1 block text-xs text-stone-400">
+              Series Name (renames globally)
+            </label>
             <ClearableInput
               type="text"
               required
@@ -1380,7 +1354,11 @@ export function SeriesDetailView({
               disabled={saving}
               className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-4 py-2 text-xs font-semibold text-stone-950 hover:bg-amber-400 disabled:opacity-60"
             >
-              {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+              {saving ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Save className="h-3.5 w-3.5" />
+              )}
               Save Series
             </button>
           </div>
@@ -1565,4 +1543,3 @@ export function SeriesDetailView({
 }
 
 // ─── Authors Grid & Detail ────────────────────────────────────────────────────
-

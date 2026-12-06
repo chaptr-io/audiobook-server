@@ -19,11 +19,8 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { api, ApiError } from '../lib/api';
-import {
-  getEffectiveFolderMappings,
-  PROTOCOL_SCHEME,
-} from '../lib/client-paths';
+import { ApiError, api } from '../lib/api';
+import { getEffectiveFolderMappings, PROTOCOL_SCHEME } from '../lib/client-paths';
 import { LibraryIcon } from '../lib/library-icons';
 import { useModalBackHandler } from '../lib/useModalBackHandler';
 import { usePopoverPosition } from '../lib/usePopoverPosition';
@@ -354,7 +351,9 @@ export function LibrariesPage({
                         {(() => {
                           const mapped = lib.folders
                             .map((f) => effectiveByFolderId.get(f.id))
-                            .filter((m): m is NonNullable<typeof m> => Boolean(m?.effectiveClientPath));
+                            .filter((m): m is NonNullable<typeof m> =>
+                              Boolean(m?.effectiveClientPath)
+                            );
                           if (mapped.length === 0) return null;
                           const summary = mapped.map((m) => m.effectiveClientPath).join(' • ');
                           return (
@@ -617,10 +616,8 @@ export function LibrariesPage({
             <div className="space-y-3 px-5 py-4 text-sm text-stone-300">
               <p>
                 Check embedded audio tags for{' '}
-                <span className="font-semibold text-stone-100">
-                  "{pendingCheckLibrary.name}"
-                </span>{' '}
-                ({pendingCheckLibrary.bookCount}{' '}
+                <span className="font-semibold text-stone-100">"{pendingCheckLibrary.name}"</span> (
+                {pendingCheckLibrary.bookCount}{' '}
                 {pendingCheckLibrary.bookCount === 1 ? 'book' : 'books'})?
               </p>
               <p className="text-xs leading-relaxed text-stone-400">

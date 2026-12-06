@@ -14,17 +14,16 @@ import {
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { api, ApiError } from '../../lib/api';
+import { ApiError, api } from '../../lib/api';
 import { formatBytes } from '../../lib/format';
 import {
-  METADATA_FIELDS,
   countDiffs,
   formatResolution,
   isCoverDifferent,
   isFieldDifferent,
+  METADATA_FIELDS,
 } from '../../lib/metadata-diff';
 import { useModalBackHandler } from '../../lib/useModalBackHandler';
-import { RichText } from '../ui/RichText';
 import type {
   BookSummary,
   CoverImageInfo,
@@ -32,6 +31,7 @@ import type {
   MetadataSourcesResponse,
   Track,
 } from '../../types/api';
+import { RichText } from '../ui/RichText';
 
 type InspectorTab = 'database' | 'sidecar' | 'file' | 'compare';
 
@@ -143,7 +143,8 @@ export function MetadataInspectorAccordion({
       const source = confirmImportSource;
       const res = await api.importMetadataSource(bookId, {
         source,
-        trackId: source === 'file' ? (selectedTrackId ?? data?.file.trackId ?? undefined) : undefined,
+        trackId:
+          source === 'file' ? (selectedTrackId ?? data?.file.trackId ?? undefined) : undefined,
         importCover,
         writeSidecar: source === 'file' ? writeSidecarOnFileImport : false,
       });
@@ -221,7 +222,7 @@ export function MetadataInspectorAccordion({
       showFilename?: boolean;
     }
   ) => {
-    if (!cover || !cover.url) {
+    if (!cover?.url) {
       const diff = opts?.compareToDb ? isCoverDifferent(opts.compareToDb, null) : null;
       return (
         <div className="space-y-1">
@@ -249,11 +250,7 @@ export function MetadataInspectorAccordion({
             opts?.compact ? 'h-14 w-14' : 'h-20 w-20'
           }`}
         >
-          <img
-            src={cover.url}
-            alt="Cover art preview"
-            className="h-full w-full object-cover"
-          />
+          <img src={cover.url} alt="Cover art preview" className="h-full w-full object-cover" />
         </a>
 
         <div className="min-w-0 space-y-0.5">
@@ -286,10 +283,7 @@ export function MetadataInspectorAccordion({
     );
   };
 
-  const renderListPills = (
-    items: string[],
-    opts?: { highlight?: boolean; subtle?: boolean }
-  ) => {
+  const renderListPills = (items: string[], opts?: { highlight?: boolean; subtle?: boolean }) => {
     if (items.length === 0) {
       return <span className="text-stone-500">—</span>;
     }
@@ -321,12 +315,7 @@ export function MetadataInspectorAccordion({
       : opts?.subtle
         ? '[&_strong]:text-amber-100'
         : '[&_strong]:text-stone-100';
-    return (
-      <RichText
-        content={content}
-        className={`leading-relaxed font-normal ${strongClass}`}
-      />
-    );
+    return <RichText content={content} className={`leading-relaxed font-normal ${strongClass}`} />;
   };
 
   const renderSingleSourceTable = (
@@ -476,9 +465,9 @@ export function MetadataInspectorAccordion({
               </span>
             ) : totalDiffs === 0 &&
               data.sidecar.exists &&
-              Boolean(data.sidecar.metadata) &&
+              data.sidecar.metadata &&
               data.file.exists &&
-              Boolean(data.file.metadata) ? (
+              data.file.metadata ? (
               <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-medium text-emerald-300">
                 All In Sync
               </span>
@@ -550,7 +539,8 @@ export function MetadataInspectorAccordion({
             >
               <FileJson className="h-3.5 w-3.5" />
               metadata.json
-              {data && renderBadge(data.sidecar.exists, sidecarDiffs, Boolean(data.sidecar.metadata))}
+              {data &&
+                renderBadge(data.sidecar.exists, sidecarDiffs, Boolean(data.sidecar.metadata))}
             </button>
 
             <button
@@ -1062,8 +1052,9 @@ export function MetadataInspectorAccordion({
                     Also update sidecar <code className="text-amber-300">metadata.json</code>
                   </strong>
                   <span className="text-[11px] text-stone-400">
-                    Writes the updated metadata back to <code className="text-stone-300">metadata.json</code>{' '}
-                    while preserving any extra fields (such as chapters).
+                    Writes the updated metadata back to{' '}
+                    <code className="text-stone-300">metadata.json</code> while preserving any extra
+                    fields (such as chapters).
                   </span>
                 </span>
               </label>
@@ -1072,7 +1063,7 @@ export function MetadataInspectorAccordion({
             {(() => {
               const sourceCover =
                 confirmImportSource === 'file' ? data.file.cover : data.sidecar.cover;
-              if (!sourceCover || !sourceCover.url) {
+              if (!sourceCover?.url) {
                 return (
                   <p className="rounded-xl border border-stone-800 bg-stone-950/60 px-3 py-2 text-[11px] text-stone-400">
                     No cover art found in this source — your existing database cover will be kept.

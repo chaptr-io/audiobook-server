@@ -12,8 +12,7 @@ export function buildCoverUrl(
   const pathname = queryIdx >= 0 ? coverUrl.slice(0, queryIdx) : coverUrl;
   const params = new URLSearchParams(queryIdx >= 0 ? coverUrl.slice(queryIdx + 1) : '');
 
-  const isBookCoverEndpoint =
-    pathname.startsWith('/api/books/') && pathname.endsWith('/cover');
+  const isBookCoverEndpoint = pathname.startsWith('/api/books/') && pathname.endsWith('/cover');
 
   if (isBookCoverEndpoint) {
     if (size === 'thumb' || size === 'small') {

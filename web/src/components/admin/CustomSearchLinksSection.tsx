@@ -1,4 +1,3 @@
-import { ClearableInput } from '../ui/ClearableInput';
 import {
   ArrowDown,
   ArrowUp,
@@ -10,7 +9,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { useId, useMemo, useState, type FormEvent } from 'react';
+import { type FormEvent, useId, useMemo, useState } from 'react';
 import {
   buildCustomSearchUrl,
   getCustomSearchHost,
@@ -19,6 +18,7 @@ import {
   normalizeCustomSearchLinks,
 } from '../../lib/external-links';
 import type { CustomSearchLink } from '../../types/api';
+import { ClearableInput } from '../ui/ClearableInput';
 
 const PLACEHOLDER_TOKENS = [
   { token: '{title}', hint: 'Book title' },
@@ -78,7 +78,9 @@ export function CustomSearchLinksSection({ links, onChange }: CustomSearchLinksS
       return;
     }
     if (!isValidCustomSearchUrlTemplate(trimmedUrl)) {
-      setAddError('Enter a valid http(s) URL containing at least one placeholder (e.g. {title} or {author}).');
+      setAddError(
+        'Enter a valid http(s) URL containing at least one placeholder (e.g. {title} or {author}).'
+      );
       return;
     }
     if (links.length >= MAX_CUSTOM_SEARCH_LINKS) {
@@ -119,14 +121,14 @@ export function CustomSearchLinksSection({ links, onChange }: CustomSearchLinksS
       return;
     }
     if (!isValidCustomSearchUrlTemplate(trimmedUrl)) {
-      setEditError('Enter a valid http(s) URL containing at least one placeholder (e.g. {title} or {author}).');
+      setEditError(
+        'Enter a valid http(s) URL containing at least one placeholder (e.g. {title} or {author}).'
+      );
       return;
     }
     const next = normalizeCustomSearchLinks(
       links.map((item) =>
-        item.id === editingId
-          ? { ...item, label: trimmedLabel, urlTemplate: trimmedUrl }
-          : item
+        item.id === editingId ? { ...item, label: trimmedLabel, urlTemplate: trimmedUrl } : item
       )
     );
     onChange(next);

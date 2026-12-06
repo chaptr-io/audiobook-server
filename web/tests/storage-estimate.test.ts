@@ -106,8 +106,7 @@ describe('getStorageSpaceCardInfo', () => {
     ).toEqual({
       label: 'Browser Storage Free',
       helperText: 'Estimated browser quota for this site',
-      tooltip:
-        'Estimated browser storage quota remaining for this site, not total OS disk space.',
+      tooltip: 'Estimated browser storage quota remaining for this site, not total OS disk space.',
     });
   });
 
@@ -135,8 +134,7 @@ describe('getStorageSpaceCardInfo', () => {
     ).toEqual({
       label: 'Browser Storage Free',
       helperText: 'Unavailable in this browser',
-      tooltip:
-        'Estimated browser storage quota remaining for this site, not total OS disk space.',
+      tooltip: 'Estimated browser storage quota remaining for this site, not total OS disk space.',
     });
   });
 });

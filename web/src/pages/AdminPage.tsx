@@ -16,28 +16,28 @@ import {
 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import { api, ApiError } from '../lib/api';
-import { formatRelativeTime } from '../lib/format';
-import { isUserRestricted } from '../lib/permissions';
-import type {
-  LibrarySummary,
-  ScanBookAction,
-  ScanChangedBook,
-  BatchJob,
-  ScanProgress,
-  ScanRun,
-  User,
-} from '../types/api';
 import { ClientFolderSetupPanel } from '../components/admin/ClientFolderSetupPanel';
-import { PageHeader } from '../components/layout/PageHeader';
 import { RecycleBinSection } from '../components/admin/RecycleBinSection';
 import { ScanHistorySection } from '../components/admin/ScanHistorySection';
 import { ScanModeModal } from '../components/admin/ScanModeModal';
 import { SchedulesTab } from '../components/admin/SchedulesTab';
-import { ConfirmModal } from '../components/ui/ConfirmModal';
-import { SegmentedTabs } from '../components/ui/SegmentedTabs';
 import { ServerLogViewer } from '../components/admin/ServerLogViewer';
 import { SystemMemoryCard } from '../components/admin/SystemMemoryCard';
+import { PageHeader } from '../components/layout/PageHeader';
+import { ConfirmModal } from '../components/ui/ConfirmModal';
+import { SegmentedTabs } from '../components/ui/SegmentedTabs';
+import { ApiError, api } from '../lib/api';
+import { formatRelativeTime } from '../lib/format';
+import { isUserRestricted } from '../lib/permissions';
+import type {
+  BatchJob,
+  LibrarySummary,
+  ScanBookAction,
+  ScanChangedBook,
+  ScanProgress,
+  ScanRun,
+  User,
+} from '../types/api';
 import { LibrariesPage } from './LibrariesPage';
 
 export type AdminTab =
@@ -208,9 +208,7 @@ export function AdminPage({
           : 'New user registration disabled.'
       );
     } catch (err) {
-      setError(
-        err instanceof ApiError ? err.message : 'Failed to update registration setting'
-      );
+      setError(err instanceof ApiError ? err.message : 'Failed to update registration setting');
     } finally {
       setSavingRegistration(false);
     }
@@ -231,9 +229,7 @@ export function AdminPage({
           : 'Book change history recording paused.'
       );
     } catch (err) {
-      setError(
-        err instanceof ApiError ? err.message : 'Failed to update book history setting'
-      );
+      setError(err instanceof ApiError ? err.message : 'Failed to update book history setting');
     } finally {
       setSavingBookHistory(false);
     }
@@ -300,7 +296,11 @@ export function AdminPage({
       error: activeScanProgress.error,
     }));
 
-    if (!isRunningPhase && activeScanProgress.changedBooks && !activeScanProgress.changedBooksTruncated) {
+    if (
+      !isRunningPhase &&
+      activeScanProgress.changedBooks &&
+      !activeScanProgress.changedBooksTruncated
+    ) {
       setChangesRunId(activeScanProgress.runId);
       setChangedBooks(activeScanProgress.changedBooks);
       setChangesError(null);
@@ -308,10 +308,7 @@ export function AdminPage({
 
     if (!isRunningPhase && watchedRunId === activeScanProgress.runId) {
       setWatchedRunId(null);
-      if (
-        activeScanProgress.phase !== 'completed' &&
-        activeScanProgress.phase !== 'cancelled'
-      ) {
+      if (activeScanProgress.phase !== 'completed' && activeScanProgress.phase !== 'cancelled') {
         setError(activeScanProgress.error ?? 'Scan did not complete');
       }
     }
@@ -463,7 +460,9 @@ export function AdminPage({
           libraryName:
             run.libraryId === null
               ? 'All Libraries'
-              : (libraries.find((l) => l.id === run.libraryId)?.name ?? activeLibrary?.name ?? null),
+              : (libraries.find((l) => l.id === run.libraryId)?.name ??
+                activeLibrary?.name ??
+                null),
           phase:
             run.status === 'completed'
               ? 'completed'
@@ -561,9 +560,7 @@ export function AdminPage({
       setEditingUserId(null);
       setMessage(`Updated permissions for "${res.user.username}".`);
     } catch (err) {
-      setUserEditError(
-        err instanceof ApiError ? err.message : 'Failed to update user permissions'
-      );
+      setUserEditError(err instanceof ApiError ? err.message : 'Failed to update user permissions');
     } finally {
       setSavingUser(false);
     }
@@ -811,286 +808,289 @@ export function AdminPage({
                 </div>
               </div>
 
-              {latestRun && (() => {
-                const totalRunChanges =
-                  latestRun.booksAdded + latestRun.booksUpdated + latestRun.booksMissing;
-                const canInspectRun = latestRun.status !== 'running' && totalRunChanges > 0;
-                const activeCategoryCount =
-                  (latestRun.booksAdded > 0 ? 1 : 0) +
-                  (latestRun.booksUpdated > 0 ? 1 : 0) +
-                  (latestRun.booksMissing > 0 ? 1 : 0);
-                const visibleChanges =
-                  changesFilter === 'all'
-                    ? changedBooks
-                    : changedBooks.filter((item) => item.action === changesFilter);
+              {latestRun &&
+                (() => {
+                  const totalRunChanges =
+                    latestRun.booksAdded + latestRun.booksUpdated + latestRun.booksMissing;
+                  const canInspectRun = latestRun.status !== 'running' && totalRunChanges > 0;
+                  const activeCategoryCount =
+                    (latestRun.booksAdded > 0 ? 1 : 0) +
+                    (latestRun.booksUpdated > 0 ? 1 : 0) +
+                    (latestRun.booksMissing > 0 ? 1 : 0);
+                  const visibleChanges =
+                    changesFilter === 'all'
+                      ? changedBooks
+                      : changedBooks.filter((item) => item.action === changesFilter);
 
-                return (
-                  <>
-                    <div className="mt-4 grid grid-cols-3 gap-2 rounded-xl border border-stone-800/80 bg-stone-950 p-3 text-center sm:grid-cols-6">
-                      {canInspectRun && latestRun.booksAdded > 0 ? (
-                        <button
-                          type="button"
-                          onClick={() => handleToggleRunChanges('added')}
-                          title="View added books"
-                          className={`rounded-lg py-1 transition ${
-                            showChanges && changesFilter === 'added'
-                              ? 'bg-emerald-500/15 ring-1 ring-emerald-500/40'
-                              : 'hover:bg-stone-900'
-                          }`}
-                        >
-                          <p className="text-lg font-bold text-emerald-300">
-                            {latestRun.booksAdded}
-                          </p>
-                          <p className="text-[10px] text-emerald-400/80 underline decoration-dotted underline-offset-2">
-                            Added
-                          </p>
-                        </button>
-                      ) : (
-                        <div className="py-1">
-                          <p className="text-lg font-bold text-stone-100">
-                            {latestRun.booksAdded}
-                          </p>
-                          <p className="text-[10px] text-stone-500">Added</p>
-                        </div>
-                      )}
-                      {canInspectRun && latestRun.booksUpdated > 0 ? (
-                        <button
-                          type="button"
-                          onClick={() => handleToggleRunChanges('updated')}
-                          title="View updated books"
-                          className={`rounded-lg py-1 transition ${
-                            showChanges && changesFilter === 'updated'
-                              ? 'bg-amber-500/15 ring-1 ring-amber-500/40'
-                              : 'hover:bg-stone-900'
-                          }`}
-                        >
-                          <p className="text-lg font-bold text-amber-300">
-                            {latestRun.booksUpdated}
-                          </p>
-                          <p className="text-[10px] text-amber-400/80 underline decoration-dotted underline-offset-2">
-                            Updated
-                          </p>
-                        </button>
-                      ) : (
-                        <div className="py-1">
-                          <p className="text-lg font-bold text-stone-100">
-                            {latestRun.booksUpdated}
-                          </p>
-                          <p className="text-[10px] text-stone-500">Updated</p>
-                        </div>
-                      )}
-                      <div className="py-1">
-                        <p className="text-lg font-bold text-stone-100">
-                          {latestRun.tracksScanned}
-                        </p>
-                        <p className="text-[10px] text-stone-500">Probed</p>
-                      </div>
-                      <div className="py-1">
-                        <p className="text-lg font-bold text-stone-100">
-                          {latestRun.tracksSkipped}
-                        </p>
-                        <p className="text-[10px] text-stone-500">Skipped</p>
-                      </div>
-                      <div className="py-1">
-                        <p className="text-lg font-bold text-stone-100">
-                          {latestRun.tracksMoved}
-                        </p>
-                        <p className="text-[10px] text-stone-500">Moved</p>
-                      </div>
-                      {canInspectRun && latestRun.booksMissing > 0 ? (
-                        <button
-                          type="button"
-                          onClick={() => handleToggleRunChanges('missing')}
-                          title="View missing books"
-                          className={`rounded-lg py-1 transition ${
-                            showChanges && changesFilter === 'missing'
-                              ? 'bg-rose-500/15 ring-1 ring-rose-500/40'
-                              : 'hover:bg-stone-900'
-                          }`}
-                        >
-                          <p className="text-lg font-bold text-rose-300">
-                            {latestRun.booksMissing}
-                          </p>
-                          <p className="text-[10px] text-rose-400/80 underline decoration-dotted underline-offset-2">
-                            Missing
-                          </p>
-                        </button>
-                      ) : (
-                        <div className="py-1">
-                          <p className="text-lg font-bold text-stone-100">
-                            {latestRun.booksMissing}
-                          </p>
-                          <p className="text-[10px] text-stone-500">Missing</p>
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-stone-500">
-                      <p>
-                        Last run: <span className="text-stone-300">{latestRun.status}</span> •{' '}
-                        {formatRelativeTime(latestRun.finishedAt ?? latestRun.startedAt)}
-                      </p>
-                      {canInspectRun && (
-                        <button
-                          type="button"
-                          onClick={() => handleToggleRunChanges('all')}
-                          className="inline-flex items-center gap-1 font-medium text-amber-400 transition hover:text-amber-300"
-                        >
-                          {showChanges ? 'Hide changed books' : `View changed books (${totalRunChanges})`}
-                          {showChanges ? (
-                            <ChevronUp className="h-3.5 w-3.5" />
-                          ) : (
-                            <ChevronDown className="h-3.5 w-3.5" />
-                          )}
-                        </button>
-                      )}
-                    </div>
-
-                    {showChanges && canInspectRun && (
-                      <div className="mt-3 overflow-hidden rounded-xl border border-stone-800/80 bg-stone-950">
-                        {activeCategoryCount > 1 && (
-                          <div className="flex flex-wrap items-center gap-1 border-b border-stone-800/80 px-3 py-2">
-                            <button
-                              type="button"
-                              onClick={() => setChangesFilter('all')}
-                              className={`rounded-md px-2 py-0.5 text-[11px] font-medium transition ${
-                                changesFilter === 'all'
-                                  ? 'bg-stone-800 text-stone-100'
-                                  : 'text-stone-400 hover:bg-stone-800/60 hover:text-stone-200'
-                              }`}
-                            >
-                              All ({totalRunChanges})
-                            </button>
-                            {latestRun.booksUpdated > 0 && (
-                              <button
-                                type="button"
-                                onClick={() => setChangesFilter('updated')}
-                                className={`rounded-md px-2 py-0.5 text-[11px] font-medium transition ${
-                                  changesFilter === 'updated'
-                                    ? 'bg-amber-500/20 text-amber-300'
-                                    : 'text-stone-400 hover:bg-stone-800/60 hover:text-amber-300'
-                                }`}
-                              >
-                                Updated ({latestRun.booksUpdated})
-                              </button>
-                            )}
-                            {latestRun.booksAdded > 0 && (
-                              <button
-                                type="button"
-                                onClick={() => setChangesFilter('added')}
-                                className={`rounded-md px-2 py-0.5 text-[11px] font-medium transition ${
-                                  changesFilter === 'added'
-                                    ? 'bg-emerald-500/20 text-emerald-300'
-                                    : 'text-stone-400 hover:bg-stone-800/60 hover:text-emerald-300'
-                                }`}
-                              >
-                                Added ({latestRun.booksAdded})
-                              </button>
-                            )}
-                            {latestRun.booksMissing > 0 && (
-                              <button
-                                type="button"
-                                onClick={() => setChangesFilter('missing')}
-                                className={`rounded-md px-2 py-0.5 text-[11px] font-medium transition ${
-                                  changesFilter === 'missing'
-                                    ? 'bg-rose-500/20 text-rose-300'
-                                    : 'text-stone-400 hover:bg-stone-800/60 hover:text-rose-300'
-                                }`}
-                              >
-                                Missing ({latestRun.booksMissing})
-                              </button>
-                            )}
+                  return (
+                    <>
+                      <div className="mt-4 grid grid-cols-3 gap-2 rounded-xl border border-stone-800/80 bg-stone-950 p-3 text-center sm:grid-cols-6">
+                        {canInspectRun && latestRun.booksAdded > 0 ? (
+                          <button
+                            type="button"
+                            onClick={() => handleToggleRunChanges('added')}
+                            title="View added books"
+                            className={`rounded-lg py-1 transition ${
+                              showChanges && changesFilter === 'added'
+                                ? 'bg-emerald-500/15 ring-1 ring-emerald-500/40'
+                                : 'hover:bg-stone-900'
+                            }`}
+                          >
+                            <p className="text-lg font-bold text-emerald-300">
+                              {latestRun.booksAdded}
+                            </p>
+                            <p className="text-[10px] text-emerald-400/80 underline decoration-dotted underline-offset-2">
+                              Added
+                            </p>
+                          </button>
+                        ) : (
+                          <div className="py-1">
+                            <p className="text-lg font-bold text-stone-100">
+                              {latestRun.booksAdded}
+                            </p>
+                            <p className="text-[10px] text-stone-500">Added</p>
                           </div>
                         )}
-
-                        <div className="max-h-80 overflow-y-auto px-3.5 py-2.5">
-                          {loadingChanges ? (
-                            <div className="flex items-center justify-center gap-2 py-4 text-xs text-stone-400">
-                              <Loader2 className="h-4 w-4 animate-spin text-amber-400" />
-                              Loading changed books…
-                            </div>
-                          ) : changesError ? (
-                            <p className="py-2 text-xs text-rose-300">{changesError}</p>
-                          ) : visibleChanges.length === 0 ? (
-                            <p className="py-2 text-xs text-stone-500">
-                              {changedBooks.length === 0
-                                ? 'Detailed book list is not available for this older scan run.'
-                                : 'No books in this category.'}
+                        {canInspectRun && latestRun.booksUpdated > 0 ? (
+                          <button
+                            type="button"
+                            onClick={() => handleToggleRunChanges('updated')}
+                            title="View updated books"
+                            className={`rounded-lg py-1 transition ${
+                              showChanges && changesFilter === 'updated'
+                                ? 'bg-amber-500/15 ring-1 ring-amber-500/40'
+                                : 'hover:bg-stone-900'
+                            }`}
+                          >
+                            <p className="text-lg font-bold text-amber-300">
+                              {latestRun.booksUpdated}
                             </p>
-                          ) : (
-                            <ul className="space-y-2 text-xs">
-                              {visibleChanges.map((item, idx) => (
-                                <li
-                                  key={`${item.action}-${item.bookId ?? item.title}-${idx}`}
-                                  className="flex items-start gap-2"
-                                >
-                                  {item.action === 'updated' ? (
-                                    <RefreshCw className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
-                                  ) : item.action === 'added' ? (
-                                    <PlusCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                                  ) : (
-                                    <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-400" />
-                                  )}
-                                  <div className="min-w-0 flex-1">
-                                    <div className="flex items-baseline gap-1.5">
-                                      {item.bookId ? (
-                                        <Link
-                                          to={`/books/${item.bookId}`}
-                                          className="truncate font-medium text-stone-200 transition hover:text-amber-300"
-                                          title={
-                                            item.author
-                                              ? `${item.title} — ${item.author}`
-                                              : item.title
-                                          }
-                                        >
-                                          {item.title}
-                                        </Link>
-                                      ) : (
-                                        <span
-                                          className="truncate font-medium text-stone-300"
-                                          title={
-                                            item.author
-                                              ? `${item.title} — ${item.author}`
-                                              : item.title
-                                          }
-                                        >
-                                          {item.title}
-                                        </span>
-                                      )}
-                                      {changesFilter === 'all' && activeCategoryCount > 1 && (
-                                        <span
-                                          className={`shrink-0 text-[10px] font-medium ${
-                                            item.action === 'updated'
-                                              ? 'text-amber-400/90'
-                                              : item.action === 'added'
-                                                ? 'text-emerald-400/90'
-                                                : 'text-rose-400/90'
-                                          }`}
-                                        >
-                                          {item.action}
-                                        </span>
-                                      )}
-                                    </div>
-                                    {item.reasons.length > 0 ? (
-                                      <div className="text-[11px] leading-snug text-stone-400">
-                                        {item.reasons.join(' · ')}
-                                      </div>
-                                    ) : item.author ? (
-                                      <div className="truncate text-[11px] text-stone-500">
-                                        {item.author}
-                                      </div>
-                                    ) : null}
-                                  </div>
-                                </li>
-                              ))}
-                            </ul>
-                          )}
+                            <p className="text-[10px] text-amber-400/80 underline decoration-dotted underline-offset-2">
+                              Updated
+                            </p>
+                          </button>
+                        ) : (
+                          <div className="py-1">
+                            <p className="text-lg font-bold text-stone-100">
+                              {latestRun.booksUpdated}
+                            </p>
+                            <p className="text-[10px] text-stone-500">Updated</p>
+                          </div>
+                        )}
+                        <div className="py-1">
+                          <p className="text-lg font-bold text-stone-100">
+                            {latestRun.tracksScanned}
+                          </p>
+                          <p className="text-[10px] text-stone-500">Probed</p>
                         </div>
+                        <div className="py-1">
+                          <p className="text-lg font-bold text-stone-100">
+                            {latestRun.tracksSkipped}
+                          </p>
+                          <p className="text-[10px] text-stone-500">Skipped</p>
+                        </div>
+                        <div className="py-1">
+                          <p className="text-lg font-bold text-stone-100">
+                            {latestRun.tracksMoved}
+                          </p>
+                          <p className="text-[10px] text-stone-500">Moved</p>
+                        </div>
+                        {canInspectRun && latestRun.booksMissing > 0 ? (
+                          <button
+                            type="button"
+                            onClick={() => handleToggleRunChanges('missing')}
+                            title="View missing books"
+                            className={`rounded-lg py-1 transition ${
+                              showChanges && changesFilter === 'missing'
+                                ? 'bg-rose-500/15 ring-1 ring-rose-500/40'
+                                : 'hover:bg-stone-900'
+                            }`}
+                          >
+                            <p className="text-lg font-bold text-rose-300">
+                              {latestRun.booksMissing}
+                            </p>
+                            <p className="text-[10px] text-rose-400/80 underline decoration-dotted underline-offset-2">
+                              Missing
+                            </p>
+                          </button>
+                        ) : (
+                          <div className="py-1">
+                            <p className="text-lg font-bold text-stone-100">
+                              {latestRun.booksMissing}
+                            </p>
+                            <p className="text-[10px] text-stone-500">Missing</p>
+                          </div>
+                        )}
                       </div>
-                    )}
-                  </>
-                );
-              })()}
+
+                      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-stone-500">
+                        <p>
+                          Last run: <span className="text-stone-300">{latestRun.status}</span> •{' '}
+                          {formatRelativeTime(latestRun.finishedAt ?? latestRun.startedAt)}
+                        </p>
+                        {canInspectRun && (
+                          <button
+                            type="button"
+                            onClick={() => handleToggleRunChanges('all')}
+                            className="inline-flex items-center gap-1 font-medium text-amber-400 transition hover:text-amber-300"
+                          >
+                            {showChanges
+                              ? 'Hide changed books'
+                              : `View changed books (${totalRunChanges})`}
+                            {showChanges ? (
+                              <ChevronUp className="h-3.5 w-3.5" />
+                            ) : (
+                              <ChevronDown className="h-3.5 w-3.5" />
+                            )}
+                          </button>
+                        )}
+                      </div>
+
+                      {showChanges && canInspectRun && (
+                        <div className="mt-3 overflow-hidden rounded-xl border border-stone-800/80 bg-stone-950">
+                          {activeCategoryCount > 1 && (
+                            <div className="flex flex-wrap items-center gap-1 border-b border-stone-800/80 px-3 py-2">
+                              <button
+                                type="button"
+                                onClick={() => setChangesFilter('all')}
+                                className={`rounded-md px-2 py-0.5 text-[11px] font-medium transition ${
+                                  changesFilter === 'all'
+                                    ? 'bg-stone-800 text-stone-100'
+                                    : 'text-stone-400 hover:bg-stone-800/60 hover:text-stone-200'
+                                }`}
+                              >
+                                All ({totalRunChanges})
+                              </button>
+                              {latestRun.booksUpdated > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => setChangesFilter('updated')}
+                                  className={`rounded-md px-2 py-0.5 text-[11px] font-medium transition ${
+                                    changesFilter === 'updated'
+                                      ? 'bg-amber-500/20 text-amber-300'
+                                      : 'text-stone-400 hover:bg-stone-800/60 hover:text-amber-300'
+                                  }`}
+                                >
+                                  Updated ({latestRun.booksUpdated})
+                                </button>
+                              )}
+                              {latestRun.booksAdded > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => setChangesFilter('added')}
+                                  className={`rounded-md px-2 py-0.5 text-[11px] font-medium transition ${
+                                    changesFilter === 'added'
+                                      ? 'bg-emerald-500/20 text-emerald-300'
+                                      : 'text-stone-400 hover:bg-stone-800/60 hover:text-emerald-300'
+                                  }`}
+                                >
+                                  Added ({latestRun.booksAdded})
+                                </button>
+                              )}
+                              {latestRun.booksMissing > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => setChangesFilter('missing')}
+                                  className={`rounded-md px-2 py-0.5 text-[11px] font-medium transition ${
+                                    changesFilter === 'missing'
+                                      ? 'bg-rose-500/20 text-rose-300'
+                                      : 'text-stone-400 hover:bg-stone-800/60 hover:text-rose-300'
+                                  }`}
+                                >
+                                  Missing ({latestRun.booksMissing})
+                                </button>
+                              )}
+                            </div>
+                          )}
+
+                          <div className="max-h-80 overflow-y-auto px-3.5 py-2.5">
+                            {loadingChanges ? (
+                              <div className="flex items-center justify-center gap-2 py-4 text-xs text-stone-400">
+                                <Loader2 className="h-4 w-4 animate-spin text-amber-400" />
+                                Loading changed books…
+                              </div>
+                            ) : changesError ? (
+                              <p className="py-2 text-xs text-rose-300">{changesError}</p>
+                            ) : visibleChanges.length === 0 ? (
+                              <p className="py-2 text-xs text-stone-500">
+                                {changedBooks.length === 0
+                                  ? 'Detailed book list is not available for this older scan run.'
+                                  : 'No books in this category.'}
+                              </p>
+                            ) : (
+                              <ul className="space-y-2 text-xs">
+                                {visibleChanges.map((item, idx) => (
+                                  <li
+                                    key={`${item.action}-${item.bookId ?? item.title}-${idx}`}
+                                    className="flex items-start gap-2"
+                                  >
+                                    {item.action === 'updated' ? (
+                                      <RefreshCw className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
+                                    ) : item.action === 'added' ? (
+                                      <PlusCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                                    ) : (
+                                      <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-400" />
+                                    )}
+                                    <div className="min-w-0 flex-1">
+                                      <div className="flex items-baseline gap-1.5">
+                                        {item.bookId ? (
+                                          <Link
+                                            to={`/books/${item.bookId}`}
+                                            className="truncate font-medium text-stone-200 transition hover:text-amber-300"
+                                            title={
+                                              item.author
+                                                ? `${item.title} — ${item.author}`
+                                                : item.title
+                                            }
+                                          >
+                                            {item.title}
+                                          </Link>
+                                        ) : (
+                                          <span
+                                            className="truncate font-medium text-stone-300"
+                                            title={
+                                              item.author
+                                                ? `${item.title} — ${item.author}`
+                                                : item.title
+                                            }
+                                          >
+                                            {item.title}
+                                          </span>
+                                        )}
+                                        {changesFilter === 'all' && activeCategoryCount > 1 && (
+                                          <span
+                                            className={`shrink-0 text-[10px] font-medium ${
+                                              item.action === 'updated'
+                                                ? 'text-amber-400/90'
+                                                : item.action === 'added'
+                                                  ? 'text-emerald-400/90'
+                                                  : 'text-rose-400/90'
+                                            }`}
+                                          >
+                                            {item.action}
+                                          </span>
+                                        )}
+                                      </div>
+                                      {item.reasons.length > 0 ? (
+                                        <div className="text-[11px] leading-snug text-stone-400">
+                                          {item.reasons.join(' · ')}
+                                        </div>
+                                      ) : item.author ? (
+                                        <div className="truncate text-[11px] text-stone-500">
+                                          {item.author}
+                                        </div>
+                                      ) : null}
+                                    </div>
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
             </>
           )}
         </div>
@@ -1112,9 +1112,7 @@ export function AdminPage({
             <>
               <div className="mb-4 flex items-center gap-2">
                 <Users className="h-4 w-4 text-amber-400" />
-                <h2 className="text-base font-semibold text-stone-100">
-                  Users ({users.length})
-                </h2>
+                <h2 className="text-base font-semibold text-stone-100">Users ({users.length})</h2>
               </div>
 
               <div className="mb-4 flex items-center justify-between gap-4 rounded-xl border border-stone-800/90 bg-stone-950/60 px-4 py-3">
@@ -1154,8 +1152,7 @@ export function AdminPage({
                   const isEditing = editingUserId === u.id;
                   const isSelf = Boolean(currentUserId && u.id === currentUserId);
                   const isActive = u.isActive ?? true;
-                  const isLastActiveAdmin =
-                    u.role === 'admin' && isActive && activeAdminCount <= 1;
+                  const isLastActiveAdmin = u.role === 'admin' && isActive && activeAdminCount <= 1;
                   const lockAdminStatus = isSelf || isLastActiveAdmin;
                   const restricted = isUserRestricted(u);
 
@@ -1163,12 +1160,8 @@ export function AdminPage({
                     <div key={u.id} className="py-3">
                       <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
                         <div className="flex min-w-0 items-center gap-2">
-                          <span className="truncate font-medium text-stone-200">
-                            {u.username}
-                          </span>
-                          {isSelf && (
-                            <span className="text-[11px] text-stone-500">(you)</span>
-                          )}
+                          <span className="truncate font-medium text-stone-200">{u.username}</span>
+                          {isSelf && <span className="text-[11px] text-stone-500">(you)</span>}
                         </div>
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span
@@ -1289,8 +1282,8 @@ export function AdminPage({
                           {draftRole === 'admin' && (
                             <div className="rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-200/90">
                               Admins always have full access to all libraries, downloads, and
-                              explicit content. Any restrictions saved below will apply if
-                              demoted to User.
+                              explicit content. Any restrictions saved below will apply if demoted
+                              to User.
                             </div>
                           )}
 
@@ -1322,9 +1315,7 @@ export function AdminPage({
                               >
                                 <span
                                   className={`inline-block h-3.5 w-3.5 transform rounded-full bg-stone-950 shadow transition ${
-                                    draftCanAccessAllLibraries
-                                      ? 'translate-x-4'
-                                      : 'translate-x-0.5'
+                                    draftCanAccessAllLibraries ? 'translate-x-4' : 'translate-x-0.5'
                                   }`}
                                 />
                               </button>
@@ -1403,9 +1394,7 @@ export function AdminPage({
                           <div className="space-y-2.5 border-t border-stone-800/80 pt-3">
                             <div className="flex items-center justify-between gap-3">
                               <div className="min-w-0">
-                                <div className="font-medium text-stone-200">
-                                  Can download files
-                                </div>
+                                <div className="font-medium text-stone-200">Can download files</div>
                                 <p className="mt-0.5 text-[11px] text-stone-400">
                                   Allow offline downloads, track/file downloads, and batch ZIP
                                   exports.
@@ -1513,10 +1502,7 @@ export function AdminPage({
       )}
 
       {activeTab === 'helpers' && (
-        <ClientFolderSetupPanel
-          libraries={libraries}
-          onLibrariesUpdated={onLibrariesUpdated}
-        />
+        <ClientFolderSetupPanel libraries={libraries} onLibrariesUpdated={onLibrariesUpdated} />
       )}
 
       {confirmClearBookHistoryOpen && (

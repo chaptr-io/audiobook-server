@@ -1,9 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { DownloadEntry } from '../src/context/DownloadsContext';
-import {
-  buildDownloadToastSummary,
-  syncTrackedDownloadIds,
-} from '../src/lib/download-toast';
+import { buildDownloadToastSummary, syncTrackedDownloadIds } from '../src/lib/download-toast';
 
 function makeEntry(
   bookId: string,
@@ -46,10 +43,7 @@ describe('syncTrackedDownloadIds', () => {
     expect(syncTrackedDownloadIds(tracked, started)).toBe(tracked);
 
     // Retains finished & failed items, prunes cancelled items removed from list
-    const updated = [
-      ...initial,
-      makeEntry('b1', 'downloaded', 1000, 1000),
-    ];
+    const updated = [...initial, makeEntry('b1', 'downloaded', 1000, 1000)];
     expect(syncTrackedDownloadIds(tracked, updated)).toEqual(['b1']);
   });
 });

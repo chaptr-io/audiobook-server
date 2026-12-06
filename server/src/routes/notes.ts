@@ -46,11 +46,7 @@ export function createNoteRoutes(deps: AppDependencies) {
 
   router.openapi(getNoteRoute, async (c) => {
     const auth = c.get('auth');
-    const row = deps.db
-      .select()
-      .from(userNotes)
-      .where(eq(userNotes.userId, auth.userId))
-      .get();
+    const row = deps.db.select().from(userNotes).where(eq(userNotes.userId, auth.userId)).get();
 
     return c.json(
       {

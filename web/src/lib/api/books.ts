@@ -206,8 +206,7 @@ export const booksApi = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ format, content }),
     }),
-  getEmbedStatus: (id: string) =>
-    apiRequest<{ job: EmbedJob | null }>(`/api/books/${id}/embed`),
+  getEmbedStatus: (id: string) => apiRequest<{ job: EmbedJob | null }>(`/api/books/${id}/embed`),
   cancelEmbed: (id: string) =>
     apiRequest<{ outcome: 'cancelled' | 'cancelling' | 'not_running'; job: EmbedJob }>(
       `/api/books/${id}/embed/cancel`,

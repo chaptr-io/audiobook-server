@@ -102,7 +102,10 @@ export function enrichProgressWithOverallPosition(
   tracks?: readonly { id: string; durationSec: number }[] | null,
   fallbackOverallSec?: number | null
 ): Progress {
-  if (typeof progress.overallPositionSec === 'number' && Number.isFinite(progress.overallPositionSec)) {
+  if (
+    typeof progress.overallPositionSec === 'number' &&
+    Number.isFinite(progress.overallPositionSec)
+  ) {
     return progress;
   }
   if (progress.trackId && tracks && tracks.length > 1) {
@@ -128,11 +131,7 @@ export function getBookProgressMetrics(book: BookProgressMetricsLike) {
   const durationSec = Math.max(0, book.durationSec || 0);
   const isFinished = isBookFinished(book);
   const isInProgress = isBookInProgress(book);
-  const rawPosSec = isFinished
-    ? durationSec
-    : isInProgress
-      ? getBookOverallPositionSec(book)
-      : 0;
+  const rawPosSec = isFinished ? durationSec : isInProgress ? getBookOverallPositionSec(book) : 0;
   const posSec = durationSec > 0 ? Math.min(durationSec, rawPosSec) : rawPosSec;
   const pct = getBookProgressPct(book);
   const remainingSec = isFinished ? 0 : Math.max(0, durationSec - posSec);
@@ -162,9 +161,7 @@ export interface SyncProgressPositionInput {
  * When a track is still loading (`pendingSeekSec !== null`), prefers `pendingSeekSec`
  * over `audioCurrentTime` (which is still 0 until `loadedmetadata` fires).
  */
-export function resolveSyncableProgressPosition(
-  input: SyncProgressPositionInput
-): number | null {
+export function resolveSyncableProgressPosition(input: SyncProgressPositionInput): number | null {
   if (input.isNativeAndroid || input.isStandby) return null;
   if (input.overridePosition !== undefined) {
     return Number.isFinite(input.overridePosition) ? Math.max(0, input.overridePosition) : 0;

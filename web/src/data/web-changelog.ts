@@ -10,9 +10,7 @@ export const WEB_CHANGELOG: WebChangelogEntry[] = [
     version: '1.0.0',
     date: '2026-12-05',
     title: 'Initial Release',
-    changes: [
-      'Initial 1.0.0 release of the audiobook-server web app.',
-    ],
+    changes: ['Initial 1.0.0 release of the audiobook-server web app.'],
   },
 ];
 

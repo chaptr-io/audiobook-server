@@ -256,11 +256,7 @@ export class EventBus {
     }
   }
 
-  emitProgress(
-    userId: string,
-    originSessionId: string,
-    progress: ProgressEventPayload
-  ): void {
+  emitProgress(userId: string, originSessionId: string, progress: ProgressEventPayload): void {
     this.emit({ type: 'progress', userId, originSessionId, progress });
   }
 
@@ -281,11 +277,7 @@ export class EventBus {
     });
   }
 
-  emitLibraryUpdated(
-    reason: LibraryUpdateReason,
-    bookId?: string,
-    libraryId?: string
-  ): void {
+  emitLibraryUpdated(reason: LibraryUpdateReason, bookId?: string, libraryId?: string): void {
     this.emit({
       type: 'library_updated',
       reason,

@@ -13,7 +13,9 @@ export const users = sqliteTable('users', {
   username: text('username').notNull(),
   usernameLower: text('username_lower').notNull().unique(),
   passwordHash: text('password_hash').notNull(),
-  role: text('role', { enum: ['admin', 'user'] }).notNull().default('user'),
+  role: text('role', { enum: ['admin', 'user'] })
+    .notNull()
+    .default('user'),
   isActive: integer('is_active', { mode: 'boolean' }).notNull().default(true),
   canAccessAllLibraries: integer('can_access_all_libraries', { mode: 'boolean' })
     .notNull()
@@ -124,7 +126,9 @@ export const books = sqliteTable(
     missingAt: text('missing_at'),
     trashedAt: text('trashed_at'),
     trashedOriginalRelativePath: text('trashed_original_relative_path'),
-    trashedByUserId: text('trashed_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+    trashedByUserId: text('trashed_by_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
     trashedFilesMoved: integer('trashed_files_moved', { mode: 'boolean' }).notNull().default(false),
     trashedSizeBytes: integer('trashed_size_bytes'),
     loudnessI: real('loudness_i'),
@@ -384,9 +388,7 @@ export const unmonitoredMissingBooks = sqliteTable(
     seriesName: text('series_name'),
     createdAt: text('created_at').notNull(),
   },
-  (table) => [
-    index('idx_unmonitored_missing_books_series_id').on(table.seriesId),
-  ]
+  (table) => [index('idx_unmonitored_missing_books_series_id').on(table.seriesId)]
 );
 
 export const bookSeries = sqliteTable(
@@ -440,9 +442,7 @@ export const userPreferences = sqliteTable('user_preferences', {
     .default(false),
   rewindSec: integer('rewind_sec').notNull().default(15),
   forwardSec: integer('forward_sec').notNull().default(15),
-  smartRewindEnabled: integer('smart_rewind_enabled', { mode: 'boolean' })
-    .notNull()
-    .default(false),
+  smartRewindEnabled: integer('smart_rewind_enabled', { mode: 'boolean' }).notNull().default(false),
   smartRewindMaxSec: integer('smart_rewind_max_sec').notNull().default(30),
   sleepTimerKind: text('sleep_timer_kind').notNull().default('off'),
   sleepTimerMinutes: integer('sleep_timer_minutes'),
@@ -460,7 +460,9 @@ export const userPreferences = sqliteTable('user_preferences', {
     .notNull()
     .default(false),
   sleepTimerWarningLeadSec: integer('sleep_timer_warning_lead_sec').notNull().default(30),
-  sleepTimerWarningTonePreset: text('sleep_timer_warning_tone_preset').notNull().default('soft_chime'),
+  sleepTimerWarningTonePreset: text('sleep_timer_warning_tone_preset')
+    .notNull()
+    .default('soft_chime'),
   sleepTimerWarningToneLoudness: integer('sleep_timer_warning_tone_loudness'),
   headsetRewindToneEnabled: integer('headset_rewind_tone_enabled', { mode: 'boolean' })
     .notNull()
@@ -475,7 +477,9 @@ export const userPreferences = sqliteTable('user_preferences', {
   eqBands: text('eq_bands').notNull().default('[0,0,0,0,0]'),
   defaultPlaybackRate: real('default_playback_rate').notNull().default(1),
   defaultVolumeBoostDb: integer('default_volume_boost_db').notNull().default(0),
-  autoNormalizeEnabled: integer('auto_normalize_enabled', { mode: 'boolean' }).notNull().default(true),
+  autoNormalizeEnabled: integer('auto_normalize_enabled', { mode: 'boolean' })
+    .notNull()
+    .default(true),
   drcEnabled: integer('drc_enabled', { mode: 'boolean' }).notNull().default(false),
   customSearchLinks: text('custom_search_links').notNull().default('[]'),
   dailyGoalMinutes: integer('daily_goal_minutes').notNull().default(30),
@@ -622,9 +626,7 @@ export const bookPathHistory = sqliteTable(
     actorUsername: text('actor_username'),
     createdAt: text('created_at').notNull(),
   },
-  (table) => [
-    index('idx_book_path_history_book_id_created_at').on(table.bookId, table.createdAt),
-  ]
+  (table) => [index('idx_book_path_history_book_id_created_at').on(table.bookId, table.createdAt)]
 );
 
 export const scheduledTasks = sqliteTable(
@@ -678,7 +680,9 @@ export const recycledInboxItems = sqliteTable(
     sizeBytes: integer('size_bytes'),
     filesMoved: integer('files_moved', { mode: 'boolean' }).notNull().default(true),
     trashedAt: text('trashed_at').notNull(),
-    trashedByUserId: text('trashed_by_user_id').references(() => users.id, { onDelete: 'set null' }),
+    trashedByUserId: text('trashed_by_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
   },
   (table) => [index('idx_recycled_inbox_items_trashed_at').on(table.trashedAt)]
 );

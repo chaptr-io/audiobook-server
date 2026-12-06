@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'bun:test';
 import {
+  type CollapsedSeriesGroup,
   compareDisplayEntries,
   getBookSortMetaLine,
   getCollapsedSeriesMissingReleasedCount,
   getCollapsedSeriesUpcomingReleaseDate,
   getSeriesSortMetaLine,
-  shouldFlattenSingleBookSeries,
-  type CollapsedSeriesGroup,
   type LibraryDisplayEntry,
+  shouldFlattenSingleBookSeries,
 } from '../src/lib/library-display';
 import type { BookSummary } from '../src/types/api';
 
@@ -141,7 +141,9 @@ describe('missing_released display helpers for collapsed series', () => {
       }),
     ];
 
-    entries.sort((a, b) => compareDisplayEntries(a, b, 'missing_released', 'desc', undefined, counts));
+    entries.sort((a, b) =>
+      compareDisplayEntries(a, b, 'missing_released', 'desc', undefined, counts)
+    );
 
     expect(entries.map((e) => e.key)).toEqual([
       'series:ser-one-book',

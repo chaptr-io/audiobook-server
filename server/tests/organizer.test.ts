@@ -3,7 +3,11 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { bookmarks, books, chapters, listeningSessions, progress, tracks } from '../src/db/schema';
-import { ensureAncestorDirCasing, executeSingleBookMove, movePathSafe } from '../src/services/organizer';
+import {
+  ensureAncestorDirCasing,
+  executeSingleBookMove,
+  movePathSafe,
+} from '../src/services/organizer';
 import { createM4bWithChaptersAndCover, createMp3Fixture } from './helpers/fixtures';
 import { createTestContext, registerUser, type TestContext } from './helpers/test-app';
 
@@ -29,7 +33,15 @@ describe('File System Organizer', () => {
 
     const libsRes = await ctx.app.request('/api/libraries', { headers: adminHeaders });
     const libsBody = (await libsRes.json()) as {
-      items: Array<{ id: string; organization: { seriesFolderTemplate: string; singleFileTemplate: string; multiFileTemplate: string; bookNumberPadding: string } }>;
+      items: Array<{
+        id: string;
+        organization: {
+          seriesFolderTemplate: string;
+          singleFileTemplate: string;
+          multiFileTemplate: string;
+          bookNumberPadding: string;
+        };
+      }>;
     };
     const libId = libsBody.items[0]!.id;
     expect(libsBody.items[0]!.organization.seriesFolderTemplate).toBe(
@@ -89,7 +101,11 @@ describe('File System Organizer', () => {
     });
     expect(goodPatch.status).toBe(200);
     const updatedLib = (await goodPatch.json()) as {
-      organization: { seriesFolderTemplate: string; bookNumberPadding: string; singleFileTemplate: string };
+      organization: {
+        seriesFolderTemplate: string;
+        bookNumberPadding: string;
+        singleFileTemplate: string;
+      };
     };
     expect(updatedLib.organization.seriesFolderTemplate).toBe(
       '{author}/{series}/{series}[ {book_number}]'
@@ -126,14 +142,18 @@ describe('File System Organizer', () => {
     );
 
     // Decimal novella (Book 1.5) in multi-file CD1/CD2 layout
-    await createMp3Fixture(
-      join(ctx.audiobooksDir, 'unsorted', 'eleventh_metal', 'CD1', 'a.mp3'),
-      { title: 'Part A', album: 'The Eleventh Metal', artist: 'Brandon Sanderson', track: '1/2' }
-    );
-    await createMp3Fixture(
-      join(ctx.audiobooksDir, 'unsorted', 'eleventh_metal', 'CD2', 'b.mp3'),
-      { title: 'Part B', album: 'The Eleventh Metal', artist: 'Brandon Sanderson', track: '2/2' }
-    );
+    await createMp3Fixture(join(ctx.audiobooksDir, 'unsorted', 'eleventh_metal', 'CD1', 'a.mp3'), {
+      title: 'Part A',
+      album: 'The Eleventh Metal',
+      artist: 'Brandon Sanderson',
+      track: '1/2',
+    });
+    await createMp3Fixture(join(ctx.audiobooksDir, 'unsorted', 'eleventh_metal', 'CD2', 'b.mp3'), {
+      title: 'Part B',
+      album: 'The Eleventh Metal',
+      artist: 'Brandon Sanderson',
+      track: '2/2',
+    });
     writeFileSync(
       join(ctx.audiobooksDir, 'unsorted', 'eleventh_metal', 'metadata.json'),
       JSON.stringify({
@@ -174,7 +194,10 @@ describe('File System Organizer', () => {
       join(ctx.audiobooksDir, 'HailMary_raw.metadata.json'),
       JSON.stringify({ title: 'Project Hail Mary', author: 'Andy Weir' })
     );
-    writeFileSync(join(ctx.audiobooksDir, 'HailMary_raw.jpg'), Buffer.from([0xff, 0xd8, 0xff, 0xd9]));
+    writeFileSync(
+      join(ctx.audiobooksDir, 'HailMary_raw.jpg'),
+      Buffer.from([0xff, 0xd8, 0xff, 0xd9])
+    );
 
     // Initial scan
     const libsRes = await ctx.app.request('/api/libraries', { headers: authHeaders });
@@ -187,8 +210,11 @@ describe('File System Organizer', () => {
     expect(scan1.status).toBe(200);
 
     // Save listening progress & bookmark on Book 1 to verify preservation
-    const booksRes = await ctx.app.request(`/api/books?libraryId=${libId}`, { headers: authHeaders });
-    const booksList = ((await booksRes.json()) as { items: Array<{ id: string; title: string }> }).items;
+    const booksRes = await ctx.app.request(`/api/books?libraryId=${libId}`, {
+      headers: authHeaders,
+    });
+    const booksList = ((await booksRes.json()) as { items: Array<{ id: string; title: string }> })
+      .items;
     expect(booksList.length).toBe(4);
 
     const book1 = booksList.find((b) => b.title === 'The Final Empire')!;
@@ -242,18 +268,24 @@ describe('File System Organizer', () => {
     expect(preview.conflictCount).toBe(0);
 
     const pBook1 = preview.items.find((i) => i.title === 'The Final Empire')!;
-    expect(pBook1.targetRelativePath).toBe('Brandon Sanderson/Mistborn/Mistborn 01 - The Final Empire');
+    expect(pBook1.targetRelativePath).toBe(
+      'Brandon Sanderson/Mistborn/Mistborn 01 - The Final Empire'
+    );
     expect(pBook1.tracks[0]!.targetFilename).toBe('Mistborn 01 - The Final Empire.m4b');
 
     const pNovella = preview.items.find((i) => i.title === 'The Eleventh Metal')!;
-    expect(pNovella.targetRelativePath).toBe('Brandon Sanderson/Mistborn/Mistborn 01.5 - The Eleventh Metal');
+    expect(pNovella.targetRelativePath).toBe(
+      'Brandon Sanderson/Mistborn/Mistborn 01.5 - The Eleventh Metal'
+    );
     expect(pNovella.tracks.map((t) => t.targetFilename)).toEqual([
       'Mistborn 01.5 - The Eleventh Metal - Part 01.mp3',
       'Mistborn 01.5 - The Eleventh Metal - Part 02.mp3',
     ]);
 
     const pBook2 = preview.items.find((i) => i.title === 'The Well of Ascension')!;
-    expect(pBook2.targetRelativePath).toBe('Brandon Sanderson/Mistborn/Mistborn 02 - The Well of Ascension');
+    expect(pBook2.targetRelativePath).toBe(
+      'Brandon Sanderson/Mistborn/Mistborn 02 - The Well of Ascension'
+    );
 
     const pStandalone = preview.items.find((i) => i.title === 'Project Hail Mary')!;
     expect(pStandalone.targetRelativePath).toBe('Andy Weir/Project Hail Mary');
@@ -305,8 +337,12 @@ describe('File System Organizer', () => {
       'Mistborn',
       'Mistborn 01.5 - The Eleventh Metal'
     );
-    expect(existsSync(join(novellaDir, 'Mistborn 01.5 - The Eleventh Metal - Part 01.mp3'))).toBe(true);
-    expect(existsSync(join(novellaDir, 'Mistborn 01.5 - The Eleventh Metal - Part 02.mp3'))).toBe(true);
+    expect(existsSync(join(novellaDir, 'Mistborn 01.5 - The Eleventh Metal - Part 01.mp3'))).toBe(
+      true
+    );
+    expect(existsSync(join(novellaDir, 'Mistborn 01.5 - The Eleventh Metal - Part 02.mp3'))).toBe(
+      true
+    );
     expect(existsSync(join(novellaDir, 'CD1'))).toBe(false);
     expect(existsSync(join(novellaDir, 'CD2'))).toBe(false);
 
@@ -338,7 +374,9 @@ describe('File System Organizer', () => {
       bookmarks: Array<{ title: string }>;
       chapters: Array<{ id: string }>;
     };
-    expect(detailAfter.relativePath).toBe('Brandon Sanderson/Mistborn/Mistborn 01 - The Final Empire');
+    expect(detailAfter.relativePath).toBe(
+      'Brandon Sanderson/Mistborn/Mistborn 01 - The Final Empire'
+    );
     expect(detailAfter.pathKind).toBe('folder');
     expect(detailAfter.progress?.positionSec).toBe(1.25);
     expect(detailAfter.progress?.trackId).toBe(book1TrackId);
@@ -436,7 +474,9 @@ describe('File System Organizer', () => {
 
     // Even when previewing just ONE book in the series, auto-padding uses 3 digits (001)!
     const allBooks = (
-      (await (await ctx.app.request(`/api/books?libraryId=${libId}`, { headers: authHeaders })).json()) as {
+      (await (
+        await ctx.app.request(`/api/books?libraryId=${libId}`, { headers: authHeaders })
+      ).json()) as {
         items: Array<{ id: string; title: string }>;
       }
     ).items;
@@ -457,7 +497,9 @@ describe('File System Organizer', () => {
 
     // Organizing the whole series resolves the 2-way swap cycle cleanly!
     const seriesList = (
-      (await (await ctx.app.request(`/api/series?libraryId=${libId}`, { headers: authHeaders })).json()) as {
+      (await (
+        await ctx.app.request(`/api/series?libraryId=${libId}`, { headers: authHeaders })
+      ).json()) as {
         items: Array<{ id: string; name: string }>;
       }
     ).items;
@@ -485,7 +527,9 @@ describe('File System Organizer', () => {
     expect(finalJob?.succeededCount).toBe(2);
 
     // Verify swapped metadata & files landed in the right folders!
-    const meta1 = JSON.parse(readFileSync(join(dirB, 'metadata.json'), 'utf8')) as { title: string };
+    const meta1 = JSON.parse(readFileSync(join(dirB, 'metadata.json'), 'utf8')) as {
+      title: string;
+    };
     const meta105 = JSON.parse(readFileSync(join(dirA, 'metadata.json'), 'utf8')) as {
       title: string;
     };
@@ -612,9 +656,9 @@ describe('File System Organizer', () => {
     expect(readFileSync(join(unmanagedDir, 'unrelated.txt'), 'utf8')).toBe('do not overwrite me');
 
     // Case-only rename succeeded
-    expect(
-      existsSync(join(ctx.audiobooksDir, 'Case Author', 'Case Book', 'Case Book.mp3'))
-    ).toBe(true);
+    expect(existsSync(join(ctx.audiobooksDir, 'Case Author', 'Case Book', 'Case Book.mp3'))).toBe(
+      true
+    );
 
     // Both nested books cleanly moved to their own folders
     expect(
@@ -625,11 +669,7 @@ describe('File System Organizer', () => {
     ).toBe(true);
 
     // Verify DB rows match disk for Case Book
-    const caseBookRow = ctx.deps.db
-      .select()
-      .from(books)
-      .where(eq(books.title, 'Case Book'))
-      .get()!;
+    const caseBookRow = ctx.deps.db.select().from(books).where(eq(books.title, 'Case Book')).get()!;
     expect(caseBookRow.relativePath).toBe('Case Author/Case Book');
     const caseTrackRow = ctx.deps.db
       .select()
@@ -741,7 +781,9 @@ describe('File System Organizer', () => {
     await ctx.app.request(`/api/libraries/${libId}/scan`, { method: 'POST', headers: authHeaders });
 
     const allBooks = (
-      (await (await ctx.app.request(`/api/books?libraryId=${libId}`, { headers: authHeaders })).json()) as {
+      (await (
+        await ctx.app.request(`/api/books?libraryId=${libId}`, { headers: authHeaders })
+      ).json()) as {
         items: Array<{ id: string; title: string; organizePathPinned: boolean }>;
       }
     ).items;
@@ -858,7 +900,10 @@ describe('File System Organizer', () => {
 
     // Incremental scan reports zero changes and preserves organizePathPinned
     const scan2 = (await (
-      await ctx.app.request(`/api/libraries/${libId}/scan`, { method: 'POST', headers: authHeaders })
+      await ctx.app.request(`/api/libraries/${libId}/scan`, {
+        method: 'POST',
+        headers: authHeaders,
+      })
     ).json()) as { booksAdded: number; booksUpdated: number; booksMissing: number };
     expect(scan2.booksAdded).toBe(0);
     expect(scan2.booksUpdated).toBe(0);
@@ -960,7 +1005,9 @@ describe('File System Organizer', () => {
     await ctx.app.request(`/api/libraries/${libId}/scan`, { method: 'POST', headers: authHeaders });
 
     const allBooks = (
-      (await (await ctx.app.request(`/api/books?libraryId=${libId}`, { headers: authHeaders })).json()) as {
+      (await (
+        await ctx.app.request(`/api/books?libraryId=${libId}`, { headers: authHeaders })
+      ).json()) as {
         items: Array<{ id: string }>;
       }
     ).items;
@@ -1500,10 +1547,7 @@ describe('File System Organizer', () => {
     // Verify standalone .cue was moved into target folder, renamed to match new track stem, and FILE updated
     const looseDstDir = join(ctx.audiobooksDir, looseItem.targetRelativePath);
     const looseTargetAudio = looseItem.tracks[0]!.targetFilename;
-    const looseExpectedCue = join(
-      looseDstDir,
-      `${looseTargetAudio.replace(/\.mp3$/i, '')}.cue`
-    );
+    const looseExpectedCue = join(looseDstDir, `${looseTargetAudio.replace(/\.mp3$/i, '')}.cue`);
     expect(existsSync(join(ctx.audiobooksDir, 'LooseCue.cue'))).toBe(false);
     expect(existsSync(looseExpectedCue)).toBe(true);
     expect(readFileSync(looseExpectedCue, 'utf8')).toContain(`FILE "${looseTargetAudio}" MP3`);
@@ -1601,7 +1645,11 @@ describe('File System Organizer', () => {
     expect(phmBook).toBeTruthy();
 
     // Record progress, bookmark, and listening session for Dune
-    const duneTracks = ctx.deps.db.select().from(tracks).where(eq(tracks.bookId, duneBook.id)).all();
+    const duneTracks = ctx.deps.db
+      .select()
+      .from(tracks)
+      .where(eq(tracks.bookId, duneBook.id))
+      .all();
     expect(duneTracks.length).toBe(1);
     const progRes = await ctx.app.request(`/api/books/${duneBook.id}/progress`, {
       method: 'PUT',
@@ -1703,14 +1751,20 @@ describe('File System Organizer', () => {
     expect(finalJob?.failedCount).toBe(0);
 
     // Filesystem assertions
-    expect(existsSync(join(destRoot, 'Frank Herbert/1965 - Dune/Dune - Frank Herbert.m4b'))).toBe(true);
+    expect(existsSync(join(destRoot, 'Frank Herbert/1965 - Dune/Dune - Frank Herbert.m4b'))).toBe(
+      true
+    );
     expect(existsSync(join(destRoot, 'Frank Herbert/1965 - Dune/metadata.json'))).toBe(true);
     expect(existsSync(join(ctx.audiobooksDir, 'Old Author'))).toBe(false);
 
     expect(
-      existsSync(join(destRoot, 'Andy Weir/2021 - Project Hail Mary/Project Hail Mary - Andy Weir.mp3'))
+      existsSync(
+        join(destRoot, 'Andy Weir/2021 - Project Hail Mary/Project Hail Mary - Andy Weir.mp3')
+      )
     ).toBe(true);
-    expect(existsSync(join(destRoot, 'Andy Weir/2021 - Project Hail Mary/metadata.json'))).toBe(true);
+    expect(existsSync(join(destRoot, 'Andy Weir/2021 - Project Hail Mary/metadata.json'))).toBe(
+      true
+    );
     expect(existsSync(join(destRoot, 'Andy Weir/2021 - Project Hail Mary/cover.jpg'))).toBe(true);
     expect(existsSync(join(ctx.audiobooksDir, 'LooseSciFi.mp3'))).toBe(false);
     expect(existsSync(join(ctx.audiobooksDir, 'LooseSciFi.metadata.json'))).toBe(false);
@@ -1721,11 +1775,21 @@ describe('File System Organizer', () => {
     expect(dbDune.folderId).toBe(destFolderId);
     expect(dbDune.relativePath).toBe('Frank Herbert/1965 - Dune');
 
-    const dbDuneTracks = ctx.deps.db.select().from(tracks).where(eq(tracks.bookId, duneBook.id)).all();
+    const dbDuneTracks = ctx.deps.db
+      .select()
+      .from(tracks)
+      .where(eq(tracks.bookId, duneBook.id))
+      .all();
     expect(dbDuneTracks[0]!.folderId).toBe(destFolderId);
-    expect(dbDuneTracks[0]!.relativePath).toBe('Frank Herbert/1965 - Dune/Dune - Frank Herbert.m4b');
+    expect(dbDuneTracks[0]!.relativePath).toBe(
+      'Frank Herbert/1965 - Dune/Dune - Frank Herbert.m4b'
+    );
 
-    const dbProg = ctx.deps.db.select().from(progress).where(eq(progress.bookId, duneBook.id)).all();
+    const dbProg = ctx.deps.db
+      .select()
+      .from(progress)
+      .where(eq(progress.bookId, duneBook.id))
+      .all();
     expect(dbProg.length).toBe(1);
     expect(dbProg[0]!.positionSec).toBe(1.5);
 
@@ -1737,7 +1801,11 @@ describe('File System Organizer', () => {
     expect(dbBookmarks.length).toBe(1);
     expect(dbBookmarks[0]!.title).toBe('Sandworm');
 
-    const dbChapters = ctx.deps.db.select().from(chapters).where(eq(chapters.bookId, duneBook.id)).all();
+    const dbChapters = ctx.deps.db
+      .select()
+      .from(chapters)
+      .where(eq(chapters.bookId, duneBook.id))
+      .all();
     expect(dbChapters.length).toBe(2);
 
     const dbSessions = ctx.deps.db
@@ -1794,7 +1862,12 @@ describe('File System Organizer', () => {
     const destLibId = ((await createDest.json()) as { id: string }).id;
 
     // Existing Book 10 in destination library for "Shared Saga" forces 2-digit auto-padding (01, 02, 10)
-    const destExistingDir = join(destRoot, 'Canonical Author', 'Shared Saga', 'Shared Saga 10 - Finale');
+    const destExistingDir = join(
+      destRoot,
+      'Canonical Author',
+      'Shared Saga',
+      'Shared Saga 10 - Finale'
+    );
     await createMp3Fixture(join(destExistingDir, 'finale.mp3'), {
       title: 'Finale',
       artist: 'Canonical Author',
@@ -1881,15 +1954,25 @@ describe('File System Organizer', () => {
     const preview = (await previewRes.json()) as {
       willMoveCount: number;
       pinnedCount: number;
-      items: Array<{ bookId: string; title: string; status: string; targetRelativePath: string; pinPathAfterMove: boolean }>;
+      items: Array<{
+        bookId: string;
+        title: string;
+        status: string;
+        targetRelativePath: string;
+        pinPathAfterMove: boolean;
+      }>;
     };
     expect(preview.willMoveCount).toBe(2);
     expect(preview.pinnedCount).toBe(0);
 
     const item1 = preview.items.find((i) => i.title === 'Awakening')!;
     const item2 = preview.items.find((i) => i.title === 'Reckoning')!;
-    expect(item1.targetRelativePath).toBe('Canonical Author/Shared Saga/Shared Saga 01 - Awakening');
-    expect(item2.targetRelativePath).toBe('Canonical Author/Shared Saga/Shared Saga 02 - Reckoning');
+    expect(item1.targetRelativePath).toBe(
+      'Canonical Author/Shared Saga/Shared Saga 01 - Awakening'
+    );
+    expect(item2.targetRelativePath).toBe(
+      'Canonical Author/Shared Saga/Shared Saga 02 - Reckoning'
+    );
     expect(item2.pinPathAfterMove).toBe(false);
 
     const execRes = await ctx.app.request('/api/organize/execute', {
@@ -2133,20 +2216,16 @@ describe('File System Organizer', () => {
 
     let caught: Error | null = null;
     try {
-      await movePathSafe(
-        join(ctx.audiobooksDir, 'src.mp3'),
-        join(ctx.audiobooksDir, 'dst.mp3'),
-        {
-          signal: controller.signal,
-          retryDelaysMs: [5000],
-          renameFn: () => {
-            attempts++;
-            const err = new Error('EACCES: permission denied') as NodeJS.ErrnoException;
-            err.code = 'EACCES';
-            throw err;
-          },
-        }
-      );
+      await movePathSafe(join(ctx.audiobooksDir, 'src.mp3'), join(ctx.audiobooksDir, 'dst.mp3'), {
+        signal: controller.signal,
+        retryDelaysMs: [5000],
+        renameFn: () => {
+          attempts++;
+          const err = new Error('EACCES: permission denied') as NodeJS.ErrnoException;
+          err.code = 'EACCES';
+          throw err;
+        },
+      });
     } catch (err) {
       caught = err as Error;
     }

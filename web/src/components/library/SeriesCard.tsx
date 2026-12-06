@@ -1,12 +1,13 @@
+import { Check, CheckCircle2, Layers, Minus, Pause, Play } from 'lucide-react';
 import {
-  Check,
-  CheckCircle2,
-  Layers,
-  Minus,
-  Pause,
-  Play,
-} from 'lucide-react';
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
+  type MouseEvent,
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { Link } from 'react-router-dom';
 import { useDownloadsOptional } from '../../context/DownloadsContext';
 import { buildSeriesCollageUrl } from '../../lib/cover-url';
@@ -62,7 +63,10 @@ export const SeriesCoverGrid = memo(function SeriesCoverGrid({
     const container = gridRef.current;
     if (container) {
       const imgs = container.querySelectorAll('img');
-      if (imgs.length > 0 && Array.from(imgs).every((img) => img.complete && img.naturalWidth > 0)) {
+      if (
+        imgs.length > 0 &&
+        Array.from(imgs).every((img) => img.complete && img.naturalWidth > 0)
+      ) {
         setRevealed(true);
         return;
       }
@@ -120,7 +124,8 @@ export const SeriesCoverGrid = memo(function SeriesCoverGrid({
     : '';
   const renderCover = (book: (typeof shown)[number]) => {
     const tileKey = `${book.id}:${coverVersions[book.id] ?? 0}`;
-    const handleSettled = needsCoordinatedReveal && book.coverUrl ? () => markTileSettled(tileKey) : undefined;
+    const handleSettled =
+      needsCoordinatedReveal && book.coverUrl ? () => markTileSettled(tileKey) : undefined;
     return (
       <BookCover
         title={book.title}
@@ -138,7 +143,9 @@ export const SeriesCoverGrid = memo(function SeriesCoverGrid({
   };
 
   if (shown.length === 1) {
-    return <div className="h-full w-full overflow-hidden bg-stone-900">{renderCover(shown[0]!)}</div>;
+    return (
+      <div className="h-full w-full overflow-hidden bg-stone-900">{renderCover(shown[0]!)}</div>
+    );
   }
 
   if (shown.length === 2) {
@@ -195,9 +202,7 @@ export function SeriesBookCountBadge({
   className?: string;
 }) {
   const sizeClasses =
-    size === 'xs'
-      ? 'px-1.5 py-0.5 text-[9px] leading-none'
-      : 'px-2 py-0.5 text-[11px]';
+    size === 'xs' ? 'px-1.5 py-0.5 text-[9px] leading-none' : 'px-2 py-0.5 text-[11px]';
   const surfaceClasses =
     surface === 'inline'
       ? 'bg-stone-950/85 ring-1 ring-amber-500/20 shadow-sm'
@@ -293,11 +298,7 @@ export const SeriesCard = memo(function SeriesCard({
         className={`relative isolate aspect-square w-full overflow-hidden bg-stone-950 shadow-lg shadow-black/45 transition ${
           onToggleSelect ? '[-webkit-touch-callout:none] select-none' : ''
         } ${
-          allSelected
-            ? 'ring-2 ring-amber-400'
-            : someSelected
-              ? 'ring-2 ring-amber-400/60'
-              : ''
+          allSelected ? 'ring-2 ring-amber-400' : someSelected ? 'ring-2 ring-amber-400/60' : ''
         }`}
       >
         <Link
@@ -305,11 +306,7 @@ export const SeriesCard = memo(function SeriesCard({
           onClick={handleLinkClick}
           className="block h-full w-full"
         >
-          <SeriesCoverGrid
-            books={series.books}
-            coverVersions={coverVersions}
-            priority={priority}
-          />
+          <SeriesCoverGrid books={series.books} coverVersions={coverVersions} priority={priority} />
         </Link>
 
         <div
@@ -434,9 +431,7 @@ export const SeriesCard = memo(function SeriesCard({
             {authorLabel}
           </p>
         )}
-        <p
-          className={`mt-0.5 line-clamp-1 text-stone-400 ${compact ? 'text-[11px]' : 'text-xs'}`}
-        >
+        <p className={`mt-0.5 line-clamp-1 text-stone-400 ${compact ? 'text-[11px]' : 'text-xs'}`}>
           {series.bookCount} {series.bookCount === 1 ? 'book' : 'books'}
           {resolvedDuration > 0 && ` · ${formatDuration(resolvedDuration)}`}
           {resolvedCompleted > 0

@@ -39,7 +39,12 @@ const ActiveBookChaptersRowsList = memo(function ActiveBookChaptersRowsList({
     <tbody>
       {chapters.map((ch, idx) => {
         const isActive = activeChapterId === ch.id;
-        const duration = getChapterDisplayDuration(chapters, idx, chapterBookStartById, totalDurationSec);
+        const duration = getChapterDisplayDuration(
+          chapters,
+          idx,
+          chapterBookStartById,
+          totalDurationSec
+        );
         return (
           <tr
             key={ch.id}

@@ -58,8 +58,7 @@ describe('warmCoverThumbnails', () => {
 
     const thumbsDir = getCoverThumbsDir(coversDir);
     const hasThumb =
-      existsSync(join(thumbsDir, `${bookId}.webp`)) ||
-      existsSync(join(thumbsDir, `${bookId}.jpg`));
+      existsSync(join(thumbsDir, `${bookId}.webp`)) || existsSync(join(thumbsDir, `${bookId}.jpg`));
     expect(hasThumb).toBe(true);
 
     const second = await warmCoverThumbnails(coversDir, [{ bookId, coverPath }], {

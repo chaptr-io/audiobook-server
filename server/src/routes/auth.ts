@@ -2,18 +2,17 @@ import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import { and, count, desc, eq, gt, isNull, ne } from 'drizzle-orm';
 import type { Context } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
-import { sessions, users, type User } from '../db/schema';
-import { getAllowRegistration } from '../lib/app-settings';
-import { generateId, generateRefreshToken, sha256Hex } from '../lib/crypto';
-import { signAccessToken } from '../lib/jwt';
-import { loadUserAllowedLibraryIds, serializeUserPermissions } from '../lib/permissions';
-import { createAccountLockoutTracker, createRateLimiter, getClientIp } from '../lib/rate-limit';
-import { recordActivity } from '../services/activity-log';
+import { sessions, type User, users } from '../db/schema';
 import {
   readSavedAccountJar,
   removeSavedAccountFromJar,
   upsertSavedAccountInJar,
 } from '../lib/account-jar';
+import { getAllowRegistration } from '../lib/app-settings';
+import { generateId, generateRefreshToken, sha256Hex } from '../lib/crypto';
+import { signAccessToken } from '../lib/jwt';
+import { loadUserAllowedLibraryIds, serializeUserPermissions } from '../lib/permissions';
+import { createAccountLockoutTracker, createRateLimiter, getClientIp } from '../lib/rate-limit';
 import {
   ACCESS_COOKIE_NAME,
   createAuthMiddleware,
@@ -21,6 +20,7 @@ import {
   invalidateAuthCacheForUser,
   REFRESH_COOKIE_NAME,
 } from '../middleware/auth';
+import { recordActivity } from '../services/activity-log';
 import type { AppDependencies, HonoEnv } from '../types';
 import {
   AuthStatusSchema,
@@ -463,10 +463,7 @@ export function createAuthRoutes(deps: AppDependencies) {
       const result = limiter.check(`${scope}:${ip}`);
       if (!result.allowed) {
         c.header('Retry-After', String(result.retryAfterSec));
-        return c.json(
-          { error: 'Too many requests. Please try again later.' },
-          429
-        );
+        return c.json({ error: 'Too many requests. Please try again later.' }, 429);
       }
       await next();
     };
@@ -490,39 +487,41 @@ export function createAuthRoutes(deps: AppDependencies) {
     const passwordHash = await Bun.password.hash(body.password);
     const nowIso = new Date().toISOString();
 
-    const createUserTx = deps.sqlite.transaction((): { status: 'ok'; user: User } | { status: 'disabled' } | { status: 'conflict' } => {
-      const totalRow = deps.db.select({ value: count() }).from(users).get();
-      const isFirstUser = (totalRow?.value ?? 0) === 0;
+    const createUserTx = deps.sqlite.transaction(
+      (): { status: 'ok'; user: User } | { status: 'disabled' } | { status: 'conflict' } => {
+        const totalRow = deps.db.select({ value: count() }).from(users).get();
+        const isFirstUser = (totalRow?.value ?? 0) === 0;
 
-      if (!isFirstUser && !getAllowRegistration(deps.db, deps.config)) {
-        return { status: 'disabled' };
+        if (!isFirstUser && !getAllowRegistration(deps.db, deps.config)) {
+          return { status: 'disabled' };
+        }
+
+        const existing = deps.db
+          .select({ id: users.id })
+          .from(users)
+          .where(eq(users.usernameLower, usernameLower))
+          .get();
+        if (existing) {
+          return { status: 'conflict' };
+        }
+
+        const newUser: User = {
+          id: generateId(),
+          username: body.username,
+          usernameLower,
+          passwordHash,
+          role: isFirstUser ? 'admin' : 'user',
+          isActive: true,
+          canAccessAllLibraries: true,
+          canDownload: true,
+          canAccessExplicit: true,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        };
+        deps.db.insert(users).values(newUser).run();
+        return { status: 'ok', user: newUser };
       }
-
-      const existing = deps.db
-        .select({ id: users.id })
-        .from(users)
-        .where(eq(users.usernameLower, usernameLower))
-        .get();
-      if (existing) {
-        return { status: 'conflict' };
-      }
-
-      const newUser: User = {
-        id: generateId(),
-        username: body.username,
-        usernameLower,
-        passwordHash,
-        role: isFirstUser ? 'admin' : 'user',
-        isActive: true,
-        canAccessAllLibraries: true,
-        canDownload: true,
-        canAccessExplicit: true,
-        createdAt: nowIso,
-        updatedAt: nowIso,
-      };
-      deps.db.insert(users).values(newUser).run();
-      return { status: 'ok', user: newUser };
-    });
+    );
 
     const outcome = createUserTx();
     if (outcome.status === 'disabled') {
@@ -557,11 +556,7 @@ export function createAuthRoutes(deps: AppDependencies) {
       );
     }
 
-    const user = deps.db
-      .select()
-      .from(users)
-      .where(eq(users.usernameLower, usernameLower))
-      .get();
+    const user = deps.db.select().from(users).where(eq(users.usernameLower, usernameLower)).get();
 
     const recordFailedAttempt = () => {
       const failResult = accountLockout.recordFailure(usernameLower);
@@ -597,13 +592,7 @@ export function createAuthRoutes(deps: AppDependencies) {
 
     accountLockout.recordSuccess(usernameLower);
 
-    const result = await createDeviceSession(
-      c,
-      deps,
-      user,
-      body.deviceName,
-      body.setCookies
-    );
+    const result = await createDeviceSession(c, deps, user, body.deviceName, body.setCookies);
     return c.json(result, 200);
   });
 
@@ -623,7 +612,9 @@ export function createAuthRoutes(deps: AppDependencies) {
       }
     }
 
-    const jarToken = bodyUserId ? readSavedAccountJar(c, deps)[bodyUserId]?.refreshToken : undefined;
+    const jarToken = bodyUserId
+      ? readSavedAccountJar(c, deps)[bodyUserId]?.refreshToken
+      : undefined;
     const rawRefreshToken = bodyToken ?? jarToken ?? getCookie(c, REFRESH_COOKIE_NAME);
     if (!rawRefreshToken) {
       return c.json({ error: 'Refresh token required' }, 401);
@@ -648,11 +639,7 @@ export function createAuthRoutes(deps: AppDependencies) {
         return c.json({ error: 'Session revoked or expired' }, 401);
       }
 
-      const user = deps.db
-        .select()
-        .from(users)
-        .where(eq(users.id, currentSession.userId))
-        .get();
+      const user = deps.db.select().from(users).where(eq(users.id, currentSession.userId)).get();
       if (!user) {
         return c.json({ error: 'User not found' }, 401);
       }
@@ -667,8 +654,7 @@ export function createAuthRoutes(deps: AppDependencies) {
         now.getTime() + deps.config.REFRESH_TOKEN_TTL_DAYS * 86400 * 1000
       ).toISOString();
       const graceMs = deps.config.REFRESH_GRACE_SEC * 1000;
-      const graceUntilIso =
-        graceMs > 0 ? new Date(now.getTime() + graceMs).toISOString() : null;
+      const graceUntilIso = graceMs > 0 ? new Date(now.getTime() + graceMs).toISOString() : null;
 
       deps.db
         .update(sessions)
@@ -740,8 +726,7 @@ export function createAuthRoutes(deps: AppDependencies) {
       }
 
       const withinGrace =
-        prevSession.prevTokenGraceUntil !== null &&
-        prevSession.prevTokenGraceUntil >= nowIso;
+        prevSession.prevTokenGraceUntil !== null && prevSession.prevTokenGraceUntil >= nowIso;
 
       if (!withinGrace) {
         // Token reuse outside grace window -> compromise detected, revoke session immediately
@@ -754,11 +739,7 @@ export function createAuthRoutes(deps: AppDependencies) {
         return c.json({ error: 'Refresh token reuse detected; session revoked' }, 401);
       }
 
-      const user = deps.db
-        .select()
-        .from(users)
-        .where(eq(users.id, prevSession.userId))
-        .get();
+      const user = deps.db.select().from(users).where(eq(users.id, prevSession.userId)).get();
       if (!user) {
         return c.json({ error: 'User not found' }, 401);
       }
@@ -840,10 +821,9 @@ export function createAuthRoutes(deps: AppDependencies) {
     let revoked = false;
     let logoutUserId: string | null = null;
     const authHeader = c.req.header('authorization');
-    const accessToken =
-      authHeader && authHeader.toLowerCase().startsWith('bearer ')
-        ? authHeader.slice(7).trim()
-        : getCookie(c, ACCESS_COOKIE_NAME);
+    const accessToken = authHeader?.toLowerCase().startsWith('bearer ')
+      ? authHeader.slice(7).trim()
+      : getCookie(c, ACCESS_COOKIE_NAME);
 
     if (accessToken) {
       const { verifyAccessToken } = await import('../lib/jwt');

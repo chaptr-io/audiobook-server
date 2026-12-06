@@ -158,7 +158,12 @@ export function formatStorageSize(bytes: number): string {
  * Formats a transfer rate in bytes/sec as a concise human-readable speed like "112.4 MB/s".
  */
 export function formatTransferRate(bytesPerSec: number | null | undefined): string | null {
-  if (bytesPerSec === null || bytesPerSec === undefined || !Number.isFinite(bytesPerSec) || bytesPerSec <= 0) {
+  if (
+    bytesPerSec === null ||
+    bytesPerSec === undefined ||
+    !Number.isFinite(bytesPerSec) ||
+    bytesPerSec <= 0
+  ) {
     return null;
   }
   return `${formatBytes(bytesPerSec)}/s`;
@@ -209,9 +214,7 @@ export function formatPublishedDate(
   if (publishedDate) {
     const full = publishedDate.match(/^(\d{4})-(\d{2})-(\d{2})$/);
     if (full?.[1] && full[2] && full[3]) {
-      const dt = new Date(
-        Date.UTC(Number(full[1]), Number(full[2]) - 1, Number(full[3]))
-      );
+      const dt = new Date(Date.UTC(Number(full[1]), Number(full[2]) - 1, Number(full[3])));
       return dt.toLocaleDateString(undefined, {
         year: 'numeric',
         month: 'short',

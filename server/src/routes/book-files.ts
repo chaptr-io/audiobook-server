@@ -1,31 +1,27 @@
 import { rm, stat } from 'node:fs/promises';
 import { basename, resolve } from 'node:path';
-import { createRoute, z, type OpenAPIHono } from '@hono/zod-openapi';
+import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import { books, chapters, tracks } from '../db/schema';
+import { parseCachedFileMetadataSnapshot } from '../lib/file-metadata-sync';
 import {
   listBookLibraryFiles,
   listBookParentDirectories,
   listBookScopedDirectory,
   resolveBookOwnedFile,
 } from '../lib/library-files';
-import { isStandaloneAudioRelativePath } from '../lib/series-folder';
-import { parseCachedFileMetadataSnapshot } from '../lib/file-metadata-sync';
 import { canAccessBook, canUserDownload } from '../lib/permissions';
+import { isStandaloneAudioRelativePath } from '../lib/series-folder';
 import { requireAdmin } from '../middleware/auth';
 import {
+  type BookHistoryChange,
   chaptersSnapshotsEqual,
   recordBookDiff,
   snapshotBookChapters,
-  type BookHistoryChange,
 } from '../services/book-history';
 import { getBookRootDir } from '../services/libraries';
 import type { AppDependencies, HonoEnv } from '../types';
-import {
-  BookLibraryFilesSchema,
-  ErrorSchema,
-  LibraryParentDirectorySchema,
-} from './schemas';
+import { BookLibraryFilesSchema, ErrorSchema, LibraryParentDirectorySchema } from './schemas';
 
 const getBookFilesRoute = createRoute({
   method: 'get',
@@ -166,10 +162,7 @@ const deleteBookFileRoute = createRoute({
   },
 });
 
-export function registerBookFileRoutes(
-  router: OpenAPIHono<HonoEnv>,
-  deps: AppDependencies
-): void {
+export function registerBookFileRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDependencies): void {
   router.openapi(downloadBookFileRoute, async (c) => {
     const auth = c.get('auth');
     const { id } = c.req.valid('param');

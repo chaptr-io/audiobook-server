@@ -89,18 +89,8 @@ describe('sortInboxStagedItemsByDestination', () => {
     ];
 
     const sorted = sortInboxStagedItemsByDestination(items, libraryById);
-    expect(sorted.map((item) => item.id)).toEqual([
-      'item-2',
-      'item-10',
-      'item-nf',
-      'item-scifi',
-    ]);
+    expect(sorted.map((item) => item.id)).toEqual(['item-2', 'item-10', 'item-nf', 'item-scifi']);
     // Does not mutate input array
-    expect(items.map((item) => item.id)).toEqual([
-      'item-10',
-      'item-nf',
-      'item-2',
-      'item-scifi',
-    ]);
+    expect(items.map((item) => item.id)).toEqual(['item-10', 'item-nf', 'item-2', 'item-scifi']);
   });
 });

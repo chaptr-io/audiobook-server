@@ -85,7 +85,12 @@ describe('Normalized Series, Authors & Narrators Browse API', () => {
     });
     expect(mistbornDetailRes.status).toBe(200);
     const mistbornDetail = (await mistbornDetailRes.json()) as {
-      books: Array<{ id: string; title: string; sequence: string | null; seriesList: Array<{ name: string }> }>;
+      books: Array<{
+        id: string;
+        title: string;
+        sequence: string | null;
+        seriesList: Array<{ name: string }>;
+      }>;
     };
     expect(mistbornDetail.books).toHaveLength(3);
     expect(mistbornDetail.books[0]!.seriesList.map((s) => s.name)).toEqual(['Mistborn', 'Cosmere']);
@@ -111,7 +116,10 @@ describe('Normalized Series, Authors & Narrators Browse API', () => {
     const byNarratorRes = await ctx.app.request(`/api/books?narratorId=${kramer.id}`, {
       headers: authHeaders,
     });
-    const byNarrator = (await byNarratorRes.json()) as { total: number; items: Array<{ title: string }> };
+    const byNarrator = (await byNarratorRes.json()) as {
+      total: number;
+      items: Array<{ title: string }>;
+    };
     expect(byNarrator.total).toBe(1);
     expect(byNarrator.items[0]!.title).toBe('The Final Empire');
 
@@ -195,14 +203,20 @@ describe('Normalized Series, Authors & Narrators Browse API', () => {
     });
 
     // Standalone books (no series)
-    await createMp3Fixture(join(ctx.audiobooksDir, 'Standalone Author', 'Alpha Standalone', '01.mp3'), {
-      durationSec: 1.0,
-      frequency: 580,
-    });
-    await createMp3Fixture(join(ctx.audiobooksDir, 'Standalone Author', 'Zeta Standalone', '01.mp3'), {
-      durationSec: 6.0,
-      frequency: 620,
-    });
+    await createMp3Fixture(
+      join(ctx.audiobooksDir, 'Standalone Author', 'Alpha Standalone', '01.mp3'),
+      {
+        durationSec: 1.0,
+        frequency: 580,
+      }
+    );
+    await createMp3Fixture(
+      join(ctx.audiobooksDir, 'Standalone Author', 'Zeta Standalone', '01.mp3'),
+      {
+        durationSec: 6.0,
+        frequency: 620,
+      }
+    );
 
     const scanRes = await ctx.app.request('/api/admin/scan', {
       method: 'POST',
@@ -284,7 +298,9 @@ describe('Normalized Series, Authors & Narrators Browse API', () => {
       }),
       'utf8'
     );
-    await createMp3Fixture(join(seriesARoot, '02 - The Housemaids Secret', '01.mp3'), { durationSec: 1.0 });
+    await createMp3Fixture(join(seriesARoot, '02 - The Housemaids Secret', '01.mp3'), {
+      durationSec: 1.0,
+    });
     writeFileSync(
       join(seriesARoot, '02 - The Housemaids Secret', 'metadata.json'),
       JSON.stringify({
@@ -310,7 +326,9 @@ describe('Normalized Series, Authors & Narrators Browse API', () => {
 
     // Series C: unnumbered single-book series (no sequence set) — should fall back to its description
     const seriesCRoot = join(ctx.audiobooksDir, 'Lisa Jewell', 'Adult');
-    await createMp3Fixture(join(seriesCRoot, 'None of This Is True', '01.mp3'), { durationSec: 1.0 });
+    await createMp3Fixture(join(seriesCRoot, 'None of This Is True', '01.mp3'), {
+      durationSec: 1.0,
+    });
     writeFileSync(
       join(seriesCRoot, 'None of This Is True', 'metadata.json'),
       JSON.stringify({
@@ -402,7 +420,9 @@ describe('Normalized Series, Authors & Narrators Browse API', () => {
     expect(mixedNumbered.fallbackDescriptionBookTitle).toBeNull();
 
     // Detail endpoint returns the same fallback while keeping description null
-    const detailRes = await ctx.app.request(`/api/series/${housemaid.id}`, { headers: authHeaders });
+    const detailRes = await ctx.app.request(`/api/series/${housemaid.id}`, {
+      headers: authHeaders,
+    });
     expect(detailRes.status).toBe(200);
     const detailJson = (await detailRes.json()) as {
       description: string | null;
@@ -860,10 +880,10 @@ describe('Normalized Series, Authors & Narrators Browse API', () => {
     );
 
     // Second author
-    await createMp3Fixture(
-      join(ctx.audiobooksDir, 'Unknown Writer', 'Mystery Book', '01.mp3'),
-      { durationSec: 1.0, frequency: 520 }
-    );
+    await createMp3Fixture(join(ctx.audiobooksDir, 'Unknown Writer', 'Mystery Book', '01.mp3'), {
+      durationSec: 1.0,
+      frequency: 520,
+    });
 
     const scanRes = await ctx.app.request('/api/admin/scan', {
       method: 'POST',
@@ -928,10 +948,10 @@ describe('Normalized Series, Authors & Narrators Browse API', () => {
     ctx.deps.fetchFn = async (input) => {
       const url = String(input);
       if (url.includes('name=Brandon%20Sanderson')) {
-        return new Response(
-          JSON.stringify([{ asin: 'B001IGFHW6', name: 'Brandon Sanderson' }]),
-          { status: 200, headers: { 'Content-Type': 'application/json' } }
-        );
+        return new Response(JSON.stringify([{ asin: 'B001IGFHW6', name: 'Brandon Sanderson' }]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
       }
       if (url.startsWith('https://api.audnex.us/authors/B001IGFHW6')) {
         return new Response(
@@ -1002,8 +1022,18 @@ describe('Normalized Series, Authors & Narrators Browse API', () => {
       { title: 'The Final Empire', artist: 'Brandon Sanderson', album: 'The Final Empire' }
     );
     await createMp3Fixture(
-      join(ctx.audiobooksDir, 'Brandon Sanderson', 'Mistborn', '02 - The Well of Ascension', '01.mp3'),
-      { title: 'The Well of Ascension', artist: 'Brandon Sanderson', album: 'The Well of Ascension' }
+      join(
+        ctx.audiobooksDir,
+        'Brandon Sanderson',
+        'Mistborn',
+        '02 - The Well of Ascension',
+        '01.mp3'
+      ),
+      {
+        title: 'The Well of Ascension',
+        artist: 'Brandon Sanderson',
+        album: 'The Well of Ascension',
+      }
     );
 
     // Standalone .m4b files sharing a directory (each is a standalone file book!)
@@ -1210,7 +1240,9 @@ describe('Normalized Series, Authors & Narrators Browse API', () => {
     expect(scanRes.status).toBe(200);
 
     const listRes = await ctx.app.request('/api/authors', { headers: adminHeaders });
-    const listBody = (await listRes.json()) as { items: Array<{ id: string; name: string; bookCount: number }> };
+    const listBody = (await listRes.json()) as {
+      items: Array<{ id: string; name: string; bookCount: number }>;
+    };
     const target = listBody.items.find((a) => a.name === 'J.K. Rowling')!;
     const source = listBody.items.find((a) => a.name === 'J. K. Rowling')!;
     expect(target).toBeDefined();
@@ -1314,7 +1346,9 @@ describe('Normalized Series, Authors & Narrators Browse API', () => {
     });
 
     const listRes = await ctx.app.request('/api/narrators', { headers: adminHeaders });
-    const listBody = (await listRes.json()) as { items: Array<{ id: string; name: string; bookCount: number }> };
+    const listBody = (await listRes.json()) as {
+      items: Array<{ id: string; name: string; bookCount: number }>;
+    };
     const target = listBody.items.find((n) => n.name === 'R.C. Bray')!;
     const source = listBody.items.find((n) => n.name === 'R. C. Bray')!;
     expect(target).toBeDefined();

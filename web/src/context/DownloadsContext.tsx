@@ -1,41 +1,41 @@
 import {
   createContext,
+  type ReactNode,
   useCallback,
   useContext,
   useEffect,
   useMemo,
   useRef,
   useState,
-  type ReactNode,
 } from 'react';
 import { api } from '../lib/api';
+import { DownloadSpeedTracker } from '../lib/download-speed';
 import {
   compareTracksForUpdate,
+  type DownloadSyncStatus,
   getSyncErrorStatus,
   isPermanentSyncHttpStatus,
   reconcileNativeSyncStatuses,
-  toTrackDigests,
-  type DownloadSyncStatus,
   type TrackDigest,
+  toTrackDigests,
 } from '../lib/download-sync';
-import { DownloadSpeedTracker } from '../lib/download-speed';
 import { SERVER_RECONNECTED_EVENT } from '../lib/events';
 import {
   ensureNativeCallbacksRegistered,
   getNativeDownloadsSnapshot,
   isNativeAndroid,
   NATIVE_DOWNLOADS_EVENT,
+  type NativeDownloadStatus,
+  type NativeDownloadsSnapshot,
   nativeCancelDownload,
   nativeDeleteDownload,
   nativeDownloadBook,
   nativeRedownloadBook,
   nativeRefreshDownloadedMetadata,
   nativeSyncOfflineProgress,
-  type NativeDownloadStatus,
-  type NativeDownloadsSnapshot,
 } from '../lib/native-bridge';
-import { getBookPrimarySeries } from '../lib/sort';
 import type { StorageUnavailableReason } from '../lib/offline-db';
+import { getBookPrimarySeries } from '../lib/sort';
 import type { BookDetail, Progress } from '../types/api';
 
 let offlineDbPromise: Promise<typeof import('../lib/offline-db')> | null = null;
@@ -145,15 +145,10 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
       next[item.bookId] = { ...item, bytesPerSec };
     }
     const prevDownloadedAt = nativeDownloadedAtRef.current;
-    const { nextDownloadedAtMap } = reconcileNativeSyncStatuses(
-      {},
-      prevDownloadedAt,
-      snap.items
-    );
+    const { nextDownloadedAtMap } = reconcileNativeSyncStatuses({}, prevDownloadedAt, snap.items);
     nativeDownloadedAtRef.current = nextDownloadedAtMap;
     setSyncStatusMap(
-      (prev) =>
-        reconcileNativeSyncStatuses(prev, prevDownloadedAt, snap.items).nextSyncStatusMap
+      (prev) => reconcileNativeSyncStatuses(prev, prevDownloadedAt, snap.items).nextSyncStatusMap
     );
     setItemsMap(next);
     setAvailableBytes(snap.availableBytes ?? null);
@@ -596,7 +591,7 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
   const reconcileWithBookDetail = useCallback(
     (detail: BookDetail) => {
       const entry = itemsMapRef.current[detail.id];
-      if (!entry || entry.status !== 'downloaded') {
+      if (entry?.status !== 'downloaded') {
         return;
       }
       if (detail.missingAt || detail.tracks.length === 0) {
@@ -777,7 +772,9 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
         return next;
       });
       await refreshWebState();
-      window.dispatchEvent(new CustomEvent<{ bookId: string }>(DOWNLOAD_DELETED_EVENT, { detail: { bookId } }));
+      window.dispatchEvent(
+        new CustomEvent<{ bookId: string }>(DOWNLOAD_DELETED_EVENT, { detail: { bookId } })
+      );
     },
     [refreshWebState]
   );

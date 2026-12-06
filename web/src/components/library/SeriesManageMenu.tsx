@@ -22,8 +22,8 @@ import { usePopoverPosition } from '../../lib/usePopoverPosition';
 import { ToolbarMenuSection } from '../ui/ToolbarMenu';
 import {
   DownloadZipMenuItem,
-  OfflineDownloadMenuItem,
   hasOfflineDownloadAction,
+  OfflineDownloadMenuItem,
 } from './OfflineDownloadMenuItem';
 
 export interface SeriesManageMenuProps {

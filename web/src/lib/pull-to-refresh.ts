@@ -19,9 +19,7 @@ export function hasOpenModalDialog(
     getComputedStyleFn ??
     (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function'
       ? (el: DialogElementLike) =>
-          typeof Element !== 'undefined' && el instanceof Element
-            ? window.getComputedStyle(el)
-            : {}
+          typeof Element !== 'undefined' && el instanceof Element ? window.getComputedStyle(el) : {}
       : undefined);
 
   for (const dialog of dialogs) {
@@ -74,10 +72,7 @@ export interface PullToRefreshController {
 /**
  * Applies smooth asymptotic rubber-band damping once past the initial touch slop.
  */
-export function computeRubberBandPull(
-  rawDy: number,
-  maxVisualPx = PULL_MAX_VISUAL_PX
-): number {
+export function computeRubberBandPull(rawDy: number, maxVisualPx = PULL_MAX_VISUAL_PX): number {
   const effective = Math.max(0, rawDy - PULL_SLOP_PX);
   if (effective <= 0 || maxVisualPx <= 0) {
     return 0;
@@ -218,8 +213,7 @@ export function shouldIgnorePullToRefreshTarget(target: EventTarget | null): boo
     return true;
   }
 
-  let el: HTMLElement | null =
-    target instanceof HTMLElement ? target : target.parentElement;
+  let el: HTMLElement | null = target instanceof HTMLElement ? target : target.parentElement;
   while (el && el !== document.documentElement && el !== document.body) {
     if (el.scrollTop > 0) {
       const overflowY = window.getComputedStyle(el).overflowY;

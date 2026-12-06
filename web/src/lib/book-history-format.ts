@@ -146,12 +146,7 @@ export function formatHistoryFieldValue(field: string, value: unknown): string {
   if (Array.isArray(value)) {
     if (value.length === 0) return '—';
     const first = value[0];
-    if (
-      first &&
-      typeof first === 'object' &&
-      'title' in first &&
-      'startSec' in first
-    ) {
+    if (first && typeof first === 'object' && 'title' in first && 'startSec' in first) {
       const titles = value
         .slice(0, 3)
         .map((ch) => String((ch as { title?: unknown }).title || 'Untitled'));

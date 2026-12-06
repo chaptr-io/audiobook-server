@@ -15,15 +15,21 @@ describe('isChunkLoadError', () => {
   test('matches Chromium/Android WebView dynamic import errors', () => {
     expect(
       isChunkLoadError(
-        new TypeError('Failed to fetch dynamically imported module: https://example.com/assets/Settings-abc.js')
+        new TypeError(
+          'Failed to fetch dynamically imported module: https://example.com/assets/Settings-abc.js'
+        )
       )
     ).toBe(true);
   });
 
   test('matches Safari and Vite preload errors', () => {
     expect(isChunkLoadError(new TypeError('Importing a module script failed.'))).toBe(true);
-    expect(isChunkLoadError(new Error('Unable to preload CSS for /assets/index-abc.css'))).toBe(true);
-    expect(isChunkLoadError({ name: 'ChunkLoadError', message: 'Loading chunk 12 failed.' })).toBe(true);
+    expect(isChunkLoadError(new Error('Unable to preload CSS for /assets/index-abc.css'))).toBe(
+      true
+    );
+    expect(isChunkLoadError({ name: 'ChunkLoadError', message: 'Loading chunk 12 failed.' })).toBe(
+      true
+    );
   });
 
   test('ignores unrelated runtime errors', () => {

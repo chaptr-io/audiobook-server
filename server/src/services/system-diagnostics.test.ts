@@ -1,8 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import {
-  parseCgroupByteValue,
-  SystemDiagnosticsTracker,
-} from './system-diagnostics';
+import { parseCgroupByteValue, SystemDiagnosticsTracker } from './system-diagnostics';
 
 describe('parseCgroupByteValue', () => {
   test('parses numeric byte strings with whitespace', () => {
@@ -23,7 +20,7 @@ describe('parseCgroupByteValue', () => {
 describe('SystemDiagnosticsTracker', () => {
   test('tracks peak RSS and caps history ring buffer', () => {
     let rss = 50_000_000;
-    let heapUsed = 20_000_000;
+    const heapUsed = 20_000_000;
 
     const tracker = new SystemDiagnosticsTracker(3, {
       getMemoryUsage: () => ({

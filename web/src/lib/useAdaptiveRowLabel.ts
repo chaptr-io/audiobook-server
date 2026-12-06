@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState, type RefObject } from 'react';
+import { type RefObject, useLayoutEffect, useState } from 'react';
 
 let cachedMeasureContext: CanvasRenderingContext2D | null | undefined;
 
@@ -43,12 +43,12 @@ function parseColumnGap(style: CSSStyleDeclaration): number {
 function measureLeftNaturalWidth(
   leftEl: HTMLElement,
   titleEl: HTMLElement,
-  titleText: string,
+  titleText: string
 ): number {
   const titleNaturalWidth = measureTextWidth(titleText, getComputedFont(titleEl));
   const leftGap = parseColumnGap(window.getComputedStyle(leftEl));
   const children = Array.from(leftEl.children).filter(
-    (child): child is HTMLElement => child instanceof HTMLElement,
+    (child): child is HTMLElement => child instanceof HTMLElement
   );
 
   let total = 0;
@@ -64,7 +64,7 @@ function measureLeftNaturalWidth(
       if (titleParent && titleParent !== leftEl) {
         const innerGap = parseColumnGap(window.getComputedStyle(titleParent));
         const innerChildren = Array.from(titleParent.children).filter(
-          (inner): inner is HTMLElement => inner instanceof HTMLElement,
+          (inner): inner is HTMLElement => inner instanceof HTMLElement
         );
         let innerTotal = 0;
         let innerCount = 0;

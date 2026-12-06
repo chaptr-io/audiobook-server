@@ -21,7 +21,7 @@ export function CoverLightbox({ src, title, subtitle, onClose }: CoverLightboxPr
   useEffect(() => {
     setImgError(false);
     const img = imgRef.current;
-    if (img && img.complete && img.naturalWidth > 0 && img.naturalHeight > 0) {
+    if (img?.complete && img.naturalWidth > 0 && img.naturalHeight > 0) {
       setDimensions({ width: img.naturalWidth, height: img.naturalHeight });
     } else {
       setDimensions(null);

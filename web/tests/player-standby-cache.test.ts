@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import {
-  PLAYER_STANDBY_CACHE_KEY,
   clearCachedPlayerStandby,
+  PLAYER_STANDBY_CACHE_KEY,
   readCachedPlayerStandby,
   writeCachedPlayerStandby,
 } from '../src/lib/player-standby-cache';
@@ -143,7 +143,12 @@ describe('player-standby-cache', () => {
 
     storage.setItem(
       PLAYER_STANDBY_CACHE_KEY,
-      JSON.stringify({ book: makeBookDetail({ tracks: [] }), trackIndex: 0, currentTime: 0, duration: 0 })
+      JSON.stringify({
+        book: makeBookDetail({ tracks: [] }),
+        trackIndex: 0,
+        currentTime: 0,
+        duration: 0,
+      })
     );
     expect(readCachedPlayerStandby(storage)).toBeNull();
 

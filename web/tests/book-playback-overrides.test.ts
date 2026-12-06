@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it } from 'bun:test';
-import { getBookPlaybackOverride, setBookPlaybackOverride } from '../src/lib/book-playback-overrides';
+import {
+  getBookPlaybackOverride,
+  setBookPlaybackOverride,
+} from '../src/lib/book-playback-overrides';
 
 const STORAGE_KEY = 'audiobook_per_book_playback_overrides_v1';
 

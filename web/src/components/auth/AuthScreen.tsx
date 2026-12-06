@@ -1,7 +1,7 @@
 import { Eye, EyeOff, Headphones, Loader2, X } from 'lucide-react';
-import { useEffect, useState, type FormEvent } from 'react';
+import { type FormEvent, useEffect, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
-import { api, ApiError } from '../../lib/api';
+import { ApiError, api } from '../../lib/api';
 import { detectDeviceName } from '../../lib/format';
 import {
   getNativeCurrentServerAccounts,
@@ -133,9 +133,7 @@ export function AuthScreen() {
                           setUsername(acc.username);
                           setMode('login');
                           setError(
-                            err instanceof ApiError
-                              ? err.message
-                              : 'Unable to switch account'
+                            err instanceof ApiError ? err.message : 'Unable to switch account'
                           );
                           setSwitchingUserId(null);
                         }
@@ -229,7 +227,10 @@ export function AuthScreen() {
 
           <form onSubmit={handleSubmit} className="space-y-4">
             <div>
-              <label htmlFor="auth-username" className="mb-1.5 block text-xs font-medium text-stone-300">
+              <label
+                htmlFor="auth-username"
+                className="mb-1.5 block text-xs font-medium text-stone-300"
+              >
                 Username
               </label>
               <ClearableInput
@@ -249,7 +250,10 @@ export function AuthScreen() {
             </div>
 
             <div>
-              <label htmlFor="auth-password" className="mb-1.5 block text-xs font-medium text-stone-300">
+              <label
+                htmlFor="auth-password"
+                className="mb-1.5 block text-xs font-medium text-stone-300"
+              >
                 Password
               </label>
               <div className="relative">
@@ -277,7 +281,10 @@ export function AuthScreen() {
             </div>
 
             <div>
-              <label htmlFor="auth-device-name" className="mb-1.5 block text-xs font-medium text-stone-300">
+              <label
+                htmlFor="auth-device-name"
+                className="mb-1.5 block text-xs font-medium text-stone-300"
+              >
                 Device Name
               </label>
               <ClearableInput

@@ -27,7 +27,13 @@ describe('batch author-match', () => {
 
   test('pickBestAudnexusAuthorMatch rejects low-confidence candidates', () => {
     const candidates: AudnexusAuthorMatch[] = [
-      { asin: 'A1', name: 'Totally Unrelated', imageUrl: 'https://example.com/a1.jpg', description: 'Bio', region: 'us' },
+      {
+        asin: 'A1',
+        name: 'Totally Unrelated',
+        imageUrl: 'https://example.com/a1.jpg',
+        description: 'Bio',
+        region: 'us',
+      },
     ];
     expect(pickBestAudnexusAuthorMatch('Brandon Sanderson', candidates, true, true)).toBeNull();
   });

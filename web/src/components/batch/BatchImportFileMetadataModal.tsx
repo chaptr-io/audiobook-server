@@ -1,6 +1,6 @@
 import { AlertTriangle, FileAudio, Loader2, X } from 'lucide-react';
 import { type FormEvent, useEffect, useState } from 'react';
-import { api, ApiError } from '../../lib/api';
+import { ApiError, api } from '../../lib/api';
 import { useModalBackHandler } from '../../lib/useModalBackHandler';
 import type { BatchJob, BookSummary, LibrarySummary } from '../../types/api';
 
@@ -64,9 +64,7 @@ export function BatchImportFileMetadataModal({
       onStarted(job);
     } catch (err) {
       setConfirming(false);
-      setError(
-        err instanceof ApiError ? err.message : 'Failed to start file metadata import job'
-      );
+      setError(err instanceof ApiError ? err.message : 'Failed to start file metadata import job');
     } finally {
       setStarting(false);
     }
@@ -91,9 +89,7 @@ export function BatchImportFileMetadataModal({
               <FileAudio className="h-4 w-4" />
             </div>
             <div>
-              <h2 className="text-base font-semibold text-stone-100">
-                Import from File Metadata
-              </h2>
+              <h2 className="text-base font-semibold text-stone-100">Import from File Metadata</h2>
               <p className="text-xs text-stone-400">Target: {scopeLabel}</p>
             </div>
           </div>

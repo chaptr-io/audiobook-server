@@ -10,7 +10,7 @@ import {
   Search,
   ShoppingBag,
 } from 'lucide-react';
-import { useEffect, useId, useMemo, useRef, useState, type ComponentType } from 'react';
+import { type ComponentType, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   AUDIBLE_REGION_OPTIONS,
@@ -18,16 +18,16 @@ import {
   buildCustomSearchUrl,
   buildSeriesExternalLinks,
   cleanSeriesSearchName,
+  type ExternalLinkItem,
+  type ExternalLinkSiteId,
   getPrimaryAuthor,
   isValidAudibleRegion,
   normalizeCustomSearchLinks,
   readStoredCustomSearchLinks,
-  type ExternalLinkItem,
-  type ExternalLinkSiteId,
 } from '../../lib/external-links';
+import type { MissingSeriesBookItem } from '../../lib/series-missing';
 import { usePopoverDismiss } from '../../lib/usePopoverDismiss';
 import { usePopoverPosition } from '../../lib/usePopoverPosition';
-import type { MissingSeriesBookItem } from '../../lib/series-missing';
 import type { AudibleRegion, BookSummary, CustomSearchLink } from '../../types/api';
 
 interface MissingSequenceLink {
@@ -199,7 +199,10 @@ export function ExternalLinksMenu({
   const radiusClass = isGhost || size === 'xs' ? 'rounded-lg' : 'rounded-xl';
 
   return (
-    <div ref={containerRef} className={`relative ${responsiveCompact || isGhost ? 'shrink-0' : ''}`}>
+    <div
+      ref={containerRef}
+      className={`relative ${responsiveCompact || isGhost ? 'shrink-0' : ''}`}
+    >
       <button
         ref={triggerRef}
         type="button"
@@ -216,8 +219,20 @@ export function ExternalLinksMenu({
           instantClose ? 'transition-none' : 'transition'
         } ${radiusClass} ${sizeClass} ${buttonToneClass}`}
       >
-        <Link2 className={`${iconClass} ${!isGhost && size === 'sm' && !open ? 'text-amber-400' : ''}`} />
-        <span className={iconOnlyOnMobile ? 'hidden sm:inline' : responsiveCompact ? 'hidden @lg:inline' : undefined}>Links</span>
+        <Link2
+          className={`${iconClass} ${!isGhost && size === 'sm' && !open ? 'text-amber-400' : ''}`}
+        />
+        <span
+          className={
+            iconOnlyOnMobile
+              ? 'hidden sm:inline'
+              : responsiveCompact
+                ? 'hidden @lg:inline'
+                : undefined
+          }
+        >
+          Links
+        </span>
         <ChevronDown
           className={`${size === 'xs' ? 'h-3 w-3' : 'h-3.5 w-3.5'} shrink-0 ${
             instantClose ? 'transition-none' : 'transition-transform'
@@ -247,7 +262,8 @@ export function ExternalLinksMenu({
           <div className="py-1.5">
             {links.map((link) => {
               const siteKey: ExternalLinkSiteId =
-                link.siteId ?? (link.id in SITE_VISUALS ? (link.id as ExternalLinkSiteId) : 'custom');
+                link.siteId ??
+                (link.id in SITE_VISUALS ? (link.id as ExternalLinkSiteId) : 'custom');
               const visual = SITE_VISUALS[siteKey];
               const Icon = visual.icon;
               return (
@@ -375,9 +391,7 @@ export function BookExternalLinksMenu({
   responsiveCompact = false,
   iconOnlyOnMobile = false,
 }: BookExternalLinksMenuProps) {
-  const [localCustomLinks] = useState<CustomSearchLink[]>(() =>
-    readStoredCustomSearchLinks()
-  );
+  const [localCustomLinks] = useState<CustomSearchLink[]>(() => readStoredCustomSearchLinks());
 
   const customSearchLinks =
     controlledCustomSearchLinks !== undefined
@@ -418,9 +432,7 @@ export function SeriesExternalLinksMenu({
   responsiveCompact = false,
   iconOnlyOnMobile = false,
 }: SeriesExternalLinksMenuProps) {
-  const [localCustomLinks] = useState<CustomSearchLink[]>(() =>
-    readStoredCustomSearchLinks()
-  );
+  const [localCustomLinks] = useState<CustomSearchLink[]>(() => readStoredCustomSearchLinks());
 
   const customSearchLinks =
     controlledCustomSearchLinks !== undefined

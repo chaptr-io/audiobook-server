@@ -71,10 +71,9 @@ export const playerApi = {
       }
     ),
   clearPlaybackHistory: (bookId: string) =>
-    apiRequest<{ deleted: number }>(
-      `/api/books/${encodeURIComponent(bookId)}/playback-history`,
-      { method: 'DELETE' }
-    ),
+    apiRequest<{ deleted: number }>(`/api/books/${encodeURIComponent(bookId)}/playback-history`, {
+      method: 'DELETE',
+    }),
 
   // Bookmarks
   listBookmarks: (bookId: string) =>
@@ -184,9 +183,7 @@ export const playerApi = {
     if (params?.minDurationSec !== undefined)
       qs.set('minDurationSec', String(params.minDurationSec));
     const q = qs.toString();
-    return apiRequest<ListeningSessionsListResponse>(
-      `/api/stats/sessions${q ? `?${q}` : ''}`
-    );
+    return apiRequest<ListeningSessionsListResponse>(`/api/stats/sessions${q ? `?${q}` : ''}`);
   },
   deleteListeningSession: (sessionId: string) =>
     apiRequest<{ deleted: boolean }>(`/api/stats/sessions/${sessionId}`, {
@@ -229,22 +226,14 @@ export const playerApi = {
       signal ? { signal } : {}
     );
   },
-  getPersonalYearInReview: (
-    year: number | 'all',
-    params?: { tz?: string; libraryId?: string }
-  ) => {
+  getPersonalYearInReview: (year: number | 'all', params?: { tz?: string; libraryId?: string }) => {
     const qs = new URLSearchParams();
     if (params?.tz) qs.set('tz', params.tz);
     if (params?.libraryId) qs.set('libraryId', params.libraryId);
     const q = qs.toString();
-    return apiRequest<PersonalYearInReview>(
-      `/api/stats/year-in-review/${year}${q ? `?${q}` : ''}`
-    );
+    return apiRequest<PersonalYearInReview>(`/api/stats/year-in-review/${year}${q ? `?${q}` : ''}`);
   },
-  getServerYearInReview: (
-    year: number | 'all',
-    params?: { tz?: string; libraryId?: string }
-  ) => {
+  getServerYearInReview: (year: number | 'all', params?: { tz?: string; libraryId?: string }) => {
     const qs = new URLSearchParams();
     if (params?.tz) qs.set('tz', params.tz);
     if (params?.libraryId) qs.set('libraryId', params.libraryId);

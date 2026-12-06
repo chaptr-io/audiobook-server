@@ -1,9 +1,7 @@
 import type { QuickMatchOverwriteField } from '../types/api';
 
-export const QUICK_MATCH_OVERWRITE_FIELDS_STORAGE_KEY =
-  'audiobook_quick_match_overwrite_fields';
-export const MATCH_EXCLUDE_TRANSLATORS_STORAGE_KEY =
-  'audiobook_match_exclude_translators';
+export const QUICK_MATCH_OVERWRITE_FIELDS_STORAGE_KEY = 'audiobook_quick_match_overwrite_fields';
+export const MATCH_EXCLUDE_TRANSLATORS_STORAGE_KEY = 'audiobook_match_exclude_translators';
 
 export interface QuickMatchFieldOption {
   key: QuickMatchOverwriteField;
@@ -33,9 +31,7 @@ export const ALL_QUICK_MATCH_OVERWRITE_FIELDS: readonly QuickMatchOverwriteField
 
 const VALID_FIELD_SET = new Set<string>(ALL_QUICK_MATCH_OVERWRITE_FIELDS);
 
-export function isValidQuickMatchOverwriteField(
-  value: unknown
-): value is QuickMatchOverwriteField {
+export function isValidQuickMatchOverwriteField(value: unknown): value is QuickMatchOverwriteField {
   return typeof value === 'string' && VALID_FIELD_SET.has(value);
 }
 
@@ -71,10 +67,7 @@ export function writeStoredQuickMatchOverwriteFields(
 ): void {
   try {
     const normalized = normalizeQuickMatchOverwriteFields(fields);
-    localStorage.setItem(
-      QUICK_MATCH_OVERWRITE_FIELDS_STORAGE_KEY,
-      JSON.stringify(normalized)
-    );
+    localStorage.setItem(QUICK_MATCH_OVERWRITE_FIELDS_STORAGE_KEY, JSON.stringify(normalized));
   } catch {
     // ignore storage access errors
   }
@@ -89,8 +82,7 @@ export function isTranslatorAuthor(name: string): boolean {
   const trimmed = name.trim();
   if (!trimmed) return false;
   return (
-    TRANSLATOR_AUTHOR_SUFFIX_PATTERN.test(trimmed) ||
-    TRANSLATOR_AUTHOR_PREFIX_PATTERN.test(trimmed)
+    TRANSLATOR_AUTHOR_SUFFIX_PATTERN.test(trimmed) || TRANSLATOR_AUTHOR_PREFIX_PATTERN.test(trimmed)
   );
 }
 

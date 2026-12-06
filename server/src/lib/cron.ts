@@ -111,7 +111,10 @@ export function validateCronExpression(
   }
   const fields = trimmed.split(/\s+/);
   if (fields.length !== 5) {
-    return { valid: false, error: 'Cron expression must have exactly 5 fields (min hour dom month dow)' };
+    return {
+      valid: false,
+      error: 'Cron expression must have exactly 5 fields (min hour dom month dow)',
+    };
   }
   const parsed = parseCronExpression(trimmed);
   if (!parsed) {
@@ -193,9 +196,7 @@ export function buildCronFromConfig(config: ScheduleBuilderConfig, fallbackCron?
     case 'weekly': {
       const days = Array.from(
         new Set(
-          (config.daysOfWeek ?? [0])
-            .map((d) => Math.floor(d))
-            .filter((d) => d >= 0 && d <= 6)
+          (config.daysOfWeek ?? [0]).map((d) => Math.floor(d)).filter((d) => d >= 0 && d <= 6)
         )
       ).sort((a, b) => a - b);
       const dow = days.length > 0 ? days.join(',') : '0';
@@ -212,7 +213,10 @@ function formatTime(hour: number, minute: number): string {
   return `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
 }
 
-export function describeCronExpression(expr: string, config?: ScheduleBuilderConfig | null): string {
+export function describeCronExpression(
+  expr: string,
+  config?: ScheduleBuilderConfig | null
+): string {
   if (config) {
     const minute = config.minute ?? 0;
     const hour = config.hour ?? 3;

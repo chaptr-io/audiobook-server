@@ -1,7 +1,13 @@
 import { Loader2 } from 'lucide-react';
-import { Suspense, lazy, useEffect } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { createMemoizedLoader } from '../../lib/route-preload';
-import type { BatchDeleteResult, BatchJob, BookSummary, LibrarySummary, User } from '../../types/api';
+import type {
+  BatchDeleteResult,
+  BatchJob,
+  BookSummary,
+  LibrarySummary,
+  User,
+} from '../../types/api';
 import { AddAccountModal } from '../auth/AddAccountModal';
 import { RemoveSavedAccountModal } from '../auth/RemoveSavedAccountModal';
 import { SignOutConfirmModal } from '../auth/SignOutConfirmModal';

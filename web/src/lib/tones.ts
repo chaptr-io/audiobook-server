@@ -233,7 +233,7 @@ export function resolveToneLoudness(
 export function loudnessPercentToGain(loudnessPercent: number): number {
   const clamped = Math.max(0, Math.min(100, loudnessPercent));
   if (clamped <= 0) return 0;
-  return Math.pow(clamped / 100, 1.8) * 0.9;
+  return (clamped / 100) ** 1.8 * 0.9;
 }
 
 export interface SleepWarningTriggerParams {
@@ -275,11 +275,25 @@ function getSingleToneNotes(preset: SingleTonePreset): ToneNoteSpec[] {
   switch (preset) {
     case 'warm_bell':
       return [
-        { freqHz: 440.0, durationSec: 0.19, gapAfterSec: 0, relGain: 0.86, harmonic2Gain: 0.35, bellDecay: true },
+        {
+          freqHz: 440.0,
+          durationSec: 0.19,
+          gapAfterSec: 0,
+          relGain: 0.86,
+          harmonic2Gain: 0.35,
+          bellDecay: true,
+        },
       ];
     case 'wood_tap':
       return [
-        { freqHz: 329.63, durationSec: 0.085, gapAfterSec: 0, relGain: 0.9, harmonic2Gain: 0.18, bellDecay: true },
+        {
+          freqHz: 329.63,
+          durationSec: 0.085,
+          gapAfterSec: 0,
+          relGain: 0.9,
+          harmonic2Gain: 0.18,
+          bellDecay: true,
+        },
       ];
     case 'crisp_blip':
       return [{ freqHz: 783.99, durationSec: 0.075, gapAfterSec: 0, relGain: 0.82 }];
@@ -287,17 +301,37 @@ function getSingleToneNotes(preset: SingleTonePreset): ToneNoteSpec[] {
       return [{ freqHz: 349.23, durationSec: 0.14, gapAfterSec: 0, relGain: 0.84 }];
     case 'crystal_tick':
       return [
-        { freqHz: 880.0, durationSec: 0.15, gapAfterSec: 0, relGain: 0.82, harmonic2Gain: 0.25, bellDecay: true },
+        {
+          freqHz: 880.0,
+          durationSec: 0.15,
+          gapAfterSec: 0,
+          relGain: 0.82,
+          harmonic2Gain: 0.25,
+          bellDecay: true,
+        },
       ];
     case 'music_box':
       return [
-        { freqHz: 987.77, durationSec: 0.18, gapAfterSec: 0, relGain: 0.78, harmonic2Gain: 0.4, bellDecay: true },
+        {
+          freqHz: 987.77,
+          durationSec: 0.18,
+          gapAfterSec: 0,
+          relGain: 0.78,
+          harmonic2Gain: 0.4,
+          bellDecay: true,
+        },
       ];
     case 'deep_bowl':
       return [
-        { freqHz: 220.0, durationSec: 0.26, gapAfterSec: 0, relGain: 0.88, harmonic2Gain: 0.45, bellDecay: true },
+        {
+          freqHz: 220.0,
+          durationSec: 0.26,
+          gapAfterSec: 0,
+          relGain: 0.88,
+          harmonic2Gain: 0.45,
+          bellDecay: true,
+        },
       ];
-    case 'soft_ping':
     default:
       return [{ freqHz: 587.33, durationSec: 0.12, gapAfterSec: 0, relGain: 0.86 }];
   }
@@ -312,12 +346,40 @@ function getToneNotes(event: ToneEvent, preset: AnyTonePreset): ToneNoteSpec[] {
     case 'warm_bell':
       return isReset
         ? [
-            { freqHz: 392.0, durationSec: 0.16, gapAfterSec: 0.03, relGain: 0.8, harmonic2Gain: 0.35, bellDecay: true },
-            { freqHz: 493.88, durationSec: 0.24, gapAfterSec: 0, relGain: 0.88, harmonic2Gain: 0.35, bellDecay: true },
+            {
+              freqHz: 392.0,
+              durationSec: 0.16,
+              gapAfterSec: 0.03,
+              relGain: 0.8,
+              harmonic2Gain: 0.35,
+              bellDecay: true,
+            },
+            {
+              freqHz: 493.88,
+              durationSec: 0.24,
+              gapAfterSec: 0,
+              relGain: 0.88,
+              harmonic2Gain: 0.35,
+              bellDecay: true,
+            },
           ]
         : [
-            { freqHz: 493.88, durationSec: 0.16, gapAfterSec: 0.03, relGain: 0.84, harmonic2Gain: 0.35, bellDecay: true },
-            { freqHz: 392.0, durationSec: 0.26, gapAfterSec: 0, relGain: 0.78, harmonic2Gain: 0.35, bellDecay: true },
+            {
+              freqHz: 493.88,
+              durationSec: 0.16,
+              gapAfterSec: 0.03,
+              relGain: 0.84,
+              harmonic2Gain: 0.35,
+              bellDecay: true,
+            },
+            {
+              freqHz: 392.0,
+              durationSec: 0.26,
+              gapAfterSec: 0,
+              relGain: 0.78,
+              harmonic2Gain: 0.35,
+              bellDecay: true,
+            },
           ];
     case 'gentle_pulse':
       return isReset
@@ -332,44 +394,170 @@ function getToneNotes(event: ToneEvent, preset: AnyTonePreset): ToneNoteSpec[] {
     case 'crystal_harp':
       return isReset
         ? [
-            { freqHz: 523.25, durationSec: 0.13, gapAfterSec: 0.02, relGain: 0.76, harmonic2Gain: 0.25, bellDecay: true },
-            { freqHz: 659.25, durationSec: 0.13, gapAfterSec: 0.02, relGain: 0.82, harmonic2Gain: 0.25, bellDecay: true },
-            { freqHz: 783.99, durationSec: 0.24, gapAfterSec: 0, relGain: 0.88, harmonic2Gain: 0.25, bellDecay: true },
+            {
+              freqHz: 523.25,
+              durationSec: 0.13,
+              gapAfterSec: 0.02,
+              relGain: 0.76,
+              harmonic2Gain: 0.25,
+              bellDecay: true,
+            },
+            {
+              freqHz: 659.25,
+              durationSec: 0.13,
+              gapAfterSec: 0.02,
+              relGain: 0.82,
+              harmonic2Gain: 0.25,
+              bellDecay: true,
+            },
+            {
+              freqHz: 783.99,
+              durationSec: 0.24,
+              gapAfterSec: 0,
+              relGain: 0.88,
+              harmonic2Gain: 0.25,
+              bellDecay: true,
+            },
           ]
         : [
-            { freqHz: 783.99, durationSec: 0.13, gapAfterSec: 0.025, relGain: 0.84, harmonic2Gain: 0.25, bellDecay: true },
-            { freqHz: 659.25, durationSec: 0.13, gapAfterSec: 0.025, relGain: 0.8, harmonic2Gain: 0.25, bellDecay: true },
-            { freqHz: 523.25, durationSec: 0.26, gapAfterSec: 0, relGain: 0.76, harmonic2Gain: 0.25, bellDecay: true },
+            {
+              freqHz: 783.99,
+              durationSec: 0.13,
+              gapAfterSec: 0.025,
+              relGain: 0.84,
+              harmonic2Gain: 0.25,
+              bellDecay: true,
+            },
+            {
+              freqHz: 659.25,
+              durationSec: 0.13,
+              gapAfterSec: 0.025,
+              relGain: 0.8,
+              harmonic2Gain: 0.25,
+              bellDecay: true,
+            },
+            {
+              freqHz: 523.25,
+              durationSec: 0.26,
+              gapAfterSec: 0,
+              relGain: 0.76,
+              harmonic2Gain: 0.25,
+              bellDecay: true,
+            },
           ];
     case 'wood_marimba':
       return isReset
         ? [
-            { freqHz: 293.66, durationSec: 0.09, gapAfterSec: 0.03, relGain: 0.84, harmonic2Gain: 0.18, bellDecay: true },
-            { freqHz: 440.0, durationSec: 0.12, gapAfterSec: 0, relGain: 0.9, harmonic2Gain: 0.18, bellDecay: true },
+            {
+              freqHz: 293.66,
+              durationSec: 0.09,
+              gapAfterSec: 0.03,
+              relGain: 0.84,
+              harmonic2Gain: 0.18,
+              bellDecay: true,
+            },
+            {
+              freqHz: 440.0,
+              durationSec: 0.12,
+              gapAfterSec: 0,
+              relGain: 0.9,
+              harmonic2Gain: 0.18,
+              bellDecay: true,
+            },
           ]
         : [
-            { freqHz: 440.0, durationSec: 0.09, gapAfterSec: 0.035, relGain: 0.86, harmonic2Gain: 0.18, bellDecay: true },
-            { freqHz: 293.66, durationSec: 0.14, gapAfterSec: 0, relGain: 0.8, harmonic2Gain: 0.18, bellDecay: true },
+            {
+              freqHz: 440.0,
+              durationSec: 0.09,
+              gapAfterSec: 0.035,
+              relGain: 0.86,
+              harmonic2Gain: 0.18,
+              bellDecay: true,
+            },
+            {
+              freqHz: 293.66,
+              durationSec: 0.14,
+              gapAfterSec: 0,
+              relGain: 0.8,
+              harmonic2Gain: 0.18,
+              bellDecay: true,
+            },
           ];
     case 'music_box':
       return isReset
         ? [
-            { freqHz: 659.25, durationSec: 0.14, gapAfterSec: 0.025, relGain: 0.72, harmonic2Gain: 0.4, bellDecay: true },
-            { freqHz: 987.77, durationSec: 0.24, gapAfterSec: 0, relGain: 0.78, harmonic2Gain: 0.4, bellDecay: true },
+            {
+              freqHz: 659.25,
+              durationSec: 0.14,
+              gapAfterSec: 0.025,
+              relGain: 0.72,
+              harmonic2Gain: 0.4,
+              bellDecay: true,
+            },
+            {
+              freqHz: 987.77,
+              durationSec: 0.24,
+              gapAfterSec: 0,
+              relGain: 0.78,
+              harmonic2Gain: 0.4,
+              bellDecay: true,
+            },
           ]
         : [
-            { freqHz: 987.77, durationSec: 0.14, gapAfterSec: 0.03, relGain: 0.76, harmonic2Gain: 0.4, bellDecay: true },
-            { freqHz: 659.25, durationSec: 0.26, gapAfterSec: 0, relGain: 0.7, harmonic2Gain: 0.4, bellDecay: true },
+            {
+              freqHz: 987.77,
+              durationSec: 0.14,
+              gapAfterSec: 0.03,
+              relGain: 0.76,
+              harmonic2Gain: 0.4,
+              bellDecay: true,
+            },
+            {
+              freqHz: 659.25,
+              durationSec: 0.26,
+              gapAfterSec: 0,
+              relGain: 0.7,
+              harmonic2Gain: 0.4,
+              bellDecay: true,
+            },
           ];
     case 'deep_gong':
       return isReset
         ? [
-            { freqHz: 196.0, durationSec: 0.24, gapAfterSec: 0.04, relGain: 0.84, harmonic2Gain: 0.45, bellDecay: true },
-            { freqHz: 261.63, durationSec: 0.42, gapAfterSec: 0, relGain: 0.9, harmonic2Gain: 0.45, bellDecay: true },
+            {
+              freqHz: 196.0,
+              durationSec: 0.24,
+              gapAfterSec: 0.04,
+              relGain: 0.84,
+              harmonic2Gain: 0.45,
+              bellDecay: true,
+            },
+            {
+              freqHz: 261.63,
+              durationSec: 0.42,
+              gapAfterSec: 0,
+              relGain: 0.9,
+              harmonic2Gain: 0.45,
+              bellDecay: true,
+            },
           ]
         : [
-            { freqHz: 261.63, durationSec: 0.24, gapAfterSec: 0.045, relGain: 0.86, harmonic2Gain: 0.45, bellDecay: true },
-            { freqHz: 196.0, durationSec: 0.46, gapAfterSec: 0, relGain: 0.82, harmonic2Gain: 0.45, bellDecay: true },
+            {
+              freqHz: 261.63,
+              durationSec: 0.24,
+              gapAfterSec: 0.045,
+              relGain: 0.86,
+              harmonic2Gain: 0.45,
+              bellDecay: true,
+            },
+            {
+              freqHz: 196.0,
+              durationSec: 0.46,
+              gapAfterSec: 0,
+              relGain: 0.82,
+              harmonic2Gain: 0.45,
+              bellDecay: true,
+            },
           ];
     case 'soft_triple':
       return isReset
@@ -383,7 +571,6 @@ function getToneNotes(event: ToneEvent, preset: AnyTonePreset): ToneNoteSpec[] {
             { freqHz: 329.63, durationSec: 0.1, gapAfterSec: 0.03, relGain: 0.78 },
             { freqHz: 261.63, durationSec: 0.18, gapAfterSec: 0, relGain: 0.72 },
           ];
-    case 'soft_chime':
     default:
       return isReset
         ? [
@@ -476,7 +663,10 @@ export function playTone(event: ToneEvent, preset: AnyTonePreset, loudnessPercen
   };
 
   if (ctx.state === 'suspended') {
-    void ctx.resume().then(scheduleNotes).catch(() => {});
+    void ctx
+      .resume()
+      .then(scheduleNotes)
+      .catch(() => {});
   } else {
     scheduleNotes();
   }

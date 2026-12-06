@@ -1,6 +1,6 @@
-import { useCallback, type Dispatch, type MutableRefObject, type SetStateAction } from 'react';
+import { type Dispatch, type MutableRefObject, type SetStateAction, useCallback } from 'react';
 import type { LibrarySummary, ScanChangedBook, ScanProgress } from '../types/api';
-import { api, ApiError } from './api';
+import { ApiError, api } from './api';
 
 export interface UseScanActionsOptions {
   activeLibrary: LibrarySummary | null;

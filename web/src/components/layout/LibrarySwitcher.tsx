@@ -76,7 +76,9 @@ export function LibrarySwitcher({
           className="absolute z-40 flex w-72 max-w-[calc(100vw-2rem)] flex-col overflow-y-auto rounded-xl border border-stone-800 bg-stone-950/98 py-1.5 shadow-2xl shadow-black/70 backdrop-blur-xl sm:w-60 sm:py-1"
         >
           {libraries.length === 0 ? (
-            <div className="px-4 py-3 text-sm text-stone-500 sm:px-3 sm:text-xs">No libraries configured yet.</div>
+            <div className="px-4 py-3 text-sm text-stone-500 sm:px-3 sm:text-xs">
+              No libraries configured yet.
+            </div>
           ) : (
             <div className="min-h-0 max-h-80 overflow-y-auto py-0.5 sm:max-h-72">
               {libraries.map((lib) => {
@@ -111,7 +113,9 @@ export function LibrarySwitcher({
                       <span className="truncate">{lib.name}</span>
                     </span>
                     <span className="flex shrink-0 items-center gap-1.5 text-xs text-stone-500 sm:text-[11px]">
-                      {isScanning && <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-400 sm:h-3 sm:w-3" />}
+                      {isScanning && (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-400 sm:h-3 sm:w-3" />
+                      )}
                       <span>{lib.bookCount}</span>
                       {isSelected && <Check className="h-4 w-4 text-amber-400 sm:h-3.5 sm:w-3.5" />}
                     </span>

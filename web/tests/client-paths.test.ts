@@ -11,6 +11,7 @@ import {
   PROTOCOL_SCHEME,
   resolveClientTarget,
 } from '../src/lib/client-paths';
+import { DEFAULT_ORGANIZATION_CONFIG } from '../src/lib/organizer-preview';
 import {
   generateOpenFolderPs1,
   generatePowerShellInstallScript,
@@ -22,7 +23,6 @@ import {
   WINDOWS_HELPER_DISPLAY_NAME,
   WINDOWS_HELPER_ENV_VAR,
 } from '../src/lib/windows-helper';
-import { DEFAULT_ORGANIZATION_CONFIG } from '../src/lib/organizer-preview';
 import type { LibrarySummary } from '../src/types/api';
 
 function makeLibraries(): LibrarySummary[] {

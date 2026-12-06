@@ -1,12 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { eq } from 'drizzle-orm';
-import { createDatabase, runMigrations, type DatabaseConnection } from '../db';
+import { createDatabase, type DatabaseConnection, runMigrations } from '../db';
 import { books, libraries, series } from '../db/schema';
 import type { AudibleSeriesBookItem } from '../lib/audible';
-import {
-  reconcileBookSeriesAudibleMissing,
-  syncBookRelations,
-} from './relations';
+import { reconcileBookSeriesAudibleMissing, syncBookRelations } from './relations';
 
 describe('reconcileSeriesAudibleMissing / syncBookRelations', () => {
   let conn: DatabaseConnection;
@@ -216,11 +213,7 @@ describe('reconcileSeriesAudibleMissing / syncBookRelations', () => {
       series: [{ name: 'Unchecked Series', sequence: '1' }],
     });
 
-    const row = conn.db
-      .select()
-      .from(series)
-      .where(eq(series.name, 'Unchecked Series'))
-      .get()!;
+    const row = conn.db.select().from(series).where(eq(series.name, 'Unchecked Series')).get()!;
     expect(row.audibleMissingCount).toBeNull();
     expect(row.audibleMissingJson).toBeNull();
   });

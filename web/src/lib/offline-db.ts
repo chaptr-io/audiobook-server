@@ -124,11 +124,7 @@ function hasCacheApi(): boolean {
 }
 
 export function canStreamToAudioCache(): boolean {
-  return (
-    hasCacheApi() &&
-    typeof ReadableStream !== 'undefined' &&
-    typeof Response !== 'undefined'
-  );
+  return hasCacheApi() && typeof ReadableStream !== 'undefined' && typeof Response !== 'undefined';
 }
 
 export async function hasTrackAudio(
@@ -156,9 +152,9 @@ export async function hasTrackAudio(
   try {
     const db = await openDb();
     const tx = db.transaction(STORE_TRACK_BLOBS, 'readonly');
-    const rec = (await idbRequest(
-      tx.objectStore(STORE_TRACK_BLOBS).get(`${bookId}:${trackId}`)
-    )) as TrackBlobRecord | undefined;
+    const rec = (await idbRequest(tx.objectStore(STORE_TRACK_BLOBS).get(`${bookId}:${trackId}`))) as
+      | TrackBlobRecord
+      | undefined;
     if (!rec?.blob) return false;
     if (expectedSizeBytes && expectedSizeBytes > 0 && rec.blob.size !== expectedSizeBytes) {
       return false;
@@ -584,12 +580,9 @@ export interface StorageEstimateEnv {
  * Queries the browser's per-origin storage quota estimate and surfaces why it
  * may be unavailable (e.g. non-HTTPS/non-localhost insecure contexts).
  */
-export async function getStorageEstimate(
-  env?: StorageEstimateEnv
-): Promise<StorageEstimate> {
+export async function getStorageEstimate(env?: StorageEstimateEnv): Promise<StorageEstimate> {
   const isSecureContext =
-    env?.isSecureContext ??
-    (typeof window !== 'undefined' ? window.isSecureContext : undefined);
+    env?.isSecureContext ?? (typeof window !== 'undefined' ? window.isSecureContext : undefined);
 
   if (isSecureContext === false) {
     return {
@@ -620,8 +613,7 @@ export async function getStorageEstimate(
     const est = await estimateFn();
     const quota = typeof est.quota === 'number' ? est.quota : null;
     const usage = typeof est.usage === 'number' ? est.usage : null;
-    const available =
-      quota !== null && usage !== null ? Math.max(0, quota - usage) : null;
+    const available = quota !== null && usage !== null ? Math.max(0, quota - usage) : null;
     return {
       quotaBytes: quota,
       usageBytes: usage,

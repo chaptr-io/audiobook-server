@@ -147,7 +147,7 @@ export function parseCueSheet(rawText: string): ParsedCueFile[] {
       continue;
     }
 
-    if (!currentTrack || !currentTrack.isAudio) {
+    if (!currentTrack?.isAudio) {
       continue;
     }
 
@@ -172,11 +172,7 @@ export function parseCueSheet(rawText: string): ParsedCueFile[] {
     const indexMatch = line.match(INDEX_RE);
     if (indexMatch) {
       const indexNum = Number.parseInt(indexMatch[1] ?? '', 10);
-      const ts = parseCueTimestamp(
-        indexMatch[2] ?? '',
-        indexMatch[3] ?? '',
-        indexMatch[4] ?? ''
-      );
+      const ts = parseCueTimestamp(indexMatch[2] ?? '', indexMatch[3] ?? '', indexMatch[4] ?? '');
       if (ts !== null) {
         if (indexNum === 1 && currentTrack.index01Sec === null) {
           currentTrack.index01Sec = ts;

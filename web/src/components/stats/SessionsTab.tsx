@@ -244,7 +244,8 @@ export function SessionsTab({
                       </span>
                     </p>
                     <p className="mt-0.5 text-[11px] text-stone-500">
-                      {formatClock(session.startPositionSec)} → {formatClock(session.endPositionSec)}
+                      {formatClock(session.startPositionSec)} →{' '}
+                      {formatClock(session.endPositionSec)}
                       {session.playbackRate !== 1
                         ? ` • ${session.playbackRate.toFixed(2).replace(/\.?0+$/, '')}x`
                         : ''}

@@ -1,12 +1,9 @@
 import { resolve } from 'node:path';
-import { createRoute, z, type OpenAPIHono } from '@hono/zod-openapi';
+import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import { books, chapters, tracks } from '../db/schema';
-import { AUDIBLE_REGIONS, fetchAudibleChapters, type AudibleRegion } from '../lib/audible';
-import {
-  mapBookChaptersToTracks,
-  parsePlainTextChapters,
-} from '../lib/chapters';
+import { AUDIBLE_REGIONS, type AudibleRegion, fetchAudibleChapters } from '../lib/audible';
+import { mapBookChaptersToTracks, parsePlainTextChapters } from '../lib/chapters';
 import { generateId } from '../lib/crypto';
 import { parseCueSheet } from '../lib/cue';
 import { resolveSidecarMetadataPath, writeSidecarChapters } from '../lib/sidecar';
@@ -73,10 +70,19 @@ const updateChaptersRoute = createRoute({
         },
       },
     },
-    400: { description: 'Invalid request', content: { 'application/json': { schema: ErrorSchema } } },
+    400: {
+      description: 'Invalid request',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-    403: { description: 'Admin required', content: { 'application/json': { schema: ErrorSchema } } },
-    404: { description: 'Book not found', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    404: {
+      description: 'Book not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -110,10 +116,19 @@ const detectSilenceRoute = createRoute({
         },
       },
     },
-    400: { description: 'Book has no tracks', content: { 'application/json': { schema: ErrorSchema } } },
+    400: {
+      description: 'Book has no tracks',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-    403: { description: 'Admin required', content: { 'application/json': { schema: ErrorSchema } } },
-    404: { description: 'Book not found', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    404: {
+      description: 'Book not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -121,7 +136,8 @@ const getLatestDetectSilenceRoute = createRoute({
   method: 'get',
   path: '/{id}/chapters/detect-silence/latest',
   tags: ['Books'],
-  summary: 'Fetch active silence detection job or latest completed chapter candidates for a book (admin only)',
+  summary:
+    'Fetch active silence detection job or latest completed chapter candidates for a book (admin only)',
   security: [{ BearerAuth: [] }],
   request: {
     params: z.object({
@@ -148,7 +164,10 @@ const getLatestDetectSilenceRoute = createRoute({
       },
     },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-    403: { description: 'Admin required', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -178,9 +197,18 @@ const getDetectSilenceResultRoute = createRoute({
       },
     },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-    403: { description: 'Admin required', content: { 'application/json': { schema: ErrorSchema } } },
-    404: { description: 'Result not found', content: { 'application/json': { schema: ErrorSchema } } },
-    409: { description: 'Job still running', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    404: {
+      description: 'Result not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    409: {
+      description: 'Job still running',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -188,7 +216,8 @@ const fetchAudibleChaptersRoute = createRoute({
   method: 'get',
   path: '/{id}/chapters/audible',
   tags: ['Books'],
-  summary: 'Fetch official chapter markers from Audible/Audnexus using the book’s ASIN (admin only)',
+  summary:
+    'Fetch official chapter markers from Audible/Audnexus using the book’s ASIN (admin only)',
   security: [{ BearerAuth: [] }],
   request: {
     params: z.object({ id: z.string().uuid() }),
@@ -213,9 +242,18 @@ const fetchAudibleChaptersRoute = createRoute({
     },
     400: { description: 'Missing ASIN', content: { 'application/json': { schema: ErrorSchema } } },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-    403: { description: 'Admin required', content: { 'application/json': { schema: ErrorSchema } } },
-    404: { description: 'Book or chapters not found', content: { 'application/json': { schema: ErrorSchema } } },
-    502: { description: 'Upstream Audnexus error', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    404: {
+      description: 'Book or chapters not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    502: {
+      description: 'Upstream Audnexus error',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -252,8 +290,14 @@ const parseChaptersRoute = createRoute({
     },
     400: { description: 'Parse failed', content: { 'application/json': { schema: ErrorSchema } } },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-    403: { description: 'Admin required', content: { 'application/json': { schema: ErrorSchema } } },
-    404: { description: 'Book not found', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    404: {
+      description: 'Book not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -284,11 +328,7 @@ export function registerBookChapterRoutes(
       return c.json({ error: 'Book has no active audio tracks' }, 400);
     }
 
-    const existingChapters = deps.db
-      .select()
-      .from(chapters)
-      .where(eq(chapters.bookId, id))
-      .all();
+    const existingChapters = deps.db.select().from(chapters).where(eq(chapters.bookId, id)).all();
     const beforeChapters = snapshotBookChapters(bookTracks, existingChapters);
 
     const { mapped, normalizedBookChapters } = mapBookChaptersToTracks(
@@ -329,10 +369,7 @@ export function registerBookChapterRoutes(
           endSec: ch.endSec,
         });
       }
-      tx.update(books)
-        .set({ updatedAt: new Date().toISOString() })
-        .where(eq(books.id, id))
-        .run();
+      tx.update(books).set({ updatedAt: new Date().toISOString() }).where(eq(books.id, id)).run();
     });
 
     const bookRootDir = getBookRootDir(deps.db, deps.config, book);

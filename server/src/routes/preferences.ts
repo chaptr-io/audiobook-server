@@ -1,6 +1,6 @@
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import { eq } from 'drizzle-orm';
-import { userPreferences, type UserPreference } from '../db/schema';
+import { type UserPreference, userPreferences } from '../db/schema';
 import { createAuthMiddleware } from '../middleware/auth';
 import type { AppDependencies, HonoEnv } from '../types';
 import {
@@ -141,7 +141,10 @@ function normalizePageTransitionMs(raw: unknown): number {
 }
 
 function normalizeTheme(raw: unknown): VisualTheme {
-  if (typeof raw === 'string' && (VALID_BUILTIN_VISUAL_THEMES.has(raw) || CUSTOM_THEME_ID_RE.test(raw))) {
+  if (
+    typeof raw === 'string' &&
+    (VALID_BUILTIN_VISUAL_THEMES.has(raw) || CUSTOM_THEME_ID_RE.test(raw))
+  ) {
     return raw as VisualTheme;
   }
   return DEFAULT_PLAYER_PREFERENCES.theme;
@@ -272,7 +275,8 @@ function normalizeCustomSearchLinks(raw: unknown): CustomSearchLink[] {
     const obj = entry as Record<string, unknown>;
     const rawId = typeof obj.id === 'string' ? obj.id.trim().slice(0, 64) : '';
     const label = typeof obj.label === 'string' ? obj.label.trim().slice(0, 40) : '';
-    const urlTemplate = typeof obj.urlTemplate === 'string' ? obj.urlTemplate.trim().slice(0, 500) : '';
+    const urlTemplate =
+      typeof obj.urlTemplate === 'string' ? obj.urlTemplate.trim().slice(0, 500) : '';
     if (!label || !urlTemplate) continue;
     if (!/^https?:\/\//i.test(urlTemplate)) continue;
     if (!/\{(?:title|author|author_first|author_last|series|sequence)\}/.test(urlTemplate)) {
@@ -282,7 +286,10 @@ function normalizeCustomSearchLinks(raw: unknown): CustomSearchLink[] {
     // Validate URL structure with a dummy query substitution
     try {
       const testUrl = new URL(
-        urlTemplate.replace(/\{(?:title|author|author_first|author_last|series|sequence)\}/g, 'test')
+        urlTemplate.replace(
+          /\{(?:title|author|author_first|author_last|series|sequence)\}/g,
+          'test'
+        )
       );
       if (testUrl.protocol !== 'http:' && testUrl.protocol !== 'https:') continue;
     } catch {
@@ -340,7 +347,9 @@ function serializePreferences(row: UserPreference | undefined) {
   }
   const kind = normalizeSleepTimerKind(row.sleepTimerKind);
   const minutes =
-    kind === 'minutes' && typeof row.sleepTimerMinutes === 'number' && Number.isInteger(row.sleepTimerMinutes)
+    kind === 'minutes' &&
+    typeof row.sleepTimerMinutes === 'number' &&
+    Number.isInteger(row.sleepTimerMinutes)
       ? Math.max(1, Math.min(720, row.sleepTimerMinutes))
       : null;
   const normalizedCustomTheme = normalizeCustomTheme(row.customTheme);
@@ -530,7 +539,9 @@ export function createPreferenceRoutes(deps: AppDependencies) {
     const nowIso = new Date().toISOString();
     const nextSleepTimerKind =
       body.sleepTimerKind ??
-      (existing ? normalizeSleepTimerKind(existing.sleepTimerKind) : DEFAULT_PLAYER_PREFERENCES.sleepTimerKind);
+      (existing
+        ? normalizeSleepTimerKind(existing.sleepTimerKind)
+        : DEFAULT_PLAYER_PREFERENCES.sleepTimerKind);
     let nextSleepTimerMinutes: number | null = null;
     if (nextSleepTimerKind === 'minutes') {
       nextSleepTimerMinutes =
@@ -538,7 +549,10 @@ export function createPreferenceRoutes(deps: AppDependencies) {
           ? body.sleepTimerMinutes
           : (existing?.sleepTimerMinutes ?? null);
       if (nextSleepTimerMinutes === null) {
-        return c.json({ error: 'sleepTimerMinutes is required when sleepTimerKind is "minutes"' }, 400);
+        return c.json(
+          { error: 'sleepTimerMinutes is required when sleepTimerKind is "minutes"' },
+          400
+        );
       }
     }
 
@@ -553,8 +567,7 @@ export function createPreferenceRoutes(deps: AppDependencies) {
         existing?.showChapterSkipButtons ??
         DEFAULT_PLAYER_PREFERENCES.showChapterSkipButtons,
       rewindSec: body.rewindSec ?? existing?.rewindSec ?? DEFAULT_PLAYER_PREFERENCES.rewindSec,
-      forwardSec:
-        body.forwardSec ?? existing?.forwardSec ?? DEFAULT_PLAYER_PREFERENCES.forwardSec,
+      forwardSec: body.forwardSec ?? existing?.forwardSec ?? DEFAULT_PLAYER_PREFERENCES.forwardSec,
       smartRewindEnabled:
         body.smartRewindEnabled ??
         existing?.smartRewindEnabled ??
@@ -573,11 +586,15 @@ export function createPreferenceRoutes(deps: AppDependencies) {
       shakeToResetIntensity: String(
         body.shakeToResetIntensity !== undefined
           ? normalizeShakeIntensity(body.shakeToResetIntensity)
-          : (existing ? normalizeShakeIntensity(existing.shakeToResetIntensity) : DEFAULT_PLAYER_PREFERENCES.shakeToResetIntensity)
+          : existing
+            ? normalizeShakeIntensity(existing.shakeToResetIntensity)
+            : DEFAULT_PLAYER_PREFERENCES.shakeToResetIntensity
       ),
       shakeToResetWindowSec:
         body.shakeToResetWindowSec ??
-        (existing ? normalizeShakeWindowSec(existing.shakeToResetWindowSec) : DEFAULT_PLAYER_PREFERENCES.shakeToResetWindowSec),
+        (existing
+          ? normalizeShakeWindowSec(existing.shakeToResetWindowSec)
+          : DEFAULT_PLAYER_PREFERENCES.shakeToResetWindowSec),
       sleepTimerResetToneEnabled:
         body.sleepTimerResetToneEnabled ??
         existing?.sleepTimerResetToneEnabled ??
@@ -590,7 +607,9 @@ export function createPreferenceRoutes(deps: AppDependencies) {
       sleepTimerResetToneLoudness:
         body.sleepTimerResetToneLoudness !== undefined
           ? normalizeOptionalToneLoudness(body.sleepTimerResetToneLoudness)
-          : (existing ? normalizeOptionalToneLoudness(existing.sleepTimerResetToneLoudness) : null),
+          : existing
+            ? normalizeOptionalToneLoudness(existing.sleepTimerResetToneLoudness)
+            : null,
       sleepTimerWarningToneEnabled:
         body.sleepTimerWarningToneEnabled ??
         existing?.sleepTimerWarningToneEnabled ??
@@ -608,7 +627,9 @@ export function createPreferenceRoutes(deps: AppDependencies) {
       sleepTimerWarningToneLoudness:
         body.sleepTimerWarningToneLoudness !== undefined
           ? normalizeOptionalToneLoudness(body.sleepTimerWarningToneLoudness)
-          : (existing ? normalizeOptionalToneLoudness(existing.sleepTimerWarningToneLoudness) : null),
+          : existing
+            ? normalizeOptionalToneLoudness(existing.sleepTimerWarningToneLoudness)
+            : null,
       headsetRewindToneEnabled:
         body.headsetRewindToneEnabled ??
         existing?.headsetRewindToneEnabled ??
@@ -621,10 +642,14 @@ export function createPreferenceRoutes(deps: AppDependencies) {
       headsetRewindToneLoudness:
         body.headsetRewindToneLoudness !== undefined
           ? normalizeOptionalToneLoudness(body.headsetRewindToneLoudness)
-          : (existing ? normalizeOptionalToneLoudness(existing.headsetRewindToneLoudness) : null),
+          : existing
+            ? normalizeOptionalToneLoudness(existing.headsetRewindToneLoudness)
+            : null,
       pageTransitionMs:
         body.pageTransitionMs ??
-        (existing ? normalizePageTransitionMs(existing.pageTransitionMs) : DEFAULT_PLAYER_PREFERENCES.pageTransitionMs),
+        (existing
+          ? normalizePageTransitionMs(existing.pageTransitionMs)
+          : DEFAULT_PLAYER_PREFERENCES.pageTransitionMs),
       ...(() => {
         const nextTheme =
           body.theme ??
@@ -636,7 +661,11 @@ export function createPreferenceRoutes(deps: AppDependencies) {
             : existing
               ? normalizeCustomThemes(existing.customThemes)
               : [];
-        if (body.customThemes === undefined && nextCustomThemes.length === 0 && existingCustomTheme) {
+        if (
+          body.customThemes === undefined &&
+          nextCustomThemes.length === 0 &&
+          existingCustomTheme
+        ) {
           nextCustomThemes = [{ id: 'default', name: 'Custom', ...existingCustomTheme }];
         }
         let nextCustom =
@@ -649,7 +678,11 @@ export function createPreferenceRoutes(deps: AppDependencies) {
           if (matched) {
             nextCustom = extractPalette(matched);
           }
-        } else if (nextTheme === 'custom' && nextCustomThemes.length > 0 && body.customTheme === undefined) {
+        } else if (
+          nextTheme === 'custom' &&
+          nextCustomThemes.length > 0 &&
+          body.customTheme === undefined
+        ) {
           nextCustom = extractPalette(nextCustomThemes[0]!);
         }
         return {
@@ -671,13 +704,17 @@ export function createPreferenceRoutes(deps: AppDependencies) {
       defaultPlaybackRate:
         body.defaultPlaybackRate !== undefined
           ? Math.max(0.5, Math.min(3, Math.round(body.defaultPlaybackRate * 40) / 40))
-          : existing && typeof existing.defaultPlaybackRate === 'number' && Number.isFinite(existing.defaultPlaybackRate)
+          : existing &&
+              typeof existing.defaultPlaybackRate === 'number' &&
+              Number.isFinite(existing.defaultPlaybackRate)
             ? Math.max(0.5, Math.min(3, Math.round(existing.defaultPlaybackRate * 40) / 40))
             : DEFAULT_PLAYER_PREFERENCES.defaultPlaybackRate,
       defaultVolumeBoostDb:
         body.defaultVolumeBoostDb !== undefined
           ? Math.max(0, Math.min(12, Math.round(body.defaultVolumeBoostDb)))
-          : existing && typeof existing.defaultVolumeBoostDb === 'number' && Number.isFinite(existing.defaultVolumeBoostDb)
+          : existing &&
+              typeof existing.defaultVolumeBoostDb === 'number' &&
+              Number.isFinite(existing.defaultVolumeBoostDb)
             ? Math.max(0, Math.min(12, Math.round(existing.defaultVolumeBoostDb)))
             : DEFAULT_PLAYER_PREFERENCES.defaultVolumeBoostDb,
       autoNormalizeEnabled:
@@ -687,9 +724,7 @@ export function createPreferenceRoutes(deps: AppDependencies) {
           : DEFAULT_PLAYER_PREFERENCES.autoNormalizeEnabled),
       drcEnabled:
         body.drcEnabled ??
-        (existing
-          ? Boolean(existing.drcEnabled)
-          : DEFAULT_PLAYER_PREFERENCES.drcEnabled),
+        (existing ? Boolean(existing.drcEnabled) : DEFAULT_PLAYER_PREFERENCES.drcEnabled),
       customSearchLinks: JSON.stringify(
         body.customSearchLinks !== undefined
           ? normalizeCustomSearchLinks(body.customSearchLinks)
@@ -700,13 +735,17 @@ export function createPreferenceRoutes(deps: AppDependencies) {
       dailyGoalMinutes:
         body.dailyGoalMinutes !== undefined
           ? Math.max(0, Math.min(600, Math.round(body.dailyGoalMinutes)))
-          : existing && typeof existing.dailyGoalMinutes === 'number' && Number.isFinite(existing.dailyGoalMinutes)
+          : existing &&
+              typeof existing.dailyGoalMinutes === 'number' &&
+              Number.isFinite(existing.dailyGoalMinutes)
             ? Math.max(0, Math.min(600, Math.round(existing.dailyGoalMinutes)))
             : DEFAULT_PLAYER_PREFERENCES.dailyGoalMinutes,
       annualBooksGoal:
         body.annualBooksGoal !== undefined
           ? Math.max(0, Math.min(500, Math.round(body.annualBooksGoal)))
-          : existing && typeof existing.annualBooksGoal === 'number' && Number.isFinite(existing.annualBooksGoal)
+          : existing &&
+              typeof existing.annualBooksGoal === 'number' &&
+              Number.isFinite(existing.annualBooksGoal)
             ? Math.max(0, Math.min(500, Math.round(existing.annualBooksGoal)))
             : DEFAULT_PLAYER_PREFERENCES.annualBooksGoal,
       updatedAt: nowIso,

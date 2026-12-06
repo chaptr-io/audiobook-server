@@ -21,9 +21,7 @@ export function ViewModeToggle({ value, onChange }: ViewModeToggleProps) {
         aria-pressed={value === 'grid'}
         title="Grid view"
         className={`rounded-lg p-1.5 transition ${
-          value === 'grid'
-            ? 'bg-stone-800 text-amber-400'
-            : 'text-stone-400 hover:text-stone-200'
+          value === 'grid' ? 'bg-stone-800 text-amber-400' : 'text-stone-400 hover:text-stone-200'
         }`}
       >
         <LayoutGrid className="h-3.5 w-3.5" />
@@ -35,9 +33,7 @@ export function ViewModeToggle({ value, onChange }: ViewModeToggleProps) {
         aria-pressed={value === 'list'}
         title="Table / List view"
         className={`rounded-lg p-1.5 transition ${
-          value === 'list'
-            ? 'bg-stone-800 text-amber-400'
-            : 'text-stone-400 hover:text-stone-200'
+          value === 'list' ? 'bg-stone-800 text-amber-400' : 'text-stone-400 hover:text-stone-200'
         }`}
       >
         <List className="h-3.5 w-3.5" />

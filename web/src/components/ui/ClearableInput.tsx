@@ -1,7 +1,5 @@
 import { X } from 'lucide-react';
 import {
-  useId,
-  useRef,
   type ChangeEventHandler,
   type FocusEventHandler,
   type InputHTMLAttributes,
@@ -9,6 +7,8 @@ import {
   type ReactNode,
   type Ref,
   type TextareaHTMLAttributes,
+  useId,
+  useRef,
 } from 'react';
 import { AutoExpandInput, type AutoExpandInputType } from './AutoExpandInput';
 

@@ -1,4 +1,4 @@
-import { useEffect, useRef, type MutableRefObject } from 'react';
+import { type MutableRefObject, useEffect, useRef } from 'react';
 import type { TimelineChapter } from '../../lib/chapters';
 import { buildCoverUrl } from '../../lib/cover-url';
 import type { BookDetail, Chapter, Track } from '../../types/api';

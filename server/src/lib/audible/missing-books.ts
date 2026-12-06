@@ -1,13 +1,12 @@
-import { createAbortError } from '../ffprobe';
 import {
-  fetchJsonWithTimeout,
-  parseAudibleProduct,
-  REGION_TLD,
   type AudibleRegion,
   type FetchLike,
+  fetchJsonWithTimeout,
+  parseAudibleProduct,
   type RawAudibleProduct,
+  REGION_TLD,
 } from '../audible';
-import { normalizeForMatch } from '../path-metadata';
+import { createAbortError } from '../ffprobe';
 
 export const REGION_DEFAULT_LANGUAGE: Record<AudibleRegion, string> = {
   us: 'english',
@@ -153,7 +152,11 @@ function extractCoveredSequenceNumbers(sequences: Array<string | null | undefine
   const covered = new Set<number>();
   for (const raw of sequences) {
     if (!raw) continue;
-    const cleaned = raw.trim().replace(/^#/, '').replace(/^book\s*/i, '').trim();
+    const cleaned = raw
+      .trim()
+      .replace(/^#/, '')
+      .replace(/^book\s*/i, '')
+      .trim();
     if (!cleaned) continue;
     const rangeMatch = cleaned.match(/^(\d+)\s*[-–]\s*(\d+)$/);
     if (rangeMatch) {
@@ -201,7 +204,11 @@ export function extractComboSequenceNumbers(item: {
   subtitle?: string | null;
 }): number[] {
   if (item.sequence) {
-    const cleaned = item.sequence.trim().replace(/^#/, '').replace(/^books?\s*/i, '').trim();
+    const cleaned = item.sequence
+      .trim()
+      .replace(/^#/, '')
+      .replace(/^books?\s*/i, '')
+      .trim();
     if (cleaned) {
       const rangeMatch = cleaned.match(/^(\d+)\s*(?:[-–—]|to|through|thru)\s*(\d+)$/i);
       if (rangeMatch) {
@@ -269,7 +276,11 @@ export function isBoxSetOrComboBook(item: {
 
 function parseSequenceSortValue(sequence: string | null): number {
   if (!sequence) return Number.POSITIVE_INFINITY;
-  const cleaned = sequence.trim().replace(/^#/, '').replace(/^book\s*/i, '').trim();
+  const cleaned = sequence
+    .trim()
+    .replace(/^#/, '')
+    .replace(/^book\s*/i, '')
+    .trim();
   const m = cleaned.match(/^(\d+(?:\.\d+)?)/);
   if (!m) return Number.POSITIVE_INFINITY;
   const num = Number.parseFloat(m[1]!);
@@ -424,9 +435,7 @@ export function filterMissingAudibleSeriesBooks(
   ownedBooks: Array<{ asin?: string | null; sequence?: string | null; title: string }>
 ): AudibleSeriesBookItem[] {
   const ownedAsins = new Set(
-    ownedBooks
-      .map((b) => b.asin?.trim().toUpperCase())
-      .filter((a): a is string => Boolean(a))
+    ownedBooks.map((b) => b.asin?.trim().toUpperCase()).filter((a): a is string => Boolean(a))
   );
   const ownedSequences = extractCoveredSequenceNumbers(ownedBooks.map((b) => b.sequence));
   const ownedTitleKeys = new Set(
@@ -632,9 +641,7 @@ export function filterMissingAudibleAuthorBooks(
   }>
 ): AudibleAuthorBookItem[] {
   const ownedAsins = new Set(
-    ownedBooks
-      .map((b) => b.asin?.trim().toUpperCase())
-      .filter((a): a is string => Boolean(a))
+    ownedBooks.map((b) => b.asin?.trim().toUpperCase()).filter((a): a is string => Boolean(a))
   );
   const ownedTitleKeys = new Set(
     ownedBooks.map((b) => normalizeBookTitleKey(b.title)).filter(Boolean)
@@ -757,4 +764,3 @@ export function filterMissingAudibleAuthorBooks(
 
   return missing;
 }
-

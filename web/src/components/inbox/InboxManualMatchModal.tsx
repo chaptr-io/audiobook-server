@@ -197,9 +197,7 @@ export function InboxManualMatchModal({
                     <div className="flex items-start justify-between gap-2">
                       <div className="min-w-0">
                         <h4 className="text-sm font-semibold text-stone-100">{cand.title}</h4>
-                        {cand.subtitle && (
-                          <p className="text-xs text-stone-400">{cand.subtitle}</p>
-                        )}
+                        {cand.subtitle && <p className="text-xs text-stone-400">{cand.subtitle}</p>}
                       </div>
                       <div className="flex shrink-0 items-center gap-1.5">
                         {(() => {
@@ -241,7 +239,9 @@ export function InboxManualMatchModal({
                           {series.sequence ? ` #${series.sequence}` : ''}
                         </span>
                       ))}
-                      {cand.durationSec !== null && <span>• {formatDuration(cand.durationSec)}</span>}
+                      {cand.durationSec !== null && (
+                        <span>• {formatDuration(cand.durationSec)}</span>
+                      )}
                       {cand.publishedYear && <span>• {cand.publishedYear}</span>}
                       {cand.publisher && <span>• {cand.publisher}</span>}
                       {cand.language && <span>• {cand.language}</span>}

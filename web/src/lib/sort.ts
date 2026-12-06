@@ -1,9 +1,5 @@
 import type { AuthorSummary, BookSummary, NarratorSummary } from '../types/api';
-import {
-  getBookOverallPositionSec,
-  isBookFinished,
-  isBookInProgress,
-} from './progress';
+import { getBookOverallPositionSec, isBookFinished, isBookInProgress } from './progress';
 
 export type SortDirection = 'asc' | 'desc';
 
@@ -53,13 +49,7 @@ export function isValidLibrarySort(val: string | null): val is LibrarySort {
   );
 }
 
-export type AuthorSortField =
-  | 'name'
-  | 'last_first'
-  | 'books'
-  | 'duration'
-  | 'added'
-  | 'updated';
+export type AuthorSortField = 'name' | 'last_first' | 'books' | 'duration' | 'added' | 'updated';
 
 const naturalCollator = new Intl.Collator('en', {
   numeric: true,
@@ -407,7 +397,11 @@ export function detectSeriesSequenceGaps(sequences: Array<string | null | undefi
 
   for (const raw of sequences) {
     if (!raw) continue;
-    const cleaned = raw.trim().replace(/^#/, '').replace(/^book\s*/i, '').trim();
+    const cleaned = raw
+      .trim()
+      .replace(/^#/, '')
+      .replace(/^book\s*/i, '')
+      .trim();
     if (!cleaned) continue;
 
     // Omnibus range like "1-3" or "1–3"

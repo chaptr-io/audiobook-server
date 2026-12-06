@@ -84,9 +84,7 @@ scanner.setOnNewBooksScanned((bookIds) => {
 
 const app = createApp(deps);
 const apkWatcher =
-  config.NODE_ENV !== 'production'
-    ? new AndroidApkWatcher(config.ANDROID_APK_PATH, events)
-    : null;
+  config.NODE_ENV !== 'production' ? new AndroidApkWatcher(config.ANDROID_APK_PATH, events) : null;
 apkWatcher?.start();
 deps.scheduler.start();
 
@@ -161,10 +159,7 @@ const shutdown = async (signal: string) => {
   }
 
   try {
-    await Promise.race([
-      server.stop(),
-      new Promise((resolve) => setTimeout(resolve, 5000)),
-    ]);
+    await Promise.race([server.stop(), new Promise((resolve) => setTimeout(resolve, 5000))]);
   } catch {
     // ignore stop errors during shutdown
   }

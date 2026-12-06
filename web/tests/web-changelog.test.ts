@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'bun:test';
-import { compareAppVersions } from '../src/lib/app-version';
 import { WEB_APP_VERSION, WEB_CHANGELOG } from '../src/data/web-changelog';
+import { compareAppVersions } from '../src/lib/app-version';
 
 describe('WEB_CHANGELOG', () => {
   it('uses SemVer starting at 1.0.0 in strictly descending order', () => {

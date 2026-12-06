@@ -20,30 +20,35 @@ import {
   X,
 } from 'lucide-react';
 import {
+  type CSSProperties,
+  type MouseEvent,
   useCallback,
   useEffect,
   useMemo,
   useRef,
   useState,
-  type CSSProperties,
-  type MouseEvent,
 } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { BookCard, getBookSeriesSequence, SeriesSequenceBadge } from '../components/library/BookCard';
+import {
+  type SelectionBatchActions,
+  SelectionManageMenu,
+} from '../components/batch/SelectionManageMenu';
+import {
+  BookCard,
+  getBookSeriesSequence,
+  SeriesSequenceBadge,
+} from '../components/library/BookCard';
 import { BookCover, buildCoverUrl } from '../components/library/BookCover';
 import { MissingSeriesBookCard } from '../components/library/MissingSeriesBookCard';
 import { SeriesCard } from '../components/library/SeriesCard';
 import { CardSizeStepper } from '../components/ui/CardSizeStepper';
 import { HorizontalShelf } from '../components/ui/HorizontalShelf';
 import { StickyToolbar } from '../components/ui/StickyToolbar';
-import {
-  SelectionManageMenu,
-  type SelectionBatchActions,
-} from '../components/batch/SelectionManageMenu';
 import { useAuth } from '../context/AuthContext';
 import { useDownloads } from '../context/DownloadsContext';
 import { api } from '../lib/api';
 import { formatDuration, formatRelativeTime } from '../lib/format';
+import { readCachedHomeStats, writeCachedHomeStats } from '../lib/home-cache';
 import {
   HOME_CARD_SIZE_STEPS,
   HOME_COMPACT_CARD_THRESHOLD,
@@ -51,18 +56,11 @@ import {
   stepHomeCardSize,
   writeStoredHomeCardSize,
 } from '../lib/home-card-size';
-import { readCachedHomeStats, writeCachedHomeStats } from '../lib/home-cache';
-import { LibraryIcon } from '../lib/library-icons';
 import { getHomeSurpriseMePool, resolveHomeHero } from '../lib/home-hero';
 import { createRandomSeed, selectRandomHomeSeries } from '../lib/home-series';
+import { LibraryIcon } from '../lib/library-icons';
 import { libraryPaths } from '../lib/library-routes';
 import { canUserDownload } from '../lib/permissions';
-import {
-  collectUpcomingSeriesReleases,
-  getMissingBookUnmonitorKey,
-} from '../lib/series-missing';
-import { useLongPress } from '../lib/useLongPress';
-import { useUnmonitoredMissingBooks } from '../lib/useUnmonitoredMissingBooks';
 import {
   getBookOverallPositionSec,
   getBookProgressMetrics,
@@ -70,7 +68,10 @@ import {
   isBookInProgress,
   isBookUnread,
 } from '../lib/progress';
+import { collectUpcomingSeriesReleases, getMissingBookUnmonitorKey } from '../lib/series-missing';
 import { getBookLastPlayedKey } from '../lib/sort';
+import { useLongPress } from '../lib/useLongPress';
+import { useUnmonitoredMissingBooks } from '../lib/useUnmonitoredMissingBooks';
 import type {
   BookSummary,
   LibrarySummary,
@@ -183,7 +184,7 @@ function HeroBackdrop({
   useEffect(() => {
     if (!src) return;
     const img = imgRef.current;
-    if (img && img.complete && img.naturalWidth > 0) {
+    if (img?.complete && img.naturalWidth > 0) {
       setLoadedSrc(src);
     }
   }, [src]);
@@ -524,15 +525,15 @@ export function HomePage({
   }, [bookById, inProgressBooks, seriesList, seriesShuffleSeed]);
 
   const recentlyAdded = useMemo(() => {
-    return [...books]
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-      .slice(0, 24);
+    return [...books].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 24);
   }, [books]);
 
   const shortListens = useMemo(() => {
     const upNextIds = new Set(upNextInSeries.map((u) => u.book.id));
     return unreadBooks
-      .filter((b) => b.durationSec > 0 && b.durationSec <= SHORT_LISTEN_MAX_SEC && !upNextIds.has(b.id))
+      .filter(
+        (b) => b.durationSec > 0 && b.durationSec <= SHORT_LISTEN_MAX_SEC && !upNextIds.has(b.id)
+      )
       .sort((a, b) => a.durationSec - b.durationSec)
       .slice(0, 16);
   }, [unreadBooks, upNextInSeries]);
@@ -624,6 +625,24 @@ export function HomePage({
     navigate(`/books/${picked.id}`);
   };
 
+  useEffect(() => {
+    setConfirmDeleteHeroDownload(false);
+  }, [heroBook?.id]);
+
+  const selectionMode = selectionModeProp ?? selectedIds.size > 0;
+  const heroCanSelect = Boolean(heroBook);
+  const heroSelectionLocked = selectionMode && heroCanSelect;
+  const heroIsSelected = heroCanSelect && heroBook ? selectedIds.has(heroBook.id) : false;
+
+  const heroLongPressHandlers = useLongPress({
+    enabled: heroCanSelect && !selectionMode,
+    onLongPress: () => {
+      if (heroCanSelect && heroBook) {
+        onToggleSelect(heroBook, homeVisibleBooks, false);
+      }
+    },
+  });
+
   if (!activeLibrary) {
     return (
       <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-stone-800 bg-stone-900/30 px-6 py-20 text-center">
@@ -651,9 +670,7 @@ export function HomePage({
       return (
         <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-amber-500/30 bg-stone-900/40 px-6 py-20 text-center">
           <Loader2 className="mb-3 h-10 w-10 animate-spin text-amber-400" />
-          <h2 className="text-lg font-semibold text-stone-100">
-            Scanning "{activeLibrary.name}"…
-          </h2>
+          <h2 className="text-lg font-semibold text-stone-100">Scanning "{activeLibrary.name}"…</h2>
           <p className="mt-1 max-w-md text-sm text-stone-400">
             {activeScanProgress && activeScanProgress.totalBooks > 0
               ? `Indexed ${activeScanProgress.processedBooks} of ${activeScanProgress.totalBooks} books — audiobooks will appear here as they are processed.`
@@ -695,24 +712,6 @@ export function HomePage({
   const heroLastPlayed = heroBook ? getBookLastPlayedKey(heroBook) : null;
   const heroDownload = heroBook ? downloads.getDownload(heroBook.id) : null;
 
-  useEffect(() => {
-    setConfirmDeleteHeroDownload(false);
-  }, [heroBook?.id]);
-
-  const selectionMode = selectionModeProp ?? selectedIds.size > 0;
-  const heroCanSelect = Boolean(heroBook);
-  const heroSelectionLocked = selectionMode && heroCanSelect;
-  const heroIsSelected = heroCanSelect && heroBook ? selectedIds.has(heroBook.id) : false;
-
-  const heroLongPressHandlers = useLongPress({
-    enabled: heroCanSelect && !selectionMode,
-    onLongPress: () => {
-      if (heroCanSelect && heroBook) {
-        onToggleSelect(heroBook, homeVisibleBooks, false);
-      }
-    },
-  });
-
   const handleHeroLinkClick = (e: MouseEvent<HTMLAnchorElement>) => {
     if (heroCanSelect && heroBook && (selectionMode || e.shiftKey)) {
       e.preventDefault();
@@ -727,9 +726,7 @@ export function HomePage({
     }
   };
 
-  const maxWeekDaySec = stats
-    ? Math.max(1, ...stats.last7Days.map((d) => d.seconds))
-    : 1;
+  const maxWeekDaySec = stats ? Math.max(1, ...stats.last7Days.map((d) => d.seconds)) : 1;
 
   return (
     <div className="space-y-8">
@@ -882,7 +879,9 @@ export function HomePage({
                         tabIndex={heroSelectionLocked ? -1 : undefined}
                         aria-disabled={heroSelectionLocked || undefined}
                         className={`truncate transition ${
-                          heroSelectionLocked ? 'pointer-events-none opacity-60' : 'hover:text-amber-300'
+                          heroSelectionLocked
+                            ? 'pointer-events-none opacity-60'
+                            : 'hover:text-amber-300'
                         }`}
                       >
                         {heroBook.author ?? heroPrimaryAuthor.name}
@@ -997,7 +996,9 @@ export function HomePage({
                         heroDownload.totalBytes > 0
                           ? Math.min(
                               100,
-                              Math.round((heroDownload.bytesDownloaded / heroDownload.totalBytes) * 100)
+                              Math.round(
+                                (heroDownload.bytesDownloaded / heroDownload.totalBytes) * 100
+                              )
                             )
                           : 0;
                       return (
@@ -1065,7 +1066,9 @@ export function HomePage({
                                   : 'Connect to the server to update'
                               }
                               className={`inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 px-3.5 py-2.5 text-sm font-semibold text-amber-200 transition disabled:cursor-not-allowed disabled:opacity-45 ${
-                                heroSelectionLocked ? 'pointer-events-none opacity-45' : 'hover:bg-amber-500/25'
+                                heroSelectionLocked
+                                  ? 'pointer-events-none opacity-45'
+                                  : 'hover:bg-amber-500/25'
                               }`}
                             >
                               <RefreshCw className="h-4 w-4 shrink-0" />
@@ -1101,7 +1104,9 @@ export function HomePage({
                               : 'Connect to the server to retry'
                           }
                           className={`inline-flex items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 px-4 py-2.5 text-sm font-medium text-amber-200 transition disabled:cursor-not-allowed disabled:opacity-45 ${
-                            heroSelectionLocked ? 'pointer-events-none opacity-45' : 'hover:bg-amber-500/25'
+                            heroSelectionLocked
+                              ? 'pointer-events-none opacity-45'
+                              : 'hover:bg-amber-500/25'
                           }`}
                         >
                           <RefreshCw className="h-4 w-4 shrink-0" />
@@ -1115,7 +1120,9 @@ export function HomePage({
                     return (
                       <button
                         type="button"
-                        disabled={heroSelectionLocked || Boolean(heroBook.missingAt) || !downloads.isOnline}
+                        disabled={
+                          heroSelectionLocked || Boolean(heroBook.missingAt) || !downloads.isOnline
+                        }
                         onClick={() => void downloads.downloadBook(heroBook.id)}
                         title={
                           !downloads.isOnline
@@ -1282,7 +1289,8 @@ export function HomePage({
                 <div className="flex h-12 items-end gap-1.5">
                   {stats.last7Days.map((day, idx) => {
                     const ratio = day.seconds > 0 ? day.seconds / maxWeekDaySec : 0;
-                    const barHeightPct = day.seconds > 0 ? Math.max(14, Math.round(ratio * 100)) : 6;
+                    const barHeightPct =
+                      day.seconds > 0 ? Math.max(14, Math.round(ratio * 100)) : 6;
                     const isToday = idx === stats.last7Days.length - 1;
                     return (
                       <div
@@ -1555,13 +1563,17 @@ export function HomePage({
           {enrichedHomeSeries.map((entry) => {
             const allSelected =
               entry.fullBooks.length > 0 && entry.fullBooks.every((b) => selectedIds.has(b.id));
-            const someSelected =
-              !allSelected && entry.fullBooks.some((b) => selectedIds.has(b.id));
+            const someSelected = !allSelected && entry.fullBooks.some((b) => selectedIds.has(b.id));
             const isActiveSeries =
               activeBookId !== null && entry.fullBooks.some((b) => b.id === activeBookId);
 
             return (
-              <div key={entry.series.id} data-shelf-item className="shrink-0" style={shelfCardStyle}>
+              <div
+                key={entry.series.id}
+                data-shelf-item
+                className="shrink-0"
+                style={shelfCardStyle}
+              >
                 <SeriesCard
                   series={entry.series}
                   libraryId={activeLibraryId}
@@ -1579,9 +1591,7 @@ export function HomePage({
                   selectionMode={selectionMode}
                   allSelected={allSelected}
                   someSelected={someSelected}
-                  onToggleSelect={
-                    entry.fullBooks.length > 0 ? handleSeriesToggleSelect : undefined
-                  }
+                  onToggleSelect={entry.fullBooks.length > 0 ? handleSeriesToggleSelect : undefined}
                 />
               </div>
             );

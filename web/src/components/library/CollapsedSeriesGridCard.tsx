@@ -1,5 +1,5 @@
 import { Check, CheckCircle2, Minus } from 'lucide-react';
-import { memo, type MouseEvent } from 'react';
+import { type MouseEvent, memo } from 'react';
 import { Link } from 'react-router-dom';
 import type { CollapsedSeriesGroup } from '../../lib/library-display';
 import { libraryPaths } from '../../lib/library-routes';
@@ -55,11 +55,7 @@ export const CollapsedSeriesGridCard = memo(function CollapsedSeriesGridCard({
     <div id={anchorId} className="group relative flex scroll-mt-24 flex-col" {...longPressHandlers}>
       <div
         className={`relative isolate aspect-square w-full overflow-hidden bg-stone-950 shadow-lg shadow-black/45 transition [-webkit-touch-callout:none] select-none ${
-          allSelected
-            ? 'ring-2 ring-amber-400'
-            : someSelected
-              ? 'ring-2 ring-amber-400/60'
-              : ''
+          allSelected ? 'ring-2 ring-amber-400' : someSelected ? 'ring-2 ring-amber-400/60' : ''
         }`}
       >
         <Link to={targetUrl} onClick={handleLinkClick} className="block h-full w-full">
@@ -83,7 +79,9 @@ export const CollapsedSeriesGridCard = memo(function CollapsedSeriesGridCard({
             onToggleSelectBooks(group.books);
           }}
           aria-label={
-            allSelected ? `Deselect all books in ${group.name}` : `Select all books in ${group.name}`
+            allSelected
+              ? `Deselect all books in ${group.name}`
+              : `Select all books in ${group.name}`
           }
           aria-pressed={allSelected}
           title={
@@ -139,9 +137,7 @@ export const CollapsedSeriesGridCard = memo(function CollapsedSeriesGridCard({
         >
           {group.name}
         </h3>
-        <p
-          className={`mt-0.5 line-clamp-1 text-stone-400 ${compact ? 'text-[11px]' : 'text-xs'}`}
-        >
+        <p className={`mt-0.5 line-clamp-1 text-stone-400 ${compact ? 'text-[11px]' : 'text-xs'}`}>
           {group.author ? `${group.author} · ` : ''}
           {group.books.length === 1 ? '1 book' : `${group.books.length} books`}
         </p>

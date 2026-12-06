@@ -33,12 +33,8 @@ describe('classifyPlaybackError', () => {
   });
 
   it('maps MediaError codes 2, 3, and 4 when no HTTP status is available', () => {
-    expect(classifyPlaybackError({ mediaErrorCode: 2 })).toBe(
-      'Network error while loading audio.'
-    );
-    expect(classifyPlaybackError({ mediaErrorCode: 3 })).toBe(
-      'Unable to decode this audio file.'
-    );
+    expect(classifyPlaybackError({ mediaErrorCode: 2 })).toBe('Network error while loading audio.');
+    expect(classifyPlaybackError({ mediaErrorCode: 3 })).toBe('Unable to decode this audio file.');
     expect(classifyPlaybackError({ mediaErrorCode: 4 })).toBe(
       'Audio file could not be loaded or is not supported.'
     );

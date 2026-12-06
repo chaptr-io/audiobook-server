@@ -3,13 +3,13 @@ import { useState } from 'react';
 import {
   EQ_BAND_DEFINITIONS,
   EQ_PRESETS,
-  MAX_EQ_DB,
-  MIN_EQ_DB,
+  type EqBands,
+  type EqPresetId,
   formatEqPresetLabel,
   getPresetBands,
   isEqActive,
-  type EqBands,
-  type EqPresetId,
+  MAX_EQ_DB,
+  MIN_EQ_DB,
 } from '../../lib/audio-eq';
 
 interface AudioEqControlProps {
@@ -57,11 +57,7 @@ export function AudioEqControl({
               className="inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11px] text-stone-400 transition hover:bg-stone-800 hover:text-stone-200"
             >
               <span>{showBands ? 'Hide bands' : 'Fine-tune'}</span>
-              {showBands ? (
-                <ChevronUp className="h-3 w-3" />
-              ) : (
-                <ChevronDown className="h-3 w-3" />
-              )}
+              {showBands ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
             </button>
           )}
           {active && (

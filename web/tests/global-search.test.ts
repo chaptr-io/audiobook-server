@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { searchLibraryEntities, type GlobalSearchInput } from '../src/lib/global-search';
+import { type GlobalSearchInput, searchLibraryEntities } from '../src/lib/global-search';
 import type {
   AudibleAuthorMissingBook,
   AudibleMissingBook,

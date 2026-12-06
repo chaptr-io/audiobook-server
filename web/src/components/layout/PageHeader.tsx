@@ -50,9 +50,7 @@ export function PageHeader({
             </h1>
             {titleBadge}
           </div>
-          {subtitle && (
-            <p className="mt-0.5 text-xs text-stone-400 sm:text-sm">{subtitle}</p>
-          )}
+          {subtitle && <p className="mt-0.5 text-xs text-stone-400 sm:text-sm">{subtitle}</p>}
         </div>
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}

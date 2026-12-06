@@ -106,7 +106,11 @@ describe('Inbox upload API', () => {
       body: payload,
     });
     expect(res.status).toBe(201);
-    const json = (await res.json()) as { relativePath: string; filename: string; sizeBytes: number };
+    const json = (await res.json()) as {
+      relativePath: string;
+      filename: string;
+      sizeBytes: number;
+    };
     expect(json.relativePath).toBe('Project Hail Mary.m4b');
     expect(json.filename).toBe('Project Hail Mary.m4b');
     expect(json.sizeBytes).toBe(payload.byteLength);

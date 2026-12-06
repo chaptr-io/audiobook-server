@@ -1,26 +1,30 @@
-import { ArrowRight, BookDashed, BookOpen, CalendarClock, Layers, Mic, Search, UserRound } from 'lucide-react';
 import {
+  ArrowRight,
+  BookDashed,
+  BookOpen,
+  CalendarClock,
+  Layers,
+  Mic,
+  Search,
+  UserRound,
+} from 'lucide-react';
+import {
+  type KeyboardEvent,
   useCallback,
   useDeferredValue,
   useEffect,
   useMemo,
   useRef,
   useState,
-  type KeyboardEvent,
 } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { formatPublishedDate } from '../../lib/format';
-import { searchLibraryEntities, type GlobalSearchMissingBook } from '../../lib/global-search';
+import { type GlobalSearchMissingBook, searchLibraryEntities } from '../../lib/global-search';
 import { libraryPaths } from '../../lib/library-routes';
 import { loadSearchResultsPage } from '../../lib/route-preload';
 import { useModalBackHandler } from '../../lib/useModalBackHandler';
 import { useUnmonitoredMissingBooks } from '../../lib/useUnmonitoredMissingBooks';
-import type {
-  AuthorSummary,
-  BookSummary,
-  NarratorSummary,
-  SeriesSummary,
-} from '../../types/api';
+import type { AuthorSummary, BookSummary, NarratorSummary, SeriesSummary } from '../../types/api';
 import { BookCover } from '../library/BookCover';
 import { SeriesCoverGrid } from '../library/SeriesCard';
 import { ClearableInput } from '../ui/ClearableInput';
@@ -95,11 +99,10 @@ export function GlobalSearchBar({
 
   const results = useMemo(
     () =>
-      searchLibraryEntities(
-        { books, seriesList, authorsList, narratorsList },
-        deferredQuery,
-        { limitPerGroup: DROPDOWN_LIMIT_PER_GROUP, unmonitoredKeys }
-      ),
+      searchLibraryEntities({ books, seriesList, authorsList, narratorsList }, deferredQuery, {
+        limitPerGroup: DROPDOWN_LIMIT_PER_GROUP,
+        unmonitoredKeys,
+      }),
     [authorsList, books, deferredQuery, narratorsList, seriesList, unmonitoredKeys]
   );
 
@@ -285,9 +288,7 @@ export function GlobalSearchBar({
         >
           {results.totalCount === 0 ? (
             <div className="px-4 py-6 text-center">
-              <p className="text-sm font-medium text-stone-300">
-                No matches for “{trimmedQuery}”
-              </p>
+              <p className="text-sm font-medium text-stone-300">No matches for “{trimmedQuery}”</p>
               <p className="mt-1 text-xs text-stone-500">
                 Try a different title, author, series, narrator, or tag.
               </p>
@@ -323,7 +324,9 @@ export function GlobalSearchBar({
                         onMouseEnter={() => setHighlightedIndex(idx)}
                         onClick={() => navigateToResult(`/books/${book.id}`)}
                         className={`flex w-full items-center gap-3 px-3 py-2 text-left transition ${
-                          active ? 'bg-stone-800/90 text-stone-100' : 'text-stone-200 hover:bg-stone-900'
+                          active
+                            ? 'bg-stone-800/90 text-stone-100'
+                            : 'text-stone-200 hover:bg-stone-900'
                         }`}
                       >
                         <div className="h-10 w-10 shrink-0 overflow-hidden rounded-lg border border-stone-800 bg-stone-900">
@@ -390,7 +393,9 @@ export function GlobalSearchBar({
                         onMouseEnter={() => setHighlightedIndex(idx)}
                         onClick={() => navigateToResult(resolveMissingEntryHref(entry))}
                         className={`flex w-full items-center gap-3 px-3 py-2 text-left transition ${
-                          active ? 'bg-stone-800/90 text-stone-100' : 'text-stone-200 hover:bg-stone-900'
+                          active
+                            ? 'bg-stone-800/90 text-stone-100'
+                            : 'text-stone-200 hover:bg-stone-900'
                         }`}
                       >
                         <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-dashed border-sky-500/40 bg-stone-900 text-sky-300/80">
@@ -456,7 +461,9 @@ export function GlobalSearchBar({
                         onMouseEnter={() => setHighlightedIndex(idx)}
                         onClick={() => navigateToResult(resolveMissingEntryHref(entry))}
                         className={`flex w-full items-center gap-3 px-3 py-2 text-left transition ${
-                          active ? 'bg-stone-800/90 text-stone-100' : 'text-stone-200 hover:bg-stone-900'
+                          active
+                            ? 'bg-stone-800/90 text-stone-100'
+                            : 'text-stone-200 hover:bg-stone-900'
                         }`}
                       >
                         <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-dashed border-amber-500/40 bg-stone-900 text-amber-300/80">
@@ -513,7 +520,9 @@ export function GlobalSearchBar({
                         onMouseEnter={() => setHighlightedIndex(idx)}
                         onClick={() => navigateToResult(paths.seriesDetail(series.id))}
                         className={`flex w-full items-center gap-3 px-3 py-2 text-left transition ${
-                          active ? 'bg-stone-800/90 text-stone-100' : 'text-stone-200 hover:bg-stone-900'
+                          active
+                            ? 'bg-stone-800/90 text-stone-100'
+                            : 'text-stone-200 hover:bg-stone-900'
                         }`}
                       >
                         <div className="h-10 w-10 shrink-0 overflow-hidden rounded-lg border border-stone-800 bg-stone-900">
@@ -560,7 +569,9 @@ export function GlobalSearchBar({
                         onMouseEnter={() => setHighlightedIndex(idx)}
                         onClick={() => navigateToResult(paths.authorDetail(author.id))}
                         className={`flex w-full items-center gap-3 px-3 py-2 text-left transition ${
-                          active ? 'bg-stone-800/90 text-stone-100' : 'text-stone-200 hover:bg-stone-900'
+                          active
+                            ? 'bg-stone-800/90 text-stone-100'
+                            : 'text-stone-200 hover:bg-stone-900'
                         }`}
                       >
                         <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full border border-stone-800 bg-stone-900 text-stone-400">
@@ -610,7 +621,9 @@ export function GlobalSearchBar({
                         onMouseEnter={() => setHighlightedIndex(idx)}
                         onClick={() => navigateToResult(paths.narratorDetail(narrator.id))}
                         className={`flex w-full items-center gap-3 px-3 py-2 text-left transition ${
-                          active ? 'bg-stone-800/90 text-stone-100' : 'text-stone-200 hover:bg-stone-900'
+                          active
+                            ? 'bg-stone-800/90 text-stone-100'
+                            : 'text-stone-200 hover:bg-stone-900'
                         }`}
                       >
                         <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-stone-800 bg-stone-900 text-stone-400">

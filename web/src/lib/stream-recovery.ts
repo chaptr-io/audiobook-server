@@ -46,7 +46,9 @@ export class WebStreamRecoveryManager {
   attemptCount = 0;
   waitingForReconnect = false;
 
-  constructor(private readonly backoffMs: ReadonlyArray<number> = DEFAULT_WEB_RECOVERY_BACKOFF_MS) {}
+  constructor(
+    private readonly backoffMs: ReadonlyArray<number> = DEFAULT_WEB_RECOVERY_BACKOFF_MS
+  ) {}
 
   onRecoverableError(target: WebStreamRecoveryTarget): number | null {
     const existing = this.savedTarget;

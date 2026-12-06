@@ -408,4 +408,3 @@ export type ScanPhase =
   | 'aborted';
 
 export type ScanBookAction = 'added' | 'updated' | 'missing';
-

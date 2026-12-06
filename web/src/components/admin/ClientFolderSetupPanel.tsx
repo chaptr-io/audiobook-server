@@ -15,7 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { api, ApiError } from '../../lib/api';
+import { ApiError, api } from '../../lib/api';
 import {
   buildOpenFolderUri,
   computeRootsAllowlistHash,
@@ -51,11 +51,7 @@ export function ClientFolderSetupPanel({
   libraries,
   onLibrariesUpdated,
 }: ClientFolderSetupPanelProps) {
-  const {
-    prefs,
-    setProtocolHandlerEnabled,
-    markRootsInstalled,
-  } = useClientFolderPreferences();
+  const { prefs, setProtocolHandlerEnabled, markRootsInstalled } = useClientFolderPreferences();
 
   const [draftByFolderId, setDraftByFolderId] = useState<Record<string, string>>(() => {
     const initial: Record<string, string> = {};
@@ -94,7 +90,7 @@ export function ClientFolderSetupPanel({
     setDraftByFolderId((prevDraft) => {
       const nextDraft: Record<string, string> = {};
       for (const [folderId, savedVal] of Object.entries(nextSaved)) {
-        const hadDraft = Object.prototype.hasOwnProperty.call(prevDraft, folderId);
+        const hadDraft = Object.hasOwn(prevDraft, folderId);
         const wasDirty = hadDraft && prevDraft[folderId] !== (prevSaved[folderId] ?? '');
         nextDraft[folderId] = wasDirty ? prevDraft[folderId]! : savedVal;
       }
@@ -136,15 +132,9 @@ export function ClientFolderSetupPanel({
 
   const activeRoots = useMemo(() => getActiveClientRoots(libraries), [libraries]);
 
-  const windowsRoots = useMemo(
-    () => sanitizeWindowsAllowedRoots(activeRoots),
-    [activeRoots]
-  );
+  const windowsRoots = useMemo(() => sanitizeWindowsAllowedRoots(activeRoots), [activeRoots]);
 
-  const currentRootsHash = useMemo(
-    () => computeRootsAllowlistHash(windowsRoots),
-    [windowsRoots]
-  );
+  const currentRootsHash = useMemo(() => computeRootsAllowlistHash(windowsRoots), [windowsRoots]);
 
   const allowlistOutOfDate =
     windowsRoots.length > 0 &&
@@ -246,8 +236,9 @@ export function ClientFolderSetupPanel({
               Enable &ldquo;Open Folder&rdquo; buttons on this device
             </p>
             <p className="mt-0.5 text-[11px] leading-relaxed text-stone-400">
-              Launches Windows Explorer via <code className="text-stone-300">{PROTOCOL_SCHEME}://open</code>.
-              Turn off on phones or machines without the helper (mapped paths can still be copied).
+              Launches Windows Explorer via{' '}
+              <code className="text-stone-300">{PROTOCOL_SCHEME}://open</code>. Turn off on phones
+              or machines without the helper (mapped paths can still be copied).
             </p>
           </div>
           <button
@@ -332,8 +323,7 @@ export function ClientFolderSetupPanel({
                       const draftNormalized = normalizeClientRoot(draftRaw);
                       const hasInvalidInput =
                         draftRaw.trim().length > 0 && draftNormalized === null;
-                      const isDirty =
-                        hasInvalidInput || draftNormalized !== savedNormalized;
+                      const isDirty = hasInvalidInput || draftNormalized !== savedNormalized;
                       const previewRoot = draftNormalized ?? savedNormalized;
                       const samplePreview = previewRoot
                         ? joinClientPath(previewRoot, 'Author/Book Title')
@@ -461,7 +451,8 @@ export function ClientFolderSetupPanel({
             <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
             <span>
               Your mapped client root(s) changed since you last exported the helper. Re-run the
-              installer so Windows updates <code className="text-amber-100">allowed-roots.json</code>.
+              installer so Windows updates{' '}
+              <code className="text-amber-100">allowed-roots.json</code>.
             </span>
           </div>
         )}
@@ -474,10 +465,7 @@ export function ClientFolderSetupPanel({
           {windowsRoots.length > 0 ? (
             <ul className="space-y-1">
               {windowsRoots.map((root) => (
-                <li
-                  key={root}
-                  className="flex items-center gap-2 font-mono text-xs text-stone-200"
-                >
+                <li key={root} className="flex items-center gap-2 font-mono text-xs text-stone-200">
                   <FolderOpen className="h-3.5 w-3.5 shrink-0 text-amber-400/80" />
                   <span className="truncate">{root}</span>
                 </li>
@@ -580,10 +568,8 @@ export function ClientFolderSetupPanel({
                 Installs 4 small text scripts into{' '}
                 <code className="text-stone-300">%LOCALAPPDATA%\{WINDOWS_HELPER_DIR_NAME}\</code>{' '}
                 and registers{' '}
-                <code className="text-stone-300">
-                  HKCU\Software\Classes\{PROTOCOL_SCHEME}
-                </code>{' '}
-                as <strong>{WINDOWS_HELPER_DISPLAY_NAME}</strong>.
+                <code className="text-stone-300">HKCU\Software\Classes\{PROTOCOL_SCHEME}</code> as{' '}
+                <strong>{WINDOWS_HELPER_DISPLAY_NAME}</strong>.
               </li>
               <li>
                 The first time you click <strong>Open Folder</strong> or{' '}

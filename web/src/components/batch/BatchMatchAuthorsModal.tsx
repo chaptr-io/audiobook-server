@@ -1,6 +1,6 @@
 import { Loader2, Sparkles, X } from 'lucide-react';
 import { type FormEvent, useEffect, useState } from 'react';
-import { api, ApiError } from '../../lib/api';
+import { ApiError, api } from '../../lib/api';
 import { useModalBackHandler } from '../../lib/useModalBackHandler';
 import type { AudibleRegion, AuthorSummary, BatchJob } from '../../types/api';
 
@@ -139,7 +139,10 @@ export function BatchMatchAuthorsModal({
             </div>
 
             <div>
-              <label htmlFor="batch-match-authors-region" className="mb-1.5 block text-xs font-medium text-stone-300">
+              <label
+                htmlFor="batch-match-authors-region"
+                className="mb-1.5 block text-xs font-medium text-stone-300"
+              >
                 Audible Region
               </label>
               <select

@@ -1,12 +1,6 @@
 import { useDelayedLoading } from '../../lib/useDelayedLoading';
 
-export function TopLoadingBar({
-  active,
-  delayMs = 500,
-}: {
-  active: boolean;
-  delayMs?: number;
-}) {
+export function TopLoadingBar({ active, delayMs = 500 }: { active: boolean; delayMs?: number }) {
   const visible = useDelayedLoading(active, delayMs);
 
   if (!visible) return null;

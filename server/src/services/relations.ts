@@ -1,27 +1,27 @@
 import type { Database } from 'bun:sqlite';
 import { and, asc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import type { AppDatabase } from '../db';
-import { recordBookDiff, type BookHistoryActor } from './book-history';
 import {
   authors,
   bookAuthors,
   bookNarrators,
-  books,
   bookSeries,
+  books,
   chapters,
   narrators,
   series,
   tracks,
 } from '../db/schema';
 import {
+  type AudibleAuthorBookItem,
+  type AudibleSeriesBookItem,
   countReleasedMissingBooks,
   filterMissingAudibleAuthorBooks,
   filterMissingAudibleSeriesBooks,
-  type AudibleAuthorBookItem,
-  type AudibleSeriesBookItem,
 } from '../lib/audible';
 import { generateId } from '../lib/crypto';
 import { naturalCompare } from '../lib/natural-sort';
+import { type BookHistoryActor, recordBookDiff } from './book-history';
 
 export interface SeriesEntryInput {
   name: string;
@@ -65,9 +65,10 @@ export function dedupeSeriesEntries(entries: SeriesEntryInput[]): SeriesEntryInp
     const key = name.toLowerCase();
     if (!seen.has(key)) {
       seen.add(key);
-      const seq = entry.sequence !== null && entry.sequence !== undefined
-        ? entry.sequence.trim() || null
-        : null;
+      const seq =
+        entry.sequence !== null && entry.sequence !== undefined
+          ? entry.sequence.trim() || null
+          : null;
       out.push({ name, sequence: seq });
     }
   }
@@ -100,11 +101,13 @@ export interface SyncBookRelationsOptions {
    * name and refresh denormalized summaries on sibling books sharing that entity.
    * May be a boolean or per-entity flags for selective Quick Match overwrites.
    */
-  updateEntityCasing?: boolean | {
-    authors?: boolean;
-    narrators?: boolean;
-    series?: boolean;
-  };
+  updateEntityCasing?:
+    | boolean
+    | {
+        authors?: boolean;
+        narrators?: boolean;
+        series?: boolean;
+      };
 }
 
 function upsertAuthor(
@@ -121,10 +124,7 @@ function upsertAuthor(
     .get();
   if (existing) {
     if (updateCasing && existing.name !== name) {
-      db.update(authors)
-        .set({ name, updatedAt: nowIso })
-        .where(eq(authors.id, existing.id))
-        .run();
+      db.update(authors).set({ name, updatedAt: nowIso }).where(eq(authors.id, existing.id)).run();
       return { id: existing.id, name, renamed: true };
     }
     return { id: existing.id, name: existing.name, renamed: false };
@@ -195,10 +195,7 @@ function upsertSeries(
     .get();
   if (existing) {
     if (updateCasing && existing.name !== name) {
-      db.update(series)
-        .set({ name, updatedAt: nowIso })
-        .where(eq(series.id, existing.id))
-        .run();
+      db.update(series).set({ name, updatedAt: nowIso }).where(eq(series.id, existing.id)).run();
       return { id: existing.id, name, renamed: true };
     }
     return { id: existing.id, name: existing.name, renamed: false };
@@ -337,9 +334,7 @@ export function syncBookRelations(
     canonicalAuthors.push(upserted.name);
     if (upserted.renamed) renamedAuthorIds.push(upserted.id);
     insertedAuthorIds.push(upserted.id);
-    db.insert(bookAuthors)
-      .values({ bookId, authorId: upserted.id, position: idx })
-      .run();
+    db.insert(bookAuthors).values({ bookId, authorId: upserted.id, position: idx }).run();
   });
 
   // Replace book_narrators
@@ -348,9 +343,7 @@ export function syncBookRelations(
     const upserted = upsertNarrator(db, name, nowIso, updateNarratorCasing);
     canonicalNarrators.push(upserted.name);
     if (upserted.renamed) renamedNarratorIds.push(upserted.id);
-    db.insert(bookNarrators)
-      .values({ bookId, narratorId: upserted.id, position: idx })
-      .run();
+    db.insert(bookNarrators).values({ bookId, narratorId: upserted.id, position: idx }).run();
   });
 
   // Replace book_series
@@ -374,11 +367,7 @@ export function syncBookRelations(
   }
 
   // If any shared entity's casing changed, keep sibling books' denormalized summaries in sync
-  if (
-    renamedAuthorIds.length > 0 ||
-    renamedNarratorIds.length > 0 ||
-    renamedSeriesIds.length > 0
-  ) {
+  if (renamedAuthorIds.length > 0 || renamedNarratorIds.length > 0 || renamedSeriesIds.length > 0) {
     const siblingBookIds = new Set<string>();
     if (renamedAuthorIds.length > 0) {
       const rows = db
@@ -433,10 +422,7 @@ export function syncBookRelations(
  * on the given series against their currently owned (non-missing, non-trashed) books.
  * Purely local (no network calls) and a no-op for series that have not been checked on Audible.
  */
-export function reconcileSeriesAudibleMissing(
-  db: AppDatabase,
-  seriesIds: Iterable<string>
-): void {
+export function reconcileSeriesAudibleMissing(db: AppDatabase, seriesIds: Iterable<string>): void {
   const uniqueIds = Array.from(new Set(seriesIds)).filter(Boolean);
   if (uniqueIds.length === 0) return;
 
@@ -471,22 +457,13 @@ export function reconcileSeriesAudibleMissing(
       })
       .from(bookSeries)
       .innerJoin(books, eq(books.id, bookSeries.bookId))
-      .where(
-        and(
-          eq(bookSeries.seriesId, s.id),
-          isNull(books.missingAt),
-          isNull(books.trashedAt)
-        )
-      )
+      .where(and(eq(bookSeries.seriesId, s.id), isNull(books.missingAt), isNull(books.trashedAt)))
       .all();
 
     const nextMissing = filterMissingAudibleSeriesBooks(cachedMissing, ownedBooks);
     const nextCount = countReleasedMissingBooks(nextMissing);
 
-    if (
-      nextMissing.length !== cachedMissing.length ||
-      nextCount !== s.audibleMissingCount
-    ) {
+    if (nextMissing.length !== cachedMissing.length || nextCount !== s.audibleMissingCount) {
       db.update(series)
         .set({
           audibleMissingJson: JSON.stringify(nextMissing),
@@ -503,10 +480,7 @@ export function reconcileSeriesAudibleMissing(
  * on the given authors against their currently owned (non-missing, non-trashed) books.
  * Purely local (no network calls) and a no-op for authors that have not been checked on Audible.
  */
-export function reconcileAuthorAudibleMissing(
-  db: AppDatabase,
-  authorIds: Iterable<string>
-): void {
+export function reconcileAuthorAudibleMissing(db: AppDatabase, authorIds: Iterable<string>): void {
   const uniqueIds = Array.from(new Set(authorIds)).filter(Boolean);
   if (uniqueIds.length === 0) return;
 
@@ -541,13 +515,7 @@ export function reconcileAuthorAudibleMissing(
       })
       .from(bookAuthors)
       .innerJoin(books, eq(books.id, bookAuthors.bookId))
-      .where(
-        and(
-          eq(bookAuthors.authorId, a.id),
-          isNull(books.missingAt),
-          isNull(books.trashedAt)
-        )
-      )
+      .where(and(eq(bookAuthors.authorId, a.id), isNull(books.missingAt), isNull(books.trashedAt)))
       .all();
 
     const relMap = loadBookRelationsMap(
@@ -566,10 +534,7 @@ export function reconcileAuthorAudibleMissing(
     const nextMissing = filterMissingAudibleAuthorBooks(cachedMissing, ownedBooks);
     const nextCount = countReleasedMissingBooks(nextMissing);
 
-    if (
-      nextMissing.length !== cachedMissing.length ||
-      nextCount !== a.audibleMissingCount
-    ) {
+    if (nextMissing.length !== cachedMissing.length || nextCount !== a.audibleMissingCount) {
       db.update(authors)
         .set({
           audibleMissingJson: JSON.stringify(nextMissing),
@@ -584,10 +549,7 @@ export function reconcileAuthorAudibleMissing(
 /**
  * Reconciles cached Audible missing books for all series linked to `bookId`.
  */
-export function reconcileBookSeriesAudibleMissing(
-  db: AppDatabase,
-  bookId: string
-): void {
+export function reconcileBookSeriesAudibleMissing(db: AppDatabase, bookId: string): void {
   const rows = db
     .select({ seriesId: bookSeries.seriesId })
     .from(bookSeries)
@@ -606,7 +568,11 @@ export function reconcileBookSeriesAudibleMissing(
  */
 export function cleanupOrphanedEntities(db: AppDatabase): void {
   const usedAuthorIds = new Set(
-    db.select({ id: bookAuthors.authorId }).from(bookAuthors).all().map((r) => r.id)
+    db
+      .select({ id: bookAuthors.authorId })
+      .from(bookAuthors)
+      .all()
+      .map((r) => r.id)
   );
   const allAuthors = db.select().from(authors).all();
   for (const a of allAuthors) {
@@ -616,7 +582,11 @@ export function cleanupOrphanedEntities(db: AppDatabase): void {
   }
 
   const usedNarratorIds = new Set(
-    db.select({ id: bookNarrators.narratorId }).from(bookNarrators).all().map((r) => r.id)
+    db
+      .select({ id: bookNarrators.narratorId })
+      .from(bookNarrators)
+      .all()
+      .map((r) => r.id)
   );
   const allNarrators = db.select().from(narrators).all();
   for (const n of allNarrators) {
@@ -626,7 +596,11 @@ export function cleanupOrphanedEntities(db: AppDatabase): void {
   }
 
   const usedSeriesIds = new Set(
-    db.select({ id: bookSeries.seriesId }).from(bookSeries).all().map((r) => r.id)
+    db
+      .select({ id: bookSeries.seriesId })
+      .from(bookSeries)
+      .all()
+      .map((r) => r.id)
   );
   const allSeries = db.select().from(series).all();
   for (const s of allSeries) {

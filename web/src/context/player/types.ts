@@ -3,11 +3,7 @@ import type { BookmarkReturnPosition } from '../../lib/bookmark-return';
 import type { BookTimeline, TimelineChapter } from '../../lib/chapters';
 import type { PlayerPreferencesPatch } from '../../lib/player-preferences';
 import type { SleepTimerMode } from '../../lib/player-time-gate';
-import type {
-  CustomVisualTheme,
-  SavedCustomVisualTheme,
-  VisualThemeId,
-} from '../../lib/themes';
+import type { CustomVisualTheme, SavedCustomVisualTheme, VisualThemeId } from '../../lib/themes';
 import type {
   BookDetail,
   Bookmark,
@@ -158,7 +154,10 @@ export interface PlayerStateContextValue {
     bumpCover?: boolean,
     options?: { includeChapters?: boolean }
   ) => void;
-  refreshActiveBookMetadata: (targetBookId?: string | null, forceCoverBump?: boolean) => Promise<void>;
+  refreshActiveBookMetadata: (
+    targetBookId?: string | null,
+    forceCoverBump?: boolean
+  ) => Promise<void>;
   applyRemoteProgress: (remote: Progress) => void;
   subscribeProgress: (listener: (progress: Progress) => void) => () => void;
 }
@@ -175,4 +174,3 @@ export interface PlayerTimeContextValue {
 }
 
 export type PlayerContextValue = PlayerStateContextValue & PlayerTimeContextValue;
-

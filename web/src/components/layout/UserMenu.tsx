@@ -190,9 +190,7 @@ export function UserMenu({
                   </span>
                   <span
                     className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${
-                      isAdmin
-                        ? 'bg-amber-500/15 text-amber-300'
-                        : 'bg-stone-800 text-stone-400'
+                      isAdmin ? 'bg-amber-500/15 text-amber-300' : 'bg-stone-800 text-stone-400'
                     }`}
                   >
                     {user.role}

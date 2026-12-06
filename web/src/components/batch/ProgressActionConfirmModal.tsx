@@ -42,9 +42,7 @@ export function ProgressActionConfirmModal({
   };
 
   const isBatch = typeof bookCount === 'number';
-  const countLabel = isBatch
-    ? `${bookCount} selected ${bookCount === 1 ? 'book' : 'books'}`
-    : null;
+  const countLabel = isBatch ? `${bookCount} selected ${bookCount === 1 ? 'book' : 'books'}` : null;
 
   const isMarkFinished = action === 'mark-finished';
   const isMarkUnread = action === 'mark-unread';
@@ -120,19 +118,19 @@ export function ProgressActionConfirmModal({
           {isMarkFinished ? (
             isBatch ? (
               <>
-                Mark <span className="font-semibold text-stone-100">{countLabel}</span> as
-                finished? This will set their listening progress to 100%.
+                Mark <span className="font-semibold text-stone-100">{countLabel}</span> as finished?
+                This will set their listening progress to 100%.
               </>
             ) : (
               <>
-                Mark <span className="font-semibold text-stone-100">{bookTitle}</span> as
-                finished? This will set its listening progress to 100%.
+                Mark <span className="font-semibold text-stone-100">{bookTitle}</span> as finished?
+                This will set its listening progress to 100%.
               </>
             )
           ) : isMarkUnread ? (
             <>
-              Mark <span className="font-semibold text-stone-100">{bookTitle}</span> as not
-              finished and reset its listening progress to 0:00?
+              Mark <span className="font-semibold text-stone-100">{bookTitle}</span> as not finished
+              and reset its listening progress to 0:00?
             </>
           ) : isBatch ? (
             <>
@@ -164,7 +162,11 @@ export function ProgressActionConfirmModal({
             onClick={() => void handleConfirm()}
             className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-white transition disabled:opacity-50 ${confirmButtonClass}`}
           >
-            {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Icon className="h-3.5 w-3.5" />}
+            {busy ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Icon className="h-3.5 w-3.5" />
+            )}
             {confirmLabel}
           </button>
         </div>

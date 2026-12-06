@@ -1,9 +1,6 @@
 export type LibraryOrganizationFilter = '' | 'organized' | 'unorganized';
 
-export const LIBRARY_ORGANIZATION_LABELS: Record<
-  Exclude<LibraryOrganizationFilter, ''>,
-  string
-> = {
+export const LIBRARY_ORGANIZATION_LABELS: Record<Exclude<LibraryOrganizationFilter, ''>, string> = {
   organized: 'Organized',
   unorganized: 'Needs Organization',
 };

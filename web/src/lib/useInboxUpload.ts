@@ -10,10 +10,7 @@ export interface UseInboxUploadOptions {
   onBatchJobStarted: (job: BatchJob) => void;
 }
 
-export function useInboxUpload({
-  onInboxCountChanged,
-  onBatchJobStarted,
-}: UseInboxUploadOptions) {
+export function useInboxUpload({ onInboxCountChanged, onBatchJobStarted }: UseInboxUploadOptions) {
   const [inboxUploadItems, setInboxUploadItems] = useState<InboxUploadFileEntry[]>([]);
   const [inboxUploadStartedAtMs, setInboxUploadStartedAtMs] = useState<number>(0);
   const inboxUploadAbortRef = useRef<AbortController | null>(null);

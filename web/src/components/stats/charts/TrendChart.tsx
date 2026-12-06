@@ -53,10 +53,7 @@ export function TrendChart({
     const count = Math.max(points.length, 1);
 
     const computed = points.map((p, idx) => {
-      const x =
-        count === 1
-          ? PAD_LEFT + plotW / 2
-          : PAD_LEFT + (idx / (count - 1)) * plotW;
+      const x = count === 1 ? PAD_LEFT + plotW / 2 : PAD_LEFT + (idx / (count - 1)) * plotW;
       const mins = p.seconds / 60;
       const y = PAD_TOP + plotH - (Math.min(mins, niceMax) / niceMax) * plotH;
       return { x, y, point: p };
@@ -73,7 +70,14 @@ export function TrendChart({
 
     const bw = Math.max(3, Math.min(24, plotW / Math.max(count * 1.6, 1)));
 
-    return { yMax: niceMax, yTicks: ticks, coords: computed, areaPath: area, linePath: line, barWidth: bw };
+    return {
+      yMax: niceMax,
+      yTicks: ticks,
+      coords: computed,
+      areaPath: area,
+      linePath: line,
+      barWidth: bw,
+    };
   }, [dailyGoalMinutes, points, showGoalLine]);
 
   if (points.length === 0) {
@@ -93,7 +97,7 @@ export function TrendChart({
   // Choose evenly spaced x-axis labels (~6 max)
   const labelStep = Math.max(1, Math.ceil(points.length / 6));
   const useBars = points.length <= 31;
-  const activeCoord = hoveredIdx !== null ? coords[hoveredIdx] ?? null : null;
+  const activeCoord = hoveredIdx !== null ? (coords[hoveredIdx] ?? null) : null;
 
   return (
     <div className="relative select-none">
@@ -277,7 +281,8 @@ export function TrendChart({
           const prevX = idx > 0 ? (coords[idx - 1]!.x + c.x) / 2 : PAD_LEFT;
           const nextX =
             idx < coords.length - 1 ? (c.x + coords[idx + 1]!.x) / 2 : CHART_WIDTH - PAD_RIGHT;
-          const clickable = granularity === 'daily' && Boolean(onSelectPoint) && c.point.seconds > 0;
+          const clickable =
+            granularity === 'daily' && Boolean(onSelectPoint) && c.point.seconds > 0;
           return (
             <rect
               key={`hit-${c.point.date}`}

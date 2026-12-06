@@ -54,6 +54,8 @@ Usage: ./dev <command> [args...]
 Verification & Builds (uses fast `docker compose exec -T` when containers are up):
   check [--all] [--base <ref>]   Smart check for changed stacks (or --all) + version sync
   test [api|web|android|all]     Run unit tests (default: all)
+  lint [api|web|all]             Run Biome lint & format check (default: all)
+  format [api|web|all]           Auto-format with Biome (default: all)
   typecheck [api|web|all]        Run TypeScript typechecks (default: all)
   build [web|android|all]        Build web bundle and/or Android debug APK (default: web)
 
@@ -93,6 +95,50 @@ cmd_test() {
       ;;
     *)
       log_err "Unknown test target: $target (expected: api|web|android|all)"
+      exit 1
+      ;;
+  esac
+}
+
+cmd_lint() {
+  local target="${1:-all}"
+  case "$target" in
+    api|server)
+      log_step "Linting & checking format (server)"
+      run_in api bun run check
+      ;;
+    web)
+      log_step "Linting & checking format (web)"
+      run_in web bun run check
+      ;;
+    all)
+      cmd_lint api
+      cmd_lint web
+      ;;
+    *)
+      log_err "Unknown lint target: $target (expected: api|web|all)"
+      exit 1
+      ;;
+  esac
+}
+
+cmd_format() {
+  local target="${1:-all}"
+  case "$target" in
+    api|server)
+      log_step "Formatting server with Biome"
+      run_in api bun run format
+      ;;
+    web)
+      log_step "Formatting web with Biome"
+      run_in web bun run format
+      ;;
+    all)
+      cmd_format api
+      cmd_format web
+      ;;
+    *)
+      log_err "Unknown format target: $target (expected: api|web|all)"
       exit 1
       ;;
   esac
@@ -404,11 +450,11 @@ cmd_check() {
   if [[ $check_server -eq 1 && $check_web -eq 1 ]]; then
     log_step "Running server + web checks in parallel"
     (
-      run_in api bun run typecheck && run_in api bun test
+      run_in api bun run check && run_in api bun run typecheck && run_in api bun test
     ) &
     pid_server=$!
     (
-      run_in web bun test && run_in web bun run build
+      run_in web bun run check && run_in web bun run test && run_in web bun run build
     ) &
     pid_web=$!
 
@@ -416,20 +462,22 @@ cmd_check() {
       log_err "Server checks failed"
       fail=1
     else
-      log_ok "Server typecheck + tests passed"
+      log_ok "Server lint + typecheck + tests passed"
     fi
     if ! wait "$pid_web"; then
       log_err "Web checks failed"
       fail=1
     else
-      log_ok "Web tests + build passed"
+      log_ok "Web lint + tests + build passed"
     fi
   else
     if [[ $check_server -eq 1 ]]; then
+      cmd_lint api || fail=1
       cmd_typecheck api || fail=1
       cmd_test api || fail=1
     fi
     if [[ $check_web -eq 1 ]]; then
+      cmd_lint web || fail=1
       cmd_test web || fail=1
       cmd_build web || fail=1
     fi
@@ -487,6 +535,8 @@ shift || true
 case "$subcmd" in
   check)          cmd_check "$@" ;;
   test)           cmd_test "$@" ;;
+  lint)           cmd_lint "$@" ;;
+  format)         cmd_format "$@" ;;
   typecheck)      cmd_typecheck "$@" ;;
   build)          cmd_build "$@" ;;
   check-versions) cmd_check_versions "$@" ;;

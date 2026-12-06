@@ -74,7 +74,9 @@ describe('Admin Routes', () => {
       body: JSON.stringify({ canDownload: false }),
     });
     expect(patchRes.status).toBe(200);
-    const patchBody = (await patchRes.json()) as { user: { permissions: { canDownload: boolean } } };
+    const patchBody = (await patchRes.json()) as {
+      user: { permissions: { canDownload: boolean } };
+    };
     expect(patchBody.user.permissions.canDownload).toBe(false);
   });
 });

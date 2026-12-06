@@ -38,7 +38,7 @@ export const AUDIBLE_REGION_TLD: Record<AudibleRegion, string> = {
 };
 
 export function isValidAudibleRegion(value: unknown): value is AudibleRegion {
-  return typeof value === 'string' && Object.prototype.hasOwnProperty.call(AUDIBLE_REGION_TLD, value);
+  return typeof value === 'string' && Object.hasOwn(AUDIBLE_REGION_TLD, value);
 }
 
 export function readStoredAudibleRegion(): AudibleRegion {
@@ -68,7 +68,11 @@ const CUSTOM_SEARCH_ADJACENT_PLACEHOLDERS_RE =
 
 export function isValidCustomSearchUrlTemplate(urlTemplate: string): boolean {
   const trimmed = urlTemplate.trim();
-  if (!trimmed || !/^https?:\/\//i.test(trimmed) || !CUSTOM_SEARCH_PLACEHOLDER_TEST_RE.test(trimmed)) {
+  if (
+    !trimmed ||
+    !/^https?:\/\//i.test(trimmed) ||
+    !CUSTOM_SEARCH_PLACEHOLDER_TEST_RE.test(trimmed)
+  ) {
     return false;
   }
   try {
@@ -97,7 +101,8 @@ export function normalizeCustomSearchLinks(raw: unknown): CustomSearchLink[] {
     const obj = entry as Record<string, unknown>;
     const rawId = typeof obj.id === 'string' ? obj.id.trim().slice(0, 64) : '';
     const label = typeof obj.label === 'string' ? obj.label.trim().slice(0, 40) : '';
-    const urlTemplate = typeof obj.urlTemplate === 'string' ? obj.urlTemplate.trim().slice(0, 500) : '';
+    const urlTemplate =
+      typeof obj.urlTemplate === 'string' ? obj.urlTemplate.trim().slice(0, 500) : '';
     if (!label || !isValidCustomSearchUrlTemplate(urlTemplate)) continue;
     const id = rawId || `custom-${result.length + 1}`;
     if (seenIds.has(id)) continue;
@@ -200,12 +205,7 @@ export interface SeriesExternalLinkInput {
   authors?: Array<{ name: string }>;
 }
 
-export type ExternalLinkSiteId =
-  | 'audible'
-  | 'goodreads'
-  | 'storygraph'
-  | 'amazon'
-  | 'custom';
+export type ExternalLinkSiteId = 'audible' | 'goodreads' | 'storygraph' | 'amazon' | 'custom';
 
 export interface ExternalLinkItem {
   id: string;

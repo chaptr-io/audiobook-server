@@ -1,5 +1,5 @@
 import { ChevronDown, Loader2, Settings2 } from 'lucide-react';
-import { useCallback, useId, useRef, type ReactNode } from 'react';
+import { type ReactNode, useCallback, useId, useRef } from 'react';
 import { usePopoverDismiss } from '../../lib/usePopoverDismiss';
 import { usePopoverPosition } from '../../lib/usePopoverPosition';
 

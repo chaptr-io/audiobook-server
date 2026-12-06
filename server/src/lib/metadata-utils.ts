@@ -151,8 +151,7 @@ export function isTranslatorAuthor(name: string): boolean {
   const trimmed = name.trim();
   if (!trimmed) return false;
   return (
-    TRANSLATOR_AUTHOR_SUFFIX_PATTERN.test(trimmed) ||
-    TRANSLATOR_AUTHOR_PREFIX_PATTERN.test(trimmed)
+    TRANSLATOR_AUTHOR_SUFFIX_PATTERN.test(trimmed) || TRANSLATOR_AUTHOR_PREFIX_PATTERN.test(trimmed)
   );
 }
 

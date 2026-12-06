@@ -1,20 +1,8 @@
 import { existsSync } from 'node:fs';
-import {
-  dirname,
-  resolve,
-  sep,
-} from 'node:path';
+import { dirname, resolve, sep } from 'node:path';
 import { z } from '@hono/zod-openapi';
-import {
-  and,
-  eq,
-  inArray,
-} from 'drizzle-orm';
-import {
-  books,
-  progress,
-  type Progress,
-} from '../../db/schema';
+import { and, eq, inArray } from 'drizzle-orm';
+import { books, type Progress, progress } from '../../db/schema';
 import { parseStringListJson } from '../../lib/metadata-utils';
 import { resolveSidecarMetadataPath, writeSidecarMetadata } from '../../lib/sidecar';
 import { getBookRootDir } from '../../services/libraries';
@@ -67,11 +55,7 @@ export function syncBookSidecars(deps: AppDependencies, bookIds: string[]): numb
   const uniqueIds = Array.from(new Set(bookIds));
   if (uniqueIds.length === 0) return 0;
 
-  const affectedBooks = deps.db
-    .select()
-    .from(books)
-    .where(inArray(books.id, uniqueIds))
-    .all();
+  const affectedBooks = deps.db.select().from(books).where(inArray(books.id, uniqueIds)).all();
   if (affectedBooks.length === 0) return 0;
 
   const relMap = loadBookRelationsMap(

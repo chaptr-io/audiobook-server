@@ -1,6 +1,6 @@
 import { count, desc, eq } from 'drizzle-orm';
 import type { AppDatabase } from '../db';
-import { inboxHistory, libraries, type InboxHistoryRow } from '../db/schema';
+import { type InboxHistoryRow, inboxHistory, libraries } from '../db/schema';
 import { generateId } from '../lib/crypto';
 import { recordActivity } from './activity-log';
 

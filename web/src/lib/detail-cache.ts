@@ -67,10 +67,7 @@ export function setCachedDetail<T>(key: string, value: T): void {
   defaultCache.set(key, value);
 }
 
-export function invalidateDetailCache(
-  keyOrPrefix: string,
-  options?: { prefix?: boolean }
-): void {
+export function invalidateDetailCache(keyOrPrefix: string, options?: { prefix?: boolean }): void {
   defaultCache.invalidate(keyOrPrefix, options);
 }
 

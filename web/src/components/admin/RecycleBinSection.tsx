@@ -16,10 +16,15 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePlayer } from '../../context/PlayerContext';
-import { api, ApiError } from '../../lib/api';
+import { ApiError, api } from '../../lib/api';
 import { formatBytes } from '../../lib/format';
 import { useModalBackHandler } from '../../lib/useModalBackHandler';
-import type { BatchJob, BatchJobItemResult, LibrarySummary, RecycledBookItem } from '../../types/api';
+import type {
+  BatchJob,
+  BatchJobItemResult,
+  LibrarySummary,
+  RecycledBookItem,
+} from '../../types/api';
 import { BookCover } from '../library/BookCover';
 
 const INBOX_FILTER_VALUE = '__inbox__';
@@ -154,7 +159,10 @@ function RecycleBinConfirmModal({
               {isEmptyBin && confirmState.libraryName ? (
                 <>
                   {' '}
-                  from <strong className="font-semibold text-stone-100">{confirmState.libraryName}</strong>
+                  from{' '}
+                  <strong className="font-semibold text-stone-100">
+                    {confirmState.libraryName}
+                  </strong>
                 </>
               ) : null}
               ?
@@ -213,10 +221,7 @@ function RecycleBinConfirmModal({
               <AlertTriangle className="h-4.5 w-4.5" />
             </div>
             <div>
-              <h2
-                id="recycle-bin-confirm-title"
-                className="text-base font-semibold text-stone-100"
-              >
+              <h2 id="recycle-bin-confirm-title" className="text-base font-semibold text-stone-100">
                 {heading}
               </h2>
               <p className="mt-0.5 text-xs text-stone-400">{subtitle}</p>
@@ -284,8 +289,7 @@ function RecycleBinConfirmModal({
                 <span>
                   <strong className="font-medium text-stone-100">Database records erased:</strong>{' '}
                   Saved metadata, listening progress, bookmarks, and notes for{' '}
-                  {count === 1 ? 'this audiobook' : 'these audiobooks'} will be permanently
-                  deleted.
+                  {count === 1 ? 'this audiobook' : 'these audiobooks'} will be permanently deleted.
                 </span>
               </li>
               <li className="flex items-start gap-2.5">
@@ -411,35 +415,38 @@ export function RecycleBinSection({
     }
   }, [error]);
 
-  const loadBin = useCallback(async (preserveError = false) => {
-    setLoading(true);
-    if (!preserveError) {
-      setError(null);
-    }
-    try {
-      const res =
-        libraryFilter === INBOX_FILTER_VALUE
-          ? await api.listRecycleBin({ source: 'inbox' })
-          : libraryFilter
-            ? await api.listRecycleBin({ libraryId: libraryFilter })
-            : await api.listRecycleBin();
-      setItems(res.items);
-      setTotalSizeBytes(res.totalSizeBytes);
-      setRetentionDays(res.retentionDays);
-      setSelectedIds((prev) => {
-        const validIds = new Set(res.items.map((i) => i.id));
-        const next = new Set<string>();
-        for (const id of prev) {
-          if (validIds.has(id)) next.add(id);
-        }
-        return next;
-      });
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to load Recycle Bin');
-    } finally {
-      setLoading(false);
-    }
-  }, [libraryFilter]);
+  const loadBin = useCallback(
+    async (preserveError = false) => {
+      setLoading(true);
+      if (!preserveError) {
+        setError(null);
+      }
+      try {
+        const res =
+          libraryFilter === INBOX_FILTER_VALUE
+            ? await api.listRecycleBin({ source: 'inbox' })
+            : libraryFilter
+              ? await api.listRecycleBin({ libraryId: libraryFilter })
+              : await api.listRecycleBin();
+        setItems(res.items);
+        setTotalSizeBytes(res.totalSizeBytes);
+        setRetentionDays(res.retentionDays);
+        setSelectedIds((prev) => {
+          const validIds = new Set(res.items.map((i) => i.id));
+          const next = new Set<string>();
+          for (const id of prev) {
+            if (validIds.has(id)) next.add(id);
+          }
+          return next;
+        });
+      } catch (err) {
+        setError(err instanceof ApiError ? err.message : 'Failed to load Recycle Bin');
+      } finally {
+        setLoading(false);
+      }
+    },
+    [libraryFilter]
+  );
 
   useEffect(() => {
     void loadBin();
@@ -524,10 +531,7 @@ export function RecycleBinSection({
             message: item.source === 'inbox' ? 'Restored to inbox' : 'Restored to library',
           };
         }
-        const reason =
-          conflictMap.get(item.id) ??
-          res.warnings[0] ??
-          'Could not restore audiobook';
+        const reason = conflictMap.get(item.id) ?? res.warnings[0] ?? 'Could not restore audiobook';
         return {
           bookId: item.id,
           title: item.title,
@@ -635,7 +639,7 @@ export function RecycleBinSection({
       libraryFilter === INBOX_FILTER_VALUE
         ? 'Inbox'
         : libraryFilter
-          ? libraries.find((lib) => lib.id === libraryFilter)?.name ?? null
+          ? (libraries.find((lib) => lib.id === libraryFilter)?.name ?? null)
           : null;
     setPendingConfirm({ kind: 'empty_bin', items, libraryName: activeLibrary });
   };
@@ -959,139 +963,141 @@ export function RecycleBinSection({
                 }`}
               >
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-                <div className="flex min-w-0 flex-1 items-start gap-3">
-                  <button
-                    type="button"
-                    onClick={() => toggleSelect(item.id)}
-                    aria-label={`Select ${item.title}`}
-                    className="mt-1 shrink-0 text-stone-400 hover:text-stone-100"
-                  >
-                    {isSelected ? (
-                      <CheckSquare className="h-4 w-4 text-amber-400" />
-                    ) : (
-                      <Square className="h-4 w-4" />
-                    )}
-                  </button>
-
-                  <div className="h-14 w-14 shrink-0 overflow-hidden rounded-lg border border-stone-800 bg-stone-950">
-                    <BookCover
-                      title={item.title}
-                      author={item.author}
-                      coverUrl={
-                        isInboxItem
-                          ? item.filesMoved
-                            ? api.getRecycledInboxCoverUrl(item.id)
-                            : null
-                          : item.hasCover
-                            ? `/api/books/${item.id}/cover${
-                                item.coverHash ? `?v=${encodeURIComponent(item.coverHash)}` : ''
-                              }`
-                            : null
-                      }
-                      className="h-full w-full"
-                    />
-                  </div>
-
-                  <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="truncate text-sm font-semibold text-stone-100">{item.title}</p>
-                      {isInboxItem ? (
-                        <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-300">
-                          <Inbox className="h-2.5 w-2.5" />
-                          Inbox
-                        </span>
-                      ) : item.libraryName ? (
-                        <span className="rounded-full bg-stone-800 px-2 py-0.5 text-[10px] font-medium text-stone-300">
-                          {item.libraryName}
-                        </span>
-                      ) : null}
-                      {!item.filesMoved && (
-                        <span className="rounded-full border border-stone-700 bg-stone-800/80 px-2 py-0.5 text-[10px] font-medium text-stone-400">
-                          Files missing
-                        </span>
-                      )}
-                    </div>
-                    {item.author && (
-                      <p className="truncate text-xs text-stone-400">{item.author}</p>
-                    )}
-                    <p
-                      className="truncate font-mono text-[11px] text-stone-500"
-                      title={item.originalRelativePath}
+                  <div className="flex min-w-0 flex-1 items-start gap-3">
+                    <button
+                      type="button"
+                      onClick={() => toggleSelect(item.id)}
+                      aria-label={`Select ${item.title}`}
+                      className="mt-1 shrink-0 text-stone-400 hover:text-stone-100"
                     >
-                      {item.originalRelativePath}
-                    </p>
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-stone-400">
-                      <span>Deleted {formatRelativeDate(item.trashedAt)}</span>
-                      {item.trashedByUsername && <span>by {item.trashedByUsername}</span>}
-                      {item.sizeBytes !== null && <span>{formatBytes(item.sizeBytes)}</span>}
-                      {expiryText && <span className="text-amber-400/90">{expiryText}</span>}
+                      {isSelected ? (
+                        <CheckSquare className="h-4 w-4 text-amber-400" />
+                      ) : (
+                        <Square className="h-4 w-4" />
+                      )}
+                    </button>
+
+                    <div className="h-14 w-14 shrink-0 overflow-hidden rounded-lg border border-stone-800 bg-stone-950">
+                      <BookCover
+                        title={item.title}
+                        author={item.author}
+                        coverUrl={
+                          isInboxItem
+                            ? item.filesMoved
+                              ? api.getRecycledInboxCoverUrl(item.id)
+                              : null
+                            : item.hasCover
+                              ? `/api/books/${item.id}/cover${
+                                  item.coverHash ? `?v=${encodeURIComponent(item.coverHash)}` : ''
+                                }`
+                              : null
+                        }
+                        className="h-full w-full"
+                      />
+                    </div>
+
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <p className="truncate text-sm font-semibold text-stone-100">
+                          {item.title}
+                        </p>
+                        {isInboxItem ? (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-300">
+                            <Inbox className="h-2.5 w-2.5" />
+                            Inbox
+                          </span>
+                        ) : item.libraryName ? (
+                          <span className="rounded-full bg-stone-800 px-2 py-0.5 text-[10px] font-medium text-stone-300">
+                            {item.libraryName}
+                          </span>
+                        ) : null}
+                        {!item.filesMoved && (
+                          <span className="rounded-full border border-stone-700 bg-stone-800/80 px-2 py-0.5 text-[10px] font-medium text-stone-400">
+                            Files missing
+                          </span>
+                        )}
+                      </div>
+                      {item.author && (
+                        <p className="truncate text-xs text-stone-400">{item.author}</p>
+                      )}
+                      <p
+                        className="truncate font-mono text-[11px] text-stone-500"
+                        title={item.originalRelativePath}
+                      >
+                        {item.originalRelativePath}
+                      </p>
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-stone-400">
+                        <span>Deleted {formatRelativeDate(item.trashedAt)}</span>
+                        {item.trashedByUsername && <span>by {item.trashedByUsername}</span>}
+                        {item.sizeBytes !== null && <span>{formatBytes(item.sizeBytes)}</span>}
+                        {expiryText && <span className="text-amber-400/90">{expiryText}</span>}
+                      </div>
                     </div>
                   </div>
-                </div>
 
-                <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 sm:pl-2">
-                  <button
-                    type="button"
-                    disabled={busy || !canPlay || isLoadingThis}
-                    onClick={() => {
-                      if (isInboxItem) {
-                        void handlePlayInboxItem(item);
-                      } else if (isCurrentBook) {
-                        void player.togglePlay();
-                      } else {
-                        void player.playBook(item.id);
+                  <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 sm:pl-2">
+                    <button
+                      type="button"
+                      disabled={busy || !canPlay || isLoadingThis}
+                      onClick={() => {
+                        if (isInboxItem) {
+                          void handlePlayInboxItem(item);
+                        } else if (isCurrentBook) {
+                          void player.togglePlay();
+                        } else {
+                          void player.playBook(item.id);
+                        }
+                      }}
+                      title={
+                        !canPlay
+                          ? 'Audio files are not available in Recycle Bin'
+                          : isPlayingThis
+                            ? `Pause ${item.title}`
+                            : `Play ${item.title}`
                       }
-                    }}
-                    title={
-                      !canPlay
-                        ? 'Audio files are not available in Recycle Bin'
-                        : isPlayingThis
-                          ? `Pause ${item.title}`
-                          : `Play ${item.title}`
-                    }
-                    aria-label={isPlayingThis ? `Pause ${item.title}` : `Play ${item.title}`}
-                    className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium transition disabled:opacity-40 ${
-                      isPlayingThis
-                        ? 'bg-amber-500 text-stone-950 hover:bg-amber-400'
-                        : 'border border-amber-500/30 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20'
-                    }`}
-                  >
-                    {isLoadingThis ? (
-                      <>
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        Loading…
-                      </>
-                    ) : isPlayingThis ? (
-                      <>
-                        <Pause className="h-3.5 w-3.5 fill-current" />
-                        Pause
-                      </>
-                    ) : (
-                      <>
-                        <Play className="h-3.5 w-3.5 fill-current" />
-                        Play
-                      </>
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => void handleRestore([item.id])}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs font-medium text-emerald-300 transition hover:bg-emerald-500/20 disabled:opacity-50"
-                  >
-                    <ArchiveRestore className="h-3.5 w-3.5" />
-                    Restore
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() => requestPermanentDelete([item.id])}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-300 transition hover:bg-rose-500/20 disabled:opacity-50"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    Delete
-                  </button>
-                </div>
+                      aria-label={isPlayingThis ? `Pause ${item.title}` : `Play ${item.title}`}
+                      className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium transition disabled:opacity-40 ${
+                        isPlayingThis
+                          ? 'bg-amber-500 text-stone-950 hover:bg-amber-400'
+                          : 'border border-amber-500/30 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20'
+                      }`}
+                    >
+                      {isLoadingThis ? (
+                        <>
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          Loading…
+                        </>
+                      ) : isPlayingThis ? (
+                        <>
+                          <Pause className="h-3.5 w-3.5 fill-current" />
+                          Pause
+                        </>
+                      ) : (
+                        <>
+                          <Play className="h-3.5 w-3.5 fill-current" />
+                          Play
+                        </>
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => void handleRestore([item.id])}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-1.5 text-xs font-medium text-emerald-300 transition hover:bg-emerald-500/20 disabled:opacity-50"
+                    >
+                      <ArchiveRestore className="h-3.5 w-3.5" />
+                      Restore
+                    </button>
+                    <button
+                      type="button"
+                      disabled={busy}
+                      onClick={() => requestPermanentDelete([item.id])}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-300 transition hover:bg-rose-500/20 disabled:opacity-50"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Delete
+                    </button>
+                  </div>
                 </div>
                 {itemError && (
                   <div className="flex items-start justify-between gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">

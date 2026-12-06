@@ -1,16 +1,8 @@
-import {
-  AlertCircle,
-  FileAudio,
-  FolderOpen,
-  FolderPlus,
-  Trash2,
-  Upload,
-  X,
-} from 'lucide-react';
-import { useCallback, useMemo, useRef, useState, type DragEvent } from 'react';
-import { ClearableInput } from '../ui/ClearableInput';
+import { AlertCircle, FileAudio, FolderOpen, FolderPlus, Trash2, Upload, X } from 'lucide-react';
+import { type DragEvent, useCallback, useMemo, useRef, useState } from 'react';
 import { formatBytes } from '../../lib/format';
 import { useModalBackHandler } from '../../lib/useModalBackHandler';
+import { ClearableInput } from '../ui/ClearableInput';
 
 export interface QueuedUploadFile {
   id: string;
@@ -40,8 +32,7 @@ const ACCEPTED_EXTENSIONS = new Set([
   '.txt',
 ]);
 
-const ACCEPT_ATTR =
-  '.m4b,.mp3,.m4a,.mp4,.jpg,.jpeg,.png,.webp,.cue,.nfo,.opf,.json,.txt';
+const ACCEPT_ATTR = '.m4b,.mp3,.m4a,.mp4,.jpg,.jpeg,.png,.webp,.cue,.nfo,.opf,.json,.txt';
 
 function getExtension(filename: string): string {
   const dot = filename.lastIndexOf('.');
@@ -112,7 +103,8 @@ export function InboxUploadModal({
         skipped += 1;
         continue;
       }
-      const rel = (file as File & { webkitRelativePath?: string }).webkitRelativePath?.trim() || null;
+      const rel =
+        (file as File & { webkitRelativePath?: string }).webkitRelativePath?.trim() || null;
       accepted.push({
         id: `${file.name}:${file.size}:${file.lastModified}:${Math.random().toString(36).slice(2, 8)}`,
         file,
@@ -262,7 +254,8 @@ export function InboxUploadModal({
               Select audiobook files to upload
             </p>
             <p className="mt-1 text-xs text-stone-400">
-              Supports .m4b, .mp3, .m4a, audio-only .mp4, cover images, and sidecar files (.cue, .nfo, .opf, .json).
+              Supports .m4b, .mp3, .m4a, audio-only .mp4, cover images, and sidecar files (.cue,
+              .nfo, .opf, .json).
             </p>
 
             <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
@@ -359,9 +352,7 @@ export function InboxUploadModal({
                         <div className="truncate font-medium text-stone-200" title={displayPath}>
                           {displayPath}
                         </div>
-                        <div className="text-[11px] text-stone-500">
-                          {formatBytes(q.file.size)}
-                        </div>
+                        <div className="text-[11px] text-stone-500">{formatBytes(q.file.size)}</div>
                       </div>
                       <button
                         type="button"

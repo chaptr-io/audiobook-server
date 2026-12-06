@@ -440,7 +440,8 @@ describe('Batch Operations API (Phase 1)', () => {
 
     // Mock Audible catalog + Audnexus lookup
     ctx.deps.fetchFn = async (input) => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const url =
+        typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       if (url.includes('api.audible.com/1.0/catalog/products')) {
         return new Response(
           JSON.stringify({
@@ -557,7 +558,8 @@ describe('Batch Operations API (Phase 1)', () => {
 
     // 1. If Audible ONLY returns Book 11, Quick Match must skip instead of mismatching
     ctx.deps.fetchFn = async (input) => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const url =
+        typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       requestedUrls.push(url);
       if (url.includes('api.audible.com/1.0/catalog/products')) {
         return new Response(
@@ -603,7 +605,8 @@ describe('Batch Operations API (Phase 1)', () => {
     // 2. When Audible returns Book 11 FIRST and Book 4 SECOND, Quick Match selects Book 4
     //    and clears the now-redundant local subtitle when overwriteFields=true.
     ctx.deps.fetchFn = async (input) => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const url =
+        typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       if (url.includes('api.audible.com/1.0/catalog/products')) {
         return new Response(
           JSON.stringify({
@@ -1969,7 +1972,8 @@ describe('Batch Operations API (Phase 1)', () => {
     let fetchCalls = 0;
     ctx.deps.fetchFn = async (input) => {
       fetchCalls++;
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const url =
+        typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       if (url.includes('api.audible.com/1.0/catalog/products')) {
         return new Response(
           JSON.stringify({
@@ -2015,7 +2019,9 @@ describe('Batch Operations API (Phase 1)', () => {
       }),
     });
     expect(run1Res.status).toBe(202);
-    const run1 = await ctx.deps.batchJobs.waitForJob(((await run1Res.json()) as BatchJobState).jobId);
+    const run1 = await ctx.deps.batchJobs.waitForJob(
+      ((await run1Res.json()) as BatchJobState).jobId
+    );
     expect(run1?.status).toBe('completed');
     expect(run1?.succeededCount).toBe(1);
     expect(run1?.skippedCount).toBe(1);
@@ -2059,7 +2065,9 @@ describe('Batch Operations API (Phase 1)', () => {
       }),
     });
     expect(run2Res.status).toBe(202);
-    const run2 = await ctx.deps.batchJobs.waitForJob(((await run2Res.json()) as BatchJobState).jobId);
+    const run2 = await ctx.deps.batchJobs.waitForJob(
+      ((await run2Res.json()) as BatchJobState).jobId
+    );
     expect(run2?.succeededCount).toBe(0);
     expect(run2?.skippedCount).toBe(1);
     expect(run2?.results[0]?.message).toContain('Already matched (Audible · Quick Match)');
@@ -2079,7 +2087,9 @@ describe('Batch Operations API (Phase 1)', () => {
       }),
     });
     expect(run3Res.status).toBe(202);
-    const run3 = await ctx.deps.batchJobs.waitForJob(((await run3Res.json()) as BatchJobState).jobId);
+    const run3 = await ctx.deps.batchJobs.waitForJob(
+      ((await run3Res.json()) as BatchJobState).jobId
+    );
     expect(run3?.succeededCount).toBe(1);
     expect(run3?.skippedCount).toBe(0);
     expect(fetchCalls).toBeGreaterThan(0);
@@ -2117,7 +2127,8 @@ describe('Batch Operations API (Phase 1)', () => {
       .run();
 
     ctx.deps.fetchFn = async (input) => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const url =
+        typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       if (url.includes('api.audible.com/1.0/catalog/products')) {
         return new Response(
           JSON.stringify({
@@ -2276,7 +2287,8 @@ describe('Batch Operations API (Phase 1)', () => {
     const book = ((await listRes.json()) as { items: Array<{ id: string }> }).items[0]!;
 
     ctx.deps.fetchFn = async (input) => {
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
+      const url =
+        typeof input === 'string' ? input : input instanceof URL ? input.toString() : input.url;
       if (url.includes('api.audible.com/1.0/catalog/products')) {
         return new Response(
           JSON.stringify({

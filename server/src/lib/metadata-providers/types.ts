@@ -1,11 +1,6 @@
 import type { AudibleBookMatch, AudibleRegion, FetchLike } from '../audible';
 
-export const METADATA_PROVIDERS = [
-  'audible',
-  'itunes',
-  'google_books',
-  'open_library',
-] as const;
+export const METADATA_PROVIDERS = ['audible', 'itunes', 'google_books', 'open_library'] as const;
 
 export type MetadataProvider = (typeof METADATA_PROVIDERS)[number];
 

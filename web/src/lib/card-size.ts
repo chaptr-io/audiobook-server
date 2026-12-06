@@ -13,7 +13,9 @@ export function isValidCardSize(value: number): value is CardSizeStep {
  */
 export function readStoredCardSize(
   storageKey: string,
-  storage: Pick<Storage, 'getItem'> | null = typeof window !== 'undefined' ? window.localStorage : null
+  storage: Pick<Storage, 'getItem'> | null = typeof window !== 'undefined'
+    ? window.localStorage
+    : null
 ): CardSizeStep {
   if (!storage) return DEFAULT_CARD_SIZE;
   try {
@@ -32,7 +34,9 @@ export function readStoredCardSize(
 export function writeStoredCardSize(
   storageKey: string,
   sizePx: number,
-  storage: Pick<Storage, 'setItem'> | null = typeof window !== 'undefined' ? window.localStorage : null
+  storage: Pick<Storage, 'setItem'> | null = typeof window !== 'undefined'
+    ? window.localStorage
+    : null
 ): void {
   if (!storage || !isValidCardSize(sizePx)) return;
   try {
@@ -47,8 +51,7 @@ export function writeStoredCardSize(
  */
 export function stepCardSize(currentSizePx: number, direction: -1 | 1): CardSizeStep {
   const currentIdx = CARD_SIZE_STEPS.indexOf(currentSizePx as CardSizeStep);
-  const baseIdx =
-    currentIdx === -1 ? CARD_SIZE_STEPS.indexOf(DEFAULT_CARD_SIZE) : currentIdx;
+  const baseIdx = currentIdx === -1 ? CARD_SIZE_STEPS.indexOf(DEFAULT_CARD_SIZE) : currentIdx;
   const nextIdx = Math.min(CARD_SIZE_STEPS.length - 1, Math.max(0, baseIdx + direction));
   return CARD_SIZE_STEPS[nextIdx]!;
 }

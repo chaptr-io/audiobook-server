@@ -17,11 +17,11 @@ import { LibraryStatsTab } from '../components/stats/LibraryStatsTab';
 import { OverviewTab } from '../components/stats/OverviewTab';
 import { SessionsTab } from '../components/stats/SessionsTab';
 import {
-  YearInReviewSection,
   type ReviewMode,
   type ReviewYear,
+  YearInReviewSection,
 } from '../components/stats/YearInReviewSection';
-import { SegmentedTabs, type SegmentedTabItem } from '../components/ui/SegmentedTabs';
+import { type SegmentedTabItem, SegmentedTabs } from '../components/ui/SegmentedTabs';
 import { StickyToolbar } from '../components/ui/StickyToolbar';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../lib/api';
@@ -96,8 +96,7 @@ export function StatsPage({ libraries }: StatsPageProps) {
   }, [libraries, rawLibraryId]);
 
   const rawDate = searchParams.get('date');
-  const sessionDateFilter =
-    rawDate && /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : null;
+  const sessionDateFilter = rawDate && /^\d{4}-\d{2}-\d{2}$/.test(rawDate) ? rawDate : null;
 
   const rawYir = searchParams.get('yir');
   const yirYear: ReviewYear | undefined = useMemo(() => {

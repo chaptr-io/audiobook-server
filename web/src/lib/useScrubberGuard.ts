@@ -8,7 +8,7 @@ const SCRUBBER_LOCK_EVENT = 'audiobook:scrubber-lock-changed';
 export function shouldOfferUndoSeek(
   previousOverallSec: number,
   targetOverallSec: number,
-  minDeltaSec = UNDO_SEEK_MIN_DELTA_SEC,
+  minDeltaSec = UNDO_SEEK_MIN_DELTA_SEC
 ): boolean {
   if (!Number.isFinite(previousOverallSec) || !Number.isFinite(targetOverallSec)) return false;
   return Math.abs(targetOverallSec - previousOverallSec) > minDeltaSec;
@@ -53,7 +53,7 @@ export function useUndoSeek(bookId: string | null | undefined) {
         setUndoState(null);
       }, UNDO_SEEK_TIMEOUT_MS);
     },
-    [clearTimer],
+    [clearTimer]
   );
 
   const undo = useCallback(
@@ -63,7 +63,7 @@ export function useUndoSeek(bookId: string | null | undefined) {
       dismiss();
       seekOverall(target);
     },
-    [undoState, dismiss],
+    [undoState, dismiss]
   );
 
   return { undoState, recordSeek, undo, dismiss };
@@ -71,7 +71,10 @@ export function useUndoSeek(bookId: string | null | undefined) {
 
 function readStoredScrubberLock(): boolean {
   try {
-    return typeof window !== 'undefined' && window.localStorage.getItem(SCRUBBER_LOCK_STORAGE_KEY) === '1';
+    return (
+      typeof window !== 'undefined' &&
+      window.localStorage.getItem(SCRUBBER_LOCK_STORAGE_KEY) === '1'
+    );
   } catch {
     return false;
   }

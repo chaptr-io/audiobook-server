@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'bun:test';
 import {
+  type AudibleAuthorBookItem,
+  type AudibleSeriesBookItem,
   countReleasedMissingBooks,
+  type FetchLike,
   filterMissingAudibleAuthorBooks,
   filterMissingAudibleSeriesBooks,
   inferPreferredLanguage,
@@ -9,9 +12,6 @@ import {
   normalizeAudibleLanguage,
   searchAudibleAuthorBooks,
   searchAudibleSeriesBooks,
-  type AudibleAuthorBookItem,
-  type AudibleSeriesBookItem,
-  type FetchLike,
 } from './audible';
 
 describe('searchAudibleSeriesBooks', () => {
@@ -221,11 +221,7 @@ describe('isReleasedAudibleBook & countReleasedMissingBooks', () => {
     expect(isReleasedAudibleBook(null, '2026-11-29')).toBe(true);
     expect(
       countReleasedMissingBooks(
-        [
-          { publishedDate: '2025-01-01' },
-          { publishedDate: '2027-06-15' },
-          { publishedDate: null },
-        ],
+        [{ publishedDate: '2025-01-01' }, { publishedDate: '2027-06-15' }, { publishedDate: null }],
         '2026-11-29'
       )
     ).toBe(2);
@@ -453,9 +449,9 @@ describe('box set and combo book filtering', () => {
     );
     expect(isBoxSetOrComboBook({ title: 'The Complete Trilogy', sequence: null })).toBe(true);
     expect(isBoxSetOrComboBook({ title: 'Star Saga Omnibus', sequence: null })).toBe(true);
-    expect(
-      isBoxSetOrComboBook({ title: 'Star Saga', subtitle: 'Books 1-3', sequence: null })
-    ).toBe(true);
+    expect(isBoxSetOrComboBook({ title: 'Star Saga', subtitle: 'Books 1-3', sequence: null })).toBe(
+      true
+    );
     expect(isBoxSetOrComboBook({ title: 'Star Saga 3-in-1', sequence: null })).toBe(true);
     expect(isBoxSetOrComboBook({ title: 'Two-Pack', sequence: '1 & 2' })).toBe(true);
 

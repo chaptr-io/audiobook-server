@@ -21,10 +21,7 @@ interface LibraryStatsTabProps {
   data: LibraryStatsResponse;
 }
 
-const LENGTH_COLORS: Record<
-  'short' | 'medium' | 'long' | 'epic',
-  { bar: string; dot: string }
-> = {
+const LENGTH_COLORS: Record<'short' | 'medium' | 'long' | 'epic', { bar: string; dot: string }> = {
   short: { bar: 'bg-sky-400/85', dot: 'bg-sky-400' },
   medium: { bar: 'bg-emerald-400/85', dot: 'bg-emerald-400' },
   long: { bar: 'bg-amber-400/85', dot: 'bg-amber-400' },

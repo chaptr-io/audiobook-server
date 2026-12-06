@@ -73,9 +73,27 @@ describe('player preferences & helpers', () => {
   test('pickMostRecentProgress picks the entry with the latest serverUpdatedAt timestamp', () => {
     expect(pickMostRecentProgress([])).toBeNull();
     const items = [
-      { id: '1', isFinished: false, positionSec: 10, trackId: 't1', serverUpdatedAt: '2026-01-01T10:00:00Z' },
-      { id: '2', isFinished: false, positionSec: 20, trackId: 't1', serverUpdatedAt: '2026-01-02T10:00:00Z' },
-      { id: '3', isFinished: false, positionSec: 30, trackId: 't1', serverUpdatedAt: '2026-01-01T12:00:00Z' },
+      {
+        id: '1',
+        isFinished: false,
+        positionSec: 10,
+        trackId: 't1',
+        serverUpdatedAt: '2026-01-01T10:00:00Z',
+      },
+      {
+        id: '2',
+        isFinished: false,
+        positionSec: 20,
+        trackId: 't1',
+        serverUpdatedAt: '2026-01-02T10:00:00Z',
+      },
+      {
+        id: '3',
+        isFinished: false,
+        positionSec: 30,
+        trackId: 't1',
+        serverUpdatedAt: '2026-01-01T12:00:00Z',
+      },
     ] as Progress[];
     expect(pickMostRecentProgress(items)?.id).toBe('2');
   });

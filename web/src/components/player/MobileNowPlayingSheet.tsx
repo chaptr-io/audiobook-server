@@ -22,10 +22,9 @@ import {
   Volume2,
   X,
 } from 'lucide-react';
-import { formatShakeIntensityLabel } from '../../context/player/preferences';
 import {
-  memo,
   type MutableRefObject,
+  memo,
   type RefObject,
   useCallback,
   useEffect,
@@ -34,48 +33,46 @@ import {
   useState,
 } from 'react';
 import { Link } from 'react-router-dom';
-import { isEqActive } from '../../lib/audio-eq';
-import { useScrubberLock, useUndoSeek } from '../../lib/useScrubberGuard';
-import { useModalBackHandler } from '../../lib/useModalBackHandler';
-import { AudioEqControl } from './AudioEqControl';
-import { ThumbOnlyScrubber } from './ThumbOnlyScrubber';
 import { useAuth } from '../../context/AuthContext';
 import { useDownloads } from '../../context/DownloadsContext';
 import { usePlayerState } from '../../context/PlayerContext';
-import { canUserDownload } from '../../lib/permissions';
-import type {
-  computeScrubberState,
-  getNextChapterTarget,
-} from '../../lib/chapters';
+import { formatShakeIntensityLabel } from '../../context/player/preferences';
+import { isEqActive } from '../../lib/audio-eq';
+import type { computeScrubberState, getNextChapterTarget } from '../../lib/chapters';
 import { buildCoverUrl } from '../../lib/cover-url';
 import { formatClock } from '../../lib/format';
 import {
-  clamp01,
   CLOSE_EXIT_SPRING_OMEGA,
+  type CoverRect,
+  clamp01,
   computeCloseExitVisualState,
   computeSheetVisualState,
-  type CoverRect,
   createVelocityTracker,
   decideSheetTarget,
-  evaluateSpringTrajectory,
   EXPAND_SPRING_OMEGA,
+  evaluateSpringTrajectory,
   MAX_SHEET_TOP_RADIUS_PX,
-  sampleSpringTrajectory,
-  type SheetMorphGeometry,
   SHRINK_SPRING_OMEGA,
+  type SheetMorphGeometry,
   type SpringTrajectory,
+  sampleSpringTrajectory,
 } from '../../lib/mobile-sheet';
 import { isNativeAndroid } from '../../lib/native-bridge';
-import { useLongPress } from '../../lib/useLongPress';
+import { canUserDownload } from '../../lib/permissions';
 import { getActiveCustomSleepDurationSec, SLEEP_TIMER_PRESETS } from '../../lib/sleep-timer';
+import { useLongPress } from '../../lib/useLongPress';
+import { useModalBackHandler } from '../../lib/useModalBackHandler';
+import { useScrubberLock, useUndoSeek } from '../../lib/useScrubberGuard';
 import {
   formatSignedDb,
   formatVolumeBoostLabel,
   VOLUME_BOOST_PRESETS,
 } from '../../lib/volume-boost';
 import { BookCover } from '../library/BookCover';
+import { AudioEqControl } from './AudioEqControl';
 import { CustomSleepTimerForm } from './CustomSleepTimerForm';
 import { formatRate } from './PlayerBar';
+import { ThumbOnlyScrubber } from './ThumbOnlyScrubber';
 
 export type ActivePlayerModal = 'chapters' | 'bookmarks' | 'settings' | null;
 
@@ -308,9 +305,7 @@ function MobileNowPlayingSheetImpl({
           ? mbr.height
           : barRef.current?.getBoundingClientRect().height || 68;
     const miniBarBottomInset =
-      mbr.bottom > 0 && mbr.bottom < viewportHeight
-        ? Math.max(0, viewportHeight - mbr.bottom)
-        : 0;
+      mbr.bottom > 0 && mbr.bottom < viewportHeight ? Math.max(0, viewportHeight - mbr.bottom) : 0;
 
     const miniCover: CoverRect = {
       left: mr.left,
@@ -553,7 +548,12 @@ function MobileNowPlayingSheetImpl({
       }
 
       const omega = target === 1 ? EXPAND_SPRING_OMEGA : SHRINK_SPRING_OMEGA;
-      const trajectory = sampleSpringTrajectory(progressRef.current, target, initialVelocity, omega);
+      const trajectory = sampleSpringTrajectory(
+        progressRef.current,
+        target,
+        initialVelocity,
+        omega
+      );
       if (trajectory.durationMs <= 0) {
         finishSettled(target);
         return;
@@ -835,7 +835,7 @@ function MobileNowPlayingSheetImpl({
     };
 
     const moveTouch = (e: TouchEvent) => {
-      if (!gesture || !gesture.active || e.touches.length !== 1) return;
+      if (!gesture?.active || e.touches.length !== 1) return;
       const touch = e.touches[0]!;
       const dx = touch.clientX - gesture.startX;
       const dy = touch.clientY - gesture.startY;
@@ -920,7 +920,9 @@ function MobileNowPlayingSheetImpl({
 
       const changedTouch = e.changedTouches[0];
       const finalP = changedTouch
-        ? clamp01(current.startProgress - (changedTouch.clientY - current.dragOriginY) / current.travel)
+        ? clamp01(
+            current.startProgress - (changedTouch.clientY - current.dragOriginY) / current.travel
+          )
         : clamp01(pendingDragProgressRef.current ?? progressRef.current);
       pendingDragProgressRef.current = null;
       isDraggingRef.current = false;
@@ -1138,7 +1140,8 @@ function MobileNowPlayingSheetImpl({
     version: player.coverVersion,
     size: 'thumb',
   });
-  const viewportH = typeof window !== 'undefined' && window.innerHeight > 0 ? window.innerHeight : 800;
+  const viewportH =
+    typeof window !== 'undefined' && window.innerHeight > 0 ? window.innerHeight : 800;
   const coverMaxWidthPx = Math.max(180, Math.min(340, Math.round(viewportH * 0.42)));
   const overallRemainingSec = Math.max(0, scrubber.overallDuration - scrubber.overallTime);
   const soundActive = player.volumeBoostDb > 0 || isEqActive(player.eqPreset, player.eqBands);
@@ -1180,10 +1183,7 @@ function MobileNowPlayingSheetImpl({
         )}
 
         {/* Drag handle & Header */}
-        <div
-          ref={headerRef}
-          className="relative z-30 shrink-0 touch-none select-none"
-        >
+        <div ref={headerRef} className="relative z-30 shrink-0 touch-none select-none">
           <div className="flex justify-center pt-2">
             <span aria-hidden="true" className="h-1 w-10 rounded-full bg-white/25" />
           </div>
@@ -1391,10 +1391,7 @@ function MobileNowPlayingSheetImpl({
               )}
             </div>
 
-            <div
-              ref={metaRef}
-              className="w-full max-w-sm text-center"
-            >
+            <div ref={metaRef} className="w-full max-w-sm text-center">
               {player.isPreviewOnly ? (
                 <div className="block max-w-full text-center">
                   <h2 className="line-clamp-2 text-xl font-bold tracking-tight text-stone-50">
@@ -1422,15 +1419,14 @@ function MobileNowPlayingSheetImpl({
           </div>
 
           {/* Scrubber & Transport */}
-          <div
-            ref={controlsRef}
-            className="shrink-0"
-          >
+          <div ref={controlsRef} className="shrink-0">
             <div className="px-5 pb-2">
               {/* Chapter navigation row above progress bar */}
               <div
                 className={`mb-6 flex items-center gap-2 ${
-                  hasChapters && player.showChapterSkipButtons ? 'justify-between' : 'justify-center'
+                  hasChapters && player.showChapterSkipButtons
+                    ? 'justify-between'
+                    : 'justify-center'
                 }`}
               >
                 {hasChapters ? (
@@ -1593,7 +1589,10 @@ function MobileNowPlayingSheetImpl({
               <div className="mt-1 flex items-center justify-between font-mono text-xs tabular-nums text-stone-400">
                 <span>{formatClock(scrubPreviewValue ?? scrubber.value)}</span>
                 <span>
-                  -{formatClock(Math.max(0, (scrubber.max || 0) - (scrubPreviewValue ?? scrubber.value)))}
+                  -
+                  {formatClock(
+                    Math.max(0, (scrubber.max || 0) - (scrubPreviewValue ?? scrubber.value))
+                  )}
                 </span>
               </div>
             </div>
@@ -2010,10 +2009,7 @@ function MobileNowPlayingSheetImpl({
                     {player.shakeToResetSleepTimer && (
                       <div className="mt-2 space-y-1.5 px-1 pb-0.5">
                         <div className="flex items-center justify-between text-xs">
-                          <label
-                            htmlFor="mobile-sheet-shake-intensity"
-                            className="text-stone-400"
-                          >
+                          <label htmlFor="mobile-sheet-shake-intensity" className="text-stone-400">
                             Intensity
                           </label>
                           <span className="font-mono font-semibold text-amber-300">

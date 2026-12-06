@@ -4,7 +4,7 @@
  */
 
 /** -1 dBFS threshold (~0.89125), matching Android's SpeechAudioProcessor. */
-export const SOFT_LIMITER_THRESHOLD = Math.pow(10, -1 / 20);
+export const SOFT_LIMITER_THRESHOLD = 10 ** (-1 / 20);
 export const SOFT_LIMITER_HEADROOM = 1 - SOFT_LIMITER_THRESHOLD;
 
 /** Spoken-word dynamic range compression parameters (matched with Android SpeechAudioProcessor). */
@@ -43,7 +43,7 @@ export interface WebAudioGraphNodes {
 }
 
 export interface AudioNodeLike {
-  connect(destination: any): unknown;
+  connect(destination: AudioNodeLike): unknown;
   disconnect(): void;
 }
 
@@ -171,10 +171,7 @@ export function routingFlagsEqual(
  *
  * Bypassing inactive nodes prevents unnecessary DSP coloration.
  */
-export function reconnectAudioGraph(
-  nodes: WebAudioGraphNodes,
-  flags: WebAudioRoutingFlags
-): void {
+export function reconnectAudioGraph(nodes: WebAudioGraphNodes, flags: WebAudioRoutingFlags): void {
   const safeDisconnect = (node: AudioNodeLike) => {
     try {
       node.disconnect();

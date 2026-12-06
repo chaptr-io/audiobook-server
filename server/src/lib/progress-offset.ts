@@ -1,6 +1,6 @@
 import { asc, inArray } from 'drizzle-orm';
-import { tracks, type Progress } from '../db/schema';
 import type { AppDatabase } from '../db';
+import { type Progress, tracks } from '../db/schema';
 
 /**
  * Computes the cumulative duration (in seconds) of all tracks preceding
@@ -15,7 +15,7 @@ export function computeProgressTrackOffsets(
 ): Map<string, number> {
   const targetTrackByBook = new Map<string, string>();
   for (const row of progressRows) {
-    if (row && row.trackId) {
+    if (row?.trackId) {
       targetTrackByBook.set(row.bookId, row.trackId);
     }
   }
@@ -63,6 +63,6 @@ export function computeSingleProgressTrackOffset(
   db: AppDatabase,
   row: Pick<Progress, 'bookId' | 'trackId'> | null | undefined
 ): number {
-  if (!row || !row.trackId) return 0;
+  if (!row?.trackId) return 0;
   return computeProgressTrackOffsets(db, [row]).get(row.bookId) ?? 0;
 }

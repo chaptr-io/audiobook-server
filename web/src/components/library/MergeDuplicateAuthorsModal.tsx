@@ -1,6 +1,6 @@
 import { Check, GitMerge, Image as ImageIcon, Loader2, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { api, ApiError } from '../../lib/api';
+import { ApiError, api } from '../../lib/api';
 import { useModalBackHandler } from '../../lib/useModalBackHandler';
 import type { AuthorSummary, BatchJob, BatchJobItemResult } from '../../types/api';
 
@@ -65,7 +65,9 @@ export function findDuplicateAuthorGroups(authors: AuthorSummary[]): DuplicateAu
   const groups: DuplicateAuthorGroup[] = [];
   for (const [key, list] of byKey) {
     if (list.length < 2) continue;
-    const sorted = [...list].sort((a, b) => b.bookCount - a.bookCount || a.name.localeCompare(b.name));
+    const sorted = [...list].sort(
+      (a, b) => b.bookCount - a.bookCount || a.name.localeCompare(b.name)
+    );
     groups.push({
       key,
       authors: sorted,
@@ -285,7 +287,8 @@ export function MergeDuplicateAuthorsModal({
               <Check className="mx-auto mb-2 h-6 w-6 text-emerald-400" />
               <p className="text-sm font-medium text-stone-200">No duplicate authors detected</p>
               <p className="mt-1 text-xs text-stone-400">
-                All {authors.length} {authors.length === 1 ? 'author looks' : 'authors look'} unique.
+                All {authors.length} {authors.length === 1 ? 'author looks' : 'authors look'}{' '}
+                unique.
               </p>
             </div>
           ) : (

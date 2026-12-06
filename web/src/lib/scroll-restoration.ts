@@ -40,8 +40,7 @@ export function resolveScrollAction(input: {
   }
 
   if (navigationType === 'POP') {
-    const top =
-      typeof savedY === 'number' && Number.isFinite(savedY) && savedY > 0 ? savedY : 0;
+    const top = typeof savedY === 'number' && Number.isFinite(savedY) && savedY > 0 ? savedY : 0;
     return { type: 'restore', top };
   }
 
@@ -113,10 +112,7 @@ export class ScrollPositionStore {
       return;
     }
     try {
-      this.storage.setItem(
-        this.storageKey,
-        JSON.stringify(Object.fromEntries(this.positions))
-      );
+      this.storage.setItem(this.storageKey, JSON.stringify(Object.fromEntries(this.positions)));
     } catch {
       // Ignore storage quota/security errors.
     }

@@ -217,13 +217,7 @@ export function resolveSeriesFolders(
     if (targetSegments.length === 0) {
       return { commonFolder: null, distinctFolders: [] };
     }
-    const loc = buildLocation(
-      only.folderId,
-      only.folderFullPath,
-      targetSegments,
-      1,
-      singleBookIds
-    );
+    const loc = buildLocation(only.folderId, only.folderFullPath, targetSegments, 1, singleBookIds);
     return { commonFolder: loc, distinctFolders: [loc] };
   }
 

@@ -13,11 +13,13 @@ import {
   normalizeForMatch,
   normalizeSequenceValue,
   pickBestAudibleMatch,
-  scoreAudibleCandidate,
   type QuickMatchBookInput,
+  scoreAudibleCandidate,
 } from '../src/lib/audible-match';
 
-function makeCandidate(overrides: Partial<AudibleBookMatch> & { asin: string; title: string }): AudibleBookMatch {
+function makeCandidate(
+  overrides: Partial<AudibleBookMatch> & { asin: string; title: string }
+): AudibleBookMatch {
   return {
     region: 'us',
     subtitle: null,
@@ -424,7 +426,8 @@ describe('Audible Quick Match search & scoring', () => {
     );
     expect(
       suggestions.some(
-        (s) => s.source === 'series' && s.title === 'Discworld Book 9' && s.author === 'Terry Pratchett'
+        (s) =>
+          s.source === 'series' && s.title === 'Discworld Book 9' && s.author === 'Terry Pratchett'
       )
     ).toBe(true);
     expect(suggestions.some((s) => s.title === 'Eric 1')).toBe(false);
@@ -466,9 +469,9 @@ describe('Audible Quick Match search & scoring', () => {
 
     const wrongScored = scoreAudibleCandidate(discworldEricBook, cand109am);
     expect(wrongScored.disqualified).toBe(true);
-    expect(pickBestAudibleMatch(discworldEricBook, [cand109am, candMovingPictures, candEric])?.asin).toBe(
-      'B0DISCW009'
-    );
+    expect(
+      pickBestAudibleMatch(discworldEricBook, [cand109am, candMovingPictures, candEric])?.asin
+    ).toBe('B0DISCW009');
 
     // 3. Titleless code/number folders ("Discworld/DW09/01.mp3") prioritize "{Series} Book {#}" & match cleanly
     const titlelessBook: QuickMatchBookInput = {
@@ -498,7 +501,7 @@ describe('Audible Quick Match search & scoring', () => {
       author: 'J.K. Rowling',
       authors: ['J.K. Rowling'],
       durationSec: 8 * 3600 + 18 * 60,
-      relativePath: '_fantasy/Harry Potter/HP01 - Philosopher\'s Stone',
+      relativePath: "_fantasy/Harry Potter/HP01 - Philosopher's Stone",
       trackFilenames: ['01.mp3'],
     };
     const candSorcerersStone = makeCandidate({

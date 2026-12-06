@@ -5,12 +5,12 @@ import {
   computeSheetVisualState,
   createVelocityTracker,
   decideSheetTarget,
-  evaluateSpringTrajectory,
   EXPAND_SPRING_OMEGA,
+  evaluateSpringTrajectory,
   MAX_SPRING_VELOCITY,
-  sampleSpringTrajectory,
-  type SheetMorphGeometry,
   SHRINK_SPRING_OMEGA,
+  type SheetMorphGeometry,
+  sampleSpringTrajectory,
   stepCriticallyDampedSpring,
 } from '../src/lib/mobile-sheet';
 

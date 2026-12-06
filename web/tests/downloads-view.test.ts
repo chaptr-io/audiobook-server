@@ -140,9 +140,10 @@ describe('filterDownloadEntries & extractDownloadAuthors', () => {
 
   test('filters by query (title, author, series), progress, sync, and author', () => {
     expect(
-      filterDownloadEntries(entries, { ...DEFAULT_DOWNLOADS_FILTER_STATE, query: 'stormlight' }).map(
-        (b) => b.bookId
-      )
+      filterDownloadEntries(entries, {
+        ...DEFAULT_DOWNLOADS_FILTER_STATE,
+        query: 'stormlight',
+      }).map((b) => b.bookId)
     ).toEqual(['b1', 'b2']);
 
     expect(
@@ -152,15 +153,17 @@ describe('filterDownloadEntries & extractDownloadAuthors', () => {
     ).toEqual(['b3', 'b4']);
 
     expect(
-      filterDownloadEntries(entries, { ...DEFAULT_DOWNLOADS_FILTER_STATE, progress: 'in_progress' }).map(
-        (b) => b.bookId
-      )
+      filterDownloadEntries(entries, {
+        ...DEFAULT_DOWNLOADS_FILTER_STATE,
+        progress: 'in_progress',
+      }).map((b) => b.bookId)
     ).toEqual(['b1']);
 
     expect(
-      filterDownloadEntries(entries, { ...DEFAULT_DOWNLOADS_FILTER_STATE, progress: 'finished' }).map(
-        (b) => b.bookId
-      )
+      filterDownloadEntries(entries, {
+        ...DEFAULT_DOWNLOADS_FILTER_STATE,
+        progress: 'finished',
+      }).map((b) => b.bookId)
     ).toEqual(['b2']);
 
     expect(
@@ -186,9 +189,9 @@ describe('filterDownloadEntries & extractDownloadAuthors', () => {
     ).toEqual(['b1']);
 
     expect(hasActiveDownloadsFilters(DEFAULT_DOWNLOADS_FILTER_STATE)).toBe(false);
-    expect(hasActiveDownloadsFilters({ ...DEFAULT_DOWNLOADS_FILTER_STATE, author: 'Andy Weir' })).toBe(
-      true
-    );
+    expect(
+      hasActiveDownloadsFilters({ ...DEFAULT_DOWNLOADS_FILTER_STATE, author: 'Andy Weir' })
+    ).toBe(true);
   });
 });
 
@@ -294,11 +297,9 @@ describe('buildDownloadsRows & sorting', () => {
     });
 
     // Latest download: Stormlight (Nov 25) -> standalone (Nov 24) -> Dune (Nov 23)
-    expect(rows.map((r) => (r.kind === 'series' ? `S:${r.seriesName}` : `B:${r.entry.bookId}`))).toEqual([
-      'S:The Stormlight Archive',
-      'B:hail',
-      'S:Dune',
-    ]);
+    expect(
+      rows.map((r) => (r.kind === 'series' ? `S:${r.seriesName}` : `B:${r.entry.bookId}`))
+    ).toEqual(['S:The Stormlight Archive', 'B:hail', 'S:Dune']);
 
     const stormlight = rows[0]!;
     expect(stormlight.kind).toBe('series');
@@ -344,9 +345,11 @@ describe('buildDownloadsRows & sorting', () => {
       sort: 'author',
       direction: 'asc',
     });
-    expect(
-      byAuthor.map((r) => (r.kind === 'series' ? r.primaryAuthor : r.entry.author))
-    ).toEqual(['Andy Weir', 'Brandon Sanderson', 'Frank Herbert']);
+    expect(byAuthor.map((r) => (r.kind === 'series' ? r.primaryAuthor : r.entry.author))).toEqual([
+      'Andy Weir',
+      'Brandon Sanderson',
+      'Frank Herbert',
+    ]);
 
     const bySize = buildDownloadsRows(all, all, {
       groupBySeries: true,
@@ -354,9 +357,7 @@ describe('buildDownloadsRows & sorting', () => {
       direction: 'desc',
     });
     expect(bySize.map((r) => (r.kind === 'series' ? r.totalBytes : r.entry.totalBytes))).toEqual([
-      1500,
-      1000,
-      500,
+      1500, 1000, 500,
     ]);
 
     const byDuration = buildDownloadsRows(all, all, {
@@ -425,10 +426,7 @@ describe('loadDownloadsViewPrefs & saveDownloadsViewPrefs', () => {
     const storage = createMemoryStorage();
     expect(loadDownloadsViewPrefs(storage)).toEqual(DEFAULT_DOWNLOADS_VIEW_PREFS);
 
-    saveDownloadsViewPrefs(
-      { groupBySeries: false, sort: 'size', direction: 'asc' },
-      storage
-    );
+    saveDownloadsViewPrefs({ groupBySeries: false, sort: 'size', direction: 'asc' }, storage);
     expect(loadDownloadsViewPrefs(storage)).toEqual({
       groupBySeries: false,
       sort: 'size',

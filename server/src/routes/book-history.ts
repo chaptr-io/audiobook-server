@@ -1,4 +1,4 @@
-import { createRoute, z, type OpenAPIHono } from '@hono/zod-openapi';
+import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
 import {
   bookHistory,
@@ -13,7 +13,6 @@ import {
 import { getBookHistoryEnabled } from '../lib/app-settings';
 import { mapBookChaptersToTracks } from '../lib/chapters';
 import { generateId } from '../lib/crypto';
-import { getBookRootDir } from '../services/libraries';
 import {
   normalizeStringList,
   parseStringListJson,
@@ -26,17 +25,18 @@ import {
 } from '../lib/sidecar';
 import { requireAdmin } from '../middleware/auth';
 import {
+  type BookChapterSnapshot,
   chaptersSnapshotsEqual,
   clearBookHistory,
   diffBookSnapshots,
   getBookHistoryPage,
   parseBookHistoryChanges,
-  recordBookHistory,
   REVERTIBLE_BOOK_FIELDS,
+  recordBookHistory,
   snapshotBook,
   snapshotBookChapters,
-  type BookChapterSnapshot,
 } from '../services/book-history';
+import { getBookRootDir } from '../services/libraries';
 import { evaluateBooksOrganizationStatus } from '../services/organizer';
 import {
   cleanupOrphanedEntities,
@@ -74,7 +74,10 @@ const getBookHistoryRoute = createRoute({
     },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
     403: { description: 'Forbidden', content: { 'application/json': { schema: ErrorSchema } } },
-    404: { description: 'Book not found', content: { 'application/json': { schema: ErrorSchema } } },
+    404: {
+      description: 'Book not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -94,7 +97,10 @@ const getBookPathHistoryRoute = createRoute({
     },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
     403: { description: 'Forbidden', content: { 'application/json': { schema: ErrorSchema } } },
-    404: { description: 'Book not found', content: { 'application/json': { schema: ErrorSchema } } },
+    404: {
+      description: 'Book not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -118,7 +124,10 @@ const clearBookHistoryRoute = createRoute({
     },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
     403: { description: 'Forbidden', content: { 'application/json': { schema: ErrorSchema } } },
-    404: { description: 'Book not found', content: { 'application/json': { schema: ErrorSchema } } },
+    404: {
+      description: 'Book not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -151,7 +160,10 @@ const revertBookHistoryRoute = createRoute({
         },
       },
     },
-    400: { description: 'Invalid revert request', content: { 'application/json': { schema: ErrorSchema } } },
+    400: {
+      description: 'Invalid revert request',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
     403: { description: 'Forbidden', content: { 'application/json': { schema: ErrorSchema } } },
     404: { description: 'Not found', content: { 'application/json': { schema: ErrorSchema } } },
@@ -407,12 +419,16 @@ export function registerBookHistoryRoutes(
           break;
         case 'genres':
           patch.genresJson = serializeStringListJson(
-            Array.isArray(val) ? normalizeStringList(val.filter((v): v is string => typeof v === 'string')) : []
+            Array.isArray(val)
+              ? normalizeStringList(val.filter((v): v is string => typeof v === 'string'))
+              : []
           );
           break;
         case 'tags':
           patch.tagsJson = serializeStringListJson(
-            Array.isArray(val) ? normalizeStringList(val.filter((v): v is string => typeof v === 'string')) : []
+            Array.isArray(val)
+              ? normalizeStringList(val.filter((v): v is string => typeof v === 'string'))
+              : []
           );
           break;
         case 'language':
@@ -470,11 +486,7 @@ export function registerBookHistoryRoutes(
       if (bookTracks.length === 0) {
         return c.json({ error: 'Book has no active audio tracks to restore chapters' }, 400);
       }
-      const existingChapters = deps.db
-        .select()
-        .from(chapters)
-        .where(eq(chapters.bookId, id))
-        .all();
+      const existingChapters = deps.db.select().from(chapters).where(eq(chapters.bookId, id)).all();
       beforeChapters = snapshotBookChapters(bookTracks, existingChapters);
       const result = mapBookChaptersToTracks(
         chaptersRevertTarget,

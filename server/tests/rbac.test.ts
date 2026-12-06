@@ -157,9 +157,11 @@ async function setupMultiLibraryFixture(ctx: TestContext) {
 
   const allBooksRes = await ctx.app.request('/api/books', { headers: adminHeaders });
   expect(allBooksRes.status).toBe(200);
-  const allBooks = ((await allBooksRes.json()) as {
-    items: Array<{ id: string; title: string; libraryId: string }>;
-  }).items;
+  const allBooks = (
+    (await allBooksRes.json()) as {
+      items: Array<{ id: string; title: string; libraryId: string }>;
+    }
+  ).items;
 
   const cleanLib1 = allBooks.find((b) => b.title === 'Clean Adventure')!;
   const explicitLib1 = allBooks.find((b) => b.title === 'Explicit Tale')!;
@@ -287,19 +289,16 @@ describe('Tier 1 Granular RBAC', () => {
     expect(bmBefore.status).toBe(201);
     const bmId = ((await bmBefore.json()) as { bookmark: { id: string } }).bookmark.id;
 
-    const sessBefore = await ctx.app.request(
-      `/api/stats/sessions/${crypto.randomUUID()}`,
-      {
-        method: 'PUT',
-        headers: { ...fx.listenerHeaders, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          bookId: fx.cleanLib2.id,
-          startedAt: '2026-11-27T08:00:00.000Z',
-          endedAt: '2026-11-27T08:01:00.000Z',
-          timeListeningSec: 60,
-        }),
-      }
-    );
+    const sessBefore = await ctx.app.request(`/api/stats/sessions/${crypto.randomUUID()}`, {
+      method: 'PUT',
+      headers: { ...fx.listenerHeaders, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        bookId: fx.cleanLib2.id,
+        startedAt: '2026-11-27T08:00:00.000Z',
+        endedAt: '2026-11-27T08:01:00.000Z',
+        timeListeningSec: 60,
+      }),
+    });
     expect(sessBefore.status).toBe(200);
 
     // Grab ETag for GET /api/books before restricting
@@ -351,12 +350,18 @@ describe('Tier 1 Granular RBAC', () => {
         .status
     ).toBe(404);
     expect(
-      (await ctx.app.request(`/api/books/${fx.cleanLib2.id}/cover`, { headers: fx.listenerHeaders }))
-        .status
+      (
+        await ctx.app.request(`/api/books/${fx.cleanLib2.id}/cover`, {
+          headers: fx.listenerHeaders,
+        })
+      ).status
     ).toBe(404);
     expect(
-      (await ctx.app.request(`/api/books/${fx.cleanLib2.id}/files`, { headers: fx.listenerHeaders }))
-        .status
+      (
+        await ctx.app.request(`/api/books/${fx.cleanLib2.id}/files`, {
+          headers: fx.listenerHeaders,
+        })
+      ).status
     ).toBe(404);
     expect(
       (
@@ -451,12 +456,44 @@ describe('Tier 1 Granular RBAC', () => {
       }),
     });
     expect(emptyPatch.status).toBe(200);
-    expect(((await (await ctx.app.request('/api/libraries', { headers: fx.listenerHeaders })).json()) as { items: unknown[] }).items).toHaveLength(0);
-    expect(((await (await ctx.app.request('/api/books', { headers: fx.listenerHeaders })).json()) as { total: number }).total).toBe(0);
-    expect(((await (await ctx.app.request('/api/series', { headers: fx.listenerHeaders })).json()) as { items: unknown[] }).items).toHaveLength(0);
-    expect(((await (await ctx.app.request('/api/authors', { headers: fx.listenerHeaders })).json()) as { items: unknown[] }).items).toHaveLength(0);
-    expect(((await (await ctx.app.request('/api/narrators', { headers: fx.listenerHeaders })).json()) as { items: unknown[] }).items).toHaveLength(0);
-    expect((await ctx.app.request('/api/stats/me', { headers: fx.listenerHeaders })).status).toBe(200);
+    expect(
+      (
+        (await (
+          await ctx.app.request('/api/libraries', { headers: fx.listenerHeaders })
+        ).json()) as { items: unknown[] }
+      ).items
+    ).toHaveLength(0);
+    expect(
+      (
+        (await (await ctx.app.request('/api/books', { headers: fx.listenerHeaders })).json()) as {
+          total: number;
+        }
+      ).total
+    ).toBe(0);
+    expect(
+      (
+        (await (await ctx.app.request('/api/series', { headers: fx.listenerHeaders })).json()) as {
+          items: unknown[];
+        }
+      ).items
+    ).toHaveLength(0);
+    expect(
+      (
+        (await (await ctx.app.request('/api/authors', { headers: fx.listenerHeaders })).json()) as {
+          items: unknown[];
+        }
+      ).items
+    ).toHaveLength(0);
+    expect(
+      (
+        (await (
+          await ctx.app.request('/api/narrators', { headers: fx.listenerHeaders })
+        ).json()) as { items: unknown[] }
+      ).items
+    ).toHaveLength(0);
+    expect((await ctx.app.request('/api/stats/me', { headers: fx.listenerHeaders })).status).toBe(
+      200
+    );
   });
 
   it('enforces canAccessExplicit across list, search, browse, library counts, and direct access', async () => {
@@ -547,10 +584,9 @@ describe('Tier 1 Granular RBAC', () => {
     expect(streamRes.status).toBe(200);
 
     // Track download is blocked with 403
-    const trackDlRes = await ctx.app.request(
-      `/api/tracks/${fx.cleanLib1.tracks[0]!.id}/download`,
-      { headers: fx.listenerHeaders }
-    );
+    const trackDlRes = await ctx.app.request(`/api/tracks/${fx.cleanLib1.tracks[0]!.id}/download`, {
+      headers: fx.listenerHeaders,
+    });
     expect(trackDlRes.status).toBe(403);
 
     // Book file download is blocked with 403
@@ -576,10 +612,9 @@ describe('Tier 1 Granular RBAC', () => {
     expect(batchDlRes.status).toBe(403);
 
     // Admin can still download
-    const adminDlRes = await ctx.app.request(
-      `/api/tracks/${fx.cleanLib1.tracks[0]!.id}/download`,
-      { headers: fx.adminHeaders }
-    );
+    const adminDlRes = await ctx.app.request(`/api/tracks/${fx.cleanLib1.tracks[0]!.id}/download`, {
+      headers: fx.adminHeaders,
+    });
     expect(adminDlRes.status).toBe(200);
   });
 

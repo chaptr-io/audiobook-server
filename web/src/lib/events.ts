@@ -146,9 +146,7 @@ export function subscribeServerEvents(handlers: ServerEventHandlers): () => void
 
     es.addEventListener('bookmarks_updated', (ev) => {
       try {
-        const payload = JSON.parse(
-          (ev as MessageEvent<string>).data
-        ) as BookmarksUpdatedPushEvent;
+        const payload = JSON.parse((ev as MessageEvent<string>).data) as BookmarksUpdatedPushEvent;
         handlers.onBookmarksUpdated?.(payload);
       } catch {
         // ignore malformed payload

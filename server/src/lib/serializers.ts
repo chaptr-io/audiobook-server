@@ -1,9 +1,6 @@
 import type { Book, Progress } from '../db/schema';
 import type { BookRelationsDTO } from '../services/relations';
-import {
-  evaluateBookFileMetadataStatus,
-  type FileMetadataSyncStatus,
-} from './file-metadata-sync';
+import { evaluateBookFileMetadataStatus, type FileMetadataSyncStatus } from './file-metadata-sync';
 import {
   isBookMatched,
   normalizeMatchMethod,
@@ -118,7 +115,10 @@ export function serializeBookSummary(
         ? {
             integratedLufs: b.loudnessI,
             truePeakDb: b.loudnessTp,
-            lra: typeof b.loudnessLra === 'number' && Number.isFinite(b.loudnessLra) ? b.loudnessLra : null,
+            lra:
+              typeof b.loudnessLra === 'number' && Number.isFinite(b.loudnessLra)
+                ? b.loudnessLra
+                : null,
             analyzedAt: b.loudnessAnalyzedAt,
           }
         : null,

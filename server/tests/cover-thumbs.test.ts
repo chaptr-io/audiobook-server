@@ -136,7 +136,9 @@ describe('Cover Thumbnails (?size=thumb)', () => {
     });
     expect(uploadRes.status).toBe(200);
     const uploadJson = (await uploadRes.json()) as { coverUrl: string; sidecarWritten: boolean };
-    expect(uploadJson.coverUrl).toMatch(new RegExp(`^/api/books/${bookId}/cover\\?v=[0-9a-f]{16}$`));
+    expect(uploadJson.coverUrl).toMatch(
+      new RegExp(`^/api/books/${bookId}/cover\\?v=[0-9a-f]{16}$`)
+    );
     expect(uploadJson.coverUrl).not.toBe(initialCoverUrl);
     expect(existsSync(thumbFilePath)).toBe(false);
 
@@ -286,7 +288,10 @@ describe('Cover Thumbnails (?size=thumb)', () => {
     const coverBytes = readFileSync(coverPath);
 
     const validForm = new FormData();
-    validForm.append('file', new File([coverBytes], 'cover-upload', { type: 'application/octet-stream' }));
+    validForm.append(
+      'file',
+      new File([coverBytes], 'cover-upload', { type: 'application/octet-stream' })
+    );
     const uploadRes = await ctx.app.request(`/api/books/${bookId}/cover?writeSidecar=false`, {
       method: 'PUT',
       headers: authHeaders,
@@ -294,7 +299,9 @@ describe('Cover Thumbnails (?size=thumb)', () => {
     });
     expect(uploadRes.status).toBe(200);
     const uploadJson = (await uploadRes.json()) as { coverUrl: string };
-    expect(uploadJson.coverUrl).toMatch(new RegExp(`^/api/books/${bookId}/cover\\?v=[0-9a-f]{16}$`));
+    expect(uploadJson.coverUrl).toMatch(
+      new RegExp(`^/api/books/${bookId}/cover\\?v=[0-9a-f]{16}$`)
+    );
 
     const invalidOctetForm = new FormData();
     invalidOctetForm.append(

@@ -4,7 +4,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createConcurrencyLimiter } from '../src/lib/concurrency';
 import { computeFileFingerprint, sha256Hex } from '../src/lib/crypto';
-import { readId3v2CoverBytesAsync, readId3v2MultiValueTags, readId3v2MultiValueTagsAsync } from '../src/lib/id3v2';
+import {
+  readId3v2CoverBytesAsync,
+  readId3v2MultiValueTags,
+  readId3v2MultiValueTagsAsync,
+} from '../src/lib/id3v2';
 import { extractEmbeddedCoverBytes, inspectImageBytes } from '../src/lib/image-info';
 import { extractCoverFromMetaPayload, readMp4CoverBytes } from '../src/lib/mp4';
 import { createM4bWithChaptersAndCover } from './helpers/fixtures';
@@ -27,7 +31,9 @@ function buildMp4Box(type: string, payload: Uint8Array, useLargeSize = false): U
   const typeBytes = Buffer.from(type, 'latin1');
   if (useLargeSize) {
     const totalSize = 16 + payload.byteLength;
-    return new Uint8Array(Buffer.concat([encodeUint32BE(1), typeBytes, encodeUint64BE(totalSize), payload]));
+    return new Uint8Array(
+      Buffer.concat([encodeUint32BE(1), typeBytes, encodeUint64BE(totalSize), payload])
+    );
   }
   const totalSize = 8 + payload.byteLength;
   return new Uint8Array(Buffer.concat([encodeUint32BE(totalSize), typeBytes, payload]));
@@ -115,8 +121,12 @@ describe('Native MP4/M4B covr extractor', () => {
   it('handles moov before mdat, moov after 64-bit largesize mdat, PNG covers, legacy non-FullBox meta, and invalid files', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'mp4-cover-synth-'));
     try {
-      const fakeJpeg = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01]);
-      const fakePng = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]);
+      const fakeJpeg = Uint8Array.from([
+        0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00, 0x01,
+      ]);
+      const fakePng = Uint8Array.from([
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d,
+      ]);
 
       const ftyp = buildMp4Box('ftyp', Buffer.from('M4B \x00\x00\x00\x00M4B mp42isom', 'latin1'));
       const fakeTrak = buildMp4Box('trak', new Uint8Array(2048));
@@ -124,7 +134,10 @@ describe('Native MP4/M4B covr extractor', () => {
 
       // 1. Trailing `moov` after 64-bit largesize `mdat` with FullBox `meta` + JPEG `covr`
       const trailingFile = join(dir, 'trailing-64bit.m4b');
-      const udtaJpeg = buildMp4Box('udta', buildItunesCoverMeta(fakeJpeg, { dataType: 13, fullBox: true }));
+      const udtaJpeg = buildMp4Box(
+        'udta',
+        buildItunesCoverMeta(fakeJpeg, { dataType: 13, fullBox: true })
+      );
       const moovTrailing = buildMp4Box('moov', new Uint8Array(Buffer.concat([fakeTrak, udtaJpeg])));
       const mdat64 = buildMp4Box('mdat', mdatPayload, true);
       writeFileSync(trailingFile, Buffer.concat([ftyp, mdat64, moovTrailing]));
@@ -138,7 +151,10 @@ describe('Native MP4/M4B covr extractor', () => {
       // 2. Faststart `moov` before `mdat` with legacy non-FullBox `meta` directly under `moov` + PNG `covr`
       const faststartFile = join(dir, 'faststart-png.m4a');
       const directMetaPng = buildItunesCoverMeta(fakePng, { dataType: 14, fullBox: false });
-      const moovFast = buildMp4Box('moov', new Uint8Array(Buffer.concat([fakeTrak, directMetaPng])));
+      const moovFast = buildMp4Box(
+        'moov',
+        new Uint8Array(Buffer.concat([fakeTrak, directMetaPng]))
+      );
       const mdat32 = buildMp4Box('mdat', mdatPayload, false);
       writeFileSync(faststartFile, Buffer.concat([ftyp, moovFast, mdat32]));
 
@@ -238,15 +254,31 @@ describe('Buffered sync & async ID3v2 multi-value tag reader', () => {
       bigImg.set([0xff, 0xd8, 0xff, 0xe0], 0);
       const apic = makeV24Frame(
         'APIC',
-        Buffer.concat([Buffer.from([0x00]), Buffer.from('image/jpeg\0', 'latin1'), Buffer.from([0x03, 0x00]), bigImg])
+        Buffer.concat([
+          Buffer.from([0x00]),
+          Buffer.from('image/jpeg\0', 'latin1'),
+          Buffer.from([0x03, 0x00]),
+          bigImg,
+        ])
       );
       const txxx = makeV24Frame(
         'TXXX',
-        Buffer.concat([Buffer.from([0x03]), Buffer.from('TAGS\0Fantasy\0Progression\0LitRPG', 'utf8')])
+        Buffer.concat([
+          Buffer.from([0x03]),
+          Buffer.from('TAGS\0Fantasy\0Progression\0LitRPG', 'utf8'),
+        ])
       );
 
       const body = Buffer.concat([apic, txxx]);
-      const header = Buffer.from([0x49, 0x44, 0x33, 0x04, 0x00, 0x00, ...encodeSynchsafe(body.length)]);
+      const header = Buffer.from([
+        0x49,
+        0x44,
+        0x33,
+        0x04,
+        0x00,
+        0x00,
+        ...encodeSynchsafe(body.length),
+      ]);
       const mp3Path = join(dir, 'big-apic.mp3');
       writeFileSync(mp3Path, Buffer.concat([header, body]));
 

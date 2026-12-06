@@ -198,7 +198,9 @@ export function LibraryFilterPopover({
         key: 'status',
         label: 'Status',
         pluralLabel: 'statuses',
-        activeValue: activeStatusOpt?.label ?? (selectedStatus && selectedStatus !== 'all' ? selectedStatus : null),
+        activeValue:
+          activeStatusOpt?.label ??
+          (selectedStatus && selectedStatus !== 'all' ? selectedStatus : null),
         count: statusOptions.length,
       });
     }
@@ -486,7 +488,7 @@ export function LibraryFilterPopover({
 
   const normalizedQuery = query.trim().toLowerCase();
   const activeCategoryMeta = activeCategory
-    ? categories.find((c) => c.key === activeCategory) ?? null
+    ? (categories.find((c) => c.key === activeCategory) ?? null)
     : null;
 
   const renderValueList = (
@@ -616,15 +618,9 @@ export function LibraryFilterPopover({
               setOpen(false);
             }}
             aria-label={
-              singleActiveFilter
-                ? `Clear ${singleActiveFilter.label} filter`
-                : 'Clear all filters'
+              singleActiveFilter ? `Clear ${singleActiveFilter.label} filter` : 'Clear all filters'
             }
-            title={
-              singleActiveFilter
-                ? `Clear ${singleActiveFilter.label}`
-                : 'Clear all filters'
-            }
+            title={singleActiveFilter ? `Clear ${singleActiveFilter.label}` : 'Clear all filters'}
             className="flex items-center self-stretch border-l border-amber-500/25 px-1.5 text-amber-300/80 transition hover:bg-amber-500/20 hover:text-amber-100 sm:px-2"
           >
             <X className="h-3.5 w-3.5" />
@@ -779,23 +775,23 @@ export function LibraryFilterPopover({
                 activeCategory !== 'match' &&
                 activeCategory !== 'organization' &&
                 activeCategory !== 'fileMetadata' && (
-                <div className="shrink-0 border-b border-stone-800/80 p-2">
-                  <ClearableInput
-                    ref={searchInputRef}
-                    type="text"
-                    clearSize="sm"
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                    onClear={() => setQuery('')}
-                    clearLabel="Clear filter search"
-                    placeholder={`Search ${activeCategoryMeta?.pluralLabel ?? 'items'}…`}
-                    leftAdornment={
-                      <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-stone-500" />
-                    }
-                    className="w-full rounded-lg border border-stone-800 bg-stone-950/70 py-1.5 pl-8 text-xs text-stone-100 placeholder-stone-500 outline-none focus:border-amber-500/60"
-                  />
-                </div>
-              )}
+                  <div className="shrink-0 border-b border-stone-800/80 p-2">
+                    <ClearableInput
+                      ref={searchInputRef}
+                      type="text"
+                      clearSize="sm"
+                      value={query}
+                      onChange={(e) => setQuery(e.target.value)}
+                      onClear={() => setQuery('')}
+                      clearLabel="Clear filter search"
+                      placeholder={`Search ${activeCategoryMeta?.pluralLabel ?? 'items'}…`}
+                      leftAdornment={
+                        <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-stone-500" />
+                      }
+                      className="w-full rounded-lg border border-stone-800 bg-stone-950/70 py-1.5 pl-8 text-xs text-stone-100 placeholder-stone-500 outline-none focus:border-amber-500/60"
+                    />
+                  </div>
+                )}
 
               {/* Options list */}
               {activeCategory === 'type' && typeOptions && onSelectType && (
@@ -971,61 +967,83 @@ export function LibraryFilterPopover({
                   })}
                 </div>
               )}
-              {activeCategory === 'fileMetadata' && (() => {
-                const uncheckedOpt = fileMetadataOptions.find((o) => o.value === 'unchecked');
-                const uncheckedCount = uncheckedOpt?.count ?? 0;
-                const totalBooksCount = fileMetadataOptions.reduce((sum, o) => sum + o.count, 0);
-                return (
-                  <div>
-                    <div className="py-1">
-                      {fileMetadataOptions.map((item) => {
-                        const isSelected = selectedFileMetadata === item.value;
-                        return (
-                          <button
-                            key={item.value}
-                            type="button"
-                            onClick={() => {
-                              onSelectFileMetadata(isSelected ? null : item.value);
-                              setOpen(false);
-                            }}
-                            className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition ${
-                              isSelected
-                                ? 'bg-amber-500/12 font-medium text-amber-300'
-                                : 'text-stone-300 hover:bg-stone-800 hover:text-stone-100'
-                            }`}
-                          >
-                            <span className="flex items-center gap-1.5">
-                              <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center">
-                                {isSelected && <Check className="h-3.5 w-3.5 text-amber-400" />}
-                              </span>
-                              <span>{item.label}</span>
-                            </span>
-                            <span
-                              className={`rounded-full px-1.5 py-0.5 text-[10px] ${
+              {activeCategory === 'fileMetadata' &&
+                (() => {
+                  const uncheckedOpt = fileMetadataOptions.find((o) => o.value === 'unchecked');
+                  const uncheckedCount = uncheckedOpt?.count ?? 0;
+                  const totalBooksCount = fileMetadataOptions.reduce((sum, o) => sum + o.count, 0);
+                  return (
+                    <div>
+                      <div className="py-1">
+                        {fileMetadataOptions.map((item) => {
+                          const isSelected = selectedFileMetadata === item.value;
+                          return (
+                            <button
+                              key={item.value}
+                              type="button"
+                              onClick={() => {
+                                onSelectFileMetadata(isSelected ? null : item.value);
+                                setOpen(false);
+                              }}
+                              className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition ${
                                 isSelected
-                                  ? 'bg-amber-500/20 text-amber-300'
-                                  : item.count > 0
-                                    ? 'bg-stone-800 text-stone-300'
-                                    : 'bg-stone-900 text-stone-600'
+                                  ? 'bg-amber-500/12 font-medium text-amber-300'
+                                  : 'text-stone-300 hover:bg-stone-800 hover:text-stone-100'
                               }`}
                             >
-                              {item.count}
-                            </span>
-                          </button>
-                        );
-                      })}
-                    </div>
-                    {onCheckFileMetadata && totalBooksCount > 0 && (
-                      <div className="space-y-1.5 border-t border-stone-800/80 bg-stone-950/40 p-2.5">
-                        {uncheckedCount > 0 && (
+                              <span className="flex items-center gap-1.5">
+                                <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center">
+                                  {isSelected && <Check className="h-3.5 w-3.5 text-amber-400" />}
+                                </span>
+                                <span>{item.label}</span>
+                              </span>
+                              <span
+                                className={`rounded-full px-1.5 py-0.5 text-[10px] ${
+                                  isSelected
+                                    ? 'bg-amber-500/20 text-amber-300'
+                                    : item.count > 0
+                                      ? 'bg-stone-800 text-stone-300'
+                                      : 'bg-stone-900 text-stone-600'
+                                }`}
+                              >
+                                {item.count}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                      {onCheckFileMetadata && totalBooksCount > 0 && (
+                        <div className="space-y-1.5 border-t border-stone-800/80 bg-stone-950/40 p-2.5">
+                          {uncheckedCount > 0 && (
+                            <button
+                              type="button"
+                              disabled={isCheckingFileMetadata}
+                              onClick={() => {
+                                onCheckFileMetadata(true);
+                                setOpen(false);
+                              }}
+                              className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-amber-500/15 px-2.5 py-1.5 text-[11px] font-medium text-amber-300 ring-1 ring-amber-500/30 transition hover:bg-amber-500/25 disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                              {isCheckingFileMetadata ? (
+                                <Loader2 className="h-3 w-3 animate-spin" />
+                              ) : (
+                                <RefreshCw className="h-3 w-3" />
+                              )}
+                              <span>
+                                {isCheckingFileMetadata
+                                  ? 'Checking files…'
+                                  : `Check ${uncheckedCount} unchecked ${uncheckedCount === 1 ? 'book' : 'books'}`}
+                              </span>
+                            </button>
+                          )}
                           <button
                             type="button"
                             disabled={isCheckingFileMetadata}
                             onClick={() => {
-                              onCheckFileMetadata(true);
+                              onCheckFileMetadata(false);
                               setOpen(false);
                             }}
-                            className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-amber-500/15 px-2.5 py-1.5 text-[11px] font-medium text-amber-300 ring-1 ring-amber-500/30 transition hover:bg-amber-500/25 disabled:cursor-not-allowed disabled:opacity-50"
+                            className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-stone-800 bg-stone-900 px-2.5 py-1.5 text-[11px] font-medium text-stone-300 transition hover:border-stone-700 hover:bg-stone-800 hover:text-stone-100 disabled:cursor-not-allowed disabled:opacity-50"
                           >
                             {isCheckingFileMetadata ? (
                               <Loader2 className="h-3 w-3 animate-spin" />
@@ -1033,35 +1051,14 @@ export function LibraryFilterPopover({
                               <RefreshCw className="h-3 w-3" />
                             )}
                             <span>
-                              {isCheckingFileMetadata
-                                ? 'Checking files…'
-                                : `Check ${uncheckedCount} unchecked ${uncheckedCount === 1 ? 'book' : 'books'}`}
+                              {isCheckingFileMetadata ? 'Checking files…' : 'Re-check all files'}
                             </span>
                           </button>
-                        )}
-                        <button
-                          type="button"
-                          disabled={isCheckingFileMetadata}
-                          onClick={() => {
-                            onCheckFileMetadata(false);
-                            setOpen(false);
-                          }}
-                          className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-stone-800 bg-stone-900 px-2.5 py-1.5 text-[11px] font-medium text-stone-300 transition hover:border-stone-700 hover:bg-stone-800 hover:text-stone-100 disabled:cursor-not-allowed disabled:opacity-50"
-                        >
-                          {isCheckingFileMetadata ? (
-                            <Loader2 className="h-3 w-3 animate-spin" />
-                          ) : (
-                            <RefreshCw className="h-3 w-3" />
-                          )}
-                          <span>
-                            {isCheckingFileMetadata ? 'Checking files…' : 'Re-check all files'}
-                          </span>
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                );
-              })()}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
               {activeCategory === 'issue' && (
                 <div className="py-1">
                   {issues.map((item) => {

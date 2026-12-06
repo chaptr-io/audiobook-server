@@ -1,47 +1,19 @@
-import {
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import {
-  createRoute,
-  OpenAPIHono,
-  z,
-} from '@hono/zod-openapi';
-import {
-  and,
-  asc,
-  eq,
-  isNull,
-  ne,
-  sql,
-} from 'drizzle-orm';
-import {
-  authors,
-  books,
-  bookSeries,
-  libraryFolders,
-  progress,
-  series,
-  type Book,
-} from '../../db/schema';
+import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
+import { and, asc, eq, isNull, ne, sql } from 'drizzle-orm';
+import { type Book, bookSeries, books, libraryFolders, progress, series } from '../../db/schema';
 import {
   filterMissingAudibleSeriesBooks,
   inferPreferredLanguage,
   searchAudibleSeriesBooks,
 } from '../../lib/audible';
-import {
-  computeWeakEtag,
-  isNotModified,
-} from '../../lib/etag';
-import { extractAndResizeCover } from '../../lib/ffprobe';
+import { computeWeakEtag, isNotModified } from '../../lib/etag';
 import { naturalCompare } from '../../lib/natural-sort';
 import {
   buildAccessibleBooksConditions,
   getAccessScopeEtagKey,
   isContentRestricted,
 } from '../../lib/permissions';
+import { computeProgressTrackOffsets } from '../../lib/progress-offset';
 import { buildBookCoverUrl } from '../../lib/serializers';
 import { resolveSeriesFolders } from '../../lib/series-folder';
 import { evaluateBooksOrganizationStatus } from '../../services/organizer';
@@ -50,12 +22,8 @@ import {
   loadBookRelationsMap,
   refreshBookSummaries,
 } from '../../services/relations';
-import type {
-  AppDependencies,
-  HonoEnv,
-} from '../../types';
+import type { AppDependencies, HonoEnv } from '../../types';
 import { serializeBookSummary } from '../books';
-import { computeProgressTrackOffsets } from '../../lib/progress-offset';
 import {
   AudibleRegionSchema,
   BatchJobSchema,
@@ -64,9 +32,14 @@ import {
   SeriesDetailSchema,
   SeriesSummarySchema,
 } from '../schemas';
-
-import { getUserProgressMap, idParam, libraryFilterQuery, searchQuery, syncBookSidecars } from './shared';
 import { countMonitoredReleasedMissingBooks, loadUnmonitoredMissingKeySet } from './narrators';
+import {
+  getUserProgressMap,
+  idParam,
+  libraryFilterQuery,
+  searchQuery,
+  syncBookSidecars,
+} from './shared';
 
 // ─── Series Routes ────────────────────────────────────────────────────────────
 
@@ -80,7 +53,9 @@ const listSeriesRoute = createRoute({
   responses: {
     200: {
       description: 'All series',
-      content: { 'application/json': { schema: z.object({ items: z.array(SeriesSummarySchema) }) } },
+      content: {
+        'application/json': { schema: z.object({ items: z.array(SeriesSummarySchema) }) },
+      },
     },
     304: { description: 'Not Modified' },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
@@ -95,9 +70,15 @@ const getSeriesRoute = createRoute({
   security: [{ BearerAuth: [] }],
   request: { params: idParam, query: libraryFilterQuery },
   responses: {
-    200: { description: 'Series detail', content: { 'application/json': { schema: SeriesDetailSchema } } },
+    200: {
+      description: 'Series detail',
+      content: { 'application/json': { schema: SeriesDetailSchema } },
+    },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-    404: { description: 'Series not found', content: { 'application/json': { schema: ErrorSchema } } },
+    404: {
+      description: 'Series not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -120,7 +101,10 @@ const getSeriesAudibleMissingRoute = createRoute({
       content: { 'application/json': { schema: SeriesAudibleMissingResponseSchema } },
     },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-    404: { description: 'Series not found', content: { 'application/json': { schema: ErrorSchema } } },
+    404: {
+      description: 'Series not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -150,9 +134,15 @@ const batchCheckSeriesAudibleRoute = createRoute({
       description: 'Batch job queued',
       content: { 'application/json': { schema: BatchJobSchema } },
     },
-    400: { description: 'No series to check', content: { 'application/json': { schema: ErrorSchema } } },
+    400: {
+      description: 'No series to check',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-    403: { description: 'Admin privileges required', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -192,9 +182,18 @@ const updateSeriesRoute = createRoute({
       },
     },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-    403: { description: 'Admin privileges required', content: { 'application/json': { schema: ErrorSchema } } },
-    404: { description: 'Series not found', content: { 'application/json': { schema: ErrorSchema } } },
-    409: { description: 'Series name already exists', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    404: {
+      description: 'Series not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    409: {
+      description: 'Series name already exists',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -221,19 +220,27 @@ const deleteSeriesRoute = createRoute({
       },
     },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-    403: { description: 'Admin privileges required', content: { 'application/json': { schema: ErrorSchema } } },
-    404: { description: 'Series not found', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    404: {
+      description: 'Series not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
-
-
 
 export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDependencies) {
   // ── Series Handlers ─────────────────────────────────────────────────────────
 
   function cleanSequence(sequence: string | null): string | null {
     if (!sequence) return null;
-    const cleaned = sequence.trim().replace(/^#/, '').replace(/^books?\s*/i, '').trim();
+    const cleaned = sequence
+      .trim()
+      .replace(/^#/, '')
+      .replace(/^books?\s*/i, '')
+      .trim();
     return cleaned || null;
   }
 
@@ -311,10 +318,7 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
       })
       .from(series)
       .get();
-    const linkStamp = deps.db
-      .select({ count: sql<number>`count(*)` })
-      .from(bookSeries)
-      .get();
+    const linkStamp = deps.db.select({ count: sql<number>`count(*)` }).from(bookSeries).get();
     const bookStamp = scope.impossible
       ? { count: 0, maxUpdatedAt: '' }
       : deps.db
@@ -518,11 +522,10 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
       return c.json({ error: 'Series not found' }, 404);
     }
 
-    rows.sort((a, b) =>
-      compareSeriesSequence(a.sequence, b.sequence, a.book.title, b.book.title)
-    );
+    rows.sort((a, b) => compareSeriesSequence(a.sequence, b.sequence, a.book.title, b.book.title));
 
-    const progressMap = getUserProgressMap(deps, 
+    const progressMap = getUserProgressMap(
+      deps,
       auth.userId,
       rows.map((r) => r.book.id)
     );
@@ -880,5 +883,4 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
   });
 
   // ── Author Handlers ─────────────────────────────────────────────────────────
-
 }

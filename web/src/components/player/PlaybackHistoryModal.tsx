@@ -2,7 +2,7 @@ import { History, RotateCcw, Trash2, X } from 'lucide-react';
 import { formatDuration } from '../../lib/format';
 import { useModalBackHandler } from '../../lib/useModalBackHandler';
 import type { PlaybackPositionHistoryEntry, PlaybackPositionHistoryReason } from '../../types/api';
-import { PlayerModalTabs, type PlayerModalTab } from './PlayerModalTabs';
+import { type PlayerModalTab, PlayerModalTabs } from './PlayerModalTabs';
 
 interface PlaybackHistoryModalProps {
   isOpen: boolean;

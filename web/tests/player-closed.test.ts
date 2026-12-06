@@ -28,9 +28,7 @@ describe('player-closed storage', () => {
     expect(readPlayerClosed(createMemoryStorage({ [PLAYER_CLOSED_STORAGE_KEY]: 'false' }))).toBe(
       false
     );
-    expect(readPlayerClosed(createMemoryStorage({ [PLAYER_CLOSED_STORAGE_KEY]: '1' }))).toBe(
-      false
-    );
+    expect(readPlayerClosed(createMemoryStorage({ [PLAYER_CLOSED_STORAGE_KEY]: '1' }))).toBe(false);
   });
 
   it('persists true and removes the key when set to false', () => {

@@ -121,22 +121,20 @@ const GENERIC_TRACK_STEM_REGEX =
 const DISC_FOLDER_REGEX = /^(?:cd|disc|disk|part)\s*\d+$/i;
 
 const NOISE_BRACKET_TAG_REGEX =
-  /\s*[\(\[]\s*(?:unabridged|abridged|audiobook|audio\s*edition|m4b|mp3|m4a|flac|opus|ogg|\d+\s*kbps|complete\s+unabridged|retail|audible)\s*[\)\]]/gi;
+  /\s*[([]\s*(?:unabridged|abridged|audiobook|audio\s*edition|m4b|mp3|m4a|flac|opus|ogg|\d+\s*kbps|complete\s+unabridged|retail|audible)\s*[)\]]/gi;
 
-const ABRIDGED_TAG_REGEX = /[\(\[]\s*abridged\s*[\)\]]/i;
-const UNABRIDGED_TAG_REGEX = /[\(\[]\s*(?:complete\s+)?unabridged\s*[\)\]]/i;
+const ABRIDGED_TAG_REGEX = /[([]\s*abridged\s*[)\]]/i;
+const UNABRIDGED_TAG_REGEX = /[([]\s*(?:complete\s+)?unabridged\s*[)\]]/i;
 
-const TRAILING_YEAR_BRACKET_REGEX = /\s*[\(\[]\s*((?:19|20)\d{2})\s*[\)\]]\s*$/;
-const LEADING_YEAR_BRACKET_REGEX = /^\s*[\(\[]\s*((?:19|20)\d{2})\s*[\)\]]\s*(?:[-–—]\s*)?(.+)$/;
+const TRAILING_YEAR_BRACKET_REGEX = /\s*[([]\s*((?:19|20)\d{2})\s*[)\]]\s*$/;
+const LEADING_YEAR_BRACKET_REGEX = /^\s*[([]\s*((?:19|20)\d{2})\s*[)\]]\s*(?:[-–—]\s*)?(.+)$/;
 const LEADING_YEAR_DASH_REGEX = /^\s*((?:19|20)\d{2})\s+[-–—]\s+(.+)$/;
 
-const EMBEDDED_BRACKET_ASIN_REGEX =
-  /[\(\[\{]\s*(?:ASIN[\s.:_-]+)?(B0[A-Z0-9]{8})\s*[\)\]\}]/i;
+const EMBEDDED_BRACKET_ASIN_REGEX = /[([{]\s*(?:ASIN[\s.:_-]+)?(B0[A-Z0-9]{8})\s*[)\]}]/i;
 const EMBEDDED_LABELED_ASIN_REGEX = /\bASIN[\s.:_-]+([A-Z0-9]{10})\b/i;
 
 const CURLY_NARRATOR_REGEX = /\{([^{}]+)\}/g;
-const PAREN_NARRATOR_REGEX =
-  /\s*[\(\[]\s*(?:narrated|read)\s+by\s+([^()\[\]]+?)\s*[\)\]]/gi;
+const PAREN_NARRATOR_REGEX = /\s*[([]\s*(?:narrated|read)\s+by\s+([^()[\]]+?)\s*[)\]]/gi;
 
 const EXPLICIT_PRIMARY_SEQ_RANGE_REGEX =
   /(?:\b(?:books?|bk\.?|episodes?|ep\.?|vols?\.?|volumes?|tomes?)\s*#?\s*|#\s*)0*(\d+(?:\.\d+)?)\s*(?:-|–|—|to|&)\s*0*(\d+(?:\.\d+)?)\b/i;
@@ -147,8 +145,7 @@ const EXPLICIT_PART_SEQ_RANGE_REGEX =
 const EXPLICIT_PRIMARY_SEQ_NUM_REGEX =
   /(?:\b(?:book|bk\.?|episode|ep\.?|vol\.?|volume|tome|no\.?|number)\s*#?\s*|#\s*)0*(\d+(?:\.\d+)?)\b/i;
 
-const EXPLICIT_PART_SEQ_NUM_REGEX =
-  /\b(?:part|pt\.?)\s*#?\s*0*(\d+(?:\.\d+)?)\b/i;
+const EXPLICIT_PART_SEQ_NUM_REGEX = /\b(?:part|pt\.?)\s*#?\s*0*(\d+(?:\.\d+)?)\b/i;
 
 const EXPLICIT_PRIMARY_SEQ_WORD_REGEX =
   /\b(?:book|bk\.?|episode|ep\.?|vol\.?|volume|tome)\s+(zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty)\b/i;
@@ -171,8 +168,7 @@ const EXPLICIT_PART_SEQ_ROMAN_MULTI_REGEX =
 const EXPLICIT_PRIMARY_SEQ_ROMAN_ONE_REGEX =
   /\b(?:[Bb]ook|[Ee]pisode|[Vv]ol\.?|[Vv]olume|[Tt]ome)\s+(I)(?=$|\s*[:,\-–—)\]]|\s+(?:of|in)\b)/;
 
-const EXPLICIT_PART_SEQ_ROMAN_ONE_REGEX =
-  /\b[Pp]art\s+(I)(?=$|\s*[:,\-–—)\]]|\s+(?:of|in)\b)/;
+const EXPLICIT_PART_SEQ_ROMAN_ONE_REGEX = /\b[Pp]art\s+(I)(?=$|\s*[:,\-–—)\]]|\s+(?:of|in)\b)/;
 
 const PART_LABEL_WORD =
   '(?:part|pt\\.?|cd|disc|disk|track|trk|chapter|ch\\.?|chap\\.?|section|sec\\.?|file|segment|seg\\.?|side)';
@@ -184,7 +180,7 @@ const MULTI_TRAILING_DELIMITED_NUMBER_REGEX = /^(.+?)\s*[-–_.]+\s*(\d+)$/;
 const MULTI_TRAILING_BRACKET_NUMBER_REGEX = /^(.+?)\s*(?:\((\d+)\)|\[(\d+)\])$/;
 const MULTI_TRAILING_SPACE_ZERO_PAD_REGEX = /^(.+?)\s+(0\d+|\d+)$/;
 const MULTI_LEADING_NUMBER_REGEX = /^(\d+)\s*[-–_.:)]+\s*(.+)$/;
-const TRAILING_BOOK_KEYWORD_REGEX = /(?:^|[\s\-–_,.:(\[])(?:book|bk\.?|vol\.?|volume|tome|#)\s*$/i;
+const TRAILING_BOOK_KEYWORD_REGEX = /(?:^|[\s\-–_,.:([])(?:book|bk\.?|vol\.?|volume|tome|#)\s*$/i;
 
 export type PathSequenceStrength = 'strong' | 'weak';
 
@@ -469,7 +465,7 @@ function flipLastFirstIfUnambiguous(raw: string): string | null {
     !AUTHOR_ROLE_SUFFIX_PATTERN.test(raw) &&
     !parts[0].includes('&') &&
     !parts[1].includes('&') &&
-    /^[A-Za-z][A-Za-z'\-]{1,24}$/.test(parts[0]) &&
+    /^[A-Za-z][A-Za-z'-]{1,24}$/.test(parts[0]) &&
     /^(?:[A-Za-z]\.(?:\s*[A-Za-z]\.)*|[A-Za-z][A-Za-z'\-.]{0,20}(?:\s+[A-Za-z][A-Za-z'\-.]{0,20})?)$/.test(
       parts[1]
     )
@@ -589,7 +585,7 @@ function looksLikeAuthorSegment(raw: string): boolean {
 function looksLikeInitialedAuthorName(raw: string): boolean {
   const cleaned = raw.trim();
   if (!looksLikeAuthorSegment(cleaned)) return false;
-  return /^(?:[A-Z]\.\s*){1,3}[A-Z][a-zA-Z'\-]+$/.test(cleaned);
+  return /^(?:[A-Z]\.\s*){1,3}[A-Z][a-zA-Z'-]+$/.test(cleaned);
 }
 
 function looksLikeLastFirstAuthorName(raw: string): boolean {
@@ -611,7 +607,9 @@ export function extractSharedMultiFileStem(filenames: string[]): string | null {
   if (stems.some((s) => s.length === 0)) return null;
   if (stems.every((s) => GENERIC_TRACK_STEM_REGEX.test(s))) return null;
 
-  const tryExtractor = (extractBase: (stem: string) => { base: string; num: string } | null): string | null => {
+  const tryExtractor = (
+    extractBase: (stem: string) => { base: string; num: string } | null
+  ): string | null => {
     let canonicalBase: string | null = null;
     let normalizedBase: string | null = null;
     const nums = new Set<string>();
@@ -685,7 +683,9 @@ export function extractSharedMultiFileStem(filenames: string[]): string | null {
   let lcsLen = 0;
   while (
     lcsLen < minLen - lcpLen &&
-    lowerStems.every((s) => s[s.length - 1 - lcsLen] === lowerStems[0]![lowerStems[0]!.length - 1 - lcsLen])
+    lowerStems.every(
+      (s) => s[s.length - 1 - lcsLen] === lowerStems[0]![lowerStems[0]!.length - 1 - lcsLen]
+    )
   ) {
     lcsLen++;
   }
@@ -720,7 +720,7 @@ export function extractSharedMultiFileStem(filenames: string[]): string | null {
     'i'
   );
   const boundaryOk =
-    (rawPrefix.length === 0 || /[\s\-–_.,:(\[]$/.test(rawPrefix) || hasExplicitPartPrefix) &&
+    (rawPrefix.length === 0 || /[\s\-–_.,:([]$/.test(rawPrefix) || hasExplicitPartPrefix) &&
     (rawSuffix.length === 0 || /^[\s\-–_.,:)\]]/.test(rawSuffix));
 
   if (boundaryOk && (hasExplicitPartPrefix || !TRAILING_BOOK_KEYWORD_REGEX.test(rawPrefix))) {
@@ -848,7 +848,11 @@ function extractInlineStemTokens(rawStem: string): ParsedStemTokens {
 
   if (publishedYear === null) {
     const leadingBracketYear = working.match(LEADING_YEAR_BRACKET_REGEX);
-    if (leadingBracketYear?.[1] && leadingBracketYear[2] && leadingBracketYear[2].trim().length >= 2) {
+    if (
+      leadingBracketYear?.[1] &&
+      leadingBracketYear[2] &&
+      leadingBracketYear[2].trim().length >= 2
+    ) {
       publishedYear = Number.parseInt(leadingBracketYear[1], 10);
       working = leadingBracketYear[2].trim();
     } else {
@@ -875,7 +879,7 @@ function parseParentheticalSeries(rawTitle: string): {
 
   // "Homecoming (Broken Universe #1)" or "Homecoming (Broken Universe, Book 1)" or "Homecoming [Broken Universe Book 01]"
   const trailingSeriesMatch = trimmed.match(
-    /^(.+?)\s*[\(\[]\s*([^()\[\]]+?)(?:\s*,\s*|\s+)(?:(?:book|bk\.?|vol\.?|volume|part|pt\.?|tome)\s*#?\s*|#\s*)0*(\d+(?:\.\d+)?(?:\s*[-–—]\s*0*\d+(?:\.\d+)?)?)\s*[\)\]]\s*$/i
+    /^(.+?)\s*[([]\s*([^()[\]]+?)(?:\s*,\s*|\s+)(?:(?:book|bk\.?|vol\.?|volume|part|pt\.?|tome)\s*#?\s*|#\s*)0*(\d+(?:\.\d+)?(?:\s*[-–—]\s*0*\d+(?:\.\d+)?)?)\s*[)\]]\s*$/i
   );
   if (trailingSeriesMatch?.[1] && trailingSeriesMatch[2] && trailingSeriesMatch[3]) {
     const title = trailingSeriesMatch[1].trim();
@@ -888,7 +892,7 @@ function parseParentheticalSeries(rawTitle: string): {
 
   // "Homecoming (Book 1 of Broken Universe)" / "Homecoming (Book 1 in the Broken Universe Series)"
   const bookOfMatch = trimmed.match(
-    /^(.+?)\s*[\(\[]\s*(?:book|bk\.?|vol\.?|volume|part)\s*#?\s*0*(\d+(?:\.\d+)?)\s+(?:of|in)\s+(?:the\s+)?([^()\[\]]+?)\s*[\)\]]\s*$/i
+    /^(.+?)\s*[([]\s*(?:book|bk\.?|vol\.?|volume|part)\s*#?\s*0*(\d+(?:\.\d+)?)\s+(?:of|in)\s+(?:the\s+)?([^()[\]]+?)\s*[)\]]\s*$/i
   );
   if (bookOfMatch?.[1] && bookOfMatch[2] && bookOfMatch[3]) {
     const title = bookOfMatch[1].trim();
@@ -901,7 +905,7 @@ function parseParentheticalSeries(rawTitle: string): {
 
   // "Homecoming (Broken Universe 1)"
   const bareNumMatch = trimmed.match(
-    /^(.+?)\s*[\(\[]\s*([^()\[\]]+?)\s+0*(\d+(?:\.\d+)?)\s*[\)\]]\s*$/
+    /^(.+?)\s*[([]\s*([^()[\]]+?)\s+0*(\d+(?:\.\d+)?)\s*[)\]]\s*$/
   );
   if (bareNumMatch?.[1] && bareNumMatch[2] && bareNumMatch[3]) {
     const title = bareNumMatch[1].trim();
@@ -914,7 +918,7 @@ function parseParentheticalSeries(rawTitle: string): {
 
   // "Eric (Book 09)", "Eric (#9)", "Eric [Vol. 9]", "Eric (09)", "Eric [9]"
   const bareSeqOnlyMatch = trimmed.match(
-    /^(.+?)\s*[\(\[]\s*(?:(?:book|bk\.?|vol\.?|volume|part|pt\.?|tome)\s*#?\s*|#\s*)?(\d+(?:\.\d+)?(?:\s*[-–—]\s*\d+(?:\.\d+)?)?)\s*[\)\]]\s*$/i
+    /^(.+?)\s*[([]\s*(?:(?:book|bk\.?|vol\.?|volume|part|pt\.?|tome)\s*#?\s*|#\s*)?(\d+(?:\.\d+)?(?:\s*[-–—]\s*\d+(?:\.\d+)?)?)\s*[)\]]\s*$/i
   );
   if (bareSeqOnlyMatch?.[1] && bareSeqOnlyMatch[2]) {
     const title = bareSeqOnlyMatch[1].trim();
@@ -941,7 +945,7 @@ function stripLeadingIndexFromStem(
 
   // "[09] Eric", "(09) - Eric", "[Book 09] Eric", "(#9) Eric"
   const bracketPrefix = trimmed.match(
-    /^[\(\[]\s*(?:(?:book|bk\.?|vol\.?|volume|part|pt\.?|tome)\s*#?\s*|#\s*)?(\d+(?:\.\d+)?)\s*[\)\]]\s*(?:[-–—:_.]+\s*)?(.+)$/i
+    /^[([]\s*(?:(?:book|bk\.?|vol\.?|volume|part|pt\.?|tome)\s*#?\s*|#\s*)?(\d+(?:\.\d+)?)\s*[)\]]\s*(?:[-–—:_.]+\s*)?(.+)$/i
   );
   if (bracketPrefix?.[1] && bracketPrefix[2] && !/^00\d/.test(bracketPrefix[1])) {
     const num = Number.parseFloat(bracketPrefix[1]);
@@ -1194,7 +1198,7 @@ export function parseSeriesCodePrefixedStem(
 
   // Pattern 0: Bracketed series code "[DW09] Eric", "(DW09) - Eric"
   const bracketed = trimmed.match(
-    /^[\(\[]\s*([A-Za-z]{1,6})\s*[-_.]?\s*(\d+(?:\.\d+)?)\s*[\)\]]\s*(?:[-–—:_.]+\s*)?(.*)$/
+    /^[([]\s*([A-Za-z]{1,6})\s*[-_.]?\s*(\d+(?:\.\d+)?)\s*[)\]]\s*(?:[-–—:_.]+\s*)?(.*)$/
   );
   if (bracketed?.[1] && bracketed[2]) {
     const res = evaluateCandidate({
@@ -1266,10 +1270,7 @@ function extractPureSequenceValue(raw: string): string | null {
   return null;
 }
 
-function knownAuthorsMatchDir(
-  knownAuthors: string[] | undefined,
-  dirName: string
-): boolean {
+function knownAuthorsMatchDir(knownAuthors: string[] | undefined, dirName: string): boolean {
   if (!knownAuthors || knownAuthors.length === 0) return false;
   const validKnown = knownAuthors
     .map((a) => cleanAuthorNameForMatch(a).trim())
@@ -1315,7 +1316,10 @@ function parseSeriesPrefixedFolder(
     .split(/\s+/)
     .map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
   if (escapedWords.length === 0) return null;
-  const prefixRegex = new RegExp(`^${escapedWords.join('[\\s_\\-–—.:]+')}(?:[\\s_\\-–—.:]+|$)`, 'i');
+  const prefixRegex = new RegExp(
+    `^${escapedWords.join('[\\s_\\-–—.:]+')}(?:[\\s_\\-–—.:]+|$)`,
+    'i'
+  );
   const match = folderName.trim().match(prefixRegex);
   if (!match) return null;
 
@@ -1436,8 +1440,7 @@ function parseFilenameStem(
         normKnownAuthors.length > 0 &&
         normKnownAuthors.includes(normalizeForMatch(cleanQueryAuthor(firstPart) ?? firstPart));
       const firstMatchesParentDir =
-        normMeaningfulDirs.length > 0 &&
-        normMeaningfulDirs.includes(normalizeForMatch(firstPart));
+        normMeaningfulDirs.length > 0 && normMeaningfulDirs.includes(normalizeForMatch(firstPart));
 
       const beforeLastHasSeries =
         parseParentheticalSeries(beforeLast).series !== null ||
@@ -1636,10 +1639,10 @@ export function extractPathMetadataCues(
           effectiveStem !== null ? parseSeriesPrefixedFolder(effectiveStem, onlyDir) : null;
         const fnCodePrefix =
           effectiveStem !== null ? parseSeriesCodePrefixedStem(effectiveStem, onlyDir) : null;
-        const fnStartsWithDir = fnSeriesPrefix !== null || Boolean(fnCodePrefix?.matchedParentSeries);
+        const fnStartsWithDir =
+          fnSeriesPrefix !== null || Boolean(fnCodePrefix?.matchedParentSeries);
         const fnHasDifferentAuthor =
-          (Boolean(cues.filenameAuthor) &&
-            normalizeForMatch(cues.filenameAuthor) !== normOnly) ||
+          (Boolean(cues.filenameAuthor) && normalizeForMatch(cues.filenameAuthor) !== normOnly) ||
           knownAuthorsContainDifferentAuthor(knownAuthors, onlyDir);
 
         const onlyDirIsSeries =
@@ -1790,8 +1793,7 @@ export function extractPathMetadataCues(
           const hasExplicitDifferentAuthor =
             (Boolean(cues.filenameAuthor) &&
               normalizeForMatch(cues.filenameAuthor) !== normParent) ||
-            (Boolean(cues.folderAuthor) &&
-              normalizeForMatch(cues.folderAuthor) !== normParent) ||
+            (Boolean(cues.folderAuthor) && normalizeForMatch(cues.folderAuthor) !== normParent) ||
             knownAuthorsContainDifferentAuthor(knownAuthors, parentDir);
 
           const parentIsSeries =
@@ -1816,10 +1818,7 @@ export function extractPathMetadataCues(
 
 function selectPreferredPathSequence(cues: PathMetadataCues): string | null {
   if (cues.filenameSequence && cues.folderSequence) {
-    if (
-      cues.folderSequenceStrength === 'strong' &&
-      cues.filenameSequenceStrength !== 'strong'
-    ) {
+    if (cues.folderSequenceStrength === 'strong' && cues.filenameSequenceStrength !== 'strong') {
       return cues.folderSequence;
     }
     return cues.filenameSequence;
@@ -1853,11 +1852,7 @@ export function resolvePathFallbackMetadata(opts: {
   isSingleFile?: boolean;
   knownAuthors?: string[];
 }): ResolvedPathFallback {
-  const cues = extractPathMetadataCues(
-    opts.relativePath,
-    opts.trackFilenames,
-    opts.knownAuthors
-  );
+  const cues = extractPathMetadataCues(opts.relativePath, opts.trackFilenames, opts.knownAuthors);
 
   const normalizedRel = opts.relativePath.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
   const rawLastSeg = basename(normalizedRel);
@@ -1883,7 +1878,12 @@ export function resolvePathFallbackMetadata(opts: {
       title = cues.filenameTitle;
     } else if (fnIsSeriesPlaceholder && !folderIsSeriesPlaceholder) {
       title = cues.folderTitle;
-    } else if (cues.filenameSeries || cues.filenameAuthor || cues.filenameNarrator || cues.filenameYear) {
+    } else if (
+      cues.filenameSeries ||
+      cues.filenameAuthor ||
+      cues.filenameNarrator ||
+      cues.filenameYear
+    ) {
       // Filename had rich structured metadata (e.g. "Homecoming (Broken Universe #1) - D.K. Landtroop")
       title = cues.filenameTitle;
     } else {
@@ -1897,7 +1897,7 @@ export function resolvePathFallbackMetadata(opts: {
     title = cleanQueryTitle(rawStem) || rawStem;
   }
 
-  if (!title || !title.trim()) {
+  if (!title?.trim()) {
     title = cleanQueryTitle(rawStem) || rawStem;
   }
 
@@ -1930,7 +1930,12 @@ export function isSeriesPlaceholderTitle(
   embeddedTitle: string | null | undefined,
   fallback: ResolvedPathFallback
 ): boolean {
-  if (!embeddedTitle || !fallback.hasDistinctBookTitle || !fallback.series || !fallback.seriesIndex) {
+  if (
+    !embeddedTitle ||
+    !fallback.hasDistinctBookTitle ||
+    !fallback.series ||
+    !fallback.seriesIndex
+  ) {
     return false;
   }
   const normEmbedded = normalizeForMatch(embeddedTitle);

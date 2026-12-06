@@ -5,11 +5,7 @@ import type {
   SleepTimerKind,
   TonePreset,
 } from '../types/api';
-import type {
-  CustomVisualTheme,
-  SavedCustomVisualTheme,
-  VisualThemeId,
-} from './themes';
+import type { CustomVisualTheme, SavedCustomVisualTheme, VisualThemeId } from './themes';
 
 export interface ActiveListeningSession {
   id: string;

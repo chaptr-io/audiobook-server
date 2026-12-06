@@ -135,10 +135,9 @@ describe('Cross-device Progress & Offline Conflict-Safe Sync', () => {
     });
 
     const sync2 = (await (
-      await ctx.app.request(
-        `/api/progress?since=${encodeURIComponent(sync1.serverTime)}`,
-        { headers: authHeaders }
-      )
+      await ctx.app.request(`/api/progress?since=${encodeURIComponent(sync1.serverTime)}`, {
+        headers: authHeaders,
+      })
     ).json()) as { items: Array<{ bookId: string; positionSec: number }> };
     expect(sync2.items).toHaveLength(1);
     expect(sync2.items[0]!.bookId).toBe(book2.id);
@@ -321,7 +320,9 @@ describe('Cross-device Progress & Offline Conflict-Safe Sync', () => {
 
     const readRow = (bookId: string) =>
       ctx.deps.sqlite
-        .prepare('SELECT track_id, position_sec, is_finished, client_updated_at, server_updated_at FROM progress WHERE user_id = ? AND book_id = ?')
+        .prepare(
+          'SELECT track_id, position_sec, is_finished, client_updated_at, server_updated_at FROM progress WHERE user_id = ? AND book_id = ?'
+        )
         .get(userId, bookId) as {
         track_id: string | null;
         position_sec: number;

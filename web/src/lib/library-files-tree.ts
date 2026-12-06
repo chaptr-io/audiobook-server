@@ -342,9 +342,7 @@ interface TrackDirNode {
  * grouping tracks under their folder hierarchy from the first folder under
  * the library root down to any nested disc/subfolders.
  */
-export function buildAudioTracksTreeRows(
-  params: BuildAudioTracksTreeParams
-): AudioTracksTreeRow[] {
+export function buildAudioTracksTreeRows(params: BuildAudioTracksTreeParams): AudioTracksTreeRow[] {
   const { tracks, bookRelativePath, collapsedDirs } = params;
   if (tracks.length === 0) return [];
 

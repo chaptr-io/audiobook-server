@@ -4,7 +4,6 @@ import { asc, eq } from 'drizzle-orm';
 import { libraries, libraryFolders } from '../db/schema';
 import { generateId } from '../lib/crypto';
 import { computeWeakEtag, isNotModified } from '../lib/etag';
-import { canAccessLibrary, getAccessScopeEtagKey } from '../lib/permissions';
 import {
   DEFAULT_LIBRARY_ORGANIZATION_CONFIG,
   mergeLibraryOrganizationConfig,
@@ -13,6 +12,7 @@ import {
   validateDistinctTitleFilters,
   validateLibraryOrganizationConfig,
 } from '../lib/organizer-template';
+import { canAccessLibrary, getAccessScopeEtagKey } from '../lib/permissions';
 import { createAuthMiddleware, requireAdmin } from '../middleware/auth';
 import {
   deleteLibraryFolderWithCleanup,
@@ -117,7 +117,10 @@ const getLibraryRoute = createRoute({
       content: { 'application/json': { schema: LibrarySummarySchema } },
     },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-    404: { description: 'Library not found', content: { 'application/json': { schema: ErrorSchema } } },
+    404: {
+      description: 'Library not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -138,9 +141,15 @@ const createLibraryRoute = createRoute({
       description: 'Library created',
       content: { 'application/json': { schema: LibrarySummarySchema } },
     },
-    400: { description: 'Invalid input or folder path', content: { 'application/json': { schema: ErrorSchema } } },
+    400: {
+      description: 'Invalid input or folder path',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-    403: { description: 'Admin privileges required', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -168,7 +177,10 @@ const reorderLibrariesRoute = createRoute({
       },
     },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-    403: { description: 'Admin privileges required', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -190,11 +202,23 @@ const updateLibraryRoute = createRoute({
       description: 'Updated library',
       content: { 'application/json': { schema: LibrarySummarySchema } },
     },
-    400: { description: 'Invalid input or folder path', content: { 'application/json': { schema: ErrorSchema } } },
+    400: {
+      description: 'Invalid input or folder path',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-    403: { description: 'Admin privileges required', content: { 'application/json': { schema: ErrorSchema } } },
-    404: { description: 'Library not found', content: { 'application/json': { schema: ErrorSchema } } },
-    409: { description: 'Library is currently scanning', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    404: {
+      description: 'Library not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    409: {
+      description: 'Library is currently scanning',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -202,7 +226,8 @@ const deleteLibraryRoute = createRoute({
   method: 'delete',
   path: '/{id}',
   tags: ['Libraries'],
-  summary: 'Delete a library and its indexed books from the database (admin only; files on disk untouched)',
+  summary:
+    'Delete a library and its indexed books from the database (admin only; files on disk untouched)',
   security: [{ BearerAuth: [] }],
   request: { params: idParam },
   responses: {
@@ -218,9 +243,18 @@ const deleteLibraryRoute = createRoute({
       },
     },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-    403: { description: 'Admin privileges required', content: { 'application/json': { schema: ErrorSchema } } },
-    404: { description: 'Library not found', content: { 'application/json': { schema: ErrorSchema } } },
-    409: { description: 'Library is currently scanning', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    404: {
+      description: 'Library not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    409: {
+      description: 'Library is currently scanning',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -248,8 +282,14 @@ const scanLibraryRoute = createRoute({
       content: { 'application/json': { schema: ScanRunSchema } },
     },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-    403: { description: 'Admin privileges required', content: { 'application/json': { schema: ErrorSchema } } },
-    404: { description: 'Library not found', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    404: {
+      description: 'Library not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
     409: {
       description: 'A scan or file organization job is already running for this library',
       content: {
@@ -294,8 +334,14 @@ const cancelLibraryScanRoute = createRoute({
       content: { 'application/json': { schema: ScanRunSchema } },
     },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-    403: { description: 'Admin privileges required', content: { 'application/json': { schema: ErrorSchema } } },
-    404: { description: 'Library not found', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    404: {
+      description: 'Library not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
     409: {
       description: 'No scan is currently running for this library',
       content: { 'application/json': { schema: ErrorSchema } },
@@ -643,8 +689,7 @@ export function createLibraryRoutes(deps: AppDependencies) {
             icon: body.icon ?? existing.icon,
             metadataPrecedence: body.metadataPrecedence ?? existing.metadataPrecedence,
             usePathFallback: body.usePathFallback ?? existing.usePathFallback,
-            showSubtitleUnderTitle:
-              body.showSubtitleUnderTitle ?? existing.showSubtitleUnderTitle,
+            showSubtitleUnderTitle: body.showSubtitleUnderTitle ?? existing.showSubtitleUnderTitle,
             organizationConfigJson: nextOrganizationConfigJson,
             updatedAt: nowIso,
           })
@@ -660,8 +705,7 @@ export function createLibraryRoutes(deps: AppDependencies) {
           icon: body.icon ?? existing.icon,
           metadataPrecedence: body.metadataPrecedence ?? existing.metadataPrecedence,
           usePathFallback: body.usePathFallback ?? existing.usePathFallback,
-          showSubtitleUnderTitle:
-            body.showSubtitleUnderTitle ?? existing.showSubtitleUnderTitle,
+          showSubtitleUnderTitle: body.showSubtitleUnderTitle ?? existing.showSubtitleUnderTitle,
           organizationConfigJson: nextOrganizationConfigJson,
           updatedAt: nowIso,
         })
@@ -687,7 +731,10 @@ export function createLibraryRoutes(deps: AppDependencies) {
       return c.json({ error: 'Cannot delete a library while it is scanning' }, 409);
     }
     if (deps.batchJobs.isOrganizingLibrary(id)) {
-      return c.json({ error: 'Cannot delete a library while file organization is in progress' }, 409);
+      return c.json(
+        { error: 'Cannot delete a library while file organization is in progress' },
+        409
+      );
     }
 
     deleteLibraryWithCleanup(deps.db, deps.sqlite, deps.config.coversDir, id);
@@ -706,10 +753,7 @@ export function createLibraryRoutes(deps: AppDependencies) {
     }
 
     if (deps.batchJobs.isOrganizingLibrary(id)) {
-      return c.json(
-        { error: 'Cannot scan library while file organization is in progress' },
-        409
-      );
+      return c.json({ error: 'Cannot scan library while file organization is in progress' }, 409);
     }
 
     const scanOpts = {

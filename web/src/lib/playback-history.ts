@@ -49,7 +49,11 @@ export function appendLocalPlaybackHistory(
     reason: PlaybackPositionHistoryReason;
     createdAt?: string;
   }
-): { entry: PlaybackPositionHistoryEntry; deduplicated: boolean; list: PlaybackPositionHistoryEntry[] } {
+): {
+  entry: PlaybackPositionHistoryEntry;
+  deduplicated: boolean;
+  list: PlaybackPositionHistoryEntry[];
+} {
   const existing = readLocalPlaybackHistory(bookId);
   const createdAt = input.createdAt ?? new Date().toISOString();
   const latest = existing[0];

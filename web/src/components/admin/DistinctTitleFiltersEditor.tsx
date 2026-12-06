@@ -191,12 +191,15 @@ export function DistinctTitleFiltersEditor({
                 {normalized.ignoredPhrases.length}
               </span>
             )}
-            <span className="font-normal text-stone-500">(case-insensitive, supports * wildcards)</span>
+            <span className="font-normal text-stone-500">
+              (case-insensitive, supports * wildcards)
+            </span>
           </label>
           <p className="mt-0.5 text-[11px] text-stone-500">
             Stripped when left over as a subtitle, trailing{' '}
-            <code className="text-stone-400">: ...</code> / <code className="text-stone-400">- ...</code>,
-            or <code className="text-stone-400">(...)</code> tag. Examples:{' '}
+            <code className="text-stone-400">: ...</code> /{' '}
+            <code className="text-stone-400">- ...</code>, or{' '}
+            <code className="text-stone-400">(...)</code> tag. Examples:{' '}
             <code className="text-stone-400">Dramatized Adaptation</code>,{' '}
             <code className="text-stone-400">A * LitRPG</code>,{' '}
             <code className="text-stone-400">* Edition</code>.
@@ -393,9 +396,10 @@ export function DistinctTitleFiltersEditor({
             <span className="font-normal text-stone-500">(single words for A/An ... taglines)</span>
           </label>
           <p className="mt-0.5 text-[11px] text-stone-500">
-            Extends the built-in <code className="text-stone-400">A/An &lt;genre&gt; &lt;noun&gt;</code>{' '}
-            detector. Adding <code className="text-stone-400">deckbuilding</code> automatically
-            strips <code className="text-stone-400">A Deckbuilding LitRPG</code>,{' '}
+            Extends the built-in{' '}
+            <code className="text-stone-400">A/An &lt;genre&gt; &lt;noun&gt;</code> detector. Adding{' '}
+            <code className="text-stone-400">deckbuilding</code> automatically strips{' '}
+            <code className="text-stone-400">A Deckbuilding LitRPG</code>,{' '}
             <code className="text-stone-400">A Deckbuilding Fantasy</code>, etc.
           </p>
         </div>

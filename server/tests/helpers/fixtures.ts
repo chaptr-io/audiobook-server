@@ -6,10 +6,7 @@ async function runFfmpeg(args: string[]): Promise<void> {
     stdout: 'pipe',
     stderr: 'pipe',
   });
-  const [stderr, code] = await Promise.all([
-    new Response(proc.stderr).text(),
-    proc.exited,
-  ]);
+  const [stderr, code] = await Promise.all([new Response(proc.stderr).text(), proc.exited]);
   if (code !== 0) {
     throw new Error(`ffmpeg fixture generation failed (exit ${code}): ${stderr}`);
   }
@@ -101,10 +98,7 @@ export async function createM4bWithChaptersAndCover(
   }
 ): Promise<void> {
   mkdirSync(dirname(destPath), { recursive: true });
-  const totalSec = Math.max(
-    2,
-    Math.ceil(Math.max(...opts.chapters.map((c) => c.endMs)) / 1000)
-  );
+  const totalSec = Math.max(2, Math.ceil(Math.max(...opts.chapters.map((c) => c.endMs)) / 1000));
 
   const metaLines = [
     ';FFMETADATA1',
@@ -134,7 +128,10 @@ export async function createM4bWithChaptersAndCover(
   ];
 
   if (opts.includeCover) {
-    const coverPath = join(tempDir, `cover-${Date.now()}-${Math.random().toString(36).slice(2)}.jpg`);
+    const coverPath = join(
+      tempDir,
+      `cover-${Date.now()}-${Math.random().toString(36).slice(2)}.jpg`
+    );
     await createCoverImage(coverPath, 'crimson');
     args.push(
       '-i',

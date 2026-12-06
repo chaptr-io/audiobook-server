@@ -63,7 +63,11 @@ function parseTimeInput(raw: string): number | null {
   return null;
 }
 
-function buildCueExport(rows: EditableChapterRow[], audioFilename: string, bookTitle: string): string {
+function buildCueExport(
+  rows: EditableChapterRow[],
+  audioFilename: string,
+  bookTitle: string
+): string {
   const esc = (v: string) => v.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
   const fmtCue = (sec: number) => {
     const totalFrames = Math.round(Math.max(0, sec) * 75);
@@ -207,7 +211,9 @@ function ChapterEditorTableBody({
                 <button
                   type="button"
                   title={isRowPlaying ? 'Pause preview' : 'Preview chapter start'}
-                  aria-label={isRowPlaying ? `Pause chapter ${idx + 1}` : `Preview chapter ${idx + 1}`}
+                  aria-label={
+                    isRowPlaying ? `Pause chapter ${idx + 1}` : `Preview chapter ${idx + 1}`
+                  }
                   onClick={() => {
                     if (isRowPlaying) {
                       onTogglePreviewPlay();
@@ -221,7 +227,11 @@ function ChapterEditorTableBody({
                       : 'text-stone-400 hover:text-amber-300'
                   }`}
                 >
-                  {isRowPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+                  {isRowPlaying ? (
+                    <Pause className="h-3.5 w-3.5" />
+                  ) : (
+                    <Play className="h-3.5 w-3.5" />
+                  )}
                 </button>
                 <button
                   type="button"
@@ -293,7 +303,7 @@ export function ChapterEditorModal({
   const startPreviewAt = useCallback(
     (bookStartSec: number) => {
       const target = resolveTrackForBookTimestamp(detail.tracks, bookStartSec);
-      if (!target || !target.track.streamUrl) return;
+      if (!target?.track.streamUrl) return;
       if (mainPlayerPlaying) {
         void toggleMainPlayer();
       }
@@ -584,7 +594,9 @@ export function ChapterEditorModal({
       const res = await api.fetchAudibleChapters(detail.id);
       setRows(res.chapters.map((ch) => makeRow(ch.title, ch.startSec)));
       setDirty(true);
-      setInfo(`Loaded ${res.chapters.length} chapters from Audible (${res.asin}). Review and click Save.`);
+      setInfo(
+        `Loaded ${res.chapters.length} chapters from Audible (${res.asin}). Review and click Save.`
+      );
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to fetch Audible chapters');
     } finally {
@@ -612,7 +624,9 @@ export function ChapterEditorModal({
   };
 
   const handleExportText = async () => {
-    const text = sortedPreviewRows.map((r) => `${formatSecInput(r.startSec)} ${r.title}`).join('\n');
+    const text = sortedPreviewRows
+      .map((r) => `${formatSecInput(r.startSec)} ${r.title}`)
+      .join('\n');
     try {
       await navigator.clipboard.writeText(text);
       setInfo('Copied plain-text chapter list to clipboard.');
@@ -646,7 +660,9 @@ export function ChapterEditorModal({
     // Validate all start timestamps
     for (let i = 0; i < rows.length; i++) {
       if (parseTimeInput(rows[i]!.startText) === null) {
-        setError(`Row ${i + 1} has an invalid start timestamp ("${rows[i]!.startText}"). Use HH:MM:SS or MM:SS.`);
+        setError(
+          `Row ${i + 1} has an invalid start timestamp ("${rows[i]!.startText}"). Use HH:MM:SS or MM:SS.`
+        );
         return;
       }
     }
@@ -688,7 +704,10 @@ export function ChapterEditorModal({
         {/* Header */}
         <div className="flex items-center justify-between gap-3 border-b border-stone-800 px-4 py-3 sm:px-5">
           <div className="min-w-0">
-            <h2 id="chapter-editor-title" className="truncate text-base font-semibold text-stone-100">
+            <h2
+              id="chapter-editor-title"
+              className="truncate text-base font-semibold text-stone-100"
+            >
               Chapter Editor
             </h2>
             <p className="truncate text-xs text-stone-400">
@@ -824,7 +843,10 @@ export function ChapterEditorModal({
           <div className="border-b border-stone-800 bg-stone-900/90 px-4 py-3 sm:px-5">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-4 sm:items-end">
               <div>
-                <label htmlFor="silence-noise-db" className="mb-1 block text-[11px] font-medium text-stone-400">
+                <label
+                  htmlFor="silence-noise-db"
+                  className="mb-1 block text-[11px] font-medium text-stone-400"
+                >
                   Noise Threshold (dB)
                 </label>
                 <input
@@ -840,7 +862,10 @@ export function ChapterEditorModal({
                 />
               </div>
               <div>
-                <label htmlFor="silence-min-dur" className="mb-1 block text-[11px] font-medium text-stone-400">
+                <label
+                  htmlFor="silence-min-dur"
+                  className="mb-1 block text-[11px] font-medium text-stone-400"
+                >
                   Min Silence (sec)
                 </label>
                 <input
@@ -856,7 +881,10 @@ export function ChapterEditorModal({
                 />
               </div>
               <div>
-                <label htmlFor="silence-min-chapter" className="mb-1 block text-[11px] font-medium text-stone-400">
+                <label
+                  htmlFor="silence-min-chapter"
+                  className="mb-1 block text-[11px] font-medium text-stone-400"
+                >
                   Min Chapter Length (sec)
                 </label>
                 <input
@@ -877,7 +905,11 @@ export function ChapterEditorModal({
                 onClick={() => void handleDetectSilence()}
                 className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:opacity-50"
               >
-                {detecting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <AudioLines className="h-3.5 w-3.5" />}
+                {detecting ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <AudioLines className="h-3.5 w-3.5" />
+                )}
                 <span>{detecting ? 'Analyzing…' : 'Run Detection'}</span>
               </button>
             </div>
@@ -887,7 +919,10 @@ export function ChapterEditorModal({
         {activeTool === 'shift' && (
           <div className="flex flex-wrap items-end gap-3 border-b border-stone-800 bg-stone-900/90 px-4 py-3 sm:px-5">
             <div>
-              <label htmlFor="chapter-shift-sec" className="mb-1 block text-[11px] font-medium text-stone-400">
+              <label
+                htmlFor="chapter-shift-sec"
+                className="mb-1 block text-[11px] font-medium text-stone-400"
+              >
                 Offset in seconds (negative shifts earlier, positive shifts later)
               </label>
               <input
@@ -1002,7 +1037,11 @@ export function ChapterEditorModal({
                 aria-label={previewPlaying ? 'Pause chapter preview' : 'Resume chapter preview'}
                 className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-amber-500 text-stone-950 transition hover:bg-amber-400"
               >
-                {previewPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
+                {previewPlaying ? (
+                  <Pause className="h-3.5 w-3.5" />
+                ) : (
+                  <Play className="h-3.5 w-3.5" />
+                )}
               </button>
               <button
                 type="button"
@@ -1022,9 +1061,7 @@ export function ChapterEditorModal({
               >
                 +5s
               </button>
-              <span className="font-mono text-amber-200">
-                {formatSecInput(previewTimeSec)}
-              </span>
+              <span className="font-mono text-amber-200">{formatSecInput(previewTimeSec)}</span>
               <span className="hidden truncate text-stone-400 sm:inline">
                 · Preview only (progress not saved)
               </span>
@@ -1103,7 +1140,11 @@ export function ChapterEditorModal({
               onClick={() => void handleSave(false)}
               className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3.5 py-1.5 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:opacity-50"
             >
-              {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+              {saving ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Save className="h-3.5 w-3.5" />
+              )}
               <span>Save</span>
             </button>
             <button

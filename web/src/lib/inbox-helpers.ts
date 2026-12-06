@@ -53,7 +53,7 @@ export function resolveInboxAudibleRegion(
   matchedSource: string | null | undefined,
   fallbackRegion: AudibleRegion | null | undefined
 ): AudibleRegion {
-  if (matchedSource && matchedSource.startsWith('audible:')) {
+  if (matchedSource?.startsWith('audible:')) {
     const candidate = matchedSource.slice('audible:'.length).trim().toLowerCase();
     if (isValidAudibleRegion(candidate)) return candidate;
   }
@@ -167,7 +167,10 @@ export function getInboxDestinationSortKey(
 }
 
 export function sortInboxStagedItemsByDestination<
-  T extends Pick<InboxStagedItem, 'id' | 'targetLibraryId' | 'targetFolderId' | 'targetRelativePath'>,
+  T extends Pick<
+    InboxStagedItem,
+    'id' | 'targetLibraryId' | 'targetFolderId' | 'targetRelativePath'
+  >,
 >(items: ReadonlyArray<T>, libraryById: ReadonlyMap<string, Pick<LibrarySummary, 'folders'>>): T[] {
   return [...items].sort((a, b) => {
     const cmp = getInboxDestinationSortKey(a, libraryById).localeCompare(

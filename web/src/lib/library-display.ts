@@ -1,13 +1,8 @@
 import type { LibraryIssueFilter } from '../components/library/LibraryFilterPopover';
 import type { SortDropdownOption } from '../components/ui/SortDropdown';
 import type { BookSummary } from '../types/api';
+import { formatBytes, formatDuration, formatPublishedDate, formatRelativeTime } from './format';
 import type { LibraryTypeFilter } from './library-filters';
-import {
-  formatBytes,
-  formatDuration,
-  formatPublishedDate,
-  formatRelativeTime,
-} from './format';
 import {
   getBookOverallPositionSec,
   getBookProgressPct,
@@ -23,8 +18,8 @@ import {
   getBookProgressRatio,
   getBookPublishedSortKey,
   getBookSeriesKey,
-  naturalCompare,
   type LibrarySort,
+  naturalCompare,
   type SortDirection,
 } from './sort';
 

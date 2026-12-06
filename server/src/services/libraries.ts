@@ -5,19 +5,19 @@ import { and, asc, eq, isNull } from 'drizzle-orm';
 import type { AppConfig } from '../config';
 import type { AppDatabase } from '../db';
 import {
-  books,
-  libraries,
-  libraryFolders,
   type Book,
+  books,
   type Library,
   type LibraryFolder,
+  libraries,
+  libraryFolders,
   type Track,
 } from '../db/schema';
 import { invalidateCoverThumbnail } from '../lib/cover-thumbs';
 import { generateId } from '../lib/crypto';
 import {
-  parseLibraryOrganizationConfig,
   type LibraryOrganizationConfig,
+  parseLibraryOrganizationConfig,
 } from '../lib/organizer-template';
 import { cleanupOrphanedEntities } from './relations';
 
@@ -95,9 +95,10 @@ export function normalizeFolderPath(rawPath: string): string {
  * Validates and normalizes an optional client-side folder path (Windows drive,
  * UNC share, WSL path, or POSIX path). Does NOT check server disk existence.
  */
-export function normalizeClientPath(
-  rawPath: string | null | undefined
-): { value: string | null; error: string | null } {
+export function normalizeClientPath(rawPath: string | null | undefined): {
+  value: string | null;
+  error: string | null;
+} {
   if (rawPath === null || rawPath === undefined) {
     return { value: null, error: null };
   }
@@ -169,7 +170,7 @@ export function ensureDefaultLibrary(
   const nowIso = new Date().toISOString();
   const defaultPath = normalizeFolderPath(audiobooksDir);
 
-  let allLibs = db
+  const allLibs = db
     .select()
     .from(libraries)
     .orderBy(asc(libraries.displayOrder), asc(libraries.createdAt))
@@ -225,16 +226,16 @@ export function ensureDefaultLibrary(
           createdAt: nowIso,
         })
         .run();
-      defaultFolder = db.select().from(libraryFolders).where(eq(libraryFolders.id, folderId)).get()!;
+      defaultFolder = db
+        .select()
+        .from(libraryFolders)
+        .where(eq(libraryFolders.id, folderId))
+        .get()!;
     }
   }
 
   // Backfill any pre-migration books or tracks missing library_id / folder_id
-  const orphanBooks = db
-    .select({ id: books.id })
-    .from(books)
-    .where(isNull(books.libraryId))
-    .all();
+  const orphanBooks = db.select({ id: books.id }).from(books).where(isNull(books.libraryId)).all();
 
   const orphanFolderBooks = db
     .select({ id: books.id })
@@ -244,14 +245,8 @@ export function ensureDefaultLibrary(
 
   if (orphanBooks.length > 0 || orphanFolderBooks.length > 0) {
     const tx = sqlite.transaction(() => {
-      db.update(books)
-        .set({ libraryId: defaultLib!.id })
-        .where(isNull(books.libraryId))
-        .run();
-      db.update(books)
-        .set({ folderId: defaultFolder!.id })
-        .where(isNull(books.folderId))
-        .run();
+      db.update(books).set({ libraryId: defaultLib!.id }).where(isNull(books.libraryId)).run();
+      db.update(books).set({ folderId: defaultFolder!.id }).where(isNull(books.folderId)).run();
     });
     tx();
   }
@@ -333,11 +328,7 @@ export function listLibrariesWithStats(
     .all()
     .filter((lib) => !allowedSet || allowedSet.has(lib.id));
 
-  const allFolders = db
-    .select()
-    .from(libraryFolders)
-    .orderBy(asc(libraryFolders.createdAt))
-    .all();
+  const allFolders = db.select().from(libraryFolders).orderBy(asc(libraryFolders.createdAt)).all();
 
   const activeBooks = db
     .select({ libraryId: books.libraryId })

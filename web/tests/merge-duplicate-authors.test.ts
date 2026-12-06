@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'bun:test';
-import type { AuthorSummary } from '../src/types/api';
 import {
   findDuplicateAuthorGroups,
   normalizeAuthorDuplicateKey,
 } from '../src/components/library/MergeDuplicateAuthorsModal';
+import type { AuthorSummary } from '../src/types/api';
 
-function makeAuthor(overrides: Partial<AuthorSummary> & { id: string; name: string }): AuthorSummary {
+function makeAuthor(
+  overrides: Partial<AuthorSummary> & { id: string; name: string }
+): AuthorSummary {
   return {
     bio: null,
     imageUrl: null,
@@ -37,7 +39,12 @@ describe('normalizeAuthorDuplicateKey', () => {
 describe('findDuplicateAuthorGroups', () => {
   it('groups near-duplicates and selects the best default target', () => {
     const authors = [
-      makeAuthor({ id: 'a1', name: 'J.K. Rowling', bookCount: 7, imageUrl: '/api/authors/a1/image' }),
+      makeAuthor({
+        id: 'a1',
+        name: 'J.K. Rowling',
+        bookCount: 7,
+        imageUrl: '/api/authors/a1/image',
+      }),
       makeAuthor({ id: 'a2', name: 'J. K. Rowling', bookCount: 1 }),
       makeAuthor({ id: 'a3', name: 'Brandon Sanderson', bookCount: 12 }),
     ];

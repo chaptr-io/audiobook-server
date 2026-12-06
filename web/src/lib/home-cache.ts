@@ -1,6 +1,6 @@
+import type { BookSummary, SeriesSummary, UserStatsResponse } from '../types/api';
 import { isBookFinished, isBookInProgress, isBookUnread } from './progress';
 import { getBookLastPlayedKey } from './sort';
-import type { BookSummary, SeriesSummary, UserStatsResponse } from '../types/api';
 
 const HOME_SNAPSHOT_PREFIX = 'audiobook_home_snapshot_v1:';
 const HOME_STATS_PREFIX = 'audiobook_home_stats_v1:';
@@ -91,9 +91,7 @@ export function writeCachedHomeSnapshot(
       for (const b of inProgress) addBook(b);
 
       // 2. Top 24 recently added
-      const recent = [...books]
-        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-        .slice(0, 24);
+      const recent = [...books].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 24);
       for (const b of recent) addBook(b);
 
       // 3. Up Next in Your Series (prioritize qualifying series & their required books so the shelf renders immediately on reload)
@@ -131,7 +129,11 @@ export function writeCachedHomeSnapshot(
               lastFinishedAt = finTs || lastFinishedAt;
               lastFinishedBook = full;
             }
-          } else if (!isBookInProgress(full) && !firstUnstartedBook && !inProgressIds.has(full.id)) {
+          } else if (
+            !isBookInProgress(full) &&
+            !firstUnstartedBook &&
+            !inProgressIds.has(full.id)
+          ) {
             firstUnstartedBook = full;
           }
         }
@@ -175,7 +177,9 @@ export function writeCachedHomeSnapshot(
 
       // 5. Top 16 short unread listens
       const shortUnread = books
-        .filter((b) => isBookUnread(b) && b.durationSec > 0 && b.durationSec <= SHORT_LISTEN_MAX_SEC)
+        .filter(
+          (b) => isBookUnread(b) && b.durationSec > 0 && b.durationSec <= SHORT_LISTEN_MAX_SEC
+        )
         .sort((a, b) => a.durationSec - b.durationSec)
         .slice(0, 16);
       for (const b of shortUnread) addBook(b);
@@ -237,10 +241,7 @@ export function clearHomeCaches(): void {
     const keysToRemove: string[] = [];
     for (let i = 0; i < localStorage.length; i++) {
       const key = localStorage.key(i);
-      if (
-        key &&
-        (key.startsWith(HOME_SNAPSHOT_PREFIX) || key.startsWith(HOME_STATS_PREFIX))
-      ) {
+      if (key && (key.startsWith(HOME_SNAPSHOT_PREFIX) || key.startsWith(HOME_STATS_PREFIX))) {
         keysToRemove.push(key);
       }
     }

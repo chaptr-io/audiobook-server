@@ -85,7 +85,6 @@ export function getActiveCustomSleepDurationSec(sleepTimer: SleepTimerMode): num
   if (sleepTimer.kind !== 'minutes') return null;
   const sec = Math.round(sleepTimer.durationSec);
   if (sec < SLEEP_TIMER_MIN_SECONDS) return null;
-  const isPreset =
-    sec % 60 === 0 && (SLEEP_TIMER_PRESETS as readonly number[]).includes(sec / 60);
+  const isPreset = sec % 60 === 0 && (SLEEP_TIMER_PRESETS as readonly number[]).includes(sec / 60);
   return isPreset ? null : sec;
 }

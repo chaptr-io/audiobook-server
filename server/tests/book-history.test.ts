@@ -246,10 +246,14 @@ describe('Book Change History', () => {
       },
       body: JSON.stringify({ title: 'Changed Again', writeSidecar: false }),
     });
-    expect(ctx.deps.db.select().from(bookHistory).where(eq(bookHistory.bookId, bookId)).all()).toHaveLength(1);
+    expect(
+      ctx.deps.db.select().from(bookHistory).where(eq(bookHistory.bookId, bookId)).all()
+    ).toHaveLength(1);
 
     ctx.deps.db.delete(books).where(eq(books.id, bookId)).run();
-    expect(ctx.deps.db.select().from(bookHistory).where(eq(bookHistory.bookId, bookId)).all()).toHaveLength(0);
+    expect(
+      ctx.deps.db.select().from(bookHistory).where(eq(bookHistory.bookId, bookId)).all()
+    ).toHaveLength(0);
   });
 
   it('lists scan history, enriches scan items with book_history diffs, and clears past scans without deleting book_history', async () => {
@@ -326,7 +330,9 @@ describe('Book Change History', () => {
       headers: { Authorization: `Bearer ${admin.body.accessToken}` },
     });
     expect(clearRes.status).toBe(200);
-    expect(((await clearRes.json()) as { deletedCount: number }).deletedCount).toBeGreaterThanOrEqual(1);
+    expect(
+      ((await clearRes.json()) as { deletedCount: number }).deletedCount
+    ).toBeGreaterThanOrEqual(1);
 
     const bookHistAfterRes = await ctx.app.request(`/api/books/${bookId}/history`, {
       headers: { Authorization: `Bearer ${admin.body.accessToken}` },

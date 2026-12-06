@@ -1,15 +1,5 @@
-import {
-  ArrowDown,
-  ArrowUp,
-  UserRound,
-} from 'lucide-react';
-import {
-  memo,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-} from 'react';
+import { ArrowDown, ArrowUp, UserRound } from 'lucide-react';
+import { type CSSProperties, memo, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { COMPACT_CARD_SIZE_THRESHOLD, DEFAULT_CARD_SIZE } from '../../lib/card-size';
 import { formatDuration } from '../../lib/format';
@@ -20,10 +10,7 @@ import {
   useContainerWidth,
   useWindowVirtualizer,
 } from '../../lib/useWindowVirtualizer';
-import type {
-  AuthorSummary,
-  PreviewBook,
-} from '../../types/api';
+import type { AuthorSummary, PreviewBook } from '../../types/api';
 import { BookCover } from './BookCover';
 
 function buildAuthorImageSrc(imageUrl: string | null, updatedAt: string): string | null {
@@ -148,7 +135,9 @@ function AuthorPanelMosaic({
   };
 
   if (tiles.length === 1) {
-    return <div className="h-full w-full overflow-hidden bg-stone-900">{renderTile(tiles[0]!)}</div>;
+    return (
+      <div className="h-full w-full overflow-hidden bg-stone-900">{renderTile(tiles[0]!)}</div>
+    );
   }
 
   if (tiles.length === 2) {
@@ -208,7 +197,9 @@ const AuthorGridCard = memo(function AuthorGridCard({
   const portraitSrc = buildAuthorImageSrc(author.imageUrl, author.updatedAt);
   const activePortraitSrc = portraitSrc && failedSrc !== portraitSrc ? portraitSrc : null;
   const pct =
-    author.bookCount > 0 ? Math.min(100, Math.round((author.completedCount / author.bookCount) * 100)) : 0;
+    author.bookCount > 0
+      ? Math.min(100, Math.round((author.completedCount / author.bookCount) * 100))
+      : 0;
 
   return (
     <Link
@@ -385,8 +376,7 @@ export function AuthorsTableView({
   }
 
   const renderSortIcon = (field: AuthorSortField) => {
-    const isNameGroup =
-      field === 'name' && (sortField === 'name' || sortField === 'last_first');
+    const isNameGroup = field === 'name' && (sortField === 'name' || sortField === 'last_first');
     if (sortField !== field && !isNameGroup) return null;
     return sortDir === 'asc' ? (
       <ArrowUp className="h-3 w-3 text-amber-400" />
@@ -512,4 +502,3 @@ export function AuthorsTableView({
     </div>
   );
 }
-

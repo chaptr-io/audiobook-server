@@ -25,11 +25,7 @@ export const authApi = {
       { retryAuth: false }
     ),
   logout: () =>
-    apiRequest<{ ok: boolean }>(
-      '/api/auth/logout',
-      { method: 'POST' },
-      { retryAuth: false }
-    ),
+    apiRequest<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }, { retryAuth: false }),
   removeSavedAccount: (userId: string) =>
     apiRequest<{ ok: boolean }>(
       `/api/auth/saved-accounts/${encodeURIComponent(userId)}`,

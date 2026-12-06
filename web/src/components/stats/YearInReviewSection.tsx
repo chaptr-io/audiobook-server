@@ -315,8 +315,7 @@ export function YearInReviewSection({
     return personalData.finishedBooks.reduce((sum, b) => sum + Math.max(0, b.durationSec), 0);
   }, [personalData]);
 
-  const periodHeading =
-    selectedYear === 'all' ? 'All-Time Review' : `${selectedYear} in Review`;
+  const periodHeading = selectedYear === 'all' ? 'All-Time Review' : `${selectedYear} in Review`;
   const periodShort = selectedYear === 'all' ? 'all time' : String(selectedYear);
 
   return (
@@ -389,8 +388,7 @@ export function YearInReviewSection({
         </div>
       )}
 
-      {loading &&
-      ((mode === 'personal' && !personalData) || (mode === 'server' && !serverData)) ? (
+      {loading && ((mode === 'personal' && !personalData) || (mode === 'server' && !serverData)) ? (
         <PageLoadingPlaceholder active={true} minHeightClass="min-h-[24rem]" />
       ) : mode === 'personal' && personalData ? (
         <>
@@ -549,10 +547,7 @@ export function YearInReviewSection({
                 Monthly Listening ({selectedYear === 'all' ? 'All Time' : selectedYear})
               </h3>
             </div>
-            <MonthlyBarChart
-              months={personalData.monthlyBreakdown}
-              periodLabel={periodShort}
-            />
+            <MonthlyBarChart months={personalData.monthlyBreakdown} periodLabel={periodShort} />
           </section>
 
           {/* Row 4: Top Rankings */}
@@ -693,8 +688,8 @@ export function YearInReviewSection({
                 +{serverData.booksAdded.toLocaleString()}
               </p>
               <p className="mt-1 truncate text-xs text-stone-400">
-                {serverData.totalBooksCount.toLocaleString()} total •{' '}
-                +{serverData.authorsAdded.toLocaleString()} authors
+                {serverData.totalBooksCount.toLocaleString()} total • +
+                {serverData.authorsAdded.toLocaleString()} authors
               </p>
             </div>
 
@@ -786,11 +781,7 @@ export function YearInReviewSection({
                     className="group flex flex-col overflow-hidden rounded-xl border border-stone-800/80 bg-stone-950/60 transition hover:border-amber-500/40 hover:bg-stone-900/80"
                   >
                     <div className="aspect-square w-full overflow-hidden bg-stone-900">
-                      <BookCover
-                        title={book.title}
-                        author={book.author}
-                        coverUrl={book.coverUrl}
-                      />
+                      <BookCover title={book.title} author={book.author} coverUrl={book.coverUrl} />
                     </div>
                     <div className="flex flex-1 flex-col justify-between gap-1 p-2.5">
                       <div className="min-w-0">

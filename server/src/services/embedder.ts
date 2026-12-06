@@ -5,11 +5,10 @@ import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import type { AppConfig } from '../config';
 import type { AppDatabase } from '../db';
-import { books, chapters, tracks, type Book, type Track } from '../db/schema';
+import { type Book, books, chapters, type Track, tracks } from '../db/schema';
 import { generateFfmetadataChapters } from '../lib/chapters';
-import { recordBookHistory } from './book-history';
 import { computeFileFingerprint, generateId } from '../lib/crypto';
-import { createAbortError, isAbortError, probeAudioFile, type ProbeResult } from '../lib/ffprobe';
+import { createAbortError, isAbortError, type ProbeResult, probeAudioFile } from '../lib/ffprobe';
 import {
   buildCachedCoverInfoFromBytes,
   buildCachedFileMetadataSnapshotFromProbe,
@@ -19,18 +18,15 @@ import {
   probeTrackFileMetadataSnapshot,
   serializeCachedFileMetadataSnapshot,
 } from '../lib/file-metadata-sync';
+import { type CopyFileOptions, copyFileWithProgress, flushFileData } from '../lib/file-transfer';
 import {
   extractEmbeddedCoverBytes,
   findExistingSidecarCoverPath,
   inspectImageFile,
 } from '../lib/image-info';
 import { parseStringListJson } from '../lib/metadata-utils';
-import {
-  copyFileWithProgress,
-  flushFileData,
-  type CopyFileOptions,
-} from '../lib/file-transfer';
 import { EMBED_TMP_PREFIX } from '../lib/temp-names';
+import { recordBookHistory } from './book-history';
 import type { EmbedJobState, EventBus } from './events';
 import { getBookRootDir, getTrackRootDir } from './libraries';
 import { loadBookRelationsMap, type SeriesEntryInput } from './relations';
@@ -52,7 +48,7 @@ const MUTAGEN_SCRIPT_PATH = resolve(import.meta.dir, '../../scripts/mutagen_tag.
 const REMOTE_WRITE_FLUSH_BYTES = 32 * 1024 * 1024; // 32 MB (~4 chunks per fdatasync)
 const RETRYABLE_REMOVE_ERROR_CODES = new Set(['EBUSY', 'EACCES', 'EPERM', 'ETXTBSY', 'EAGAIN']);
 
-export { copyFileWithProgress, flushFileData, type CopyFileOptions };
+export { type CopyFileOptions, copyFileWithProgress, flushFileData };
 
 /**
  * Removes a temporary file with exponential backoff on transient SMB/CIFS lock errors
@@ -195,7 +191,7 @@ function buildMutagenTagPayload(params: {
   coverAbsPath: string | null;
 }): MutagenTagPayload {
   const { filePath, ext, book, seriesList, track, isMultiTrack, coverAbsPath } = params;
-  const trackTitle = isMultiTrack ? (track.title || book.title) : book.title;
+  const trackTitle = isMultiTrack ? track.title || book.title : book.title;
 
   return {
     filePath,
@@ -823,8 +819,8 @@ export class MetadataEmbedder {
     let remoteTempPath: string | null = null;
 
     const cleanupTemps = async () => {
-      const targets = [localStagePath, localRemuxPath, remoteTempPath].filter(
-        (p): p is string => Boolean(p)
+      const targets = [localStagePath, localRemuxPath, remoteTempPath].filter((p): p is string =>
+        Boolean(p)
       );
       localStagePath = null;
       localRemuxPath = null;
@@ -855,7 +851,10 @@ export class MetadataEmbedder {
         // Stage to fast local /tmp so tone's in-place MP4 atom shifting runs on local disk
         // instead of issuing millions of tiny 4 KB random seeks over SMB/NFS!
         localStagePath = join(tmpdir(), `embed-${tag}${ext}`);
-        remoteTempPath = join(dirname(absPath), `${EMBED_TMP_PREFIX}${basename(absPath)}.${tag}.tmp${ext}`);
+        remoteTempPath = join(
+          dirname(absPath),
+          `${EMBED_TMP_PREFIX}${basename(absPath)}.${tag}.tmp${ext}`
+        );
 
         const trackPct = (withinTrackFrac: number) =>
           Math.min(99, Math.max(1, Math.round(((idx + withinTrackFrac) / totalTracks) * 100)));
@@ -1357,9 +1356,7 @@ export class MetadataEmbedder {
         embeddedParts.push(`Chapters (${totalChaptersEmbedded})`);
       }
       const filesLabel =
-        totalTracks === 1 && bookTracks[0]
-          ? bookTracks[0].filename
-          : `${totalTracks} audio files`;
+        totalTracks === 1 && bookTracks[0] ? bookTracks[0].filename : `${totalTracks} audio files`;
       const filesSummary = totalTracks === 1 ? '1 audio file' : `${totalTracks} audio files`;
 
       recordBookHistory(this.db, {

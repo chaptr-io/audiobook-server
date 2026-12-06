@@ -14,8 +14,16 @@ interface FocusableButtonLike {
 
 export interface TouchFocusDocumentLike {
   activeElement: FocusableButtonLike | null;
-  addEventListener(type: string, listener: (event: Event) => void, options?: boolean | AddEventListenerOptions): void;
-  removeEventListener(type: string, listener: (event: Event) => void, options?: boolean | EventListenerOptions): void;
+  addEventListener(
+    type: string,
+    listener: (event: Event) => void,
+    options?: boolean | AddEventListenerOptions
+  ): void;
+  removeEventListener(
+    type: string,
+    listener: (event: Event) => void,
+    options?: boolean | EventListenerOptions
+  ): void;
 }
 
 function blurFocusedButton(doc: TouchFocusDocumentLike): void {

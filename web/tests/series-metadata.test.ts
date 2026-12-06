@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'bun:test';
 import {
   formatSeriesBookRef,
-  summarizeSeriesBookStatus,
   type SeriesBookLike,
+  summarizeSeriesBookStatus,
 } from '../src/lib/series-metadata';
 
 function makeBook(overrides: Partial<SeriesBookLike> = {}): SeriesBookLike {

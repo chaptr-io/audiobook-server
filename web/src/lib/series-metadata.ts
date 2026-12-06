@@ -26,8 +26,14 @@ export interface SeriesBookStatusSummary<T extends SeriesBookLike = SeriesBookLi
   totalSizeBytes: number;
 }
 
-function extractPublishedYear(book: Pick<SeriesBookLike, 'publishedYear' | 'publishedDate'>): number | null {
-  if (typeof book.publishedYear === 'number' && Number.isFinite(book.publishedYear) && book.publishedYear > 0) {
+function extractPublishedYear(
+  book: Pick<SeriesBookLike, 'publishedYear' | 'publishedDate'>
+): number | null {
+  if (
+    typeof book.publishedYear === 'number' &&
+    Number.isFinite(book.publishedYear) &&
+    book.publishedYear > 0
+  ) {
     return Math.trunc(book.publishedYear);
   }
   if (book.publishedDate) {
@@ -89,17 +95,17 @@ export function summarizeSeriesBookStatus<T extends SeriesBookLike>(
       if (minYear === null || year < minYear) minYear = year;
       if (maxYear === null || year > maxYear) maxYear = year;
     }
-    if (typeof book.sizeBytes === 'number' && Number.isFinite(book.sizeBytes) && book.sizeBytes > 0) {
+    if (
+      typeof book.sizeBytes === 'number' &&
+      Number.isFinite(book.sizeBytes) &&
+      book.sizeBytes > 0
+    ) {
       totalSizeBytes += book.sizeBytes;
     }
   }
 
   const publishedRange =
-    minYear === null
-      ? null
-      : minYear === maxYear
-        ? String(minYear)
-        : `${minYear} – ${maxYear}`;
+    minYear === null ? null : minYear === maxYear ? String(minYear) : `${minYear} – ${maxYear}`;
 
   const genres = Array.from(genreSet).sort((a, b) => a.localeCompare(b));
 
@@ -117,10 +123,7 @@ export function summarizeSeriesBookStatus<T extends SeriesBookLike>(
   };
 }
 
-export function formatSeriesBookRef(book: {
-  title: string;
-  sequence?: string | null;
-}): string {
+export function formatSeriesBookRef(book: { title: string; sequence?: string | null }): string {
   const seq = book.sequence?.trim();
   if (!seq) return book.title;
   const normalizedSeq = seq.startsWith('#') ? seq : `#${seq}`;

@@ -113,7 +113,26 @@ export function buildAuthorMissingBookItems(
         publishedYear: parsePublishedYear(book.publishedDate),
         durationSec: book.durationSec,
         audibleUrl: book.audibleUrl,
-        audibleTld: book.region === 'uk' ? 'co.uk' : book.region === 'ca' ? 'ca' : book.region === 'au' ? 'com.au' : book.region === 'de' ? 'de' : book.region === 'fr' ? 'fr' : book.region === 'jp' ? 'co.jp' : book.region === 'it' ? 'it' : book.region === 'es' ? 'es' : book.region === 'in' ? 'in' : 'com',
+        audibleTld:
+          book.region === 'uk'
+            ? 'co.uk'
+            : book.region === 'ca'
+              ? 'ca'
+              : book.region === 'au'
+                ? 'com.au'
+                : book.region === 'de'
+                  ? 'de'
+                  : book.region === 'fr'
+                    ? 'fr'
+                    : book.region === 'jp'
+                      ? 'co.jp'
+                      : book.region === 'it'
+                        ? 'it'
+                        : book.region === 'es'
+                          ? 'es'
+                          : book.region === 'in'
+                            ? 'in'
+                            : 'com',
         customSearchLinks: itemCustomLinks,
         source: 'audible',
         asin: book.asin,
@@ -126,12 +145,28 @@ export function buildAuthorMissingBookItems(
 }
 
 export type SeriesGridItem =
-  | { kind: 'owned'; key: string; book: SeriesBookWithSequence; sequenceSort: number; originalIndex: number }
-  | { kind: 'missing'; key: string; missing: MissingSeriesBookItem; sequenceSort: number; originalIndex: number };
+  | {
+      kind: 'owned';
+      key: string;
+      book: SeriesBookWithSequence;
+      sequenceSort: number;
+      originalIndex: number;
+    }
+  | {
+      kind: 'missing';
+      key: string;
+      missing: MissingSeriesBookItem;
+      sequenceSort: number;
+      originalIndex: number;
+    };
 
 function parseSequenceSortNumber(sequence: string | null | undefined): number {
   if (!sequence) return Number.POSITIVE_INFINITY;
-  const cleaned = sequence.trim().replace(/^#/, '').replace(/^book\s*/i, '').trim();
+  const cleaned = sequence
+    .trim()
+    .replace(/^#/, '')
+    .replace(/^book\s*/i, '')
+    .trim();
   if (!cleaned) return Number.POSITIVE_INFINITY;
   const match = cleaned.match(/^(\d+(?:\.\d+)?)/);
   if (!match) return Number.POSITIVE_INFINITY;
@@ -164,7 +199,12 @@ export function mergeSeriesBooksWithMissing(
     unmonitoredKeys?: ReadonlySet<string>;
     includeUnmonitored?: boolean;
   }
-): { items: SeriesGridItem[]; missingCount: number; upcomingCount: number; unmonitoredCount: number } {
+): {
+  items: SeriesGridItem[];
+  missingCount: number;
+  upcomingCount: number;
+  unmonitoredCount: number;
+} {
   const missingBySeq = new Map<number, MissingSeriesBookItem>();
   const extraMissing: MissingSeriesBookItem[] = [];
   const cleanedSeriesName = cleanSeriesSearchName(seriesInput.name);

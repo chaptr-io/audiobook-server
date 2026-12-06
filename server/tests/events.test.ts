@@ -223,7 +223,11 @@ describe('Server-Sent Events (GET /api/events)', () => {
         headers: { Authorization: `Bearer ${admin.body.accessToken}` },
       });
       expect(scanRes.status).toBe(202);
-      const startedRun = (await scanRes.json()) as { id: string; status: string; libraryId: string };
+      const startedRun = (await scanRes.json()) as {
+        id: string;
+        status: string;
+        libraryId: string;
+      };
       expect(startedRun.status).toBe('running');
       expect(startedRun.libraryId).toBe(libraryId);
 
@@ -232,15 +236,13 @@ describe('Server-Sent Events (GET /api/events)', () => {
         collectSseEventsUntil(adminReader, (evs) =>
           evs.some(
             (e) =>
-              e.event === 'library_updated' &&
-              (e.data as { reason?: string }).reason === 'scan'
+              e.event === 'library_updated' && (e.data as { reason?: string }).reason === 'scan'
           )
         ),
         collectSseEventsUntil(userReader, (evs) =>
           evs.some(
             (e) =>
-              e.event === 'library_updated' &&
-              (e.data as { reason?: string }).reason === 'scan'
+              e.event === 'library_updated' && (e.data as { reason?: string }).reason === 'scan'
           )
         ),
       ]);
@@ -251,12 +253,14 @@ describe('Server-Sent Events (GET /api/events)', () => {
 
       const streamedBooks = adminBookBatches.flatMap(
         (e) =>
-          (e.data as {
-            runId: string;
-            libraryId: string;
-            books: Array<{ id: string; title: string; progress: unknown }>;
-            booksAddedDelta: number;
-          }).books
+          (
+            e.data as {
+              runId: string;
+              libraryId: string;
+              books: Array<{ id: string; title: string; progress: unknown }>;
+              booksAddedDelta: number;
+            }
+          ).books
       );
       expect(streamedBooks.map((b) => b.title).sort()).toEqual(['Book One', 'Book Two']);
       expect(streamedBooks.every((b) => b.progress === null)).toBe(true);
@@ -264,14 +268,10 @@ describe('Server-Sent Events (GET /api/events)', () => {
       // First scan_books batch must arrive before the completed scan_progress and final library_updated
       const firstBooksIdx = adminEvents.findIndex((e) => e.event === 'scan_books');
       const completedIdx = adminEvents.findIndex(
-        (e) =>
-          e.event === 'scan_progress' &&
-          (e.data as { phase?: string }).phase === 'completed'
+        (e) => e.event === 'scan_progress' && (e.data as { phase?: string }).phase === 'completed'
       );
       const finalLibIdx = adminEvents.findIndex(
-        (e) =>
-          e.event === 'library_updated' &&
-          (e.data as { reason?: string }).reason === 'scan'
+        (e) => e.event === 'library_updated' && (e.data as { reason?: string }).reason === 'scan'
       );
       expect(firstBooksIdx).toBeGreaterThanOrEqual(0);
       expect(completedIdx).toBeGreaterThan(firstBooksIdx);
@@ -361,8 +361,7 @@ describe('Server-Sent Events (GET /api/events)', () => {
       const adminEvents = await collectSseEventsUntil(adminReader, (evs) =>
         evs.some((e) => e.event === 'embed_progress')
       );
-      const hydrated = adminEvents.find((e) => e.event === 'embed_progress')
-        ?.data as EmbedJobState;
+      const hydrated = adminEvents.find((e) => e.event === 'embed_progress')?.data as EmbedJobState;
       expect(hydrated.jobId).toBe(activeJob.jobId);
       expect(hydrated.bookTitle).toBe('Ceaseless Horizons Book 2');
       expect(hydrated.batchJobId).toBeNull();

@@ -36,7 +36,18 @@ export function imageExtFromMime(
 
 import { isStandaloneFileBook } from './series-folder';
 
-const AUDIO_EXTENSIONS = new Set(['.mp3', '.m4b', '.m4a', '.mp4', '.flac', '.ogg', '.opus', '.aac', '.wav', '.wma']);
+const AUDIO_EXTENSIONS = new Set([
+  '.mp3',
+  '.m4b',
+  '.m4a',
+  '.mp4',
+  '.flac',
+  '.ogg',
+  '.opus',
+  '.aac',
+  '.wav',
+  '.wma',
+]);
 const COVER_CANDIDATE_NAMES = [
   'cover.jpg',
   'cover.jpeg',
@@ -51,12 +62,7 @@ const STANDALONE_COVER_EXTS = ['.jpg', '.jpeg', '.png', '.webp'] as const;
 
 function parsePngDimensions(bytes: Uint8Array): { width: number; height: number } | null {
   if (bytes.length < 24) return null;
-  if (
-    bytes[0] !== 0x89 ||
-    bytes[1] !== 0x50 ||
-    bytes[2] !== 0x4e ||
-    bytes[3] !== 0x47
-  ) {
+  if (bytes[0] !== 0x89 || bytes[1] !== 0x50 || bytes[2] !== 0x4e || bytes[3] !== 0x47) {
     return null;
   }
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
@@ -81,7 +87,12 @@ function parseJpegDimensions(bytes: Uint8Array): { width: number; height: number
     offset++;
 
     // Standalone markers without length
-    if (marker === 0xd8 || marker === 0xd9 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
+    if (
+      marker === 0xd8 ||
+      marker === 0xd9 ||
+      marker === 0x01 ||
+      (marker >= 0xd0 && marker <= 0xd7)
+    ) {
       continue;
     }
 
@@ -353,10 +364,7 @@ export async function extractEmbeddedCoverBytes(
   let buf: ArrayBuffer;
   let exitCode: number;
   try {
-    [buf, exitCode] = await Promise.all([
-      new Response(proc.stdout).arrayBuffer(),
-      proc.exited,
-    ]);
+    [buf, exitCode] = await Promise.all([new Response(proc.stdout).arrayBuffer(), proc.exited]);
   } finally {
     clearTimeout(timeout);
     if (forceKillTimer) clearTimeout(forceKillTimer);

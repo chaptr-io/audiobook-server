@@ -1,6 +1,6 @@
+import type { AuthResponse } from '../../types/api';
 import { isNativeAndroid, nativeRefreshAuthDetailed } from '../native-bridge';
 import { updateSavedWebAccountTokens } from '../web-accounts';
-import type { AuthResponse } from '../../types/api';
 
 export class ApiError extends Error {
   constructor(
@@ -185,11 +185,7 @@ async function fetchWithRetry(
       if (err instanceof DOMException && err.name === 'TimeoutError') {
         throw err;
       }
-      if (
-        canRetry &&
-        attempt < GET_RETRY_DELAYS_MS.length &&
-        !isAbortFromCaller(init)
-      ) {
+      if (canRetry && attempt < GET_RETRY_DELAYS_MS.length && !isAbortFromCaller(init)) {
         const baseDelay = GET_RETRY_DELAYS_MS[attempt]!;
         const jitter = Math.floor(Math.random() * 100);
         attempt += 1;
@@ -211,10 +207,7 @@ const NON_RETRYABLE_AUTH_PATHS = new Set([
 
 function isNonRetryableAuthPath(path: string): boolean {
   const pathname = path.split('?')[0] ?? path;
-  return (
-    NON_RETRYABLE_AUTH_PATHS.has(pathname) ||
-    pathname.startsWith('/api/auth/saved-accounts/')
-  );
+  return NON_RETRYABLE_AUTH_PATHS.has(pathname) || pathname.startsWith('/api/auth/saved-accounts/');
 }
 
 export async function apiRequest<T>(

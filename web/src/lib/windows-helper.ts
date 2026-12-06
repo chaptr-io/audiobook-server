@@ -104,7 +104,7 @@ export function generateOpenFolderPs1(): string {
     '  exit 1',
     '}',
     '',
-    'if ($targetRaw.IndexOf(\'"\') -ge 0 -or $targetRaw -match \'[\\x00-\\x1f\\x7f]\') {',
+    "if ($targetRaw.IndexOf('\"') -ge 0 -or $targetRaw -match '[\\x00-\\x1f\\x7f]') {",
     "  Show-HelperError 'Blocked path containing invalid characters.'",
     '  exit 1',
     '}',
@@ -151,19 +151,19 @@ export function generateOpenFolderPs1(): string {
     '}',
     '',
     'if ([System.IO.Directory]::Exists($fullTarget)) {',
-    '  [void][System.Diagnostics.Process]::Start(\'explorer.exe\', (\'"\' + $fullTarget + \'"\'))',
+    "  [void][System.Diagnostics.Process]::Start('explorer.exe', ('\"' + $fullTarget + '\"'))",
     '  exit 0',
     '}',
     '',
     'if ([System.IO.File]::Exists($fullTarget)) {',
-    '  [void][System.Diagnostics.Process]::Start(\'explorer.exe\', (\'/select,"\' + $fullTarget + \'"\'))',
+    "  [void][System.Diagnostics.Process]::Start('explorer.exe', ('/select,\"' + $fullTarget + '\"'))",
     '  exit 0',
     '}',
     '',
     'Show-HelperError ("Folder or file not found on this PC:`n`n" + $fullTarget + "`n`nMake sure the drive or network share is connected, or update your client folder mapping.")',
     'exit 1',
   ];
-  return toCrlf(lines.join('\n') + '\n');
+  return toCrlf(`${lines.join('\n')}\n`);
 }
 
 /**
@@ -184,12 +184,12 @@ export function generateSilentLauncherJs(): string {
     'var procEnv = shell.Environment("Process");',
     `procEnv("${WINDOWS_HELPER_ENV_VAR}") = args(0);`,
     'shell.Run(',
-    '  \'powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File "\' + ps1Path + \'"\',',
+    "  'powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File \"' + ps1Path + '\"',",
     '  0,',
     '  false',
     ');',
   ];
-  return toCrlf(lines.join('\n') + '\n');
+  return toCrlf(`${lines.join('\n')}\n`);
 }
 
 /**
@@ -209,12 +209,12 @@ export function generateWindowsUninstallerCmd(): string {
     'echo.',
     'pause',
   ];
-  return toCrlf(lines.join('\n') + '\n');
+  return toCrlf(`${lines.join('\n')}\n`);
 }
 
 function buildInstallerPowerShellBody(allowedRoots: string[]): string {
   const cleanRoots = sanitizeWindowsAllowedRoots(allowedRoots);
-  const configJson = JSON.stringify({ version: 1, roots: cleanRoots }, null, 2) + '\n';
+  const configJson = `${JSON.stringify({ version: 1, roots: cleanRoots }, null, 2)}\n`;
   const rootsB64 = encodeUtf8ToBase64(configJson);
   const ps1B64 = encodeUtf8ToBase64(generateOpenFolderPs1());
   const jsB64 = encodeUtf8ToBase64(generateSilentLauncherJs());
@@ -235,7 +235,7 @@ function buildInstallerPowerShellBody(allowedRoots: string[]): string {
     '$wshDisabled = $false',
     "foreach ($wshKey in @('HKLM:\\Software\\Microsoft\\Windows Script Host\\Settings', 'HKCU:\\Software\\Microsoft\\Windows Script Host\\Settings')) {",
     '  try {',
-    "    $val = (Get-ItemProperty -Path $wshKey -Name Enabled -ErrorAction Stop).Enabled",
+    '    $val = (Get-ItemProperty -Path $wshKey -Name Enabled -ErrorAction Stop).Enabled',
     '    if ($val -eq 0) { $wshDisabled = $true }',
     '  } catch {}',
     '}',
@@ -249,8 +249,8 @@ function buildInstallerPowerShellBody(allowedRoots: string[]): string {
     '}',
     '',
     `$regBase = 'HKCU:\\Software\\Classes\\${PROTOCOL_SCHEME}'`,
-    '$regIcon = Join-Path $regBase \'DefaultIcon\'',
-    '$regCmd = Join-Path $regBase \'shell\\open\\command\'',
+    "$regIcon = Join-Path $regBase 'DefaultIcon'",
+    "$regCmd = Join-Path $regBase 'shell\\open\\command'",
     'New-Item -Path $regBase -Force | Out-Null',
     `Set-ItemProperty -Path $regBase -Name '(default)' -Value 'URL:${WINDOWS_HELPER_DISPLAY_NAME}'`,
     "Set-ItemProperty -Path $regBase -Name 'URL Protocol' -Value ''",
@@ -260,10 +260,10 @@ function buildInstallerPowerShellBody(allowedRoots: string[]): string {
     "Set-ItemProperty -Path $regCmd -Name '(default)' -Value $commandValue",
     '',
     `Write-Host '${WINDOWS_HELPER_DISPLAY_NAME} installed successfully.' -ForegroundColor Green`,
-    'Write-Host ("  Protocol : ' + PROTOCOL_SCHEME + '://open")',
+    `Write-Host ("  Protocol : ${PROTOCOL_SCHEME}://open")`,
     'Write-Host ("  Location : " + $installDir)',
     'Write-Host "  Allowed roots:"',
-    '$installedCfg = [System.IO.File]::ReadAllText((Join-Path $installDir \'allowed-roots.json\'), [System.Text.Encoding]::UTF8) | ConvertFrom-Json',
+    "$installedCfg = [System.IO.File]::ReadAllText((Join-Path $installDir 'allowed-roots.json'), [System.Text.Encoding]::UTF8) | ConvertFrom-Json",
     'foreach ($r in @($installedCfg.roots)) { Write-Host ("    - " + $r) }',
   ];
 
@@ -281,7 +281,7 @@ export function generateWindowsInstallerCmd(allowedRoots: string[]): string {
     'setlocal',
     'set "INSTALLER_FILE=%~f0"',
     `echo Installing ${WINDOWS_HELPER_DISPLAY_NAME}...`,
-    'powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "$s = [System.IO.File]::ReadAllText($env:INSTALLER_FILE, [System.Text.Encoding]::UTF8); $m = \'#__PS1_\' + \'START__\'; $i = $s.IndexOf($m); if ($i -lt 0) { throw \'Installer payload missing\' }; & ([ScriptBlock]::Create($s.Substring($i + $m.Length)))"',
+    "powershell.exe -NoProfile -ExecutionPolicy Bypass -Command \"$s = [System.IO.File]::ReadAllText($env:INSTALLER_FILE, [System.Text.Encoding]::UTF8); $m = '#__PS1_' + 'START__'; $i = $s.IndexOf($m); if ($i -lt 0) { throw 'Installer payload missing' }; & ([ScriptBlock]::Create($s.Substring($i + $m.Length)))\"",
     'set "ERR=%ERRORLEVEL%"',
     'echo.',
     'if not "%ERR%"=="0" (',
@@ -306,7 +306,11 @@ export function generatePowerShellInstallScript(allowedRoots: string[]): string 
 /**
  * Triggers a browser download of a text file (e.g. `.cmd` installer or uninstaller).
  */
-export function downloadTextFile(filename: string, content: string, mimeType = 'text/plain;charset=utf-8'): void {
+export function downloadTextFile(
+  filename: string,
+  content: string,
+  mimeType = 'text/plain;charset=utf-8'
+): void {
   if (typeof document === 'undefined' || typeof URL === 'undefined') return;
   const blob = new Blob([content], { type: mimeType });
   const url = URL.createObjectURL(blob);

@@ -39,10 +39,7 @@ export function ScanModeModal({
         <div className="flex items-center justify-between border-b border-slate-800 px-5 py-4">
           <div className="flex min-w-0 items-center gap-2.5">
             <HardDrive className="h-4 w-4 shrink-0 text-indigo-400" />
-            <h2
-              id="scan-mode-modal-title"
-              className="truncate text-base font-semibold text-white"
-            >
+            <h2 id="scan-mode-modal-title" className="truncate text-base font-semibold text-white">
               Scan {scopeLabel}
             </h2>
           </div>

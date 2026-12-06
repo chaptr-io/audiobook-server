@@ -84,7 +84,10 @@ export function mapBookChaptersToTracks(
   const sorted = inputs
     .map((ch, idx) => ({
       title: ch.title.trim() || `Chapter ${idx + 1}`,
-      startSec: Math.max(0, Math.min(totalDuration, Number.isFinite(ch.startSec) ? ch.startSec : 0)),
+      startSec: Math.max(
+        0,
+        Math.min(totalDuration, Number.isFinite(ch.startSec) ? ch.startSec : 0)
+      ),
     }))
     .sort((a, b) => a.startSec - b.startSec);
 
@@ -231,7 +234,10 @@ export function parsePlainTextChapters(
     const startSec = Math.min(clampedTotal > 0 ? clampedTotal : ch.startSec, ch.startSec);
     const nextStart =
       idx + 1 < entries.length
-        ? Math.min(clampedTotal > 0 ? clampedTotal : entries[idx + 1]!.startSec, entries[idx + 1]!.startSec)
+        ? Math.min(
+            clampedTotal > 0 ? clampedTotal : entries[idx + 1]!.startSec,
+            entries[idx + 1]!.startSec
+          )
         : Math.max(startSec, clampedTotal);
     return {
       title: ch.title,
@@ -242,9 +248,7 @@ export function parsePlainTextChapters(
 }
 
 export function formatChaptersAsText(chapters: SidecarChapterEntry[]): string {
-  return chapters
-    .map((ch) => `${formatSecToTimestamp(ch.startSec)} ${ch.title}`)
-    .join('\n');
+  return chapters.map((ch) => `${formatSecToTimestamp(ch.startSec)} ${ch.title}`).join('\n');
 }
 
 function escapeCueQuotes(value: string): string {
@@ -335,8 +339,7 @@ export function parseSilenceDetectStderr(
       const endSec = Number.parseFloat(endMatch[1]!);
       const durationSec = Number.parseFloat(endMatch[2]!);
       if (Number.isFinite(endSec) && Number.isFinite(durationSec)) {
-        const startSec =
-          pendingStart !== null ? pendingStart : Math.max(0, endSec - durationSec);
+        const startSec = pendingStart !== null ? pendingStart : Math.max(0, endSec - durationSec);
         intervals.push({ startSec, endSec, durationSec });
       }
       pendingStart = null;
@@ -488,12 +491,7 @@ export async function detectSilenceChapters(
             lastTrackTimeSec = timeSec;
           }
           if (timeSec !== null || endMatches) {
-            emitProgress(
-              trackIndex,
-              trackName,
-              lastTrackTimeSec,
-              silenceCount + trackLiveSilences
-            );
+            emitProgress(trackIndex, trackName, lastTrackTimeSec, silenceCount + trackLiveSilences);
           }
         }
         const tail = decoder.decode();

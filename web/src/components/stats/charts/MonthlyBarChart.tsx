@@ -12,14 +12,13 @@ export function MonthlyBarChart({ months, periodLabel }: MonthlyBarChartProps) {
 
   const totalSec = months.reduce((sum, m) => sum + m.listeningSec, 0);
   const maxSec = Math.max(...months.map((m) => m.listeningSec), 1);
-  const peakMonth =
-    months.reduce<MonthlyListeningItem | null>((best, curr) => {
-      if (curr.listeningSec <= 0) return best;
-      if (!best || curr.listeningSec > best.listeningSec) return curr;
-      return best;
-    }, null);
+  const peakMonth = months.reduce<MonthlyListeningItem | null>((best, curr) => {
+    if (curr.listeningSec <= 0) return best;
+    if (!best || curr.listeningSec > best.listeningSec) return curr;
+    return best;
+  }, null);
 
-  const active = hoveredIdx !== null ? months[hoveredIdx] ?? null : null;
+  const active = hoveredIdx !== null ? (months[hoveredIdx] ?? null) : null;
 
   return (
     <div className="space-y-3 select-none">
@@ -46,12 +45,13 @@ export function MonthlyBarChart({ months, periodLabel }: MonthlyBarChartProps) {
           </span>
         ) : peakMonth ? (
           <span className="text-stone-400">
-            Peak month:{' '}
-            <span className="font-semibold text-stone-200">{peakMonth.monthName}</span> (
-            {formatDurationLong(peakMonth.listeningSec)}) • Hover or tap a month for details
+            Peak month: <span className="font-semibold text-stone-200">{peakMonth.monthName}</span>{' '}
+            ({formatDurationLong(peakMonth.listeningSec)}) • Hover or tap a month for details
           </span>
         ) : (
-          <span className="text-stone-500">No monthly listening activity recorded for {periodLabel}</span>
+          <span className="text-stone-500">
+            No monthly listening activity recorded for {periodLabel}
+          </span>
         )}
       </div>
 
@@ -103,11 +103,7 @@ export function MonthlyBarChart({ months, periodLabel }: MonthlyBarChartProps) {
               </div>
               <span
                 className={`text-[10px] font-medium sm:text-[11px] ${
-                  isHovered
-                    ? 'text-stone-100'
-                    : isPeak
-                      ? 'text-amber-300'
-                      : 'text-stone-400'
+                  isHovered ? 'text-stone-100' : isPeak ? 'text-amber-300' : 'text-stone-400'
                 }`}
               >
                 <span className="sm:hidden">{m.monthName.slice(0, 1)}</span>

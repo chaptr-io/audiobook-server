@@ -1,6 +1,6 @@
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import { and, asc, eq, gt } from 'drizzle-orm';
-import { books, progress, tracks, type Progress } from '../db/schema';
+import { books, type Progress, progress, tracks } from '../db/schema';
 import { canAccessBook, isContentRestricted } from '../lib/permissions';
 import {
   computeProgressTrackOffsets,
@@ -245,8 +245,7 @@ export function createProgressRoutes(deps: AppDependencies) {
         : (existing?.autoNormalizeEnabled ?? null);
     const nextDrcEnabled =
       body.drcEnabled !== undefined ? body.drcEnabled : (existing?.drcEnabled ?? null);
-    const nextEqPreset =
-      body.eqPreset !== undefined ? body.eqPreset : (existing?.eqPreset ?? null);
+    const nextEqPreset = body.eqPreset !== undefined ? body.eqPreset : (existing?.eqPreset ?? null);
     const nextEqBands =
       body.eqBands !== undefined
         ? body.eqBands === null
@@ -335,7 +334,12 @@ export function createProgressRoutes(deps: AppDependencies) {
         targetId: book.id,
         targetLabel: book.title,
       });
-    } else if (existing && existing.positionSec > 0 && nextRow.positionSec === 0 && !nextRow.isFinished) {
+    } else if (
+      existing &&
+      existing.positionSec > 0 &&
+      nextRow.positionSec === 0 &&
+      !nextRow.isFinished
+    ) {
       recordActivity(deps.db, {
         category: 'playback',
         action: 'progress_reset',
@@ -369,10 +373,7 @@ export function createProgressRoutes(deps: AppDependencies) {
           .select()
           .from(progress)
           .where(
-            and(
-              eq(progress.userId, auth.userId),
-              gt(progress.serverUpdatedAt, normalizedSince)
-            )
+            and(eq(progress.userId, auth.userId), gt(progress.serverUpdatedAt, normalizedSince))
           )
           .orderBy(asc(progress.serverUpdatedAt))
           .all()
@@ -395,17 +396,12 @@ export function createProgressRoutes(deps: AppDependencies) {
         .innerJoin(books, eq(progress.bookId, books.id))
         .where(
           normalizedSince
-            ? and(
-                eq(progress.userId, auth.userId),
-                gt(progress.serverUpdatedAt, normalizedSince)
-              )
+            ? and(eq(progress.userId, auth.userId), gt(progress.serverUpdatedAt, normalizedSince))
             : eq(progress.userId, auth.userId)
         )
         .orderBy(asc(progress.serverUpdatedAt))
         .all();
-      rows = joined
-        .filter((r) => canAccessBook(auth, r))
-        .map((r) => r.progress);
+      rows = joined.filter((r) => canAccessBook(auth, r)).map((r) => r.progress);
     }
 
     const trackOffsets = computeProgressTrackOffsets(deps.db, rows);

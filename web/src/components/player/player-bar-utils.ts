@@ -11,9 +11,7 @@ export function isMobilePlayerExpandedState(state: unknown): boolean {
   );
 }
 
-export function withoutMobilePlayerExpandedState(
-  state: unknown
-): Record<string, unknown> | null {
+export function withoutMobilePlayerExpandedState(state: unknown): Record<string, unknown> | null {
   if (!state || typeof state !== 'object' || Array.isArray(state)) return null;
   const next = { ...(state as Record<string, unknown>) };
   delete next.mobilePlayerExpanded;

@@ -1,7 +1,7 @@
 import { AlertTriangle, ArchiveRestore, Database, Loader2, Trash2, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { usePlayer } from '../../context/PlayerContext';
-import { api, ApiError } from '../../lib/api';
+import { ApiError, api } from '../../lib/api';
 import { useModalBackHandler } from '../../lib/useModalBackHandler';
 import type { BatchDeleteMode, BatchDeleteResult, BookSummary } from '../../types/api';
 
@@ -71,19 +71,14 @@ export function BatchDeleteModal({ books, title, onClose, onDeleted }: BatchDele
           <div className="flex items-center gap-2.5">
             <div
               className={`flex h-8 w-8 items-center justify-center rounded-lg ${
-                isPermanent
-                  ? 'bg-rose-500/15 text-rose-400'
-                  : 'bg-amber-500/15 text-amber-400'
+                isPermanent ? 'bg-rose-500/15 text-rose-400' : 'bg-amber-500/15 text-amber-400'
               }`}
             >
-              {isPermanent ? (
-                <AlertTriangle className="h-4 w-4" />
-              ) : (
-                <Trash2 className="h-4 w-4" />
-              )}
+              {isPermanent ? <AlertTriangle className="h-4 w-4" /> : <Trash2 className="h-4 w-4" />}
             </div>
             <h2 className="text-base font-semibold text-stone-100">
-              {title ?? `Delete ${books.length} ${books.length === 1 ? 'Audiobook' : 'Audiobooks'}?`}
+              {title ??
+                `Delete ${books.length} ${books.length === 1 ? 'Audiobook' : 'Audiobooks'}?`}
             </h2>
           </div>
           <button

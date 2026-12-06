@@ -1,4 +1,4 @@
-import { cleanString, type AudibleBookMatch, type AudibleRegion } from '../audible';
+import { type AudibleBookMatch, type AudibleRegion, cleanString } from '../audible';
 import { normalizeStringList } from '../metadata-utils';
 import type { ProviderSearchOptions } from './types';
 
@@ -95,16 +95,15 @@ export function parseOpenLibraryDoc(
   };
 }
 
-export async function searchOpenLibrary(
-  opts: ProviderSearchOptions
-): Promise<AudibleBookMatch[]> {
+export async function searchOpenLibrary(opts: ProviderSearchOptions): Promise<AudibleBookMatch[]> {
   const region = opts.region ?? 'us';
   const fetchFn = opts.fetchFn ?? fetch;
   const limit = Math.min(Math.max(opts.limit ?? 12, 1), 25);
 
   const params = new URLSearchParams({
     limit: String(limit),
-    fields: 'key,title,subtitle,author_name,publisher,first_publish_year,subject,isbn,language,cover_i',
+    fields:
+      'key,title,subtitle,author_name,publisher,first_publish_year,subject,isbn,language,cover_i',
   });
 
   const isbn = cleanString(opts.isbn)?.replace(/[^0-9Xx]/g, '');

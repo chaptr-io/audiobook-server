@@ -4,14 +4,14 @@ import {
   compareTracksForUpdate,
   reconcileNativeSyncStatuses,
   resolvePlaybackBookDetail,
-  toTrackDigests,
   type TrackDigest,
+  toTrackDigests,
 } from '../src/lib/download-sync';
 import { getActiveNavKey, getNavPages } from '../src/lib/library-routes';
 import {
-  reconcileBookProgress,
   type PendingListeningSessionRecord,
   type PendingProgressRecord,
+  reconcileBookProgress,
 } from '../src/lib/offline-db';
 import { flushWebOfflineSyncQueueWithDeps } from '../src/lib/web-downloads';
 import type { BookDetail, Progress } from '../src/types/api';
@@ -385,6 +385,7 @@ describe('flushWebOfflineSyncQueueWithDeps', () => {
       },
       deletePendingProgressIfUnchanged: async (bookId) => {
         pendingProgress = pendingProgress.filter((p) => p.bookId !== bookId);
+        return true;
       },
       updateOfflineBookProgress: async () => {},
       listPendingSessions: async () => [...pendingSessions],
@@ -408,11 +409,9 @@ describe('flushWebOfflineSyncQueueWithDeps', () => {
 
 describe('reconcileNativeSyncStatuses', () => {
   it('preserves update_available while updating and after canceling back to the prior download', () => {
-    const initial = reconcileNativeSyncStatuses(
-      { 'book-1': 'update_available' },
-      {},
-      [{ bookId: 'book-1', status: 'downloaded', downloadedAt: '2026-11-25T10:00:00Z' }]
-    );
+    const initial = reconcileNativeSyncStatuses({ 'book-1': 'update_available' }, {}, [
+      { bookId: 'book-1', status: 'downloaded', downloadedAt: '2026-11-25T10:00:00Z' },
+    ]);
     expect(initial.nextSyncStatusMap).toEqual({ 'book-1': 'update_available' });
     expect(initial.nextDownloadedAtMap).toEqual({ 'book-1': '2026-11-25T10:00:00Z' });
 

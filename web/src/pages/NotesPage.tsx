@@ -215,7 +215,8 @@ export function NotesPage({ userId }: NotesPageProps) {
   }, [syncToServer]);
 
   const handleChange = (nextValue: string) => {
-    const clamped = nextValue.length > MAX_NOTE_LENGTH ? nextValue.slice(0, MAX_NOTE_LENGTH) : nextValue;
+    const clamped =
+      nextValue.length > MAX_NOTE_LENGTH ? nextValue.slice(0, MAX_NOTE_LENGTH) : nextValue;
     setContent(clamped);
     latestContentRef.current = clamped;
     pendingSyncRef.current = true;
@@ -270,9 +271,7 @@ export function NotesPage({ userId }: NotesPageProps) {
               <h1 className="text-lg font-semibold tracking-tight text-stone-100 sm:text-xl">
                 Notes
               </h1>
-              <p className="text-xs text-stone-400">
-                Personal scratchpad synced to your account
-              </p>
+              <p className="text-xs text-stone-400">Personal scratchpad synced to your account</p>
             </div>
           </div>
         </div>

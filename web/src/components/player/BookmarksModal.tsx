@@ -7,15 +7,15 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { useEffect, useState, type FormEvent } from 'react';
-import { ApiError } from '../../lib/api';
+import { type FormEvent, useEffect, useState } from 'react';
 import { useDownloadsOptional } from '../../context/DownloadsContext';
-import { findChapterAtOverallTime, type BookTimeline } from '../../lib/chapters';
+import { ApiError } from '../../lib/api';
+import { type BookTimeline, findChapterAtOverallTime } from '../../lib/chapters';
 import { formatClock, formatRelativeTime } from '../../lib/format';
 import { useModalBackHandler } from '../../lib/useModalBackHandler';
-import { ClearableInput } from '../ui/ClearableInput';
 import type { Bookmark } from '../../types/api';
-import { PlayerModalTabs, type PlayerModalTab } from './PlayerModalTabs';
+import { ClearableInput } from '../ui/ClearableInput';
+import { type PlayerModalTab, PlayerModalTabs } from './PlayerModalTabs';
 
 interface BookmarksModalProps {
   bookTitle: string;

@@ -38,7 +38,11 @@ function makeBook(id: string, overrides: Partial<BookSummary> = {}): BookSummary
   };
 }
 
-function makeSeries(id: string, bookIds: string[], overrides: Partial<SeriesSummary> = {}): SeriesSummary {
+function makeSeries(
+  id: string,
+  bookIds: string[],
+  overrides: Partial<SeriesSummary> = {}
+): SeriesSummary {
   return {
     id,
     libraryId: 'lib-1',
@@ -115,7 +119,9 @@ describe('home-cache', () => {
       for (let j = 0; j < 6; j++) {
         const id = `filler-${i}-${j}`;
         seriesBookIds.push(id);
-        books.push(makeBook(id, { createdAt: `2025-01-01T00:00:${String(i).padStart(2, '0')}.000Z` }));
+        books.push(
+          makeBook(id, { createdAt: `2025-01-01T00:00:${String(i).padStart(2, '0')}.000Z` })
+        );
       }
       seriesList.push(makeSeries(`series-filler-${String(i).padStart(2, '0')}`, seriesBookIds));
     }

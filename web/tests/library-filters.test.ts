@@ -79,7 +79,11 @@ describe('library-filters persistence', () => {
   it('saves, loads, scopes per library, and removes storage key when cleared', () => {
     const storage = createMemoryStorage();
 
-    savePersistedLibraryFilters('lib-a', { organized: 'unorganized', author: 'Andy Weir' }, storage);
+    savePersistedLibraryFilters(
+      'lib-a',
+      { organized: 'unorganized', author: 'Andy Weir' },
+      storage
+    );
     savePersistedLibraryFilters('lib-b', { matched: 'matched' }, storage);
 
     expect(loadPersistedLibraryFilters('lib-a', true, storage)).toEqual({

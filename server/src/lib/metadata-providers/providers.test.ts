@@ -65,7 +65,8 @@ describe('metadata-providers', () => {
   it('upgrades Google Books cover URLs to HTTPS without edge curl', () => {
     expect(
       upgradeGoogleBooksCoverUrl({
-        thumbnail: 'http://books.google.com/books/content?id=abc&printsec=frontcover&img=1&zoom=1&edge=curl',
+        thumbnail:
+          'http://books.google.com/books/content?id=abc&printsec=frontcover&img=1&zoom=1&edge=curl',
       })
     ).toBe('https://books.google.com/books/content?id=abc&printsec=frontcover&img=1&zoom=0');
   });

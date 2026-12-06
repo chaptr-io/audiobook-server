@@ -18,11 +18,7 @@ export const batchApi = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ bookIds, isFinished, ...(finishedAt ? { finishedAt } : {}) }),
     }),
-  batchUpdateMetadata: (
-    bookIds: string[],
-    fields: BatchMetadataFieldsInput,
-    writeSidecar = true
-  ) =>
+  batchUpdateMetadata: (bookIds: string[], fields: BatchMetadataFieldsInput, writeSidecar = true) =>
     apiRequest<{ updatedCount: number; sidecarsWritten: number; items: BookSummary[] }>(
       '/api/books/batch/metadata',
       {
@@ -93,11 +89,9 @@ export const batchApi = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     }),
-  batchAnalyzeLoudness: (payload: {
-    bookIds?: string[];
-    libraryId?: string;
-    force?: boolean;
-  } = {}) =>
+  batchAnalyzeLoudness: (
+    payload: { bookIds?: string[]; libraryId?: string; force?: boolean } = {}
+  ) =>
     apiRequest<BatchJob>('/api/books/batch/analyze-loudness', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

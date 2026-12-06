@@ -7,12 +7,8 @@ import {
 
 describe('isRecoverableWebStreamError', () => {
   it('treats offline blobs, aborted loads, and permanent 4xx statuses as non-recoverable', () => {
-    expect(
-      isRecoverableWebStreamError({ mediaErrorCode: 2, isOfflineBlob: true })
-    ).toBe(false);
-    expect(
-      isRecoverableWebStreamError({ mediaErrorCode: 1, isOfflineBlob: false })
-    ).toBe(false);
+    expect(isRecoverableWebStreamError({ mediaErrorCode: 2, isOfflineBlob: true })).toBe(false);
+    expect(isRecoverableWebStreamError({ mediaErrorCode: 1, isOfflineBlob: false })).toBe(false);
     expect(
       isRecoverableWebStreamError({ mediaErrorCode: 2, httpStatus: 404, isOfflineBlob: false })
     ).toBe(false);
@@ -25,12 +21,8 @@ describe('isRecoverableWebStreamError', () => {
   });
 
   it('treats network errors, stalled timeouts, and transient HTTP statuses as recoverable', () => {
-    expect(
-      isRecoverableWebStreamError({ mediaErrorCode: 2, isOfflineBlob: false })
-    ).toBe(true);
-    expect(
-      isRecoverableWebStreamError({ mediaErrorCode: null, isOfflineBlob: false })
-    ).toBe(true);
+    expect(isRecoverableWebStreamError({ mediaErrorCode: 2, isOfflineBlob: false })).toBe(true);
+    expect(isRecoverableWebStreamError({ mediaErrorCode: null, isOfflineBlob: false })).toBe(true);
     expect(
       isRecoverableWebStreamError({ mediaErrorCode: 4, httpStatus: 503, isOfflineBlob: false })
     ).toBe(true);

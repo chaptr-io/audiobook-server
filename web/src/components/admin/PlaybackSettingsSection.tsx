@@ -1,6 +1,6 @@
 import { ChevronDown, ChevronUp, Gauge, RotateCcw, RotateCw, Volume2, VolumeX } from 'lucide-react';
-import { useEffect, useId, useState, type FormEvent } from 'react';
-import { usePlayerState, type PlayerPreferencesPatch } from '../../context/PlayerContext';
+import { type FormEvent, useEffect, useId, useState } from 'react';
+import { type PlayerPreferencesPatch, usePlayerState } from '../../context/PlayerContext';
 import {
   canToggleNativeAndroidPlayer,
   isNativeAndroid,
@@ -558,7 +558,11 @@ export function PlaybackSettingsSection({
                   type="button"
                   disabled={isHeadsetToneMuted}
                   onClick={() =>
-                    playTone('headset_rewind', headsetRewindTonePreset, headsetToneEffectiveLoudness)
+                    playTone(
+                      'headset_rewind',
+                      headsetRewindTonePreset,
+                      headsetToneEffectiveLoudness
+                    )
                   }
                   title={
                     isHeadsetToneMuted ? 'Increase loudness above 0% to preview' : 'Preview tone'
@@ -618,15 +622,14 @@ export function PlaybackSettingsSection({
 
           <div className="space-y-2 border-t border-stone-800/80 pt-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <label
-                htmlFor={headsetToneLoudnessId}
-                className="text-xs font-medium text-stone-200"
-              >
+              <label htmlFor={headsetToneLoudnessId} className="text-xs font-medium text-stone-200">
                 Rewind tone loudness
               </label>
               <div className="flex items-center gap-1.5">
                 <span className="rounded-full bg-amber-500/15 px-2 py-0.5 font-mono text-[11px] font-semibold text-amber-300">
-                  {headsetToneEffectiveLoudness === 0 ? 'Muted' : `${headsetToneEffectiveLoudness}%`}
+                  {headsetToneEffectiveLoudness === 0
+                    ? 'Muted'
+                    : `${headsetToneEffectiveLoudness}%`}
                 </span>
                 <button
                   type="button"

@@ -181,8 +181,7 @@ export function InsightsTab({ insights }: InsightsTabProps) {
                 className="rounded-xl border border-stone-800/60 bg-stone-950/50 px-3 py-2"
               >
                 <p className="text-[11px] font-medium text-stone-400">
-                  {b.label}{' '}
-                  <span className="text-stone-600">{TIME_OF_DAY_SUBLABELS[b.key]}</span>
+                  {b.label} <span className="text-stone-600">{TIME_OF_DAY_SUBLABELS[b.key]}</span>
                 </p>
                 <p className="mt-0.5 text-sm font-bold text-stone-100">{b.percentage}%</p>
                 <p className="text-[10px] text-stone-500">{formatDurationLong(b.seconds)}</p>

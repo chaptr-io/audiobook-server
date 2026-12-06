@@ -29,67 +29,57 @@ import {
   X,
 } from 'lucide-react';
 import {
+  type ChangeEvent,
+  type FormEvent,
   useCallback,
   useEffect,
   useMemo,
   useRef,
   useState,
-  type ChangeEvent,
-  type FormEvent,
 } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { AudibleMatchPanel } from '../components/library/AudibleMatchPanel';
-import { BookAudioTracksAccordion } from '../components/book-detail/BookAudioTracksAccordion';
-import { BookBookmarksAccordion } from '../components/book-detail/BookBookmarksAccordion';
-import { BookChaptersAccordion } from '../components/book-detail/BookChaptersAccordion';
-import { ChapterEditorModal } from '../components/book-detail/ChapterEditorModal';
-import { BookLibraryFilesAccordion } from '../components/book-detail/BookLibraryFilesAccordion';
-import { getBookSeriesSequence, SeriesSequenceBadge } from '../components/library/BookCard';
-import { BookCover, buildCoverUrl } from '../components/library/BookCover';
-import { BookExternalLinksMenu } from '../components/library/BookExternalLinksMenu';
-import { BookHistoryAccordion, BookHistoryModal } from '../components/library/BookHistoryModal';
-import { BookPathHistoryModal } from '../components/library/BookPathHistoryModal';
-import { BookManageMenu } from '../components/library/BookManageMenu';
-import { ClearableInput } from '../components/ui/ClearableInput';
-import { ConfirmModal } from '../components/ui/ConfirmModal';
-import { CoverLightbox } from '../components/ui/CoverLightbox';
-import { EmbedMetadataModal } from '../components/library/EmbedMetadataModal';
-import { MetadataInspectorAccordion } from '../components/library/MetadataInspectorAccordion';
 import {
   ProgressActionConfirmModal,
   type ProgressConfirmAction,
 } from '../components/batch/ProgressActionConfirmModal';
-import { ExpandableRichText } from '../components/ui/RichText';
+import { BookAudioTracksAccordion } from '../components/book-detail/BookAudioTracksAccordion';
+import { BookBookmarksAccordion } from '../components/book-detail/BookBookmarksAccordion';
+import { BookChaptersAccordion } from '../components/book-detail/BookChaptersAccordion';
+import { BookLibraryFilesAccordion } from '../components/book-detail/BookLibraryFilesAccordion';
+import { ChapterEditorModal } from '../components/book-detail/ChapterEditorModal';
+import { PageLoadingPlaceholder } from '../components/layout/PageLoadingBar';
+import { AudibleMatchPanel } from '../components/library/AudibleMatchPanel';
+import { getBookSeriesSequence, SeriesSequenceBadge } from '../components/library/BookCard';
+import { BookCover, buildCoverUrl } from '../components/library/BookCover';
+import { BookExternalLinksMenu } from '../components/library/BookExternalLinksMenu';
+import { BookHistoryAccordion, BookHistoryModal } from '../components/library/BookHistoryModal';
+import { BookManageMenu } from '../components/library/BookManageMenu';
+import { BookPathHistoryModal } from '../components/library/BookPathHistoryModal';
+import { EmbedMetadataModal } from '../components/library/EmbedMetadataModal';
+import { MetadataInspectorAccordion } from '../components/library/MetadataInspectorAccordion';
+import { ClearableInput } from '../components/ui/ClearableInput';
+import { ConfirmModal } from '../components/ui/ConfirmModal';
+import { CoverLightbox } from '../components/ui/CoverLightbox';
 import { LazyRichTextEditor } from '../components/ui/LazyRichTextEditor';
+import { ExpandableRichText } from '../components/ui/RichText';
 import { useAuth } from '../context/AuthContext';
 import { useDownloads } from '../context/DownloadsContext';
 import { usePlayerState, usePlayerTime } from '../context/PlayerContext';
-import { api, ApiError } from '../lib/api';
-import { useAdaptiveRowLabel } from '../lib/useAdaptiveRowLabel';
-import { getOfflineBook } from '../lib/offline-db';
-import { canUserDownload } from '../lib/permissions';
-import {
-  buildBookTimeline,
-  resolveBookPosition,
-} from '../lib/chapters';
+import { ApiError, api } from '../lib/api';
+import { buildBookTimeline, resolveBookPosition } from '../lib/chapters';
 import {
   copyTextToClipboard,
   resolveClientTarget,
   triggerOpenClientFolder,
   useClientFolderPreferences,
 } from '../lib/client-paths';
+import { getCachedDetail, setCachedDetail } from '../lib/detail-cache';
 import {
   AUDIBLE_REGION_TLD,
   buildAudibleAsinUrl,
   readStoredAudibleRegion,
   writeStoredAudibleRegion,
 } from '../lib/external-links';
-import {
-  buildAudioTracksTreeRows,
-  buildLibraryFilesTreeRows,
-} from '../lib/library-files-tree';
-import { getCachedDetail, setCachedDetail } from '../lib/detail-cache';
-import { PageLoadingPlaceholder } from '../components/layout/PageLoadingBar';
 import {
   formatBytes,
   formatClock,
@@ -100,6 +90,7 @@ import {
   parseDelimitedList,
   splitFilePath,
 } from '../lib/format';
+import { buildAudioTracksTreeRows, buildLibraryFilesTreeRows } from '../lib/library-files-tree';
 import { LibraryIcon } from '../lib/library-icons';
 import { libraryPaths } from '../lib/library-routes';
 import {
@@ -107,7 +98,10 @@ import {
   formatMatchMethodLabel,
   formatMatchSourceLabel,
 } from '../lib/match-sources';
+import { getOfflineBook } from '../lib/offline-db';
+import { canUserDownload } from '../lib/permissions';
 import { getBookOverallPositionSec, isBookInProgress } from '../lib/progress';
+import { useAdaptiveRowLabel } from '../lib/useAdaptiveRowLabel';
 import { usePopoverPosition } from '../lib/usePopoverPosition';
 import type {
   AudibleRegion,
@@ -184,7 +178,9 @@ export function BookDetailPage({
   const isAdmin = user?.role === 'admin';
   const canDownload = canUserDownload(user);
 
-  const initialCachedDetail = bookId ? getCachedDetail<BookDetail>(`book:${bookId}`) ?? null : null;
+  const initialCachedDetail = bookId
+    ? (getCachedDetail<BookDetail>(`book:${bookId}`) ?? null)
+    : null;
   const [detail, setDetail] = useState<BookDetail | null>(initialCachedDetail);
   const [loading, setLoading] = useState(!initialCachedDetail);
   const [error, setError] = useState<string | null>(null);
@@ -445,7 +441,9 @@ export function BookDetailPage({
   const [formAuthor, setFormAuthor] = useState('');
   const [formNarrator, setFormNarrator] = useState('');
   const [formPublisher, setFormPublisher] = useState('');
-  const [formSeriesRows, setFormSeriesRows] = useState<Array<{ name: string; sequence: string }>>([]);
+  const [formSeriesRows, setFormSeriesRows] = useState<Array<{ name: string; sequence: string }>>(
+    []
+  );
   const [formYear, setFormYear] = useState('');
   const [formPublishedDate, setFormPublishedDate] = useState('');
   const [formGenres, setFormGenres] = useState('');
@@ -727,10 +725,9 @@ export function BookDetailPage({
     return () => window.cancelAnimationFrame(raf);
   }, [editing, matchingAudible]);
   const coverVersion = displayBook ? (coverVersions[displayBook.id] ?? 0) : 0;
-  const fullCoverSrc =
-    displayBook && displayBook.hasCover
-      ? buildCoverUrl(displayBook.coverUrl, { version: coverVersion, size: 'full' })
-      : null;
+  const fullCoverSrc = displayBook?.hasCover
+    ? buildCoverUrl(displayBook.coverUrl, { version: coverVersion, size: 'full' })
+    : null;
   const canPreviewCover = Boolean(fullCoverSrc && failedCoverSrc !== fullCoverSrc);
 
   useEffect(() => {
@@ -750,8 +747,9 @@ export function BookDetailPage({
   const [finishedDateInput, setFinishedDateInput] = useState('');
   const [savingFinishedDate, setSavingFinishedDate] = useState(false);
   const [progressBusy, setProgressBusy] = useState<'toggle-finished' | 'reset' | null>(null);
-  const [pendingProgressAction, setPendingProgressAction] =
-    useState<ProgressConfirmAction | null>(null);
+  const [pendingProgressAction, setPendingProgressAction] = useState<ProgressConfirmAction | null>(
+    null
+  );
 
   const toLocalDateInputValue = (iso: string | null | undefined): string => {
     const dt = iso ? new Date(iso) : new Date();
@@ -762,19 +760,14 @@ export function BookDetailPage({
     return `${y}-${m}-${d}`;
   };
 
-  const handleSetProgress = async (
-    nextFinished: boolean,
-    action: 'toggle-finished' | 'reset'
-  ) => {
+  const handleSetProgress = async (nextFinished: boolean, action: 'toggle-finished' | 'reset') => {
     if (!detail || progressBusy !== null) return;
     const lastTrack = detail.tracks[detail.tracks.length - 1];
     setProgressBusy(action);
     try {
       const nowIso = new Date().toISOString();
       const res = await api.putProgress(detail.id, {
-        trackId: nextFinished
-          ? (lastTrack?.id ?? detail.progress?.trackId ?? null)
-          : null,
+        trackId: nextFinished ? (lastTrack?.id ?? detail.progress?.trackId ?? null) : null,
         positionSec: nextFinished ? (lastTrack?.durationSec ?? 0) : 0,
         isFinished: nextFinished,
         finishedAt: nextFinished ? nowIso : null,
@@ -1128,23 +1121,30 @@ export function BookDetailPage({
     );
   }
 
-  const progressPct =
-    isFinished
-      ? 100
-      : displayBook.durationSec > 0 && displayBook.progress
-        ? Math.min(100, Math.round((getBookOverallPositionSec(detail ?? displayBook) / displayBook.durationSec) * 100))
-        : 0;
+  const progressPct = isFinished
+    ? 100
+    : displayBook.durationSec > 0 && displayBook.progress
+      ? Math.min(
+          100,
+          Math.round(
+            (getBookOverallPositionSec(detail ?? displayBook) / displayBook.durationSec) * 100
+          )
+        )
+      : 0;
   const totalSizeBytes = detail
     ? detail.tracks.reduce((sum, t) => sum + (t.sizeBytes ?? 0), 0)
     : displayBook.sizeBytes;
-  const publishedDisplay = formatPublishedDate(displayBook.publishedDate, displayBook.publishedYear);
+  const publishedDisplay = formatPublishedDate(
+    displayBook.publishedDate,
+    displayBook.publishedYear
+  );
   const matchedDateLabel = formatMatchDateTime(displayBook.matchedAt);
   const organizedDateLabel = formatMatchDateTime(displayBook.organizedAt);
   const loudnessDateLabel = formatMatchDateTime(displayBook.loudness?.analyzedAt);
-  const audibleAsinUrl = displayBook.asin ? buildAudibleAsinUrl(displayBook.asin, audibleRegion) : null;
-  const primaryFilePath = detail
-    ? (detail.tracks[0]?.fullPath ?? detail.fullPath ?? null)
+  const audibleAsinUrl = displayBook.asin
+    ? buildAudibleAsinUrl(displayBook.asin, audibleRegion)
     : null;
+  const primaryFilePath = detail ? (detail.tracks[0]?.fullPath ?? detail.fullPath ?? null) : null;
   const extraTrackCount = detail && detail.tracks.length > 1 ? detail.tracks.length - 1 : 0;
   const splitPath = primaryFilePath ? splitFilePath(primaryFilePath) : null;
   const splitClientPath = resolvedClientTarget
@@ -1167,12 +1167,12 @@ export function BookDetailPage({
   };
 
   const handlePurgeMissingBook = () => {
-    if (!detail || !detail.missingAt) return;
+    if (!detail?.missingAt) return;
     setConfirmPurgeOpen(true);
   };
 
   const confirmPurgeMissingBook = async () => {
-    if (!detail || !detail.missingAt) return;
+    if (!detail?.missingAt) return;
     setPurgingBook(true);
     setStatusMsg(null);
     try {
@@ -1300,9 +1300,7 @@ export function BookDetailPage({
                 }
               }}
               onOrganize={
-                onOrganizeBook && !detail.missingAt
-                  ? () => onOrganizeBook(detail)
-                  : undefined
+                onOrganizeBook && !detail.missingAt ? () => onOrganizeBook(detail) : undefined
               }
               onViewHistory={() => setShowHistoryModal(true)}
               clientTarget={
@@ -1504,94 +1502,54 @@ export function BookDetailPage({
 
         {/* Subtitle & Playback, Progress & Download Actions (title lives in sticky header) */}
         <div className="order-2 min-w-0 space-y-3 md:order-none md:col-start-2 md:row-start-1">
-            {showSubtitleUnderTitle && displayBook.subtitle && (
-              <p className="text-xl font-normal text-stone-200">{displayBook.subtitle}</p>
-            )}
+          {showSubtitleUnderTitle && displayBook.subtitle && (
+            <p className="text-xl font-normal text-stone-200">{displayBook.subtitle}</p>
+          )}
 
-            {/* Playback, Progress & Download Actions */}
-            <div className="flex flex-wrap items-center gap-2">
-              {(() => {
-                const isBookDownloaded = downloads.isDownloaded(displayBook.id);
-                const playDisabled =
-                  !isBookDownloaded &&
-                  (Boolean(displayBook.missingAt) || (hasFullDetail && detail.tracks.length === 0));
-                return (
-                  <button
-                    type="button"
-                    disabled={playDisabled}
-                    title={
-                      playDisabled
-                        ? displayBook.missingAt
-                          ? 'Audio files are missing on disk'
-                          : 'No playable audio tracks'
-                        : undefined
+          {/* Playback, Progress & Download Actions */}
+          <div className="flex flex-wrap items-center gap-2">
+            {(() => {
+              const isBookDownloaded = downloads.isDownloaded(displayBook.id);
+              const playDisabled =
+                !isBookDownloaded &&
+                (Boolean(displayBook.missingAt) || (hasFullDetail && detail.tracks.length === 0));
+              return (
+                <button
+                  type="button"
+                  disabled={playDisabled}
+                  title={
+                    playDisabled
+                      ? displayBook.missingAt
+                        ? 'Audio files are missing on disk'
+                        : 'No playable audio tracks'
+                      : undefined
+                  }
+                  onClick={() => {
+                    if (isCurrentBook) {
+                      void player.togglePlay();
+                    } else {
+                      void player.playBook(displayBook.id);
                     }
-                    onClick={() => {
-                      if (isCurrentBook) {
-                        void player.togglePlay();
-                      } else {
-                        void player.playBook(displayBook.id);
-                      }
-                    }}
-                    className="inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-amber-500 px-3.5 text-sm font-semibold text-stone-950 shadow-md shadow-amber-500/15 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-40"
-                  >
-                    {isCurrentBook && player.isPlaying ? (
-                      <>
-                        <Pause className="h-4 w-4 shrink-0 fill-current" />
-                        <span>Pause</span>
-                      </>
-                    ) : (
-                      <>
-                        <Play className="h-4 w-4 shrink-0 fill-current" />
-                        <span>{isInProgress ? 'Resume' : 'Play'}</span>
-                      </>
-                    )}
-                  </button>
-                );
-              })()}
+                  }}
+                  className="inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-amber-500 px-3.5 text-sm font-semibold text-stone-950 shadow-md shadow-amber-500/15 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  {isCurrentBook && player.isPlaying ? (
+                    <>
+                      <Pause className="h-4 w-4 shrink-0 fill-current" />
+                      <span>Pause</span>
+                    </>
+                  ) : (
+                    <>
+                      <Play className="h-4 w-4 shrink-0 fill-current" />
+                      <span>{isInProgress ? 'Resume' : 'Play'}</span>
+                    </>
+                  )}
+                </button>
+              );
+            })()}
 
-              {isInProgress ? (
-                <div className="inline-flex h-9 shrink-0 items-center divide-x divide-stone-800/80 overflow-hidden rounded-xl border border-stone-800 bg-stone-900/80">
-                  <button
-                    type="button"
-                    disabled={progressBusy !== null}
-                    onClick={handleToggleFinished}
-                    aria-label={isFinished ? 'Finished — mark as not finished' : 'Mark as finished'}
-                    aria-pressed={isFinished}
-                    title={
-                      isFinished
-                        ? 'Mark as not finished and reset progress'
-                        : 'Mark as finished'
-                    }
-                    className={`inline-flex h-full w-9 items-center justify-center transition disabled:cursor-not-allowed disabled:opacity-50 ${
-                      isFinished
-                        ? 'bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/20'
-                        : 'text-stone-300 hover:bg-stone-800 hover:text-stone-100'
-                    }`}
-                  >
-                    {progressBusy === 'toggle-finished' ? (
-                      <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
-                    ) : (
-                      <BookCheck className="h-4 w-4 shrink-0" />
-                    )}
-                  </button>
-
-                  <button
-                    type="button"
-                    disabled={progressBusy !== null}
-                    onClick={handleResetProgress}
-                    aria-label="Reset listening progress"
-                    title="Reset listening progress to unlistened (0:00)"
-                    className="inline-flex h-full w-9 items-center justify-center text-stone-300 transition hover:bg-stone-800 hover:text-amber-300 disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    {progressBusy === 'reset' ? (
-                      <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
-                    ) : (
-                      <RotateCcw className="h-4 w-4 shrink-0" />
-                    )}
-                  </button>
-                </div>
-              ) : (
+            {isInProgress ? (
+              <div className="inline-flex h-9 shrink-0 items-center divide-x divide-stone-800/80 overflow-hidden rounded-xl border border-stone-800 bg-stone-900/80">
                 <button
                   type="button"
                   disabled={progressBusy !== null}
@@ -1599,14 +1557,12 @@ export function BookDetailPage({
                   aria-label={isFinished ? 'Finished — mark as not finished' : 'Mark as finished'}
                   aria-pressed={isFinished}
                   title={
-                    isFinished
-                      ? 'Mark as not finished and reset progress'
-                      : 'Mark as finished'
+                    isFinished ? 'Mark as not finished and reset progress' : 'Mark as finished'
                   }
-                  className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border transition disabled:cursor-not-allowed disabled:opacity-50 ${
+                  className={`inline-flex h-full w-9 items-center justify-center transition disabled:cursor-not-allowed disabled:opacity-50 ${
                     isFinished
-                      ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/20'
-                      : 'border-stone-800 bg-stone-900 text-stone-300 hover:border-stone-700 hover:bg-stone-800 hover:text-stone-100'
+                      ? 'bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/20'
+                      : 'text-stone-300 hover:bg-stone-800 hover:text-stone-100'
                   }`}
                 >
                   {progressBusy === 'toggle-finished' ? (
@@ -1615,620 +1571,619 @@ export function BookDetailPage({
                     <BookCheck className="h-4 w-4 shrink-0" />
                   )}
                 </button>
-              )}
 
-              {(() => {
-                const dl = downloads.getDownload(displayBook.id);
-                if (
-                  dl?.status === 'downloading' ||
-                  dl?.status === 'queued' ||
-                  dl?.status === 'saving'
-                ) {
-                  const pct =
-                    dl.totalBytes > 0
-                      ? Math.min(100, Math.round((dl.bytesDownloaded / dl.totalBytes) * 100))
-                      : 0;
-                  return (
-                    <button
-                      type="button"
-                      onClick={() => void downloads.cancelDownload(displayBook.id)}
-                      title={
-                        dl.status === 'saving'
-                          ? 'Saving to device — click to cancel'
-                          : 'Cancel download'
-                      }
-                      className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 text-xs font-medium text-amber-200 transition hover:bg-amber-500/20"
-                    >
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      <span>
-                        {dl.status === 'queued'
-                          ? 'Queued'
-                          : dl.status === 'saving'
-                            ? 'Saving...'
-                            : `${pct}%`}
-                      </span>
-                      <X className="h-3.5 w-3.5 text-stone-400" />
-                    </button>
-                  );
-                }
-                if (dl?.status === 'downloaded') {
-                  return confirmDeleteDownload ? (
-                    <div className="inline-flex h-9 shrink-0 items-center gap-1 rounded-xl border border-rose-500/40 bg-rose-950/50 px-2">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setConfirmDeleteDownload(false);
-                          void downloads.deleteDownload(displayBook.id);
-                        }}
-                        className="rounded-lg bg-rose-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-rose-500"
-                      >
-                        Remove
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDeleteDownload(false)}
-                        className="rounded-lg px-2 py-1 text-xs text-stone-300 hover:text-stone-100"
-                      >
-                        Cancel
-                      </button>
-                    </div>
+                <button
+                  type="button"
+                  disabled={progressBusy !== null}
+                  onClick={handleResetProgress}
+                  aria-label="Reset listening progress"
+                  title="Reset listening progress to unlistened (0:00)"
+                  className="inline-flex h-full w-9 items-center justify-center text-stone-300 transition hover:bg-stone-800 hover:text-amber-300 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {progressBusy === 'reset' ? (
+                    <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
                   ) : (
-                    <div className="inline-flex items-center gap-1.5">
-                      {canDownload && dl.syncStatus === 'update_available' && (
-                        <button
-                          type="button"
-                          disabled={!downloads.isOnline}
-                          onClick={() => void downloads.redownloadBook(displayBook.id)}
-                          title={
-                            downloads.isOnline
-                              ? 'Server audio files changed — click to re-download updated files'
-                              : 'Connect to the server to update'
-                          }
-                          className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 px-3 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/25 disabled:cursor-not-allowed disabled:opacity-40"
-                        >
-                          <RefreshCw className="h-3.5 w-3.5 shrink-0" />
-                          <span>Update</span>
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => setConfirmDeleteDownload(true)}
-                        title="Downloaded on this device — click to delete and switch back to streaming"
-                        aria-label="Downloaded on this device — click to delete and switch back to streaming"
-                        className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-emerald-500/40 bg-emerald-500/15 text-emerald-300 transition hover:border-rose-500/40 hover:bg-rose-950/40 hover:text-rose-200"
-                      >
-                        <Download className="h-4 w-4 shrink-0" />
-                      </button>
-                    </div>
-                  );
-                }
-                if (!canDownload) {
-                  return null;
-                }
+                    <RotateCcw className="h-4 w-4 shrink-0" />
+                  )}
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                disabled={progressBusy !== null}
+                onClick={handleToggleFinished}
+                aria-label={isFinished ? 'Finished — mark as not finished' : 'Mark as finished'}
+                aria-pressed={isFinished}
+                title={isFinished ? 'Mark as not finished and reset progress' : 'Mark as finished'}
+                className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border transition disabled:cursor-not-allowed disabled:opacity-50 ${
+                  isFinished
+                    ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/20'
+                    : 'border-stone-800 bg-stone-900 text-stone-300 hover:border-stone-700 hover:bg-stone-800 hover:text-stone-100'
+                }`}
+              >
+                {progressBusy === 'toggle-finished' ? (
+                  <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
+                ) : (
+                  <BookCheck className="h-4 w-4 shrink-0" />
+                )}
+              </button>
+            )}
+
+            {(() => {
+              const dl = downloads.getDownload(displayBook.id);
+              if (
+                dl?.status === 'downloading' ||
+                dl?.status === 'queued' ||
+                dl?.status === 'saving'
+              ) {
+                const pct =
+                  dl.totalBytes > 0
+                    ? Math.min(100, Math.round((dl.bytesDownloaded / dl.totalBytes) * 100))
+                    : 0;
                 return (
                   <button
                     type="button"
-                    disabled={Boolean(displayBook.missingAt) || (hasFullDetail && detail.tracks.length === 0)}
-                    onClick={() => void downloads.downloadBook(displayBook.id)}
-                    title="Download for offline playback"
-                    aria-label="Download for offline playback"
-                    className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-stone-800 bg-stone-900 text-stone-300 transition hover:border-stone-700 hover:bg-stone-800 hover:text-stone-100 disabled:cursor-not-allowed disabled:opacity-40"
+                    onClick={() => void downloads.cancelDownload(displayBook.id)}
+                    title={
+                      dl.status === 'saving'
+                        ? 'Saving to device — click to cancel'
+                        : 'Cancel download'
+                    }
+                    className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 text-xs font-medium text-amber-200 transition hover:bg-amber-500/20"
                   >
-                    <Download className="h-4 w-4 shrink-0" />
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    <span>
+                      {dl.status === 'queued'
+                        ? 'Queued'
+                        : dl.status === 'saving'
+                          ? 'Saving...'
+                          : `${pct}%`}
+                    </span>
+                    <X className="h-3.5 w-3.5 text-stone-400" />
                   </button>
                 );
-              })()}
-            </div>
-          </div>
-
-          {/* Two-column structured metadata grid */}
-          <dl className="order-3 grid min-w-0 grid-cols-[8rem_1fr] items-baseline gap-x-4 gap-y-1.5 text-sm sm:grid-cols-[9rem_1fr] md:order-none md:col-start-2 md:row-start-2 md:mt-5 md:self-start">
-            {displayBook.title && (
-              <>
-                <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
-                  Title
-                </dt>
-                <dd className="min-w-0 text-stone-200">{displayBook.title}</dd>
-              </>
-            )}
-
-            {displayBook.subtitle && (
-              <>
-                <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
-                  Subtitle
-                </dt>
-                <dd className="min-w-0 text-stone-200">{displayBook.subtitle}</dd>
-              </>
-            )}
-
-            {(displayBook.authors.length > 0 || displayBook.author) && (
-              <>
-                <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
-                  {displayBook.authors.length > 1 ? 'Authors' : 'Author'}
-                </dt>
-                <dd className="min-w-0 text-stone-200">
-                  {displayBook.authors.length > 0
-                    ? displayBook.authors.map((a, idx) => (
-                        <span key={a.id}>
-                          <Link
-                            to={paths.authorDetail(a.id)}
-                            className="text-amber-300/90 underline decoration-amber-400/40 underline-offset-4 transition hover:text-amber-200 hover:decoration-amber-300"
-                          >
-                            {a.name}
-                          </Link>
-                          {idx < displayBook.authors.length - 1 && (
-                            <span className="text-stone-500">, </span>
-                          )}
-                        </span>
-                      ))
-                    : displayBook.author}
-                </dd>
-              </>
-            )}
-
-            {(displayBook.narrators.length > 0 || displayBook.narrator) && (
-              <>
-                <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
-                  {displayBook.narrators.length > 1 ? 'Narrators' : 'Narrator'}
-                </dt>
-                <dd className="min-w-0 text-stone-200">
-                  {displayBook.narrators.length > 0
-                    ? displayBook.narrators.map((n, idx) => (
-                        <span key={n.id}>
-                          <Link
-                            to={paths.narratorDetail(n.id)}
-                            className="text-amber-300/90 underline decoration-amber-400/40 underline-offset-4 transition hover:text-amber-200 hover:decoration-amber-300"
-                          >
-                            {n.name}
-                          </Link>
-                          {idx < displayBook.narrators.length - 1 && (
-                            <span className="text-stone-500">, </span>
-                          )}
-                        </span>
-                      ))
-                    : displayBook.narrator}
-                </dd>
-              </>
-            )}
-
-            {(displayBook.seriesList.length > 0 || displayBook.series) && (
-              <>
-                <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
-                  Series
-                </dt>
-                <dd className="min-w-0 text-stone-200">
-                  {displayBook.seriesList.length > 0
-                    ? displayBook.seriesList.map((s, idx) => (
-                        <span key={s.id}>
-                          <Link
-                            to={paths.seriesDetail(s.id)}
-                            className="text-amber-300/90 underline decoration-amber-400/40 underline-offset-4 transition hover:text-amber-200 hover:decoration-amber-300"
-                          >
-                            {s.name}
-                            {s.sequence ? ` #${s.sequence}` : ''}
-                          </Link>
-                          {idx < displayBook.seriesList.length - 1 && (
-                            <span className="text-stone-500">, </span>
-                          )}
-                        </span>
-                      ))
-                    : `${displayBook.series}${displayBook.seriesIndex ? ` #${displayBook.seriesIndex}` : ''}`}
-                </dd>
-              </>
-            )}
-
-            {publishedDisplay && (
-              <>
-                <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
-                  {displayBook.publishedDate ? 'Published' : 'Publish Year'}
-                </dt>
-                <dd className="min-w-0 text-stone-200">{publishedDisplay}</dd>
-              </>
-            )}
-
-            {displayBook.publisher && (
-              <>
-                <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
-                  Publisher
-                </dt>
-                <dd className="min-w-0 text-stone-200">{displayBook.publisher}</dd>
-              </>
-            )}
-
-            {displayBook.genres.length > 0 && (
-              <>
-                <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
-                  Genres
-                </dt>
-                <dd className="min-w-0 text-stone-200">
-                  {displayBook.genres.map((genre, idx) => (
-                    <span key={genre}>
-                      <Link
-                        to={`${paths.books}?genre=${encodeURIComponent(genre)}`}
-                        className="text-amber-300/90 underline decoration-amber-400/40 underline-offset-4 transition hover:text-amber-200 hover:decoration-amber-300"
-                      >
-                        {genre}
-                      </Link>
-                      {idx < displayBook.genres.length - 1 && (
-                        <span className="text-stone-500">, </span>
-                      )}
-                    </span>
-                  ))}
-                </dd>
-              </>
-            )}
-
-            {displayBook.tags.length > 0 && (
-              <>
-                <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
-                  Tags
-                </dt>
-                <dd className="min-w-0 text-stone-200">
-                  {displayBook.tags.map((tag, idx) => (
-                    <span key={tag}>
-                      <Link
-                        to={`${paths.books}?tag=${encodeURIComponent(tag)}`}
-                        className="text-amber-300/90 underline decoration-amber-400/40 underline-offset-4 transition hover:text-amber-200 hover:decoration-amber-300"
-                      >
-                        {tag}
-                      </Link>
-                      {idx < displayBook.tags.length - 1 && (
-                        <span className="text-stone-500">, </span>
-                      )}
-                    </span>
-                  ))}
-                </dd>
-              </>
-            )}
-
-            {displayBook.language && (
-              <>
-                <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
-                  Language
-                </dt>
-                <dd className="min-w-0 text-stone-200">{displayBook.language}</dd>
-              </>
-            )}
-
-            {displayBook.asin && (
-              <>
-                <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
-                  ASIN
-                </dt>
-                <dd className="min-w-0 text-stone-200">
-                  {audibleAsinUrl ? (
-                    <a
-                      href={audibleAsinUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      title={`Open on audible.${AUDIBLE_REGION_TLD[audibleRegion]} in a new tab`}
-                      className="group/asin inline-flex items-center gap-1.5 text-amber-300/90 underline decoration-amber-400/40 underline-offset-4 transition hover:text-amber-200 hover:decoration-amber-300"
-                    >
-                      <span>{displayBook.asin}</span>
-                      <ExternalLink
-                        aria-hidden="true"
-                        className="h-3 w-3 text-amber-400/70 transition group-hover/asin:text-amber-200"
-                      />
-                    </a>
-                  ) : (
-                    displayBook.asin
-                  )}
-                </dd>
-              </>
-            )}
-
-            {displayBook.isbn && (
-              <>
-                <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
-                  ISBN
-                </dt>
-                <dd className="min-w-0 text-stone-200">{displayBook.isbn}</dd>
-              </>
-            )}
-
-            {displayBook.explicit && (
-              <>
-                <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
-                  Explicit
-                </dt>
-                <dd className="min-w-0 text-stone-200">Yes</dd>
-              </>
-            )}
-
-            {displayBook.abridged && (
-              <>
-                <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
-                  Abridged
-                </dt>
-                <dd className="min-w-0 text-stone-200">Yes</dd>
-              </>
-            )}
-
-            <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
-              Duration
-            </dt>
-            <dd className="min-w-0 text-stone-200">
-              <span>{formatDurationLong(displayBook.durationSec)}</span>
-              {progressPct > 0 && (
-                <span
-                  className={`ml-2.5 text-xs font-medium ${
-                    isFinished ? 'text-emerald-400' : 'text-amber-300'
-                  }`}
-                >
-                  • {isFinished ? 'Completed' : `${progressPct}% listened`}
-                </span>
-              )}
-            </dd>
-
-            {totalSizeBytes > 0 && (
-              <>
-                <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
-                  Size
-                </dt>
-                <dd className="min-w-0 text-stone-200">{formatBytes(totalSizeBytes)}</dd>
-              </>
-            )}
-
-            {assignedLibrary && (
-              <>
-                <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
-                  Library
-                </dt>
-                <dd className="min-w-0 text-stone-200">
-                  <Link
-                    to={libraryPaths(assignedLibrary.id).books}
-                    className="inline-flex items-center gap-1.5 text-amber-300/90 underline decoration-amber-400/40 underline-offset-4 transition hover:text-amber-200 hover:decoration-amber-300"
-                  >
-                    <LibraryIcon
-                      name={assignedLibrary.icon}
-                      className="h-3.5 w-3.5 shrink-0 text-amber-400/80"
-                    />
-                    <span>{assignedLibrary.name}</span>
-                  </Link>
-                </dd>
-              </>
-            )}
-
-            {isAdmin && (
-              <>
-                <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
-                  Matched
-                </dt>
-                <dd className="min-w-0 text-stone-200">
-                  {displayBook.isMatched ? (
-                    matchedDateLabel ? (
-                      <button
-                        type="button"
-                        onClick={() => toggleStatusDate('matched')}
-                        aria-expanded={revealedStatusDates.matched}
-                        title={
-                          displayBook.matchedAt
-                            ? `${revealedStatusDates.matched ? 'Hide' : 'Show'} match date • ${new Date(displayBook.matchedAt).toLocaleString()}`
-                            : undefined
-                        }
-                        className="group inline-flex flex-wrap items-center gap-1.5 rounded-md text-left text-emerald-300 transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/60"
-                      >
-                        <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                        <span>{formatMatchSourceLabel(displayBook.matchedSource)}</span>
-                        {formatMatchMethodLabel(displayBook.matchedMethod) && (
-                          <span className="text-xs text-stone-400">
-                            ({formatMatchMethodLabel(displayBook.matchedMethod)})
-                          </span>
-                        )}
-                        {revealedStatusDates.matched ? (
-                          <span className="text-xs text-stone-400">• {matchedDateLabel}</span>
-                        ) : (
-                          <Clock
-                            aria-hidden="true"
-                            className="h-3 w-3 shrink-0 text-stone-500 transition group-hover:text-stone-300"
-                          />
-                        )}
-                      </button>
-                    ) : (
-                      <span className="inline-flex flex-wrap items-center gap-1.5 text-emerald-300">
-                        <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                        <span>{formatMatchSourceLabel(displayBook.matchedSource)}</span>
-                        {formatMatchMethodLabel(displayBook.matchedMethod) && (
-                          <span className="text-xs text-stone-400">
-                            ({formatMatchMethodLabel(displayBook.matchedMethod)})
-                          </span>
-                        )}
-                      </span>
-                    )
-                  ) : (
-                    <span className="text-stone-500">Not matched</span>
-                  )}
-                </dd>
-
-                <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
-                  Organized
-                </dt>
-                <dd className="min-w-0 text-stone-200">
-                  <div className="inline-flex flex-wrap items-center gap-1.5">
+              }
+              if (dl?.status === 'downloaded') {
+                return confirmDeleteDownload ? (
+                  <div className="inline-flex h-9 shrink-0 items-center gap-1 rounded-xl border border-rose-500/40 bg-rose-950/50 px-2">
                     <button
                       type="button"
-                      onClick={() => setShowPathHistoryModal(true)}
-                      title={
-                        displayBook.organizedAt
-                          ? `View path & filename history • ${new Date(displayBook.organizedAt).toLocaleString()}`
-                          : 'View path & filename history'
-                      }
-                      className="group inline-flex flex-wrap items-center gap-1.5 rounded-md text-left transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/60"
+                      onClick={() => {
+                        setConfirmDeleteDownload(false);
+                        void downloads.deleteDownload(displayBook.id);
+                      }}
+                      className="rounded-lg bg-rose-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-rose-500"
                     >
-                      {displayBook.isOrganized === true ? (
-                        <>
-                          <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                          <span className="text-emerald-300 underline decoration-emerald-400/40 underline-offset-2 group-hover:decoration-emerald-300">
-                            {displayBook.organizePathPinned ? 'Pinned' : 'Organized'}
-                          </span>
-                        </>
-                      ) : displayBook.isOrganized === false ? (
-                        <>
-                          <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-                          <span className="text-amber-300 underline decoration-amber-400/40 underline-offset-2 group-hover:decoration-amber-300">
-                            Needs organization
-                          </span>
-                        </>
-                      ) : (
-                        <span className="text-stone-400 underline decoration-stone-600 underline-offset-2 group-hover:text-stone-300">
-                          Not configured
-                        </span>
-                      )}
-                      <History className="h-3 w-3 shrink-0 text-stone-500 transition group-hover:text-stone-300" />
+                      Remove
                     </button>
-                    {typeof displayBook.isOrganized === 'boolean' && organizedDateLabel && (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteDownload(false)}
+                      className="rounded-lg px-2 py-1 text-xs text-stone-300 hover:text-stone-100"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <div className="inline-flex items-center gap-1.5">
+                    {canDownload && dl.syncStatus === 'update_available' && (
                       <button
                         type="button"
-                        onClick={() => toggleStatusDate('organized')}
-                        aria-expanded={revealedStatusDates.organized}
-                        aria-label={
-                          revealedStatusDates.organized
-                            ? 'Hide organized date'
-                            : 'Show organized date'
-                        }
+                        disabled={!downloads.isOnline}
+                        onClick={() => void downloads.redownloadBook(displayBook.id)}
                         title={
-                          displayBook.organizedAt
-                            ? `${revealedStatusDates.organized ? 'Hide' : 'Show'} organized date • ${new Date(displayBook.organizedAt).toLocaleString()}`
-                            : undefined
+                          downloads.isOnline
+                            ? 'Server audio files changed — click to re-download updated files'
+                            : 'Connect to the server to update'
                         }
-                        className="inline-flex items-center gap-1 rounded-md text-xs text-stone-400 transition hover:text-stone-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/60"
+                        className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 px-3 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/25 disabled:cursor-not-allowed disabled:opacity-40"
                       >
-                        {revealedStatusDates.organized ? (
-                          <span>• {organizedDateLabel}</span>
-                        ) : (
-                          <Clock aria-hidden="true" className="h-3 w-3 shrink-0 text-stone-500" />
-                        )}
+                        <RefreshCw className="h-3.5 w-3.5 shrink-0" />
+                        <span>Update</span>
                       </button>
                     )}
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteDownload(true)}
+                      title="Downloaded on this device — click to delete and switch back to streaming"
+                      aria-label="Downloaded on this device — click to delete and switch back to streaming"
+                      className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-emerald-500/40 bg-emerald-500/15 text-emerald-300 transition hover:border-rose-500/40 hover:bg-rose-950/40 hover:text-rose-200"
+                    >
+                      <Download className="h-4 w-4 shrink-0" />
+                    </button>
                   </div>
-                </dd>
+                );
+              }
+              if (!canDownload) {
+                return null;
+              }
+              return (
+                <button
+                  type="button"
+                  disabled={
+                    Boolean(displayBook.missingAt) || (hasFullDetail && detail.tracks.length === 0)
+                  }
+                  onClick={() => void downloads.downloadBook(displayBook.id)}
+                  title="Download for offline playback"
+                  aria-label="Download for offline playback"
+                  className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-stone-800 bg-stone-900 text-stone-300 transition hover:border-stone-700 hover:bg-stone-800 hover:text-stone-100 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <Download className="h-4 w-4 shrink-0" />
+                </button>
+              );
+            })()}
+          </div>
+        </div>
 
-                <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
-                  Loudness
-                </dt>
-                <dd className="min-w-0 text-stone-200">
-                  {displayBook.loudness ? (
-                    loudnessDateLabel ? (
-                      <button
-                        type="button"
-                        onClick={() => toggleStatusDate('loudness')}
-                        aria-expanded={revealedStatusDates.loudness}
-                        title={[
-                          `True peak: ${displayBook.loudness.truePeakDb.toFixed(1)} dBTP`,
-                          displayBook.loudness.analyzedAt
-                            ? `${revealedStatusDates.loudness ? 'Hide' : 'Show'} analyzed date • ${new Date(displayBook.loudness.analyzedAt).toLocaleString()}`
-                            : null,
-                        ]
-                          .filter(Boolean)
-                          .join(' • ')}
-                        className="group inline-flex flex-wrap items-center gap-1.5 rounded-md text-left text-emerald-300 transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/60"
-                      >
-                        <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                        <span>Analyzed</span>
-                        <span className="text-xs text-stone-400">
-                          ({displayBook.loudness.integratedLufs.toFixed(1)} LUFS)
-                        </span>
-                        {revealedStatusDates.loudness ? (
-                          <span className="text-xs text-stone-400">• {loudnessDateLabel}</span>
-                        ) : (
-                          <Clock
-                            aria-hidden="true"
-                            className="h-3 w-3 shrink-0 text-stone-500 transition group-hover:text-stone-300"
-                          />
+        {/* Two-column structured metadata grid */}
+        <dl className="order-3 grid min-w-0 grid-cols-[8rem_1fr] items-baseline gap-x-4 gap-y-1.5 text-sm sm:grid-cols-[9rem_1fr] md:order-none md:col-start-2 md:row-start-2 md:mt-5 md:self-start">
+          {displayBook.title && (
+            <>
+              <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">Title</dt>
+              <dd className="min-w-0 text-stone-200">{displayBook.title}</dd>
+            </>
+          )}
+
+          {displayBook.subtitle && (
+            <>
+              <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
+                Subtitle
+              </dt>
+              <dd className="min-w-0 text-stone-200">{displayBook.subtitle}</dd>
+            </>
+          )}
+
+          {(displayBook.authors.length > 0 || displayBook.author) && (
+            <>
+              <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
+                {displayBook.authors.length > 1 ? 'Authors' : 'Author'}
+              </dt>
+              <dd className="min-w-0 text-stone-200">
+                {displayBook.authors.length > 0
+                  ? displayBook.authors.map((a, idx) => (
+                      <span key={a.id}>
+                        <Link
+                          to={paths.authorDetail(a.id)}
+                          className="text-amber-300/90 underline decoration-amber-400/40 underline-offset-4 transition hover:text-amber-200 hover:decoration-amber-300"
+                        >
+                          {a.name}
+                        </Link>
+                        {idx < displayBook.authors.length - 1 && (
+                          <span className="text-stone-500">, </span>
                         )}
-                      </button>
-                    ) : (
-                      <span
-                        title={`True peak: ${displayBook.loudness.truePeakDb.toFixed(1)} dBTP`}
-                        className="inline-flex flex-wrap items-center gap-1.5 text-emerald-300"
-                      >
-                        <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                        <span>Analyzed</span>
-                        <span className="text-xs text-stone-400">
-                          ({displayBook.loudness.integratedLufs.toFixed(1)} LUFS)
-                        </span>
                       </span>
-                    )
-                  ) : (
-                    <span className="text-stone-500">Not analyzed</span>
-                  )}
-                </dd>
+                    ))
+                  : displayBook.author}
+              </dd>
+            </>
+          )}
 
-                <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
-                  File Metadata
-                </dt>
-                <dd className="min-w-0 text-stone-200">
-                  {displayBook.fileMetadataSynced === true ? (
-                    <span className="inline-flex items-center gap-1.5 text-emerald-300">
-                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                      <span>Synced</span>
-                    </span>
-                  ) : displayBook.fileMetadataSynced === false ? (
-                    <span className="inline-flex flex-wrap items-center gap-1.5 text-amber-300">
-                      <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-                      <span>Out of sync</span>
-                      {typeof displayBook.fileMetadataDiffCount === 'number' &&
-                        displayBook.fileMetadataDiffCount > 0 && (
-                          <span className="text-xs text-stone-400">
-                            ({displayBook.fileMetadataDiffCount}{' '}
-                            {displayBook.fileMetadataDiffCount === 1 ? 'field' : 'fields'})
-                          </span>
+          {(displayBook.narrators.length > 0 || displayBook.narrator) && (
+            <>
+              <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
+                {displayBook.narrators.length > 1 ? 'Narrators' : 'Narrator'}
+              </dt>
+              <dd className="min-w-0 text-stone-200">
+                {displayBook.narrators.length > 0
+                  ? displayBook.narrators.map((n, idx) => (
+                      <span key={n.id}>
+                        <Link
+                          to={paths.narratorDetail(n.id)}
+                          className="text-amber-300/90 underline decoration-amber-400/40 underline-offset-4 transition hover:text-amber-200 hover:decoration-amber-300"
+                        >
+                          {n.name}
+                        </Link>
+                        {idx < displayBook.narrators.length - 1 && (
+                          <span className="text-stone-500">, </span>
                         )}
-                    </span>
-                  ) : (
-                    <span className="text-stone-500">Not checked</span>
-                  )}
-                </dd>
-              </>
-            )}
+                      </span>
+                    ))
+                  : displayBook.narrator}
+              </dd>
+            </>
+          )}
 
-            {isAdmin && primaryFilePath && splitPath && (
-              <>
-                <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
-                  File Path
-                </dt>
-                <dd className="min-w-0 text-stone-200">
-                  {showFilePath ? (
-                    <div className="space-y-1.5">
-                      {resolvedClientTarget && splitClientPath ? (
-                        <>
-                          <div className="flex items-start gap-2 rounded-lg border border-amber-500/25 bg-stone-950/75 px-2.5 py-1.5">
-                            <Monitor
-                              className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400/90"
-                              aria-hidden="true"
-                            />
-                            <code className="min-w-0 flex-1 break-all font-mono text-xs leading-relaxed">
-                              <span className="text-stone-400">{splitClientPath.dir}</span>
-                              <span className="font-semibold text-stone-100">
-                                {splitClientPath.file}
-                              </span>
-                            </code>
-                            {extraTrackCount > 0 && (
-                              <span className="mt-0.5 shrink-0 rounded bg-stone-800 px-1.5 py-0.5 text-[10px] font-medium text-stone-300">
-                                +{extraTrackCount} more {extraTrackCount === 1 ? 'file' : 'files'}
-                              </span>
-                            )}
-                          </div>
-                          <div className="flex items-start gap-2 rounded-lg border border-stone-800/70 bg-stone-950/40 px-2.5 py-1">
-                            <FolderOpen
-                              className="mt-0.5 h-3 w-3 shrink-0 text-stone-500"
-                              aria-hidden="true"
-                            />
-                            <code className="min-w-0 flex-1 break-all font-mono text-[11px] leading-relaxed text-stone-400">
-                              <span className="text-stone-500">{splitPath.dir}</span>
-                              <span>{splitPath.file}</span>
-                            </code>
-                          </div>
-                        </>
+          {(displayBook.seriesList.length > 0 || displayBook.series) && (
+            <>
+              <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
+                Series
+              </dt>
+              <dd className="min-w-0 text-stone-200">
+                {displayBook.seriesList.length > 0
+                  ? displayBook.seriesList.map((s, idx) => (
+                      <span key={s.id}>
+                        <Link
+                          to={paths.seriesDetail(s.id)}
+                          className="text-amber-300/90 underline decoration-amber-400/40 underline-offset-4 transition hover:text-amber-200 hover:decoration-amber-300"
+                        >
+                          {s.name}
+                          {s.sequence ? ` #${s.sequence}` : ''}
+                        </Link>
+                        {idx < displayBook.seriesList.length - 1 && (
+                          <span className="text-stone-500">, </span>
+                        )}
+                      </span>
+                    ))
+                  : `${displayBook.series}${displayBook.seriesIndex ? ` #${displayBook.seriesIndex}` : ''}`}
+              </dd>
+            </>
+          )}
+
+          {publishedDisplay && (
+            <>
+              <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
+                {displayBook.publishedDate ? 'Published' : 'Publish Year'}
+              </dt>
+              <dd className="min-w-0 text-stone-200">{publishedDisplay}</dd>
+            </>
+          )}
+
+          {displayBook.publisher && (
+            <>
+              <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
+                Publisher
+              </dt>
+              <dd className="min-w-0 text-stone-200">{displayBook.publisher}</dd>
+            </>
+          )}
+
+          {displayBook.genres.length > 0 && (
+            <>
+              <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
+                Genres
+              </dt>
+              <dd className="min-w-0 text-stone-200">
+                {displayBook.genres.map((genre, idx) => (
+                  <span key={genre}>
+                    <Link
+                      to={`${paths.books}?genre=${encodeURIComponent(genre)}`}
+                      className="text-amber-300/90 underline decoration-amber-400/40 underline-offset-4 transition hover:text-amber-200 hover:decoration-amber-300"
+                    >
+                      {genre}
+                    </Link>
+                    {idx < displayBook.genres.length - 1 && (
+                      <span className="text-stone-500">, </span>
+                    )}
+                  </span>
+                ))}
+              </dd>
+            </>
+          )}
+
+          {displayBook.tags.length > 0 && (
+            <>
+              <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">Tags</dt>
+              <dd className="min-w-0 text-stone-200">
+                {displayBook.tags.map((tag, idx) => (
+                  <span key={tag}>
+                    <Link
+                      to={`${paths.books}?tag=${encodeURIComponent(tag)}`}
+                      className="text-amber-300/90 underline decoration-amber-400/40 underline-offset-4 transition hover:text-amber-200 hover:decoration-amber-300"
+                    >
+                      {tag}
+                    </Link>
+                    {idx < displayBook.tags.length - 1 && (
+                      <span className="text-stone-500">, </span>
+                    )}
+                  </span>
+                ))}
+              </dd>
+            </>
+          )}
+
+          {displayBook.language && (
+            <>
+              <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
+                Language
+              </dt>
+              <dd className="min-w-0 text-stone-200">{displayBook.language}</dd>
+            </>
+          )}
+
+          {displayBook.asin && (
+            <>
+              <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">ASIN</dt>
+              <dd className="min-w-0 text-stone-200">
+                {audibleAsinUrl ? (
+                  <a
+                    href={audibleAsinUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title={`Open on audible.${AUDIBLE_REGION_TLD[audibleRegion]} in a new tab`}
+                    className="group/asin inline-flex items-center gap-1.5 text-amber-300/90 underline decoration-amber-400/40 underline-offset-4 transition hover:text-amber-200 hover:decoration-amber-300"
+                  >
+                    <span>{displayBook.asin}</span>
+                    <ExternalLink
+                      aria-hidden="true"
+                      className="h-3 w-3 text-amber-400/70 transition group-hover/asin:text-amber-200"
+                    />
+                  </a>
+                ) : (
+                  displayBook.asin
+                )}
+              </dd>
+            </>
+          )}
+
+          {displayBook.isbn && (
+            <>
+              <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">ISBN</dt>
+              <dd className="min-w-0 text-stone-200">{displayBook.isbn}</dd>
+            </>
+          )}
+
+          {displayBook.explicit && (
+            <>
+              <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
+                Explicit
+              </dt>
+              <dd className="min-w-0 text-stone-200">Yes</dd>
+            </>
+          )}
+
+          {displayBook.abridged && (
+            <>
+              <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
+                Abridged
+              </dt>
+              <dd className="min-w-0 text-stone-200">Yes</dd>
+            </>
+          )}
+
+          <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">Duration</dt>
+          <dd className="min-w-0 text-stone-200">
+            <span>{formatDurationLong(displayBook.durationSec)}</span>
+            {progressPct > 0 && (
+              <span
+                className={`ml-2.5 text-xs font-medium ${
+                  isFinished ? 'text-emerald-400' : 'text-amber-300'
+                }`}
+              >
+                • {isFinished ? 'Completed' : `${progressPct}% listened`}
+              </span>
+            )}
+          </dd>
+
+          {totalSizeBytes > 0 && (
+            <>
+              <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">Size</dt>
+              <dd className="min-w-0 text-stone-200">{formatBytes(totalSizeBytes)}</dd>
+            </>
+          )}
+
+          {assignedLibrary && (
+            <>
+              <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
+                Library
+              </dt>
+              <dd className="min-w-0 text-stone-200">
+                <Link
+                  to={libraryPaths(assignedLibrary.id).books}
+                  className="inline-flex items-center gap-1.5 text-amber-300/90 underline decoration-amber-400/40 underline-offset-4 transition hover:text-amber-200 hover:decoration-amber-300"
+                >
+                  <LibraryIcon
+                    name={assignedLibrary.icon}
+                    className="h-3.5 w-3.5 shrink-0 text-amber-400/80"
+                  />
+                  <span>{assignedLibrary.name}</span>
+                </Link>
+              </dd>
+            </>
+          )}
+
+          {isAdmin && (
+            <>
+              <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
+                Matched
+              </dt>
+              <dd className="min-w-0 text-stone-200">
+                {displayBook.isMatched ? (
+                  matchedDateLabel ? (
+                    <button
+                      type="button"
+                      onClick={() => toggleStatusDate('matched')}
+                      aria-expanded={revealedStatusDates.matched}
+                      title={
+                        displayBook.matchedAt
+                          ? `${revealedStatusDates.matched ? 'Hide' : 'Show'} match date • ${new Date(displayBook.matchedAt).toLocaleString()}`
+                          : undefined
+                      }
+                      className="group inline-flex flex-wrap items-center gap-1.5 rounded-md text-left text-emerald-300 transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/60"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                      <span>{formatMatchSourceLabel(displayBook.matchedSource)}</span>
+                      {formatMatchMethodLabel(displayBook.matchedMethod) && (
+                        <span className="text-xs text-stone-400">
+                          ({formatMatchMethodLabel(displayBook.matchedMethod)})
+                        </span>
+                      )}
+                      {revealedStatusDates.matched ? (
+                        <span className="text-xs text-stone-400">• {matchedDateLabel}</span>
                       ) : (
-                        <div className="flex items-start gap-2 rounded-lg border border-stone-800/90 bg-stone-950/70 px-2.5 py-1.5">
-                          <FolderOpen
-                            className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400/80"
+                        <Clock
+                          aria-hidden="true"
+                          className="h-3 w-3 shrink-0 text-stone-500 transition group-hover:text-stone-300"
+                        />
+                      )}
+                    </button>
+                  ) : (
+                    <span className="inline-flex flex-wrap items-center gap-1.5 text-emerald-300">
+                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                      <span>{formatMatchSourceLabel(displayBook.matchedSource)}</span>
+                      {formatMatchMethodLabel(displayBook.matchedMethod) && (
+                        <span className="text-xs text-stone-400">
+                          ({formatMatchMethodLabel(displayBook.matchedMethod)})
+                        </span>
+                      )}
+                    </span>
+                  )
+                ) : (
+                  <span className="text-stone-500">Not matched</span>
+                )}
+              </dd>
+
+              <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
+                Organized
+              </dt>
+              <dd className="min-w-0 text-stone-200">
+                <div className="inline-flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setShowPathHistoryModal(true)}
+                    title={
+                      displayBook.organizedAt
+                        ? `View path & filename history • ${new Date(displayBook.organizedAt).toLocaleString()}`
+                        : 'View path & filename history'
+                    }
+                    className="group inline-flex flex-wrap items-center gap-1.5 rounded-md text-left transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/60"
+                  >
+                    {displayBook.isOrganized === true ? (
+                      <>
+                        <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                        <span className="text-emerald-300 underline decoration-emerald-400/40 underline-offset-2 group-hover:decoration-emerald-300">
+                          {displayBook.organizePathPinned ? 'Pinned' : 'Organized'}
+                        </span>
+                      </>
+                    ) : displayBook.isOrganized === false ? (
+                      <>
+                        <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                        <span className="text-amber-300 underline decoration-amber-400/40 underline-offset-2 group-hover:decoration-amber-300">
+                          Needs organization
+                        </span>
+                      </>
+                    ) : (
+                      <span className="text-stone-400 underline decoration-stone-600 underline-offset-2 group-hover:text-stone-300">
+                        Not configured
+                      </span>
+                    )}
+                    <History className="h-3 w-3 shrink-0 text-stone-500 transition group-hover:text-stone-300" />
+                  </button>
+                  {typeof displayBook.isOrganized === 'boolean' && organizedDateLabel && (
+                    <button
+                      type="button"
+                      onClick={() => toggleStatusDate('organized')}
+                      aria-expanded={revealedStatusDates.organized}
+                      aria-label={
+                        revealedStatusDates.organized
+                          ? 'Hide organized date'
+                          : 'Show organized date'
+                      }
+                      title={
+                        displayBook.organizedAt
+                          ? `${revealedStatusDates.organized ? 'Hide' : 'Show'} organized date • ${new Date(displayBook.organizedAt).toLocaleString()}`
+                          : undefined
+                      }
+                      className="inline-flex items-center gap-1 rounded-md text-xs text-stone-400 transition hover:text-stone-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/60"
+                    >
+                      {revealedStatusDates.organized ? (
+                        <span>• {organizedDateLabel}</span>
+                      ) : (
+                        <Clock aria-hidden="true" className="h-3 w-3 shrink-0 text-stone-500" />
+                      )}
+                    </button>
+                  )}
+                </div>
+              </dd>
+
+              <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
+                Loudness
+              </dt>
+              <dd className="min-w-0 text-stone-200">
+                {displayBook.loudness ? (
+                  loudnessDateLabel ? (
+                    <button
+                      type="button"
+                      onClick={() => toggleStatusDate('loudness')}
+                      aria-expanded={revealedStatusDates.loudness}
+                      title={[
+                        `True peak: ${displayBook.loudness.truePeakDb.toFixed(1)} dBTP`,
+                        displayBook.loudness.analyzedAt
+                          ? `${revealedStatusDates.loudness ? 'Hide' : 'Show'} analyzed date • ${new Date(displayBook.loudness.analyzedAt).toLocaleString()}`
+                          : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' • ')}
+                      className="group inline-flex flex-wrap items-center gap-1.5 rounded-md text-left text-emerald-300 transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/60"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                      <span>Analyzed</span>
+                      <span className="text-xs text-stone-400">
+                        ({displayBook.loudness.integratedLufs.toFixed(1)} LUFS)
+                      </span>
+                      {revealedStatusDates.loudness ? (
+                        <span className="text-xs text-stone-400">• {loudnessDateLabel}</span>
+                      ) : (
+                        <Clock
+                          aria-hidden="true"
+                          className="h-3 w-3 shrink-0 text-stone-500 transition group-hover:text-stone-300"
+                        />
+                      )}
+                    </button>
+                  ) : (
+                    <span
+                      title={`True peak: ${displayBook.loudness.truePeakDb.toFixed(1)} dBTP`}
+                      className="inline-flex flex-wrap items-center gap-1.5 text-emerald-300"
+                    >
+                      <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                      <span>Analyzed</span>
+                      <span className="text-xs text-stone-400">
+                        ({displayBook.loudness.integratedLufs.toFixed(1)} LUFS)
+                      </span>
+                    </span>
+                  )
+                ) : (
+                  <span className="text-stone-500">Not analyzed</span>
+                )}
+              </dd>
+
+              <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
+                File Metadata
+              </dt>
+              <dd className="min-w-0 text-stone-200">
+                {displayBook.fileMetadataSynced === true ? (
+                  <span className="inline-flex items-center gap-1.5 text-emerald-300">
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                    <span>Synced</span>
+                  </span>
+                ) : displayBook.fileMetadataSynced === false ? (
+                  <span className="inline-flex flex-wrap items-center gap-1.5 text-amber-300">
+                    <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                    <span>Out of sync</span>
+                    {typeof displayBook.fileMetadataDiffCount === 'number' &&
+                      displayBook.fileMetadataDiffCount > 0 && (
+                        <span className="text-xs text-stone-400">
+                          ({displayBook.fileMetadataDiffCount}{' '}
+                          {displayBook.fileMetadataDiffCount === 1 ? 'field' : 'fields'})
+                        </span>
+                      )}
+                  </span>
+                ) : (
+                  <span className="text-stone-500">Not checked</span>
+                )}
+              </dd>
+            </>
+          )}
+
+          {isAdmin && primaryFilePath && splitPath && (
+            <>
+              <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
+                File Path
+              </dt>
+              <dd className="min-w-0 text-stone-200">
+                {showFilePath ? (
+                  <div className="space-y-1.5">
+                    {resolvedClientTarget && splitClientPath ? (
+                      <>
+                        <div className="flex items-start gap-2 rounded-lg border border-amber-500/25 bg-stone-950/75 px-2.5 py-1.5">
+                          <Monitor
+                            className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400/90"
                             aria-hidden="true"
                           />
                           <code className="min-w-0 flex-1 break-all font-mono text-xs leading-relaxed">
-                            <span className="text-stone-400">{splitPath.dir}</span>
-                            <span className="font-semibold text-stone-100">{splitPath.file}</span>
+                            <span className="text-stone-400">{splitClientPath.dir}</span>
+                            <span className="font-semibold text-stone-100">
+                              {splitClientPath.file}
+                            </span>
                           </code>
                           {extraTrackCount > 0 && (
                             <span className="mt-0.5 shrink-0 rounded bg-stone-800 px-1.5 py-0.5 text-[10px] font-medium text-stone-300">
@@ -2236,67 +2191,73 @@ export function BookDetailPage({
                             </span>
                           )}
                         </div>
+                        <div className="flex items-start gap-2 rounded-lg border border-stone-800/70 bg-stone-950/40 px-2.5 py-1">
+                          <FolderOpen
+                            className="mt-0.5 h-3 w-3 shrink-0 text-stone-500"
+                            aria-hidden="true"
+                          />
+                          <code className="min-w-0 flex-1 break-all font-mono text-[11px] leading-relaxed text-stone-400">
+                            <span className="text-stone-500">{splitPath.dir}</span>
+                            <span>{splitPath.file}</span>
+                          </code>
+                        </div>
+                      </>
+                    ) : (
+                      <div className="flex items-start gap-2 rounded-lg border border-stone-800/90 bg-stone-950/70 px-2.5 py-1.5">
+                        <FolderOpen
+                          className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400/80"
+                          aria-hidden="true"
+                        />
+                        <code className="min-w-0 flex-1 break-all font-mono text-xs leading-relaxed">
+                          <span className="text-stone-400">{splitPath.dir}</span>
+                          <span className="font-semibold text-stone-100">{splitPath.file}</span>
+                        </code>
+                        {extraTrackCount > 0 && (
+                          <span className="mt-0.5 shrink-0 rounded bg-stone-800 px-1.5 py-0.5 text-[10px] font-medium text-stone-300">
+                            +{extraTrackCount} more {extraTrackCount === 1 ? 'file' : 'files'}
+                          </span>
+                        )}
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {resolvedClientTarget && clientFolderPrefs.protocolHandlerEnabled && (
+                        <button
+                          type="button"
+                          onClick={() => triggerOpenClientFolder(resolvedClientTarget.protocolUri)}
+                          title={
+                            resolvedClientTarget.pathKind === 'file'
+                              ? `Reveal file in Explorer: ${resolvedClientTarget.clientPath}`
+                              : `Open in Explorer: ${resolvedClientTarget.clientPath}`
+                          }
+                          className="inline-flex items-center gap-1 rounded-md border border-amber-500/35 bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-200 transition hover:bg-amber-500/25"
+                        >
+                          <FolderOpen className="h-3 w-3" />
+                          {resolvedClientTarget.pathKind === 'file' ? 'Reveal File' : 'Open Folder'}
+                        </button>
                       )}
 
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {resolvedClientTarget && clientFolderPrefs.protocolHandlerEnabled && (
+                      {resolvedClientTarget ? (
+                        <>
                           <button
                             type="button"
-                            onClick={() => triggerOpenClientFolder(resolvedClientTarget.protocolUri)}
-                            title={
-                              resolvedClientTarget.pathKind === 'file'
-                                ? `Reveal file in Explorer: ${resolvedClientTarget.clientPath}`
-                                : `Open in Explorer: ${resolvedClientTarget.clientPath}`
+                            onClick={() =>
+                              void handleCopyPath(resolvedClientTarget.clientPath, 'client')
                             }
-                            className="inline-flex items-center gap-1 rounded-md border border-amber-500/35 bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-200 transition hover:bg-amber-500/25"
+                            className="inline-flex items-center gap-1 rounded-md border border-stone-800 bg-stone-900/70 px-2 py-0.5 text-[11px] font-medium text-stone-300 transition hover:border-stone-700 hover:text-stone-100"
                           >
-                            <FolderOpen className="h-3 w-3" />
-                            {resolvedClientTarget.pathKind === 'file'
-                              ? 'Reveal File'
-                              : 'Open Folder'}
+                            {copiedPathKind === 'client' ? (
+                              <>
+                                <Check className="h-3 w-3 text-emerald-400" />
+                                <span className="text-emerald-300">Copied Client Path</span>
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="h-3 w-3" />
+                                Client Path
+                              </>
+                            )}
                           </button>
-                        )}
-
-                        {resolvedClientTarget ? (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                void handleCopyPath(resolvedClientTarget.clientPath, 'client')
-                              }
-                              className="inline-flex items-center gap-1 rounded-md border border-stone-800 bg-stone-900/70 px-2 py-0.5 text-[11px] font-medium text-stone-300 transition hover:border-stone-700 hover:text-stone-100"
-                            >
-                              {copiedPathKind === 'client' ? (
-                                <>
-                                  <Check className="h-3 w-3 text-emerald-400" />
-                                  <span className="text-emerald-300">Copied Client Path</span>
-                                </>
-                              ) : (
-                                <>
-                                  <Copy className="h-3 w-3" />
-                                  Client Path
-                                </>
-                              )}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => void handleCopyPath(primaryFilePath, 'server')}
-                              className="inline-flex items-center gap-1 rounded-md border border-stone-800 bg-stone-900/70 px-2 py-0.5 text-[11px] font-medium text-stone-400 transition hover:border-stone-700 hover:text-stone-200"
-                            >
-                              {copiedPathKind === 'server' ? (
-                                <>
-                                  <Check className="h-3 w-3 text-emerald-400" />
-                                  <span className="text-emerald-300">Copied Server Path</span>
-                                </>
-                              ) : (
-                                <>
-                                  <Copy className="h-3 w-3" />
-                                  Server Path
-                                </>
-                              )}
-                            </button>
-                          </>
-                        ) : (
                           <button
                             type="button"
                             onClick={() => void handleCopyPath(primaryFilePath, 'server')}
@@ -2305,140 +2266,161 @@ export function BookDetailPage({
                             {copiedPathKind === 'server' ? (
                               <>
                                 <Check className="h-3 w-3 text-emerald-400" />
-                                <span className="text-emerald-300">Copied</span>
+                                <span className="text-emerald-300">Copied Server Path</span>
                               </>
                             ) : (
                               <>
                                 <Copy className="h-3 w-3" />
-                                Copy
+                                Server Path
                               </>
                             )}
                           </button>
-                        )}
-
-                        {onOpenClientFolderSetup && (
-                          <button
-                            type="button"
-                            onClick={onOpenClientFolderSetup}
-                            className="inline-flex items-center gap-1 rounded-md border border-stone-800 bg-stone-900/70 px-2 py-0.5 text-[11px] font-medium text-stone-400 transition hover:border-amber-500/40 hover:text-amber-300"
-                          >
-                            <Monitor className="h-3 w-3" />
-                            {resolvedClientTarget ? 'Configure' : 'Set up client folder'}
-                          </button>
-                        )}
-
-                        {displayBook.organizePathPinned && (
-                          <span
-                            title="Custom path pinned — excluded from automatic library schema organization"
-                            className="inline-flex items-center gap-1 rounded-md border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-[11px] font-medium text-sky-300"
-                          >
-                            <Pin className="h-3 w-3" />
-                            <span>Pinned</span>
-                          </span>
-                        )}
-
+                        </>
+                      ) : (
                         <button
                           type="button"
-                          onClick={() => {
-                            setShowFilePath(false);
-                            setCopiedPathKind(null);
-                          }}
-                          aria-expanded={true}
+                          onClick={() => void handleCopyPath(primaryFilePath, 'server')}
                           className="inline-flex items-center gap-1 rounded-md border border-stone-800 bg-stone-900/70 px-2 py-0.5 text-[11px] font-medium text-stone-400 transition hover:border-stone-700 hover:text-stone-200"
                         >
-                          <EyeOff className="h-3 w-3" />
-                          Hide
+                          {copiedPathKind === 'server' ? (
+                            <>
+                              <Check className="h-3 w-3 text-emerald-400" />
+                              <span className="text-emerald-300">Copied</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="h-3 w-3" />
+                              Copy
+                            </>
+                          )}
                         </button>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="flex flex-wrap items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => setShowFilePath(true)}
-                        aria-expanded={false}
-                        className="inline-flex items-center gap-1.5 rounded-md border border-stone-800 bg-stone-900/70 px-2.5 py-0.5 text-xs font-medium text-stone-300 transition hover:border-amber-500/40 hover:bg-stone-800 hover:text-amber-200"
-                      >
-                        <Eye className="h-3.5 w-3.5 text-stone-400" />
-                        Show file path
-                      </button>
+                      )}
+
+                      {onOpenClientFolderSetup && (
+                        <button
+                          type="button"
+                          onClick={onOpenClientFolderSetup}
+                          className="inline-flex items-center gap-1 rounded-md border border-stone-800 bg-stone-900/70 px-2 py-0.5 text-[11px] font-medium text-stone-400 transition hover:border-amber-500/40 hover:text-amber-300"
+                        >
+                          <Monitor className="h-3 w-3" />
+                          {resolvedClientTarget ? 'Configure' : 'Set up client folder'}
+                        </button>
+                      )}
+
                       {displayBook.organizePathPinned && (
                         <span
                           title="Custom path pinned — excluded from automatic library schema organization"
                           className="inline-flex items-center gap-1 rounded-md border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-[11px] font-medium text-sky-300"
                         >
                           <Pin className="h-3 w-3" />
-                          Pinned path
+                          <span>Pinned</span>
                         </span>
                       )}
-                    </div>
-                  )}
-                </dd>
-              </>
-            )}
 
-            {isFinished && (
-              <>
-                <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
-                  Finished
-                </dt>
-                <dd className="min-w-0 text-stone-200">
-                  {editingFinishedDate ? (
-                    <div className="flex flex-wrap items-center gap-2">
-                      <input
-                        id="book-finished-date"
-                        name="finishedDate"
-                        type="date"
-                        value={finishedDateInput}
-                        onChange={(e) => setFinishedDateInput(e.target.value)}
-                        className="rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1 text-xs text-stone-100 focus:border-amber-500 focus:outline-none"
-                      />
                       <button
                         type="button"
-                        disabled={savingFinishedDate || !finishedDateInput}
-                        onClick={() => void handleSaveFinishedDate()}
-                        className="rounded-lg bg-amber-500 px-2.5 py-1 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:opacity-40"
+                        onClick={() => {
+                          setShowFilePath(false);
+                          setCopiedPathKind(null);
+                        }}
+                        aria-expanded={true}
+                        className="inline-flex items-center gap-1 rounded-md border border-stone-800 bg-stone-900/70 px-2 py-0.5 text-[11px] font-medium text-stone-400 transition hover:border-stone-700 hover:text-stone-200"
                       >
-                        {savingFinishedDate ? 'Saving...' : 'Save'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setEditingFinishedDate(false)}
-                        className="rounded-lg border border-stone-800 px-2 py-1 text-xs text-stone-400 transition hover:bg-stone-800 hover:text-stone-200"
-                      >
-                        Cancel
+                        <EyeOff className="h-3 w-3" />
+                        Hide
                       </button>
                     </div>
-                  ) : (
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="inline-flex items-center gap-1.5 text-emerald-300">
-                        <Calendar className="h-3.5 w-3.5 text-emerald-400" />
-                        {displayBook.progress?.finishedAt
-                          ? new Date(displayBook.progress.finishedAt).toLocaleDateString(undefined, {
-                              year: 'numeric',
-                              month: 'short',
-                              day: 'numeric',
-                            })
-                          : 'Date not set'}
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowFilePath(true)}
+                      aria-expanded={false}
+                      className="inline-flex items-center gap-1.5 rounded-md border border-stone-800 bg-stone-900/70 px-2.5 py-0.5 text-xs font-medium text-stone-300 transition hover:border-amber-500/40 hover:bg-stone-800 hover:text-amber-200"
+                    >
+                      <Eye className="h-3.5 w-3.5 text-stone-400" />
+                      Show file path
+                    </button>
+                    {displayBook.organizePathPinned && (
+                      <span
+                        title="Custom path pinned — excluded from automatic library schema organization"
+                        className="inline-flex items-center gap-1 rounded-md border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-[11px] font-medium text-sky-300"
+                      >
+                        <Pin className="h-3 w-3" />
+                        Pinned path
                       </span>
-                      {hasFullDetail && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setFinishedDateInput(toLocalDateInputValue(displayBook.progress?.finishedAt));
-                            setEditingFinishedDate(true);
-                          }}
-                          className="rounded-md border border-stone-800 bg-stone-900/70 px-2 py-0.5 text-[11px] font-medium text-stone-400 transition hover:border-stone-700 hover:text-stone-200"
-                        >
-                          Edit date
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </dd>
-              </>
-            )}
-          </dl>
+                    )}
+                  </div>
+                )}
+              </dd>
+            </>
+          )}
+
+          {isFinished && (
+            <>
+              <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
+                Finished
+              </dt>
+              <dd className="min-w-0 text-stone-200">
+                {editingFinishedDate ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <input
+                      id="book-finished-date"
+                      name="finishedDate"
+                      type="date"
+                      value={finishedDateInput}
+                      onChange={(e) => setFinishedDateInput(e.target.value)}
+                      className="rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1 text-xs text-stone-100 focus:border-amber-500 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      disabled={savingFinishedDate || !finishedDateInput}
+                      onClick={() => void handleSaveFinishedDate()}
+                      className="rounded-lg bg-amber-500 px-2.5 py-1 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:opacity-40"
+                    >
+                      {savingFinishedDate ? 'Saving...' : 'Save'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setEditingFinishedDate(false)}
+                      className="rounded-lg border border-stone-800 px-2 py-1 text-xs text-stone-400 transition hover:bg-stone-800 hover:text-stone-200"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-emerald-300">
+                      <Calendar className="h-3.5 w-3.5 text-emerald-400" />
+                      {displayBook.progress?.finishedAt
+                        ? new Date(displayBook.progress.finishedAt).toLocaleDateString(undefined, {
+                            year: 'numeric',
+                            month: 'short',
+                            day: 'numeric',
+                          })
+                        : 'Date not set'}
+                    </span>
+                    {hasFullDetail && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFinishedDateInput(
+                            toLocalDateInputValue(displayBook.progress?.finishedAt)
+                          );
+                          setEditingFinishedDate(true);
+                        }}
+                        className="rounded-md border border-stone-800 bg-stone-900/70 px-2 py-0.5 text-[11px] font-medium text-stone-400 transition hover:border-stone-700 hover:text-stone-200"
+                      >
+                        Edit date
+                      </button>
+                    )}
+                  </div>
+                )}
+              </dd>
+            </>
+          )}
+        </dl>
       </div>
 
       {/* Admin Audible Match Panel */}
@@ -2745,9 +2727,7 @@ export function BookDetailPage({
               <label className="text-xs text-stone-400">Series</label>
               <button
                 type="button"
-                onClick={() =>
-                  setFormSeriesRows((prev) => [...prev, { name: '', sequence: '' }])
-                }
+                onClick={() => setFormSeriesRows((prev) => [...prev, { name: '', sequence: '' }])}
                 className="inline-flex items-center gap-1 rounded-md bg-stone-800 px-2.5 py-1 text-[11px] font-medium text-amber-300 hover:bg-stone-700"
               >
                 <Plus className="h-3 w-3" />
@@ -2787,9 +2767,7 @@ export function BookDetailPage({
                       value={row.sequence}
                       onChange={(e) =>
                         setFormSeriesRows((prev) =>
-                          prev.map((r, i) =>
-                            i === idx ? { ...r, sequence: e.target.value } : r
-                          )
+                          prev.map((r, i) => (i === idx ? { ...r, sequence: e.target.value } : r))
                         )
                       }
                       onClear={() =>
@@ -2802,9 +2780,7 @@ export function BookDetailPage({
                     />
                     <button
                       type="button"
-                      onClick={() =>
-                        setFormSeriesRows((prev) => prev.filter((_, i) => i !== idx))
-                      }
+                      onClick={() => setFormSeriesRows((prev) => prev.filter((_, i) => i !== idx))}
                       className="rounded-lg p-1.5 text-stone-500 hover:bg-stone-800 hover:text-rose-300"
                       aria-label="Remove series"
                     >
@@ -2851,9 +2827,7 @@ export function BookDetailPage({
             bookId={detail.id}
             tracks={detail.tracks}
             refreshTrigger={
-              refreshKey +
-              metaInspectorTick +
-              (embedJob?.status === 'completed' ? 1000 : 0)
+              refreshKey + metaInspectorTick + (embedJob?.status === 'completed' ? 1000 : 0)
             }
             onImported={(updatedBook, coverUpdated, meta) => {
               setDetail((prev) => (prev ? { ...prev, ...updatedBook } : prev));
@@ -2867,7 +2841,8 @@ export function BookDetailPage({
                   setBookFiles(null);
                 }
               }
-              const sourceLabel = meta?.source === 'file' ? 'embedded file metadata' : 'metadata.json';
+              const sourceLabel =
+                meta?.source === 'file' ? 'embedded file metadata' : 'metadata.json';
               const parts: string[] = [
                 coverUpdated
                   ? `Imported metadata & cover from ${sourceLabel}`

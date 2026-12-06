@@ -1,6 +1,6 @@
 import { Check, GitMerge, Loader2, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { api, ApiError } from '../../lib/api';
+import { ApiError, api } from '../../lib/api';
 import { formatDuration } from '../../lib/format';
 import { useModalBackHandler } from '../../lib/useModalBackHandler';
 import type { BatchJob, BatchJobItemResult, NarratorSummary } from '../../types/api';
@@ -258,7 +258,8 @@ export function MergeDuplicateNarratorsModal({
               <Check className="mx-auto mb-2 h-6 w-6 text-emerald-400" />
               <p className="text-sm font-medium text-stone-200">No duplicate narrators detected</p>
               <p className="mt-1 text-xs text-stone-400">
-                All {narrators.length} {narrators.length === 1 ? 'narrator looks' : 'narrators look'} unique.
+                All {narrators.length}{' '}
+                {narrators.length === 1 ? 'narrator looks' : 'narrators look'} unique.
               </p>
             </div>
           ) : (

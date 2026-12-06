@@ -2,7 +2,7 @@ import { existsSync, rmSync, statSync } from 'node:fs';
 import { extname, join, resolve, sep } from 'node:path';
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
-import { books, progress, tracks, type Progress } from '../db/schema';
+import { books, type Progress, progress, tracks } from '../db/schema';
 import { invalidateCoverThumbnail } from '../lib/cover-thumbs';
 import {
   normalizeStringList,
@@ -10,37 +10,37 @@ import {
   parseStringListJson,
   serializeStringListJson,
 } from '../lib/metadata-utils';
+import { canAccessBook, canUserDownload } from '../lib/permissions';
+import { computeProgressTrackOffsets } from '../lib/progress-offset';
 import { isStandaloneFileBook } from '../lib/series-folder';
 import {
   resolveSidecarCoverPath,
   resolveSidecarMetadataPath,
   writeSidecarMetadata,
 } from '../lib/sidecar';
-import { canAccessBook, canUserDownload } from '../lib/permissions';
 import { createStoreZipStream, sanitizeZipSegment, type ZipStreamEntry } from '../lib/zip-stream';
 import { createAuthMiddleware, requireAdmin } from '../middleware/auth';
-import { getBookRootDir, getTrackRootDir } from '../services/libraries';
+import { QUICK_MATCH_OVERWRITE_FIELDS } from '../services/batch-jobs';
 import { recordBookDiff } from '../services/book-history';
+import { getBookRootDir, getTrackRootDir } from '../services/libraries';
 import { evaluateBooksOrganizationStatus } from '../services/organizer';
 import { moveBooksToRecycleBin } from '../services/recycle-bin';
 import {
   cleanupOrphanedEntities,
   loadBookRelationsMap,
+  type SeriesEntryInput,
   splitNames,
   syncBookRelations,
-  type SeriesEntryInput,
 } from '../services/relations';
 import type { AppDependencies, HonoEnv } from '../types';
-import { QUICK_MATCH_OVERWRITE_FIELDS } from '../services/batch-jobs';
 import { serializeBookSummary, serializeProgress } from './books';
-import { computeProgressTrackOffsets } from '../lib/progress-offset';
 import {
   AudibleRegionSchema,
-  QuickMatchProviderSchema,
   BatchJobSchema,
   BookSummarySchema,
   ErrorSchema,
   ProgressSchema,
+  QuickMatchProviderSchema,
 } from './schemas';
 
 const AUDIO_EXTENSIONS = new Set(['.mp3', '.m4b', '.m4a']);
@@ -178,9 +178,7 @@ function applySeriesPatch(
   if (patch.mode === 'replace') {
     if (!cleanName) return [];
     // Preserve this book's existing sequence if it already has one
-    const matchingExisting = existing.find(
-      (s) => s.name.toLowerCase() === cleanName.toLowerCase()
-    );
+    const matchingExisting = existing.find((s) => s.name.toLowerCase() === cleanName.toLowerCase());
     const preservedSequence = matchingExisting?.sequence ?? existing[0]?.sequence ?? null;
     return [{ name: cleanName, sequence: preservedSequence }];
   }
@@ -253,7 +251,10 @@ const batchMetadataRoute = createRoute({
       },
     },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-    403: { description: 'Admin privileges required', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -285,7 +286,10 @@ const batchDeleteRoute = createRoute({
       },
     },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-    403: { description: 'Admin privileges required', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -307,7 +311,10 @@ const batchEmbedRoute = createRoute({
       content: { 'application/json': { schema: BatchJobSchema } },
     },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-    403: { description: 'Admin privileges required', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -329,7 +336,10 @@ const batchQuickMatchRoute = createRoute({
       content: { 'application/json': { schema: BatchJobSchema } },
     },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-    403: { description: 'Admin privileges required', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -351,7 +361,10 @@ const batchRescanRoute = createRoute({
       content: { 'application/json': { schema: BatchJobSchema } },
     },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-    403: { description: 'Admin privileges required', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -373,9 +386,15 @@ const batchImportFileMetadataRoute = createRoute({
       description: 'Batch file metadata import job started',
       content: { 'application/json': { schema: BatchJobSchema } },
     },
-    400: { description: 'No matching books found', content: { 'application/json': { schema: ErrorSchema } } },
+    400: {
+      description: 'No matching books found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-    403: { description: 'Admin privileges required', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -397,9 +416,15 @@ const batchCheckFileMetadataRoute = createRoute({
       description: 'Batch file metadata check job started',
       content: { 'application/json': { schema: BatchJobSchema } },
     },
-    400: { description: 'No matching books found', content: { 'application/json': { schema: ErrorSchema } } },
+    400: {
+      description: 'No matching books found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-    403: { description: 'Admin privileges required', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -415,7 +440,8 @@ const batchAnalyzeLoudnessRoute = createRoute({
   method: 'post',
   path: '/analyze-loudness',
   tags: ['Batch Operations'],
-  summary: 'Queue background EBU R128 loudness analysis for unanalyzed or selected books (admin only)',
+  summary:
+    'Queue background EBU R128 loudness analysis for unanalyzed or selected books (admin only)',
   security: [{ BearerAuth: [] }],
   request: {
     body: {
@@ -428,9 +454,15 @@ const batchAnalyzeLoudnessRoute = createRoute({
       description: 'Batch loudness analysis job started',
       content: { 'application/json': { schema: BatchJobSchema } },
     },
-    400: { description: 'No matching books found', content: { 'application/json': { schema: ErrorSchema } } },
+    400: {
+      description: 'No matching books found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-    403: { description: 'Admin privileges required', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -452,7 +484,10 @@ const listBatchJobsRoute = createRoute({
       },
     },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-    403: { description: 'Admin privileges required', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -473,8 +508,14 @@ const getBatchJobRoute = createRoute({
       content: { 'application/json': { schema: BatchJobSchema } },
     },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-    403: { description: 'Admin privileges required', content: { 'application/json': { schema: ErrorSchema } } },
-    404: { description: 'Batch job not found', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    404: {
+      description: 'Batch job not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
   },
 });
 
@@ -499,8 +540,14 @@ const cancelBatchJobRoute = createRoute({
       content: { 'application/json': { schema: BatchJobSchema } },
     },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
-    403: { description: 'Admin privileges required', content: { 'application/json': { schema: ErrorSchema } } },
-    404: { description: 'Batch job not found', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    404: {
+      description: 'Batch job not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
     409: {
       description: 'Batch job is not currently running',
       content: {
@@ -591,9 +638,7 @@ export function createBatchRoutes(deps: AppDependencies) {
         const nextRow: Progress = {
           userId: auth.userId,
           bookId: b.id,
-          trackId: body.isFinished
-            ? (lastTrack?.id ?? existing?.trackId ?? null)
-            : null,
+          trackId: body.isFinished ? (lastTrack?.id ?? existing?.trackId ?? null) : null,
           positionSec: body.isFinished ? (lastTrack?.durationSec ?? b.durationSec ?? 0) : 0,
           isFinished: body.isFinished,
           finishedAt: body.isFinished
@@ -651,11 +696,7 @@ export function createBatchRoutes(deps: AppDependencies) {
     const uniqueIds = Array.from(new Set(body.bookIds));
     const fields = body.fields;
 
-    const existingBooks = deps.db
-      .select()
-      .from(books)
-      .where(inArray(books.id, uniqueIds))
-      .all();
+    const existingBooks = deps.db.select().from(books).where(inArray(books.id, uniqueIds)).all();
 
     if (existingBooks.length === 0) {
       return c.json({ updatedCount: 0, sidecarsWritten: 0, items: [] }, 200);
@@ -751,11 +792,7 @@ export function createBatchRoutes(deps: AppDependencies) {
     });
     tx();
 
-    const updatedBooks = deps.db
-      .select()
-      .from(books)
-      .where(inArray(books.id, foundIds))
-      .all();
+    const updatedBooks = deps.db.select().from(books).where(inArray(books.id, foundIds)).all();
     const updatedRelMap = loadBookRelationsMap(deps.db, foundIds);
 
     const existingById = new Map(existingBooks.map((b) => [b.id, b]));
@@ -869,15 +906,17 @@ export function createBatchRoutes(deps: AppDependencies) {
     const selectedSet = new Set(uniqueIds);
     const shouldDeleteFiles = effectiveMode === 'permanent';
 
-    const targetBooks = deps.db
-      .select()
-      .from(books)
-      .where(inArray(books.id, uniqueIds))
-      .all();
+    const targetBooks = deps.db.select().from(books).where(inArray(books.id, uniqueIds)).all();
 
     if (targetBooks.length === 0) {
       return c.json(
-        { deletedCount: 0, trashedCount: 0, filesDeletedCount: 0, deletedBookIds: [], warnings: [] },
+        {
+          deletedCount: 0,
+          trashedCount: 0,
+          filesDeletedCount: 0,
+          deletedBookIds: [],
+          warnings: [],
+        },
         200
       );
     }
@@ -1100,11 +1139,7 @@ export function createBatchRoutes(deps: AppDependencies) {
         .select({ id: books.id })
         .from(books)
         .where(
-          and(
-            eq(books.libraryId, body.libraryId),
-            isNull(books.missingAt),
-            isNull(books.trashedAt)
-          )
+          and(eq(books.libraryId, body.libraryId), isNull(books.missingAt), isNull(books.trashedAt))
         )
         .orderBy(asc(books.title))
         .all()
@@ -1290,7 +1325,10 @@ export function createBatchRoutes(deps: AppDependencies) {
     }
 
     if (entries.length === 0) {
-      return c.json({ error: 'No downloadable audio files found for the selected audiobooks' }, 404);
+      return c.json(
+        { error: 'No downloadable audio files found for the selected audiobooks' },
+        404
+      );
     }
 
     const zipFilename =

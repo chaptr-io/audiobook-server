@@ -11,13 +11,13 @@ import {
 import { basename, dirname, extname, join, posix, resolve, sep } from 'node:path';
 import { and, desc, eq, inArray, isNotNull, isNull, lte } from 'drizzle-orm';
 import {
+  type Book,
   books,
   libraries,
+  type RecycledInboxItemRow,
   recycledInboxItems,
   tracks,
   users,
-  type Book,
-  type RecycledInboxItemRow,
 } from '../db/schema';
 import { getInboxConfig, getRecycleBinRetentionDays } from '../lib/app-settings';
 import { invalidateCoverThumbnail } from '../lib/cover-thumbs';
@@ -30,11 +30,11 @@ import {
 import { naturalCompare } from '../lib/natural-sort';
 import { isStandaloneFileBook } from '../lib/series-folder';
 import { resolveSidecarCoverPath, resolveSidecarMetadataPath } from '../lib/sidecar';
+import type { AppDependencies } from '../types';
+import { type BookHistoryActor, recordBookDiff } from './book-history';
 import { validateInboxPath } from './inbox';
 import { getBookRootDir, getTrackRootDir } from './libraries';
 import { cleanupOrphanedEntities } from './relations';
-import type { AppDependencies } from '../types';
-import { recordBookDiff, type BookHistoryActor } from './book-history';
 
 export const RECYCLE_BIN_DIR_NAME = '.recycle-bin';
 const AUDIO_EXTENSIONS = new Set(['.mp3', '.m4b', '.m4a']);
@@ -196,11 +196,7 @@ export function moveBooksToRecycleBin(
     const binBookRelDir = posix.join(RECYCLE_BIN_DIR_NAME, book.id);
     const binBookAbsDir = resolve(rootDir, RECYCLE_BIN_DIR_NAME, book.id);
 
-    const bookTracks = deps.db
-      .select()
-      .from(tracks)
-      .where(eq(tracks.bookId, book.id))
-      .all();
+    const bookTracks = deps.db.select().from(tracks).where(eq(tracks.bookId, book.id)).all();
 
     let filesMoved = false;
     let newBookRelPath = binBookRelDir;
@@ -286,7 +282,7 @@ export function moveBooksToRecycleBin(
               cleanupEmptyParentDirs(dirname(absBookPath), rootDir);
             }
             newBookRelPath = posix.join(binBookRelDir, folderName);
-            const origPrefix = toPosixRelative(book.relativePath).replace(/\/+$/, '') + '/';
+            const origPrefix = `${toPosixRelative(book.relativePath).replace(/\/+$/, '')}/`;
             for (const t of bookTracks) {
               const tPosix = toPosixRelative(t.relativePath);
               const subRel = tPosix.startsWith(origPrefix)
@@ -348,9 +344,7 @@ export function moveBooksToRecycleBin(
         action: 'trash',
         source: 'recycle_bin',
         actor:
-          actorUserId || actorUsername
-            ? { userId: actorUserId, username: actorUsername }
-            : null,
+          actorUserId || actorUsername ? { userId: actorUserId, username: actorUsername } : null,
         recordIfEmpty: true,
       });
     }
@@ -442,11 +436,7 @@ export function restoreRecycledBooks(
       continue;
     }
 
-    const bookTracks = deps.db
-      .select()
-      .from(tracks)
-      .where(eq(tracks.bookId, book.id))
-      .all();
+    const bookTracks = deps.db.select().from(tracks).where(eq(tracks.bookId, book.id)).all();
 
     const isStandaloneFile =
       AUDIO_EXTENSIONS.has(extname(originalRel).toLowerCase()) &&
@@ -510,7 +500,7 @@ export function restoreRecycledBooks(
       }
     }
 
-    const curPrefix = toPosixRelative(book.relativePath).replace(/\/+$/, '') + '/';
+    const curPrefix = `${toPosixRelative(book.relativePath).replace(/\/+$/, '')}/`;
     const origPosix = toPosixRelative(originalRel).replace(/\/+$/, '');
 
     const tx = deps.sqlite.transaction(() => {
@@ -1032,7 +1022,7 @@ export function listRecycledInboxAudioFiles(
     .where(eq(recycledInboxItems.id, itemId))
     .get();
 
-  if (!item || !item.filesMoved) return [];
+  if (!item?.filesMoved) return [];
 
   const storedInboxRoot = resolve(item.inboxRootPath);
   const currentAbs = resolve(storedInboxRoot, item.binRelativePath);
@@ -1088,7 +1078,7 @@ export async function getRecycledInboxPlaybackDetail(
     .where(eq(recycledInboxItems.id, itemId))
     .get();
 
-  if (!item || !item.filesMoved) return null;
+  if (!item?.filesMoved) return null;
 
   const audioFiles = listRecycledInboxAudioFiles(deps, itemId);
   if (audioFiles.length === 0) return null;
@@ -1112,7 +1102,8 @@ export async function getRecycledInboxPlaybackDetail(
 
     try {
       const probed = await probeAudioFile(file.filePath);
-      durationSec = Number.isFinite(probed.durationSec) && probed.durationSec > 0 ? probed.durationSec : 0;
+      durationSec =
+        Number.isFinite(probed.durationSec) && probed.durationSec > 0 ? probed.durationSec : 0;
       codec = probed.codec ?? null;
       bitrate = probed.bitrate ?? null;
       if (probed.title?.trim()) {
@@ -1247,7 +1238,7 @@ export async function resolveRecycledInboxCover(
     .where(eq(recycledInboxItems.id, itemId))
     .get();
 
-  if (!item || !item.filesMoved) return null;
+  if (!item?.filesMoved) return null;
 
   const storedInboxRoot = resolve(item.inboxRootPath);
   const currentAbs = resolve(storedInboxRoot, item.binRelativePath);

@@ -1,11 +1,11 @@
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import { createAuthMiddleware, requireAdmin } from '../middleware/auth';
 import {
+  type ActivityCategory,
+  type ActivityStatus,
   pruneActivityLog,
   queryActivityLog,
   recordActivity,
-  type ActivityCategory,
-  type ActivityStatus,
 } from '../services/activity-log';
 import type { AppDependencies, HonoEnv } from '../types';
 import { ErrorSchema } from './schemas';
@@ -120,7 +120,10 @@ export function createActivityRoutes(deps: AppDependencies) {
         description: 'Paginated activity history',
         content: { 'application/json': { schema: AdminHistoryResponseSchema } },
       },
-      401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+      401: {
+        description: 'Unauthorized',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
       403: { description: 'Forbidden', content: { 'application/json': { schema: ErrorSchema } } },
     },
   });
@@ -160,7 +163,10 @@ export function createActivityRoutes(deps: AppDependencies) {
           },
         },
       },
-      401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+      401: {
+        description: 'Unauthorized',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
       403: { description: 'Forbidden', content: { 'application/json': { schema: ErrorSchema } } },
     },
   });
@@ -204,7 +210,10 @@ export function createActivityRoutes(deps: AppDependencies) {
         description: 'Recorded',
         content: { 'application/json': { schema: z.object({ recorded: z.boolean() }) } },
       },
-      401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+      401: {
+        description: 'Unauthorized',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
     },
   });
 
@@ -265,7 +274,10 @@ export function createActivityRoutes(deps: AppDependencies) {
         description: 'Recorded',
         content: { 'application/json': { schema: z.object({ recorded: z.boolean() }) } },
       },
-      401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+      401: {
+        description: 'Unauthorized',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
     },
   });
 

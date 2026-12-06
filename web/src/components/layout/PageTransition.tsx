@@ -1,4 +1,4 @@
-import { memo, useLayoutEffect, useRef, type ReactNode } from 'react';
+import { memo, type ReactNode, useLayoutEffect, useRef } from 'react';
 import { Navigate, useLocation, useParams } from 'react-router-dom';
 import { libraryPaths } from '../../lib/library-routes';
 
@@ -51,15 +51,12 @@ const FadeCurtain = memo(function FadeCurtain({ durationMs }: { durationMs: numb
     };
 
     if (typeof el.animate === 'function') {
-      const animation = el.animate(
-        [{ opacity: 1 }, { opacity: 0 }],
-        {
-          duration: durationMs,
-          // Non-zero-tail-slope ease-in (~1 - progress^1.5) so even 1300-2000ms fades cross final dark 8-bit RGB steps cleanly
-          easing: 'cubic-bezier(0.35, 0, 0.85, 0.5)',
-          fill: 'forwards',
-        },
-      );
+      const animation = el.animate([{ opacity: 1 }, { opacity: 0 }], {
+        duration: durationMs,
+        // Non-zero-tail-slope ease-in (~1 - progress^1.5) so even 1300-2000ms fades cross final dark 8-bit RGB steps cleanly
+        easing: 'cubic-bezier(0.35, 0, 0.85, 0.5)',
+        fill: 'forwards',
+      });
       animation.onfinish = finish;
       return () => {
         animation.onfinish = null;
@@ -75,7 +72,7 @@ const FadeCurtain = memo(function FadeCurtain({ durationMs }: { durationMs: numb
       if (startTime === null) startTime = now;
       const elapsed = now - startTime;
       const progress = Math.min(1, elapsed / durationMs);
-      const alpha = Math.max(0, 1 - Math.pow(progress, 1.5));
+      const alpha = Math.max(0, 1 - progress ** 1.5);
 
       if (progress >= 1 || alpha <= 0.001) {
         finish();

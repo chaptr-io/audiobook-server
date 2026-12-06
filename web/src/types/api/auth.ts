@@ -115,4 +115,3 @@ export interface AdminSettings {
   bookHistoryEnabled: boolean;
   bookHistoryStats: BookHistoryStats;
 }
-

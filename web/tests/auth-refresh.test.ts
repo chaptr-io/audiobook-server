@@ -36,7 +36,8 @@ describe('Token refresh resilience on network/transient errors', () => {
     expect(await ensureFreshSessionDetailed(0)).toBe('transient_error');
     expect(expiredCalls).toBe(0);
 
-    globalThis.fetch = (async () => new Response('Bad Gateway', { status: 502 })) as unknown as typeof fetch;
+    globalThis.fetch = (async () =>
+      new Response('Bad Gateway', { status: 502 })) as unknown as typeof fetch;
     expect(await refreshAuthCookieDetailed()).toBe('transient_error');
     expect(await ensureFreshSessionDetailed(0)).toBe('transient_error');
     expect(expiredCalls).toBe(0);
@@ -49,7 +50,8 @@ describe('Token refresh resilience on network/transient errors', () => {
       expiredCalls += 1;
     });
 
-    globalThis.fetch = (async () => new Response('Unauthorized', { status: 401 })) as unknown as typeof fetch;
+    globalThis.fetch = (async () =>
+      new Response('Unauthorized', { status: 401 })) as unknown as typeof fetch;
     expect(await refreshAuthCookieDetailed()).toBe('unauthorized');
     expect(await ensureFreshSessionDetailed(0)).toBe('unauthorized');
     expect(expiredCalls).toBe(1);
@@ -88,7 +90,9 @@ describe('Token refresh resilience on network/transient errors', () => {
       if (url === '/api/auth/sessions') {
         sessionAttempts += 1;
         if (sessionAttempts === 1) {
-          return new Response(JSON.stringify({ error: 'Authentication required' }), { status: 401 });
+          return new Response(JSON.stringify({ error: 'Authentication required' }), {
+            status: 401,
+          });
         }
         return new Response(JSON.stringify({ sessions: [{ id: 'sess-1' }] }), { status: 200 });
       }

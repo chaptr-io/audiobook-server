@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createApp } from '../../src/app';
-import { createConfig, type AppConfig } from '../../src/config';
+import { type AppConfig, createConfig } from '../../src/config';
 import { createDatabase, runMigrations } from '../../src/db';
 import { BatchJobManager } from '../../src/services/batch-jobs';
 import { MetadataEmbedder } from '../../src/services/embedder';
@@ -22,9 +22,7 @@ export interface TestContext {
   cleanup: () => void;
 }
 
-export function createTestContext(
-  envOverrides: Record<string, string> = {}
-): TestContext {
+export function createTestContext(envOverrides: Record<string, string> = {}): TestContext {
   const rootDir = mkdtempSync(join(tmpdir(), 'audiobook-test-'));
   const dataDir = join(rootDir, 'data');
   const audiobooksDir = join(rootDir, 'audiobooks');

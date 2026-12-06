@@ -13,7 +13,7 @@ import { Link } from 'react-router-dom';
 import { getBookSeriesSequence, SeriesSequenceBadge } from '../components/library/BookCard';
 import { BookCover } from '../components/library/BookCover';
 import { SortDropdown, type SortDropdownOption } from '../components/ui/SortDropdown';
-import { api, ApiError } from '../lib/api';
+import { ApiError, api } from '../lib/api';
 import { formatRelativeTime } from '../lib/format';
 import type { SortDirection } from '../lib/sort';
 import { useModalBackHandler } from '../lib/useModalBackHandler';
@@ -44,9 +44,7 @@ interface IssuesPageProps {
   onLibraryChanged: () => void;
 }
 
-type ConfirmTarget =
-  | { kind: 'all' }
-  | { kind: 'single'; book: MissingBookSummary };
+type ConfirmTarget = { kind: 'all' } | { kind: 'single'; book: MissingBookSummary };
 
 const MissingBookCard = memo(function MissingBookCard({
   book,
@@ -113,13 +111,8 @@ const MissingBookCard = memo(function MissingBookCard({
         >
           {book.title}
         </Link>
-        {book.author && (
-          <p className="mt-0.5 line-clamp-1 text-xs text-stone-400">{book.author}</p>
-        )}
-        <p
-          title={book.relativePath}
-          className="mt-1 truncate font-mono text-[10px] text-stone-500"
-        >
+        {book.author && <p className="mt-0.5 line-clamp-1 text-xs text-stone-400">{book.author}</p>}
+        <p title={book.relativePath} className="mt-1 truncate font-mono text-[10px] text-stone-500">
           {book.relativePath}
         </p>
         {book.missingAt && (
@@ -169,7 +162,8 @@ export function IssuesPage({
     const q = deferredSearch.trim().toLowerCase();
     const list = books.filter((b) => {
       if (!q) return true;
-      const haystack = `${b.title} ${b.subtitle ?? ''} ${b.author ?? ''} ${b.narrator ?? ''} ${b.series ?? ''} ${b.relativePath}`.toLowerCase();
+      const haystack =
+        `${b.title} ${b.subtitle ?? ''} ${b.author ?? ''} ${b.narrator ?? ''} ${b.series ?? ''} ${b.relativePath}`.toLowerCase();
       return haystack.includes(q);
     });
 
@@ -178,8 +172,7 @@ export function IssuesPage({
       if (sortField === 'author') {
         return (
           mul *
-          ((a.author ?? 'zzz').localeCompare(b.author ?? 'zzz') ||
-            a.title.localeCompare(b.title))
+          ((a.author ?? 'zzz').localeCompare(b.author ?? 'zzz') || a.title.localeCompare(b.title))
         );
       }
       if (sortField === 'missing') {
@@ -202,12 +195,7 @@ export function IssuesPage({
     () => computeGridColumnCount(gridWidth, 192, 16, 640, windowWidth),
     [gridWidth, windowWidth]
   );
-  const colWidth =
-    isDesktop && gridWidth > 0
-      ? 192
-      : gridWidth > 0
-        ? (gridWidth - 16) / 2
-        : 192;
+  const colWidth = isDesktop && gridWidth > 0 ? 192 : gridWidth > 0 ? (gridWidth - 16) / 2 : 192;
   const rowHeight = Math.round(colWidth + 96 + 16);
   const rowCount = Math.ceil(filteredBooks.length / columnCount);
 
@@ -353,8 +341,8 @@ export function IssuesPage({
               <CheckCircle2 className="mb-3 h-10 w-10 text-emerald-500/80" />
               <h3 className="text-base font-semibold text-stone-200">No library issues</h3>
               <p className="mt-1 max-w-md text-sm text-stone-400">
-                All indexed audiobooks are present on disk. Deleted or unreachable books will
-                appear here after a library scan.
+                All indexed audiobooks are present on disk. Deleted or unreachable books will appear
+                here after a library scan.
               </p>
             </>
           ) : (
@@ -362,8 +350,8 @@ export function IssuesPage({
               <FolderX className="mb-3 h-10 w-10 text-amber-400/80" />
               <h3 className="text-base font-semibold text-stone-200">No missing audiobooks</h3>
               <p className="mt-1 max-w-md text-sm text-stone-400">
-                Only individual missing tracks remain in active books. Use the purge button above
-                to clean them up.
+                Only individual missing tracks remain in active books. Use the purge button above to
+                clean them up.
               </p>
             </>
           )}

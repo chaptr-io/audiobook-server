@@ -62,10 +62,7 @@ const UNKNOWN_SPEC: LibraryFileIconSpec = {
 /**
  * Resolves the icon component and per-type color classes for a library file row.
  */
-export function getLibraryFileIconSpec(
-  fileType: string,
-  filename?: string
-): LibraryFileIconSpec {
+export function getLibraryFileIconSpec(fileType: string, filename?: string): LibraryFileIconSpec {
   switch (fileType) {
     case 'audio':
       return AUDIO_SPEC;

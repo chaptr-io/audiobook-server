@@ -65,7 +65,12 @@ function normalize(value: string | null | undefined): string {
   return (value ?? '').trim().toLowerCase();
 }
 
-function scoreFieldMatch(field: string, fullQuery: string, tokens: string[], primaryWeight: number): number {
+function scoreFieldMatch(
+  field: string,
+  fullQuery: string,
+  tokens: string[],
+  primaryWeight: number
+): number {
   if (!field) return 0;
   if (field === fullQuery) return primaryWeight + 100;
   if (field.startsWith(fullQuery)) return primaryWeight + 60;
@@ -96,7 +101,11 @@ function matchesAllTokens(haystack: string, tokens: string[]): boolean {
 
 function parseSequenceSortNumber(sequence: string | null | undefined): number {
   if (!sequence) return Number.POSITIVE_INFINITY;
-  const cleaned = sequence.trim().replace(/^#/, '').replace(/^book\s*/i, '').trim();
+  const cleaned = sequence
+    .trim()
+    .replace(/^#/, '')
+    .replace(/^book\s*/i, '')
+    .trim();
   if (!cleaned) return Number.POSITIVE_INFINITY;
   const match = cleaned.match(/^(\d+(?:\.\d+)?)/);
   if (!match) return Number.POSITIVE_INFINITY;
@@ -198,7 +207,10 @@ function collectSearchableMissingBooks(
     if (asin) ownedAsins.add(asin);
   }
 
-  const seriesByName = new Map<string, { id: string; name: string; ignoreMissingReleased: boolean }>();
+  const seriesByName = new Map<
+    string,
+    { id: string; name: string; ignoreMissingReleased: boolean }
+  >();
   for (const series of input.seriesList) {
     const key = normalize(series.name);
     if (key && !seriesByName.has(key)) {
@@ -228,7 +240,9 @@ function collectSearchableMissingBooks(
         seenAsins.add(asinKey);
       }
 
-      const key = asin ? `search-missing-asin-${asin}` : `search-missing-series-${series.id}-${book.title}`;
+      const key = asin
+        ? `search-missing-asin-${asin}`
+        : `search-missing-series-${series.id}-${book.title}`;
       const item = buildMissingSearchItem(book, key, series.name, customSearchLinks, todayIso);
       entries.push({
         key,
@@ -257,12 +271,22 @@ function collectSearchableMissingBooks(
         seenAsins.add(asinKey);
       }
 
-      const matchedSeries = book.seriesName ? seriesByName.get(normalize(book.seriesName)) : undefined;
+      const matchedSeries = book.seriesName
+        ? seriesByName.get(normalize(book.seriesName))
+        : undefined;
       if (matchedSeries?.ignoreMissingReleased) continue;
 
       const resolvedSeriesName = matchedSeries?.name ?? book.seriesName ?? null;
-      const key = asin ? `search-missing-asin-${asin}` : `search-missing-author-${author.id}-${book.title}`;
-      const item = buildMissingSearchItem(book, key, resolvedSeriesName, customSearchLinks, todayIso);
+      const key = asin
+        ? `search-missing-asin-${asin}`
+        : `search-missing-author-${author.id}-${book.title}`;
+      const item = buildMissingSearchItem(
+        book,
+        key,
+        resolvedSeriesName,
+        customSearchLinks,
+        todayIso
+      );
       entries.push({
         key,
         item,

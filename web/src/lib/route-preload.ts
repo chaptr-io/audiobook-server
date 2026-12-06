@@ -40,7 +40,9 @@ export function createMemoizedLoader<T>(
   };
 }
 
-export const loadBrowseViews = createMemoizedLoader(() => import('../components/library/BrowseViews'));
+export const loadBrowseViews = createMemoizedLoader(
+  () => import('../components/library/BrowseViews')
+);
 export const loadAuthorDetailPage = createMemoizedLoader(() => import('../pages/AuthorDetailPage'));
 export const loadAuthorsPage = createMemoizedLoader(() => import('../pages/AuthorsPage'));
 export const loadBookDetailPage = createMemoizedLoader(() => import('../pages/BookDetailPage'));
@@ -53,7 +55,9 @@ export const loadHistoryPage = createMemoizedLoader(() => import('../pages/Histo
 export const loadAdminPage = createMemoizedLoader(() => import('../pages/AdminPage'));
 export const loadSettingsPage = createMemoizedLoader(() => import('../pages/SettingsPage'));
 export const loadLibraryPage = createMemoizedLoader(() => import('../pages/LibraryPage'));
-export const loadSearchResultsPage = createMemoizedLoader(() => import('../pages/SearchResultsPage'));
+export const loadSearchResultsPage = createMemoizedLoader(
+  () => import('../pages/SearchResultsPage')
+);
 export const loadStatsPage = createMemoizedLoader(() => import('../pages/StatsPage'));
 
 export interface RoutePreloadTargets {

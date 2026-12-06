@@ -5,8 +5,8 @@ import { PageHeader } from '../components/layout/PageHeader';
 import { SegmentedTabs } from '../components/ui/SegmentedTabs';
 import {
   ANDROID_CHANGELOG,
-  compareAppVersions,
   type AndroidChangelogEntry,
+  compareAppVersions,
 } from '../data/android-changelog';
 import { WEB_CHANGELOG, type WebChangelogEntry } from '../data/web-changelog';
 import { formatBytes } from '../lib/format';
@@ -78,9 +78,7 @@ function ReleaseCards({
   return (
     <div className="space-y-4">
       {entries.map((entry) => {
-        const cmp = currentVersion
-          ? compareAppVersions(entry.version, currentVersion)
-          : null;
+        const cmp = currentVersion ? compareAppVersions(entry.version, currentVersion) : null;
         const isCurrent = cmp === 0;
         const isNewer = cmp !== null && cmp > 0;
 
@@ -116,17 +114,12 @@ function ReleaseCards({
                   </span>
                 )}
               </div>
-              <time
-                dateTime={entry.date}
-                className="text-xs font-medium text-stone-500"
-              >
+              <time dateTime={entry.date} className="text-xs font-medium text-stone-500">
                 {formatReleaseDate(entry.date)}
               </time>
             </div>
 
-            <h2 className="mt-2.5 text-base font-semibold text-stone-100">
-              {entry.title}
-            </h2>
+            <h2 className="mt-2.5 text-base font-semibold text-stone-100">{entry.title}</h2>
 
             <ul className="mt-2.5 list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-stone-300 marker:text-amber-500/70">
               {entry.changes.map((change) => (
@@ -150,15 +143,10 @@ export function ChangelogPage({
   const [searchParams, setSearchParams] = useSearchParams();
   const tabParam = searchParams.get('tab');
   const activeTab: ChangelogTab =
-    tabParam === 'web' || tabParam === 'android'
-      ? tabParam
-      : installedVersion
-        ? 'android'
-        : 'web';
+    tabParam === 'web' || tabParam === 'android' ? tabParam : installedVersion ? 'android' : 'web';
 
   const [webEntries, setWebEntries] = useState<WebChangelogEntry[]>(WEB_CHANGELOG);
-  const [androidEntries, setAndroidEntries] =
-    useState<AndroidChangelogEntry[]>(ANDROID_CHANGELOG);
+  const [androidEntries, setAndroidEntries] = useState<AndroidChangelogEntry[]>(ANDROID_CHANGELOG);
   const changelogRequestIdRef = useRef(0);
 
   const refreshChangelogs = useCallback(() => {
@@ -306,7 +294,8 @@ export function ChangelogPage({
                   </span>
                 </div>
                 <p className="text-xs text-stone-400">
-                  You&apos;re viewing v{webVersion}. Refresh the page to load the latest web version.
+                  You&apos;re viewing v{webVersion}. Refresh the page to load the latest web
+                  version.
                   {isPlaying ? ' Refreshing will pause playback.' : ''}
                 </p>
               </div>
@@ -369,10 +358,7 @@ export function ChangelogPage({
             </div>
           )}
 
-          <ReleaseCards
-            entries={androidEntries}
-            currentVersion={installedVersion}
-          />
+          <ReleaseCards entries={androidEntries} currentVersion={installedVersion} />
         </>
       )}
     </div>

@@ -1,4 +1,3 @@
-import { ClearableInput } from '../components/ui/ClearableInput';
 import {
   Bell,
   CheckCircle2,
@@ -17,31 +16,32 @@ import {
   Trash2,
   Volume2,
 } from 'lucide-react';
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ConnectedAudioSettingsSection } from '../components/admin/AudioSettingsSection';
 import { CustomSearchLinksSection } from '../components/admin/CustomSearchLinksSection';
-import { PageHeader } from '../components/layout/PageHeader';
 import { ConnectedPlaybackSettingsSection } from '../components/admin/PlaybackSettingsSection';
-import { SegmentedTabs } from '../components/ui/SegmentedTabs';
 import { ConnectedToneSettingsSection } from '../components/admin/ToneSettingsSection';
+import { PageHeader } from '../components/layout/PageHeader';
+import { ClearableInput } from '../components/ui/ClearableInput';
+import { SegmentedTabs } from '../components/ui/SegmentedTabs';
 import { useAuth } from '../context/AuthContext';
 import type { PlayerPreferencesPatch } from '../context/PlayerContext';
-import { api, ApiError } from '../lib/api';
+import { ApiError, api } from '../lib/api';
 import { formatRelativeTime } from '../lib/format';
 import {
+  type CustomVisualTheme,
   DEFAULT_CUSTOM_VISUAL_THEME,
   DEFAULT_VISUAL_THEME,
   generateCustomThemeSlug,
   getVisualThemeDefinition,
   isCustomThemeId,
   isValidHexColor,
-  makeCustomThemeId,
   MAX_CUSTOM_VISUAL_THEMES,
+  makeCustomThemeId,
   resolveCustomVisualTheme,
-  VISUAL_THEMES,
-  type CustomVisualTheme,
   type SavedCustomVisualTheme,
+  VISUAL_THEMES,
   type VisualThemeId,
 } from '../lib/themes';
 import type { CustomSearchLink, Session } from '../types/api';
@@ -186,15 +186,19 @@ export function SettingsPage({
     : DEFAULT_CUSTOM_VISUAL_THEME;
 
   const [customDraft, setCustomDraft] = useState<CustomVisualTheme>(activeCustomPalette);
-  const [customNameDraft, setCustomNameDraft] = useState<string>(activeCustomTheme?.name ?? 'Custom');
-  const [hexInputs, setHexInputs] = useState<Record<keyof Omit<CustomVisualTheme, 'mode'>, string>>({
-    bg: activeCustomPalette.bg,
-    surface: activeCustomPalette.surface,
-    border: activeCustomPalette.border,
-    text: activeCustomPalette.text,
-    muted: activeCustomPalette.muted,
-    accent: activeCustomPalette.accent,
-  });
+  const [customNameDraft, setCustomNameDraft] = useState<string>(
+    activeCustomTheme?.name ?? 'Custom'
+  );
+  const [hexInputs, setHexInputs] = useState<Record<keyof Omit<CustomVisualTheme, 'mode'>, string>>(
+    {
+      bg: activeCustomPalette.bg,
+      surface: activeCustomPalette.surface,
+      border: activeCustomPalette.border,
+      text: activeCustomPalette.text,
+      muted: activeCustomPalette.muted,
+      accent: activeCustomPalette.accent,
+    }
+  );
   const customSaveTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -612,462 +616,458 @@ export function SettingsPage({
           onChange={(links) => onUpdatePreferences({ customSearchLinks: links })}
         />
       ) : activeTab === 'display' ? (
-          <div className="space-y-4">
-            <div className="space-y-3 rounded-xl border border-stone-800 bg-stone-900/60 p-4">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <p className="text-sm font-medium text-stone-100">Page transition fade-in</p>
-                  <p className="mt-0.5 text-xs leading-relaxed text-stone-400">
-                    Controls the fade-in duration when navigating between pages. Set to 0ms for
-                    instant page loads. Synced to your account across devices.
-                  </p>
-                </div>
-                <span className="shrink-0 rounded-full bg-amber-500/15 px-2.5 py-0.5 font-mono text-xs font-semibold text-amber-300">
-                  {pageTransitionMs === 0 ? 'Off' : `${pageTransitionMs}ms`}
-                </span>
+        <div className="space-y-4">
+          <div className="space-y-3 rounded-xl border border-stone-800 bg-stone-900/60 p-4">
+            <div className="flex items-start justify-between gap-2">
+              <div>
+                <p className="text-sm font-medium text-stone-100">Page transition fade-in</p>
+                <p className="mt-0.5 text-xs leading-relaxed text-stone-400">
+                  Controls the fade-in duration when navigating between pages. Set to 0ms for
+                  instant page loads. Synced to your account across devices.
+                </p>
               </div>
-
-              <div className="grid grid-cols-4 gap-1.5">
-                {PAGE_TRANSITION_PRESETS.map((ms) => {
-                  const active = pageTransitionMs === ms;
-                  return (
-                    <button
-                      key={ms}
-                      type="button"
-                      onClick={() => onUpdatePreferences({ pageTransitionMs: ms })}
-                      className={`rounded-lg py-1.5 font-mono text-xs transition ${
-                        active
-                          ? 'bg-amber-500 font-semibold text-stone-950'
-                          : 'bg-stone-950 text-stone-300 hover:bg-stone-800'
-                      }`}
-                    >
-                      {ms === 0 ? 'Off (0ms)' : `${ms}ms`}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <form onSubmit={handleTransitionSubmit} className="flex items-center gap-2 pt-1">
-                <label htmlFor={transitionInputId} className="text-xs text-stone-400">
-                  Custom (0–2000ms)
-                </label>
-                <input
-                  id={transitionInputId}
-                  type="number"
-                  min={0}
-                  max={2000}
-                  step={1}
-                  value={transitionInput}
-                  onChange={(e) => {
-                    setTransitionInput(e.target.value);
-                    setTransitionError(null);
-                  }}
-                  onBlur={() => commitPageTransitionMs(transitionInput)}
-                  className="w-20 rounded-lg border border-stone-700 bg-stone-950 px-2.5 py-1 text-center font-mono text-xs text-stone-100 outline-none focus:border-amber-500"
-                />
-                <button
-                  type="submit"
-                  className="rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1 text-xs font-medium text-stone-200 transition hover:border-amber-500/50 hover:text-amber-300"
-                >
-                  Apply
-                </button>
-              </form>
-              {transitionError && <p className="text-xs text-rose-300">{transitionError}</p>}
-              <p className="text-[11px] leading-relaxed text-stone-500">
-                System Reduced Motion preferences always disable page animations regardless of this
-                setting.
-              </p>
+              <span className="shrink-0 rounded-full bg-amber-500/15 px-2.5 py-0.5 font-mono text-xs font-semibold text-amber-300">
+                {pageTransitionMs === 0 ? 'Off' : `${pageTransitionMs}ms`}
+              </span>
             </div>
 
-            <div className="space-y-3 rounded-xl border border-stone-800 bg-stone-900/60 p-4">
-              {(() => {
-                const activeThemeDef = getVisualThemeDefinition(
-                  theme,
-                  customTheme,
-                  effectiveCustomThemes,
-                );
+            <div className="grid grid-cols-4 gap-1.5">
+              {PAGE_TRANSITION_PRESETS.map((ms) => {
+                const active = pageTransitionMs === ms;
                 return (
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium text-stone-100">Visual theme</p>
-                      <p className="mt-0.5 text-xs leading-relaxed text-stone-400">
-                        {activeThemeDef.description} Synced across devices.
-                      </p>
-                    </div>
-                    <span className="shrink-0 rounded-full bg-amber-500/15 px-2.5 py-0.5 text-xs font-semibold text-amber-300">
-                      {activeThemeDef.name}
-                    </span>
-                  </div>
-                );
-              })()}
-
-              <div
-                role="radiogroup"
-                aria-label="Visual theme"
-                className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-4"
-              >
-                {VISUAL_THEMES.map((preset) => {
-                  const active = theme === preset.id;
-                  const { swatch } = preset;
-                  return (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={active}
-                      title={`${preset.name} (${preset.mode}) — ${preset.description}`}
-                      onClick={() => onUpdatePreferences({ theme: preset.id })}
-                      className={`group flex items-center gap-2 rounded-lg border px-2 py-1.5 text-left transition ${
-                        active
-                          ? 'border-amber-500 bg-amber-500/10 ring-1 ring-amber-500/30'
-                          : 'border-stone-800 bg-stone-950/60 hover:border-stone-700 hover:bg-stone-900/80'
-                      }`}
-                    >
-                      <span
-                        className="relative flex h-6 w-6 shrink-0 items-end justify-end overflow-hidden rounded-md p-0.5"
-                        style={{
-                          backgroundColor: swatch.bg,
-                          border: `1px solid ${swatch.border}`,
-                        }}
-                      >
-                        <span
-                          className="absolute inset-x-0 bottom-0 h-2.5"
-                          style={{ backgroundColor: swatch.surface }}
-                        />
-                        <span
-                          className="relative h-2 w-2 rounded-full"
-                          style={{ backgroundColor: swatch.accent }}
-                        />
-                      </span>
-                      <span className="min-w-0 flex-1 truncate text-xs font-medium text-stone-100">
-                        {preset.name}
-                      </span>
-                      {active && (
-                        <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-                      )}
-                    </button>
-                  );
-                })}
-
-                {/* Saved custom theme tiles */}
-                {effectiveCustomThemes.map((saved) => {
-                  const active = activeCustomTheme?.id === saved.id;
-                  const swatch = active ? customDraft : saved;
-                  const displayName = active ? customNameDraft.trim() || saved.name : saved.name;
-                  return (
-                    <button
-                      key={saved.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={active}
-                      title={`${displayName} (${swatch.mode}) — Custom color palette`}
-                      onClick={() => handleSelectSavedCustomTheme(saved)}
-                      className={`group flex items-center gap-2 rounded-lg border px-2 py-1.5 text-left transition ${
-                        active
-                          ? 'border-amber-500 bg-amber-500/10 ring-1 ring-amber-500/30'
-                          : 'border-stone-800 bg-stone-950/60 hover:border-stone-700 hover:bg-stone-900/80'
-                      }`}
-                    >
-                      <span
-                        className="relative flex h-6 w-6 shrink-0 items-end justify-end overflow-hidden rounded-md p-0.5"
-                        style={{
-                          backgroundColor: swatch.bg,
-                          border: `1px solid ${swatch.border}`,
-                        }}
-                      >
-                        <span
-                          className="absolute inset-x-0 bottom-0 h-2.5"
-                          style={{ backgroundColor: swatch.surface }}
-                        />
-                        <span
-                          className="relative h-2 w-2 rounded-full"
-                          style={{ backgroundColor: swatch.accent }}
-                        />
-                      </span>
-                      <span className="min-w-0 flex-1 truncate text-xs font-medium text-stone-100">
-                        {displayName}
-                      </span>
-                      {active && (
-                        <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-                      )}
-                    </button>
-                  );
-                })}
-
-                {/* Add new custom theme tile */}
-                {effectiveCustomThemes.length < MAX_CUSTOM_VISUAL_THEMES && (
                   <button
+                    key={ms}
                     type="button"
-                    onClick={handleCreateCustomTheme}
-                    className="group flex items-center gap-2 rounded-lg border border-dashed border-stone-700 bg-stone-950/40 px-2 py-1.5 text-left transition hover:border-amber-500/60 hover:bg-stone-900/60"
+                    onClick={() => onUpdatePreferences({ pageTransitionMs: ms })}
+                    className={`rounded-lg py-1.5 font-mono text-xs transition ${
+                      active
+                        ? 'bg-amber-500 font-semibold text-stone-950'
+                        : 'bg-stone-950 text-stone-300 hover:bg-stone-800'
+                    }`}
                   >
-                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-stone-700 bg-stone-900 text-stone-300 transition group-hover:border-amber-500/50 group-hover:text-amber-300">
-                      <Plus className="h-3.5 w-3.5" />
-                    </span>
-                    <span className="min-w-0 flex-1 truncate text-xs font-medium text-stone-300 group-hover:text-amber-300">
-                      New custom
-                    </span>
+                    {ms === 0 ? 'Off (0ms)' : `${ms}ms`}
                   </button>
-                )}
-              </div>
+                );
+              })}
+            </div>
 
-              {activeCustomTheme && (
-                <div className="mt-2 space-y-2.5 rounded-xl border border-stone-800 bg-stone-950/60 p-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div>
-                      <p className="text-xs font-semibold text-stone-100">Custom theme editor</p>
-                      <p className="text-[11px] text-stone-400">
-                        Applies live to both Web and the Android player.
-                      </p>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <div className="inline-flex rounded-lg border border-stone-800 bg-stone-900 p-0.5">
-                        {(['dark', 'light'] as const).map((m) => (
-                          <button
-                            key={m}
-                            type="button"
-                            onClick={() => scheduleCustomThemeSave({ ...customDraft, mode: m }, true)}
-                            className={`rounded-md px-2.5 py-1 text-xs font-medium capitalize transition ${
-                              customDraft.mode === m
-                                ? 'bg-amber-500/20 text-amber-300'
-                                : 'text-stone-400 hover:text-stone-200'
-                            }`}
-                          >
-                            {m}
-                          </button>
-                        ))}
-                      </div>
-                      {effectiveCustomThemes.length < MAX_CUSTOM_VISUAL_THEMES && (
-                        <button
-                          type="button"
-                          onClick={handleDuplicateCustomTheme}
-                          title="Duplicate this custom theme"
-                          className="inline-flex items-center gap-1 rounded-lg border border-stone-800 bg-stone-900 px-2.5 py-1 text-xs font-medium text-stone-300 transition hover:border-stone-700 hover:text-stone-100"
-                        >
-                          <Copy className="h-3.5 w-3.5" />
-                          Duplicate
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => scheduleCustomThemeSave(DEFAULT_CUSTOM_VISUAL_THEME, true)}
-                        className="rounded-lg border border-stone-800 bg-stone-900 px-2.5 py-1 text-xs font-medium text-stone-300 transition hover:border-stone-700 hover:text-stone-100"
-                      >
-                        Reset
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleDeleteCustomTheme}
-                        title="Delete this custom theme"
-                        className="inline-flex items-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 text-xs font-medium text-rose-300 transition hover:border-rose-500/50 hover:bg-rose-500/20"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                        Delete
-                      </button>
-                    </div>
+            <form onSubmit={handleTransitionSubmit} className="flex items-center gap-2 pt-1">
+              <label htmlFor={transitionInputId} className="text-xs text-stone-400">
+                Custom (0–2000ms)
+              </label>
+              <input
+                id={transitionInputId}
+                type="number"
+                min={0}
+                max={2000}
+                step={1}
+                value={transitionInput}
+                onChange={(e) => {
+                  setTransitionInput(e.target.value);
+                  setTransitionError(null);
+                }}
+                onBlur={() => commitPageTransitionMs(transitionInput)}
+                className="w-20 rounded-lg border border-stone-700 bg-stone-950 px-2.5 py-1 text-center font-mono text-xs text-stone-100 outline-none focus:border-amber-500"
+              />
+              <button
+                type="submit"
+                className="rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1 text-xs font-medium text-stone-200 transition hover:border-amber-500/50 hover:text-amber-300"
+              >
+                Apply
+              </button>
+            </form>
+            {transitionError && <p className="text-xs text-rose-300">{transitionError}</p>}
+            <p className="text-[11px] leading-relaxed text-stone-500">
+              System Reduced Motion preferences always disable page animations regardless of this
+              setting.
+            </p>
+          </div>
+
+          <div className="space-y-3 rounded-xl border border-stone-800 bg-stone-900/60 p-4">
+            {(() => {
+              const activeThemeDef = getVisualThemeDefinition(
+                theme,
+                customTheme,
+                effectiveCustomThemes
+              );
+              return (
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-stone-100">Visual theme</p>
+                    <p className="mt-0.5 text-xs leading-relaxed text-stone-400">
+                      {activeThemeDef.description} Synced across devices.
+                    </p>
                   </div>
-
-                  <div className="grid gap-2.5 sm:grid-cols-2">
-                    <div className="flex flex-col gap-1">
-                      <label
-                        htmlFor="custom-theme-name"
-                        className="text-xs font-medium text-stone-400"
-                      >
-                        Theme name
-                      </label>
-                      <ClearableInput
-                        id="custom-theme-name"
-                        name="customThemeName"
-                        type="text"
-                        clearSize="sm"
-                        maxLength={40}
-                        value={customNameDraft}
-                        onChange={(e) => {
-                          const nextName = e.target.value;
-                          setCustomNameDraft(nextName);
-                          if (nextName.trim()) {
-                            scheduleCustomThemeSave(customDraft, false, nextName);
-                          }
-                        }}
-                        onClear={() => setCustomNameDraft('')}
-                        onBlur={() => {
-                          const trimmed = customNameDraft.trim().slice(0, 40) || 'Custom';
-                          setCustomNameDraft(trimmed);
-                          scheduleCustomThemeSave(customDraft, true, trimmed);
-                        }}
-                        placeholder="My Custom Theme"
-                        className="w-full min-w-0 rounded-lg border border-stone-800 bg-stone-900 px-2.5 py-1.5 text-xs text-stone-100 focus:border-amber-500/60 focus:outline-none"
-                      />
-                    </div>
-
-                    <div className="flex flex-col gap-1">
-                      <label
-                        htmlFor="custom-theme-preset-copy"
-                        className="text-xs font-medium text-stone-400"
-                      >
-                        Start from preset
-                      </label>
-                      <select
-                        id="custom-theme-preset-copy"
-                        defaultValue=""
-                        onChange={(e) => {
-                          if (e.target.value) {
-                            handleCopyFromPreset(e.target.value);
-                            e.target.value = '';
-                          }
-                        }}
-                        className="w-full min-w-0 rounded-lg border border-stone-800 bg-stone-900 px-2.5 py-1.5 text-xs text-stone-200 focus:border-amber-500/60 focus:outline-none"
-                      >
-                        <option value="" disabled>
-                          Choose a preset to copy…
-                        </option>
-                        {VISUAL_THEMES.map((preset) => (
-                          <option key={preset.id} value={preset.id}>
-                            {preset.name} ({preset.mode})
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
-                    {(
-                      [
-                        { key: 'bg', label: 'Background' },
-                        { key: 'surface', label: 'Surface' },
-                        { key: 'border', label: 'Border' },
-                        { key: 'text', label: 'Text' },
-                        { key: 'muted', label: 'Muted text' },
-                        { key: 'accent', label: 'Accent' },
-                      ] as const
-                    ).map(({ key, label }) => (
-                      <div
-                        key={key}
-                        className="flex flex-col gap-1.5 rounded-lg border border-stone-800 bg-stone-900/70 p-2.5"
-                      >
-                        <span className="text-[11px] font-medium text-stone-300">{label}</span>
-                        <div className="flex items-center gap-2">
-                          <input
-                            id={`custom-theme-color-${key}`}
-                            name={`customThemeColor_${key}`}
-                            type="color"
-                            aria-label={`${label} color`}
-                            value={customDraft[key]}
-                            onChange={(e) => {
-                              const val = e.target.value.toLowerCase();
-                              if (isValidHexColor(val)) {
-                                scheduleCustomThemeSave({ ...customDraft, [key]: val });
-                              }
-                            }}
-                            className="h-8 w-8 shrink-0 cursor-pointer rounded border border-stone-700 bg-transparent p-0"
-                          />
-                          <ClearableInput
-                            id={`custom-theme-hex-${key}`}
-                            name={`customThemeHex_${key}`}
-                            type="text"
-                            clearSize="sm"
-                            wrapperClassName="min-w-0 flex-1"
-                            aria-label={`${label} hex value`}
-                            value={hexInputs[key]}
-                            maxLength={7}
-                            spellCheck={false}
-                            onChange={(e) => {
-                              const raw = e.target.value;
-                              setHexInputs((prev) => ({ ...prev, [key]: raw }));
-                              const normalized = raw.trim().toLowerCase();
-                              if (isValidHexColor(normalized)) {
-                                scheduleCustomThemeSave({ ...customDraft, [key]: normalized });
-                              }
-                            }}
-                            onClear={() => setHexInputs((prev) => ({ ...prev, [key]: '' }))}
-                            onBlur={() => {
-                              const normalized = hexInputs[key].trim().toLowerCase();
-                              if (!isValidHexColor(normalized)) {
-                                setHexInputs((prev) => ({ ...prev, [key]: customDraft[key] }));
-                              }
-                            }}
-                            className="w-full min-w-0 rounded-md border border-stone-800 bg-stone-950 px-2 py-1 font-mono text-xs text-stone-200 focus:border-amber-500/60 focus:outline-none"
-                          />
-                        </div>
-                      </div>
-                    ))}
-                  </div>
+                  <span className="shrink-0 rounded-full bg-amber-500/15 px-2.5 py-0.5 text-xs font-semibold text-amber-300">
+                    {activeThemeDef.name}
+                  </span>
                 </div>
+              );
+            })()}
+
+            <div
+              role="radiogroup"
+              aria-label="Visual theme"
+              className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-4"
+            >
+              {VISUAL_THEMES.map((preset) => {
+                const active = theme === preset.id;
+                const { swatch } = preset;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    title={`${preset.name} (${preset.mode}) — ${preset.description}`}
+                    onClick={() => onUpdatePreferences({ theme: preset.id })}
+                    className={`group flex items-center gap-2 rounded-lg border px-2 py-1.5 text-left transition ${
+                      active
+                        ? 'border-amber-500 bg-amber-500/10 ring-1 ring-amber-500/30'
+                        : 'border-stone-800 bg-stone-950/60 hover:border-stone-700 hover:bg-stone-900/80'
+                    }`}
+                  >
+                    <span
+                      className="relative flex h-6 w-6 shrink-0 items-end justify-end overflow-hidden rounded-md p-0.5"
+                      style={{
+                        backgroundColor: swatch.bg,
+                        border: `1px solid ${swatch.border}`,
+                      }}
+                    >
+                      <span
+                        className="absolute inset-x-0 bottom-0 h-2.5"
+                        style={{ backgroundColor: swatch.surface }}
+                      />
+                      <span
+                        className="relative h-2 w-2 rounded-full"
+                        style={{ backgroundColor: swatch.accent }}
+                      />
+                    </span>
+                    <span className="min-w-0 flex-1 truncate text-xs font-medium text-stone-100">
+                      {preset.name}
+                    </span>
+                    {active && <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-amber-400" />}
+                  </button>
+                );
+              })}
+
+              {/* Saved custom theme tiles */}
+              {effectiveCustomThemes.map((saved) => {
+                const active = activeCustomTheme?.id === saved.id;
+                const swatch = active ? customDraft : saved;
+                const displayName = active ? customNameDraft.trim() || saved.name : saved.name;
+                return (
+                  <button
+                    key={saved.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    title={`${displayName} (${swatch.mode}) — Custom color palette`}
+                    onClick={() => handleSelectSavedCustomTheme(saved)}
+                    className={`group flex items-center gap-2 rounded-lg border px-2 py-1.5 text-left transition ${
+                      active
+                        ? 'border-amber-500 bg-amber-500/10 ring-1 ring-amber-500/30'
+                        : 'border-stone-800 bg-stone-950/60 hover:border-stone-700 hover:bg-stone-900/80'
+                    }`}
+                  >
+                    <span
+                      className="relative flex h-6 w-6 shrink-0 items-end justify-end overflow-hidden rounded-md p-0.5"
+                      style={{
+                        backgroundColor: swatch.bg,
+                        border: `1px solid ${swatch.border}`,
+                      }}
+                    >
+                      <span
+                        className="absolute inset-x-0 bottom-0 h-2.5"
+                        style={{ backgroundColor: swatch.surface }}
+                      />
+                      <span
+                        className="relative h-2 w-2 rounded-full"
+                        style={{ backgroundColor: swatch.accent }}
+                      />
+                    </span>
+                    <span className="min-w-0 flex-1 truncate text-xs font-medium text-stone-100">
+                      {displayName}
+                    </span>
+                    {active && <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-amber-400" />}
+                  </button>
+                );
+              })}
+
+              {/* Add new custom theme tile */}
+              {effectiveCustomThemes.length < MAX_CUSTOM_VISUAL_THEMES && (
+                <button
+                  type="button"
+                  onClick={handleCreateCustomTheme}
+                  className="group flex items-center gap-2 rounded-lg border border-dashed border-stone-700 bg-stone-950/40 px-2 py-1.5 text-left transition hover:border-amber-500/60 hover:bg-stone-900/60"
+                >
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-stone-700 bg-stone-900 text-stone-300 transition group-hover:border-amber-500/50 group-hover:text-amber-300">
+                    <Plus className="h-3.5 w-3.5" />
+                  </span>
+                  <span className="min-w-0 flex-1 truncate text-xs font-medium text-stone-300 group-hover:text-amber-300">
+                    New custom
+                  </span>
+                </button>
               )}
             </div>
-          </div>
-        ) : activeTab === 'devices' ? (
-          <>
-            {sessionsError && (
-              <div className="mb-4 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-300">
-                {sessionsError}
-              </div>
-            )}
 
-            {loading ? (
-              <div className="flex h-32 items-center justify-center">
-                <Loader2 className="h-6 w-6 animate-spin text-amber-400" />
-              </div>
-            ) : sessions.length === 0 ? (
-              <p className="py-8 text-center text-sm text-stone-400">No active sessions found.</p>
-            ) : (
-              <div className="space-y-2.5">
-                {sessions.map((s) => {
-                  const name = s.deviceName || 'Unnamed Device';
-                  const isMobile = /iphone|ipad|android|mobile|ios/i.test(
-                    `${name} ${s.userAgent ?? ''}`
-                  );
-                  return (
-                    <div
-                      key={s.id}
-                      className="flex items-center justify-between gap-3 rounded-xl border border-stone-800 bg-stone-900/60 px-4 py-3"
-                    >
-                      <div className="flex min-w-0 items-center gap-3">
-                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-stone-800 text-amber-400">
-                          {isMobile ? (
-                            <Smartphone className="h-4 w-4" />
-                          ) : (
-                            <Laptop className="h-4 w-4" />
-                          )}
-                        </div>
-                        <div className="min-w-0">
-                          <div className="flex items-center gap-2">
-                            <p className="truncate text-sm font-medium text-stone-100">{name}</p>
-                            {s.isCurrent && (
-                              <span className="shrink-0 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
-                                This device
-                              </span>
-                            )}
-                          </div>
-                          <p className="text-xs text-stone-500">
-                            Last active {formatRelativeTime(s.lastUsedAt)} • Signed in{' '}
-                            {formatRelativeTime(s.createdAt)}
-                          </p>
-                        </div>
-                      </div>
-
+            {activeCustomTheme && (
+              <div className="mt-2 space-y-2.5 rounded-xl border border-stone-800 bg-stone-950/60 p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-semibold text-stone-100">Custom theme editor</p>
+                    <p className="text-[11px] text-stone-400">
+                      Applies live to both Web and the Android player.
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <div className="inline-flex rounded-lg border border-stone-800 bg-stone-900 p-0.5">
+                      {(['dark', 'light'] as const).map((m) => (
+                        <button
+                          key={m}
+                          type="button"
+                          onClick={() => scheduleCustomThemeSave({ ...customDraft, mode: m }, true)}
+                          className={`rounded-md px-2.5 py-1 text-xs font-medium capitalize transition ${
+                            customDraft.mode === m
+                              ? 'bg-amber-500/20 text-amber-300'
+                              : 'text-stone-400 hover:text-stone-200'
+                          }`}
+                        >
+                          {m}
+                        </button>
+                      ))}
+                    </div>
+                    {effectiveCustomThemes.length < MAX_CUSTOM_VISUAL_THEMES && (
                       <button
                         type="button"
-                        disabled={revokingId === s.id}
-                        onClick={() => handleRevoke(s)}
-                        className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-stone-700 px-2.5 py-1.5 text-xs font-medium text-stone-300 transition hover:border-rose-500/50 hover:bg-rose-500/10 hover:text-rose-300 disabled:opacity-50"
+                        onClick={handleDuplicateCustomTheme}
+                        title="Duplicate this custom theme"
+                        className="inline-flex items-center gap-1 rounded-lg border border-stone-800 bg-stone-900 px-2.5 py-1 text-xs font-medium text-stone-300 transition hover:border-stone-700 hover:text-stone-100"
                       >
-                        {revokingId === s.id ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <Trash2 className="h-3.5 w-3.5" />
-                        )}
-                        Revoke
+                        <Copy className="h-3.5 w-3.5" />
+                        Duplicate
                       </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => scheduleCustomThemeSave(DEFAULT_CUSTOM_VISUAL_THEME, true)}
+                      className="rounded-lg border border-stone-800 bg-stone-900 px-2.5 py-1 text-xs font-medium text-stone-300 transition hover:border-stone-700 hover:text-stone-100"
+                    >
+                      Reset
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleDeleteCustomTheme}
+                      title="Delete this custom theme"
+                      className="inline-flex items-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 text-xs font-medium text-rose-300 transition hover:border-rose-500/50 hover:bg-rose-500/20"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      Delete
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid gap-2.5 sm:grid-cols-2">
+                  <div className="flex flex-col gap-1">
+                    <label
+                      htmlFor="custom-theme-name"
+                      className="text-xs font-medium text-stone-400"
+                    >
+                      Theme name
+                    </label>
+                    <ClearableInput
+                      id="custom-theme-name"
+                      name="customThemeName"
+                      type="text"
+                      clearSize="sm"
+                      maxLength={40}
+                      value={customNameDraft}
+                      onChange={(e) => {
+                        const nextName = e.target.value;
+                        setCustomNameDraft(nextName);
+                        if (nextName.trim()) {
+                          scheduleCustomThemeSave(customDraft, false, nextName);
+                        }
+                      }}
+                      onClear={() => setCustomNameDraft('')}
+                      onBlur={() => {
+                        const trimmed = customNameDraft.trim().slice(0, 40) || 'Custom';
+                        setCustomNameDraft(trimmed);
+                        scheduleCustomThemeSave(customDraft, true, trimmed);
+                      }}
+                      placeholder="My Custom Theme"
+                      className="w-full min-w-0 rounded-lg border border-stone-800 bg-stone-900 px-2.5 py-1.5 text-xs text-stone-100 focus:border-amber-500/60 focus:outline-none"
+                    />
+                  </div>
+
+                  <div className="flex flex-col gap-1">
+                    <label
+                      htmlFor="custom-theme-preset-copy"
+                      className="text-xs font-medium text-stone-400"
+                    >
+                      Start from preset
+                    </label>
+                    <select
+                      id="custom-theme-preset-copy"
+                      defaultValue=""
+                      onChange={(e) => {
+                        if (e.target.value) {
+                          handleCopyFromPreset(e.target.value);
+                          e.target.value = '';
+                        }
+                      }}
+                      className="w-full min-w-0 rounded-lg border border-stone-800 bg-stone-900 px-2.5 py-1.5 text-xs text-stone-200 focus:border-amber-500/60 focus:outline-none"
+                    >
+                      <option value="" disabled>
+                        Choose a preset to copy…
+                      </option>
+                      {VISUAL_THEMES.map((preset) => (
+                        <option key={preset.id} value={preset.id}>
+                          {preset.name} ({preset.mode})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3">
+                  {(
+                    [
+                      { key: 'bg', label: 'Background' },
+                      { key: 'surface', label: 'Surface' },
+                      { key: 'border', label: 'Border' },
+                      { key: 'text', label: 'Text' },
+                      { key: 'muted', label: 'Muted text' },
+                      { key: 'accent', label: 'Accent' },
+                    ] as const
+                  ).map(({ key, label }) => (
+                    <div
+                      key={key}
+                      className="flex flex-col gap-1.5 rounded-lg border border-stone-800 bg-stone-900/70 p-2.5"
+                    >
+                      <span className="text-[11px] font-medium text-stone-300">{label}</span>
+                      <div className="flex items-center gap-2">
+                        <input
+                          id={`custom-theme-color-${key}`}
+                          name={`customThemeColor_${key}`}
+                          type="color"
+                          aria-label={`${label} color`}
+                          value={customDraft[key]}
+                          onChange={(e) => {
+                            const val = e.target.value.toLowerCase();
+                            if (isValidHexColor(val)) {
+                              scheduleCustomThemeSave({ ...customDraft, [key]: val });
+                            }
+                          }}
+                          className="h-8 w-8 shrink-0 cursor-pointer rounded border border-stone-700 bg-transparent p-0"
+                        />
+                        <ClearableInput
+                          id={`custom-theme-hex-${key}`}
+                          name={`customThemeHex_${key}`}
+                          type="text"
+                          clearSize="sm"
+                          wrapperClassName="min-w-0 flex-1"
+                          aria-label={`${label} hex value`}
+                          value={hexInputs[key]}
+                          maxLength={7}
+                          spellCheck={false}
+                          onChange={(e) => {
+                            const raw = e.target.value;
+                            setHexInputs((prev) => ({ ...prev, [key]: raw }));
+                            const normalized = raw.trim().toLowerCase();
+                            if (isValidHexColor(normalized)) {
+                              scheduleCustomThemeSave({ ...customDraft, [key]: normalized });
+                            }
+                          }}
+                          onClear={() => setHexInputs((prev) => ({ ...prev, [key]: '' }))}
+                          onBlur={() => {
+                            const normalized = hexInputs[key].trim().toLowerCase();
+                            if (!isValidHexColor(normalized)) {
+                              setHexInputs((prev) => ({ ...prev, [key]: customDraft[key] }));
+                            }
+                          }}
+                          className="w-full min-w-0 rounded-md border border-stone-800 bg-stone-950 px-2 py-1 font-mono text-xs text-stone-200 focus:border-amber-500/60 focus:outline-none"
+                        />
+                      </div>
                     </div>
-                  );
-                })}
+                  ))}
+                </div>
               </div>
             )}
-          </>
-        ) : (
-          <div className="rounded-2xl border border-stone-800/90 bg-stone-900/50 p-4 shadow-xl sm:p-5">
-            <form onSubmit={handleChangePassword} className="max-w-lg space-y-4">
+          </div>
+        </div>
+      ) : activeTab === 'devices' ? (
+        <>
+          {sessionsError && (
+            <div className="mb-4 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-300">
+              {sessionsError}
+            </div>
+          )}
+
+          {loading ? (
+            <div className="flex h-32 items-center justify-center">
+              <Loader2 className="h-6 w-6 animate-spin text-amber-400" />
+            </div>
+          ) : sessions.length === 0 ? (
+            <p className="py-8 text-center text-sm text-stone-400">No active sessions found.</p>
+          ) : (
+            <div className="space-y-2.5">
+              {sessions.map((s) => {
+                const name = s.deviceName || 'Unnamed Device';
+                const isMobile = /iphone|ipad|android|mobile|ios/i.test(
+                  `${name} ${s.userAgent ?? ''}`
+                );
+                return (
+                  <div
+                    key={s.id}
+                    className="flex items-center justify-between gap-3 rounded-xl border border-stone-800 bg-stone-900/60 px-4 py-3"
+                  >
+                    <div className="flex min-w-0 items-center gap-3">
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-stone-800 text-amber-400">
+                        {isMobile ? (
+                          <Smartphone className="h-4 w-4" />
+                        ) : (
+                          <Laptop className="h-4 w-4" />
+                        )}
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <p className="truncate text-sm font-medium text-stone-100">{name}</p>
+                          {s.isCurrent && (
+                            <span className="shrink-0 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
+                              This device
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-xs text-stone-500">
+                          Last active {formatRelativeTime(s.lastUsedAt)} • Signed in{' '}
+                          {formatRelativeTime(s.createdAt)}
+                        </p>
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      disabled={revokingId === s.id}
+                      onClick={() => handleRevoke(s)}
+                      className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-stone-700 px-2.5 py-1.5 text-xs font-medium text-stone-300 transition hover:border-rose-500/50 hover:bg-rose-500/10 hover:text-rose-300 disabled:opacity-50"
+                    >
+                      {revokingId === s.id ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Trash2 className="h-3.5 w-3.5" />
+                      )}
+                      Revoke
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </>
+      ) : (
+        <div className="rounded-2xl border border-stone-800/90 bg-stone-900/50 p-4 shadow-xl sm:p-5">
+          <form onSubmit={handleChangePassword} className="max-w-lg space-y-4">
             <PasswordField
               label="Current Password"
               value={currentPassword}
@@ -1126,9 +1126,9 @@ export function SettingsPage({
               {changingPassword && <Loader2 className="h-4 w-4 animate-spin" />}
               Update Password
             </button>
-            </form>
-          </div>
-        )}
+          </form>
+        </div>
+      )}
     </div>
   );
 }

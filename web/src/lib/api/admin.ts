@@ -202,8 +202,7 @@ export const adminApi = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ retentionDays }),
     }),
-  androidApkInfo: () =>
-    apiRequest<AndroidApkInfo>('/api/mobile/android', { cache: 'no-store' }),
+  androidApkInfo: () => apiRequest<AndroidApkInfo>('/api/mobile/android', { cache: 'no-store' }),
   getServerLogs: (params?: {
     level?: 'debug' | 'info' | 'warn' | 'error';
     scope?: string;

@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, type MutableRefObject } from 'react';
+import { type MutableRefObject, useCallback, useEffect, useMemo, useRef } from 'react';
 import {
   EQ_BAND_DEFINITIONS,
-  getPresetBands,
-  isEqActive,
   type EqBands,
   type EqPresetId,
+  getPresetBands,
+  isEqActive,
 } from '../../lib/audio-eq';
 import { getNativeBridge } from '../../lib/native-bridge';
 import {

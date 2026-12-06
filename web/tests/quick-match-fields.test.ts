@@ -55,18 +55,12 @@ describe('quick-match-fields storage', () => {
   });
 
   it('defaults to all fields when storage is empty', () => {
-    expect(readStoredQuickMatchOverwriteFields()).toEqual([
-      ...ALL_QUICK_MATCH_OVERWRITE_FIELDS,
-    ]);
+    expect(readStoredQuickMatchOverwriteFields()).toEqual([...ALL_QUICK_MATCH_OVERWRITE_FIELDS]);
   });
 
   it('round-trips a selected subset in canonical order and deduplicates', () => {
     writeStoredQuickMatchOverwriteFields(['description', 'title', 'genres', 'title']);
-    expect(readStoredQuickMatchOverwriteFields()).toEqual([
-      'title',
-      'genres',
-      'description',
-    ]);
+    expect(readStoredQuickMatchOverwriteFields()).toEqual(['title', 'genres', 'description']);
   });
 
   it('preserves an explicitly stored empty array', () => {
@@ -76,14 +70,10 @@ describe('quick-match-fields storage', () => {
 
   it('falls back to all fields on invalid JSON or non-array values', () => {
     localStorage.setItem(QUICK_MATCH_OVERWRITE_FIELDS_STORAGE_KEY, '{bad json');
-    expect(readStoredQuickMatchOverwriteFields()).toEqual([
-      ...ALL_QUICK_MATCH_OVERWRITE_FIELDS,
-    ]);
+    expect(readStoredQuickMatchOverwriteFields()).toEqual([...ALL_QUICK_MATCH_OVERWRITE_FIELDS]);
 
     localStorage.setItem(QUICK_MATCH_OVERWRITE_FIELDS_STORAGE_KEY, JSON.stringify({ title: true }));
-    expect(readStoredQuickMatchOverwriteFields()).toEqual([
-      ...ALL_QUICK_MATCH_OVERWRITE_FIELDS,
-    ]);
+    expect(readStoredQuickMatchOverwriteFields()).toEqual([...ALL_QUICK_MATCH_OVERWRITE_FIELDS]);
   });
 
   it('filters unknown keys and falls back to all fields if only unknown keys exist', () => {
@@ -97,9 +87,7 @@ describe('quick-match-fields storage', () => {
       QUICK_MATCH_OVERWRITE_FIELDS_STORAGE_KEY,
       JSON.stringify(['unknownField', 123])
     );
-    expect(readStoredQuickMatchOverwriteFields()).toEqual([
-      ...ALL_QUICK_MATCH_OVERWRITE_FIELDS,
-    ]);
+    expect(readStoredQuickMatchOverwriteFields()).toEqual([...ALL_QUICK_MATCH_OVERWRITE_FIELDS]);
   });
 
   it('defaults excludeTranslators to true and round-trips boolean preference', () => {
