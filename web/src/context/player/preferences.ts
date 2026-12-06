@@ -6,12 +6,9 @@ import {
   DEFAULT_SMART_REWIND_MAX_SEC,
 } from '../../lib/smart-rewind';
 import {
-  type CustomVisualTheme,
   DEFAULT_VISUAL_THEME,
-  normalizeCustomVisualTheme,
   normalizeSavedCustomVisualThemes,
   normalizeVisualTheme,
-  readStoredCustomVisualTheme,
   readStoredCustomVisualThemes,
   readStoredVisualTheme,
   type SavedCustomVisualTheme,
@@ -81,7 +78,6 @@ export interface StoredPlayerPreferences {
   headsetRewindToneLoudness: number | null;
   pageTransitionMs: number;
   theme: VisualThemeId;
-  customTheme: CustomVisualTheme | null;
   customThemes: SavedCustomVisualTheme[];
   customSearchLinks: CustomSearchLink[];
 }
@@ -114,7 +110,6 @@ export const DEFAULT_PREFS: StoredPlayerPreferences = {
   headsetRewindToneLoudness: null,
   pageTransitionMs: 0,
   theme: DEFAULT_VISUAL_THEME,
-  customTheme: null,
   customThemes: [],
   customSearchLinks: [],
 };
@@ -151,17 +146,8 @@ export const SHAKE_INTENSITY_PRESETS: ReadonlyArray<{ value: number; label: stri
 ];
 
 export function normalizeShakeIntensity(value: unknown): ShakeIntensity {
-  if (value === 'light') return 20;
-  if (value === 'medium') return 50;
-  if (value === 'strong') return 80;
   if (typeof value === 'number' && Number.isFinite(value)) {
     return Math.max(0, Math.min(100, Math.round(value)));
-  }
-  if (typeof value === 'string' && value.trim() !== '') {
-    const parsed = Number(value);
-    if (Number.isFinite(parsed)) {
-      return Math.max(0, Math.min(100, Math.round(parsed)));
-    }
   }
   return 50;
 }
@@ -230,10 +216,6 @@ export function normalizePreferences(
     headsetRewindToneLoudness: clampOptionalToneLoudness(raw.headsetRewindToneLoudness),
     pageTransitionMs: clampPageTransitionMs(raw.pageTransitionMs, DEFAULT_PREFS.pageTransitionMs),
     theme: normalizeVisualTheme(raw.theme, readStoredVisualTheme()),
-    customTheme:
-      raw.customTheme !== undefined
-        ? normalizeCustomVisualTheme(raw.customTheme, null)
-        : readStoredCustomVisualTheme(),
     customThemes:
       raw.customThemes !== undefined
         ? normalizeSavedCustomVisualThemes(raw.customThemes)

@@ -9,6 +9,15 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.0.1',
+    date: '2026-12-06',
+    title: 'Remove legacy compatibility shims',
+    changes: [
+      'Removed legacy string shake-to-reset intensity parsing in favor of numeric 0–100 slider values.',
+      'Removed one-time single-server to multi-server storage migrations across server config, auth tokens, downloads, and offline sync.',
+    ],
+  },
+  {
     version: '1.0.0',
     date: '2026-12-05',
     title: 'Initial Release',

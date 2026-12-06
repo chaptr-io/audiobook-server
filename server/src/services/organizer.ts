@@ -31,6 +31,7 @@ import { generateId } from '../lib/crypto';
 import { cueReferencesAnyFilename, rewriteCueFileReferences } from '../lib/cue';
 import { isAbortError } from '../lib/ffprobe';
 import { copyPathRecursiveWithProgress, type FileTransferProgress } from '../lib/file-transfer';
+import { findExistingSidecarCoverPath } from '../lib/image-info';
 import { naturalCompare } from '../lib/natural-sort';
 import {
   extractSequenceMaxInt,
@@ -58,6 +59,7 @@ import {
   resolveSidecarCuePath,
   resolveSidecarMetadataPath,
   SIDECAR_COVER_EXTENSIONS,
+  writeSidecarCoverFromBytesOrCache,
 } from '../lib/sidecar';
 import { ORG_DIR_TMP_PREFIX, ORG_TRACK_TMP_PREFIX } from '../lib/temp-names';
 import { recordBookDiff } from './book-history';
@@ -2725,6 +2727,7 @@ export async function executeOrganizePlan(params: {
   db: AppDatabase;
   sqlite: Database;
   embedder: MetadataEmbedder;
+  coversDir?: string;
   internalPlan: InternalOrganizePlan;
   selectedBookIds?: ReadonlySet<string>;
   signal?: AbortSignal;
@@ -2741,6 +2744,7 @@ export async function executeOrganizePlan(params: {
     db,
     sqlite,
     embedder,
+    coversDir,
     internalPlan,
     selectedBookIds,
     signal,
@@ -2866,6 +2870,23 @@ export async function executeOrganizePlan(params: {
       });
       if (outcome.status === 'succeeded') {
         succeededCount++;
+        if (coversDir) {
+          const movedBook = db
+            .select({ coverPath: books.coverPath, relativePath: books.relativePath })
+            .from(books)
+            .where(eq(books.id, item.bookId))
+            .get();
+          if (
+            movedBook?.coverPath &&
+            !findExistingSidecarCoverPath(item.targetFolderFullPath, movedBook.relativePath)
+          ) {
+            writeSidecarCoverFromBytesOrCache({
+              audiobooksDir: item.targetFolderFullPath,
+              bookRelativePath: movedBook.relativePath,
+              cachedCoverPath: join(coversDir, movedBook.coverPath),
+            });
+          }
+        }
         if (item.libraryId) modifiedLibraryIds.add(item.libraryId);
         if (item.targetLibraryId) modifiedLibraryIds.add(item.targetLibraryId);
       }

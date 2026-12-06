@@ -5,7 +5,7 @@ import type {
   SleepTimerKind,
   TonePreset,
 } from '../types/api';
-import type { CustomVisualTheme, SavedCustomVisualTheme, VisualThemeId } from './themes';
+import type { SavedCustomVisualTheme, VisualThemeId } from './themes';
 
 export interface ActiveListeningSession {
   id: string;
@@ -66,7 +66,6 @@ export interface PlayerPreferencesPatch {
   headsetRewindToneLoudness?: number | null;
   pageTransitionMs?: number;
   theme?: VisualThemeId;
-  customTheme?: CustomVisualTheme | null;
   customThemes?: SavedCustomVisualTheme[];
   customSearchLinks?: CustomSearchLink[];
 }

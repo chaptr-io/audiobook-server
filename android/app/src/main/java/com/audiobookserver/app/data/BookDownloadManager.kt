@@ -1,0 +1,423 @@
+package com.audiobookserver.app.data
+
+import android.content.Context
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import java.io.File
+import java.time.Instant
+import java.util.concurrent.ConcurrentHashMap
+
+class BookDownloadManager(
+    private val context: Context,
+    private val apiClient: ApiClient,
+    private val downloadStore: DownloadStore,
+    private val offlineSyncStore: OfflineSyncStore,
+    private val activeServerIdProvider: () -> String = { ServerConfigStore.DEFAULT_SERVER_ID },
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val activeStates = ConcurrentHashMap<String, BookDownloadStateDto>()
+    private val activeJobs = ConcurrentHashMap<String, Job>()
+    private val retryableFailedBooks = ConcurrentHashMap<String, Boolean>()
+
+    @Volatile
+    var onDownloadDeleted: ((String) -> Unit)? = null
+
+    @Volatile
+    var onDownloadCompleted: ((String) -> Unit)? = null
+
+    private val _stateFlow = MutableStateFlow(DownloadsSnapshotDto())
+    val stateFlow: StateFlow<DownloadsSnapshotDto> = _stateFlow.asStateFlow()
+
+    init {
+        scope.launch {
+            offlineSyncStore.refreshPendingCount()
+            offlineSyncStore.pendingCountFlow.collect {
+                emitSnapshot()
+            }
+        }
+    }
+
+    fun getSnapshot(): DownloadsSnapshotDto = _stateFlow.value
+
+    fun enqueueDownload(bookId: String, forceRedownload: Boolean = false) {
+        if (activeJobs.containsKey(bookId) || (!forceRedownload && downloadStore.isBookDownloaded(bookId))) {
+            return
+        }
+        retryableFailedBooks.remove(bookId)
+
+        activeStates[bookId] = BookDownloadStateDto(
+            bookId = bookId,
+            title = "Preparing download...",
+            status = "queued",
+        )
+        emitSnapshot()
+
+        val job = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+            try {
+                runDownload(bookId, forceRedownload)
+            } finally {
+                activeJobs.remove(bookId)
+                if (activeJobs.isEmpty()) {
+                    DownloadForegroundService.stop(context)
+                }
+            }
+        }
+        if (activeJobs.putIfAbsent(bookId, job) == null) {
+            job.start()
+        } else {
+            job.cancel()
+        }
+    }
+
+    fun redownloadBook(bookId: String) {
+        enqueueDownload(bookId, forceRedownload = true)
+    }
+
+    fun refreshDownloadedMetadata(bookId: String) {
+        scope.launch {
+            val existing = downloadStore.getDownloadedBook(bookId) ?: return@launch
+            val fresh = runCatching { apiClient.getBook(bookId) }.getOrNull() ?: return@launch
+            if (!DownloadSyncHelper.tracksMatch(existing.book.tracks, fresh.tracks)) {
+                return@launch
+            }
+            if (fresh.coverUrl != existing.book.coverUrl && fresh.coverUrl != null) {
+                runCatching {
+                    val coverBytes = apiClient.fetchCoverBytes(bookId, 512)
+                    if (coverBytes != null && coverBytes.isNotEmpty()) {
+                        val coverFile = downloadStore.coverFileFor(bookId)
+                        coverFile.parentFile?.mkdirs()
+                        val tmp = File(coverFile.parentFile, "${coverFile.name}.tmp")
+                        tmp.writeBytes(coverBytes)
+                        if (!tmp.renameTo(coverFile)) {
+                            tmp.copyTo(coverFile, overwrite = true)
+                            tmp.delete()
+                        }
+                    }
+                }
+            }
+            if (downloadStore.updateLocalBookMetadata(bookId, fresh)) {
+                emitSnapshot()
+            }
+        }
+    }
+
+    fun cancelDownload(bookId: String) {
+        retryableFailedBooks.remove(bookId)
+        activeJobs.remove(bookId)?.cancel()
+        activeStates.remove(bookId)
+        if (downloadStore.getDownloadedBook(bookId) != null) {
+            downloadStore.cleanupStagedUpdateFiles(bookId)
+        } else {
+            downloadStore.deleteBook(bookId)
+        }
+        if (activeJobs.isEmpty()) {
+            DownloadForegroundService.stop(context)
+        }
+        emitSnapshot()
+    }
+
+    fun deleteDownload(bookId: String) {
+        retryableFailedBooks.remove(bookId)
+        activeJobs.remove(bookId)?.cancel()
+        activeStates.remove(bookId)
+        downloadStore.deleteBook(bookId)
+        if (activeJobs.isEmpty()) {
+            DownloadForegroundService.stop(context)
+        }
+        emitSnapshot()
+        onDownloadDeleted?.invoke(bookId)
+    }
+
+    fun retryFailedDownloads() {
+        val entries = retryableFailedBooks.entries.toList()
+        for ((bookId, forceRedownload) in entries) {
+            if (activeJobs.containsKey(bookId)) continue
+            val state = activeStates[bookId]
+            if (state?.status == "failed") {
+                retryableFailedBooks.remove(bookId)
+                enqueueDownload(bookId, forceRedownload = forceRedownload)
+            } else {
+                retryableFailedBooks.remove(bookId)
+            }
+        }
+    }
+
+    fun refreshSnapshot() {
+        emitSnapshot()
+    }
+
+    fun onActiveServerChanged() {
+        offlineSyncStore.refreshPendingCount()
+        emitSnapshot()
+    }
+
+    fun cancelAllActiveDownloads() {
+        val jobEntries = activeJobs.entries.toList()
+        val stateBookIds = activeStates.keys.toList()
+        val allIds = (jobEntries.map { it.key } + stateBookIds).distinct()
+        retryableFailedBooks.clear()
+        for ((_, job) in jobEntries) {
+            job.cancel()
+        }
+        activeJobs.clear()
+        activeStates.clear()
+        for (bookId in allIds) {
+            if (downloadStore.getDownloadedBook(bookId) != null) {
+                downloadStore.cleanupStagedUpdateFiles(bookId)
+            } else {
+                downloadStore.deleteBook(bookId)
+            }
+        }
+        DownloadForegroundService.stop(context)
+        emitSnapshot()
+    }
+
+    private suspend fun runDownload(bookId: String, forceRedownload: Boolean = false) {
+        val serverIdAtStart = activeServerIdProvider()
+        val previousRecord = if (forceRedownload) downloadStore.getDownloadedBook(bookId) else null
+        val stagedFiles = ArrayList<Pair<File, File>>()
+        try {
+            val detail = apiClient.getBook(bookId)
+            if (detail.tracks.isEmpty()) {
+                activeStates[bookId] = BookDownloadStateDto(
+                    bookId = bookId,
+                    title = detail.title,
+                    author = detail.author,
+                    coverUrl = detail.coverUrl,
+                    durationSec = detail.durationSec,
+                    status = "failed",
+                    error = "No downloadable audio tracks",
+                )
+                emitSnapshot()
+                return
+            }
+
+            val expectedTotal = detail.tracks.sumOf { it.sizeBytes.coerceAtLeast(0L) }
+            var completedTracksBytes = 0L
+            var totalBytes = expectedTotal
+            val trackFiles = LinkedHashMap<String, String>()
+            var lastNotificationMs = 0L
+
+            activeStates[bookId] = BookDownloadStateDto(
+                bookId = detail.id,
+                title = detail.title,
+                author = detail.author,
+                coverUrl = detail.coverUrl,
+                durationSec = detail.durationSec,
+                status = "downloading",
+                bytesDownloaded = 0L,
+                totalBytes = totalBytes,
+            )
+            emitSnapshot()
+            DownloadForegroundService.showProgress(
+                context = context,
+                title = detail.title,
+                detail = "Starting download...",
+                progressPct = 0,
+            )
+
+            for (track in detail.tracks) {
+                val dest = downloadStore.trackFileFor(
+                    bookId = detail.id,
+                    trackIndex = track.trackIndex,
+                    trackId = track.id,
+                    filename = track.filename,
+                )
+                val downloadTarget = if (previousRecord != null) {
+                    File(dest.parentFile, "update_${dest.name}").also { staged ->
+                        stagedFiles.add(staged to dest)
+                    }
+                } else {
+                    dest
+                }
+                val written = if (
+                    downloadTarget.exists() &&
+                    track.sizeBytes > 0L &&
+                    downloadTarget.length() == track.sizeBytes
+                ) {
+                    downloadTarget.length()
+                } else {
+                    apiClient.downloadTrackToFile(
+                        trackId = track.id,
+                        destFile = downloadTarget,
+                        expectedSizeBytes = track.sizeBytes,
+                    ) { trackBytes, trackTotal ->
+                        val currentBytes = completedTracksBytes + trackBytes
+                        val resolvedTotal = maxOf(totalBytes, currentBytes)
+                        val now = System.currentTimeMillis()
+                        if (now - lastNotificationMs >= 400L) {
+                            lastNotificationMs = now
+                            activeStates[bookId] = BookDownloadStateDto(
+                                bookId = detail.id,
+                                title = detail.title,
+                                author = detail.author,
+                                coverUrl = detail.coverUrl,
+                                durationSec = detail.durationSec,
+                                status = "downloading",
+                                bytesDownloaded = currentBytes,
+                                totalBytes = resolvedTotal,
+                            )
+                            emitSnapshot()
+                            val pct = if (resolvedTotal > 0L) {
+                                ((currentBytes * 100L) / resolvedTotal).toInt().coerceIn(0, 100)
+                            } else -1
+                            DownloadForegroundService.showProgress(
+                                context = context,
+                                title = detail.title,
+                                detail = if (pct >= 0) "$pct% downloaded" else "Downloading...",
+                                progressPct = pct,
+                            )
+                        }
+                        if (track.sizeBytes <= 0L && trackTotal > 0L) {
+                            totalBytes = maxOf(totalBytes, completedTracksBytes + trackTotal)
+                        }
+                    }
+                }
+                completedTracksBytes += written
+                trackFiles[track.id] = dest.name
+            }
+
+            for ((staged, dest) in stagedFiles) {
+                if (dest.exists()) {
+                    dest.delete()
+                }
+                if (!staged.renameTo(dest)) {
+                    staged.copyTo(dest, overwrite = true)
+                    staged.delete()
+                }
+            }
+
+            if (detail.coverUrl != null) {
+                runCatching {
+                    val coverBytes = apiClient.fetchCoverBytes(detail.id, 512)
+                    if (coverBytes != null && coverBytes.isNotEmpty()) {
+                        val coverFile = downloadStore.coverFileFor(detail.id)
+                        coverFile.parentFile?.mkdirs()
+                        coverFile.writeBytes(coverBytes)
+                    }
+                }
+            }
+
+            if (activeServerIdProvider() != serverIdAtStart) {
+                return
+            }
+            val record = DownloadedBookRecord(
+                book = detail,
+                downloadedAt = Instant.now().toString(),
+                totalBytes = completedTracksBytes,
+                trackFiles = trackFiles,
+            )
+            downloadStore.saveDownloadedBook(record)
+            if (previousRecord != null) {
+                downloadStore.cleanupObsoleteTrackFiles(detail.id, trackFiles.values.toSet())
+            }
+            activeStates.remove(bookId)
+            emitSnapshot()
+            onDownloadCompleted?.invoke(bookId)
+        } catch (ce: CancellationException) {
+            activeStates.remove(bookId)
+            if (activeServerIdProvider() == serverIdAtStart) {
+                if (previousRecord != null) {
+                    for ((staged, _) in stagedFiles) {
+                        staged.delete()
+                        File(staged.parentFile, "${staged.name}.part").delete()
+                    }
+                } else {
+                    downloadStore.deleteBook(bookId)
+                }
+                emitSnapshot()
+            }
+            throw ce
+        } catch (err: Throwable) {
+            if (activeServerIdProvider() != serverIdAtStart) {
+                return
+            }
+            val isPermanent = err is ApiHttpException &&
+                (err.statusCode == 400 || err.statusCode == 404 || err.statusCode == 410 || err.statusCode == 422)
+            if (isPermanent && previousRecord != null) {
+                for ((staged, _) in stagedFiles) {
+                    staged.delete()
+                    File(staged.parentFile, "${staged.name}.part").delete()
+                }
+            }
+            if (!isPermanent) {
+                retryableFailedBooks[bookId] = forceRedownload
+            }
+            activeStates[bookId] = (activeStates[bookId] ?: BookDownloadStateDto(
+                bookId = bookId,
+                title = "Download failed",
+                status = "failed",
+            )).copy(
+                status = "failed",
+                error = err.message ?: "Download failed",
+            )
+            emitSnapshot()
+        }
+    }
+
+    private fun emitSnapshot() {
+        _stateFlow.value = buildSnapshot()
+    }
+
+    private fun buildSnapshot(): DownloadsSnapshotDto {
+        val downloaded = downloadStore.listDownloadedBooks()
+        val items = ArrayList<BookDownloadStateDto>(downloaded.size + activeStates.size)
+        val seenIds = HashSet<String>()
+
+        for ((bookId, state) in activeStates) {
+            seenIds.add(bookId)
+            items.add(state)
+        }
+        for (rec in downloaded) {
+            if (!seenIds.contains(rec.book.id)) {
+                val primarySeries = rec.book.seriesList.firstOrNull()
+                val resolvedSeries = primarySeries?.name?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: rec.book.series?.trim()?.takeIf { it.isNotEmpty() }
+                val resolvedSeriesId = primarySeries?.id?.trim()?.takeIf { it.isNotEmpty() }
+                val resolvedSeriesIndex = primarySeries?.sequence?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: rec.book.seriesIndex?.trim()?.takeIf { it.isNotEmpty() }
+                items.add(
+                    BookDownloadStateDto(
+                        bookId = rec.book.id,
+                        title = rec.book.title,
+                        author = rec.book.author,
+                        coverUrl = rec.book.coverUrl,
+                        durationSec = rec.book.durationSec,
+                        status = "downloaded",
+                        bytesDownloaded = rec.totalBytes,
+                        totalBytes = rec.totalBytes,
+                        downloadedAt = rec.downloadedAt,
+                        progress = rec.book.progress,
+                        tracks = rec.book.tracks.map { t ->
+                            DownloadTrackDigestDto(
+                                id = t.id,
+                                fingerprint = t.fingerprint,
+                                sizeBytes = t.sizeBytes,
+                                durationSec = t.durationSec,
+                            )
+                        },
+                        libraryId = rec.book.libraryId.takeIf { it.isNotBlank() },
+                        series = resolvedSeries,
+                        seriesId = resolvedSeriesId,
+                        seriesIndex = resolvedSeriesIndex,
+                    ),
+                )
+            }
+        }
+
+        val totalBytes = downloaded.sumOf { it.totalBytes.coerceAtLeast(0L) }
+        return DownloadsSnapshotDto(
+            items = items,
+            totalBytes = totalBytes,
+            availableBytes = downloadStore.availableStorageBytes(),
+            pendingSyncCount = offlineSyncStore.pendingCount(),
+        )
+    }
+}

@@ -15,7 +15,6 @@ import type {
   StatsRange,
   UserStatsResponse,
 } from '../../types/api';
-import type { CustomVisualTheme } from '../themes';
 import { apiRequest } from './client';
 
 export const playerApi = {
@@ -129,7 +128,6 @@ export const playerApi = {
     shakeToResetIntensity?: number;
     pageTransitionMs?: number;
     theme?: string;
-    customTheme?: CustomVisualTheme | null;
     eqPreset?: EqPreset;
     eqBands?: number[];
     customSearchLinks?: CustomSearchLink[];

@@ -18,20 +18,8 @@ enum class ShakeIntensity(val key: String, val sliderValue: Int, val thresholdG:
         const val MIN_THRESHOLD_G = 0.55f
         const val MAX_THRESHOLD_G = 2.65f
 
-        fun fromKey(raw: String?): ShakeIntensity = when (raw) {
-            "light" -> LIGHT
-            "strong" -> STRONG
-            else -> MEDIUM
-        }
-
         fun normalize(raw: Any?): Int = when (raw) {
             is Number -> raw.toInt().coerceIn(0, 100)
-            is String -> when (raw.trim().lowercase()) {
-                "light" -> LIGHT.sliderValue
-                "medium" -> MEDIUM.sliderValue
-                "strong" -> STRONG.sliderValue
-                else -> raw.trim().toDoubleOrNull()?.toInt()?.coerceIn(0, 100) ?: DEFAULT_VALUE
-            }
             else -> DEFAULT_VALUE
         }
 
@@ -192,10 +180,6 @@ class AndroidShakeDetector(
 
     fun setIntensity(intensity: Int) {
         logic.setIntensity(intensity)
-    }
-
-    fun setIntensity(intensityKey: String?) {
-        logic.setIntensity(ShakeIntensity.normalize(intensityKey))
     }
 
     fun start() {

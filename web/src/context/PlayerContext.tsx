@@ -80,7 +80,6 @@ import {
 } from '../lib/stream-recovery';
 import {
   applyVisualTheme,
-  normalizeCustomVisualTheme,
   normalizeSavedCustomVisualThemes,
   normalizeVisualTheme,
 } from '../lib/themes';
@@ -1924,12 +1923,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     if (patch.theme !== undefined) {
       sanitizedPatch.theme = normalizeVisualTheme(patch.theme, prefsRef.current.theme);
     }
-    if (patch.customTheme !== undefined) {
-      sanitizedPatch.customTheme =
-        patch.customTheme === null
-          ? null
-          : normalizeCustomVisualTheme(patch.customTheme, prefsRef.current.customTheme);
-    }
     if (patch.customThemes !== undefined) {
       sanitizedPatch.customThemes = normalizeSavedCustomVisualThemes(patch.customThemes);
     }
@@ -1974,8 +1967,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useLayoutEffect(() => {
-    applyVisualTheme(prefs.theme, undefined, undefined, prefs.customTheme, prefs.customThemes);
-  }, [prefs.theme, prefs.customTheme, prefs.customThemes]);
+    applyVisualTheme(prefs.theme, undefined, undefined, prefs.customThemes);
+  }, [prefs.theme, prefs.customThemes]);
 
   useEffect(() => {
     writeStoredCustomSearchLinks(prefs.customSearchLinks);
@@ -3885,7 +3878,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       headsetRewindToneLoudness: prefs.headsetRewindToneLoudness,
       pageTransitionMs: prefs.pageTransitionMs,
       theme: prefs.theme,
-      customTheme: prefs.customTheme,
       customThemes: prefs.customThemes,
       customSearchLinks: prefs.customSearchLinks,
       bookmarks,
@@ -3993,7 +3985,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       prefs.forwardSec,
       prefs.pageTransitionMs,
       prefs.theme,
-      prefs.customTheme,
       prefs.customThemes,
       prefs.customSearchLinks,
       prefs.rewindSec,

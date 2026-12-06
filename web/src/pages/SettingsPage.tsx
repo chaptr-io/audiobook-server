@@ -88,7 +88,6 @@ function sortSessionsByLastActive(list: Session[]): Session[] {
 export interface SettingsPageProps {
   pageTransitionMs: number;
   theme: VisualThemeId;
-  customTheme: CustomVisualTheme | null;
   customThemes: SavedCustomVisualTheme[];
   customSearchLinks: CustomSearchLink[];
   onUpdatePreferences: (patch: PlayerPreferencesPatch) => void;
@@ -149,7 +148,6 @@ function PasswordField({
 export function SettingsPage({
   pageTransitionMs,
   theme,
-  customTheme,
   customThemes,
   customSearchLinks,
   onUpdatePreferences,
@@ -163,15 +161,9 @@ export function SettingsPage({
   const [transitionInput, setTransitionInput] = useState(String(pageTransitionMs));
   const [transitionError, setTransitionError] = useState<string | null>(null);
 
-  // Ensure any legacy single customTheme is surfaced in the list if customThemes is empty
-  const effectiveCustomThemes: SavedCustomVisualTheme[] =
-    customThemes.length > 0
-      ? customThemes
-      : customTheme
-        ? [{ id: 'default', name: 'Custom', ...customTheme }]
-        : [];
+  const effectiveCustomThemes = customThemes;
   const activeCustomTheme = isCustomThemeId(theme)
-    ? resolveCustomVisualTheme(theme, effectiveCustomThemes, customTheme)
+    ? resolveCustomVisualTheme(theme, effectiveCustomThemes)
     : null;
   const activeCustomPalette: CustomVisualTheme = activeCustomTheme
     ? {
@@ -250,7 +242,6 @@ export function SettingsPage({
       : [...effectiveCustomThemes, nextEntry];
     onUpdatePreferences({
       theme: makeCustomThemeId(targetId),
-      customTheme: nextPalette,
       customThemes: nextList,
     });
   };
@@ -290,18 +281,8 @@ export function SettingsPage({
       window.clearTimeout(customSaveTimerRef.current);
       customSaveTimerRef.current = null;
     }
-    const palette: CustomVisualTheme = {
-      mode: saved.mode,
-      bg: saved.bg,
-      surface: saved.surface,
-      border: saved.border,
-      text: saved.text,
-      muted: saved.muted,
-      accent: saved.accent,
-    };
     onUpdatePreferences({
       theme: makeCustomThemeId(saved.id),
-      customTheme: palette,
       customThemes: effectiveCustomThemes,
     });
   };
@@ -312,7 +293,7 @@ export function SettingsPage({
       window.clearTimeout(customSaveTimerRef.current);
       customSaveTimerRef.current = null;
     }
-    const currentDef = getVisualThemeDefinition(theme, customTheme, effectiveCustomThemes);
+    const currentDef = getVisualThemeDefinition(theme, effectiveCustomThemes);
     const basePalette: CustomVisualTheme = {
       mode: currentDef.mode,
       bg: currentDef.swatch.bg,
@@ -333,7 +314,6 @@ export function SettingsPage({
     const nextEntry: SavedCustomVisualTheme = { id, name, ...basePalette };
     onUpdatePreferences({
       theme: makeCustomThemeId(id),
-      customTheme: basePalette,
       customThemes: [...effectiveCustomThemes, nextEntry],
     });
   };
@@ -353,7 +333,6 @@ export function SettingsPage({
     };
     onUpdatePreferences({
       theme: makeCustomThemeId(id),
-      customTheme: customDraft,
       customThemes: [...effectiveCustomThemes, nextEntry],
     });
   };
@@ -367,24 +346,13 @@ export function SettingsPage({
     const remaining = effectiveCustomThemes.filter((t) => t.id !== activeCustomTheme.id);
     if (remaining.length > 0) {
       const nextActive = remaining[0]!;
-      const nextPalette: CustomVisualTheme = {
-        mode: nextActive.mode,
-        bg: nextActive.bg,
-        surface: nextActive.surface,
-        border: nextActive.border,
-        text: nextActive.text,
-        muted: nextActive.muted,
-        accent: nextActive.accent,
-      };
       onUpdatePreferences({
         theme: makeCustomThemeId(nextActive.id),
-        customTheme: nextPalette,
         customThemes: remaining,
       });
     } else {
       onUpdatePreferences({
         theme: DEFAULT_VISUAL_THEME,
-        customTheme: null,
         customThemes: [],
       });
     }
@@ -685,11 +653,7 @@ export function SettingsPage({
 
           <div className="space-y-3 rounded-xl border border-stone-800 bg-stone-900/60 p-4">
             {(() => {
-              const activeThemeDef = getVisualThemeDefinition(
-                theme,
-                customTheme,
-                effectiveCustomThemes
-              );
+              const activeThemeDef = getVisualThemeDefinition(theme, effectiveCustomThemes);
               return (
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">

@@ -51,11 +51,6 @@ class ShakeDetectorTest {
 
     @Test
     fun `intensity levels adjust required acceleration threshold`() {
-        assertEquals(ShakeIntensity.LIGHT, ShakeIntensity.fromKey("light"))
-        assertEquals(ShakeIntensity.MEDIUM, ShakeIntensity.fromKey("medium"))
-        assertEquals(ShakeIntensity.STRONG, ShakeIntensity.fromKey("strong"))
-        assertEquals(ShakeIntensity.MEDIUM, ShakeIntensity.fromKey("unknown"))
-
         // Gentle ~1.1g shake: triggers on LIGHT, does not trigger on STRONG
         val lightDetector = ShakeDetectorLogic()
         lightDetector.setIntensity(ShakeIntensity.LIGHT)
@@ -76,13 +71,11 @@ class ShakeDetectorTest {
     }
 
     @Test
-    fun `numeric slider intensity normalizes legacy strings and maps thresholds smoothly`() {
-        assertEquals(20, ShakeIntensity.normalize("light"))
-        assertEquals(50, ShakeIntensity.normalize("medium"))
-        assertEquals(80, ShakeIntensity.normalize("strong"))
-        assertEquals(65, ShakeIntensity.normalize("65"))
+    fun `numeric slider intensity clamps range and maps thresholds smoothly`() {
+        assertEquals(65, ShakeIntensity.normalize(65))
         assertEquals(0, ShakeIntensity.normalize(-5))
         assertEquals(100, ShakeIntensity.normalize(150))
+        assertEquals(50, ShakeIntensity.normalize("light"))
         assertEquals(50, ShakeIntensity.normalize(null))
 
         assertEquals(0.55f, ShakeIntensity.thresholdGFor(0), 0.001f)

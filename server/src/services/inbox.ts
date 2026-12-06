@@ -2124,9 +2124,9 @@ export async function executeInboxImportItem(
   }
   const itemTotalBytes = trackSizes.reduce((sum, s) => sum + s, 0);
 
-  // Pre-fetch remote Audible cover BEFORE moving any files if writeSidecar is enabled
+  // Always pre-fetch remote Audible cover BEFORE moving any files so a sidecar cover is written
   let remoteCover: { bytes: Uint8Array; ext: '.jpg' | '.png' | '.webp' } | null = null;
-  if (writeSidecar && item.coverUrl) {
+  if (item.coverUrl) {
     onProgress?.({
       stage: 'Downloading cover',
       currentFile: null,
@@ -2314,16 +2314,16 @@ export async function executeInboxImportItem(
         matchedAt: item.matchedAt,
       });
       createdSidecars.push(sidecarPath);
+    }
 
-      if (remoteCover) {
-        const coverPath = writeSidecarCover(
-          targetRoot,
-          cleanTargetRel,
-          remoteCover.ext,
-          remoteCover.bytes
-        );
-        if (coverPath) createdSidecars.push(coverPath);
-      }
+    if (remoteCover) {
+      const coverPath = writeSidecarCover(
+        targetRoot,
+        cleanTargetRel,
+        remoteCover.ext,
+        remoteCover.bytes
+      );
+      if (coverPath) createdSidecars.push(coverPath);
     }
   } catch (err) {
     // Best-effort rollback of newly written sidecars and already-moved files

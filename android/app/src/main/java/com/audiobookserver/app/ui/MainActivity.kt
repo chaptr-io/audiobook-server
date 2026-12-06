@@ -356,7 +356,7 @@ class MainActivity : ComponentActivity() {
             },
             activeServerIdProvider = {
                 app.serverConfigStore.activeServerId
-                    ?: com.audiobookserver.app.data.ServerConfigStore.LEGACY_DEFAULT_SERVER_ID
+                    ?: com.audiobookserver.app.data.ServerConfigStore.DEFAULT_SERVER_ID
             },
             currentServerAccountsProvider = { buildCurrentServerAccounts() },
             onSwitchServerProfile = { profileId ->

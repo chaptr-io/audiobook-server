@@ -39,7 +39,6 @@ import type { PreparedInboxUploadFile } from '../admin/InboxUploadModal';
 import type { OrganizeTarget } from '../batch/OrganizeFilesModal';
 import type { SelectionBatchActions } from '../batch/SelectionManageMenu';
 import type { BookSelectionProps } from '../library/BrowseViews';
-import { LegacyEntityRedirect } from './PageTransition';
 import type {
   EmbedSeriesTarget,
   ImportFileMetadataTarget,
@@ -76,13 +75,6 @@ const SearchResultsPage = lazy(() =>
   loadSearchResultsPage().then((m) => ({ default: m.SearchResultsPage }))
 );
 const StatsPage = lazy(() => loadStatsPage().then((m) => ({ default: m.StatsPage })));
-
-function buildSeriesFilterRedirect(booksPath: string, currentSearch: string): string {
-  const params = new URLSearchParams(currentSearch);
-  params.delete('mode');
-  params.set('type', 'series');
-  return `${booksPath}?${params.toString()}`;
-}
 
 export interface WorkspaceRoutesProps {
   homeElement: ReactNode;
@@ -262,80 +254,6 @@ export function WorkspaceRoutes({
       />
       <Route path="/library/:libraryId" element={homeElement} />
 
-      {/* Legacy non-scoped redirects (preserve query params) */}
-      <Route
-        path="/library"
-        element={
-          activeLibraryId ? (
-            <Navigate to={`${paths.books}${location.search}`} replace />
-          ) : (
-            <Navigate to="/" replace />
-          )
-        }
-      />
-      <Route
-        path="/series"
-        element={
-          activeLibraryId ? (
-            <Navigate to={buildSeriesFilterRedirect(paths.books, location.search)} replace />
-          ) : (
-            <Navigate to="/" replace />
-          )
-        }
-      />
-      <Route
-        path="/search"
-        element={
-          activeLibraryId ? (
-            <Navigate to={`${paths.search}${location.search}`} replace />
-          ) : (
-            <Navigate to="/" replace />
-          )
-        }
-      />
-      <Route
-        path="/series/:id"
-        element={<LegacyEntityRedirect section="series" libraryId={activeLibraryId} />}
-      />
-      <Route
-        path="/authors"
-        element={
-          activeLibraryId ? (
-            <Navigate to={`${paths.authors}${location.search}`} replace />
-          ) : (
-            <Navigate to="/" replace />
-          )
-        }
-      />
-      <Route
-        path="/authors/:id"
-        element={<LegacyEntityRedirect section="authors" libraryId={activeLibraryId} />}
-      />
-      <Route
-        path="/narrators"
-        element={
-          activeLibraryId ? (
-            <Navigate to={`${paths.narrators}${location.search}`} replace />
-          ) : (
-            <Navigate to="/" replace />
-          )
-        }
-      />
-      <Route
-        path="/narrators/:id"
-        element={<LegacyEntityRedirect section="narrators" libraryId={activeLibraryId} />}
-      />
-      <Route
-        path="/issues"
-        element={
-          activeLibraryId ? (
-            <Navigate to={`${paths.issues}${location.search}`} replace />
-          ) : (
-            <Navigate to="/" replace />
-          )
-        }
-      />
-
       {/* Unified Library (All Books | Grouped | Series) */}
       <Route
         path="/library/:libraryId/books"
@@ -427,11 +345,6 @@ export function WorkspaceRoutes({
         }
       />
 
-      {/* Legacy library-scoped /series redirect into unified Library filtered to Series */}
-      <Route
-        path="/library/:libraryId/series"
-        element={<Navigate to={buildSeriesFilterRedirect(paths.books, location.search)} replace />}
-      />
       <Route
         path="/library/:libraryId/series/:id"
         element={
@@ -631,7 +544,6 @@ export function WorkspaceRoutes({
           <SettingsPage
             pageTransitionMs={player.pageTransitionMs}
             theme={player.theme}
-            customTheme={player.customTheme}
             customThemes={player.customThemes}
             customSearchLinks={player.customSearchLinks}
             onUpdatePreferences={player.updatePreferences}
@@ -693,18 +605,6 @@ export function WorkspaceRoutes({
               onLibraryChanged={onLibraryChanged}
               onBatchJobStarted={onBatchJobStarted}
             />
-          ) : (
-            <Navigate to={paths.home} replace />
-          )
-        }
-      />
-
-      {/* Legacy Settings -> Libraries redirect */}
-      <Route
-        path="/settings/libraries"
-        element={
-          isAdmin ? (
-            <Navigate to="/admin?tab=libraries" replace />
           ) : (
             <Navigate to={paths.home} replace />
           )

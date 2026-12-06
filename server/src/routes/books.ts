@@ -2312,10 +2312,8 @@ export function createBookRoutes(deps: AppDependencies) {
           throw new Error('Failed to process downloaded cover image.');
         }
 
-        if (body.writeSidecar) {
-          const bookRootDir = getBookRootDir(deps.db, deps.config, existing);
-          writeSidecarCover(bookRootDir, existing.relativePath, ext, bytes, cachedCoverPath);
-        }
+        const bookRootDir = getBookRootDir(deps.db, deps.config, existing);
+        writeSidecarCover(bookRootDir, existing.relativePath, ext, bytes, cachedCoverPath);
 
         const cachedMeta = inspectImageFile(cachedCoverPath);
         const coverHash = toCoverHashToken(cachedMeta?.sha256);

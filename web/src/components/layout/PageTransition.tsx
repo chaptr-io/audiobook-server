@@ -1,26 +1,4 @@
 import { memo, type ReactNode, useLayoutEffect, useRef } from 'react';
-import { Navigate, useLocation, useParams } from 'react-router-dom';
-import { libraryPaths } from '../../lib/library-routes';
-
-export function LegacyEntityRedirect({
-  section,
-  libraryId,
-}: {
-  section: 'series' | 'authors' | 'narrators';
-  libraryId: string | null;
-}) {
-  const { id } = useParams<{ id: string }>();
-  const { search } = useLocation();
-  if (!libraryId || !id) return <Navigate to="/" replace />;
-  const paths = libraryPaths(libraryId);
-  const target =
-    section === 'series'
-      ? paths.seriesDetail(id)
-      : section === 'authors'
-        ? paths.authorDetail(id)
-        : paths.narratorDetail(id);
-  return <Navigate to={`${target}${search}`} replace />;
-}
 
 // Avoid animating CSS opacity/background-color directly on page wrappers with dark
 // semi-transparent rounded cards (Chromium GPU compositor teardown causes a 1-frame flash).

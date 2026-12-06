@@ -19,12 +19,7 @@ import {
   serializeCachedFileMetadataSnapshot,
 } from '../lib/file-metadata-sync';
 import { readId3v2Metadata } from '../lib/id3v2';
-import {
-  extractEmbeddedCoverBytes,
-  imageExtFromMime,
-  inspectImageBytes,
-  inspectImageFile,
-} from '../lib/image-info';
+import { extractEmbeddedCoverBytes, inspectImageFile } from '../lib/image-info';
 import {
   normalizeStringList,
   parseStringListJson,
@@ -33,7 +28,7 @@ import {
 import { toCoverHashToken } from '../lib/serializers';
 import {
   resolveSidecarMetadataPath,
-  writeSidecarCover,
+  writeSidecarCoverFromBytesOrCache,
   writeSidecarMetadata,
 } from '../lib/sidecar';
 import { recordBookDiff } from './book-history';
@@ -380,19 +375,12 @@ export async function importFileMetadataForBook(params: {
     const cachedCoverPath = join(config.coversDir, coverFilename);
     const ok = await extractAndResizeCover(absTrackPath, cachedCoverPath);
     if (ok) {
-      if (writeSidecar && embeddedCoverBytes && embeddedCoverBytes.byteLength > 0) {
-        const imgMeta = inspectImageBytes(embeddedCoverBytes);
-        const ext = imageExtFromMime(imgMeta.mimeType);
-        if (ext) {
-          writeSidecarCover(
-            bookRootDir,
-            book.relativePath,
-            ext,
-            embeddedCoverBytes,
-            cachedCoverPath
-          );
-        }
-      }
+      writeSidecarCoverFromBytesOrCache({
+        audiobooksDir: bookRootDir,
+        bookRelativePath: book.relativePath,
+        rawBytes: embeddedCoverBytes,
+        cachedCoverPath,
+      });
 
       invalidateCoverThumbnail(config.coversDir, book.id);
       const cachedMeta = inspectImageFile(cachedCoverPath);

@@ -1,14 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
-import {
-  bookHistory,
-  books,
-  libraries,
-  libraryFolders,
-  scanRunItems,
-  scanRuns,
-} from '../src/db/schema';
+import { bookHistory, books, libraries, libraryFolders } from '../src/db/schema';
 import { generateId } from '../src/lib/crypto';
 import { createMp3Fixture } from './helpers/fixtures';
 import { createTestContext, registerUser, type TestContext } from './helpers/test-app';
@@ -344,7 +337,7 @@ describe('Book Change History', () => {
     expect(bookHistAfter.entries[0]?.scanRunId).toBeNull();
   });
 
-  it('enriches legacy scan_update entries from scan_run_items and resolves library names', async () => {
+  it('resolves libraryId UUIDs to library names in book history entries', async () => {
     const admin = await registerUser(ctx.app, 'admin', 'admin1234');
     const nowIso = new Date().toISOString();
     const lib = ctx.deps.db.select().from(libraries).get()!;
@@ -354,70 +347,7 @@ describe('Book Change History', () => {
       .values({ id: secondLibId, name: 'LitRPG', createdAt: nowIso, updatedAt: nowIso })
       .run();
 
-    const scanRunId = generateId();
-    ctx.deps.db
-      .insert(scanRuns)
-      .values({
-        id: scanRunId,
-        status: 'completed',
-        libraryId: lib.id,
-        startedAt: nowIso,
-        finishedAt: nowIso,
-        booksAdded: 0,
-        booksUpdated: 1,
-        booksMissing: 0,
-        tracksScanned: 2,
-        tracksSkipped: 0,
-        tracksMoved: 0,
-      })
-      .run();
-
-    ctx.deps.db
-      .insert(scanRunItems)
-      .values({
-        id: generateId(),
-        scanRunId,
-        bookId,
-        libraryId: lib.id,
-        title: 'Original Title',
-        author: 'Original Author',
-        action: 'updated',
-        reasonsJson: JSON.stringify(['2 audio files modified', 'Cover refreshed']),
-        createdAt: nowIso,
-      })
-      .run();
-
-    // 1. Legacy scan_update with scanRunId + empty changes -> enriched from scan_run_items
-    ctx.deps.db
-      .insert(bookHistory)
-      .values({
-        id: generateId(),
-        bookId,
-        action: 'scan_update',
-        source: 'scanner',
-        summary: 'Updated book',
-        changesJson: '[]',
-        scanRunId,
-        createdAt: '2026-12-01T02:14:00.000Z',
-      })
-      .run();
-
-    // 2. Legacy scan_update without scanRunId -> friendly fallback summary
-    ctx.deps.db
-      .insert(bookHistory)
-      .values({
-        id: generateId(),
-        bookId,
-        action: 'scan_update',
-        source: 'scanner',
-        summary: 'Updated book',
-        changesJson: '[]',
-        scanRunId: null,
-        createdAt: '2026-12-01T01:00:00.000Z',
-      })
-      .run();
-
-    // 3. Move library entry -> libraryId UUIDs resolved to library names
+    // Move library entry -> libraryId UUIDs resolved to library names
     ctx.deps.db
       .insert(bookHistory)
       .values({
@@ -452,23 +382,5 @@ describe('Book Change History', () => {
       before: lib.name,
       after: 'LitRPG',
     });
-
-    const enrichedScan = body.entries.find((e) =>
-      e.summary.includes('2 audio files modified, Cover refreshed')
-    );
-    expect(enrichedScan).toBeDefined();
-    expect(enrichedScan?.changes).toEqual([
-      {
-        field: 'scanReasons',
-        before: null,
-        after: ['2 audio files modified', 'Cover refreshed'],
-        revertible: false,
-      },
-    ]);
-
-    const fallbackScan = body.entries.find(
-      (e) => e.summary === 'Scanner refreshed book files (no metadata changes recorded)'
-    );
-    expect(fallbackScan).toBeDefined();
   });
 });

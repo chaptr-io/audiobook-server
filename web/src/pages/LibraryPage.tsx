@@ -461,25 +461,9 @@ export function LibraryPage({
     writeStoredCardSize(CARD_SIZE_STORAGE_KEY, cardSizePx);
   }, [cardSizePx]);
 
-  // Normalize legacy ?mode=... URLs (e.g. ?mode=series -> ?type=series)
-  useEffect(() => {
-    if (!searchParams.has('mode')) return;
-    const next = new URLSearchParams(searchParams);
-    const legacyMode = next.get('mode');
-    next.delete('mode');
-    if (legacyMode === 'series' && !next.has('type')) {
-      next.set('type', 'series');
-    }
-    setSearchParams(next, { replace: true });
-  }, [searchParams, setSearchParams]);
-
   // URL-synced filters & sort
   const typeParam = searchParams.get('type');
-  const selectedType: LibraryTypeFilter = isValidLibraryTypeFilter(typeParam)
-    ? typeParam
-    : searchParams.get('mode') === 'series'
-      ? 'series'
-      : 'all';
+  const selectedType: LibraryTypeFilter = isValidLibraryTypeFilter(typeParam) ? typeParam : 'all';
   const selectedAuthor = hideAuthorFilter ? '' : (searchParams.get('author') ?? '');
   const selectedTag = searchParams.get('tag') ?? '';
   const selectedGenre = searchParams.get('genre') ?? '';

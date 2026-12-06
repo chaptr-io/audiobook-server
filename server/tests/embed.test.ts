@@ -550,10 +550,10 @@ describe('Embed Metadata into Audio Files (with Live Progress)', () => {
       expect(removedOk).toBe(true);
       expect(attempts).toBe(3);
 
-      // Orphaned embed temp sweep removes stale .embed.*.tmp* files while sparing active & real files
+      // Orphaned embed temp sweep removes stale __embed-tmp-*.tmp* files while sparing active & real files
       const trackPath = join(dir, 'Book 05.m4b');
-      const staleTmp = join(dir, '.Book 05.m4b.embed.284b731d-0.tmp.m4b');
-      const activeTmp = join(dir, '.Book 05.m4b.embed.aaaaaaaa-0.tmp.m4b');
+      const staleTmp = join(dir, '__embed-tmp-Book 05.m4b.284b731d-0.tmp.m4b');
+      const activeTmp = join(dir, '__embed-tmp-Book 05.m4b.aaaaaaaa-0.tmp.m4b');
       const coverFile = join(dir, 'cover.jpg');
       writeFileSync(trackPath, 'audio');
       writeFileSync(staleTmp, 'stale');

@@ -9,6 +9,7 @@ import {
 } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { basename, dirname, extname, join, resolve, sep } from 'node:path';
+import { imageExtFromMime, inspectImageBytes } from './image-info';
 import {
   type MatchMethod,
   normalizeMatchMethod,
@@ -221,6 +222,44 @@ export function writeSidecarCover(
   } catch {
     return null;
   }
+}
+
+/**
+ * Writes a sidecar cover image alongside a book from raw cover bytes (when they are
+ * a supported JPEG/PNG/WebP image), falling back to the resized cached cover file
+ * on disk. Always syncs the cached cover's mtime when `cachedCoverPath` is provided.
+ */
+export function writeSidecarCoverFromBytesOrCache(params: {
+  audiobooksDir: string;
+  bookRelativePath: string;
+  rawBytes?: Uint8Array | null;
+  cachedCoverPath?: string | null;
+}): string | null {
+  const { audiobooksDir, bookRelativePath, rawBytes, cachedCoverPath } = params;
+  const cachedPath = cachedCoverPath ?? undefined;
+
+  if (rawBytes && rawBytes.byteLength > 0) {
+    const imgMeta = inspectImageBytes(rawBytes);
+    const ext = imageExtFromMime(imgMeta.mimeType);
+    if (ext) {
+      return writeSidecarCover(audiobooksDir, bookRelativePath, ext, rawBytes, cachedPath);
+    }
+  }
+
+  if (cachedPath && existsSync(cachedPath)) {
+    try {
+      const cachedBytes = readFileSync(cachedPath);
+      if (cachedBytes.byteLength > 0) {
+        const imgMeta = inspectImageBytes(cachedBytes);
+        const ext = imageExtFromMime(imgMeta.mimeType) ?? '.jpg';
+        return writeSidecarCover(audiobooksDir, bookRelativePath, ext, cachedBytes, cachedPath);
+      }
+    } catch {
+      return null;
+    }
+  }
+
+  return null;
 }
 
 function cleanString(val: unknown): string | undefined {

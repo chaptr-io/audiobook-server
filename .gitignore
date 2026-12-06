@@ -9,8 +9,8 @@ web/node_modules/
 .env.*.local
 
 # Runtime data & local media
-data/
-!/web/src/data/
+/data/
+/server/data/
 *.sqlite
 *.sqlite-wal
 *.sqlite-shm

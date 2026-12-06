@@ -7,7 +7,6 @@ import {
   chapters,
   libraries,
   progress,
-  scanRunItems,
   tracks,
 } from '../db/schema';
 import { getBookHistoryEnabled } from '../lib/app-settings';
@@ -192,35 +191,6 @@ export function registerBookHistoryRoutes(
       changes: parseBookHistoryChanges(row.changesJson),
     }));
 
-    // Backfill clear scan details for legacy scan_update entries that recorded empty changes
-    const legacyScanRunIds = Array.from(
-      new Set(
-        parsedEntries
-          .filter(
-            ({ row, changes }) =>
-              row.action === 'scan_update' && changes.length === 0 && Boolean(row.scanRunId)
-          )
-          .map(({ row }) => row.scanRunId as string)
-      )
-    );
-    const scanReasonsByRunId = new Map<string, string[]>();
-    if (legacyScanRunIds.length > 0) {
-      const scanRows = deps.db
-        .select({
-          scanRunId: scanRunItems.scanRunId,
-          reasonsJson: scanRunItems.reasonsJson,
-        })
-        .from(scanRunItems)
-        .where(and(eq(scanRunItems.bookId, id), inArray(scanRunItems.scanRunId, legacyScanRunIds)))
-        .all();
-      for (const scanRow of scanRows) {
-        const reasons = parseStringListJson(scanRow.reasonsJson);
-        if (reasons.length > 0) {
-          scanReasonsByRunId.set(scanRow.scanRunId, reasons);
-        }
-      }
-    }
-
     // Resolve libraryId UUIDs to human-readable library names
     const referencedLibraryIds = new Set<string>();
     for (const { changes } of parsedEntries) {
@@ -246,8 +216,8 @@ export function registerBookHistoryRoutes(
       {
         enabled: getBookHistoryEnabled(deps.db),
         entries: parsedEntries.map(({ row, changes }) => {
-          let resolvedSummary = row.summary;
-          let resolvedChanges = changes.map((ch) => {
+          const resolvedSummary = row.summary;
+          const resolvedChanges = changes.map((ch) => {
             if (ch.field !== 'libraryId') return ch;
             return {
               ...ch,
@@ -261,23 +231,6 @@ export function registerBookHistoryRoutes(
                   : ch.after,
             };
           });
-
-          if (row.action === 'scan_update' && resolvedChanges.length === 0) {
-            const legacyReasons = row.scanRunId ? scanReasonsByRunId.get(row.scanRunId) : undefined;
-            if (legacyReasons && legacyReasons.length > 0) {
-              resolvedSummary = `Scanner updated book: ${legacyReasons.join(', ')}`;
-              resolvedChanges = [
-                {
-                  field: 'scanReasons',
-                  before: null,
-                  after: legacyReasons,
-                  revertible: false,
-                },
-              ];
-            } else if (resolvedSummary === 'Updated book') {
-              resolvedSummary = 'Scanner refreshed book files (no metadata changes recorded)';
-            }
-          }
 
           return {
             id: row.id,
@@ -700,44 +653,6 @@ export function registerBookHistoryRoutes(
         createdAt: row.createdAt,
       });
     }
-
-    // Merge legacy book_history entries that predate book_path_history
-    const legacyRows = deps.db
-      .select()
-      .from(bookHistory)
-      .where(eq(bookHistory.bookId, id))
-      .orderBy(desc(bookHistory.createdAt), desc(bookHistory.id))
-      .all();
-
-    for (const row of legacyRows) {
-      const changes = parseBookHistoryChanges(row.changesJson);
-      const relChange = changes.find((ch) => ch.field === 'relativePath');
-      if (!relChange) continue;
-
-      const prevPath = typeof relChange.before === 'string' ? relChange.before : null;
-      const nextPath = typeof relChange.after === 'string' ? relChange.after : null;
-      if (!nextPath) continue;
-
-      const rowMs = Date.parse(row.createdAt);
-      const isDuplicate = entries.some((e) => {
-        if (e.newRelativePath !== nextPath || e.previousRelativePath !== prevPath) return false;
-        const eMs = Date.parse(e.createdAt);
-        return Number.isFinite(rowMs) && Number.isFinite(eMs) && Math.abs(rowMs - eMs) <= 5000;
-      });
-      if (isDuplicate) continue;
-
-      entries.push({
-        id: `legacy-${row.id}`,
-        action: row.action,
-        previousRelativePath: prevPath,
-        newRelativePath: nextPath,
-        trackChanges: [],
-        actorUsername: row.actorUsername,
-        createdAt: row.createdAt,
-      });
-    }
-
-    entries.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
     return c.json(
       {

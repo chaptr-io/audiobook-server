@@ -407,8 +407,7 @@ export function normalizeSavedCustomVisualThemes(value: unknown): SavedCustomVis
 
 export function resolveCustomVisualTheme(
   themeId: VisualThemeId,
-  customThemes?: readonly SavedCustomVisualTheme[] | null,
-  legacyCustomTheme?: CustomVisualTheme | null
+  customThemes?: readonly SavedCustomVisualTheme[] | null
 ): SavedCustomVisualTheme | null {
   const list = customThemes ?? [];
   if (themeId.startsWith('custom:')) {
@@ -416,12 +415,8 @@ export function resolveCustomVisualTheme(
     const match = list.find((t) => t.id === targetId);
     if (match) return match;
   }
-  if (isCustomThemeId(themeId)) {
-    if (list.length > 0) return list[0]!;
-    const fallbackPalette = normalizeCustomVisualTheme(legacyCustomTheme, null);
-    if (fallbackPalette) {
-      return { id: 'default', name: 'Custom', ...fallbackPalette };
-    }
+  if (isCustomThemeId(themeId) && list.length > 0) {
+    return list[0]!;
   }
   return null;
 }
@@ -441,13 +436,11 @@ export function normalizeVisualTheme(
 
 export function getVisualThemeDefinition(
   themeId: VisualThemeId,
-  customTheme?: CustomVisualTheme | null,
   customThemes?: readonly SavedCustomVisualTheme[] | null
 ): VisualThemeDefinition {
   if (isCustomThemeId(themeId)) {
-    const matched = resolveCustomVisualTheme(themeId, customThemes, customTheme);
-    const resolved: CustomVisualTheme =
-      matched ?? normalizeCustomVisualTheme(customTheme, DEFAULT_CUSTOM_VISUAL_THEME)!;
+    const matched = resolveCustomVisualTheme(themeId, customThemes);
+    const resolved: CustomVisualTheme = matched ?? DEFAULT_CUSTOM_VISUAL_THEME;
     return {
       id: themeId,
       name: matched?.name ?? 'Custom',
@@ -695,14 +688,11 @@ export function applyVisualTheme(
   storage: Pick<Storage, 'setItem' | 'removeItem'> | null = typeof window !== 'undefined'
     ? window.localStorage
     : null,
-  customTheme?: CustomVisualTheme | null,
   customThemes?: readonly SavedCustomVisualTheme[] | null
 ): VisualThemeDefinition {
   const normalizedId = normalizeVisualTheme(themeId);
   const isCustom = isCustomThemeId(normalizedId);
-  const matchedSaved = isCustom
-    ? resolveCustomVisualTheme(normalizedId, customThemes, customTheme)
-    : null;
+  const matchedSaved = isCustom ? resolveCustomVisualTheme(normalizedId, customThemes) : null;
   const resolvedCustom: CustomVisualTheme | null = isCustom
     ? matchedSaved
       ? {
@@ -714,9 +704,9 @@ export function applyVisualTheme(
           muted: matchedSaved.muted,
           accent: matchedSaved.accent,
         }
-      : normalizeCustomVisualTheme(customTheme, DEFAULT_CUSTOM_VISUAL_THEME)!
-    : normalizeCustomVisualTheme(customTheme, null);
-  const def = getVisualThemeDefinition(normalizedId, resolvedCustom, customThemes);
+      : DEFAULT_CUSTOM_VISUAL_THEME
+    : null;
+  const def = getVisualThemeDefinition(normalizedId, customThemes);
   writeStoredVisualTheme(def.id, storage);
   if (resolvedCustom) {
     writeStoredCustomVisualTheme(resolvedCustom, storage);

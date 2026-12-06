@@ -337,10 +337,6 @@ export const BookmarkSchema = z
 
 export const SleepTimerKindSchema = z.enum(['off', 'minutes', 'end_of_chapter']);
 export const ShakeIntensitySchema = z.number().int().min(0).max(100);
-export const ShakeIntensityInputSchema = z.union([
-  ShakeIntensitySchema,
-  z.enum(['light', 'medium', 'strong']),
-]);
 export const TonePresetSchema = z.enum([
   'soft_chime',
   'warm_bell',
@@ -455,7 +451,6 @@ export const PlayerPreferencesSchema = z
     headsetRewindToneLoudness: z.number().int().min(0).max(100).nullable(),
     pageTransitionMs: z.number().int().min(0).max(2000),
     theme: VisualThemeSchema,
-    customTheme: CustomVisualThemeSchema.nullable(),
     customThemes: z.array(SavedCustomVisualThemeSchema).max(20),
     eqPreset: EqPresetSchema,
     eqBands: EqBandsSchema,

@@ -78,15 +78,6 @@ export interface PlayerPreferencesPayload {
   shakeToResetIntensity: number;
   pageTransitionMs: number;
   theme: string;
-  customTheme?: {
-    mode: 'dark' | 'light';
-    bg: string;
-    surface: string;
-    border: string;
-    text: string;
-    muted: string;
-    accent: string;
-  } | null;
   updatedAt: string | null;
 }
 

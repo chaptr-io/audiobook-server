@@ -59,7 +59,7 @@ private data class PreferencesPayload(
     val sleepTimerKind: String? = null,
     val sleepTimerMinutes: Int? = null,
     val shakeToResetSleepTimer: Boolean? = null,
-    val shakeToResetIntensity: JsonPrimitive? = null,
+    val shakeToResetIntensity: Int? = null,
     val shakeToResetWindowSec: Int? = null,
     val sleepTimerResetToneEnabled: Boolean? = null,
     val sleepTimerResetTonePreset: String? = null,
@@ -96,7 +96,7 @@ class AudiobookJsBridge(
     private val onOpenServerSettings: () -> Unit,
     private val onRequestStateSync: () -> Unit,
     private val onConsumePendingExpandPlayer: () -> PendingExpandPlayerRequest?,
-    private val activeServerIdProvider: () -> String = { ServerConfigStore.LEGACY_DEFAULT_SERVER_ID },
+    private val activeServerIdProvider: () -> String = { ServerConfigStore.DEFAULT_SERVER_ID },
     private val currentServerAccountsProvider: () -> List<NativeServerAccountDto> = { emptyList() },
     private val onSwitchServerProfile: (String) -> Unit = {},
     private val onAddAccountForCurrentServer: () -> Unit = {},
@@ -475,7 +475,7 @@ class AudiobookJsBridge(
                 }
                 prefs.shakeToResetSleepTimer?.let { putBoolean(AudiobookMediaService.ARG_SHAKE_TO_RESET, it) }
                 prefs.shakeToResetIntensity?.let {
-                    putInt(AudiobookMediaService.ARG_SHAKE_INTENSITY, ShakeIntensity.normalize(it.content))
+                    putInt(AudiobookMediaService.ARG_SHAKE_INTENSITY, ShakeIntensity.normalize(it))
                 }
                 prefs.shakeToResetWindowSec?.let { putInt(AudiobookMediaService.ARG_SHAKE_WINDOW_SEC, it) }
                 prefs.sleepTimerResetToneEnabled?.let { putBoolean(AudiobookMediaService.ARG_RESET_TONE_ENABLED, it) }

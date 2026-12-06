@@ -91,7 +91,7 @@ export async function removeFileWithRetry(
 }
 
 /**
- * Removes orphaned `.{filename}.embed.<tag>.tmp{ext}` files left in a track's folder
+ * Removes orphaned embed temp files left in a track's folder
  * from previously interrupted or crashed embeds, skipping any actively in-use paths.
  */
 export async function cleanupOrphanedTrackEmbedTemps(
@@ -102,7 +102,6 @@ export async function cleanupOrphanedTrackEmbedTemps(
   const base = basename(absTrackPath);
   const ext = extname(absTrackPath).toLowerCase();
   const prefix = `${EMBED_TMP_PREFIX}${base}.`;
-  const legacyPrefix = `.${base}.embed.`;
   const suffix = `.tmp${ext}`;
   let removed = 0;
 
@@ -114,10 +113,7 @@ export async function cleanupOrphanedTrackEmbedTemps(
   }
 
   for (const name of entries) {
-    if (
-      (!name.startsWith(prefix) && !name.startsWith(legacyPrefix)) ||
-      !name.toLowerCase().endsWith(suffix)
-    ) {
+    if (!name.startsWith(prefix) || !name.toLowerCase().endsWith(suffix)) {
       continue;
     }
     const candidate = join(dir, name);

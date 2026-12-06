@@ -51,6 +51,7 @@ import {
   resolveSidecarMetadataPath,
   type SidecarMetadata,
   syncCachedCoverMtime,
+  writeSidecarCoverFromBytesOrCache,
 } from '../lib/sidecar';
 import { isInternalTempName } from '../lib/temp-names';
 import {
@@ -1408,6 +1409,23 @@ export class LibraryScanner {
                     externalCoverMtimeMs = (await stat(externalCover).catch(() => null))?.mtimeMs;
                   }
                   syncCachedCoverMtime(destPath, externalCover, externalCoverMtimeMs);
+                } else {
+                  const writtenSidecar = writeSidecarCoverFromBytesOrCache({
+                    audiobooksDir: group.folderFullPath,
+                    bookRelativePath: group.bookRelPath,
+                    rawBytes: preExtractedBytes,
+                    cachedCoverPath: destPath,
+                  });
+                  if (writtenSidecar && !group.isSingleFile) {
+                    try {
+                      dirMtimeByPathKey.set(
+                        pathKey(group.folderId, group.bookRelPath),
+                        statSync(dirname(writtenSidecar)).mtimeMs
+                      );
+                    } catch {
+                      // ignore stat error
+                    }
+                  }
                 }
                 invalidateCoverThumbnail(this.config.coversDir, bookId);
                 const cachedMeta = inspectImageFile(destPath);
@@ -1415,6 +1433,22 @@ export class LibraryScanner {
                 coverMime = cachedMeta?.mimeType ?? 'image/jpeg';
                 coverHash = toCoverHashToken(cachedMeta?.sha256);
                 coverRefreshed = true;
+              }
+            }
+          } else if (!externalCover && coverFileOnDisk && cachedCoverAbsPath) {
+            const writtenSidecar = writeSidecarCoverFromBytesOrCache({
+              audiobooksDir: group.folderFullPath,
+              bookRelativePath: group.bookRelPath,
+              cachedCoverPath: cachedCoverAbsPath,
+            });
+            if (writtenSidecar && !group.isSingleFile) {
+              try {
+                dirMtimeByPathKey.set(
+                  pathKey(group.folderId, group.bookRelPath),
+                  statSync(dirname(writtenSidecar)).mtimeMs
+                );
+              } catch {
+                // ignore stat error
               }
             }
           }
@@ -2721,6 +2755,12 @@ export class LibraryScanner {
       if (ok) {
         if (externalCover && coverSource === externalCover) {
           syncCachedCoverMtime(destPath, externalCover);
+        } else {
+          writeSidecarCoverFromBytesOrCache({
+            audiobooksDir: group.folderFullPath,
+            bookRelativePath: group.bookRelPath,
+            cachedCoverPath: destPath,
+          });
         }
         invalidateCoverThumbnail(this.config.coversDir, book.id);
         const cachedMeta = inspectImageFile(destPath);
@@ -2729,6 +2769,12 @@ export class LibraryScanner {
         coverHash = toCoverHashToken(cachedMeta?.sha256);
         coverRefreshed = true;
       }
+    } else if (!externalCover && coverFileOnDisk && cachedCoverAbsPath) {
+      writeSidecarCoverFromBytesOrCache({
+        audiobooksDir: group.folderFullPath,
+        bookRelativePath: group.bookRelPath,
+        cachedCoverPath: cachedCoverAbsPath,
+      });
     }
 
     let fileMetadataJson: string | null = null;
@@ -3250,6 +3296,12 @@ export class LibraryScanner {
       if (ok) {
         if (externalCover && coverSource === externalCover) {
           syncCachedCoverMtime(destPath, externalCover);
+        } else {
+          writeSidecarCoverFromBytesOrCache({
+            audiobooksDir: group.folderFullPath,
+            bookRelativePath: group.bookRelPath,
+            cachedCoverPath: destPath,
+          });
         }
         invalidateCoverThumbnail(this.config.coversDir, bookId);
         const cachedMeta = inspectImageFile(destPath);

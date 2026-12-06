@@ -48,9 +48,11 @@ describe('custom visual theme helpers', () => {
   });
 
   test('getVisualThemeDefinition returns custom theme swatch and falls back to default', () => {
-    const def = getVisualThemeDefinition('custom', sampleLight);
-    expect(def.id).toBe('custom');
-    expect(def.name).toBe('Custom');
+    const def = getVisualThemeDefinition('custom:light-1', [
+      { id: 'light-1', name: 'Light 1', ...sampleLight },
+    ]);
+    expect(def.id).toBe('custom:light-1');
+    expect(def.name).toBe('Light 1');
     expect(def.mode).toBe('light');
     expect(def.themeColor).toBe(sampleLight.bg);
     expect(def.swatch.accent).toBe(sampleLight.accent);

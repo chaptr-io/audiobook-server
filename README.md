@@ -36,7 +36,7 @@ Production builds bundle the compiled React web app into the single API containe
 
 ```bash
 cp .env.example .env
-# Set a strong 32+ char JWT_SECRET, AUDIOBOOKS_HOST_DIR, and CORS_ORIGINS in .env
+# Set AUDIOBOOKS_HOST_DIR and CORS_ORIGINS in .env (JWT_SECRET is auto-generated in /data/.jwt-secret if omitted)
 docker compose -f docker-compose.prod.yml up -d --build
 ```
 

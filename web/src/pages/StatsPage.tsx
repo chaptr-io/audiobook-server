@@ -40,8 +40,6 @@ interface StatsPageProps {
 
 type StatsTab = 'overview' | 'insights' | 'library' | 'review' | 'sessions';
 
-const LEGACY_DAILY_GOAL_KEY = 'audiobook_daily_goal_min';
-
 const RANGE_OPTIONS: Array<{ id: StatsRange; label: string }> = [
   { id: '7d', label: '7d' },
   { id: '30d', label: '30d' },
@@ -132,26 +130,8 @@ export function StatsPage({ libraries }: StatsPageProps) {
       .getPreferences()
       .then((prefs) => {
         if (!active) return;
-        let daily = prefs.dailyGoalMinutes ?? 30;
-        const annual = prefs.annualBooksGoal ?? 0;
-
-        // One-time seamless migration from legacy localStorage daily goal
-        if (prefs.updatedAt === null) {
-          try {
-            const rawLegacy = window.localStorage.getItem(LEGACY_DAILY_GOAL_KEY);
-            if (rawLegacy !== null) {
-              const parsed = Number(rawLegacy);
-              if (Number.isFinite(parsed) && parsed >= 0 && parsed <= 600) {
-                daily = Math.round(parsed);
-              }
-            }
-          } catch {
-            // ignore storage errors
-          }
-        }
-
-        setDailyGoalMinutes(daily);
-        setAnnualBooksGoal(annual);
+        setDailyGoalMinutes(prefs.dailyGoalMinutes ?? 30);
+        setAnnualBooksGoal(prefs.annualBooksGoal ?? 0);
       })
       .catch(() => {
         // Keep defaults if preferences fail to load offline
@@ -168,11 +148,6 @@ export function StatsPage({ libraries }: StatsPageProps) {
     });
     setDailyGoalMinutes(updated.dailyGoalMinutes ?? next.dailyGoalMinutes);
     setAnnualBooksGoal(updated.annualBooksGoal ?? next.annualBooksGoal);
-    try {
-      window.localStorage.removeItem(LEGACY_DAILY_GOAL_KEY);
-    } catch {
-      // ignore
-    }
   };
 
   // Overview stats state

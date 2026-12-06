@@ -1332,15 +1332,13 @@ export class BatchJobManager {
                 const cachedDest = join(this.config.coversDir, coverFilename);
                 const resized = await extractAndResizeCover(tempPath, cachedDest);
                 if (resized) {
-                  if (writeSidecar) {
-                    writeSidecarCover(
-                      bookRootDir,
-                      updatedBook.relativePath,
-                      ext,
-                      remoteCover.bytes,
-                      cachedDest
-                    );
-                  }
+                  writeSidecarCover(
+                    bookRootDir,
+                    updatedBook.relativePath,
+                    ext,
+                    remoteCover.bytes,
+                    cachedDest
+                  );
                   invalidateCoverThumbnail(this.config.coversDir, bookId);
 
                   const meta = inspectImageFile(cachedDest);
@@ -1803,6 +1801,7 @@ export class BatchJobManager {
           db: this.db,
           sqlite: this.sqlite,
           embedder: this.embedder,
+          coversDir: this.config.coversDir,
           internalPlan,
           selectedBookIds: selectedSet,
           signal,

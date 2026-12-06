@@ -1,0 +1,365 @@
+package com.audiobookserver.app.data
+
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.just
+import io.mockk.mockk
+import io.mockk.runs
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.IOException
+
+class OfflineSyncStoreTest {
+
+    @get:Rule
+    val tempFolder = TemporaryFolder()
+
+    @Test
+    fun `queues progress and sessions offline and flushes when online`() = runTest {
+        val queueFile = tempFolder.newFile("offline_sync_queue.json")
+        val downloadStore = DownloadStore(tempFolder.newFolder("downloads"))
+        val syncStore = OfflineSyncStore(queueFile)
+
+        syncStore.recordProgress(
+            "book-1",
+            UpsertProgressRequest(
+                trackId = "track-1",
+                positionSec = 100.0,
+                isFinished = false,
+                updatedAt = "2026-11-25T10:00:00Z",
+            ),
+        )
+        // Older timestamp should not overwrite newer one
+        syncStore.recordProgress(
+            "book-1",
+            UpsertProgressRequest(
+                trackId = "track-1",
+                positionSec = 50.0,
+                isFinished = false,
+                updatedAt = "2026-11-25T09:55:00Z",
+            ),
+        )
+        syncStore.recordSession(
+            ListeningSessionRequest(
+                id = "sess-1",
+                bookId = "book-1",
+                startedAt = "2026-11-25T09:50:00Z",
+                endedAt = "2026-11-25T10:00:00Z",
+                durationSec = 600.0,
+                startPositionSec = 0.0,
+                endPositionSec = 100.0,
+            ),
+        )
+
+        assertEquals(2, syncStore.pendingCount())
+        assertEquals(100.0, syncStore.getPendingProgress("book-1")?.request?.positionSec ?: 0.0, 0.01)
+
+        val offlineApi = mockk<ApiClient>()
+        coEvery { offlineApi.upsertProgress(any(), any()) } throws IOException("Offline")
+        coEvery { offlineApi.putListeningSession(any()) } throws IOException("Offline")
+
+        val remainingWhileOffline = syncStore.flushAll(offlineApi, downloadStore)
+        assertEquals(2, remainingWhileOffline)
+
+        val onlineApi = mockk<ApiClient>()
+        coEvery { onlineApi.upsertProgress("book-1", any()) } returns UpsertProgressResponse(
+            applied = true,
+            progress = ProgressDto(
+                bookId = "book-1",
+                trackId = "track-1",
+                positionSec = 100.0,
+                isFinished = false,
+                clientUpdatedAt = "2026-11-25T10:00:00Z",
+                serverUpdatedAt = "2026-11-25T10:00:01Z",
+            ),
+        )
+        coEvery { onlineApi.putListeningSession(any()) } just runs
+
+        val remainingAfterOnline = syncStore.flushAll(onlineApi, downloadStore)
+        assertEquals(0, remainingAfterOnline)
+        assertNull(syncStore.getPendingProgress("book-1"))
+    }
+
+    @Test
+    fun `queues player preferences offline and flushes when online`() = runTest {
+        val queueFile = tempFolder.newFile("offline_sync_prefs.json")
+        val syncStore = OfflineSyncStore(queueFile)
+
+        val prefs = PlayerPreferencesDto(
+            useChapterTrack = false,
+            rewindSec = 30,
+            forwardSec = 45,
+            sleepTimerResetToneLoudness = 65,
+        )
+        syncStore.recordPreferences(prefs)
+        assertEquals(1, syncStore.pendingCount())
+        assertEquals(prefs, syncStore.getPendingPreferences())
+
+        val offlineApi = mockk<ApiClient>()
+        coEvery { offlineApi.updatePreferences(any()) } throws IOException("Offline")
+        assertEquals(1, syncStore.flushAll(offlineApi))
+        assertEquals(prefs, syncStore.getPendingPreferences())
+
+        val onlineApi = mockk<ApiClient>()
+        coEvery { onlineApi.updatePreferences(prefs) } returns prefs
+        assertEquals(0, syncStore.flushAll(onlineApi))
+        assertNull(syncStore.getPendingPreferences())
+        coVerify(exactly = 1) { onlineApi.updatePreferences(prefs) }
+    }
+
+    @Test
+    fun `UpsertListeningSessionBody serializes timeListeningSec and legacy ListeningSessionRequest deserializes cleanly`() {
+        val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+        val legacyJson = """
+            {
+              "id": "sess-1",
+              "bookId": "book-1",
+              "startedAt": "2026-11-25T09:50:00Z",
+              "endedAt": "2026-11-25T10:00:00Z",
+              "durationSec": 120.5,
+              "startPositionSec": 0.0,
+              "endPositionSec": 120.5
+            }
+        """.trimIndent()
+        val parsed = json.decodeFromString<ListeningSessionRequest>(legacyJson)
+        assertEquals(1.0f, parsed.playbackRate, 0.001f)
+
+        val bodyJson = json.encodeToString(
+            UpsertListeningSessionBody(
+                bookId = parsed.bookId,
+                startedAt = parsed.startedAt,
+                endedAt = parsed.endedAt,
+                timeListeningSec = parsed.durationSec,
+                startPositionSec = parsed.startPositionSec,
+                endPositionSec = parsed.endPositionSec,
+                playbackRate = parsed.playbackRate,
+            )
+        )
+        assertTrue(bodyJson.contains("\"timeListeningSec\":120.5"))
+        assertTrue(!bodyJson.contains("\"durationSec\""))
+    }
+
+    @Test
+    fun `flushAll invokes onProgressSynced with server progress when stale update is rejected`() = runTest {
+        val queueFile = tempFolder.newFile("offline_sync_rejected.json")
+        val downloadStore = DownloadStore(tempFolder.newFolder("downloads_rejected"))
+        val syncStore = OfflineSyncStore(queueFile)
+
+        syncStore.recordProgress(
+            "book-1",
+            UpsertProgressRequest(
+                trackId = "track-1",
+                positionSec = 100.0,
+                isFinished = false,
+                updatedAt = "2026-11-26T00:00:00Z",
+            ),
+        )
+
+        val newerServerProgress = ProgressDto(
+            bookId = "book-1",
+            trackId = "track-2",
+            positionSec = 450.0,
+            isFinished = false,
+            clientUpdatedAt = "2026-11-26T00:10:00Z",
+            serverUpdatedAt = "2026-11-26T00:10:01Z",
+        )
+        val onlineApi = mockk<ApiClient>()
+        coEvery { onlineApi.upsertProgress("book-1", any()) } returns UpsertProgressResponse(
+            applied = false,
+            progress = newerServerProgress,
+        )
+
+        val callbacks = mutableListOf<Pair<String, UpsertProgressResponse>>()
+        val remaining = syncStore.flushAll(onlineApi, downloadStore) { bookId, res ->
+            callbacks.add(bookId to res)
+        }
+
+        assertEquals(0, remaining)
+        assertEquals(1, callbacks.size)
+        assertEquals("book-1", callbacks.first().first)
+        assertEquals(false, callbacks.first().second.applied)
+        assertEquals(newerServerProgress, callbacks.first().second.progress)
+    }
+
+    @Test
+    fun `flushAll discards permanent 404 items, retries 400 invalid trackId with null, and retains 500 errors`() = runTest {
+        val queueFile = tempFolder.newFile("offline_sync_errors.json")
+        val downloadStore = DownloadStore(tempFolder.newFolder("downloads_errors"))
+        val syncStore = OfflineSyncStore(queueFile)
+
+        syncStore.recordProgress(
+            "pruned-book",
+            UpsertProgressRequest(
+                trackId = "t-pruned",
+                positionSec = 20.0,
+                isFinished = false,
+                updatedAt = "2026-11-26T00:00:00Z",
+            ),
+        )
+        syncStore.recordProgress(
+            "replaced-track-book",
+            UpsertProgressRequest(
+                trackId = "t-old",
+                positionSec = 55.0,
+                isFinished = true,
+                updatedAt = "2026-11-26T00:00:00Z",
+            ),
+        )
+        syncStore.recordProgress(
+            "server-error-book",
+            UpsertProgressRequest(
+                trackId = "t-ok",
+                positionSec = 10.0,
+                isFinished = false,
+                updatedAt = "2026-11-26T00:00:00Z",
+            ),
+        )
+        syncStore.recordSession(
+            ListeningSessionRequest(
+                id = "sess-404",
+                bookId = "pruned-book",
+                startedAt = "2026-11-26T00:00:00Z",
+                endedAt = "2026-11-26T00:05:00Z",
+                durationSec = 300.0,
+                startPositionSec = 0.0,
+                endPositionSec = 20.0,
+            ),
+        )
+        syncStore.recordSession(
+            ListeningSessionRequest(
+                id = "sess-500",
+                bookId = "server-error-book",
+                startedAt = "2026-11-26T00:00:00Z",
+                endedAt = "2026-11-26T00:05:00Z",
+                durationSec = 300.0,
+                startPositionSec = 0.0,
+                endPositionSec = 10.0,
+            ),
+        )
+
+        val api = mockk<ApiClient>()
+        coEvery { api.upsertProgress("pruned-book", any()) } throws ApiHttpException(404, "HTTP 404")
+        coEvery {
+            api.upsertProgress("replaced-track-book", match { it.trackId == "t-old" })
+        } throws ApiHttpException(400, "HTTP 400")
+        coEvery {
+            api.upsertProgress("replaced-track-book", match { it.trackId == null })
+        } returns UpsertProgressResponse(
+            applied = true,
+            progress = ProgressDto(
+                bookId = "replaced-track-book",
+                trackId = null,
+                positionSec = 55.0,
+                isFinished = true,
+                clientUpdatedAt = "2026-11-26T00:00:00Z",
+                serverUpdatedAt = "2026-11-26T00:00:01Z",
+            ),
+        )
+        coEvery { api.upsertProgress("server-error-book", any()) } throws ApiHttpException(500, "HTTP 500")
+        coEvery { api.putListeningSession(match { it.id == "sess-404" }) } throws ApiHttpException(404, "HTTP 404")
+        coEvery { api.putListeningSession(match { it.id == "sess-500" }) } throws ApiHttpException(500, "HTTP 500")
+
+        val remaining = syncStore.flushAll(api, downloadStore)
+        assertEquals(2, remaining)
+        assertNull(syncStore.getPendingProgress("pruned-book"))
+        assertNull(syncStore.getPendingProgress("replaced-track-book"))
+        assertEquals(10.0, syncStore.getPendingProgress("server-error-book")?.request?.positionSec ?: 0.0, 0.01)
+        coVerify(exactly = 1) {
+            api.upsertProgress("replaced-track-book", match { it.trackId == null })
+        }
+    }
+
+    @Test
+    fun `isolates offline sync queues per server and deletes per server`() {
+        val syncDir = tempFolder.newFolder("offline_sync")
+        var activeServer = ServerConfigStore.DEFAULT_SERVER_ID
+        val multiSyncStore = OfflineSyncStore(
+            storagePath = syncDir,
+            activeServerIdProvider = { activeServer },
+        )
+        multiSyncStore.recordProgress(
+            "book-prod",
+            UpsertProgressRequest(
+                trackId = "t-1",
+                positionSec = 42.0,
+                isFinished = false,
+                updatedAt = "2026-11-26T00:00:00Z",
+            ),
+        )
+
+        assertEquals(1, multiSyncStore.refreshPendingCount())
+        assertEquals(42.0, multiSyncStore.getPendingProgress("book-prod")?.request?.positionSec ?: 0.0, 0.01)
+
+        // Switching to dev server isolates queue
+        activeServer = "dev"
+        assertEquals(0, multiSyncStore.refreshPendingCount())
+        assertNull(multiSyncStore.getPendingProgress("book-prod"))
+
+        multiSyncStore.recordProgress(
+            "book-dev",
+            UpsertProgressRequest(
+                trackId = "t-2",
+                positionSec = 15.0,
+                isFinished = false,
+                updatedAt = "2026-11-26T01:00:00Z",
+            ),
+        )
+        assertEquals(1, multiSyncStore.pendingCount())
+
+        // Removing dev queue leaves default queue intact
+        multiSyncStore.deleteForServer("dev")
+        assertEquals(0, multiSyncStore.pendingCount())
+
+        activeServer = ServerConfigStore.DEFAULT_SERVER_ID
+        assertEquals(1, multiSyncStore.refreshPendingCount())
+        assertEquals(42.0, multiSyncStore.getPendingProgress("book-prod")?.request?.positionSec ?: 0.0, 0.01)
+    }
+
+    @Test
+    fun `removePendingProgress clears only targeted books and preserves sessions and other books`() {
+        val syncStore = OfflineSyncStore(tempFolder.newFile("remove_pending_queue.json"))
+        syncStore.recordProgress(
+            "book-1",
+            UpsertProgressRequest(
+                trackId = "t-1",
+                positionSec = 120.0,
+                isFinished = false,
+                updatedAt = "2026-11-26T00:00:00Z",
+            ),
+        )
+        syncStore.recordProgress(
+            "book-2",
+            UpsertProgressRequest(
+                trackId = "t-2",
+                positionSec = 45.0,
+                isFinished = false,
+                updatedAt = "2026-11-26T00:01:00Z",
+            ),
+        )
+        syncStore.recordSession(
+            ListeningSessionRequest(
+                id = "sess-1",
+                bookId = "book-1",
+                startedAt = "2026-11-26T00:00:00Z",
+                endedAt = "2026-11-26T00:02:00Z",
+                durationSec = 120.0,
+                startPositionSec = 0.0,
+                endPositionSec = 120.0,
+            ),
+        )
+        assertEquals(3, syncStore.pendingCount())
+
+        syncStore.removePendingProgress(setOf("book-1"))
+
+        assertNull(syncStore.getPendingProgress("book-1"))
+        assertEquals(45.0, syncStore.getPendingProgress("book-2")?.request?.positionSec ?: 0.0, 0.01)
+        assertEquals(2, syncStore.pendingCount())
+    }
+}

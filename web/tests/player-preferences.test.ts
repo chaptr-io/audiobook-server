@@ -40,13 +40,12 @@ describe('player preferences & helpers', () => {
     expect(prefs.shakeToResetIntensity).toBe(72);
   });
 
-  test('normalizeShakeIntensity maps legacy strings and clamps 0..100', () => {
-    expect(normalizeShakeIntensity('light')).toBe(20);
-    expect(normalizeShakeIntensity('medium')).toBe(50);
-    expect(normalizeShakeIntensity('strong')).toBe(80);
-    expect(normalizeShakeIntensity('65')).toBe(65);
+  test('normalizeShakeIntensity clamps 0..100 and falls back to 50 for non-numbers', () => {
+    expect(normalizeShakeIntensity(20)).toBe(20);
+    expect(normalizeShakeIntensity(65)).toBe(65);
     expect(normalizeShakeIntensity(-10)).toBe(0);
     expect(normalizeShakeIntensity(150)).toBe(100);
+    expect(normalizeShakeIntensity('light')).toBe(50);
     expect(normalizeShakeIntensity(undefined)).toBe(50);
     expect(formatShakeIntensityLabel(10)).toBe('Very light');
     expect(formatShakeIntensityLabel(20)).toBe('Light');

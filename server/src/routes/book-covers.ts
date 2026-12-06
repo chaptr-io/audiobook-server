@@ -339,7 +339,6 @@ export function registerBookCoverRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
 
   router.openapi(uploadCoverRoute, async (c) => {
     const { id } = c.req.valid('param');
-    const { writeSidecar } = c.req.valid('query');
 
     const book = deps.db.select().from(books).where(eq(books.id, id)).get();
     if (!book) {
@@ -411,13 +410,9 @@ export function registerBookCoverRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
         return c.json({ error: 'Uploaded file is not a valid image' }, 400);
       }
 
-      let sidecarWritten = false;
-      if (writeSidecar === 'true') {
-        const bookRootDir = getBookRootDir(deps.db, deps.config, book);
-        sidecarWritten =
-          writeSidecarCover(bookRootDir, book.relativePath, ext, imageBytes, cachedDestPath) !==
-          null;
-      }
+      const bookRootDir = getBookRootDir(deps.db, deps.config, book);
+      const sidecarWritten =
+        writeSidecarCover(bookRootDir, book.relativePath, ext, imageBytes, cachedDestPath) !== null;
 
       const cachedMeta = inspectImageFile(cachedDestPath);
       const coverHash = toCoverHashToken(cachedMeta?.sha256);
@@ -471,7 +466,7 @@ export function registerBookCoverRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
 
   router.openapi(importCoverFromUrlRoute, async (c) => {
     const { id } = c.req.valid('param');
-    const { url, writeSidecar } = c.req.valid('json');
+    const { url } = c.req.valid('json');
 
     const book = deps.db.select().from(books).where(eq(books.id, id)).get();
     if (!book) {
@@ -502,13 +497,9 @@ export function registerBookCoverRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
         return c.json({ error: 'Downloaded file is not a valid image' }, 400);
       }
 
-      let sidecarWritten = false;
-      if (writeSidecar) {
-        const bookRootDir = getBookRootDir(deps.db, deps.config, book);
-        sidecarWritten =
-          writeSidecarCover(bookRootDir, book.relativePath, ext, imageBytes, cachedDestPath) !==
-          null;
-      }
+      const bookRootDir = getBookRootDir(deps.db, deps.config, book);
+      const sidecarWritten =
+        writeSidecarCover(bookRootDir, book.relativePath, ext, imageBytes, cachedDestPath) !== null;
 
       const cachedMeta = inspectImageFile(cachedDestPath);
       const coverHash = toCoverHashToken(cachedMeta?.sha256);

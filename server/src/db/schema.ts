@@ -449,7 +449,7 @@ export const userPreferences = sqliteTable('user_preferences', {
   shakeToResetSleepTimer: integer('shake_to_reset_sleep_timer', { mode: 'boolean' })
     .notNull()
     .default(false),
-  shakeToResetIntensity: text('shake_to_reset_intensity').notNull().default('medium'),
+  shakeToResetIntensity: integer('shake_to_reset_intensity').notNull().default(50),
   shakeToResetWindowSec: integer('shake_to_reset_window_sec').notNull().default(0),
   sleepTimerResetToneEnabled: integer('sleep_timer_reset_tone_enabled', { mode: 'boolean' })
     .notNull()
@@ -471,7 +471,6 @@ export const userPreferences = sqliteTable('user_preferences', {
   headsetRewindToneLoudness: integer('headset_rewind_tone_loudness'),
   pageTransitionMs: integer('page_transition_ms').notNull().default(0),
   theme: text('theme').notNull().default('oled-black'),
-  customTheme: text('custom_theme'),
   customThemes: text('custom_themes').notNull().default('[]'),
   eqPreset: text('eq_preset').notNull().default('off'),
   eqBands: text('eq_bands').notNull().default('[0,0,0,0,0]'),

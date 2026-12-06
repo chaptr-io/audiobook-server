@@ -1,5 +1,7 @@
+import { Database } from 'bun:sqlite';
 import { afterEach, describe, expect, it } from 'bun:test';
-import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { createM4bWithChaptersAndCover, createMp3Fixture } from './helpers/fixtures';
 import { createTestContext, registerUser, type TestContext } from './helpers/test-app';
 
@@ -322,7 +324,6 @@ describe('Bookmarks & Player Preferences API', () => {
       headsetRewindToneLoudness: null,
       pageTransitionMs: 0,
       theme: 'oled-black',
-      customTheme: null,
       customThemes: [],
       eqPreset: 'off',
       eqBands: [0, 0, 0, 0, 0],
@@ -515,7 +516,14 @@ describe('Bookmarks & Player Preferences API', () => {
     ).json()) as { showChapterSkipButtons: boolean };
     expect(bobAfterSkipGet.showChapterSkipButtons).toBe(false);
 
-    // Sleep timer & shake-to-reset persistence + normalization
+    // Sleep timer & shake-to-reset persistence + numeric bounds
+    const legacyStringShake = await ctx.app.request('/api/preferences', {
+      method: 'PATCH',
+      headers: aliceHeaders,
+      body: JSON.stringify({ shakeToResetIntensity: 'light' }),
+    });
+    expect(legacyStringShake.status).toBe(400);
+
     const sleepMinutesRes = await ctx.app.request('/api/preferences', {
       method: 'PATCH',
       headers: aliceHeaders,
@@ -523,7 +531,7 @@ describe('Bookmarks & Player Preferences API', () => {
         sleepTimerKind: 'minutes',
         sleepTimerMinutes: 30,
         shakeToResetSleepTimer: true,
-        shakeToResetIntensity: 'light',
+        shakeToResetIntensity: 20,
       }),
     });
     expect(sleepMinutesRes.status).toBe(200);
@@ -730,7 +738,7 @@ describe('Bookmarks & Player Preferences API', () => {
           sleepTimerKind: 'minutes',
           sleepTimerMinutes: 45,
           shakeToResetSleepTimer: true,
-          shakeToResetIntensity: 'strong',
+          shakeToResetIntensity: 80,
           pageTransitionMs: 300,
           customSearchLinks: [
             {
@@ -812,6 +820,100 @@ describe('Bookmarks & Player Preferences API', () => {
     } finally {
       abortCtrl.abort();
       reader.releaseLock();
+    }
+  });
+
+  it('migration 0052 migrates legacy custom_theme and string shake_to_reset_intensity rows', () => {
+    const sqlite = new Database(':memory:');
+    try {
+      sqlite.exec(`
+        CREATE TABLE user_preferences (
+          user_id TEXT PRIMARY KEY,
+          shake_to_reset_intensity TEXT NOT NULL DEFAULT 'medium',
+          custom_theme TEXT,
+          custom_themes TEXT NOT NULL DEFAULT '[]'
+        );
+      `);
+      const palette = JSON.stringify({
+        mode: 'dark',
+        bg: '#101010',
+        surface: '#1a1a1a',
+        border: '#2a2a2a',
+        text: '#f5f5f5',
+        muted: '#a0a0a0',
+        accent: '#f59e0b',
+      });
+      const existingList = JSON.stringify([
+        {
+          id: 'saved-1',
+          name: 'Saved 1',
+          mode: 'light',
+          bg: '#ffffff',
+          surface: '#f5f5f5',
+          border: '#e5e5e5',
+          text: '#111111',
+          muted: '#666666',
+          accent: '#2563eb',
+        },
+      ]);
+      sqlite
+        .prepare(
+          'INSERT INTO user_preferences (user_id, shake_to_reset_intensity, custom_theme, custom_themes) VALUES (?, ?, ?, ?)'
+        )
+        .run('u1', 'light', palette, '[]');
+      sqlite
+        .prepare(
+          'INSERT INTO user_preferences (user_id, shake_to_reset_intensity, custom_theme, custom_themes) VALUES (?, ?, ?, ?)'
+        )
+        .run('u2', 'strong', palette, existingList);
+      sqlite
+        .prepare(
+          'INSERT INTO user_preferences (user_id, shake_to_reset_intensity, custom_theme, custom_themes) VALUES (?, ?, ?, ?)'
+        )
+        .run('u3', '73', null, '[]');
+      sqlite
+        .prepare(
+          'INSERT INTO user_preferences (user_id, shake_to_reset_intensity, custom_theme, custom_themes) VALUES (?, ?, ?, ?)'
+        )
+        .run('u4', 'invalid', null, '[]');
+
+      const migrationSql = readFileSync(
+        resolve(import.meta.dir, '../drizzle/0052_contract_legacy_preferences.sql'),
+        'utf8'
+      );
+      for (const stmt of migrationSql.split('--> statement-breakpoint')) {
+        const trimmed = stmt.trim();
+        if (trimmed) sqlite.exec(trimmed);
+      }
+
+      const columns = sqlite.prepare('PRAGMA table_info(user_preferences)').all() as Array<{
+        name: string;
+        type: string;
+      }>;
+      expect(columns.some((c) => c.name === 'custom_theme')).toBe(false);
+      expect(columns.find((c) => c.name === 'shake_to_reset_intensity')?.type.toLowerCase()).toBe(
+        'integer'
+      );
+
+      const rows = sqlite
+        .prepare(
+          'SELECT user_id, shake_to_reset_intensity, custom_themes FROM user_preferences ORDER BY user_id'
+        )
+        .all() as Array<{
+        user_id: string;
+        shake_to_reset_intensity: number;
+        custom_themes: string;
+      }>;
+      expect(rows[0]!.shake_to_reset_intensity).toBe(20);
+      expect(JSON.parse(rows[0]!.custom_themes)).toEqual([
+        { id: 'default', name: 'Custom', ...JSON.parse(palette) },
+      ]);
+      expect(rows[1]!.shake_to_reset_intensity).toBe(80);
+      expect(JSON.parse(rows[1]!.custom_themes)).toEqual(JSON.parse(existingList));
+      expect(rows[2]!.shake_to_reset_intensity).toBe(73);
+      expect(rows[3]!.shake_to_reset_intensity).toBe(50);
+    } finally {
+      sqlite.close();
     }
   });
 });

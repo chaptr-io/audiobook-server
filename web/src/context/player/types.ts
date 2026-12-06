@@ -3,7 +3,7 @@ import type { BookmarkReturnPosition } from '../../lib/bookmark-return';
 import type { BookTimeline, TimelineChapter } from '../../lib/chapters';
 import type { PlayerPreferencesPatch } from '../../lib/player-preferences';
 import type { SleepTimerMode } from '../../lib/player-time-gate';
-import type { CustomVisualTheme, SavedCustomVisualTheme, VisualThemeId } from '../../lib/themes';
+import type { SavedCustomVisualTheme, VisualThemeId } from '../../lib/themes';
 import type {
   BookDetail,
   Bookmark,
@@ -81,7 +81,6 @@ export interface PlayerStateContextValue {
   headsetRewindToneLoudness: number | null;
   pageTransitionMs: number;
   theme: VisualThemeId;
-  customTheme: CustomVisualTheme | null;
   customThemes: SavedCustomVisualTheme[];
   customSearchLinks: CustomSearchLink[];
   bookmarks: Bookmark[];

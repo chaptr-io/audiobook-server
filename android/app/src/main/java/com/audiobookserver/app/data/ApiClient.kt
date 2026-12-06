@@ -1,0 +1,593 @@
+package com.audiobookserver.app.data
+
+import android.webkit.CookieManager
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.net.URLEncoder
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.ensureActive
+import kotlin.coroutines.coroutineContext
+
+fun interface CookieSyncer {
+    fun syncCookies(serverUrl: String, accessToken: String, refreshToken: String)
+}
+
+class ApiHttpException(
+    val statusCode: Int,
+    message: String,
+) : IOException(message)
+
+enum class TokenRefreshResult {
+    OK,
+    UNAUTHORIZED,
+    TRANSIENT_ERROR,
+}
+
+class WebViewCookieSyncer : CookieSyncer {
+    override fun syncCookies(serverUrl: String, accessToken: String, refreshToken: String) {
+        runCatching {
+            val cm = CookieManager.getInstance()
+            val secureAttr = if (serverUrl.startsWith("https://", ignoreCase = true)) "; Secure" else ""
+            cm.setCookie(
+                serverUrl,
+                "access_token=$accessToken; Path=/; HttpOnly; SameSite=Lax$secureAttr",
+            )
+            cm.setCookie(
+                serverUrl,
+                "refresh_token=$refreshToken; Path=/api/auth; HttpOnly; SameSite=Lax$secureAttr",
+            )
+            cm.flush()
+        }
+    }
+
+    fun clearCookies(serverUrl: String) {
+        runCatching {
+            val cm = CookieManager.getInstance()
+            val secureAttr = if (serverUrl.startsWith("https://", ignoreCase = true)) "; Secure" else ""
+            cm.setCookie(
+                serverUrl,
+                "access_token=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax$secureAttr",
+            )
+            cm.setCookie(
+                serverUrl,
+                "refresh_token=; Path=/api/auth; Max-Age=0; HttpOnly; SameSite=Lax$secureAttr",
+            )
+            cm.flush()
+        }
+    }
+}
+
+class ApiClient(
+    private val serverConfigStore: ServerConfigStore,
+    private val authTokenStore: TokenStorage,
+    private val cookieSyncer: CookieSyncer = WebViewCookieSyncer(),
+    private val httpClient: OkHttpClient = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(30, TimeUnit.SECONDS)
+        .writeTimeout(30, TimeUnit.SECONDS)
+        .callTimeout(45, TimeUnit.SECONDS)
+        .build(),
+    private val overrideBaseUrl: String? = null,
+) {
+    internal val sharedHttpClient: OkHttpClient
+        get() = httpClient
+
+    private val downloadHttpClient: OkHttpClient = httpClient.newBuilder()
+        .callTimeout(0, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
+        .build()
+    private val htmlRevalidateHttpClient: OkHttpClient = httpClient.newBuilder()
+        .connectTimeout(4, TimeUnit.SECONDS)
+        .readTimeout(6, TimeUnit.SECONDS)
+        .callTimeout(8, TimeUnit.SECONDS)
+        .build()
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
+    private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
+    private val refreshMutex = Mutex()
+    private var lastRefreshTimeMs: Long = 0L
+
+    fun baseUrl(): String? = (overrideBaseUrl ?: serverConfigStore.serverUrl)?.takeIf { it.isNotBlank() }
+
+    fun currentAccessToken(): String? = authTokenStore.accessToken
+
+    suspend fun checkHealth(rawUrl: String): Result<String> = withContext(Dispatchers.IO) {
+        val normalized = ServerConfigStore.normalizeUrl(rawUrl)
+        if (normalized.isBlank()) {
+            return@withContext Result.failure(IllegalArgumentException("Please enter a server URL"))
+        }
+        runCatching {
+            val req = Request.Builder()
+                .url("$normalized/health")
+                .get()
+                .build()
+            httpClient.newCall(req).execute().use { res ->
+                if (!res.isSuccessful) {
+                    throw IOException("Server returned HTTP ${res.code}")
+                }
+            }
+            normalized
+        }
+    }
+
+    suspend fun refreshTokensDetailed(
+        force: Boolean = false,
+        failedAccessToken: String? = null,
+    ): TokenRefreshResult = withContext(Dispatchers.IO) {
+        val tokenBeforeLock = authTokenStore.refreshToken
+        refreshMutex.withLock {
+            val base = baseUrl() ?: return@withLock TokenRefreshResult.TRANSIENT_ERROR
+            val currentRefresh = authTokenStore.refreshToken
+                ?: return@withLock TokenRefreshResult.UNAUTHORIZED
+
+            // Another coroutine already rotated the tokens while we waited on the mutex
+            val currentAccess = authTokenStore.accessToken
+            if (!force && failedAccessToken != null && !currentAccess.isNullOrBlank() &&
+                currentAccess != failedAccessToken
+            ) {
+                return@withLock TokenRefreshResult.OK
+            }
+            if (!force && tokenBeforeLock != null && currentRefresh != tokenBeforeLock &&
+                (System.currentTimeMillis() - lastRefreshTimeMs) < 15_000L
+            ) {
+                return@withLock TokenRefreshResult.OK
+            }
+
+            val bodyJson = json.encodeToString(RefreshRequest(refreshToken = currentRefresh, setCookies = false))
+            val req = Request.Builder()
+                .url("$base/api/auth/refresh")
+                .post(bodyJson.toRequestBody(jsonMediaType))
+                .build()
+
+            val result: Pair<TokenRefreshResult, AuthTokensResponse?> = try {
+                httpClient.newCall(req).execute().use { res ->
+                    when {
+                        res.code == 401 || res.code == 403 -> TokenRefreshResult.UNAUTHORIZED to null
+                        !res.isSuccessful -> TokenRefreshResult.TRANSIENT_ERROR to null
+                        else -> {
+                            val body = res.body?.string()
+                            val parsed = body?.let {
+                                runCatching { json.decodeFromString<AuthTokensResponse>(it) }.getOrNull()
+                            }
+                            if (parsed == null) {
+                                TokenRefreshResult.TRANSIENT_ERROR to null
+                            } else {
+                                TokenRefreshResult.OK to parsed
+                            }
+                        }
+                    }
+                }
+            } catch (_: Throwable) {
+                TokenRefreshResult.TRANSIENT_ERROR to null
+            }
+
+            val parsed = result.second ?: return@withLock result.first
+
+            authTokenStore.saveTokens(
+                accessToken = parsed.accessToken,
+                refreshToken = parsed.refreshToken,
+                sessionId = parsed.sessionId,
+                username = parsed.user.username,
+            )
+            lastRefreshTimeMs = System.currentTimeMillis()
+            cookieSyncer.syncCookies(base, parsed.accessToken, parsed.refreshToken)
+            TokenRefreshResult.OK
+        }
+    }
+
+    suspend fun refreshTokens(
+        force: Boolean = false,
+        failedAccessToken: String? = null,
+    ): Boolean = refreshTokensDetailed(force, failedAccessToken) == TokenRefreshResult.OK
+
+    private suspend inline fun <reified T> getJson(path: String): T {
+        val body = executeAuthorized(path) { url, token ->
+            Request.Builder()
+                .url(url)
+                .header("Authorization", "Bearer $token")
+                .get()
+                .build()
+        }
+        return json.decodeFromString(body)
+    }
+
+    private suspend inline fun <reified Req, reified Res> sendJson(
+        method: String,
+        path: String,
+        payload: Req,
+    ): Res {
+        val payloadStr = json.encodeToString(payload)
+        val body = executeAuthorized(path) { url, token ->
+            Request.Builder()
+                .url(url)
+                .header("Authorization", "Bearer $token")
+                .method(method, payloadStr.toRequestBody(jsonMediaType))
+                .build()
+        }
+        return json.decodeFromString(body)
+    }
+
+    private suspend fun executeAuthorized(
+        path: String,
+        buildRequest: (url: String, accessToken: String) -> Request,
+    ): String = withContext(Dispatchers.IO) {
+        val base = baseUrl() ?: throw IOException("Server URL not configured")
+        val token = authTokenStore.accessToken ?: throw IOException("Not authenticated")
+        val url = "$base$path"
+
+        httpClient.newCall(buildRequest(url, token)).execute().use { res ->
+            if (res.code == 401) {
+                res.close()
+                if (!refreshTokens(force = false, failedAccessToken = token)) {
+                    throw IOException("Authentication expired")
+                }
+                val newToken = authTokenStore.accessToken ?: throw IOException("Authentication expired")
+                httpClient.newCall(buildRequest(url, newToken)).execute().use { retryRes ->
+                    if (!retryRes.isSuccessful) {
+                        throw ApiHttpException(retryRes.code, "HTTP ${retryRes.code}")
+                    }
+                    return@withContext retryRes.body?.string() ?: ""
+                }
+            }
+            if (!res.isSuccessful) {
+                throw ApiHttpException(res.code, "HTTP ${res.code}")
+            }
+            return@withContext res.body?.string() ?: ""
+        }
+    }
+
+    suspend fun fetchHtmlDocument(url: String, cookieHeader: String? = null): ByteArray? =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val builder = Request.Builder()
+                    .url(url)
+                    .header("Accept", "text/html,application/xhtml+xml")
+                    .header("Cache-Control", "no-cache")
+                    .get()
+                if (!cookieHeader.isNullOrBlank()) {
+                    builder.header("Cookie", cookieHeader)
+                }
+                htmlRevalidateHttpClient.newCall(builder.build()).execute().use { res ->
+                    if (!res.isSuccessful) return@use null
+                    val ct = res.header("Content-Type")?.lowercase().orEmpty()
+                    if (!ct.contains("text/html")) return@use null
+                    val bytes = res.body?.bytes() ?: return@use null
+                    if (bytes.isEmpty()) return@use null
+                    val head = String(bytes, 0, minOf(bytes.size, 512), Charsets.UTF_8).lowercase()
+                    if (!head.contains("<!doctype html") && !head.contains("<html")) {
+                        return@use null
+                    }
+                    bytes
+                }
+            }.getOrNull()
+        }
+
+    suspend fun fetchAssetBytes(url: String, cookieHeader: String? = null): ByteArray? =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val builder = Request.Builder()
+                    .url(url)
+                    .get()
+                if (!cookieHeader.isNullOrBlank()) {
+                    builder.header("Cookie", cookieHeader)
+                }
+                htmlRevalidateHttpClient.newCall(builder.build()).execute().use { res ->
+                    if (!res.isSuccessful) return@use null
+                    res.body?.bytes()?.takeIf { it.isNotEmpty() }
+                }
+            }.getOrNull()
+        }
+
+    fun fetchImageBytesBlocking(url: String, cookieHeader: String? = null): ByteArray? =
+        runCatching {
+            val builder = Request.Builder()
+                .url(url)
+                .get()
+            if (!cookieHeader.isNullOrBlank()) {
+                builder.header("Cookie", cookieHeader)
+            }
+            val token = authTokenStore.accessToken
+            if (!token.isNullOrBlank()) {
+                builder.header("Authorization", "Bearer $token")
+            }
+            httpClient.newCall(builder.build()).execute().use { res ->
+                if (!res.isSuccessful) return@use null
+                val ct = res.header("Content-Type")?.lowercase().orEmpty()
+                if (!ct.startsWith("image/")) return@use null
+                res.body?.bytes()?.takeIf { it.isNotEmpty() }
+            }
+        }.getOrNull()
+
+    suspend fun fetchCoverBytes(bookId: String, width: Int = 512): ByteArray? = withContext(Dispatchers.IO) {
+        val base = baseUrl() ?: return@withContext null
+        val token = authTokenStore.accessToken ?: return@withContext null
+        val url = "$base/api/books/$bookId/cover?w=$width"
+
+        fun callWithToken(t: String): Pair<Int, ByteArray?> {
+            val req = Request.Builder().url(url).header("Authorization", "Bearer $t").get().build()
+            return httpClient.newCall(req).execute().use { res ->
+                if (res.isSuccessful) res.code to res.body?.bytes() else res.code to null
+            }
+        }
+
+        val (code, bytes) = runCatching { callWithToken(token) }.getOrElse { return@withContext null }
+        if (code == 401 && refreshTokens(force = false, failedAccessToken = token)) {
+            val newToken = authTokenStore.accessToken ?: return@withContext null
+            return@withContext runCatching { callWithToken(newToken).second }.getOrNull()
+        }
+        bytes
+    }
+
+    suspend fun getBook(bookId: String): BookDetailDto = getJson("/api/books/$bookId")
+
+    suspend fun listBooks(
+        libraryId: String? = null,
+        search: String? = null,
+        sort: String? = null,
+        limit: Int = 100,
+        offset: Int = 0,
+    ): BooksPageResponse {
+        val params = mutableListOf("limit=$limit", "offset=$offset")
+        if (!libraryId.isNullOrBlank()) params.add("libraryId=${enc(libraryId)}")
+        if (!search.isNullOrBlank()) params.add("search=${enc(search)}")
+        if (!sort.isNullOrBlank()) params.add("sort=${enc(sort)}")
+        return getJson("/api/books?${params.joinToString("&")}")
+    }
+
+    suspend fun listLibraries(): List<LibrarySummaryDto> =
+        getJson<LibrariesResponse>("/api/libraries").items
+
+    suspend fun listSeries(): List<SeriesSummaryDto> =
+        getJson<SeriesListResponse>("/api/series").items
+
+    suspend fun getSeries(seriesId: String): SeriesDetailDto =
+        getJson("/api/series/$seriesId")
+
+    suspend fun listAuthors(): List<AuthorSummaryDto> =
+        getJson<AuthorsListResponse>("/api/authors").items
+
+    suspend fun getAuthor(authorId: String): AuthorDetailDto =
+        getJson("/api/authors/$authorId")
+
+    suspend fun upsertProgress(bookId: String, req: UpsertProgressRequest): UpsertProgressResponse =
+        sendJson("PUT", "/api/books/$bookId/progress", req)
+
+    suspend fun getProgressDelta(sinceIso: String? = null): DeltaProgressResponse {
+        val query = if (!sinceIso.isNullOrBlank()) "?since=${enc(sinceIso)}" else ""
+        return getJson("/api/progress$query")
+    }
+
+    suspend fun getPreferences(): PlayerPreferencesDto = getJson("/api/preferences")
+
+    suspend fun updatePreferences(req: PlayerPreferencesDto): PlayerPreferencesDto =
+        sendJson("PATCH", "/api/preferences", req)
+
+    suspend fun getBookmarks(bookId: String): List<BookmarkDto> =
+        getJson<BookmarksListResponse>("/api/books/$bookId/bookmarks").items
+
+    suspend fun createBookmark(
+        bookId: String,
+        trackId: String?,
+        positionSec: Double,
+        title: String?,
+        timeSec: Double? = null,
+    ): BookmarkDto = sendJson<CreateBookmarkRequest, BookmarkResponse>(
+        "POST",
+        "/api/books/$bookId/bookmarks",
+        CreateBookmarkRequest(
+            trackId = trackId?.takeIf { it.isNotBlank() },
+            positionSec = positionSec,
+            timeSec = timeSec,
+            title = title?.trim().orEmpty(),
+        ),
+    ).bookmark
+
+    suspend fun updateBookmark(bookId: String, bookmarkId: String, title: String): BookmarkDto =
+        sendJson<UpdateBookmarkRequest, BookmarkResponse>(
+            "PATCH",
+            "/api/books/$bookId/bookmarks/$bookmarkId",
+            UpdateBookmarkRequest(title = title),
+        ).bookmark
+
+    suspend fun deleteBookmark(bookId: String, bookmarkId: String) {
+        executeAuthorized("/api/books/$bookId/bookmarks/$bookmarkId") { url, token ->
+            Request.Builder()
+                .url(url)
+                .header("Authorization", "Bearer $token")
+                .delete()
+                .build()
+        }
+    }
+
+    suspend fun getPlaybackHistory(bookId: String): List<PlaybackPositionHistoryEntryDto> =
+        getJson<PlaybackHistoryListResponse>("/api/books/$bookId/playback-history").items
+
+    suspend fun recordPlaybackHistory(
+        bookId: String,
+        trackId: String?,
+        positionSec: Double,
+        chapterTitle: String?,
+        reason: String,
+        createdAt: String? = null,
+    ): CreatePlaybackHistoryResponse = sendJson<CreatePlaybackHistoryRequest, CreatePlaybackHistoryResponse>(
+        "POST",
+        "/api/books/$bookId/playback-history",
+        CreatePlaybackHistoryRequest(
+            trackId = trackId?.takeIf { it.isNotBlank() },
+            positionSec = positionSec.coerceAtLeast(0.0),
+            chapterTitle = chapterTitle?.trim()?.takeIf { it.isNotEmpty() },
+            reason = reason,
+            createdAt = createdAt,
+        ),
+    )
+
+    suspend fun clearPlaybackHistory(bookId: String) {
+        executeAuthorized("/api/books/$bookId/playback-history") { url, token ->
+            Request.Builder()
+                .url(url)
+                .header("Authorization", "Bearer $token")
+                .delete()
+                .build()
+        }
+    }
+
+    suspend fun putListeningSession(req: ListeningSessionRequest) {
+        val body = UpsertListeningSessionBody(
+            bookId = req.bookId,
+            startedAt = req.startedAt,
+            endedAt = req.endedAt,
+            timeListeningSec = req.durationSec,
+            startPositionSec = req.startPositionSec,
+            endPositionSec = req.endPositionSec,
+            playbackRate = req.playbackRate,
+        )
+        val payloadStr = json.encodeToString(body)
+        executeAuthorized("/api/stats/sessions/${req.id}") { url, token ->
+            Request.Builder()
+                .url(url)
+                .header("Authorization", "Bearer $token")
+                .put(payloadStr.toRequestBody(jsonMediaType))
+                .build()
+        }
+    }
+
+    suspend fun postListeningSession(req: ListeningSessionRequest): Boolean =
+        runCatching {
+            putListeningSession(req)
+            true
+        }.getOrDefault(false)
+
+    suspend fun downloadTrackToFile(
+        trackId: String,
+        destFile: File,
+        expectedSizeBytes: Long = 0L,
+        onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit,
+    ): Long = withContext(Dispatchers.IO) {
+        val base = baseUrl() ?: throw IOException("Server URL not configured")
+        val url = "$base/api/tracks/$trackId/download"
+        destFile.parentFile?.mkdirs()
+        val partFile = File(destFile.parentFile, "${destFile.name}.part")
+
+        var existingBytes = if (partFile.exists()) partFile.length() else 0L
+
+        fun buildCall(token: String, rangeStart: Long): okhttp3.Response {
+            val builder = Request.Builder()
+                .url(url)
+                .header("Authorization", "Bearer $token")
+                .get()
+            if (rangeStart > 0L) {
+                builder.header("Range", "bytes=$rangeStart-")
+            }
+            return downloadHttpClient.newCall(builder.build()).execute()
+        }
+
+        var token = authTokenStore.accessToken ?: throw IOException("Not authenticated")
+        var response = buildCall(token, existingBytes)
+        if (response.code == 401) {
+            response.close()
+            if (!refreshTokens(force = false, failedAccessToken = token)) {
+                throw IOException("Authentication expired")
+            }
+            token = authTokenStore.accessToken ?: throw IOException("Authentication expired")
+            response = buildCall(token, existingBytes)
+        }
+
+        if (response.code == 416) {
+            response.close()
+            partFile.delete()
+            existingBytes = 0L
+            response = buildCall(token, 0L)
+        }
+
+        response.use { res ->
+            if (!res.isSuccessful) {
+                throw ApiHttpException(res.code, "Download failed with HTTP ${res.code}")
+            }
+            val isAppend = res.code == 206 && existingBytes > 0L
+            if (!isAppend && partFile.exists()) {
+                partFile.delete()
+                existingBytes = 0L
+            }
+
+            val body = res.body ?: throw IOException("Empty download response")
+            val contentLen = body.contentLength().coerceAtLeast(0L)
+            val totalBytes = when {
+                isAppend && contentLen > 0L -> existingBytes + contentLen
+                contentLen > 0L -> contentLen
+                else -> expectedSizeBytes
+            }
+
+            var written = existingBytes
+            onProgress(written, totalBytes)
+
+            FileOutputStream(partFile, isAppend).use { out ->
+                body.byteStream().use { input ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        coroutineContext.ensureActive()
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        out.write(buffer, 0, read)
+                        written += read
+                        onProgress(written, totalBytes)
+                    }
+                }
+            }
+
+            if (totalBytes > 0L && written != totalBytes) {
+                throw IOException("Incomplete download: expected $totalBytes bytes, got $written")
+            }
+
+            if (destFile.exists()) {
+                destFile.delete()
+            }
+            if (!partFile.renameTo(destFile)) {
+                partFile.copyTo(destFile, overwrite = true)
+                partFile.delete()
+            }
+            written
+        }
+    }
+
+    suspend fun reportPlaybackEvent(req: PlaybackActivityEventRequest): Boolean =
+        sendJson<PlaybackActivityEventRequest, PlaybackActivityEventResponse>(
+            "POST",
+            "/api/activity/playback-event",
+            req,
+        ).recorded
+
+    private fun enc(value: String): String = URLEncoder.encode(value, "UTF-8")
+}
+
+@kotlinx.serialization.Serializable
+data class PlaybackActivityEventRequest(
+    val event: String,
+    val bookId: String,
+    val bookTitle: String,
+    val trackId: String? = null,
+    val positionSec: Double? = null,
+    val overallPositionSec: Double? = null,
+    val chapterTitle: String? = null,
+    val sleepTimerLabel: String? = null,
+    val remainingSecBeforeReset: Int? = null,
+    val device: String = "android",
+    val occurredAt: String? = null,
+)
+
+@kotlinx.serialization.Serializable
+data class PlaybackActivityEventResponse(
+    val recorded: Boolean = false,
+)

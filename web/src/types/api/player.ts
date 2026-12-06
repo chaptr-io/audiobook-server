@@ -178,7 +178,6 @@ export interface PlayerPreferences {
   headsetRewindToneLoudness: number | null;
   pageTransitionMs: number;
   theme: VisualThemeId;
-  customTheme?: CustomVisualTheme | null;
   customThemes?: SavedCustomVisualTheme[];
   eqPreset?: EqPreset;
   eqBands?: number[];

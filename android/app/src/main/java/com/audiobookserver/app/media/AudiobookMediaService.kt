@@ -2415,8 +2415,8 @@ class AudiobookMediaService : MediaLibraryService() {
                             args.getBoolean(ARG_SHAKE_TO_RESET, false)
                     }
                     if (args.containsKey(ARG_SHAKE_INTENSITY)) {
-                        val raw = args.get(ARG_SHAKE_INTENSITY)
-                        app.serverConfigStore.shakeToResetIntensity = ShakeIntensity.normalize(raw)
+                        val intensity = args.getInt(ARG_SHAKE_INTENSITY, ShakeIntensity.DEFAULT_VALUE)
+                        app.serverConfigStore.shakeToResetIntensity = intensity.coerceIn(0, 100)
                         shakeDetector.setIntensity(app.serverConfigStore.shakeToResetIntensity)
                     }
                     if (args.containsKey(ARG_SHAKE_WINDOW_SEC)) {

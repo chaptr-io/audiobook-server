@@ -358,6 +358,13 @@
       "when": 1796002000000,
       "tag": "0051_recycled_inbox_items",
       "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "6",
+      "when": 1796002100000,
+      "tag": "0052_contract_legacy_preferences",
+      "breakpoints": true
     }
   ]
 }

@@ -1,3 +1,6 @@
+import { randomBytes } from 'node:crypto';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { z } from 'zod';
 
 const boolString = z.union([z.boolean(), z.string()]).transform((val) => {
@@ -8,7 +11,7 @@ const boolString = z.union([z.boolean(), z.string()]).transform((val) => {
 const envSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
-  JWT_SECRET: z.string().min(16, 'JWT_SECRET must be at least 16 characters'),
+  JWT_SECRET: z.string().optional(),
   ALLOW_REGISTRATION: boolString.default(true),
   ACCESS_TOKEN_TTL_SEC: z.coerce.number().int().min(60).default(900),
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).default(30),
@@ -36,7 +39,11 @@ const envSchema = z.object({
   SCAN_WALK_CONCURRENCY: z.coerce.number().int().min(1).max(64).default(24),
 });
 
-export type AppConfig = Omit<z.infer<typeof envSchema>, 'COOKIE_SECURE' | 'ENABLE_API_DOCS'> & {
+export type AppConfig = Omit<
+  z.infer<typeof envSchema>,
+  'JWT_SECRET' | 'COOKIE_SECURE' | 'ENABLE_API_DOCS'
+> & {
+  JWT_SECRET: string;
   COOKIE_SECURE: boolean;
   ENABLE_API_DOCS: boolean;
   databasePath: string;
@@ -44,28 +51,116 @@ export type AppConfig = Omit<z.infer<typeof envSchema>, 'COOKIE_SECURE' | 'ENABL
   coverThumbsDir: string;
 };
 
+const JWT_SECRET_FILENAME = '.jwt-secret';
+
 const KNOWN_DEV_SECRETS = new Set([
   'dev-only-secret-change-in-production-32chars',
+  'change-me-to-a-long-random-secret-at-least-32-chars',
   'change-me-in-production',
   'secret',
   'changeme',
 ]);
 
-export function createConfig(env: Record<string, string | undefined> = process.env): AppConfig {
-  const parsed = envSchema.parse(env);
-  if (parsed.NODE_ENV === 'production') {
-    if (parsed.JWT_SECRET.length < 32) {
+function isNodeErrorWithCode(err: unknown, code: string): boolean {
+  return (
+    typeof err === 'object' &&
+    err !== null &&
+    'code' in err &&
+    (err as { code?: unknown }).code === code
+  );
+}
+
+function validateExplicitJwtSecret(
+  secret: string,
+  nodeEnv: 'development' | 'production' | 'test'
+): string {
+  if (secret.length < 16) {
+    throw new Error('JWT_SECRET must be at least 16 characters');
+  }
+  if (nodeEnv === 'production') {
+    if (secret.length < 32) {
       throw new Error('JWT_SECRET must be at least 32 characters in production');
     }
-    if (KNOWN_DEV_SECRETS.has(parsed.JWT_SECRET.trim())) {
+    if (KNOWN_DEV_SECRETS.has(secret)) {
       throw new Error('JWT_SECRET cannot use a default development placeholder in production');
     }
-    if (parsed.CORS_ORIGINS.includes('*')) {
-      throw new Error(
-        'CORS_ORIGINS cannot contain wildcard "*" in production when credentials are enabled'
-      );
-    }
   }
+  return secret;
+}
+
+function readPersistedJwtSecret(secretPath: string): string | null {
+  let raw: string;
+  try {
+    raw = readFileSync(secretPath, 'utf8');
+  } catch (err) {
+    if (isNodeErrorWithCode(err, 'ENOENT')) {
+      return null;
+    }
+    throw err;
+  }
+  const trimmed = raw.trim();
+  if (trimmed.length < 32) {
+    throw new Error(
+      `Persisted JWT secret at ${secretPath} is invalid (must be at least 32 characters)`
+    );
+  }
+  return trimmed;
+}
+
+function loadOrCreatePersistedJwtSecret(
+  dataDir: string,
+  nodeEnv: 'development' | 'production' | 'test'
+): string {
+  const secretPath = join(dataDir, JWT_SECRET_FILENAME);
+  const existing = readPersistedJwtSecret(secretPath);
+  if (existing) {
+    return existing;
+  }
+
+  mkdirSync(dataDir, { recursive: true });
+  const generated = randomBytes(32).toString('hex');
+  try {
+    writeFileSync(secretPath, `${generated}\n`, {
+      encoding: 'utf8',
+      mode: 0o600,
+      flag: 'wx',
+    });
+  } catch (err) {
+    if (isNodeErrorWithCode(err, 'EEXIST')) {
+      const raced = readPersistedJwtSecret(secretPath);
+      if (raced) {
+        return raced;
+      }
+    }
+    throw err;
+  }
+
+  if (nodeEnv !== 'test') {
+    console.info(`Generated and persisted JWT_SECRET at ${secretPath}`);
+  }
+  return generated;
+}
+
+function resolveJwtSecret(
+  rawEnvSecret: string | undefined,
+  dataDir: string,
+  nodeEnv: 'development' | 'production' | 'test'
+): string {
+  const trimmed = rawEnvSecret?.trim();
+  if (trimmed) {
+    return validateExplicitJwtSecret(trimmed, nodeEnv);
+  }
+  return loadOrCreatePersistedJwtSecret(dataDir, nodeEnv);
+}
+
+export function createConfig(env: Record<string, string | undefined> = process.env): AppConfig {
+  const parsed = envSchema.parse(env);
+  if (parsed.NODE_ENV === 'production' && parsed.CORS_ORIGINS.includes('*')) {
+    throw new Error(
+      'CORS_ORIGINS cannot contain wildcard "*" in production when credentials are enabled'
+    );
+  }
+  const jwtSecret = resolveJwtSecret(parsed.JWT_SECRET, parsed.DATA_DIR, parsed.NODE_ENV);
   const cookieSecure = parsed.COOKIE_SECURE ?? parsed.NODE_ENV === 'production';
   const enableApiDocs = parsed.ENABLE_API_DOCS ?? parsed.NODE_ENV !== 'production';
   const databasePath = parsed.DATABASE_PATH ?? `${parsed.DATA_DIR}/audiobooks.sqlite`;
@@ -73,6 +168,7 @@ export function createConfig(env: Record<string, string | undefined> = process.e
   const coverThumbsDir = `${coversDir}/thumbs`;
   return {
     ...parsed,
+    JWT_SECRET: jwtSecret,
     COOKIE_SECURE: cookieSecure,
     ENABLE_API_DOCS: enableApiDocs,
     databasePath,

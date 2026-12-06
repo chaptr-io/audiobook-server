@@ -1,0 +1,453 @@
+package com.audiobookserver.app.data
+
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class UserDto(
+    val id: String,
+    val username: String,
+    val role: String,
+    val createdAt: String,
+)
+
+@Serializable
+data class AuthTokensResponse(
+    val accessToken: String,
+    val refreshToken: String,
+    val expiresIn: Long = 900,
+    val sessionId: String,
+    val user: UserDto,
+)
+
+@Serializable
+data class RefreshRequest(
+    val refreshToken: String,
+    val setCookies: Boolean = false,
+)
+
+@Serializable
+data class AuthorRefDto(
+    val id: String,
+    val name: String,
+)
+
+@Serializable
+data class BookSeriesRefDto(
+    val id: String,
+    val name: String,
+    val sequence: String? = null,
+)
+
+@Serializable
+data class ProgressDto(
+    val bookId: String,
+    val trackId: String? = null,
+    val positionSec: Double = 0.0,
+    val isFinished: Boolean = false,
+    val finishedAt: String? = null,
+    val playbackRate: Float? = null,
+    val volumeBoostDb: Int? = null,
+    val autoNormalizeEnabled: Boolean? = null,
+    val drcEnabled: Boolean? = null,
+    val eqPreset: String? = null,
+    val eqBands: List<Float>? = null,
+    val clientUpdatedAt: String = "",
+    val serverUpdatedAt: String = "",
+)
+
+@Serializable
+data class UpsertProgressRequest(
+    val trackId: String? = null,
+    val positionSec: Double,
+    val isFinished: Boolean = false,
+    val playbackRate: Float? = null,
+    val volumeBoostDb: Int? = null,
+    val autoNormalizeEnabled: Boolean? = null,
+    val drcEnabled: Boolean? = null,
+    val eqPreset: String? = null,
+    val eqBands: List<Float>? = null,
+    val updatedAt: String,
+)
+
+@Serializable
+data class UpsertProgressResponse(
+    val applied: Boolean,
+    val progress: ProgressDto,
+)
+
+@Serializable
+data class TrackDto(
+    val id: String,
+    val bookId: String,
+    val filename: String,
+    val title: String? = null,
+    val trackIndex: Int,
+    val durationSec: Double,
+    val sizeBytes: Long = 0L,
+    val mimeType: String = "audio/mpeg",
+    val fingerprint: String = "",
+    val streamUrl: String = "",
+    val downloadUrl: String = "",
+)
+
+@Serializable
+data class ChapterDto(
+    val id: String,
+    val bookId: String,
+    val trackId: String,
+    val chapterIndex: Int,
+    val title: String,
+    val startSec: Double,
+    val endSec: Double,
+)
+
+@Serializable
+data class BookSummaryDto(
+    val id: String,
+    val libraryId: String,
+    val title: String,
+    val subtitle: String? = null,
+    val author: String? = null,
+    val authors: List<AuthorRefDto> = emptyList(),
+    val series: String? = null,
+    val seriesIndex: String? = null,
+    val seriesItems: List<BookSeriesRefDto> = emptyList(),
+    val durationSec: Double = 0.0,
+    val coverUrl: String? = null,
+    val progress: ProgressDto? = null,
+)
+
+@Serializable
+data class BookmarkDto(
+    val id: String,
+    val bookId: String,
+    val trackId: String? = null,
+    val positionSec: Double = 0.0,
+    val timeSec: Double = 0.0,
+    val title: String? = null,
+    val createdAt: String = "",
+    val updatedAt: String = "",
+)
+
+@Serializable
+data class CreateBookmarkRequest(
+    val trackId: String? = null,
+    val positionSec: Double,
+    val timeSec: Double? = null,
+    val title: String = "",
+)
+
+@Serializable
+data class UpdateBookmarkRequest(
+    val title: String,
+)
+
+@Serializable
+data class BookmarksListResponse(
+    val items: List<BookmarkDto> = emptyList(),
+)
+
+@Serializable
+data class BookmarkResponse(
+    val bookmark: BookmarkDto,
+)
+
+@Serializable
+data class PlaybackPositionHistoryEntryDto(
+    val id: String,
+    val bookId: String,
+    val trackId: String? = null,
+    val positionSec: Double = 0.0,
+    val chapterTitle: String? = null,
+    val reason: String = "seek",
+    val createdAt: String = "",
+)
+
+@Serializable
+data class PlaybackHistoryListResponse(
+    val items: List<PlaybackPositionHistoryEntryDto> = emptyList(),
+)
+
+@Serializable
+data class CreatePlaybackHistoryRequest(
+    val trackId: String? = null,
+    val positionSec: Double,
+    val chapterTitle: String? = null,
+    val reason: String = "seek",
+    val createdAt: String? = null,
+)
+
+@Serializable
+data class CreatePlaybackHistoryResponse(
+    val entry: PlaybackPositionHistoryEntryDto,
+    val deduplicated: Boolean = false,
+)
+
+@Serializable
+data class NativeNavItemDto(
+    val key: String,
+    val label: String,
+    val to: String,
+    val isActive: Boolean = false,
+    val badge: String? = null,
+)
+
+@Serializable
+data class NativeNavStateDto(
+    val visible: Boolean = false,
+    val activeKey: String? = null,
+    val primary: List<NativeNavItemDto> = emptyList(),
+    val overflow: List<NativeNavItemDto> = emptyList(),
+    val hasMoreBadge: Boolean = false,
+)
+
+@Serializable
+data class BookLoudnessDto(
+    val integratedLufs: Double? = null,
+    val truePeakDb: Double? = null,
+)
+
+@Serializable
+data class BookDetailDto(
+    val id: String,
+    val libraryId: String,
+    val title: String,
+    val subtitle: String? = null,
+    val author: String? = null,
+    val authors: List<AuthorRefDto> = emptyList(),
+    val series: String? = null,
+    val seriesIndex: String? = null,
+    val seriesList: List<BookSeriesRefDto> = emptyList(),
+    val durationSec: Double = 0.0,
+    val coverUrl: String? = null,
+    val missingAt: String? = null,
+    val updatedAt: String = "",
+    val tracks: List<TrackDto> = emptyList(),
+    val chapters: List<ChapterDto> = emptyList(),
+    val bookmarks: List<BookmarkDto> = emptyList(),
+    val progress: ProgressDto? = null,
+    val loudness: BookLoudnessDto? = null,
+)
+
+@Serializable
+data class BooksPageResponse(
+    val total: Int = 0,
+    val limit: Int = 50,
+    val offset: Int = 0,
+    val items: List<BookSummaryDto> = emptyList(),
+)
+
+@Serializable
+data class LibrarySummaryDto(
+    val id: String,
+    val name: String,
+    val icon: String = "headphones",
+    val bookCount: Int = 0,
+)
+
+@Serializable
+data class LibrariesResponse(
+    val items: List<LibrarySummaryDto> = emptyList(),
+)
+
+@Serializable
+data class SeriesSummaryDto(
+    val id: String,
+    val name: String,
+    val bookCount: Int = 0,
+)
+
+@Serializable
+data class SeriesListResponse(
+    val items: List<SeriesSummaryDto> = emptyList(),
+)
+
+@Serializable
+data class SeriesDetailDto(
+    val id: String,
+    val name: String,
+    val books: List<BookSummaryDto> = emptyList(),
+)
+
+@Serializable
+data class AuthorSummaryDto(
+    val id: String,
+    val name: String,
+    val bookCount: Int = 0,
+)
+
+@Serializable
+data class AuthorsListResponse(
+    val items: List<AuthorSummaryDto> = emptyList(),
+)
+
+@Serializable
+data class AuthorDetailDto(
+    val id: String,
+    val name: String,
+    val books: List<BookSummaryDto> = emptyList(),
+)
+
+@Serializable
+data class PlayerPreferencesDto(
+    val useChapterTrack: Boolean = true,
+    val showChapterSkipButtons: Boolean = false,
+    val rewindSec: Int = 15,
+    val forwardSec: Int = 15,
+    val smartRewindEnabled: Boolean = false,
+    val smartRewindMaxSec: Int = 30,
+    val autoNormalizeEnabled: Boolean = true,
+    val drcEnabled: Boolean = false,
+    val sleepTimerKind: String = "off",
+    val sleepTimerMinutes: Int? = null,
+    val shakeToResetSleepTimer: Boolean = false,
+    val shakeToResetIntensity: Int = 50,
+    val shakeToResetWindowSec: Int = 0,
+    val sleepTimerResetToneEnabled: Boolean = true,
+    val sleepTimerResetTonePreset: String = "soft_chime",
+    val sleepTimerResetToneLoudness: Int? = null,
+    val sleepTimerWarningToneEnabled: Boolean = false,
+    val sleepTimerWarningLeadSec: Int = 30,
+    val sleepTimerWarningTonePreset: String = "soft_chime",
+    val sleepTimerWarningToneLoudness: Int? = null,
+    val headsetRewindToneEnabled: Boolean = false,
+    val headsetRewindTonePreset: String = "soft_ping",
+    val headsetRewindToneLoudness: Int? = null,
+    val eqPreset: String = "off",
+    val eqBands: List<Float> = listOf(0f, 0f, 0f, 0f, 0f),
+    val defaultPlaybackRate: Float = 1.0f,
+    val defaultVolumeBoostDb: Int = 0,
+    val updatedAt: String? = null,
+)
+
+@Serializable
+data class ListeningSessionRequest(
+    val id: String,
+    val bookId: String,
+    val startedAt: String,
+    val endedAt: String,
+    val durationSec: Double,
+    val startPositionSec: Double,
+    val endPositionSec: Double,
+    val playbackRate: Float = 1.0f,
+)
+
+@Serializable
+data class UpsertListeningSessionBody(
+    val bookId: String,
+    val startedAt: String,
+    val endedAt: String,
+    val timeListeningSec: Double,
+    val startPositionSec: Double,
+    val endPositionSec: Double,
+    val playbackRate: Float = 1.0f,
+)
+
+@Serializable
+data class LastPlayedSnapshot(
+    val bookId: String,
+    val title: String,
+    val author: String = "",
+    val trackId: String,
+    val trackIndex: Int = 0,
+    val positionSec: Double = 0.0,
+    val durationSec: Double = 0.0,
+    val chapterTitle: String? = null,
+    val overallPositionSec: Double = 0.0,
+    val overallDurationSec: Double = 0.0,
+    val isPlaying: Boolean = false,
+    val coverVersion: String? = null,
+)
+
+@Serializable
+data class NativePlayerStateSnapshot(
+    val bookId: String? = null,
+    val trackIndex: Int = 0,
+    val trackId: String? = null,
+    val currentTime: Double = 0.0,
+    val duration: Double = 0.0,
+    val isPlaying: Boolean = false,
+    val isBuffering: Boolean = false,
+    val playbackRate: Float = 1.0f,
+    val volumeBoostDb: Int = 0,
+    val autoNormalizeEnabled: Boolean = true,
+    val drcEnabled: Boolean = false,
+    val bookLoudnessLufs: Double? = null,
+    val eqPreset: String = "off",
+    val eqBands: List<Float> = listOf(0f, 0f, 0f, 0f, 0f),
+    val defaultEqPreset: String = "off",
+    val defaultEqBands: List<Float> = listOf(0f, 0f, 0f, 0f, 0f),
+    val sleepTimerKind: String = "off",
+    val sleepRemainingSec: Int? = null,
+    val sleepDurationSec: Int? = null,
+    val rewindSec: Int = 15,
+    val forwardSec: Int = 15,
+    val useChapterTrack: Boolean = true,
+    val progress: ProgressDto? = null,
+    val isPlayingLocal: Boolean = false,
+    val bookmarkReturnOverallSec: Double? = null,
+    val bookmarkReturnTitle: String? = null,
+)
+
+@Serializable
+data class DeltaProgressResponse(
+    val serverTime: String,
+    val items: List<ProgressDto> = emptyList(),
+)
+
+@Serializable
+data class DownloadedBookRecord(
+    val book: BookDetailDto,
+    val downloadedAt: String,
+    val totalBytes: Long,
+    val trackFiles: Map<String, String> = emptyMap(),
+)
+
+@Serializable
+data class DownloadTrackDigestDto(
+    val id: String,
+    val fingerprint: String = "",
+    val sizeBytes: Long = 0L,
+    val durationSec: Double = 0.0,
+)
+
+@Serializable
+data class BookDownloadStateDto(
+    val bookId: String,
+    val title: String,
+    val author: String? = null,
+    val coverUrl: String? = null,
+    val durationSec: Double = 0.0,
+    val status: String,
+    val bytesDownloaded: Long = 0L,
+    val totalBytes: Long = 0L,
+    val error: String? = null,
+    val downloadedAt: String? = null,
+    val progress: ProgressDto? = null,
+    val tracks: List<DownloadTrackDigestDto> = emptyList(),
+    val libraryId: String? = null,
+    val series: String? = null,
+    val seriesId: String? = null,
+    val seriesIndex: String? = null,
+)
+
+@Serializable
+data class DownloadsSnapshotDto(
+    val items: List<BookDownloadStateDto> = emptyList(),
+    val totalBytes: Long = 0L,
+    val availableBytes: Long? = null,
+    val pendingSyncCount: Int = 0,
+)
+
+@Serializable
+data class PendingProgressEntry(
+    val bookId: String,
+    val request: UpsertProgressRequest,
+)
+
+@Serializable
+data class OfflineSyncQueueSnapshot(
+    val pendingProgress: Map<String, PendingProgressEntry> = emptyMap(),
+    val pendingSessions: List<ListeningSessionRequest> = emptyList(),
+    val pendingPreferences: PlayerPreferencesDto? = null,
+)

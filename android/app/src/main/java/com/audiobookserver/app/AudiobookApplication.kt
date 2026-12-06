@@ -37,7 +37,7 @@ class AudiobookApplication : Application(), Configuration.Provider {
         private set
 
     private val activeServerIdProvider: () -> String = {
-        serverConfigStore.activeServerId ?: ServerConfigStore.LEGACY_DEFAULT_SERVER_ID
+        serverConfigStore.activeServerId ?: ServerConfigStore.DEFAULT_SERVER_ID
     }
 
     val authTokenStore: AuthTokenStore by lazy {
@@ -58,7 +58,6 @@ class AudiobookApplication : Application(), Configuration.Provider {
         OfflineSyncStore(
             storagePath = File(filesDir, "offline_sync"),
             activeServerIdProvider = activeServerIdProvider,
-            legacyQueueFile = File(filesDir, "offline_sync_queue.json"),
             onQueueChanged = { OfflineSyncWorker.enqueue(this) },
         )
     }

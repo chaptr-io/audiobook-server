@@ -6,13 +6,12 @@ import type { AppDependencies, HonoEnv } from '../types';
 import {
   BuiltinVisualThemeSchema,
   CustomSearchLinkSchema,
-  CustomVisualThemeSchema,
   EqBandsSchema,
   EqPresetSchema,
   ErrorSchema,
   PlayerPreferencesSchema,
   SavedCustomVisualThemeSchema,
-  ShakeIntensityInputSchema,
+  ShakeIntensitySchema,
   ShakeResetWindowSecSchema,
   SingleTonePresetSchema,
   SleepTimerKindSchema,
@@ -23,7 +22,6 @@ import {
 export type TonePreset = z.infer<typeof TonePresetSchema>;
 export type SingleTonePreset = z.infer<typeof SingleTonePresetSchema>;
 export type VisualTheme = z.infer<typeof VisualThemeSchema>;
-export type CustomVisualTheme = z.infer<typeof CustomVisualThemeSchema>;
 export type SavedCustomVisualTheme = z.infer<typeof SavedCustomVisualThemeSchema>;
 export type EqPreset = z.infer<typeof EqPresetSchema>;
 export type CustomSearchLink = z.infer<typeof CustomSearchLinkSchema>;
@@ -63,7 +61,6 @@ const DEFAULT_PLAYER_PREFERENCES = {
   headsetRewindToneLoudness: null as number | null,
   pageTransitionMs: 0,
   theme: 'oled-black' as VisualTheme,
-  customTheme: null as CustomVisualTheme | null,
   customThemes: [...DEFAULT_CUSTOM_THEMES],
   eqPreset: 'off' as EqPreset,
   eqBands: [...DEFAULT_EQ_BANDS],
@@ -82,17 +79,8 @@ function normalizeSleepTimerKind(raw: unknown): 'off' | 'minutes' | 'end_of_chap
 }
 
 function normalizeShakeIntensity(raw: unknown): number {
-  if (raw === 'light') return 20;
-  if (raw === 'medium') return 50;
-  if (raw === 'strong') return 80;
   if (typeof raw === 'number' && Number.isFinite(raw)) {
     return Math.max(0, Math.min(100, Math.round(raw)));
-  }
-  if (typeof raw === 'string' && raw.trim() !== '') {
-    const parsed = Number(raw);
-    if (Number.isFinite(parsed)) {
-      return Math.max(0, Math.min(100, Math.round(parsed)));
-    }
   }
   return DEFAULT_PLAYER_PREFERENCES.shakeToResetIntensity;
 }
@@ -150,32 +138,6 @@ function normalizeTheme(raw: unknown): VisualTheme {
   return DEFAULT_PLAYER_PREFERENCES.theme;
 }
 
-function normalizeCustomTheme(raw: unknown): CustomVisualTheme | null {
-  if (raw === null || raw === undefined) return null;
-  let parsed: unknown = raw;
-  if (typeof raw === 'string') {
-    const trimmed = raw.trim();
-    if (!trimmed) return null;
-    try {
-      parsed = JSON.parse(trimmed);
-    } catch {
-      return null;
-    }
-  }
-  const result = CustomVisualThemeSchema.safeParse(parsed);
-  if (!result.success) return null;
-  const d = result.data;
-  return {
-    mode: d.mode,
-    bg: d.bg.toLowerCase(),
-    surface: d.surface.toLowerCase(),
-    border: d.border.toLowerCase(),
-    text: d.text.toLowerCase(),
-    muted: d.muted.toLowerCase(),
-    accent: d.accent.toLowerCase(),
-  };
-}
-
 function normalizeCustomThemes(raw: unknown): SavedCustomVisualTheme[] {
   let items: unknown = raw;
   if (typeof items === 'string') {
@@ -211,18 +173,6 @@ function normalizeCustomThemes(raw: unknown): SavedCustomVisualTheme[] {
     if (result.length >= MAX_CUSTOM_THEMES) break;
   }
   return result;
-}
-
-function extractPalette(saved: SavedCustomVisualTheme): CustomVisualTheme {
-  return {
-    mode: saved.mode,
-    bg: saved.bg,
-    surface: saved.surface,
-    border: saved.border,
-    text: saved.text,
-    muted: saved.muted,
-    accent: saved.accent,
-  };
 }
 
 function normalizeEqPreset(raw: unknown): EqPreset {
@@ -331,7 +281,6 @@ function serializePreferences(row: UserPreference | undefined) {
       headsetRewindToneLoudness: DEFAULT_PLAYER_PREFERENCES.headsetRewindToneLoudness,
       pageTransitionMs: DEFAULT_PLAYER_PREFERENCES.pageTransitionMs,
       theme: DEFAULT_PLAYER_PREFERENCES.theme,
-      customTheme: DEFAULT_PLAYER_PREFERENCES.customTheme,
       customThemes: [...DEFAULT_CUSTOM_THEMES],
       eqPreset: DEFAULT_PLAYER_PREFERENCES.eqPreset,
       eqBands: [...DEFAULT_EQ_BANDS],
@@ -352,17 +301,7 @@ function serializePreferences(row: UserPreference | undefined) {
     Number.isInteger(row.sleepTimerMinutes)
       ? Math.max(1, Math.min(720, row.sleepTimerMinutes))
       : null;
-  const normalizedCustomTheme = normalizeCustomTheme(row.customTheme);
-  let normalizedCustomThemes = normalizeCustomThemes(row.customThemes);
-  if (normalizedCustomThemes.length === 0 && normalizedCustomTheme) {
-    normalizedCustomThemes = [
-      {
-        id: 'default',
-        name: 'Custom',
-        ...normalizedCustomTheme,
-      },
-    ];
-  }
+  const normalizedCustomThemes = normalizeCustomThemes(row.customThemes);
   const normalizedTheme = normalizeTheme(row.theme);
   return {
     useChapterTrack: row.useChapterTrack,
@@ -391,7 +330,6 @@ function serializePreferences(row: UserPreference | undefined) {
     headsetRewindToneLoudness: normalizeOptionalToneLoudness(row.headsetRewindToneLoudness),
     pageTransitionMs: normalizePageTransitionMs(row.pageTransitionMs),
     theme: normalizedTheme,
-    customTheme: normalizedCustomTheme,
     customThemes: normalizedCustomThemes,
     eqPreset: normalizeEqPreset(row.eqPreset),
     eqBands: normalizeEqBands(row.eqBands),
@@ -435,7 +373,7 @@ const UpdatePreferencesBodySchema = z
     sleepTimerKind: SleepTimerKindSchema.optional(),
     sleepTimerMinutes: z.number().int().min(1).max(720).nullable().optional(),
     shakeToResetSleepTimer: z.boolean().optional(),
-    shakeToResetIntensity: ShakeIntensityInputSchema.optional(),
+    shakeToResetIntensity: ShakeIntensitySchema.optional(),
     shakeToResetWindowSec: ShakeResetWindowSecSchema.optional(),
     sleepTimerResetToneEnabled: z.boolean().optional(),
     sleepTimerResetTonePreset: TonePresetSchema.optional(),
@@ -449,7 +387,6 @@ const UpdatePreferencesBodySchema = z
     headsetRewindToneLoudness: z.number().int().min(0).max(100).nullable().optional(),
     pageTransitionMs: z.number().int().min(0).max(2000).optional(),
     theme: VisualThemeSchema.optional(),
-    customTheme: CustomVisualThemeSchema.nullable().optional(),
     customThemes: z.array(SavedCustomVisualThemeSchema).max(MAX_CUSTOM_THEMES).optional(),
     eqPreset: EqPresetSchema.optional(),
     eqBands: EqBandsSchema.optional(),
@@ -583,13 +520,12 @@ export function createPreferenceRoutes(deps: AppDependencies) {
         body.shakeToResetSleepTimer ??
         existing?.shakeToResetSleepTimer ??
         DEFAULT_PLAYER_PREFERENCES.shakeToResetSleepTimer,
-      shakeToResetIntensity: String(
+      shakeToResetIntensity:
         body.shakeToResetIntensity !== undefined
           ? normalizeShakeIntensity(body.shakeToResetIntensity)
           : existing
             ? normalizeShakeIntensity(existing.shakeToResetIntensity)
-            : DEFAULT_PLAYER_PREFERENCES.shakeToResetIntensity
-      ),
+            : DEFAULT_PLAYER_PREFERENCES.shakeToResetIntensity,
       shakeToResetWindowSec:
         body.shakeToResetWindowSec ??
         (existing
@@ -650,47 +586,16 @@ export function createPreferenceRoutes(deps: AppDependencies) {
         (existing
           ? normalizePageTransitionMs(existing.pageTransitionMs)
           : DEFAULT_PLAYER_PREFERENCES.pageTransitionMs),
-      ...(() => {
-        const nextTheme =
-          body.theme ??
-          (existing ? normalizeTheme(existing.theme) : DEFAULT_PLAYER_PREFERENCES.theme);
-        const existingCustomTheme = existing ? normalizeCustomTheme(existing.customTheme) : null;
-        let nextCustomThemes =
-          body.customThemes !== undefined
-            ? normalizeCustomThemes(body.customThemes)
-            : existing
-              ? normalizeCustomThemes(existing.customThemes)
-              : [];
-        if (
-          body.customThemes === undefined &&
-          nextCustomThemes.length === 0 &&
-          existingCustomTheme
-        ) {
-          nextCustomThemes = [{ id: 'default', name: 'Custom', ...existingCustomTheme }];
-        }
-        let nextCustom =
-          body.customTheme !== undefined
-            ? normalizeCustomTheme(body.customTheme)
-            : existingCustomTheme;
-        if (nextTheme.startsWith('custom:')) {
-          const activeId = nextTheme.slice('custom:'.length);
-          const matched = nextCustomThemes.find((t) => t.id === activeId);
-          if (matched) {
-            nextCustom = extractPalette(matched);
-          }
-        } else if (
-          nextTheme === 'custom' &&
-          nextCustomThemes.length > 0 &&
-          body.customTheme === undefined
-        ) {
-          nextCustom = extractPalette(nextCustomThemes[0]!);
-        }
-        return {
-          theme: nextTheme,
-          customTheme: nextCustom ? JSON.stringify(nextCustom) : null,
-          customThemes: JSON.stringify(nextCustomThemes),
-        };
-      })(),
+      theme:
+        body.theme ??
+        (existing ? normalizeTheme(existing.theme) : DEFAULT_PLAYER_PREFERENCES.theme),
+      customThemes: JSON.stringify(
+        body.customThemes !== undefined
+          ? normalizeCustomThemes(body.customThemes)
+          : existing
+            ? normalizeCustomThemes(existing.customThemes)
+            : []
+      ),
       eqPreset:
         body.eqPreset ??
         (existing ? normalizeEqPreset(existing.eqPreset) : DEFAULT_PLAYER_PREFERENCES.eqPreset),
@@ -778,7 +683,6 @@ export function createPreferenceRoutes(deps: AppDependencies) {
           headsetRewindToneLoudness: nextRow.headsetRewindToneLoudness,
           pageTransitionMs: nextRow.pageTransitionMs,
           theme: nextRow.theme,
-          customTheme: nextRow.customTheme,
           customThemes: nextRow.customThemes,
           eqPreset: nextRow.eqPreset,
           eqBands: nextRow.eqBands,
