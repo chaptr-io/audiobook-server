@@ -27,8 +27,8 @@ import java.util.concurrent.Executor
 import java.util.concurrent.Executors
 
 class AudiobookApplication : Application(), Configuration.Provider {
-    override fun getWorkManagerConfiguration(): Configuration =
-        Configuration.Builder().build()
+    override val workManagerConfiguration: Configuration
+        get() = Configuration.Builder().build()
     val applicationScope = CoroutineScope(
         SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, _ -> },
     )

@@ -1398,6 +1398,17 @@ describe('Normalized Series, Authors & Narrators Browse API', () => {
     });
     expect(forbiddenRes.status).toBe(403);
 
+    // Mock Audible fetch so no real network call is made and cancellation is deterministic
+    ctx.deps.fetchFn = (_input, init) =>
+      new Promise<Response>((_resolve, reject) => {
+        const abortErr = new DOMException('Aborted', 'AbortError');
+        if (init?.signal?.aborted) {
+          reject(abortErr);
+          return;
+        }
+        init?.signal?.addEventListener('abort', () => reject(abortErr), { once: true });
+      });
+
     // Admin queues job
     const jobRes = await ctx.app.request('/api/authors/batch/check-audible', {
       method: 'POST',
@@ -1405,15 +1416,18 @@ describe('Normalized Series, Authors & Narrators Browse API', () => {
       body: JSON.stringify({ region: 'us' }),
     });
     expect(jobRes.status).toBe(202);
-    const jobBody = (await jobRes.json()) as { id: string; kind: string; totalBooks: number };
+    const jobBody = (await jobRes.json()) as { jobId: string; kind: string; totalBooks: number };
     expect(jobBody.kind).toBe('check_authors_audible');
     expect(jobBody.totalBooks).toBe(1);
 
-    // Cancel immediately so background Audible fetch doesn't linger
-    await ctx.app.request(`/api/batch/jobs/${jobBody.id}/cancel`, {
+    // Cancel and wait for the background job to settle before DB teardown
+    const cancelRes = await ctx.app.request(`/api/books/batch/jobs/${jobBody.jobId}/cancel`, {
       method: 'POST',
       headers: adminHeaders,
     });
+    expect(cancelRes.status).toBe(200);
+    const finalJob = await ctx.deps.batchJobs.waitForJob(jobBody.jobId);
+    expect(finalJob?.status).toBe('cancelled');
   });
 
   it('syncs metadata.json sidecars on author/narrator merge and rename so scans preserve fixes', async () => {
