@@ -47,6 +47,7 @@ import { StickyToolbar } from '../components/ui/StickyToolbar';
 import { useAuth } from '../context/AuthContext';
 import { useDownloads } from '../context/DownloadsContext';
 import { api } from '../lib/api';
+import { prefetchBookDetail } from '../lib/book-prefetch';
 import { formatDuration, formatRelativeTime } from '../lib/format';
 import { readCachedHomeStats, writeCachedHomeStats } from '../lib/home-cache';
 import {
@@ -105,6 +106,7 @@ interface HomePageProps {
   onToggleSelectBooks: (groupBooks: BookSummary[]) => void;
   onVisibleBooksChange: (books: BookSummary[]) => void;
   refreshKey?: number;
+  startupReady?: boolean;
 }
 
 interface EnrichedHomeSeries {
@@ -249,6 +251,7 @@ export function HomePage({
   onToggleSelectBooks,
   onVisibleBooksChange,
   refreshKey = 0,
+  startupReady = true,
 }: HomePageProps) {
   const navigate = useNavigate();
   const { user } = useAuth();
@@ -259,7 +262,7 @@ export function HomePage({
     unmonitoredKeys,
     togglingKey: togglingUnmonitorKey,
     toggleUnmonitor,
-  } = useUnmonitoredMissingBooks();
+  } = useUnmonitoredMissingBooks(startupReady);
 
   const upcomingReleases = useMemo(
     () =>
@@ -306,6 +309,7 @@ export function HomePage({
       return;
     }
     setStats(readCachedHomeStats(activeLibraryId));
+    if (!startupReady) return;
     let active = true;
     setStatsLoading(true);
     api
@@ -327,7 +331,7 @@ export function HomePage({
     return () => {
       active = false;
     };
-  }, [activeLibraryId, timeZone, refreshKey]);
+  }, [activeLibraryId, timeZone, refreshKey, startupReady]);
 
   const bookById = useMemo(() => {
     const map = new Map<string, BookSummary>();
@@ -783,6 +787,13 @@ export function HomePage({
               >
                 <Link
                   to={`/books/${heroBook.id}`}
+                  state={{ bookSummary: heroBook }}
+                  onPointerDown={() => {
+                    if (!heroSelectionLocked) prefetchBookDetail(heroBook.id);
+                  }}
+                  onFocus={() => {
+                    if (!heroSelectionLocked) prefetchBookDetail(heroBook.id);
+                  }}
                   onClick={handleHeroLinkClick}
                   className="block h-full w-full"
                 >
@@ -863,6 +874,13 @@ export function HomePage({
 
                   <Link
                     to={`/books/${heroBook.id}`}
+                    state={{ bookSummary: heroBook }}
+                    onPointerDown={() => {
+                      if (!heroSelectionLocked) prefetchBookDetail(heroBook.id);
+                    }}
+                    onFocus={() => {
+                      if (!heroSelectionLocked) prefetchBookDetail(heroBook.id);
+                    }}
                     onClick={handleHeroLinkClick}
                     className="block"
                   >
@@ -971,6 +989,13 @@ export function HomePage({
 
                   <Link
                     to={`/books/${heroBook.id}`}
+                    state={{ bookSummary: heroBook }}
+                    onPointerDown={() => {
+                      if (!heroSelectionLocked) prefetchBookDetail(heroBook.id);
+                    }}
+                    onFocus={() => {
+                      if (!heroSelectionLocked) prefetchBookDetail(heroBook.id);
+                    }}
                     onClick={handleHeroLinkClick}
                     tabIndex={heroSelectionLocked ? -1 : undefined}
                     aria-disabled={heroSelectionLocked || undefined}

@@ -507,3 +507,123 @@ export function matchesBookIssue(
   if (issue === 'no_chapters') return (book.chapterCount ?? 0) === 0;
   return true;
 }
+
+export interface LibraryHeaderCountInput {
+  groupSeries: boolean;
+  displayEntries: ReadonlyArray<Pick<LibraryDisplayEntry, 'kind'>>;
+  filteredBookCount: number;
+  totalBookCount: number;
+  isFiltered: boolean;
+}
+
+export function formatLibraryHeaderCount({
+  groupSeries,
+  displayEntries,
+  filteredBookCount,
+  totalBookCount,
+  isFiltered,
+}: LibraryHeaderCountInput): string {
+  if (groupSeries) {
+    let seriesCount = 0;
+    let standaloneCount = 0;
+    for (const entry of displayEntries) {
+      if (entry.kind === 'series') seriesCount++;
+      else standaloneCount++;
+    }
+    if (seriesCount > 0) {
+      const groupSummary =
+        standaloneCount > 0
+          ? `${seriesCount} Series · ${standaloneCount} Standalone`
+          : `${seriesCount} Series`;
+      const bookSummary = isFiltered
+        ? `${filteredBookCount} of ${totalBookCount} books`
+        : `${totalBookCount} ${totalBookCount === 1 ? 'book' : 'books'}`;
+      return `${groupSummary} (${bookSummary})`;
+    }
+  }
+
+  return isFiltered
+    ? `${filteredBookCount} of ${totalBookCount}`
+    : `${totalBookCount} ${totalBookCount === 1 ? 'Book' : 'Books'}`;
+}
+
+export interface SeriesProgressSummary {
+  completedCount: number;
+  inProgressCount: number;
+  hasProgress: boolean;
+  isComplete: boolean;
+  percent: number;
+  activeProgressLabel: string | null;
+}
+
+export function getSeriesProgressSummary(books: readonly BookSummary[]): SeriesProgressSummary {
+  const total = books.length;
+  if (total === 0) {
+    return {
+      completedCount: 0,
+      inProgressCount: 0,
+      hasProgress: false,
+      isComplete: false,
+      percent: 0,
+      activeProgressLabel: null,
+    };
+  }
+
+  let completedCount = 0;
+  let inProgressCount = 0;
+  let weightedSum = 0;
+  let activeBook: BookSummary | null = null;
+  let activeBookPlayedKey: string | null = null;
+  let activeBookPct = 0;
+
+  for (const book of books) {
+    if (isBookFinished(book)) {
+      completedCount++;
+      weightedSum += 1;
+      continue;
+    }
+
+    if (isBookInProgress(book)) {
+      inProgressCount++;
+      const fraction =
+        book.durationSec > 0
+          ? Math.min(1, Math.max(0, getBookOverallPositionSec(book) / book.durationSec))
+          : 0;
+      weightedSum += fraction;
+
+      const playedKey = getBookLastPlayedKey(book);
+      const shouldReplace =
+        !activeBook ||
+        (playedKey !== null && (activeBookPlayedKey === null || playedKey > activeBookPlayedKey));
+      if (shouldReplace) {
+        activeBook = book;
+        activeBookPlayedKey = playedKey;
+        activeBookPct = fraction > 0 ? Math.min(99, Math.max(1, Math.round(fraction * 100))) : 0;
+      }
+    }
+  }
+
+  const isComplete = completedCount === total;
+  const hasProgress = completedCount > 0 || inProgressCount > 0;
+  const percent = isComplete
+    ? 100
+    : !hasProgress
+      ? 0
+      : Math.min(99, Math.max(1, Math.round((weightedSum / total) * 100)));
+
+  let activeProgressLabel: string | null = null;
+  if (activeBook) {
+    const seq = getBookPrimarySeries(activeBook).sequence?.trim() || null;
+    const prefix = seq ? `Book ${seq}` : 'In progress';
+    activeProgressLabel = activeBookPct > 0 ? `${prefix} · ${activeBookPct}%` : prefix;
+  }
+
+  return {
+    completedCount,
+    inProgressCount,
+    hasProgress,
+    isComplete,
+    percent,
+    activeProgressLabel,
+  };
+}

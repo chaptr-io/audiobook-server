@@ -1,9 +1,17 @@
-import type { BookSummary, SeriesSummary, UserStatsResponse } from '../types/api';
+import type {
+  AuthorSummary,
+  BookSummary,
+  NarratorSummary,
+  SeriesSummary,
+  UserStatsResponse,
+} from '../types/api';
 import { isBookFinished, isBookInProgress, isBookUnread } from './progress';
 import { getBookLastPlayedKey } from './sort';
 
 const HOME_SNAPSHOT_PREFIX = 'audiobook_home_snapshot_v1:';
 const HOME_STATS_PREFIX = 'audiobook_home_stats_v1:';
+const BROWSE_LISTS_PREFIX = 'audiobook_browse_lists_v1:';
+const MAX_CACHED_BROWSE_ITEMS = 500;
 const FULL_LIBRARY_CACHE_LIMIT = 200;
 const SHORT_LISTEN_MAX_SEC = 8 * 3600;
 const MAX_CACHED_SERIES = 30;
@@ -235,13 +243,76 @@ export function writeCachedHomeStats(libraryId: string, stats: UserStatsResponse
   }
 }
 
+export interface CachedBrowseLists {
+  libraryId: string;
+  authors: AuthorSummary[];
+  narrators: NarratorSummary[];
+  savedAt: number;
+}
+
+function stripAuthorForBrowseCache(author: AuthorSummary): AuthorSummary {
+  return {
+    ...author,
+    bio: null,
+    audibleMissingBooks: null,
+  };
+}
+
+export function readCachedBrowseLists(libraryId: string | null): CachedBrowseLists | null {
+  if (!libraryId || typeof localStorage === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(`${BROWSE_LISTS_PREFIX}${libraryId}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<CachedBrowseLists>;
+    if (
+      parsed?.libraryId !== libraryId ||
+      !Array.isArray(parsed.authors) ||
+      !Array.isArray(parsed.narrators)
+    ) {
+      return null;
+    }
+    return {
+      libraryId,
+      authors: parsed.authors,
+      narrators: parsed.narrators,
+      savedAt: typeof parsed.savedAt === 'number' ? parsed.savedAt : 0,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function writeCachedBrowseLists(
+  libraryId: string,
+  authors: AuthorSummary[],
+  narrators: NarratorSummary[]
+): void {
+  if (!libraryId || typeof localStorage === 'undefined') return;
+  try {
+    const payload: CachedBrowseLists = {
+      libraryId,
+      authors: authors.slice(0, MAX_CACHED_BROWSE_ITEMS).map(stripAuthorForBrowseCache),
+      narrators: narrators.slice(0, MAX_CACHED_BROWSE_ITEMS),
+      savedAt: Date.now(),
+    };
+    localStorage.setItem(`${BROWSE_LISTS_PREFIX}${libraryId}`, JSON.stringify(payload));
+  } catch {
+    // Ignore storage quota or serialization errors
+  }
+}
+
 export function clearHomeCaches(): void {
   if (typeof localStorage === 'undefined') return;
   try {
     const keysToRemove: string[] = [];
     for (let i = 0; i < localStorage.length; i++) {
       const key = localStorage.key(i);
-      if (key && (key.startsWith(HOME_SNAPSHOT_PREFIX) || key.startsWith(HOME_STATS_PREFIX))) {
+      if (
+        key &&
+        (key.startsWith(HOME_SNAPSHOT_PREFIX) ||
+          key.startsWith(HOME_STATS_PREFIX) ||
+          key.startsWith(BROWSE_LISTS_PREFIX))
+      ) {
         keysToRemove.push(key);
       }
     }

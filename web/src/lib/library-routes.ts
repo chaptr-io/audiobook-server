@@ -73,6 +73,7 @@ export type NavPageKey =
   | 'authors'
   | 'narrators'
   | 'stats'
+  | 'collections'
   | 'downloads'
   | 'inbox'
   | 'issues'
@@ -98,6 +99,7 @@ export function getNavPages(
     { key: 'authors', to: paths.authors, label: 'Authors' },
     { key: 'narrators', to: paths.narrators, label: 'Narrators' },
     { key: 'stats', to: '/stats', label: 'Stats' },
+    { key: 'collections', to: '/collections', label: 'Collections' },
   ];
   if (showDownloads) {
     pages.push({ key: 'downloads', to: '/downloads', label: 'Downloads' });
@@ -154,6 +156,9 @@ export function getActiveNavKey(
   if (normalized === '/stats' || normalized.startsWith('/stats/')) {
     return 'stats';
   }
+  if (normalized === '/collections' || normalized.startsWith('/collections/')) {
+    return 'collections';
+  }
   if (normalized === '/downloads' || normalized.startsWith('/downloads/')) {
     return 'downloads';
   }
@@ -193,6 +198,9 @@ export function getExactTopLevelNavKey(pathname: string, isAdmin: boolean): NavP
   }
   if (normalized === '/stats') {
     return 'stats';
+  }
+  if (normalized === '/collections') {
+    return 'collections';
   }
   if (normalized === '/downloads') {
     return 'downloads';

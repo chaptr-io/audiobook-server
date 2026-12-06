@@ -2,7 +2,19 @@ import { existsSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve, sep } from 'node:path';
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
-import { and, asc, desc, eq, inArray, isNull, like, or, type SQL, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  getTableColumns,
+  inArray,
+  isNull,
+  like,
+  or,
+  type SQL,
+  sql,
+} from 'drizzle-orm';
 import { searchBookIdsFts } from '../db/fts';
 import {
   bookAuthors,
@@ -369,10 +381,10 @@ const listBooksRoute = createRoute({
       fileMetadataSync: z.enum(['synced', 'out_of_sync', 'unchecked']).optional(),
       sort: z
         .enum(['title', 'author', 'series', 'recent', 'duration', 'duration_asc', 'relevance'])
-        .optional()
-        .default('title'),
+        .optional(),
       includeMissing: z.enum(['true', 'false']).optional().default('false'),
       compact: z.enum(['true', 'false']).optional().default('false'),
+      includeOrgStatus: z.enum(['true', 'false']).optional().default('true'),
       limit: z.coerce.number().int().min(1).max(5000).optional().default(50),
       offset: z.coerce.number().int().min(0).optional().default(0),
     }),
@@ -394,6 +406,41 @@ const listBooksRoute = createRoute({
     304: { description: 'Not Modified' },
     401: {
       description: 'Unauthorized',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+const orgStatusRoute = createRoute({
+  method: 'get',
+  path: '/org-status',
+  tags: ['Books'],
+  summary: 'Get organization status map for books in a library (admin only)',
+  security: [{ BearerAuth: [] }],
+  request: {
+    query: z.object({
+      libraryId: z.string().uuid().optional(),
+      includeMissing: z.enum(['true', 'false']).optional().default('false'),
+    }),
+  },
+  responses: {
+    200: {
+      description: 'Map of book ID to organization status',
+      content: {
+        'application/json': {
+          schema: z.object({
+            statuses: z.record(z.string(), z.boolean()),
+          }),
+        },
+      },
+    },
+    304: { description: 'Not Modified' },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    403: {
+      description: 'Forbidden',
       content: { 'application/json': { schema: ErrorSchema } },
     },
   },
@@ -688,6 +735,7 @@ export function createBookRoutes(deps: AppDependencies) {
       query.sort,
       includeMissing,
       omitDescription,
+      query.includeOrgStatus,
       query.limit,
       query.offset,
       bookStamp?.count ?? 0,
@@ -760,7 +808,10 @@ export function createBookRoutes(deps: AppDependencies) {
     }
     let ftsRankMap: Map<string, number> | null = null;
     if (query.search) {
-      const ftsIds = searchBookIdsFts(deps.sqlite, query.search);
+      const ftsIds = searchBookIdsFts(deps.sqlite, query.search, {
+        libraryId: query.libraryId,
+        includeMissing,
+      });
       if (ftsIds !== null) {
         if (ftsIds.length === 0) {
           return c.json({ total: 0, limit: query.limit, offset: query.offset, items: [] }, 200);
@@ -790,99 +841,143 @@ export function createBookRoutes(deps: AppDependencies) {
       conditions.push(like(books.author, `%${query.author}%`));
     }
 
+    const effectiveSort = query.sort ?? (query.search ? 'relevance' : 'title');
     const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
     const orderBy =
-      query.sort === 'recent'
+      effectiveSort === 'recent'
         ? desc(books.createdAt)
-        : query.sort === 'duration'
+        : effectiveSort === 'duration'
           ? desc(books.durationSec)
-          : query.sort === 'duration_asc'
+          : effectiveSort === 'duration_asc'
             ? asc(books.durationSec)
-            : query.sort === 'author'
+            : effectiveSort === 'author'
               ? asc(books.author)
               : asc(books.title);
 
-    let allMatched = deps.db
-      .select()
-      .from(books)
-      .where(whereClause)
-      .orderBy(orderBy, asc(books.title))
-      .all();
+    const selectCompactColumns = omitDescription && query.fileMetadataSync === undefined;
+    const { description: _omitDescriptionCol, ...compactBookColumns } = getTableColumns(books);
+    const canPaginateInSql =
+      effectiveSort !== 'relevance' &&
+      effectiveSort !== 'series' &&
+      !query.tag &&
+      !query.genre &&
+      query.matched === undefined &&
+      query.organized === undefined &&
+      query.fileMetadataSync === undefined;
 
-    if (query.sort === 'relevance' && ftsRankMap) {
-      allMatched.sort(
-        (a, b) =>
-          (ftsRankMap!.get(a.id) ?? Number.MAX_SAFE_INTEGER) -
-          (ftsRankMap!.get(b.id) ?? Number.MAX_SAFE_INTEGER)
-      );
-    } else if (query.sort === 'series') {
-      allMatched.sort((a, b) => {
-        const seriesA = a.series?.trim() || null;
-        const seriesB = b.series?.trim() || null;
-        if (!seriesA && !seriesB) return naturalCompare(a.title, b.title);
-        if (!seriesA) return 1;
-        if (!seriesB) return -1;
-
-        const seriesCmp = naturalCompare(seriesA, seriesB);
-        if (seriesCmp !== 0) return seriesCmp;
-
-        return compareSeriesSequence(a.seriesIndex, b.seriesIndex, a.title, b.title);
-      });
-    }
-
-    if (query.tag) {
-      const targetTag = query.tag.toLowerCase();
-      allMatched = allMatched.filter((b) =>
-        parseStringListJson(b.tagsJson).some((t) => t.toLowerCase() === targetTag)
-      );
-    }
-    if (query.genre) {
-      const targetGenre = query.genre.toLowerCase();
-      allMatched = allMatched.filter((b) =>
-        parseStringListJson(b.genresJson).some((g) => g.toLowerCase() === targetGenre)
-      );
-    }
-    if (query.matched !== undefined) {
-      const wantMatched = query.matched === 'true';
-      allMatched = allMatched.filter((b) => isBookMatched(b) === wantMatched);
-    }
-
+    let total: number;
+    let paged: Array<typeof books.$inferSelect>;
     let orgStatusMap: Map<string, boolean> | null = null;
-    if (query.organized !== undefined) {
-      const wantOrganized = query.organized === 'true';
-      orgStatusMap = evaluateBooksOrganizationStatus(deps.db, allMatched);
-      allMatched = allMatched.filter((b) => (orgStatusMap!.get(b.id) ?? false) === wantOrganized);
-    }
-
     let preloadedRelMap: ReturnType<typeof loadBookRelationsMap> | null = null;
-    if (query.fileMetadataSync !== undefined) {
-      preloadedRelMap = loadBookRelationsMap(
-        deps.db,
-        allMatched.map((b) => b.id)
-      );
-      allMatched = allMatched.filter((b) => {
-        const status = evaluateBookFileMetadataStatus(b, preloadedRelMap!.get(b.id));
-        if (query.fileMetadataSync === 'synced') return status.synced === true;
-        if (query.fileMetadataSync === 'out_of_sync') return status.synced === false;
-        return status.synced === null;
-      });
-    }
 
-    const total = allMatched.length;
-    const paged = allMatched.slice(query.offset, query.offset + query.limit);
+    if (canPaginateInSql) {
+      total =
+        deps.db.select({ count: sql<number>`count(*)` }).from(books).where(whereClause).get()
+          ?.count ?? 0;
+      if (total === 0 || query.offset >= total) {
+        return c.json({ total, limit: query.limit, offset: query.offset, items: [] }, 200);
+      }
+      paged = selectCompactColumns
+        ? deps.db
+            .select({ ...compactBookColumns, description: sql<string | null>`null` })
+            .from(books)
+            .where(whereClause)
+            .orderBy(orderBy, asc(books.title))
+            .limit(query.limit)
+            .offset(query.offset)
+            .all()
+        : deps.db
+            .select()
+            .from(books)
+            .where(whereClause)
+            .orderBy(orderBy, asc(books.title))
+            .limit(query.limit)
+            .offset(query.offset)
+            .all();
+    } else {
+      let allMatched = selectCompactColumns
+        ? deps.db
+            .select({ ...compactBookColumns, description: sql<string | null>`null` })
+            .from(books)
+            .where(whereClause)
+            .orderBy(orderBy, asc(books.title))
+            .all()
+        : deps.db.select().from(books).where(whereClause).orderBy(orderBy, asc(books.title)).all();
+
+      if (effectiveSort === 'relevance' && ftsRankMap) {
+        allMatched.sort(
+          (a, b) =>
+            (ftsRankMap!.get(a.id) ?? Number.MAX_SAFE_INTEGER) -
+            (ftsRankMap!.get(b.id) ?? Number.MAX_SAFE_INTEGER)
+        );
+      } else if (effectiveSort === 'series') {
+        allMatched.sort((a, b) => {
+          const seriesA = a.series?.trim() || null;
+          const seriesB = b.series?.trim() || null;
+          if (!seriesA && !seriesB) return naturalCompare(a.title, b.title);
+          if (!seriesA) return 1;
+          if (!seriesB) return -1;
+
+          const seriesCmp = naturalCompare(seriesA, seriesB);
+          if (seriesCmp !== 0) return seriesCmp;
+
+          return compareSeriesSequence(a.seriesIndex, b.seriesIndex, a.title, b.title);
+        });
+      }
+
+      if (query.tag) {
+        const targetTag = query.tag.toLowerCase();
+        allMatched = allMatched.filter((b) =>
+          parseStringListJson(b.tagsJson).some((t) => t.toLowerCase() === targetTag)
+        );
+      }
+      if (query.genre) {
+        const targetGenre = query.genre.toLowerCase();
+        allMatched = allMatched.filter((b) =>
+          parseStringListJson(b.genresJson).some((g) => g.toLowerCase() === targetGenre)
+        );
+      }
+      if (query.matched !== undefined) {
+        const wantMatched = query.matched === 'true';
+        allMatched = allMatched.filter((b) => isBookMatched(b) === wantMatched);
+      }
+
+      if (query.organized !== undefined) {
+        const wantOrganized = query.organized === 'true';
+        orgStatusMap = evaluateBooksOrganizationStatus(deps.db, allMatched);
+        allMatched = allMatched.filter((b) => (orgStatusMap!.get(b.id) ?? false) === wantOrganized);
+      }
+
+      if (query.fileMetadataSync !== undefined) {
+        preloadedRelMap = loadBookRelationsMap(
+          deps.db,
+          allMatched.map((b) => b.id)
+        );
+        allMatched = allMatched.filter((b) => {
+          const status = evaluateBookFileMetadataStatus(b, preloadedRelMap!.get(b.id));
+          if (query.fileMetadataSync === 'synced') return status.synced === true;
+          if (query.fileMetadataSync === 'out_of_sync') return status.synced === false;
+          return status.synced === null;
+        });
+      }
+
+      total = allMatched.length;
+      paged = allMatched.slice(query.offset, query.offset + query.limit);
+    }
     if (paged.length === 0) {
       return c.json({ total, limit: query.limit, offset: query.offset, items: [] }, 200);
     }
     const pagedIds = paged.map((b) => b.id);
 
     const relMap = preloadedRelMap ?? loadBookRelationsMap(deps.db, pagedIds);
-    if (orgStatusMap === null && auth.role === 'admin') {
+    const shouldIncludeOrgStatus = query.includeOrgStatus !== 'false';
+    if (orgStatusMap === null && auth.role === 'admin' && shouldIncludeOrgStatus) {
       orgStatusMap = evaluateBooksOrganizationStatus(deps.db, paged, relMap);
     }
     const userProgressRows = deps.db
       .select()
       .from(progress)
-      .where(eq(progress.userId, auth.userId))
+      .where(and(eq(progress.userId, auth.userId), inArray(progress.bookId, pagedIds)))
       .all();
     const progressByBook = new Map<string, Progress>();
     for (const p of userProgressRows) {
@@ -914,6 +1009,75 @@ export function createBookRoutes(deps: AppDependencies) {
       },
       200
     );
+  });
+
+  router.use('/org-status', requireAdmin);
+
+  router.openapi(orgStatusRoute, (c) => {
+    const auth = c.get('auth');
+    const query = c.req.valid('query');
+    const includeMissing = query.includeMissing === 'true';
+    const scope = buildAccessibleBooksConditions(auth, query.libraryId);
+
+    const bookStamp = scope.impossible
+      ? { count: 0, maxUpdatedAt: '', maxCreatedAt: '' }
+      : deps.db
+          .select({
+            count: sql<number>`count(*)`,
+            maxUpdatedAt: sql<string>`coalesce(max(${books.updatedAt}), '')`,
+            maxCreatedAt: sql<string>`coalesce(max(${books.createdAt}), '')`,
+          })
+          .from(books)
+          .where(scope.conditions.length > 0 ? and(...scope.conditions) : undefined)
+          .get();
+
+    const libStamp = deps.db
+      .select({
+        count: sql<number>`count(*)`,
+        maxUpdatedAt: sql<string>`coalesce(max(${libraries.updatedAt}), '')`,
+      })
+      .from(libraries)
+      .get();
+
+    const etag = computeWeakEtag([
+      'books-org-status-v1',
+      getAccessScopeEtagKey(auth),
+      query.libraryId,
+      includeMissing,
+      bookStamp?.count ?? 0,
+      bookStamp?.maxUpdatedAt ?? '',
+      bookStamp?.maxCreatedAt ?? '',
+      libStamp?.count ?? 0,
+      libStamp?.maxUpdatedAt ?? '',
+    ]);
+    c.header('ETag', etag);
+    c.header('Cache-Control', 'private, no-cache');
+    if (isNotModified(c.req.header('if-none-match'), etag)) {
+      return c.body(null, 304);
+    }
+
+    if (scope.impossible) {
+      return c.json({ statuses: {} }, 200);
+    }
+
+    const conditions: Array<SQL<unknown> | undefined> = [...scope.conditions];
+    if (!includeMissing) {
+      conditions.push(isNull(books.missingAt));
+    }
+    const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
+    const { description: _omitDescriptionCol, ...compactBookColumns } = getTableColumns(books);
+    const targetBooks = deps.db
+      .select({ ...compactBookColumns, description: sql<string | null>`null` })
+      .from(books)
+      .where(whereClause)
+      .all();
+
+    const statusMap = evaluateBooksOrganizationStatus(deps.db, targetBooks);
+    const statuses: Record<string, boolean> = {};
+    for (const [bookId, isOrg] of statusMap.entries()) {
+      statuses[bookId] = isOrg;
+    }
+    return c.json({ statuses }, 200);
   });
 
   router.use('/audible/*', requireAdmin);
@@ -1107,7 +1271,7 @@ export function createBookRoutes(deps: AppDependencies) {
       : baseAudiobooksDir;
     const pathKind: 'folder' | 'file' = isStandaloneFileBook(book.relativePath, {
       trackRelativePaths: bookTracks.map((t) => t.relativePath),
-      absBookPath: resolve(bookRootDir, book.relativePath),
+      ...(bookTracks.length === 0 ? { absBookPath: resolve(bookRootDir, book.relativePath) } : {}),
     })
       ? 'file'
       : 'folder';

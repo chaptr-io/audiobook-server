@@ -2,11 +2,24 @@ import { randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
+import type { CookieSecureMode } from './lib/request-security';
 
 const boolString = z.union([z.boolean(), z.string()]).transform((val) => {
   if (typeof val === 'boolean') return val;
   return val.toLowerCase() === 'true' || val === '1';
 });
+
+const cookieSecureSchema = z
+  .union([z.boolean(), z.string()])
+  .transform((val): CookieSecureMode | undefined => {
+    if (typeof val === 'boolean') return val;
+    const normalized = val.trim().toLowerCase();
+    if (!normalized) return undefined;
+    if (normalized === 'auto') return 'auto';
+    if (normalized === 'true' || normalized === '1') return true;
+    if (normalized === 'false' || normalized === '0') return false;
+    throw new Error(`Invalid COOKIE_SECURE value "${val}". Expected "auto", "true", or "false".`);
+  });
 
 const envSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
@@ -16,7 +29,7 @@ const envSchema = z.object({
   ACCESS_TOKEN_TTL_SEC: z.coerce.number().int().min(60).default(900),
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).default(30),
   REFRESH_GRACE_SEC: z.coerce.number().int().min(0).max(300).default(20),
-  COOKIE_SECURE: boolString.optional(),
+  COOKIE_SECURE: cookieSecureSchema.optional(),
   ENABLE_API_DOCS: boolString.optional(),
   LOG_FORMAT: z.enum(['text', 'json']).default('text'),
   CORS_ORIGINS: z
@@ -44,7 +57,7 @@ export type AppConfig = Omit<
   'JWT_SECRET' | 'COOKIE_SECURE' | 'ENABLE_API_DOCS'
 > & {
   JWT_SECRET: string;
-  COOKIE_SECURE: boolean;
+  COOKIE_SECURE: CookieSecureMode;
   ENABLE_API_DOCS: boolean;
   databasePath: string;
   coversDir: string;
@@ -162,7 +175,8 @@ export function createConfig(env: Record<string, string | undefined> = process.e
     );
   }
   const jwtSecret = resolveJwtSecret(parsed.JWT_SECRET, parsed.DATA_DIR, parsed.NODE_ENV);
-  const cookieSecure = parsed.COOKIE_SECURE ?? parsed.NODE_ENV === 'production';
+  const cookieSecure: CookieSecureMode =
+    parsed.COOKIE_SECURE ?? (parsed.NODE_ENV === 'production' ? 'auto' : false);
   const enableApiDocs = parsed.ENABLE_API_DOCS ?? parsed.NODE_ENV !== 'production';
   const databasePath = parsed.DATABASE_PATH ?? `${parsed.DATA_DIR}/audiobooks.sqlite`;
   const coversDir = `${parsed.DATA_DIR}/covers`;

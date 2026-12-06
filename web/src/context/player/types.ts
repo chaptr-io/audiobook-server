@@ -14,6 +14,7 @@ import type {
   PlayerPreferences,
   Progress,
   ShakeIntensity,
+  ShelfBookItem,
   SingleTonePreset,
   TonePreset,
   Track,
@@ -83,6 +84,7 @@ export interface PlayerStateContextValue {
   theme: VisualThemeId;
   customThemes: SavedCustomVisualTheme[];
   customSearchLinks: CustomSearchLink[];
+  searchAllLibraries: boolean;
   bookmarks: Bookmark[];
   bookmarkReturnPosition: BookmarkReturnPosition | null;
   sleepTimer: SleepTimerMode;
@@ -159,6 +161,12 @@ export interface PlayerStateContextValue {
   ) => Promise<void>;
   applyRemoteProgress: (remote: Progress) => void;
   subscribeProgress: (listener: (progress: Progress) => void) => () => void;
+  queue: ShelfBookItem[];
+  addToQueue: (bookIds: string[], position?: 'end' | 'next') => Promise<void>;
+  removeFromQueue: (bookId: string) => Promise<void>;
+  reorderQueue: (bookIds: string[]) => Promise<void>;
+  clearQueue: () => Promise<void>;
+  refreshQueue: () => Promise<void>;
 }
 
 export interface PlayerTimeContextValue {

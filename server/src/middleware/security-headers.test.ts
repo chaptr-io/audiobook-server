@@ -37,4 +37,40 @@ describe('security-headers middleware', () => {
     expect(res.headers.get('Content-Security-Policy')).toBeNull();
     expect(res.headers.get('X-Content-Type-Options')).toBe('nosniff');
   });
+
+  test('auto COOKIE_SECURE sets HSTS only on HTTPS or trusted proxy HTTPS', async () => {
+    const appTrusted = new Hono();
+    appTrusted.use(
+      '*',
+      createSecurityHeadersMiddleware({ COOKIE_SECURE: 'auto', TRUST_PROXY: true })
+    );
+    appTrusted.get('/health', (c) => c.json({ ok: true }));
+
+    const plainHttp = await appTrusted.request('http://localhost:3000/health');
+    expect(plainHttp.headers.get('Strict-Transport-Security')).toBeNull();
+
+    const directHttps = await appTrusted.request('https://books.example.com/health');
+    expect(directHttps.headers.get('Strict-Transport-Security')).toBe(
+      'max-age=31536000; includeSubDomains'
+    );
+
+    const proxiedHttps = await appTrusted.request('http://localhost:3000/health', {
+      headers: { 'X-Forwarded-Proto': 'https, http' },
+    });
+    expect(proxiedHttps.headers.get('Strict-Transport-Security')).toBe(
+      'max-age=31536000; includeSubDomains'
+    );
+
+    const appUntrusted = new Hono();
+    appUntrusted.use(
+      '*',
+      createSecurityHeadersMiddleware({ COOKIE_SECURE: 'auto', TRUST_PROXY: false })
+    );
+    appUntrusted.get('/health', (c) => c.json({ ok: true }));
+
+    const untrustedHeader = await appUntrusted.request('http://localhost:3000/health', {
+      headers: { 'X-Forwarded-Proto': 'https' },
+    });
+    expect(untrustedHeader.headers.get('Strict-Transport-Security')).toBeNull();
+  });
 });

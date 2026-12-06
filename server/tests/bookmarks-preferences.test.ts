@@ -330,6 +330,7 @@ describe('Bookmarks & Player Preferences API', () => {
       autoNormalizeEnabled: true,
       drcEnabled: false,
       customSearchLinks: [],
+      searchAllLibraries: false,
       dailyGoalMinutes: 30,
       annualBooksGoal: 0,
       updatedAt: null,
@@ -408,16 +409,18 @@ describe('Bookmarks & Player Preferences API', () => {
     const patch1 = await ctx.app.request('/api/preferences', {
       method: 'PATCH',
       headers: aliceHeaders,
-      body: JSON.stringify({ useChapterTrack: false, rewindSec: 10 }),
+      body: JSON.stringify({ useChapterTrack: false, rewindSec: 10, searchAllLibraries: true }),
     });
     expect(patch1.status).toBe(200);
     const p1Body = (await patch1.json()) as {
       useChapterTrack: boolean;
       rewindSec: number;
       forwardSec: number;
+      searchAllLibraries: boolean;
       updatedAt: string | null;
     };
     expect(p1Body.useChapterTrack).toBe(false);
+    expect(p1Body.searchAllLibraries).toBe(true);
     expect(p1Body.rewindSec).toBe(10);
     expect(p1Body.forwardSec).toBe(15);
     expect(p1Body.updatedAt).not.toBeNull();

@@ -17,10 +17,13 @@ import {
   setAuthExpiredHandler,
   waitForInFlightAuthRefresh,
 } from './api/client';
+import { collectionsApi, queueApi } from './api/collections';
+import { hardcoverApi } from './api/hardcover';
 import { inboxApi } from './api/inbox';
 import { librariesApi } from './api/libraries';
 import { playerApi } from './api/player';
 import { schedulesApi } from './api/schedules';
+import { searchApi } from './api/search';
 
 export {
   ApiError,
@@ -46,5 +49,9 @@ export const api = {
   ...batchApi,
   ...inboxApi,
   ...schedulesApi,
+  ...searchApi,
   ...backupsApi,
+  ...hardcoverApi,
+  ...collectionsApi,
+  ...queueApi,
 };

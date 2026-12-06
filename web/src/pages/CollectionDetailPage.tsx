@@ -1,0 +1,337 @@
+import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowUp,
+  Globe,
+  LibraryBig,
+  ListPlus,
+  Loader2,
+  Play,
+  Trash2,
+} from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { ConfirmModal } from '../components/ui/ConfirmModal';
+import { ApiError, api } from '../lib/api';
+import { formatDuration } from '../lib/format';
+import type { CollectionDetail, ShelfBookItem } from '../types/api';
+
+interface CollectionDetailPageProps {
+  onPlayBookId: (bookId: string) => void;
+  onAddToQueue: (bookIds: string[], position?: 'end' | 'next') => Promise<void>;
+}
+
+export function CollectionDetailPage({ onPlayBookId, onAddToQueue }: CollectionDetailPageProps) {
+  const { collectionId } = useParams<{ collectionId: string }>();
+  const navigate = useNavigate();
+
+  const [collection, setCollection] = useState<CollectionDetail | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [queueMessage, setQueueMessage] = useState<string | null>(null);
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+
+  const loadCollection = useCallback(async () => {
+    if (!collectionId) return;
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await api.getCollection(collectionId);
+      setCollection(res.collection);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Failed to load collection');
+    } finally {
+      setLoading(false);
+    }
+  }, [collectionId]);
+
+  useEffect(() => {
+    void loadCollection();
+  }, [loadCollection]);
+
+  const handleMove = async (index: number, delta: -1 | 1) => {
+    if (!collection) return;
+    const targetIdx = index + delta;
+    if (targetIdx < 0 || targetIdx >= collection.books.length) return;
+    const nextBooks = [...collection.books];
+    const [moved] = nextBooks.splice(index, 1);
+    nextBooks.splice(targetIdx, 0, moved!);
+    setCollection({ ...collection, books: nextBooks, bookIds: nextBooks.map((b) => b.id) });
+    try {
+      await api.reorderCollectionBooks(
+        collection.id,
+        nextBooks.map((b) => b.id)
+      );
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Failed to reorder collection');
+      await loadCollection();
+    }
+  };
+
+  const handleRemoveBook = async (book: ShelfBookItem) => {
+    if (!collection) return;
+    const nextBooks = collection.books.filter((b) => b.id !== book.id);
+    setCollection({
+      ...collection,
+      books: nextBooks,
+      bookIds: nextBooks.map((b) => b.id),
+      bookCount: nextBooks.length,
+    });
+    try {
+      await api.removeBookFromCollection(collection.id, book.id);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Failed to remove book');
+      await loadCollection();
+    }
+  };
+
+  const handleQueueAll = async () => {
+    if (!collection || collection.books.length === 0) return;
+    await onAddToQueue(
+      collection.books.map((b) => b.id),
+      'end'
+    );
+    setQueueMessage(`Added ${collection.books.length} books to Up-Next Queue.`);
+    setTimeout(() => setQueueMessage(null), 3000);
+  };
+
+  const handleDeleteCollection = async () => {
+    if (!collection) return;
+    setDeleting(true);
+    try {
+      await api.deleteCollection(collection.id);
+      navigate('/collections');
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : 'Failed to delete collection');
+      setDeleteOpen(false);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="flex h-48 items-center justify-center">
+        <Loader2 className="h-7 w-7 animate-spin text-amber-400" />
+      </div>
+    );
+  }
+
+  if (!collection) {
+    return (
+      <div className="space-y-4">
+        <Link
+          to="/collections"
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-stone-400 hover:text-stone-200"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+          Back to Collections
+        </Link>
+        <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 p-4 text-xs text-rose-300">
+          {error ?? 'Collection not found.'}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-5 pb-8">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div className="min-w-0 space-y-1">
+          <Link
+            to="/collections"
+            className="inline-flex items-center gap-1.5 text-xs font-medium text-stone-400 hover:text-stone-200"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Collections
+          </Link>
+          <div className="flex flex-wrap items-center gap-2">
+            <h1 className="text-xl font-bold text-stone-100">{collection.name}</h1>
+            {collection.isShared && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-sky-500/15 px-2 py-0.5 text-[11px] font-medium text-sky-300">
+                <Globe className="h-3 w-3" />
+                Shared
+              </span>
+            )}
+          </div>
+          {collection.description && (
+            <p className="max-w-2xl text-xs text-stone-400">{collection.description}</p>
+          )}
+          <p className="text-xs text-stone-500">
+            {collection.books.length} {collection.books.length === 1 ? 'book' : 'books'}
+          </p>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          {collection.books.length > 0 && (
+            <>
+              <button
+                type="button"
+                onClick={() => onPlayBookId(collection.books[0]!.id)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-semibold text-stone-950 transition hover:bg-amber-400"
+              >
+                <Play className="h-3.5 w-3.5 fill-current" />
+                Play First
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleQueueAll()}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-stone-700 bg-stone-900 px-3 py-2 text-xs font-medium text-stone-200 transition hover:bg-stone-800"
+              >
+                <ListPlus className="h-3.5 w-3.5 text-amber-400" />
+                Queue All
+              </button>
+            </>
+          )}
+          {collection.canEdit && (
+            <button
+              type="button"
+              onClick={() => setDeleteOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-stone-700 bg-stone-900 px-3 py-2 text-xs font-medium text-stone-300 transition hover:border-red-500/50 hover:bg-red-500/10 hover:text-red-300"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Delete
+            </button>
+          )}
+        </div>
+      </div>
+
+      {queueMessage && (
+        <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2 text-xs text-emerald-300">
+          {queueMessage}
+        </div>
+      )}
+      {error && (
+        <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2 text-xs text-rose-300">
+          {error}
+        </div>
+      )}
+
+      {collection.books.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-stone-800 bg-stone-900/30 px-6 py-14 text-center">
+          <LibraryBig className="mx-auto mb-2.5 h-8 w-8 text-stone-600" />
+          <p className="text-sm font-medium text-stone-300">This collection is empty</p>
+          <p className="mt-1 text-xs text-stone-500">
+            Open any book and click &ldquo;Collection&rdquo; to add it here.
+          </p>
+        </div>
+      ) : (
+        <div className="divide-y divide-stone-800/80 overflow-hidden rounded-2xl border border-stone-800/90 bg-stone-900/50">
+          {collection.books.map((book, idx) => (
+            <div
+              key={book.id}
+              className="flex items-center justify-between gap-3 px-4 py-3 transition hover:bg-stone-800/40"
+            >
+              <div className="flex min-w-0 items-center gap-3">
+                <span className="w-5 shrink-0 text-center font-mono text-xs text-stone-500">
+                  {idx + 1}
+                </span>
+                <Link
+                  to={`/books/${book.id}`}
+                  className="h-12 w-12 shrink-0 overflow-hidden rounded-lg bg-stone-950"
+                >
+                  {book.coverUrl ? (
+                    <img
+                      src={book.coverUrl}
+                      alt={book.title}
+                      className="h-full w-full object-cover"
+                      loading="lazy"
+                    />
+                  ) : (
+                    <div className="flex h-full w-full items-center justify-center text-stone-600">
+                      <LibraryBig className="h-5 w-5" />
+                    </div>
+                  )}
+                </Link>
+                <div className="min-w-0">
+                  <Link
+                    to={`/books/${book.id}`}
+                    className="block truncate text-sm font-semibold text-stone-100 hover:text-amber-300"
+                  >
+                    {book.title}
+                  </Link>
+                  <p className="truncate text-xs text-stone-400">
+                    {book.author ?? 'Unknown Author'}
+                    {book.durationSec > 0 ? ` • ${formatDuration(book.durationSec)}` : ''}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex shrink-0 items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => onPlayBookId(book.id)}
+                  title="Play"
+                  className="rounded-lg p-1.5 text-amber-400 transition hover:bg-amber-500/15"
+                >
+                  <Play className="h-4 w-4 fill-current" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void onAddToQueue([book.id], 'end');
+                    setQueueMessage(`Added "${book.title}" to Up-Next Queue.`);
+                    setTimeout(() => setQueueMessage(null), 2500);
+                  }}
+                  title="Add to Queue"
+                  className="rounded-lg p-1.5 text-stone-400 transition hover:bg-stone-800 hover:text-stone-100"
+                >
+                  <ListPlus className="h-4 w-4" />
+                </button>
+                {collection.canEdit && (
+                  <>
+                    <button
+                      type="button"
+                      disabled={idx === 0}
+                      onClick={() => void handleMove(idx, -1)}
+                      title="Move up"
+                      className="rounded-lg p-1.5 text-stone-400 transition hover:bg-stone-800 hover:text-stone-100 disabled:opacity-30"
+                    >
+                      <ArrowUp className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={idx === collection.books.length - 1}
+                      onClick={() => void handleMove(idx, 1)}
+                      title="Move down"
+                      className="rounded-lg p-1.5 text-stone-400 transition hover:bg-stone-800 hover:text-stone-100 disabled:opacity-30"
+                    >
+                      <ArrowDown className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void handleRemoveBook(book)}
+                      title="Remove from collection"
+                      className="rounded-lg p-1.5 text-stone-400 transition hover:bg-red-500/10 hover:text-red-300"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </>
+                )}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {deleteOpen && (
+        <ConfirmModal
+          title="Delete Collection?"
+          message={
+            <>
+              Delete <span className="font-semibold text-stone-100">{collection.name}</span>? Your
+              audiobooks will not be affected.
+            </>
+          }
+          confirmLabel="Delete"
+          confirmingLabel="Deleting…"
+          tone="danger"
+          busy={deleting}
+          onConfirm={handleDeleteCollection}
+          onClose={() => setDeleteOpen(false)}
+        />
+      )}
+    </div>
+  );
+}

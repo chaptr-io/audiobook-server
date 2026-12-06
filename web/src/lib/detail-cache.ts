@@ -1,4 +1,7 @@
+import { api } from './api';
 import { clearApiRouteCache } from './api/route-cache';
+import { loadBrowseViews } from './route-preload';
+import { clearAllLibrariesSearchCache } from './useAllLibrariesSearchData';
 
 export interface DetailCache {
   get<T>(key: string): T | undefined;
@@ -71,7 +74,32 @@ export function invalidateDetailCache(keyOrPrefix: string, options?: { prefix?: 
   defaultCache.invalidate(keyOrPrefix, options);
 }
 
+const inFlightPrefetches = new Set<string>();
+
+export function prefetchSeriesDetail(seriesId: string, libraryId?: string | null): void {
+  if (!seriesId) return;
+  void loadBrowseViews();
+  const cacheKey = `series:${libraryId ?? 'all'}:${seriesId}`;
+  if (defaultCache.get(cacheKey) !== undefined || inFlightPrefetches.has(cacheKey)) {
+    return;
+  }
+  inFlightPrefetches.add(cacheKey);
+  api
+    .getSeries(seriesId, libraryId ?? undefined)
+    .then((res) => {
+      defaultCache.set(cacheKey, res);
+    })
+    .catch(() => {
+      // Ignore transient prefetch errors; SeriesDetailView will fetch normally on navigation
+    })
+    .finally(() => {
+      inFlightPrefetches.delete(cacheKey);
+    });
+}
+
 export function clearDetailCache(): void {
   defaultCache.clear();
+  inFlightPrefetches.clear();
   clearApiRouteCache();
+  clearAllLibrariesSearchCache();
 }

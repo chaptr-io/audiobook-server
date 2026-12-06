@@ -49,7 +49,11 @@ const listSeriesRoute = createRoute({
   tags: ['Browse'],
   summary: 'List all audiobook series with ordered preview books',
   security: [{ BearerAuth: [] }],
-  request: { query: searchQuery },
+  request: {
+    query: searchQuery.extend({
+      compact: z.enum(['true', 'false']).optional(),
+    }),
+  },
   responses: {
     200: {
       description: 'All series',
@@ -307,7 +311,8 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
 
   router.openapi(listSeriesRoute, (c) => {
     const auth = c.get('auth');
-    const { search, libraryId } = c.req.valid('query');
+    const { search, libraryId, compact } = c.req.valid('query');
+    const omitDescriptions = compact === 'true';
     const q = search?.toLowerCase() ?? '';
     const scope = buildAccessibleBooksConditions(auth, libraryId);
 
@@ -344,6 +349,7 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
       getAccessScopeEtagKey(auth),
       q,
       libraryId,
+      omitDescriptions,
       seriesStamp?.count ?? 0,
       seriesStamp?.maxUpdatedAt ?? '',
       linkStamp?.count ?? 0,
@@ -379,7 +385,7 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
           coverHash: books.coverHash,
           updatedAt: books.updatedAt,
           durationSec: books.durationSec,
-          description: books.description,
+          description: omitDescriptions ? sql<string | null>`null` : books.description,
           folderId: books.folderId,
           relativePath: books.relativePath,
         },
@@ -410,6 +416,7 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
           )
         : null;
 
+    const unmonitoredKeys = loadUnmonitoredMissingKeySet(deps.db);
     const items = [];
     for (const s of allSeries) {
       if (q && !s.nameLower.includes(q)) continue;
@@ -436,7 +443,9 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
         };
       });
 
-      const fallback = findBookOneFallbackDescription(entries);
+      const fallback = omitDescriptions
+        ? { description: null, bookTitle: null }
+        : findBookOneFallbackDescription(entries);
 
       let audibleMissingBooks = null;
       if (s.audibleMissingJson) {
@@ -447,8 +456,6 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
           audibleMissingBooks = null;
         }
       }
-
-      const unmonitoredKeys = loadUnmonitoredMissingKeySet(deps.db);
 
       let hasSplitFolders = false;
       if (folderPathById && entries.length > 1) {
@@ -469,7 +476,7 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
       items.push({
         id: s.id,
         name: s.name,
-        description: s.description,
+        description: omitDescriptions ? null : s.description,
         fallbackDescription: fallback.description,
         fallbackDescriptionBookTitle: fallback.bookTitle,
         audibleMissingCount: audibleMissingBooks

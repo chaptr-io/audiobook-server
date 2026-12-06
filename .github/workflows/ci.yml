@@ -152,7 +152,7 @@ jobs:
             -e COOKIE_SECURE=false \
             -e CORS_ORIGINS=http://127.0.0.1:13001 \
             audiobook-server:e2e)
-          trap 'docker stop "$cid" >/dev/null 2>&1 || true; rm -rf "$tmp_root"' EXIT
+          trap 'docker stop "$cid" >/dev/null 2>&1 || true; docker run --rm --user 0 -v "$tmp_root:/cleanup" audiobook-server:e2e rm -rf /cleanup/audiobooks /cleanup/data >/dev/null 2>&1 || true; rm -rf "$tmp_root"' EXIT
           for i in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:13001/health >/dev/null 2>&1; then
               break

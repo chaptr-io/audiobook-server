@@ -26,9 +26,10 @@ export const booksApi = {
       matched?: boolean;
       organized?: boolean;
       fileMetadataSync?: 'synced' | 'out_of_sync' | 'unchecked';
-      sort?: 'title' | 'author' | 'series' | 'recent' | 'duration' | 'duration_asc';
+      sort?: 'title' | 'author' | 'series' | 'recent' | 'duration' | 'duration_asc' | 'relevance';
       includeMissing?: boolean;
       compact?: boolean;
+      includeOrgStatus?: boolean;
       limit?: number;
       offset?: number;
     },
@@ -43,6 +44,7 @@ export const booksApi = {
     if (params?.sort) qs.set('sort', params.sort);
     if (params?.includeMissing) qs.set('includeMissing', 'true');
     if (params?.compact) qs.set('compact', 'true');
+    if (params?.includeOrgStatus === false) qs.set('includeOrgStatus', 'false');
     if (params?.limit) qs.set('limit', String(params.limit));
     if (params?.offset) qs.set('offset', String(params.offset));
     const queryStr = qs.toString();
@@ -62,8 +64,10 @@ export const booksApi = {
       libraryId?: string;
       search?: string;
       includeMissing?: boolean;
+      includeOrgStatus?: boolean;
     },
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    onFirstPage?: (page: { total: number; items: BookSummary[] }) => void
   ) => {
     const pageSize = 2000;
     if (signal?.aborted) {
@@ -83,6 +87,8 @@ export const booksApi = {
     if (firstPage.items.length === 0 || firstPage.items.length >= total) {
       return { total, items: firstPage.items };
     }
+
+    onFirstPage?.({ total, items: firstPage.items });
 
     const offsets: number[] = [];
     for (let offset = firstPage.items.length; offset < total; offset += pageSize) {
@@ -109,6 +115,21 @@ export const booksApi = {
     }
 
     return { total, items };
+  },
+  getBooksOrgStatus: (
+    params?: { libraryId?: string; includeMissing?: boolean },
+    signal?: AbortSignal
+  ) => {
+    const qs = new URLSearchParams();
+    if (params?.libraryId) qs.set('libraryId', params.libraryId);
+    if (params?.includeMissing) qs.set('includeMissing', 'true');
+    const q = qs.toString();
+    const url = `/api/books/org-status${q ? `?${q}` : ''}`;
+    return getCachedApiRequest(
+      url,
+      () => apiRequest<{ statuses: Record<string, boolean> }>(url, signal ? { signal } : {}),
+      { signal }
+    );
   },
   getBook: (id: string) => apiRequest<BookDetail>(`/api/books/${id}`),
   checkDownloads: (bookIds: string[]) =>

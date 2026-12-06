@@ -259,6 +259,7 @@ export type BatchJobKind =
   | 'analyze_loudness'
   | 'detect_silence'
   | 'backup'
+  | 'hardcover_sync'
   | 'recycle_restore'
   | 'recycle_delete';
 
@@ -356,6 +357,7 @@ export interface BatchJobItemResult {
 export interface BatchJob {
   jobId: string;
   kind: BatchJobKind;
+  ownerUserId?: string | null;
   status: 'running' | 'cancelling' | 'completed' | 'cancelled' | 'failed';
   totalBooks: number;
   completedBooks: number;

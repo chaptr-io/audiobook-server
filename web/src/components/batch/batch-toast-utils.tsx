@@ -35,6 +35,7 @@ export const JOB_LABELS: Record<BatchJobKind, string> = {
   import: 'Import from Inbox',
   inbox_scan: 'Scan Inbox',
   backup: 'Database Backup',
+  hardcover_sync: 'Sync to Hardcover',
   recycle_restore: 'Restore from Recycle Bin',
   recycle_delete: 'Delete from Recycle Bin',
 };

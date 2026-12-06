@@ -76,6 +76,7 @@ import { ViewModeToggle } from '../components/ui/ViewModeToggle';
 import { useDownloads } from '../context/DownloadsContext';
 import { usePlayerState } from '../context/PlayerContext';
 import { api } from '../lib/api';
+import { prefetchBookDetail } from '../lib/book-prefetch';
 import {
   CARD_SIZE_STEPS,
   COMPACT_CARD_SIZE_THRESHOLD,
@@ -90,8 +91,10 @@ import {
   ALPHABET_KEYS,
   type CollapsedSeriesGroup,
   compareDisplayEntries,
+  formatLibraryHeaderCount,
   getBookSortMetaLine,
   getDisplayEntryAlphaKey,
+  getSeriesProgressSummary,
   getSeriesSortMetaLine,
   LIBRARY_SORT_OPTIONS,
   type LibraryDisplayEntry,
@@ -112,12 +115,7 @@ import {
 import { libraryPaths } from '../lib/library-routes';
 import { matchesBookMatchFilter } from '../lib/match-sources';
 import { matchesBookOrganizationFilter } from '../lib/organization-status';
-import {
-  getBookProgressPct,
-  isBookFinished,
-  isBookInProgress,
-  isBookUnread,
-} from '../lib/progress';
+import { getBookProgressPct, isBookFinished, isBookInProgress } from '../lib/progress';
 import type { SeriesDownloadSummary } from '../lib/series-downloads';
 import {
   type AuthorMissingBookEntry,
@@ -1027,41 +1025,35 @@ export function LibraryPage({
     seriesMissingReleasedCounts,
   ]);
 
-  const statusCounts = useMemo(() => {
+  const { statusCounts, statusFilteredBooks } = useMemo(() => {
     let inProgress = 0;
     let unread = 0;
     let finished = 0;
+    const filtered: BookSummary[] = [];
 
     for (const b of baseFilteredBooks) {
-      if (isBookFinished(b)) {
+      const isFin = isBookFinished(b);
+      const isInProg = !isFin && isBookInProgress(b);
+      if (isFin) {
         finished++;
-      } else if (isBookInProgress(b)) {
+        if (statusFilter === 'all' || statusFilter === 'finished') filtered.push(b);
+      } else if (isInProg) {
         inProgress++;
+        if (statusFilter === 'all' || statusFilter === 'in_progress') filtered.push(b);
       } else {
         unread++;
+        if (statusFilter === 'all' || statusFilter === 'unread') filtered.push(b);
       }
     }
     return {
-      all: baseFilteredBooks.length,
-      inProgress,
-      unread,
-      finished,
+      statusCounts: {
+        all: baseFilteredBooks.length,
+        inProgress,
+        unread,
+        finished,
+      },
+      statusFilteredBooks: statusFilter === 'all' ? baseFilteredBooks : filtered,
     };
-  }, [baseFilteredBooks]);
-
-  const statusFilteredBooks = useMemo(() => {
-    return baseFilteredBooks.filter((b) => {
-      if (statusFilter === 'in_progress') {
-        return isBookInProgress(b);
-      }
-      if (statusFilter === 'finished') {
-        return isBookFinished(b);
-      }
-      if (statusFilter === 'unread') {
-        return isBookUnread(b);
-      }
-      return true;
-    });
   }, [baseFilteredBooks, statusFilter]);
 
   const seriesBookCounts = useMemo(
@@ -1111,15 +1103,15 @@ export function LibraryPage({
     return () => onVisibleBooksChange([]);
   }, [onVisibleBooksChange]);
 
-  const totalVisibleDurationSec = useMemo(
-    () => filteredBooks.reduce((sum, b) => sum + (b.durationSec || 0), 0),
-    [filteredBooks]
-  );
-
-  const totalVisibleSizeBytes = useMemo(
-    () => filteredBooks.reduce((sum, b) => sum + (b.sizeBytes || 0), 0),
-    [filteredBooks]
-  );
+  const { totalVisibleDurationSec, totalVisibleSizeBytes } = useMemo(() => {
+    let durationSec = 0;
+    let sizeBytes = 0;
+    for (const b of filteredBooks) {
+      durationSec += b.durationSec || 0;
+      sizeBytes += b.sizeBytes || 0;
+    }
+    return { totalVisibleDurationSec: durationSec, totalVisibleSizeBytes: sizeBytes };
+  }, [filteredBooks]);
 
   const seriesIdByName = useMemo(() => {
     const map = new Map<string, string>();
@@ -1642,6 +1634,13 @@ export function LibraryPage({
             <div className="min-w-0 flex-1">
               <Link
                 to={`/books/${book.id}`}
+                state={{ bookSummary: book }}
+                onPointerDown={() => {
+                  if (!selectionMode) prefetchBookDetail(book.id);
+                }}
+                onFocus={() => {
+                  if (!selectionMode) prefetchBookDetail(book.id);
+                }}
                 onClick={(e) => {
                   if (selectionMode || e.shiftKey) {
                     e.preventDefault();
@@ -1775,9 +1774,13 @@ export function LibraryPage({
                 )
               ) : (
                 <>
-                  {isFiltered
-                    ? `${filteredBooks.length} of ${books.length}`
-                    : `${books.length} ${books.length === 1 ? 'Book' : 'Books'}`}
+                  {formatLibraryHeaderCount({
+                    groupSeries,
+                    displayEntries,
+                    filteredBookCount: filteredBooks.length,
+                    totalBookCount: books.length,
+                    isFiltered,
+                  })}
                   {totalVisibleDurationSec > 0 && ` · ${formatDuration(totalVisibleDurationSec)}`}
                   {sort === 'size' &&
                     totalVisibleSizeBytes > 0 &&
@@ -2748,6 +2751,10 @@ export function LibraryPage({
                                 selectionMode={selectionMode}
                                 selectionState={selectionState}
                                 onToggleSelectBooks={onToggleSelectBooks}
+                                isActiveSeries={Boolean(
+                                  activeBookId && entry.books.some((b) => b.id === activeBookId)
+                                )}
+                                isPlaying={isPlaying}
                                 priority={rowIdx < 5}
                               />
                             );
@@ -2878,10 +2885,10 @@ export function LibraryPage({
                         const allSelected = entry.books.every((b) => selectedIds.has(b.id));
                         const someSelected =
                           !allSelected && entry.books.some((b) => selectedIds.has(b.id));
-                        const pct =
-                          entry.books.length > 0
-                            ? Math.round((entry.completedCount / entry.books.length) * 100)
-                            : 0;
+                        const isActiveSeries = Boolean(
+                          activeBookId && entry.books.some((b) => b.id === activeBookId)
+                        );
+                        const progress = getSeriesProgressSummary(entry.books);
                         const targetUrl = entry.seriesId
                           ? paths.seriesDetail(entry.seriesId)
                           : paths.series;
@@ -2980,6 +2987,11 @@ export function LibraryPage({
                                   >
                                     <Layers className="h-3.5 w-3.5 shrink-0 text-amber-400" />
                                     <span className="truncate">{entry.name}</span>
+                                    {isActiveSeries && (
+                                      <span className="inline-flex shrink-0 items-center rounded-full bg-amber-400/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
+                                        {isPlaying ? 'Playing' : 'Paused'}
+                                      </span>
+                                    )}
                                   </Link>
                                   <p className="mt-0.5 truncate text-[11px] text-stone-400">
                                     Series ·{' '}
@@ -3017,23 +3029,23 @@ export function LibraryPage({
                                 : '—'}
                             </td>
                             <td className="hidden w-32 py-2.5 pl-3 pr-4 md:table-cell">
-                              {pct === 100 ? (
+                              {progress.isComplete ? (
                                 <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-300">
                                   <CheckCircle2 className="h-3 w-3" />
                                   Complete
                                 </span>
-                              ) : entry.completedCount > 0 ? (
+                              ) : progress.hasProgress ? (
                                 <div className="space-y-1">
                                   <div className="flex items-center justify-between text-[11px] text-amber-300">
                                     <span>
-                                      {entry.completedCount}/{entry.books.length}
+                                      {progress.completedCount}/{entry.books.length}
                                     </span>
-                                    <span className="tabular-nums">{pct}%</span>
+                                    <span className="tabular-nums">{progress.percent}%</span>
                                   </div>
                                   <div className="h-1.5 w-full overflow-hidden rounded-full bg-stone-800">
                                     <div
                                       className="h-full rounded-full bg-amber-400"
-                                      style={{ width: `${pct}%` }}
+                                      style={{ width: `${progress.percent}%` }}
                                     />
                                   </div>
                                 </div>

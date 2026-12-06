@@ -129,6 +129,7 @@ export const playerApi = {
     eqPreset?: EqPreset;
     eqBands?: number[];
     customSearchLinks?: CustomSearchLink[];
+    searchAllLibraries?: boolean;
     dailyGoalMinutes?: number;
     annualBooksGoal?: number;
   }) =>

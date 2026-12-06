@@ -11,6 +11,7 @@ import {
   searchAudibleAuthorBooks,
   searchAudnexusAuthors,
 } from '../../lib/audible';
+import { getOrCreateCoverThumbnail } from '../../lib/cover-thumbs';
 import { extractAndResizeCover } from '../../lib/ffprobe';
 import { imageExtFromMime, inspectImageBytes, inspectImageFile } from '../../lib/image-info';
 import { naturalCompare } from '../../lib/natural-sort';
@@ -332,6 +333,7 @@ const getAuthorImageRoute = createRoute({
     params: idParam,
     query: z.object({
       v: z.string().max(128).optional(),
+      size: z.enum(['full', 'thumb', 'small']).optional().default('full'),
     }),
   },
   responses: {
@@ -629,23 +631,31 @@ export function registerAuthorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
       .innerJoin(books, bookJoinCond)
       .all();
 
-    const seriesRows = deps.db
-      .select({
-        bookId: bookSeries.bookId,
-        seriesId: series.id,
-        seriesName: series.name,
-        sequence: bookSeries.sequence,
-        position: bookSeries.position,
-      })
-      .from(bookSeries)
-      .innerJoin(series, eq(bookSeries.seriesId, series.id))
-      .all();
-
     const primarySeriesByBook = new Map<string, PrimarySeriesInfo>();
-    for (const row of seriesRows) {
-      const existing = primarySeriesByBook.get(row.bookId);
-      if (!existing || row.position < existing.position) {
-        primarySeriesByBook.set(row.bookId, row);
+    if (links.length > 0) {
+      const accessibleBookIds = Array.from(new Set(links.map((row) => row.book.id)));
+      const CHUNK_SIZE = 500;
+      for (let i = 0; i < accessibleBookIds.length; i += CHUNK_SIZE) {
+        const chunk = accessibleBookIds.slice(i, i + CHUNK_SIZE);
+        const seriesRows = deps.db
+          .select({
+            bookId: bookSeries.bookId,
+            seriesId: series.id,
+            seriesName: series.name,
+            sequence: bookSeries.sequence,
+            position: bookSeries.position,
+          })
+          .from(bookSeries)
+          .innerJoin(series, eq(bookSeries.seriesId, series.id))
+          .where(inArray(bookSeries.bookId, chunk))
+          .all();
+
+        for (const row of seriesRows) {
+          const existing = primarySeriesByBook.get(row.bookId);
+          if (!existing || row.position < existing.position) {
+            primarySeriesByBook.set(row.bookId, row);
+          }
+        }
       }
     }
 
@@ -685,7 +695,8 @@ export function registerAuthorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
       items.push({
         id: a.id,
         name: a.name,
-        bio: a.bio,
+        bio: null,
+        hasBio: Boolean(a.bio?.trim()),
         imageUrl: a.imagePath ? `/api/authors/${a.id}/image` : null,
         createdAt: a.createdAt,
         updatedAt: a.updatedAt,
@@ -1234,7 +1245,7 @@ export function registerAuthorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
 
   router.openapi(getAuthorImageRoute, async (c) => {
     const { id } = c.req.valid('param');
-    const { v } = c.req.valid('query');
+    const { v, size } = c.req.valid('query');
     const author = deps.db.select().from(authors).where(eq(authors.id, id)).get();
     if (!author?.imagePath) {
       return c.json({ error: 'Author image not found' }, 404);
@@ -1251,14 +1262,33 @@ export function registerAuthorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
     }
 
     const meta = inspectImageFile(fullPath);
+    let servedFile = imageFile;
+    let servedMime = meta?.mimeType ?? 'image/jpeg';
+
+    if (size === 'thumb' || size === 'small') {
+      const thumb = await getOrCreateCoverThumbnail(
+        deps.config.coversDir,
+        `author-${author.id}`,
+        fullPath,
+        size
+      );
+      if (thumb) {
+        const thumbFile = Bun.file(thumb.path);
+        if (await thumbFile.exists()) {
+          servedFile = thumbFile;
+          servedMime = thumb.mimeType;
+        }
+      }
+    }
+
     const requestedVersion = v?.trim() || null;
     const cacheControl =
       requestedVersion && requestedVersion === author.updatedAt
         ? 'private, max-age=3600'
         : 'private, no-cache';
-    const etag = `"author-img-${author.id}-${imageFile.size}-${Math.trunc(imageFile.lastModified)}"`;
+    const etag = `"author-img-${size}-${author.id}-${servedFile.size}-${Math.trunc(servedFile.lastModified)}"`;
     const headers: Record<string, string> = {
-      'Content-Type': meta?.mimeType ?? 'image/jpeg',
+      'Content-Type': servedMime,
       ETag: etag,
       'Cache-Control': cacheControl,
     };
@@ -1267,7 +1297,7 @@ export function registerAuthorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
       return new Response(null, { status: 304, headers });
     }
 
-    return new Response(imageFile, { status: 200, headers });
+    return new Response(servedFile, { status: 200, headers });
   });
 
   router.openapi(uploadAuthorImageRoute, async (c) => {

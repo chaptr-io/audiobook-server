@@ -14,10 +14,12 @@ import {
   tracks,
   users,
 } from '../db/schema';
+import { computeWeakEtag, isNotModified } from '../lib/etag';
 import {
   buildAccessibleBooksConditions,
   canAccessBook,
   canAccessLibrary,
+  getAccessScopeEtagKey,
   isContentRestricted,
 } from '../lib/permissions';
 import { buildBookCoverUrl } from '../lib/serializers';
@@ -482,6 +484,7 @@ const getUserStatsRoute = createRoute({
       description: 'User listening stats',
       content: { 'application/json': { schema: UserStatsResponseSchema } },
     },
+    304: { description: 'Not Modified' },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
   },
 });
@@ -897,6 +900,51 @@ export function createStatsRoutes(deps: AppDependencies) {
     const sessionConditions = [eq(listeningSessions.userId, auth.userId)];
     if (libraryId) {
       sessionConditions.push(eq(listeningSessions.libraryId, libraryId));
+    }
+
+    const sessionStamp = scope.impossible
+      ? { count: 0, maxEndedAt: '', maxStartedAt: '', maxUpdatedAt: '' }
+      : deps.db
+          .select({
+            count: sql<number>`count(*)`,
+            maxEndedAt: sql<string>`coalesce(max(${listeningSessions.endedAt}), '')`,
+            maxStartedAt: sql<string>`coalesce(max(${listeningSessions.startedAt}), '')`,
+            maxUpdatedAt: sql<string>`coalesce(max(${listeningSessions.updatedAt}), '')`,
+          })
+          .from(listeningSessions)
+          .where(and(...sessionConditions))
+          .get();
+
+    const finishedStamp = scope.impossible
+      ? { count: 0, maxUpdatedAt: '' }
+      : deps.db
+          .select({
+            count: sql<number>`count(*)`,
+            maxUpdatedAt: sql<string>`coalesce(max(${progress.serverUpdatedAt}), '')`,
+          })
+          .from(progress)
+          .where(and(eq(progress.userId, auth.userId), eq(progress.isFinished, true)))
+          .get();
+
+    const etag = computeWeakEtag([
+      'stats-me-v1',
+      auth.userId,
+      getAccessScopeEtagKey(auth),
+      libraryId,
+      range,
+      tz,
+      todayKey,
+      sessionStamp?.count ?? 0,
+      sessionStamp?.maxEndedAt ?? '',
+      sessionStamp?.maxStartedAt ?? '',
+      sessionStamp?.maxUpdatedAt ?? '',
+      finishedStamp?.count ?? 0,
+      finishedStamp?.maxUpdatedAt ?? '',
+    ]);
+    c.header('ETag', etag);
+    c.header('Cache-Control', 'private, no-cache');
+    if (isNotModified(c.req.header('if-none-match'), etag)) {
+      return c.body(null, 304);
     }
 
     const sessionRows = scope.impossible

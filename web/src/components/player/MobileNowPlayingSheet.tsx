@@ -4,6 +4,7 @@ import {
   ChevronDown,
   Download,
   List,
+  ListMusic,
   Loader2,
   Lock,
   Minus,
@@ -74,7 +75,7 @@ import { CustomSleepTimerForm } from './CustomSleepTimerForm';
 import { formatRate } from './PlayerBar';
 import { ThumbOnlyScrubber } from './ThumbOnlyScrubber';
 
-export type ActivePlayerModal = 'chapters' | 'bookmarks' | 'settings' | null;
+export type ActivePlayerModal = 'chapters' | 'bookmarks' | 'queue' | 'settings' | null;
 
 const LONG_SKIP_SEC = 300;
 const DESKTOP_MEDIA_QUERY = '(min-width: 768px)';
@@ -2125,6 +2126,33 @@ function MobileNowPlayingSheetImpl({
                     }`}
                   >
                     Sleep
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => onOpenModal('queue')}
+                  aria-label="Open Up-Next queue"
+                  className={`flex flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 transition ${
+                    activeModal === 'queue'
+                      ? 'bg-amber-500/15 text-amber-300'
+                      : 'text-stone-200 hover:bg-white/5'
+                  }`}
+                >
+                  <span className="relative">
+                    <ListMusic className="h-[18px] w-[18px]" />
+                    {player.queue.length > 0 && (
+                      <span className="absolute -right-2.5 -top-1.5 min-w-[15px] rounded-full bg-amber-500 px-1 text-center text-[9px] font-bold leading-[15px] text-stone-950">
+                        {player.queue.length > 9 ? '9+' : player.queue.length}
+                      </span>
+                    )}
+                  </span>
+                  <span
+                    className={`text-[10px] font-medium ${
+                      activeModal === 'queue' ? 'text-amber-300/90' : 'text-stone-400'
+                    }`}
+                  >
+                    Queue
                   </span>
                 </button>
 

@@ -237,10 +237,15 @@ export function NarratorsGridView({
   const canShrink = sizeStepIdx > 0;
   const canGrow = sizeStepIdx >= 0 && sizeStepIdx < CARD_SIZE_STEPS.length - 1;
 
+  const rawFilter = searchParams.get('filter');
+  const filter: NarratorFilter = isValidNarratorFilter(rawFilter) ? rawFilter : 'all';
+
   const duplicateSourceNarrators = allNarrators ?? items;
+  const needsDuplicateCheck =
+    isAdmin && (manageMenuOpen || showMergeDuplicates || filter === 'duplicates');
   const duplicateGroups = useMemo(
-    () => findDuplicateNarratorGroups(duplicateSourceNarrators),
-    [duplicateSourceNarrators]
+    () => (needsDuplicateCheck ? findDuplicateNarratorGroups(duplicateSourceNarrators) : []),
+    [duplicateSourceNarrators, needsDuplicateCheck]
   );
   const duplicateNarratorIds = useMemo(() => {
     const ids = new Set<string>();
@@ -251,9 +256,6 @@ export function NarratorsGridView({
     }
     return ids;
   }, [duplicateGroups]);
-
-  const rawFilter = searchParams.get('filter');
-  const filter: NarratorFilter = isValidNarratorFilter(rawFilter) ? rawFilter : 'all';
 
   const setFilter = useCallback(
     (nextFilter: NarratorFilter) => {

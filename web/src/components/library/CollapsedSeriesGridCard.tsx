@@ -1,7 +1,7 @@
-import { Check, CheckCircle2, Minus } from 'lucide-react';
+import { Check, CheckCircle2, Minus, Pause, Volume2 } from 'lucide-react';
 import { type MouseEvent, memo } from 'react';
 import { Link } from 'react-router-dom';
-import type { CollapsedSeriesGroup } from '../../lib/library-display';
+import { type CollapsedSeriesGroup, getSeriesProgressSummary } from '../../lib/library-display';
 import { libraryPaths } from '../../lib/library-routes';
 import { useLongPress } from '../../lib/useLongPress';
 import type { BookSummary } from '../../types/api';
@@ -17,6 +17,8 @@ export interface CollapsedSeriesGridCardProps {
   selectionMode: boolean;
   selectionState: 'none' | 'some' | 'all';
   onToggleSelectBooks: (books: BookSummary[]) => void;
+  isActiveSeries?: boolean;
+  isPlaying?: boolean;
   priority?: boolean;
 }
 
@@ -30,14 +32,16 @@ export const CollapsedSeriesGridCard = memo(function CollapsedSeriesGridCard({
   selectionMode,
   selectionState,
   onToggleSelectBooks,
+  isActiveSeries = false,
+  isPlaying = false,
   priority = false,
 }: CollapsedSeriesGridCardProps) {
   const paths = libraryPaths(libraryId);
   const allSelected = selectionState === 'all';
   const someSelected = selectionState === 'some';
-  const pct =
-    group.books.length > 0 ? Math.round((group.completedCount / group.books.length) * 100) : 0;
+  const progress = getSeriesProgressSummary(group.books);
   const targetUrl = group.seriesId ? paths.seriesDetail(group.seriesId) : paths.series;
+  const resolvedMetaLine = metaLine ?? progress.activeProgressLabel;
 
   const longPressHandlers = useLongPress({
     enabled: !selectionMode,
@@ -55,7 +59,13 @@ export const CollapsedSeriesGridCard = memo(function CollapsedSeriesGridCard({
     <div id={anchorId} className="group relative flex scroll-mt-24 flex-col" {...longPressHandlers}>
       <div
         className={`relative isolate aspect-square w-full overflow-hidden bg-stone-950 shadow-lg shadow-black/45 transition [-webkit-touch-callout:none] select-none ${
-          allSelected ? 'ring-2 ring-amber-400' : someSelected ? 'ring-2 ring-amber-400/60' : ''
+          allSelected
+            ? 'ring-2 ring-amber-400'
+            : someSelected
+              ? 'ring-2 ring-amber-400/60'
+              : isActiveSeries
+                ? 'ring-2 ring-amber-400/80'
+                : ''
         }`}
       >
         <Link to={targetUrl} onClick={handleLinkClick} className="block h-full w-full">
@@ -112,18 +122,23 @@ export const CollapsedSeriesGridCard = memo(function CollapsedSeriesGridCard({
           className="pointer-events-none absolute right-2 top-2 z-20"
         />
 
-        {pct === 100 && (
+        {isActiveSeries ? (
+          <div className="pointer-events-none absolute bottom-2.5 left-2 z-20 flex items-center gap-1 rounded-full bg-amber-400/95 px-2 py-0.5 text-[10px] font-semibold text-stone-950 shadow">
+            {isPlaying ? <Volume2 className="h-3 w-3" /> : <Pause className="h-3 w-3" />}
+            {isPlaying ? 'Playing' : 'Paused'}
+          </div>
+        ) : progress.isComplete ? (
           <div className="pointer-events-none absolute bottom-2.5 left-2 z-20 flex items-center gap-1 rounded-full bg-emerald-500/90 px-2 py-0.5 text-[10px] font-semibold text-stone-950 shadow">
             <CheckCircle2 className="h-3 w-3" />
             Complete
           </div>
-        )}
+        ) : null}
 
-        {group.completedCount > 0 && (
+        {progress.hasProgress && (
           <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-1 bg-stone-950/80">
             <div
-              className={`h-full transition-all ${pct === 100 ? 'bg-emerald-500' : 'bg-amber-400'}`}
-              style={{ width: `${pct}%` }}
+              className={`h-full transition-all ${progress.isComplete ? 'bg-emerald-500' : 'bg-amber-400'}`}
+              style={{ width: `${progress.percent}%` }}
             />
           </div>
         )}
@@ -141,9 +156,9 @@ export const CollapsedSeriesGridCard = memo(function CollapsedSeriesGridCard({
           {group.author ? `${group.author} · ` : ''}
           {group.books.length === 1 ? '1 book' : `${group.books.length} books`}
         </p>
-        {metaLine && (
+        {resolvedMetaLine && (
           <p className="mt-0.5 line-clamp-1 text-[11px] font-medium text-amber-400/80">
-            {metaLine}
+            {resolvedMetaLine}
           </p>
         )}
       </Link>

@@ -7,6 +7,7 @@ import {
   Home,
   Inbox,
   LayoutGrid,
+  LibraryBig,
   Mic,
   PanelLeftClose,
   PanelLeftOpen,
@@ -71,7 +72,7 @@ interface MobileBottomNavProps {
   onPlayerSlotChange?: (el: HTMLDivElement | null) => void;
 }
 
-const PERSONAL_NAV_KEYS = new Set<NavPageKey>(['stats', 'downloads']);
+const PERSONAL_NAV_KEYS = new Set<NavPageKey>(['stats', 'collections', 'downloads']);
 const ADMIN_NAV_KEYS = new Set<NavPageKey>(['inbox', 'history', 'recycle-bin', 'issues']);
 
 function formatCompactBadgeCount(count: number): string {
@@ -506,6 +507,10 @@ export function Sidebar({
     stats: {
       icon: BarChart3,
       isActive: activeNavKey === 'stats',
+    },
+    collections: {
+      icon: LibraryBig,
+      isActive: activeNavKey === 'collections',
     },
     downloads: {
       icon: HardDriveDownload,

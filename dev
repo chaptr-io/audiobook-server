@@ -117,6 +117,8 @@ cmd_e2e() {
       docker stop "$E2E_CID" >/dev/null 2>&1 || true
     fi
     if [[ -n "${E2E_TMP_ROOT:-}" ]]; then
+      docker run --rm --user 0 -v "${E2E_TMP_ROOT}:/cleanup" audiobook-server:e2e \
+        rm -rf /cleanup/audiobooks /cleanup/data >/dev/null 2>&1 || true
       rm -rf "$E2E_TMP_ROOT"
     fi
   }

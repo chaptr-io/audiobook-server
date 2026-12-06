@@ -80,6 +80,7 @@ export interface StoredPlayerPreferences {
   theme: VisualThemeId;
   customThemes: SavedCustomVisualTheme[];
   customSearchLinks: CustomSearchLink[];
+  searchAllLibraries: boolean;
 }
 
 export const DEFAULT_PREFS: StoredPlayerPreferences = {
@@ -112,6 +113,7 @@ export const DEFAULT_PREFS: StoredPlayerPreferences = {
   theme: DEFAULT_VISUAL_THEME,
   customThemes: [],
   customSearchLinks: [],
+  searchAllLibraries: false,
 };
 
 export function clampSkipSeconds(value: unknown, fallback: number): number {
@@ -224,6 +226,7 @@ export function normalizePreferences(
       raw.customSearchLinks !== undefined
         ? normalizeCustomSearchLinks(raw.customSearchLinks)
         : readStoredCustomSearchLinks(),
+    searchAllLibraries: Boolean(raw.searchAllLibraries),
   };
 }
 

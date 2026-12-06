@@ -69,7 +69,25 @@ describe('SQLite FTS5 library search', () => {
     const rankedIds = searchBookIdsFts(ctx.deps.sqlite, 'stormlight');
     expect(rankedIds).toEqual(['book-title', 'book-desc']);
 
-    // Multi-word out-of-order prefix search via API with sort=relevance
+    // Default sort when searching (no explicit sort param) ranks by BM25 relevance
+    const defaultSortRes = await ctx.app.request(
+      `/api/books?libraryId=${encodeURIComponent(lib.id)}&search=${encodeURIComponent('stormlight')}`,
+      { headers: { Authorization: `Bearer ${admin.accessToken}` } }
+    );
+    expect(defaultSortRes.status).toBe(200);
+    const defaultSortBody = (await defaultSortRes.json()) as { items: Array<{ id: string }> };
+    expect(defaultSortBody.items.map((b) => b.id)).toEqual(['book-title', 'book-desc']);
+
+    // Explicit sort=title overrides BM25 relevance order
+    const titleSortRes = await ctx.app.request(
+      `/api/books?libraryId=${encodeURIComponent(lib.id)}&search=${encodeURIComponent('stormlight')}&sort=title`,
+      { headers: { Authorization: `Bearer ${admin.accessToken}` } }
+    );
+    expect(titleSortRes.status).toBe(200);
+    const titleSortBody = (await titleSortRes.json()) as { items: Array<{ id: string }> };
+    expect(titleSortBody.items.map((b) => b.id)).toEqual(['book-title', 'book-desc']);
+
+    // Multi-word out-of-order prefix search via API with explicit sort=relevance
     const res = await ctx.app.request(
       `/api/books?libraryId=${encodeURIComponent(lib.id)}&search=${encodeURIComponent('stormlight')}&sort=relevance`,
       { headers: { Authorization: `Bearer ${admin.accessToken}` } }

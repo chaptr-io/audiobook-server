@@ -1,7 +1,8 @@
 import { Check, CheckCircle2, HardDriveDownload, Pause, Play } from 'lucide-react';
-import { type MouseEvent, memo } from 'react';
+import { type MouseEvent, memo, useEffect, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import { useDownloadsOptional } from '../../context/DownloadsContext';
+import { prefetchBookDetail, scheduleBookDetailPrefetch } from '../../lib/book-prefetch';
 import { getBookOverallPositionSec, isBookFinished, isBookInProgress } from '../../lib/progress';
 import { useLongPress } from '../../lib/useLongPress';
 import type { BookSummary } from '../../types/api';
@@ -92,6 +93,14 @@ export const BookCard = memo(function BookCard({
     onLongPress: () => onToggleSelect?.({ shiftKey: false } as MouseEvent, book),
   });
 
+  const cancelPrefetchRef = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    return () => {
+      cancelPrefetchRef.current?.();
+      cancelPrefetchRef.current = null;
+    };
+  }, []);
+
   const handleLinkClick = (e: MouseEvent<HTMLAnchorElement>) => {
     if (onToggleSelect && (selectionMode || e.shiftKey)) {
       e.preventDefault();
@@ -99,14 +108,45 @@ export const BookCard = memo(function BookCard({
     }
   };
 
+  const handlePrefetchStart = () => {
+    if (selectionMode) return;
+    cancelPrefetchRef.current?.();
+    cancelPrefetchRef.current = scheduleBookDetailPrefetch(book.id);
+  };
+
+  const handlePrefetchCancel = () => {
+    cancelPrefetchRef.current?.();
+    cancelPrefetchRef.current = null;
+  };
+
+  const handleImmediatePrefetch = () => {
+    if (selectionMode) return;
+    prefetchBookDetail(book.id);
+  };
+
+  const linkState = { bookSummary: book };
+
   return (
-    <div id={anchorId} className="group relative flex scroll-mt-24 flex-col" {...longPressHandlers}>
+    <div
+      id={anchorId}
+      className="group relative flex scroll-mt-24 flex-col"
+      onMouseEnter={handlePrefetchStart}
+      onMouseLeave={handlePrefetchCancel}
+      {...longPressHandlers}
+    >
       <div
         className={`relative isolate aspect-square w-full overflow-hidden bg-stone-950 shadow-lg shadow-black/45 transition ${
           onToggleSelect ? '[-webkit-touch-callout:none] select-none' : ''
         } ${isSelected ? 'ring-2 ring-amber-400' : ''}`}
       >
-        <Link to={`/books/${book.id}`} onClick={handleLinkClick} className="block h-full w-full">
+        <Link
+          to={`/books/${book.id}`}
+          state={linkState}
+          onClick={handleLinkClick}
+          onPointerDown={handleImmediatePrefetch}
+          onFocus={handleImmediatePrefetch}
+          className="block h-full w-full"
+        >
           <BookCover
             title={book.title}
             author={book.author}
@@ -203,7 +243,10 @@ export const BookCard = memo(function BookCard({
 
       <Link
         to={`/books/${book.id}`}
+        state={linkState}
         onClick={handleLinkClick}
+        onPointerDown={handleImmediatePrefetch}
+        onFocus={handleImmediatePrefetch}
         className="flex flex-1 flex-col pt-2"
       >
         <h3

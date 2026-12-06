@@ -10,6 +10,7 @@ import { applyPendingRestoreIfPresent } from './services/backup';
 import { BatchJobManager } from './services/batch-jobs';
 import { MetadataEmbedder } from './services/embedder';
 import { EventBus } from './services/events';
+import { HardcoverSyncService } from './services/hardcover-sync';
 import { ensureDefaultLibrary } from './services/libraries';
 import { backfillBookRelations } from './services/relations';
 import { LibraryScanner } from './services/scanner';
@@ -60,6 +61,7 @@ deps.batchJobs = new BatchJobManager(
 );
 deps.scheduler = new TaskScheduler(deps);
 deps.scheduler.ensureDefaultSchedules();
+deps.hardcoverSync = new HardcoverSyncService(config, conn.db, () => deps.fetchFn ?? fetch);
 const thumbWarmController = new AbortController();
 
 const warmBookCoversByIds = (bookIds: string[]) => {
@@ -141,6 +143,7 @@ const shutdown = async (signal: string) => {
   clearTimeout(thumbWarmTimer);
   thumbWarmController.abort();
   deps.scheduler?.stop();
+  deps.hardcoverSync?.shutdown();
   apkWatcher?.stop();
 
   // Cancel any in-flight scans, embeds, and batch jobs (bounded to 5s)

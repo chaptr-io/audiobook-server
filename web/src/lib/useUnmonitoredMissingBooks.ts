@@ -4,29 +4,69 @@ import { getMissingBookUnmonitorKey, type MissingSeriesBookItem } from './series
 
 const UNMONITORED_CHANGED_EVENT = 'audiobook-unmonitored-missing-changed';
 
-export function useUnmonitoredMissingBooks() {
-  const [unmonitoredKeys, setUnmonitoredKeys] = useState<Set<string>>(() => new Set());
+let cachedUnmonitoredKeys: Set<string> | null = null;
+let inFlightUnmonitoredPromise: Promise<Set<string>> | null = null;
+
+export function clearUnmonitoredMissingBooksCache(): void {
+  cachedUnmonitoredKeys = null;
+  inFlightUnmonitoredPromise = null;
+}
+
+async function fetchUnmonitoredKeysShared(force = false): Promise<Set<string>> {
+  if (!force && cachedUnmonitoredKeys !== null) {
+    return cachedUnmonitoredKeys;
+  }
+  if (!force && inFlightUnmonitoredPromise) {
+    return inFlightUnmonitoredPromise;
+  }
+
+  const promise = api
+    .getUnmonitoredMissingBooks()
+    .then((res) => {
+      const next = new Set(res.keys);
+      cachedUnmonitoredKeys = next;
+      return next;
+    })
+    .finally(() => {
+      if (inFlightUnmonitoredPromise === promise) {
+        inFlightUnmonitoredPromise = null;
+      }
+    });
+
+  inFlightUnmonitoredPromise = promise;
+  return promise;
+}
+
+export function useUnmonitoredMissingBooks(enabled = true) {
+  const [unmonitoredKeys, setUnmonitoredKeys] = useState<Set<string>>(
+    () => cachedUnmonitoredKeys ?? new Set()
+  );
   const [togglingKey, setTogglingKey] = useState<string | null>(null);
 
-  const reload = useCallback(async (signal?: AbortSignal) => {
+  const reload = useCallback(async (signal?: AbortSignal, force = false) => {
     try {
-      const res = await api.getUnmonitoredMissingBooks(signal);
+      const next = await fetchUnmonitoredKeysShared(force);
       if (signal?.aborted) return;
-      setUnmonitoredKeys(new Set(res.keys));
+      setUnmonitoredKeys(next);
     } catch {
       // Preserve existing state on transient/offline errors
     }
   }, []);
 
   useEffect(() => {
+    if (!enabled) return;
     const controller = new AbortController();
-    void reload(controller.signal);
+    if (cachedUnmonitoredKeys === null) {
+      void reload(controller.signal, false);
+    }
     const onChanged = (event: Event) => {
       const detail = (event as CustomEvent<{ keys?: string[] }>).detail;
       if (Array.isArray(detail?.keys)) {
-        setUnmonitoredKeys(new Set(detail.keys));
+        const next = new Set(detail.keys);
+        cachedUnmonitoredKeys = next;
+        setUnmonitoredKeys(next);
       } else {
-        void reload();
+        void reload(undefined, true);
       }
     };
     window.addEventListener(UNMONITORED_CHANGED_EVENT, onChanged);
@@ -34,7 +74,7 @@ export function useUnmonitoredMissingBooks() {
       controller.abort();
       window.removeEventListener(UNMONITORED_CHANGED_EVENT, onChanged);
     };
-  }, [reload]);
+  }, [enabled, reload]);
 
   const toggleUnmonitor = useCallback(
     async (
@@ -50,6 +90,7 @@ export function useUnmonitoredMissingBooks() {
           setUnmonitoredKeys((prev) => {
             const next = new Set(prev);
             next.delete(key);
+            cachedUnmonitoredKeys = next;
             window.dispatchEvent(
               new CustomEvent(UNMONITORED_CHANGED_EVENT, { detail: { keys: [...next] } })
             );
@@ -68,6 +109,7 @@ export function useUnmonitoredMissingBooks() {
           setUnmonitoredKeys((prev) => {
             const next = new Set(prev);
             next.add(key);
+            cachedUnmonitoredKeys = next;
             window.dispatchEvent(
               new CustomEvent(UNMONITORED_CHANGED_EVENT, { detail: { keys: [...next] } })
             );

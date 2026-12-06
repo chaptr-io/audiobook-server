@@ -1288,15 +1288,29 @@ describe('Normalized Series, Authors & Narrators Browse API', () => {
     expect(mergeBody.mergedAuthorIds).toEqual([source.id]);
     expect(mergeBody.affectedBookCount).toBe(1);
 
-    // Source is gone, target now has both books and inherited bio
+    // Source is gone, target now has both books and inherited bio (detail endpoint returns full bio; list returns hasBio)
     const afterRes = await ctx.app.request('/api/authors', { headers: adminHeaders });
     const afterBody = (await afterRes.json()) as {
-      items: Array<{ id: string; name: string; bookCount: number; bio: string | null }>;
+      items: Array<{
+        id: string;
+        name: string;
+        bookCount: number;
+        bio: string | null;
+        hasBio?: boolean;
+      }>;
     };
     expect(afterBody.items.length).toBe(1);
     expect(afterBody.items[0]!.id).toBe(target.id);
     expect(afterBody.items[0]!.bookCount).toBe(2);
-    expect(afterBody.items[0]!.bio).toBe('British author');
+    expect(afterBody.items[0]!.bio).toBeNull();
+    expect(afterBody.items[0]!.hasBio).toBe(true);
+
+    const detailRes = await ctx.app.request(`/api/authors/${target.id}`, {
+      headers: adminHeaders,
+    });
+    expect(detailRes.status).toBe(200);
+    const detailBody = (await detailRes.json()) as { bio: string | null };
+    expect(detailBody.bio).toBe('British author');
   });
 
   it('merges duplicate narrators and refreshes book summaries', async () => {

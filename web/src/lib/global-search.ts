@@ -153,7 +153,7 @@ function normalizeDateForSort(publishedDate: string | null | undefined): string 
   return `${match[1]!}-${match[2] ?? '12'}-${match[3] ?? '31'}`;
 }
 
-function buildMissingSearchItem(
+export function buildMissingSearchItem(
   book: AudibleMissingBook,
   key: string,
   seriesName: string | null,
@@ -193,13 +193,24 @@ function buildMissingSearchItem(
   };
 }
 
-function collectSearchableMissingBooks(
+function searchMissingAndUpcomingBooks(
   input: GlobalSearchInput,
+  fullQuery: string,
+  tokens: string[],
   options?: GlobalSearchOptions
-): GlobalSearchMissingBook[] {
+): {
+  matchedUpcoming: Array<{ entry: GlobalSearchMissingBook; score: number }>;
+  matchedMissing: Array<{ entry: GlobalSearchMissingBook; score: number }>;
+} {
   const unmonitoredKeys = options?.unmonitoredKeys;
-  const customSearchLinks = options?.customSearchLinks ?? readStoredCustomSearchLinks();
   const todayIso = options?.todayIso;
+  let customSearchLinks: CustomSearchLink[] | null = options?.customSearchLinks ?? null;
+  const getCustomSearchLinks = (): CustomSearchLink[] => {
+    if (customSearchLinks === null) {
+      customSearchLinks = readStoredCustomSearchLinks();
+    }
+    return customSearchLinks;
+  };
 
   const ownedAsins = new Set<string>();
   for (const book of input.books) {
@@ -223,7 +234,76 @@ function collectSearchableMissingBooks(
   }
 
   const seenAsins = new Set<string>();
-  const entries: GlobalSearchMissingBook[] = [];
+  const matchedUpcoming: Array<{ entry: GlobalSearchMissingBook; score: number }> = [];
+  const matchedMissing: Array<{ entry: GlobalSearchMissingBook; score: number }> = [];
+
+  const consider = (
+    book: AudibleMissingBook,
+    meta: {
+      seriesId: string | null;
+      seriesName: string | null;
+      authorId: string | null;
+      authorName: string | null;
+      fallbackKeyPrefix: string;
+    }
+  ) => {
+    const asin = book.asin?.trim() || null;
+    const asinKey = asin ? asin.toLowerCase() : null;
+    if (asinKey) {
+      if (ownedAsins.has(asinKey) || seenAsins.has(asinKey)) return;
+      if (unmonitoredKeys?.has(`asin:${asin}`)) return;
+    }
+
+    const titleNorm = normalize(book.title);
+    const subtitleNorm = normalize(book.subtitle);
+    const authorLabel = book.authors.length > 0 ? book.authors.join(', ') : meta.authorName;
+    const authorNorm = normalize(authorLabel);
+    const narratorNorm = (book.narrators ?? []).map(normalize).join(' ');
+    const seriesNorm = normalize(meta.seriesName);
+    const asinNorm = asinKey ?? '';
+    const publishedDateNorm = normalize(book.publishedDate);
+
+    const haystack = `${titleNorm} ${subtitleNorm} ${authorNorm} ${narratorNorm} ${seriesNorm} ${asinNorm} ${publishedDateNorm}`;
+    if (!matchesAllTokens(haystack, tokens)) return;
+
+    if (asinKey) seenAsins.add(asinKey);
+
+    const score =
+      Math.max(
+        scoreFieldMatch(titleNorm, fullQuery, tokens, 100),
+        scoreFieldMatch(subtitleNorm, fullQuery, tokens, 65),
+        scoreFieldMatch(seriesNorm, fullQuery, tokens, 55),
+        scoreFieldMatch(authorNorm, fullQuery, tokens, 50),
+        scoreFieldMatch(narratorNorm, fullQuery, tokens, 40),
+        scoreFieldMatch(asinNorm, fullQuery, tokens, 80),
+        scoreFieldMatch(publishedDateNorm, fullQuery, tokens, 30)
+      ) || 1;
+
+    const key = asin ? `search-missing-asin-${asin}` : `${meta.fallbackKeyPrefix}-${book.title}`;
+    const item = buildMissingSearchItem(
+      book,
+      key,
+      meta.seriesName,
+      getCustomSearchLinks(),
+      todayIso
+    );
+    const entry: GlobalSearchMissingBook = {
+      key,
+      item,
+      seriesId: meta.seriesId,
+      seriesName: meta.seriesName,
+      authorId: meta.authorId,
+      authorName: meta.authorName ?? book.authors[0] ?? null,
+      subtitle: book.subtitle ?? null,
+      narrators: book.narrators ?? [],
+    };
+
+    if (item.isUpcoming) {
+      matchedUpcoming.push({ entry, score });
+    } else {
+      matchedMissing.push({ entry, score });
+    }
+  };
 
   // 1. Series-level cached missing/upcoming books
   for (const series of input.seriesList) {
@@ -232,27 +312,12 @@ function collectSearchableMissingBooks(
     if (!missing || missing.length === 0) continue;
 
     for (const book of missing) {
-      const asin = book.asin?.trim() || null;
-      const asinKey = asin ? asin.toLowerCase() : null;
-      if (asinKey) {
-        if (ownedAsins.has(asinKey) || seenAsins.has(asinKey)) continue;
-        if (unmonitoredKeys?.has(`asin:${asin}`)) continue;
-        seenAsins.add(asinKey);
-      }
-
-      const key = asin
-        ? `search-missing-asin-${asin}`
-        : `search-missing-series-${series.id}-${book.title}`;
-      const item = buildMissingSearchItem(book, key, series.name, customSearchLinks, todayIso);
-      entries.push({
-        key,
-        item,
+      consider(book, {
         seriesId: series.id,
         seriesName: series.name,
         authorId: null,
-        authorName: book.authors[0] ?? null,
-        subtitle: book.subtitle ?? null,
-        narrators: book.narrators ?? [],
+        authorName: null,
+        fallbackKeyPrefix: `search-missing-series-${series.id}`,
       });
     }
   }
@@ -263,44 +328,23 @@ function collectSearchableMissingBooks(
     if (!missing || missing.length === 0) continue;
 
     for (const book of missing) {
-      const asin = book.asin?.trim() || null;
-      const asinKey = asin ? asin.toLowerCase() : null;
-      if (asinKey) {
-        if (ownedAsins.has(asinKey) || seenAsins.has(asinKey)) continue;
-        if (unmonitoredKeys?.has(`asin:${asin}`)) continue;
-        seenAsins.add(asinKey);
-      }
-
       const matchedSeries = book.seriesName
         ? seriesByName.get(normalize(book.seriesName))
         : undefined;
       if (matchedSeries?.ignoreMissingReleased) continue;
 
       const resolvedSeriesName = matchedSeries?.name ?? book.seriesName ?? null;
-      const key = asin
-        ? `search-missing-asin-${asin}`
-        : `search-missing-author-${author.id}-${book.title}`;
-      const item = buildMissingSearchItem(
-        book,
-        key,
-        resolvedSeriesName,
-        customSearchLinks,
-        todayIso
-      );
-      entries.push({
-        key,
-        item,
+      consider(book, {
         seriesId: matchedSeries?.id ?? null,
         seriesName: resolvedSeriesName,
         authorId: author.id,
         authorName: author.name,
-        subtitle: book.subtitle ?? null,
-        narrators: book.narrators ?? [],
+        fallbackKeyPrefix: `search-missing-author-${author.id}`,
       });
     }
   }
 
-  return entries;
+  return { matchedUpcoming, matchedMissing };
 }
 
 export function searchLibraryEntities(
@@ -380,40 +424,13 @@ export function searchLibraryEntities(
     return naturalCompare(a.item.title, b.item.title);
   });
 
-  // 2. Missing & Upcoming Books
-  const searchableMissing = collectSearchableMissingBooks(input, options);
-  const matchedUpcoming: Array<{ entry: GlobalSearchMissingBook; score: number }> = [];
-  const matchedMissing: Array<{ entry: GlobalSearchMissingBook; score: number }> = [];
-
-  for (const entry of searchableMissing) {
-    const title = normalize(entry.item.title);
-    const subtitle = normalize(entry.subtitle);
-    const author = normalize(entry.item.authorLabel ?? entry.authorName);
-    const narrator = entry.narrators.map(normalize).join(' ');
-    const seriesText = normalize(entry.seriesName);
-    const asin = normalize(entry.item.asin);
-    const publishedDate = normalize(entry.item.publishedDate);
-
-    const haystack = `${title} ${subtitle} ${author} ${narrator} ${seriesText} ${asin} ${publishedDate}`;
-    if (!matchesAllTokens(haystack, tokens)) continue;
-
-    const score =
-      Math.max(
-        scoreFieldMatch(title, fullQuery, tokens, 100),
-        scoreFieldMatch(subtitle, fullQuery, tokens, 65),
-        scoreFieldMatch(seriesText, fullQuery, tokens, 55),
-        scoreFieldMatch(author, fullQuery, tokens, 50),
-        scoreFieldMatch(narrator, fullQuery, tokens, 40),
-        scoreFieldMatch(asin, fullQuery, tokens, 80),
-        scoreFieldMatch(publishedDate, fullQuery, tokens, 30)
-      ) || 1;
-
-    if (entry.item.isUpcoming) {
-      matchedUpcoming.push({ entry, score });
-    } else {
-      matchedMissing.push({ entry, score });
-    }
-  }
+  // 2. Missing & Upcoming Books (filtered before building card items)
+  const { matchedUpcoming, matchedMissing } = searchMissingAndUpcomingBooks(
+    input,
+    fullQuery,
+    tokens,
+    options
+  );
 
   matchedUpcoming.sort((a, b) => {
     if (b.score !== a.score) return b.score - a.score;

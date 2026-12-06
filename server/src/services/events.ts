@@ -113,7 +113,8 @@ export type BatchJobKind =
   | 'inbox_scan'
   | 'analyze_loudness'
   | 'detect_silence'
-  | 'backup';
+  | 'backup'
+  | 'hardcover_sync';
 
 export interface BatchJobItemResult {
   bookId: string;
@@ -127,6 +128,8 @@ export interface BatchJobItemResult {
 export interface BatchJobState {
   jobId: string;
   kind: BatchJobKind;
+  /** Optional owner user ID for user-scoped jobs (e.g. hardcover_sync). Null/undefined means global admin job. */
+  ownerUserId?: string | null;
   status: 'running' | 'cancelling' | 'completed' | 'cancelled' | 'failed';
   totalBooks: number;
   completedBooks: number;

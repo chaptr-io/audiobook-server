@@ -24,12 +24,12 @@ services:
       - "${PORT:-3000}:3000"
     env_file:
       - path: .env
-        required: true
+        required: false
     environment:
       TZ: ${TZ:-America/Los_Angeles}
       PORT: ${PORT:-3000}
       NODE_ENV: production
-      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      COOKIE_SECURE: ${COOKIE_SECURE:-auto}
       TRUST_PROXY: ${TRUST_PROXY:-true}
       ENABLE_API_DOCS: ${ENABLE_API_DOCS:-false}
       DATA_DIR: /data

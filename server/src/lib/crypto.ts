@@ -1,7 +1,58 @@
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from 'node:crypto';
 import { type FileHandle, open } from 'node:fs/promises';
 
 const CHUNK_SIZE = 64 * 1024; // 64 KB
+const SECRET_ENCRYPTION_VERSION = 'v1';
+const SECRET_ENCRYPTION_SALT = 'audiobook-server-secret-v1';
+
+function deriveAes256Key(masterSecret: string, purpose: string): Buffer {
+  return createHash('sha256')
+    .update(`${SECRET_ENCRYPTION_SALT}:${purpose}:${masterSecret}`)
+    .digest();
+}
+
+/**
+ * Encrypts a secret string with AES-256-GCM using a key derived from `masterSecret`.
+ * Format: `v1:<iv_b64url>:<authTag_b64url>:<ciphertext_b64url>`.
+ */
+export function encryptSecret(
+  plaintext: string,
+  masterSecret: string,
+  purpose = 'default'
+): string {
+  const key = deriveAes256Key(masterSecret, purpose);
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', key, iv);
+  const encrypted = Buffer.concat([cipher.update(plaintext, 'utf8'), cipher.final()]);
+  const authTag = cipher.getAuthTag();
+  return [
+    SECRET_ENCRYPTION_VERSION,
+    iv.toString('base64url'),
+    authTag.toString('base64url'),
+    encrypted.toString('base64url'),
+  ].join(':');
+}
+
+/**
+ * Decrypts a secret produced by `encryptSecret`. Throws if tampered or wrong key.
+ */
+export function decryptSecret(encoded: string, masterSecret: string, purpose = 'default'): string {
+  const parts = encoded.split(':');
+  if (parts.length !== 4 || parts[0] !== SECRET_ENCRYPTION_VERSION) {
+    throw new Error('Invalid encrypted secret format');
+  }
+  const iv = Buffer.from(parts[1]!, 'base64url');
+  const authTag = Buffer.from(parts[2]!, 'base64url');
+  const ciphertext = Buffer.from(parts[3]!, 'base64url');
+  if (iv.length !== 12 || authTag.length !== 16) {
+    throw new Error('Invalid encrypted secret parameters');
+  }
+  const key = deriveAes256Key(masterSecret, purpose);
+  const decipher = createDecipheriv('aes-256-gcm', key, iv);
+  decipher.setAuthTag(authTag);
+  const decrypted = Buffer.concat([decipher.update(ciphertext), decipher.final()]);
+  return decrypted.toString('utf8');
+}
 
 function createFingerprintAbortError(): Error {
   const err = new Error('Fingerprint aborted');

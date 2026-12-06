@@ -4,6 +4,7 @@ import {
   BookOpen,
   CalendarClock,
   Layers,
+  Loader2,
   Mic,
   Search,
   UserRound,
@@ -19,12 +20,24 @@ import {
 } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { formatPublishedDate } from '../../lib/format';
-import { type GlobalSearchMissingBook, searchLibraryEntities } from '../../lib/global-search';
+import {
+  type GlobalSearchMissingBook,
+  type GlobalSearchResults,
+  searchLibraryEntities,
+} from '../../lib/global-search';
 import { libraryPaths } from '../../lib/library-routes';
 import { loadSearchResultsPage } from '../../lib/route-preload';
+import { buildLibraryNameMap } from '../../lib/useAllLibrariesSearchData';
 import { useModalBackHandler } from '../../lib/useModalBackHandler';
+import { mapServerSearchToGlobalResults, useServerSearch } from '../../lib/useServerSearch';
 import { useUnmonitoredMissingBooks } from '../../lib/useUnmonitoredMissingBooks';
-import type { AuthorSummary, BookSummary, NarratorSummary, SeriesSummary } from '../../types/api';
+import type {
+  AuthorSummary,
+  BookSummary,
+  LibrarySummary,
+  NarratorSummary,
+  SeriesSummary,
+} from '../../types/api';
 import { BookCover } from '../library/BookCover';
 import { SeriesCoverGrid } from '../library/SeriesCard';
 import { ClearableInput } from '../ui/ClearableInput';
@@ -38,6 +51,10 @@ interface DropdownEntry {
 
 export interface GlobalSearchBarProps {
   activeLibraryId: string | null;
+  libraries?: LibrarySummary[];
+  refreshKey?: number;
+  searchAllLibraries?: boolean;
+  onToggleSearchAllLibraries?: (enabled: boolean) => void;
   books: BookSummary[];
   seriesList: SeriesSummary[];
   authorsList: AuthorSummary[];
@@ -49,6 +66,10 @@ export interface GlobalSearchBarProps {
 
 export function GlobalSearchBar({
   activeLibraryId,
+  libraries = [],
+  refreshKey = 0,
+  searchAllLibraries = false,
+  onToggleSearchAllLibraries,
   books,
   seriesList,
   authorsList,
@@ -60,6 +81,8 @@ export function GlobalSearchBar({
   const navigate = useNavigate();
   const location = useLocation();
   const paths = useMemo(() => libraryPaths(activeLibraryId), [activeLibraryId]);
+  const canSearchAllLibraries = libraries.length > 1 && Boolean(onToggleSearchAllLibraries);
+  const isSearchingAllLibraries = canSearchAllLibraries && searchAllLibraries;
 
   const isSearchRoute =
     location.pathname === paths.search ||
@@ -97,16 +120,78 @@ export function GlobalSearchBar({
   const trimmedQuery = query.trim();
   const { unmonitoredKeys } = useUnmonitoredMissingBooks();
 
-  const results = useMemo(
-    () =>
-      searchLibraryEntities({ books, seriesList, authorsList, narratorsList }, deferredQuery, {
-        limitPerGroup: DROPDOWN_LIMIT_PER_GROUP,
-        unmonitoredKeys,
-      }),
-    [authorsList, books, deferredQuery, narratorsList, seriesList, unmonitoredKeys]
+  const showDropdown = dropdownOpen && (trimmedQuery.length > 0 || canSearchAllLibraries);
+  const libraryNameMap = useMemo(() => buildLibraryNameMap(libraries), [libraries]);
+
+  const effectiveServerLibraryId = isSearchingAllLibraries ? null : activeLibraryId;
+  const { data: serverSearchData, loading: serverSearchLoading } = useServerSearch(
+    effectiveServerLibraryId,
+    deferredQuery,
+    {
+      bookLimit: 20,
+      entityLimit: 20,
+      debounceMs: 150,
+      enabled: showDropdown && trimmedQuery.length > 0,
+      refreshKey,
+    }
   );
 
-  const showDropdown = dropdownOpen && trimmedQuery.length > 0;
+  const mappedServerSearch = useMemo(() => {
+    if (!showDropdown || !serverSearchData || serverSearchData.query !== deferredQuery.trim()) {
+      return null;
+    }
+    return mapServerSearchToGlobalResults(serverSearchData, {
+      limitPerGroup: DROPDOWN_LIMIT_PER_GROUP,
+      unmonitoredKeys,
+    });
+  }, [deferredQuery, serverSearchData, showDropdown, unmonitoredKeys]);
+
+  const localResults: GlobalSearchResults = useMemo(() => {
+    if (!showDropdown || !deferredQuery.trim()) {
+      return {
+        books: [],
+        totalBooks: 0,
+        upcomingBooks: [],
+        totalUpcomingBooks: 0,
+        missingBooks: [],
+        totalMissingBooks: 0,
+        series: [],
+        totalSeries: 0,
+        authors: [],
+        totalAuthors: 0,
+        narrators: [],
+        totalNarrators: 0,
+        totalCount: 0,
+      };
+    }
+    return searchLibraryEntities(
+      {
+        books,
+        seriesList,
+        authorsList,
+        narratorsList,
+      },
+      deferredQuery,
+      {
+        limitPerGroup: DROPDOWN_LIMIT_PER_GROUP,
+        unmonitoredKeys,
+      }
+    );
+  }, [authorsList, books, deferredQuery, narratorsList, seriesList, showDropdown, unmonitoredKeys]);
+
+  const results = mappedServerSearch ? mappedServerSearch.results : localResults;
+  const allLibrariesLoading = isSearchingAllLibraries && serverSearchLoading;
+  const entityResolvers = useMemo(
+    () => ({
+      getSeriesLibraryId: (id: string) =>
+        mappedServerSearch?.entityLibraryIds.series.get(id) ?? activeLibraryId,
+      getAuthorLibraryId: (id: string) =>
+        mappedServerSearch?.entityLibraryIds.authors.get(id) ?? activeLibraryId,
+      getNarratorLibraryId: (id: string) =>
+        mappedServerSearch?.entityLibraryIds.narrators.get(id) ?? activeLibraryId,
+    }),
+    [activeLibraryId, mappedServerSearch]
+  );
 
   const closeDropdown = useCallback(() => {
     setDropdownOpen(false);
@@ -138,17 +223,48 @@ export function GlobalSearchBar({
 
   const searchResultsUrl = `${paths.search}?q=${encodeURIComponent(trimmedQuery)}`;
 
+  const resolveSeriesHref = useCallback(
+    (seriesId: string): string => {
+      const targetLibId = isSearchingAllLibraries
+        ? entityResolvers.getSeriesLibraryId(seriesId)
+        : activeLibraryId;
+      return libraryPaths(targetLibId).seriesDetail(seriesId);
+    },
+    [activeLibraryId, entityResolvers, isSearchingAllLibraries]
+  );
+
+  const resolveAuthorHref = useCallback(
+    (authorId: string): string => {
+      const targetLibId = isSearchingAllLibraries
+        ? entityResolvers.getAuthorLibraryId(authorId)
+        : activeLibraryId;
+      return libraryPaths(targetLibId).authorDetail(authorId);
+    },
+    [activeLibraryId, entityResolvers, isSearchingAllLibraries]
+  );
+
+  const resolveNarratorHref = useCallback(
+    (narratorId: string): string => {
+      const targetLibId = isSearchingAllLibraries
+        ? entityResolvers.getNarratorLibraryId(narratorId)
+        : activeLibraryId;
+      return libraryPaths(targetLibId).narratorDetail(narratorId);
+    },
+    [activeLibraryId, entityResolvers, isSearchingAllLibraries]
+  );
+
   const resolveMissingEntryHref = useCallback(
     (entry: GlobalSearchMissingBook): string => {
-      if (entry.seriesId) return paths.seriesDetail(entry.seriesId);
-      if (entry.authorId) return paths.authorDetail(entry.authorId);
+      if (entry.seriesId) return resolveSeriesHref(entry.seriesId);
+      if (entry.authorId) return resolveAuthorHref(entry.authorId);
       return searchResultsUrl;
     },
-    [paths, searchResultsUrl]
+    [resolveAuthorHref, resolveSeriesHref, searchResultsUrl]
   );
 
   // Flattened list for keyboard navigation
   const flatEntries = useMemo<DropdownEntry[]>(() => {
+    if (trimmedQuery.length === 0) return [];
     const items: DropdownEntry[] = [];
     for (const book of results.books) {
       items.push({ key: `book:${book.id}`, to: `/books/${book.id}` });
@@ -160,19 +276,27 @@ export function GlobalSearchBar({
       items.push({ key: `missing:${entry.key}`, to: resolveMissingEntryHref(entry) });
     }
     for (const series of results.series) {
-      items.push({ key: `series:${series.id}`, to: paths.seriesDetail(series.id) });
+      items.push({ key: `series:${series.id}`, to: resolveSeriesHref(series.id) });
     }
     for (const author of results.authors) {
-      items.push({ key: `author:${author.id}`, to: paths.authorDetail(author.id) });
+      items.push({ key: `author:${author.id}`, to: resolveAuthorHref(author.id) });
     }
     for (const narrator of results.narrators) {
-      items.push({ key: `narrator:${narrator.id}`, to: paths.narratorDetail(narrator.id) });
+      items.push({ key: `narrator:${narrator.id}`, to: resolveNarratorHref(narrator.id) });
     }
     if (results.totalCount > 0) {
       items.push({ key: 'see-all', to: searchResultsUrl });
     }
     return items;
-  }, [paths, resolveMissingEntryHref, results, searchResultsUrl]);
+  }, [
+    resolveAuthorHref,
+    resolveMissingEntryHref,
+    resolveNarratorHref,
+    resolveSeriesHref,
+    results,
+    searchResultsUrl,
+    trimmedQuery.length,
+  ]);
 
   // Reset highlight when results change
   useEffect(() => {
@@ -251,7 +375,7 @@ export function GlobalSearchBar({
         value={query}
         onFocus={() => {
           void loadSearchResultsPage().catch(() => {});
-          if (query.trim().length > 0) {
+          if (query.trim().length > 0 || canSearchAllLibraries) {
             setDropdownOpen(true);
           }
         }}
@@ -261,7 +385,7 @@ export function GlobalSearchBar({
           if (next.trim().length > 0) {
             void loadSearchResultsPage().catch(() => {});
           }
-          setDropdownOpen(next.trim().length > 0);
+          setDropdownOpen(next.trim().length > 0 || canSearchAllLibraries);
         }}
         onKeyDown={handleKeyDown}
         onClear={() => {
@@ -272,7 +396,11 @@ export function GlobalSearchBar({
           }
         }}
         clearLabel="Clear search"
-        placeholder="Search books, series, authors, narrators…"
+        placeholder={
+          isSearchingAllLibraries
+            ? 'Search all libraries…'
+            : 'Search books, series, authors, narrators…'
+        }
         leftAdornment={
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-500" />
         }
@@ -286,7 +414,39 @@ export function GlobalSearchBar({
           aria-label="Global search results"
           className="absolute inset-x-0 top-full z-50 mt-1.5 max-h-[min(70vh,520px)] overflow-y-auto overscroll-contain rounded-2xl border border-stone-800 bg-stone-950/98 shadow-2xl ring-1 ring-black/40 backdrop-blur-xl"
         >
-          {results.totalCount === 0 ? (
+          {canSearchAllLibraries && (
+            <div className="flex items-center justify-between gap-2 border-b border-stone-800/80 px-3 py-2">
+              <label
+                htmlFor="global-search-all-libraries"
+                className="flex cursor-pointer select-none items-center gap-2 text-xs font-medium text-stone-300 transition hover:text-stone-100"
+              >
+                <input
+                  id="global-search-all-libraries"
+                  name="searchAllLibraries"
+                  type="checkbox"
+                  checked={searchAllLibraries}
+                  onChange={(e) => onToggleSearchAllLibraries?.(e.target.checked)}
+                  className="h-3.5 w-3.5 rounded border-stone-700 bg-stone-900 accent-amber-500"
+                />
+                <span>Search all libraries</span>
+              </label>
+              <span className="inline-flex items-center gap-1 text-[11px] text-stone-500">
+                {isSearchingAllLibraries && allLibrariesLoading ? (
+                  <>
+                    <Loader2 className="h-3 w-3 animate-spin text-amber-400" aria-hidden="true" />
+                    <span>Loading…</span>
+                  </>
+                ) : isSearchingAllLibraries ? (
+                  `${libraries.length} libraries`
+                ) : (
+                  ((activeLibraryId ? libraryNameMap.get(activeLibraryId) : null) ??
+                  'Current library')
+                )}
+              </span>
+            </div>
+          )}
+
+          {trimmedQuery.length === 0 ? null : results.totalCount === 0 ? (
             <div className="px-4 py-6 text-center">
               <p className="text-sm font-medium text-stone-300">No matches for “{trimmedQuery}”</p>
               <p className="mt-1 text-xs text-stone-500">
@@ -315,6 +475,10 @@ export function GlobalSearchBar({
                         : primarySeries.name
                       : book.series;
                     const subtitleParts = [book.author, seriesLabel].filter(Boolean);
+                    const bookLibraryName =
+                      isSearchingAllLibraries && book.libraryId
+                        ? (libraryNameMap.get(book.libraryId) ?? null)
+                        : null;
                     return (
                       <button
                         key={book.id}
@@ -342,9 +506,16 @@ export function GlobalSearchBar({
                           />
                         </div>
                         <div className="min-w-0 flex-1">
-                          <p className="truncate text-sm font-medium text-stone-100">
-                            {book.title}
-                          </p>
+                          <div className="flex items-center gap-1.5">
+                            <p className="min-w-0 flex-1 truncate text-sm font-medium text-stone-100">
+                              {book.title}
+                            </p>
+                            {bookLibraryName && (
+                              <span className="shrink-0 rounded-full border border-stone-700/80 bg-stone-900 px-1.5 py-0.5 text-[10px] font-medium text-stone-400">
+                                {bookLibraryName}
+                              </span>
+                            )}
+                          </div>
                           {subtitleParts.length > 0 && (
                             <p className="truncate text-xs text-stone-400">
                               {subtitleParts.join(' · ')}
@@ -518,7 +689,7 @@ export function GlobalSearchBar({
                         role="option"
                         aria-selected={active}
                         onMouseEnter={() => setHighlightedIndex(idx)}
-                        onClick={() => navigateToResult(paths.seriesDetail(series.id))}
+                        onClick={() => navigateToResult(resolveSeriesHref(series.id))}
                         className={`flex w-full items-center gap-3 px-3 py-2 text-left transition ${
                           active
                             ? 'bg-stone-800/90 text-stone-100'
@@ -567,7 +738,7 @@ export function GlobalSearchBar({
                         role="option"
                         aria-selected={active}
                         onMouseEnter={() => setHighlightedIndex(idx)}
-                        onClick={() => navigateToResult(paths.authorDetail(author.id))}
+                        onClick={() => navigateToResult(resolveAuthorHref(author.id))}
                         className={`flex w-full items-center gap-3 px-3 py-2 text-left transition ${
                           active
                             ? 'bg-stone-800/90 text-stone-100'
@@ -619,7 +790,7 @@ export function GlobalSearchBar({
                         role="option"
                         aria-selected={active}
                         onMouseEnter={() => setHighlightedIndex(idx)}
-                        onClick={() => navigateToResult(paths.narratorDetail(narrator.id))}
+                        onClick={() => navigateToResult(resolveNarratorHref(narrator.id))}
                         className={`flex w-full items-center gap-3 px-3 py-2 text-left transition ${
                           active
                             ? 'bg-stone-800/90 text-stone-100'

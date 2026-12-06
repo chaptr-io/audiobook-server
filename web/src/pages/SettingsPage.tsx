@@ -1,5 +1,6 @@
 import {
   Bell,
+  BookOpen,
   CheckCircle2,
   Copy,
   Eye,
@@ -23,6 +24,7 @@ import { CustomSearchLinksSection } from '../components/admin/CustomSearchLinksS
 import { ConnectedPlaybackSettingsSection } from '../components/admin/PlaybackSettingsSection';
 import { ConnectedToneSettingsSection } from '../components/admin/ToneSettingsSection';
 import { PageHeader } from '../components/layout/PageHeader';
+import { HardcoverSettingsTab } from '../components/settings/HardcoverSettingsTab';
 import { ClearableInput } from '../components/ui/ClearableInput';
 import { SegmentedTabs } from '../components/ui/SegmentedTabs';
 import { useAuth } from '../context/AuthContext';
@@ -54,6 +56,7 @@ export type SettingsTab =
   | 'sleep-timer'
   | 'display'
   | 'search-links'
+  | 'hardcover'
   | 'devices'
   | 'password';
 
@@ -64,6 +67,7 @@ function parseSettingsTab(raw: string | null): SettingsTab {
     raw === 'sleep-timer' ||
     raw === 'display' ||
     raw === 'search-links' ||
+    raw === 'hardcover' ||
     raw === 'devices' ||
     raw === 'password'
   ) {
@@ -531,7 +535,7 @@ export function SettingsPage({
         ariaLabel="Settings sections"
         activeTab={activeTab}
         onChange={setActiveTab}
-        listClassName="grid-cols-3 sm:grid-cols-4 xl:grid-cols-7"
+        listClassName="grid-cols-3 sm:grid-cols-4 xl:grid-cols-8"
         tabs={[
           {
             id: 'playback',
@@ -559,6 +563,11 @@ export function SettingsPage({
             icon: <Search className="h-3.5 w-3.5 shrink-0 text-amber-400" />,
           },
           {
+            id: 'hardcover',
+            label: 'Hardcover',
+            icon: <BookOpen className="h-3.5 w-3.5 shrink-0 text-amber-400" />,
+          },
+          {
             id: 'devices',
             label: 'Devices',
             icon: <Laptop className="h-3.5 w-3.5 shrink-0 text-amber-400" />,
@@ -583,6 +592,8 @@ export function SettingsPage({
           links={customSearchLinks}
           onChange={(links) => onUpdatePreferences({ customSearchLinks: links })}
         />
+      ) : activeTab === 'hardcover' ? (
+        <HardcoverSettingsTab />
       ) : activeTab === 'display' ? (
         <div className="space-y-4">
           <div className="space-y-3 rounded-xl border border-stone-800 bg-stone-900/60 p-4">

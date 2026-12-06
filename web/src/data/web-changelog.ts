@@ -7,6 +7,180 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.7.0',
+    date: '2026-12-06',
+    title: 'Collections / Shelves & Up-Next Queue',
+    changes: [
+      'Added personal and admin-shared Collections / Shelves with cover collages, reordering, and Book Detail shelf management',
+      'Added synced Up-Next Playback Queue with Queue modal in desktop & mobile players and automatic next-book playback on finish',
+    ],
+  },
+  {
+    version: '1.6.0',
+    date: '2026-12-06',
+    title: 'Zero-Config Docker Deployment',
+    changes: [
+      'Auto-generate and persist JWT_SECRET in /data/.jwt-secret when omitted',
+      'Add COOKIE_SECURE=auto mode to automatically detect HTTP vs HTTPS (including reverse proxies) for auth cookies and HSTS',
+      'Add standalone compose.release.yml, self-hosting guide, and GHCR Docker publish workflow for chaptr-io',
+    ],
+  },
+  {
+    version: '1.5.7',
+    date: '2026-12-06',
+    title: 'Grouped Series Progress & Now Playing',
+    changes: [
+      'Show weighted in-progress bars, active book progress labels, and Playing/Paused state on grouped series cards and list rows',
+    ],
+  },
+  {
+    version: '1.5.6',
+    date: '2026-12-06',
+    title: 'Grouped Library Header Counts',
+    changes: [
+      'Show series and standalone breakdown alongside total book count in the Library header when Group Series is enabled',
+    ],
+  },
+  {
+    version: '1.5.5',
+    date: '2026-12-06',
+    title: 'Faster Authors & Narrators Pages',
+    changes: [
+      'Cached Authors and Narrators lists locally for instant startup hydration and prioritized fetching when landing directly on those pages',
+      'Slimmed GET /api/authors payloads by omitting full bios (replaced with hasBio) and scoping series lookups to accessible books',
+      'Added resized thumbnail variants (?size=thumb|small) for author portraits on grid and list views',
+      'Deferred duplicate-author and duplicate-narrator detection until the admin Manage menu or Merge modal is opened',
+    ],
+  },
+  {
+    version: '1.5.4',
+    date: '2026-12-06',
+    title: 'Fix Cover Image Flash on Refresh',
+    changes: [
+      'Prevented missing-image placeholder icon from flashing briefly on Library page refresh before cover images finish loading',
+    ],
+  },
+  {
+    version: '1.5.3',
+    date: '2026-12-06',
+    title: 'Faster Library Page Loading',
+    changes: [
+      'Added lightweight /api/books/org-status endpoint so navigating to Library no longer reloads the entire library for admins',
+      'Pushed SQL-level LIMIT/OFFSET pagination into GET /api/books and enabled progressive first-page rendering for large libraries',
+      'Consolidated LibraryPage memo passes and deferred home snapshot caching off the initial render path',
+    ],
+  },
+  {
+    version: '1.5.2',
+    date: '2026-12-06',
+    title: 'Faster Home Page Loading',
+    changes: [
+      'Omit book and series descriptions from SQLite queries when loading compact Home lists and eliminate an N+1 unmonitored-keys query in /api/series',
+      'Add weak ETag / 304 Not Modified caching to /api/stats/me for faster repeat Home page loads',
+      'Skip admin organization-status evaluation on initial Home load and defer non-critical Home fetches until startup data resolves',
+    ],
+  },
+  {
+    version: '1.5.1',
+    date: '2026-12-06',
+    title: 'Faster Series Detail Page Loading',
+    changes: [
+      'Scoped organizer series-stats queries to only the target series instead of scanning the entire library, speeding up Series, Book, Author, and Narrator detail pages',
+      'Added debounced hover/focus prefetching and lazy chunk warming on Series cards for near-instant Series Detail navigation',
+    ],
+  },
+  {
+    version: '1.5.0',
+    date: '2026-12-06',
+    title: 'Faster Search Results & Unified Server Search',
+    changes: [
+      'Added a dedicated /api/search endpoint with FTS5 + BM25 ranking, RBAC scoping, and ETag caching so All-libraries search no longer downloads the entire multi-library catalog.',
+      'Optimized /api/books FTS search to scope libraryId in SQLite, load progress only for returned books, omit descriptions, and skip unnecessary admin organization-status checks.',
+      'Capped sections on the Search All tab with View all links, added incremental Show more chunked rendering on category tabs, and lazy-loaded author avatars.',
+      'Eliminated duplicate background searches in GlobalSearchBar, cached unmonitored missing books across mounts, and filtered missing releases before building card items.',
+    ],
+  },
+  {
+    version: '1.4.4',
+    date: '2026-12-06',
+    title: 'Hardcover Author Initial Matching',
+    changes: [
+      'Auto-correct spaced author initials (e.g. "B. V. Larson" to "B.V. Larson") in Hardcover auto-matching and manual search',
+      'Add surname and title-only fallback queries with strict Title + Author verification for Hardcover auto-matching',
+    ],
+  },
+  {
+    version: '1.4.3',
+    date: '2026-12-06',
+    title: 'Fix Hardcover search modal layout',
+    changes: [
+      'Fixed the misaligned search icon, clear button, and Search button in the Match on Hardcover modal, and improved mobile search result card layout.',
+    ],
+  },
+  {
+    version: '1.4.2',
+    date: '2026-12-06',
+    title: 'Hardcover Change Detection',
+    changes: [
+      'Skip already up-to-date books with zero API calls during Hardcover auto-sync and Sync All',
+      'Added optional Force re-sync checkbox in Settings → Hardcover',
+    ],
+  },
+  {
+    version: '1.4.1',
+    date: '2026-12-06',
+    title: 'Faster Book Detail Page Load',
+    changes: [
+      'Prefetch book detail data and route chunk on card hover/press and pass summary preview state across pages',
+      'Code-split heavy admin panels, modals, and collapsed accordions out of the initial BookDetailPage bundle',
+      'Skip synchronous filesystem stat checks on GET /api/books/:id when tracks exist in SQLite and defer collapsed track tree calculation',
+    ],
+  },
+  {
+    version: '1.4.0',
+    date: '2026-12-06',
+    title: 'Hardcover Progress Sync',
+    changes: [
+      'Added per-user Hardcover integration (Settings → Hardcover) with encrypted API token storage and connection testing',
+      'Added automatic throttled progress & finish syncing to Hardcover (matching by ASIN/ISBN or strict Title + Author)',
+      'Added manual Sync All via live toast progress and per-book Hardcover match/sync controls on Book Detail',
+    ],
+  },
+  {
+    version: '1.3.2',
+    date: '2026-12-06',
+    title: 'Faster Book Detail Cover Loading',
+    changes: [
+      'Load the cached 500x500 WebP cover thumbnail with eager high-priority decoding on the book detail page instead of fetching the uncached full-resolution image, while keeping full-resolution viewing in the cover lightbox',
+    ],
+  },
+  {
+    version: '1.3.1',
+    date: '2026-12-06',
+    title: 'Clean up search results header controls',
+    changes: [
+      'Keep Search title, result count, and single-line All libraries toggle aligned on the top toolbar row; move category filter pills into a single-row horizontally scrollable strip on mobile and hide empty 0-count tabs',
+    ],
+  },
+  {
+    version: '1.3.0',
+    date: '2026-12-06',
+    title: 'Cross-Library Search',
+    changes: [
+      "Added an optional 'Search all libraries' checkbox to the search bar dropdown and Search Results page when your account has multiple libraries.",
+      "Your 'Search all libraries' preference is now saved to your account and synced across devices and sessions, with library labels on results and direct navigation to each entity's library.",
+    ],
+  },
+  {
+    version: '1.2.3',
+    date: '2026-12-06',
+    title: 'FTS5 + BM25 Search in Web UI',
+    changes: [
+      'Wired global search bar and search results page to SQLite FTS5 + BM25 ranking (including description search) with instant offline fallback',
+      'Defaulted GET /api/books?search=... to BM25 relevance ranking when no explicit sort is specified',
+    ],
+  },
+  {
     version: '1.2.2',
     date: '2026-12-06',
     title: 'Live backup compression progress',

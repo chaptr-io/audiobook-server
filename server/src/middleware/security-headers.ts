@@ -1,5 +1,6 @@
 import type { MiddlewareHandler } from 'hono';
 import type { AppConfig } from '../config';
+import { isRequestSecure } from '../lib/request-security';
 
 export const DEFAULT_CSP = [
   "default-src 'self'",
@@ -21,7 +22,7 @@ export const DEFAULT_CSP = [
  * Skips the strict CSP on `/api/docs` so Scalar API docs can load its assets in dev/opt-in mode.
  */
 export function createSecurityHeadersMiddleware(
-  config: Pick<AppConfig, 'COOKIE_SECURE'>
+  config: Pick<AppConfig, 'COOKIE_SECURE'> & Partial<Pick<AppConfig, 'TRUST_PROXY'>>
 ): MiddlewareHandler {
   return async (c, next) => {
     await next();
@@ -39,7 +40,7 @@ export function createSecurityHeadersMiddleware(
     if (!headers.has('Permissions-Policy')) {
       headers.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
     }
-    if (config.COOKIE_SECURE && !headers.has('Strict-Transport-Security')) {
+    if (isRequestSecure(c, config) && !headers.has('Strict-Transport-Security')) {
       headers.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
     }
     if (!c.req.path.startsWith('/api/docs') && !headers.has('Content-Security-Policy')) {

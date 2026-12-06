@@ -577,8 +577,7 @@ export function createBatchRoutes(deps: AppDependencies) {
   router.use('/import-file-metadata', requireAdmin);
   router.use('/check-file-metadata', requireAdmin);
   router.use('/analyze-loudness', requireAdmin);
-  router.use('/jobs', requireAdmin);
-  router.use('/jobs/*', requireAdmin);
+  // Note: /jobs routes enforce admin-only for global jobs and owner-only for user-scoped jobs (e.g. hardcover_sync)
 
   // 1. Batch Progress (Mark Finished / Unfinished) - any authenticated user
   router.openapi(batchProgressRoute, (c) => {
@@ -1164,22 +1163,49 @@ export function createBatchRoutes(deps: AppDependencies) {
     return c.json(job, 202);
   });
 
-  // 7. Batch Jobs status (Admin only)
+  // 7. Batch Jobs status (Admin sees global jobs + own user-scoped jobs; non-admin sees only own user-scoped jobs)
   router.openapi(listBatchJobsRoute, (c) => {
-    return c.json({ items: deps.batchJobs.listJobs() }, 200);
+    const auth = c.get('auth');
+    const all = deps.batchJobs.listJobs();
+    const visible = all.filter((j) =>
+      j.ownerUserId ? j.ownerUserId === auth.userId : auth.role === 'admin'
+    );
+    return c.json({ items: visible }, 200);
   });
 
   router.openapi(getBatchJobRoute, (c) => {
+    const auth = c.get('auth');
     const { jobId } = c.req.valid('param');
     const job = deps.batchJobs.getJob(jobId);
     if (!job) {
+      if (auth.role !== 'admin') {
+        return c.json({ error: 'Admin access required' }, 403);
+      }
       return c.json({ error: 'Batch job not found' }, 404);
+    }
+    const allowed = job.ownerUserId ? job.ownerUserId === auth.userId : auth.role === 'admin';
+    if (!allowed) {
+      return c.json({ error: 'Forbidden' }, 403);
     }
     return c.json(job, 200);
   });
 
   router.openapi(cancelBatchJobRoute, async (c) => {
+    const auth = c.get('auth');
     const { jobId } = c.req.valid('param');
+    const existing = deps.batchJobs.getJob(jobId);
+    if (!existing) {
+      if (auth.role !== 'admin') {
+        return c.json({ error: 'Admin access required' }, 403);
+      }
+      return c.json({ error: 'Batch job not found' }, 404);
+    }
+    const allowed = existing.ownerUserId
+      ? existing.ownerUserId === auth.userId
+      : auth.role === 'admin';
+    if (!allowed) {
+      return c.json({ error: 'Forbidden' }, 403);
+    }
     const result = await deps.batchJobs.cancelJob(jobId);
     if (result.outcome === 'not_found') {
       return c.json({ error: 'Batch job not found' }, 404);

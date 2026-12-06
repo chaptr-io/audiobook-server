@@ -2,6 +2,7 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:
 import type { Context } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import type { AppDependencies, HonoEnv } from '../types';
+import { isRequestSecure } from './request-security';
 
 export const SAVED_ACCOUNTS_COOKIE_NAME = 'ab_saved_accounts';
 
@@ -79,7 +80,7 @@ export function writeSavedAccountJar(
   const encrypted = encryptAccountJar(jar, deps.config.JWT_SECRET);
   setCookie(c, SAVED_ACCOUNTS_COOKIE_NAME, encrypted, {
     httpOnly: true,
-    secure: deps.config.COOKIE_SECURE,
+    secure: isRequestSecure(c, deps.config),
     sameSite: 'Lax',
     path: '/',
     maxAge: deps.config.REFRESH_TOKEN_TTL_DAYS * 86400,

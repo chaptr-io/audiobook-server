@@ -87,7 +87,7 @@ export function createEventRoutes(deps: AppDependencies) {
         });
       }
 
-      // Immediately hydrate any in-progress metadata embed and batch jobs for admin tabs
+      // Immediately hydrate any in-progress metadata embed and batch jobs
       if (currentAuth.role === 'admin') {
         for (const activeEmbed of deps.embedder.getActiveJobs()) {
           if (closed) break;
@@ -97,14 +97,18 @@ export function createEventRoutes(deps: AppDependencies) {
             data: JSON.stringify(activeEmbed),
           });
         }
-        for (const activeBatch of deps.batchJobs.getActiveJobs()) {
-          if (closed) break;
-          await stream.writeSSE({
-            id: String(++eventSeq),
-            event: 'batch_progress',
-            data: JSON.stringify(activeBatch),
-          });
-        }
+      }
+      for (const activeBatch of deps.batchJobs.getActiveJobs()) {
+        if (closed) break;
+        const canSeeBatch = activeBatch.ownerUserId
+          ? activeBatch.ownerUserId === currentAuth.userId
+          : currentAuth.role === 'admin';
+        if (!canSeeBatch) continue;
+        await stream.writeSSE({
+          id: String(++eventSeq),
+          event: 'batch_progress',
+          data: JSON.stringify(activeBatch),
+        });
       }
 
       const unsubscribe = deps.events.subscribe((event: ServerEvent) => {
@@ -258,7 +262,10 @@ export function createEventRoutes(deps: AppDependencies) {
               closed = true;
             });
         } else if (event.type === 'batch_progress') {
-          if (currentAuth.role !== 'admin') return;
+          const canSeeBatch = event.job.ownerUserId
+            ? event.job.ownerUserId === currentAuth.userId
+            : currentAuth.role === 'admin';
+          if (!canSeeBatch) return;
           void stream
             .writeSSE({
               id: String(++eventSeq),

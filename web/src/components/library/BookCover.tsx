@@ -67,7 +67,7 @@ export const BookCover = memo(function BookCover({
   const [imgFailed, setImgFailed] = useState(false);
   const [localImgFailed, setLocalImgFailed] = useState(false);
   const skipFade = disableFade || priority;
-  const [loaded, setLoaded] = useState(skipFade);
+  const [loaded, setLoaded] = useState(false);
   const downloads = useDownloadsOptional();
   const resolvedBookId = bookId ?? extractCoverBookId(coverUrl);
   const localCoverUrl = resolvedBookId
@@ -87,8 +87,8 @@ export const BookCover = memo(function BookCover({
 
   // Synchronously check browser cache before paint so cached covers appear on frame 1 with zero flash
   useLayoutEffect(() => {
-    if (skipFade || !src) {
-      setLoaded(true);
+    if (!src) {
+      setLoaded(false);
       return;
     }
     const el = imgRef.current;
@@ -97,17 +97,13 @@ export const BookCover = memo(function BookCover({
       return;
     }
     setLoaded(false);
-  }, [src, skipFade]);
-
-  useEffect(() => {
-    if (loaded || skipFade || !src) return;
-    const timer = window.setTimeout(() => setLoaded(true), 450);
-    return () => window.clearTimeout(timer);
-  }, [loaded, skipFade, src]);
+  }, [src]);
 
   const resolvedDecoding = decoding ?? (priority ? 'sync' : 'async');
   const fadeClass = skipFade
-    ? ''
+    ? loaded
+      ? 'opacity-100'
+      : 'opacity-0'
     : `transition-opacity duration-150 ${loaded ? 'opacity-100' : 'opacity-0'}`;
 
   if (src) {

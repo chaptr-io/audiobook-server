@@ -165,6 +165,7 @@ export function AuthorsPage({
   const downloads = useDownloads();
   const [showBatchMatch, setShowBatchMatch] = useState(false);
   const [showMergeDuplicates, setShowMergeDuplicates] = useState(false);
+  const [manageMenuOpen, setManageMenuOpen] = useState(false);
   const [startingMissingPhotos, setStartingMissingPhotos] = useState(false);
   const [startingAudibleCheck, setStartingAudibleCheck] = useState(false);
   const [manageError, setManageError] = useState<string | null>(null);
@@ -263,7 +264,11 @@ export function AuthorsPage({
   const isFiltered = filter !== 'all' || search.trim().length > 0;
   const emptyMessage = isFiltered ? 'No authors match your current filter.' : 'No authors found.';
 
-  const duplicateGroups = useMemo(() => findDuplicateAuthorGroups(authors), [authors]);
+  const duplicateGroups = useMemo(
+    () =>
+      isAdmin && (manageMenuOpen || showMergeDuplicates) ? findDuplicateAuthorGroups(authors) : [],
+    [authors, isAdmin, manageMenuOpen, showMergeDuplicates]
+  );
 
   const handleStartMatchMissingPhotos = useCallback(async () => {
     if (startingMissingPhotos || !downloads.isOnline) return;
@@ -303,8 +308,6 @@ export function AuthorsPage({
       setStartingAudibleCheck(false);
     }
   }, [downloads.isOnline, libraryId, onBatchJobStarted, startingAudibleCheck]);
-
-  const [manageMenuOpen, setManageMenuOpen] = useState(false);
 
   return (
     <section className="space-y-4">

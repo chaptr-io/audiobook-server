@@ -13,7 +13,7 @@ import {
   RefreshCw,
   X,
 } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, api } from '../../lib/api';
 import { formatBytes } from '../../lib/format';
 import {
@@ -57,6 +57,7 @@ interface MetadataInspectorAccordionProps {
   bookId: string;
   tracks: Track[];
   refreshTrigger: number;
+  defaultOpen?: boolean;
   onImported?: (
     book: BookSummary,
     coverUpdated: boolean,
@@ -68,9 +69,11 @@ export function MetadataInspectorAccordion({
   bookId,
   tracks,
   refreshTrigger,
+  defaultOpen = false,
   onImported,
 }: MetadataInspectorAccordionProps) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
+  const prevBookIdRef = useRef(bookId);
   const [activeTab, setActiveTab] = useState<InspectorTab>('database');
   const [selectedTrackId, setSelectedTrackId] = useState<string | undefined>(undefined);
   const [data, setData] = useState<MetadataSourcesResponse | null>(null);
@@ -91,6 +94,8 @@ export function MetadataInspectorAccordion({
 
   // Reset to collapsed when navigating to a different book
   useEffect(() => {
+    if (prevBookIdRef.current === bookId) return;
+    prevBookIdRef.current = bookId;
     setOpen(false);
     setData(null);
     setError(null);

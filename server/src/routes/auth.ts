@@ -13,6 +13,7 @@ import { generateId, generateRefreshToken, sha256Hex } from '../lib/crypto';
 import { signAccessToken } from '../lib/jwt';
 import { loadUserAllowedLibraryIds, serializeUserPermissions } from '../lib/permissions';
 import { createAccountLockoutTracker, createRateLimiter, getClientIp } from '../lib/rate-limit';
+import { isRequestSecure } from '../lib/request-security';
 import {
   ACCESS_COOKIE_NAME,
   createAuthMiddleware,
@@ -108,7 +109,7 @@ function setAuthCookies(
   accessToken: string,
   refreshToken: string
 ): void {
-  const secure = deps.config.COOKIE_SECURE;
+  const secure = isRequestSecure(c, deps.config);
   setCookie(c, ACCESS_COOKIE_NAME, accessToken, {
     httpOnly: true,
     sameSite: 'Lax',
@@ -126,7 +127,7 @@ function setAuthCookies(
 }
 
 function clearAuthCookies(c: Context, deps: AppDependencies): void {
-  const secure = deps.config.COOKIE_SECURE;
+  const secure = isRequestSecure(c, deps.config);
   deleteCookie(c, ACCESS_COOKIE_NAME, { path: '/', secure, sameSite: 'Lax' });
   deleteCookie(c, REFRESH_COOKIE_NAME, { path: '/api/auth', secure, sameSite: 'Lax' });
 }

@@ -1,0 +1,40 @@
+# Standalone Docker Compose for self-hosting Audiobook Server.
+# No .env file or manual secrets required — JWT_SECRET is auto-generated and
+# persisted in /data/.jwt-secret on first startup.
+#
+# Quick start:
+#   1. Replace ./audiobooks below with the path to your audiobook folder.
+#   2. Run: docker compose -f compose.release.yml up -d
+#   3. Open: http://localhost:3000
+
+services:
+  audiobook-server:
+    image: ghcr.io/chaptr-io/audiobook-server:latest
+    container_name: audiobook-server
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 4g
+    pids_limit: 256
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=2g
+    ports:
+      - "3000:3000"
+    environment:
+      TZ: America/Los_Angeles
+      COOKIE_SECURE: auto
+      TRUST_PROXY: "true"
+    volumes:
+      # App database, covers, and auto-generated secrets (named volume avoids UID issues):
+      - audiobook_data:/data
+      # Or use a local folder instead of a named volume:
+      # - ./data:/data
+
+      # Your audiobook library folder:
+      - ./audiobooks:/audiobooks
+
+volumes:
+  audiobook_data:

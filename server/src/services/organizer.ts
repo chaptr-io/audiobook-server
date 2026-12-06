@@ -10,7 +10,7 @@ import {
   unlinkSync,
 } from 'node:fs';
 import { basename, dirname, extname, join, posix, relative, resolve, sep } from 'node:path';
-import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { AppConfig } from '../config';
 import type { AppDatabase } from '../db';
 import {
@@ -399,18 +399,81 @@ export function cleanupEmptyAncestorDirs(startDirAbs: string, rootDirAbs: string
  * ALL active books in a library so organizing a single book, single series, or
  * entire library always produces identical padding and multi-author grouping.
  */
+type SeriesStatsBookRow = Pick<
+  Book,
+  'id' | 'title' | 'author' | 'series' | 'seriesIndex' | 'missingAt'
+>;
+
 export function computeLibrarySeriesStats(
   db: AppDatabase,
   libraryId: string,
-  extraBooks: Book[] = []
+  extraBooks: Book[] = [],
+  filterSeriesKeys?: ReadonlySet<string>
 ): Map<string, SeriesAggregateStats> {
-  const existingLibBooks = db
-    .select()
-    .from(books)
-    .where(and(eq(books.libraryId, libraryId), isNull(books.missingAt)))
-    .all();
+  if (filterSeriesKeys && filterSeriesKeys.size === 0) {
+    return new Map();
+  }
 
-  const mergedById = new Map<string, Book>();
+  let existingLibBooks: SeriesStatsBookRow[];
+  if (filterSeriesKeys) {
+    const targetKeys = Array.from(filterSeriesKeys);
+    const linkedBooks = db
+      .select({
+        id: books.id,
+        title: books.title,
+        author: books.author,
+        series: books.series,
+        seriesIndex: books.seriesIndex,
+        missingAt: books.missingAt,
+      })
+      .from(books)
+      .innerJoin(bookSeries, eq(bookSeries.bookId, books.id))
+      .innerJoin(series, eq(series.id, bookSeries.seriesId))
+      .where(
+        and(
+          eq(books.libraryId, libraryId),
+          isNull(books.missingAt),
+          inArray(sql`lower(trim(${series.name}))`, targetKeys)
+        )
+      )
+      .all();
+
+    const legacyBooks = db
+      .select({
+        id: books.id,
+        title: books.title,
+        author: books.author,
+        series: books.series,
+        seriesIndex: books.seriesIndex,
+        missingAt: books.missingAt,
+      })
+      .from(books)
+      .where(
+        and(
+          eq(books.libraryId, libraryId),
+          isNull(books.missingAt),
+          inArray(sql`lower(trim(${books.series}))`, targetKeys)
+        )
+      )
+      .all();
+
+    existingLibBooks = [...linkedBooks, ...legacyBooks];
+  } else {
+    existingLibBooks = db
+      .select({
+        id: books.id,
+        title: books.title,
+        author: books.author,
+        series: books.series,
+        seriesIndex: books.seriesIndex,
+        missingAt: books.missingAt,
+      })
+      .from(books)
+      .where(and(eq(books.libraryId, libraryId), isNull(books.missingAt)))
+      .all();
+  }
+
+  const mergedById = new Map<string, SeriesStatsBookRow>();
   for (const b of existingLibBooks) {
     mergedById.set(b.id, b);
   }
@@ -446,6 +509,7 @@ export function computeLibrarySeriesStats(
 
     if (!primarySeries?.name.trim()) continue;
     const key = primarySeries.name.trim().toLowerCase();
+    if (filterSeriesKeys && !filterSeriesKeys.has(key)) continue;
     const primaryAuthor =
       rel && rel.authors.length > 0 ? rel.authors[0]!.name : (splitNames(book.author)[0] ?? null);
 
@@ -652,6 +716,28 @@ export function evaluateBooksOrganizationStatus(
       : [];
   const libById = new Map(libRows.map((l) => [l.id, l]));
 
+  const unpinnedIds = unpinnedBooks.map((b) => b.id);
+  const missingRelIds = preloadedRelMap
+    ? unpinnedIds.filter((id) => !preloadedRelMap.has(id))
+    : unpinnedIds;
+  const loadedRelMap = missingRelIds.length > 0 ? loadBookRelationsMap(db, missingRelIds) : null;
+
+  const seriesKeysByLibId = new Map<string, Set<string>>();
+  for (const book of unpinnedBooks) {
+    const libId = book.libraryId!;
+    const rel = preloadedRelMap?.get(book.id) ?? loadedRelMap?.get(book.id);
+    const primarySeriesName =
+      rel && rel.seriesList.length > 0 ? rel.seriesList[0]!.name : book.series;
+    const trimmed = primarySeriesName?.trim().toLowerCase();
+    if (!trimmed) continue;
+    let set = seriesKeysByLibId.get(libId);
+    if (!set) {
+      set = new Set();
+      seriesKeysByLibId.set(libId, set);
+    }
+    set.add(trimmed);
+  }
+
   const configByLibId = new Map<string, LibraryOrganizationConfig>();
   const seriesStatsByLibId = new Map<string, Map<string, SeriesAggregateStats>>();
   for (const libId of targetLibIds) {
@@ -659,14 +745,14 @@ export function evaluateBooksOrganizationStatus(
       libId,
       parseLibraryOrganizationConfig(libById.get(libId)?.organizationConfigJson)
     );
-    seriesStatsByLibId.set(libId, computeLibrarySeriesStats(db, libId));
+    const neededKeys = seriesKeysByLibId.get(libId);
+    seriesStatsByLibId.set(
+      libId,
+      neededKeys && neededKeys.size > 0
+        ? computeLibrarySeriesStats(db, libId, [], neededKeys)
+        : new Map()
+    );
   }
-
-  const unpinnedIds = unpinnedBooks.map((b) => b.id);
-  const missingRelIds = preloadedRelMap
-    ? unpinnedIds.filter((id) => !preloadedRelMap.has(id))
-    : unpinnedIds;
-  const loadedRelMap = missingRelIds.length > 0 ? loadBookRelationsMap(db, missingRelIds) : null;
 
   const activeTracks = db
     .select({

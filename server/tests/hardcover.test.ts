@@ -1,0 +1,584 @@
+import { afterEach, describe, expect, it } from 'bun:test';
+import { join } from 'node:path';
+import { eq } from 'drizzle-orm';
+import { books, userHardcoverSettings } from '../src/db/schema';
+import { isHardcoverSyncUpToDate } from '../src/services/hardcover-sync';
+import { createMp3Fixture } from './helpers/fixtures';
+import { createTestContext, registerUser, type TestContext } from './helpers/test-app';
+
+function createMockHardcoverFetch() {
+  const calls: Array<{ query: string; variables?: Record<string, unknown> }> = [];
+  let nextUserBookId = 500;
+  let nextReadId = 900;
+
+  const fetchFn = async (_url: string | URL | Request, init?: RequestInit): Promise<Response> => {
+    const body = JSON.parse(String(init?.body ?? '{}')) as {
+      query: string;
+      variables?: Record<string, unknown>;
+    };
+    calls.push(body);
+
+    const auth = (init?.headers as Record<string, string> | undefined)?.Authorization ?? '';
+    if (auth !== 'Bearer hc_valid_token') {
+      return new Response(JSON.stringify({ error: 'unauthorized' }), { status: 401 });
+    }
+
+    if (body.query.includes('HardcoverMe')) {
+      return Response.json({ data: { me: [{ id: 77, username: 'bookworm' }] } });
+    }
+
+    if (body.query.includes('EditionsByIdentifiers')) {
+      return Response.json({
+        data: {
+          editions: [
+            {
+              id: 2001,
+              book_id: 1001,
+              title: 'Dune (Audiobook)',
+              edition_format: 'Audiobook',
+              isbn_10: null,
+              isbn_13: '9780441172719',
+              asin: 'B000R93D4Y',
+              audio_seconds: 3600,
+              pages: null,
+              book: {
+                id: 1001,
+                title: 'Dune',
+                slug: 'dune',
+                release_year: 1965,
+                cached_contributors: [{ author: { name: 'Frank Herbert' } }],
+                image: { url: 'https://hardcover.app/dune.jpg' },
+              },
+            },
+          ],
+        },
+      });
+    }
+
+    if (body.query.includes('SearchHardcoverBooks')) {
+      return Response.json({
+        data: {
+          search: {
+            results: {
+              hits: [
+                {
+                  document: {
+                    id: 1002,
+                    title: 'Project Hail Mary',
+                    slug: 'project-hail-mary',
+                    author_names: ['Andy Weir'],
+                    release_year: 2021,
+                    image: { url: 'https://hardcover.app/phm.jpg' },
+                  },
+                },
+              ],
+            },
+          },
+        },
+      });
+    }
+
+    if (body.query.includes('BooksWithEditions')) {
+      return Response.json({
+        data: {
+          books: [
+            {
+              id: 1002,
+              title: 'Project Hail Mary',
+              slug: 'project-hail-mary',
+              release_year: 2021,
+              cached_contributors: [{ author: { name: 'Andy Weir' } }],
+              image: { url: 'https://hardcover.app/phm.jpg' },
+              editions: [
+                {
+                  id: 2002,
+                  book_id: 1002,
+                  title: 'Audiobook',
+                  edition_format: 'Audiobook',
+                  isbn_10: null,
+                  isbn_13: null,
+                  asin: null,
+                  audio_seconds: 57600,
+                  pages: null,
+                },
+              ],
+            },
+          ],
+        },
+      });
+    }
+
+    if (body.query.includes('GetUserBook')) {
+      return Response.json({ data: { me: [{ user_books: [] }] } });
+    }
+
+    if (body.query.includes('InsertUserBookRead')) {
+      return Response.json({ data: { insert_user_book_read: { id: ++nextReadId, error: null } } });
+    }
+
+    if (body.query.includes('UpdateUserBookRead')) {
+      return Response.json({
+        data: {
+          update_user_book_read: {
+            id: Number(body.variables?.id ?? nextReadId),
+            error: null,
+          },
+        },
+      });
+    }
+
+    if (body.query.includes('InsertUserBook')) {
+      return Response.json({ data: { insert_user_book: { id: ++nextUserBookId, error: null } } });
+    }
+
+    if (body.query.includes('UpdateUserBook')) {
+      return Response.json({
+        data: {
+          update_user_book: {
+            id: Number(body.variables?.id ?? nextUserBookId),
+            error: null,
+          },
+        },
+      });
+    }
+
+    return Response.json({ errors: [{ message: `Unhandled mock query: ${body.query}` }] });
+  };
+
+  return { fetchFn, calls };
+}
+
+describe('Hardcover Progress & Status Sync API', () => {
+  let ctx: TestContext;
+
+  afterEach(() => {
+    ctx?.cleanup();
+  });
+
+  it('encrypts tokens at rest, never returns raw tokens, syncs books, and isolates per-user batch jobs', async () => {
+    ctx = createTestContext();
+    const mock = createMockHardcoverFetch();
+    ctx.deps.fetchFn = mock.fetchFn;
+
+    const admin = await registerUser(ctx.app, 'alice', 'password1234', 'Web');
+    const userB = await registerUser(ctx.app, 'bob', 'password1234', 'Web');
+
+    const aliceHeaders = {
+      Authorization: `Bearer ${admin.body.accessToken}`,
+      'Content-Type': 'application/json',
+    };
+    const bobHeaders = {
+      Authorization: `Bearer ${userB.body.accessToken}`,
+      'Content-Type': 'application/json',
+    };
+
+    // Seed two books
+    await createMp3Fixture(join(ctx.audiobooksDir, 'Dune.mp3'), {
+      durationSec: 100,
+      title: 'Dune',
+      artist: 'Frank Herbert',
+    });
+    await createMp3Fixture(join(ctx.audiobooksDir, 'ProjectHailMary.mp3'), {
+      durationSec: 100,
+      title: 'Project Hail Mary',
+      artist: 'Andy Weir',
+    });
+
+    await ctx.app.request('/api/admin/scan', { method: 'POST', headers: aliceHeaders });
+    const listRes = await ctx.app.request('/api/books', { headers: aliceHeaders });
+    const listJson = (await listRes.json()) as { items: Array<{ id: string; title: string }> };
+    const dune = listJson.items.find((b) => b.title === 'Dune')!;
+    const phm = listJson.items.find((b) => b.title === 'Project Hail Mary')!;
+
+    // Set ASIN on Dune for identifier match; leave PHM without ASIN/ISBN to test title+author fallback
+    ctx.deps.db.update(books).set({ asin: 'B000R93D4Y' }).where(eq(books.id, dune.id)).run();
+
+    // 1. Test invalid token
+    const badTest = await ctx.app.request('/api/hardcover/test', {
+      method: 'POST',
+      headers: aliceHeaders,
+      body: JSON.stringify({ token: 'hc_bad_token' }),
+    });
+    expect(badTest.status).toBe(200);
+    expect(((await badTest.json()) as { ok: boolean }).ok).toBe(false);
+
+    // 2. Save valid token & verify encryption at rest and no token leak
+    const saveRes = await ctx.app.request('/api/hardcover/settings', {
+      method: 'PUT',
+      headers: aliceHeaders,
+      body: JSON.stringify({ token: 'Bearer hc_valid_token', enabled: true, autoSync: true }),
+    });
+    expect(saveRes.status).toBe(200);
+    const savedText = await saveRes.text();
+    expect(savedText).not.toContain('hc_valid_token');
+    const saved = JSON.parse(savedText) as {
+      hasToken: boolean;
+      hardcoverUsername: string;
+      enabled: boolean;
+    };
+    expect(saved.hasToken).toBe(true);
+    expect(saved.hardcoverUsername).toBe('bookworm');
+    expect(saved.enabled).toBe(true);
+
+    const dbRow = ctx.deps.db
+      .select()
+      .from(userHardcoverSettings)
+      .where(eq(userHardcoverSettings.userId, admin.body.user.id))
+      .get();
+    expect(dbRow?.encryptedToken).toBeTruthy();
+    expect(dbRow?.encryptedToken).not.toContain('hc_valid_token');
+
+    // Bob's settings remain isolated
+    const bobSettings = (await (
+      await ctx.app.request('/api/hardcover/settings', { headers: bobHeaders })
+    ).json()) as { hasToken: boolean };
+    expect(bobSettings.hasToken).toBe(false);
+
+    // 3. Record progress on Dune (50%) and sync directly -> matches via ASIN
+    await ctx.app.request(`/api/books/${dune.id}/progress`, {
+      method: 'PUT',
+      headers: aliceHeaders,
+      body: JSON.stringify({ positionSec: 50, isFinished: false }),
+    });
+
+    const syncDune = await ctx.app.request(`/api/hardcover/books/${dune.id}/sync`, {
+      method: 'POST',
+      headers: aliceHeaders,
+    });
+    expect(syncDune.status).toBe(200);
+    const syncDuneJson = (await syncDune.json()) as {
+      status: string;
+      mapping: { hardcoverBookId: number; matchMethod: string; hardcoverUrl: string };
+    };
+    expect(syncDuneJson.status).toBe('succeeded');
+    expect(syncDuneJson.mapping.hardcoverBookId).toBe(1001);
+    expect(syncDuneJson.mapping.matchMethod).toBe('asin');
+    expect(syncDuneJson.mapping.hardcoverUrl).toBe('https://hardcover.app/books/dune');
+
+    // 4. Mark PHM finished -> bulk sync matches via strict Title+Author fallback
+    await ctx.app.request(`/api/books/${phm.id}/progress`, {
+      method: 'PUT',
+      headers: aliceHeaders,
+      body: JSON.stringify({ positionSec: 100, isFinished: true }),
+    });
+
+    const syncAllRes = await ctx.app.request('/api/hardcover/sync-all', {
+      method: 'POST',
+      headers: aliceHeaders,
+    });
+    expect(syncAllRes.status).toBe(202);
+    const { jobId } = (await syncAllRes.json()) as { jobId: string };
+    expect(jobId).toBeTruthy();
+
+    const finishedJob = await ctx.deps.batchJobs.waitForJob(jobId);
+    expect(finishedJob?.status).toBe('completed');
+    // Dune was already synced at 50s in step 3 -> skipped; PHM is newly finished -> synced!
+    expect(finishedJob?.succeededCount).toBe(1);
+    expect(finishedJob?.skippedCount).toBe(1);
+    expect(finishedJob?.ownerUserId).toBe(admin.body.user.id);
+
+    // 4b. Running sync-all again with no changes makes ZERO Hardcover API calls
+    const callsBeforeRepeat = mock.calls.length;
+    const repeatRes = await ctx.app.request('/api/hardcover/sync-all', {
+      method: 'POST',
+      headers: aliceHeaders,
+    });
+    expect(repeatRes.status).toBe(202);
+    const repeatJob = await ctx.deps.batchJobs.waitForJob(
+      ((await repeatRes.json()) as { jobId: string }).jobId
+    );
+    expect(repeatJob?.status).toBe('completed');
+    expect(repeatJob?.succeededCount).toBe(0);
+    expect(repeatJob?.skippedCount).toBe(2);
+    expect(mock.calls.length).toBe(callsBeforeRepeat);
+
+    // 4c. Running sync-all with { force: true } re-syncs both unchanged books
+    const forceRes = await ctx.app.request('/api/hardcover/sync-all', {
+      method: 'POST',
+      headers: aliceHeaders,
+      body: JSON.stringify({ force: true }),
+    });
+    expect(forceRes.status).toBe(202);
+    const forceJob = await ctx.deps.batchJobs.waitForJob(
+      ((await forceRes.json()) as { jobId: string }).jobId
+    );
+    expect(forceJob?.status).toBe('completed');
+    expect(forceJob?.succeededCount).toBe(2);
+    expect(forceJob?.skippedCount).toBe(0);
+    expect(mock.calls.length).toBeGreaterThan(callsBeforeRepeat);
+
+    // Bob cannot see Alice's hardcover_sync job
+    const bobJobRes = await ctx.app.request(`/api/books/batch/jobs/${jobId}`, {
+      headers: bobHeaders,
+    });
+    expect(bobJobRes.status).toBe(403);
+
+    // 5. Manual search, match override, and unlink
+    const searchRes = await ctx.app.request('/api/hardcover/search?q=Project+Hail+Mary', {
+      headers: aliceHeaders,
+    });
+    expect(searchRes.status).toBe(200);
+    const searchJson = (await searchRes.json()) as { items: Array<{ id: number }> };
+    expect(searchJson.items[0]?.id).toBe(1002);
+
+    const unlinkRes = await ctx.app.request(`/api/hardcover/books/${dune.id}/match`, {
+      method: 'DELETE',
+      headers: aliceHeaders,
+    });
+    expect(unlinkRes.status).toBe(200);
+    expect(((await unlinkRes.json()) as { removed: boolean }).removed).toBe(true);
+  });
+
+  it('isHardcoverSyncUpToDate accurately detects unchanged vs dirty progress', () => {
+    const base = {
+      lastSyncedAt: '2026-12-06T00:00:00.000Z',
+      lastError: null,
+      lastSyncedPositionSec: 120,
+      lastSyncedFinished: false,
+    };
+
+    expect(isHardcoverSyncUpToDate(base, { overallPositionSec: 125, isFinished: false })).toBe(
+      true
+    );
+    expect(isHardcoverSyncUpToDate(base, { overallPositionSec: 136, isFinished: false })).toBe(
+      false
+    );
+    expect(isHardcoverSyncUpToDate(base, { overallPositionSec: 120, isFinished: true })).toBe(
+      false
+    );
+    expect(
+      isHardcoverSyncUpToDate(
+        { ...base, lastError: 'network error' },
+        { overallPositionSec: 120, isFinished: false }
+      )
+    ).toBe(false);
+    expect(
+      isHardcoverSyncUpToDate(
+        { ...base, lastSyncedAt: null },
+        { overallPositionSec: 120, isFinished: false }
+      )
+    ).toBe(false);
+    expect(
+      isHardcoverSyncUpToDate(
+        { ...base, lastSyncedFinished: true },
+        { overallPositionSec: 999, isFinished: true }
+      )
+    ).toBe(true);
+  });
+
+  it('auto-corrects spaced author initials (e.g. "B. V. Larson" -> "B.V. Larson") for auto-match and manual search', async () => {
+    ctx = createTestContext();
+    const searchQueriesSent: string[] = [];
+
+    ctx.deps.fetchFn = async (_url, init) => {
+      const body = JSON.parse(String(init?.body ?? '{}')) as {
+        query: string;
+        variables?: Record<string, unknown>;
+      };
+
+      if (body.query.includes('HardcoverMe')) {
+        return Response.json({ data: { me: [{ id: 88, username: 'scifi_fan' }] } });
+      }
+
+      if (body.query.includes('SearchHardcoverBooks')) {
+        const q = String(body.variables?.query ?? '');
+        searchQueriesSent.push(q);
+        // Simulate Hardcover Typesense failing on "B. V. Larson" and matching "B.V. Larson" or title-only
+        if (q === 'Steel World B.V. Larson' || q === 'Steel World') {
+          return Response.json({
+            data: {
+              search: {
+                results: {
+                  hits: [
+                    {
+                      document: {
+                        id: 3001,
+                        title: 'Steel World',
+                        slug: 'steel-world',
+                        author_names: ['B.V. Larson'],
+                        release_year: 2013,
+                      },
+                    },
+                  ],
+                },
+              },
+            },
+          });
+        }
+        // Fallback test book: only matches on title-only fallback
+        if (q === 'Machine World') {
+          return Response.json({
+            data: {
+              search: {
+                results: {
+                  hits: [
+                    {
+                      document: {
+                        id: 3002,
+                        title: 'Machine World',
+                        slug: 'machine-world',
+                        author_names: ['B.V. Larson'],
+                        release_year: 2016,
+                      },
+                    },
+                  ],
+                },
+              },
+            },
+          });
+        }
+        return Response.json({
+          data: {
+            search: {
+              results: {
+                hits: [
+                  {
+                    document: {
+                      id: 9999,
+                      title: 'World Antique Spot Globe: Encyclopedic Handbook',
+                      slug: 'world-antique-spot-globe',
+                      author_names: ['Steen B. Böcher'],
+                      release_year: 1974,
+                    },
+                  },
+                ],
+              },
+            },
+          },
+        });
+      }
+
+      if (body.query.includes('BooksWithEditions')) {
+        const ids = (body.variables?.ids as number[]) ?? [];
+        const catalog: Record<number, Record<string, unknown>> = {
+          3001: {
+            id: 3001,
+            title: 'Steel World',
+            slug: 'steel-world',
+            release_year: 2013,
+            cached_contributors: [{ author: { name: 'B.V. Larson' } }],
+            editions: [
+              {
+                id: 4001,
+                book_id: 3001,
+                title: 'Steel World',
+                edition_format: 'Audible',
+                asin: 'B00GBC0GB4',
+                audio_seconds: 43620,
+              },
+            ],
+          },
+          3002: {
+            id: 3002,
+            title: 'Machine World',
+            slug: 'machine-world',
+            release_year: 2016,
+            cached_contributors: [{ author: { name: 'B.V. Larson' } }],
+            editions: [
+              {
+                id: 4002,
+                book_id: 3002,
+                title: 'Machine World',
+                edition_format: 'Audible',
+                audio_seconds: 41000,
+              },
+            ],
+          },
+        };
+        return Response.json({
+          data: { books: ids.map((id) => catalog[id]).filter(Boolean) },
+        });
+      }
+
+      if (body.query.includes('GetUserBook')) {
+        return Response.json({ data: { me: [{ user_books: [] }] } });
+      }
+      if (body.query.includes('InsertUserBookRead')) {
+        return Response.json({ data: { insert_user_book_read: { id: 701, error: null } } });
+      }
+      if (body.query.includes('InsertUserBook')) {
+        return Response.json({ data: { insert_user_book: { id: 601, error: null } } });
+      }
+      return Response.json({ errors: [{ message: `Unhandled query: ${body.query}` }] });
+    };
+
+    const admin = await registerUser(ctx.app, 'alice', 'password1234', 'Web');
+    const headers = {
+      Authorization: `Bearer ${admin.body.accessToken}`,
+      'Content-Type': 'application/json',
+    };
+
+    await createMp3Fixture(join(ctx.audiobooksDir, 'SteelWorld.mp3'), {
+      durationSec: 100,
+      title: 'Steel World',
+      artist: 'B. V. Larson',
+    });
+    await createMp3Fixture(join(ctx.audiobooksDir, 'MachineWorld.mp3'), {
+      durationSec: 100,
+      title: 'Machine World',
+      artist: 'B. V. Larson',
+    });
+
+    await ctx.app.request('/api/admin/scan', { method: 'POST', headers });
+    const listJson = (await (await ctx.app.request('/api/books', { headers })).json()) as {
+      items: Array<{ id: string; title: string }>;
+    };
+    const steelWorld = listJson.items.find((b) => b.title === 'Steel World')!;
+    const machineWorld = listJson.items.find((b) => b.title === 'Machine World')!;
+
+    await ctx.app.request('/api/hardcover/settings', {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({ token: 'hc_valid_token', enabled: true, autoSync: true }),
+    });
+
+    // 1. Manual search with spaced initials normalizes to "Steel World B.V. Larson"
+    const searchRes = await ctx.app.request('/api/hardcover/search?q=Steel+World+B.+V.+Larson', {
+      headers,
+    });
+    expect(searchRes.status).toBe(200);
+    const searchJson = (await searchRes.json()) as {
+      items: Array<{ id: number; title: string }>;
+    };
+    expect(searchJson.items[0]?.id).toBe(3001);
+    expect(searchQueriesSent).toContain('Steel World B.V. Larson');
+
+    // 2. Auto-match succeeds on first query with normalized initials for Steel World
+    await ctx.app.request(`/api/books/${steelWorld.id}/progress`, {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({ positionSec: 50, isFinished: false }),
+    });
+    const syncSteel = await ctx.app.request(`/api/hardcover/books/${steelWorld.id}/sync`, {
+      method: 'POST',
+      headers,
+    });
+    const syncSteelJson = (await syncSteel.json()) as {
+      status: string;
+      mapping: { hardcoverBookId: number; matchMethod: string };
+    };
+    expect(syncSteelJson.status).toBe('succeeded');
+    expect(syncSteelJson.mapping.hardcoverBookId).toBe(3001);
+    expect(syncSteelJson.mapping.matchMethod).toBe('title_author');
+
+    // 3. Auto-match falls back to title-only and still strictly verifies author for Machine World
+    await ctx.app.request(`/api/books/${machineWorld.id}/progress`, {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({ positionSec: 50, isFinished: false }),
+    });
+    const syncMachine = await ctx.app.request(`/api/hardcover/books/${machineWorld.id}/sync`, {
+      method: 'POST',
+      headers,
+    });
+    const syncMachineJson = (await syncMachine.json()) as {
+      status: string;
+      mapping: { hardcoverBookId: number; matchMethod: string };
+    };
+    expect(syncMachineJson.status).toBe('succeeded');
+    expect(syncMachineJson.mapping.hardcoverBookId).toBe(3002);
+    expect(searchQueriesSent).toContain('Machine World B.V. Larson');
+    expect(searchQueriesSent).toContain('Machine World Larson');
+    expect(searchQueriesSent).toContain('Machine World');
+  });
+});

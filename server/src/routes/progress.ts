@@ -301,6 +301,12 @@ export function createProgressRoutes(deps: AppDependencies) {
 
     // Record only meaningful playback milestones (exclude routine progress ticks)
     const wasFinished = Boolean(existing?.isFinished);
+    deps.hardcoverSync?.scheduleProgressSync(auth.userId, bookId, {
+      overallPositionSec: serialized.overallPositionSec,
+      isFinished: nextRow.isFinished,
+      finishedAt: nextRow.finishedAt,
+      wasFinished,
+    });
     if (!wasFinished && nextRow.isFinished) {
       recordActivity(deps.db, {
         category: 'playback',

@@ -159,16 +159,42 @@ export function buildFtsQuery(raw: string): string | null {
   return tokens.map((token) => `"${token.replace(/"/g, '')}"*`).join(' ');
 }
 
+export interface FtsBookSearchOptions {
+  libraryId?: string;
+  includeMissing?: boolean;
+  limit?: number;
+}
+
 /**
  * Searches books via FTS5 and returns matching book IDs ordered by BM25 relevance
  * (most relevant first). Returns null if the query cannot be expressed in FTS5
  * (caller should fall back to LIKE).
  */
-export function searchBookIdsFts(sqlite: Database, rawQuery: string): string[] | null {
+export function searchBookIdsFts(
+  sqlite: Database,
+  rawQuery: string,
+  options?: FtsBookSearchOptions
+): string[] | null {
   const matchExpr = buildFtsQuery(rawQuery);
   if (!matchExpr) return null;
 
   try {
+    const whereClauses: string[] = ['books_fts MATCH ?'];
+    const params: Array<string | number> = [matchExpr];
+
+    if (options?.libraryId) {
+      whereClauses.push('b.library_id = ?');
+      params.push(options.libraryId);
+    }
+    if (options?.includeMissing === false) {
+      whereClauses.push('b.missing_at IS NULL');
+    }
+
+    const limitClause = options?.limit !== undefined && options.limit > 0 ? 'LIMIT ?' : '';
+    if (limitClause && options?.limit !== undefined) {
+      params.push(options.limit);
+    }
+
     // Column weights: title(10), subtitle(6), author(8), narrator(5), series(7),
     // publisher(3), description(2), genres(4), tags(4), asin(8), isbn(8)
     const rows = sqlite
@@ -177,11 +203,12 @@ export function searchBookIdsFts(sqlite: Database, rawQuery: string): string[] |
         SELECT b.id
         FROM books_fts
         JOIN books b ON books_fts.rowid = b.rowid
-        WHERE books_fts MATCH ?
+        WHERE ${whereClauses.join(' AND ')}
         ORDER BY bm25(books_fts, 10.0, 6.0, 8.0, 5.0, 7.0, 3.0, 2.0, 4.0, 4.0, 8.0, 8.0)
+        ${limitClause}
         `
       )
-      .all(matchExpr) as Array<{ id: string }>;
+      .all(...params) as Array<{ id: string }>;
     return rows.map((r) => r.id);
   } catch {
     return null;

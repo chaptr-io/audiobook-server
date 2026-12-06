@@ -32,7 +32,13 @@ import { buildCoverUrl, buildSeriesCollageUrl } from './lib/cover-url';
 import { clearDetailCache } from './lib/detail-cache';
 import { buildDownloadToastSummary, syncTrackedDownloadIds } from './lib/download-toast';
 import { SCHEDULED_TASK_UPDATED_EVENT, subscribeServerEvents } from './lib/events';
-import { clearHomeCaches, readCachedHomeSnapshot, writeCachedHomeSnapshot } from './lib/home-cache';
+import {
+  clearHomeCaches,
+  readCachedBrowseLists,
+  readCachedHomeSnapshot,
+  writeCachedBrowseLists,
+  writeCachedHomeSnapshot,
+} from './lib/home-cache';
 import {
   clearCachedLibraries,
   readCachedLibraries,
@@ -145,6 +151,9 @@ function LibraryWorkspace() {
   const [initialHomeSnapshot] = useState(() =>
     readCachedHomeSnapshot(urlLibraryId ?? storedLibraryId ?? libraries[0]?.id ?? null)
   );
+  const [initialBrowseLists] = useState(() =>
+    readCachedBrowseLists(urlLibraryId ?? storedLibraryId ?? libraries[0]?.id ?? null)
+  );
 
   const activeLibraryId = useMemo(() => {
     if (!librariesLoaded) {
@@ -171,8 +180,12 @@ function LibraryWorkspace() {
   const [seriesList, setSeriesList] = useState<SeriesSummary[]>(
     () => initialHomeSnapshot?.seriesList ?? []
   );
-  const [authorsList, setAuthorsList] = useState<AuthorSummary[]>([]);
-  const [narratorsList, setNarratorsList] = useState<NarratorSummary[]>([]);
+  const [authorsList, setAuthorsList] = useState<AuthorSummary[]>(
+    () => initialBrowseLists?.authors ?? []
+  );
+  const [narratorsList, setNarratorsList] = useState<NarratorSummary[]>(
+    () => initialBrowseLists?.narrators ?? []
+  );
   const [missingBooks, setMissingBooks] = useState<MissingBookSummary[]>([]);
   const [orphanedMissingTracks, setOrphanedMissingTracks] = useState(0);
   const [loadedLibraryId, setLoadedLibraryId] = useState<string | null>(
@@ -188,6 +201,10 @@ function LibraryWorkspace() {
   const loadLibrariesRequestIdRef = useRef(0);
   const loadAllRequestIdRef = useRef(0);
   const loadAllAbortRef = useRef<AbortController | null>(null);
+  const hasOrgStatusRef = useRef(false);
+  const isHomeRoute = extractLibrarySection(location.pathname) === 'home';
+  const isHomeRouteRef = useRef(isHomeRoute);
+  isHomeRouteRef.current = isHomeRoute;
 
   // Live sync & modals
   const [liveConnected, setLiveConnected] = useState(false);
@@ -546,7 +563,6 @@ function LibraryWorkspace() {
   }, []);
 
   const refreshRunningBatchJobs = useCallback(() => {
-    if (!isAdmin) return;
     const trackedIds = new Set(batchJobsRef.current.map((j) => j.jobId));
     const hasActive = batchJobsRef.current.some(
       (j) => j.status === 'running' || j.status === 'cancelling'
@@ -985,8 +1001,9 @@ function LibraryWorkspace() {
         setSeriesList([]);
         setHasFullLibraryData(false);
       }
-      setAuthorsList([]);
-      setNarratorsList([]);
+      const cachedBrowse = readCachedBrowseLists(targetLibraryId);
+      setAuthorsList(cachedBrowse?.authors ?? []);
+      setNarratorsList(cachedBrowse?.narrators ?? []);
       setMissingBooks([]);
       setOrphanedMissingTracks(0);
     } else {
@@ -994,14 +1011,77 @@ function LibraryWorkspace() {
     }
 
     setError(null);
+    const currentPath = typeof window !== 'undefined' ? window.location.pathname : '';
+    const prioritizeAuthors = /\/authors(?:\/|$)/.test(currentPath);
+    const prioritizeNarrators = /\/narrators(?:\/|$)/.test(currentPath);
+
+    let latestAuthors: AuthorSummary[] | null = null;
+    let latestNarrators: NarratorSummary[] | null = null;
+    const persistBrowseLists = () => {
+      if (!latestAuthors || !latestNarrators) return;
+      const authorsToSave = latestAuthors;
+      const narratorsToSave = latestNarrators;
+      const save = () => {
+        if (requestId !== loadAllRequestIdRef.current || controller.signal.aborted) return;
+        writeCachedBrowseLists(targetLibraryId, authorsToSave, narratorsToSave);
+      };
+      if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
+        window.requestIdleCallback(save, { timeout: 1500 });
+      } else {
+        setTimeout(save, 0);
+      }
+    };
+
+    const startAuthorsFetch = () => {
+      api
+        .listAuthors(undefined, targetLibraryId, controller.signal)
+        .then((authorsRes) => {
+          if (requestId !== loadAllRequestIdRef.current || controller.signal.aborted) return;
+          latestAuthors = authorsRes.items;
+          setAuthorsList(authorsRes.items);
+          persistBrowseLists();
+        })
+        .catch(() => {});
+    };
+
+    const startNarratorsFetch = () => {
+      api
+        .listNarrators(undefined, targetLibraryId, controller.signal)
+        .then((narratorsRes) => {
+          if (requestId !== loadAllRequestIdRef.current || controller.signal.aborted) return;
+          latestNarrators = narratorsRes.items;
+          setNarratorsList(narratorsRes.items);
+          persistBrowseLists();
+        })
+        .catch(() => {});
+    };
+
+    if (prioritizeAuthors) startAuthorsFetch();
+    if (prioritizeNarrators) startNarratorsFetch();
+
     try {
       const [booksRes, seriesRes] = await Promise.all([
-        api.listAllBooks({ libraryId: targetLibraryId }, controller.signal),
+        api.listAllBooks(
+          {
+            libraryId: targetLibraryId,
+            ...(isAdmin ? { includeOrgStatus: false } : {}),
+          },
+          controller.signal,
+          (firstPage) => {
+            if (requestId !== loadAllRequestIdRef.current || controller.signal.aborted) {
+              return;
+            }
+            setBooks(firstPage.items);
+            setLoading(false);
+            setStartupReady(true);
+          }
+        ),
         api.listSeries(undefined, targetLibraryId, controller.signal),
       ]);
       if (requestId !== loadAllRequestIdRef.current || controller.signal.aborted) {
         return;
       }
+      hasOrgStatusRef.current = !isAdmin;
       setBooks(booksRes.items);
       const activeBookId = sseCallbacksRef.current.activePlayerBookId;
       if (activeBookId) {
@@ -1016,27 +1096,23 @@ function LibraryWorkspace() {
       setHasFullLibraryData(true);
       setLoading(false);
       setStartupReady(true);
-      writeCachedHomeSnapshot(targetLibraryId, booksRes.items, seriesRes.items);
+      const scheduleSnapshot = () => {
+        if (requestId !== loadAllRequestIdRef.current || controller.signal.aborted) return;
+        writeCachedHomeSnapshot(targetLibraryId, booksRes.items, seriesRes.items);
+      };
+      if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
+        window.requestIdleCallback(scheduleSnapshot, { timeout: 1500 });
+      } else {
+        setTimeout(scheduleSnapshot, 0);
+      }
       if (!hasServerSyncTimeRef.current) {
         lastSyncRef.current = new Date(Date.now() - 60_000).toISOString();
       }
 
       // Fetch secondary lists after critical books + series render to avoid HTTP/1.1 contention
-      api
-        .listAuthors(undefined, targetLibraryId, controller.signal)
-        .then((authorsRes) => {
-          if (requestId !== loadAllRequestIdRef.current || controller.signal.aborted) return;
-          setAuthorsList(authorsRes.items);
-        })
-        .catch(() => {});
-
-      api
-        .listNarrators(undefined, targetLibraryId, controller.signal)
-        .then((narratorsRes) => {
-          if (requestId !== loadAllRequestIdRef.current || controller.signal.aborted) return;
-          setNarratorsList(narratorsRes.items);
-        })
-        .catch(() => {});
+      // (unless already started in parallel for an active /authors or /narrators route).
+      if (!prioritizeAuthors) startAuthorsFetch();
+      if (!prioritizeNarrators) startNarratorsFetch();
 
       if (isAdmin) {
         api
@@ -1081,6 +1157,41 @@ function LibraryWorkspace() {
       loadAllAbortRef.current?.abort();
     };
   }, [loadAll]);
+
+  useEffect(() => {
+    if (
+      isHomeRoute ||
+      !isAdmin ||
+      !startupReady ||
+      !activeLibraryId ||
+      loadedLibraryId !== activeLibraryId ||
+      hasOrgStatusRef.current
+    ) {
+      return;
+    }
+    const controller = new AbortController();
+    const targetLibId = activeLibraryId;
+    api
+      .getBooksOrgStatus({ libraryId: targetLibId }, controller.signal)
+      .then(({ statuses }) => {
+        if (controller.signal.aborted || loadedLibraryIdRef.current !== targetLibId) return;
+        hasOrgStatusRef.current = true;
+        setBooks((prev) => {
+          let changed = false;
+          const next = prev.map((b) => {
+            const nextStatus = statuses[b.id] ?? null;
+            if (b.isOrganized === nextStatus) return b;
+            changed = true;
+            return { ...b, isOrganized: nextStatus };
+          });
+          return changed ? next : prev;
+        });
+      })
+      .catch(() => {});
+    return () => {
+      controller.abort();
+    };
+  }, [activeLibraryId, isAdmin, isHomeRoute, loadedLibraryId, startupReady]);
 
   const applyProgressUpdate = useCallback((updated: Progress) => {
     setBooks((prev) =>
@@ -1689,6 +1800,7 @@ function LibraryWorkspace() {
       onToggleSelectBooks={handleToggleSelectBooks}
       onVisibleBooksChange={handleVisibleBooksChange}
       refreshKey={refreshKey}
+      startupReady={startupReady}
     />
   );
 
@@ -1711,6 +1823,11 @@ function LibraryWorkspace() {
           authorsList={authorsList}
           narratorsList={narratorsList}
           coverVersions={coverVersions}
+          refreshKey={refreshKey}
+          searchAllLibraries={player.searchAllLibraries}
+          onToggleSearchAllLibraries={(enabled) =>
+            player.updatePreferences({ searchAllLibraries: enabled })
+          }
           isAdmin={isAdmin}
           scanningLibraryIds={scanningLibraryIds}
           onSelectLibrary={handleSelectLibrary}

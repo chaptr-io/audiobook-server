@@ -21,6 +21,7 @@ export const browseApi = {
     const qs = new URLSearchParams();
     if (search) qs.set('search', search);
     if (libraryId) qs.set('libraryId', libraryId);
+    qs.set('compact', 'true');
     const q = qs.toString();
     const url = `/api/series${q ? `?${q}` : ''}`;
     return getCachedApiRequest(

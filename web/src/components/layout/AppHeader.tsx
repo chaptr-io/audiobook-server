@@ -28,6 +28,9 @@ export interface AppHeaderProps {
   authorsList: AuthorSummary[];
   narratorsList: NarratorSummary[];
   coverVersions: Record<string, number>;
+  refreshKey?: number;
+  searchAllLibraries?: boolean;
+  onToggleSearchAllLibraries?: (enabled: boolean) => void;
   isAdmin: boolean;
   scanningLibraryIds: Set<string>;
   onSelectLibrary: (libraryId: string) => void;
@@ -72,6 +75,9 @@ export function AppHeader({
   authorsList,
   narratorsList,
   coverVersions,
+  refreshKey = 0,
+  searchAllLibraries = false,
+  onToggleSearchAllLibraries,
   isAdmin,
   scanningLibraryIds,
   onSelectLibrary,
@@ -152,6 +158,10 @@ export function AppHeader({
         >
           <GlobalSearchBar
             activeLibraryId={activeLibrary?.id ?? null}
+            libraries={libraries}
+            refreshKey={refreshKey}
+            searchAllLibraries={searchAllLibraries}
+            onToggleSearchAllLibraries={onToggleSearchAllLibraries}
             books={books}
             seriesList={seriesList}
             authorsList={authorsList}

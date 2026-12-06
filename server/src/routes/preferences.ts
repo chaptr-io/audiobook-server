@@ -66,6 +66,7 @@ const DEFAULT_PLAYER_PREFERENCES = {
   autoNormalizeEnabled: true,
   drcEnabled: false,
   customSearchLinks: [...DEFAULT_CUSTOM_SEARCH_LINKS],
+  searchAllLibraries: false,
   dailyGoalMinutes: 30,
   annualBooksGoal: 0,
 };
@@ -279,6 +280,7 @@ function serializePreferences(row: UserPreference | undefined) {
       autoNormalizeEnabled: DEFAULT_PLAYER_PREFERENCES.autoNormalizeEnabled,
       drcEnabled: DEFAULT_PLAYER_PREFERENCES.drcEnabled,
       customSearchLinks: [...DEFAULT_CUSTOM_SEARCH_LINKS],
+      searchAllLibraries: DEFAULT_PLAYER_PREFERENCES.searchAllLibraries,
       dailyGoalMinutes: DEFAULT_PLAYER_PREFERENCES.dailyGoalMinutes,
       annualBooksGoal: DEFAULT_PLAYER_PREFERENCES.annualBooksGoal,
       updatedAt: null,
@@ -331,6 +333,7 @@ function serializePreferences(row: UserPreference | undefined) {
         ? DEFAULT_PLAYER_PREFERENCES.drcEnabled
         : Boolean(row.drcEnabled),
     customSearchLinks: normalizeCustomSearchLinks(row.customSearchLinks),
+    searchAllLibraries: Boolean(row.searchAllLibraries),
     dailyGoalMinutes:
       typeof row.dailyGoalMinutes === 'number' && Number.isFinite(row.dailyGoalMinutes)
         ? Math.max(0, Math.min(600, Math.round(row.dailyGoalMinutes)))
@@ -374,6 +377,7 @@ const UpdatePreferencesBodySchema = z
     autoNormalizeEnabled: z.boolean().optional(),
     drcEnabled: z.boolean().optional(),
     customSearchLinks: z.array(CustomSearchLinkSchema).max(MAX_CUSTOM_SEARCH_LINKS).optional(),
+    searchAllLibraries: z.boolean().optional(),
     dailyGoalMinutes: z.number().int().min(0).max(600).optional(),
     annualBooksGoal: z.number().int().min(0).max(500).optional(),
   })
@@ -596,6 +600,11 @@ export function createPreferenceRoutes(deps: AppDependencies) {
             ? normalizeCustomSearchLinks(existing.customSearchLinks)
             : DEFAULT_CUSTOM_SEARCH_LINKS
       ),
+      searchAllLibraries:
+        body.searchAllLibraries ??
+        (existing
+          ? Boolean(existing.searchAllLibraries)
+          : DEFAULT_PLAYER_PREFERENCES.searchAllLibraries),
       dailyGoalMinutes:
         body.dailyGoalMinutes !== undefined
           ? Math.max(0, Math.min(600, Math.round(body.dailyGoalMinutes)))
@@ -648,6 +657,7 @@ export function createPreferenceRoutes(deps: AppDependencies) {
           autoNormalizeEnabled: nextRow.autoNormalizeEnabled,
           drcEnabled: nextRow.drcEnabled,
           customSearchLinks: nextRow.customSearchLinks,
+          searchAllLibraries: nextRow.searchAllLibraries,
           dailyGoalMinutes: nextRow.dailyGoalMinutes,
           annualBooksGoal: nextRow.annualBooksGoal,
           updatedAt: nextRow.updatedAt,

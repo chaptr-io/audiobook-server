@@ -305,6 +305,7 @@ export interface AuthorSummary {
   id: string;
   name: string;
   bio: string | null;
+  hasBio?: boolean;
   imageUrl: string | null;
   createdAt: string;
   updatedAt: string;
@@ -408,3 +409,43 @@ export type ScanPhase =
   | 'aborted';
 
 export type ScanBookAction = 'added' | 'updated' | 'missing';
+
+export interface ServerSearchSeriesItem extends SeriesSummary {
+  libraryId: string | null;
+}
+
+export interface ServerSearchAuthorItem extends AuthorSummary {
+  libraryId: string | null;
+}
+
+export interface ServerSearchNarratorItem extends NarratorSummary {
+  libraryId: string | null;
+}
+
+export interface ServerSearchMissingBookItem {
+  key: string;
+  book: AudibleAuthorMissingBook;
+  seriesId: string | null;
+  seriesName: string | null;
+  authorId: string | null;
+  authorName: string | null;
+  libraryId: string | null;
+  isUpcoming: boolean;
+}
+
+export interface ServerSearchResponse {
+  query: string;
+  books: BookSummary[];
+  totalBooks: number;
+  upcomingBooks: ServerSearchMissingBookItem[];
+  totalUpcomingBooks: number;
+  missingBooks: ServerSearchMissingBookItem[];
+  totalMissingBooks: number;
+  series: ServerSearchSeriesItem[];
+  totalSeries: number;
+  authors: ServerSearchAuthorItem[];
+  totalAuthors: number;
+  narrators: ServerSearchNarratorItem[];
+  totalNarrators: number;
+  totalCount: number;
+}

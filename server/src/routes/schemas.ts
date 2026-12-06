@@ -456,6 +456,7 @@ export const PlayerPreferencesSchema = z
     autoNormalizeEnabled: z.boolean(),
     drcEnabled: z.boolean(),
     customSearchLinks: z.array(CustomSearchLinkSchema),
+    searchAllLibraries: z.boolean(),
     dailyGoalMinutes: z.number().int().min(0).max(600),
     annualBooksGoal: z.number().int().min(0).max(500),
     updatedAt: z.string().datetime().nullable(),
@@ -713,6 +714,7 @@ export const AuthorSummarySchema = z
     id: z.string().uuid(),
     name: z.string(),
     bio: z.string().nullable(),
+    hasBio: z.boolean().optional(),
     imageUrl: z.string().nullable(),
     createdAt: z.string().datetime(),
     updatedAt: z.string().datetime(),
@@ -1100,6 +1102,7 @@ export const BatchJobKindSchema = z.enum([
   'analyze_loudness',
   'detect_silence',
   'backup',
+  'hardcover_sync',
 ]);
 
 export const OrganizeTrackChangeSchema = z

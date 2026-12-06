@@ -1675,7 +1675,7 @@ export function BatchJobToast({
                       )}
                     </button>
                   )}
-                  {isRunning && isAdmin && onCancelJob && (
+                  {isRunning && (isAdmin || Boolean(job.ownerUserId)) && onCancelJob && (
                     <button
                       type="button"
                       disabled={isCancelling}

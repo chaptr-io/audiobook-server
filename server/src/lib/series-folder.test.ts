@@ -39,6 +39,15 @@ describe('isStandaloneFileBook', () => {
     ).toBe(true);
   });
 
+  test('returns true for a standalone single-file book via trackRelativePaths without disk statSync', () => {
+    const rel = 'Author/Book 01.m4b';
+    expect(
+      isStandaloneFileBook(rel, {
+        trackRelativePaths: [rel],
+      })
+    ).toBe(true);
+  });
+
   test('returns false for a directory whose name ends in .M4B (via trackRelativePaths)', () => {
     const rel = "Starship Bandits/Jonathan Yanez - Eon's Edge.M4B";
     const trackRel = `${rel}/Eon's Edge.m4b`;

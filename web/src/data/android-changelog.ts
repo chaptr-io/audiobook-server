@@ -9,6 +9,22 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.0.5',
+    date: '2026-12-06',
+    title: 'Center widget rewind icon',
+    changes: [
+      'Vertically centered the rewind icon on the same centerline as the play/pause icon in the Android home-screen widget.',
+    ],
+  },
+  {
+    version: '1.0.4',
+    date: '2026-12-06',
+    title: 'Center widget play/pause button',
+    changes: [
+      'Vertically centered the play/pause and rewind controls in the Android home-screen widget.',
+    ],
+  },
+  {
     version: '1.0.3',
     date: '2026-12-06',
     title: 'Sleep Settings Persistence Fix',

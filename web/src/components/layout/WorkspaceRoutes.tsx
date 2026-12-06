@@ -75,6 +75,12 @@ const SearchResultsPage = lazy(() =>
   loadSearchResultsPage().then((m) => ({ default: m.SearchResultsPage }))
 );
 const StatsPage = lazy(() => loadStatsPage().then((m) => ({ default: m.StatsPage })));
+const CollectionsPage = lazy(() =>
+  import('../../pages/CollectionsPage').then((m) => ({ default: m.CollectionsPage }))
+);
+const CollectionDetailPage = lazy(() =>
+  import('../../pages/CollectionDetailPage').then((m) => ({ default: m.CollectionDetailPage }))
+);
 
 export interface WorkspaceRoutesProps {
   homeElement: ReactNode;
@@ -290,6 +296,12 @@ export function WorkspaceRoutes({
         element={
           <SearchResultsPage
             libraryId={activeLibraryId}
+            libraries={libraries}
+            refreshKey={refreshKey}
+            searchAllLibraries={player.searchAllLibraries}
+            onToggleSearchAllLibraries={(enabled) =>
+              player.updatePreferences({ searchAllLibraries: enabled })
+            }
             books={books}
             seriesList={seriesList}
             authorsList={authorsList}
@@ -506,6 +518,18 @@ export function WorkspaceRoutes({
 
       {/* Stats & Year in Review */}
       <Route path="/stats" element={<StatsPage libraries={libraries} />} />
+
+      {/* Collections / Shelves */}
+      <Route path="/collections" element={<CollectionsPage isAdmin={isAdmin} />} />
+      <Route
+        path="/collections/:collectionId"
+        element={
+          <CollectionDetailPage
+            onPlayBookId={(bookId) => void player.playBook(bookId, { autoplay: true })}
+            onAddToQueue={player.addToQueue}
+          />
+        }
+      />
 
       {/* Offline Downloads */}
       <Route path="/downloads" element={<DownloadsPage />} />

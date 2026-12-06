@@ -7,6 +7,7 @@ import { createDatabase, runMigrations } from '../../src/db';
 import { BatchJobManager } from '../../src/services/batch-jobs';
 import { MetadataEmbedder } from '../../src/services/embedder';
 import { EventBus } from '../../src/services/events';
+import { HardcoverSyncService } from '../../src/services/hardcover-sync';
 import { ensureDefaultLibrary } from '../../src/services/libraries';
 import { backfillBookRelations } from '../../src/services/relations';
 import { LibraryScanner } from '../../src/services/scanner';
@@ -71,6 +72,7 @@ export function createTestContext(envOverrides: Record<string, string> = {}): Te
     events,
     () => deps.fetchFn ?? fetch
   );
+  deps.hardcoverSync = new HardcoverSyncService(config, conn.db, () => deps.fetchFn ?? fetch);
 
   const app = createApp(deps);
 
@@ -82,6 +84,7 @@ export function createTestContext(envOverrides: Record<string, string> = {}): Te
     deps,
     app,
     cleanup: () => {
+      deps.hardcoverSync?.shutdown();
       conn.close();
       rmSync(rootDir, { recursive: true, force: true });
     },

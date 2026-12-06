@@ -38,6 +38,10 @@ describe('player preferences & helpers', () => {
     expect(prefs.sleepTimerKind).toBe('minutes');
     expect(prefs.sleepTimerMinutes).toBe(30);
     expect(prefs.shakeToResetIntensity).toBe(72);
+    expect(prefs.searchAllLibraries).toBe(false);
+
+    const allLibsPrefs = normalizePreferences({ searchAllLibraries: true });
+    expect(allLibsPrefs.searchAllLibraries).toBe(true);
   });
 
   test('normalizeShakeIntensity clamps 0..100 and falls back to 50 for non-numbers', () => {

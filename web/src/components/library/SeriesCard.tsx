@@ -11,6 +11,7 @@ import {
 import { Link } from 'react-router-dom';
 import { useDownloadsOptional } from '../../context/DownloadsContext';
 import { buildSeriesCollageUrl } from '../../lib/cover-url';
+import { prefetchSeriesDetail } from '../../lib/detail-cache';
 import { formatDuration } from '../../lib/format';
 import { libraryPaths } from '../../lib/library-routes';
 import { useLongPress } from '../../lib/useLongPress';
@@ -281,6 +282,26 @@ export const SeriesCard = memo(function SeriesCard({
     onLongPress: () => onToggleSelect?.(series),
   });
 
+  const prefetchTimerRef = useRef<number | null>(null);
+
+  const cancelPrefetch = useCallback(() => {
+    if (prefetchTimerRef.current !== null) {
+      window.clearTimeout(prefetchTimerRef.current);
+      prefetchTimerRef.current = null;
+    }
+  }, []);
+
+  const schedulePrefetch = useCallback(() => {
+    if (selectionMode) return;
+    cancelPrefetch();
+    prefetchTimerRef.current = window.setTimeout(() => {
+      prefetchTimerRef.current = null;
+      prefetchSeriesDetail(series.id, libraryId);
+    }, 80);
+  }, [cancelPrefetch, libraryId, selectionMode, series.id]);
+
+  useEffect(() => cancelPrefetch, [cancelPrefetch]);
+
   const handleLinkClick = (e: MouseEvent<HTMLAnchorElement>) => {
     if (onToggleSelect && (selectionMode || e.shiftKey)) {
       e.preventDefault();
@@ -292,6 +313,9 @@ export const SeriesCard = memo(function SeriesCard({
     <div
       id={anchorId}
       className="group relative flex scroll-mt-24 flex-col text-left"
+      onMouseEnter={schedulePrefetch}
+      onMouseLeave={cancelPrefetch}
+      onFocus={schedulePrefetch}
       {...longPressHandlers}
     >
       <div

@@ -479,6 +479,7 @@ export const userPreferences = sqliteTable('user_preferences', {
     .default(true),
   drcEnabled: integer('drc_enabled', { mode: 'boolean' }).notNull().default(false),
   customSearchLinks: text('custom_search_links').notNull().default('[]'),
+  searchAllLibraries: integer('search_all_libraries', { mode: 'boolean' }).notNull().default(false),
   dailyGoalMinutes: integer('daily_goal_minutes').notNull().default(30),
   annualBooksGoal: integer('annual_books_goal').notNull().default(0),
   updatedAt: text('updated_at').notNull(),
@@ -683,6 +684,122 @@ export const recycledInboxItems = sqliteTable(
   },
   (table) => [index('idx_recycled_inbox_items_trashed_at').on(table.trashedAt)]
 );
+
+export const userHardcoverSettings = sqliteTable('user_hardcover_settings', {
+  userId: text('user_id')
+    .primaryKey()
+    .references(() => users.id, { onDelete: 'cascade' }),
+  encryptedToken: text('encrypted_token'),
+  hardcoverUserId: integer('hardcover_user_id'),
+  hardcoverUsername: text('hardcover_username'),
+  enabled: integer('enabled', { mode: 'boolean' }).notNull().default(false),
+  autoSync: integer('auto_sync', { mode: 'boolean' }).notNull().default(true),
+  minProgressPercent: real('min_progress_percent').notNull().default(1),
+  lastSyncedAt: text('last_synced_at'),
+  lastError: text('last_error'),
+  createdAt: text('created_at').notNull(),
+  updatedAt: text('updated_at').notNull(),
+});
+
+export const userHardcoverBooks = sqliteTable(
+  'user_hardcover_books',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    bookId: text('book_id')
+      .notNull()
+      .references(() => books.id, { onDelete: 'cascade' }),
+    hardcoverBookId: integer('hardcover_book_id').notNull(),
+    hardcoverEditionId: integer('hardcover_edition_id'),
+    hardcoverSlug: text('hardcover_slug'),
+    hardcoverTitle: text('hardcover_title'),
+    hardcoverUserBookId: integer('hardcover_user_book_id'),
+    hardcoverReadId: integer('hardcover_read_id'),
+    matchMethod: text('match_method').notNull(), // 'asin' | 'isbn' | 'title_author' | 'manual'
+    editionAudioSeconds: integer('edition_audio_seconds'),
+    editionPages: integer('edition_pages'),
+    lastSyncedPositionSec: real('last_synced_position_sec'),
+    lastSyncedFinished: integer('last_synced_finished', { mode: 'boolean' })
+      .notNull()
+      .default(false),
+    lastSyncedAt: text('last_synced_at'),
+    lastError: text('last_error'),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+  },
+  (table) => [
+    uniqueIndex('idx_user_hardcover_books_user_book').on(table.userId, table.bookId),
+    index('idx_user_hardcover_books_book_id').on(table.bookId),
+  ]
+);
+
+export const collections = sqliteTable(
+  'collections',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    description: text('description'),
+    isShared: integer('is_shared', { mode: 'boolean' }).notNull().default(false),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+  },
+  (table) => [
+    index('idx_collections_user_id').on(table.userId),
+    index('idx_collections_is_shared').on(table.isShared),
+  ]
+);
+
+export const collectionBooks = sqliteTable(
+  'collection_books',
+  {
+    collectionId: text('collection_id')
+      .notNull()
+      .references(() => collections.id, { onDelete: 'cascade' }),
+    bookId: text('book_id')
+      .notNull()
+      .references(() => books.id, { onDelete: 'cascade' }),
+    sortOrder: integer('sort_order').notNull().default(0),
+    addedAt: text('added_at').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.collectionId, table.bookId] }),
+    index('idx_collection_books_order').on(table.collectionId, table.sortOrder),
+    index('idx_collection_books_book_id').on(table.bookId),
+  ]
+);
+
+export const userQueueItems = sqliteTable(
+  'user_queue_items',
+  {
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    bookId: text('book_id')
+      .notNull()
+      .references(() => books.id, { onDelete: 'cascade' }),
+    sortOrder: integer('sort_order').notNull().default(0),
+    addedAt: text('added_at').notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userId, table.bookId] }),
+    index('idx_user_queue_items_order').on(table.userId, table.sortOrder),
+  ]
+);
+
+export type CollectionRow = typeof collections.$inferSelect;
+export type NewCollectionRow = typeof collections.$inferInsert;
+export type CollectionBookRow = typeof collectionBooks.$inferSelect;
+export type UserQueueItemRow = typeof userQueueItems.$inferSelect;
+
+export type UserHardcoverSettingsRow = typeof userHardcoverSettings.$inferSelect;
+export type NewUserHardcoverSettingsRow = typeof userHardcoverSettings.$inferInsert;
+export type UserHardcoverBookRow = typeof userHardcoverBooks.$inferSelect;
+export type NewUserHardcoverBookRow = typeof userHardcoverBooks.$inferInsert;
 
 export type RecycledInboxItemRow = typeof recycledInboxItems.$inferSelect;
 export type NewRecycledInboxItemRow = typeof recycledInboxItems.$inferInsert;

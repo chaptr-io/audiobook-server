@@ -13,10 +13,15 @@ import {
 import type { AuthorSummary, PreviewBook } from '../../types/api';
 import { BookCover } from './BookCover';
 
-function buildAuthorImageSrc(imageUrl: string | null, updatedAt: string): string | null {
+function buildAuthorImageSrc(
+  imageUrl: string | null,
+  updatedAt: string,
+  size: 'full' | 'thumb' | 'small' = 'full'
+): string | null {
   if (!imageUrl) return null;
   const sep = imageUrl.includes('?') ? '&' : '?';
-  return `${imageUrl}${sep}v=${encodeURIComponent(updatedAt)}`;
+  const sizeParam = size === 'full' ? '' : `&size=${size}`;
+  return `${imageUrl}${sep}v=${encodeURIComponent(updatedAt)}${sizeParam}`;
 }
 
 function AuthorPortraitPlaceholder({ className = '' }: { className?: string }) {
@@ -57,7 +62,7 @@ export function AuthorPortrait({
   updatedAt: string;
 }) {
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
-  const src = buildAuthorImageSrc(imageUrl, updatedAt);
+  const src = buildAuthorImageSrc(imageUrl, updatedAt, 'thumb');
 
   if (!src || failedSrc === src) {
     return <AuthorPortraitPlaceholder />;
@@ -194,7 +199,8 @@ const AuthorGridCard = memo(function AuthorGridCard({
 }) {
   const paths = libraryPaths(libraryId);
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
-  const portraitSrc = buildAuthorImageSrc(author.imageUrl, author.updatedAt);
+  const portraitSize = author.previewBooks.length > 0 ? 'small' : 'thumb';
+  const portraitSrc = buildAuthorImageSrc(author.imageUrl, author.updatedAt, portraitSize);
   const activePortraitSrc = portraitSrc && failedSrc !== portraitSrc ? portraitSrc : null;
   const pct =
     author.bookCount > 0

@@ -44,8 +44,8 @@ function pickDefaultTarget(group: AuthorSummary[]): AuthorSummary {
     const aHasImg = a.imageUrl ? 1 : 0;
     const bHasImg = b.imageUrl ? 1 : 0;
     if (bHasImg !== aHasImg) return bHasImg - aHasImg;
-    const aHasBio = a.bio?.trim() ? 1 : 0;
-    const bHasBio = b.bio?.trim() ? 1 : 0;
+    const aHasBio = (a.hasBio ?? Boolean(a.bio?.trim())) ? 1 : 0;
+    const bHasBio = (b.hasBio ?? Boolean(b.bio?.trim())) ? 1 : 0;
     if (bHasBio !== aHasBio) return bHasBio - aHasBio;
     return a.name.localeCompare(b.name);
   });

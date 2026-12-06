@@ -184,6 +184,7 @@ export interface PlayerPreferences {
   autoNormalizeEnabled?: boolean;
   drcEnabled?: boolean;
   customSearchLinks?: CustomSearchLink[];
+  searchAllLibraries?: boolean;
   dailyGoalMinutes?: number;
   annualBooksGoal?: number;
   updatedAt: string | null;

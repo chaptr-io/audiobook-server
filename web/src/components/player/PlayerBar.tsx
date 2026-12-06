@@ -4,6 +4,7 @@ import {
   Download,
   HardDrive,
   List,
+  ListMusic,
   Loader2,
   Lock,
   Minus,
@@ -74,6 +75,7 @@ import { ChaptersModal } from './ChaptersModal';
 import { CustomSleepTimerForm } from './CustomSleepTimerForm';
 import type { ActivePlayerModal } from './MobileNowPlayingSheet';
 import { PlaybackHistoryModal } from './PlaybackHistoryModal';
+import { QueueModal } from './QueueModal';
 import { ThumbOnlyScrubber } from './ThumbOnlyScrubber';
 
 const loadMobileNowPlayingSheet = createMemoizedLoader(() => import('./MobileNowPlayingSheet'));
@@ -1337,6 +1339,28 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                   )}
                 </div>
 
+                {/* Up-Next Queue button */}
+                <button
+                  type="button"
+                  onClick={() => openModal('queue')}
+                  title={
+                    player.queue.length > 0
+                      ? `Up-Next Queue (${player.queue.length})`
+                      : 'Up-Next Queue'
+                  }
+                  aria-label="Open Up-Next queue"
+                  className={`flex h-8 items-center gap-1 rounded-lg border px-2 text-xs font-medium transition ${
+                    activeModal === 'queue' || player.queue.length > 0
+                      ? 'border-amber-500/40 bg-amber-500/15 text-amber-300 hover:bg-amber-500/20'
+                      : 'border-stone-800 bg-stone-900 text-stone-400 hover:border-stone-700 hover:text-stone-200'
+                  }`}
+                >
+                  <ListMusic className="h-3.5 w-3.5" />
+                  {player.queue.length > 0 && (
+                    <span className="tabular-nums text-[11px]">{player.queue.length}</span>
+                  )}
+                </button>
+
                 {/* Bookmarks button */}
                 <button
                   type="button"
@@ -1703,6 +1727,18 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
               }
             }}
             onClose={() => setActiveModal(null)}
+          />
+        )}
+
+        {activeModal === 'queue' && (
+          <QueueModal
+            isOpen
+            queue={player.queue}
+            onClose={() => setActiveModal(null)}
+            onPlayBookId={(bookId) => void player.playBook(bookId, { autoplay: true })}
+            onRemove={player.removeFromQueue}
+            onReorder={player.reorderQueue}
+            onClear={player.clearQueue}
           />
         )}
 

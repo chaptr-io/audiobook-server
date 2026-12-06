@@ -100,13 +100,48 @@ describe('ETag / 304 Not Modified and compact book list payloads', () => {
     });
     expect(series304.status).toBe(304);
 
-    // Updating progress invalidates both /api/books and /api/series ETags
+    // /api/series?compact=true omits description/fallbackDescription and returns a distinct ETag + 304
+    const compactSeriesRes = await ctx.app.request(
+      `/api/series?libraryId=${libraryId}&compact=true`,
+      { headers }
+    );
+    expect(compactSeriesRes.status).toBe(200);
+    const compactSeriesEtag = compactSeriesRes.headers.get('etag');
+    expect(compactSeriesEtag).toBeTruthy();
+    expect(compactSeriesEtag).not.toBe(seriesEtag);
+    const compactSeriesJson = (await compactSeriesRes.json()) as {
+      items: Array<{ description: string | null; fallbackDescription: string | null }>;
+    };
+    expect(compactSeriesJson.items[0]!.description).toBeNull();
+    expect(compactSeriesJson.items[0]!.fallbackDescription).toBeNull();
+
+    const compactSeries304 = await ctx.app.request(
+      `/api/series?libraryId=${libraryId}&compact=true`,
+      { headers: { ...headers, 'If-None-Match': compactSeriesEtag! } }
+    );
+    expect(compactSeries304.status).toBe(304);
+
+    // /api/stats/me returns ETag and 304 Not Modified, and invalidates when finished progress changes
+    const statsRes = await ctx.app.request(`/api/stats/me?libraryId=${libraryId}&tz=UTC`, {
+      headers,
+    });
+    expect(statsRes.status).toBe(200);
+    const statsEtag = statsRes.headers.get('etag');
+    expect(statsEtag).toBeTruthy();
+    expect(statsRes.headers.get('cache-control')).toBe('private, no-cache');
+
+    const stats304 = await ctx.app.request(`/api/stats/me?libraryId=${libraryId}&tz=UTC`, {
+      headers: { ...headers, 'If-None-Match': statsEtag! },
+    });
+    expect(stats304.status).toBe(304);
+
+    // Updating progress invalidates /api/books, /api/series, and (when finished) /api/stats/me ETags
     const progRes = await ctx.app.request(`/api/books/${bookId}/progress`, {
       method: 'PUT',
       headers: { ...headers, 'Content-Type': 'application/json' },
       body: JSON.stringify({
         positionSec: 12,
-        isFinished: false,
+        isFinished: true,
         updatedAt: new Date().toISOString(),
       }),
     });
@@ -121,5 +156,10 @@ describe('ETag / 304 Not Modified and compact book list payloads', () => {
       headers: { ...headers, 'If-None-Match': seriesEtag! },
     });
     expect(seriesAfterProg.status).toBe(200);
+
+    const statsAfterProg = await ctx.app.request(`/api/stats/me?libraryId=${libraryId}&tz=UTC`, {
+      headers: { ...headers, 'If-None-Match': statsEtag! },
+    });
+    expect(statsAfterProg.status).toBe(200);
   });
 });

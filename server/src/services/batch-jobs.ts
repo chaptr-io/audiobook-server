@@ -95,6 +95,7 @@ import { recordBookDiff, recordBookHistory } from './book-history';
 import type { MetadataEmbedder } from './embedder';
 import type { BatchJobItemResult, BatchJobKind, BatchJobState, EventBus } from './events';
 import { importFileMetadataForBook } from './file-metadata-import';
+import type { HardcoverSyncService } from './hardcover-sync';
 import {
   executeInboxImportItem,
   type InboxStagedItem,
@@ -2367,6 +2368,84 @@ export class BatchJobManager {
     });
   }
 
+  startHardcoverSync(
+    userId: string,
+    hardcoverSync: HardcoverSyncService,
+    options?: { force?: boolean }
+  ): BatchJobState {
+    for (const activeJob of this.getActiveJobs()) {
+      if (activeJob.kind === 'hardcover_sync' && activeJob.ownerUserId === userId) {
+        return activeJob;
+      }
+    }
+
+    return this.launchJob(
+      'hardcover_sync',
+      0,
+      async (jobId, signal) => {
+        try {
+          const summary = await hardcoverSync.syncAllBooksForUser(userId, {
+            force: options?.force,
+            signal,
+            onProgress: (update) => {
+              const current = this.jobs.get(jobId);
+              if (!current) return;
+              current.totalBooks = update.totalBooks;
+              current.completedBooks = update.completedBooks;
+              current.succeededCount = update.succeededCount;
+              current.skippedCount = update.skippedCount;
+              current.failedCount = update.failedCount;
+              current.currentBookId = update.currentBookId;
+              current.currentBookTitle = update.currentBookTitle;
+              current.stage = update.stage;
+              current.percent =
+                update.totalBooks > 0
+                  ? Math.min(99, Math.round((update.completedBooks / update.totalBooks) * 100))
+                  : 0;
+              if (update.itemResult) {
+                current.results.push(update.itemResult);
+              }
+              this.events.emitBatchProgress(current);
+            },
+          });
+
+          const done = this.jobs.get(jobId)!;
+          done.status = summary.cancelled ? 'cancelled' : 'completed';
+          done.totalBooks = summary.totalBooks;
+          done.completedBooks = summary.succeededCount + summary.skippedCount + summary.failedCount;
+          done.succeededCount = summary.succeededCount;
+          done.skippedCount = summary.skippedCount;
+          done.failedCount = summary.failedCount;
+          done.currentBookId = null;
+          done.currentBookTitle = null;
+          this.clearJobTelemetry(done);
+          done.percent = summary.cancelled ? done.percent : 100;
+          done.finishedAt = new Date().toISOString();
+          this.events.emitBatchProgress(done);
+          return this.cloneJob(done);
+        } catch (err) {
+          const done = this.jobs.get(jobId)!;
+          const isAbort = err instanceof DOMException && err.name === 'AbortError';
+          done.status = isAbort ? 'cancelled' : 'failed';
+          done.currentBookId = null;
+          done.currentBookTitle = null;
+          this.clearJobTelemetry(done);
+          if (!isAbort) {
+            done.error = err instanceof Error ? err.message : 'Hardcover sync failed';
+          }
+          done.finishedAt = new Date().toISOString();
+          this.events.emitBatchProgress(done);
+          return this.cloneJob(done);
+        } finally {
+          this.activeJobs.delete(jobId);
+          this.lastTelemetryEmitMs.delete(jobId);
+        }
+      },
+      undefined,
+      userId
+    );
+  }
+
   startBackupJob(options: Omit<CreateBackupOptions, 'signal' | 'onProgress'>): BatchJobState {
     for (const activeJob of this.getActiveJobs()) {
       if (activeJob.kind === 'backup') {
@@ -2643,9 +2722,10 @@ export class BatchJobManager {
     kind: BatchJobKind,
     totalBooks: number,
     runner: (jobId: string, signal: AbortSignal) => Promise<BatchJobState>,
-    enqueue?: (ids: string[], options: unknown) => number
+    enqueue?: (ids: string[], options: unknown) => number,
+    ownerUserId?: string | null
   ): BatchJobState {
-    const job = this.createJob(kind, totalBooks);
+    const job = this.createJob(kind, totalBooks, ownerUserId);
     const abortController = new AbortController();
     const promise = Promise.resolve().then(() => runner(job.jobId, abortController.signal));
     this.activeJobs.set(job.jobId, {
@@ -2910,10 +2990,15 @@ export class BatchJobManager {
     job.transferBytesPerSec = null;
   }
 
-  private createJob(kind: BatchJobKind, totalBooks: number): BatchJobState {
+  private createJob(
+    kind: BatchJobKind,
+    totalBooks: number,
+    ownerUserId?: string | null
+  ): BatchJobState {
     const job: BatchJobState = {
       jobId: generateId(),
       kind,
+      ownerUserId: ownerUserId ?? null,
       status: 'running',
       totalBooks,
       completedBooks: 0,

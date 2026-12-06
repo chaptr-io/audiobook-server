@@ -68,4 +68,5 @@ export interface PlayerPreferencesPatch {
   theme?: VisualThemeId;
   customThemes?: SavedCustomVisualTheme[];
   customSearchLinks?: CustomSearchLink[];
+  searchAllLibraries?: boolean;
 }

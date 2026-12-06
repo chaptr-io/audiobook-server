@@ -23,6 +23,7 @@ interface BookHistoryAccordionProps {
   bookId: string;
   bookTitle: string;
   refreshKey?: string | null;
+  defaultOpen?: boolean;
   onReverted: () => void;
 }
 
@@ -465,9 +466,10 @@ export function BookHistoryAccordion({
   bookId,
   bookTitle,
   refreshKey,
+  defaultOpen = false,
   onReverted,
 }: BookHistoryAccordionProps) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
   const [confirmClearOpen, setConfirmClearOpen] = useState(false);
   const {
     entries,

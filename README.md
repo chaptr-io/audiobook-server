@@ -32,11 +32,13 @@ To also start the Android build/test container:
 
 ## Production Deployment
 
-Production builds bundle the compiled React web app into the single API container (`Dockerfile` target `prod`) and run with a hardened read-only container configuration in `docker-compose.prod.yml`:
+For the fastest zero-config deployment using the prebuilt image (`ghcr.io/chaptr-io/audiobook-server:latest`), see [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md) and [`compose.release.yml`](compose.release.yml) — no `.env` file or manual `JWT_SECRET` required.
+
+To build and run directly from this repository (`Dockerfile` target `prod`, hardened read-only container):
 
 ```bash
-cp .env.example .env
-# Set AUDIOBOOKS_HOST_DIR and CORS_ORIGINS in .env (JWT_SECRET is auto-generated in /data/.jwt-secret if omitted)
+# Optional: create .env to set AUDIOBOOKS_HOST_DIR or custom env vars
+# JWT_SECRET is auto-generated in /data/.jwt-secret if omitted, and COOKIE_SECURE=auto detects HTTP vs HTTPS
 docker compose -f docker-compose.prod.yml up -d --build
 ```
 

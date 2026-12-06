@@ -133,4 +133,26 @@ describe('createConfig JWT_SECRET handling', () => {
       })
     ).toThrow('Persisted JWT secret');
   });
+
+  it('supports COOKIE_SECURE auto, true, and false with auto default in production', () => {
+    const dataDir = makeTempDataDir();
+
+    expect(createConfig({ NODE_ENV: 'production', DATA_DIR: dataDir }).COOKIE_SECURE).toBe('auto');
+    expect(createConfig({ NODE_ENV: 'development', DATA_DIR: dataDir }).COOKIE_SECURE).toBe(false);
+    expect(
+      createConfig({ NODE_ENV: 'production', DATA_DIR: dataDir, COOKIE_SECURE: 'auto' })
+        .COOKIE_SECURE
+    ).toBe('auto');
+    expect(
+      createConfig({ NODE_ENV: 'production', DATA_DIR: dataDir, COOKIE_SECURE: 'true' })
+        .COOKIE_SECURE
+    ).toBe(true);
+    expect(
+      createConfig({ NODE_ENV: 'production', DATA_DIR: dataDir, COOKIE_SECURE: 'false' })
+        .COOKIE_SECURE
+    ).toBe(false);
+    expect(() =>
+      createConfig({ NODE_ENV: 'production', DATA_DIR: dataDir, COOKIE_SECURE: 'maybe' })
+    ).toThrow('Invalid COOKIE_SECURE value');
+  });
 });

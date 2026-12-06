@@ -5,6 +5,7 @@ import type { FetchLike } from './lib/audible';
 import type { BatchJobManager } from './services/batch-jobs';
 import type { MetadataEmbedder } from './services/embedder';
 import type { EventBus } from './services/events';
+import type { HardcoverSyncService } from './services/hardcover-sync';
 import type { LibraryScanner } from './services/scanner';
 import type { TaskScheduler } from './services/scheduler';
 
@@ -39,6 +40,7 @@ export interface AppDependencies {
   embedder: MetadataEmbedder;
   batchJobs: BatchJobManager;
   scheduler?: TaskScheduler;
+  hardcoverSync?: HardcoverSyncService;
   refreshGraceCache: Map<string, GraceTokenEntry>;
   fetchFn?: FetchLike;
   onRequestRestart?: () => void;

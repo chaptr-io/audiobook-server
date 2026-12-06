@@ -8,7 +8,7 @@ describe('mobile-nav helpers', () => {
     const { primary, overflow } = partitionMobileNavPages(pages);
 
     expect(primary.map((p) => p.key)).toEqual(['home', 'library', 'authors', 'downloads']);
-    expect(overflow.map((p) => p.key)).toEqual(['narrators', 'stats']);
+    expect(overflow.map((p) => p.key)).toEqual(['narrators', 'stats', 'collections']);
   });
 
   it('includes inbox and issues in overflow for admins based on issue count', () => {
@@ -22,6 +22,7 @@ describe('mobile-nav helpers', () => {
     expect(adminNoIssues.overflow.map((p) => p.key)).toEqual([
       'narrators',
       'stats',
+      'collections',
       'inbox',
       'history',
       'recycle-bin',
@@ -31,6 +32,7 @@ describe('mobile-nav helpers', () => {
     expect(adminWithIssues.overflow.map((p) => p.key)).toEqual([
       'narrators',
       'stats',
+      'collections',
       'inbox',
       'issues',
       'history',
@@ -61,6 +63,7 @@ describe('mobile-nav helpers', () => {
     expect(getExactTopLevelNavKey('/library/main/authors', false)).toBe('authors');
     expect(getExactTopLevelNavKey('/library/main/narrators', false)).toBe('narrators');
     expect(getExactTopLevelNavKey('/stats', false)).toBe('stats');
+    expect(getExactTopLevelNavKey('/collections', false)).toBe('collections');
     expect(getExactTopLevelNavKey('/downloads', false)).toBe('downloads');
     expect(getExactTopLevelNavKey('/inbox', true)).toBe('inbox');
     expect(getExactTopLevelNavKey('/inbox', false)).toBeNull();
