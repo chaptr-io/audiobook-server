@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'bun:test';
 import {
+  buildRowOffsets,
   computeGridColumnCount,
+  computeVariableVirtualRange,
   computeVirtualRange,
+  findRowIndexAtOffset,
   getCachedContainerWidth,
   recordMeasuredContainerWidth,
   resetCachedContainerWidth,
@@ -167,5 +170,135 @@ describe('getCachedContainerWidth', () => {
 
     resetCachedContainerWidth();
     expect(getCachedContainerWidth(1280)).toBe(0);
+  });
+});
+
+describe('buildRowOffsets & findRowIndexAtOffset', () => {
+  it('builds cumulative offsets using measured heights with fallback to defaultRowHeight', () => {
+    const measured = new Map<number, number>([
+      [0, 240],
+      [2, 290],
+      [4, Number.NaN], // invalid falls back to default
+    ]);
+    const offsets = buildRowOffsets(5, 260, measured);
+    // [0, 240, 500, 790, 1050, 1310]
+    expect(offsets).toEqual([0, 240, 500, 790, 1050, 1310]);
+
+    expect(findRowIndexAtOffset(offsets, -10)).toBe(0);
+    expect(findRowIndexAtOffset(offsets, 0)).toBe(0);
+    expect(findRowIndexAtOffset(offsets, 239)).toBe(0);
+    expect(findRowIndexAtOffset(offsets, 240)).toBe(1);
+    expect(findRowIndexAtOffset(offsets, 499)).toBe(1);
+    expect(findRowIndexAtOffset(offsets, 500)).toBe(2);
+    expect(findRowIndexAtOffset(offsets, 789)).toBe(2);
+    expect(findRowIndexAtOffset(offsets, 790)).toBe(3);
+    expect(findRowIndexAtOffset(offsets, 1310)).toBe(4);
+    expect(findRowIndexAtOffset(offsets, 5000)).toBe(4);
+  });
+
+  it('returns [0] when count or defaultRowHeight is non-positive', () => {
+    expect(buildRowOffsets(0, 200, new Map())).toEqual([0]);
+    expect(buildRowOffsets(5, 0, new Map())).toEqual([0]);
+  });
+});
+
+describe('computeVariableVirtualRange', () => {
+  it('returns empty range when count or defaultRowHeight is non-positive', () => {
+    expect(
+      computeVariableVirtualRange({
+        count: 0,
+        defaultRowHeight: 200,
+        measuredHeights: new Map(),
+        scrollTop: 0,
+        viewportHeight: 800,
+        containerTop: 100,
+      })
+    ).toEqual({
+      startIndex: 0,
+      endIndex: -1,
+      topPadding: 0,
+      bottomPadding: 0,
+      totalHeight: 0,
+    });
+  });
+
+  it('advances topPadding by exact measured row height so visible rows do not jump', () => {
+    // Rows 0..4 have actual heights differing from defaultRowHeight (260)
+    const measured = new Map<number, number>([
+      [0, 242],
+      [1, 281],
+      [2, 242],
+      [3, 298],
+      [4, 242],
+    ]);
+    // Offsets: [0, 242, 523, 765, 1063, 1305, 1565, 1825, 2085, 2345, 2605]
+    // With overscan = 1 and containerTop = 0:
+    // At scrollTop = 520 (inside row 1 -> visibleStart = 1 -> startIndex = 0)
+    const before = computeVariableVirtualRange({
+      count: 10,
+      defaultRowHeight: 260,
+      measuredHeights: measured,
+      scrollTop: 520,
+      viewportHeight: 500,
+      containerTop: 0,
+      overscan: 1,
+    });
+    expect(before.startIndex).toBe(0);
+    expect(before.topPadding).toBe(0);
+
+    // At scrollTop = 525 (inside row 2 -> visibleStart = 2 -> startIndex = 1)
+    // Row 0 (measured height 242) unmounts, and topPadding increases by exactly 242 (not 260!)
+    const after = computeVariableVirtualRange({
+      count: 10,
+      defaultRowHeight: 260,
+      measuredHeights: measured,
+      scrollTop: 525,
+      viewportHeight: 500,
+      containerTop: 0,
+      overscan: 1,
+    });
+    expect(after.startIndex).toBe(1);
+    expect(after.topPadding).toBe(242);
+    expect(after.totalHeight).toBe(2605);
+    expect(after.bottomPadding).toBe(
+      2605 - buildRowOffsets(10, 260, measured)[after.endIndex + 1]!
+    );
+  });
+
+  it('clamps cleanly at top and bottom of variable-height lists', () => {
+    const measured = new Map<number, number>([
+      [0, 300],
+      [1, 200],
+      [2, 250],
+    ]);
+    const atTop = computeVariableVirtualRange({
+      count: 3,
+      defaultRowHeight: 250,
+      measuredHeights: measured,
+      scrollTop: 0,
+      viewportHeight: 800,
+      containerTop: 200,
+      overscan: 2,
+    });
+    expect(atTop).toEqual({
+      startIndex: 0,
+      endIndex: 2,
+      topPadding: 0,
+      bottomPadding: 0,
+      totalHeight: 750,
+    });
+
+    const atBottom = computeVariableVirtualRange({
+      count: 10,
+      defaultRowHeight: 100,
+      measuredHeights: new Map([[9, 140]]),
+      scrollTop: 2000,
+      viewportHeight: 400,
+      containerTop: 0,
+      overscan: 2,
+    });
+    expect(atBottom.endIndex).toBe(9);
+    expect(atBottom.bottomPadding).toBe(0);
+    expect(atBottom.totalHeight).toBe(1040);
   });
 });

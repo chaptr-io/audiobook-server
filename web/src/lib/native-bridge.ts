@@ -122,6 +122,7 @@ export interface AudiobookNativeBridge {
   requestStateSync(): void;
   consumePendingExpandPlayer?: () => string;
   consumePendingReloadDiagnostic?: () => string;
+  getInsetsJson?: () => string;
   getDownloadsJson?: () => string;
   getDownloadedBookJson?: (bookId: string) => string;
   syncNavState?: (navJson: string) => void;

@@ -15,7 +15,7 @@ import {
   UserRound,
   X,
 } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import {
   extractLibraryIdFromPath,
@@ -189,13 +189,44 @@ function MobileBottomNav({
     useNativeChrome,
   ]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!useNativeChrome) return;
     document.documentElement.style.setProperty(
       '--app-bottom-nav-height',
       'var(--native-bottom-chrome-height, 0px)'
     );
+    const persistCachedInsets = () => {
+      try {
+        const rootStyle = document.documentElement.style;
+        const top = parseInt(rootStyle.getPropertyValue('--native-inset-top'), 10);
+        const bottom = parseInt(rootStyle.getPropertyValue('--native-inset-bottom'), 10);
+        const bottomChrome = parseInt(
+          rootStyle.getPropertyValue('--native-bottom-chrome-height'),
+          10
+        );
+        if (
+          Number.isFinite(top) &&
+          Number.isFinite(bottom) &&
+          Number.isFinite(bottomChrome) &&
+          bottomChrome > 0
+        ) {
+          window.sessionStorage.setItem(
+            'audiobook_native_insets',
+            JSON.stringify({ top, bottom, bottomChrome })
+          );
+        }
+      } catch {
+        // Ignore storage errors
+      }
+    };
+    persistCachedInsets();
+    const observer = new MutationObserver(persistCachedInsets);
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['style'],
+    });
     return () => {
+      observer.disconnect();
       document.documentElement.style.setProperty('--app-bottom-nav-height', '0px');
     };
   }, [useNativeChrome]);
@@ -207,6 +238,7 @@ function MobileBottomNav({
         className="pointer-events-none fixed inset-x-0 bottom-0 z-[31] backdrop-blur-md md:hidden"
         style={{
           height: 'max(0px, calc(var(--native-bottom-chrome-height, 0px) - 1px))',
+          transform: 'translateZ(0)',
         }}
       />
     );

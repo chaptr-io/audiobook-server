@@ -542,6 +542,8 @@ export const PlayerPreferencesSchema = z
     theme: VisualThemeSchema,
     customThemes: z.array(SavedCustomVisualThemeSchema).max(20),
     themeStyle: ThemeStyleSchema,
+    androidTheme: VisualThemeSchema.nullable().optional(),
+    androidThemeStyle: ThemeStyleSchema.nullable().optional(),
     eqPreset: EqPresetSchema,
     eqBands: EqBandsSchema,
     defaultPlaybackRate: z.number().min(0.5).max(3),

@@ -119,6 +119,8 @@ const DEFAULT_PLAYER_PREFERENCES = {
   theme: 'oled-black' as VisualTheme,
   customThemes: [...DEFAULT_CUSTOM_THEMES],
   themeStyle: { ...DEFAULT_THEME_STYLE },
+  androidTheme: null as VisualTheme | null,
+  androidThemeStyle: null as typeof DEFAULT_THEME_STYLE | null,
   eqPreset: 'off' as EqPreset,
   eqBands: [...DEFAULT_EQ_BANDS],
   defaultPlaybackRate: 1,
@@ -403,6 +405,8 @@ function serializePreferences(row: UserPreference | undefined) {
       theme: DEFAULT_PLAYER_PREFERENCES.theme,
       customThemes: [...DEFAULT_CUSTOM_THEMES],
       themeStyle: { ...DEFAULT_THEME_STYLE },
+      androidTheme: null,
+      androidThemeStyle: null,
       eqPreset: DEFAULT_PLAYER_PREFERENCES.eqPreset,
       eqBands: [...DEFAULT_EQ_BANDS],
       defaultPlaybackRate: DEFAULT_PLAYER_PREFERENCES.defaultPlaybackRate,
@@ -446,6 +450,8 @@ function serializePreferences(row: UserPreference | undefined) {
     theme: normalizedTheme,
     customThemes: normalizedCustomThemes,
     themeStyle: normalizeThemeStyle(row.themeStyle),
+    androidTheme: row.androidTheme ? normalizeTheme(row.androidTheme) : null,
+    androidThemeStyle: row.androidThemeStyle ? normalizeThemeStyle(row.androidThemeStyle) : null,
     eqPreset: normalizeEqPreset(row.eqPreset),
     eqBands: normalizeEqBands(row.eqBands),
     defaultPlaybackRate:
@@ -504,6 +510,8 @@ const UpdatePreferencesBodySchema = z
     theme: VisualThemeSchema.optional(),
     customThemes: z.array(SavedCustomVisualThemeSchema).max(MAX_CUSTOM_THEMES).optional(),
     themeStyle: ThemeStyleOverrideSchema.optional(),
+    androidTheme: VisualThemeSchema.nullable().optional(),
+    androidThemeStyle: ThemeStyleOverrideSchema.nullable().optional(),
     eqPreset: EqPresetSchema.optional(),
     eqBands: EqBandsSchema.optional(),
     defaultPlaybackRate: z.number().min(0.5).max(3).optional(),
@@ -704,6 +712,29 @@ export function createPreferenceRoutes(deps: AppDependencies) {
             ? normalizeThemeStyle(existing.themeStyle)
             : DEFAULT_THEME_STYLE
       ),
+      androidTheme:
+        body.androidTheme !== undefined
+          ? body.androidTheme === null
+            ? null
+            : normalizeTheme(body.androidTheme)
+          : existing?.androidTheme
+            ? normalizeTheme(existing.androidTheme)
+            : null,
+      androidThemeStyle:
+        body.androidThemeStyle !== undefined
+          ? body.androidThemeStyle === null
+            ? null
+            : JSON.stringify(
+                normalizeThemeStyle({
+                  ...(existing?.androidThemeStyle
+                    ? normalizeThemeStyle(existing.androidThemeStyle)
+                    : existing
+                      ? normalizeThemeStyle(existing.themeStyle)
+                      : DEFAULT_THEME_STYLE),
+                  ...body.androidThemeStyle,
+                })
+              )
+          : (existing?.androidThemeStyle ?? null),
       eqPreset:
         body.eqPreset ??
         (existing ? normalizeEqPreset(existing.eqPreset) : DEFAULT_PLAYER_PREFERENCES.eqPreset),
@@ -805,6 +836,8 @@ export function createPreferenceRoutes(deps: AppDependencies) {
           theme: nextRow.theme,
           customThemes: nextRow.customThemes,
           themeStyle: nextRow.themeStyle,
+          androidTheme: nextRow.androidTheme,
+          androidThemeStyle: nextRow.androidThemeStyle,
           eqPreset: nextRow.eqPreset,
           eqBands: nextRow.eqBands,
           defaultPlaybackRate: nextRow.defaultPlaybackRate,

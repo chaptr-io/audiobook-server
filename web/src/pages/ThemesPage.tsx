@@ -23,6 +23,7 @@ import {
 import { ClearableInput } from '../components/ui/ClearableInput';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import type { PlayerPreferencesPatch } from '../context/PlayerContext';
+import { isNativeAndroid } from '../lib/native-bridge';
 import {
   DEFAULT_THEME_STYLE,
   getThemeStyleSummaryParts,
@@ -373,7 +374,11 @@ export function ThemesPage({
             {activeThemeDef.name}
           </span>
         }
-        subtitle={`${activeThemeDef.description} Synced across Web and Android.`}
+        subtitle={`${activeThemeDef.description} ${
+          isNativeAndroid()
+            ? 'Synced across your Android devices.'
+            : 'Synced across your web browsers.'
+        }`}
         icon={<Palette className="h-5 w-5" />}
       />
 

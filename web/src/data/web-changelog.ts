@@ -7,6 +7,39 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.18.20',
+    date: '2026-12-07',
+    title: 'Android Hard-Refresh Bottom Chrome Sync',
+    changes: [
+      'Synchronously bootstrap native Android inset and bottom chrome height CSS variables before first paint so content behind the transparent mini-player and bottom nav bar renders alongside the main body on hard refresh.',
+      'Make bottom-of-viewport Home shelves load eagerly alongside top content without a fade-in delay.',
+    ],
+  },
+  {
+    version: '1.18.19',
+    date: '2026-12-07',
+    title: 'Smooth Library Scrolling',
+    changes: [
+      'Fixed jumping and jerking when scrolling slowly on the Library page (web and Android) by measuring actual rendered row heights, disabling conflicting scroll anchoring on virtualized containers, and eliminating per-pixel re-renders during scroll.',
+    ],
+  },
+  {
+    version: '1.18.18',
+    date: '2026-12-07',
+    title: 'Device-Type Theme Sync',
+    changes: [
+      'Sync visual theme and theme style separately for Android and Web clients while keeping custom themes shared across all devices',
+    ],
+  },
+  {
+    version: '1.18.17',
+    date: '2026-12-07',
+    title: 'Header Tasks Button Sizing',
+    changes: [
+      'Matched the header Tasks button height, corner radius, padding, and text size to the Scan and User buttons.',
+    ],
+  },
+  {
     version: '1.18.16',
     date: '2026-12-07',
     title: 'History: Rename Milestones filter to Listening',

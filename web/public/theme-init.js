@@ -85,5 +85,42 @@
     if (tc) tc.setAttribute('content', t.bg);
     var cs = document.querySelector('meta[name="color-scheme"]');
     if (cs) cs.setAttribute('content', t.mode);
+
+    var nativeBridge = window.AudiobookNative;
+    if (nativeBridge) {
+      var insets = null;
+      if (typeof nativeBridge.getInsetsJson === 'function') {
+        var rawInsets = nativeBridge.getInsetsJson();
+        if (rawInsets) {
+          insets = JSON.parse(rawInsets);
+        }
+      }
+      if (!insets) {
+        var cachedInsets = window.sessionStorage.getItem('audiobook_native_insets');
+        if (cachedInsets) {
+          insets = JSON.parse(cachedInsets);
+        }
+      }
+      if (insets && typeof insets === 'object') {
+        var topPx = Number(insets.top);
+        var bottomPx = Number(insets.bottom);
+        var bottomChromePx = Number(insets.bottomChrome);
+        if (topPx >= 0 && isFinite(topPx)) {
+          root.style.setProperty('--native-inset-top', Math.round(topPx) + 'px');
+        }
+        if (bottomPx >= 0 && isFinite(bottomPx)) {
+          root.style.setProperty('--native-inset-bottom', Math.round(bottomPx) + 'px');
+        }
+        if (bottomChromePx >= 0 && isFinite(bottomChromePx)) {
+          root.style.setProperty('--native-bottom-chrome-height', Math.round(bottomChromePx) + 'px');
+        }
+      }
+      if (
+        typeof nativeBridge.syncNavState === 'function' &&
+        window.localStorage.getItem('audiobook_use_native_android_player') !== 'false'
+      ) {
+        root.style.setProperty('--app-bottom-nav-height', 'var(--native-bottom-chrome-height, 0px)');
+      }
+    }
   } catch (e) {}
 })();

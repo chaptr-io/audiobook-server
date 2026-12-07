@@ -68,9 +68,40 @@ internal fun computeNativeBottomChromeCssPx(
     return ceil(heightPx / safeDensity).toInt()
 }
 
+internal fun formatNativeInsetsJson(
+    topPx: Int,
+    bottomPx: Int,
+    bottomChromeCssPx: Int,
+): String {
+    val safeTop = topPx.coerceAtLeast(0)
+    val safeBottom = bottomPx.coerceAtLeast(0)
+    val safeBottomChrome = bottomChromeCssPx.coerceAtLeast(0)
+    return """{"top":$safeTop,"bottom":$safeBottom,"bottomChrome":$safeBottomChrome}"""
+}
+
 internal fun normalizeMiniProgressFraction(fraction: Float): Float {
     if (!fraction.isFinite() || fraction <= 0f) return 0f
     return fraction.coerceIn(0f, 1f)
+}
+
+internal fun shouldCaptureResumeSnapshot(
+    showServerSetup: Boolean,
+    showOfflineLibrary: Boolean,
+    hasWebError: Boolean,
+    webContentReady: Boolean,
+    playerExpanded: Boolean,
+    moreSheetOpen: Boolean,
+    hasCapturedSnapshot: Boolean,
+    captureInFlight: Boolean,
+): Boolean {
+    return !showServerSetup &&
+        !showOfflineLibrary &&
+        !hasWebError &&
+        webContentReady &&
+        !playerExpanded &&
+        !moreSheetOpen &&
+        !hasCapturedSnapshot &&
+        !captureInFlight
 }
 
 @OptIn(ExperimentalFoundationApi::class)

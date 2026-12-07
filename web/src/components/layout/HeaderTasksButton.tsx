@@ -115,7 +115,7 @@ export function HeaderTasksButton({
         aria-controls={open ? panelId : undefined}
         aria-label={titleText}
         title={titleText}
-        className={`relative inline-flex h-9 w-9 items-center justify-center gap-1.5 rounded-xl border text-xs font-medium transition sm:h-7 sm:w-auto sm:rounded-lg sm:px-2 sm:text-[11px] ${buttonTone}`}
+        className={`relative inline-flex h-9 w-9 items-center justify-center gap-1.5 rounded-xl border text-xs font-medium transition sm:w-auto sm:px-3 ${buttonTone}`}
       >
         {isRunning ? (
           summary.aggregatePercent !== null ? (

@@ -127,6 +127,8 @@ export const playerApi = {
     shakeToResetIntensity?: number;
     pageTransitionMs?: number;
     theme?: string;
+    androidTheme?: string | null;
+    androidThemeStyle?: Record<string, unknown> | null;
     eqPreset?: EqPreset;
     eqBands?: number[];
     customSearchLinks?: CustomSearchLink[];

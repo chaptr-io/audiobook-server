@@ -488,7 +488,7 @@ export function HomePage({
                 selectionMode={selectionMode}
                 isSelected={selectedIds.has(item.book.id)}
                 onToggleSelect={handleBookCardToggleSelect}
-                priority={otherContinueListening.length === 0 && index < 4}
+                priority={index < 4}
               />
             </div>
           ))}
@@ -520,9 +520,7 @@ export function HomePage({
               selectionMode={selectionMode}
               isSelected={selectedIds.has(book.id)}
               onToggleSelect={handleBookCardToggleSelect}
-              priority={
-                otherContinueListening.length === 0 && upNextInSeries.length === 0 && index < 4
-              }
+              priority={index < 4}
             />
           </div>
         ))}

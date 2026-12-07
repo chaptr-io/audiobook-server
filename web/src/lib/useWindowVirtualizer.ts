@@ -17,6 +17,134 @@ export interface VirtualRange {
   totalHeight: number;
 }
 
+export interface VariableVirtualRangeInput {
+  count: number;
+  defaultRowHeight: number;
+  measuredHeights: ReadonlyMap<number, number>;
+  offsets?: readonly number[];
+  scrollTop: number;
+  viewportHeight: number;
+  containerTop: number;
+  overscan?: number;
+}
+
+const EMPTY_VIRTUAL_RANGE: VirtualRange = {
+  startIndex: 0,
+  endIndex: -1,
+  topPadding: 0,
+  bottomPadding: 0,
+  totalHeight: 0,
+};
+
+/**
+ * Builds cumulative row top offsets of length `count + 1` where `offsets[i]` is
+ * the vertical offset of row `i` and `offsets[count]` is the total height.
+ */
+export function buildRowOffsets(
+  count: number,
+  defaultRowHeight: number,
+  measuredHeights: ReadonlyMap<number, number>
+): number[] {
+  if (count <= 0 || defaultRowHeight <= 0) {
+    return [0];
+  }
+  const offsets = new Array<number>(count + 1);
+  offsets[0] = 0;
+  let running = 0;
+  for (let i = 0; i < count; i++) {
+    const measured = measuredHeights.get(i);
+    const height =
+      measured !== undefined && Number.isFinite(measured) && measured > 0
+        ? measured
+        : defaultRowHeight;
+    running += height;
+    offsets[i + 1] = running;
+  }
+  return offsets;
+}
+
+/**
+ * Binary-searches cumulative row offsets to find the row index containing `offset`.
+ */
+export function findRowIndexAtOffset(offsets: readonly number[], offset: number): number {
+  const count = offsets.length - 1;
+  if (count <= 0) return 0;
+  if (offset <= 0) return 0;
+  if (offset >= offsets[count]!) return count - 1;
+
+  let lo = 0;
+  let hi = count - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (offsets[mid]! <= offset) {
+      lo = mid;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return lo;
+}
+
+/**
+ * Computes the visible row index range and spacer padding for a window-scrolled list
+ * with variable measured row heights.
+ */
+export function computeVariableVirtualRange({
+  count,
+  defaultRowHeight,
+  measuredHeights,
+  offsets: providedOffsets,
+  scrollTop,
+  viewportHeight,
+  containerTop,
+  overscan = 4,
+}: VariableVirtualRangeInput): VirtualRange {
+  if (count <= 0 || defaultRowHeight <= 0) {
+    return EMPTY_VIRTUAL_RANGE;
+  }
+
+  const offsets =
+    providedOffsets && providedOffsets.length === count + 1
+      ? providedOffsets
+      : buildRowOffsets(count, defaultRowHeight, measuredHeights);
+
+  const totalHeight = offsets[count]!;
+  const relativeTop = scrollTop - containerTop;
+  const relativeBottom = relativeTop + viewportHeight;
+
+  const visibleStart = relativeTop <= 0 ? 0 : findRowIndexAtOffset(offsets, relativeTop);
+  const visibleEnd =
+    relativeBottom <= 0
+      ? 0
+      : relativeBottom >= totalHeight
+        ? count - 1
+        : findRowIndexAtOffset(offsets, relativeBottom);
+
+  const startIndex = Math.max(0, visibleStart - overscan);
+  const endIndex = Math.max(startIndex, Math.min(count - 1, visibleEnd + overscan));
+
+  const topPadding = offsets[startIndex]!;
+  const bottomPadding = Math.max(0, totalHeight - offsets[endIndex + 1]!);
+
+  return {
+    startIndex,
+    endIndex,
+    topPadding,
+    bottomPadding,
+    totalHeight,
+  };
+}
+
+function areVirtualRangesEqual(a: VirtualRange, b: VirtualRange): boolean {
+  return (
+    a.startIndex === b.startIndex &&
+    a.endIndex === b.endIndex &&
+    Math.abs(a.topPadding - b.topPadding) < 0.5 &&
+    Math.abs(a.bottomPadding - b.bottomPadding) < 0.5 &&
+    Math.abs(a.totalHeight - b.totalHeight) < 0.5
+  );
+}
+
 /**
  * Computes the visible row index range and spacer padding for a window-scrolled list.
  */
@@ -189,6 +317,8 @@ export interface UseWindowVirtualizerOptions {
   rowHeight: number;
   containerRef: RefObject<HTMLElement | null>;
   overscan?: number;
+  /** Optional key that clears cached per-row height measurements when ordering/layout changes. */
+  resetKey?: string | number;
 }
 
 export interface UseWindowVirtualizerResult extends VirtualRange {
@@ -197,50 +327,127 @@ export interface UseWindowVirtualizerResult extends VirtualRange {
 
 /**
  * Window-scroll virtualizer for large grids and tables without an inner scroll container.
+ * Measures actual rendered row heights so variable-height rows (e.g., 1- vs 2-line titles,
+ * font scaling, optional metadata lines) never jump or jerk when scrolling past row boundaries.
  */
 export function useWindowVirtualizer({
   count,
   rowHeight,
   containerRef,
   overscan = 4,
+  resetKey,
 }: UseWindowVirtualizerOptions): UseWindowVirtualizerResult {
-  const [viewport, setViewport] = useState<{
+  const measuredHeightsRef = useRef<Map<number, number>>(new Map());
+  const offsetsRef = useRef<number[]>([0]);
+  const lastResetSigRef = useRef<string | null>(null);
+  const viewportRef = useRef<{
     scrollTop: number;
     viewportHeight: number;
     containerTop: number;
-  }>(() => ({
+  }>({
     scrollTop: typeof window !== 'undefined' ? window.scrollY : 0,
     viewportHeight: typeof window !== 'undefined' ? window.innerHeight : 900,
     containerTop: 0,
-  }));
+  });
+
+  const resetSig = `${rowHeight}:${resetKey ?? ''}`;
+  let offsetsInvalidated = false;
+  if (lastResetSigRef.current !== resetSig) {
+    lastResetSigRef.current = resetSig;
+    measuredHeightsRef.current.clear();
+    offsetsRef.current = buildRowOffsets(count, rowHeight, measuredHeightsRef.current);
+    offsetsInvalidated = true;
+  } else if (offsetsRef.current.length !== count + 1) {
+    if (measuredHeightsRef.current.size > 0) {
+      for (const key of measuredHeightsRef.current.keys()) {
+        if (key >= count) measuredHeightsRef.current.delete(key);
+      }
+    }
+    offsetsRef.current = buildRowOffsets(count, rowHeight, measuredHeightsRef.current);
+    offsetsInvalidated = true;
+  }
+
+  const [range, setRange] = useState<VirtualRange>(() =>
+    computeVariableVirtualRange({
+      count,
+      defaultRowHeight: rowHeight,
+      measuredHeights: measuredHeightsRef.current,
+      offsets: offsetsRef.current,
+      scrollTop: viewportRef.current.scrollTop,
+      viewportHeight: viewportRef.current.viewportHeight,
+      containerTop: viewportRef.current.containerTop,
+      overscan,
+    })
+  );
+
+  const effectiveRange =
+    count <= 0 || rowHeight <= 0
+      ? EMPTY_VIRTUAL_RANGE
+      : offsetsInvalidated ||
+          range.endIndex >= count ||
+          range.startIndex >= count ||
+          range.endIndex < range.startIndex
+        ? computeVariableVirtualRange({
+            count,
+            defaultRowHeight: rowHeight,
+            measuredHeights: measuredHeightsRef.current,
+            offsets: offsetsRef.current,
+            scrollTop: viewportRef.current.scrollTop,
+            viewportHeight: viewportRef.current.viewportHeight,
+            containerTop: viewportRef.current.containerTop,
+            overscan,
+          })
+        : range;
 
   const rafRef = useRef<number | null>(null);
 
   useLayoutEffect(() => {
-    if (count <= 0 || rowHeight <= 0) return;
+    const el = containerRef.current;
+    const prevOverflowAnchor = el ? el.style.overflowAnchor : '';
+    if (el) {
+      el.style.overflowAnchor = 'none';
+    }
 
-    const measure = () => {
+    if (count <= 0 || rowHeight <= 0) {
+      setRange((prev) =>
+        areVirtualRangesEqual(prev, EMPTY_VIRTUAL_RANGE) ? prev : EMPTY_VIRTUAL_RANGE
+      );
+      return () => {
+        if (el) {
+          el.style.overflowAnchor = prevOverflowAnchor;
+        }
+      };
+    }
+
+    const measureViewport = () => {
       rafRef.current = null;
-      const el = containerRef.current;
+      const currentEl = containerRef.current;
       const scrollTop = window.scrollY;
       const viewportHeight = window.innerHeight;
-      const containerTop = el ? el.getBoundingClientRect().top + scrollTop : 0;
+      const containerTop = currentEl ? currentEl.getBoundingClientRect().top + scrollTop : 0;
 
-      setViewport((prev) =>
-        prev.scrollTop === scrollTop &&
-        prev.viewportHeight === viewportHeight &&
-        Math.abs(prev.containerTop - containerTop) < 1
-          ? prev
-          : { scrollTop, viewportHeight, containerTop }
-      );
+      viewportRef.current = { scrollTop, viewportHeight, containerTop };
+
+      const nextRange = computeVariableVirtualRange({
+        count,
+        defaultRowHeight: rowHeight,
+        measuredHeights: measuredHeightsRef.current,
+        offsets: offsetsRef.current,
+        scrollTop,
+        viewportHeight,
+        containerTop,
+        overscan,
+      });
+
+      setRange((prev) => (areVirtualRangesEqual(prev, nextRange) ? prev : nextRange));
     };
 
     const scheduleMeasure = () => {
       if (rafRef.current !== null) return;
-      rafRef.current = window.requestAnimationFrame(measure);
+      rafRef.current = window.requestAnimationFrame(measureViewport);
     };
 
-    measure();
+    measureViewport();
     window.addEventListener('scroll', scheduleMeasure, { passive: true });
     window.addEventListener('resize', scheduleMeasure, { passive: true });
 
@@ -251,17 +458,99 @@ export function useWindowVirtualizer({
       }
       window.removeEventListener('scroll', scheduleMeasure);
       window.removeEventListener('resize', scheduleMeasure);
+      if (el) {
+        el.style.overflowAnchor = prevOverflowAnchor;
+      }
     };
-  }, [containerRef, count, rowHeight]);
+  }, [containerRef, count, overscan, resetKey, rowHeight]);
 
-  const range = computeVirtualRange({
+  // Measure actual rendered row heights synchronously before paint so spacer padding matches
+  // real DOM heights and unvisited rows mounting above the viewport compensate scrollY cleanly.
+  useLayoutEffect(() => {
+    if (count <= 0 || rowHeight <= 0 || effectiveRange.endIndex < effectiveRange.startIndex) {
+      return;
+    }
+
+    const el = containerRef.current;
+    if (!el) return;
+
+    const rowElements: HTMLElement[] = [];
+    for (let i = 0; i < el.children.length; i++) {
+      const child = el.children[i];
+      if (child instanceof HTMLElement && child.getAttribute('aria-hidden') !== 'true') {
+        rowElements.push(child);
+      }
+    }
+
+    if (rowElements.length === 0) return;
+
+    let scrollTop = window.scrollY;
+    const viewportHeight = window.innerHeight;
+    const containerTop = el.getBoundingClientRect().top + scrollTop;
+    const relativeTop = scrollTop - containerTop;
+    const prevOffsets = offsetsRef.current;
+
+    let changed = false;
+    let aboveViewportDelta = 0;
+
+    for (let k = 0; k < rowElements.length; k++) {
+      const rowIdx = effectiveRange.startIndex + k;
+      if (rowIdx > effectiveRange.endIndex || rowIdx >= count) break;
+
+      const child = rowElements[k]!;
+      const rect = child.getBoundingClientRect();
+      if (rect.height <= 0) continue;
+
+      const marginBottom =
+        child.tagName === 'TR' ? 0 : Number.parseFloat(getComputedStyle(child).marginBottom) || 0;
+      const measured = rect.height + marginBottom;
+      const prevHeight = measuredHeightsRef.current.get(rowIdx) ?? rowHeight;
+      const delta = measured - prevHeight;
+
+      if (Math.abs(delta) >= 0.5) {
+        measuredHeightsRef.current.set(rowIdx, measured);
+        changed = true;
+
+        const prevRowBottom = (prevOffsets[rowIdx] ?? rowIdx * rowHeight) + prevHeight;
+        if (scrollTop > 0 && prevRowBottom <= relativeTop) {
+          aboveViewportDelta += delta;
+        }
+      }
+    }
+
+    if (!changed) return;
+
+    offsetsRef.current = buildRowOffsets(count, rowHeight, measuredHeightsRef.current);
+
+    if (Math.abs(aboveViewportDelta) >= 0.5 && scrollTop > 0) {
+      const nextScrollTop = Math.max(0, scrollTop + aboveViewportDelta);
+      window.scrollTo({ top: nextScrollTop, left: window.scrollX, behavior: 'instant' });
+      scrollTop = window.scrollY;
+    }
+
+    viewportRef.current = { scrollTop, viewportHeight, containerTop };
+
+    const nextRange = computeVariableVirtualRange({
+      count,
+      defaultRowHeight: rowHeight,
+      measuredHeights: measuredHeightsRef.current,
+      offsets: offsetsRef.current,
+      scrollTop,
+      viewportHeight,
+      containerTop,
+      overscan,
+    });
+
+    setRange((prev) => (areVirtualRangesEqual(prev, nextRange) ? prev : nextRange));
+  }, [
+    containerRef,
     count,
-    rowHeight,
-    scrollTop: viewport.scrollTop,
-    viewportHeight: viewport.viewportHeight,
-    containerTop: viewport.containerTop,
+    effectiveRange.endIndex,
+    effectiveRange.startIndex,
     overscan,
-  });
+    resetKey,
+    rowHeight,
+  ]);
 
   const scrollToIndex = useCallback(
     (index: number, behavior: ScrollBehavior = 'smooth') => {
@@ -270,14 +559,15 @@ export function useWindowVirtualizer({
       const el = containerRef.current;
       const containerTop = el ? el.getBoundingClientRect().top + window.scrollY : 0;
       const headerOffset = readStickyHeaderOffset();
-      const targetTop = containerTop + clampedIndex * rowHeight - headerOffset - 12;
+      const rowOffset = offsetsRef.current[clampedIndex] ?? clampedIndex * rowHeight;
+      const targetTop = containerTop + rowOffset - headerOffset - 12;
       window.scrollTo({ top: Math.max(0, targetTop), behavior });
     },
     [containerRef, count, rowHeight]
   );
 
   return {
-    ...range,
+    ...effectiveRange,
     scrollToIndex,
   };
 }

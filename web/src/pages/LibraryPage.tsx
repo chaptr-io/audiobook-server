@@ -486,11 +486,15 @@ export function LibraryPage({
   );
   const gridRowCount = Math.ceil(displayEntries.length / columnCount);
 
+  const gridResetKey = `${sort}:${sortDir}:${groupSeries ? 1 : 0}:${columnCount}:${displayEntries.length}:${displayEntries[0]?.key ?? ''}`;
+  const listResetKey = `${sort}:${sortDir}:${groupSeries ? 1 : 0}:${listRows.length}:${listRows[0]?.key ?? ''}`;
+
   const gridVirtual = useWindowVirtualizer({
     count: viewMode === 'grid' && displayEntries.length > 0 ? gridRowCount : 0,
     rowHeight: gridRowHeight,
     containerRef: gridContainerRef,
     overscan: 4,
+    resetKey: gridResetKey,
   });
 
   const listVirtual = useWindowVirtualizer({
@@ -498,6 +502,7 @@ export function LibraryPage({
     rowHeight: LIST_ROW_HEIGHT,
     containerRef: listContainerRef,
     overscan: 8,
+    resetKey: listResetKey,
   });
 
   // A–Z quick-jump buckets (active for alphabetical sorts when list is large enough)

@@ -332,6 +332,8 @@ describe('Bookmarks & Player Preferences API', () => {
         radius: 'default',
         ambientGlow: 100,
       },
+      androidTheme: null,
+      androidThemeStyle: null,
       eqPreset: 'off',
       eqBands: [0, 0, 0, 0, 0],
       defaultPlaybackRate: 1,

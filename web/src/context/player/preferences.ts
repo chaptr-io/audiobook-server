@@ -1,4 +1,5 @@
 import { normalizeCustomSearchLinks, readStoredCustomSearchLinks } from '../../lib/external-links';
+import type { PlayerPreferencesPatch } from '../../lib/player-preferences';
 import type { SleepTimerMode } from '../../lib/player-time-gate';
 import {
   clampSmartRewindMaxSec,
@@ -32,6 +33,7 @@ import type {
   Bookmark,
   CustomSearchLink,
   HomeSectionItem,
+  PlayerPreferences,
   Progress,
   ShakeIntensity,
   SingleTonePreset,
@@ -301,6 +303,74 @@ export function toNativeBridgePreferencesPayload(
 ): Omit<StoredPlayerPreferences, 'sleepTimerKind' | 'sleepTimerMinutes'> {
   const { sleepTimerKind: _kind, sleepTimerMinutes: _mins, ...rest } = prefs;
   return rest;
+}
+
+/**
+ * Merge server-synced preferences into local client state:
+ * - Preserves device-local sleep timer state.
+ * - Uses Android-specific theme/style on native Android (falling back to Web theme/style when unset).
+ * - Uses Web theme/style on Web browsers.
+ * - Keeps customThemes shared across all device types.
+ */
+export function resolveServerPreferencesForClient(
+  serverPrefs: PlayerPreferences,
+  localPrefs: Pick<StoredPlayerPreferences, 'sleepTimerKind' | 'sleepTimerMinutes'>,
+  isAndroid: boolean
+): StoredPlayerPreferences {
+  const effectiveTheme = isAndroid
+    ? (serverPrefs.androidTheme ?? serverPrefs.theme)
+    : serverPrefs.theme;
+  const effectiveThemeStyle = isAndroid
+    ? (serverPrefs.androidThemeStyle ?? serverPrefs.themeStyle)
+    : serverPrefs.themeStyle;
+  return normalizePreferences({
+    ...serverPrefs,
+    theme: effectiveTheme,
+    themeStyle: effectiveThemeStyle,
+    sleepTimerKind: localPrefs.sleepTimerKind,
+    sleepTimerMinutes: localPrefs.sleepTimerMinutes,
+  });
+}
+
+export type NetworkPreferencesPatch = Omit<
+  PlayerPreferencesPatch,
+  'sleepTimerKind' | 'sleepTimerMinutes'
+> & {
+  androidTheme?: VisualThemeId | null;
+  androidThemeStyle?: ThemeStyleOverride | null;
+};
+
+/**
+ * Strip device-local sleep timer fields and route theme/themeStyle updates to
+ * androidTheme/androidThemeStyle when running inside the native Android client.
+ */
+export function toNetworkPreferencesPatch(
+  patch: PlayerPreferencesPatch,
+  isAndroid: boolean
+): NetworkPreferencesPatch {
+  const {
+    sleepTimerKind: _localSleepKind,
+    sleepTimerMinutes: _localSleepMin,
+    theme,
+    themeStyle,
+    ...rest
+  } = patch;
+  const networkPatch: NetworkPreferencesPatch = { ...rest };
+  if (theme !== undefined) {
+    if (isAndroid) {
+      networkPatch.androidTheme = theme;
+    } else {
+      networkPatch.theme = theme;
+    }
+  }
+  if (themeStyle !== undefined) {
+    if (isAndroid) {
+      networkPatch.androidThemeStyle = themeStyle;
+    } else {
+      networkPatch.themeStyle = themeStyle;
+    }
+  }
+  return networkPatch;
 }
 
 export function writeStoredPreferences(prefs: StoredPlayerPreferences): void {

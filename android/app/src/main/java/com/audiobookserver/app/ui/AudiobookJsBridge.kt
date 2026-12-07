@@ -116,6 +116,7 @@ class AudiobookJsBridge(
     private val onOpenImageExternally: (String, String?) -> Unit = { _, _ -> },
     private val onPreferencesUpdated: () -> Unit = {},
     private val onConsumePendingReloadDiagnostic: () -> ReloadDiagnosticDto? = { null },
+    private val insetsJsonProvider: () -> String = { formatNativeInsetsJson(0, 0, 0) },
     private val serverConfigStoreProvider: (() -> ServerConfigStore)? = null,
 ) {
     private val authTokenStore: AuthTokenStore get() = authTokenStoreProvider()
@@ -559,6 +560,9 @@ class AudiobookJsBridge(
         val pending = onConsumePendingReloadDiagnostic() ?: return ""
         return json.encodeToString(pending)
     }
+
+    @JavascriptInterface
+    fun getInsetsJson(): String = insetsJsonProvider()
 
     @JavascriptInterface
     fun syncNavState(navJson: String) {

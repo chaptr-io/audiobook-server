@@ -9,6 +9,23 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.4.11',
+    date: '2026-12-07',
+    title: 'Sync Bottom Chrome Insets on Hard Refresh',
+    changes: [
+      'Expose synchronous getInsetsJson() on the Android WebView JS bridge so hard refreshes apply system bar and bottom chrome heights before first paint.',
+    ],
+  },
+  {
+    version: '1.4.10',
+    date: '2026-12-07',
+    title: 'Fix Bottom Chrome Resume Blink',
+    changes: [
+      'Fixed a background blink behind the translucent mini-player and bottom navigation bar when restoring the app from minimized',
+      'Skipped resume snapshot capture while the expanded player or More sheet overlay is open',
+    ],
+  },
+  {
     version: '1.4.9',
     date: '2026-12-07',
     title: 'Smoother WebView Resume Without Blink',

@@ -512,6 +512,8 @@ export const userPreferences = sqliteTable('user_preferences', {
   theme: text('theme').notNull().default('oled-black'),
   customThemes: text('custom_themes').notNull().default('[]'),
   themeStyle: text('theme_style'),
+  androidTheme: text('android_theme'),
+  androidThemeStyle: text('android_theme_style'),
   eqPreset: text('eq_preset').notNull().default('off'),
   eqBands: text('eq_bands').notNull().default('[0,0,0,0,0]'),
   defaultPlaybackRate: real('default_playback_rate').notNull().default(1),

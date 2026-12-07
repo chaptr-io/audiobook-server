@@ -145,8 +145,10 @@ import {
   readStoredNumber,
   readStoredPreferences,
   resolveActivePositionSec,
+  resolveServerPreferencesForClient,
   sleepTimerModeFromPrefs,
   toNativeBridgePreferencesPayload,
+  toNetworkPreferencesPatch,
   VOL_STORAGE_KEY,
   VOLUME_BOOST_STORAGE_KEY,
   writeStoredPreferences,
@@ -584,11 +586,11 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         .getPreferences()
         .then((serverPrefs) => {
           if (!active || prefsVersionRef.current !== versionAtStart) return;
-          const normalized = normalizePreferences({
-            ...serverPrefs,
-            sleepTimerKind: prefsRef.current.sleepTimerKind,
-            sleepTimerMinutes: prefsRef.current.sleepTimerMinutes,
-          });
+          const normalized = resolveServerPreferencesForClient(
+            serverPrefs,
+            prefsRef.current,
+            isNativeAndroid()
+          );
           prefsRef.current = normalized;
           setPrefsState(normalized);
           writeStoredPreferences(normalized);
@@ -1969,11 +1971,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     prefsRef.current = next;
     setPrefsState(next);
     writeStoredPreferences(next);
-    const {
-      sleepTimerKind: _localSleepKind,
-      sleepTimerMinutes: _localSleepMin,
-      ...networkPatch
-    } = sanitizedPatch;
+    const networkPatch = toNetworkPreferencesPatch(sanitizedPatch, isNativeAndroid());
     if (Object.keys(networkPatch).length === 0) return;
     getNativeBridge()?.updatePreferences(JSON.stringify(toNativeBridgePreferencesPayload(next)));
 
@@ -1981,11 +1979,11 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       .updatePreferences(networkPatch)
       .then((saved) => {
         if (prefsVersionRef.current !== nextVersion) return;
-        const normalized = normalizePreferences({
-          ...saved,
-          sleepTimerKind: prefsRef.current.sleepTimerKind,
-          sleepTimerMinutes: prefsRef.current.sleepTimerMinutes,
-        });
+        const normalized = resolveServerPreferencesForClient(
+          saved,
+          prefsRef.current,
+          isNativeAndroid()
+        );
         prefsRef.current = normalized;
         setPrefsState(normalized);
         writeStoredPreferences(normalized);
@@ -2026,11 +2024,11 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
   const applyRemotePreferences = useCallback(
     (remote: PlayerPreferences) => {
-      const normalized = normalizePreferences({
-        ...remote,
-        sleepTimerKind: prefsRef.current.sleepTimerKind,
-        sleepTimerMinutes: prefsRef.current.sleepTimerMinutes,
-      });
+      const normalized = resolveServerPreferencesForClient(
+        remote,
+        prefsRef.current,
+        isNativeAndroid()
+      );
       prefsVersionRef.current += 1;
       prefsRef.current = normalized;
       setPrefsState(normalized);
@@ -3330,11 +3328,11 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           .getPreferences()
           .then((serverPrefs) => {
             if (prefsVersionRef.current !== versionAtStart) return;
-            const normalized = normalizePreferences({
-              ...serverPrefs,
-              sleepTimerKind: prefsRef.current.sleepTimerKind,
-              sleepTimerMinutes: prefsRef.current.sleepTimerMinutes,
-            });
+            const normalized = resolveServerPreferencesForClient(
+              serverPrefs,
+              prefsRef.current,
+              isNativeAndroid()
+            );
             prefsRef.current = normalized;
             setPrefsState(normalized);
             writeStoredPreferences(normalized);

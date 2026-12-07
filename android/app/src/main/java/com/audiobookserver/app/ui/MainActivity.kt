@@ -219,9 +219,13 @@ class MainActivity : ComponentActivity() {
     private var lastWebUrl: String? = null
     private var webViewLoadTracker = WebViewLoadTracker()
 
+    @Volatile
     private var insetTopPx = 0
+    @Volatile
     private var insetBottomPx = 0
+    @Volatile
     private var bottomChromeHeightCssPx = 0
+    @Volatile
     private var imeVisible = false
     private var imeBottomPx = 0
     private var hasAppliedInsets = false
@@ -441,6 +445,14 @@ class MainActivity : ComponentActivity() {
             onConsumePendingReloadDiagnostic = {
                 consumePendingReloadDiagnostic()
             },
+            insetsJsonProvider = {
+                val isIme = imeVisible
+                formatNativeInsetsJson(
+                    topPx = insetTopPx,
+                    bottomPx = if (isIme) 0 else insetBottomPx,
+                    bottomChromeCssPx = if (isIme) 0 else bottomChromeHeightCssPx,
+                )
+            },
         )
         nativeChromeState.playerPreferences = readCurrentPlayerPreferences()
 
@@ -554,7 +566,15 @@ class MainActivity : ComponentActivity() {
         }
         snapshotOverlayView = overlayImage
 
-        val webAreaContainer = object : FrameLayout(this) {
+        val webAreaContainer = FrameLayout(this).apply {
+            layoutParams = FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            )
+            addView(webViewHost)
+            addView(loadingScrimView)
+        }
+        val mainColumn = object : FrameLayout(this) {
             override fun dispatchTouchEvent(ev: MotionEvent?): Boolean {
                 if (ev?.actionMasked == MotionEvent.ACTION_DOWN && shownResumeBitmap != null) {
                     ++visualStateRequestId
@@ -567,17 +587,9 @@ class MainActivity : ComponentActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT,
             )
-            addView(webViewHost)
-            addView(loadingScrimView)
-            addView(overlayImage)
-        }
-        val mainColumn = FrameLayout(this).apply {
-            layoutParams = FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT,
-            )
             addView(webAreaContainer)
             addView(bottomChromeComposeView)
+            addView(overlayImage)
         }
         onlineOverlayComposeView = ComposeView(this).apply {
             layoutParams = FrameLayout.LayoutParams(
@@ -2758,12 +2770,16 @@ class MainActivity : ComponentActivity() {
         }
 
         if (
-            showServerSetup ||
-            showOfflineLibrary ||
-            webErrorMessage != null ||
-            !webContentReady ||
-            capturedResumeBitmap != null ||
-            snapshotCaptureInFlight
+            !shouldCaptureResumeSnapshot(
+                showServerSetup = showServerSetup,
+                showOfflineLibrary = showOfflineLibrary,
+                hasWebError = webErrorMessage != null,
+                webContentReady = webContentReady,
+                playerExpanded = nativeChromeState.playerExpanded,
+                moreSheetOpen = nativeChromeState.moreSheetOpen,
+                hasCapturedSnapshot = capturedResumeBitmap != null,
+                captureInFlight = snapshotCaptureInFlight,
+            )
         ) {
             val existing = capturedResumeBitmap
             if (
@@ -2772,7 +2788,9 @@ class MainActivity : ComponentActivity() {
                 shownResumeBitmap == null &&
                 !showServerSetup &&
                 !showOfflineLibrary &&
-                webErrorMessage == null
+                webErrorMessage == null &&
+                !nativeChromeState.playerExpanded &&
+                !nativeChromeState.moreSheetOpen
             ) {
                 showResumeSnapshotOverlay(existing)
             }

@@ -190,6 +190,8 @@ export interface PlayerPreferences {
   theme: VisualThemeId;
   customThemes?: SavedCustomVisualTheme[];
   themeStyle?: ThemeStyleSettings;
+  androidTheme?: VisualThemeId | null;
+  androidThemeStyle?: ThemeStyleSettings | null;
   eqPreset?: EqPreset;
   eqBands?: number[];
   defaultPlaybackRate?: number;
