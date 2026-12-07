@@ -18,6 +18,7 @@ import {
   NATIVE_AUTH_EXPIRED_EVENT,
   syncNativeAuthTokens,
 } from '../lib/native-bridge';
+import { recordPendingWebReload } from '../lib/reload-diagnostics';
 import {
   getSavedWebAccount,
   listSavedWebAccounts,
@@ -383,6 +384,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         );
         writeCachedAuth(res.user, res.sessionId);
         markSessionFresh();
+        recordPendingWebReload('Account switch reload', 'Reloaded after switching account', 'web');
         window.location.reload();
       };
 
@@ -413,6 +415,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       );
       writeCachedAuth(res.user, res.sessionId);
       markSessionFresh();
+      recordPendingWebReload(
+        'Account added reload',
+        'Reloaded after signing into new account',
+        'web'
+      );
       window.location.reload();
     },
     [syncOutgoingAccountBeforeSwitch]

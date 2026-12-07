@@ -86,6 +86,7 @@ export interface TriggerTaskResult {
 
 const MAX_RUNS_PER_TASK = 50;
 const TICK_INTERVAL_MS = 30_000;
+export const MISSED_RUN_GRACE_MS = 15 * 60 * 1000;
 
 function parseJsonSafe<T>(raw: string | null | undefined, fallback: T): T {
   if (!raw) return fallback;
@@ -210,10 +211,11 @@ export class TaskScheduler {
     }
   }
 
-  start(): void {
+  start(now: Date = new Date()): void {
     if (this.timer) return;
     this.recoverStaleRuns();
-    this.recomputeAllNextRuns();
+    this.recomputeAllNextRuns(now);
+    this.tick(now);
     this.timer = setInterval(() => {
       this.tick();
     }, TICK_INTERVAL_MS);
@@ -250,13 +252,34 @@ export class TaskScheduler {
       .run();
   }
 
-  private recomputeAllNextRuns(): void {
-    const now = new Date();
+  private recomputeAllNextRuns(now: Date = new Date()): void {
+    const nowMs = now.getTime();
     const rows = this.deps.db.select().from(scheduledTasks).all();
     for (const row of rows) {
-      const nextRunAt = row.enabled
-        ? (getNextCronDate(row.cronExpression, now)?.toISOString() ?? null)
-        : null;
+      if (!row.enabled) {
+        if (row.nextRunAt !== null) {
+          this.deps.db
+            .update(scheduledTasks)
+            .set({ nextRunAt: null })
+            .where(eq(scheduledTasks.id, row.id))
+            .run();
+        }
+        continue;
+      }
+
+      if (row.nextRunAt) {
+        const dueMs = Date.parse(row.nextRunAt);
+        const lastRunMs = row.lastRunAt ? Date.parse(row.lastRunAt) : Number.NaN;
+        const withinGrace =
+          Number.isFinite(dueMs) && dueMs <= nowMs && nowMs - dueMs <= MISSED_RUN_GRACE_MS;
+        const alreadyRanForOccurrence = Number.isFinite(lastRunMs) && lastRunMs >= dueMs;
+        if (withinGrace && !alreadyRanForOccurrence) {
+          // Preserve due nextRunAt so tick(now) immediately catches up this missed occurrence
+          continue;
+        }
+      }
+
+      const nextRunAt = getNextCronDate(row.cronExpression, now)?.toISOString() ?? null;
       if (row.nextRunAt !== nextRunAt) {
         this.deps.db
           .update(scheduledTasks)

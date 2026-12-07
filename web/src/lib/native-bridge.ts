@@ -121,6 +121,7 @@ export interface AudiobookNativeBridge {
   dismissBooksWithoutSync?: (bookIdsJson: string) => void;
   requestStateSync(): void;
   consumePendingExpandPlayer?: () => string;
+  consumePendingReloadDiagnostic?: () => string;
   getDownloadsJson?: () => string;
   getDownloadedBookJson?: (bookId: string) => string;
   syncNavState?: (navJson: string) => void;
@@ -149,7 +150,15 @@ declare global {
     __onAudiobookNativeDownloads?: (snapshot: NativeDownloadsSnapshot) => void;
     __onAudiobookNativeExpandPlayer?: (payload?: { bookId?: string | null }) => void;
     __onAudiobookNativeNavigate?: (path: string) => void;
+    __onAudiobookNativeReloadDiagnostic?: (payload?: NativeReloadDiagnosticPayload) => void;
   }
+}
+
+export interface NativeReloadDiagnosticPayload {
+  cause: string;
+  detail?: string | null;
+  source?: string | null;
+  timestampMs?: number;
 }
 
 export const NATIVE_STATE_EVENT = 'audiobook:native-state';
@@ -157,6 +166,7 @@ export const NATIVE_AUTH_EXPIRED_EVENT = 'audiobook:native-auth-expired';
 export const NATIVE_DOWNLOADS_EVENT = 'audiobook:native-downloads';
 export const NATIVE_EXPAND_PLAYER_EVENT = 'audiobook:native-expand-player';
 export const NATIVE_NAVIGATE_EVENT = 'audiobook:native-navigate';
+export const NATIVE_RELOAD_DIAGNOSTIC_EVENT = 'audiobook:native-reload-diagnostic';
 export const NATIVE_PLAYER_PREF_EVENT = 'audiobook:native-player-pref-changed';
 
 const USE_NATIVE_ANDROID_PLAYER_KEY = 'audiobook_use_native_android_player';
@@ -297,6 +307,7 @@ export function openNativePlayer(): boolean {
 const pendingRefreshResolvers = new Map<string, (result: NativeAuthRefreshResult) => void>();
 let refreshCounter = 0;
 let pendingExpandPlayerRequest: NativeExpandPlayerRequest | null = null;
+let pendingReloadDiagnostic: NativeReloadDiagnosticPayload | null = null;
 
 export function getNativeBridge(): AudiobookNativeBridge | null {
   if (typeof window === 'undefined') return null;
@@ -472,6 +483,70 @@ export function ensureNativeCallbacksRegistered(): void {
       }
     };
   }
+
+  if (!window.__onAudiobookNativeReloadDiagnostic) {
+    window.__onAudiobookNativeReloadDiagnostic = (payload?: NativeReloadDiagnosticPayload) => {
+      if (!payload || typeof payload.cause !== 'string' || !payload.cause.trim()) return;
+      const normalized: NativeReloadDiagnosticPayload = {
+        cause: payload.cause.trim(),
+        detail:
+          typeof payload.detail === 'string' && payload.detail.trim()
+            ? payload.detail.trim()
+            : null,
+        source:
+          typeof payload.source === 'string' && payload.source.trim()
+            ? payload.source.trim()
+            : 'android',
+        timestampMs:
+          typeof payload.timestampMs === 'number' && Number.isFinite(payload.timestampMs)
+            ? payload.timestampMs
+            : Date.now(),
+      };
+      pendingReloadDiagnostic = normalized;
+      window.dispatchEvent(
+        new CustomEvent<NativeReloadDiagnosticPayload>(NATIVE_RELOAD_DIAGNOSTIC_EVENT, {
+          detail: normalized,
+        })
+      );
+    };
+  }
+}
+
+export function consumePendingNativeReloadDiagnostic(): NativeReloadDiagnosticPayload | null {
+  const buffered = pendingReloadDiagnostic;
+  pendingReloadDiagnostic = null;
+
+  const bridge = getNativeBridge();
+  let nativeDiag: NativeReloadDiagnosticPayload | null = null;
+  if (bridge && typeof bridge.consumePendingReloadDiagnostic === 'function') {
+    try {
+      const raw = bridge.consumePendingReloadDiagnostic();
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<NativeReloadDiagnosticPayload>;
+        if (typeof parsed.cause === 'string' && parsed.cause.trim()) {
+          nativeDiag = {
+            cause: parsed.cause.trim(),
+            detail:
+              typeof parsed.detail === 'string' && parsed.detail.trim()
+                ? parsed.detail.trim()
+                : null,
+            source:
+              typeof parsed.source === 'string' && parsed.source.trim()
+                ? parsed.source.trim()
+                : 'android',
+            timestampMs:
+              typeof parsed.timestampMs === 'number' && Number.isFinite(parsed.timestampMs)
+                ? parsed.timestampMs
+                : Date.now(),
+          };
+        }
+      }
+    } catch {
+      nativeDiag = null;
+    }
+  }
+
+  return buffered ?? nativeDiag;
 }
 
 export function consumePendingNativeExpandPlayer(): NativeExpandPlayerRequest | null {

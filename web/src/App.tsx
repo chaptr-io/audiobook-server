@@ -27,6 +27,7 @@ import {
 import { WorkspaceRoutes } from './components/layout/WorkspaceRoutes';
 import { SeriesDownloadModal } from './components/library/SeriesDownloadModal';
 import { PlayerBar } from './components/player/PlayerBar';
+import { ReloadDiagnosticToast } from './components/ui/ReloadDiagnosticToast';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { DownloadsProvider, useDownloads } from './context/DownloadsContext';
 import { PlayerProvider, usePlayerState } from './context/PlayerContext';
@@ -1005,6 +1006,9 @@ function LibraryWorkspace() {
 
       {/* Persistent Audio Player Bar */}
       <PlayerBar mobileDockSlot={mobilePlayerDockSlot} />
+
+      {/* Optional Reload / Blink Diagnostics Toast */}
+      <ReloadDiagnosticToast />
 
       {/* Live Scan, Embed & Batch Job Progress Stack */}
       {toastTraySummary.hasAny && !toastsDocked && !tasksTrayOpen && (

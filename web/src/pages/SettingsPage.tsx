@@ -31,6 +31,10 @@ import type { PlayerPreferencesPatch } from '../context/PlayerContext';
 import { ApiError, api } from '../lib/api';
 import { formatRelativeTime } from '../lib/format';
 import {
+  setReloadDiagnosticsEnabled,
+  useReloadDiagnosticsEnabled,
+} from '../lib/reload-diagnostics';
+import {
   getVisualThemeDefinition,
   type SavedCustomVisualTheme,
   type VisualThemeId,
@@ -149,6 +153,8 @@ export function SettingsPage({
   const [searchParams, setSearchParams] = useSearchParams();
   const activeTab = parseSettingsTab(searchParams.get('tab'));
   const transitionInputId = useId();
+  const reloadDiagnosticsInputId = useId();
+  const reloadDiagnosticsEnabled = useReloadDiagnosticsEnabled();
 
   // Display preferences state
   const [transitionInput, setTransitionInput] = useState(String(pageTransitionMs));
@@ -483,6 +489,36 @@ export function SettingsPage({
                 </div>
               );
             })()}
+          </div>
+
+          <div className="rounded-xl border border-stone-800 bg-stone-900/60 p-4">
+            <label
+              htmlFor={reloadDiagnosticsInputId}
+              className="flex cursor-pointer items-start justify-between gap-4"
+            >
+              <div className="min-w-0">
+                <p className="text-sm font-medium text-stone-100">
+                  Show reload &amp; blink cause toasts
+                </p>
+                <p className="mt-0.5 text-xs leading-relaxed text-stone-400">
+                  Displays a diagnostic toast when the page reloads or the Android WebView blinks on
+                  resume (e.g. OS renderer kill, Activity recreation, surface redraw timeout, or
+                  Vite full-reload). Stored locally on this device.
+                </p>
+              </div>
+              <span className="relative mt-0.5 inline-flex shrink-0 items-center">
+                <input
+                  id={reloadDiagnosticsInputId}
+                  name="reloadDiagnosticsEnabled"
+                  type="checkbox"
+                  checked={reloadDiagnosticsEnabled}
+                  onChange={(e) => setReloadDiagnosticsEnabled(e.target.checked)}
+                  className="peer sr-only"
+                />
+                <span className="h-6 w-11 rounded-full border border-stone-700 bg-stone-950 transition peer-checked:border-amber-500/60 peer-checked:bg-amber-500/80 peer-focus-visible:ring-2 peer-focus-visible:ring-amber-400/50" />
+                <span className="pointer-events-none absolute left-0.5 h-5 w-5 rounded-full bg-stone-300 shadow transition-transform peer-checked:translate-x-5 peer-checked:bg-stone-950" />
+              </span>
+            </label>
           </div>
         </div>
       ) : activeTab === 'devices' ? (

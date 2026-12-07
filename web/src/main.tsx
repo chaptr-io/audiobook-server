@@ -7,9 +7,11 @@ import App from './App';
 import { AppErrorBoundary } from './components/AppErrorBoundary';
 import { isSpeculativePreloadActive, tryRecoverFromChunkError } from './lib/chunk-recovery';
 import { isNativeAndroid } from './lib/native-bridge';
+import { installReloadDiagnosticHooks } from './lib/reload-diagnostics';
 import { installTouchFocusGuards } from './lib/touch-focus';
 
 installTouchFocusGuards();
+installReloadDiagnosticHooks();
 
 if (typeof window !== 'undefined') {
   window.addEventListener('vite:preloadError', (event) => {

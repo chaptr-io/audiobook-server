@@ -1,3 +1,5 @@
+import { recordPendingWebReload } from './reload-diagnostics';
+
 const CHUNK_RELOAD_STORAGE_KEY = 'audiobook_chunk_reload_at';
 const CHUNK_RELOAD_COOLDOWN_MS = 15_000;
 
@@ -105,6 +107,11 @@ export function tryRecoverFromChunkError(deps: ChunkRecoveryDeps = {}): boolean 
     deps.reload ??
     (() => {
       if (typeof window !== 'undefined') {
+        recordPendingWebReload(
+          'Chunk recovery reload',
+          'Lazy-loaded module failed to fetch after an update',
+          'web'
+        );
         window.location.reload();
       }
     });

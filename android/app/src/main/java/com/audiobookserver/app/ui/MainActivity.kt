@@ -159,6 +159,9 @@ class MainActivity : ComponentActivity() {
     private var capturedResumeBitmap: Bitmap? = null
     private var shownResumeBitmap: Bitmap? = null
     private var isActivityStopped = false
+    private var wasStoppedBeforeResume = false
+    private val reloadDiagnosticLock = Any()
+    private var pendingReloadDiagnostic: ReloadDiagnosticDto? = null
     private var snapshotCaptureInFlight = false
     private var pendingSnapshotToken = 0L
     private var visualStateRequestId = 0L
@@ -435,6 +438,9 @@ class MainActivity : ComponentActivity() {
                     overlayComposeState?.playerPreferences = fresh
                 }
             },
+            onConsumePendingReloadDiagnostic = {
+                consumePendingReloadDiagnostic()
+            },
         )
         nativeChromeState.playerPreferences = readCurrentPlayerPreferences()
 
@@ -451,6 +457,10 @@ class MainActivity : ComponentActivity() {
         if (savedInstanceState == null) {
             handleLaunchIntent(intent)
         } else {
+            recordPendingReloadDiagnostic(
+                cause = "Activity recreated by OS",
+                detail = "Process death or configuration change",
+            )
             pendingWebViewState = savedInstanceState.getBundle(STATE_WEBVIEW_BUNDLE)
             pendingRestoreUrl = savedInstanceState.getString(STATE_LAST_WEB_URL)
             offlinePlayerExpanded = savedInstanceState.getBoolean(STATE_OFFLINE_PLAYER_EXPANDED, false)
@@ -544,7 +554,15 @@ class MainActivity : ComponentActivity() {
         }
         snapshotOverlayView = overlayImage
 
-        val webAreaContainer = FrameLayout(this).apply {
+        val webAreaContainer = object : FrameLayout(this) {
+            override fun dispatchTouchEvent(ev: MotionEvent?): Boolean {
+                if (ev?.actionMasked == MotionEvent.ACTION_DOWN && shownResumeBitmap != null) {
+                    ++visualStateRequestId
+                    clearResumeSnapshot()
+                }
+                return super.dispatchTouchEvent(ev)
+            }
+        }.apply {
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -1744,6 +1762,10 @@ class MainActivity : ComponentActivity() {
                 webErrorMessage = null
                 showOfflineLibrary = false
                 pendingRestoreUrl = lastWebUrl?.takeIf { it.startsWith(url) } ?: url
+                recordPendingReloadDiagnostic(
+                    cause = "Reconnect WebView reload",
+                    detail = if (userInitiated) "Manual retry succeeded" else "Server became reachable again",
+                )
                 bypassShellCacheOnce = true
                 reloadTrigger++
                 syncUiState()
@@ -1919,9 +1941,17 @@ class MainActivity : ComponentActivity() {
         }
         ++pendingSnapshotToken
         snapshotCaptureInFlight = false
+        val returningFromStop = wasStoppedBeforeResume
+        wasStoppedBeforeResume = false
         val snapshot = shownResumeBitmap
         if (snapshot == null) {
             capturedResumeBitmap = null
+            if (returningFromStop && webContentReady && !showOfflineLibrary && !showServerSetup && webErrorMessage == null) {
+                pushLiveReloadDiagnostic(
+                    cause = "No resume snapshot captured",
+                    detail = "Returned from background without snapshot — possible surface blink, no reload",
+                )
+            }
             return
         }
         val wv = webView
@@ -1931,21 +1961,27 @@ class MainActivity : ComponentActivity() {
         }
         if (webContentReady) {
             val reqId = ++visualStateRequestId
-            scheduleResumeSnapshotDismissal(350L)
+            scheduleResumeSnapshotDismissal(1000L) {
+                pushLiveReloadDiagnostic(
+                    cause = "Resume snapshot timed out (1000ms)",
+                    detail = "WebView surface redraw took >1000ms — no page reload",
+                )
+            }
             wv.invalidate()
             wv.postVisualStateCallback(
                 reqId,
                 object : WebView.VisualStateCallback() {
                     override fun onComplete(requestId: Long) {
                         if (requestId != visualStateRequestId) return
-                        wv.postOnAnimationDelayed(
-                            {
+                        cancelResumeSnapshotDismissal()
+                        wv.postOnAnimation {
+                            if (requestId != visualStateRequestId) return@postOnAnimation
+                            wv.postOnAnimation {
                                 if (requestId == visualStateRequestId) {
                                     clearResumeSnapshot()
                                 }
-                            },
-                            180L,
-                        )
+                            }
+                        }
                     }
                 },
             )
@@ -1964,6 +2000,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         isActivityStopped = true
+        wasStoppedBeforeResume = true
         clearDeferredStartup()
         cancelWebLoadTimeout()
         pendingOfflineSwitchRunnable?.let { mainHandler.removeCallbacks(it) }
@@ -2152,6 +2189,10 @@ class MainActivity : ComponentActivity() {
             if (reloadIfChanged && result.replacedPrevious) {
                 mainHandler.post {
                     if (!isFinishing && !isDestroyed && savedServerUrl == serverUrl) {
+                        recordPendingReloadDiagnostic(
+                            cause = "Shell cache updated",
+                            detail = "Fresh index.html detected in background",
+                        )
                         bypassShellCacheOnce = true
                         webView?.reload()
                     }
@@ -2447,6 +2488,9 @@ class MainActivity : ComponentActivity() {
                     injectInsetsIntoWebView()
                     jsBridge.pushState(AudiobookMediaService.sharedStateFlow.value)
                     jsBridge.pushDownloads(app.downloadManager.getSnapshot())
+                    consumePendingReloadDiagnostic()?.let { diagnostic ->
+                        jsBridge.pushReloadDiagnostic(diagnostic)
+                    }
                     val (hasPending, pendingBookId) = synchronized(expandLock) {
                         webPageLoaded = true
                         pendingExpandPlayer to if (pendingExpandPlayer) pendingExpandBookId else null
@@ -2529,6 +2573,19 @@ class MainActivity : ComponentActivity() {
                     view: WebView?,
                     detail: RenderProcessGoneDetail?,
                 ): Boolean {
+                    val didCrash = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        detail?.didCrash() == true
+                    } else {
+                        false
+                    }
+                    recordPendingReloadDiagnostic(
+                        cause = "WebView renderer killed by OS",
+                        detail = if (didCrash) {
+                            "Renderer process crashed (didCrash=true)"
+                        } else {
+                            "Killed by Android memory manager (OOM/LMK)"
+                        },
+                    )
                     pendingRestoreUrl = lastWebUrl ?: view?.url ?: savedServerUrl
                     if (webView === view) {
                         webView = null
@@ -2637,11 +2694,53 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun scheduleResumeSnapshotDismissal(timeoutMs: Long) {
+    private fun cancelResumeSnapshotDismissal() {
         dismissSnapshotRunnable?.let { mainHandler.removeCallbacks(it) }
-        val runnable = Runnable { clearResumeSnapshot() }
+        dismissSnapshotRunnable = null
+    }
+
+    private fun scheduleResumeSnapshotDismissal(
+        timeoutMs: Long,
+        onTimeout: (() -> Unit)? = null,
+    ) {
+        cancelResumeSnapshotDismissal()
+        val runnable = Runnable {
+            clearResumeSnapshot()
+            onTimeout?.invoke()
+        }
         dismissSnapshotRunnable = runnable
         mainHandler.postDelayed(runnable, timeoutMs)
+    }
+
+    private fun recordPendingReloadDiagnostic(cause: String, detail: String? = null) {
+        synchronized(reloadDiagnosticLock) {
+            pendingReloadDiagnostic = ReloadDiagnosticDto(
+                cause = cause,
+                detail = detail,
+                source = "android",
+                timestampMs = System.currentTimeMillis(),
+            )
+        }
+    }
+
+    private fun consumePendingReloadDiagnostic(): ReloadDiagnosticDto? {
+        synchronized(reloadDiagnosticLock) {
+            val current = pendingReloadDiagnostic
+            pendingReloadDiagnostic = null
+            return current
+        }
+    }
+
+    private fun pushLiveReloadDiagnostic(cause: String, detail: String? = null) {
+        if (!::jsBridge.isInitialized) return
+        jsBridge.pushReloadDiagnostic(
+            ReloadDiagnosticDto(
+                cause = cause,
+                detail = detail,
+                source = "android",
+                timestampMs = System.currentTimeMillis(),
+            )
+        )
     }
 
     private fun captureResumeSnapshot(

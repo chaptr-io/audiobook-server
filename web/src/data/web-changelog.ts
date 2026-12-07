@@ -7,6 +7,30 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.18.16',
+    date: '2026-12-07',
+    title: 'History: Rename Milestones filter to Listening',
+    changes: [
+      'Renamed the playback activity category label in History from Milestones to Listening.',
+    ],
+  },
+  {
+    version: '1.18.15',
+    date: '2026-12-07',
+    title: 'Catch up missed scheduled tasks on startup',
+    changes: [
+      'Scheduled tasks whose run time was missed during a brief server restart (within 15 minutes) now run immediately on startup instead of being skipped until the next scheduled occurrence',
+    ],
+  },
+  {
+    version: '1.18.14',
+    date: '2026-12-07',
+    title: 'Reload & Blink Cause Diagnostics',
+    changes: [
+      'Added an opt-in Reload & Blink Cause Diagnostics toggle in Settings → Display (stored per device) that shows a toast identifying the cause of page reloads or Android WebView resume blinks (OS renderer kill, Activity recreation, surface redraw timeout, Vite full-reload, or chunk recovery).',
+    ],
+  },
+  {
     version: '1.18.13',
     date: '2026-12-07',
     title: 'Simplify Border & Shadow Controls',

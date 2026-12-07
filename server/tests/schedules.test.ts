@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { TaskScheduler } from '../src/services/scheduler';
+import { eq } from 'drizzle-orm';
+import { scheduledTasks } from '../src/db/schema';
+import { MISSED_RUN_GRACE_MS, TaskScheduler } from '../src/services/scheduler';
 import { createTestContext, registerUser, type TestContext } from './helpers/test-app';
 
 let ctx: TestContext | null = null;
@@ -117,5 +119,104 @@ describe('admin scheduled tasks API & service', () => {
       headers: { Authorization: `Bearer ${adminToken}` },
     });
     expect(delRes.status).toBe(200);
+  });
+
+  test('catches up missed scheduled runs within grace window on startup', async () => {
+    const testCtx = createTestContext();
+    ctx = testCtx;
+    const scheduler = new TaskScheduler(testCtx.deps);
+    testCtx.deps.scheduler = scheduler;
+
+    const now = new Date('2026-12-07T12:02:00.000Z');
+    const missedRecentIso = new Date(now.getTime() - 2 * 60 * 1000).toISOString();
+    const missedStaleIso = new Date(now.getTime() - (MISSED_RUN_GRACE_MS + 60_000)).toISOString();
+
+    // 1. Enabled task missed 2 minutes ago -> should catch up on startup
+    const catchupTask = scheduler.createTask({
+      name: 'Recent Missed Purge',
+      taskType: 'recycle_bin_purge',
+      enabled: true,
+      scheduleConfig: { mode: 'daily', hour: 4, minute: 0 },
+      options: {},
+    });
+    testCtx.deps.db
+      .update(scheduledTasks)
+      .set({ nextRunAt: missedRecentIso })
+      .where(eq(scheduledTasks.id, catchupTask.id))
+      .run();
+
+    // 2. Enabled task missed > 15 minutes ago -> should be skipped and advanced
+    const staleTask = scheduler.createTask({
+      name: 'Stale Missed Purge',
+      taskType: 'recycle_bin_purge',
+      enabled: true,
+      scheduleConfig: { mode: 'daily', hour: 4, minute: 0 },
+      options: {},
+    });
+    testCtx.deps.db
+      .update(scheduledTasks)
+      .set({ nextRunAt: missedStaleIso })
+      .where(eq(scheduledTasks.id, staleTask.id))
+      .run();
+
+    // 3. Disabled task with a recent nextRunAt -> should clear nextRunAt and not run
+    const disabledTask = scheduler.createTask({
+      name: 'Disabled Missed Purge',
+      taskType: 'recycle_bin_purge',
+      enabled: false,
+      scheduleConfig: { mode: 'daily', hour: 4, minute: 0 },
+      options: {},
+    });
+    testCtx.deps.db
+      .update(scheduledTasks)
+      .set({ nextRunAt: missedRecentIso })
+      .where(eq(scheduledTasks.id, disabledTask.id))
+      .run();
+
+    // 4. Enabled task whose lastRunAt is already >= missed nextRunAt -> should not re-run
+    const alreadyRanTask = scheduler.createTask({
+      name: 'Already Ran Purge',
+      taskType: 'recycle_bin_purge',
+      enabled: true,
+      scheduleConfig: { mode: 'daily', hour: 4, minute: 0 },
+      options: {},
+    });
+    testCtx.deps.db
+      .update(scheduledTasks)
+      .set({ nextRunAt: missedRecentIso, lastRunAt: missedRecentIso })
+      .where(eq(scheduledTasks.id, alreadyRanTask.id))
+      .run();
+
+    try {
+      scheduler.start(now);
+      await new Promise((r) => setTimeout(r, 80));
+
+      const catchupRuns = scheduler.getTaskRuns(catchupTask.id);
+      expect(catchupRuns.length).toBe(1);
+      expect(catchupRuns[0]?.trigger).toBe('scheduled');
+      expect(catchupRuns[0]?.status).toBe('completed');
+      const catchupAfter = scheduler.getTask(catchupTask.id);
+      expect(catchupAfter?.nextRunAt).toBeTruthy();
+      expect(Date.parse(catchupAfter!.nextRunAt!)).toBeGreaterThan(now.getTime());
+
+      const staleRuns = scheduler.getTaskRuns(staleTask.id);
+      expect(staleRuns.length).toBe(0);
+      const staleAfter = scheduler.getTask(staleTask.id);
+      expect(staleAfter?.nextRunAt).toBeTruthy();
+      expect(Date.parse(staleAfter!.nextRunAt!)).toBeGreaterThan(now.getTime());
+
+      const disabledRuns = scheduler.getTaskRuns(disabledTask.id);
+      expect(disabledRuns.length).toBe(0);
+      const disabledAfter = scheduler.getTask(disabledTask.id);
+      expect(disabledAfter?.nextRunAt).toBeNull();
+
+      const alreadyRanRuns = scheduler.getTaskRuns(alreadyRanTask.id);
+      expect(alreadyRanRuns.length).toBe(0);
+      const alreadyRanAfter = scheduler.getTask(alreadyRanTask.id);
+      expect(alreadyRanAfter?.nextRunAt).toBeTruthy();
+      expect(Date.parse(alreadyRanAfter!.nextRunAt!)).toBeGreaterThan(now.getTime());
+    } finally {
+      scheduler.stop();
+    }
   });
 });

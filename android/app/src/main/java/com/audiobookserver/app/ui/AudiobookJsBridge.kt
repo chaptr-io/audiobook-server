@@ -81,6 +81,14 @@ data class PendingExpandPlayerRequest(
     val bookId: String? = null,
 )
 
+@Serializable
+data class ReloadDiagnosticDto(
+    val cause: String,
+    val detail: String? = null,
+    val source: String = "android",
+    val timestampMs: Long = System.currentTimeMillis(),
+)
+
 class AudiobookJsBridge(
     private val scope: CoroutineScope,
     private val webViewProvider: () -> WebView?,
@@ -107,6 +115,7 @@ class AudiobookJsBridge(
     private val onOpenNativePlayer: () -> Unit = {},
     private val onOpenImageExternally: (String, String?) -> Unit = { _, _ -> },
     private val onPreferencesUpdated: () -> Unit = {},
+    private val onConsumePendingReloadDiagnostic: () -> ReloadDiagnosticDto? = { null },
     private val serverConfigStoreProvider: (() -> ServerConfigStore)? = null,
 ) {
     private val authTokenStore: AuthTokenStore get() = authTokenStoreProvider()
@@ -546,6 +555,12 @@ class AudiobookJsBridge(
     }
 
     @JavascriptInterface
+    fun consumePendingReloadDiagnostic(): String {
+        val pending = onConsumePendingReloadDiagnostic() ?: return ""
+        return json.encodeToString(pending)
+    }
+
+    @JavascriptInterface
     fun syncNavState(navJson: String) {
         scope.launch(Dispatchers.Main) {
             onSyncNavState(navJson)
@@ -681,6 +696,17 @@ class AudiobookJsBridge(
         wv.post {
             wv.evaluateJavascript(
                 "window.__onAudiobookNativeNavigate && window.__onAudiobookNativeNavigate($safePath);",
+                null,
+            )
+        }
+    }
+
+    fun pushReloadDiagnostic(diagnostic: ReloadDiagnosticDto) {
+        val wv = webViewProvider() ?: return
+        val payload = json.encodeToString(diagnostic)
+        wv.post {
+            wv.evaluateJavascript(
+                "window.__onAudiobookNativeReloadDiagnostic && window.__onAudiobookNativeReloadDiagnostic($payload);",
                 null,
             )
         }

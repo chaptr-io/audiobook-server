@@ -9,6 +9,22 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.4.9',
+    date: '2026-12-07',
+    title: 'Smoother WebView Resume Without Blink',
+    changes: [
+      'Fixed a race where the 350ms resume snapshot fallback dismissed before WebView surface repaint completed, raised the fallback ceiling to 1000ms, and added instant tap-to-dismiss on first touch.',
+    ],
+  },
+  {
+    version: '1.4.8',
+    date: '2026-12-07',
+    title: 'WebView Reload & Blink Diagnostics',
+    changes: [
+      'Report Android WebView reload and resume-blink causes (OS renderer kill/crash, Activity recreation, shell cache update, reconnect reload, and resume snapshot timeout) to the web app over the JS bridge for the opt-in diagnostics toast.',
+    ],
+  },
+  {
     version: '1.4.7',
     date: '2026-12-07',
     title: 'Player Transport & Layout Polish',

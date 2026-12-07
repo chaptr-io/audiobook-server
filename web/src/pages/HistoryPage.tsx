@@ -59,7 +59,7 @@ const CATEGORY_META: Array<{
   { key: 'admin', label: 'Admin', icon: Shield },
   { key: 'auth', label: 'Auth', icon: KeyRound },
   { key: 'user', label: 'User', icon: UserIcon },
-  { key: 'playback', label: 'Milestones', icon: PlayCircle },
+  { key: 'playback', label: 'Listening', icon: PlayCircle },
 ];
 
 const CATEGORY_MAP = new Map(CATEGORY_META.map((c) => [c.key, c]));
