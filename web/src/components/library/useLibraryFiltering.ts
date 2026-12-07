@@ -1,0 +1,1030 @@
+import { useDeferredValue, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { matchesBookFileMetadataFilter } from '../../lib/file-metadata-status';
+import { LIBRARY_SORT_OPTIONS, matchesBookIssue } from '../../lib/library-display';
+import {
+  applyLibraryFiltersToSearchParams,
+  extractLibraryFiltersFromSearchParams,
+  hasAnyPersistedLibraryFilters,
+  hasExplicitLibraryFilterParams,
+  isLibraryFilterQueryKey,
+  isValidLibraryStatusFilter,
+  type LibraryStatusFilter,
+  loadPersistedLibraryFilters,
+  savePersistedLibraryFilters,
+} from '../../lib/library-filters';
+import type { libraryPaths } from '../../lib/library-routes';
+import { matchesBookMatchFilter } from '../../lib/match-sources';
+import { matchesBookOrganizationFilter } from '../../lib/organization-status';
+import { isBookFinished, isBookInProgress } from '../../lib/progress';
+import {
+  type AuthorMissingBookEntry,
+  type MissingSeriesBookItem,
+  mergeSeriesBooksWithMissing,
+} from '../../lib/series-missing';
+import {
+  buildSeriesBookCountMap,
+  compareBooks,
+  detectSeriesSequenceGaps,
+  getAuthorLastFirstKey,
+  getBookPrimarySeries,
+  isValidLibrarySort,
+  LIBRARY_SORT_DEFAULTS,
+  type LibrarySort,
+  naturalCompare,
+  type SortDirection,
+} from '../../lib/sort';
+import { computeUpNextInSeries } from '../../lib/up-next';
+import type { AudibleRegion, BookSummary, CustomSearchLink, SeriesSummary } from '../../types/api';
+import {
+  type FilterOptionCount,
+  isValidLibraryFileMetadataFilter,
+  isValidLibraryIssueFilter,
+  isValidLibraryMatchFilter,
+  isValidLibraryOrganizationFilter,
+  isValidLibraryTypeFilter,
+  LIBRARY_FILE_METADATA_LABELS,
+  LIBRARY_ISSUE_LABELS,
+  LIBRARY_MATCH_LABELS,
+  LIBRARY_ORGANIZATION_LABELS,
+  LIBRARY_TYPE_LABELS,
+  type LibraryFileMetadataFilter,
+  type LibraryIssueFilter,
+  type LibraryMatchFilter,
+  type LibraryOrganizationFilter,
+  type LibraryTypeFilter,
+} from './LibraryFilterPopover';
+
+export interface MissingBookPoolEntry {
+  key: string;
+  seriesId: string;
+  seriesName: string;
+  seriesHref: string;
+  seriesBookCount: number;
+  seriesMissingCount: number;
+  missing: MissingSeriesBookItem;
+}
+
+export interface UseLibraryFilteringOptions {
+  books: BookSummary[];
+  seriesList: SeriesSummary[];
+  libraryId: string | null;
+  search: string;
+  isAdmin: boolean;
+  persistFilters: boolean;
+  hideAuthorFilter: boolean;
+  hideNarratorFilter: boolean;
+  storageKeyPrefix: string;
+  authorMissingBooks: AuthorMissingBookEntry[];
+  audibleRegion: AudibleRegion;
+  customSearchLinks: CustomSearchLink[];
+  paths: ReturnType<typeof libraryPaths>;
+  unmonitoredKeys: Set<string>;
+  showUnmonitoredMissing: boolean;
+}
+
+export function useLibraryFiltering({
+  books,
+  seriesList,
+  libraryId,
+  search,
+  isAdmin,
+  persistFilters,
+  hideAuthorFilter,
+  hideNarratorFilter,
+  storageKeyPrefix,
+  authorMissingBooks,
+  audibleRegion,
+  customSearchLinks,
+  paths,
+  unmonitoredKeys,
+  showUnmonitoredMissing,
+}: UseLibraryFilteringOptions) {
+  const [searchParams, setSearchParams] = useSearchParams();
+
+  const {
+    seriesMissingReleasedCounts,
+    seriesUpcomingReleaseDates,
+    allMissingReleasedBooks,
+    allUpcomingBooks,
+    totalUnmonitoredMissingCount,
+  } = useMemo(() => {
+    const counts = new Map<string, number>();
+    const upcomingDates = new Map<string, string>();
+    const bookAuthorBySeriesId = new Map<string, string>();
+    for (const b of books) {
+      const authorName = b.authors[0]?.name ?? b.author?.trim() ?? '';
+      if (!authorName) continue;
+      for (const s of b.seriesList) {
+        if (s.id && !bookAuthorBySeriesId.has(s.id)) {
+          bookAuthorBySeriesId.set(s.id, authorName);
+        }
+      }
+    }
+
+    const missingItems: MissingBookPoolEntry[] = [];
+    const upcomingItems: MissingBookPoolEntry[] = [];
+
+    let unmonitoredTotal = 0;
+
+    for (const s of seriesList) {
+      if (s.ignoreMissingReleased) continue;
+      const missingSequences = detectSeriesSequenceGaps(s.books.map((b) => b.sequence));
+      const merged = mergeSeriesBooksWithMissing(
+        [],
+        missingSequences,
+        s.audibleMissingBooks ?? null,
+        { name: s.name, author: bookAuthorBySeriesId.get(s.id) ?? null },
+        audibleRegion,
+        customSearchLinks,
+        {
+          seriesId: s.id,
+          unmonitoredKeys,
+          includeUnmonitored: showUnmonitoredMissing,
+        }
+      );
+      unmonitoredTotal += merged.unmonitoredCount;
+      const count = merged.missingCount;
+      if (count > 0) {
+        counts.set(s.id, count);
+        const nameKey = `name:${s.name.trim().toLowerCase()}`;
+        const existing = counts.get(nameKey) ?? 0;
+        if (count > existing) counts.set(nameKey, count);
+      }
+
+      const seriesHref = paths.seriesDetail(s.id);
+      for (const item of merged.items) {
+        if (item.kind !== 'missing') continue;
+        const entry: MissingBookPoolEntry = {
+          key: `${s.id}:${item.missing.key}`,
+          seriesId: s.id,
+          seriesName: s.name,
+          seriesHref,
+          seriesBookCount: s.bookCount,
+          seriesMissingCount: count,
+          missing: item.missing,
+        };
+        if (item.missing.isUpcoming) {
+          upcomingItems.push(entry);
+          if (!item.missing.isUnmonitored) {
+            const pub = item.missing.publishedDate?.trim() || null;
+            if (pub) {
+              const existingById = upcomingDates.get(s.id);
+              if (!existingById || pub < existingById) upcomingDates.set(s.id, pub);
+              const nameKey = `name:${s.name.trim().toLowerCase()}`;
+              const existingByName = upcomingDates.get(nameKey);
+              if (!existingByName || pub < existingByName) upcomingDates.set(nameKey, pub);
+            }
+          }
+        } else if (count > 0 || item.missing.isUnmonitored) {
+          missingItems.push(entry);
+        }
+      }
+    }
+
+    upcomingItems.sort((a, b) => {
+      const da = a.missing.publishedDate ?? '9999-12-31';
+      const db = b.missing.publishedDate ?? '9999-12-31';
+      if (da !== db) return da.localeCompare(db);
+      return a.missing.title.localeCompare(b.missing.title);
+    });
+
+    return {
+      seriesMissingReleasedCounts: counts,
+      seriesUpcomingReleaseDates: upcomingDates,
+      allMissingReleasedBooks: missingItems,
+      allUpcomingBooks: upcomingItems,
+      totalUnmonitoredMissingCount: unmonitoredTotal,
+    };
+  }, [
+    seriesList,
+    books,
+    audibleRegion,
+    customSearchLinks,
+    paths,
+    unmonitoredKeys,
+    showUnmonitoredMissing,
+  ]);
+
+  const sortFieldStorageKey = `${storageKeyPrefix}_sort_field`;
+  const sortDirStorageKey = `${storageKeyPrefix}_sort_dir`;
+
+  const [savedSort, setSavedSort] = useState<LibrarySort>(() => {
+    try {
+      const saved = localStorage.getItem(sortFieldStorageKey);
+      const resolved =
+        saved === 'duration_asc' ? 'duration' : isValidLibrarySort(saved) ? saved : 'title';
+      if (hideAuthorFilter && (resolved === 'author' || resolved === 'author_last_first')) {
+        return 'title';
+      }
+      return resolved;
+    } catch {
+      return 'title';
+    }
+  });
+
+  const [savedSortDir, setSavedSortDir] = useState<SortDirection>(() => {
+    try {
+      const savedField = localStorage.getItem(sortFieldStorageKey);
+      if (savedField === 'duration_asc') return 'asc';
+      const field = isValidLibrarySort(savedField) ? savedField : 'title';
+      if (hideAuthorFilter && (field === 'author' || field === 'author_last_first')) {
+        return LIBRARY_SORT_DEFAULTS.title;
+      }
+      const savedDir = localStorage.getItem(sortDirStorageKey);
+      if (savedDir === 'asc' || savedDir === 'desc') return savedDir;
+      return LIBRARY_SORT_DEFAULTS[field];
+    } catch {
+      return 'asc';
+    }
+  });
+
+  // URL-synced filters & sort
+  const typeParam = searchParams.get('type');
+  const selectedType: LibraryTypeFilter = isValidLibraryTypeFilter(typeParam) ? typeParam : 'all';
+  const selectedAuthor = hideAuthorFilter ? '' : (searchParams.get('author') ?? '');
+  const selectedTag = searchParams.get('tag') ?? '';
+  const selectedGenre = searchParams.get('genre') ?? '';
+  const selectedNarrator = hideNarratorFilter ? '' : (searchParams.get('narrator') ?? '');
+  const matchParam = searchParams.get('matched');
+  const selectedMatch: LibraryMatchFilter =
+    isAdmin && isValidLibraryMatchFilter(matchParam) ? matchParam : '';
+  const organizationParam = searchParams.get('organized');
+  const selectedOrganization: LibraryOrganizationFilter =
+    isAdmin && isValidLibraryOrganizationFilter(organizationParam) ? organizationParam : '';
+  const fileMetaParam = searchParams.get('file_meta');
+  const selectedFileMetadata: LibraryFileMetadataFilter =
+    isAdmin && isValidLibraryFileMetadataFilter(fileMetaParam) ? fileMetaParam : '';
+  const issueParam = searchParams.get('issue');
+  const selectedIssue: LibraryIssueFilter =
+    isAdmin && isValidLibraryIssueFilter(issueParam) ? issueParam : '';
+  const filterParam = searchParams.get('filter');
+  const statusFilter: LibraryStatusFilter = isValidLibraryStatusFilter(filterParam)
+    ? filterParam
+    : 'all';
+
+  const sortParam = searchParams.get('sort');
+  const dirParam = searchParams.get('dir');
+  const explicitDir: SortDirection | null =
+    dirParam === 'asc' || dirParam === 'desc' ? dirParam : null;
+
+  let sort: LibrarySort;
+  let sortDir: SortDirection;
+  if (sortParam === 'duration_asc') {
+    sort = 'duration';
+    sortDir = explicitDir ?? 'asc';
+  } else if (isValidLibrarySort(sortParam)) {
+    sort = sortParam;
+    sortDir = explicitDir ?? LIBRARY_SORT_DEFAULTS[sortParam];
+  } else if (explicitDir) {
+    sort = 'title';
+    sortDir = explicitDir;
+  } else {
+    sort = savedSort;
+    sortDir = savedSortDir;
+  }
+
+  if (hideAuthorFilter && (sort === 'author' || sort === 'author_last_first')) {
+    sort = 'title';
+    sortDir = explicitDir ?? LIBRARY_SORT_DEFAULTS.title;
+  }
+
+  // Restore persisted library filters when landing on the library without explicit URL filter params
+  useEffect(() => {
+    if (!persistFilters) return;
+    if (hasExplicitLibraryFilterParams(searchParams)) return;
+    const saved = loadPersistedLibraryFilters(libraryId, isAdmin);
+    if (!hasAnyPersistedLibraryFilters(saved)) return;
+    const next = applyLibraryFiltersToSearchParams(searchParams, saved, isAdmin);
+    setSearchParams(next, { replace: true });
+  }, [isAdmin, libraryId, persistFilters, searchParams, setSearchParams]);
+
+  const updateQueryParams = (updates: Record<string, string | null>) => {
+    const next = new URLSearchParams(searchParams);
+    let hasFilterKey = false;
+    for (const [key, value] of Object.entries(updates)) {
+      if (!value || ((key === 'filter' || key === 'type') && value === 'all')) {
+        next.delete(key);
+      } else {
+        next.set(key, value);
+      }
+      if (isLibraryFilterQueryKey(key)) {
+        hasFilterKey = true;
+      }
+    }
+    if (persistFilters && hasFilterKey) {
+      savePersistedLibraryFilters(libraryId, extractLibraryFiltersFromSearchParams(next, isAdmin));
+    }
+    setSearchParams(next, { replace: true });
+  };
+
+  const updateQueryParam = (key: string, value: string | null) => {
+    updateQueryParams({ [key]: value });
+  };
+
+  const applyExclusiveManageFilters = (updates: Record<string, string>) => {
+    const next = new URLSearchParams(searchParams);
+    next.delete('type');
+    next.delete('filter');
+    next.delete('author');
+    next.delete('genre');
+    next.delete('tag');
+    next.delete('narrator');
+    next.delete('matched');
+    next.delete('organized');
+    next.delete('file_meta');
+    next.delete('issue');
+    next.delete('q');
+    for (const [key, value] of Object.entries(updates)) {
+      next.set(key, value);
+    }
+    if (persistFilters) {
+      savePersistedLibraryFilters(libraryId, extractLibraryFiltersFromSearchParams(next, isAdmin));
+    }
+    setSearchParams(next, { replace: true });
+  };
+
+  const handleClearSecondaryFilters = () => {
+    const next = new URLSearchParams(searchParams);
+    next.delete('type');
+    next.delete('author');
+    next.delete('genre');
+    next.delete('tag');
+    next.delete('narrator');
+    next.delete('matched');
+    next.delete('organized');
+    next.delete('file_meta');
+    next.delete('issue');
+    if (persistFilters) {
+      savePersistedLibraryFilters(libraryId, extractLibraryFiltersFromSearchParams(next, isAdmin));
+    }
+    setSearchParams(next, { replace: true });
+  };
+
+  const handleSortChange = (nextSort: LibrarySort, nextDir: SortDirection) => {
+    setSavedSort(nextSort);
+    setSavedSortDir(nextDir);
+    try {
+      localStorage.setItem(sortFieldStorageKey, nextSort);
+      localStorage.setItem(sortDirStorageKey, nextDir);
+    } catch {
+      // ignore storage errors
+    }
+
+    const next = new URLSearchParams(searchParams);
+    if (nextSort === 'title' && nextDir === LIBRARY_SORT_DEFAULTS.title) {
+      next.delete('sort');
+      next.delete('dir');
+    } else if (nextDir === LIBRARY_SORT_DEFAULTS[nextSort]) {
+      next.set('sort', nextSort);
+      next.delete('dir');
+    } else {
+      next.set('sort', nextSort);
+      next.set('dir', nextDir);
+    }
+    setSearchParams(next, { replace: true });
+  };
+
+  const handleColumnSort = (field: LibrarySort) => {
+    const effectiveField =
+      field === 'author' && sort === 'author_last_first' ? 'author_last_first' : field;
+    if (sort === effectiveField) {
+      handleSortChange(effectiveField, sortDir === 'asc' ? 'desc' : 'asc');
+    } else {
+      handleSortChange(effectiveField, LIBRARY_SORT_DEFAULTS[effectiveField]);
+    }
+  };
+
+  // Series-level hygiene issue lookup sets (Split Folders, Sequence Gaps)
+  const seriesIssueSets = useMemo(() => {
+    const splitFolders = new Set<string>();
+    const sequenceGaps = new Set<string>();
+    for (const s of seriesList) {
+      const nameKey = `name:${s.name.trim().toLowerCase()}`;
+      if (s.hasSplitFolders) {
+        splitFolders.add(s.id);
+        splitFolders.add(nameKey);
+      }
+      if (detectSeriesSequenceGaps(s.books.map((b) => b.sequence)).length > 0) {
+        sequenceGaps.add(s.id);
+        sequenceGaps.add(nameKey);
+      }
+    }
+    return { splitFolders, sequenceGaps };
+  }, [seriesList]);
+
+  // Facet counts computed across all library books
+  const {
+    typeOptions,
+    authorOptions,
+    authorIdByName,
+    genreOptions,
+    tagOptions,
+    narratorOptions,
+    matchOptions,
+    organizationOptions,
+    matchedUnorganizedCount,
+    fileMetadataOptions,
+    uncheckedFileMetadataCount,
+    issueOptions,
+  } = useMemo(() => {
+    const authorMap = new Map<string, { label: string; count: number }>();
+    const authorIds = new Map<string, string>();
+    const genreMap = new Map<string, { label: string; count: number }>();
+    const tagMap = new Map<string, { label: string; count: number }>();
+    const narratorMap = new Map<string, { label: string; count: number }>();
+    const distinctSeriesKeys = new Set<string>();
+    let standaloneCount = 0;
+    let matchedCount = 0;
+    let unmatchedCount = 0;
+    let organizedCount = 0;
+    let unorganizedCount = 0;
+    let matchedUnorganizedCount = 0;
+    let fileMetaOutOfSyncCount = 0;
+    let fileMetaInSyncCount = 0;
+    let fileMetaUncheckedCount = 0;
+    let splitFoldersCount = 0;
+    let sequenceGapsCount = 0;
+    let missingSequenceCount = 0;
+    let missingCover = 0;
+    let noAsin = 0;
+    let noSeries = 0;
+    let noNarrator = 0;
+    let noGenres = 0;
+    let noChapters = 0;
+
+    for (const b of books) {
+      const seenA = new Set<string>();
+      const bookAuthors =
+        b.authors.length > 0
+          ? b.authors.map((a) => {
+              const key = a.name.trim().toLowerCase();
+              if (key && !authorIds.has(key)) authorIds.set(key, a.id);
+              return a.name;
+            })
+          : b.author
+            ? [b.author]
+            : [];
+      for (const a of bookAuthors) {
+        const key = a.trim().toLowerCase();
+        if (!key || seenA.has(key)) continue;
+        seenA.add(key);
+        const existing = authorMap.get(key);
+        if (existing) existing.count++;
+        else authorMap.set(key, { label: a.trim(), count: 1 });
+      }
+
+      const seenG = new Set<string>();
+      for (const g of b.genres) {
+        const key = g.trim().toLowerCase();
+        if (!key || seenG.has(key)) continue;
+        seenG.add(key);
+        const existing = genreMap.get(key);
+        if (existing) existing.count++;
+        else genreMap.set(key, { label: g.trim(), count: 1 });
+      }
+
+      const seenT = new Set<string>();
+      for (const t of b.tags) {
+        const key = t.trim().toLowerCase();
+        if (!key || seenT.has(key)) continue;
+        seenT.add(key);
+        const existing = tagMap.get(key);
+        if (existing) existing.count++;
+        else tagMap.set(key, { label: t.trim(), count: 1 });
+      }
+
+      const seenN = new Set<string>();
+      const bookNarrators =
+        b.narrators.length > 0 ? b.narrators.map((n) => n.name) : b.narrator ? [b.narrator] : [];
+      for (const n of bookNarrators) {
+        const key = n.trim().toLowerCase();
+        if (!key || seenN.has(key)) continue;
+        seenN.add(key);
+        const existing = narratorMap.get(key);
+        if (existing) existing.count++;
+        else narratorMap.set(key, { label: n.trim(), count: 1 });
+      }
+
+      const primarySeries = getBookPrimarySeries(b);
+      if (primarySeries.name) {
+        const seriesKey = primarySeries.id ?? `name:${primarySeries.name.toLowerCase()}`;
+        distinctSeriesKeys.add(seriesKey);
+        if (seriesIssueSets.splitFolders.has(seriesKey)) splitFoldersCount++;
+        if (seriesIssueSets.sequenceGaps.has(seriesKey)) sequenceGapsCount++;
+        if (!primarySeries.sequence?.trim()) missingSequenceCount++;
+      } else {
+        standaloneCount++;
+      }
+
+      if (b.isMatched) matchedCount++;
+      else unmatchedCount++;
+      if (b.isOrganized === true) organizedCount++;
+      else if (b.isOrganized === false) {
+        unorganizedCount++;
+        if (b.isMatched) matchedUnorganizedCount++;
+      }
+      if (b.fileMetadataSynced === false) fileMetaOutOfSyncCount++;
+      else if (b.fileMetadataSynced === true) fileMetaInSyncCount++;
+      else fileMetaUncheckedCount++;
+      if (!b.hasCover) missingCover++;
+      if (!b.asin) noAsin++;
+      if (b.seriesList.length === 0 && !b.series?.trim()) noSeries++;
+      if (b.narrators.length === 0 && !b.narrator?.trim()) noNarrator++;
+      if (b.genres.length === 0) noGenres++;
+      if ((b.chapterCount ?? 0) === 0) noChapters++;
+    }
+
+    const toSortedList = (m: Map<string, { label: string; count: number }>): FilterOptionCount[] =>
+      Array.from(m.values())
+        .map((v) => ({ value: v.label, label: v.label, count: v.count }))
+        .sort((a, b) => naturalCompare(a.label, b.label));
+
+    return {
+      typeOptions: [
+        {
+          value: 'series' as const,
+          label: LIBRARY_TYPE_LABELS.series,
+          count: distinctSeriesKeys.size,
+        },
+        {
+          value: 'standalone' as const,
+          label: LIBRARY_TYPE_LABELS.standalone,
+          count: standaloneCount,
+        },
+      ],
+      authorOptions: toSortedList(authorMap),
+      authorIdByName: authorIds,
+      genreOptions: toSortedList(genreMap),
+      tagOptions: toSortedList(tagMap),
+      narratorOptions: toSortedList(narratorMap),
+      matchOptions: [
+        {
+          value: 'matched' as const,
+          label: LIBRARY_MATCH_LABELS.matched,
+          count: matchedCount,
+        },
+        {
+          value: 'unmatched' as const,
+          label: LIBRARY_MATCH_LABELS.unmatched,
+          count: unmatchedCount,
+        },
+      ],
+      organizationOptions: [
+        {
+          value: 'organized' as const,
+          label: LIBRARY_ORGANIZATION_LABELS.organized,
+          count: organizedCount,
+        },
+        {
+          value: 'unorganized' as const,
+          label: LIBRARY_ORGANIZATION_LABELS.unorganized,
+          count: unorganizedCount,
+        },
+      ],
+      matchedUnorganizedCount,
+      fileMetadataOptions: [
+        {
+          value: 'out_of_sync' as const,
+          label: LIBRARY_FILE_METADATA_LABELS.out_of_sync,
+          count: fileMetaOutOfSyncCount,
+        },
+        {
+          value: 'in_sync' as const,
+          label: LIBRARY_FILE_METADATA_LABELS.in_sync,
+          count: fileMetaInSyncCount,
+        },
+        {
+          value: 'unchecked' as const,
+          label: LIBRARY_FILE_METADATA_LABELS.unchecked,
+          count: fileMetaUncheckedCount,
+        },
+      ],
+      uncheckedFileMetadataCount: fileMetaUncheckedCount,
+      issueOptions: [
+        {
+          value: 'missing_released' as const,
+          label: LIBRARY_ISSUE_LABELS.missing_released,
+          count: allMissingReleasedBooks.length,
+        },
+        {
+          value: 'upcoming_releases' as const,
+          label: LIBRARY_ISSUE_LABELS.upcoming_releases,
+          count: allUpcomingBooks.length,
+        },
+        {
+          value: 'split_folders' as const,
+          label: LIBRARY_ISSUE_LABELS.split_folders,
+          count: splitFoldersCount,
+        },
+        {
+          value: 'sequence_gaps' as const,
+          label: LIBRARY_ISSUE_LABELS.sequence_gaps,
+          count: sequenceGapsCount,
+        },
+        {
+          value: 'missing_sequence' as const,
+          label: LIBRARY_ISSUE_LABELS.missing_sequence,
+          count: missingSequenceCount,
+        },
+        {
+          value: 'missing_cover' as const,
+          label: LIBRARY_ISSUE_LABELS.missing_cover,
+          count: missingCover,
+        },
+        { value: 'no_asin' as const, label: LIBRARY_ISSUE_LABELS.no_asin, count: noAsin },
+        { value: 'no_series' as const, label: LIBRARY_ISSUE_LABELS.no_series, count: noSeries },
+        {
+          value: 'no_narrator' as const,
+          label: LIBRARY_ISSUE_LABELS.no_narrator,
+          count: noNarrator,
+        },
+        { value: 'no_genres' as const, label: LIBRARY_ISSUE_LABELS.no_genres, count: noGenres },
+        {
+          value: 'no_chapters' as const,
+          label: LIBRARY_ISSUE_LABELS.no_chapters,
+          count: noChapters,
+        },
+      ],
+    };
+  }, [books, allMissingReleasedBooks.length, allUpcomingBooks.length, seriesIssueSets]);
+
+  const selectedAuthorId = selectedAuthor
+    ? (authorIdByName.get(selectedAuthor.trim().toLowerCase()) ?? null)
+    : null;
+
+  const deferredSearch = useDeferredValue(search);
+  const isShowingUpcomingBooks = selectedIssue === 'upcoming_releases';
+  const isShowingMissingBooks = selectedIssue === 'missing_released' || isShowingUpcomingBooks;
+  const activeMissingPool = isShowingUpcomingBooks ? allUpcomingBooks : allMissingReleasedBooks;
+
+  const filteredMissingBooks = useMemo(() => {
+    if (!isShowingMissingBooks) return [];
+    const q = deferredSearch.trim().toLowerCase();
+    const targetAuthor = selectedAuthor.trim().toLowerCase();
+
+    const list = activeMissingPool.filter((entry) => {
+      if (targetAuthor) {
+        const author = (entry.missing.authorLabel ?? '').toLowerCase();
+        if (!author.includes(targetAuthor)) return false;
+      }
+      if (!q) return true;
+      const haystack =
+        `${entry.missing.title} ${entry.missing.authorLabel ?? ''} ${entry.seriesName} ${entry.missing.asin ?? ''}`.toLowerCase();
+      return haystack.includes(q);
+    });
+
+    const mult = sortDir === 'asc' ? 1 : -1;
+    list.sort((a, b) => {
+      if (sort === 'title') {
+        const cmp = naturalCompare(a.missing.title, b.missing.title);
+        if (cmp !== 0) return cmp * mult;
+      } else if (sort === 'author' || sort === 'author_last_first') {
+        const rawA = a.missing.authorLabel?.trim() || null;
+        const rawB = b.missing.authorLabel?.trim() || null;
+        if (!rawA && !rawB) return naturalCompare(a.missing.title, b.missing.title);
+        if (!rawA) return 1;
+        if (!rawB) return -1;
+        const keyA = sort === 'author_last_first' ? getAuthorLastFirstKey(rawA) : rawA;
+        const keyB = sort === 'author_last_first' ? getAuthorLastFirstKey(rawB) : rawB;
+        const cmp = naturalCompare(keyA, keyB);
+        if (cmp !== 0) return cmp * mult;
+      } else if (sort === 'published') {
+        const yA = a.missing.publishedYear;
+        const yB = b.missing.publishedYear;
+        if (yA === null && yB === null) return naturalCompare(a.missing.title, b.missing.title);
+        if (yA === null) return 1;
+        if (yB === null) return -1;
+        if (yA !== yB) return (yA - yB) * mult;
+      } else if (sort === 'duration') {
+        const dA = a.missing.durationSec ?? 0;
+        const dB = b.missing.durationSec ?? 0;
+        if (dA !== dB) return (dA - dB) * mult;
+      } else if (sort === 'series_books') {
+        if (a.seriesBookCount !== b.seriesBookCount) {
+          return (a.seriesBookCount - b.seriesBookCount) * mult;
+        }
+      } else if (sort === 'missing_released') {
+        if (a.seriesMissingCount !== b.seriesMissingCount) {
+          return (a.seriesMissingCount - b.seriesMissingCount) * mult;
+        }
+      } else if (sort === 'upcoming_releases') {
+        const dA = a.missing.publishedDate?.trim() || null;
+        const dB = b.missing.publishedDate?.trim() || null;
+        if (!dA && !dB) return naturalCompare(a.missing.title, b.missing.title);
+        if (!dA) return 1;
+        if (!dB) return -1;
+        const cmp = dA.localeCompare(dB);
+        if (cmp !== 0) return cmp * mult;
+        return naturalCompare(a.missing.title, b.missing.title);
+      }
+
+      const seriesCmp = naturalCompare(a.seriesName, b.seriesName);
+      if (seriesCmp !== 0) return seriesCmp;
+      if (a.missing.sequenceSort !== b.missing.sequenceSort) {
+        return a.missing.sequenceSort - b.missing.sequenceSort;
+      }
+      return naturalCompare(a.missing.title, b.missing.title);
+    });
+
+    return list;
+  }, [isShowingMissingBooks, activeMissingPool, deferredSearch, selectedAuthor, sort, sortDir]);
+
+  // Base-filtered books (everything except status pill, so status pill counts stay accurate for active facets/search)
+  const baseFilteredBooks = useMemo(() => {
+    const q = deferredSearch.trim().toLowerCase();
+    const targetAuthor = selectedAuthor.trim().toLowerCase();
+    const targetTag = selectedTag.trim().toLowerCase();
+    const targetGenre = selectedGenre.trim().toLowerCase();
+    const targetNarrator = selectedNarrator.trim().toLowerCase();
+
+    return books.filter((b) => {
+      if (selectedType !== 'all') {
+        const hasSeries = Boolean(getBookPrimarySeries(b).name);
+        if (selectedType === 'series' && !hasSeries) return false;
+        if (selectedType === 'standalone' && hasSeries) return false;
+      }
+      if (targetAuthor) {
+        const matchesRel = b.authors.some((a) => a.name.trim().toLowerCase() === targetAuthor);
+        const matchesLegacy = (b.author ?? '').trim().toLowerCase() === targetAuthor;
+        if (!matchesRel && !matchesLegacy) return false;
+      }
+      if (targetTag && !b.tags.some((t) => t.toLowerCase() === targetTag)) {
+        return false;
+      }
+      if (targetGenre && !b.genres.some((g) => g.toLowerCase() === targetGenre)) {
+        return false;
+      }
+      if (targetNarrator) {
+        const matchesRel = b.narrators.some((n) => n.name.toLowerCase() === targetNarrator);
+        const matchesLegacy = (b.narrator ?? '').trim().toLowerCase() === targetNarrator;
+        if (!matchesRel && !matchesLegacy) return false;
+      }
+      if (selectedMatch && !matchesBookMatchFilter(b, selectedMatch)) {
+        return false;
+      }
+      if (selectedOrganization && !matchesBookOrganizationFilter(b, selectedOrganization)) {
+        return false;
+      }
+      if (selectedFileMetadata && !matchesBookFileMetadataFilter(b, selectedFileMetadata)) {
+        return false;
+      }
+      if (
+        selectedIssue &&
+        !matchesBookIssue(b, selectedIssue, seriesMissingReleasedCounts, seriesIssueSets)
+      ) {
+        return false;
+      }
+
+      if (!q) return true;
+      const seriesNames = b.seriesList.map((s) => s.name).join(' ');
+      const haystack =
+        `${b.title} ${b.subtitle ?? ''} ${b.author ?? ''} ${b.narrator ?? ''} ${b.publisher ?? ''} ${b.series ?? ''} ${seriesNames} ${b.genres.join(' ')} ${b.tags.join(' ')} ${b.asin ?? ''} ${b.isbn ?? ''}`.toLowerCase();
+      return haystack.includes(q);
+    });
+  }, [
+    books,
+    deferredSearch,
+    selectedAuthor,
+    selectedFileMetadata,
+    selectedGenre,
+    selectedIssue,
+    selectedMatch,
+    selectedNarrator,
+    selectedOrganization,
+    selectedTag,
+    selectedType,
+    seriesIssueSets,
+    seriesMissingReleasedCounts,
+  ]);
+
+  const upNextBookIds = useMemo(() => {
+    const bookById = new Map(books.map((b) => [b.id, b]));
+    const items = computeUpNextInSeries(seriesList, bookById);
+    return new Set(items.map((item) => item.book.id));
+  }, [books, seriesList]);
+
+  const { statusCounts, statusFilteredBooks } = useMemo(() => {
+    let inProgress = 0;
+    let upNext = 0;
+    let unread = 0;
+    let finished = 0;
+    const filtered: BookSummary[] = [];
+
+    for (const b of baseFilteredBooks) {
+      const isFin = isBookFinished(b);
+      const isInProg = !isFin && isBookInProgress(b);
+      const isUpNext = upNextBookIds.has(b.id);
+      if (isUpNext) {
+        upNext++;
+      }
+      if (isFin) {
+        finished++;
+        if (statusFilter === 'all' || statusFilter === 'finished') filtered.push(b);
+      } else if (isInProg) {
+        inProgress++;
+        if (statusFilter === 'all' || statusFilter === 'in_progress') filtered.push(b);
+      } else {
+        unread++;
+        if (
+          statusFilter === 'all' ||
+          statusFilter === 'unread' ||
+          (statusFilter === 'up_next' && isUpNext)
+        ) {
+          filtered.push(b);
+        }
+      }
+    }
+    return {
+      statusCounts: {
+        all: baseFilteredBooks.length,
+        inProgress,
+        upNext,
+        unread,
+        finished,
+      },
+      statusFilteredBooks: statusFilter === 'all' ? baseFilteredBooks : filtered,
+    };
+  }, [baseFilteredBooks, statusFilter, upNextBookIds]);
+
+  const seriesBookCounts = useMemo(
+    () => buildSeriesBookCountMap(statusFilteredBooks),
+    [statusFilteredBooks]
+  );
+
+  const filteredBooks = useMemo(() => {
+    const list = [...statusFilteredBooks];
+    list.sort((a, b) =>
+      compareBooks(
+        a,
+        b,
+        sort,
+        sortDir,
+        seriesBookCounts,
+        seriesMissingReleasedCounts,
+        seriesUpcomingReleaseDates
+      )
+    );
+    return list;
+  }, [
+    seriesBookCounts,
+    seriesMissingReleasedCounts,
+    seriesUpcomingReleaseDates,
+    sort,
+    sortDir,
+    statusFilteredBooks,
+  ]);
+
+  const { totalVisibleDurationSec, totalVisibleSizeBytes } = useMemo(() => {
+    let durationSec = 0;
+    let sizeBytes = 0;
+    for (const b of filteredBooks) {
+      durationSec += b.durationSec || 0;
+      sizeBytes += b.sizeBytes || 0;
+    }
+    return { totalVisibleDurationSec: durationSec, totalVisibleSizeBytes: sizeBytes };
+  }, [filteredBooks]);
+
+  const seriesIdByName = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const s of seriesList) {
+      map.set(s.name.trim().toLowerCase(), s.id);
+    }
+    return map;
+  }, [seriesList]);
+
+  const hasCollapsibleSeries = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const b of books) {
+      const primary = getBookPrimarySeries(b);
+      if (!primary.name) continue;
+      const key = primary.id ?? primary.name.toLowerCase();
+      const next = (counts.get(key) ?? 0) + 1;
+      if (next >= 2) return true;
+      counts.set(key, next);
+    }
+    if (authorMissingBooks.length > 0) {
+      for (const entry of authorMissingBooks) {
+        if (!entry.seriesName) continue;
+        const key =
+          seriesIdByName.get(entry.seriesName.toLowerCase()) ?? entry.seriesName.toLowerCase();
+        const next = (counts.get(key) ?? 0) + 1;
+        if (next >= 2) return true;
+        counts.set(key, next);
+      }
+    }
+    return false;
+  }, [books, authorMissingBooks, seriesIdByName]);
+
+  // Auto-expand collapsed series in List view when searching or triaging book-level filters
+  const autoExpandListSeries = Boolean(
+    deferredSearch.trim() ||
+      selectedMatch ||
+      selectedOrganization ||
+      selectedFileMetadata ||
+      (selectedIssue &&
+        selectedIssue !== 'missing_released' &&
+        selectedIssue !== 'upcoming_releases' &&
+        selectedIssue !== 'split_folders' &&
+        selectedIssue !== 'sequence_gaps')
+  );
+
+  const sortOptions = useMemo(
+    () =>
+      hideAuthorFilter
+        ? LIBRARY_SORT_OPTIONS.filter(
+            (o) => o.value !== 'author' && o.value !== 'author_last_first'
+          )
+        : LIBRARY_SORT_OPTIONS,
+    [hideAuthorFilter]
+  );
+
+  const hasSecondaryFilters = Boolean(
+    selectedType !== 'all' ||
+      selectedAuthor ||
+      selectedGenre ||
+      selectedTag ||
+      selectedNarrator ||
+      selectedMatch ||
+      selectedOrganization ||
+      selectedFileMetadata ||
+      selectedIssue
+  );
+  const isFiltered = statusFilter !== 'all' || hasSecondaryFilters || search.trim().length > 0;
+
+  const statusPills: Array<{ key: LibraryStatusFilter; label: string; count: number }> = [
+    { key: 'all', label: 'All', count: statusCounts.all },
+    ...(statusCounts.inProgress > 0 || statusFilter === 'in_progress'
+      ? [{ key: 'in_progress' as const, label: 'In Progress', count: statusCounts.inProgress }]
+      : []),
+    ...(statusCounts.upNext > 0 || statusFilter === 'up_next'
+      ? [{ key: 'up_next' as const, label: 'Up Next', count: statusCounts.upNext }]
+      : []),
+    { key: 'unread', label: 'Unread', count: statusCounts.unread },
+    ...(statusCounts.finished > 0 || statusFilter === 'finished'
+      ? [{ key: 'finished' as const, label: 'Finished', count: statusCounts.finished }]
+      : []),
+  ];
+
+  return {
+    // Missing & upcoming
+    seriesMissingReleasedCounts,
+    seriesUpcomingReleaseDates,
+    allMissingReleasedBooks,
+    allUpcomingBooks,
+    totalUnmonitoredMissingCount,
+    isShowingUpcomingBooks,
+    isShowingMissingBooks,
+    activeMissingPool,
+    filteredMissingBooks,
+    // URL-synced filters & sort
+    selectedType,
+    selectedAuthor,
+    selectedAuthorId,
+    selectedTag,
+    selectedGenre,
+    selectedNarrator,
+    selectedMatch,
+    selectedOrganization,
+    selectedFileMetadata,
+    selectedIssue,
+    statusFilter,
+    sort,
+    sortDir,
+    sortOptions,
+    // Query param actions
+    updateQueryParam,
+    updateQueryParams,
+    applyExclusiveManageFilters,
+    handleClearSecondaryFilters,
+    handleSortChange,
+    handleColumnSort,
+    // Facet options & counts
+    seriesIssueSets,
+    typeOptions,
+    authorOptions,
+    genreOptions,
+    tagOptions,
+    narratorOptions,
+    matchOptions,
+    organizationOptions,
+    matchedUnorganizedCount,
+    fileMetadataOptions,
+    uncheckedFileMetadataCount,
+    issueOptions,
+    // Filtered book lists & totals
+    baseFilteredBooks,
+    upNextBookIds,
+    statusPills,
+    seriesBookCounts,
+    filteredBooks,
+    totalVisibleDurationSec,
+    totalVisibleSizeBytes,
+    // Series helpers & flags
+    seriesIdByName,
+    hasCollapsibleSeries,
+    autoExpandListSeries,
+    hasSecondaryFilters,
+    isFiltered,
+  };
+}

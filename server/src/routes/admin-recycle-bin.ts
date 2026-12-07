@@ -1,0 +1,418 @@
+import { statSync } from 'node:fs';
+import { basename } from 'node:path';
+import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
+import type { Context } from 'hono';
+import { MAX_RECYCLE_BIN_RETENTION_DAYS, setRecycleBinRetentionDays } from '../lib/app-settings';
+import { serveAudioFile } from '../lib/range';
+import {
+  emptyRecycleBin,
+  getRecycledInboxPlaybackDetail,
+  listRecycledBooks,
+  permanentlyDeleteRecycledBooks,
+  resolveRecycledInboxCover,
+  resolveRecycledInboxPreviewFile,
+  restoreRecycledBooks,
+} from '../services/recycle-bin';
+import type { AppDependencies, HonoEnv } from '../types';
+import { ErrorSchema } from './schemas';
+
+const RecycledBookItemSchema = z.object({
+  id: z.string().uuid(),
+  source: z.enum(['library', 'inbox']),
+  sourceKind: z.enum(['folder', 'file']).nullable(),
+  libraryId: z.string().uuid().nullable(),
+  libraryName: z.string().nullable(),
+  title: z.string(),
+  author: z.string().nullable(),
+  series: z.string().nullable(),
+  seriesIndex: z.string().nullable(),
+  durationSec: z.number(),
+  hasCover: z.boolean(),
+  coverHash: z.string().nullable(),
+  originalRelativePath: z.string(),
+  trashedAt: z.string(),
+  trashedByUserId: z.string().uuid().nullable(),
+  trashedByUsername: z.string().nullable(),
+  filesMoved: z.boolean(),
+  sizeBytes: z.number().int().nonnegative().nullable(),
+  expiresAt: z.string().nullable(),
+});
+
+const listRecycleBinRoute = createRoute({
+  method: 'get',
+  path: '/recycle-bin',
+  tags: ['Admin'],
+  summary: 'List audiobooks and inbox items in the Recycle Bin (admin only)',
+  security: [{ BearerAuth: [] }],
+  request: {
+    query: z.object({
+      libraryId: z.string().uuid().optional(),
+      source: z.enum(['library', 'inbox']).optional(),
+    }),
+  },
+  responses: {
+    200: {
+      description: 'Recycle Bin contents',
+      content: {
+        'application/json': {
+          schema: z.object({
+            total: z.number().int().nonnegative(),
+            totalSizeBytes: z.number().int().nonnegative(),
+            retentionDays: z.number().int().nonnegative(),
+            items: z.array(RecycledBookItemSchema),
+          }),
+        },
+      },
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+const restoreRecycleBinRoute = createRoute({
+  method: 'post',
+  path: '/recycle-bin/restore',
+  tags: ['Admin'],
+  summary: 'Restore audiobooks from the Recycle Bin (admin only)',
+  security: [{ BearerAuth: [] }],
+  request: {
+    body: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            bookIds: z.array(z.string().uuid()).min(1).max(5000),
+          }),
+        },
+      },
+      required: true,
+    },
+  },
+  responses: {
+    200: {
+      description: 'Restore results',
+      content: {
+        'application/json': {
+          schema: z.object({
+            restoredCount: z.number().int().nonnegative(),
+            restoredBookIds: z.array(z.string().uuid()),
+            conflicts: z.array(
+              z.object({
+                bookId: z.string().uuid(),
+                title: z.string(),
+                reason: z.string(),
+              })
+            ),
+            warnings: z.array(z.string()),
+          }),
+        },
+      },
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+const deleteRecycleBinRoute = createRoute({
+  method: 'delete',
+  path: '/recycle-bin',
+  tags: ['Admin'],
+  summary: 'Permanently delete specific items from the Recycle Bin or empty it (admin only)',
+  security: [{ BearerAuth: [] }],
+  request: {
+    query: z.object({
+      libraryId: z.string().uuid().optional(),
+      source: z.enum(['library', 'inbox']).optional(),
+    }),
+    body: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            bookIds: z.array(z.string().uuid()).min(1).max(5000).optional(),
+          }),
+        },
+      },
+      required: false,
+    },
+  },
+  responses: {
+    200: {
+      description: 'Permanent deletion results',
+      content: {
+        'application/json': {
+          schema: z.object({
+            deletedCount: z.number().int().nonnegative(),
+            filesDeletedCount: z.number().int().nonnegative(),
+            deletedBookIds: z.array(z.string().uuid()),
+            warnings: z.array(z.string()),
+          }),
+        },
+      },
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+const updateRecycleBinSettingsRoute = createRoute({
+  method: 'patch',
+  path: '/recycle-bin/settings',
+  tags: ['Admin'],
+  summary: 'Update Recycle Bin auto-purge retention policy (admin only)',
+  security: [{ BearerAuth: [] }],
+  request: {
+    body: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            retentionDays: z.number().int().min(0).max(MAX_RECYCLE_BIN_RETENTION_DAYS),
+          }),
+        },
+      },
+      required: true,
+    },
+  },
+  responses: {
+    200: {
+      description: 'Updated Recycle Bin settings',
+      content: {
+        'application/json': {
+          schema: z.object({
+            retentionDays: z.number().int().nonnegative(),
+          }),
+        },
+      },
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+const streamRecycledInboxParams = z.object({
+  id: z.string().uuid(),
+});
+
+const streamRecycledInboxQuery = z.object({
+  track: z.coerce.number().int().min(0).optional().default(0),
+});
+
+const streamRecycledInboxResponses = {
+  200: { description: 'Full audio stream' },
+  206: { description: 'Partial audio stream (Range request)' },
+  304: { description: 'Not Modified' },
+  401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+  403: {
+    description: 'Admin privileges required',
+    content: { 'application/json': { schema: ErrorSchema } },
+  },
+  404: {
+    description: 'Audio file not found',
+    content: { 'application/json': { schema: ErrorSchema } },
+  },
+  416: { description: 'Range Not Satisfiable' },
+};
+
+const streamRecycledInboxGetRoute = createRoute({
+  method: 'get',
+  path: '/recycle-bin/inbox/{id}/stream',
+  tags: ['Admin'],
+  summary: 'Stream a preview audio file for a recycled inbox item (admin only)',
+  security: [{ BearerAuth: [] }],
+  request: { params: streamRecycledInboxParams, query: streamRecycledInboxQuery },
+  responses: streamRecycledInboxResponses,
+});
+
+const streamRecycledInboxHeadRoute = createRoute({
+  method: 'head',
+  path: '/recycle-bin/inbox/{id}/stream',
+  tags: ['Admin'],
+  summary: 'Probe headers for a recycled inbox item preview audio file (admin only)',
+  security: [{ BearerAuth: [] }],
+  request: { params: streamRecycledInboxParams, query: streamRecycledInboxQuery },
+  responses: streamRecycledInboxResponses,
+});
+
+const recycledInboxPlaybackRoute = createRoute({
+  method: 'get',
+  path: '/recycle-bin/inbox/{id}/playback',
+  tags: ['Admin'],
+  summary: 'Get BookDetail-compatible playback metadata for a recycled inbox item (admin only)',
+  security: [{ BearerAuth: [] }],
+  request: { params: streamRecycledInboxParams },
+  responses: {
+    200: {
+      description: 'Playback metadata for the recycled inbox item',
+      content: {
+        'application/json': {
+          schema: z.record(z.string(), z.unknown()),
+        },
+      },
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    404: {
+      description: 'Recycled inbox item or audio not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+const recycledInboxCoverRoute = createRoute({
+  method: 'get',
+  path: '/recycle-bin/inbox/{id}/cover',
+  tags: ['Admin'],
+  summary: 'Get cover art for a recycled inbox item (sidecar or embedded, admin only)',
+  security: [{ BearerAuth: [] }],
+  request: { params: streamRecycledInboxParams },
+  responses: {
+    200: { description: 'Cover image bytes' },
+    304: { description: 'Not Modified' },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    404: {
+      description: 'Cover not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+export function registerAdminRecycleBinRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDependencies) {
+  router.openapi(listRecycleBinRoute, (c) => {
+    const { libraryId, source } = c.req.valid('query');
+    return c.json(listRecycledBooks(deps, { libraryId, source }), 200);
+  });
+
+  router.openapi(restoreRecycleBinRoute, (c) => {
+    const { bookIds } = c.req.valid('json');
+    const auth = c.get('auth');
+    return c.json(
+      restoreRecycledBooks(
+        deps,
+        bookIds,
+        auth ? { userId: auth.userId, username: auth.username } : null
+      ),
+      200
+    );
+  });
+
+  router.openapi(deleteRecycleBinRoute, (c) => {
+    const { libraryId, source } = c.req.valid('query');
+    const body = c.req.valid('json');
+    if (body?.bookIds && body.bookIds.length > 0) {
+      return c.json(permanentlyDeleteRecycledBooks(deps, body.bookIds), 200);
+    }
+    return c.json(emptyRecycleBin(deps, { libraryId, source }), 200);
+  });
+
+  router.openapi(updateRecycleBinSettingsRoute, (c) => {
+    const { retentionDays } = c.req.valid('json');
+    const saved = setRecycleBinRetentionDays(deps.db, retentionDays);
+    return c.json({ retentionDays: saved }, 200);
+  });
+
+  async function handleRecycledInboxStream(c: Context<HonoEnv>, id: string, trackIndex: number) {
+    const resolved = resolveRecycledInboxPreviewFile(deps, id, trackIndex);
+    if (!resolved) {
+      return c.json({ error: 'Audio preview not found' }, 404);
+    }
+
+    let st;
+    try {
+      st = statSync(resolved.filePath);
+    } catch {
+      return c.json({ error: 'Audio preview not found' }, 404);
+    }
+    if (!st.isFile()) {
+      return c.json({ error: 'Audio preview not found' }, 404);
+    }
+
+    const etag = `"recycled-inbox-${id}-${trackIndex}-${st.size}-${Math.floor(st.mtimeMs)}"`;
+    return serveAudioFile(c, {
+      filePath: resolved.filePath,
+      mimeType: resolved.mimeType,
+      etag,
+      lastModifiedMs: st.mtimeMs,
+      filename: basename(resolved.filePath),
+      download: false,
+    });
+  }
+
+  router.openapi(streamRecycledInboxGetRoute, async (c) => {
+    const { id } = c.req.valid('param');
+    const { track } = c.req.valid('query');
+    return handleRecycledInboxStream(c, id, track);
+  });
+
+  router.openapi(streamRecycledInboxHeadRoute, async (c) => {
+    const { id } = c.req.valid('param');
+    const { track } = c.req.valid('query');
+    return handleRecycledInboxStream(c, id, track);
+  });
+
+  router.openapi(recycledInboxPlaybackRoute, async (c) => {
+    const { id } = c.req.valid('param');
+    const detail = await getRecycledInboxPlaybackDetail(deps, id);
+    if (!detail) {
+      return c.json({ error: 'Recycled inbox item or audio not found' }, 404);
+    }
+    return c.json(detail, 200);
+  });
+
+  router.openapi(recycledInboxCoverRoute, async (c) => {
+    const { id } = c.req.valid('param');
+    const cover = await resolveRecycledInboxCover(deps, id);
+    if (!cover) {
+      return c.json({ error: 'Cover not found' }, 404);
+    }
+
+    const ifNoneMatch = c.req.header('if-none-match');
+    if (ifNoneMatch && ifNoneMatch.trim() === cover.etag) {
+      return c.body(null, 304, {
+        ETag: cover.etag,
+        'Cache-Control': 'private, max-age=3600',
+      });
+    }
+
+    return c.body(new Uint8Array(cover.bytes), 200, {
+      'Content-Type': cover.mimeType,
+      'Content-Length': String(cover.bytes.byteLength),
+      ETag: cover.etag,
+      'Cache-Control': 'private, max-age=3600',
+    });
+  });
+}

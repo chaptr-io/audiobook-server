@@ -6,6 +6,7 @@ import { ClearableInput } from '../components/ui/ClearableInput';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { usePlayer } from '../context/PlayerContext';
 import { ApiError, api } from '../lib/api';
+import { useAppRefresh } from '../lib/app-refresh';
 import { isCollectionPinned, toggleCollectionPin } from '../lib/home-layout';
 import { useModalBackHandler } from '../lib/useModalBackHandler';
 import type { CollectionSummary } from '../types/api';
@@ -54,6 +55,8 @@ export function CollectionsPage({ isAdmin }: CollectionsPageProps) {
   useEffect(() => {
     void loadCollections();
   }, [loadCollections]);
+
+  useAppRefresh(loadCollections);
 
   const openCreateModal = () => {
     setEditing(null);

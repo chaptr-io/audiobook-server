@@ -25,6 +25,7 @@ import { type SegmentedTabItem, SegmentedTabs } from '../components/ui/Segmented
 import { StickyToolbar } from '../components/ui/StickyToolbar';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../lib/api';
+import { useAppRefresh } from '../lib/app-refresh';
 import { getCachedDetail, setCachedDetail } from '../lib/detail-cache';
 import type {
   LibraryStatsResponse,
@@ -313,6 +314,14 @@ export function StatsPage({ libraries }: StatsPageProps) {
     if (activeTab === 'library') void loadLibraryStats();
     if (activeTab === 'review') setReviewRefreshToken((n) => n + 1);
   };
+
+  useAppRefresh(async () => {
+    const tasks: Promise<unknown>[] = [loadOverview()];
+    if (activeTab === 'insights') tasks.push(loadInsights());
+    if (activeTab === 'library') tasks.push(loadLibraryStats());
+    if (activeTab === 'review') setReviewRefreshToken((n) => n + 1);
+    await Promise.allSettled(tasks);
+  });
 
   const isRefreshing =
     overviewLoading ||

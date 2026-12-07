@@ -1,0 +1,131 @@
+import { Loader2, Pause, Play, RotateCcw } from 'lucide-react';
+import type { MutableRefObject, RefObject } from 'react';
+import type { computeScrubberState } from '../../lib/chapters';
+import { formatClock } from '../../lib/format';
+import type { useLongPress } from '../../lib/useLongPress';
+import { BookCover } from '../library/BookCover';
+
+export interface MobileMiniPlayerProps {
+  miniBarRef: RefObject<HTMLDivElement | null>;
+  miniCoverRef: RefObject<HTMLDivElement | null>;
+  suppressMiniClickUntilRef: MutableRefObject<number>;
+  mobileExpanded: boolean;
+  scrubber: ReturnType<typeof computeScrubberState>;
+  title: string;
+  author: string | null;
+  coverUrl: string | null;
+  coverVersion: number;
+  hasChapters: boolean;
+  centerLabel: string;
+  rewindSec: number;
+  isPlaying: boolean;
+  isBuffering: boolean;
+  rewindLongPress: ReturnType<typeof useLongPress>;
+  onExpand: () => void;
+  onRewind: () => void;
+  onTogglePlay: () => void;
+}
+
+export function MobileMiniPlayer({
+  miniBarRef,
+  miniCoverRef,
+  suppressMiniClickUntilRef,
+  mobileExpanded,
+  scrubber,
+  title,
+  author,
+  coverUrl,
+  coverVersion,
+  hasChapters,
+  centerLabel,
+  rewindSec,
+  isPlaying,
+  isBuffering,
+  rewindLongPress,
+  onExpand,
+  onRewind,
+  onTogglePlay,
+}: MobileMiniPlayerProps) {
+  return (
+    <div
+      ref={miniBarRef}
+      onClickCapture={(e) => {
+        if (Date.now() <= suppressMiniClickUntilRef.current) {
+          e.preventDefault();
+          e.stopPropagation();
+        }
+      }}
+      className="md:hidden"
+    >
+      <div className="h-[2.5px] w-full bg-stone-800/90">
+        <div
+          className={`h-full bg-amber-500 ${mobileExpanded ? '' : 'transition-[width] duration-150'}`}
+          style={{ width: `${Math.min(100, Math.max(0, scrubber.percent))}%` }}
+        />
+      </div>
+      <div className="flex items-center gap-2 px-3 py-2">
+        <button
+          type="button"
+          onClick={onExpand}
+          aria-label="Expand player"
+          className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+        >
+          <div
+            ref={miniCoverRef}
+            className="h-10 w-10 shrink-0 overflow-hidden rounded-lg border border-stone-800 bg-stone-900"
+          >
+            <BookCover
+              title={title}
+              author={author}
+              coverUrl={coverUrl}
+              coverVersion={coverVersion}
+              priority
+            />
+          </div>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-semibold leading-tight text-stone-100">{title}</p>
+            <p className="mt-0.5 truncate text-xs leading-tight text-stone-400">
+              {hasChapters ? centerLabel : (author ?? centerLabel)}
+            </p>
+            <div className="mt-0.5 flex items-center gap-1.5 font-mono text-[11px] leading-tight tabular-nums">
+              <span className="text-stone-400">{formatClock(scrubber.value)}</span>
+              <span aria-hidden="true" className="text-stone-600">
+                /
+              </span>
+              <span className="text-stone-500">-{formatClock(scrubber.remaining)}</span>
+            </div>
+          </div>
+        </button>
+
+        <div className="flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            {...rewindLongPress}
+            onClick={onRewind}
+            title={`Back ${rewindSec} seconds (hold for 5 min)`}
+            aria-label={`Rewind ${rewindSec} seconds, hold for 5 minutes`}
+            className="flex select-none items-center gap-0.5 rounded-lg px-2 py-1.5 text-xs font-medium text-stone-200 transition hover:bg-stone-800 hover:text-stone-100"
+          >
+            <RotateCcw className="h-4 w-4" />
+            <span className="font-mono text-[11px]">{rewindSec}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onTogglePlay}
+            aria-label={isPlaying ? 'Pause' : 'Play'}
+            className="flex h-10 w-10 items-center justify-center rounded-full bg-amber-500 text-stone-950 shadow-md shadow-amber-500/20 transition hover:bg-amber-400 active:scale-95"
+          >
+            {isBuffering ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : isPlaying ? (
+              <Pause className="h-4 w-4 fill-current" />
+            ) : (
+              <Play className="ml-0.5 h-4 w-4 fill-current" />
+            )}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

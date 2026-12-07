@@ -1,0 +1,525 @@
+import { BookDashed, ChevronDown, ChevronRight, ExternalLink, EyeOff } from 'lucide-react';
+import { type CSSProperties, Fragment, useCallback, useMemo, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { formatDuration, formatPublishedDate } from '../../lib/format';
+import type { libraryPaths } from '../../lib/library-routes';
+import {
+  type AuthorMissingBookEntry,
+  getMissingBookUnmonitorKey,
+  type MissingSeriesBookItem,
+} from '../../lib/series-missing';
+import { MissingSeriesBookCard } from './MissingSeriesBookCard';
+
+interface AuthorMissingBooksSectionProps {
+  authorMissingBooks: AuthorMissingBookEntry[];
+  search: string;
+  groupSeries: boolean;
+  seriesIdByName: Map<string, string>;
+  viewMode: 'grid' | 'list';
+  gridStyle: CSSProperties;
+  paths: ReturnType<typeof libraryPaths>;
+  isAdmin: boolean;
+  showUnmonitoredMissing: boolean;
+  onToggleShowUnmonitored: () => void;
+  togglingKey: string | null;
+  onToggleUnmonitor: (
+    item: MissingSeriesBookItem,
+    context?: { seriesId?: string | null; seriesName?: string | null }
+  ) => Promise<void>;
+}
+
+export function AuthorMissingBooksSection({
+  authorMissingBooks,
+  search,
+  groupSeries,
+  seriesIdByName,
+  viewMode,
+  gridStyle,
+  paths,
+  isAdmin,
+  showUnmonitoredMissing,
+  onToggleShowUnmonitored,
+  togglingKey,
+  onToggleUnmonitor,
+}: AuthorMissingBooksSectionProps) {
+  const [expandedMissingSeriesKeys, setExpandedMissingSeriesKeys] = useState<Set<string>>(
+    () => new Set()
+  );
+
+  const toggleMissingSeriesExpanded = useCallback((key: string) => {
+    setExpandedMissingSeriesKeys((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+  }, []);
+
+  const authorUnmonitoredCount = useMemo(
+    () => authorMissingBooks.filter((entry) => entry.missing.isUnmonitored).length,
+    [authorMissingBooks]
+  );
+
+  const filteredAuthorMissingBooks = useMemo(() => {
+    if (authorMissingBooks.length === 0) return [];
+    const visible = showUnmonitoredMissing
+      ? authorMissingBooks
+      : authorMissingBooks.filter((entry) => !entry.missing.isUnmonitored);
+    const q = search.trim().toLowerCase();
+    if (!q) return visible;
+    return visible.filter(
+      (entry) =>
+        entry.missing.title.toLowerCase().includes(q) ||
+        (entry.seriesName?.toLowerCase().includes(q) ?? false) ||
+        (entry.missing.authorLabel?.toLowerCase().includes(q) ?? false)
+    );
+  }, [authorMissingBooks, search, showUnmonitoredMissing]);
+
+  const authorMissingCollapsed = useMemo(() => {
+    if (filteredAuthorMissingBooks.length === 0) {
+      return {
+        groups: [] as Array<{
+          key: string;
+          seriesName: string;
+          seriesId: string | null;
+          items: AuthorMissingBookEntry[];
+        }>,
+        standalones: [] as AuthorMissingBookEntry[],
+      };
+    }
+    if (!groupSeries) {
+      return { groups: [], standalones: filteredAuthorMissingBooks };
+    }
+    const bySeries = new Map<
+      string,
+      {
+        key: string;
+        seriesName: string;
+        seriesId: string | null;
+        items: AuthorMissingBookEntry[];
+      }
+    >();
+    const standalones: AuthorMissingBookEntry[] = [];
+    for (const entry of filteredAuthorMissingBooks) {
+      if (!entry.seriesName) {
+        standalones.push(entry);
+        continue;
+      }
+      const lower = entry.seriesName.toLowerCase();
+      const seriesId = seriesIdByName.get(lower) ?? null;
+      const key = seriesId ? `id:${seriesId}` : `name:${lower}`;
+      const existing = bySeries.get(key);
+      if (existing) {
+        existing.items.push(entry);
+      } else {
+        bySeries.set(key, {
+          key,
+          seriesName: entry.seriesName,
+          seriesId,
+          items: [entry],
+        });
+      }
+    }
+    const groups = Array.from(bySeries.values()).sort((a, b) =>
+      a.seriesName.localeCompare(b.seriesName)
+    );
+    return { groups, standalones };
+  }, [filteredAuthorMissingBooks, groupSeries, seriesIdByName]);
+
+  if (filteredAuthorMissingBooks.length === 0 && authorUnmonitoredCount === 0) {
+    return null;
+  }
+
+  return (
+    <div className="space-y-4 border-t border-stone-800/70 pt-6">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h3 className="flex items-center gap-2 text-sm font-semibold text-amber-300">
+          <BookDashed className="h-4 w-4" />
+          <span>Missing from Library ({filteredAuthorMissingBooks.length})</span>
+        </h3>
+        <div className="flex flex-wrap items-center gap-2">
+          {authorUnmonitoredCount > 0 && (
+            <button
+              type="button"
+              onClick={onToggleShowUnmonitored}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-medium transition ${
+                showUnmonitoredMissing
+                  ? 'border-stone-500 bg-stone-800 text-stone-100'
+                  : 'border-stone-700/80 bg-stone-900/80 text-stone-400 hover:border-stone-600 hover:text-stone-200'
+              }`}
+            >
+              <EyeOff className="h-3 w-3 shrink-0" />
+              <span>
+                {showUnmonitoredMissing ? 'Hide' : 'Show'} unmonitored ({authorUnmonitoredCount})
+              </span>
+            </button>
+          )}
+          {authorMissingCollapsed.groups.length > 0 && (
+            <span className="text-xs text-stone-400">
+              {authorMissingCollapsed.groups.length}{' '}
+              {authorMissingCollapsed.groups.length === 1 ? 'series' : 'series'} collapsed
+              {authorMissingCollapsed.standalones.length > 0 &&
+                ` • ${authorMissingCollapsed.standalones.length} standalone`}
+            </span>
+          )}
+        </div>
+      </div>
+
+      {viewMode === 'grid' ? (
+        <div className="space-y-4">
+          {authorMissingCollapsed.groups.length > 0 && (
+            <div className="space-y-4">
+              <div
+                style={gridStyle}
+                className="grid grid-cols-2 gap-4 sm:grid-cols-[repeat(auto-fill,minmax(var(--book-card-size),1fr))]"
+              >
+                {authorMissingCollapsed.groups.map((group) => {
+                  const isExpanded = expandedMissingSeriesKeys.has(group.key);
+                  const covers = group.items
+                    .map((e) => e.missing.coverUrl)
+                    .filter((u): u is string => Boolean(u))
+                    .slice(0, 4);
+                  return (
+                    <Fragment key={group.key}>
+                      <button
+                        type="button"
+                        onClick={() => toggleMissingSeriesExpanded(group.key)}
+                        aria-expanded={isExpanded}
+                        className={`group flex flex-col overflow-hidden rounded-2xl border border-dashed text-left transition ${
+                          isExpanded
+                            ? 'border-amber-400 bg-amber-500/10'
+                            : 'border-amber-500/40 bg-stone-900/40 hover:border-amber-400/70 hover:bg-stone-900/70'
+                        }`}
+                      >
+                        <div className="relative aspect-square w-full overflow-hidden bg-stone-950/70">
+                          {covers.length > 0 ? (
+                            <div
+                              className={`grid h-full w-full ${
+                                covers.length === 1 ? 'grid-cols-1' : 'grid-cols-2 grid-rows-2'
+                              }`}
+                            >
+                              {covers.map((src, idx) => (
+                                <img
+                                  key={`${group.key}-cov-${idx}`}
+                                  src={src}
+                                  alt=""
+                                  loading="lazy"
+                                  className="h-full w-full object-cover opacity-65 saturate-50 transition group-hover:opacity-85"
+                                />
+                              ))}
+                            </div>
+                          ) : (
+                            <div className="flex h-full w-full items-center justify-center">
+                              <BookDashed className="h-8 w-8 text-amber-400/60" />
+                            </div>
+                          )}
+                          <div className="pointer-events-none absolute left-2 top-2 rounded-full border border-amber-500/40 bg-stone-950/85 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-300 shadow">
+                            {group.items.length} Missing
+                          </div>
+                          <div className="pointer-events-none absolute bottom-2 right-2 flex h-6 w-6 items-center justify-center rounded-full bg-stone-950/85 text-amber-300 shadow">
+                            {isExpanded ? (
+                              <ChevronDown className="h-3.5 w-3.5" />
+                            ) : (
+                              <ChevronRight className="h-3.5 w-3.5" />
+                            )}
+                          </div>
+                        </div>
+                        <div className="flex flex-1 flex-col gap-0.5 p-2.5">
+                          <p className="line-clamp-2 text-xs font-semibold text-stone-100 group-hover:text-amber-200">
+                            {group.seriesName}
+                          </p>
+                          <p className="text-[11px] text-stone-400">
+                            {group.seriesId ? 'Partially owned series' : 'Series not in library'}
+                          </p>
+                        </div>
+                      </button>
+
+                      {isExpanded && (
+                        <div className="col-span-full space-y-3 rounded-2xl border border-dashed border-amber-500/35 bg-stone-900/40 p-4">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
+                              <h4 className="text-sm font-semibold text-amber-200">
+                                {group.seriesName}
+                              </h4>
+                              <span className="text-xs text-stone-400">
+                                ({group.items.length} missing)
+                              </span>
+                              {group.seriesId && (
+                                <Link
+                                  to={paths.seriesDetail(group.seriesId)}
+                                  className="text-xs font-medium text-amber-400 hover:underline"
+                                >
+                                  Open Series →
+                                </Link>
+                              )}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => toggleMissingSeriesExpanded(group.key)}
+                              className="rounded-lg px-2 py-1 text-xs text-stone-400 hover:bg-stone-800 hover:text-stone-200"
+                            >
+                              Collapse
+                            </button>
+                          </div>
+                          <div
+                            style={gridStyle}
+                            className="grid grid-cols-2 gap-4 sm:grid-cols-[repeat(auto-fill,minmax(var(--book-card-size),1fr))]"
+                          >
+                            {group.items.map((entry) => {
+                              const unmonitorKey = getMissingBookUnmonitorKey(
+                                entry.missing,
+                                group.seriesId
+                              );
+                              return (
+                                <MissingSeriesBookCard
+                                  key={entry.key}
+                                  item={entry.missing}
+                                  seriesName={entry.seriesName ?? undefined}
+                                  seriesHref={
+                                    group.seriesId ? paths.seriesDetail(group.seriesId) : undefined
+                                  }
+                                  isUnmonitored={Boolean(entry.missing.isUnmonitored)}
+                                  togglingUnmonitor={togglingKey === unmonitorKey}
+                                  onToggleUnmonitor={
+                                    isAdmin
+                                      ? () =>
+                                          void onToggleUnmonitor(entry.missing, {
+                                            seriesId: group.seriesId,
+                                            seriesName: entry.seriesName,
+                                          })
+                                      : undefined
+                                  }
+                                />
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </Fragment>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {authorMissingCollapsed.standalones.length > 0 && (
+            <div
+              style={gridStyle}
+              className="grid grid-cols-2 gap-4 sm:grid-cols-[repeat(auto-fill,minmax(var(--book-card-size),1fr))]"
+            >
+              {authorMissingCollapsed.standalones.map((entry) => {
+                const matchedSeriesId = entry.seriesName
+                  ? (seriesIdByName.get(entry.seriesName.toLowerCase()) ?? null)
+                  : null;
+                const unmonitorKey = getMissingBookUnmonitorKey(entry.missing, matchedSeriesId);
+                return (
+                  <MissingSeriesBookCard
+                    key={entry.key}
+                    item={entry.missing}
+                    seriesName={entry.seriesName ?? undefined}
+                    seriesHref={matchedSeriesId ? paths.seriesDetail(matchedSeriesId) : undefined}
+                    isUnmonitored={Boolean(entry.missing.isUnmonitored)}
+                    togglingUnmonitor={togglingKey === unmonitorKey}
+                    onToggleUnmonitor={
+                      isAdmin
+                        ? () =>
+                            void onToggleUnmonitor(entry.missing, {
+                              seriesId: matchedSeriesId,
+                              seriesName: entry.seriesName,
+                            })
+                        : undefined
+                    }
+                  />
+                );
+              })}
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="overflow-x-auto rounded-2xl border border-dashed border-amber-500/30 bg-stone-900/30">
+          <table className="w-full text-left text-sm">
+            <thead>
+              <tr className="border-b border-stone-800/80 bg-stone-900/70 text-[11px] font-semibold uppercase tracking-wider text-stone-400">
+                <th className="py-2.5 pl-4 pr-3">Title</th>
+                <th className="hidden px-3 py-2.5 sm:table-cell">Series</th>
+                <th className="whitespace-nowrap px-3 py-2.5">Release Date</th>
+                <th className="hidden px-3 py-2.5 lg:table-cell">Length</th>
+                <th className="py-2.5 pl-3 pr-4 text-right">Find</th>
+              </tr>
+            </thead>
+            <tbody>
+              {authorMissingCollapsed.groups.map((group) => {
+                const isExpanded = expandedMissingSeriesKeys.has(group.key);
+                return [
+                  <tr
+                    key={`group-row-${group.key}`}
+                    onClick={() => toggleMissingSeriesExpanded(group.key)}
+                    className="cursor-pointer border-b border-stone-800/70 bg-stone-900/50 transition hover:bg-stone-800/60"
+                  >
+                    <td className="py-2.5 pl-4 pr-3 font-semibold text-amber-200">
+                      <span className="inline-flex items-center gap-2">
+                        {isExpanded ? (
+                          <ChevronDown className="h-4 w-4 text-amber-400" />
+                        ) : (
+                          <ChevronRight className="h-4 w-4 text-amber-400" />
+                        )}
+                        <span>{group.seriesName}</span>
+                        <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-300">
+                          {group.items.length} missing
+                        </span>
+                      </span>
+                    </td>
+                    <td className="hidden px-3 py-2.5 sm:table-cell" />
+                    <td className="px-3 py-2.5" />
+                    <td className="hidden px-3 py-2.5 lg:table-cell" />
+                    <td className="py-2.5 pl-3 pr-4 text-right text-xs text-stone-400">
+                      {group.seriesId ? (
+                        <Link
+                          to={paths.seriesDetail(group.seriesId)}
+                          onClick={(e) => e.stopPropagation()}
+                          className="text-amber-400 hover:underline"
+                        >
+                          Series →
+                        </Link>
+                      ) : (
+                        'Not in library'
+                      )}
+                    </td>
+                  </tr>,
+                  ...(isExpanded
+                    ? group.items.map((entry) => {
+                        const releaseDateLabel = formatPublishedDate(
+                          entry.missing.publishedDate,
+                          entry.missing.publishedYear
+                        );
+                        return (
+                          <tr
+                            key={`group-item-${entry.key}`}
+                            className="border-b border-stone-800/50 bg-stone-950/30 transition hover:bg-stone-900/50"
+                          >
+                            <td className="py-2 pl-10 pr-3 text-stone-200">
+                              <div>{entry.missing.title}</div>
+                              {entry.missing.sequence && (
+                                <div className="text-[11px] text-stone-400 sm:hidden">
+                                  #{entry.missing.sequence}
+                                </div>
+                              )}
+                            </td>
+                            <td className="hidden px-3 py-2 text-xs text-stone-400 sm:table-cell">
+                              {entry.missing.sequence ? `#${entry.missing.sequence}` : '—'}
+                            </td>
+                            <td
+                              className={`whitespace-nowrap px-3 py-2 text-xs tabular-nums ${
+                                entry.missing.isUpcoming && releaseDateLabel
+                                  ? 'text-sky-300/90'
+                                  : 'text-stone-400'
+                              }`}
+                            >
+                              {releaseDateLabel ?? '—'}
+                            </td>
+                            <td className="hidden px-3 py-2 text-xs text-stone-400 lg:table-cell">
+                              {entry.missing.durationSec
+                                ? formatDuration(entry.missing.durationSec)
+                                : '—'}
+                            </td>
+                            <td className="py-2 pl-3 pr-4 text-right">
+                              <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                                <a
+                                  href={entry.missing.audibleUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-stone-950/80 px-2.5 py-0.5 text-xs font-medium text-amber-300 hover:bg-amber-500/20"
+                                >
+                                  <span>Audible</span>
+                                  <ExternalLink className="h-3 w-3" />
+                                </a>
+                                {entry.missing.customSearchLinks.map((custom) => (
+                                  <a
+                                    key={custom.id}
+                                    href={custom.href}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex max-w-[8rem] items-center gap-1 rounded-full border border-stone-600/70 bg-stone-950/80 px-2.5 py-0.5 text-xs font-medium text-stone-200 hover:border-stone-400 hover:bg-stone-800 hover:text-white"
+                                  >
+                                    <span className="truncate">{custom.label}</span>
+                                    <ExternalLink className="h-3 w-3 shrink-0" />
+                                  </a>
+                                ))}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    : []),
+                ];
+              })}
+
+              {authorMissingCollapsed.standalones.map((entry) => {
+                const releaseDateLabel = formatPublishedDate(
+                  entry.missing.publishedDate,
+                  entry.missing.publishedYear
+                );
+                const seriesLabel = entry.seriesName
+                  ? `${entry.seriesName}${entry.missing.sequence ? ` #${entry.missing.sequence}` : ''}`
+                  : 'Standalone';
+                return (
+                  <tr
+                    key={`missing-row-${entry.key}`}
+                    className="border-b border-stone-800/70 transition last:border-b-0 hover:bg-stone-900/60"
+                  >
+                    <td className="py-2.5 pl-4 pr-3 font-medium text-stone-200">
+                      <div>{entry.missing.title}</div>
+                      <div className="text-[11px] font-normal text-stone-400 sm:hidden">
+                        {seriesLabel}
+                      </div>
+                    </td>
+                    <td className="hidden px-3 py-2.5 text-xs text-stone-400 sm:table-cell">
+                      {seriesLabel}
+                    </td>
+                    <td
+                      className={`whitespace-nowrap px-3 py-2.5 text-xs tabular-nums ${
+                        entry.missing.isUpcoming && releaseDateLabel
+                          ? 'text-sky-300/90'
+                          : 'text-stone-400'
+                      }`}
+                    >
+                      {releaseDateLabel ?? '—'}
+                    </td>
+                    <td className="hidden px-3 py-2.5 text-xs text-stone-400 lg:table-cell">
+                      {entry.missing.durationSec ? formatDuration(entry.missing.durationSec) : '—'}
+                    </td>
+                    <td className="py-2.5 pl-3 pr-4 text-right">
+                      <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                        <a
+                          href={entry.missing.audibleUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-stone-950/80 px-2.5 py-0.5 text-xs font-medium text-amber-300 hover:bg-amber-500/20"
+                        >
+                          <span>Audible</span>
+                          <ExternalLink className="h-3 w-3" />
+                        </a>
+                        {entry.missing.customSearchLinks.map((custom) => (
+                          <a
+                            key={custom.id}
+                            href={custom.href}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex max-w-[8rem] items-center gap-1 rounded-full border border-stone-600/70 bg-stone-950/80 px-2.5 py-0.5 text-xs font-medium text-stone-200 hover:border-stone-400 hover:bg-stone-800 hover:text-white"
+                          >
+                            <span className="truncate">{custom.label}</span>
+                            <ExternalLink className="h-3 w-3 shrink-0" />
+                          </a>
+                        ))}
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </div>
+  );
+}

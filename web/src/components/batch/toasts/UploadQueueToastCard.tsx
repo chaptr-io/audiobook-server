@@ -1,0 +1,305 @@
+import { AlertCircle, Ban, ChevronDown, ChevronUp, Loader2, Square, Upload, X } from 'lucide-react';
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { formatByteProgress, formatTransferRate } from '../../../lib/format';
+import type { InboxUploadToastSummary } from '../../../lib/upload-toast';
+
+type UploadItemFilter = 'all' | 'active' | 'uploaded' | 'failed' | 'cancelled';
+
+interface UploadQueueToastCardProps {
+  uploadSummary: InboxUploadToastSummary;
+  isExpanded: boolean;
+  onToggleExpand: () => void;
+  onCancelUpload?: () => void;
+  onDismissUpload?: () => void;
+}
+
+export function UploadQueueToastCard({
+  uploadSummary,
+  isExpanded,
+  onToggleExpand,
+  onCancelUpload,
+  onDismissUpload,
+}: UploadQueueToastCardProps) {
+  const [uploadFilter, setUploadFilter] = useState<UploadItemFilter>('all');
+
+  const isUpRunning = uploadSummary.isRunning;
+  const current = uploadSummary.currentItem;
+  const currentByteText = formatByteProgress(uploadSummary.bytesUploaded, uploadSummary.totalBytes);
+  const upTitle = isUpRunning
+    ? uploadSummary.totalCount === 1
+      ? 'Uploading to Inbox'
+      : `Uploading ${Math.min(
+          uploadSummary.totalCount,
+          uploadSummary.completedCount + uploadSummary.failedCount + 1
+        )}/${uploadSummary.totalCount} to Inbox`
+    : uploadSummary.isCancelled
+      ? 'Inbox Upload Cancelled'
+      : uploadSummary.hasFailures
+        ? uploadSummary.completedCount > 0
+          ? `Uploaded ${uploadSummary.completedCount}/${uploadSummary.totalCount} (${uploadSummary.failedCount} failed)`
+          : 'Inbox Upload Failed'
+        : uploadSummary.totalCount === 1
+          ? 'Uploaded to Inbox'
+          : `${uploadSummary.completedCount} Files Uploaded to Inbox`;
+  const upSubtitle =
+    isUpRunning && current
+      ? currentByteText
+        ? `${current.filename} · ${currentByteText}`
+        : current.filename
+      : uploadSummary.totalCount === 1
+        ? uploadSummary.items[0]!.relativePath
+        : currentByteText
+          ? `${currentByteText} · Ready in inbox`
+          : 'Ready in inbox';
+  const upSpeedText = isUpRunning ? formatTransferRate(uploadSummary.bytesPerSec) : null;
+
+  return (
+    <div className="overflow-hidden rounded-2xl border border-stone-700/80 bg-stone-900/95 shadow-2xl shadow-black/70 backdrop-blur-xl">
+      <div className="p-3.5">
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            {isUpRunning ? (
+              <Loader2 className="h-4 w-4 shrink-0 animate-spin text-amber-400" />
+            ) : uploadSummary.isCancelled ? (
+              <Ban className="h-4 w-4 shrink-0 text-stone-400" />
+            ) : uploadSummary.hasFailures ? (
+              <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
+            ) : (
+              <Upload className="h-4 w-4 shrink-0 text-emerald-400" />
+            )}
+            <div className="min-w-0">
+              <div className="truncate text-xs font-semibold text-stone-100">{upTitle}</div>
+              <div className="truncate text-[11px] text-stone-400" title={upSubtitle}>
+                {upSubtitle}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1.5">
+            <span className="font-mono text-[11px] font-medium text-stone-300">
+              {uploadSummary.percent}%
+            </span>
+            <button
+              type="button"
+              onClick={onToggleExpand}
+              className="rounded-lg p-1 text-stone-400 transition hover:bg-stone-800 hover:text-stone-200"
+              aria-label={isExpanded ? 'Collapse upload details' : 'Expand upload details'}
+            >
+              {isExpanded ? (
+                <ChevronDown className="h-3.5 w-3.5" />
+              ) : (
+                <ChevronUp className="h-3.5 w-3.5" />
+              )}
+            </button>
+            {isUpRunning && onCancelUpload && (
+              <button
+                type="button"
+                onClick={onCancelUpload}
+                title="Cancel upload"
+                className="inline-flex items-center gap-1 rounded-lg border border-stone-700/80 bg-stone-800/80 px-2 py-1 text-[11px] font-medium text-stone-300 transition hover:border-rose-500/40 hover:bg-rose-500/15 hover:text-rose-300"
+              >
+                <Square className="h-2.5 w-2.5 fill-current" />
+                Cancel
+              </button>
+            )}
+            {!isUpRunning && onDismissUpload && (
+              <button
+                type="button"
+                onClick={onDismissUpload}
+                className="rounded-lg p-1 text-stone-400 transition hover:bg-stone-800 hover:text-stone-200"
+                aria-label="Dismiss upload notification"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-stone-800">
+          <div
+            className={`h-full transition-all duration-300 ${
+              uploadSummary.isCancelled
+                ? 'bg-stone-500'
+                : uploadSummary.hasFailures
+                  ? uploadSummary.completedCount > 0 || isUpRunning
+                    ? 'bg-amber-400'
+                    : 'bg-rose-500'
+                  : isUpRunning
+                    ? 'bg-amber-400'
+                    : 'bg-emerald-500'
+            }`}
+            style={{ width: `${Math.min(100, Math.max(4, uploadSummary.percent))}%` }}
+          />
+        </div>
+
+        <div className="mt-2 flex items-center justify-between gap-2 text-[11px]">
+          <span className="truncate tabular-nums text-stone-400">
+            {`${uploadSummary.completedCount}/${uploadSummary.totalCount} uploaded`}
+            {upSpeedText ? ` · ${upSpeedText}` : ''}
+          </span>
+          <Link
+            to="/inbox"
+            className="font-medium text-amber-300/90 transition hover:text-amber-200 hover:underline"
+          >
+            View Inbox
+          </Link>
+        </div>
+      </div>
+
+      {isExpanded &&
+        (() => {
+          const upActiveCount = uploadSummary.items.filter(
+            (i) => i.status === 'uploading' || i.status === 'queued'
+          ).length;
+          const upDoneCount = uploadSummary.items.filter((i) => i.status === 'uploaded').length;
+          const upFailedCount = uploadSummary.items.filter((i) => i.status === 'failed').length;
+          const upCancelledCount = uploadSummary.items.filter(
+            (i) => i.status === 'cancelled'
+          ).length;
+          const upCategories = [
+            upActiveCount > 0,
+            upDoneCount > 0,
+            upFailedCount > 0,
+            upCancelledCount > 0,
+          ].filter(Boolean).length;
+          const hasMultipleUpCategories = upCategories > 1;
+          const activeUpFilter: UploadItemFilter =
+            !hasMultipleUpCategories ||
+            (uploadFilter === 'active' && upActiveCount === 0) ||
+            (uploadFilter === 'uploaded' && upDoneCount === 0) ||
+            (uploadFilter === 'failed' && upFailedCount === 0) ||
+            (uploadFilter === 'cancelled' && upCancelledCount === 0)
+              ? 'all'
+              : uploadFilter;
+          const filteredUpItems =
+            activeUpFilter === 'all'
+              ? uploadSummary.items
+              : activeUpFilter === 'active'
+                ? uploadSummary.items.filter(
+                    (i) => i.status === 'uploading' || i.status === 'queued'
+                  )
+                : uploadSummary.items.filter((i) => i.status === activeUpFilter);
+
+          return (
+            <div className="border-t border-stone-800 bg-stone-950/70">
+              {hasMultipleUpCategories && (
+                <div className="flex flex-wrap items-center gap-1 border-b border-stone-800/80 px-3 py-2">
+                  <button
+                    type="button"
+                    onClick={() => setUploadFilter('all')}
+                    className={`rounded-md px-2 py-0.5 text-[10px] font-medium transition ${
+                      activeUpFilter === 'all'
+                        ? 'bg-stone-800 text-stone-100'
+                        : 'text-stone-400 hover:bg-stone-800/60 hover:text-stone-200'
+                    }`}
+                  >
+                    All ({uploadSummary.items.length})
+                  </button>
+                  {upActiveCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setUploadFilter('active')}
+                      className={`rounded-md px-2 py-0.5 text-[10px] font-medium transition ${
+                        activeUpFilter === 'active'
+                          ? 'bg-amber-500/20 text-amber-300'
+                          : 'text-stone-400 hover:bg-stone-800/60 hover:text-amber-300'
+                      }`}
+                    >
+                      In Progress ({upActiveCount})
+                    </button>
+                  )}
+                  {upDoneCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setUploadFilter('uploaded')}
+                      className={`rounded-md px-2 py-0.5 text-[10px] font-medium transition ${
+                        activeUpFilter === 'uploaded'
+                          ? 'bg-emerald-500/20 text-emerald-300'
+                          : 'text-stone-400 hover:bg-stone-800/60 hover:text-emerald-300'
+                      }`}
+                    >
+                      Done ({upDoneCount})
+                    </button>
+                  )}
+                  {upFailedCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setUploadFilter('failed')}
+                      className={`rounded-md px-2 py-0.5 text-[10px] font-medium transition ${
+                        activeUpFilter === 'failed'
+                          ? 'bg-rose-500/20 text-rose-300'
+                          : 'text-stone-400 hover:bg-stone-800/60 hover:text-rose-300'
+                      }`}
+                    >
+                      Failed ({upFailedCount})
+                    </button>
+                  )}
+                  {upCancelledCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setUploadFilter('cancelled')}
+                      className={`rounded-md px-2 py-0.5 text-[10px] font-medium transition ${
+                        activeUpFilter === 'cancelled'
+                          ? 'bg-stone-700/70 text-stone-200'
+                          : 'text-stone-400 hover:bg-stone-800/60 hover:text-stone-200'
+                      }`}
+                    >
+                      Cancelled ({upCancelledCount})
+                    </button>
+                  )}
+                </div>
+              )}
+              <div className="max-h-52 overflow-y-auto px-3.5 py-2.5">
+                <ul className="space-y-2 text-[11px]">
+                  {filteredUpItems.map((item) => {
+                    const itemPct =
+                      item.totalBytes > 0
+                        ? Math.min(100, Math.round((item.bytesUploaded / item.totalBytes) * 100))
+                        : item.status === 'uploaded'
+                          ? 100
+                          : 0;
+                    return (
+                      <li key={item.id} className="flex items-start justify-between gap-2">
+                        <div className="min-w-0 flex-1">
+                          <div className="truncate text-stone-200" title={item.relativePath}>
+                            {item.relativePath}
+                          </div>
+                          {item.error && (
+                            <div className="truncate text-[10px] text-rose-400" title={item.error}>
+                              {item.error}
+                            </div>
+                          )}
+                        </div>
+                        <span
+                          className={`shrink-0 font-mono text-[10px] ${
+                            item.status === 'uploaded'
+                              ? 'text-emerald-400'
+                              : item.status === 'failed'
+                                ? 'text-rose-400'
+                                : item.status === 'cancelled'
+                                  ? 'text-stone-500'
+                                  : 'text-amber-300'
+                          }`}
+                        >
+                          {item.status === 'uploaded'
+                            ? 'Done'
+                            : item.status === 'failed'
+                              ? 'Failed'
+                              : item.status === 'cancelled'
+                                ? 'Cancelled'
+                                : item.status === 'queued'
+                                  ? 'Queued'
+                                  : `${itemPct}%`}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            </div>
+          );
+        })()}
+    </div>
+  );
+}

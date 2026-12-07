@@ -1,0 +1,1121 @@
+import type { Database } from 'bun:sqlite';
+import { existsSync, mkdirSync, readdirSync, rmdirSync, statSync } from 'node:fs';
+import { basename, dirname, extname, join, relative, resolve } from 'node:path';
+import { eq } from 'drizzle-orm';
+import type { AppDatabase } from '../../db';
+import { bookPathHistory, books, listeningSessions, tracks } from '../../db/schema';
+import { generateId } from '../../lib/crypto';
+import { cueReferencesAnyFilename, rewriteCueFileReferences } from '../../lib/cue';
+import { isAbortError } from '../../lib/ffprobe';
+import { findExistingSidecarCoverPath } from '../../lib/image-info';
+import {
+  isEmptyDir,
+  isStrictlyDescendantCaseInsensitive,
+  isStrictlyInsideRoot,
+  pathsOverlapCaseInsensitive,
+} from '../../lib/path-safety';
+import { isStandaloneAudioRelativePath } from '../../lib/series-folder';
+import {
+  resolveSidecarCoverPath,
+  resolveSidecarCuePath,
+  resolveSidecarMetadataPath,
+  SIDECAR_COVER_EXTENSIONS,
+  writeSidecarCoverFromBytesOrCache,
+} from '../../lib/sidecar';
+import { ORG_DIR_TMP_PREFIX, ORG_TRACK_TMP_PREFIX } from '../../lib/temp-names';
+import { recordBookDiff } from '../book-history';
+import type { MetadataEmbedder } from '../embedder';
+import {
+  cleanupEmptyAncestorDirs,
+  ensureAncestorDirCasing,
+  evictStaleCifsDentry,
+  hasExactOnDiskPath,
+  isSameInode,
+  type MovePathSafeOptions,
+  movePathSafe,
+  rewriteCueFilesInDirs,
+  toPosix,
+} from './fs-ops';
+import type {
+  InternalOrganizePlan,
+  OrganizeBookPlanItem,
+  OrganizeBookProgressUpdate,
+} from './types';
+
+async function renameBookTracksTwoPhase(
+  bookAbsDir: string,
+  trackMoves: Array<{
+    trackId: string;
+    srcAbs: string;
+    dstAbs: string;
+  }>,
+  moveOptions?: MovePathSafeOptions
+): Promise<void> {
+  const changing = trackMoves.filter((m) => m.srcAbs !== m.dstAbs);
+  if (changing.length === 0) return;
+
+  const staged: Array<{ trackId: string; origSrc: string; tempAbs: string; dstAbs: string }> = [];
+  const finalized: Array<{ origSrc: string; dstAbs: string }> = [];
+  const rollbackOptions = moveOptions ? { ...moveOptions, signal: undefined } : undefined;
+
+  try {
+    // Phase 1: move all changing tracks to unique temporary siblings inside bookAbsDir
+    for (const move of changing) {
+      const ext = extname(move.srcAbs);
+      const tempAbs = join(bookAbsDir, `${ORG_TRACK_TMP_PREFIX}${move.trackId}${ext}`);
+      await movePathSafe(move.srcAbs, tempAbs, moveOptions);
+      staged.push({
+        trackId: move.trackId,
+        origSrc: move.srcAbs,
+        tempAbs,
+        dstAbs: move.dstAbs,
+      });
+    }
+
+    // Phase 2: move all temp files to their final filenames
+    for (const s of staged) {
+      mkdirSync(dirname(s.dstAbs), { recursive: true });
+      if (s.origSrc.toLowerCase() === s.dstAbs.toLowerCase()) {
+        evictStaleCifsDentry(s.dstAbs, 'file');
+      }
+      if (existsSync(s.dstAbs)) {
+        throw new Error(`Destination audio file already exists: ${basename(s.dstAbs)}`);
+      }
+      await movePathSafe(s.tempAbs, s.dstAbs, moveOptions);
+      finalized.push({ origSrc: s.origSrc, dstAbs: s.dstAbs });
+    }
+  } catch (err) {
+    // Roll back finalized tracks first, then remaining staged tracks
+    for (let i = finalized.length - 1; i >= 0; i--) {
+      const f = finalized[i]!;
+      try {
+        mkdirSync(dirname(f.origSrc), { recursive: true });
+        if (existsSync(f.dstAbs)) await movePathSafe(f.dstAbs, f.origSrc, rollbackOptions);
+      } catch {
+        // best-effort rollback
+      }
+    }
+    for (let i = staged.length - 1; i >= 0; i--) {
+      const s = staged[i]!;
+      try {
+        if (existsSync(s.tempAbs)) {
+          mkdirSync(dirname(s.origSrc), { recursive: true });
+          await movePathSafe(s.tempAbs, s.origSrc, rollbackOptions);
+        }
+      } catch {
+        // best-effort rollback
+      }
+    }
+    throw err;
+  }
+
+  // Clean up any now-empty subdirectories inside bookAbsDir (e.g. flattened CD1/CD2)
+  for (const move of changing) {
+    const oldDir = dirname(move.srcAbs);
+    if (oldDir !== bookAbsDir) {
+      cleanupEmptyAncestorDirs(oldDir, bookAbsDir);
+    }
+  }
+}
+
+function updateBookAndTracksInDb(
+  db: AppDatabase,
+  sqlite: Database,
+  bookId: string,
+  targetBookRelPath: string,
+  trackUpdates: Array<{
+    trackId: string;
+    oldRelPath: string;
+    newRelPath: string;
+    newFilename: string;
+    absPath: string;
+  }>,
+  organizePathPinned?: boolean,
+  targetLocation?: {
+    libraryId: string;
+    folderId: string | null;
+    libraryChanged: boolean;
+    folderChanged: boolean;
+  }
+): void {
+  const nowIso = new Date().toISOString();
+
+  // Stat moved tracks outside the SQLite transaction to keep lock time minimal
+  const mtimeByTrackId = new Map<string, number>();
+  for (const u of trackUpdates) {
+    try {
+      const st = statSync(u.absPath);
+      mtimeByTrackId.set(u.trackId, Math.trunc(st.mtimeMs));
+    } catch {
+      // ignore if stat fails
+    }
+  }
+
+  const oldRelSet = new Set(trackUpdates.map((u) => u.oldRelPath));
+  const needsTwoPassTrackUpdate =
+    !targetLocation?.folderChanged &&
+    trackUpdates.some((u) => u.newRelPath !== u.oldRelPath && oldRelSet.has(u.newRelPath));
+
+  const beforeBook = db.select().from(books).where(eq(books.id, bookId)).get();
+
+  const action = targetLocation?.libraryChanged ? 'move_library' : 'organize';
+  const changedTracks = trackUpdates
+    .filter((u) => u.oldRelPath !== u.newRelPath)
+    .map((u) => ({ before: u.oldRelPath, after: u.newRelPath }));
+
+  const tx = sqlite.transaction(() => {
+    db.update(books)
+      .set({
+        relativePath: targetBookRelPath,
+        ...(targetLocation?.libraryChanged ? { libraryId: targetLocation.libraryId } : {}),
+        ...(targetLocation?.folderChanged ? { folderId: targetLocation.folderId } : {}),
+        ...(organizePathPinned !== undefined ? { organizePathPinned } : {}),
+        ...(!targetLocation?.libraryChanged ? { organizedAt: nowIso } : {}),
+        updatedAt: nowIso,
+      })
+      .where(eq(books.id, bookId))
+      .run();
+
+    if (needsTwoPassTrackUpdate) {
+      for (const u of trackUpdates) {
+        if (u.newRelPath !== u.oldRelPath) {
+          db.update(tracks)
+            .set({ relativePath: `__org_tmp__/${u.trackId}` })
+            .where(eq(tracks.id, u.trackId))
+            .run();
+        }
+      }
+    }
+
+    for (const u of trackUpdates) {
+      const mtimeMs = mtimeByTrackId.get(u.trackId);
+      db.update(tracks)
+        .set({
+          relativePath: u.newRelPath,
+          filename: u.newFilename,
+          ...(targetLocation?.folderChanged ? { folderId: targetLocation.folderId } : {}),
+          ...(mtimeMs !== undefined ? { mtimeMs } : {}),
+          updatedAt: nowIso,
+        })
+        .where(eq(tracks.id, u.trackId))
+        .run();
+    }
+
+    if (targetLocation?.libraryChanged) {
+      db.update(listeningSessions)
+        .set({
+          libraryId: targetLocation.libraryId,
+          updatedAt: nowIso,
+        })
+        .where(eq(listeningSessions.bookId, bookId))
+        .run();
+    }
+
+    if (beforeBook) {
+      db.insert(bookPathHistory)
+        .values({
+          id: generateId(),
+          bookId,
+          action,
+          previousRelativePath: beforeBook.relativePath,
+          newRelativePath: targetBookRelPath,
+          trackChangesJson: JSON.stringify(changedTracks),
+          actorUserId: null,
+          actorUsername: null,
+          createdAt: nowIso,
+        })
+        .run();
+    }
+  });
+  tx();
+
+  if (beforeBook) {
+    const afterBook = db.select().from(books).where(eq(books.id, bookId)).get();
+    if (afterBook) {
+      const extraChanges =
+        changedTracks.length > 0
+          ? [
+              {
+                field: 'renamedTracks',
+                before: null,
+                after:
+                  changedTracks.length === 1
+                    ? '1 audio file renamed'
+                    : `${changedTracks.length} audio files renamed`,
+                revertible: false,
+              },
+            ]
+          : undefined;
+      recordBookDiff(db, {
+        before: beforeBook,
+        after: afterBook,
+        action,
+        source: 'organizer',
+        extraChanges,
+        recordIfEmpty: true,
+      });
+    }
+  }
+}
+
+async function stageBookFolderToTemp(
+  db: AppDatabase,
+  sqlite: Database,
+  item: OrganizeBookPlanItem,
+  srcHasNestedOtherBooks: boolean,
+  moveOptions?: MovePathSafeOptions
+): Promise<{
+  stagedBookRel: string;
+  stagedBookAbs: string;
+  stagedPathKind: 'folder' | 'file';
+  stagedTracks: Array<{ trackId: string; currentRelativePath: string; currentFilename: string }>;
+}> {
+  const folderRoot = resolve(item.folderFullPath);
+  const srcAbs = resolve(folderRoot, item.currentRelativePath);
+  const tempRel = `${ORG_DIR_TMP_PREFIX}${generateId()}`;
+  const tempAbs = resolve(folderRoot, tempRel);
+
+  if (item.currentPathKind === 'file' || srcHasNestedOtherBooks) {
+    // Stage into a dedicated temp directory
+    mkdirSync(tempAbs, { recursive: true });
+    const stagedTracks: Array<{
+      trackId: string;
+      currentRelativePath: string;
+      currentFilename: string;
+    }> = [];
+    const dbUpdates: Array<{
+      trackId: string;
+      oldRelPath: string;
+      newRelPath: string;
+      newFilename: string;
+      absPath: string;
+    }> = [];
+
+    for (const t of item.tracks) {
+      const tSrcAbs = resolve(folderRoot, t.currentRelativePath);
+      const stagedFilename =
+        item.currentPathKind === 'folder' &&
+        t.currentRelativePath.startsWith(`${item.currentRelativePath}/`)
+          ? t.currentRelativePath.slice(item.currentRelativePath.length + 1)
+          : t.currentFilename;
+      const tDstAbs = resolve(tempAbs, stagedFilename);
+      mkdirSync(dirname(tDstAbs), { recursive: true });
+      await movePathSafe(tSrcAbs, tDstAbs, moveOptions);
+      const newRel = toPosix(relative(folderRoot, tDstAbs));
+      stagedTracks.push({
+        trackId: t.trackId,
+        currentRelativePath: newRel,
+        currentFilename: basename(tDstAbs),
+      });
+      dbUpdates.push({
+        trackId: t.trackId,
+        oldRelPath: t.currentRelativePath,
+        newRelPath: newRel,
+        newFilename: basename(tDstAbs),
+        absPath: tDstAbs,
+      });
+    }
+
+    if (item.currentPathKind === 'file') {
+      const sidecarMeta = resolveSidecarMetadataPath(folderRoot, item.currentRelativePath);
+      if (sidecarMeta && existsSync(sidecarMeta)) {
+        await movePathSafe(sidecarMeta, join(tempAbs, 'metadata.json'), moveOptions);
+      }
+      const sidecarCue = resolveSidecarCuePath(folderRoot, item.currentRelativePath);
+      if (sidecarCue && existsSync(sidecarCue)) {
+        await movePathSafe(sidecarCue, join(tempAbs, basename(sidecarCue)), moveOptions);
+      }
+      for (const imgExt of SIDECAR_COVER_EXTENSIONS) {
+        const sidecarCover = resolveSidecarCoverPath(folderRoot, item.currentRelativePath, imgExt);
+        if (sidecarCover && existsSync(sidecarCover)) {
+          await movePathSafe(sidecarCover, join(tempAbs, `cover${imgExt}`), moveOptions);
+        }
+      }
+    }
+
+    updateBookAndTracksInDb(db, sqlite, item.bookId, tempRel, dbUpdates);
+
+    return {
+      stagedBookRel: tempRel,
+      stagedBookAbs: tempAbs,
+      stagedPathKind: 'folder',
+      stagedTracks,
+    };
+  }
+
+  // Normal folder book: instant atomic directory rename to temp sibling in root
+  await movePathSafe(srcAbs, tempAbs, moveOptions);
+  const stagedTracks: Array<{
+    trackId: string;
+    currentRelativePath: string;
+    currentFilename: string;
+  }> = [];
+  const dbUpdates: Array<{
+    trackId: string;
+    oldRelPath: string;
+    newRelPath: string;
+    newFilename: string;
+    absPath: string;
+  }> = [];
+
+  for (const t of item.tracks) {
+    const inside = t.currentRelativePath.startsWith(`${item.currentRelativePath}/`)
+      ? t.currentRelativePath.slice(item.currentRelativePath.length + 1)
+      : t.currentFilename;
+    const newRel = `${tempRel}/${inside}`;
+    const absPath = resolve(folderRoot, newRel);
+    stagedTracks.push({
+      trackId: t.trackId,
+      currentRelativePath: newRel,
+      currentFilename: t.currentFilename,
+    });
+    dbUpdates.push({
+      trackId: t.trackId,
+      oldRelPath: t.currentRelativePath,
+      newRelPath: newRel,
+      newFilename: t.currentFilename,
+      absPath,
+    });
+  }
+
+  updateBookAndTracksInDb(db, sqlite, item.bookId, tempRel, dbUpdates);
+
+  return {
+    stagedBookRel: tempRel,
+    stagedBookAbs: tempAbs,
+    stagedPathKind: 'folder',
+    stagedTracks,
+  };
+}
+
+export async function executeSingleBookMove(deps: {
+  db: AppDatabase;
+  sqlite: Database;
+  embedder: MetadataEmbedder;
+  item: OrganizeBookPlanItem;
+  cleanEmptyFolders: boolean;
+  srcHasNestedOtherBooks: boolean;
+  organizePathPinned?: boolean;
+  signal?: AbortSignal;
+  moveOptions?: MovePathSafeOptions;
+  overrideSource?: {
+    currentRelativePath: string;
+    currentPathKind: 'folder' | 'file';
+    tracks: Array<{ trackId: string; currentRelativePath: string; currentFilename: string }>;
+    originalSourceDirForCleanup?: string;
+  };
+}): Promise<{ status: 'succeeded' | 'skipped' | 'failed'; message: string }> {
+  const {
+    db,
+    sqlite,
+    embedder,
+    item,
+    cleanEmptyFolders,
+    srcHasNestedOtherBooks,
+    organizePathPinned,
+    signal,
+    moveOptions,
+    overrideSource,
+  } = deps;
+  const effectiveMoveOptions: MovePathSafeOptions | undefined = moveOptions
+    ? { signal, ...moveOptions, onTransferProgress: undefined }
+    : signal
+      ? { signal }
+      : undefined;
+  const audioMoveOptions: MovePathSafeOptions | undefined = moveOptions?.onTransferProgress
+    ? { ...(effectiveMoveOptions ?? {}), onTransferProgress: moveOptions.onTransferProgress }
+    : effectiveMoveOptions;
+  const rollbackMoveOptions: MovePathSafeOptions | undefined = effectiveMoveOptions
+    ? { ...effectiveMoveOptions, signal: undefined }
+    : undefined;
+
+  if (embedder.getJob(item.bookId)?.status === 'running') {
+    return { status: 'skipped', message: 'Skipped: metadata embedding started for this book' };
+  }
+
+  const srcFolderRoot = resolve(item.folderFullPath);
+  const dstFolderRoot = resolve(item.targetFolderFullPath);
+  const isSameRoot = srcFolderRoot === dstFolderRoot;
+  const currentRel = overrideSource ? overrideSource.currentRelativePath : item.currentRelativePath;
+  const currentPathKind = overrideSource ? overrideSource.currentPathKind : item.currentPathKind;
+  const targetRel = item.targetRelativePath;
+
+  const srcAbs = resolve(srcFolderRoot, currentRel);
+  const dstAbs = resolve(dstFolderRoot, targetRel);
+
+  if (
+    !isStrictlyInsideRoot(srcFolderRoot, srcAbs) ||
+    !isStrictlyInsideRoot(dstFolderRoot, dstAbs)
+  ) {
+    return { status: 'failed', message: 'Unsafe path outside library root' };
+  }
+
+  if (!existsSync(srcAbs)) {
+    return { status: 'failed', message: 'Source path no longer exists on disk' };
+  }
+
+  const targetLocation = {
+    libraryId: item.targetLibraryId,
+    folderId: item.targetFolderId,
+    libraryChanged: item.libraryChanged,
+    folderChanged: item.targetFolderId !== item.folderId,
+  };
+
+  const curTracksById = new Map((overrideSource?.tracks ?? item.tracks).map((t) => [t.trackId, t]));
+
+  // Case 1: Standalone single-file book promoted into a dedicated folder
+  if (currentPathKind === 'file') {
+    let srcIsDir = false;
+    try {
+      srcIsDir = statSync(srcAbs).isDirectory();
+    } catch {
+      srcIsDir = false;
+    }
+    if (srcIsDir) {
+      return {
+        status: 'failed',
+        message: 'Source path is a directory, not a standalone audio file; refresh plan and retry',
+      };
+    }
+    const oldParentDir = dirname(srcAbs);
+    if (existsSync(dstAbs) && !isEmptyDir(dstAbs)) {
+      return { status: 'failed', message: 'Destination folder already exists and is not empty' };
+    }
+    await ensureAncestorDirCasing({
+      db,
+      sqlite,
+      folderRoot: dstFolderRoot,
+      targetFolderId: item.targetFolderId,
+      targetRelPath: targetRel,
+      moveOptions: effectiveMoveOptions,
+    });
+    mkdirSync(dstAbs, { recursive: true });
+
+    const onlyTrack = item.tracks[0]!;
+    const curTrack = curTracksById.get(onlyTrack.trackId) ?? onlyTrack;
+    const dstTrackAbs = resolve(dstFolderRoot, onlyTrack.targetRelativePath);
+    try {
+      await movePathSafe(srcAbs, dstTrackAbs, audioMoveOptions);
+
+      // Move and normalize sidecar metadata.json, .cue & cover.*
+      const sidecarMeta = resolveSidecarMetadataPath(srcFolderRoot, currentRel);
+      if (sidecarMeta && existsSync(sidecarMeta)) {
+        const dstMeta = join(dstAbs, 'metadata.json');
+        if (!existsSync(dstMeta)) {
+          await movePathSafe(sidecarMeta, dstMeta, effectiveMoveOptions);
+        }
+      }
+      const sidecarCue = resolveSidecarCuePath(srcFolderRoot, currentRel);
+      if (sidecarCue && existsSync(sidecarCue)) {
+        const targetCueName = `${basename(onlyTrack.targetFilename, extname(onlyTrack.targetFilename))}.cue`;
+        const dstCue = join(dstAbs, targetCueName);
+        if (!existsSync(dstCue)) {
+          await movePathSafe(sidecarCue, dstCue, effectiveMoveOptions);
+        }
+        if (curTrack.currentFilename !== onlyTrack.targetFilename && existsSync(dstCue)) {
+          rewriteCueFileReferences(
+            dstCue,
+            new Map([[curTrack.currentFilename.toLowerCase(), onlyTrack.targetFilename]])
+          );
+        }
+      }
+      for (const imgExt of SIDECAR_COVER_EXTENSIONS) {
+        const sidecarCover = resolveSidecarCoverPath(srcFolderRoot, currentRel, imgExt);
+        if (sidecarCover && existsSync(sidecarCover)) {
+          const dstCover = join(dstAbs, `cover${imgExt}`);
+          if (!existsSync(dstCover)) {
+            await movePathSafe(sidecarCover, dstCover, effectiveMoveOptions);
+          }
+        }
+      }
+    } catch (err) {
+      cleanupEmptyAncestorDirs(dstAbs, dstFolderRoot);
+      throw err;
+    }
+
+    updateBookAndTracksInDb(
+      db,
+      sqlite,
+      item.bookId,
+      targetRel,
+      [
+        {
+          trackId: onlyTrack.trackId,
+          oldRelPath: curTrack.currentRelativePath,
+          newRelPath: onlyTrack.targetRelativePath,
+          newFilename: onlyTrack.targetFilename,
+          absPath: dstTrackAbs,
+        },
+      ],
+      organizePathPinned,
+      targetLocation
+    );
+
+    if (cleanEmptyFolders) {
+      cleanupEmptyAncestorDirs(oldParentDir, srcFolderRoot);
+    }
+
+    return { status: 'succeeded', message: `Moved to ${targetRel}` };
+  }
+
+  // Case 2: Folder-based book with nested sibling books inside source directory
+  if (srcHasNestedOtherBooks && !overrideSource) {
+    if (existsSync(dstAbs) && !isEmptyDir(dstAbs)) {
+      return { status: 'failed', message: 'Destination folder already exists and is not empty' };
+    }
+    await ensureAncestorDirCasing({
+      db,
+      sqlite,
+      folderRoot: dstFolderRoot,
+      targetFolderId: item.targetFolderId,
+      targetRelPath: targetRel,
+      moveOptions: effectiveMoveOptions,
+    });
+    mkdirSync(dstAbs, { recursive: true });
+
+    const trackMoves = item.tracks.map((t) => {
+      const cur = curTracksById.get(t.trackId) ?? t;
+      return {
+        trackId: t.trackId,
+        srcAbs: resolve(srcFolderRoot, cur.currentRelativePath),
+        dstAbs: resolve(dstFolderRoot, t.targetRelativePath),
+      };
+    });
+
+    try {
+      await renameBookTracksTwoPhase(dstAbs, trackMoves, audioMoveOptions);
+
+      // Move direct metadata.json / cover.* only if no audio files remain directly in srcAbs
+      const remainingDirectEntries = readdirSync(srcAbs, { withFileTypes: true });
+      const remainingDirectAudio = remainingDirectEntries.some(
+        (e) => e.isFile() && isStandaloneAudioRelativePath(e.name)
+      );
+      const movedOldFilenamesLower = new Set(
+        item.tracks.map((t) => (curTracksById.get(t.trackId) ?? t).currentFilename.toLowerCase())
+      );
+      const case2RenameMap = new Map<string, string>();
+      for (const t of item.tracks) {
+        const cur = curTracksById.get(t.trackId) ?? t;
+        if (cur.currentFilename !== t.targetFilename) {
+          case2RenameMap.set(cur.currentFilename.toLowerCase(), t.targetFilename);
+        }
+      }
+      for (const entry of remainingDirectEntries) {
+        if (!entry.isFile() || extname(entry.name).toLowerCase() !== '.cue') continue;
+        const srcCue = join(srcAbs, entry.name);
+        if (!remainingDirectAudio || cueReferencesAnyFilename(srcCue, movedOldFilenamesLower)) {
+          const dstCue = join(dstAbs, entry.name);
+          if (!existsSync(dstCue)) {
+            await movePathSafe(srcCue, dstCue, effectiveMoveOptions);
+          }
+          if (case2RenameMap.size > 0 && existsSync(dstCue)) {
+            rewriteCueFileReferences(dstCue, case2RenameMap);
+          }
+        }
+      }
+      if (!remainingDirectAudio) {
+        const srcMeta = join(srcAbs, 'metadata.json');
+        if (existsSync(srcMeta) && !existsSync(join(dstAbs, 'metadata.json'))) {
+          await movePathSafe(srcMeta, join(dstAbs, 'metadata.json'), effectiveMoveOptions);
+        }
+        for (const imgExt of SIDECAR_COVER_EXTENSIONS) {
+          const srcCover = join(srcAbs, `cover${imgExt}`);
+          if (existsSync(srcCover) && !existsSync(join(dstAbs, `cover${imgExt}`))) {
+            await movePathSafe(srcCover, join(dstAbs, `cover${imgExt}`), effectiveMoveOptions);
+          }
+        }
+      }
+    } catch (err) {
+      cleanupEmptyAncestorDirs(dstAbs, dstFolderRoot);
+      throw err;
+    }
+
+    updateBookAndTracksInDb(
+      db,
+      sqlite,
+      item.bookId,
+      targetRel,
+      item.tracks.map((t) => {
+        const cur = curTracksById.get(t.trackId) ?? t;
+        return {
+          trackId: t.trackId,
+          oldRelPath: cur.currentRelativePath,
+          newRelPath: t.targetRelativePath,
+          newFilename: t.targetFilename,
+          absPath: resolve(dstFolderRoot, t.targetRelativePath),
+        };
+      }),
+      organizePathPinned,
+      targetLocation
+    );
+
+    if (cleanEmptyFolders) {
+      cleanupEmptyAncestorDirs(srcAbs, srcFolderRoot);
+    }
+
+    return { status: 'succeeded', message: `Moved to ${targetRel}` };
+  }
+
+  // Case 3: Standard folder-based book move + optional track renames
+  const folderMovedOnDisk = !isSameRoot || currentRel !== targetRel;
+  const oldParentDir = overrideSource?.originalSourceDirForCleanup ?? dirname(srcAbs);
+
+  if (folderMovedOnDisk) {
+    await ensureAncestorDirCasing({
+      db,
+      sqlite,
+      folderRoot: dstFolderRoot,
+      targetFolderId: item.targetFolderId,
+      targetRelPath: targetRel,
+      moveOptions: effectiveMoveOptions,
+    });
+
+    const isCaseOnlyRename =
+      isSameRoot &&
+      (srcAbs.toLowerCase() === dstAbs.toLowerCase() ||
+        (existsSync(dstAbs) && isSameInode(srcAbs, dstAbs)));
+    const isDstInsideSrc = isSameRoot && isStrictlyDescendantCaseInsensitive(targetRel, currentRel);
+    const isSrcInsideDst = isSameRoot && isStrictlyDescendantCaseInsensitive(currentRel, targetRel);
+
+    if (isCaseOnlyRename && hasExactOnDiskPath(dstFolderRoot, targetRel)) {
+      // Ancestor casing rename already placed this folder at the exact target path on disk.
+    } else if (isCaseOnlyRename || isDstInsideSrc || isSrcInsideDst) {
+      const tempDirAbs = resolve(srcFolderRoot, `${ORG_DIR_TMP_PREFIX}${generateId()}`);
+      await movePathSafe(srcAbs, tempDirAbs, audioMoveOptions);
+      try {
+        if (isSrcInsideDst) {
+          cleanupEmptyAncestorDirs(dirname(srcAbs), srcFolderRoot);
+        }
+        if (isCaseOnlyRename) {
+          evictStaleCifsDentry(dstAbs, 'dir');
+        }
+        if (existsSync(dstAbs) && isEmptyDir(dstAbs)) {
+          rmdirSync(dstAbs);
+        }
+        mkdirSync(dirname(dstAbs), { recursive: true });
+        await movePathSafe(tempDirAbs, dstAbs, audioMoveOptions);
+      } catch (err) {
+        // Attempt rollback of folder move
+        try {
+          if (existsSync(tempDirAbs) && !existsSync(srcAbs)) {
+            mkdirSync(dirname(srcAbs), { recursive: true });
+            await movePathSafe(tempDirAbs, srcAbs, rollbackMoveOptions);
+          }
+        } catch {
+          // best-effort rollback
+        }
+        cleanupEmptyAncestorDirs(dirname(dstAbs), dstFolderRoot);
+        throw err;
+      }
+    } else {
+      if (existsSync(dstAbs)) {
+        if (isEmptyDir(dstAbs)) {
+          rmdirSync(dstAbs);
+        } else {
+          return {
+            status: 'failed',
+            message: 'Destination folder already exists and is not empty',
+          };
+        }
+      }
+      try {
+        mkdirSync(dirname(dstAbs), { recursive: true });
+        await movePathSafe(srcAbs, dstAbs, audioMoveOptions);
+      } catch (err) {
+        cleanupEmptyAncestorDirs(dirname(dstAbs), dstFolderRoot);
+        throw err;
+      }
+    }
+  }
+
+  // Rename tracks inside dstAbs (two-phase staging with rollback)
+  const trackMovesInDst = item.tracks.map((t) => {
+    const cur = curTracksById.get(t.trackId) ?? t;
+    const curRelInFolder = cur.currentRelativePath.startsWith(`${currentRel}/`)
+      ? cur.currentRelativePath.slice(currentRel.length + 1)
+      : cur.currentFilename;
+    return {
+      trackId: t.trackId,
+      srcAbs: resolve(dstAbs, curRelInFolder),
+      dstAbs: resolve(dstFolderRoot, t.targetRelativePath),
+    };
+  });
+
+  await renameBookTracksTwoPhase(dstAbs, trackMovesInDst, effectiveMoveOptions);
+
+  // Update .cue FILE references (and standalone .cue stem if staged from a single-file book)
+  const renamesByDir = new Map<string, Map<string, string>>();
+  for (const tm of trackMovesInDst) {
+    const oldName = basename(tm.srcAbs);
+    const newName = basename(tm.dstAbs);
+    if (oldName !== newName) {
+      const dirAbs = dirname(tm.dstAbs);
+      const dirMap = renamesByDir.get(dirAbs) ?? new Map<string, string>();
+      dirMap.set(oldName.toLowerCase(), newName);
+      renamesByDir.set(dirAbs, dirMap);
+    }
+  }
+  if (overrideSource && trackMovesInDst.length === 1) {
+    const onlyMove = trackMovesInDst[0]!;
+    const oldStem = basename(onlyMove.srcAbs, extname(onlyMove.srcAbs));
+    const newStem = basename(onlyMove.dstAbs, extname(onlyMove.dstAbs));
+    if (oldStem !== newStem) {
+      const oldCue = join(dirname(onlyMove.dstAbs), `${oldStem}.cue`);
+      const newCue = join(dirname(onlyMove.dstAbs), `${newStem}.cue`);
+      if (existsSync(oldCue) && !existsSync(newCue)) {
+        await movePathSafe(oldCue, newCue, effectiveMoveOptions);
+      }
+    }
+  }
+  rewriteCueFilesInDirs(renamesByDir);
+
+  // Sync SQLite paths & mtime atomically
+  updateBookAndTracksInDb(
+    db,
+    sqlite,
+    item.bookId,
+    targetRel,
+    item.tracks.map((t) => {
+      const cur = curTracksById.get(t.trackId) ?? t;
+      return {
+        trackId: t.trackId,
+        oldRelPath: cur.currentRelativePath,
+        newRelPath: t.targetRelativePath,
+        newFilename: t.targetFilename,
+        absPath: resolve(dstFolderRoot, t.targetRelativePath),
+      };
+    }),
+    organizePathPinned,
+    targetLocation
+  );
+
+  if (cleanEmptyFolders && folderMovedOnDisk) {
+    cleanupEmptyAncestorDirs(oldParentDir, srcFolderRoot);
+  }
+
+  const parts: string[] = [];
+  if (item.folderChanged) parts.push(`Moved to ${targetRel}`);
+  if (item.trackRenameCount > 0) {
+    parts.push(
+      `renamed ${item.trackRenameCount} ${item.trackRenameCount === 1 ? 'file' : 'files'}`
+    );
+  }
+  return {
+    status: 'succeeded',
+    message: parts.length > 0 ? parts.join(' • ') : `Organized to ${targetRel}`,
+  };
+}
+
+/**
+ * Executes an approved organize plan using topological dependency ordering and
+ * temporary staging to break path-swap cycles, reporting per-book progress and
+ * honoring AbortSignal cancellation between units of work.
+ */
+export async function executeOrganizePlan(params: {
+  db: AppDatabase;
+  sqlite: Database;
+  embedder: MetadataEmbedder;
+  coversDir?: string;
+  internalPlan: InternalOrganizePlan;
+  selectedBookIds?: ReadonlySet<string>;
+  signal?: AbortSignal;
+  onStartBook: (bookId: string, title: string) => void;
+  onBookProgress?: (bookId: string, update: OrganizeBookProgressUpdate) => void;
+  onFinishBook: (result: {
+    bookId: string;
+    title: string;
+    status: 'succeeded' | 'skipped' | 'failed';
+    message?: string;
+  }) => void;
+}): Promise<{ cancelled: boolean; succeededCount: number; modifiedLibraryIds: Set<string> }> {
+  const {
+    db,
+    sqlite,
+    embedder,
+    coversDir,
+    internalPlan,
+    selectedBookIds,
+    signal,
+    onStartBook,
+    onBookProgress,
+    onFinishBook,
+  } = params;
+
+  const movableItems: OrganizeBookPlanItem[] = [];
+  const deselectedIds = new Set<string>();
+
+  for (const item of internalPlan.plan.items) {
+    if (item.status !== 'move') continue;
+    if (selectedBookIds && !selectedBookIds.has(item.bookId)) {
+      deselectedIds.add(item.bookId);
+      continue;
+    }
+    movableItems.push(item);
+  }
+
+  // If the admin deselected some books from the preview, ensure remaining books
+  // don't try to move into a path occupied by a deselected stationary book.
+  if (deselectedIds.size > 0) {
+    const deselectedItems = internalPlan.plan.items.filter((it) => deselectedIds.has(it.bookId));
+    const filtered: OrganizeBookPlanItem[] = [];
+    for (const item of movableItems) {
+      const blockedByDeselected = deselectedItems.find(
+        (d) =>
+          d.folderId === item.targetFolderId &&
+          d.folderFullPath === item.targetFolderFullPath &&
+          pathsOverlapCaseInsensitive(item.targetRelativePath, d.currentRelativePath)
+      );
+      if (blockedByDeselected) {
+        onStartBook(item.bookId, item.title);
+        onFinishBook({
+          bookId: item.bookId,
+          title: item.title,
+          status: 'skipped',
+          message: `Skipped: destination occupied by deselected book "${blockedByDeselected.title}"`,
+        });
+      } else {
+        filtered.push(item);
+      }
+    }
+    movableItems.length = 0;
+    movableItems.push(...filtered);
+  }
+
+  // Build dependency graph: A depends on B if A's target path overlaps B's source path in the same folder root
+  const byId = new Map(movableItems.map((it) => [it.bookId, it]));
+  const dependents = new Map<string, Set<string>>(); // B -> set of A that wait on B
+  const inDegree = new Map<string, number>();
+
+  for (const item of movableItems) {
+    dependents.set(item.bookId, new Set());
+    inDegree.set(item.bookId, 0);
+  }
+
+  for (const a of movableItems) {
+    for (const b of movableItems) {
+      if (a.bookId === b.bookId) continue;
+      if (a.targetFolderId !== b.folderId || a.targetFolderFullPath !== b.folderFullPath) continue;
+      if (pathsOverlapCaseInsensitive(a.targetRelativePath, b.currentRelativePath)) {
+        dependents.get(b.bookId)!.add(a.bookId);
+        inDegree.set(a.bookId, (inDegree.get(a.bookId) ?? 0) + 1);
+      }
+    }
+  }
+
+  // Kahn's topological queue
+  const queue: string[] = [];
+  for (const item of movableItems) {
+    if ((inDegree.get(item.bookId) ?? 0) === 0) {
+      queue.push(item.bookId);
+    }
+  }
+
+  const processed = new Set<string>();
+  const modifiedLibraryIds = new Set<string>();
+  let succeededCount = 0;
+  let cancelled = false;
+
+  const runBook = async (
+    item: OrganizeBookPlanItem,
+    overrideSource?: Parameters<typeof executeSingleBookMove>[0]['overrideSource']
+  ) => {
+    onStartBook(item.bookId, item.title);
+    onBookProgress?.(item.bookId, {
+      stage: item.libraryChanged ? 'Moving to library' : 'Moving files',
+      currentFile: null,
+      transferredBytes: null,
+      totalBytes: null,
+      transferBytesPerSec: null,
+      bookFraction: 0,
+    });
+    try {
+      const outcome = await executeSingleBookMove({
+        db,
+        sqlite,
+        embedder,
+        item,
+        cleanEmptyFolders: internalPlan.cleanEmptyFoldersByBookId.get(item.bookId) ?? true,
+        srcHasNestedOtherBooks:
+          internalPlan.srcHasNestedOtherBooksByBookId.get(item.bookId) ?? false,
+        organizePathPinned: internalPlan.pinPathByBookId.get(item.bookId),
+        signal,
+        moveOptions: onBookProgress
+          ? {
+              onTransferProgress: (p) => {
+                onBookProgress(item.bookId, {
+                  stage: 'Copying files',
+                  currentFile: p.currentFile,
+                  transferredBytes: p.transferredBytes,
+                  totalBytes: p.totalBytes,
+                  transferBytesPerSec: p.bytesPerSec,
+                  bookFraction:
+                    p.totalBytes > 0 ? Math.min(0.99, p.transferredBytes / p.totalBytes) : 0,
+                });
+              },
+            }
+          : undefined,
+        overrideSource,
+      });
+      if (outcome.status === 'succeeded') {
+        succeededCount++;
+        if (coversDir) {
+          const movedBook = db
+            .select({ coverPath: books.coverPath, relativePath: books.relativePath })
+            .from(books)
+            .where(eq(books.id, item.bookId))
+            .get();
+          if (
+            movedBook?.coverPath &&
+            !findExistingSidecarCoverPath(item.targetFolderFullPath, movedBook.relativePath)
+          ) {
+            writeSidecarCoverFromBytesOrCache({
+              audiobooksDir: item.targetFolderFullPath,
+              bookRelativePath: movedBook.relativePath,
+              cachedCoverPath: join(coversDir, movedBook.coverPath),
+            });
+          }
+        }
+        if (item.libraryId) modifiedLibraryIds.add(item.libraryId);
+        if (item.targetLibraryId) modifiedLibraryIds.add(item.targetLibraryId);
+      }
+      onFinishBook({
+        bookId: item.bookId,
+        title: item.title,
+        status: outcome.status,
+        message: outcome.message,
+      });
+      return outcome.status === 'succeeded';
+    } catch (err) {
+      if (isAbortError(err) || signal?.aborted) {
+        cancelled = true;
+        return false;
+      }
+      onFinishBook({
+        bookId: item.bookId,
+        title: item.title,
+        status: 'failed',
+        message: err instanceof Error ? err.message : String(err),
+      });
+      return false;
+    }
+  };
+
+  // Drain acyclic ready nodes, breaking any remaining swap cycles via temp staging
+  const stagedOverrides = new Map<
+    string,
+    NonNullable<Parameters<typeof executeSingleBookMove>[0]['overrideSource']>
+  >();
+
+  while (processed.size < movableItems.length) {
+    // Yield to the event loop between books so streaming, SSE, and cancel requests stay responsive
+    await new Promise<void>((resolveTick) => setTimeout(resolveTick, 0));
+
+    if (signal?.aborted) {
+      cancelled = true;
+      break;
+    }
+
+    if (queue.length > 0) {
+      const bookId = queue.shift()!;
+      if (processed.has(bookId)) continue;
+      processed.add(bookId);
+
+      const item = byId.get(bookId)!;
+      await runBook(item, stagedOverrides.get(bookId));
+      stagedOverrides.delete(bookId);
+      if (cancelled) {
+        break;
+      }
+
+      for (const depId of dependents.get(bookId) ?? []) {
+        const nextDeg = (inDegree.get(depId) ?? 1) - 1;
+        inDegree.set(depId, nextDeg);
+        if (nextDeg === 0 && !processed.has(depId)) {
+          queue.push(depId);
+        }
+      }
+      continue;
+    }
+
+    // Remaining unprocessed nodes contain at least one dependency cycle (e.g. Book 1 <-> Book 2 swap).
+    // Pick an unstaged node that actually blocks at least one other unprocessed node.
+    const cycleBreaker = movableItems.find(
+      (it) =>
+        !processed.has(it.bookId) &&
+        !stagedOverrides.has(it.bookId) &&
+        Array.from(dependents.get(it.bookId) ?? []).some((depId) => !processed.has(depId))
+    );
+    if (!cycleBreaker) {
+      // Fallback safety: break out for any remaining unprocessed node to guarantee termination
+      const fallback = movableItems.find((it) => !processed.has(it.bookId));
+      if (!fallback) break;
+      processed.add(fallback.bookId);
+      await runBook(fallback, stagedOverrides.get(fallback.bookId));
+      stagedOverrides.delete(fallback.bookId);
+      continue;
+    }
+
+    try {
+      const staged = await stageBookFolderToTemp(
+        db,
+        sqlite,
+        cycleBreaker,
+        internalPlan.srcHasNestedOtherBooksByBookId.get(cycleBreaker.bookId) ?? false,
+        signal ? { signal } : undefined
+      );
+      stagedOverrides.set(cycleBreaker.bookId, {
+        currentRelativePath: staged.stagedBookRel,
+        currentPathKind: staged.stagedPathKind,
+        tracks: staged.stagedTracks,
+        originalSourceDirForCleanup: dirname(
+          resolve(cycleBreaker.folderFullPath, cycleBreaker.currentRelativePath)
+        ),
+      });
+
+      // Its original path is now vacated — release all dependents waiting on cycleBreaker!
+      for (const depId of dependents.get(cycleBreaker.bookId) ?? []) {
+        const nextDeg = (inDegree.get(depId) ?? 1) - 1;
+        inDegree.set(depId, nextDeg);
+        if (nextDeg === 0 && !processed.has(depId)) {
+          queue.push(depId);
+        }
+      }
+
+      // If cycleBreaker itself now has 0 inDegree, enqueue it too
+      if ((inDegree.get(cycleBreaker.bookId) ?? 0) === 0) {
+        queue.push(cycleBreaker.bookId);
+      }
+    } catch (err) {
+      // Failed to stage cycle breaker — mark it failed and skip cycle release
+      processed.add(cycleBreaker.bookId);
+      onStartBook(cycleBreaker.bookId, cycleBreaker.title);
+      onFinishBook({
+        bookId: cycleBreaker.bookId,
+        title: cycleBreaker.title,
+        status: 'failed',
+        message: err instanceof Error ? err.message : String(err),
+      });
+      for (const depId of dependents.get(cycleBreaker.bookId) ?? []) {
+        const nextDeg = (inDegree.get(depId) ?? 1) - 1;
+        inDegree.set(depId, nextDeg);
+        if (nextDeg === 0 && !processed.has(depId)) {
+          queue.push(depId);
+        }
+      }
+    }
+  }
+
+  // If cancellation happened while a cycle-breaker book was staged in a temp directory,
+  // immediately finish moving that staged book to its target so nothing stays in `.org-tmp-*`!
+  for (const [bookId, override] of stagedOverrides.entries()) {
+    if (!processed.has(bookId)) {
+      const item = byId.get(bookId);
+      if (item) {
+        processed.add(bookId);
+        await runBook(item, override);
+      }
+    }
+  }
+
+  return { cancelled, succeededCount, modifiedLibraryIds };
+}

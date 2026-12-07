@@ -66,6 +66,7 @@ export interface PullToRefreshController {
   move: (input: PullMoveInput) => PullPreview | null;
   end: () => boolean;
   cancel: () => void;
+  finishRefresh: () => void;
   getPhase: () => PullPhase;
 }
 
@@ -176,6 +177,10 @@ export function createPullToRefreshController(): PullToRefreshController {
       if (phase !== 'refreshing') {
         resetToIdle();
       }
+    },
+
+    finishRefresh() {
+      resetToIdle();
     },
 
     getPhase() {

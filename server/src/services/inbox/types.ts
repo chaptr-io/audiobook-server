@@ -1,0 +1,269 @@
+import type { AppConfig } from '../../config';
+import type { AppDatabase } from '../../db';
+import type { Library, LibraryFolder } from '../../db/schema';
+import type { FetchLike } from '../../lib/audible';
+import type { MatchMethod } from '../../lib/match-status';
+
+export const AUDIO_EXTENSIONS = new Set(['.mp3', '.m4b', '.m4a', '.mp4']);
+export const COVER_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
+export const ALLOWED_INBOX_UPLOAD_EXTENSIONS = new Set([
+  '.mp3',
+  '.m4b',
+  '.m4a',
+  '.mp4',
+  '.jpg',
+  '.jpeg',
+  '.png',
+  '.webp',
+  '.cue',
+  '.nfo',
+  '.opf',
+  '.json',
+  '.txt',
+]);
+export const PREFERRED_COVER_NAMES = ['cover', 'folder', 'front', 'album', 'artwork'];
+
+export class InboxValidationError extends Error {
+  constructor(
+    message: string,
+    public readonly statusCode: 400 | 404 | 409 = 400
+  ) {
+    super(message);
+    this.name = 'InboxValidationError';
+  }
+}
+
+export interface InboxPathValidation {
+  valid: boolean;
+  normalizedPath: string | null;
+  exists: boolean;
+  error: string | null;
+}
+
+export interface InboxTrackInfo {
+  filename: string;
+  sourceRelativePath: string;
+  targetFilename: string;
+  title: string | null;
+  discNumber: number | null;
+  trackNumber: number | null;
+  durationSec: number;
+  sizeBytes: number;
+}
+
+export type InboxSuggestionMatchType =
+  | 'subfolder'
+  | 'rule'
+  | 'series'
+  | 'author'
+  | 'genre'
+  | 'default';
+
+export interface InboxLibrarySuggestion {
+  libraryId: string;
+  folderId: string;
+  reason: string;
+  matchType: InboxSuggestionMatchType;
+}
+
+export interface InboxDuplicateWarning {
+  bookId: string;
+  libraryId: string | null;
+  libraryName: string | null;
+  title: string;
+  author: string | null;
+  reason: string;
+}
+
+export interface InboxStagedItem {
+  id: string;
+  sourceRelativePath: string;
+  sourceKind: 'folder' | 'file';
+  selected: boolean;
+  title: string;
+  subtitle: string | null;
+  authors: string[];
+  narrators: string[];
+  series: string | null;
+  seriesIndex: string | null;
+  publishedYear: number | null;
+  publishedDate: string | null;
+  publisher: string | null;
+  description: string | null;
+  genres: string[];
+  tags: string[];
+  language: string | null;
+  asin: string | null;
+  isbn: string | null;
+  explicit: boolean;
+  abridged: boolean;
+  durationSec: number;
+  sizeBytes: number;
+  trackCount: number;
+  hasLocalCover: boolean;
+  coverUrl: string | null;
+  matchStatus: 'matched' | 'low_confidence' | 'unmatched' | 'manual';
+  matchConfidence: number | null;
+  matchBreakdown: string | null;
+  matchedSource: string | null;
+  matchedMethod: MatchMethod | null;
+  matchedAt: string | null;
+  suggestedLibraryId: string;
+  suggestedFolderId: string;
+  suggestionReason: string;
+  suggestionMatchType: InboxSuggestionMatchType;
+  targetLibraryId: string;
+  targetFolderId: string;
+  targetRelativePath: string;
+  schemaTargetRelativePath: string;
+  manualTargetRelativePath: string | null;
+  status: 'ready' | 'conflict';
+  conflictReason: string | null;
+  warnings: string[];
+  duplicate: InboxDuplicateWarning | null;
+  tracks: InboxTrackInfo[];
+}
+
+export interface InboxPreviewInput {
+  id: string;
+  sourceRelativePath: string;
+  sourceKind: 'folder' | 'file';
+  selected?: boolean;
+  title: string;
+  subtitle?: string | null;
+  authors: string[];
+  narrators: string[];
+  series?: string | null;
+  seriesIndex?: string | null;
+  publishedYear?: number | null;
+  publishedDate?: string | null;
+  publisher?: string | null;
+  description?: string | null;
+  genres?: string[];
+  tags?: string[];
+  language?: string | null;
+  asin?: string | null;
+  isbn?: string | null;
+  explicit?: boolean;
+  abridged?: boolean;
+  durationSec?: number;
+  sizeBytes?: number;
+  hasLocalCover?: boolean;
+  coverUrl?: string | null;
+  matchStatus?: 'matched' | 'low_confidence' | 'unmatched' | 'manual';
+  matchConfidence?: number | null;
+  matchBreakdown?: string | null;
+  matchedSource?: string | null;
+  matchedMethod?: MatchMethod | null;
+  matchedAt?: string | null;
+  suggestedLibraryId?: string;
+  suggestedFolderId?: string;
+  suggestionReason?: string;
+  suggestionMatchType?: InboxSuggestionMatchType;
+  targetLibraryId: string;
+  targetFolderId?: string | null;
+  manualTargetRelativePath?: string | null;
+  tracks: Array<{
+    filename: string;
+    sourceRelativePath: string;
+    targetFilename?: string;
+    title?: string | null;
+    discNumber?: number | null;
+    trackNumber?: number | null;
+    durationSec: number;
+    sizeBytes: number;
+  }>;
+}
+
+export interface InboxDeps {
+  config: AppConfig;
+  db: AppDatabase;
+  fetchFn?: FetchLike;
+}
+
+export interface LibraryLookupContext {
+  orderedLibraries: Library[];
+  libraryById: Map<string, Library>;
+  libraryByNormName: Map<string, Library>;
+  foldersByLibraryId: Map<string, LibraryFolder[]>;
+  activeBookCountByLibId: Map<string, number>;
+  seriesCountsByNorm: Map<string, Map<string, { displayName: string; count: number }>>;
+  authorCountsByNorm: Map<string, Map<string, { displayName: string; count: number }>>;
+  genreCountsByNorm: Map<string, Map<string, { displayName: string; count: number }>>;
+}
+
+export interface SuggestTargetLibraryMetadata {
+  sourcePathForSubfolder?: string | null;
+  title?: string | null;
+  subtitle?: string | null;
+  series?: string | null;
+  authors: string[];
+  narrators?: string[];
+  publisher?: string | null;
+  genres?: string[];
+  tags?: string[];
+}
+
+export interface InboxScanProgressUpdate {
+  stage: string;
+  totalBooks: number;
+  completedBooks: number;
+  currentTitle?: string | null;
+  percent: number;
+}
+
+export interface InboxImportItemProgressUpdate {
+  stage: string;
+  currentFile?: string | null;
+  transferredBytes?: number | null;
+  totalBytes?: number | null;
+  transferBytesPerSec?: number | null;
+  bookFraction?: number;
+}
+
+export interface InboxCountResult {
+  count: number;
+  configured: boolean;
+  valid: boolean;
+}
+
+export interface InboxBookPathListResult {
+  inboxPath: string | null;
+  configured: boolean;
+  valid: boolean;
+  bookPaths: string[];
+}
+
+export interface InboxUploadTarget {
+  normalizedRelativePath: string;
+  targetAbsPath: string;
+  filename: string;
+}
+
+export interface InboxUploadResult {
+  relativePath: string;
+  filename: string;
+  sizeBytes: number;
+}
+
+export type InboxDeleteMode = 'recycle_bin' | 'permanent';
+
+export interface InboxDeleteItemInput {
+  sourceRelativePath: string;
+  sourceKind: 'folder' | 'file';
+  title?: string;
+  author?: string | null;
+  durationSec?: number;
+}
+
+export interface InboxDeleteOptions {
+  mode?: InboxDeleteMode;
+  actorUserId?: string | null;
+}
+
+export interface InboxDeleteResult {
+  mode: InboxDeleteMode;
+  deletedCount: number;
+  deletedPaths: string[];
+  recycledIds: string[];
+}

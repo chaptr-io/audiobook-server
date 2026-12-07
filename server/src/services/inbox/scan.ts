@@ -1,0 +1,869 @@
+import { existsSync, statSync } from 'node:fs';
+import { basename, extname, join, resolve, sep } from 'node:path';
+import type { AppDatabase } from '../../db';
+import { libraryFolders } from '../../db/schema';
+import { getInboxConfig } from '../../lib/app-settings';
+import {
+  type AudibleBookMatch,
+  type AudibleRegion,
+  enrichAudibleCandidate,
+  type FetchLike,
+  searchAudibleCatalog,
+} from '../../lib/audible';
+import {
+  buildQuickMatchSearchQueries,
+  pickBestAudibleMatch,
+  type QuickMatchBookInput,
+  scoreAudibleCandidate,
+} from '../../lib/audible-match';
+import { createConcurrencyLimiter } from '../../lib/concurrency';
+import { generateId } from '../../lib/crypto';
+import {
+  createAbortError,
+  isAbortError,
+  isAudioOnlyMedia,
+  type ProbeResult,
+  probeAudioFile,
+} from '../../lib/ffprobe';
+import type { MatchMethod } from '../../lib/match-status';
+import { compareTracks, naturalCompare } from '../../lib/natural-sort';
+import {
+  isPlaceholderAuthorTag,
+  isPlaceholderTitleTag,
+  isSeriesPlaceholderTitle,
+  resolvePathFallbackMetadata,
+} from '../../lib/path-metadata';
+import { normalizeRelPosix } from '../../lib/path-safety';
+import {
+  readSidecarMetadataAsync,
+  resolveSidecarCoverPath,
+  resolveSidecarMetadataPath,
+  SIDECAR_COVER_EXTENSIONS,
+  type SidecarMetadata,
+} from '../../lib/sidecar';
+import { normalizeFolderPath } from '../libraries';
+import { type SeriesEntryInput, splitNames } from '../relations';
+import { type BookGroup, groupFilesIntoBooks, walkAudioFiles } from '../scanner';
+import { previewInboxItems } from './preview';
+import { buildLibraryLookupContext, suggestTargetLibrary } from './routing';
+import {
+  AUDIO_EXTENSIONS,
+  type InboxBookPathListResult,
+  type InboxCountResult,
+  type InboxDeps,
+  type InboxPathValidation,
+  type InboxPreviewInput,
+  type InboxScanProgressUpdate,
+  type InboxStagedItem,
+  InboxValidationError,
+} from './types';
+
+/**
+ * Normalizes audio-only `.mp4` inbox filenames to standard audiobook extensions on import:
+ * - `*.m4b.mp4` -> `*.m4b`
+ * - `*.m4a.mp4` -> `*.m4a`
+ * - `*.mp4`     -> `*.m4b`
+ * All other filenames are returned unchanged.
+ */
+export function normalizeInboxAudioFilename(filename: string): string {
+  const lower = filename.toLowerCase();
+  if (!lower.endsWith('.mp4')) return filename;
+  if (lower.endsWith('.m4b.mp4') || lower.endsWith('.m4a.mp4')) {
+    return filename.slice(0, -4);
+  }
+  return `${filename.slice(0, -4)}.m4b`;
+}
+
+export function validateInboxPath(
+  db: AppDatabase,
+  rawPath: string | null | undefined
+): InboxPathValidation {
+  if (!rawPath?.trim()) {
+    return {
+      valid: false,
+      normalizedPath: null,
+      exists: false,
+      error: 'Inbox folder path is not configured',
+    };
+  }
+
+  const normalizedPath = normalizeFolderPath(rawPath);
+  if (!existsSync(normalizedPath)) {
+    return {
+      valid: false,
+      normalizedPath,
+      exists: false,
+      error: `Inbox directory does not exist: ${normalizedPath}`,
+    };
+  }
+
+  try {
+    if (!statSync(normalizedPath).isDirectory()) {
+      return {
+        valid: false,
+        normalizedPath,
+        exists: true,
+        error: `Inbox path is not a directory: ${normalizedPath}`,
+      };
+    }
+  } catch {
+    return {
+      valid: false,
+      normalizedPath,
+      exists: false,
+      error: `Unable to access inbox directory: ${normalizedPath}`,
+    };
+  }
+
+  const inboxResolved = resolve(normalizedPath);
+  const allFolders = db.select().from(libraryFolders).all();
+  for (const folder of allFolders) {
+    const libResolved = resolve(folder.fullPath);
+    if (inboxResolved === libResolved) {
+      return {
+        valid: false,
+        normalizedPath,
+        exists: true,
+        error: `Inbox folder cannot be the same as library folder "${folder.fullPath}"`,
+      };
+    }
+    if (inboxResolved.startsWith(libResolved + sep)) {
+      return {
+        valid: false,
+        normalizedPath,
+        exists: true,
+        error: `Inbox folder cannot be inside library folder "${folder.fullPath}"`,
+      };
+    }
+    if (libResolved.startsWith(inboxResolved + sep)) {
+      return {
+        valid: false,
+        normalizedPath,
+        exists: true,
+        error: `Inbox folder cannot contain library folder "${folder.fullPath}"`,
+      };
+    }
+  }
+
+  return {
+    valid: true,
+    normalizedPath,
+    exists: true,
+    error: null,
+  };
+}
+
+function getRawFallbackTitle(bookRelPath: string): string {
+  const base = basename(bookRelPath);
+  const ext = extname(base).toLowerCase();
+  if (AUDIO_EXTENSIONS.has(ext) && base.length > ext.length) {
+    return base.slice(0, -ext.length);
+  }
+  return base || 'Untitled';
+}
+
+function groupHasLocalCover(group: BookGroup, probes: ProbeResult[], inboxPath: string): boolean {
+  if (probes.some((p) => p.hasEmbeddedCover)) {
+    return true;
+  }
+
+  if (group.coverSearchDirs.length === 0 && group.files.length === 1) {
+    const file = group.files[0]!;
+    const imgs = group.imagesByDir.get(file.dirRelPath) ?? [];
+    const expectedStem = basename(file.filename, file.ext).toLowerCase();
+    return imgs.some((p) => basename(p, extname(p)).toLowerCase() === expectedStem);
+  }
+
+  for (const dir of group.coverSearchDirs) {
+    const imgs = group.imagesByDir.get(dir);
+    if (imgs && imgs.length > 0) {
+      return true;
+    }
+  }
+
+  for (const imgExt of SIDECAR_COVER_EXTENSIONS) {
+    const sidecarCover = resolveSidecarCoverPath(inboxPath, group.bookRelPath, imgExt);
+    if (sidecarCover && existsSync(sidecarCover)) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+async function readInboxGroupSidecar(
+  group: BookGroup,
+  inboxPath: string
+): Promise<SidecarMetadata | null> {
+  const isFileBook = AUDIO_EXTENSIONS.has(extname(group.bookRelPath).toLowerCase());
+  if (isFileBook) {
+    const sidecarPath = resolveSidecarMetadataPath(inboxPath, group.bookRelPath);
+    return sidecarPath ? readSidecarMetadataAsync(sidecarPath) : null;
+  }
+
+  const folderSidecar =
+    group.sidecarPathByLower?.get(group.bookRelPath.toLowerCase()) ??
+    join(inboxPath, group.bookRelPath, 'metadata.json');
+  return readSidecarMetadataAsync(folderSidecar);
+}
+
+export function buildInitialGroupMetadata(
+  group: BookGroup,
+  probes: ProbeResult[],
+  sidecar: SidecarMetadata | null
+) {
+  const firstProbe = probes[0];
+  const taggedAuthors = splitNames(firstProbe?.albumArtist ?? firstProbe?.artist).filter(
+    (name) => !isPlaceholderAuthorTag(name)
+  );
+  const pathFallback = resolvePathFallbackMetadata({
+    relativePath: group.bookRelPath,
+    trackFilenames: group.files.map((f) => f.filename),
+    isSingleFile: group.isSingleFile,
+    knownAuthors: taggedAuthors,
+  });
+
+  const rawTaggedTitle =
+    group.files.length > 1
+      ? (firstProbe?.album ?? firstProbe?.title ?? null)
+      : (firstProbe?.title ?? firstProbe?.album ?? null);
+  const effectiveTaggedTitle =
+    rawTaggedTitle &&
+    !isPlaceholderTitleTag(rawTaggedTitle) &&
+    !(pathFallback && isSeriesPlaceholderTitle(rawTaggedTitle, pathFallback))
+      ? rawTaggedTitle
+      : null;
+
+  const taggedNarrators = splitNames(firstProbe?.narrator).filter(
+    (name) => !isPlaceholderAuthorTag(name)
+  );
+  const taggedSeriesList: SeriesEntryInput[] =
+    firstProbe?.seriesList && firstProbe.seriesList.length > 0
+      ? firstProbe.seriesList.map((s) => ({ name: s.name, sequence: s.sequence }))
+      : firstProbe?.series
+        ? [{ name: firstProbe.series, sequence: firstProbe.seriesIndex }]
+        : [];
+  const taggedSeriesIndex =
+    taggedSeriesList.length > 0
+      ? (taggedSeriesList[0]?.sequence ?? null)
+      : (firstProbe?.seriesIndex ?? null);
+  const probeSeriesList: SeriesEntryInput[] =
+    taggedSeriesList.length > 0
+      ? taggedSeriesList
+      : pathFallback?.series
+        ? [{ name: pathFallback.series, sequence: taggedSeriesIndex ?? pathFallback.seriesIndex }]
+        : [];
+
+  const baseAuthors =
+    taggedAuthors.length > 0
+      ? taggedAuthors
+      : pathFallback?.author
+        ? splitNames(pathFallback.author)
+        : [];
+  const baseNarrators =
+    taggedNarrators.length > 0
+      ? taggedNarrators
+      : pathFallback?.narrator
+        ? splitNames(pathFallback.narrator)
+        : [];
+
+  const authors = sidecar?.authors && sidecar.authors.length > 0 ? sidecar.authors : baseAuthors;
+  const narrators =
+    sidecar?.narrators && sidecar.narrators.length > 0 ? sidecar.narrators : baseNarrators;
+  const seriesList =
+    sidecar?.seriesList && sidecar.seriesList.length > 0 ? sidecar.seriesList : probeSeriesList;
+
+  const lowerTagKeys = new Set(Object.keys(firstProbe?.rawTags ?? {}).map((k) => k.toLowerCase()));
+  const hasAbridgedTag = lowerTagKeys.has('abridged');
+
+  return {
+    title:
+      sidecar?.title ??
+      effectiveTaggedTitle ??
+      pathFallback?.title ??
+      getRawFallbackTitle(group.bookRelPath),
+    subtitle: sidecar?.subtitle ?? firstProbe?.subtitle ?? null,
+    authors,
+    narrators,
+    series: seriesList[0]?.name ?? null,
+    seriesIndex: seriesList[0]?.sequence ?? taggedSeriesIndex ?? pathFallback?.seriesIndex ?? null,
+    publishedYear:
+      sidecar?.publishedYear ?? firstProbe?.publishedYear ?? pathFallback?.publishedYear ?? null,
+    publishedDate: sidecar?.publishedDate ?? firstProbe?.publishedDate ?? null,
+    publisher: sidecar?.publisher ?? firstProbe?.publisher ?? null,
+    description: sidecar?.description ?? firstProbe?.description ?? null,
+    genres: sidecar?.genres ?? firstProbe?.genres ?? [],
+    tags: sidecar?.tags ?? firstProbe?.tags ?? [],
+    language: sidecar?.language ?? firstProbe?.language ?? null,
+    asin: sidecar?.asin ?? firstProbe?.asin ?? pathFallback?.asin ?? null,
+    isbn: sidecar?.isbn ?? firstProbe?.isbn ?? null,
+    explicit: sidecar?.explicit ?? firstProbe?.explicit ?? false,
+    abridged:
+      sidecar?.abridged ??
+      (hasAbridgedTag ? (firstProbe?.abridged ?? false) : (pathFallback?.abridged ?? false)),
+    matchedSource: sidecar?.matchedSource ?? null,
+    matchedMethod: sidecar?.matchedMethod ?? null,
+    matchedAt: sidecar?.matchedAt ?? null,
+  };
+}
+
+export async function runAutoQuickMatchForStagedBook(params: {
+  input: QuickMatchBookInput;
+  region: AudibleRegion;
+  fetchFn: FetchLike;
+  signal?: AbortSignal;
+}): Promise<{
+  match: AudibleBookMatch | null;
+  confidence: number | null;
+  breakdown: string | null;
+}> {
+  const { input, region, fetchFn, signal } = params;
+  let match: AudibleBookMatch | null = null;
+  const pooledCandidates: AudibleBookMatch[] = [];
+  const seenAsins = new Set<string>();
+
+  if (input.asin && input.asin.trim().length > 0) {
+    const asinRes = await searchAudibleCatalog(
+      { asin: input.asin.trim(), region },
+      fetchFn,
+      signal
+    );
+    for (const item of asinRes.items) {
+      const key = item.asin.toUpperCase();
+      if (!seenAsins.has(key)) {
+        seenAsins.add(key);
+        pooledCandidates.push(item);
+      }
+    }
+    match = pickBestAudibleMatch(input, asinRes.items);
+  }
+
+  if (!match) {
+    const queries = buildQuickMatchSearchQueries(input);
+    for (let passIdx = 0; passIdx < queries.length; passIdx++) {
+      const q = queries[passIdx]!;
+      if (signal?.aborted) {
+        throw createAbortError('Inbox scan cancelled');
+      }
+      const batchRes = await searchAudibleCatalog(
+        {
+          title: q.title,
+          author: q.author,
+          asin: q.asin,
+          region,
+          numResults: 12,
+          preferKeywords: q.preferKeywords,
+        },
+        fetchFn,
+        signal
+      );
+      for (const item of batchRes.items) {
+        const key = item.asin.toUpperCase();
+        if (!seenAsins.has(key)) {
+          seenAsins.add(key);
+          pooledCandidates.push(item);
+        }
+      }
+      const bestSoFar = pickBestAudibleMatch(input, pooledCandidates);
+      if (bestSoFar) {
+        const bestScored = scoreAudibleCandidate(input, bestSoFar);
+        const confirmsSeriesOrSeq =
+          bestScored.sequenceStatus === 'match' ||
+          (bestScored.seriesScore !== null && bestScored.seriesScore >= 0.7);
+        const hasSeriesQueryRemaining = queries.slice(passIdx + 1).some((nq) => nq.preferKeywords);
+        if (confirmsSeriesOrSeq || !hasSeriesQueryRemaining) {
+          match = bestSoFar;
+          break;
+        }
+      }
+    }
+
+    if (!match && pooledCandidates.length > 0) {
+      match = pickBestAudibleMatch(input, pooledCandidates);
+    }
+  }
+
+  if (!match) {
+    let bestDisqualifiedScore: number | null = null;
+    let bestDisqualifiedBreakdown: string | null = null;
+    for (const cand of pooledCandidates) {
+      const scored = scoreAudibleCandidate(input, cand);
+      if (bestDisqualifiedScore === null || scored.confidencePercent > bestDisqualifiedScore) {
+        bestDisqualifiedScore = scored.confidencePercent;
+        bestDisqualifiedBreakdown = scored.breakdown;
+      }
+    }
+    return {
+      match: null,
+      confidence: bestDisqualifiedScore,
+      breakdown: bestDisqualifiedBreakdown,
+    };
+  }
+
+  const scored = scoreAudibleCandidate(input, match);
+  const enriched = await enrichAudibleCandidate(match, region, fetchFn, signal);
+  return {
+    match: enriched,
+    confidence: scored.confidencePercent,
+    breakdown: scored.breakdown,
+  };
+}
+
+/**
+ * Lists normalized relative paths of audiobooks currently waiting in the inbox
+ * folder using lightweight filesystem grouping (no ffprobe or Audible lookups).
+ */
+export async function listInboxBookRelativePaths(
+  deps: Pick<InboxDeps, 'config' | 'db'>,
+  options: { signal?: AbortSignal } = {}
+): Promise<InboxBookPathListResult> {
+  const inboxConfig = getInboxConfig(deps.db, deps.config);
+  if (!inboxConfig.inboxPath?.trim()) {
+    return { inboxPath: null, configured: false, valid: false, bookPaths: [] };
+  }
+
+  const validation = validateInboxPath(deps.db, inboxConfig.inboxPath);
+  if (!validation.valid || !validation.normalizedPath) {
+    return {
+      inboxPath: validation.normalizedPath,
+      configured: true,
+      valid: false,
+      bookPaths: [],
+    };
+  }
+
+  try {
+    const walk = await walkAudioFiles(
+      validation.normalizedPath,
+      'inbox',
+      validation.normalizedPath,
+      options.signal,
+      deps.config.SCAN_CONCURRENCY,
+      undefined,
+      AUDIO_EXTENSIONS
+    );
+    const groups = groupFilesIntoBooks(
+      walk.audioFiles,
+      'inbox',
+      validation.normalizedPath,
+      walk.imagesByDir,
+      walk.metadataDirs,
+      walk.sidecarPathByLower,
+      walk.cueFilesByDir
+    );
+    return {
+      inboxPath: validation.normalizedPath,
+      configured: true,
+      valid: true,
+      bookPaths: groups.map((g) => normalizeRelPosix(g.bookRelPath)),
+    };
+  } catch (err) {
+    if (isAbortError(err)) throw err;
+    return {
+      inboxPath: validation.normalizedPath,
+      configured: true,
+      valid: false,
+      bookPaths: [],
+    };
+  }
+}
+
+/**
+ * Counts the number of audiobooks currently waiting in the inbox folder using
+ * lightweight filesystem grouping (no ffprobe or Audible lookups).
+ */
+export async function countInboxBooks(
+  deps: Pick<InboxDeps, 'config' | 'db'>,
+  options: { signal?: AbortSignal } = {}
+): Promise<InboxCountResult> {
+  const res = await listInboxBookRelativePaths(deps, options);
+  return {
+    count: res.bookPaths.length,
+    configured: res.configured,
+    valid: res.valid,
+  };
+}
+
+export async function scanInbox(
+  deps: InboxDeps,
+  options: {
+    region?: AudibleRegion;
+    autoQuickMatch?: boolean;
+    signal?: AbortSignal;
+    onProgress?: (update: InboxScanProgressUpdate) => void;
+  } = {}
+): Promise<{
+  scannedAt: string;
+  inboxPath: string;
+  items: InboxStagedItem[];
+}> {
+  const { config, db } = deps;
+  const fetchFn = deps.fetchFn ?? fetch;
+  const onProgress = options.onProgress;
+  const inboxConfig = getInboxConfig(db, config);
+  const validation = validateInboxPath(db, inboxConfig.inboxPath);
+  if (!validation.valid || !validation.normalizedPath) {
+    throw new InboxValidationError(validation.error ?? 'Inbox path is not configured', 400);
+  }
+
+  const inboxPath = validation.normalizedPath;
+  const region = options.region ?? inboxConfig.audibleRegion;
+  const autoQuickMatch = options.autoQuickMatch ?? inboxConfig.autoQuickMatch;
+
+  onProgress?.({
+    stage: 'Discovering inbox files',
+    totalBooks: 0,
+    completedBooks: 0,
+    currentTitle: null,
+    percent: 5,
+  });
+
+  const walk = await walkAudioFiles(
+    inboxPath,
+    'inbox',
+    inboxPath,
+    options.signal,
+    config.SCAN_CONCURRENCY,
+    undefined,
+    AUDIO_EXTENSIONS
+  );
+
+  const groups = groupFilesIntoBooks(
+    walk.audioFiles,
+    'inbox',
+    inboxPath,
+    walk.imagesByDir,
+    walk.metadataDirs,
+    walk.sidecarPathByLower,
+    walk.cueFilesByDir
+  );
+
+  const lookupCtx = buildLibraryLookupContext(db);
+  const probeLimiter = createConcurrencyLimiter(config.SCAN_CONCURRENCY);
+  const audibleLimiter = createConcurrencyLimiter(2);
+
+  if (groups.length === 0) {
+    onProgress?.({
+      stage: 'Computing destinations',
+      totalBooks: 0,
+      completedBooks: 0,
+      currentTitle: null,
+      percent: 95,
+    });
+  } else {
+    onProgress?.({
+      stage: 'Probing audio files',
+      totalBooks: groups.length,
+      completedBooks: 0,
+      currentTitle: null,
+      percent: 10,
+    });
+  }
+
+  let probedCount = 0;
+  let matchedCount = 0;
+  const activeAudibleTitles: string[] = [];
+
+  const rawStagedInputs: Array<InboxPreviewInput | null> = await Promise.all(
+    groups.map(async (group) => {
+      if (options.signal?.aborted) {
+        throw createAbortError('Inbox scan cancelled');
+      }
+
+      const rawProbedFiles = await Promise.all(
+        group.files.map(async (file) => {
+          const probe = await probeLimiter.run(
+            () => probeAudioFile(file.absPath, options.signal).catch(() => null),
+            options.signal
+          );
+          return { file, probe };
+        })
+      );
+
+      // Filter out video or non-audio .mp4 files so only audio-only .mp4 audiobooks are staged
+      const probedFiles = rawProbedFiles.filter(
+        ({ file, probe }) => file.ext !== '.mp4' || (probe !== null && isAudioOnlyMedia(probe))
+      );
+
+      if (probedFiles.length === 0) {
+        probedCount += 1;
+        return null;
+      }
+
+      probedFiles.sort((a, b) =>
+        compareTracks(
+          {
+            discNumber: a.probe?.discNumber ?? null,
+            trackNumber: a.probe?.trackNumber ?? null,
+            relativePath: a.file.relPath,
+          },
+          {
+            discNumber: b.probe?.discNumber ?? null,
+            trackNumber: b.probe?.trackNumber ?? null,
+            relativePath: b.file.relPath,
+          }
+        )
+      );
+
+      const probes = probedFiles.map((p) => p.probe).filter((p): p is ProbeResult => p !== null);
+
+      const sidecar = await readInboxGroupSidecar(group, inboxPath);
+      const localMeta = buildInitialGroupMetadata(group, probes, sidecar);
+
+      probedCount += 1;
+      if (autoQuickMatch) {
+        if (matchedCount === 0) {
+          if (probedCount === groups.length) {
+            onProgress?.({
+              stage: 'Matching on Audible',
+              totalBooks: groups.length,
+              completedBooks: 0,
+              currentTitle: activeAudibleTitles[0] ?? localMeta.title,
+              percent: 55,
+            });
+          } else {
+            onProgress?.({
+              stage: 'Probing audio files',
+              totalBooks: groups.length,
+              completedBooks: probedCount,
+              currentTitle: localMeta.title,
+              percent: Math.min(54, 10 + Math.round((probedCount / groups.length) * 44)),
+            });
+          }
+        }
+      } else {
+        onProgress?.({
+          stage: 'Probing audio files',
+          totalBooks: groups.length,
+          completedBooks: probedCount,
+          currentTitle: localMeta.title,
+          percent: 10 + Math.round((probedCount / groups.length) * 80),
+        });
+      }
+
+      const sourceKind: 'folder' | 'file' = AUDIO_EXTENSIONS.has(
+        extname(group.bookRelPath).toLowerCase()
+      )
+        ? 'file'
+        : 'folder';
+
+      const totalDurationSec = probedFiles.reduce((sum, p) => sum + (p.probe?.durationSec ?? 0), 0);
+      const totalSizeBytes = probedFiles.reduce((sum, p) => sum + p.file.sizeBytes, 0);
+      const hasLocalCover = groupHasLocalCover(group, probes, inboxPath);
+
+      let title = localMeta.title;
+      let subtitle = localMeta.subtitle;
+      let authors = localMeta.authors;
+      let narrators = localMeta.narrators;
+      let series = localMeta.series;
+      let seriesIndex = localMeta.seriesIndex;
+      let publishedYear = localMeta.publishedYear;
+      let publishedDate = localMeta.publishedDate;
+      let publisher = localMeta.publisher;
+      let description = localMeta.description;
+      let genres = localMeta.genres;
+      let tags = localMeta.tags;
+      let language = localMeta.language;
+      let asin = localMeta.asin;
+      let isbn = localMeta.isbn;
+      let explicit = localMeta.explicit;
+      let abridged = localMeta.abridged;
+      let coverUrl: string | null = null;
+      let matchStatus: InboxStagedItem['matchStatus'] = 'unmatched';
+      let matchConfidence: number | null = null;
+      let matchBreakdown: string | null = null;
+      let matchedSource: string | null = localMeta.matchedSource;
+      let matchedMethod: MatchMethod | null = localMeta.matchedMethod;
+      let matchedAt: string | null = localMeta.matchedAt;
+
+      if (autoQuickMatch) {
+        const quickInput: QuickMatchBookInput = {
+          title: localMeta.title,
+          subtitle: localMeta.subtitle,
+          author: localMeta.authors.join(', ') || null,
+          authors: localMeta.authors,
+          narrator: localMeta.narrators.join(', ') || null,
+          narrators: localMeta.narrators,
+          series: localMeta.series,
+          seriesIndex: localMeta.seriesIndex,
+          seriesList: localMeta.series
+            ? [{ name: localMeta.series, sequence: localMeta.seriesIndex }]
+            : [],
+          publishedYear: localMeta.publishedYear,
+          durationSec: totalDurationSec > 0 ? totalDurationSec : null,
+          asin: localMeta.asin,
+          relativePath: group.bookRelPath,
+          primaryTrackFilename: probedFiles[0]?.file.filename ?? null,
+          trackFilenames: probedFiles.map((p) => p.file.filename),
+        };
+
+        const quickRes = await audibleLimiter.run(async () => {
+          activeAudibleTitles.push(localMeta.title);
+          if (probedCount === groups.length && activeAudibleTitles.length === 1) {
+            onProgress?.({
+              stage: 'Matching on Audible',
+              totalBooks: groups.length,
+              completedBooks: matchedCount,
+              currentTitle: localMeta.title,
+              percent: 55 + Math.round((matchedCount / groups.length) * 35),
+            });
+          }
+
+          let res: Awaited<ReturnType<typeof runAutoQuickMatchForStagedBook>> | null = null;
+          try {
+            res = await runAutoQuickMatchForStagedBook({
+              input: quickInput,
+              region,
+              fetchFn,
+              signal: options.signal,
+            });
+          } catch (err) {
+            if (isAbortError(err) || options.signal?.aborted) {
+              throw err;
+            }
+            // Non-fatal: fall back to local tags/path metadata when Audible lookup fails
+          } finally {
+            const idx = activeAudibleTitles.indexOf(localMeta.title);
+            if (idx !== -1) {
+              activeAudibleTitles.splice(idx, 1);
+            }
+          }
+
+          matchedCount += 1;
+          const resolvedTitle = res?.match?.title || title;
+          onProgress?.({
+            stage: 'Matching on Audible',
+            totalBooks: groups.length,
+            completedBooks: matchedCount,
+            currentTitle: activeAudibleTitles[0] ?? resolvedTitle,
+            percent: 55 + Math.round((matchedCount / groups.length) * 35),
+          });
+          return res;
+        }, options.signal);
+
+        if (quickRes) {
+          matchConfidence = quickRes.confidence;
+          matchBreakdown = quickRes.breakdown;
+
+          if (quickRes.match) {
+            const m = quickRes.match;
+            title = m.title || title;
+            subtitle = m.subtitle ?? subtitle;
+            if (m.authors.length > 0) authors = m.authors;
+            if (m.narrators.length > 0) narrators = m.narrators;
+            if (m.seriesList.length > 0) {
+              series = m.seriesList[0]!.name;
+              seriesIndex = m.seriesList[0]!.sequence;
+            }
+            publishedYear = m.publishedYear ?? publishedYear;
+            publishedDate = m.publishedDate ?? publishedDate;
+            publisher = m.publisher ?? publisher;
+            description = m.description ?? description;
+            if (m.genres.length > 0) genres = m.genres;
+            if (m.tags.length > 0) tags = m.tags;
+            language = m.language ?? language;
+            asin = m.asin || asin;
+            isbn = m.isbn ?? isbn;
+            explicit = m.explicit;
+            abridged = m.abridged;
+            coverUrl = m.coverUrl ?? null;
+            matchedSource = `audible:${m.region}`;
+            matchedMethod = 'quick';
+            matchedAt = new Date().toISOString();
+            matchStatus = (quickRes.confidence ?? 0) >= 75 ? 'matched' : 'low_confidence';
+          }
+        }
+      }
+
+      const suggestion = suggestTargetLibrary(
+        lookupCtx,
+        inboxConfig.defaultLibraryId,
+        inboxConfig.routingRules,
+        {
+          sourcePathForSubfolder: probedFiles[0]?.file.relPath ?? group.bookRelPath,
+          title,
+          subtitle,
+          series,
+          authors,
+          narrators,
+          publisher,
+          genres,
+          tags,
+        }
+      );
+
+      return {
+        id: generateId(),
+        sourceRelativePath: normalizeRelPosix(group.bookRelPath),
+        sourceKind,
+        selected: true,
+        title,
+        subtitle,
+        authors,
+        narrators,
+        series,
+        seriesIndex,
+        publishedYear,
+        publishedDate,
+        publisher,
+        description,
+        genres,
+        tags,
+        language,
+        asin,
+        isbn,
+        explicit,
+        abridged,
+        durationSec: totalDurationSec,
+        sizeBytes: totalSizeBytes,
+        hasLocalCover,
+        coverUrl,
+        matchStatus,
+        matchConfidence,
+        matchBreakdown,
+        matchedSource,
+        matchedMethod,
+        matchedAt,
+        suggestedLibraryId: suggestion.libraryId,
+        suggestedFolderId: suggestion.folderId,
+        suggestionReason: suggestion.reason,
+        suggestionMatchType: suggestion.matchType,
+        targetLibraryId: suggestion.libraryId,
+        targetFolderId: suggestion.folderId,
+        manualTargetRelativePath: null,
+        tracks: probedFiles.map(({ file, probe }) => ({
+          filename: file.filename,
+          sourceRelativePath: normalizeRelPosix(file.relPath),
+          title: probe?.title ?? basename(file.filename, file.ext),
+          discNumber: probe?.discNumber ?? null,
+          trackNumber: probe?.trackNumber ?? null,
+          durationSec: probe?.durationSec ?? 0,
+          sizeBytes: file.sizeBytes,
+        })),
+      };
+    })
+  );
+
+  const stagedInputs: InboxPreviewInput[] = rawStagedInputs.filter(
+    (item): item is InboxPreviewInput => item !== null
+  );
+
+  stagedInputs.sort((a, b) => naturalCompare(a.sourceRelativePath, b.sourceRelativePath));
+
+  if (groups.length > 0) {
+    onProgress?.({
+      stage: 'Computing destinations',
+      totalBooks: groups.length,
+      completedBooks: groups.length,
+      currentTitle: null,
+      percent: 95,
+    });
+  }
+
+  const previewed = previewInboxItems(deps, stagedInputs);
+  return {
+    scannedAt: new Date().toISOString(),
+    inboxPath,
+    items: previewed,
+  };
+}

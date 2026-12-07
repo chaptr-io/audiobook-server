@@ -184,4 +184,20 @@ describe('hasOpenModalDialog', () => {
       }))
     ).toBe(true);
   });
+
+  test('finishRefresh resets the controller from refreshing back to idle', () => {
+    const controller = createPullToRefreshController();
+    expect(controller.start({ x: 100, y: 100, scrollY: 0, touchCount: 1 })).toBe(true);
+    const preview = controller.move({ x: 100, y: 360, scrollY: 0, touchCount: 1 });
+    expect(preview?.ready).toBe(true);
+    expect(controller.end()).toBe(true);
+    expect(controller.getPhase()).toBe('refreshing');
+
+    controller.cancel();
+    expect(controller.getPhase()).toBe('refreshing');
+
+    controller.finishRefresh();
+    expect(controller.getPhase()).toBe('idle');
+    expect(controller.start({ x: 100, y: 100, scrollY: 0, touchCount: 1 })).toBe(true);
+  });
 });

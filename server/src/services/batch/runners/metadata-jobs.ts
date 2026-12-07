@@ -1,0 +1,771 @@
+import { basename, join, resolve, sep } from 'node:path';
+import { and, asc, eq, isNull } from 'drizzle-orm';
+import { books, tracks } from '../../../db/schema';
+import { detectSilenceChapters, type SilenceDetectOptions } from '../../../lib/chapters';
+import { createConcurrencyLimiter } from '../../../lib/concurrency';
+import { createAbortError, isAbortError } from '../../../lib/ffprobe';
+import {
+  evaluateBookFileMetadataStatus,
+  isCachedFileMetadataFresh,
+  parseCachedFileMetadataSnapshot,
+  probeTrackFileMetadataSnapshot,
+  serializeCachedFileMetadataSnapshot,
+} from '../../../lib/file-metadata-sync';
+import { inspectImageFile } from '../../../lib/image-info';
+import { analyzeBookLoudness } from '../../../lib/loudness';
+import { toCoverHashToken } from '../../../lib/serializers';
+import type { BatchJobItemResult, BatchJobState } from '../../events';
+import { importFileMetadataForBook } from '../../file-metadata-import';
+import { getTrackRootDir } from '../../libraries';
+import { loadBookRelationsMap } from '../../relations';
+import type {
+  BatchCheckFileMetadataOptions,
+  BatchEmbedOptions,
+  BatchImportFileMetadataOptions,
+  BatchRescanOptions,
+} from '../types';
+import type { BatchJobHost } from './host';
+
+export function startBatchEmbed(
+  host: BatchJobHost,
+  bookIds: string[],
+  options: BatchEmbedOptions = {}
+): BatchJobState {
+  const embedCover = options.embedCover ?? true;
+
+  return host.launchQueueableJob('embed', bookIds, { embedCover }, (jobId, queue, signal) =>
+    host.runSequentialJob(
+      jobId,
+      queue,
+      async (bookId, book, jobSignal, itemOptions) => {
+        if (!book || book.missingAt !== null) {
+          return { status: 'failed', message: 'Book not found or missing' };
+        }
+
+        const start = host.embedder.startEmbed(bookId, {
+          embedCover: itemOptions.embedCover,
+          batchJobId: jobId,
+          signal: jobSignal,
+        });
+        if (start.status === 'not_found') {
+          return { status: 'failed', message: 'Book not found' };
+        }
+        if (start.status === 'no_tracks') {
+          return { status: 'skipped', message: 'No active audio tracks' };
+        }
+
+        const finalEmbed = await host.embedder.waitForJob(bookId);
+        if (jobSignal.aborted || finalEmbed?.status === 'cancelled') {
+          throw createAbortError('Batch embed cancelled');
+        }
+        if (!finalEmbed || finalEmbed.status === 'failed') {
+          return {
+            status: 'failed',
+            message: finalEmbed?.error ?? 'Metadata embed failed',
+          };
+        }
+
+        return { status: 'succeeded', message: 'Metadata embedded' };
+      },
+      'book_updated',
+      signal
+    )
+  );
+}
+
+export function startBatchRescan(
+  host: BatchJobHost,
+  bookIds: string[],
+  options: BatchRescanOptions = {}
+): BatchJobState {
+  const rescanMetadata = options.rescanMetadata ?? true;
+
+  return host.launchQueueableJob('rescan', bookIds, { rescanMetadata }, (jobId, queue, signal) =>
+    host.runSequentialJob(
+      jobId,
+      queue,
+      async (bookId, book, jobSignal, itemOptions) => {
+        if (!book) {
+          return { status: 'failed', message: 'Book not found' };
+        }
+        const res = await host.scanner.rescanBook(bookId, {
+          rescanMetadata: itemOptions.rescanMetadata,
+          signal: jobSignal,
+          onProgress: (update) => {
+            const current = host.getJobRef(jobId);
+            if (!current || current.currentBookId !== bookId) return;
+            host.applyBookTelemetry(current, update);
+          },
+        });
+        if (!res.ok) {
+          return { status: 'failed', message: res.error ?? 'Re-scan failed' };
+        }
+        if (res.status === 'missing') {
+          return { status: 'skipped', message: 'Files missing on disk (marked missing)' };
+        }
+        return {
+          status: 'succeeded',
+          message:
+            res.tracksScanned > 0
+              ? `Re-scanned ${res.tracksScanned} track${res.tracksScanned === 1 ? '' : 's'}`
+              : 'Checked (no changes)',
+        };
+      },
+      'scan',
+      signal
+    )
+  );
+}
+
+export function startBatchImportFileMetadata(
+  host: BatchJobHost,
+  bookIds: string[],
+  options: BatchImportFileMetadataOptions = {}
+): BatchJobState {
+  const writeSidecar = options.writeSidecar ?? true;
+  const importCover = options.importCover ?? false;
+
+  return host.launchQueueableJob(
+    'import_file_metadata',
+    bookIds,
+    { writeSidecar, importCover },
+    (jobId, queue, signal) =>
+      host.runSequentialJob(
+        jobId,
+        queue,
+        async (_bookId, book, jobSignal, itemOptions) => {
+          if (!book || book.missingAt !== null) {
+            return { status: 'failed', message: 'Book not found or missing' };
+          }
+
+          const res = await importFileMetadataForBook({
+            db: host.db,
+            sqlite: host.sqlite,
+            config: host.config,
+            book,
+            options: {
+              writeSidecar: itemOptions.writeSidecar,
+              importCover: itemOptions.importCover,
+              signal: jobSignal,
+              onProgress: (update) => {
+                const current = host.getJobRef(jobId);
+                if (!current || current.currentBookId !== book.id) return;
+                host.applyBookTelemetry(current, update);
+              },
+            },
+          });
+
+          if (!res.ok) {
+            return {
+              status: 'failed',
+              message: res.error ?? 'Failed to read audio file metadata',
+            };
+          }
+          if (res.skippedReason) {
+            return { status: 'skipped', message: res.skippedReason };
+          }
+
+          const parts: string[] = [];
+          if (res.fieldsUpdated.length > 0) {
+            parts.push(
+              `imported ${res.fieldsUpdated.length} tag${res.fieldsUpdated.length === 1 ? '' : 's'}`
+            );
+          }
+          if (res.coverUpdated) parts.push('updated cover');
+          if (res.sidecarWritten) parts.push('wrote metadata.json');
+          return {
+            status: 'succeeded',
+            message: parts.length > 0 ? parts.join(', ') : 'Metadata imported',
+          };
+        },
+        'book_updated',
+        signal
+      )
+  );
+}
+
+export function startBatchAnalyzeLoudness(
+  host: BatchJobHost,
+  bookIds: string[],
+  options: { force?: boolean } = {}
+): BatchJobState {
+  const force = options.force ?? false;
+
+  return host.launchQueueableJob(
+    'analyze_loudness',
+    bookIds,
+    { force },
+    async (jobId, queue, signal) => {
+      try {
+        if (queue.length === 0) {
+          const done = host.getJobRef(jobId)!;
+          done.status = 'completed';
+          done.percent = 100;
+          done.finishedAt = new Date().toISOString();
+          host.events.emitBatchProgress(done);
+          return host.cloneJob(done);
+        }
+
+        // Yield once so the HTTP 202 response and initial toast SSE event flush immediately
+        await new Promise<void>((r) => setTimeout(r, 0));
+
+        const concurrency = Math.max(1, Math.min(2, host.config.SCAN_CONCURRENCY));
+        const limiter = createConcurrencyLimiter(concurrency);
+        const activeBookFractions = new Map<string, number>();
+        let lastEmitAt = 0;
+        let lastSkipEmitAt = 0;
+        let consecutiveSkips = 0;
+        let nextIdx = 0;
+        let cancelled = false;
+
+        const runWorker = async () => {
+          while (!signal.aborted) {
+            const idx = nextIdx++;
+            if (idx >= queue.length) break;
+
+            const queueItem = queue[idx]!;
+            const bookId = queueItem.id;
+            const itemForce = queueItem.options.force;
+            const book = host.db.select().from(books).where(eq(books.id, bookId)).get();
+            const title = book?.title ?? bookId;
+
+            const current = host.getJobRef(jobId)!;
+            current.currentBookId = bookId;
+            current.currentBookTitle = title;
+            current.percent = Math.round(
+              (current.completedBooks / Math.max(1, queue.length)) * 100
+            );
+
+            let itemResult: BatchJobItemResult;
+            try {
+              if (!book || book.missingAt !== null || book.trashedAt !== null) {
+                itemResult = {
+                  bookId,
+                  title,
+                  status: 'failed',
+                  message: 'Book not found or missing',
+                };
+              } else if (!itemForce && book.loudnessAnalyzedAt && book.loudnessI !== null) {
+                itemResult = {
+                  bookId,
+                  title,
+                  status: 'skipped',
+                  message: `${book.loudnessI.toFixed(1)} LUFS (already analyzed)`,
+                };
+              } else {
+                host.events.emitBatchProgress(current);
+                const activeTracks = host.db
+                  .select()
+                  .from(tracks)
+                  .where(and(eq(tracks.bookId, book.id), isNull(tracks.missingAt)))
+                  .orderBy(asc(tracks.trackIndex))
+                  .all();
+
+                if (activeTracks.length === 0) {
+                  itemResult = {
+                    bookId,
+                    title,
+                    status: 'skipped',
+                    message: 'No active audio tracks',
+                  };
+                } else {
+                  const trackInputs: Array<{ path: string; durationSec: number }> = [];
+                  for (const t of activeTracks) {
+                    const trackRoot = resolve(getTrackRootDir(host.db, host.config, t));
+                    const absTrackPath = resolve(trackRoot, t.relativePath);
+                    if (absTrackPath === trackRoot || absTrackPath.startsWith(trackRoot + sep)) {
+                      trackInputs.push({ path: absTrackPath, durationSec: t.durationSec });
+                    }
+                  }
+
+                  if (trackInputs.length === 0) {
+                    itemResult = {
+                      bookId,
+                      title,
+                      status: 'failed',
+                      message: 'Audio file path escapes library root',
+                    };
+                  } else {
+                    host.applyBookTelemetry(current, {
+                      stage: 'Analyzing loudness',
+                      currentFile: activeTracks[0]?.filename ?? null,
+                    });
+                    let lastWindowIndex = -1;
+                    const { measurement, error: loudnessError } = await limiter.run(() =>
+                      analyzeBookLoudness(trackInputs, signal, (progress) => {
+                        activeBookFractions.set(book.id, progress.overallFraction);
+                        const now = Date.now();
+                        const windowChanged = progress.windowIndex !== lastWindowIndex;
+                        if (!windowChanged && now - lastEmitAt < 150) return;
+                        lastEmitAt = now;
+                        lastWindowIndex = progress.windowIndex;
+
+                        let inFlightSum = 0;
+                        for (const frac of activeBookFractions.values()) {
+                          inFlightSum += frac;
+                        }
+                        const livePercent = Math.min(
+                          99,
+                          Math.round(
+                            ((current.completedBooks + inFlightSum) / Math.max(1, queue.length)) *
+                              100
+                          )
+                        );
+                        current.currentBookId = bookId;
+                        current.currentBookTitle = title;
+                        current.percent = Math.max(current.percent, livePercent);
+                        host.applyBookTelemetry(current, {
+                          stage:
+                            progress.totalWindows > 1
+                              ? `Analyzing sample ${progress.windowIndex + 1}/${progress.totalWindows}`
+                              : 'Analyzing loudness',
+                          currentFile: basename(progress.filePath),
+                        });
+                        host.events.emitBatchProgress(current);
+                      })
+                    );
+                    activeBookFractions.delete(book.id);
+                    if (!measurement) {
+                      itemResult = {
+                        bookId,
+                        title,
+                        status: 'failed',
+                        message: loudnessError || 'Could not measure loudness',
+                      };
+                    } else {
+                      const nowIso = new Date().toISOString();
+                      host.db
+                        .update(books)
+                        .set({
+                          loudnessI: measurement.integratedLufs,
+                          loudnessTp: measurement.truePeakDb,
+                          loudnessLra: measurement.lra,
+                          loudnessAnalyzedAt: nowIso,
+                          updatedAt: nowIso,
+                        })
+                        .where(eq(books.id, book.id))
+                        .run();
+
+                      host.events.emitLibraryUpdated(
+                        'book_updated',
+                        book.id,
+                        book.libraryId ?? undefined
+                      );
+                      itemResult = {
+                        bookId,
+                        title,
+                        status: 'succeeded',
+                        message: `${measurement.integratedLufs.toFixed(1)} LUFS (peak ${measurement.truePeakDb.toFixed(1)} dB)`,
+                      };
+                    }
+                  }
+                }
+              }
+            } catch (err) {
+              if (isAbortError(err) || signal.aborted) {
+                cancelled = true;
+                break;
+              }
+              itemResult = {
+                bookId,
+                title,
+                status: 'failed',
+                message: err instanceof Error ? err.message : String(err),
+              };
+            }
+
+            const next = host.getJobRef(jobId)!;
+            next.results.push(itemResult);
+            next.completedBooks = next.results.length;
+            if (itemResult.status === 'succeeded') next.succeededCount++;
+            else if (itemResult.status === 'skipped') next.skippedCount++;
+            else next.failedCount++;
+            next.percent = Math.round((next.completedBooks / Math.max(1, queue.length)) * 100);
+            if (itemResult.status === 'skipped') {
+              consecutiveSkips++;
+              const now = Date.now();
+              if (now - lastSkipEmitAt >= 150) {
+                lastSkipEmitAt = now;
+                host.events.emitBatchProgress(next);
+              }
+              if (consecutiveSkips >= 25) {
+                consecutiveSkips = 0;
+                await new Promise<void>((r) => setTimeout(r, 0));
+              }
+            } else {
+              consecutiveSkips = 0;
+              host.events.emitBatchProgress(next);
+            }
+          }
+        };
+
+        await Promise.all(
+          Array.from({ length: Math.min(concurrency, queue.length) }, () => runWorker())
+        );
+
+        if (signal.aborted && (host.getJobRef(jobId)?.completedBooks ?? 0) < queue.length) {
+          cancelled = true;
+        }
+
+        const done = host.getJobRef(jobId)!;
+        done.currentBookId = null;
+        done.currentBookTitle = null;
+        host.clearJobTelemetry(done);
+        done.finishedAt = new Date().toISOString();
+        if (cancelled) {
+          done.status = 'cancelled';
+          done.percent = Math.round((done.completedBooks / Math.max(1, queue.length)) * 100);
+        } else {
+          done.status = 'completed';
+          done.percent = 100;
+        }
+        host.events.emitBatchProgress(done);
+
+        return host.cloneJob(done);
+      } catch (err) {
+        const failed = host.getJobRef(jobId)!;
+        failed.status = 'failed';
+        failed.error = err instanceof Error ? err.message : String(err);
+        failed.currentBookId = null;
+        failed.currentBookTitle = null;
+        host.clearJobTelemetry(failed);
+        failed.finishedAt = new Date().toISOString();
+        host.events.emitBatchProgress(failed);
+        return host.cloneJob(failed);
+      } finally {
+        host.cleanupActiveJob(jobId);
+      }
+    }
+  );
+}
+
+export function startBatchCheckFileMetadata(
+  host: BatchJobHost,
+  bookIds: string[],
+  options: BatchCheckFileMetadataOptions = {}
+): BatchJobState {
+  const onlyUnchecked = options.onlyUnchecked ?? false;
+
+  return host.launchQueueableJob(
+    'check_file_metadata',
+    bookIds,
+    { onlyUnchecked },
+    async (jobId, queue, signal) => {
+      try {
+        if (queue.length === 0) {
+          const done = host.getJobRef(jobId)!;
+          done.status = 'completed';
+          done.percent = 100;
+          done.finishedAt = new Date().toISOString();
+          host.events.emitBatchProgress(done);
+          return host.cloneJob(done);
+        }
+
+        const concurrency = Math.max(1, Math.min(4, host.config.SCAN_CONCURRENCY));
+        const limiter = createConcurrencyLimiter(concurrency);
+        let nextIdx = 0;
+        let cancelled = false;
+
+        const runWorker = async () => {
+          while (!signal.aborted) {
+            const idx = nextIdx++;
+            if (idx >= queue.length) break;
+
+            const queueItem = queue[idx]!;
+            const bookId = queueItem.id;
+            const itemOnlyUnchecked = queueItem.options.onlyUnchecked;
+            const book = host.db.select().from(books).where(eq(books.id, bookId)).get();
+            const title = book?.title ?? bookId;
+
+            const current = host.getJobRef(jobId)!;
+            current.currentBookId = bookId;
+            current.currentBookTitle = title;
+            current.percent = Math.round(
+              (current.completedBooks / Math.max(1, queue.length)) * 100
+            );
+            host.events.emitBatchProgress(current);
+
+            let itemResult: BatchJobItemResult;
+            try {
+              if (!book || book.missingAt !== null) {
+                itemResult = {
+                  bookId,
+                  title,
+                  status: 'failed',
+                  message: 'Book not found or missing',
+                };
+              } else {
+                const primaryTrack = host.db
+                  .select()
+                  .from(tracks)
+                  .where(and(eq(tracks.bookId, book.id), isNull(tracks.missingAt)))
+                  .orderBy(asc(tracks.trackIndex))
+                  .limit(1)
+                  .get();
+
+                if (!primaryTrack) {
+                  itemResult = {
+                    bookId,
+                    title,
+                    status: 'skipped',
+                    message: 'No active audio tracks',
+                  };
+                } else {
+                  const cached = parseCachedFileMetadataSnapshot(book.fileMetadataJson);
+                  const needsCoverHashBackfill = book.coverPath !== null && !book.coverHash;
+                  if (
+                    itemOnlyUnchecked &&
+                    !needsCoverHashBackfill &&
+                    isCachedFileMetadataFresh(cached, primaryTrack)
+                  ) {
+                    itemResult = {
+                      bookId,
+                      title,
+                      status: 'skipped',
+                      message: 'Already checked',
+                    };
+                  } else {
+                    const trackRoot = resolve(getTrackRootDir(host.db, host.config, primaryTrack));
+                    const absTrackPath = resolve(trackRoot, primaryTrack.relativePath);
+                    if (absTrackPath !== trackRoot && !absTrackPath.startsWith(trackRoot + sep)) {
+                      itemResult = {
+                        bookId,
+                        title,
+                        status: 'failed',
+                        message: 'Audio file path escapes library root',
+                      };
+                    } else {
+                      host.applyBookTelemetry(current, {
+                        stage: 'Checking audio tags',
+                        currentFile: primaryTrack.filename,
+                      });
+                      const snapshot = await limiter.run(
+                        () =>
+                          probeTrackFileMetadataSnapshot({
+                            absTrackPath,
+                            track: primaryTrack,
+                            isSingleFile: book.isSingleFile,
+                            signal,
+                          }),
+                        signal
+                      );
+
+                      let nextCoverHash = book.coverHash;
+                      if (needsCoverHashBackfill && book.coverPath) {
+                        const cachedCoverMeta = inspectImageFile(
+                          join(host.config.coversDir, book.coverPath)
+                        );
+                        if (cachedCoverMeta?.sha256) {
+                          nextCoverHash = toCoverHashToken(cachedCoverMeta.sha256);
+                        }
+                      }
+
+                      const serialized = serializeCachedFileMetadataSnapshot(snapshot);
+                      host.db
+                        .update(books)
+                        .set({
+                          fileMetadataJson: serialized,
+                          ...(nextCoverHash !== book.coverHash ? { coverHash: nextCoverHash } : {}),
+                        })
+                        .where(eq(books.id, book.id))
+                        .run();
+
+                      const rel = loadBookRelationsMap(host.db, [book.id]).get(book.id);
+                      const status = evaluateBookFileMetadataStatus(
+                        {
+                          ...book,
+                          coverHash: nextCoverHash,
+                          fileMetadataJson: serialized,
+                        },
+                        rel
+                      );
+
+                      const diffMsg = status.synced
+                        ? 'In sync'
+                        : `${status.diffCount} ${status.diffCount === 1 ? 'diff' : 'diffs'}: ${status.diffFields.slice(0, 4).join(', ')}${status.diffFields.length > 4 ? '…' : ''}`;
+
+                      itemResult = {
+                        bookId,
+                        title,
+                        status: 'succeeded',
+                        message: diffMsg,
+                      };
+                    }
+                  }
+                }
+              }
+            } catch (err) {
+              if (isAbortError(err) || signal.aborted) {
+                cancelled = true;
+                break;
+              }
+              itemResult = {
+                bookId,
+                title,
+                status: 'failed',
+                message: err instanceof Error ? err.message : String(err),
+              };
+            }
+
+            const next = host.getJobRef(jobId)!;
+            next.results.push(itemResult);
+            next.completedBooks = next.results.length;
+            if (itemResult.status === 'succeeded') next.succeededCount++;
+            else if (itemResult.status === 'skipped') next.skippedCount++;
+            else next.failedCount++;
+            next.percent = Math.round((next.completedBooks / Math.max(1, queue.length)) * 100);
+            host.events.emitBatchProgress(next);
+          }
+        };
+
+        await Promise.all(
+          Array.from({ length: Math.min(concurrency, queue.length) }, () => runWorker())
+        );
+
+        if (signal.aborted && (host.getJobRef(jobId)?.completedBooks ?? 0) < queue.length) {
+          cancelled = true;
+        }
+
+        const done = host.getJobRef(jobId)!;
+        done.currentBookId = null;
+        done.currentBookTitle = null;
+        host.clearJobTelemetry(done);
+        done.finishedAt = new Date().toISOString();
+        if (cancelled) {
+          done.status = 'cancelled';
+          done.percent = Math.round((done.completedBooks / Math.max(1, queue.length)) * 100);
+        } else {
+          done.status = 'completed';
+          done.percent = 100;
+        }
+        host.events.emitBatchProgress(done);
+
+        if (done.succeededCount > 0) {
+          host.events.emitLibraryUpdated('book_updated');
+        }
+
+        return host.cloneJob(done);
+      } catch (err) {
+        const failed = host.getJobRef(jobId)!;
+        failed.status = 'failed';
+        failed.currentBookId = null;
+        failed.currentBookTitle = null;
+        host.clearJobTelemetry(failed);
+        failed.error = err instanceof Error ? err.message : String(err);
+        failed.finishedAt = new Date().toISOString();
+        host.events.emitBatchProgress(failed);
+        return host.cloneJob(failed);
+      } finally {
+        host.cleanupActiveJob(jobId);
+      }
+    }
+  );
+}
+
+export function startDetectSilenceJob(
+  host: BatchJobHost,
+  bookId: string,
+  bookTitle: string,
+  trackInputs: Array<{ absPath: string; durationSec: number }>,
+  options: SilenceDetectOptions = {}
+): BatchJobState {
+  return host.launchJob('detect_silence', 1, async (jobId, signal) => {
+    const initial = host.getJobRef(jobId)!;
+    initial.currentBookId = bookId;
+    initial.currentBookTitle = bookTitle;
+    initial.stage = 'Starting silence detection…';
+    host.events.emitBatchProgress(initial);
+
+    try {
+      const result = await detectSilenceChapters(
+        trackInputs,
+        {
+          noiseDb: options.noiseDb,
+          minSilenceSec: options.minSilenceSec,
+          minChapterSec: options.minChapterSec,
+          timeoutMs: options.timeoutMs,
+          onProgress: (update) => {
+            const current = host.getJobRef(jobId);
+            if (!current) return;
+            const gapLabel =
+              update.silenceCount === 1
+                ? '1 silence gap found'
+                : `${update.silenceCount} silence gaps found`;
+            const nextStage =
+              update.trackCount > 1
+                ? `Analyzing track ${update.trackIndex + 1}/${update.trackCount} (${gapLabel})`
+                : `Analyzing audio (${gapLabel})`;
+            const stageChanged = current.stage !== nextStage;
+            current.stage = nextStage;
+            current.currentFile = update.trackName;
+            current.percent = Math.max(current.percent, Math.min(99, update.percent));
+
+            const now = Date.now();
+            const lastEmit = host.lastTelemetryEmitMs.get(jobId) ?? 0;
+            if (stageChanged || now - lastEmit >= 200) {
+              host.lastTelemetryEmitMs.set(jobId, now);
+              host.events.emitBatchProgress(current);
+            }
+          },
+        },
+        signal
+      );
+
+      host.silenceDetectResults.set(jobId, { bookId, result });
+      while (host.silenceDetectResults.size > 20) {
+        const oldestKey = host.silenceDetectResults.keys().next().value;
+        if (!oldestKey || oldestKey === jobId) break;
+        host.silenceDetectResults.delete(oldestKey);
+      }
+
+      const done = host.getJobRef(jobId)!;
+      done.status = 'completed';
+      done.completedBooks = 1;
+      done.succeededCount = 1;
+      done.skippedCount = 0;
+      done.failedCount = 0;
+      done.currentBookId = null;
+      done.currentBookTitle = null;
+      host.clearJobTelemetry(done);
+      done.percent = 100;
+      done.results = [
+        {
+          bookId,
+          title: bookTitle,
+          status: 'succeeded',
+          message: `Detected ${result.chapters.length} chapter${result.chapters.length === 1 ? '' : 's'} from ${result.silenceCount} silence gap${result.silenceCount === 1 ? '' : 's'}`,
+        },
+      ];
+      done.finishedAt = new Date().toISOString();
+      host.events.emitBatchProgress(done);
+      return host.cloneJob(done);
+    } catch (err) {
+      const current = host.getJobRef(jobId)!;
+      current.currentBookId = null;
+      current.currentBookTitle = null;
+      host.clearJobTelemetry(current);
+      current.finishedAt = new Date().toISOString();
+      if (isAbortError(err) || signal.aborted) {
+        current.status = 'cancelled';
+      } else {
+        current.status = 'failed';
+        const msg = err instanceof Error ? err.message : String(err);
+        current.error = msg;
+        current.failedCount = 1;
+        current.completedBooks = 1;
+        current.results = [
+          {
+            bookId,
+            title: bookTitle,
+            status: 'failed',
+            message: msg,
+          },
+        ];
+      }
+      host.events.emitBatchProgress(current);
+      return host.cloneJob(current);
+    } finally {
+      host.cleanupActiveJob(jobId);
+    }
+  });
+}

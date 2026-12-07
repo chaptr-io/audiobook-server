@@ -1,80 +1,57 @@
 import {
   AlertCircle,
   Bookmark as BookmarkIcon,
-  Download,
-  HardDrive,
   List,
   Loader2,
-  Lock,
-  Minus,
   Moon,
   Pause,
   Play,
-  Plus,
-  Radio,
   RotateCcw,
   RotateCw,
   SkipBack,
   SkipForward,
   Sliders,
-  Trash2,
   Undo2,
-  Unlock,
   Volume2,
   VolumeX,
   X,
 } from 'lucide-react';
-import {
-  lazy,
-  type MouseEvent as ReactMouseEvent,
-  Suspense,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { useDownloads } from '../../context/DownloadsContext';
 import { usePlayer, usePlayerState } from '../../context/PlayerContext';
-import { formatShakeIntensityLabel } from '../../context/player/preferences';
 import { isEqActive } from '../../lib/audio-eq';
-import {
-  computeScrubberState,
-  findChapterAtOverallTime,
-  getNextChapterTarget,
-} from '../../lib/chapters';
-import { formatByteProgress, formatBytes, formatClock } from '../../lib/format';
+import { computeScrubberState, getNextChapterTarget } from '../../lib/chapters';
+import { formatClock } from '../../lib/format';
 import {
   consumePendingNativeExpandPlayer,
-  isNativeAndroid,
   NATIVE_EXPAND_PLAYER_EVENT,
   type NativeExpandPlayerRequest,
   useNativeBottomChrome,
 } from '../../lib/native-bridge';
 import { canUserDownload } from '../../lib/permissions';
 import { createMemoizedLoader } from '../../lib/route-preload';
-import { getActiveCustomSleepDurationSec, SLEEP_TIMER_PRESETS } from '../../lib/sleep-timer';
 import { useElementHeightVar } from '../../lib/useElementHeightVar';
 import { useLongPress } from '../../lib/useLongPress';
 import { DESKTOP_MEDIA_QUERY, useMediaQuery } from '../../lib/useMediaQuery';
 import { usePopoverPosition } from '../../lib/usePopoverPosition';
-import { useScrubberLock, useUndoSeek } from '../../lib/useScrubberGuard';
-import {
-  formatSignedDb,
-  formatVolumeBoostLabel,
-  VOLUME_BOOST_PRESETS,
-} from '../../lib/volume-boost';
 import { BookCover } from '../library/BookCover';
-import { AudioEqControl } from './AudioEqControl';
 import { BookmarksModal } from './BookmarksModal';
 import { ChaptersModal } from './ChaptersModal';
-import { CustomSleepTimerForm } from './CustomSleepTimerForm';
+import { AudioBoostEqPanel } from './controls/AudioBoostEqPanel';
+import { PlayerDownloadChip } from './controls/PlayerDownloadChip';
+import { SleepTimerPanel } from './controls/SleepTimerPanel';
+import { SpeedControlPanel } from './controls/SpeedControlPanel';
+import { DesktopPlayerScrubber } from './DesktopPlayerScrubber';
+import { MobileMiniPlayer } from './MobileMiniPlayer';
 import type { ActivePlayerModal } from './MobileNowPlayingSheet';
 import { PlaybackHistoryModal } from './PlaybackHistoryModal';
-import { ThumbOnlyScrubber } from './ThumbOnlyScrubber';
+import {
+  formatRate,
+  isMobilePlayerExpandedState,
+  withoutMobilePlayerExpandedState,
+} from './player-bar-utils';
 
 const loadMobileNowPlayingSheet = createMemoizedLoader(() => import('./MobileNowPlayingSheet'));
 const loadPlayerSettingsModal = createMemoizedLoader(() => import('./PlayerSettingsModal'));
@@ -86,12 +63,6 @@ const PlayerSettingsModal = lazy(() =>
   loadPlayerSettingsModal().then((m) => ({ default: m.PlayerSettingsModal }))
 );
 
-import {
-  formatRate,
-  isMobilePlayerExpandedState,
-  withoutMobilePlayerExpandedState,
-} from './player-bar-utils';
-
 export { formatRate };
 
 interface PlayerBarProps {
@@ -101,7 +72,6 @@ interface PlayerBarProps {
 function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
   const { user } = useAuth();
   const canDownload = canUserDownload(user);
-  const downloads = useDownloads();
   const player = usePlayer();
   const isDesktop = useMediaQuery(DESKTOP_MEDIA_QUERY);
   const location = useLocation();
@@ -154,14 +124,8 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
   const [showSleepMenu, setShowSleepMenu] = useState(false);
   const [showAudioMenu, setShowAudioMenu] = useState(false);
   const [showDownloadMenu, setShowDownloadMenu] = useState(false);
-  const [confirmDeleteDownload, setConfirmDeleteDownload] = useState(false);
   const [showHistoryModal, setShowHistoryModal] = useState(false);
   const [activeModal, setActiveModal] = useState<ActivePlayerModal>(null);
-  const [hoverPreview, setHoverPreview] = useState<{
-    pct: number;
-    displaySec: number;
-    chapterTitle: string | null;
-  } | null>(null);
 
   const speedContainerRef = useRef<HTMLDivElement | null>(null);
   const speedPanelRef = useRef<HTMLDivElement | null>(null);
@@ -210,7 +174,6 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
 
   useEffect(() => {
     setShowDownloadMenu(false);
-    setConfirmDeleteDownload(false);
   }, [player.book?.id]);
 
   useEffect(() => {
@@ -244,7 +207,6 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
         !downloadContainerRef.current.contains(target)
       ) {
         setShowDownloadMenu(false);
-        setConfirmDeleteDownload(false);
       }
     };
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -253,7 +215,6 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
         setShowAudioMenu(false);
         setShowSleepMenu(false);
         setShowDownloadMenu(false);
-        setConfirmDeleteDownload(false);
       }
     };
     document.addEventListener('mousedown', handlePointerDown);
@@ -266,15 +227,6 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
 
   const book = player.book;
   const currentTrack = player.currentTrack;
-
-  const [scrubPreviewValue, setScrubPreviewValue] = useState<number | null>(null);
-  const { locked: scrubberLocked, toggleLocked: toggleScrubberLocked } = useScrubberLock();
-  const {
-    undoState: undoSeekState,
-    recordSeek: recordUndoSeek,
-    undo: handleUndoSeek,
-    dismiss: dismissUndoSeek,
-  } = useUndoSeek(book?.id);
 
   const scrubber = useMemo(
     () =>
@@ -316,12 +268,6 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
   });
 
   if (!book || !currentTrack) return null;
-
-  const dl = downloads.getDownload(book.id);
-  const dlPct =
-    dl && dl.totalBytes > 0
-      ? Math.min(100, Math.round((dl.bytesDownloaded / dl.totalBytes) * 100))
-      : 0;
 
   const { timeline, activeTimelineChapter } = player;
   const hasChapters = timeline.hasSelectableChapters;
@@ -368,23 +314,7 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
     setShowAudioMenu(false);
     setShowSleepMenu(false);
     setShowDownloadMenu(false);
-    setConfirmDeleteDownload(false);
     setActiveModal((prev) => (prev === modal ? null : modal));
-  };
-
-  const handleScrubberMouseMove = (e: ReactMouseEvent<HTMLDivElement>) => {
-    if (scrubber.max <= 0) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    if (rect.width <= 0) return;
-    const ratio = Math.min(1, Math.max(0, (e.clientX - rect.left) / rect.width));
-    const displaySec = ratio * scrubber.max;
-    const overallSec = scrubber.toTargetOverallSec(displaySec);
-    const hoveredCh = findChapterAtOverallTime(timeline, overallSec);
-    setHoverPreview({
-      pct: ratio * 100,
-      displaySec,
-      chapterTitle: scrubber.mode === 'book' ? (hoveredCh?.title ?? null) : null,
-    });
   };
 
   const useMobileDockPortal = !isDesktop && mobileDockSlot !== undefined;
@@ -469,88 +399,26 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
 
       {/* Mobile Mini-Player */}
       {!isDesktop && (
-        <div
-          ref={miniBarRef}
-          onClickCapture={(e) => {
-            if (Date.now() <= suppressMiniClickUntilRef.current) {
-              e.preventDefault();
-              e.stopPropagation();
-            }
-          }}
-          className="md:hidden"
-        >
-          <div className="h-[2.5px] w-full bg-stone-800/90">
-            <div
-              className={`h-full bg-amber-500 ${mobileExpanded ? '' : 'transition-[width] duration-150'}`}
-              style={{ width: `${Math.min(100, Math.max(0, scrubber.percent))}%` }}
-            />
-          </div>
-          <div className="flex items-center gap-2 px-3 py-2">
-            <button
-              type="button"
-              onClick={expandMobilePlayer}
-              aria-label="Expand player"
-              className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
-            >
-              <div
-                ref={miniCoverRef}
-                className="h-10 w-10 shrink-0 overflow-hidden rounded-lg border border-stone-800 bg-stone-900"
-              >
-                <BookCover
-                  title={book.title}
-                  author={book.author}
-                  coverUrl={book.coverUrl}
-                  coverVersion={player.coverVersion}
-                  priority
-                />
-              </div>
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-semibold leading-tight text-stone-100">
-                  {book.title}
-                </p>
-                <p className="mt-0.5 truncate text-xs leading-tight text-stone-400">
-                  {hasChapters ? centerLabel : (book.author ?? centerLabel)}
-                </p>
-                <div className="mt-0.5 flex items-center gap-1.5 font-mono text-[11px] leading-tight tabular-nums">
-                  <span className="text-stone-400">{formatClock(scrubber.value)}</span>
-                  <span aria-hidden="true" className="text-stone-600">
-                    /
-                  </span>
-                  <span className="text-stone-500">-{formatClock(scrubber.remaining)}</span>
-                </div>
-              </div>
-            </button>
-
-            <div className="flex shrink-0 items-center gap-1">
-              <button
-                type="button"
-                {...rewindLongPress}
-                onClick={() => player.skip(-player.rewindSec)}
-                title={`Back ${player.rewindSec} seconds (hold for 5 min)`}
-                aria-label={`Rewind ${player.rewindSec} seconds, hold for 5 minutes`}
-                className="flex select-none items-center gap-0.5 rounded-lg px-2 py-1.5 text-xs font-medium text-stone-200 transition hover:bg-stone-800 hover:text-stone-100"
-              >
-                <RotateCcw className="h-4 w-4" />
-                <span className="font-mono text-[11px]">{player.rewindSec}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => void player.togglePlay()}
-                aria-label={player.isPlaying ? 'Pause' : 'Play'}
-                className="flex h-10 w-10 items-center justify-center rounded-full bg-amber-500 text-stone-950 shadow-md shadow-amber-500/20 transition hover:bg-amber-400 active:scale-95"
-              >
-                {player.isBuffering ? (
-                  <Loader2 className="h-4 w-4 animate-spin" />
-                ) : player.isPlaying ? (
-                  <Pause className="h-4 w-4 fill-current" />
-                ) : (
-                  <Play className="ml-0.5 h-4 w-4 fill-current" />
-                )}
-              </button>
-            </div>
-          </div>
-        </div>
+        <MobileMiniPlayer
+          miniBarRef={miniBarRef}
+          miniCoverRef={miniCoverRef}
+          suppressMiniClickUntilRef={suppressMiniClickUntilRef}
+          mobileExpanded={mobileExpanded}
+          scrubber={scrubber}
+          title={book.title}
+          author={book.author}
+          coverUrl={book.coverUrl}
+          coverVersion={player.coverVersion}
+          hasChapters={hasChapters}
+          centerLabel={centerLabel}
+          rewindSec={player.rewindSec}
+          isPlaying={player.isPlaying}
+          isBuffering={player.isBuffering}
+          rewindLongPress={rewindLongPress}
+          onExpand={expandMobilePlayer}
+          onRewind={() => player.skip(-player.rewindSec)}
+          onTogglePlay={() => void player.togglePlay()}
+        />
       )}
 
       {/* Desktop Player Bar */}
@@ -618,261 +486,27 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                         ? `Book ${formatClock(scrubber.overallTime)} / ${formatClock(scrubber.overallDuration)}`
                         : formatClock(scrubber.overallDuration)}
                     </p>
-                    {!player.isPreviewOnly && (player.playbackSource || dl) && (
-                      <div ref={downloadContainerRef} className="relative shrink-0">
-                        {(() => {
-                          const isDownloading =
-                            dl?.status === 'downloading' ||
-                            dl?.status === 'queued' ||
-                            dl?.status === 'saving';
-                          const isDownloaded = dl?.status === 'downloaded';
-                          const isFailed = dl?.status === 'failed';
-                          const canStartDownload =
-                            canDownload &&
-                            downloads.isOnline &&
-                            !book.missingAt &&
-                            book.tracks.length > 0;
-                          const canInteract = canDownload || Boolean(dl);
-                          const chipLabel = isDownloading
-                            ? dl?.status === 'queued' || dl?.status === 'saving'
-                              ? 'Saving…'
-                              : `Saving ${dlPct}%`
-                            : isFailed
-                              ? 'Failed'
-                              : player.playbackSource === 'local' || isDownloaded
-                                ? 'Local'
-                                : canStartDownload
-                                  ? 'Streaming · Save'
-                                  : 'Streaming';
-                          const chipTitle = isDownloading
-                            ? dl?.status === 'queued'
-                              ? 'Download queued'
-                              : dl?.status === 'saving'
-                                ? 'Saving to device...'
-                                : `Downloading (${dlPct}%)`
-                            : isFailed
-                              ? 'Download failed — click to retry or dismiss'
-                              : player.playbackSource === 'local' || isDownloaded
-                                ? 'Playing from local offline cache — click to manage'
-                                : canStartDownload
-                                  ? 'Streaming from server — click to download for offline'
-                                  : 'Streaming from server';
-                          const chipClass = `inline-flex shrink-0 items-center gap-1 rounded-full border px-1.5 py-px text-[10px] font-medium leading-none transition ${
-                            isFailed
-                              ? 'border-rose-500/40 bg-rose-500/15 text-rose-300 hover:bg-rose-500/25'
-                              : isDownloading
-                                ? 'border-amber-500/45 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'
-                                : player.playbackSource === 'local' || isDownloaded
-                                  ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20'
-                                  : 'border-stone-700/80 bg-stone-800/80 text-stone-300 hover:border-stone-600 hover:text-stone-100'
-                          }`;
-
-                          if (!canInteract) {
-                            return (
-                              <span title={chipTitle} className={chipClass}>
-                                {player.playbackSource === 'local' ? (
-                                  <HardDrive className="h-2.5 w-2.5" />
-                                ) : (
-                                  <Radio className="h-2.5 w-2.5" />
-                                )}
-                                {chipLabel}
-                              </span>
-                            );
-                          }
-
-                          return (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setShowDownloadMenu((v) => !v);
-                                setConfirmDeleteDownload(false);
-                                setShowSpeedMenu(false);
-                                setShowAudioMenu(false);
-                                setShowSleepMenu(false);
-                              }}
-                              title={chipTitle}
-                              aria-label="Offline download"
-                              className={chipClass}
-                            >
-                              {isDownloading ? (
-                                <Loader2 className="h-2.5 w-2.5 animate-spin" />
-                              ) : isFailed ? (
-                                <AlertCircle className="h-2.5 w-2.5" />
-                              ) : player.playbackSource === 'local' || isDownloaded ? (
-                                <HardDrive className="h-2.5 w-2.5" />
-                              ) : (
-                                <Radio className="h-2.5 w-2.5" />
-                              )}
-                              <span>{chipLabel}</span>
-                            </button>
-                          );
-                        })()}
-
-                        {showDownloadMenu && (
-                          <div
-                            ref={downloadPanelRef}
-                            style={downloadPopoverStyle}
-                            className="absolute z-40 w-64 overflow-y-auto rounded-2xl border border-stone-700/80 bg-stone-900/95 p-3 shadow-2xl shadow-black/70 backdrop-blur-xl"
-                          >
-                            {dl?.status === 'downloading' ||
-                            dl?.status === 'queued' ||
-                            dl?.status === 'saving' ? (
-                              <div className="space-y-2.5">
-                                <div className="flex items-center justify-between gap-2 text-xs">
-                                  <span className="font-medium text-amber-300">
-                                    {dl.status === 'queued'
-                                      ? 'Download queued'
-                                      : dl.status === 'saving'
-                                        ? 'Saving to device...'
-                                        : 'Downloading...'}
-                                  </span>
-                                  <span className="font-mono text-[11px] tabular-nums text-stone-400">
-                                    {dl.status === 'queued'
-                                      ? 'Waiting'
-                                      : dl.status === 'saving'
-                                        ? 'Finishing'
-                                        : (formatByteProgress(dl.bytesDownloaded, dl.totalBytes) ??
-                                          `${dlPct}%`)}
-                                  </span>
-                                </div>
-                                <div className="h-1.5 w-full overflow-hidden rounded-full bg-stone-800">
-                                  <div
-                                    className={`h-full rounded-full bg-amber-500 transition-[width] duration-150 ${
-                                      dl.status === 'saving' ? 'animate-pulse' : ''
-                                    }`}
-                                    style={{ width: `${dlPct}%` }}
-                                  />
-                                </div>
-                                <button
-                                  type="button"
-                                  onClick={() => void downloads.cancelDownload(book.id)}
-                                  className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-stone-700 bg-stone-950 px-3 py-1.5 text-xs font-medium text-stone-200 transition hover:border-rose-500/40 hover:text-rose-200"
-                                >
-                                  <X className="h-3.5 w-3.5" />
-                                  Cancel download
-                                </button>
-                              </div>
-                            ) : dl?.status === 'downloaded' ? (
-                              <div className="space-y-2.5">
-                                <div className="flex items-center justify-between gap-2">
-                                  <span className="flex items-center gap-1.5 text-xs font-medium text-emerald-300">
-                                    <Download className="h-3.5 w-3.5 shrink-0" />
-                                    Downloaded on this device
-                                  </span>
-                                  {dl.totalBytes > 0 && (
-                                    <span className="font-mono text-[11px] tabular-nums text-stone-400">
-                                      {formatBytes(dl.totalBytes)}
-                                    </span>
-                                  )}
-                                </div>
-                                {confirmDeleteDownload ? (
-                                  <div className="flex items-center gap-2">
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setConfirmDeleteDownload(false);
-                                        setShowDownloadMenu(false);
-                                        void downloads.deleteDownload(book.id);
-                                      }}
-                                      className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-rose-600 px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-rose-500"
-                                    >
-                                      Remove
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => setConfirmDeleteDownload(false)}
-                                      className="rounded-xl border border-stone-700 bg-stone-950 px-3 py-1.5 text-xs font-medium text-stone-300 transition hover:text-stone-100"
-                                    >
-                                      Cancel
-                                    </button>
-                                  </div>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    onClick={() => setConfirmDeleteDownload(true)}
-                                    className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-stone-700 bg-stone-950 px-3 py-1.5 text-xs font-medium text-stone-200 transition hover:border-rose-500/40 hover:text-rose-200"
-                                  >
-                                    <Trash2 className="h-3.5 w-3.5" />
-                                    Remove download
-                                  </button>
-                                )}
-                              </div>
-                            ) : dl?.status === 'failed' ? (
-                              <div className="space-y-2.5">
-                                <div className="space-y-0.5">
-                                  <p className="flex items-center gap-1.5 text-xs font-medium text-rose-300">
-                                    <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-                                    Download failed
-                                  </p>
-                                  {dl.error && (
-                                    <p className="text-[11px] text-rose-300/80">{dl.error}</p>
-                                  )}
-                                </div>
-                                {canDownload ? (
-                                  <div className="flex items-center gap-2">
-                                    <button
-                                      type="button"
-                                      disabled={
-                                        !downloads.isOnline ||
-                                        Boolean(book.missingAt) ||
-                                        book.tracks.length === 0
-                                      }
-                                      onClick={() => void downloads.downloadBook(book.id)}
-                                      className="flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-amber-500 px-3 py-1.5 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-40"
-                                    >
-                                      <Download className="h-3.5 w-3.5" />
-                                      Retry download
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() => void downloads.cancelDownload(book.id)}
-                                      className="rounded-xl border border-stone-700 bg-stone-950 px-3 py-1.5 text-xs font-medium text-stone-300 transition hover:text-stone-100"
-                                    >
-                                      Dismiss
-                                    </button>
-                                  </div>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    onClick={() => void downloads.cancelDownload(book.id)}
-                                    className="w-full rounded-xl border border-stone-700 bg-stone-950 px-3 py-1.5 text-xs font-medium text-stone-300 transition hover:text-stone-100"
-                                  >
-                                    Dismiss
-                                  </button>
-                                )}
-                              </div>
-                            ) : (
-                              <div className="space-y-2.5">
-                                <div className="flex items-center justify-between gap-2 text-xs text-stone-300">
-                                  <span>
-                                    {canDownload
-                                      ? 'Not downloaded on this device'
-                                      : 'Downloads disabled for this account'}
-                                  </span>
-                                  {canDownload && !downloads.isOnline && (
-                                    <span className="text-[11px] text-stone-500">Offline</span>
-                                  )}
-                                </div>
-                                {canDownload && (
-                                  <button
-                                    type="button"
-                                    disabled={
-                                      !downloads.isOnline ||
-                                      Boolean(book.missingAt) ||
-                                      book.tracks.length === 0
-                                    }
-                                    onClick={() => void downloads.downloadBook(book.id)}
-                                    className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-amber-500 px-3 py-1.5 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-40"
-                                  >
-                                    <Download className="h-3.5 w-3.5" />
-                                    Download for offline
-                                  </button>
-                                )}
-                              </div>
-                            )}
-                          </div>
-                        )}
-                      </div>
+                    {!player.isPreviewOnly && (
+                      <PlayerDownloadChip
+                        variant="desktop"
+                        bookId={book.id}
+                        bookTitle={book.title}
+                        missingAt={book.missingAt}
+                        trackCount={book.tracks.length}
+                        canDownload={canDownload}
+                        playbackSource={player.playbackSource}
+                        open={showDownloadMenu}
+                        onToggle={() => {
+                          setShowDownloadMenu((v) => !v);
+                          setShowSpeedMenu(false);
+                          setShowAudioMenu(false);
+                          setShowSleepMenu(false);
+                        }}
+                        onClose={() => setShowDownloadMenu(false)}
+                        containerRef={downloadContainerRef}
+                        panelRef={downloadPanelRef}
+                        popoverStyle={downloadPopoverStyle}
+                      />
                     )}
                   </div>
                 </div>
@@ -889,7 +523,6 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                       setShowAudioMenu(false);
                       setShowSleepMenu(false);
                       setShowDownloadMenu(false);
-                      setConfirmDeleteDownload(false);
                     }}
                     className={`flex h-8 w-[3.75rem] items-center justify-center rounded-lg border px-1.5 text-center font-mono text-xs font-medium tabular-nums transition ${
                       showSpeedMenu || player.playbackRate !== 1
@@ -906,71 +539,15 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                       style={speedPopoverStyle}
                       className="absolute z-40 w-60 overflow-y-auto rounded-2xl border border-stone-700/80 bg-stone-900/95 p-3 shadow-2xl shadow-black/70 backdrop-blur-xl"
                     >
-                      <div className="mb-2.5 flex items-center justify-between gap-2">
-                        <button
-                          type="button"
-                          disabled={player.playbackRate <= 0.5}
-                          onClick={() => player.setPlaybackRate(player.playbackRate - 0.025)}
-                          aria-label="Decrease playback speed by 0.025x"
-                          className="flex h-8 w-8 items-center justify-center rounded-lg border border-stone-700 bg-stone-950 text-stone-200 transition hover:border-amber-500/50 hover:text-amber-300 disabled:opacity-40"
-                        >
-                          <Minus className="h-3.5 w-3.5" />
-                        </button>
-                        <div className="text-center">
-                          <p className="font-mono text-base font-bold tabular-nums text-amber-300">
-                            {formatRate(player.playbackRate)}
-                          </p>
-                          <p className="text-[10px] text-stone-500">0.025x steps</p>
-                        </div>
-                        <button
-                          type="button"
-                          disabled={player.playbackRate >= 3}
-                          onClick={() => player.setPlaybackRate(player.playbackRate + 0.025)}
-                          aria-label="Increase playback speed by 0.025x"
-                          className="flex h-8 w-8 items-center justify-center rounded-lg border border-stone-700 bg-stone-950 text-stone-200 transition hover:border-amber-500/50 hover:text-amber-300 disabled:opacity-40"
-                        >
-                          <Plus className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-
-                      <input
-                        id="player-playback-rate"
-                        name="playbackRate"
-                        type="range"
-                        min={0.5}
-                        max={3}
-                        step={0.025}
-                        value={player.playbackRate}
-                        onChange={(e) => player.setPlaybackRate(Number.parseFloat(e.target.value))}
-                        aria-label="Playback speed slider"
-                        className="audio-range my-1 block w-full"
-                        style={{
-                          background: `linear-gradient(to right, #f59e0b ${((player.playbackRate - 0.5) / 2.5) * 100}%, #292524 ${((player.playbackRate - 0.5) / 2.5) * 100}%)`,
-                          height: '5px',
-                          borderRadius: '9999px',
-                        }}
+                      <SpeedControlPanel
+                        variant="desktop"
+                        playbackRate={player.playbackRate}
+                        defaultPlaybackRate={player.defaultPlaybackRate}
+                        hasBookRateOverride={player.hasBookRateOverride}
+                        onChangeRate={player.setPlaybackRate}
+                        onApplyAsDefault={player.applyCurrentRateAsDefault}
+                        onResetToDefault={player.resetBookRateToDefault}
                       />
-                      {player.hasBookRateOverride && (
-                        <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-stone-800 pt-2 text-[11px]">
-                          <span className="text-amber-300/90">Book override</span>
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={player.applyCurrentRateAsDefault}
-                              className="rounded-md bg-stone-800 px-2 py-0.5 text-stone-200 transition hover:bg-stone-700"
-                            >
-                              Set default
-                            </button>
-                            <button
-                              type="button"
-                              onClick={player.resetBookRateToDefault}
-                              className="rounded-md bg-stone-800 px-2 py-0.5 text-stone-300 transition hover:bg-stone-700"
-                            >
-                              Reset
-                            </button>
-                          </div>
-                        </div>
-                      )}
                     </div>
                   )}
                 </div>
@@ -984,7 +561,6 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                       setShowSpeedMenu(false);
                       setShowSleepMenu(false);
                       setShowDownloadMenu(false);
-                      setConfirmDeleteDownload(false);
                     }}
                     title="Sound"
                     aria-label="Sound"
@@ -1011,137 +587,33 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                       style={audioPopoverStyle}
                       className="absolute z-40 w-80 space-y-3 overflow-y-auto rounded-2xl border border-stone-700/80 bg-stone-900/95 p-3 shadow-2xl shadow-black/70 backdrop-blur-xl"
                     >
-                      <div className="space-y-2 border-b border-stone-800 pb-2.5">
-                        <label className="flex cursor-pointer items-center justify-between gap-2 text-xs">
-                          <div>
-                            <div className="font-medium text-stone-200">Auto-normalize</div>
-                            <div className="text-[11px] text-stone-400">
-                              {player.book?.loudness
-                                ? `Levels book to -16 LUFS (${formatSignedDb(player.autoNormalizeGainDb)})`
-                                : 'Not yet analyzed for this book'}
-                            </div>
-                          </div>
-                          <input
-                            type="checkbox"
-                            name="playerbar-auto-normalize"
-                            checked={player.autoNormalizeEnabled}
-                            onChange={(e) => player.setAutoNormalizeEnabled(e.target.checked)}
-                            className="h-4 w-4 accent-amber-500"
-                          />
-                        </label>
-                        <label className="flex cursor-pointer items-center justify-between gap-2 text-xs">
-                          <div>
-                            <div className="font-medium text-stone-200">
-                              Dynamic range compression
-                            </div>
-                            <div className="text-[11px] text-stone-400">
-                              Evens out whispers &amp; loud moments
-                            </div>
-                          </div>
-                          <input
-                            type="checkbox"
-                            name="playerbar-drc"
-                            checked={player.drcEnabled}
-                            onChange={(e) => player.setDrcEnabled(e.target.checked)}
-                            className="h-4 w-4 accent-amber-500"
-                          />
-                        </label>
-                        {(player.hasBookAutoNormalizeOverride || player.hasBookDrcOverride) && (
-                          <div className="flex items-center justify-between gap-2 pt-1 text-[11px]">
-                            <span className="text-amber-300/90">Book override</span>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (player.hasBookAutoNormalizeOverride) {
-                                  player.resetBookAutoNormalizeToDefault();
-                                }
-                                if (player.hasBookDrcOverride) {
-                                  player.resetBookDrcToDefault();
-                                }
-                              }}
-                              className="text-stone-400 transition hover:text-stone-200"
-                            >
-                              Reset to default
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                      <div>
-                        <div className="mb-2 flex items-center justify-between text-xs">
-                          <span className="font-medium text-stone-200">Volume boost</span>
-                          <span className="font-mono font-semibold text-amber-300">
-                            {formatVolumeBoostLabel(player.volumeBoostDb)}
-                          </span>
-                        </div>
-                        <div className="grid grid-cols-5 gap-1">
-                          {VOLUME_BOOST_PRESETS.map((preset) => (
-                            <button
-                              key={preset.db}
-                              type="button"
-                              onClick={() => player.setVolumeBoostDb(preset.db)}
-                              className={`rounded-lg px-1.5 py-1.5 font-mono text-[11px] transition ${
-                                player.volumeBoostDb === preset.db
-                                  ? 'bg-amber-500 font-semibold text-stone-950'
-                                  : 'bg-stone-950 text-stone-300 hover:bg-stone-800'
-                              }`}
-                            >
-                              {preset.db === 0 ? 'Off' : `+${preset.db}`}
-                            </button>
-                          ))}
-                        </div>
-                        {player.hasBookBoostOverride && (
-                          <div className="mt-2 flex items-center justify-between gap-2 border-t border-stone-800 pt-2 text-[11px]">
-                            <span className="text-amber-300/90">Book override</span>
-                            <div className="flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={player.applyCurrentBoostAsDefault}
-                                className="rounded-md bg-stone-800 px-2 py-0.5 text-stone-200 transition hover:bg-stone-700"
-                              >
-                                Set default
-                              </button>
-                              <button
-                                type="button"
-                                onClick={player.resetBookBoostToDefault}
-                                className="rounded-md bg-stone-800 px-2 py-0.5 text-stone-300 transition hover:bg-stone-700"
-                              >
-                                Reset
-                              </button>
-                            </div>
-                          </div>
-                        )}
-                      </div>
-                      <div className="border-t border-stone-800 pt-2.5">
-                        <AudioEqControl
-                          eqPreset={player.eqPreset}
-                          eqBands={player.eqBands}
-                          onSelectPreset={player.setEqPreset}
-                          onChangeBand={player.setEqBand}
-                          onReset={player.resetEq}
-                          compact
-                        />
-                        {player.hasBookEqOverride && (
-                          <div className="mt-2 flex items-center justify-between gap-2 border-t border-stone-800 pt-2 text-[11px]">
-                            <span className="text-amber-300/90">Book override</span>
-                            <div className="flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={player.applyCurrentEqAsDefault}
-                                className="rounded-md bg-stone-800 px-2 py-0.5 text-stone-200 transition hover:bg-stone-700"
-                              >
-                                Set default
-                              </button>
-                              <button
-                                type="button"
-                                onClick={player.resetBookEqToDefault}
-                                className="rounded-md bg-stone-800 px-2 py-0.5 text-stone-300 transition hover:bg-stone-700"
-                              >
-                                Reset
-                              </button>
-                            </div>
-                          </div>
-                        )}
-                      </div>
+                      <AudioBoostEqPanel
+                        variant="desktop"
+                        hasLoudnessAnalysis={Boolean(player.book?.loudness)}
+                        autoNormalizeEnabled={player.autoNormalizeEnabled}
+                        autoNormalizeGainDb={player.autoNormalizeGainDb}
+                        drcEnabled={player.drcEnabled}
+                        hasBookAutoNormalizeOverride={player.hasBookAutoNormalizeOverride}
+                        hasBookDrcOverride={player.hasBookDrcOverride}
+                        volumeBoostDb={player.volumeBoostDb}
+                        defaultVolumeBoostDb={player.defaultVolumeBoostDb}
+                        hasBookBoostOverride={player.hasBookBoostOverride}
+                        eqPreset={player.eqPreset}
+                        eqBands={player.eqBands}
+                        hasBookEqOverride={player.hasBookEqOverride}
+                        onSetAutoNormalizeEnabled={player.setAutoNormalizeEnabled}
+                        onSetDrcEnabled={player.setDrcEnabled}
+                        onResetBookAutoNormalizeToDefault={player.resetBookAutoNormalizeToDefault}
+                        onResetBookDrcToDefault={player.resetBookDrcToDefault}
+                        onSetVolumeBoostDb={player.setVolumeBoostDb}
+                        onApplyCurrentBoostAsDefault={player.applyCurrentBoostAsDefault}
+                        onResetBookBoostToDefault={player.resetBookBoostToDefault}
+                        onSelectEqPreset={player.setEqPreset}
+                        onChangeEqBand={player.setEqBand}
+                        onResetEq={player.resetEq}
+                        onApplyCurrentEqAsDefault={player.applyCurrentEqAsDefault}
+                        onResetBookEqToDefault={player.resetBookEqToDefault}
+                      />
                     </div>
                   )}
                 </div>
@@ -1155,7 +627,6 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                       setShowSpeedMenu(false);
                       setShowAudioMenu(false);
                       setShowDownloadMenu(false);
-                      setConfirmDeleteDownload(false);
                     }}
                     title={
                       player.sleepTimer.kind === 'minutes'
@@ -1189,150 +660,26 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                       style={sleepPopoverStyle}
                       className="absolute z-40 w-56 overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 p-1.5 shadow-2xl shadow-black/70 backdrop-blur-xl"
                     >
-                      <p className="px-2.5 pb-1 pt-0.5 text-[10px] font-medium text-stone-500">
-                        Resets on pause, restarts on play
-                      </p>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          player.setSleepMinutes(null);
-                          setShowSleepMenu(false);
-                        }}
-                        className={`block w-full rounded-lg px-2.5 py-1.5 text-left text-xs ${
-                          player.sleepTimer.kind === 'off'
-                            ? 'bg-stone-800 font-semibold text-amber-300'
-                            : 'text-stone-300 hover:bg-stone-800'
-                        }`}
-                      >
-                        Off
-                      </button>
-                      {SLEEP_TIMER_PRESETS.map((mins) => {
-                        const isSelected =
-                          player.sleepTimer.kind === 'minutes' &&
-                          player.sleepTimer.durationSec === mins * 60;
-                        return (
-                          <button
-                            key={mins}
-                            type="button"
-                            onClick={() => {
-                              player.setSleepMinutes(mins);
-                              setShowSleepMenu(false);
-                            }}
-                            className={`block w-full rounded-lg px-2.5 py-1.5 text-left text-xs ${
-                              isSelected
-                                ? 'bg-stone-800 font-semibold text-amber-300'
-                                : 'text-stone-300 hover:bg-stone-800'
-                            }`}
-                          >
-                            {mins} minutes
-                          </button>
-                        );
-                      })}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          player.setSleepEndOfChapter();
-                          setShowSleepMenu(false);
-                        }}
-                        className={`block w-full rounded-lg px-2.5 py-1.5 text-left text-xs ${
-                          player.sleepTimer.kind === 'end_of_chapter'
-                            ? 'bg-stone-800 font-semibold text-amber-300'
-                            : 'text-stone-300 hover:bg-stone-800'
-                        }`}
-                      >
-                        End of chapter/track
-                      </button>
-                      <div className="my-1.5 border-t border-stone-800" />
-                      <div className="px-1 py-0.5">
-                        <CustomSleepTimerForm
-                          inputId="desktop-custom-sleep-minutes"
-                          inputName="desktopCustomSleepMinutes"
-                          activeCustomDurationSec={getActiveCustomSleepDurationSec(
-                            player.sleepTimer
-                          )}
-                          onApply={(sec) => {
-                            player.setSleepDurationSec(sec);
-                            setShowSleepMenu(false);
-                          }}
-                          compact
-                        />
-                      </div>
-                      {isNativeAndroid() && (
-                        <>
-                          <div className="my-1.5 border-t border-stone-800" />
-                          <button
-                            type="button"
-                            role="switch"
-                            aria-checked={player.shakeToResetSleepTimer}
-                            onClick={() =>
-                              player.updatePreferences({
-                                shakeToResetSleepTimer: !player.shakeToResetSleepTimer,
-                              })
-                            }
-                            className="flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs text-stone-300 transition hover:bg-stone-800"
-                          >
-                            <span className="min-w-0">
-                              <span className="block font-medium text-stone-200">
-                                Shake to reset
-                              </span>
-                              <span className="block text-[10px] text-stone-500">
-                                Works with screen off
-                              </span>
-                            </span>
-                            <span
-                              className={`relative inline-flex h-4.5 w-8 shrink-0 items-center rounded-full border transition-colors ${
-                                player.shakeToResetSleepTimer
-                                  ? 'border-amber-400/60 bg-amber-500'
-                                  : 'border-stone-700 bg-stone-800'
-                              }`}
-                            >
-                              <span
-                                className={`inline-block h-3 w-3 transform rounded-full bg-stone-950 transition-transform ${
-                                  player.shakeToResetSleepTimer
-                                    ? 'translate-x-4'
-                                    : 'translate-x-0.5'
-                                }`}
-                              />
-                            </span>
-                          </button>
-                          {player.shakeToResetSleepTimer && (
-                            <div className="mt-1.5 space-y-1 px-1 pb-0.5">
-                              <div className="flex items-center justify-between text-[10px]">
-                                <label
-                                  htmlFor="playerbar-shake-intensity"
-                                  className="text-stone-400"
-                                >
-                                  Intensity
-                                </label>
-                                <span className="font-mono font-semibold text-amber-300">
-                                  {player.shakeToResetIntensity}% ·{' '}
-                                  {formatShakeIntensityLabel(player.shakeToResetIntensity)}
-                                </span>
-                              </div>
-                              <input
-                                id="playerbar-shake-intensity"
-                                name="shakeToResetIntensity"
-                                type="range"
-                                min={0}
-                                max={100}
-                                step={1}
-                                value={player.shakeToResetIntensity}
-                                onChange={(e) =>
-                                  player.updatePreferences({
-                                    shakeToResetIntensity: Number(e.target.value),
-                                  })
-                                }
-                                className="h-1.5 w-full cursor-pointer accent-amber-500"
-                              />
-                              <div className="flex justify-between text-[9px] text-stone-500">
-                                <span>Light</span>
-                                <span>Medium</span>
-                                <span>Strong</span>
-                              </div>
-                            </div>
-                          )}
-                        </>
-                      )}
+                      <SleepTimerPanel
+                        variant="desktop"
+                        sleepTimer={player.sleepTimer}
+                        shakeToResetSleepTimer={player.shakeToResetSleepTimer}
+                        shakeToResetIntensity={player.shakeToResetIntensity}
+                        onSetSleepMinutes={player.setSleepMinutes}
+                        onSetSleepDurationSec={player.setSleepDurationSec}
+                        onSetSleepEndOfChapter={player.setSleepEndOfChapter}
+                        onToggleShakeToReset={() =>
+                          player.updatePreferences({
+                            shakeToResetSleepTimer: !player.shakeToResetSleepTimer,
+                          })
+                        }
+                        onChangeShakeIntensity={(intensity) =>
+                          player.updatePreferences({
+                            shakeToResetIntensity: intensity,
+                          })
+                        }
+                        onClose={() => setShowSleepMenu(false)}
+                      />
                     </div>
                   )}
                 </div>
@@ -1492,152 +839,16 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
           </div>
 
           {/* Full-width bottom scrubber bar with chapter ticks & chapter title */}
-          <div className="mx-auto max-w-7xl px-3.5 pb-2.5 pt-0.5 sm:px-6">
-            <div
-              className="relative flex items-center py-1"
-              onMouseMove={handleScrubberMouseMove}
-              onMouseLeave={() => setHoverPreview(null)}
-            >
-              {/* Hover timestamp + chapter tooltip (desktop) */}
-              {hoverPreview && (
-                <div
-                  style={{
-                    left: `clamp(3.5rem, ${hoverPreview.pct}%, calc(100% - 3.5rem))`,
-                  }}
-                  className="pointer-events-none absolute -top-7 z-20 hidden -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-md border border-stone-700/80 bg-stone-900/95 px-2 py-0.5 text-[11px] text-stone-200 shadow-lg md:inline-flex"
-                >
-                  <span className="font-mono font-medium text-amber-300">
-                    {formatClock(hoverPreview.displaySec)}
-                  </span>
-                  {hoverPreview.chapterTitle && (
-                    <span className="max-w-[180px] truncate text-stone-400">
-                      • {hoverPreview.chapterTitle}
-                    </span>
-                  )}
-                </div>
-              )}
-
-              {/* Chapter boundary tick marks (book mode) */}
-              <div className="flex w-full items-center gap-2">
-                <div className="relative min-w-0 flex-1">
-                  {scrubber.chapterTicks.length > 0 && (
-                    <div
-                      aria-hidden="true"
-                      className="pointer-events-none absolute inset-x-0 top-full -mt-0.5 h-1.5 overflow-hidden"
-                    >
-                      {scrubber.chapterTicks.map((tick) => (
-                        <span
-                          key={tick.id}
-                          style={{ left: `${tick.pct}%` }}
-                          className="absolute top-0 h-1.5 w-px bg-stone-600/70"
-                        />
-                      ))}
-                    </div>
-                  )}
-
-                  <ThumbOnlyScrubber
-                    id="player-scrubber"
-                    value={Math.min(scrubber.value, scrubber.max || 1)}
-                    max={scrubber.max || 1}
-                    step={0.5}
-                    locked={scrubberLocked}
-                    ariaLabel={
-                      scrubber.mode === 'chapter'
-                        ? 'Seek within current chapter'
-                        : 'Seek within audiobook'
-                    }
-                    ariaValueText={formatClock(scrubPreviewValue ?? scrubber.value)}
-                    onPreviewChange={setScrubPreviewValue}
-                    onCommit={(sliderVal) => {
-                      const prevOverall = scrubber.toTargetOverallSec(scrubber.value);
-                      const targetOverall = scrubber.toTargetOverallSec(sliderVal);
-                      recordUndoSeek(prevOverall, targetOverall);
-                      player.seekOverall(targetOverall);
-                    }}
-                  />
-                </div>
-                <button
-                  type="button"
-                  onClick={toggleScrubberLocked}
-                  aria-label={scrubberLocked ? 'Unlock scrubber' : 'Lock scrubber'}
-                  aria-pressed={scrubberLocked}
-                  title={
-                    scrubberLocked
-                      ? 'Scrubber locked (click to unlock)'
-                      : 'Lock scrubber to prevent scrubbing'
-                  }
-                  className={`shrink-0 rounded-md p-1 transition ${
-                    scrubberLocked
-                      ? 'bg-amber-500/20 text-amber-300 hover:bg-amber-500/30'
-                      : 'text-stone-500 hover:bg-stone-800/80 hover:text-stone-300'
-                  }`}
-                >
-                  {scrubberLocked ? (
-                    <Lock className="h-3.5 w-3.5" />
-                  ) : (
-                    <Unlock className="h-3.5 w-3.5" />
-                  )}
-                </button>
-              </div>
-            </div>
-
-            {undoSeekState && (
-              <div className="mt-1 flex items-center justify-center">
-                <div className="inline-flex items-center gap-2 rounded-full border border-amber-500/35 bg-stone-900/95 px-2.5 py-0.5 text-[11px] text-stone-200 shadow-lg">
-                  <span className="font-mono tabular-nums text-stone-300">
-                    Jumped from {formatClock(undoSeekState.previousOverallSec)}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => handleUndoSeek(player.seekOverall)}
-                    className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-2 py-0.5 font-semibold text-amber-300 transition hover:bg-amber-500/30"
-                  >
-                    <Undo2 className="h-3 w-3" />
-                    Undo
-                  </button>
-                  <button
-                    type="button"
-                    onClick={dismissUndoSeek}
-                    aria-label="Dismiss undo seek"
-                    className="text-stone-400 transition hover:text-stone-200"
-                  >
-                    <X className="h-3 w-3" />
-                  </button>
-                </div>
-              </div>
-            )}
-
-            <div className="mt-1 flex items-center justify-between gap-2 text-[11px]">
-              <span className="shrink-0 font-mono tabular-nums text-stone-400">
-                {formatClock(scrubPreviewValue ?? scrubber.value)}
-              </span>
-
-              {hasChaptersOrTracks ? (
-                <button
-                  type="button"
-                  onClick={() => openModal('chapters')}
-                  title={`Open ${modalChapterHeading.toLowerCase()} list`}
-                  className="inline-flex min-w-0 items-center gap-1.5 rounded-lg border border-white/10 bg-white/8 px-2.5 py-0.5 text-stone-200 transition hover:bg-white/15 hover:text-amber-300"
-                >
-                  <span className="truncate font-medium">{centerLabel}</span>
-                  {scrubber.mode === 'chapter' && (
-                    <span className="shrink-0 rounded bg-amber-500/20 px-1.5 py-px text-[10px] font-semibold text-amber-300">
-                      Ch
-                    </span>
-                  )}
-                </button>
-              ) : (
-                <span className="truncate text-stone-400">{centerLabel}</span>
-              )}
-
-              <span className="shrink-0 font-mono tabular-nums text-stone-400">
-                -
-                {formatClock(
-                  Math.max(0, (scrubber.max || 0) - (scrubPreviewValue ?? scrubber.value))
-                )}
-              </span>
-            </div>
-          </div>
+          <DesktopPlayerScrubber
+            bookId={book.id}
+            timeline={timeline}
+            scrubber={scrubber}
+            hasChaptersOrTracks={hasChaptersOrTracks}
+            chapterHeading={modalChapterHeading}
+            centerLabel={centerLabel}
+            onSeekOverall={player.seekOverall}
+            onOpenChapters={() => openModal('chapters')}
+          />
         </div>
       )}
     </div>

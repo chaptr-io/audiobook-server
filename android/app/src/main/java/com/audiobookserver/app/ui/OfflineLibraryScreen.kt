@@ -83,32 +83,9 @@ fun OfflineLibraryScreen(
     isPlayerExpanded: Boolean = false,
     onPlayerExpandedChange: (Boolean) -> Unit = {},
     onPlayBook: (String) -> Unit,
-    onTogglePlay: () -> Unit,
-    onSkip: (Double) -> Unit,
-    onSeekOverall: (Double) -> Unit = {},
-    onPrevChapter: () -> Unit = {},
-    onNextChapter: () -> Unit = {},
-    onPrevTrack: () -> Unit = {},
-    onNextTrack: () -> Unit = {},
-    onSelectChapter: (String) -> Unit = {},
-    onSelectTrack: (Int) -> Unit = {},
-    onSetPlaybackRate: (Double) -> Unit = {},
-    onSetVolumeBoostDb: (Int) -> Unit = {},
-    onSetAudioLeveling: (Boolean) -> Unit = { _ -> },
-    onSetDrcEnabled: (Boolean) -> Unit = { _ -> },
-    onSetAudioEq: (String, String) -> Unit = { _, _ -> },
-    onSetSleepMinutes: (Int) -> Unit = {},
-    onSetSleepSeconds: (Int) -> Unit = {},
-    onSetSleepEndOfChapter: () -> Unit = {},
-    onUpdatePreferences: (PlayerPreferencesDto) -> Unit = {},
-    onPlayTonePreview: (event: String, preset: String, loudnessPercent: Int) -> Unit = { _, _, _ -> },
+    playerControls: PlayerControlsCallbacks,
     onJumpToBookmark: (BookDetailDto?, BookmarkDto) -> Unit = { _, _ -> },
-    onReturnFromBookmark: () -> Unit = {},
-    onStayAtBookmarkPosition: () -> Unit = {},
     playbackHistory: List<PlaybackPositionHistoryEntryDto> = emptyList(),
-    onRefreshPlaybackHistory: () -> Unit = {},
-    onJumpToHistoryEntry: (PlaybackPositionHistoryEntryDto) -> Unit = {},
-    onClearPlaybackHistory: () -> Unit = {},
     onClosePlayer: () -> Unit = {},
     onDeleteDownload: (String) -> Unit,
     onRetryConnection: () -> Unit,
@@ -231,7 +208,7 @@ fun OfflineLibraryScreen(
                 isActivePlaying = playerState.isPlaying,
                 coverFileProvider = coverFileProvider,
                 onPlayBook = onPlayBook,
-                onTogglePlay = onTogglePlay,
+                onTogglePlay = playerControls.onTogglePlay,
                 onRequestDelete = { pendingDeleteBook = it },
                 modifier = Modifier
                     .weight(1f)
@@ -344,8 +321,8 @@ fun OfflineLibraryScreen(
                                 .size(38.dp)
                                 .clip(CircleShape)
                                 .combinedClickable(
-                                    onClick = { onSkip(-playerState.rewindSec.toDouble()) },
-                                    onLongClick = { onSkip(-300.0) },
+                                    onClick = { playerControls.onSkip(-playerState.rewindSec.toDouble()) },
+                                    onLongClick = { playerControls.onSkip(-LONG_SKIP_SEC) },
                                 ),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -362,7 +339,7 @@ fun OfflineLibraryScreen(
                                 .size(40.dp)
                                 .clip(CircleShape)
                                 .background(theme.accent)
-                                .clickable(onClick = onTogglePlay),
+                                .clickable(onClick = playerControls.onTogglePlay),
                             contentAlignment = Alignment.Center,
                         ) {
                             if (playerState.isBuffering) {
@@ -386,8 +363,8 @@ fun OfflineLibraryScreen(
                                 .size(38.dp)
                                 .clip(CircleShape)
                                 .combinedClickable(
-                                    onClick = { onSkip(playerState.forwardSec.toDouble()) },
-                                    onLongClick = { onSkip(300.0) },
+                                    onClick = { playerControls.onSkip(playerState.forwardSec.toDouble()) },
+                                    onLongClick = { playerControls.onSkip(LONG_SKIP_SEC) },
                                 ),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -434,31 +411,9 @@ fun OfflineLibraryScreen(
             playbackHistory = playbackHistory,
             onCollapse = { onPlayerExpandedChange(false) },
             onClosePlayer = onClosePlayer,
-            onTogglePlay = onTogglePlay,
-            onSkip = onSkip,
-            onSeekOverall = onSeekOverall,
-            onPrevChapter = onPrevChapter,
-            onNextChapter = onNextChapter,
-            onPrevTrack = onPrevTrack,
-            onNextTrack = onNextTrack,
-            onSelectChapter = onSelectChapter,
-            onSelectTrack = onSelectTrack,
-            onSetPlaybackRate = onSetPlaybackRate,
-            onSetVolumeBoostDb = onSetVolumeBoostDb,
-            onSetAudioLeveling = onSetAudioLeveling,
-            onSetDrcEnabled = onSetDrcEnabled,
-            onSetAudioEq = onSetAudioEq,
-            onSetSleepMinutes = onSetSleepMinutes,
-            onSetSleepSeconds = onSetSleepSeconds,
-            onSetSleepEndOfChapter = onSetSleepEndOfChapter,
-            onUpdatePreferences = onUpdatePreferences,
-            onPlayTonePreview = onPlayTonePreview,
-            onJumpToBookmark = { bm -> onJumpToBookmark(activeBookDetail, bm) },
-            onReturnFromBookmark = onReturnFromBookmark,
-            onStayAtBookmarkPosition = onStayAtBookmarkPosition,
-            onRefreshPlaybackHistory = onRefreshPlaybackHistory,
-            onJumpToHistoryEntry = onJumpToHistoryEntry,
-            onClearPlaybackHistory = onClearPlaybackHistory,
+            controls = playerControls.copy(
+                onJumpToBookmark = { bm -> onJumpToBookmark(activeBookDetail, bm) },
+            ),
         )
     }
 

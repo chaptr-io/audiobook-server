@@ -15,6 +15,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { usePlayer } from '../context/PlayerContext';
 import { ApiError, api } from '../lib/api';
+import { useAppRefresh } from '../lib/app-refresh';
 import { formatDuration } from '../lib/format';
 import { isCollectionPinned, toggleCollectionPin } from '../lib/home-layout';
 import type { CollectionDetail, ShelfBookItem } from '../types/api';
@@ -52,6 +53,8 @@ export function CollectionDetailPage({ onPlayBookId }: CollectionDetailPageProps
   useEffect(() => {
     void loadCollection();
   }, [loadCollection]);
+
+  useAppRefresh(loadCollection, Boolean(collectionId));
 
   const handleMove = async (index: number, delta: -1 | 1) => {
     if (!collection) return;

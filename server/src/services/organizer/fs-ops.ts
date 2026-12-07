@@ -1,0 +1,419 @@
+import type { Database } from 'bun:sqlite';
+import {
+  existsSync,
+  readdirSync,
+  renameSync,
+  rmdirSync,
+  rmSync,
+  statSync,
+  unlinkSync,
+} from 'node:fs';
+import { basename, dirname, extname, join, posix, relative, resolve, sep } from 'node:path';
+import { eq, isNull } from 'drizzle-orm';
+import type { AppDatabase } from '../../db';
+import { books, tracks } from '../../db/schema';
+import { generateId } from '../../lib/crypto';
+import { rewriteCueFileReferences } from '../../lib/cue';
+import { copyPathRecursiveWithProgress, type FileTransferProgress } from '../../lib/file-transfer';
+import { normalizeRelPosix } from '../../lib/path-safety';
+import { ORG_DIR_TMP_PREFIX } from '../../lib/temp-names';
+
+export type { FileTransferProgress };
+
+export interface MovePathSafeOptions {
+  signal?: AbortSignal;
+  retryDelaysMs?: readonly number[];
+  renameFn?: (src: string, dst: string) => void;
+  onTransferProgress?: (progress: FileTransferProgress) => void;
+  flushIntervalBytes?: number;
+}
+
+const TRANSIENT_MOVE_ERROR_CODES = new Set(['EACCES', 'EBUSY', 'EPERM', 'ETXTBSY']);
+const DEFAULT_MOVE_RETRY_DELAYS_MS = [200, 500, 1000, 1500] as const;
+
+export function toPosix(p: string): string {
+  return sep === '/' ? p : p.split(sep).join(posix.sep);
+}
+
+export function isSameInode(pathA: string, pathB: string): boolean {
+  try {
+    const a = statSync(pathA);
+    const b = statSync(pathB);
+    return a.dev === b.dev && a.ino === b.ino && a.ino !== 0;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Checks whether an ancestor directory (`ancestorAbs`) contains ONLY the single
+ * directory chain leading down to `descendantAbs` (so moving `descendantAbs` up
+ * into `ancestorAbs` won't collide with unrelated files in `ancestorAbs`).
+ */
+export function ancestorContainsOnlyDescendantChain(
+  ancestorAbs: string,
+  descendantAbs: string
+): boolean {
+  const anc = resolve(ancestorAbs);
+  const desc = resolve(descendantAbs);
+  if (!desc.startsWith(anc + sep)) return false;
+
+  const relParts = relative(anc, desc).split(sep).filter(Boolean);
+  let cur = anc;
+  for (let i = 0; i < relParts.length; i++) {
+    let entries: string[];
+    try {
+      entries = readdirSync(cur);
+    } catch {
+      return false;
+    }
+    const expected = relParts[i]!;
+    if (entries.length !== 1 || entries[0]!.toLowerCase() !== expected.toLowerCase()) {
+      return false;
+    }
+    cur = join(cur, entries[0]!);
+  }
+  return true;
+}
+
+function createMoveAbortError(): Error {
+  const err = new Error('Operation cancelled');
+  err.name = 'AbortError';
+  return err;
+}
+
+function sleepWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) {
+    return Promise.reject(createMoveAbortError());
+  }
+  return new Promise<void>((resolveSleep, rejectSleep) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      rejectSleep(createMoveAbortError());
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolveSleep();
+    }, ms);
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+/**
+ * Moves a file or directory across the filesystem, retrying transient SMB/CIFS
+ * lock and deferred-close errors (`EACCES`, `EBUSY`, `EPERM`, `ETXTBSY`) with
+ * abort-aware backoff and falling back to recursive copy+delete on `EXDEV`.
+ */
+export async function movePathSafe(
+  srcAbs: string,
+  dstAbs: string,
+  options?: MovePathSafeOptions
+): Promise<void> {
+  const renameOp = options?.renameFn ?? renameSync;
+  const retryDelays = options?.retryDelaysMs ?? DEFAULT_MOVE_RETRY_DELAYS_MS;
+
+  for (let attempt = 0; attempt <= retryDelays.length; attempt++) {
+    if (options?.signal?.aborted) {
+      throw createMoveAbortError();
+    }
+    try {
+      renameOp(srcAbs, dstAbs);
+      return;
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException | null)?.code;
+      if (code === 'EXDEV') {
+        await copyPathRecursiveWithProgress(srcAbs, dstAbs, {
+          signal: options?.signal,
+          flushIntervalBytes: options?.flushIntervalBytes,
+          onProgress: options?.onTransferProgress,
+        });
+        if (!existsSync(dstAbs)) {
+          throw new Error(`Cross-device copy verification failed for ${dstAbs}`);
+        }
+        rmSync(srcAbs, { recursive: true, force: true });
+        return;
+      }
+      if (code && TRANSIENT_MOVE_ERROR_CODES.has(code)) {
+        if (attempt < retryDelays.length) {
+          await sleepWithSignal(retryDelays[attempt]!, options?.signal);
+          continue;
+        }
+        const wrapped = new Error(
+          `Permission denied or file in use (${code}) moving '${srcAbs}' -> '${dstAbs}' after ${attempt + 1} attempts. If this library is on an SMB/network share, stop playback or close apps accessing this book and verify NAS folder permissions.`
+        ) as NodeJS.ErrnoException;
+        wrapped.code = code;
+        wrapped.cause = err;
+        throw wrapped;
+      }
+      throw err;
+    }
+  }
+}
+
+export function cleanupEmptyAncestorDirs(startDirAbs: string, rootDirAbs: string): void {
+  const root = resolve(rootDirAbs);
+  let current = resolve(startDirAbs);
+
+  while (current !== root && current.startsWith(root + sep)) {
+    let entries: string[];
+    try {
+      entries = readdirSync(current);
+    } catch {
+      break;
+    }
+    if (entries.length > 0) {
+      break;
+    }
+    try {
+      rmdirSync(current);
+    } catch {
+      break;
+    }
+    const parent = dirname(current);
+    if (parent === current) break;
+    current = parent;
+  }
+}
+
+/**
+ * On Linux CIFS/SMB mounts with `cache=strict` / `actimeo>0`, probing a case-variant
+ * path (e.g. `existsSync('/share/XKarnation')` while `/share/Xkarnation` exists)
+ * populates a positive kernel dentry for the target casing. After the source entry is
+ * renamed to a temporary name, that stale positive dentry can remain in dcache and cause
+ * the subsequent `rename(temp, desired)` to preserve the old casing on the SMB server
+ * (or cause `existsSync(desired)` / `mkdirSync(desired)` to report a false collision).
+ *
+ * When `readdirSync(parentDir)` confirms no case-insensitive match for `name` currently
+ * exists on disk, issuing an `rmdirSync` (for dirs) or `unlinkSync` (for files) forces
+ * the kernel CIFS client to revalidate against the server, receive `ENOENT`, and evict
+ * the stale positive dentry before the second rename.
+ */
+export function evictStaleCifsDentry(
+  targetAbs: string,
+  kind: 'dir' | 'file',
+  ops?: {
+    readdirFn?: (dir: string) => string[];
+    rmdirFn?: (path: string) => void;
+    unlinkFn?: (path: string) => void;
+  }
+): void {
+  const parentDir = dirname(targetAbs);
+  const name = basename(targetAbs);
+  const nameLower = name.toLowerCase();
+  const readDir = ops?.readdirFn ?? ((dir: string) => readdirSync(dir));
+
+  let entries: string[];
+  try {
+    entries = readDir(parentDir);
+  } catch {
+    return;
+  }
+
+  // Only attempt eviction when the directory listing confirms nothing with this name
+  // (in any casing) currently exists on the server.
+  if (entries.some((e) => e.toLowerCase() === nameLower)) {
+    return;
+  }
+
+  try {
+    if (kind === 'dir') {
+      (ops?.rmdirFn ?? rmdirSync)(targetAbs);
+    } else {
+      (ops?.unlinkFn ?? unlinkSync)(targetAbs);
+    }
+  } catch {
+    // Expected ENOENT on CIFS/SMB — this is what forces the kernel to drop the stale dentry.
+  }
+}
+
+export function hasExactOnDiskPath(rootDir: string, relPath: string): boolean {
+  const segments = normalizeRelPosix(relPath).split('/').filter(Boolean);
+  let cur = resolve(rootDir);
+  for (const seg of segments) {
+    let entries: string[];
+    try {
+      entries = readdirSync(cur);
+    } catch {
+      return false;
+    }
+    if (!entries.includes(seg)) return false;
+    cur = join(cur, seg);
+  }
+  return true;
+}
+
+/**
+ * On case-insensitive filesystems (e.g. SMB/Windows/NTFS/macOS), `mkdirSync` will not
+ * update the capitalization of an already-existing ancestor directory (e.g. `Xkarnation`
+ * vs `XKarnation`). This helper walks the ancestor segments of `targetRelPath`, performs
+ * a safe two-step temp rename whenever an existing ancestor differs only in case on a
+ * case-insensitive filesystem, and updates any sibling books/tracks in SQLite under the
+ * renamed prefix so subsequent library scans stay in sync with disk.
+ */
+export async function ensureAncestorDirCasing(opts: {
+  db: AppDatabase;
+  sqlite: Database;
+  folderRoot: string;
+  targetFolderId: string | null;
+  targetRelPath: string;
+  moveOptions?: MovePathSafeOptions;
+  /** Test hook: force treating a case-only match as colliding even on a case-sensitive FS. */
+  assumeCaseInsensitive?: boolean;
+}): Promise<Array<{ oldPrefix: string; newPrefix: string }>> {
+  const {
+    db,
+    sqlite,
+    folderRoot,
+    targetFolderId,
+    targetRelPath,
+    moveOptions,
+    assumeCaseInsensitive = false,
+  } = opts;
+
+  const normalized = normalizeRelPosix(targetRelPath);
+  const segments = normalized.split('/').filter(Boolean);
+  const ancestorSegments = segments.slice(0, -1);
+  if (ancestorSegments.length === 0) return [];
+
+  let curDir = resolve(folderRoot);
+  let curPrefix = '';
+  const renamedPrefixes: Array<{ oldPrefix: string; newPrefix: string }> = [];
+
+  for (const seg of ancestorSegments) {
+    if (!existsSync(curDir)) break;
+    let entries: string[];
+    try {
+      entries = readdirSync(curDir);
+    } catch {
+      break;
+    }
+
+    if (entries.includes(seg)) {
+      curDir = join(curDir, seg);
+      curPrefix = curPrefix ? `${curPrefix}/${seg}` : seg;
+      continue;
+    }
+
+    const existing = entries.find((e) => e.toLowerCase() === seg.toLowerCase());
+    if (!existing) {
+      // Directory does not exist under any casing; mkdirSync will create it with exact casing.
+      break;
+    }
+
+    const desiredAbs = join(curDir, seg);
+    const existingAbs = join(curDir, existing);
+    const isCaseInsensitiveCollision = assumeCaseInsensitive ? true : existsSync(desiredAbs);
+    if (!isCaseInsensitiveCollision) {
+      // Case-sensitive filesystem: desired casing does not collide with `existing`.
+      break;
+    }
+
+    let isDir = false;
+    try {
+      isDir = statSync(existingAbs).isDirectory();
+    } catch {
+      isDir = false;
+    }
+    if (!isDir) break;
+
+    const tempAbs = join(curDir, `${ORG_DIR_TMP_PREFIX}${generateId()}`);
+    await movePathSafe(existingAbs, tempAbs, moveOptions);
+    try {
+      evictStaleCifsDentry(desiredAbs, 'dir');
+      await movePathSafe(tempAbs, desiredAbs, moveOptions);
+    } catch (err) {
+      try {
+        if (existsSync(tempAbs) && !existsSync(existingAbs)) {
+          const rollbackOpts = moveOptions ? { ...moveOptions, signal: undefined } : undefined;
+          await movePathSafe(tempAbs, existingAbs, rollbackOpts);
+        }
+      } catch {
+        // best-effort rollback
+      }
+      throw err;
+    }
+
+    let postRenameEntries: string[] = [];
+    try {
+      postRenameEntries = readdirSync(curDir);
+    } catch {
+      // ignore; verified below
+    }
+    if (!postRenameEntries.includes(seg)) {
+      throw new Error(
+        `Filesystem did not apply case-only directory rename '${existing}' -> '${seg}' in '${curDir}'`
+      );
+    }
+
+    const oldPrefix = curPrefix ? `${curPrefix}/${existing}` : existing;
+    const newPrefix = curPrefix ? `${curPrefix}/${seg}` : seg;
+    renamedPrefixes.push({ oldPrefix, newPrefix });
+
+    curDir = desiredAbs;
+    curPrefix = newPrefix;
+  }
+
+  if (renamedPrefixes.length > 0) {
+    const nowIso = new Date().toISOString();
+    const bookFolderCond =
+      targetFolderId !== null ? eq(books.folderId, targetFolderId) : isNull(books.folderId);
+    const trackFolderCond =
+      targetFolderId !== null ? eq(tracks.folderId, targetFolderId) : isNull(tracks.folderId);
+
+    const tx = sqlite.transaction(() => {
+      for (const { oldPrefix, newPrefix } of renamedPrefixes) {
+        const prefixSlash = `${oldPrefix}/`;
+        const folderBooks = db
+          .select({ id: books.id, relativePath: books.relativePath })
+          .from(books)
+          .where(bookFolderCond)
+          .all();
+        for (const b of folderBooks) {
+          if (b.relativePath === oldPrefix || b.relativePath.startsWith(prefixSlash)) {
+            const updatedRel = newPrefix + b.relativePath.slice(oldPrefix.length);
+            db.update(books)
+              .set({ relativePath: updatedRel, updatedAt: nowIso })
+              .where(eq(books.id, b.id))
+              .run();
+          }
+        }
+
+        const folderTracks = db
+          .select({ id: tracks.id, relativePath: tracks.relativePath })
+          .from(tracks)
+          .where(trackFolderCond)
+          .all();
+        for (const t of folderTracks) {
+          if (t.relativePath.startsWith(prefixSlash)) {
+            const updatedRel = newPrefix + t.relativePath.slice(oldPrefix.length);
+            db.update(tracks)
+              .set({ relativePath: updatedRel, updatedAt: nowIso })
+              .where(eq(tracks.id, t.id))
+              .run();
+          }
+        }
+      }
+    });
+    tx();
+  }
+
+  return renamedPrefixes;
+}
+
+export function rewriteCueFilesInDirs(
+  renamesByDir: ReadonlyMap<string, Map<string, string>>
+): void {
+  for (const [dirAbs, renameMap] of renamesByDir.entries()) {
+    if (renameMap.size === 0 || !existsSync(dirAbs)) continue;
+    let entries;
+    try {
+      entries = readdirSync(dirAbs, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      if (!entry.isFile() || extname(entry.name).toLowerCase() !== '.cue') continue;
+      rewriteCueFileReferences(join(dirAbs, entry.name), renameMap);
+    }
+  }
+}

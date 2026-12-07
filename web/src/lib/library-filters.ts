@@ -8,7 +8,7 @@ import {
   type LibraryOrganizationFilter,
 } from './organization-status';
 
-export type LibraryStatusFilter = 'all' | 'in_progress' | 'finished' | 'unread';
+export type LibraryStatusFilter = 'all' | 'in_progress' | 'up_next' | 'finished' | 'unread';
 
 export type LibraryTypeFilter = 'all' | 'series' | 'standalone';
 
@@ -72,7 +72,7 @@ export function isValidLibraryIssueFilter(
 export function isValidLibraryStatusFilter(
   val: string | null | undefined
 ): val is Exclude<LibraryStatusFilter, 'all'> {
-  return val === 'in_progress' || val === 'finished' || val === 'unread';
+  return val === 'in_progress' || val === 'up_next' || val === 'finished' || val === 'unread';
 }
 
 export const LIBRARY_FILTER_QUERY_KEYS = [

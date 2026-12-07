@@ -1,0 +1,758 @@
+import { type MutableRefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { NavigateFunction } from 'react-router-dom';
+import type { usePlayerState } from '../context/PlayerContext';
+import { ApiError, api } from '../lib/api';
+import { clearApiRouteCache } from '../lib/api/route-cache';
+import { useAppRefresh } from '../lib/app-refresh';
+import { scheduleCoverPreload } from '../lib/cover-preload';
+import { buildCoverUrl, buildSeriesCollageUrl } from '../lib/cover-url';
+import { clearDetailCache } from '../lib/detail-cache';
+import { SCHEDULED_TASK_UPDATED_EVENT, subscribeServerEvents } from '../lib/events';
+import {
+  readCachedBrowseLists,
+  readCachedHomeSnapshot,
+  writeCachedBrowseLists,
+  writeCachedHomeSnapshot,
+} from '../lib/home-cache';
+import { readCachedLibraries, writeCachedLibraries } from '../lib/library-cache';
+import {
+  extractLibraryIdFromPath,
+  extractLibrarySection,
+  libraryPaths,
+} from '../lib/library-routes';
+import { isNativeAndroid, nativeNotifyBookMetadataUpdated } from '../lib/native-bridge';
+import { schedulePrimaryRoutePreload } from '../lib/route-preload';
+import type {
+  AndroidApkInfo,
+  AuthorSummary,
+  BatchJob,
+  BookSummary,
+  EmbedJob,
+  LibrarySummary,
+  MissingBookSummary,
+  NarratorSummary,
+  Progress,
+  ScanProgress,
+  SeriesSummary,
+} from '../types/api';
+
+const ACTIVE_LIBRARY_STORAGE_KEY = 'audiobook_active_library_id';
+
+export interface WorkspaceExternalBridge {
+  hasScanningLibraries: () => boolean;
+  upsertEmbedJob: (job: EmbedJob) => void;
+  refreshRunningEmbedJobs: () => void;
+  refreshRunningBatchJobs: () => void;
+  refreshRunningScans: () => void;
+  handleScanProgressEvent: (progress: ScanProgress) => void;
+  handleBatchProgressEvent: (job: BatchJob) => void;
+  refreshAndroidApk: (options?: { force?: boolean }) => void;
+  applyAndroidApkUpdate: (info: AndroidApkInfo) => void;
+  refreshWebVersion: (options?: { force?: boolean }) => void;
+  refreshInboxCount: (options?: { force?: boolean }) => void;
+}
+
+interface UseLibraryWorkspaceDataOptions {
+  isAdmin: boolean;
+  sessionId: string | null;
+  pathname: string;
+  locationState: unknown;
+  navigate: NavigateFunction;
+  player: ReturnType<typeof usePlayerState>;
+  logout: () => Promise<void>;
+  refreshUser: () => Promise<void>;
+  bridgeRef: MutableRefObject<WorkspaceExternalBridge>;
+}
+
+export function useLibraryWorkspaceData({
+  isAdmin,
+  sessionId,
+  pathname,
+  locationState,
+  navigate,
+  player,
+  logout,
+  refreshUser,
+  bridgeRef,
+}: UseLibraryWorkspaceDataOptions) {
+  // Libraries state (URL /library/:libraryId takes precedence over localStorage for bookmarkability)
+  const [libraries, setLibraries] = useState<LibrarySummary[]>(() => readCachedLibraries());
+  const [librariesLoaded, setLibrariesLoaded] = useState(false);
+  const [storedLibraryId, setStoredLibraryId] = useState<string | null>(() => {
+    try {
+      return localStorage.getItem(ACTIVE_LIBRARY_STORAGE_KEY);
+    } catch {
+      return null;
+    }
+  });
+
+  const urlLibraryId = extractLibraryIdFromPath(pathname);
+
+  const [initialHomeSnapshot] = useState(() =>
+    readCachedHomeSnapshot(urlLibraryId ?? storedLibraryId ?? libraries[0]?.id ?? null)
+  );
+  const [initialBrowseLists] = useState(() =>
+    readCachedBrowseLists(urlLibraryId ?? storedLibraryId ?? libraries[0]?.id ?? null)
+  );
+
+  const activeLibraryId = useMemo(() => {
+    if (!librariesLoaded) {
+      return urlLibraryId ?? storedLibraryId ?? libraries[0]?.id ?? null;
+    }
+    if (urlLibraryId && libraries.some((l) => l.id === urlLibraryId)) {
+      return urlLibraryId;
+    }
+    if (storedLibraryId && libraries.some((l) => l.id === storedLibraryId)) {
+      return storedLibraryId;
+    }
+    return libraries[0]?.id ?? null;
+  }, [libraries, librariesLoaded, storedLibraryId, urlLibraryId]);
+
+  const activeLibrary = useMemo(
+    () => libraries.find((l) => l.id === activeLibraryId) ?? null,
+    [libraries, activeLibraryId]
+  );
+
+  const paths = useMemo(() => libraryPaths(activeLibraryId), [activeLibraryId]);
+
+  // Library data (scoped to activeLibraryId)
+  const [books, setBooks] = useState<BookSummary[]>(() => initialHomeSnapshot?.books ?? []);
+  const [seriesList, setSeriesList] = useState<SeriesSummary[]>(
+    () => initialHomeSnapshot?.seriesList ?? []
+  );
+  const [authorsList, setAuthorsList] = useState<AuthorSummary[]>(
+    () => initialBrowseLists?.authors ?? []
+  );
+  const [narratorsList, setNarratorsList] = useState<NarratorSummary[]>(
+    () => initialBrowseLists?.narrators ?? []
+  );
+  const [missingBooks, setMissingBooks] = useState<MissingBookSummary[]>([]);
+  const [orphanedMissingTracks, setOrphanedMissingTracks] = useState(0);
+  const [loadedLibraryId, setLoadedLibraryId] = useState<string | null>(
+    () => initialHomeSnapshot?.libraryId ?? null
+  );
+  const [hasFullLibraryData, setHasFullLibraryData] = useState<boolean>(
+    () => initialHomeSnapshot?.isFullLibrary ?? false
+  );
+  const [startupReady, setStartupReady] = useState(false);
+  const [loading, setLoading] = useState<boolean>(() => initialHomeSnapshot === null);
+  const [error, setError] = useState<string | null>(null);
+  const [liveConnected, setLiveConnected] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [coverVersions, setCoverVersions] = useState<Record<string, number>>({});
+
+  const loadedLibraryIdRef = useRef<string | null>(initialHomeSnapshot?.libraryId ?? null);
+  const loadLibrariesRequestIdRef = useRef(0);
+  const loadAllRequestIdRef = useRef(0);
+  const loadAllAbortRef = useRef<AbortController | null>(null);
+  const hasOrgStatusRef = useRef(false);
+  const lastSyncRef = useRef<string>(new Date(Date.now() - 60_000).toISOString());
+  const hasServerSyncTimeRef = useRef(false);
+  const liveConnectedRef = useRef(false);
+  const loadAllRef = useRef<() => Promise<void>>(async () => {});
+  const loadLibrariesRef = useRef<() => Promise<void>>(async () => {});
+
+  const isHomeRoute = extractLibrarySection(pathname) === 'home';
+  const isHomeRouteRef = useRef(isHomeRoute);
+  isHomeRouteRef.current = isHomeRoute;
+  liveConnectedRef.current = liveConnected;
+
+  const bumpRefreshKey = useCallback(() => {
+    setRefreshKey((k) => k + 1);
+  }, []);
+
+  const invalidatePendingLibrariesLoad = useCallback(() => {
+    loadLibrariesRequestIdRef.current += 1;
+  }, []);
+
+  useEffect(() => {
+    if (startupReady) return;
+    const timer = window.setTimeout(() => setStartupReady(true), 2000);
+    return () => window.clearTimeout(timer);
+  }, [startupReady]);
+
+  useEffect(() => {
+    if (!startupReady) return;
+    return schedulePrimaryRoutePreload();
+  }, [startupReady]);
+
+  useEffect(() => {
+    if (!startupReady || (books.length === 0 && seriesList.length === 0)) return;
+    const urls: Array<string | null> = [];
+    for (const book of books.slice(0, 16)) {
+      if (book.coverUrl) {
+        urls.push(
+          buildCoverUrl(book.coverUrl, { version: coverVersions[book.id] ?? 0, size: 'thumb' })
+        );
+      }
+    }
+    for (const entry of seriesList.slice(0, 12)) {
+      if (entry.books.length >= 2) {
+        urls.push(buildSeriesCollageUrl(entry.books, coverVersions, 'thumb'));
+      } else if (entry.books[0]?.coverUrl) {
+        const only = entry.books[0];
+        urls.push(
+          buildCoverUrl(only.coverUrl, { version: coverVersions[only.id] ?? 0, size: 'thumb' })
+        );
+      }
+    }
+    return scheduleCoverPreload(urls);
+  }, [startupReady, books, seriesList, coverVersions]);
+
+  const persistActiveLibraryId = useCallback((id: string | null) => {
+    setStoredLibraryId(id);
+    try {
+      if (id) {
+        localStorage.setItem(ACTIVE_LIBRARY_STORAGE_KEY, id);
+      } else {
+        localStorage.removeItem(ACTIVE_LIBRARY_STORAGE_KEY);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  // Keep localStorage synced whenever activeLibraryId changes (e.g. from bookmarked URL or back/forward)
+  useEffect(() => {
+    if (!librariesLoaded) return;
+    if (activeLibraryId !== storedLibraryId) {
+      persistActiveLibraryId(activeLibraryId);
+    }
+  }, [activeLibraryId, librariesLoaded, persistActiveLibraryId, storedLibraryId]);
+
+  // Canonicalize invalid /library/:libraryId URLs (e.g. bookmark to a deleted library)
+  useEffect(() => {
+    if (!librariesLoaded) return;
+    if (!activeLibraryId) {
+      if (pathname.startsWith('/library/')) {
+        navigate('/', { replace: true });
+      }
+      return;
+    }
+    if (urlLibraryId && !libraries.some((l) => l.id === urlLibraryId)) {
+      navigate(libraryPaths(activeLibraryId).home, { replace: true, state: locationState });
+    }
+  }, [
+    activeLibraryId,
+    libraries,
+    librariesLoaded,
+    pathname,
+    locationState,
+    navigate,
+    urlLibraryId,
+  ]);
+
+  const loadLibraries = useCallback(async () => {
+    const requestId = ++loadLibrariesRequestIdRef.current;
+    try {
+      const res = await api.listLibraries();
+      if (requestId !== loadLibrariesRequestIdRef.current) return;
+      setLibraries(res.items);
+      writeCachedLibraries(res.items);
+    } catch (err) {
+      if (requestId !== loadLibrariesRequestIdRef.current) return;
+      setError(err instanceof ApiError ? err.message : 'Failed to load libraries');
+    } finally {
+      if (requestId === loadLibrariesRequestIdRef.current) {
+        setLibrariesLoaded(true);
+      }
+    }
+  }, []);
+
+  loadLibrariesRef.current = loadLibraries;
+
+  useEffect(() => {
+    void loadLibraries();
+  }, [loadLibraries]);
+
+  const loadAll = useCallback(async () => {
+    if (!librariesLoaded && !activeLibraryId) return;
+
+    loadAllAbortRef.current?.abort();
+    const requestId = ++loadAllRequestIdRef.current;
+
+    if (!activeLibraryId) {
+      loadAllAbortRef.current = null;
+      loadedLibraryIdRef.current = null;
+      setLoadedLibraryId(null);
+      setHasFullLibraryData(false);
+      setBooks([]);
+      setSeriesList([]);
+      setAuthorsList([]);
+      setNarratorsList([]);
+      setMissingBooks([]);
+      setOrphanedMissingTracks(0);
+      setError(null);
+      setLoading(false);
+      setStartupReady(true);
+      return;
+    }
+
+    const targetLibraryId = activeLibraryId;
+    const controller = new AbortController();
+    loadAllAbortRef.current = controller;
+
+    // Seed from cached snapshot when switching libraries, or clear stale data if uncached.
+    // When reloading the already-loaded library, bypass the in-memory route cache so
+    // post-mutation/scan reloads always revalidate against the server (ETag 304 when unchanged).
+    if (loadedLibraryIdRef.current !== targetLibraryId) {
+      const cached = readCachedHomeSnapshot(targetLibraryId);
+      if (cached) {
+        setBooks(cached.books);
+        setSeriesList(cached.seriesList);
+        loadedLibraryIdRef.current = cached.libraryId;
+        setLoadedLibraryId(cached.libraryId);
+        setHasFullLibraryData(cached.isFullLibrary);
+      } else {
+        setBooks([]);
+        setSeriesList([]);
+        setHasFullLibraryData(false);
+      }
+      const cachedBrowse = readCachedBrowseLists(targetLibraryId);
+      setAuthorsList(cachedBrowse?.authors ?? []);
+      setNarratorsList(cachedBrowse?.narrators ?? []);
+      setMissingBooks([]);
+      setOrphanedMissingTracks(0);
+    } else {
+      clearApiRouteCache();
+    }
+
+    setError(null);
+    const currentPath = typeof window !== 'undefined' ? window.location.pathname : '';
+    const prioritizeAuthors = /\/authors(?:\/|$)/.test(currentPath);
+    const prioritizeNarrators = /\/narrators(?:\/|$)/.test(currentPath);
+
+    let latestAuthors: AuthorSummary[] | null = null;
+    let latestNarrators: NarratorSummary[] | null = null;
+    const persistBrowseLists = () => {
+      if (!latestAuthors || !latestNarrators) return;
+      const authorsToSave = latestAuthors;
+      const narratorsToSave = latestNarrators;
+      const save = () => {
+        if (requestId !== loadAllRequestIdRef.current || controller.signal.aborted) return;
+        writeCachedBrowseLists(targetLibraryId, authorsToSave, narratorsToSave);
+      };
+      if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
+        window.requestIdleCallback(save, { timeout: 1500 });
+      } else {
+        setTimeout(save, 0);
+      }
+    };
+
+    const startAuthorsFetch = () => {
+      api
+        .listAuthors(undefined, targetLibraryId, controller.signal)
+        .then((authorsRes) => {
+          if (requestId !== loadAllRequestIdRef.current || controller.signal.aborted) return;
+          latestAuthors = authorsRes.items;
+          setAuthorsList(authorsRes.items);
+          persistBrowseLists();
+        })
+        .catch(() => {});
+    };
+
+    const startNarratorsFetch = () => {
+      api
+        .listNarrators(undefined, targetLibraryId, controller.signal)
+        .then((narratorsRes) => {
+          if (requestId !== loadAllRequestIdRef.current || controller.signal.aborted) return;
+          latestNarrators = narratorsRes.items;
+          setNarratorsList(narratorsRes.items);
+          persistBrowseLists();
+        })
+        .catch(() => {});
+    };
+
+    if (prioritizeAuthors) startAuthorsFetch();
+    if (prioritizeNarrators) startNarratorsFetch();
+
+    try {
+      const [booksRes, seriesRes] = await Promise.all([
+        api.listAllBooks(
+          {
+            libraryId: targetLibraryId,
+            ...(isAdmin ? { includeOrgStatus: false } : {}),
+          },
+          controller.signal,
+          (firstPage) => {
+            if (requestId !== loadAllRequestIdRef.current || controller.signal.aborted) {
+              return;
+            }
+            setBooks(firstPage.items);
+            setLoading(false);
+            setStartupReady(true);
+          }
+        ),
+        api.listSeries(undefined, targetLibraryId, controller.signal),
+      ]);
+      if (requestId !== loadAllRequestIdRef.current || controller.signal.aborted) {
+        return;
+      }
+      hasOrgStatusRef.current = !isAdmin;
+      setBooks(booksRes.items);
+      const activeBookId = sseCallbacksRef.current.activePlayerBookId;
+      if (activeBookId) {
+        const activeSummary = booksRes.items.find((b) => b.id === activeBookId);
+        if (activeSummary) {
+          sseCallbacksRef.current.updateActiveBookMetadata(activeSummary, false);
+        }
+      }
+      setSeriesList(seriesRes.items);
+      loadedLibraryIdRef.current = targetLibraryId;
+      setLoadedLibraryId(targetLibraryId);
+      setHasFullLibraryData(true);
+      setLoading(false);
+      setStartupReady(true);
+      const scheduleSnapshot = () => {
+        if (requestId !== loadAllRequestIdRef.current || controller.signal.aborted) return;
+        writeCachedHomeSnapshot(targetLibraryId, booksRes.items, seriesRes.items);
+      };
+      if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
+        window.requestIdleCallback(scheduleSnapshot, { timeout: 1500 });
+      } else {
+        setTimeout(scheduleSnapshot, 0);
+      }
+      if (!hasServerSyncTimeRef.current) {
+        lastSyncRef.current = new Date(Date.now() - 60_000).toISOString();
+      }
+
+      // Fetch secondary lists after critical books + series render to avoid HTTP/1.1 contention
+      // (unless already started in parallel for an active /authors or /narrators route).
+      if (!prioritizeAuthors) startAuthorsFetch();
+      if (!prioritizeNarrators) startNarratorsFetch();
+
+      if (isAdmin) {
+        api
+          .listMissingBooks(targetLibraryId, controller.signal)
+          .then((missingRes) => {
+            if (requestId !== loadAllRequestIdRef.current || controller.signal.aborted) return;
+            setMissingBooks(missingRes.items);
+            setOrphanedMissingTracks(missingRes.orphanedTracksCount);
+          })
+          .catch(() => {});
+      } else {
+        setMissingBooks([]);
+        setOrphanedMissingTracks(0);
+      }
+    } catch (err) {
+      if (
+        requestId !== loadAllRequestIdRef.current ||
+        controller.signal.aborted ||
+        (err instanceof DOMException && err.name === 'AbortError')
+      ) {
+        return;
+      }
+      if (loadedLibraryIdRef.current !== targetLibraryId) {
+        setError(err instanceof ApiError ? err.message : 'Failed to load library');
+      }
+    } finally {
+      if (requestId === loadAllRequestIdRef.current) {
+        if (loadAllAbortRef.current === controller) {
+          loadAllAbortRef.current = null;
+        }
+        setLoading(false);
+        setStartupReady(true);
+      }
+    }
+  }, [activeLibraryId, isAdmin, librariesLoaded]);
+
+  loadAllRef.current = loadAll;
+
+  useEffect(() => {
+    void loadAll();
+    return () => {
+      loadAllAbortRef.current?.abort();
+    };
+  }, [loadAll]);
+
+  useAppRefresh(async () => {
+    clearApiRouteCache();
+    await Promise.allSettled([
+      loadLibrariesRef.current(),
+      loadAllRef.current(),
+      bridgeRef.current.refreshInboxCount({ force: true }),
+    ]);
+  });
+
+  useEffect(() => {
+    if (
+      isHomeRoute ||
+      !isAdmin ||
+      !startupReady ||
+      !activeLibraryId ||
+      loadedLibraryId !== activeLibraryId ||
+      hasOrgStatusRef.current
+    ) {
+      return;
+    }
+    const controller = new AbortController();
+    const targetLibId = activeLibraryId;
+    api
+      .getBooksOrgStatus({ libraryId: targetLibId }, controller.signal)
+      .then(({ statuses }) => {
+        if (controller.signal.aborted || loadedLibraryIdRef.current !== targetLibId) return;
+        hasOrgStatusRef.current = true;
+        setBooks((prev) => {
+          let changed = false;
+          const next = prev.map((b) => {
+            const nextStatus = statuses[b.id] ?? null;
+            if (b.isOrganized === nextStatus) return b;
+            changed = true;
+            return { ...b, isOrganized: nextStatus };
+          });
+          return changed ? next : prev;
+        });
+      })
+      .catch(() => {});
+    return () => {
+      controller.abort();
+    };
+  }, [activeLibraryId, isAdmin, isHomeRoute, loadedLibraryId, startupReady]);
+
+  const applyProgressUpdate = useCallback((updated: Progress) => {
+    setBooks((prev) =>
+      prev.map((b) => (b.id === updated.bookId ? { ...b, progress: updated } : b))
+    );
+  }, []);
+
+  useEffect(() => {
+    return player.subscribeProgress(applyProgressUpdate);
+  }, [applyProgressUpdate, player]);
+
+  const pullProgressDelta = useCallback(async () => {
+    try {
+      const res = await api.getProgressDelta(lastSyncRef.current);
+      hasServerSyncTimeRef.current = true;
+      lastSyncRef.current = res.serverTime;
+      if (res.items.length > 0) {
+        const map = new Map(res.items.map((p) => [p.bookId, p]));
+        setBooks((prev) =>
+          prev.map((b) => {
+            const newer = map.get(b.id);
+            return newer ? { ...b, progress: newer } : b;
+          })
+        );
+        for (const item of res.items) {
+          player.applyRemoteProgress(item);
+        }
+      }
+    } catch {
+      // ignore transient sync error
+    }
+  }, [player]);
+
+  // Keep latest handlers in a ref so the SSE EventSource is opened ONCE and never
+  // torn down when PlayerContext state (e.g. currentTime) ticks during playback.
+  const sseCallbacksRef = useRef({
+    sessionId,
+    activeLibraryId,
+    activePlayerBookId: player.book?.id ?? null,
+    applyProgressUpdate,
+    applyRemoteProgress: player.applyRemoteProgress,
+    applyRemotePreferences: player.applyRemotePreferences,
+    handleRemoteBookmarksUpdated: player.handleRemoteBookmarksUpdated,
+    updateActiveBookMetadata: player.updateActiveBookMetadata,
+    refreshActiveBookMetadata: player.refreshActiveBookMetadata,
+    loadLibraries,
+    loadAll,
+    logout,
+    refreshUser,
+    pullProgressDelta,
+  });
+  sseCallbacksRef.current = {
+    sessionId,
+    activeLibraryId,
+    activePlayerBookId: player.book?.id ?? null,
+    applyProgressUpdate,
+    applyRemoteProgress: player.applyRemoteProgress,
+    applyRemotePreferences: player.applyRemotePreferences,
+    handleRemoteBookmarksUpdated: player.handleRemoteBookmarksUpdated,
+    updateActiveBookMetadata: player.updateActiveBookMetadata,
+    refreshActiveBookMetadata: player.refreshActiveBookMetadata,
+    loadLibraries,
+    loadAll,
+    logout,
+    refreshUser,
+    pullProgressDelta,
+  };
+
+  // Visibility-aware SSE live push subscription (connects after initial load to avoid cold-start contention)
+  useEffect(() => {
+    if (!startupReady) return;
+    return subscribeServerEvents({
+      onConnectionChange: setLiveConnected,
+      onReconnect: () => {
+        clearDetailCache();
+        void sseCallbacksRef.current.pullProgressDelta();
+        bridgeRef.current.refreshRunningEmbedJobs();
+        bridgeRef.current.refreshRunningBatchJobs();
+        bridgeRef.current.refreshRunningScans();
+        if (bridgeRef.current.hasScanningLibraries()) {
+          void sseCallbacksRef.current.loadLibraries();
+        }
+        void sseCallbacksRef.current.loadAll();
+        bridgeRef.current.refreshAndroidApk();
+        bridgeRef.current.refreshWebVersion();
+        bridgeRef.current.refreshInboxCount({ force: true });
+        window.dispatchEvent(new CustomEvent(SCHEDULED_TASK_UPDATED_EVENT, { detail: {} }));
+      },
+      onProgress: (ev) => {
+        const cb = sseCallbacksRef.current;
+        if (cb.sessionId && ev.originSessionId === cb.sessionId) return;
+        cb.applyProgressUpdate(ev.progress);
+        cb.applyRemoteProgress(ev.progress);
+        hasServerSyncTimeRef.current = true;
+        lastSyncRef.current = ev.progress.serverUpdatedAt;
+      },
+      onBookmarksUpdated: (ev) => {
+        const cb = sseCallbacksRef.current;
+        if (cb.sessionId && ev.originSessionId === cb.sessionId) return;
+        void cb.handleRemoteBookmarksUpdated(ev.bookId);
+      },
+      onPreferencesUpdated: (ev) => {
+        const cb = sseCallbacksRef.current;
+        if (!isNativeAndroid() && cb.sessionId && ev.originSessionId === cb.sessionId) return;
+        cb.applyRemotePreferences(ev.preferences);
+      },
+      onLibraryUpdated: (ev) => {
+        clearDetailCache();
+        if (ev.reason === 'cover_updated' && ev.bookId) {
+          const updatedId = ev.bookId;
+          setCoverVersions((prev) => ({
+            ...prev,
+            [updatedId]: (prev[updatedId] ?? 0) + 1,
+          }));
+          nativeNotifyBookMetadataUpdated(updatedId, true);
+          void sseCallbacksRef.current.refreshActiveBookMetadata(updatedId, true);
+        } else if (ev.reason === 'book_updated' || ev.reason === 'scan') {
+          void sseCallbacksRef.current.refreshActiveBookMetadata(ev.bookId, false);
+        }
+        void sseCallbacksRef.current.loadLibraries();
+        if (
+          ev.libraryId &&
+          sseCallbacksRef.current.activeLibraryId &&
+          ev.libraryId !== sseCallbacksRef.current.activeLibraryId
+        ) {
+          return;
+        }
+        void sseCallbacksRef.current.loadAll();
+        setRefreshKey((k) => k + 1);
+      },
+      onScanProgress: (progress) => {
+        bridgeRef.current.handleScanProgressEvent(progress);
+      },
+      onScanBooks: (ev) => {
+        if (ev.books.length === 0) return;
+        clearDetailCache();
+
+        if (ev.libraryId === sseCallbacksRef.current.activeLibraryId) {
+          setBooks((prev) => {
+            const indexById = new Map<string, number>();
+            for (let i = 0; i < prev.length; i++) {
+              indexById.set(prev[i]!.id, i);
+            }
+            const next = [...prev];
+            for (const incoming of ev.books) {
+              const existingIdx = indexById.get(incoming.id);
+              if (existingIdx !== undefined) {
+                const existing = next[existingIdx]!;
+                next[existingIdx] = {
+                  ...incoming,
+                  progress: existing.progress,
+                };
+              } else {
+                indexById.set(incoming.id, next.length);
+                next.push(incoming);
+              }
+            }
+            return next;
+          });
+
+          if (ev.coverRefreshedIds.length > 0) {
+            setCoverVersions((prev) => {
+              const next = { ...prev };
+              for (const id of ev.coverRefreshedIds) {
+                next[id] = (next[id] ?? 0) + 1;
+              }
+              return next;
+            });
+          }
+        }
+
+        if (ev.booksAddedDelta > 0) {
+          setLibraries((prev) =>
+            prev.map((lib) =>
+              lib.id === ev.libraryId
+                ? { ...lib, bookCount: lib.bookCount + ev.booksAddedDelta }
+                : lib
+            )
+          );
+        }
+      },
+      onEmbedProgress: (job) => {
+        bridgeRef.current.upsertEmbedJob(job);
+      },
+      onBatchProgress: (job) => {
+        bridgeRef.current.handleBatchProgressEvent(job);
+      },
+      onAndroidApkUpdated: (info) => {
+        bridgeRef.current.applyAndroidApkUpdate(info);
+      },
+      onUserUpdated: (ev) => {
+        const cb = sseCallbacksRef.current;
+        if (!ev.isActive) {
+          void cb.logout();
+          return;
+        }
+        clearDetailCache();
+        void cb.refreshUser();
+        void cb.loadLibraries();
+        void cb.loadAll();
+        setRefreshKey((k) => k + 1);
+      },
+    });
+  }, [bridgeRef, startupReady]);
+
+  const getActiveLibraryId = useCallback(() => sseCallbacksRef.current.activeLibraryId, []);
+  const reloadActiveLibrary = useCallback(() => sseCallbacksRef.current.loadAll(), []);
+
+  return {
+    libraries,
+    setLibraries,
+    invalidatePendingLibrariesLoad,
+    librariesLoaded,
+    storedLibraryId,
+    activeLibraryId,
+    activeLibrary,
+    paths,
+    persistActiveLibraryId,
+    books,
+    setBooks,
+    seriesList,
+    authorsList,
+    setAuthorsList,
+    narratorsList,
+    setNarratorsList,
+    missingBooks,
+    orphanedMissingTracks,
+    loadedLibraryId,
+    hasFullLibraryData,
+    startupReady,
+    loading,
+    error,
+    liveConnected,
+    liveConnectedRef,
+    refreshKey,
+    bumpRefreshKey,
+    coverVersions,
+    setCoverVersions,
+    loadLibraries,
+    loadLibrariesRef,
+    loadAll,
+    loadAllRef,
+    applyProgressUpdate,
+    pullProgressDelta,
+    getActiveLibraryId,
+    reloadActiveLibrary,
+  };
+}

@@ -1,66 +1,40 @@
 import {
   AlertCircle,
   AlertTriangle,
-  ArrowDown,
-  ArrowUp,
-  BookOpen,
   Check,
   CheckCircle2,
-  ChevronDown,
-  ChevronRight,
-  ExternalLink,
-  FileAudio,
-  Folder,
   FolderInput,
-  FolderOpen,
   Inbox,
-  Info,
   Loader2,
-  Maximize2,
-  Pause,
-  Pencil,
-  Play,
-  Plus,
   RefreshCw,
-  RotateCcw,
-  Search,
   Settings,
-  Sparkles,
   Trash2,
   Upload,
-  X,
 } from 'lucide-react';
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
 import { InboxHistorySection } from '../components/admin/InboxHistorySection';
 import {
   InboxUploadModal,
   type PreparedInboxUploadFile,
 } from '../components/admin/InboxUploadModal';
+import { InboxConfigPanel } from '../components/inbox/InboxConfigPanel';
 import {
   InboxDeleteConfirmModal,
   type InboxDeleteMode,
 } from '../components/inbox/InboxDeleteConfirmModal';
 import { InboxDirBrowserModal } from '../components/inbox/InboxDirBrowserModal';
 import { InboxManualMatchModal } from '../components/inbox/InboxManualMatchModal';
-import { BookExternalLinksMenu } from '../components/library/BookExternalLinksMenu';
-import { ClearableInput } from '../components/ui/ClearableInput';
+import {
+  InboxStagedItemCard,
+  type SeriesEditSession,
+} from '../components/inbox/InboxStagedItemCard';
+import { useInboxAudioPreview } from '../components/inbox/useInboxAudioPreview';
 import { CoverLightbox } from '../components/ui/CoverLightbox';
 import { usePlayerState } from '../context/PlayerContext';
 import { ApiError, api } from '../lib/api';
+import { useAppRefresh } from '../lib/app-refresh';
 import { writeStoredAudibleRegion } from '../lib/external-links';
-import { formatBytes, formatClock, formatDuration } from '../lib/format';
-import {
-  AUDIBLE_REGION_LABELS,
-  applySeriesEditToItems,
-  findSameSeriesItemIds,
-  getInboxPreviewTrackPath,
-  getSourceDisplayInfo,
-  getSuggestionBadgeClass,
-  ROUTING_RULE_FIELD_LABELS,
-  resolveInboxAudibleRegion,
-  sortInboxStagedItemsByDestination,
-} from '../lib/inbox-helpers';
+import { sortInboxStagedItemsByDestination } from '../lib/inbox-helpers';
 import { isBatchJobRunning } from '../lib/toast-stack';
 import { useModalBackHandler } from '../lib/useModalBackHandler';
 import type {
@@ -70,7 +44,6 @@ import type {
   FilesystemBrowseResponse,
   InboxConfigResponse,
   InboxRoutingRule,
-  InboxRoutingRuleField,
   InboxStagedItem,
   LibrarySummary,
 } from '../types/api';
@@ -151,21 +124,22 @@ export function InboxPage({
   const [editingPathById, setEditingPathById] = useState<Set<string>>(() => new Set());
 
   // Series edit sync session (captured on focus so sibling books stay linked even if cleared)
-  const [seriesEditSession, setSeriesEditSession] = useState<{
-    itemId: string;
-    linkedIds: string[];
-    syncAll: boolean;
-  } | null>(null);
+  const [seriesEditSession, setSeriesEditSession] = useState<SeriesEditSession | null>(null);
 
-  // Staged audio preview playback state
-  const previewAudioRef = useRef<HTMLAudioElement | null>(null);
-  const [previewItemId, setPreviewItemId] = useState<string | null>(null);
-  const [previewPlaying, setPreviewPlaying] = useState(false);
-  const [previewLoading, setPreviewLoading] = useState(false);
-  const [previewTimeSec, setPreviewTimeSec] = useState(0);
-  const [previewError, setPreviewError] = useState<{ itemId: string; message: string } | null>(
-    null
-  );
+  // Staged audio preview playback hook
+  const {
+    previewItemId,
+    previewPlaying,
+    previewLoading,
+    previewTimeSec,
+    previewError,
+    stopItemPreview,
+    handleToggleItemPreview,
+  } = useInboxAudioPreview({
+    items,
+    isMainPlayerPlaying,
+    toggleMainPlayerPlay,
+  });
 
   // Audible manual search modal state
   const [matchingItem, setMatchingItem] = useState<InboxStagedItem | null>(null);
@@ -175,8 +149,6 @@ export function InboxPage({
   const [matchResults, setMatchResults] = useState<AudibleBookMatch[]>([]);
   const [matchSearching, setMatchSearching] = useState(false);
   const [matchSearchError, setMatchSearchError] = useState<string | null>(null);
-
-  const [showRoutingHelp, setShowRoutingHelp] = useState(false);
 
   // Full-size cover lightbox state
   const [coverLightbox, setCoverLightbox] = useState<{
@@ -253,6 +225,8 @@ export function InboxPage({
   useEffect(() => {
     void loadConfig();
   }, [loadConfig]);
+
+  useAppRefresh(loadConfig);
 
   // Recover the latest fresh inbox scan result or auto-scan when audiobooks are waiting
   useEffect(() => {
@@ -392,30 +366,6 @@ export function InboxPage({
     void loadDirectory(inboxPathInput.trim() || undefined);
   };
 
-  const handleAddRoutingRule = () => {
-    const firstLibId = libraries[0]?.id ?? '';
-    if (!firstLibId) return;
-    const id =
-      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-        ? crypto.randomUUID()
-        : `rule-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-    setRoutingRulesInput((prev) => [
-      ...prev,
-      { id, libraryId: firstLibId, field: 'genre', pattern: '', enabled: true },
-    ]);
-  };
-
-  const handleMoveRoutingRule = (index: number, delta: -1 | 1) => {
-    setRoutingRulesInput((prev) => {
-      const target = index + delta;
-      if (target < 0 || target >= prev.length) return prev;
-      const next = [...prev];
-      const [moved] = next.splice(index, 1);
-      if (moved) next.splice(target, 0, moved);
-      return next;
-    });
-  };
-
   const handleSaveConfig = async (e: FormEvent) => {
     e.preventDefault();
     setSavingConfig(true);
@@ -512,110 +462,6 @@ export function InboxPage({
       );
     },
     [updateItemsAndPreview]
-  );
-
-  const stopItemPreview = useCallback(() => {
-    const audio = previewAudioRef.current;
-    if (audio) {
-      audio.pause();
-      audio.removeAttribute('src');
-      audio.load();
-    }
-    setPreviewItemId(null);
-    setPreviewPlaying(false);
-    setPreviewLoading(false);
-    setPreviewTimeSec(0);
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      stopItemPreview();
-    };
-  }, [stopItemPreview]);
-
-  useEffect(() => {
-    if (previewItemId && !items.some((it) => it.id === previewItemId)) {
-      stopItemPreview();
-    }
-  }, [items, previewItemId, stopItemPreview]);
-
-  const handleToggleItemPreview = useCallback(
-    async (item: InboxStagedItem) => {
-      const trackPath = getInboxPreviewTrackPath(item);
-      if (!trackPath) return;
-
-      let audio = previewAudioRef.current;
-      if (!audio) {
-        audio = new Audio();
-        audio.preload = 'metadata';
-        audio.addEventListener('playing', () => {
-          setPreviewPlaying(true);
-          setPreviewLoading(false);
-        });
-        audio.addEventListener('pause', () => {
-          setPreviewPlaying(false);
-          setPreviewLoading(false);
-        });
-        audio.addEventListener('waiting', () => {
-          setPreviewLoading(true);
-        });
-        audio.addEventListener('timeupdate', () => {
-          setPreviewTimeSec(audio?.currentTime ?? 0);
-        });
-        audio.addEventListener('ended', () => {
-          setPreviewPlaying(false);
-          setPreviewLoading(false);
-          setPreviewTimeSec(0);
-        });
-        audio.addEventListener('error', () => {
-          setPreviewPlaying(false);
-          setPreviewLoading(false);
-          setPreviewError((prev) => ({
-            itemId: prev?.itemId ?? item.id,
-            message: 'Unable to play audio preview',
-          }));
-        });
-        previewAudioRef.current = audio;
-      }
-
-      if (previewItemId === item.id) {
-        if (!audio.paused) {
-          audio.pause();
-          return;
-        }
-        if (isMainPlayerPlaying) {
-          toggleMainPlayerPlay();
-        }
-        setPreviewError(null);
-        setPreviewLoading(true);
-        try {
-          await audio.play();
-        } catch {
-          setPreviewLoading(false);
-          setPreviewPlaying(false);
-          setPreviewError({ itemId: item.id, message: 'Unable to play audio preview' });
-        }
-        return;
-      }
-
-      if (isMainPlayerPlaying) {
-        toggleMainPlayerPlay();
-      }
-      audio.pause();
-      setPreviewError(null);
-      setPreviewItemId(item.id);
-      setPreviewTimeSec(0);
-      setPreviewLoading(true);
-      audio.src = api.getInboxStreamUrl(trackPath);
-      try {
-        await audio.play();
-      } catch {
-        setPreviewLoading(false);
-        setPreviewPlaying(false);
-        setPreviewError({ itemId: item.id, message: 'Unable to play audio preview' });
-      }
-    },
-    [isMainPlayerPlaying, previewItemId, toggleMainPlayerPlay]
   );
 
   const selectedItems = useMemo(() => items.filter((it) => it.selected), [items]);
@@ -911,393 +757,30 @@ export function InboxPage({
         }}
       />
 
-      {/* Inbox Configuration Panel */}
       {settingsOpen && (
-        <form
-          onSubmit={(e) => void handleSaveConfig(e)}
-          className="rounded-2xl border border-stone-800 bg-stone-900/70 p-5 shadow-lg"
-        >
-          <div className="mb-4 flex items-center justify-between gap-2">
-            <div>
-              <h2 className="text-base font-semibold text-stone-100">Inbox Configuration</h2>
-              <p className="text-xs text-stone-400">
-                Choose a server directory separate from your library folders where new downloads
-                land.
-              </p>
-            </div>
-            {config?.valid && (
-              <button
-                type="button"
-                onClick={() => setSettingsOpen(false)}
-                className="rounded-lg p-1 text-stone-400 hover:bg-stone-800 hover:text-stone-200"
-                aria-label="Close configuration"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            )}
-          </div>
-
-          {configError && (
-            <div className="mb-4 flex items-start gap-2 rounded-xl border border-rose-500/40 bg-rose-950/40 px-3.5 py-2.5 text-sm text-rose-200">
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
-              <span>{configError}</span>
-            </div>
-          )}
-
-          {!configError && config && !config.valid && config.error && (
-            <div className="mb-4 flex items-start gap-2 rounded-xl border border-amber-500/40 bg-amber-950/30 px-3.5 py-2.5 text-sm text-amber-200">
-              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
-              <span>{config.error}</span>
-            </div>
-          )}
-
-          <div className="grid gap-4 md:grid-cols-2">
-            <div className="md:col-span-2">
-              <label
-                htmlFor="inbox-path-input"
-                className="mb-1.5 block text-xs font-medium text-stone-300"
-              >
-                Inbox Directory Path (inside server container)
-              </label>
-              <div className="flex gap-2">
-                <ClearableInput
-                  id="inbox-path-input"
-                  name="inboxPath"
-                  value={inboxPathInput}
-                  onChange={(e) => setInboxPathInput(e.target.value)}
-                  onClear={() => setInboxPathInput('')}
-                  placeholder="/audiobooks/_inbox or /inbox"
-                  className="w-full rounded-xl border border-stone-700 bg-stone-950 px-3 py-2 font-mono text-sm text-stone-100 placeholder-stone-500 focus:border-amber-500 focus:outline-none"
-                />
-                <button
-                  type="button"
-                  onClick={openFolderBrowser}
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-stone-700 bg-stone-800 px-3.5 py-2 text-sm font-medium text-stone-200 transition hover:bg-stone-700"
-                >
-                  <FolderOpen className="h-4 w-4 text-amber-400" />
-                  Browse
-                </button>
-              </div>
-            </div>
-
-            <div>
-              <label
-                htmlFor="inbox-default-library"
-                className="mb-1.5 block text-xs font-medium text-stone-300"
-              >
-                Default Target Library (when no series/author match)
-              </label>
-              <select
-                id="inbox-default-library"
-                name="defaultLibraryId"
-                value={defaultLibraryIdInput}
-                onChange={(e) => setDefaultLibraryIdInput(e.target.value)}
-                className="w-full rounded-xl border border-stone-700 bg-stone-950 px-3 py-2 text-sm text-stone-100 focus:border-amber-500 focus:outline-none"
-              >
-                <option value="">First library ({libraries[0]?.name ?? 'Default'})</option>
-                {libraries.map((lib) => (
-                  <option key={lib.id} value={lib.id}>
-                    {lib.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label
-                htmlFor="inbox-audible-region"
-                className="mb-1.5 block text-xs font-medium text-stone-300"
-              >
-                Audible Region
-              </label>
-              <select
-                id="inbox-audible-region"
-                name="audibleRegion"
-                value={regionInput}
-                onChange={(e) => setRegionInput(e.target.value as AudibleRegion)}
-                className="w-full rounded-xl border border-stone-700 bg-stone-950 px-3 py-2 text-sm text-stone-100 focus:border-amber-500 focus:outline-none"
-              >
-                {AUDIBLE_REGION_LABELS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          <div className="mt-4 border-t border-stone-800 pt-4">
-            <div className="mb-2 flex items-center justify-between gap-2">
-              <button
-                type="button"
-                onClick={() => setShowRoutingHelp((v) => !v)}
-                aria-expanded={showRoutingHelp}
-                aria-controls="smart-routing-help"
-                className="inline-flex items-center gap-1.5 rounded-lg py-0.5 text-left text-xs font-semibold uppercase tracking-wider text-stone-300 transition hover:text-stone-100 focus:outline-none focus:ring-1 focus:ring-amber-400/60"
-              >
-                <span>Smart Routing Rules</span>
-                <Info className="h-3.5 w-3.5 text-stone-400" />
-                {showRoutingHelp ? (
-                  <ChevronDown className="h-3.5 w-3.5 text-stone-400" />
-                ) : (
-                  <ChevronRight className="h-3.5 w-3.5 text-stone-400" />
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={handleAddRoutingRule}
-                disabled={libraries.length === 0}
-                className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-stone-700 bg-stone-800 px-2.5 py-1 text-xs font-medium text-stone-200 hover:bg-stone-700 disabled:opacity-50"
-              >
-                <Plus className="h-3.5 w-3.5 text-amber-400" />
-                Add Rule
-              </button>
-            </div>
-
-            {showRoutingHelp && (
-              <div
-                id="smart-routing-help"
-                className="mb-3 rounded-xl border border-stone-800 bg-stone-950/80 p-3 text-xs text-stone-300"
-              >
-                <p className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-stone-400">
-                  Auto-Routing Priority
-                </p>
-                <ol className="space-y-1.5">
-                  <li className="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:gap-2">
-                    <span className="inline-flex w-fit shrink-0 items-center rounded-md bg-violet-500/15 px-1.5 py-0.5 text-[11px] font-medium text-violet-300">
-                      1. Inbox Subfolder
-                    </span>
-                    <span className="text-[11px] leading-relaxed text-stone-400">
-                      Files placed in a library-named subfolder (e.g.{' '}
-                      <span className="font-mono text-stone-200">inbox/Sci-Fi/...</span>).
-                    </span>
-                  </li>
-                  <li className="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:gap-2">
-                    <span className="inline-flex w-fit shrink-0 items-center rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-medium text-amber-300">
-                      2. Custom Rules
-                    </span>
-                    <span className="text-[11px] leading-relaxed text-stone-400">
-                      Your rules below, checked from top to bottom.
-                    </span>
-                  </li>
-                  <li className="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:gap-2">
-                    <span className="inline-flex w-fit shrink-0 items-center rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[11px] font-medium text-emerald-300">
-                      3. Existing Series
-                    </span>
-                    <span className="text-[11px] leading-relaxed text-stone-400">
-                      Matches a series already in one of your libraries.
-                    </span>
-                  </li>
-                  <li className="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:gap-2">
-                    <span className="inline-flex w-fit shrink-0 items-center rounded-md bg-sky-500/15 px-1.5 py-0.5 text-[11px] font-medium text-sky-300">
-                      4. Existing Author
-                    </span>
-                    <span className="text-[11px] leading-relaxed text-stone-400">
-                      Matches an author already in one of your libraries.
-                    </span>
-                  </li>
-                  <li className="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:gap-2">
-                    <span className="inline-flex w-fit shrink-0 items-center rounded-md bg-teal-500/15 px-1.5 py-0.5 text-[11px] font-medium text-teal-300">
-                      5. Genre Affinity
-                    </span>
-                    <span className="text-[11px] leading-relaxed text-stone-400">
-                      For brand-new authors, compares genres &amp; tags across libraries (when 2+
-                      libraries have books; distinctive genres weigh more).
-                    </span>
-                  </li>
-                  <li className="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:gap-2">
-                    <span className="inline-flex w-fit shrink-0 items-center rounded-md bg-stone-800 px-1.5 py-0.5 text-[11px] font-medium text-stone-400">
-                      6. Default Library
-                    </span>
-                    <span className="text-[11px] leading-relaxed text-stone-400">
-                      Fallback when none of the above match.
-                    </span>
-                  </li>
-                </ol>
-                <div className="mt-2.5 border-t border-stone-800/80 pt-2 text-[11px] leading-relaxed text-stone-400">
-                  Matching is{' '}
-                  <span className="font-medium text-stone-300">
-                    case- and punctuation-insensitive
-                  </span>
-                  . Custom rules match{' '}
-                  <span className="font-medium text-stone-300">substrings</span> and stop at the{' '}
-                  <span className="font-medium text-stone-300">first enabled match</span>.
-                </div>
-              </div>
-            )}
-
-            {routingRulesInput.length > 0 && (
-              <div className="space-y-2">
-                {routingRulesInput.map((rule, idx) => (
-                  <div
-                    key={rule.id}
-                    className="flex flex-wrap items-center gap-2 rounded-xl border border-stone-800 bg-stone-950/60 p-2"
-                  >
-                    <input
-                      id={`inbox-rule-enabled-${rule.id}`}
-                      name={`ruleEnabled-${idx}`}
-                      aria-label={`Enable routing rule ${idx + 1}`}
-                      type="checkbox"
-                      checked={rule.enabled}
-                      onChange={(e) => {
-                        const checked = e.target.checked;
-                        setRoutingRulesInput((prev) =>
-                          prev.map((r) => (r.id === rule.id ? { ...r, enabled: checked } : r))
-                        );
-                      }}
-                      className="h-4 w-4 rounded border-stone-600 bg-stone-950 text-amber-500 focus:ring-amber-500"
-                    />
-
-                    <select
-                      id={`inbox-rule-field-${rule.id}`}
-                      name={`ruleField-${idx}`}
-                      aria-label={`Routing rule ${idx + 1} field`}
-                      value={rule.field}
-                      onChange={(e) => {
-                        const nextField = e.target.value as InboxRoutingRuleField;
-                        setRoutingRulesInput((prev) =>
-                          prev.map((r) => (r.id === rule.id ? { ...r, field: nextField } : r))
-                        );
-                      }}
-                      className="rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1.5 text-xs text-stone-100 focus:border-amber-500 focus:outline-none"
-                    >
-                      {ROUTING_RULE_FIELD_LABELS.map((opt) => (
-                        <option key={opt.value} value={opt.value}>
-                          {opt.label}
-                        </option>
-                      ))}
-                    </select>
-
-                    <span className="text-xs text-stone-500">contains</span>
-
-                    <ClearableInput
-                      id={`inbox-rule-pattern-${rule.id}`}
-                      name={`rulePattern-${idx}`}
-                      aria-label={`Routing rule ${idx + 1} pattern`}
-                      type="text"
-                      clearSize="sm"
-                      wrapperClassName="min-w-[160px] flex-1"
-                      value={rule.pattern}
-                      onChange={(e) => {
-                        const nextPattern = e.target.value;
-                        setRoutingRulesInput((prev) =>
-                          prev.map((r) => (r.id === rule.id ? { ...r, pattern: nextPattern } : r))
-                        );
-                      }}
-                      onClear={() => {
-                        setRoutingRulesInput((prev) =>
-                          prev.map((r) => (r.id === rule.id ? { ...r, pattern: '' } : r))
-                        );
-                      }}
-                      placeholder="e.g. LitRPG, Ray Porter, Tor (case-insensitive)"
-                      className="w-full rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1.5 text-xs text-stone-100 placeholder-stone-500 focus:border-amber-500 focus:outline-none"
-                    />
-
-                    <span className="text-xs text-stone-500">→</span>
-
-                    <select
-                      id={`inbox-rule-library-${rule.id}`}
-                      name={`ruleLibrary-${idx}`}
-                      aria-label={`Routing rule ${idx + 1} target library`}
-                      value={rule.libraryId}
-                      onChange={(e) => {
-                        const nextLib = e.target.value;
-                        setRoutingRulesInput((prev) =>
-                          prev.map((r) => (r.id === rule.id ? { ...r, libraryId: nextLib } : r))
-                        );
-                      }}
-                      className="rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1.5 text-xs text-stone-100 focus:border-amber-500 focus:outline-none"
-                    >
-                      {libraries.map((lib) => (
-                        <option key={lib.id} value={lib.id}>
-                          {lib.name}
-                        </option>
-                      ))}
-                    </select>
-
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        disabled={idx === 0}
-                        onClick={() => handleMoveRoutingRule(idx, -1)}
-                        aria-label={`Move rule ${idx + 1} up`}
-                        className="rounded-lg p-1 text-stone-400 hover:bg-stone-800 hover:text-stone-200 disabled:opacity-30"
-                      >
-                        <ArrowUp className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        disabled={idx === routingRulesInput.length - 1}
-                        onClick={() => handleMoveRoutingRule(idx, 1)}
-                        aria-label={`Move rule ${idx + 1} down`}
-                        className="rounded-lg p-1 text-stone-400 hover:bg-stone-800 hover:text-stone-200 disabled:opacity-30"
-                      >
-                        <ArrowDown className="h-3.5 w-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setRoutingRulesInput((prev) => prev.filter((r) => r.id !== rule.id))
-                        }
-                        aria-label={`Delete rule ${idx + 1}`}
-                        className="rounded-lg p-1 text-stone-400 hover:bg-rose-950/60 hover:text-rose-300"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-4 border-t border-stone-800 pt-4">
-            <div className="flex flex-wrap items-center gap-5">
-              <label className="flex cursor-pointer items-center gap-2 text-sm text-stone-300">
-                <input
-                  id="inbox-auto-quick-match"
-                  name="autoQuickMatch"
-                  type="checkbox"
-                  checked={autoQuickMatchInput}
-                  onChange={(e) => setAutoQuickMatchInput(e.target.checked)}
-                  className="h-4 w-4 rounded border-stone-600 bg-stone-950 text-amber-500 focus:ring-amber-500"
-                />
-                Auto-run Audible Quick Match on scan
-              </label>
-              <label className="flex cursor-pointer items-center gap-2 text-sm text-stone-300">
-                <input
-                  id="inbox-write-sidecar"
-                  name="writeSidecar"
-                  type="checkbox"
-                  checked={writeSidecarInput}
-                  onChange={(e) => setWriteSidecarInput(e.target.checked)}
-                  className="h-4 w-4 rounded border-stone-600 bg-stone-950 text-amber-500 focus:ring-amber-500"
-                />
-                Write metadata.json & cover sidecar on import
-              </label>
-              <label className="flex cursor-pointer items-center gap-2 text-sm text-stone-300">
-                <input
-                  id="inbox-analyze-loudness"
-                  name="analyzeLoudness"
-                  type="checkbox"
-                  checked={analyzeLoudnessInput}
-                  onChange={(e) => setAnalyzeLoudnessInput(e.target.checked)}
-                  className="h-4 w-4 rounded border-stone-600 bg-stone-950 text-amber-500 focus:ring-amber-500"
-                />
-                Analyze loudness on import
-              </label>
-            </div>
-
-            <button
-              type="submit"
-              disabled={savingConfig}
-              className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-4 py-2 text-sm font-semibold text-stone-950 transition hover:bg-amber-400 disabled:opacity-50"
-            >
-              {savingConfig && <Loader2 className="h-4 w-4 animate-spin" />}
-              Save Settings
-            </button>
-          </div>
-        </form>
+        <InboxConfigPanel
+          config={config}
+          libraries={libraries}
+          inboxPathInput={inboxPathInput}
+          defaultLibraryIdInput={defaultLibraryIdInput}
+          regionInput={regionInput}
+          autoQuickMatchInput={autoQuickMatchInput}
+          writeSidecarInput={writeSidecarInput}
+          analyzeLoudnessInput={analyzeLoudnessInput}
+          routingRulesInput={routingRulesInput}
+          savingConfig={savingConfig}
+          configError={configError}
+          onInboxPathChange={setInboxPathInput}
+          onDefaultLibraryIdChange={setDefaultLibraryIdInput}
+          onRegionChange={setRegionInput}
+          onAutoQuickMatchChange={setAutoQuickMatchInput}
+          onWriteSidecarChange={setWriteSidecarInput}
+          onAnalyzeLoudnessChange={setAnalyzeLoudnessInput}
+          onRoutingRulesChange={setRoutingRulesInput}
+          onOpenFolderBrowser={openFolderBrowser}
+          onSaveConfig={(e) => void handleSaveConfig(e)}
+          onClose={() => setSettingsOpen(false)}
+        />
       )}
 
       {scanError && (
@@ -1476,633 +959,39 @@ export function InboxPage({
 
       {/* Staged Review Cards */}
       <div className="space-y-4">
-        {items.map((item) => {
-          const targetLib = libraryById.get(item.targetLibraryId);
-          const targetFolders = targetLib?.folders ?? [];
-          const selectedFolder =
-            targetFolders.find((f) => f.id === item.targetFolderId) ?? targetFolders[0] ?? null;
-          const tracksExpanded = expandedTracksById.has(item.id);
-          const editingPath = editingPathById.has(item.id);
-          const sourceInfo = getSourceDisplayInfo(config?.inboxPath, item);
-          const firstFilename = sourceInfo.filenames[0] ?? null;
-          const extraFileCount = Math.max(0, sourceInfo.filenames.length - 1);
-          const audibleRegion = resolveInboxAudibleRegion(
-            item.matchedSource,
-            config?.audibleRegion
-          );
-          const itemLinksRegion = linksRegionOverride ?? audibleRegion;
-
-          return (
-            <div
-              key={item.id}
-              className={`rounded-2xl border p-4 transition ${
-                item.status === 'conflict'
-                  ? 'border-rose-500/40 bg-rose-950/15'
-                  : item.selected
-                    ? 'border-stone-700 bg-stone-900/75'
-                    : 'border-stone-800/80 bg-stone-900/40 opacity-75'
-              }`}
-            >
-              <div className="flex flex-col gap-4 lg:flex-row">
-                {/* Selection & Cover */}
-                <div className="flex items-start gap-3">
-                  <input
-                    id={`inbox-select-${item.id}`}
-                    name={`select-${item.id}`}
-                    type="checkbox"
-                    checked={item.selected}
-                    onChange={(e) => {
-                      const checked = e.target.checked;
-                      updateItemAndPreview(item.id, (cur) => ({ ...cur, selected: checked }));
-                    }}
-                    aria-label={`Select ${item.title}`}
-                    className="mt-1 h-4 w-4 rounded border-stone-600 bg-stone-950 text-amber-500 focus:ring-amber-500"
-                  />
-
-                  <div className="relative h-24 w-24 shrink-0 overflow-hidden rounded-xl border border-stone-800 bg-stone-950">
-                    {item.coverUrl ? (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setCoverLightbox({
-                            src: item.coverUrl!,
-                            title: item.title || item.sourceRelativePath,
-                            subtitle: item.authors.join(', ') || null,
-                          })
-                        }
-                        aria-label={`View larger cover for ${item.title || item.sourceRelativePath}`}
-                        title="Click to view larger cover"
-                        className="group/cover relative block h-full w-full cursor-zoom-in overflow-hidden rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-400"
-                      >
-                        <img
-                          src={item.coverUrl}
-                          alt={item.title}
-                          className="h-full w-full object-cover transition-transform duration-200 group-hover/cover:scale-[1.03]"
-                        />
-                        <span
-                          aria-hidden="true"
-                          className="pointer-events-none absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-stone-950/75 text-stone-100 opacity-0 shadow-lg ring-1 ring-white/15 backdrop-blur-sm transition-opacity duration-150 group-hover/cover:opacity-100 group-focus-visible/cover:opacity-100"
-                        >
-                          <Maximize2 className="h-3.5 w-3.5" />
-                        </span>
-                      </button>
-                    ) : (
-                      <div className="flex h-full w-full flex-col items-center justify-center gap-1 text-stone-600">
-                        <BookOpen className="h-6 w-6" />
-                        <span className="text-[10px]">
-                          {item.hasLocalCover ? 'Local cover' : 'No cover'}
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {/* Metadata & Placement */}
-                <div className="min-w-0 flex-1 space-y-3">
-                  {/* Source + Match Badges */}
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-2 text-xs text-stone-400">
-                      {(() => {
-                        const previewPath = getInboxPreviewTrackPath(item);
-                        const isThisPreview = previewItemId === item.id;
-                        const isThisPlaying = isThisPreview && previewPlaying;
-                        const isThisLoading = isThisPreview && previewLoading;
-                        const hasThisError = previewError?.itemId === item.id;
-                        return (
-                          <button
-                            type="button"
-                            onClick={() => void handleToggleItemPreview(item)}
-                            disabled={!previewPath}
-                            title={
-                              hasThisError
-                                ? previewError.message
-                                : isThisPlaying
-                                  ? `Pause preview of ${item.title}`
-                                  : `Play preview of ${item.title}`
-                            }
-                            aria-label={
-                              isThisPlaying
-                                ? `Pause preview of ${item.title}`
-                                : `Play preview of ${item.title}`
-                            }
-                            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition disabled:cursor-not-allowed disabled:opacity-40 ${
-                              isThisPlaying
-                                ? 'border-amber-500/50 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'
-                                : hasThisError
-                                  ? 'border-rose-500/40 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20'
-                                  : 'border-stone-700 bg-stone-950 text-stone-200 hover:border-amber-500/40 hover:bg-stone-800'
-                            }`}
-                          >
-                            {isThisLoading ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-400" />
-                            ) : isThisPlaying ? (
-                              <Pause className="h-3.5 w-3.5 fill-current" />
-                            ) : (
-                              <Play className="h-3.5 w-3.5 fill-current" />
-                            )}
-                            <span>{isThisPlaying ? 'Pause' : 'Play'}</span>
-                            {isThisPreview && previewTimeSec > 0 && (
-                              <span className="font-mono text-[11px] tabular-nums opacity-80">
-                                {formatClock(previewTimeSec)}
-                              </span>
-                            )}
-                          </button>
-                        );
-                      })()}
-                      <span>
-                        {item.trackCount} track{item.trackCount === 1 ? '' : 's'}
-                      </span>
-                      {item.durationSec > 0 && <span>• {formatDuration(item.durationSec)}</span>}
-                      <span>• {formatBytes(item.sizeBytes)}</span>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2">
-                      {item.matchStatus === 'matched' && (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-medium text-emerald-300 ring-1 ring-emerald-500/30">
-                          <Sparkles className="h-3 w-3" />
-                          Audible Match
-                          {item.matchConfidence !== null ? ` • ${item.matchConfidence}%` : ''}
-                        </span>
-                      )}
-                      {item.matchStatus === 'low_confidence' && (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-500/15 px-2.5 py-0.5 text-xs font-medium text-amber-300 ring-1 ring-amber-500/30">
-                          <AlertTriangle className="h-3 w-3" />
-                          Low Confidence
-                          {item.matchConfidence !== null ? ` • ${item.matchConfidence}%` : ''}
-                        </span>
-                      )}
-                      {item.matchStatus === 'manual' && (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-medium text-emerald-300 ring-1 ring-emerald-500/30">
-                          <CheckCircle2 className="h-3 w-3" />
-                          Manual Audible Match
-                        </span>
-                      )}
-                      {item.matchStatus === 'unmatched' && (
-                        <span className="inline-flex items-center gap-1 rounded-full bg-stone-800 px-2.5 py-0.5 text-xs font-medium text-stone-400">
-                          Unmatched
-                        </span>
-                      )}
-
-                      <BookExternalLinksMenu
-                        book={{
-                          id: item.id,
-                          title: item.title,
-                          author: item.authors[0] ?? null,
-                          authors: item.authors.map((name, idx) => ({
-                            id: `${item.id}-author-${idx}`,
-                            name,
-                          })),
-                          asin: item.asin,
-                        }}
-                        region={itemLinksRegion}
-                        onRegionChange={handleLinksRegionChange}
-                        customSearchLinks={customSearchLinks}
-                        onCustomSearchLinksChange={(links) =>
-                          updatePreferences({ customSearchLinks: links })
-                        }
-                        align="right"
-                        size="xs"
-                      />
-
-                      <button
-                        type="button"
-                        onClick={() => openAudibleSearchModal(item)}
-                        className="inline-flex items-center gap-1 rounded-lg border border-stone-700 bg-stone-950 px-2.5 py-1 text-xs font-medium text-stone-200 hover:bg-stone-800"
-                      >
-                        <Search className="h-3 w-3 text-amber-400" />
-                        Match Audible
-                      </button>
-
-                      <button
-                        type="button"
-                        onClick={() => openDeleteModal([item])}
-                        disabled={deleting || importing || isScanning || Boolean(activeImportJob)}
-                        title="Delete from inbox"
-                        aria-label={`Delete ${item.title} from inbox`}
-                        className="inline-flex items-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 text-xs font-medium text-rose-300 transition hover:bg-rose-500/20 disabled:cursor-not-allowed disabled:opacity-50"
-                      >
-                        <Trash2 className="h-3 w-3" />
-                        Delete
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* Source Folder Path & Filename(s) */}
-                  <div className="space-y-1 rounded-lg border border-stone-800/80 bg-stone-950/60 px-2.5 py-2 font-mono text-[11px]">
-                    <div className="flex min-w-0 items-start gap-1.5">
-                      <Folder className="mt-0.5 h-3.5 w-3.5 shrink-0 text-stone-500" />
-                      <span className="min-w-0 break-all">
-                        {sourceInfo.pathPrefix && (
-                          <span className="text-stone-500">{sourceInfo.pathPrefix}</span>
-                        )}
-                        <span className="text-stone-200">{sourceInfo.pathHighlight}</span>
-                      </span>
-                    </div>
-                    {firstFilename && (
-                      <div className="flex min-w-0 flex-wrap items-start gap-1.5">
-                        <FileAudio className="mt-0.5 h-3.5 w-3.5 shrink-0 text-stone-500" />
-                        <span className="min-w-0 break-all text-stone-300">{firstFilename}</span>
-                        {extraFileCount > 0 && (
-                          <button
-                            type="button"
-                            onClick={() => toggleTracksExpanded(item.id)}
-                            className="shrink-0 rounded bg-stone-800 px-1.5 py-0.5 text-[10px] font-sans font-medium text-amber-300 hover:bg-stone-700"
-                          >
-                            +{extraFileCount} more
-                          </button>
-                        )}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Editable Metadata Fields */}
-                  <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
-                    <div>
-                      <label
-                        htmlFor={`inbox-title-${item.id}`}
-                        className="mb-1 block text-[11px] font-medium text-stone-400"
-                      >
-                        Title
-                      </label>
-                      <ClearableInput
-                        id={`inbox-title-${item.id}`}
-                        name="title"
-                        type="text"
-                        clearSize="sm"
-                        value={item.title}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          updateItemAndPreview(item.id, (cur) => ({ ...cur, title: val }), 350);
-                        }}
-                        onClear={() => {
-                          updateItemAndPreview(item.id, (cur) => ({ ...cur, title: '' }), 350);
-                        }}
-                        className="w-full rounded-lg border border-stone-700 bg-stone-950 px-2.5 py-1.5 text-sm text-stone-100 focus:border-amber-500 focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label
-                        htmlFor={`inbox-authors-${item.id}`}
-                        className="mb-1 block text-[11px] font-medium text-stone-400"
-                      >
-                        Author(s)
-                      </label>
-                      <ClearableInput
-                        id={`inbox-authors-${item.id}`}
-                        name="authors"
-                        type="text"
-                        clearSize="sm"
-                        value={item.authors.join(', ')}
-                        onChange={(e) => {
-                          const nextAuthors = e.target.value
-                            .split(',')
-                            .map((s) => s.trim())
-                            .filter(Boolean);
-                          updateItemAndPreview(
-                            item.id,
-                            (cur) => ({ ...cur, authors: nextAuthors }),
-                            350
-                          );
-                        }}
-                        onClear={() => {
-                          updateItemAndPreview(item.id, (cur) => ({ ...cur, authors: [] }), 350);
-                        }}
-                        placeholder="Author Name"
-                        className="w-full rounded-lg border border-stone-700 bg-stone-950 px-2.5 py-1.5 text-sm text-stone-100 placeholder-stone-600 focus:border-amber-500 focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <div className="mb-1 flex items-center justify-between gap-2">
-                        <label
-                          htmlFor={`inbox-series-${item.id}`}
-                          className="block text-[11px] font-medium text-stone-400"
-                        >
-                          Series
-                        </label>
-                        {seriesEditSession?.itemId === item.id &&
-                          seriesEditSession.linkedIds.length > 1 && (
-                            <button
-                              type="button"
-                              onMouseDown={(e) => e.preventDefault()}
-                              onClick={() =>
-                                setSeriesEditSession((prev) =>
-                                  prev && prev.itemId === item.id
-                                    ? { ...prev, syncAll: !prev.syncAll }
-                                    : prev
-                                )
-                              }
-                              title={
-                                seriesEditSession.syncAll
-                                  ? 'Editing all staged books in this series together. Click to edit only this book.'
-                                  : 'Editing only this book. Click to sync all staged books in this series.'
-                              }
-                              className={`rounded-full px-1.5 py-0.5 text-[10px] font-medium transition ${
-                                seriesEditSession.syncAll
-                                  ? 'bg-amber-500/15 text-amber-300 ring-1 ring-amber-500/30 hover:bg-amber-500/25'
-                                  : 'bg-stone-800 text-stone-400 ring-1 ring-stone-700 hover:text-stone-200'
-                              }`}
-                            >
-                              {seriesEditSession.syncAll
-                                ? `Syncing ${seriesEditSession.linkedIds.length} books`
-                                : 'This book only'}
-                            </button>
-                          )}
-                      </div>
-                      <ClearableInput
-                        id={`inbox-series-${item.id}`}
-                        name="series"
-                        type="text"
-                        clearSize="sm"
-                        value={item.series ?? ''}
-                        onFocus={() => {
-                          const linkedIds = findSameSeriesItemIds(items, item.id);
-                          setSeriesEditSession({
-                            itemId: item.id,
-                            linkedIds,
-                            syncAll: true,
-                          });
-                        }}
-                        onBlur={() => {
-                          setSeriesEditSession((prev) => (prev?.itemId === item.id ? null : prev));
-                        }}
-                        onChange={(e) => {
-                          const val = e.target.value || null;
-                          const targetIds =
-                            seriesEditSession?.itemId === item.id
-                              ? new Set(
-                                  seriesEditSession.syncAll
-                                    ? seriesEditSession.linkedIds
-                                    : [item.id]
-                                )
-                              : new Set(findSameSeriesItemIds(items, item.id));
-                          updateItemsAndPreview(
-                            (prev) => applySeriesEditToItems(prev, targetIds, val),
-                            350
-                          );
-                        }}
-                        onClear={() => {
-                          const targetIds =
-                            seriesEditSession?.itemId === item.id
-                              ? new Set(
-                                  seriesEditSession.syncAll
-                                    ? seriesEditSession.linkedIds
-                                    : [item.id]
-                                )
-                              : new Set(findSameSeriesItemIds(items, item.id));
-                          updateItemsAndPreview(
-                            (prev) => applySeriesEditToItems(prev, targetIds, null),
-                            350
-                          );
-                        }}
-                        placeholder="Optional series"
-                        className="w-full rounded-lg border border-stone-700 bg-stone-950 px-2.5 py-1.5 text-sm text-stone-100 placeholder-stone-600 focus:border-amber-500 focus:outline-none"
-                      />
-                    </div>
-                    <div>
-                      <label
-                        htmlFor={`inbox-series-index-${item.id}`}
-                        className="mb-1 block text-[11px] font-medium text-stone-400"
-                      >
-                        Book #
-                      </label>
-                      <ClearableInput
-                        id={`inbox-series-index-${item.id}`}
-                        name="seriesIndex"
-                        type="text"
-                        clearSize="sm"
-                        value={item.seriesIndex ?? ''}
-                        onChange={(e) => {
-                          const val = e.target.value || null;
-                          updateItemAndPreview(
-                            item.id,
-                            (cur) => ({ ...cur, seriesIndex: val }),
-                            350
-                          );
-                        }}
-                        onClear={() => {
-                          updateItemAndPreview(
-                            item.id,
-                            (cur) => ({ ...cur, seriesIndex: null }),
-                            350
-                          );
-                        }}
-                        placeholder="e.g. 1"
-                        className="w-full rounded-lg border border-stone-700 bg-stone-950 px-2.5 py-1.5 text-sm text-stone-100 placeholder-stone-600 focus:border-amber-500 focus:outline-none"
-                      />
-                    </div>
-                  </div>
-
-                  {/* Target Library & Destination Path */}
-                  <div className="grid gap-3 rounded-xl border border-stone-800/90 bg-stone-950/60 p-3 md:grid-cols-12">
-                    <div className="md:col-span-4">
-                      <div className="mb-1 flex items-center justify-between gap-2">
-                        <label
-                          htmlFor={`inbox-target-library-${item.id}`}
-                          className="text-[11px] font-medium text-stone-400"
-                        >
-                          Target Library
-                        </label>
-                        <span
-                          className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${getSuggestionBadgeClass(
-                            item.suggestionMatchType
-                          )}`}
-                          title={item.suggestionReason}
-                        >
-                          {item.suggestionReason}
-                        </span>
-                      </div>
-                      <select
-                        id={`inbox-target-library-${item.id}`}
-                        name="targetLibraryId"
-                        value={item.targetLibraryId}
-                        onChange={(e) => {
-                          const nextLibId = e.target.value;
-                          const nextFolderId = libraryById.get(nextLibId)?.folders[0]?.id ?? '';
-                          updateItemAndPreview(item.id, (cur) => ({
-                            ...cur,
-                            targetLibraryId: nextLibId,
-                            targetFolderId: nextFolderId,
-                          }));
-                        }}
-                        className="w-full rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1.5 text-sm text-stone-100 focus:border-amber-500 focus:outline-none"
-                      >
-                        {libraries.map((lib) => (
-                          <option key={lib.id} value={lib.id}>
-                            {lib.name}
-                          </option>
-                        ))}
-                      </select>
-
-                      {targetFolders.length > 1 && (
-                        <select
-                          id={`inbox-target-folder-${item.id}`}
-                          name="targetFolderId"
-                          aria-label="Target library folder"
-                          value={item.targetFolderId}
-                          onChange={(e) => {
-                            const nextFolderId = e.target.value;
-                            updateItemAndPreview(item.id, (cur) => ({
-                              ...cur,
-                              targetFolderId: nextFolderId,
-                            }));
-                          }}
-                          className="mt-1.5 w-full rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1 font-mono text-xs text-stone-300 focus:border-amber-500 focus:outline-none"
-                        >
-                          {targetFolders.map((f) => (
-                            <option key={f.id} value={f.id}>
-                              {f.fullPath}
-                            </option>
-                          ))}
-                        </select>
-                      )}
-                    </div>
-
-                    <div className="md:col-span-8">
-                      <div className="mb-1 flex items-center justify-between gap-2">
-                        <span className="text-[11px] font-medium text-stone-400">
-                          Destination Folder
-                        </span>
-                        <div className="flex items-center gap-2">
-                          {item.manualTargetRelativePath && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                updateItemAndPreview(item.id, (cur) => ({
-                                  ...cur,
-                                  manualTargetRelativePath: null,
-                                }));
-                              }}
-                              className="inline-flex items-center gap-1 text-[11px] text-amber-400 hover:text-amber-300"
-                            >
-                              <RotateCcw className="h-3 w-3" />
-                              Reset to template
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => toggleEditingPath(item.id)}
-                            className="inline-flex items-center gap-1 text-[11px] text-stone-400 hover:text-stone-200"
-                          >
-                            <Pencil className="h-3 w-3" />
-                            {editingPath ? 'Done' : 'Edit Path'}
-                          </button>
-                        </div>
-                      </div>
-
-                      {editingPath ? (
-                        <ClearableInput
-                          id={`inbox-manual-path-${item.id}`}
-                          name="manualTargetRelativePath"
-                          aria-label="Manual destination relative path"
-                          type="text"
-                          clearSize="sm"
-                          value={item.manualTargetRelativePath ?? item.targetRelativePath}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            updateItemAndPreview(
-                              item.id,
-                              (cur) => ({ ...cur, manualTargetRelativePath: val }),
-                              350
-                            );
-                          }}
-                          onClear={() => {
-                            updateItemAndPreview(
-                              item.id,
-                              (cur) => ({ ...cur, manualTargetRelativePath: '' }),
-                              350
-                            );
-                          }}
-                          placeholder={item.schemaTargetRelativePath}
-                          className="w-full rounded-lg border border-amber-500/40 bg-stone-900 px-2.5 py-1.5 font-mono text-xs text-stone-100 focus:border-amber-500 focus:outline-none"
-                        />
-                      ) : (
-                        <div className="rounded-lg border border-stone-800 bg-stone-900/90 px-2.5 py-1.5 font-mono text-xs text-stone-200">
-                          {selectedFolder && (
-                            <span className="text-stone-500">{selectedFolder.fullPath}/</span>
-                          )}
-                          <span className="text-amber-300">{item.targetRelativePath}</span>
-                        </div>
-                      )}
-
-                      <button
-                        type="button"
-                        onClick={() => toggleTracksExpanded(item.id)}
-                        className="mt-1.5 inline-flex items-center gap-1 text-[11px] text-stone-400 hover:text-stone-200"
-                      >
-                        {tracksExpanded ? (
-                          <ChevronDown className="h-3.5 w-3.5" />
-                        ) : (
-                          <ChevronRight className="h-3.5 w-3.5" />
-                        )}
-                        Track filenames ({item.tracks.length})
-                      </button>
-
-                      {tracksExpanded && (
-                        <div className="mt-1.5 max-h-36 space-y-1 overflow-y-auto rounded-lg border border-stone-800 bg-stone-900/70 p-2 font-mono text-[11px]">
-                          {item.tracks.map((tr) => (
-                            <div
-                              key={tr.sourceRelativePath}
-                              className="flex flex-wrap items-center gap-1.5 text-stone-400"
-                            >
-                              <span className="truncate">{tr.filename}</span>
-                              <span className="text-stone-600">→</span>
-                              <span className="truncate text-emerald-300">{tr.targetFilename}</span>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Warnings & Conflicts */}
-                  {item.status === 'conflict' && item.conflictReason && (
-                    <div className="flex items-start gap-2 rounded-xl border border-rose-500/40 bg-rose-950/40 px-3 py-2 text-xs text-rose-200">
-                      <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-400" />
-                      <span>{item.conflictReason}</span>
-                    </div>
-                  )}
-
-                  {item.duplicate && (
-                    <div className="flex items-start gap-2 rounded-xl border border-amber-500/40 bg-amber-950/30 px-3 py-2 text-xs text-amber-200">
-                      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400" />
-                      <span>
-                        Possible duplicate:{' '}
-                        {item.duplicate.bookId ? (
-                          <Link
-                            to={`/books/${encodeURIComponent(item.duplicate.bookId)}`}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 font-semibold underline decoration-amber-400/60 underline-offset-2 hover:text-amber-100"
-                          >
-                            {item.duplicate.title}
-                            <ExternalLink className="h-3 w-3 shrink-0" />
-                          </Link>
-                        ) : (
-                          <strong>{item.duplicate.title}</strong>
-                        )}
-                        {item.duplicate.libraryName ? ` in ${item.duplicate.libraryName}` : ''} —{' '}
-                        {item.duplicate.reason}
-                      </span>
-                    </div>
-                  )}
-
-                  {item.warnings.length > 0 && (
-                    <div className="flex flex-wrap gap-1.5">
-                      {item.warnings.map((w, idx) => (
-                        <span
-                          key={idx}
-                          className="rounded-full bg-stone-800 px-2.5 py-0.5 text-[11px] text-stone-300"
-                        >
-                          {w}
-                        </span>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-            </div>
-          );
-        })}
+        {items.map((item) => (
+          <InboxStagedItemCard
+            key={item.id}
+            item={item}
+            allItems={items}
+            libraries={libraries}
+            libraryById={libraryById}
+            inboxPath={config?.inboxPath}
+            defaultAudibleRegion={config?.audibleRegion}
+            linksRegionOverride={linksRegionOverride}
+            customSearchLinks={customSearchLinks}
+            tracksExpanded={expandedTracksById.has(item.id)}
+            editingPath={editingPathById.has(item.id)}
+            seriesEditSession={seriesEditSession}
+            previewItemId={previewItemId}
+            previewPlaying={previewPlaying}
+            previewLoading={previewLoading}
+            previewTimeSec={previewTimeSec}
+            previewError={previewError}
+            disableDelete={deleting || importing || isScanning || Boolean(activeImportJob)}
+            onUpdateItemAndPreview={updateItemAndPreview}
+            onUpdateItemsAndPreview={updateItemsAndPreview}
+            onSeriesEditSessionChange={setSeriesEditSession}
+            onToggleTracksExpanded={toggleTracksExpanded}
+            onToggleEditingPath={toggleEditingPath}
+            onToggleItemPreview={(target) => void handleToggleItemPreview(target)}
+            onOpenAudibleSearchModal={openAudibleSearchModal}
+            onOpenDeleteModal={(target) => openDeleteModal([target])}
+            onOpenCoverLightbox={setCoverLightbox}
+            onLinksRegionChange={handleLinksRegionChange}
+            onCustomSearchLinksChange={(links) => updatePreferences({ customSearchLinks: links })}
+          />
+        ))}
       </div>
 
       {browsing && (

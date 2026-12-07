@@ -1,0 +1,206 @@
+package com.audiobookserver.app.ui
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.audiobookserver.app.R
+import com.audiobookserver.app.media.formatOfflineClock
+import kotlin.math.roundToInt
+
+@Composable
+internal fun PlayerScrubberSection(
+    scrubber: OfflineScrubberState,
+    displayedSec: Double,
+    displayedRemaining: Double,
+    scrubberLocked: Boolean,
+    undoSeekPreviousOverallSec: Double?,
+    bookmarkReturnOverallSec: Double?,
+    onPreviewChange: (Float?) -> Unit,
+    onCommitSeek: (Float) -> Unit,
+    onToggleScrubberLock: () -> Unit,
+    onUndoSeek: (Double) -> Unit,
+    onDismissUndoSeek: () -> Unit,
+    onReturnFromBookmark: () -> Unit,
+    onStayAtBookmarkPosition: () -> Unit,
+) {
+    val theme = LocalVisualTheme.current
+
+    // Undo Seek Pill
+    if (undoSeekPreviousOverallSec != null) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 6.dp),
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = theme.surface.copy(alpha = 0.95f),
+                border = BorderStroke(1.dp, theme.accent.copy(alpha = 0.4f)),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "Jumped from ${formatOfflineClock(undoSeekPreviousOverallSec)}",
+                        color = theme.text.copy(alpha = 0.85f),
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                    Text(
+                        text = "Undo",
+                        color = theme.accent,
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(theme.accent.copy(alpha = 0.18f))
+                            .clickable { onUndoSeek(undoSeekPreviousOverallSec) }
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
+                    )
+                    Icon(
+                        painter = painterResource(R.drawable.ic_lucide_x),
+                        contentDescription = "Dismiss undo seek",
+                        tint = theme.muted,
+                        modifier = Modifier
+                            .size(14.dp)
+                            .clickable(onClick = onDismissUndoSeek),
+                    )
+                }
+            }
+        }
+    }
+
+    // Interactive Thumb-Only Scrubber + Lock Toggle
+    val maxSec = scrubber.durationSec.coerceAtLeast(1.0).toFloat()
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        ThumbOnlyScrubber(
+            value = displayedSec.toFloat().coerceIn(0f, maxSec),
+            max = maxSec,
+            locked = scrubberLocked,
+            accentColor = theme.accent,
+            trackColor = theme.border,
+            thumbRingColor = theme.surface,
+            onPreviewChange = onPreviewChange,
+            onCommit = onCommitSeek,
+            modifier = Modifier.weight(1f),
+        )
+        IconButton(
+            onClick = onToggleScrubberLock,
+            modifier = Modifier.size(32.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(26.dp)
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(if (scrubberLocked) theme.accent.copy(alpha = 0.2f) else Color.Transparent),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = painterResource(
+                        if (scrubberLocked) R.drawable.ic_lucide_lock else R.drawable.ic_lucide_unlock,
+                    ),
+                    contentDescription = if (scrubberLocked) "Unlock scrubber" else "Lock scrubber",
+                    tint = if (scrubberLocked) theme.accent else theme.muted.copy(alpha = 0.65f),
+                    modifier = Modifier.size(15.dp),
+                )
+            }
+        }
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Text(
+            text = formatOfflineClock(displayedSec),
+            color = theme.muted,
+            style = MaterialTheme.typography.labelSmall,
+        )
+        if (scrubber.mode == OfflineScrubberState.Mode.CHAPTER && scrubber.overallDurationSec > 0.0) {
+            val bookPct = ((scrubber.overallPositionSec / scrubber.overallDurationSec) * 100)
+                .roundToInt()
+                .coerceIn(0, 100)
+            Text(
+                text = "$bookPct% of book",
+                color = theme.muted.copy(alpha = 0.8f),
+                style = MaterialTheme.typography.labelSmall,
+            )
+        }
+        Text(
+            text = "-${formatOfflineClock(displayedRemaining)}",
+            color = theme.muted,
+            style = MaterialTheme.typography.labelSmall,
+        )
+    }
+
+    if (bookmarkReturnOverallSec != null) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 8.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(theme.accent.copy(alpha = 0.14f))
+                .border(1.dp, theme.accent.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Surface(
+                onClick = onReturnFromBookmark,
+                shape = RoundedCornerShape(8.dp),
+                color = theme.accent,
+            ) {
+                Text(
+                    text = "Return to ${formatOfflineClock(bookmarkReturnOverallSec)}",
+                    color = theme.onAccent,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                )
+            }
+            Surface(
+                onClick = onStayAtBookmarkPosition,
+                shape = RoundedCornerShape(8.dp),
+                color = theme.surface.copy(alpha = 0.85f),
+                border = BorderStroke(
+                    1.dp,
+                    theme.accent.copy(alpha = 0.35f),
+                ),
+            ) {
+                Text(
+                    text = "Stay here",
+                    color = theme.accent,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                )
+            }
+        }
+    }
+}

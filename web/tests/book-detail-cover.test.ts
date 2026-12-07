@@ -3,12 +3,21 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 const BOOK_DETAIL_PAGE_PATH = join(import.meta.dir, '..', 'src', 'pages', 'BookDetailPage.tsx');
+const BOOK_HERO_SECTION_PATH = join(
+  import.meta.dir,
+  '..',
+  'src',
+  'components',
+  'book-detail',
+  'BookHeroSection.tsx'
+);
 
 describe('BookDetailPage cover loading', () => {
   const source = readFileSync(BOOK_DETAIL_PAGE_PATH, 'utf8');
+  const heroSource = readFileSync(BOOK_HERO_SECTION_PATH, 'utf8');
 
   it('uses cached thumb size with eager high-priority decoding for the hero BookCover', () => {
-    const bookCoverTags = [...source.matchAll(/<BookCover[\s\S]*?\/>/g)].map((m) => m[0]);
+    const bookCoverTags = [...heroSource.matchAll(/<BookCover\b[\s\S]*?\/>/g)].map((m) => m[0]);
     expect(bookCoverTags.length).toBeGreaterThanOrEqual(1);
 
     for (const tag of bookCoverTags) {
@@ -26,12 +35,12 @@ describe('BookDetailPage cover loading', () => {
   });
 
   it('keeps full-resolution cover URL for CoverLightbox and preloads it on hover/focus', () => {
-    expect(source).toContain(
+    expect(heroSource).toContain(
       "buildCoverUrl(displayBook.coverUrl, { version: coverVersion, size: 'full' })"
     );
-    expect(source).toMatch(/<LazyCoverLightbox[\s\S]*?src=\{fullCoverSrc\}/);
-    expect(source).toContain('onMouseEnter={() => preloadCoverUrls([fullCoverSrc])}');
-    expect(source).toContain('onFocus={() => preloadCoverUrls([fullCoverSrc])}');
+    expect(heroSource).toMatch(/<LazyCoverLightbox[\s\S]*?src=\{fullCoverSrc\}/);
+    expect(heroSource).toContain('onMouseEnter={() => preloadCoverUrls([fullCoverSrc])}');
+    expect(heroSource).toContain('onFocus={() => preloadCoverUrls([fullCoverSrc])}');
   });
 
   it('lazy-loads heavy modals, panels, and collapsed admin accordions', () => {

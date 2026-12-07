@@ -1233,3 +1233,41 @@ export const BatchJobSchema = z
     error: z.string().nullable(),
   })
   .openapi('BatchJob');
+
+export const UpdateBookMetadataSchema = z
+  .object({
+    title: z.string().trim().min(1).max(500).optional(),
+    subtitle: z.string().trim().max(500).nullable().optional(),
+    author: z.string().trim().max(500).nullable().optional(),
+    authors: z.array(z.string().trim().min(1).max(200)).optional(),
+    narrator: z.string().trim().max(500).nullable().optional(),
+    narrators: z.array(z.string().trim().min(1).max(200)).optional(),
+    series: z.string().trim().max(500).nullable().optional(),
+    seriesIndex: z.string().trim().max(64).nullable().optional(),
+    seriesList: z
+      .array(
+        z.object({
+          name: z.string().trim().min(1).max(300),
+          sequence: z.string().trim().max(64).nullable().optional(),
+        })
+      )
+      .optional(),
+    publisher: z.string().trim().max(300).nullable().optional(),
+    description: z.string().max(10000).nullable().optional(),
+    publishedYear: z.number().int().min(1000).max(2999).nullable().optional(),
+    publishedDate: z
+      .string()
+      .trim()
+      .regex(/^\d{4}(-\d{2}(-\d{2})?)?$/, 'Use YYYY-MM-DD or YYYY-MM format')
+      .nullable()
+      .optional(),
+    genres: z.array(z.string().trim().min(1).max(120)).optional(),
+    tags: z.array(z.string().trim().min(1).max(120)).optional(),
+    language: z.string().trim().max(100).nullable().optional(),
+    asin: z.string().trim().max(64).nullable().optional(),
+    isbn: z.string().trim().max(64).nullable().optional(),
+    explicit: z.boolean().optional(),
+    abridged: z.boolean().optional(),
+    writeSidecar: z.boolean().optional().default(true),
+  })
+  .openapi('UpdateBookMetadataRequest');

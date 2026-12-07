@@ -76,6 +76,7 @@ import {
 } from '../lib/progress';
 import { collectUpcomingSeriesReleases, getMissingBookUnmonitorKey } from '../lib/series-missing';
 import { getBookLastPlayedKey } from '../lib/sort';
+import { computeUpNextInSeries } from '../lib/up-next';
 import { useAdaptiveRowLabel } from '../lib/useAdaptiveRowLabel';
 import { useLongPress } from '../lib/useLongPress';
 import { useUnmonitoredMissingBooks } from '../lib/useUnmonitoredMissingBooks';
@@ -129,14 +130,6 @@ interface EnrichedHomeSeries {
   maxCreatedAt: string;
   isComplete: boolean;
   isInProgress: boolean;
-}
-
-interface UpNextSeriesBook {
-  book: BookSummary;
-  seriesId: string;
-  seriesName: string;
-  sequence: string | null;
-  sortKey: string;
 }
 
 function formatInProgressMeta(book: BookSummary): string {
@@ -447,10 +440,9 @@ export function HomePage({
   }, [books]);
 
   // Enrich series for smart Home ordering & full SeriesCard progress/quick-play support
-  const { enrichedHomeSeries, upNextInSeries } = useMemo(() => {
+  const { enrichedHomeSeries, upNextInSeries, upNextTotalCount } = useMemo(() => {
     const inProgressIds = new Set(inProgressBooks.map((b) => b.id));
-    const upNext: UpNextSeriesBook[] = [];
-    const seenUpNextBookIds = new Set<string>();
+    const upNext = computeUpNextInSeries(seriesList, bookById, inProgressIds);
 
     const enriched: EnrichedHomeSeries[] = seriesList.map((s) => {
       const fullBooks: BookSummary[] = [];
@@ -459,7 +451,6 @@ export function HomePage({
       let totalDurationSec = 0;
       let listenedSec = 0;
       let lastPlayedAt: string | null = null;
-      let lastFinishedAt: string | null = null;
       let maxCreatedAt = s.createdAt;
       let hasBookCreatedAt = false;
 
@@ -467,7 +458,6 @@ export function HomePage({
       let authorOrder = 0;
       let mostRecentInProgressBook: { book: BookSummary; ts: string } | null = null;
       let firstUnfinishedBook: BookSummary | null = null;
-      let firstUnstartedBook: { book: BookSummary; sequence: string | null } | null = null;
 
       for (const preview of s.books) {
         const full = bookById.get(preview.id);
@@ -495,10 +485,6 @@ export function HomePage({
         if (isFinished) {
           completedCount++;
           listenedSec += dur;
-          const finTs = full.progress?.finishedAt ?? full.progress?.serverUpdatedAt ?? '';
-          if (finTs && (!lastFinishedAt || finTs > lastFinishedAt)) {
-            lastFinishedAt = finTs;
-          }
         } else {
           if (!firstUnfinishedBook) firstUnfinishedBook = full;
           if (isStarted) {
@@ -508,8 +494,6 @@ export function HomePage({
             if (!mostRecentInProgressBook || ts > mostRecentInProgressBook.ts) {
               mostRecentInProgressBook = { book: full, ts };
             }
-          } else if (!firstUnstartedBook && !inProgressIds.has(full.id)) {
-            firstUnstartedBook = { book: full, sequence: preview.sequence ?? null };
           }
         }
 
@@ -556,23 +540,6 @@ export function HomePage({
       const nextPlayBook =
         mostRecentInProgressBook?.book ?? firstUnfinishedBook ?? fullBooks[0] ?? null;
 
-      // Surface next unstarted book if the user has already finished at least one book in this series
-      if (
-        completedCount > 0 &&
-        !isComplete &&
-        firstUnstartedBook &&
-        !seenUpNextBookIds.has(firstUnstartedBook.book.id)
-      ) {
-        seenUpNextBookIds.add(firstUnstartedBook.book.id);
-        upNext.push({
-          book: firstUnstartedBook.book,
-          seriesId: s.id,
-          seriesName: s.name,
-          sequence: firstUnstartedBook.sequence,
-          sortKey: lastFinishedAt ?? lastPlayedAt ?? s.updatedAt,
-        });
-      }
-
       return {
         series: s,
         fullBooks,
@@ -589,11 +556,10 @@ export function HomePage({
       };
     });
 
-    upNext.sort((a, b) => b.sortKey.localeCompare(a.sortKey));
-
     return {
       enrichedHomeSeries: selectRandomHomeSeries(enriched, seriesShuffleSeed, 20),
       upNextInSeries: upNext.slice(0, 12),
+      upNextTotalCount: upNext.length,
     };
   }, [bookById, inProgressBooks, seriesList, seriesShuffleSeed]);
 
@@ -1451,10 +1417,10 @@ export function HomePage({
           layoutKey={cardSizePx}
           action={
             <Link
-              to={paths.seriesWithParams({ filter: 'in_progress' })}
+              to={`${paths.books}?filter=up_next`}
               className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs font-medium text-amber-400 hover:text-amber-300"
             >
-              Active series
+              View all ({upNextTotalCount})
               <ArrowRight className="h-3.5 w-3.5" />
             </Link>
           }

@@ -1,0 +1,1337 @@
+import { existsSync } from 'node:fs';
+import { basename, posix, resolve } from 'node:path';
+import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
+import type { AppConfig } from '../../config';
+import type { AppDatabase } from '../../db';
+import {
+  type Book,
+  bookSeries,
+  books,
+  type Library,
+  type LibraryFolder,
+  libraries,
+  libraryFolders,
+  series,
+  type Track,
+  tracks,
+} from '../../db/schema';
+import { naturalCompare } from '../../lib/natural-sort';
+import {
+  type LibraryOrganizationConfig,
+  mergeLibraryOrganizationConfig,
+  type OrganizeBookTemplateContext,
+  parseLibraryOrganizationConfig,
+  renderBookFolderPath,
+  renderTrackFilename,
+  validateAndNormalizeManualFolderPath,
+  validateAndNormalizeManualTrackFilename,
+  validateDistinctTitleFilters,
+  validateLibraryOrganizationConfig,
+} from '../../lib/organizer-template';
+import {
+  isEmptyDir,
+  isStrictlyDescendantCaseInsensitive,
+  isStrictlyInsideRoot,
+  normalizeRelPosix,
+  pathsOverlapCaseInsensitive,
+} from '../../lib/path-safety';
+import { isStandaloneFileBook } from '../../lib/series-folder';
+import type { MetadataEmbedder } from '../embedder';
+import {
+  type BookRelationsDTO,
+  compareSeriesSequence,
+  loadBookRelationsMap,
+  splitNames,
+} from '../relations';
+import { ancestorContainsOnlyDescendantChain, isSameInode } from './fs-ops';
+import { computeLibrarySeriesStats } from './series-stats';
+import {
+  type InternalOrganizePlan,
+  MAX_WINDOWS_PATH_WARNING,
+  type OrganizeBookPlanItem,
+  type OrganizeConflictBookRef,
+  type OrganizeRequest,
+  type OrganizeTrackChange,
+  OrganizeValidationError,
+  type SeriesAggregateStats,
+} from './types';
+
+export function describeBookPathConflict(
+  targetRelativePath: string,
+  other: { id: string; title: string; relativePath: string; missingAt?: string | null }
+): { reason: string; conflictBook: OrganizeConflictBookRef } {
+  const targetRel = normalizeRelPosix(targetRelativePath);
+  const otherRel = normalizeRelPosix(other.relativePath);
+  const relation: OrganizeConflictBookRef['relation'] = isStrictlyDescendantCaseInsensitive(
+    targetRel,
+    otherRel
+  )
+    ? 'ancestor'
+    : isStrictlyDescendantCaseInsensitive(otherRel, targetRel)
+      ? 'descendant'
+      : 'same';
+
+  const isMissing = Boolean(other.missingAt);
+  const conflictBook: OrganizeConflictBookRef = {
+    id: other.id,
+    title: other.title,
+    relativePath: otherRel,
+    relation,
+    ...(isMissing ? { missing: true } : {}),
+  };
+
+  if (isMissing) {
+    if (relation === 'ancestor') {
+      return {
+        reason: `Target folder is inside missing book "${other.title}"'s folder (${otherRel}) — prune missing books first`,
+        conflictBook,
+      };
+    }
+    if (relation === 'descendant') {
+      return {
+        reason: `Target folder would contain missing book "${other.title}" (${otherRel}) — prune missing books first`,
+        conflictBook,
+      };
+    }
+    return {
+      reason: `Target folder is reserved by missing book "${other.title}" (${otherRel}) — prune missing books first`,
+      conflictBook,
+    };
+  }
+
+  if (relation === 'ancestor') {
+    return {
+      reason: `Target folder is inside existing book "${other.title}"'s folder (${otherRel}) — organize or move "${other.title}" into its own subfolder first`,
+      conflictBook,
+    };
+  }
+  if (relation === 'descendant') {
+    return {
+      reason: `Target folder would contain existing book "${other.title}" (${otherRel})`,
+      conflictBook,
+    };
+  }
+  return {
+    reason: `Target folder matches existing book "${other.title}" (${otherRel})`,
+    conflictBook,
+  };
+}
+
+function resolveTargetBooks(
+  db: AppDatabase,
+  req: OrganizeRequest
+): { targetBooks: Book[]; targetedSeriesId: string | null } {
+  if (req.scope === 'library') {
+    if (!req.libraryId) {
+      throw new OrganizeValidationError('libraryId is required for library scope', 400);
+    }
+    const lib = db.select().from(libraries).where(eq(libraries.id, req.libraryId)).get();
+    if (!lib) {
+      throw new OrganizeValidationError('Library not found', 404);
+    }
+    const libBooks = db
+      .select()
+      .from(books)
+      .where(and(eq(books.libraryId, req.libraryId), isNull(books.missingAt)))
+      .all();
+    libBooks.sort((a, b) => {
+      const authorCmp = naturalCompare(a.author ?? '', b.author ?? '');
+      if (authorCmp !== 0) return authorCmp;
+      const seriesCmp = naturalCompare(a.series ?? '', b.series ?? '');
+      if (seriesCmp !== 0) return seriesCmp;
+      return compareSeriesSequence(a.seriesIndex, b.seriesIndex, a.title, b.title);
+    });
+    return { targetBooks: libBooks, targetedSeriesId: null };
+  }
+
+  if (req.scope === 'series') {
+    if (!req.seriesId) {
+      throw new OrganizeValidationError('seriesId is required for series scope', 400);
+    }
+    const seriesRow = db.select().from(series).where(eq(series.id, req.seriesId)).get();
+    if (!seriesRow) {
+      throw new OrganizeValidationError('Series not found', 404);
+    }
+
+    const joined = db
+      .select({ book: books, sequence: bookSeries.sequence })
+      .from(bookSeries)
+      .innerJoin(books, eq(bookSeries.bookId, books.id))
+      .where(
+        req.libraryId
+          ? and(
+              eq(bookSeries.seriesId, req.seriesId),
+              eq(books.libraryId, req.libraryId),
+              isNull(books.missingAt)
+            )
+          : and(eq(bookSeries.seriesId, req.seriesId), isNull(books.missingAt))
+      )
+      .all();
+
+    joined.sort((a, b) =>
+      compareSeriesSequence(a.sequence, b.sequence, a.book.title, b.book.title)
+    );
+    return { targetBooks: joined.map((r) => r.book), targetedSeriesId: req.seriesId };
+  }
+
+  if (req.scope === 'book') {
+    if (!req.bookId) {
+      throw new OrganizeValidationError('bookId is required for book scope', 400);
+    }
+    const book = db.select().from(books).where(eq(books.id, req.bookId)).get();
+    if (!book) {
+      throw new OrganizeValidationError('Audiobook not found', 404);
+    }
+    return { targetBooks: [book], targetedSeriesId: null };
+  }
+
+  // scope === 'books'
+  const uniqueIds = Array.from(new Set(req.bookIds ?? []));
+  if (uniqueIds.length === 0) {
+    throw new OrganizeValidationError('At least one bookId is required', 400);
+  }
+  const found = db.select().from(books).where(inArray(books.id, uniqueIds)).all();
+  const byId = new Map(found.map((b) => [b.id, b]));
+  const ordered: Book[] = [];
+  for (const id of uniqueIds) {
+    const b = byId.get(id);
+    if (b) ordered.push(b);
+  }
+  return { targetBooks: ordered, targetedSeriesId: null };
+}
+
+function getEffectiveLibraryConfig(
+  lib: Library | undefined,
+  options: OrganizeRequest['options']
+): LibraryOrganizationConfig {
+  const filterErr = validateDistinctTitleFilters(options?.configOverride?.distinctTitleFilters);
+  if (filterErr) {
+    throw new OrganizeValidationError(`Distinct title filters: ${filterErr}`, 400);
+  }
+  const base = parseLibraryOrganizationConfig(lib?.organizationConfigJson);
+  const patch: Partial<LibraryOrganizationConfig> = {
+    ...(options?.configOverride ?? {}),
+  };
+  if (options?.renameAudioFiles !== undefined) {
+    patch.renameAudioFiles = options.renameAudioFiles;
+  }
+  if (options?.cleanEmptyFolders !== undefined) {
+    patch.cleanEmptyFolders = options.cleanEmptyFolders;
+  }
+  const merged = mergeLibraryOrganizationConfig(base, patch);
+  const err = validateLibraryOrganizationConfig(merged);
+  if (err) {
+    throw new OrganizeValidationError(err, 400);
+  }
+  return merged;
+}
+
+/**
+ * Evaluates whether each book's current database folder path and active track
+ * filenames conform to its library's active organization schema settings.
+ * Pinned books (`organizePathPinned = true`) are considered organized.
+ * Runs purely against SQLite records (no filesystem I/O).
+ */
+export function evaluateBooksOrganizationStatus(
+  db: AppDatabase,
+  targetBooks: Book[],
+  preloadedRelMap?: Map<string, BookRelationsDTO>
+): Map<string, boolean> {
+  const result = new Map<string, boolean>();
+  if (targetBooks.length === 0) return result;
+
+  const unpinnedBooks: Book[] = [];
+  for (const book of targetBooks) {
+    if (book.organizePathPinned) {
+      result.set(book.id, true);
+    } else if (!book.libraryId || book.missingAt !== null) {
+      result.set(book.id, false);
+    } else {
+      unpinnedBooks.push(book);
+    }
+  }
+
+  if (unpinnedBooks.length === 0) return result;
+
+  const targetLibIds = Array.from(
+    new Set(unpinnedBooks.map((b) => b.libraryId).filter((id): id is string => Boolean(id)))
+  );
+  const libRows =
+    targetLibIds.length > 0
+      ? db.select().from(libraries).where(inArray(libraries.id, targetLibIds)).all()
+      : [];
+  const libById = new Map(libRows.map((l) => [l.id, l]));
+
+  const unpinnedIds = unpinnedBooks.map((b) => b.id);
+  const missingRelIds = preloadedRelMap
+    ? unpinnedIds.filter((id) => !preloadedRelMap.has(id))
+    : unpinnedIds;
+  const loadedRelMap = missingRelIds.length > 0 ? loadBookRelationsMap(db, missingRelIds) : null;
+
+  const seriesKeysByLibId = new Map<string, Set<string>>();
+  for (const book of unpinnedBooks) {
+    const libId = book.libraryId!;
+    const rel = preloadedRelMap?.get(book.id) ?? loadedRelMap?.get(book.id);
+    const primarySeriesName =
+      rel && rel.seriesList.length > 0 ? rel.seriesList[0]!.name : book.series;
+    const trimmed = primarySeriesName?.trim().toLowerCase();
+    if (!trimmed) continue;
+    let set = seriesKeysByLibId.get(libId);
+    if (!set) {
+      set = new Set();
+      seriesKeysByLibId.set(libId, set);
+    }
+    set.add(trimmed);
+  }
+
+  const configByLibId = new Map<string, LibraryOrganizationConfig>();
+  const seriesStatsByLibId = new Map<string, Map<string, SeriesAggregateStats>>();
+  for (const libId of targetLibIds) {
+    configByLibId.set(
+      libId,
+      parseLibraryOrganizationConfig(libById.get(libId)?.organizationConfigJson)
+    );
+    const neededKeys = seriesKeysByLibId.get(libId);
+    seriesStatsByLibId.set(
+      libId,
+      neededKeys && neededKeys.size > 0
+        ? computeLibrarySeriesStats(db, libId, [], neededKeys)
+        : new Map()
+    );
+  }
+
+  const activeTracks = db
+    .select({
+      bookId: tracks.bookId,
+      relativePath: tracks.relativePath,
+      filename: tracks.filename,
+      title: tracks.title,
+      discNumber: tracks.discNumber,
+      trackIndex: tracks.trackIndex,
+    })
+    .from(tracks)
+    .where(and(inArray(tracks.bookId, unpinnedIds), isNull(tracks.missingAt)))
+    .orderBy(asc(tracks.trackIndex))
+    .all();
+
+  const tracksByBookId = new Map<string, typeof activeTracks>();
+  for (const t of activeTracks) {
+    const list = tracksByBookId.get(t.bookId) ?? [];
+    list.push(t);
+    tracksByBookId.set(t.bookId, list);
+  }
+
+  for (const book of unpinnedBooks) {
+    const libId = book.libraryId!;
+    const lib = libById.get(libId);
+    const libConfig = configByLibId.get(libId) ?? parseLibraryOrganizationConfig(undefined);
+    const bookTracks = tracksByBookId.get(book.id) ?? [];
+
+    if (bookTracks.length === 0) {
+      result.set(book.id, false);
+      continue;
+    }
+
+    const currentRel = normalizeRelPosix(book.relativePath);
+    if (
+      !currentRel ||
+      isStandaloneFileBook(currentRel, {
+        trackRelativePaths: bookTracks.map((t) => t.relativePath),
+      })
+    ) {
+      result.set(book.id, false);
+      continue;
+    }
+
+    const rel = preloadedRelMap?.get(book.id) ?? loadedRelMap?.get(book.id);
+    const primarySeries =
+      rel && rel.seriesList.length > 0
+        ? rel.seriesList[0]!
+        : book.series
+          ? { id: '', name: book.series, sequence: book.seriesIndex }
+          : null;
+
+    const bookAuthors =
+      rel && rel.authors.length > 0 ? rel.authors.map((a) => a.name) : splitNames(book.author);
+    const bookPrimaryAuthor = bookAuthors[0] ?? null;
+    const bookNarrators =
+      rel && rel.narrators.length > 0
+        ? rel.narrators.map((n) => n.name)
+        : splitNames(book.narrator);
+
+    const seriesStats = primarySeries?.name
+      ? seriesStatsByLibId.get(libId)?.get(primarySeries.name.trim().toLowerCase())
+      : undefined;
+
+    const effectiveAuthor =
+      primarySeries && libConfig.groupMultiAuthorSeries && seriesStats?.canonicalAuthor
+        ? seriesStats.canonicalAuthor
+        : bookPrimaryAuthor;
+
+    const templateCtx: OrganizeBookTemplateContext = {
+      title: book.title,
+      subtitle: book.subtitle,
+      author: effectiveAuthor,
+      bookAuthor: bookPrimaryAuthor,
+      authors: bookAuthors,
+      series: primarySeries?.name ?? null,
+      seriesIndex: primarySeries?.sequence ?? null,
+      seriesMaxInt: seriesStats?.maxSequenceInt ?? null,
+      publishedYear: book.publishedYear,
+      publishedDate: book.publishedDate,
+      narrator: bookNarrators[0] ?? null,
+      narrators: bookNarrators,
+      asin: book.asin,
+      publisher: book.publisher,
+      libraryName: lib?.name ?? null,
+    };
+
+    const folderRender = renderBookFolderPath(libConfig, templateCtx);
+    const schemaTargetRel = folderRender.relativePath
+      ? normalizeRelPosix(folderRender.relativePath)
+      : '';
+
+    if (!schemaTargetRel || currentRel !== schemaTargetRel) {
+      result.set(book.id, false);
+      continue;
+    }
+
+    let tracksMatch = true;
+    const seenTrackTargetsLower = new Set<string>();
+    for (let idx = 0; idx < bookTracks.length; idx++) {
+      const t = bookTracks[idx]!;
+      const curTrackRel = normalizeRelPosix(t.relativePath);
+      let schemaTargetTrackRel: string;
+
+      if (libConfig.renameAudioFiles) {
+        const rendered = renderTrackFilename(libConfig, templateCtx, {
+          trackIndex: idx,
+          totalTracks: bookTracks.length,
+          originalFilename: t.filename,
+          trackTitle: t.title,
+          discNumber: t.discNumber,
+          folderName: folderRender.folderName,
+        });
+        schemaTargetTrackRel = `${schemaTargetRel}/${rendered.filename}`;
+      } else {
+        const curRelInsideBook = curTrackRel.startsWith(`${currentRel}/`)
+          ? curTrackRel.slice(currentRel.length + 1)
+          : t.filename;
+        schemaTargetTrackRel = `${schemaTargetRel}/${curRelInsideBook}`;
+      }
+
+      const lowerKey = schemaTargetTrackRel.toLowerCase();
+      if (curTrackRel !== schemaTargetTrackRel || seenTrackTargetsLower.has(lowerKey)) {
+        tracksMatch = false;
+        break;
+      }
+      seenTrackTargetsLower.add(lowerKey);
+    }
+
+    result.set(book.id, tracksMatch);
+  }
+
+  return result;
+}
+
+export function planOrganization(
+  deps: { db: AppDatabase; config: AppConfig; embedder: MetadataEmbedder },
+  req: OrganizeRequest
+): InternalOrganizePlan {
+  const { db, config, embedder } = deps;
+  const { targetBooks, targetedSeriesId } = resolveTargetBooks(db, req);
+
+  if (req.targetFolderId && !req.targetLibraryId) {
+    throw new OrganizeValidationError(
+      'targetLibraryId is required when targetFolderId is specified',
+      400
+    );
+  }
+
+  let resolvedTargetLibrary: Library | null = null;
+  let resolvedTargetFolder: LibraryFolder | null = null;
+  if (req.targetLibraryId) {
+    resolvedTargetLibrary =
+      db.select().from(libraries).where(eq(libraries.id, req.targetLibraryId)).get() ?? null;
+    if (!resolvedTargetLibrary) {
+      throw new OrganizeValidationError('Target library not found', 404);
+    }
+
+    const targetLibFolders = db
+      .select()
+      .from(libraryFolders)
+      .where(eq(libraryFolders.libraryId, resolvedTargetLibrary.id))
+      .orderBy(asc(libraryFolders.createdAt))
+      .all();
+
+    if (req.targetFolderId) {
+      resolvedTargetFolder = targetLibFolders.find((f) => f.id === req.targetFolderId) ?? null;
+      if (!resolvedTargetFolder) {
+        throw new OrganizeValidationError('Target folder not found in target library', 404);
+      }
+    } else {
+      resolvedTargetFolder = targetLibFolders[0] ?? null;
+      if (!resolvedTargetFolder) {
+        throw new OrganizeValidationError('Target library has no folders configured', 400);
+      }
+    }
+
+    if (!existsSync(resolve(resolvedTargetFolder.fullPath))) {
+      throw new OrganizeValidationError('Target library folder does not exist on disk', 400);
+    }
+  }
+
+  const initialAffectedLibraryIds = Array.from(
+    new Set([req.libraryId, req.targetLibraryId].filter((id): id is string => Boolean(id)))
+  );
+
+  if (targetBooks.length === 0) {
+    return {
+      plan: {
+        totalBooks: 0,
+        willMoveCount: 0,
+        unchangedCount: 0,
+        pinnedCount: 0,
+        conflictCount: 0,
+        skippedCount: 0,
+        totalTrackRenames: 0,
+        items: [],
+      },
+      affectedLibraryIds: initialAffectedLibraryIds,
+      cleanEmptyFoldersByBookId: new Map(),
+      srcHasNestedOtherBooksByBookId: new Map(),
+      pinPathByBookId: new Map(),
+    };
+  }
+
+  const sourceLibIds = targetBooks
+    .map((b) => b.libraryId)
+    .filter((id): id is string => Boolean(id));
+  const targetLibIds = Array.from(
+    new Set([...sourceLibIds, ...(resolvedTargetLibrary ? [resolvedTargetLibrary.id] : [])])
+  );
+  const libRows =
+    targetLibIds.length > 0
+      ? db.select().from(libraries).where(inArray(libraries.id, targetLibIds)).all()
+      : [];
+  const libById = new Map(libRows.map((l) => [l.id, l]));
+
+  // Validate effective config per library up front
+  const effectiveConfigByLibId = new Map<string, LibraryOrganizationConfig>();
+  for (const libId of targetLibIds) {
+    effectiveConfigByLibId.set(libId, getEffectiveLibraryConfig(libById.get(libId), req.options));
+  }
+  const fallbackConfig = getEffectiveLibraryConfig(undefined, req.options);
+
+  // Load folder root paths
+  const allFolders = db.select().from(libraryFolders).all();
+  const folderPathById = new Map(allFolders.map((f) => [f.id, f.fullPath]));
+
+  // Pre-compute per-library series stats for consistent auto-padding & multi-author grouping
+  const seriesStatsByLibId = new Map<string, Map<string, SeriesAggregateStats>>();
+  for (const libId of targetLibIds) {
+    const extraBooks =
+      resolvedTargetLibrary && libId === resolvedTargetLibrary.id ? targetBooks : [];
+    seriesStatsByLibId.set(libId, computeLibrarySeriesStats(db, libId, extraBooks));
+  }
+
+  // Load relations and active tracks for all target books
+  const targetBookIds = targetBooks.map((b) => b.id);
+  const relMap = loadBookRelationsMap(db, targetBookIds);
+  const allTargetTracks = db
+    .select()
+    .from(tracks)
+    .where(and(inArray(tracks.bookId, targetBookIds), isNull(tracks.missingAt)))
+    .orderBy(asc(tracks.trackIndex))
+    .all();
+  const tracksByBookId = new Map<string, Track[]>();
+  for (const t of allTargetTracks) {
+    const list = tracksByBookId.get(t.bookId) ?? [];
+    list.push(t);
+    tracksByBookId.set(t.bookId, list);
+  }
+
+  // Load ALL books in every touched folder root (including soft-deleted tombstones)
+  // for nested-book checks and unique-index collision checks.
+  const touchedFolderIds = Array.from(
+    new Set([
+      ...targetBooks.map((b) => b.folderId).filter((id): id is string => Boolean(id)),
+      ...(resolvedTargetFolder ? [resolvedTargetFolder.id] : []),
+    ])
+  );
+  const allBooksInTouchedFolders =
+    touchedFolderIds.length > 0
+      ? db.select().from(books).where(inArray(books.folderId, touchedFolderIds)).all()
+      : db.select().from(books).all();
+
+  const dbBooksByFolderKey = new Map<string, Book[]>();
+  for (const b of allBooksInTouchedFolders) {
+    const root = b.folderId
+      ? (folderPathById.get(b.folderId) ?? config.AUDIOBOOKS_DIR)
+      : config.AUDIOBOOKS_DIR;
+    const key = `${b.folderId ?? ''}::${resolve(root)}`;
+    const list = dbBooksByFolderKey.get(key) ?? [];
+    list.push(b);
+    dbBooksByFolderKey.set(key, list);
+  }
+
+  const cleanEmptyFoldersByBookId = new Map<string, boolean>();
+  const srcHasNestedOtherBooksByBookId = new Map<string, boolean>();
+  const pinPathByBookId = new Map<string, boolean>();
+  const items: OrganizeBookPlanItem[] = [];
+
+  for (const book of targetBooks) {
+    const effectiveTargetLibraryId = resolvedTargetLibrary
+      ? resolvedTargetLibrary.id
+      : (book.libraryId ?? '');
+    const effectiveTargetFolderId = resolvedTargetFolder
+      ? resolvedTargetFolder.id
+      : (book.folderId ?? null);
+
+    const folderFullPath = resolve(
+      book.folderId
+        ? (folderPathById.get(book.folderId) ?? config.AUDIOBOOKS_DIR)
+        : config.AUDIOBOOKS_DIR
+    );
+    const targetFolderFullPath = resolvedTargetFolder
+      ? resolve(resolvedTargetFolder.fullPath)
+      : folderFullPath;
+
+    const libraryChanged = Boolean(
+      book.libraryId && effectiveTargetLibraryId && effectiveTargetLibraryId !== book.libraryId
+    );
+    const folderRootChanged =
+      effectiveTargetFolderId !== (book.folderId ?? null) ||
+      targetFolderFullPath !== folderFullPath;
+    const isCrossLocationMove = libraryChanged || folderRootChanged;
+
+    const targetLib = effectiveTargetLibraryId ? libById.get(effectiveTargetLibraryId) : undefined;
+    const libConfig = effectiveTargetLibraryId
+      ? (effectiveConfigByLibId.get(effectiveTargetLibraryId) ?? fallbackConfig)
+      : fallbackConfig;
+    cleanEmptyFoldersByBookId.set(book.id, libConfig.cleanEmptyFolders);
+
+    const folderKey = `${book.folderId ?? ''}::${folderFullPath}`;
+    const currentRel = normalizeRelPosix(book.relativePath);
+    const rel: BookRelationsDTO | undefined = relMap.get(book.id);
+    const bookTracks = tracksByBookId.get(book.id) ?? [];
+    const currentPathKind: 'folder' | 'file' = isStandaloneFileBook(currentRel, {
+      trackRelativePaths: bookTracks.map((t) => t.relativePath),
+      absBookPath: resolve(folderFullPath, currentRel),
+    })
+      ? 'file'
+      : 'folder';
+
+    const primarySeries =
+      rel && rel.seriesList.length > 0
+        ? rel.seriesList[0]!
+        : book.series
+          ? { id: '', name: book.series, sequence: book.seriesIndex }
+          : null;
+
+    const rawBookOverride = req.bookOverrides?.[book.id];
+    const hasManualFolder = rawBookOverride?.targetRelativePath !== undefined;
+    const rawTrackOverrides = rawBookOverride?.trackFilenames;
+    const activeTrackOverrideEntries = rawTrackOverrides
+      ? Object.entries(rawTrackOverrides).filter(([, val]) => val.trim().length > 0)
+      : [];
+    const trackOverridesById = new Map(activeTrackOverrideEntries);
+    const hasManualTracks = trackOverridesById.size > 0;
+    const hasManualOverride = hasManualFolder || hasManualTracks;
+    const isPathPinned = Boolean(book.organizePathPinned);
+    const effectivePinPath =
+      rawBookOverride?.pinPath !== undefined
+        ? rawBookOverride.pinPath
+        : isCrossLocationMove
+          ? false
+          : isPathPinned;
+
+    const makeUnchangedTracks = (): OrganizeTrackChange[] =>
+      bookTracks.map((t) => {
+        const curTrackRel = normalizeRelPosix(t.relativePath);
+        return {
+          trackId: t.id,
+          currentRelativePath: curTrackRel,
+          targetRelativePath: curTrackRel,
+          currentFilename: t.filename,
+          targetFilename: t.filename,
+          schemaTargetFilename: t.filename,
+          hasManualOverride: false,
+          changed: false,
+        };
+      });
+
+    const makeBaseItem = (
+      status: OrganizeBookPlanItem['status'],
+      reason: string | null,
+      targetRelativePath = currentRel,
+      trackChanges: OrganizeTrackChange[] = [],
+      warnings: string[] = [],
+      folderChanged = false,
+      trackRenameCount = 0,
+      extra?: {
+        schemaTargetRelativePath?: string;
+        hasManualOverride?: boolean;
+        pinPathAfterMove?: boolean;
+      }
+    ): OrganizeBookPlanItem => ({
+      bookId: book.id,
+      libraryId: book.libraryId ?? '',
+      folderId: book.folderId ?? null,
+      folderFullPath,
+      targetLibraryId: effectiveTargetLibraryId,
+      targetFolderId: effectiveTargetFolderId,
+      targetFolderFullPath,
+      libraryChanged,
+      title: book.title,
+      author: book.author,
+      series: primarySeries?.name ?? null,
+      seriesIndex: primarySeries?.sequence ?? null,
+      status,
+      reason,
+      warnings,
+      currentRelativePath: currentRel,
+      targetRelativePath,
+      schemaTargetRelativePath: extra?.schemaTargetRelativePath ?? targetRelativePath,
+      currentPathKind,
+      folderChanged,
+      trackRenameCount,
+      isPathPinned,
+      hasManualOverride: extra?.hasManualOverride ?? false,
+      pinPathAfterMove: extra?.pinPathAfterMove ?? effectivePinPath,
+      tracks: trackChanges,
+    });
+
+    if (!book.libraryId) {
+      items.push(makeBaseItem('skipped', 'Book is not assigned to a library'));
+      continue;
+    }
+
+    if (book.missingAt !== null) {
+      items.push(makeBaseItem('skipped', 'Book files are marked missing on disk'));
+      continue;
+    }
+
+    if (bookTracks.length === 0) {
+      items.push(makeBaseItem('skipped', 'Book has no active audio tracks'));
+      continue;
+    }
+
+    const srcAbs = resolve(folderFullPath, currentRel);
+    if (!currentRel || !isStrictlyInsideRoot(folderFullPath, srcAbs)) {
+      items.push(makeBaseItem('skipped', 'Source path is outside library root folder'));
+      continue;
+    }
+
+    if (!existsSync(srcAbs)) {
+      items.push(makeBaseItem('skipped', 'Source path does not exist on disk'));
+      continue;
+    }
+
+    const missingTrack = bookTracks.find((t) => {
+      const tAbs = resolve(folderFullPath, normalizeRelPosix(t.relativePath));
+      return !isStrictlyInsideRoot(folderFullPath, tAbs) || !existsSync(tAbs);
+    });
+    if (missingTrack) {
+      items.push(makeBaseItem('skipped', `Audio track missing on disk: ${missingTrack.filename}`));
+      continue;
+    }
+
+    if (embedder.getJob(book.id)?.status === 'running') {
+      items.push(
+        makeBaseItem(
+          'conflict',
+          'Metadata embedding is currently running for this book',
+          currentRel,
+          makeUnchangedTracks()
+        )
+      );
+      continue;
+    }
+
+    // Check if another DB book lives inside this source folder
+    const folderDbBooks = dbBooksByFolderKey.get(folderKey) ?? [];
+    const srcHasNestedOtherBooks =
+      currentPathKind === 'folder' &&
+      folderDbBooks.some((other) => {
+        if (other.id === book.id) return false;
+        const otherRel = normalizeRelPosix(other.relativePath);
+        return (
+          isStrictlyDescendantCaseInsensitive(otherRel, currentRel) ||
+          otherRel.toLowerCase() === currentRel.toLowerCase()
+        );
+      });
+    srcHasNestedOtherBooksByBookId.set(book.id, srcHasNestedOtherBooks);
+
+    // Build template context using series-level stats
+    const bookAuthors =
+      rel && rel.authors.length > 0 ? rel.authors.map((a) => a.name) : splitNames(book.author);
+    const bookPrimaryAuthor = bookAuthors[0] ?? null;
+    const bookNarrators =
+      rel && rel.narrators.length > 0
+        ? rel.narrators.map((n) => n.name)
+        : splitNames(book.narrator);
+
+    const seriesStats = primarySeries?.name
+      ? seriesStatsByLibId
+          .get(effectiveTargetLibraryId)
+          ?.get(primarySeries.name.trim().toLowerCase())
+      : undefined;
+
+    const effectiveAuthor =
+      primarySeries && libConfig.groupMultiAuthorSeries && seriesStats?.canonicalAuthor
+        ? seriesStats.canonicalAuthor
+        : bookPrimaryAuthor;
+
+    const templateCtx: OrganizeBookTemplateContext = {
+      title: book.title,
+      subtitle: book.subtitle,
+      author: effectiveAuthor,
+      bookAuthor: bookPrimaryAuthor,
+      authors: bookAuthors,
+      series: primarySeries?.name ?? null,
+      seriesIndex: primarySeries?.sequence ?? null,
+      seriesMaxInt: seriesStats?.maxSequenceInt ?? null,
+      publishedYear: book.publishedYear,
+      publishedDate: book.publishedDate,
+      narrator: bookNarrators[0] ?? null,
+      narrators: bookNarrators,
+      asin: book.asin,
+      publisher: book.publisher,
+      libraryName: targetLib?.name ?? null,
+    };
+
+    const folderRender = renderBookFolderPath(libConfig, templateCtx);
+    const schemaTargetRel = folderRender.relativePath
+      ? normalizeRelPosix(folderRender.relativePath)
+      : '';
+
+    // Pinned books are skipped by automatic schema runs unless an explicit manual override or cross-library/folder move is requested
+    if (isPathPinned && !hasManualOverride && !isCrossLocationMove) {
+      items.push(
+        makeBaseItem('pinned', null, currentRel, makeUnchangedTracks(), [], false, 0, {
+          schemaTargetRelativePath: schemaTargetRel,
+          hasManualOverride: false,
+          pinPathAfterMove: true,
+        })
+      );
+      continue;
+    }
+
+    let targetFolderRel: string;
+    let effectiveFolderName: string;
+    let warnings: string[];
+
+    if (hasManualFolder) {
+      const manualValidation = validateAndNormalizeManualFolderPath(
+        rawBookOverride!.targetRelativePath!
+      );
+      if (manualValidation.error !== null) {
+        items.push(
+          makeBaseItem(
+            'conflict',
+            manualValidation.error,
+            rawBookOverride!.targetRelativePath!.trim(),
+            makeUnchangedTracks(),
+            [],
+            true,
+            0,
+            {
+              schemaTargetRelativePath: schemaTargetRel,
+              hasManualOverride: true,
+              pinPathAfterMove: effectivePinPath,
+            }
+          )
+        );
+        continue;
+      }
+      targetFolderRel = manualValidation.normalizedPath;
+      effectiveFolderName = manualValidation.folderName;
+      warnings = [];
+    } else if (
+      isPathPinned &&
+      hasManualTracks &&
+      currentPathKind === 'folder' &&
+      !isCrossLocationMove
+    ) {
+      // Track-filename-only manual edit on an already-pinned folder book: keep its pinned folder
+      targetFolderRel = currentRel;
+      effectiveFolderName = posix.basename(currentRel);
+      warnings = [];
+    } else {
+      warnings = [...folderRender.warnings];
+      if (!folderRender.relativePath) {
+        items.push(
+          makeBaseItem(
+            'conflict',
+            'Organization template produced an empty folder path',
+            '',
+            makeUnchangedTracks(),
+            warnings,
+            false,
+            0,
+            {
+              schemaTargetRelativePath: '',
+              hasManualOverride,
+              pinPathAfterMove: effectivePinPath,
+            }
+          )
+        );
+        continue;
+      }
+      targetFolderRel = schemaTargetRel;
+      effectiveFolderName = folderRender.folderName;
+    }
+
+    const targetFolderAbs = resolve(targetFolderFullPath, targetFolderRel);
+    if (!isStrictlyInsideRoot(targetFolderFullPath, targetFolderAbs)) {
+      items.push(
+        makeBaseItem(
+          'conflict',
+          hasManualFolder
+            ? 'Manual target folder resolves outside the library root folder'
+            : 'Organization template resolved outside the library root folder',
+          targetFolderRel,
+          makeUnchangedTracks(),
+          warnings,
+          false,
+          0,
+          {
+            schemaTargetRelativePath: schemaTargetRel,
+            hasManualOverride,
+            pinPathAfterMove: effectivePinPath,
+          }
+        )
+      );
+      continue;
+    }
+
+    if (
+      !hasManualFolder &&
+      targetedSeriesId &&
+      primarySeries?.id &&
+      primarySeries.id !== targetedSeriesId
+    ) {
+      warnings.push(`Primary series "${primarySeries.name}" determines folder placement`);
+    }
+    if (currentPathKind === 'file') {
+      warnings.push(
+        'Standalone file will be moved into its own folder (sidecars normalized to metadata.json / cover.*)'
+      );
+    }
+    if (srcHasNestedOtherBooks) {
+      warnings.push(
+        'Source folder contains nested books — only this book’s audio and sidecar files will move'
+      );
+    }
+
+    // Compute per-track targets
+    const ownCurrentTrackRelsLower = new Set(
+      bookTracks.map((bt) => normalizeRelPosix(bt.relativePath).toLowerCase())
+    );
+    const trackChanges: OrganizeTrackChange[] = [];
+    const seenTrackTargetsLower = new Set<string>();
+    let hasTrackCollision = false;
+    let trackValidationError: string | null = null;
+    let trackDiskCollisionError: string | null = null;
+    let trackRenameCount = 0;
+    let maxFullPathLen = targetFolderAbs.length;
+
+    for (let idx = 0; idx < bookTracks.length; idx++) {
+      const t = bookTracks[idx]!;
+      const curTrackRel = normalizeRelPosix(t.relativePath);
+      const curRelInsideBook =
+        currentPathKind === 'folder' && curTrackRel.startsWith(`${currentRel}/`)
+          ? curTrackRel.slice(currentRel.length + 1)
+          : t.filename;
+
+      let schemaTargetFilename: string;
+      let schemaTargetTrackRel: string;
+
+      if (libConfig.renameAudioFiles) {
+        const rendered = renderTrackFilename(libConfig, templateCtx, {
+          trackIndex: idx,
+          totalTracks: bookTracks.length,
+          originalFilename: t.filename,
+          trackTitle: t.title,
+          discNumber: t.discNumber,
+          folderName: effectiveFolderName,
+        });
+        schemaTargetFilename = rendered.filename;
+        schemaTargetTrackRel = `${targetFolderRel}/${schemaTargetFilename}`;
+      } else if (currentPathKind === 'file') {
+        schemaTargetFilename = t.filename;
+        schemaTargetTrackRel = `${targetFolderRel}/${schemaTargetFilename}`;
+      } else {
+        schemaTargetFilename = basename(curRelInsideBook);
+        schemaTargetTrackRel = `${targetFolderRel}/${curRelInsideBook}`;
+      }
+
+      const rawManualTrackName = trackOverridesById.get(t.id);
+      let targetFilename: string;
+      let targetTrackRel: string;
+      let trackHasManualOverride = false;
+
+      if (rawManualTrackName !== undefined) {
+        trackHasManualOverride = true;
+        const trackVal = validateAndNormalizeManualTrackFilename(rawManualTrackName, t.filename);
+        if (trackVal.error !== null) {
+          if (!trackValidationError) {
+            trackValidationError = `${t.filename}: ${trackVal.error}`;
+          }
+          targetFilename = rawManualTrackName.trim();
+          targetTrackRel = `${targetFolderRel}/${targetFilename}`;
+        } else {
+          targetFilename = trackVal.filename;
+          targetTrackRel = `${targetFolderRel}/${targetFilename}`;
+        }
+      } else {
+        targetFilename = schemaTargetFilename;
+        targetTrackRel = schemaTargetTrackRel;
+      }
+
+      const targetRelInsideBook = targetTrackRel.startsWith(`${targetFolderRel}/`)
+        ? targetTrackRel.slice(targetFolderRel.length + 1)
+        : targetFilename;
+      const renamedInsideBook = curRelInsideBook !== targetRelInsideBook;
+
+      if (renamedInsideBook) {
+        trackRenameCount++;
+      }
+
+      const targetTrackAbs = resolve(targetFolderFullPath, targetTrackRel);
+      if (!isStrictlyInsideRoot(targetFolderFullPath, targetTrackAbs)) {
+        if (!trackValidationError) {
+          trackValidationError = `${t.filename}: Target filename resolved outside the library root`;
+        }
+      }
+
+      if (targetTrackAbs.length > maxFullPathLen) {
+        maxFullPathLen = targetTrackAbs.length;
+      }
+
+      const lowerKey = targetTrackRel.toLowerCase();
+      if (seenTrackTargetsLower.has(lowerKey)) {
+        hasTrackCollision = true;
+      } else {
+        seenTrackTargetsLower.add(lowerKey);
+      }
+
+      // Guard against overwriting an unrelated file already on disk when renaming in-place
+      if (
+        !trackValidationError &&
+        !isCrossLocationMove &&
+        currentRel === targetFolderRel &&
+        curTrackRel !== targetTrackRel &&
+        !ownCurrentTrackRelsLower.has(lowerKey) &&
+        existsSync(targetTrackAbs) &&
+        !isSameInode(resolve(folderFullPath, curTrackRel), targetTrackAbs)
+      ) {
+        if (!trackDiskCollisionError) {
+          trackDiskCollisionError = `Target audio filename already exists on disk: ${targetFilename}`;
+        }
+      }
+
+      trackChanges.push({
+        trackId: t.id,
+        currentRelativePath: curTrackRel,
+        targetRelativePath: targetTrackRel,
+        currentFilename: t.filename,
+        targetFilename,
+        schemaTargetFilename,
+        hasManualOverride: trackHasManualOverride,
+        changed: curTrackRel !== targetTrackRel || isCrossLocationMove,
+      });
+    }
+
+    if (trackValidationError) {
+      items.push(
+        makeBaseItem(
+          'conflict',
+          trackValidationError,
+          targetFolderRel,
+          trackChanges,
+          warnings,
+          currentRel !== targetFolderRel || isCrossLocationMove,
+          trackRenameCount,
+          {
+            schemaTargetRelativePath: schemaTargetRel,
+            hasManualOverride,
+            pinPathAfterMove: effectivePinPath,
+          }
+        )
+      );
+      continue;
+    }
+
+    if (hasTrackCollision) {
+      items.push(
+        makeBaseItem(
+          'conflict',
+          'Multiple tracks resolved to the same filename',
+          targetFolderRel,
+          trackChanges,
+          warnings,
+          currentRel !== targetFolderRel || isCrossLocationMove,
+          trackRenameCount,
+          {
+            schemaTargetRelativePath: schemaTargetRel,
+            hasManualOverride,
+            pinPathAfterMove: effectivePinPath,
+          }
+        )
+      );
+      continue;
+    }
+
+    if (trackDiskCollisionError) {
+      items.push(
+        makeBaseItem(
+          'conflict',
+          trackDiskCollisionError,
+          targetFolderRel,
+          trackChanges,
+          warnings,
+          currentRel !== targetFolderRel || isCrossLocationMove,
+          trackRenameCount,
+          {
+            schemaTargetRelativePath: schemaTargetRel,
+            hasManualOverride,
+            pinPathAfterMove: effectivePinPath,
+          }
+        )
+      );
+      continue;
+    }
+
+    if (maxFullPathLen > MAX_WINDOWS_PATH_WARNING) {
+      warnings.push(
+        `Full path is ${maxFullPathLen} characters (may exceed Windows 260-character MAX_PATH limit)`
+      );
+    }
+
+    const folderChanged = currentRel !== targetFolderRel || isCrossLocationMove;
+    const anyTrackChanged = trackChanges.some((t) => t.changed);
+
+    if (!folderChanged && !anyTrackChanged) {
+      items.push(
+        makeBaseItem(
+          isPathPinned ? 'pinned' : 'unchanged',
+          null,
+          targetFolderRel,
+          trackChanges,
+          warnings,
+          false,
+          0,
+          {
+            schemaTargetRelativePath: schemaTargetRel,
+            hasManualOverride,
+            pinPathAfterMove: effectivePinPath,
+          }
+        )
+      );
+      continue;
+    }
+
+    if (rawBookOverride?.pinPath !== undefined) {
+      pinPathByBookId.set(book.id, rawBookOverride.pinPath);
+    } else if (isCrossLocationMove && isPathPinned) {
+      pinPathByBookId.set(book.id, false);
+    }
+
+    items.push(
+      makeBaseItem(
+        'move',
+        null,
+        targetFolderRel,
+        trackChanges,
+        warnings,
+        folderChanged,
+        trackRenameCount,
+        {
+          schemaTargetRelativePath: schemaTargetRel,
+          hasManualOverride,
+          pinPathAfterMove: effectivePinPath,
+        }
+      )
+    );
+  }
+
+  // Cross-book & on-disk conflict detection (fixed-point loop so cascading conflicts settle)
+  const itemById = new Map(items.map((it) => [it.bookId, it]));
+  const srcKeyOf = (it: OrganizeBookPlanItem): string =>
+    `${it.folderId ?? ''}::${it.folderFullPath}`;
+  const dstKeyOf = (it: OrganizeBookPlanItem): string =>
+    `${it.targetFolderId ?? ''}::${it.targetFolderFullPath}`;
+
+  // 1. Intra-batch target overlaps (exact match or ancestor/descendant nesting)
+  const itemsByTargetFolderKey = new Map<string, OrganizeBookPlanItem[]>();
+  for (const item of items) {
+    if (item.status !== 'move') continue;
+    const key = dstKeyOf(item);
+    const list = itemsByTargetFolderKey.get(key) ?? [];
+    list.push(item);
+    itemsByTargetFolderKey.set(key, list);
+  }
+
+  for (const group of itemsByTargetFolderKey.values()) {
+    for (let i = 0; i < group.length; i++) {
+      const a = group[i]!;
+      for (let j = i + 1; j < group.length; j++) {
+        const b = group[j]!;
+        if (pathsOverlapCaseInsensitive(a.targetRelativePath, b.targetRelativePath)) {
+          if (a.status === 'move') {
+            a.status = 'conflict';
+            a.reason = `Target folder conflicts with "${b.title}" in this batch`;
+          }
+          if (b.status === 'move') {
+            b.status = 'conflict';
+            b.reason = `Target folder conflicts with "${a.title}" in this batch`;
+          }
+        }
+      }
+    }
+  }
+
+  // 2. Fixed-point check against stationary DB books & non-empty unmanaged disk paths
+  let changed = true;
+  while (changed) {
+    changed = false;
+
+    const movingItemsBySrcFolderKey = new Map<string, OrganizeBookPlanItem[]>();
+    const movingBookIds = new Set<string>();
+    for (const item of items) {
+      if (item.status === 'move') {
+        movingBookIds.add(item.bookId);
+        const key = srcKeyOf(item);
+        const list = movingItemsBySrcFolderKey.get(key) ?? [];
+        list.push(item);
+        movingItemsBySrcFolderKey.set(key, list);
+      }
+    }
+
+    for (const item of items) {
+      if (item.status !== 'move') continue;
+      const dstKey = dstKeyOf(item);
+      const folderDbBooks = dbBooksByFolderKey.get(dstKey) ?? [];
+
+      // Check against all non-moving DB books in the target folder root
+      for (const other of folderDbBooks) {
+        if (other.id === item.bookId) continue;
+        if (movingBookIds.has(other.id)) continue;
+
+        const otherRel = normalizeRelPosix(other.relativePath);
+        const otherIsFile = isStandaloneFileBook(otherRel, {
+          absBookPath: resolve(item.targetFolderFullPath, otherRel),
+        });
+        const overlaps = otherIsFile
+          ? otherRel.toLowerCase() === item.targetRelativePath.toLowerCase() ||
+            isStrictlyDescendantCaseInsensitive(otherRel, item.targetRelativePath)
+          : pathsOverlapCaseInsensitive(item.targetRelativePath, otherRel);
+
+        if (overlaps) {
+          const described = describeBookPathConflict(item.targetRelativePath, other);
+          item.status = 'conflict';
+          item.reason = described.reason;
+          item.conflictBook = described.conflictBook;
+          changed = true;
+          break;
+        }
+      }
+      if (item.status !== 'move') continue;
+
+      // Check on-disk destination if folder is actually changing or moving across roots
+      if (item.folderChanged) {
+        const srcRoot = resolve(item.folderFullPath);
+        const dstRoot = resolve(item.targetFolderFullPath);
+        const isSameRoot = srcRoot === dstRoot;
+        const srcAbs = resolve(srcRoot, item.currentRelativePath);
+        const dstAbs = resolve(dstRoot, item.targetRelativePath);
+        const isCaseOnlySelfPath =
+          isSameRoot &&
+          item.currentPathKind === 'folder' &&
+          srcAbs.toLowerCase() === dstAbs.toLowerCase();
+        if (!isCaseOnlySelfPath && existsSync(dstAbs)) {
+          const isCaseOnlySelf =
+            isSameRoot && item.currentPathKind === 'folder' && isSameInode(srcAbs, dstAbs);
+
+          const isSelfAncestor =
+            isSameRoot &&
+            item.currentPathKind === 'folder' &&
+            isStrictlyDescendantCaseInsensitive(
+              item.currentRelativePath,
+              item.targetRelativePath
+            ) &&
+            ancestorContainsOnlyDescendantChain(dstAbs, srcAbs);
+
+          const isSelfDescendant =
+            isSameRoot &&
+            item.currentPathKind === 'folder' &&
+            isStrictlyDescendantCaseInsensitive(item.targetRelativePath, item.currentRelativePath);
+
+          const folderMovers = movingItemsBySrcFolderKey.get(dstKey) ?? [];
+          const occupiedByMovingBatchBook = folderMovers.some(
+            (other) =>
+              other.bookId !== item.bookId &&
+              other.folderChanged &&
+              pathsOverlapCaseInsensitive(item.targetRelativePath, other.currentRelativePath)
+          );
+
+          if (
+            !isCaseOnlySelf &&
+            !isSelfAncestor &&
+            !isSelfDescendant &&
+            !occupiedByMovingBatchBook &&
+            !isEmptyDir(dstAbs)
+          ) {
+            item.status = 'conflict';
+            item.reason = 'Destination path already exists on disk and is not empty';
+            changed = true;
+          }
+        }
+      }
+    }
+  }
+
+  let willMoveCount = 0;
+  let unchangedCount = 0;
+  let pinnedCount = 0;
+  let conflictCount = 0;
+  let skippedCount = 0;
+  let totalTrackRenames = 0;
+
+  for (const item of items) {
+    if (item.status === 'move') {
+      willMoveCount++;
+      totalTrackRenames += item.trackRenameCount;
+    } else if (item.status === 'unchanged') {
+      unchangedCount++;
+    } else if (item.status === 'pinned') {
+      pinnedCount++;
+    } else if (item.status === 'conflict') {
+      conflictCount++;
+    } else {
+      skippedCount++;
+    }
+  }
+
+  // Ensure any stale references in itemById aren't needed
+  void itemById;
+
+  return {
+    plan: {
+      totalBooks: items.length,
+      willMoveCount,
+      unchangedCount,
+      pinnedCount,
+      conflictCount,
+      skippedCount,
+      totalTrackRenames,
+      items,
+    },
+    affectedLibraryIds: targetLibIds,
+    cleanEmptyFoldersByBookId,
+    srcHasNestedOtherBooksByBookId,
+    pinPathByBookId,
+  };
+}

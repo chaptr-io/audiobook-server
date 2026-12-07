@@ -1,0 +1,349 @@
+import {
+  AlertCircle,
+  Loader2,
+  Lock,
+  Pause,
+  Play,
+  RotateCcw,
+  RotateCw,
+  SkipBack,
+  SkipForward,
+  Undo2,
+  Unlock,
+  X,
+} from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { usePlayerState } from '../../context/PlayerContext';
+import type { computeScrubberState, getNextChapterTarget } from '../../lib/chapters';
+import { formatClock } from '../../lib/format';
+import { useLongPress } from '../../lib/useLongPress';
+import { useScrubberLock, useUndoSeek } from '../../lib/useScrubberGuard';
+import { ThumbOnlyScrubber } from './ThumbOnlyScrubber';
+
+const LONG_SKIP_SEC = 300;
+
+export interface MobileSheetTransportProps {
+  scrubber: ReturnType<typeof computeScrubberState>;
+  nextChapterTarget: ReturnType<typeof getNextChapterTarget>;
+  hasChapters: boolean;
+  chapterHeading: string;
+  prevLabel: string;
+  nextLabel: string;
+  centerLabel: string;
+  isCompact: boolean;
+  hasActivePanel: boolean;
+  onOpenChapters: () => void;
+}
+
+export function MobileSheetTransport({
+  scrubber,
+  nextChapterTarget,
+  hasChapters,
+  chapterHeading,
+  prevLabel,
+  nextLabel,
+  centerLabel,
+  isCompact,
+  hasActivePanel,
+  onOpenChapters,
+}: MobileSheetTransportProps) {
+  const player = usePlayerState();
+  const [longSkipFeedback, setLongSkipFeedback] = useState<'-5m' | '+5m' | null>(null);
+  const longSkipTimerRef = useRef<number | null>(null);
+  const [scrubPreviewValue, setScrubPreviewValue] = useState<number | null>(null);
+  const { locked: scrubberLocked, toggleLocked: toggleScrubberLocked } = useScrubberLock();
+  const {
+    undoState: undoSeekState,
+    recordSeek: recordUndoSeek,
+    undo: handleUndoSeek,
+    dismiss: dismissUndoSeek,
+  } = useUndoSeek(player.book?.id);
+
+  useEffect(
+    () => () => {
+      if (longSkipTimerRef.current !== null) {
+        window.clearTimeout(longSkipTimerRef.current);
+      }
+    },
+    []
+  );
+
+  const triggerLongSkip = useCallback(
+    (deltaSec: number) => {
+      player.skip(deltaSec);
+      setLongSkipFeedback(deltaSec < 0 ? '-5m' : '+5m');
+      if (longSkipTimerRef.current !== null) {
+        window.clearTimeout(longSkipTimerRef.current);
+      }
+      longSkipTimerRef.current = window.setTimeout(() => {
+        longSkipTimerRef.current = null;
+        setLongSkipFeedback(null);
+      }, 1200);
+    },
+    [player]
+  );
+
+  const rewindLongPress = useLongPress({
+    enabled: true,
+    allowMouse: true,
+    ignoreButtons: false,
+    onLongPress: () => triggerLongSkip(-LONG_SKIP_SEC),
+  });
+
+  const forwardLongPress = useLongPress({
+    enabled: true,
+    allowMouse: true,
+    ignoreButtons: false,
+    onLongPress: () => triggerLongSkip(LONG_SKIP_SEC),
+  });
+
+  return (
+    <>
+      <div className="px-5 pb-2">
+        {/* Chapter navigation row above progress bar */}
+        <div
+          className={`flex items-center gap-2 ${isCompact ? 'mb-3' : 'mb-6'} ${
+            hasChapters && player.showChapterSkipButtons ? 'justify-between' : 'justify-center'
+          }`}
+        >
+          {hasChapters ? (
+            <>
+              {player.showChapterSkipButtons && (
+                <button
+                  type="button"
+                  onClick={() => void player.prevChapter()}
+                  title={prevLabel}
+                  aria-label={prevLabel}
+                  className="-ml-2.5 inline-flex shrink-0 rounded-xl p-2.5 text-stone-300 transition hover:bg-white/10 hover:text-stone-100"
+                >
+                  <SkipBack className="h-5 w-5" />
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={onOpenChapters}
+                title={`Open ${chapterHeading.toLowerCase()} list`}
+                className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-lg border border-white/10 bg-white/8 px-3 py-1 text-xs text-stone-200 transition hover:bg-white/15 hover:text-amber-300"
+              >
+                <span className="truncate font-medium">{centerLabel}</span>
+                {scrubber.mode === 'chapter' && (
+                  <span className="shrink-0 rounded bg-amber-500/20 px-1.5 py-px text-[10px] font-semibold text-amber-300">
+                    Ch
+                  </span>
+                )}
+              </button>
+
+              {player.showChapterSkipButtons && (
+                <button
+                  type="button"
+                  onClick={() => void player.nextChapter()}
+                  disabled={nextChapterTarget === null}
+                  title={nextLabel}
+                  aria-label={nextLabel}
+                  className="-mr-2.5 inline-flex shrink-0 rounded-xl p-2.5 text-stone-300 transition hover:bg-white/10 hover:text-stone-100 disabled:opacity-30"
+                >
+                  <SkipForward className="h-5 w-5" />
+                </button>
+              )}
+            </>
+          ) : (
+            <div className="flex w-full justify-center">
+              <span className="max-w-full truncate text-xs text-stone-300/80">{centerLabel}</span>
+            </div>
+          )}
+        </div>
+
+        {player.bookmarkReturnPosition &&
+          player.book &&
+          player.bookmarkReturnPosition.bookId === player.book.id && (
+            <div
+              role="status"
+              className="mb-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-amber-950/55 px-3 py-2 text-xs text-amber-100"
+            >
+              <button
+                type="button"
+                onClick={() => void player.returnFromBookmark()}
+                className="inline-flex min-w-0 items-center gap-1.5 rounded-lg bg-amber-500 px-2.5 py-1.5 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 active:scale-[0.98]"
+              >
+                <Undo2 className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate font-mono tabular-nums">
+                  Return to {formatClock(player.bookmarkReturnPosition.overallTimeSec)}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void player.stayAtBookmarkPosition()}
+                className="shrink-0 rounded-lg border border-amber-500/35 bg-stone-950/50 px-2.5 py-1.5 text-xs font-medium text-amber-200 transition hover:bg-amber-500/15 active:scale-[0.98]"
+              >
+                Stay here
+              </button>
+            </div>
+          )}
+
+        {undoSeekState && (
+          <div className="mb-2 flex items-center justify-center">
+            <div className="inline-flex items-center gap-2 rounded-full border border-amber-500/35 bg-stone-900/95 px-3 py-1 text-xs text-stone-200 shadow-lg">
+              <span className="font-mono tabular-nums text-stone-300">
+                Jumped from {formatClock(undoSeekState.previousOverallSec)}
+              </span>
+              <button
+                type="button"
+                onClick={() => handleUndoSeek(player.seekOverall)}
+                className="inline-flex items-center gap-1 rounded-full bg-amber-500/20 px-2.5 py-0.5 font-semibold text-amber-300 transition hover:bg-amber-500/30"
+              >
+                <Undo2 className="h-3 w-3" />
+                Undo
+              </button>
+              <button
+                type="button"
+                onClick={dismissUndoSeek}
+                aria-label="Dismiss undo seek"
+                className="text-stone-400 transition hover:text-stone-200"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        <div className="flex w-full items-center gap-2 py-1.5">
+          <div className="relative min-w-0 flex-1">
+            {scrubber.chapterTicks.length > 0 && (
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 top-full -mt-0.5 h-1.5 overflow-hidden"
+              >
+                {scrubber.chapterTicks.map((tick) => (
+                  <span
+                    key={tick.id}
+                    style={{ left: `${tick.pct}%` }}
+                    className="absolute top-0 h-1.5 w-px bg-stone-600/70"
+                  />
+                ))}
+              </div>
+            )}
+
+            <ThumbOnlyScrubber
+              id="mobile-player-scrubber"
+              value={Math.min(scrubber.value, scrubber.max || 1)}
+              max={scrubber.max || 1}
+              step={0.5}
+              locked={scrubberLocked}
+              ariaLabel={
+                scrubber.mode === 'chapter'
+                  ? 'Seek within current chapter'
+                  : 'Seek within audiobook'
+              }
+              ariaValueText={formatClock(scrubPreviewValue ?? scrubber.value)}
+              onPreviewChange={setScrubPreviewValue}
+              onCommit={(sliderVal) => {
+                const prevOverall = scrubber.toTargetOverallSec(scrubber.value);
+                const targetOverall = scrubber.toTargetOverallSec(sliderVal);
+                recordUndoSeek(prevOverall, targetOverall);
+                player.seekOverall(targetOverall);
+              }}
+            />
+          </div>
+          <button
+            type="button"
+            onClick={toggleScrubberLocked}
+            aria-label={scrubberLocked ? 'Unlock scrubber' : 'Lock scrubber'}
+            aria-pressed={scrubberLocked}
+            title={scrubberLocked ? 'Scrubber locked (tap to unlock)' : 'Lock scrubber'}
+            className={`shrink-0 rounded-lg p-1.5 transition ${
+              scrubberLocked
+                ? 'bg-amber-500/20 text-amber-300 hover:bg-amber-500/30'
+                : 'text-stone-500 hover:bg-stone-800/80 hover:text-stone-300'
+            }`}
+          >
+            {scrubberLocked ? <Lock className="h-4 w-4" /> : <Unlock className="h-4 w-4" />}
+          </button>
+        </div>
+
+        <div className="mt-1 flex items-center justify-between font-mono text-xs tabular-nums text-stone-400">
+          <span>{formatClock(scrubPreviewValue ?? scrubber.value)}</span>
+          <span>
+            -{formatClock(Math.max(0, (scrubber.max || 0) - (scrubPreviewValue ?? scrubber.value)))}
+          </span>
+        </div>
+      </div>
+
+      {player.playbackError && (
+        <div
+          role="alert"
+          className="mx-4 mb-2 flex items-center justify-between gap-2 rounded-xl border border-rose-500/35 bg-rose-950/80 px-3 py-2 text-xs text-rose-100"
+        >
+          <div className="flex min-w-0 items-center gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
+            <span className="line-clamp-2">{player.playbackError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={player.clearPlaybackError}
+            aria-label="Dismiss playback error"
+            className="shrink-0 rounded-lg p-1 text-rose-300 transition hover:bg-rose-900/60 hover:text-rose-100"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* Primary transport controls */}
+      <div
+        className={`flex items-center justify-center gap-6 px-4 pt-2 ${
+          !hasActivePanel ? (isCompact ? 'pb-4' : 'pb-8') : 'pb-4'
+        }`}
+      >
+        <button
+          type="button"
+          {...rewindLongPress}
+          onClick={() => player.skip(-player.rewindSec)}
+          title={`Back ${player.rewindSec} seconds (hold for 5 min)`}
+          aria-label={`Rewind ${player.rewindSec} seconds, hold for 5 minutes`}
+          className="flex select-none items-center gap-1 rounded-xl px-2.5 py-2 text-xs font-medium text-stone-200 transition hover:bg-stone-900 hover:text-stone-100"
+        >
+          <RotateCcw className="h-5 w-5" />
+          <span className="font-mono text-xs">{player.rewindSec}</span>
+        </button>
+
+        <div className="relative flex items-center justify-center">
+          {longSkipFeedback && (
+            <span
+              aria-live="polite"
+              className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-2 -translate-x-1/2 whitespace-nowrap rounded-full border border-amber-500/40 bg-stone-900/95 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-amber-300 shadow-lg"
+            >
+              {longSkipFeedback}
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={() => void player.togglePlay()}
+            aria-label={player.isPlaying ? 'Pause' : 'Play'}
+            className="flex h-14 w-14 items-center justify-center rounded-full bg-amber-500 text-stone-950 shadow-lg shadow-amber-500/20 transition hover:bg-amber-400 active:scale-95"
+          >
+            {player.isBuffering ? (
+              <Loader2 className="h-6 w-6 animate-spin" />
+            ) : player.isPlaying ? (
+              <Pause className="h-6 w-6 fill-current" />
+            ) : (
+              <Play className="ml-0.5 h-6 w-6 fill-current" />
+            )}
+          </button>
+        </div>
+
+        <button
+          type="button"
+          {...forwardLongPress}
+          onClick={() => player.skip(player.forwardSec)}
+          title={`Forward ${player.forwardSec} seconds (hold for 5 min)`}
+          aria-label={`Fast forward ${player.forwardSec} seconds, hold for 5 minutes`}
+          className="flex select-none items-center gap-1 rounded-xl px-2.5 py-2 text-xs font-medium text-stone-200 transition hover:bg-stone-900 hover:text-stone-100"
+        >
+          <RotateCw className="h-5 w-5" />
+          <span className="font-mono text-xs">{player.forwardSec}</span>
+        </button>
+      </div>
+    </>
+  );
+}

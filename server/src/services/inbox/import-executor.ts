@@ -1,0 +1,423 @@
+import { existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { basename, dirname, extname, join, resolve, sep } from 'node:path';
+import { eq } from 'drizzle-orm';
+import { libraries, libraryFolders } from '../../db/schema';
+import { fetchAudibleCoverImage } from '../../lib/audible';
+import { rewriteCueFileReferences } from '../../lib/cue';
+import { createAbortError, isAbortError } from '../../lib/ffprobe';
+import type { FileTransferProgress } from '../../lib/file-transfer';
+import { validateAndNormalizeManualFolderPath } from '../../lib/organizer-template';
+import { normalizeForMatch } from '../../lib/path-metadata';
+import { isEmptyDir, isStrictlyInsideRoot, normalizeRelPosix } from '../../lib/path-safety';
+import {
+  resolveSidecarCoverPath,
+  resolveSidecarCuePath,
+  resolveSidecarMetadataPath,
+  SIDECAR_COVER_EXTENSIONS,
+  writeSidecarCover,
+  writeSidecarMetadata,
+} from '../../lib/sidecar';
+import { isInternalTempName } from '../../lib/temp-names';
+import { cleanupEmptyAncestorDirs, movePathSafe } from '../organizer/fs-ops';
+import { getTopLevelInboxSubfolder } from './routing';
+import {
+  AUDIO_EXTENSIONS,
+  COVER_EXTENSIONS,
+  type InboxDeps,
+  type InboxImportItemProgressUpdate,
+  type InboxStagedItem,
+  PREFERRED_COVER_NAMES,
+} from './types';
+import { resolveUniqueDestFile } from './upload';
+
+export function collectCompanionFilesRecursive(
+  rootBookAbs: string,
+  currentDirAbs: string,
+  out: Array<{ absPath: string; relFromBook: string; ext: string }>
+): void {
+  let entries;
+  try {
+    entries = readdirSync(currentDirAbs, { withFileTypes: true });
+  } catch {
+    return;
+  }
+
+  for (const entry of entries) {
+    if (entry.name.startsWith('.') || entry.name === '@eaDir' || isInternalTempName(entry.name))
+      continue;
+    const absPath = join(currentDirAbs, entry.name);
+    if (entry.isDirectory()) {
+      collectCompanionFilesRecursive(rootBookAbs, absPath, out);
+    } else if (entry.isFile()) {
+      const ext = extname(entry.name).toLowerCase();
+      if (AUDIO_EXTENSIONS.has(ext)) continue;
+      const rel = absPath.slice(rootBookAbs.length + 1);
+      out.push({ absPath, relFromBook: rel, ext });
+    }
+  }
+}
+
+export async function executeInboxImportItem(
+  deps: InboxDeps,
+  options: {
+    inboxPath: string;
+    item: InboxStagedItem;
+    writeSidecar: boolean;
+    signal?: AbortSignal;
+    onProgress?: (update: InboxImportItemProgressUpdate) => void;
+  }
+): Promise<{
+  status: 'succeeded' | 'failed';
+  libraryId: string;
+  targetRelativePath: string;
+  message: string;
+}> {
+  const { db } = deps;
+  const fetchFn = deps.fetchFn ?? fetch;
+  const { inboxPath, item, writeSidecar, signal, onProgress } = options;
+
+  if (signal?.aborted) {
+    throw createAbortError('Inbox import cancelled');
+  }
+
+  const inboxRoot = resolve(inboxPath);
+  const folderRow = db
+    .select()
+    .from(libraryFolders)
+    .where(eq(libraryFolders.id, item.targetFolderId))
+    .get();
+  if (!folderRow || folderRow.libraryId !== item.targetLibraryId) {
+    return {
+      status: 'failed',
+      libraryId: item.targetLibraryId,
+      targetRelativePath: item.targetRelativePath,
+      message: 'Target library folder not found',
+    };
+  }
+
+  const targetRoot = resolve(folderRow.fullPath);
+  const manualValidation = validateAndNormalizeManualFolderPath(item.targetRelativePath);
+  if (manualValidation.error !== null) {
+    return {
+      status: 'failed',
+      libraryId: item.targetLibraryId,
+      targetRelativePath: item.targetRelativePath,
+      message: manualValidation.error,
+    };
+  }
+  const cleanTargetRel = manualValidation.normalizedPath;
+  const targetAbs = resolve(targetRoot, cleanTargetRel);
+  if (!isStrictlyInsideRoot(targetRoot, targetAbs)) {
+    return {
+      status: 'failed',
+      libraryId: item.targetLibraryId,
+      targetRelativePath: cleanTargetRel,
+      message: 'Target path resolves outside library root',
+    };
+  }
+
+  if (existsSync(targetAbs) && !isEmptyDir(targetAbs)) {
+    return {
+      status: 'failed',
+      libraryId: item.targetLibraryId,
+      targetRelativePath: cleanTargetRel,
+      message: `Destination already exists: ${cleanTargetRel}`,
+    };
+  }
+
+  // Validate all source tracks exist inside inboxRoot
+  if (item.tracks.length === 0) {
+    return {
+      status: 'failed',
+      libraryId: item.targetLibraryId,
+      targetRelativePath: cleanTargetRel,
+      message: 'No audio tracks to import',
+    };
+  }
+
+  const trackSizes: number[] = [];
+  for (const t of item.tracks) {
+    const srcTrackAbs = resolve(inboxRoot, normalizeRelPosix(t.sourceRelativePath));
+    if (!isStrictlyInsideRoot(inboxRoot, srcTrackAbs) || !existsSync(srcTrackAbs)) {
+      return {
+        status: 'failed',
+        libraryId: item.targetLibraryId,
+        targetRelativePath: cleanTargetRel,
+        message: `Source audio file missing: ${t.filename}`,
+      };
+    }
+    try {
+      trackSizes.push(statSync(srcTrackAbs).size);
+    } catch {
+      trackSizes.push(Math.max(0, t.sizeBytes ?? 0));
+    }
+  }
+  const itemTotalBytes = trackSizes.reduce((sum, s) => sum + s, 0);
+
+  // Always pre-fetch remote Audible cover BEFORE moving any files so a sidecar cover is written
+  let remoteCover: { bytes: Uint8Array; ext: '.jpg' | '.png' | '.webp' } | null = null;
+  if (item.coverUrl) {
+    onProgress?.({
+      stage: 'Downloading cover',
+      currentFile: null,
+      transferredBytes: 0,
+      totalBytes: itemTotalBytes > 0 ? itemTotalBytes : null,
+      transferBytesPerSec: null,
+      bookFraction: 0.02,
+    });
+    try {
+      remoteCover = await fetchAudibleCoverImage(item.coverUrl, fetchFn, signal);
+    } catch (err) {
+      if (isAbortError(err) || signal?.aborted) {
+        throw createAbortError('Inbox import cancelled');
+      }
+      // Non-fatal: continue import without remote cover if download fails
+      remoteCover = null;
+    }
+  }
+
+  if (signal?.aborted) {
+    throw createAbortError('Inbox import cancelled');
+  }
+
+  mkdirSync(targetAbs, { recursive: true });
+
+  const trackRenameMap = new Map<string, string>();
+  const movedTrackParents: string[] = [];
+  const movedFiles: Array<{ srcAbs: string; dstAbs: string }> = [];
+  const createdSidecars: string[] = [];
+  let completedBytes = 0;
+
+  try {
+    for (let i = 0; i < item.tracks.length; i++) {
+      const t = item.tracks[i]!;
+      const trackSize = trackSizes[i] ?? 0;
+      const srcTrackAbs = resolve(inboxRoot, normalizeRelPosix(t.sourceRelativePath));
+      const dstTrackAbs = join(targetAbs, t.targetFilename);
+      movedTrackParents.push(dirname(srcTrackAbs));
+      onProgress?.({
+        stage: 'Moving files',
+        currentFile: t.filename,
+        transferredBytes: completedBytes,
+        totalBytes: itemTotalBytes > 0 ? itemTotalBytes : null,
+        transferBytesPerSec: null,
+        bookFraction: itemTotalBytes > 0 ? Math.min(0.95, completedBytes / itemTotalBytes) : 0,
+      });
+      await movePathSafe(srcTrackAbs, dstTrackAbs, {
+        signal,
+        onTransferProgress: onProgress
+          ? (p: FileTransferProgress) => {
+              const total = itemTotalBytes > 0 ? itemTotalBytes : p.totalBytes;
+              const transferred = Math.min(
+                total > 0 ? total : completedBytes + p.transferredBytes,
+                completedBytes + p.transferredBytes
+              );
+              onProgress({
+                stage: 'Copying files',
+                currentFile: p.currentFile ?? t.filename,
+                transferredBytes: transferred,
+                totalBytes: total > 0 ? total : null,
+                transferBytesPerSec: p.bytesPerSec,
+                bookFraction: total > 0 ? Math.min(0.95, transferred / total) : 0,
+              });
+            }
+          : undefined,
+      });
+      movedFiles.push({ srcAbs: srcTrackAbs, dstAbs: dstTrackAbs });
+      completedBytes += trackSize;
+      onProgress?.({
+        stage: 'Moving files',
+        currentFile: t.filename,
+        transferredBytes: completedBytes,
+        totalBytes: itemTotalBytes > 0 ? itemTotalBytes : null,
+        transferBytesPerSec: null,
+        bookFraction: itemTotalBytes > 0 ? Math.min(0.95, completedBytes / itemTotalBytes) : 0,
+      });
+      if (t.filename !== t.targetFilename) {
+        trackRenameMap.set(t.filename.toLowerCase(), t.targetFilename);
+      }
+    }
+
+    // Move companion files (covers, .cue, docs, or existing metadata.json when not overwriting)
+    if (item.sourceKind === 'file') {
+      const srcFileRel = normalizeRelPosix(item.sourceRelativePath);
+      const srcMeta = resolveSidecarMetadataPath(inboxRoot, srcFileRel);
+      if (srcMeta && existsSync(srcMeta)) {
+        if (writeSidecar) {
+          rmSync(srcMeta, { force: true });
+        } else {
+          const dstMeta = join(targetAbs, 'metadata.json');
+          if (!existsSync(dstMeta)) {
+            await movePathSafe(srcMeta, dstMeta, { signal });
+            movedFiles.push({ srcAbs: srcMeta, dstAbs: dstMeta });
+          }
+        }
+      }
+
+      const srcCue = resolveSidecarCuePath(inboxRoot, srcFileRel);
+      if (srcCue && existsSync(srcCue)) {
+        const targetStem = basename(
+          item.tracks[0]!.targetFilename,
+          extname(item.tracks[0]!.targetFilename)
+        );
+        const dstCue = join(targetAbs, `${targetStem}.cue`);
+        if (!existsSync(dstCue)) {
+          await movePathSafe(srcCue, dstCue, { signal });
+          movedFiles.push({ srcAbs: srcCue, dstAbs: dstCue });
+        }
+        if (trackRenameMap.size > 0 && existsSync(dstCue)) {
+          rewriteCueFileReferences(dstCue, trackRenameMap);
+        }
+      }
+
+      for (const imgExt of SIDECAR_COVER_EXTENSIONS) {
+        const srcCover = resolveSidecarCoverPath(inboxRoot, srcFileRel, imgExt);
+        if (srcCover && existsSync(srcCover)) {
+          if (remoteCover) {
+            rmSync(srcCover, { force: true });
+          } else {
+            const dstCover = join(targetAbs, `cover${imgExt}`);
+            if (!existsSync(dstCover)) {
+              await movePathSafe(srcCover, dstCover, { signal });
+              movedFiles.push({ srcAbs: srcCover, dstAbs: dstCover });
+            }
+          }
+        }
+      }
+    } else {
+      const srcBookAbs = resolve(inboxRoot, normalizeRelPosix(item.sourceRelativePath));
+      if (isStrictlyInsideRoot(inboxRoot, srcBookAbs) && existsSync(srcBookAbs)) {
+        const companions: Array<{ absPath: string; relFromBook: string; ext: string }> = [];
+        collectCompanionFilesRecursive(srcBookAbs, srcBookAbs, companions);
+
+        for (const comp of companions) {
+          const baseLower = basename(comp.absPath).toLowerCase();
+          if (baseLower === 'metadata.json' && writeSidecar) {
+            rmSync(comp.absPath, { force: true });
+            continue;
+          }
+          const isTopLevelImage = !comp.relFromBook.includes(sep) && COVER_EXTENSIONS.has(comp.ext);
+          const isPreferredCover =
+            isTopLevelImage &&
+            PREFERRED_COVER_NAMES.includes(basename(comp.absPath, comp.ext).toLowerCase());
+          if (remoteCover && isPreferredCover) {
+            rmSync(comp.absPath, { force: true });
+            continue;
+          }
+
+          // Flatten companion cues/covers directly into targetAbs; disambiguate collisions
+          const dstCompAbs = resolveUniqueDestFile(targetAbs, basename(comp.absPath));
+          await movePathSafe(comp.absPath, dstCompAbs, { signal });
+          movedFiles.push({ srcAbs: comp.absPath, dstAbs: dstCompAbs });
+          if (comp.ext === '.cue' && trackRenameMap.size > 0 && existsSync(dstCompAbs)) {
+            rewriteCueFileReferences(dstCompAbs, trackRenameMap);
+          }
+        }
+      }
+    }
+
+    if (writeSidecar) {
+      const sidecarPath = join(targetAbs, 'metadata.json');
+      writeSidecarMetadata(sidecarPath, {
+        title: item.title,
+        subtitle: item.subtitle,
+        author: item.authors.join(', ') || null,
+        authors: item.authors,
+        narrator: item.narrators.join(', ') || null,
+        narrators: item.narrators,
+        series: item.series,
+        seriesIndex: item.seriesIndex,
+        seriesList: item.series ? [{ name: item.series, sequence: item.seriesIndex }] : [],
+        publisher: item.publisher,
+        description: item.description,
+        publishedYear: item.publishedYear,
+        publishedDate: item.publishedDate,
+        genres: item.genres,
+        tags: item.tags,
+        language: item.language,
+        asin: item.asin,
+        isbn: item.isbn,
+        explicit: item.explicit,
+        abridged: item.abridged,
+        matchedSource: item.matchedSource,
+        matchedMethod: item.matchedMethod,
+        matchedAt: item.matchedAt,
+      });
+      createdSidecars.push(sidecarPath);
+    }
+
+    if (remoteCover) {
+      const coverPath = writeSidecarCover(
+        targetRoot,
+        cleanTargetRel,
+        remoteCover.ext,
+        remoteCover.bytes
+      );
+      if (coverPath) createdSidecars.push(coverPath);
+    }
+  } catch (err) {
+    // Best-effort rollback of newly written sidecars and already-moved files
+    for (const sidecarPath of createdSidecars) {
+      try {
+        if (existsSync(sidecarPath)) rmSync(sidecarPath, { force: true });
+      } catch {
+        // ignore
+      }
+    }
+    for (let i = movedFiles.length - 1; i >= 0; i--) {
+      const { srcAbs, dstAbs } = movedFiles[i]!;
+      try {
+        if (existsSync(dstAbs) && !existsSync(srcAbs)) {
+          mkdirSync(dirname(srcAbs), { recursive: true });
+          await movePathSafe(dstAbs, srcAbs);
+        }
+      } catch {
+        // Best effort: continue rolling back remaining files
+      }
+    }
+    try {
+      cleanupEmptyAncestorDirs(targetAbs, targetRoot);
+    } catch {
+      // ignore
+    }
+    throw err;
+  }
+
+  // Clean up empty source folders strictly inside inboxRoot, preserving any top-level
+  // library-named drop subfolder (e.g. inbox/Sci-Fi/) for future drops.
+  let cleanupRootAbs = inboxRoot;
+  const topSubfolder = getTopLevelInboxSubfolder(
+    item.tracks[0]?.sourceRelativePath ?? item.sourceRelativePath
+  );
+  if (topSubfolder) {
+    const normTop = normalizeForMatch(topSubfolder);
+    const matchesLibraryName = db
+      .select({ name: libraries.name })
+      .from(libraries)
+      .all()
+      .some((l) => normalizeForMatch(l.name) === normTop);
+    if (matchesLibraryName) {
+      const candidateRoot = resolve(inboxRoot, topSubfolder);
+      if (isStrictlyInsideRoot(inboxRoot, candidateRoot)) {
+        cleanupRootAbs = candidateRoot;
+      }
+    }
+  }
+
+  for (const parentDir of movedTrackParents) {
+    cleanupEmptyAncestorDirs(parentDir, cleanupRootAbs);
+  }
+  if (item.sourceKind === 'folder') {
+    const srcBookAbs = resolve(inboxRoot, normalizeRelPosix(item.sourceRelativePath));
+    if (isStrictlyInsideRoot(cleanupRootAbs, srcBookAbs)) {
+      cleanupEmptyAncestorDirs(srcBookAbs, cleanupRootAbs);
+    }
+  }
+
+  return {
+    status: 'succeeded',
+    libraryId: item.targetLibraryId,
+    targetRelativePath: cleanTargetRel,
+    message: `Imported to ${cleanTargetRel}`,
+  };
+}

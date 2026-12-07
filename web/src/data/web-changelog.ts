@@ -7,6 +7,37 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.9.7',
+    date: '2026-12-06',
+    title: 'Blink-free Android pull-to-refresh',
+    changes: [
+      'Refresh active library and page data in place instead of reloading the WebView document',
+    ],
+  },
+  {
+    version: '1.9.6',
+    date: '2026-12-06',
+    title: 'Restore FadeCurtain page transitions',
+    changes: [
+      'Restore FadeCurtain overlay in PageTransition to prevent Android WebView full-window flashes',
+    ],
+  },
+  {
+    version: '1.9.5',
+    date: '2026-12-06',
+    title: 'Simplify page transitions',
+    changes: ['Replace solid-color FadeCurtain overlay with lightweight CSS fade-in animation'],
+  },
+  {
+    version: '1.9.4',
+    date: '2026-12-06',
+    title: 'Up Next Library Filter',
+    changes: [
+      'Added an Up Next status filter to the Library page matching the homepage Up Next shelf',
+      'Updated the homepage Up Next shelf link to open the filtered Up Next view with total count',
+    ],
+  },
+  {
     version: '1.9.3',
     date: '2026-12-06',
     title: 'Fix stalled import & batch progress',

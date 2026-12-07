@@ -1,0 +1,343 @@
+import {
+  AlertCircle,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+  Download,
+  Loader2,
+  RotateCcw,
+  Square,
+  X,
+} from 'lucide-react';
+import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import type { DownloadToastSummary } from '../../../lib/download-toast';
+import { formatByteProgress, formatTransferRate } from '../../../lib/format';
+
+type DownloadItemFilter = 'all' | 'active' | 'downloaded' | 'failed';
+
+interface DownloadQueueToastCardProps {
+  downloadSummary: DownloadToastSummary;
+  isExpanded: boolean;
+  onToggleExpand: () => void;
+  onCollapse: () => void;
+  onCancelAllDownloads?: () => void;
+  onCancelDownload?: (bookId: string) => void;
+  onRetryDownload?: (bookId: string) => void;
+  onDismissDownloads?: () => void;
+}
+
+export function DownloadQueueToastCard({
+  downloadSummary,
+  isExpanded,
+  onToggleExpand,
+  onCollapse,
+  onCancelAllDownloads,
+  onCancelDownload,
+  onRetryDownload,
+  onDismissDownloads,
+}: DownloadQueueToastCardProps) {
+  const [downloadFilter, setDownloadFilter] = useState<DownloadItemFilter>('all');
+
+  const isDlRunning = downloadSummary.isRunning;
+  const current = downloadSummary.currentItem;
+  const currentByteText = formatByteProgress(
+    downloadSummary.bytesDownloaded,
+    downloadSummary.totalBytes
+  );
+  const dlTitle = isDlRunning
+    ? downloadSummary.totalCount === 1
+      ? 'Downloading Offline'
+      : `Downloading ${Math.min(
+          downloadSummary.totalCount,
+          downloadSummary.completedCount + 1
+        )}/${downloadSummary.totalCount}`
+    : downloadSummary.hasFailures
+      ? downloadSummary.completedCount > 0
+        ? `Downloaded ${downloadSummary.completedCount}/${downloadSummary.totalCount} (${downloadSummary.failedCount} failed)`
+        : 'Offline Download Failed'
+      : downloadSummary.totalCount === 1
+        ? 'Downloaded for Offline'
+        : `${downloadSummary.completedCount} Audiobooks Downloaded`;
+  const dlSubtitle =
+    isDlRunning && current
+      ? current.status === 'saving'
+        ? `${current.title} · Saving to device…`
+        : currentByteText
+          ? `${current.title} · ${currentByteText}`
+          : current.title
+      : downloadSummary.totalCount === 1
+        ? downloadSummary.items[0]!.title
+        : currentByteText
+          ? `${currentByteText} · Ready for offline playback`
+          : 'Ready for offline playback';
+  const queuedCount = downloadSummary.items.filter((i) => i.status === 'queued').length;
+  const dlSpeedText =
+    isDlRunning && current?.status === 'downloading'
+      ? formatTransferRate(downloadSummary.bytesPerSec)
+      : null;
+
+  return (
+    <div className="overflow-hidden rounded-2xl border border-stone-700/80 bg-stone-900/95 shadow-2xl shadow-black/70 backdrop-blur-xl">
+      <div className="p-3.5">
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            {isDlRunning ? (
+              <Loader2 className="h-4 w-4 shrink-0 animate-spin text-amber-400" />
+            ) : downloadSummary.hasFailures ? (
+              <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
+            ) : (
+              <Download className="h-4 w-4 shrink-0 text-emerald-400" />
+            )}
+            <div className="min-w-0">
+              <div className="truncate text-xs font-semibold text-stone-100">{dlTitle}</div>
+              <div className="truncate text-[11px] text-stone-400" title={dlSubtitle}>
+                {dlSubtitle}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1.5">
+            <span className="font-mono text-[11px] font-medium text-stone-300">
+              {downloadSummary.percent}%
+            </span>
+            <button
+              type="button"
+              onClick={onToggleExpand}
+              title={isExpanded ? 'Collapse download list' : 'Show download list'}
+              aria-label={isExpanded ? 'Collapse download list' : 'Show download list'}
+              className="rounded-lg p-1 text-stone-400 hover:bg-stone-800 hover:text-stone-100"
+            >
+              {isExpanded ? (
+                <ChevronDown className="h-3.5 w-3.5" />
+              ) : (
+                <ChevronUp className="h-3.5 w-3.5" />
+              )}
+            </button>
+            {isDlRunning && onCancelAllDownloads && (
+              <button
+                type="button"
+                onClick={onCancelAllDownloads}
+                title="Cancel all offline downloads"
+                className="inline-flex items-center gap-1 rounded-lg border border-stone-700/80 bg-stone-800/80 px-2 py-1 text-[11px] font-medium text-stone-300 transition hover:border-rose-500/40 hover:bg-rose-500/15 hover:text-rose-300"
+              >
+                <Square className="h-2.5 w-2.5 fill-current" />
+                <span>Cancel</span>
+              </button>
+            )}
+            {!isDlRunning && onDismissDownloads && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (isExpanded) onCollapse();
+                  onDismissDownloads();
+                }}
+                title="Dismiss"
+                className="rounded-lg p-1 text-stone-400 hover:bg-stone-800 hover:text-stone-100"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-stone-800">
+          <div
+            className={`h-full transition-all duration-300 ${
+              downloadSummary.hasFailures
+                ? downloadSummary.completedCount > 0 || isDlRunning
+                  ? 'bg-amber-400'
+                  : 'bg-rose-500'
+                : isDlRunning
+                  ? 'bg-amber-400'
+                  : 'bg-emerald-500'
+            }`}
+            style={{ width: `${Math.min(100, Math.max(4, downloadSummary.percent))}%` }}
+          />
+        </div>
+
+        <div className="mt-2 flex items-center justify-between gap-2 text-[11px]">
+          <span className="truncate tabular-nums text-stone-400">
+            {isDlRunning && queuedCount > 0
+              ? `${queuedCount} queued`
+              : `${downloadSummary.completedCount}/${downloadSummary.totalCount} complete`}
+            {dlSpeedText ? ` · ${dlSpeedText}` : ''}
+          </span>
+          <Link
+            to="/downloads"
+            className="font-medium text-amber-300/90 transition hover:text-amber-200 hover:underline"
+          >
+            View Downloads
+          </Link>
+        </div>
+      </div>
+
+      {isExpanded &&
+        (() => {
+          const dlActiveCount = downloadSummary.items.filter(
+            (i) => i.status === 'downloading' || i.status === 'saving' || i.status === 'queued'
+          ).length;
+          const dlDoneCount = downloadSummary.items.filter((i) => i.status === 'downloaded').length;
+          const dlFailedCount = downloadSummary.items.filter((i) => i.status === 'failed').length;
+          const dlCategories = [dlActiveCount > 0, dlDoneCount > 0, dlFailedCount > 0].filter(
+            Boolean
+          ).length;
+          const hasMultipleDlCategories = dlCategories > 1;
+          const activeDlFilter: DownloadItemFilter =
+            !hasMultipleDlCategories ||
+            (downloadFilter === 'active' && dlActiveCount === 0) ||
+            (downloadFilter === 'downloaded' && dlDoneCount === 0) ||
+            (downloadFilter === 'failed' && dlFailedCount === 0)
+              ? 'all'
+              : downloadFilter;
+          const filteredDlItems =
+            activeDlFilter === 'all'
+              ? downloadSummary.items
+              : activeDlFilter === 'active'
+                ? downloadSummary.items.filter(
+                    (i) =>
+                      i.status === 'downloading' || i.status === 'saving' || i.status === 'queued'
+                  )
+                : downloadSummary.items.filter((i) => i.status === activeDlFilter);
+
+          return (
+            <div className="border-t border-stone-800 bg-stone-950/70">
+              {hasMultipleDlCategories && (
+                <div className="flex flex-wrap items-center gap-1 border-b border-stone-800/80 px-3 py-2">
+                  <button
+                    type="button"
+                    onClick={() => setDownloadFilter('all')}
+                    className={`rounded-md px-2 py-0.5 text-[10px] font-medium transition ${
+                      activeDlFilter === 'all'
+                        ? 'bg-stone-800 text-stone-100'
+                        : 'text-stone-400 hover:bg-stone-800/60 hover:text-stone-200'
+                    }`}
+                  >
+                    All ({downloadSummary.items.length})
+                  </button>
+                  {dlActiveCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setDownloadFilter('active')}
+                      className={`rounded-md px-2 py-0.5 text-[10px] font-medium transition ${
+                        activeDlFilter === 'active'
+                          ? 'bg-amber-500/20 text-amber-300'
+                          : 'text-stone-400 hover:bg-stone-800/60 hover:text-amber-300'
+                      }`}
+                    >
+                      In Progress ({dlActiveCount})
+                    </button>
+                  )}
+                  {dlDoneCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setDownloadFilter('downloaded')}
+                      className={`rounded-md px-2 py-0.5 text-[10px] font-medium transition ${
+                        activeDlFilter === 'downloaded'
+                          ? 'bg-emerald-500/20 text-emerald-300'
+                          : 'text-stone-400 hover:bg-stone-800/60 hover:text-emerald-300'
+                      }`}
+                    >
+                      Done ({dlDoneCount})
+                    </button>
+                  )}
+                  {dlFailedCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setDownloadFilter('failed')}
+                      className={`rounded-md px-2 py-0.5 text-[10px] font-medium transition ${
+                        activeDlFilter === 'failed'
+                          ? 'bg-rose-500/20 text-rose-300'
+                          : 'text-stone-400 hover:bg-stone-800/60 hover:text-rose-300'
+                      }`}
+                    >
+                      Failed ({dlFailedCount})
+                    </button>
+                  )}
+                </div>
+              )}
+              <div className="max-h-52 overflow-y-auto px-3.5 py-2.5">
+                <ul className="space-y-2 text-[11px]">
+                  {filteredDlItems.map((item) => {
+                    const isItemActive =
+                      item.status === 'downloading' ||
+                      item.status === 'saving' ||
+                      item.status === 'queued';
+                    const itemPct =
+                      item.totalBytes > 0
+                        ? Math.min(100, Math.round((item.bytesDownloaded / item.totalBytes) * 100))
+                        : 0;
+                    const itemBytesText = formatByteProgress(item.bytesDownloaded, item.totalBytes);
+                    const itemSpeedText =
+                      item.status === 'downloading' ? formatTransferRate(item.bytesPerSec) : null;
+
+                    return (
+                      <li key={item.bookId} className="flex items-start justify-between gap-2">
+                        <div className="flex min-w-0 items-start gap-1.5">
+                          {item.status === 'downloading' || item.status === 'saving' ? (
+                            <Loader2 className="mt-0.5 h-3 w-3 shrink-0 animate-spin text-amber-400" />
+                          ) : item.status === 'queued' ? (
+                            <Clock className="mt-0.5 h-3 w-3 shrink-0 text-stone-400" />
+                          ) : item.status === 'downloaded' ? (
+                            <CheckCircle2 className="mt-0.5 h-3 w-3 shrink-0 text-emerald-400" />
+                          ) : (
+                            <AlertCircle className="mt-0.5 h-3 w-3 shrink-0 text-rose-400" />
+                          )}
+                          <div className="min-w-0">
+                            <Link
+                              to={`/books/${encodeURIComponent(item.bookId)}`}
+                              className="block truncate font-medium text-stone-200 transition hover:text-amber-300 hover:underline"
+                              title={item.title}
+                            >
+                              {item.title}
+                            </Link>
+                            <div className="truncate tabular-nums text-[10px] text-stone-400">
+                              {item.status === 'downloading'
+                                ? `${itemPct}%${itemBytesText ? ` · ${itemBytesText}` : ''}${itemSpeedText ? ` · ${itemSpeedText}` : ''}`
+                                : item.status === 'saving'
+                                  ? 'Saving to device…'
+                                  : item.status === 'queued'
+                                    ? 'Queued'
+                                    : item.status === 'downloaded'
+                                      ? 'Downloaded'
+                                      : (item.error ?? 'Download failed')}
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex shrink-0 items-center gap-1">
+                          {isItemActive && onCancelDownload && (
+                            <button
+                              type="button"
+                              onClick={() => onCancelDownload(item.bookId)}
+                              title="Cancel download"
+                              aria-label={`Cancel ${item.title}`}
+                              className="rounded p-1 text-stone-400 transition hover:bg-stone-800 hover:text-rose-300"
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
+                          )}
+                          {item.status === 'failed' && onRetryDownload && (
+                            <button
+                              type="button"
+                              onClick={() => onRetryDownload(item.bookId)}
+                              title="Retry download"
+                              aria-label={`Retry ${item.title}`}
+                              className="rounded p-1 text-amber-300 transition hover:bg-stone-800 hover:text-amber-200"
+                            >
+                              <RotateCcw className="h-3 w-3" />
+                            </button>
+                          )}
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            </div>
+          );
+        })()}
+    </div>
+  );
+}

@@ -9,6 +9,36 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.1.4',
+    date: '2026-12-06',
+    title: 'Modularize Android server config storage',
+    changes: [
+      'Split ServerConfigStore into ServerRegistryHelper, BookAudioOverrideStore, and PlayerPreferencesStore',
+    ],
+  },
+  {
+    version: '1.1.3',
+    date: '2026-12-06',
+    title: 'Refactor native player sheet and settings UI',
+    changes: ['Modularize OfflineNowPlayingSheet and PlayerSettingsDialog into focused components'],
+  },
+  {
+    version: '1.1.2',
+    date: '2026-12-06',
+    title: 'Restore resume snapshot overlay',
+    changes: [
+      'Restore PixelCopy resume snapshot overlay to prevent flash when returning to the app',
+    ],
+  },
+  {
+    version: '1.1.1',
+    date: '2026-12-06',
+    title: 'Remove resume snapshot overlay',
+    changes: [
+      'Remove PixelCopy resume screenshot overlay for faster app resume and external link launches',
+    ],
+  },
+  {
     version: '1.1.0',
     date: '2026-12-06',
     title: 'OpenID Connect (OIDC) SSO',

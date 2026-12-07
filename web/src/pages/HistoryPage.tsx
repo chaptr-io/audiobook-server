@@ -34,6 +34,7 @@ import type {
   ActivityStatus,
   AdminHistoryResponse,
 } from '../lib/api/activity';
+import { useAppRefresh } from '../lib/app-refresh';
 import { ACTIVITY_LOGGED_EVENT } from '../lib/events';
 import { formatByteProgress, formatTransferRate } from '../lib/format';
 import {
@@ -396,6 +397,8 @@ export function HistoryPage() {
   useEffect(() => {
     void fetchPage(0, false);
   }, [fetchPage]);
+
+  useAppRefresh(() => fetchPage(0, false, true));
 
   useEffect(() => {
     let timer: number | null = null;

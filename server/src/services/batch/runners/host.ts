@@ -1,0 +1,103 @@
+import type { Database } from 'bun:sqlite';
+import type { AppConfig } from '../../../config';
+import type { AppDatabase } from '../../../db';
+import type { Author, Book, Series } from '../../../db/schema';
+import type { FetchLike } from '../../../lib/audible';
+import type { SilenceDetectResult } from '../../../lib/chapters';
+import type { CreateBackupResult } from '../../backup';
+import type { MetadataEmbedder } from '../../embedder';
+import type { BatchJobKind, BatchJobState, EventBus } from '../../events';
+import type { scanInbox } from '../../inbox';
+import type { LibraryScanner } from '../../scanner';
+
+export type InboxScanResult = Awaited<ReturnType<typeof scanInbox>>;
+
+export const MAX_RETAINED_INBOX_SCANS = 5;
+
+export interface BatchQueueItem<TOptions> {
+  id: string;
+  options: TOptions;
+}
+
+export interface BookTelemetryUpdate {
+  stage?: string | null;
+  currentFile?: string | null;
+  transferredBytes?: number | null;
+  totalBytes?: number | null;
+  transferBytesPerSec?: number | null;
+  bookFraction?: number;
+}
+
+export interface BatchJobHost {
+  readonly config: AppConfig;
+  readonly db: AppDatabase;
+  readonly sqlite: Database;
+  readonly scanner: LibraryScanner;
+  readonly embedder: MetadataEmbedder;
+  readonly events: EventBus;
+  readonly organizingLibraryIds: Set<string>;
+  readonly lastTelemetryEmitMs: Map<string, number>;
+  readonly inboxScanResults: Map<string, InboxScanResult>;
+  readonly silenceDetectResults: Map<string, { bookId: string; result: SilenceDetectResult }>;
+  readonly backupResults: Map<string, CreateBackupResult>;
+  getFetchFn(): FetchLike;
+  setLatestInboxScanJobId(jobId: string | null): void;
+  getJobRef(jobId: string): BatchJobState | undefined;
+  cloneJob(job: BatchJobState): BatchJobState;
+  getActiveJobs(): BatchJobState[];
+  cleanupActiveJob(jobId: string): void;
+  applyBookTelemetry(job: BatchJobState, update: BookTelemetryUpdate): void;
+  clearJobTelemetry(job: BatchJobState): void;
+  launchJob(
+    kind: BatchJobKind,
+    totalBooks: number,
+    runner: (jobId: string, signal: AbortSignal) => Promise<BatchJobState>,
+    enqueue?: (ids: string[], options: unknown) => number,
+    ownerUserId?: string | null,
+    initialCurrent?: { bookId: string | null; bookTitle: string | null }
+  ): BatchJobState;
+  launchQueueableJob<TOptions>(
+    kind: BatchJobKind,
+    ids: string[],
+    options: TOptions,
+    runner: (
+      jobId: string,
+      queue: BatchQueueItem<TOptions>[],
+      signal: AbortSignal
+    ) => Promise<BatchJobState>
+  ): BatchJobState;
+  runSequentialJob<TOptions>(
+    jobId: string,
+    queue: BatchQueueItem<TOptions>[],
+    worker: (
+      bookId: string,
+      book: Book | undefined,
+      signal: AbortSignal,
+      options: TOptions
+    ) => Promise<{ status: 'succeeded' | 'skipped' | 'failed'; message?: string }>,
+    completionReason: 'book_updated' | 'scan',
+    signal: AbortSignal
+  ): Promise<BatchJobState>;
+  runSequentialSeriesJob<TOptions>(
+    jobId: string,
+    queue: BatchQueueItem<TOptions>[],
+    worker: (
+      seriesId: string,
+      seriesRow: Series | undefined,
+      signal: AbortSignal,
+      options: TOptions
+    ) => Promise<{ status: 'succeeded' | 'skipped' | 'failed'; message?: string }>,
+    signal: AbortSignal
+  ): Promise<BatchJobState>;
+  runSequentialAuthorJob<TOptions>(
+    jobId: string,
+    queue: BatchQueueItem<TOptions>[],
+    worker: (
+      authorId: string,
+      author: Author | undefined,
+      signal: AbortSignal,
+      options: TOptions
+    ) => Promise<{ status: 'succeeded' | 'skipped' | 'failed'; message?: string }>,
+    signal: AbortSignal
+  ): Promise<BatchJobState>;
+}

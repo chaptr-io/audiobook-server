@@ -1,0 +1,529 @@
+import { existsSync } from 'node:fs';
+import { join, resolve, sep } from 'node:path';
+import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
+import { and, asc, eq, isNull } from 'drizzle-orm';
+import { books, progress, tracks } from '../db/schema';
+import { invalidateCoverThumbnail } from '../lib/cover-thumbs';
+import { extractAndResizeCover } from '../lib/ffprobe';
+import {
+  buildCachedFileMetadataSnapshot,
+  serializeCachedFileMetadataSnapshot,
+} from '../lib/file-metadata-sync';
+import {
+  extractEmbeddedCoverBytes,
+  findExistingSidecarCoverPath,
+  inspectImageBytes,
+  inspectImageFile,
+} from '../lib/image-info';
+import { inspectBookMetadataSources } from '../lib/metadata-sources';
+import { normalizeStringList, serializeStringListJson } from '../lib/metadata-utils';
+import { serializeBookSummary, toCoverHashToken } from '../lib/serializers';
+import {
+  readSidecarMetadata,
+  resolveSidecarMetadataPath,
+  syncCachedCoverMtime,
+} from '../lib/sidecar';
+import { requireAdmin } from '../middleware/auth';
+import { recordBookDiff } from '../services/book-history';
+import { importFileMetadataForBook } from '../services/file-metadata-import';
+import { getBookRootDir, getTrackRootDir } from '../services/libraries';
+import { evaluateBooksOrganizationStatus } from '../services/organizer';
+import {
+  cleanupOrphanedEntities,
+  loadBookRelationsMap,
+  reconcileBookSeriesAudibleMissing,
+  type SeriesEntryInput,
+  syncBookRelations,
+} from '../services/relations';
+import type { AppDependencies, HonoEnv } from '../types';
+import { BookSummarySchema, ErrorSchema, MetadataSourcesResponseSchema } from './schemas';
+
+const getMetadataSourcesRoute = createRoute({
+  method: 'get',
+  path: '/{id}/metadata-sources',
+  tags: ['Books'],
+  summary:
+    'Inspect live metadata across Database, metadata.json sidecar, and embedded audio file tags (admin only)',
+  security: [{ BearerAuth: [] }],
+  request: {
+    params: z.object({
+      id: z.string().uuid(),
+    }),
+    query: z.object({
+      trackId: z.string().uuid().optional(),
+    }),
+  },
+  responses: {
+    200: {
+      description: 'Metadata snapshots from database, metadata.json, and audio file',
+      content: {
+        'application/json': {
+          schema: MetadataSourcesResponseSchema,
+        },
+      },
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    404: {
+      description: 'Book not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+const getMetadataSourceCoverRoute = createRoute({
+  method: 'get',
+  path: '/{id}/metadata-sources/cover',
+  tags: ['Books'],
+  summary:
+    'Stream the raw cover image directly from database cache, sidecar cover file, or embedded audio file (admin only)',
+  security: [{ BearerAuth: [] }],
+  request: {
+    params: z.object({
+      id: z.string().uuid(),
+    }),
+    query: z.object({
+      source: z.enum(['database', 'sidecar', 'file']),
+      trackId: z.string().uuid().optional(),
+    }),
+  },
+  responses: {
+    200: {
+      description: 'Cover image bytes',
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    404: {
+      description: 'Book or cover not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+const importMetadataSourceRoute = createRoute({
+  method: 'post',
+  path: '/{id}/metadata-sources/import',
+  tags: ['Books'],
+  summary:
+    'Overwrite database metadata (and optionally cached cover / sidecar metadata.json) from metadata.json or embedded audio file tags (admin only)',
+  security: [{ BearerAuth: [] }],
+  request: {
+    params: z.object({
+      id: z.string().uuid(),
+    }),
+    body: {
+      content: {
+        'application/json': {
+          schema: z
+            .object({
+              source: z.enum(['sidecar', 'file']),
+              trackId: z.string().uuid().optional(),
+              importCover: z.boolean().optional().default(true),
+              writeSidecar: z.boolean().optional().default(false),
+            })
+            .openapi('ImportMetadataSourceRequest'),
+        },
+      },
+      required: true,
+    },
+  },
+  responses: {
+    200: {
+      description: 'Database metadata overwritten from selected source',
+      content: {
+        'application/json': {
+          schema: z.object({
+            book: BookSummarySchema,
+            coverUpdated: z.boolean(),
+            sidecarWritten: z.boolean(),
+          }),
+        },
+      },
+    },
+    400: {
+      description: 'Selected metadata source is missing or unreadable',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    404: {
+      description: 'Book not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+export function registerBookMetadataSourceRoutes(
+  router: OpenAPIHono<HonoEnv>,
+  deps: AppDependencies
+) {
+  router.use('/:id/metadata-sources', requireAdmin);
+  router.use('/:id/metadata-sources/*', requireAdmin);
+
+  router.openapi(getMetadataSourcesRoute, async (c) => {
+    const { id } = c.req.valid('param');
+    const { trackId } = c.req.valid('query');
+
+    const book = deps.db.select().from(books).where(eq(books.id, id)).get();
+    if (!book) {
+      return c.json({ error: 'Book not found' }, 404);
+    }
+
+    const bookTracks = deps.db
+      .select()
+      .from(tracks)
+      .where(and(eq(tracks.bookId, book.id), isNull(tracks.missingAt)))
+      .orderBy(asc(tracks.trackIndex))
+      .all();
+
+    const selectedTrack =
+      (trackId ? bookTracks.find((t) => t.id === trackId) : undefined) ?? bookTracks[0] ?? null;
+
+    const relMap = loadBookRelationsMap(deps.db, [book.id]);
+    const bookRootDir = getBookRootDir(deps.db, deps.config, book);
+
+    const sources = await inspectBookMetadataSources({
+      audiobooksDir: bookRootDir,
+      coversDir: deps.config.coversDir,
+      book,
+      relations: relMap.get(book.id),
+      track: selectedTrack,
+    });
+
+    // Transparently refresh cached primary-track file metadata snapshot & backfill missing coverHash
+    const isPrimaryTrack =
+      selectedTrack !== null &&
+      bookTracks[0] !== undefined &&
+      selectedTrack.id === bookTracks[0].id;
+    if (isPrimaryTrack && sources.file.exists && sources.file.metadata) {
+      const snapshot = buildCachedFileMetadataSnapshot({
+        track: selectedTrack,
+        metadata: sources.file.metadata,
+        cover: sources.file.cover,
+      });
+      const patch: Partial<typeof books.$inferInsert> = {
+        fileMetadataJson: serializeCachedFileMetadataSnapshot(snapshot),
+      };
+      if (book.coverPath && !book.coverHash && sources.databaseCover?.sha256) {
+        patch.coverHash = toCoverHashToken(sources.databaseCover.sha256);
+      }
+      deps.db.update(books).set(patch).where(eq(books.id, book.id)).run();
+    }
+
+    return c.json(sources, 200);
+  });
+
+  router.openapi(getMetadataSourceCoverRoute, async (c) => {
+    const { id } = c.req.valid('param');
+    const { source, trackId } = c.req.valid('query');
+
+    const book = deps.db.select().from(books).where(eq(books.id, id)).get();
+    if (!book) {
+      return c.json({ error: 'Book not found' }, 404);
+    }
+
+    if (source === 'database') {
+      if (!book.coverPath) return c.json({ error: 'Database cover not found' }, 404);
+      const absPath = join(deps.config.coversDir, book.coverPath);
+      if (!existsSync(absPath)) return c.json({ error: 'Database cover missing on disk' }, 404);
+      const file = Bun.file(absPath);
+      const meta = inspectImageFile(absPath);
+      return new Response(file, {
+        status: 200,
+        headers: {
+          'Content-Type': meta?.mimeType ?? book.coverMime ?? 'image/jpeg',
+          'Cache-Control': 'no-store',
+        },
+      });
+    }
+
+    if (source === 'sidecar') {
+      const bookRootDir = getBookRootDir(deps.db, deps.config, book);
+      const sidecarAbs = findExistingSidecarCoverPath(bookRootDir, book.relativePath);
+      if (!sidecarAbs || !existsSync(sidecarAbs)) {
+        return c.json({ error: 'Sidecar cover not found' }, 404);
+      }
+      const file = Bun.file(sidecarAbs);
+      const meta = inspectImageFile(sidecarAbs);
+      return new Response(file, {
+        status: 200,
+        headers: {
+          'Content-Type': meta?.mimeType ?? 'image/jpeg',
+          'Cache-Control': 'no-store',
+        },
+      });
+    }
+
+    // source === 'file'
+    const bookTracks = deps.db
+      .select()
+      .from(tracks)
+      .where(and(eq(tracks.bookId, book.id), isNull(tracks.missingAt)))
+      .orderBy(asc(tracks.trackIndex))
+      .all();
+    const selectedTrack =
+      (trackId ? bookTracks.find((t) => t.id === trackId) : undefined) ?? bookTracks[0] ?? null;
+    if (!selectedTrack) {
+      return c.json({ error: 'Audio track not found' }, 404);
+    }
+
+    const root = resolve(getTrackRootDir(deps.db, deps.config, selectedTrack));
+    const absTrackPath = resolve(root, selectedTrack.relativePath);
+    if (
+      (absTrackPath !== root && !absTrackPath.startsWith(root + sep)) ||
+      !existsSync(absTrackPath)
+    ) {
+      return c.json({ error: 'Audio file not found' }, 404);
+    }
+
+    const bytes = await extractEmbeddedCoverBytes(absTrackPath);
+    if (!bytes || bytes.byteLength === 0) {
+      return c.json({ error: 'No embedded cover found in audio file' }, 404);
+    }
+    const meta = inspectImageBytes(bytes);
+    return new Response(Buffer.from(bytes), {
+      status: 200,
+      headers: {
+        'Content-Type': meta.mimeType ?? 'image/jpeg',
+        'Content-Length': String(bytes.byteLength),
+        'Cache-Control': 'no-store',
+      },
+    });
+  });
+
+  router.openapi(importMetadataSourceRoute, async (c) => {
+    const auth = c.get('auth');
+    const { id } = c.req.valid('param');
+    const body = c.req.valid('json');
+
+    const book = deps.db.select().from(books).where(eq(books.id, id)).get();
+    if (!book) {
+      return c.json({ error: 'Book not found' }, 404);
+    }
+
+    if (body.source === 'file') {
+      const result = await importFileMetadataForBook({
+        db: deps.db,
+        sqlite: deps.sqlite,
+        config: deps.config,
+        book,
+        options: {
+          trackId: body.trackId,
+          importCover: body.importCover,
+          writeSidecar: body.writeSidecar,
+        },
+      });
+
+      if (!result.ok) {
+        return c.json(
+          { error: result.error ?? 'Failed to import embedded audio file metadata' },
+          400
+        );
+      }
+
+      const updatedBook = deps.db.select().from(books).where(eq(books.id, id)).get()!;
+      const updatedRel = loadBookRelationsMap(deps.db, [id]).get(id);
+      const userProgress = deps.db
+        .select()
+        .from(progress)
+        .where(and(eq(progress.userId, auth.userId), eq(progress.bookId, id)))
+        .get();
+
+      deps.events.emitLibraryUpdated(result.coverUpdated ? 'cover_updated' : 'book_updated', id);
+
+      const orgStatusMap = evaluateBooksOrganizationStatus(
+        deps.db,
+        [updatedBook],
+        updatedRel ? new Map([[updatedBook.id, updatedRel]]) : undefined
+      );
+
+      return c.json(
+        {
+          book: serializeBookSummary(
+            updatedBook,
+            userProgress,
+            updatedRel,
+            orgStatusMap.get(updatedBook.id) ?? null
+          ),
+          coverUpdated: result.coverUpdated,
+          sidecarWritten: result.sidecarWritten,
+        },
+        200
+      );
+    }
+
+    const relMap = loadBookRelationsMap(deps.db, [book.id]);
+    const bookRootDir = getBookRootDir(deps.db, deps.config, book);
+    const sources = await inspectBookMetadataSources({
+      audiobooksDir: bookRootDir,
+      coversDir: deps.config.coversDir,
+      book,
+      relations: relMap.get(book.id),
+      track: null,
+    });
+
+    const targetSnapshot = sources.sidecar.metadata;
+    if (!targetSnapshot) {
+      const reason = sources.sidecar.error ?? 'metadata.json not found for this book';
+      return c.json({ error: reason }, 400);
+    }
+
+    const parsedSeries: SeriesEntryInput[] = targetSnapshot.series.map((raw) => {
+      const m = raw.match(/^(.+?)\s+#([^#\s]+)$/);
+      if (m?.[1] && m[2]) {
+        return { name: m[1].trim(), sequence: m[2].trim() };
+      }
+      return { name: raw.trim(), sequence: null };
+    });
+
+    const sidecarPathForImport = resolveSidecarMetadataPath(bookRootDir, book.relativePath);
+    const rawSidecarForImport = sidecarPathForImport
+      ? readSidecarMetadata(sidecarPathForImport)
+      : null;
+    const hasSidecarMatch = Boolean(
+      rawSidecarForImport &&
+        (rawSidecarForImport.matchedSource !== undefined ||
+          rawSidecarForImport.matchedAt !== undefined)
+    );
+
+    const nowIso = new Date().toISOString();
+    const tx = deps.sqlite.transaction(() => {
+      const summaries = syncBookRelations(
+        deps.db,
+        id,
+        {
+          authors: targetSnapshot.authors,
+          narrators: targetSnapshot.narrators,
+          series: parsedSeries,
+        },
+        nowIso,
+        { updateEntityCasing: true }
+      );
+
+      deps.db
+        .update(books)
+        .set({
+          title: targetSnapshot.title || book.title,
+          subtitle: targetSnapshot.subtitle,
+          author: summaries.authorSummary,
+          narrator: summaries.narratorSummary,
+          series: summaries.seriesSummary,
+          seriesIndex: summaries.seriesIndexSummary,
+          publisher: targetSnapshot.publisher,
+          description: targetSnapshot.description,
+          publishedYear: targetSnapshot.publishedYear,
+          publishedDate: targetSnapshot.publishedDate,
+          genresJson: serializeStringListJson(normalizeStringList(targetSnapshot.genres)),
+          tagsJson: serializeStringListJson(normalizeStringList(targetSnapshot.tags)),
+          language: targetSnapshot.language,
+          asin: targetSnapshot.asin,
+          isbn: targetSnapshot.isbn,
+          explicit: Boolean(targetSnapshot.explicit),
+          abridged: Boolean(targetSnapshot.abridged),
+          matchedSource: hasSidecarMatch
+            ? (rawSidecarForImport?.matchedSource ?? null)
+            : book.matchedSource,
+          matchedMethod: hasSidecarMatch
+            ? (rawSidecarForImport?.matchedMethod ?? null)
+            : book.matchedMethod,
+          matchedAt: hasSidecarMatch ? (rawSidecarForImport?.matchedAt ?? null) : book.matchedAt,
+          updatedAt: nowIso,
+        })
+        .where(eq(books.id, id))
+        .run();
+
+      reconcileBookSeriesAudibleMissing(deps.db, id);
+
+      cleanupOrphanedEntities(deps.db);
+    });
+    tx();
+
+    let coverUpdated = false;
+    if (body.importCover) {
+      const coverFilename = `${id}.jpg`;
+      const cachedCoverPath = join(deps.config.coversDir, coverFilename);
+      let sourceCoverInput: string | null = null;
+
+      const sidecarCover = findExistingSidecarCoverPath(bookRootDir, book.relativePath);
+      if (sidecarCover && existsSync(sidecarCover)) {
+        sourceCoverInput = sidecarCover;
+      }
+
+      if (sourceCoverInput) {
+        const ok = await extractAndResizeCover(sourceCoverInput, cachedCoverPath);
+        if (ok) {
+          syncCachedCoverMtime(cachedCoverPath, sourceCoverInput);
+          invalidateCoverThumbnail(deps.config.coversDir, id);
+          const cachedMeta = inspectImageFile(cachedCoverPath);
+          const coverHash = toCoverHashToken(cachedMeta?.sha256);
+          deps.db
+            .update(books)
+            .set({
+              coverPath: coverFilename,
+              coverMime: cachedMeta?.mimeType ?? 'image/jpeg',
+              coverHash,
+              updatedAt: new Date().toISOString(),
+            })
+            .where(eq(books.id, id))
+            .run();
+          coverUpdated = true;
+        }
+      }
+    }
+
+    const updatedBook = deps.db.select().from(books).where(eq(books.id, id)).get()!;
+    recordBookDiff(deps.db, {
+      before: book,
+      after: updatedBook,
+      action: 'import_file_metadata',
+      source: 'file_import',
+      actor: { userId: auth.userId, username: auth.username },
+    });
+    const updatedRel = loadBookRelationsMap(deps.db, [id]).get(id);
+    const userProgress = deps.db
+      .select()
+      .from(progress)
+      .where(and(eq(progress.userId, auth.userId), eq(progress.bookId, id)))
+      .get();
+
+    deps.events.emitLibraryUpdated(coverUpdated ? 'cover_updated' : 'book_updated', id);
+
+    const orgStatusMap = evaluateBooksOrganizationStatus(
+      deps.db,
+      [updatedBook],
+      updatedRel ? new Map([[updatedBook.id, updatedRel]]) : undefined
+    );
+
+    return c.json(
+      {
+        book: serializeBookSummary(
+          updatedBook,
+          userProgress,
+          updatedRel,
+          orgStatusMap.get(updatedBook.id) ?? null
+        ),
+        coverUpdated,
+        sidecarWritten: false,
+      },
+      200
+    );
+  });
+}

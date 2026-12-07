@@ -1,0 +1,528 @@
+import {
+  AlertCircle,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  ChevronUp,
+  Square,
+  X,
+} from 'lucide-react';
+import { useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { formatByteProgress, formatClock, formatTransferRate } from '../../../lib/format';
+import {
+  formatItemRate,
+  getBatchJobItemHref,
+  getBatchJobPrimaryTarget,
+  getBatchJobResultHref,
+  isBatchJobRunning,
+} from '../../../lib/toast-stack';
+import type { BatchJob, EmbedJob } from '../../../types/api';
+import {
+  EMBED_STORAGE_WAIT_THRESHOLD_SEC,
+  formatEmbedRunningSubtitle,
+  getEmbedStageLabel,
+  isEmbedWaitingForFirstByte,
+  JOB_LABELS,
+  JobIcon,
+} from '../batch-toast-utils';
+
+type BatchJobResultFilter = 'all' | 'succeeded' | 'skipped' | 'failed';
+
+interface ServerBatchJobToastCardProps {
+  job: BatchJob;
+  nowMs: number;
+  isAdmin: boolean;
+  isExpanded: boolean;
+  isCancelling: boolean;
+  embedsByBookId?: Record<string, EmbedJob>;
+  onToggleExpand: () => void;
+  onCancelJob?: (jobId: string) => void;
+  onDismiss: (jobId: string) => void;
+}
+
+export function ServerBatchJobToastCard({
+  job,
+  nowMs,
+  isAdmin,
+  isExpanded,
+  isCancelling,
+  embedsByBookId,
+  onToggleExpand,
+  onCancelJob,
+  onDismiss,
+}: ServerBatchJobToastCardProps) {
+  const navigate = useNavigate();
+  const [selectedFilter, setSelectedFilter] = useState<BatchJobResultFilter>('all');
+
+  const isRunning = isBatchJobRunning(job.status);
+  const isCancelled = job.status === 'cancelled';
+  const isDone = !isRunning;
+  const currentItemHref = getBatchJobItemHref(job.kind, job.currentBookId);
+  const primaryTarget = getBatchJobPrimaryTarget(job);
+  const activeBatchBookEmbed =
+    job.kind === 'embed' && isRunning && job.currentBookId
+      ? embedsByBookId?.[job.currentBookId]
+      : undefined;
+  const matchedBookEmbed =
+    activeBatchBookEmbed &&
+    activeBatchBookEmbed.status === 'running' &&
+    activeBatchBookEmbed.batchJobId === job.jobId
+      ? activeBatchBookEmbed
+      : null;
+  const effectivePercent = matchedBookEmbed
+    ? Math.min(
+        99,
+        Math.round(
+          ((job.completedBooks + matchedBookEmbed.percent / 100) / Math.max(1, job.totalBooks)) *
+            100
+        )
+      )
+    : job.percent;
+
+  const jobStartedMs = Date.parse(job.startedAt);
+  const jobElapsedMs =
+    isRunning && Number.isFinite(jobStartedMs) ? Math.max(0, nowMs - jobStartedMs) : 0;
+  const jobElapsedSec = Math.floor(jobElapsedMs / 1000);
+  const matchedEmbedStartedMs = matchedBookEmbed ? Date.parse(matchedBookEmbed.startedAt) : NaN;
+  const matchedEmbedElapsedSec =
+    matchedBookEmbed && Number.isFinite(matchedEmbedStartedMs)
+      ? Math.max(0, Math.floor((nowMs - matchedEmbedStartedMs) / 1000))
+      : jobElapsedSec;
+  const matchedEmbedWaitingForFirstByte = matchedBookEmbed
+    ? isEmbedWaitingForFirstByte(matchedBookEmbed)
+    : false;
+  const matchedEmbedWaitingForStorage =
+    matchedEmbedWaitingForFirstByte && matchedEmbedElapsedSec >= EMBED_STORAGE_WAIT_THRESHOLD_SEC;
+  const isWaitingForInitialProgress =
+    isRunning &&
+    !isCancelling &&
+    (job.kind === 'inbox_scan'
+      ? job.totalBooks === 0 && effectivePercent < 10
+      : job.kind === 'backup'
+        ? effectivePercent === 0
+        : effectivePercent === 0 &&
+          job.completedBooks === 0 &&
+          (matchedBookEmbed ? matchedEmbedWaitingForFirstByte : (job.transferredBytes ?? 0) === 0));
+  const showItemRate =
+    isRunning &&
+    !isCancelling &&
+    !matchedBookEmbed &&
+    job.totalBooks > 1 &&
+    job.completedBooks > 0 &&
+    jobElapsedMs >= 1000 &&
+    (job.kind === 'rescan' ||
+      job.kind === 'import_file_metadata' ||
+      job.kind === 'check_file_metadata' ||
+      job.kind === 'quick_match' ||
+      job.kind === 'match_authors');
+  const jobRateText = showItemRate
+    ? formatItemRate(
+        (job.completedBooks * 1000) / jobElapsedMs,
+        job.kind === 'match_authors' ? 'author' : 'book',
+        job.kind === 'match_authors' ? 'authors' : 'books'
+      )
+    : null;
+
+  const jobLabel = JOB_LABELS[job.kind];
+  const titleText =
+    isRunning && isCancelling
+      ? `Cancelling ${jobLabel}`
+      : isCancelled
+        ? `${jobLabel} Cancelled`
+        : jobLabel;
+
+  let subtitleText: string;
+  if (isRunning && isCancelling) {
+    subtitleText =
+      job.kind === 'backup'
+        ? 'Stopping backup…'
+        : job.totalBooks > 0
+          ? `Stopping at ${job.completedBooks}/${job.totalBooks}…`
+          : `Stopping ${jobLabel.toLowerCase()}…`;
+  } else if (isRunning) {
+    if (job.kind === 'backup') {
+      subtitleText = job.stage ?? 'Starting backup…';
+    } else if (job.kind === 'inbox_scan') {
+      subtitleText =
+        job.totalBooks > 0
+          ? job.currentBookTitle
+            ? `${job.completedBooks}/${job.totalBooks} • ${job.currentBookTitle}`
+            : `${job.completedBooks}/${job.totalBooks} ${
+                job.totalBooks === 1 ? 'audiobook' : 'audiobooks'
+              }`
+          : (job.stage ?? 'Discovering inbox files…');
+    } else {
+      subtitleText = job.currentBookTitle
+        ? `${job.completedBooks}/${job.totalBooks} • ${job.currentBookTitle}`
+        : `Starting (${job.totalBooks} ${
+            job.kind === 'match_authors'
+              ? job.totalBooks === 1
+                ? 'author'
+                : 'authors'
+              : job.totalBooks === 1
+                ? 'book'
+                : 'books'
+          })…`;
+    }
+  } else if (isCancelled) {
+    if (job.kind === 'backup') {
+      subtitleText = 'Backup cancelled';
+    } else {
+      const parts = [`Stopped at ${job.completedBooks}/${job.totalBooks}`];
+      if (job.succeededCount > 0) parts.push(`${job.succeededCount} succeeded`);
+      if (job.skippedCount > 0) parts.push(`${job.skippedCount} skipped`);
+      if (job.failedCount > 0) parts.push(`${job.failedCount} failed`);
+      subtitleText = parts.join(' • ');
+    }
+  } else if (job.kind === 'backup') {
+    subtitleText =
+      job.status === 'failed'
+        ? 'Backup failed'
+        : (job.results[0]?.message ?? job.results[0]?.title ?? 'Backup complete');
+  } else if (job.kind === 'inbox_scan') {
+    subtitleText =
+      job.status === 'failed'
+        ? 'Scan failed'
+        : job.succeededCount === 0
+          ? 'No audiobooks found'
+          : `${job.succeededCount} ${job.succeededCount === 1 ? 'audiobook' : 'audiobooks'} found`;
+  } else {
+    subtitleText =
+      `${job.succeededCount} succeeded` +
+      (job.skippedCount > 0 ? ` • ${job.skippedCount} skipped` : '') +
+      (job.failedCount > 0 ? ` • ${job.failedCount} failed` : '');
+  }
+
+  return (
+    <div
+      className={`overflow-hidden rounded-2xl border border-stone-700/80 bg-stone-900/95 shadow-2xl shadow-black/70 backdrop-blur-xl ${
+        primaryTarget ? 'transition hover:border-amber-500/40' : ''
+      }`}
+    >
+      <div
+        className={`p-3.5 ${primaryTarget ? 'cursor-pointer' : ''}`}
+        onClick={
+          primaryTarget
+            ? (e) => {
+                if ((e.target as HTMLElement).closest('button, a')) return;
+                navigate(primaryTarget.href);
+              }
+            : undefined
+        }
+      >
+        <div className="flex items-start justify-between gap-2">
+          {primaryTarget ? (
+            <Link
+              to={primaryTarget.href}
+              title={`Open ${primaryTarget.title}`}
+              className="group flex min-w-0 flex-1 items-center gap-2"
+            >
+              <JobIcon kind={job.kind} status={job.status} />
+              <div className="min-w-0">
+                <div className="truncate text-xs font-semibold text-stone-100">{titleText}</div>
+                <div className="flex items-center gap-1 text-[11px] font-medium text-stone-300 transition group-hover:text-amber-300">
+                  <span className="truncate">{primaryTarget.title}</span>
+                  <ChevronRight className="h-3 w-3 shrink-0 text-stone-500 transition group-hover:translate-x-0.5 group-hover:text-amber-300" />
+                </div>
+              </div>
+            </Link>
+          ) : (
+            <div className="flex min-w-0 items-center gap-2">
+              <JobIcon kind={job.kind} status={job.status} />
+              <div className="min-w-0">
+                <div className="truncate text-xs font-semibold text-stone-100">{titleText}</div>
+                {isRunning && !isCancelling && job.currentBookTitle && currentItemHref ? (
+                  <div
+                    className="flex min-w-0 items-center gap-1 text-[11px] text-stone-400"
+                    title={subtitleText}
+                  >
+                    <span className="shrink-0">
+                      {job.completedBooks}/{job.totalBooks} •
+                    </span>
+                    <Link
+                      to={currentItemHref}
+                      className="truncate transition hover:text-amber-300 hover:underline"
+                    >
+                      {job.currentBookTitle}
+                    </Link>
+                  </div>
+                ) : (
+                  <div className="truncate text-[11px] text-stone-400" title={subtitleText}>
+                    {subtitleText}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          <div className="flex shrink-0 items-center gap-1.5">
+            {isRunning && (
+              <span className="font-mono text-[11px] font-medium tabular-nums text-stone-300">
+                {matchedBookEmbed ||
+                job.totalBooks > 1 ||
+                (job.totalBytes ?? 0) > 0 ||
+                job.stage ||
+                effectivePercent > 0
+                  ? `${effectivePercent}% · ${formatClock(jobElapsedSec)}`
+                  : formatClock(jobElapsedSec)}
+              </span>
+            )}
+            {job.results.length > 0 && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleExpand();
+                }}
+                title={isExpanded ? 'Hide details' : 'Show details'}
+                className="rounded-lg p-1 text-stone-400 hover:bg-stone-800 hover:text-stone-200"
+              >
+                {isExpanded ? (
+                  <ChevronDown className="h-3.5 w-3.5" />
+                ) : (
+                  <ChevronUp className="h-3.5 w-3.5" />
+                )}
+              </button>
+            )}
+            {isRunning && (isAdmin || Boolean(job.ownerUserId)) && onCancelJob && (
+              <button
+                type="button"
+                disabled={isCancelling}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onCancelJob(job.jobId);
+                }}
+                title={isCancelling ? `Stopping ${jobLabel}…` : `Cancel ${jobLabel}`}
+                className="inline-flex items-center gap-1 rounded-lg border border-stone-700/80 bg-stone-800/80 px-2 py-1 text-[11px] font-medium text-stone-300 transition hover:border-rose-500/40 hover:bg-rose-500/15 hover:text-rose-300 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                <Square className="h-2.5 w-2.5 fill-current" />
+                <span>{isCancelling ? 'Stopping…' : 'Cancel'}</span>
+              </button>
+            )}
+            {isDone && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onDismiss(job.jobId);
+                }}
+                title="Dismiss"
+                className="rounded-lg p-1 text-stone-400 hover:bg-stone-800 hover:text-stone-100"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+
+        {matchedBookEmbed &&
+          (() => {
+            const byteProgress = formatByteProgress(
+              matchedBookEmbed.transferredBytes,
+              matchedBookEmbed.totalBytes
+            );
+            const speed = formatTransferRate(matchedBookEmbed.transferBytesPerSec);
+            const metrics = [byteProgress, speed].filter(Boolean).join(' · ');
+            const stageLabel = getEmbedStageLabel(matchedBookEmbed.stage, {
+              waitingForStorage: matchedEmbedWaitingForStorage,
+            });
+            return (
+              <div
+                className="mt-1 truncate text-[11px] tabular-nums text-stone-400"
+                title={formatEmbedRunningSubtitle(matchedBookEmbed, matchedEmbedElapsedSec)}
+              >
+                {matchedEmbedWaitingForStorage
+                  ? stageLabel
+                  : `${stageLabel} (${matchedBookEmbed.percent}%)`}
+                {metrics ? ` · ${metrics}` : ''}
+              </div>
+            );
+          })()}
+
+        {isRunning &&
+          !isCancelling &&
+          !matchedBookEmbed &&
+          (() => {
+            const byteProgress = formatByteProgress(job.transferredBytes, job.totalBytes);
+            const speed = formatTransferRate(job.transferBytesPerSec);
+            const stagePart =
+              job.kind === 'backup' ||
+              (job.kind === 'inbox_scan' &&
+                job.totalBooks === 0 &&
+                !job.currentFile &&
+                !byteProgress)
+                ? null
+                : (job.stage ?? null);
+            const metrics =
+              job.kind === 'backup'
+                ? [byteProgress, speed, job.currentFile].filter(Boolean)
+                : [stagePart, job.currentFile, byteProgress, speed ?? jobRateText].filter(Boolean);
+            if (metrics.length === 0) return null;
+            const telemetryText = metrics.join(' · ');
+            return (
+              <div
+                className="mt-1 truncate text-[11px] tabular-nums text-stone-400"
+                title={telemetryText}
+              >
+                {telemetryText}
+              </div>
+            );
+          })()}
+
+        {/* Progress bar */}
+        <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-stone-800">
+          {isWaitingForInitialProgress ? (
+            <div className="indeterminate-bar h-full rounded-full bg-amber-400" />
+          ) : (
+            <div
+              className={`h-full transition-all duration-300 ${
+                job.status === 'failed'
+                  ? 'bg-rose-500'
+                  : isCancelled
+                    ? 'bg-stone-500'
+                    : job.status === 'completed'
+                      ? job.failedCount > 0
+                        ? 'bg-amber-400'
+                        : 'bg-emerald-500'
+                      : 'bg-amber-400'
+              }`}
+              style={{
+                width: `${
+                  isCancelled
+                    ? effectivePercent > 0
+                      ? Math.min(100, Math.max(4, effectivePercent))
+                      : 0
+                    : Math.min(100, Math.max(4, effectivePercent))
+                }%`,
+              }}
+            />
+          )}
+        </div>
+
+        {job.error && <p className="mt-2 text-[11px] text-rose-300">{job.error}</p>}
+      </div>
+
+      {isExpanded &&
+        job.results.length > 0 &&
+        (() => {
+          const succeededResultsCount = job.results.filter(
+            (item) => item.status === 'succeeded'
+          ).length;
+          const skippedResultsCount = job.results.filter(
+            (item) => item.status === 'skipped'
+          ).length;
+          const failedResultsCount = job.results.filter((item) => item.status === 'failed').length;
+          const resultCategories = [
+            succeededResultsCount > 0,
+            skippedResultsCount > 0,
+            failedResultsCount > 0,
+          ].filter(Boolean).length;
+          const hasMultipleResultCategories = resultCategories > 1;
+          const activeJobFilter: BatchJobResultFilter =
+            !hasMultipleResultCategories ||
+            (selectedFilter === 'succeeded' && succeededResultsCount === 0) ||
+            (selectedFilter === 'skipped' && skippedResultsCount === 0) ||
+            (selectedFilter === 'failed' && failedResultsCount === 0)
+              ? 'all'
+              : selectedFilter;
+          const filteredResults =
+            activeJobFilter === 'all'
+              ? job.results
+              : job.results.filter((item) => item.status === activeJobFilter);
+
+          return (
+            <div className="border-t border-stone-800 bg-stone-950/70">
+              {hasMultipleResultCategories && (
+                <div className="flex flex-wrap items-center gap-1 border-b border-stone-800/80 px-3 py-2">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedFilter('all')}
+                    className={`rounded-md px-2 py-0.5 text-[10px] font-medium transition ${
+                      activeJobFilter === 'all'
+                        ? 'bg-stone-800 text-stone-100'
+                        : 'text-stone-400 hover:bg-stone-800/60 hover:text-stone-200'
+                    }`}
+                  >
+                    All ({job.results.length})
+                  </button>
+                  {succeededResultsCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedFilter('succeeded')}
+                      className={`rounded-md px-2 py-0.5 text-[10px] font-medium transition ${
+                        activeJobFilter === 'succeeded'
+                          ? 'bg-emerald-500/20 text-emerald-300'
+                          : 'text-stone-400 hover:bg-stone-800/60 hover:text-emerald-300'
+                      }`}
+                    >
+                      Succeeded ({succeededResultsCount})
+                    </button>
+                  )}
+                  {skippedResultsCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedFilter('skipped')}
+                      className={`rounded-md px-2 py-0.5 text-[10px] font-medium transition ${
+                        activeJobFilter === 'skipped'
+                          ? 'bg-stone-700/70 text-stone-200'
+                          : 'text-stone-400 hover:bg-stone-800/60 hover:text-stone-200'
+                      }`}
+                    >
+                      Skipped ({skippedResultsCount})
+                    </button>
+                  )}
+                  {failedResultsCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={() => setSelectedFilter('failed')}
+                      className={`rounded-md px-2 py-0.5 text-[10px] font-medium transition ${
+                        activeJobFilter === 'failed'
+                          ? 'bg-rose-500/20 text-rose-300'
+                          : 'text-stone-400 hover:bg-stone-800/60 hover:text-rose-300'
+                      }`}
+                    >
+                      Failed ({failedResultsCount})
+                    </button>
+                  )}
+                </div>
+              )}
+              <div className="max-h-48 overflow-y-auto px-3.5 py-2.5">
+                <ul className="space-y-1.5 text-[11px]">
+                  {filteredResults.map((item) => {
+                    const itemHref = getBatchJobResultHref(job.kind, item);
+                    return (
+                      <li key={item.bookId} className="flex items-start gap-1.5">
+                        {item.status === 'succeeded' ? (
+                          <CheckCircle2 className="mt-0.5 h-3 w-3 shrink-0 text-emerald-400" />
+                        ) : item.status === 'failed' ? (
+                          <AlertCircle className="mt-0.5 h-3 w-3 shrink-0 text-rose-400" />
+                        ) : (
+                          <span className="mt-1 inline-block h-2 w-2 shrink-0 rounded-full bg-stone-500" />
+                        )}
+                        <div className="min-w-0">
+                          {itemHref ? (
+                            <Link
+                              to={itemHref}
+                              className="font-medium text-stone-200 transition hover:text-amber-300 hover:underline"
+                            >
+                              {item.title}
+                            </Link>
+                          ) : (
+                            <span className="font-medium text-stone-200">{item.title}</span>
+                          )}
+                          {item.message && (
+                            <span className="ml-1 text-stone-400">— {item.message}</span>
+                          )}
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            </div>
+          );
+        })()}
+    </div>
+  );
+}

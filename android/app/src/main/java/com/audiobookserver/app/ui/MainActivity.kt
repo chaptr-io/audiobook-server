@@ -580,50 +580,19 @@ class MainActivity : ComponentActivity() {
                                 jsBridge.closePlayer()
                                 syncOnlineOverlayVisibility()
                             },
-                            onTogglePlay = { jsBridge.togglePlay() },
-                            onSkip = { delta -> jsBridge.skip(delta) },
-                            onSeekOverall = { sec -> jsBridge.seekOverall(sec) },
-                            onPrevChapter = { jsBridge.prevChapter() },
-                            onNextChapter = { jsBridge.nextChapter() },
-                            onPrevTrack = { jsBridge.prevTrack() },
-                            onNextTrack = { jsBridge.nextTrack() },
-                            onSelectChapter = { chId -> jsBridge.selectChapter(chId, true) },
-                            onSelectTrack = { idx -> jsBridge.selectTrack(idx, 0.0, true) },
-                            onSetPlaybackRate = { rate -> jsBridge.setPlaybackRate(rate) },
-                            onSetVolumeBoostDb = { db -> jsBridge.setVolumeBoost(db) },
-                            onSetAudioLeveling = { autoNorm ->
-                                jsBridge.setAudioLeveling(
-                                    autoNormalizeEnabled = autoNorm,
-                                    bookLoudnessLufs = playerSnapshot.bookLoudnessLufs ?: Double.NaN,
-                                    bookTruePeakDb = Double.NaN,
-                                )
-                            },
-                            onSetDrcEnabled = { enabled ->
-                                jsBridge.setDrcEnabled(enabled)
-                            },
-                            onSetAudioEq = { preset, bandsJson ->
-                                jsBridge.setAudioEq(preset, bandsJson)
-                            },
-                            onSetSleepMinutes = { mins -> jsBridge.setSleepMinutes(mins) },
-                            onSetSleepSeconds = { secs -> jsBridge.setSleepSeconds(secs) },
-                            onSetSleepEndOfChapter = { jsBridge.setSleepEndOfChapter() },
-                            onUpdatePreferences = { prefs ->
-                                updateOfflinePlayerPreferences(prefs)
-                                nativeChromeState.playerPreferences = prefs
-                            },
-                            onPlayTonePreview = { event, preset, loudness ->
-                                jsBridge.playTonePreview(event, preset, loudness)
-                            },
-                            onCreateBookmark = { note -> createNativeBookmark(activeBookId, note) },
-                            onUpdateBookmark = { id, newTitle -> updateNativeBookmark(activeBookId, id, newTitle) },
-                            onDeleteBookmark = { id -> deleteNativeBookmark(activeBookId, id) },
-                            onRefreshBookmarks = { refreshNativeBookmarks(activeBookId) },
-                            onJumpToBookmark = { bm -> jumpToNativeBookmark(detail, bm) },
-                            onReturnFromBookmark = { jsBridge.returnFromBookmark() },
-                            onStayAtBookmarkPosition = { jsBridge.stayAtBookmarkPosition() },
-                            onRefreshPlaybackHistory = { refreshNativePlaybackHistory(activeBookId) },
-                            onJumpToHistoryEntry = { entry -> jumpToNativeHistoryEntry(entry) },
-                            onClearPlaybackHistory = { clearNativePlaybackHistory(activeBookId) },
+                            controls = buildBasePlayerControlsCallbacks().copy(
+                                onUpdatePreferences = { prefs ->
+                                    updateOfflinePlayerPreferences(prefs)
+                                    nativeChromeState.playerPreferences = prefs
+                                },
+                                onCreateBookmark = { note -> createNativeBookmark(activeBookId, note) },
+                                onUpdateBookmark = { id, newTitle -> updateNativeBookmark(activeBookId, id, newTitle) },
+                                onDeleteBookmark = { id -> deleteNativeBookmark(activeBookId, id) },
+                                onRefreshBookmarks = { refreshNativeBookmarks(activeBookId) },
+                                onJumpToBookmark = { bm -> jumpToNativeBookmark(detail, bm) },
+                                onRefreshPlaybackHistory = { refreshNativePlaybackHistory(activeBookId) },
+                                onClearPlaybackHistory = { clearNativePlaybackHistory(activeBookId) },
+                            ),
                             onOpenBookDetail = if (nativeChromeState.isOnline) {
                                 {
                                     nativeChromeState.playerExpanded = false
@@ -1109,6 +1078,37 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun buildBasePlayerControlsCallbacks(): PlayerControlsCallbacks = PlayerControlsCallbacks(
+        onTogglePlay = { jsBridge.togglePlay() },
+        onSkip = { delta -> jsBridge.skip(delta) },
+        onSeekOverall = { sec -> jsBridge.seekOverall(sec) },
+        onPrevChapter = { jsBridge.prevChapter() },
+        onNextChapter = { jsBridge.nextChapter() },
+        onPrevTrack = { jsBridge.prevTrack() },
+        onNextTrack = { jsBridge.nextTrack() },
+        onSelectChapter = { chId -> jsBridge.selectChapter(chId, true) },
+        onSelectTrack = { idx -> jsBridge.selectTrack(idx, 0.0, true) },
+        onSetPlaybackRate = { rate -> jsBridge.setPlaybackRate(rate) },
+        onSetVolumeBoostDb = { db -> jsBridge.setVolumeBoost(db) },
+        onSetAudioLeveling = { autoNorm ->
+            jsBridge.setAudioLeveling(
+                autoNormalizeEnabled = autoNorm,
+                bookLoudnessLufs = playerSnapshot.bookLoudnessLufs ?: Double.NaN,
+                bookTruePeakDb = Double.NaN,
+            )
+        },
+        onSetDrcEnabled = { enabled -> jsBridge.setDrcEnabled(enabled) },
+        onSetAudioEq = { preset, bandsJson -> jsBridge.setAudioEq(preset, bandsJson) },
+        onSetSleepMinutes = { mins -> jsBridge.setSleepMinutes(mins) },
+        onSetSleepSeconds = { secs -> jsBridge.setSleepSeconds(secs) },
+        onSetSleepEndOfChapter = { jsBridge.setSleepEndOfChapter() },
+        onUpdatePreferences = { prefs -> updateOfflinePlayerPreferences(prefs) },
+        onPlayTonePreview = { event, preset, loudness -> jsBridge.playTonePreview(event, preset, loudness) },
+        onReturnFromBookmark = { jsBridge.returnFromBookmark() },
+        onStayAtBookmarkPosition = { jsBridge.stayAtBookmarkPosition() },
+        onJumpToHistoryEntry = { entry -> jumpToNativeHistoryEntry(entry) },
+    )
+
     private fun updateOfflinePlayerPreferences(prefs: PlayerPreferencesDto) {
         // Persist synchronously so settings survive immediate app close or disconnected MediaController.
         app.serverConfigStore.writeSyncedPlayerPreferences(prefs)
@@ -1205,54 +1205,22 @@ class MainActivity : ComponentActivity() {
                                     AudiobookMediaService.playBookBundle(bookId, "", 0.0, true),
                                 )
                             },
-                            onTogglePlay = { jsBridge.togglePlay() },
-                            onSkip = { delta -> jsBridge.skip(delta) },
-                            onSeekOverall = { overallSec -> jsBridge.seekOverall(overallSec) },
-                            onPrevChapter = { jsBridge.prevChapter() },
-                            onNextChapter = { jsBridge.nextChapter() },
-                            onPrevTrack = { jsBridge.prevTrack() },
-                            onNextTrack = { jsBridge.nextTrack() },
-                            onSelectChapter = { chapterId -> jsBridge.selectChapter(chapterId, true) },
-                            onSelectTrack = { trackIndex -> jsBridge.selectTrack(trackIndex, 0.0, true) },
-                            onSetPlaybackRate = { rate -> jsBridge.setPlaybackRate(rate) },
-                            onSetVolumeBoostDb = { db -> jsBridge.setVolumeBoost(db) },
-                            onSetAudioLeveling = { autoNorm ->
-                                jsBridge.setAudioLeveling(
-                                    autoNormalizeEnabled = autoNorm,
-                                    bookLoudnessLufs = playerSnapshot.bookLoudnessLufs ?: Double.NaN,
-                                    bookTruePeakDb = Double.NaN,
-                                )
-                            },
-                            onSetDrcEnabled = { enabled ->
-                                jsBridge.setDrcEnabled(enabled)
-                            },
-                            onSetAudioEq = { preset, bandsJson ->
-                                jsBridge.setAudioEq(preset, bandsJson)
-                            },
-                            onSetSleepMinutes = { mins -> jsBridge.setSleepMinutes(mins) },
-                            onSetSleepSeconds = { secs -> jsBridge.setSleepSeconds(secs) },
-                            onSetSleepEndOfChapter = { jsBridge.setSleepEndOfChapter() },
-                            onUpdatePreferences = { prefs -> updateOfflinePlayerPreferences(prefs) },
-                            onPlayTonePreview = { event, preset, loudness ->
-                                jsBridge.playTonePreview(event, preset, loudness)
-                            },
+                            playerControls = buildBasePlayerControlsCallbacks().copy(
+                                onRefreshPlaybackHistory = {
+                                    val activeId = playerSnapshot.bookId ?: nativeChromeState.activeBook?.id
+                                    if (!activeId.isNullOrBlank()) {
+                                        refreshNativePlaybackHistory(activeId)
+                                    }
+                                },
+                                onClearPlaybackHistory = {
+                                    val activeId = playerSnapshot.bookId ?: nativeChromeState.activeBook?.id
+                                    if (!activeId.isNullOrBlank()) {
+                                        clearNativePlaybackHistory(activeId)
+                                    }
+                                },
+                            ),
                             onJumpToBookmark = { detail, bm -> jumpToNativeBookmark(detail, bm) },
-                            onReturnFromBookmark = { jsBridge.returnFromBookmark() },
-                            onStayAtBookmarkPosition = { jsBridge.stayAtBookmarkPosition() },
                             playbackHistory = nativeChromeState.playbackHistory,
-                            onRefreshPlaybackHistory = {
-                                val activeId = playerSnapshot.bookId ?: nativeChromeState.activeBook?.id
-                                if (!activeId.isNullOrBlank()) {
-                                    refreshNativePlaybackHistory(activeId)
-                                }
-                            },
-                            onJumpToHistoryEntry = { entry -> jumpToNativeHistoryEntry(entry) },
-                            onClearPlaybackHistory = {
-                                val activeId = playerSnapshot.bookId ?: nativeChromeState.activeBook?.id
-                                if (!activeId.isNullOrBlank()) {
-                                    clearNativePlaybackHistory(activeId)
-                                }
-                            },
                             onClosePlayer = {
                                 offlinePlayerExpanded = false
                                 jsBridge.closePlayer()
