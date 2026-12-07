@@ -23,6 +23,9 @@ services:
     image: ghcr.io/chaptr-io/audiobook-server:latest
     container_name: audiobook-server
     restart: unless-stopped
+    # Match your host user's UID:GID (run `id -u` / `id -g` on Linux) so the container
+    # can write to ./data and ./audiobooks without permission errors.
+    user: "1000:1000"
     read_only: true
     cap_drop:
       - ALL
