@@ -30,6 +30,9 @@ services:
       - no-new-privileges:true
     mem_limit: 4g
     pids_limit: 256
+    # /tmp Option 1 (default): Fast in-memory tmpfs (auto-cleaned on restart).
+    # For embedding metadata into >1 GB audiobooks, either raise size + mem_limit
+    # or comment this out and uncomment the disk-backed audiobook_tmp volume below.
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=2g
     ports:
@@ -40,10 +43,14 @@ services:
       TRUST_PROXY: "true"
     volumes:
       - audiobook_data:/data
+      # /tmp Option 2: Disk-backed /tmp (recommended for multi-GB audiobook metadata embedding).
+      # Uncomment this line + audiobook_tmp below, and comment out tmpfs above.
+      # - audiobook_tmp:/tmp
       - ./audiobooks:/audiobooks
 
 volumes:
   audiobook_data:
+  # audiobook_tmp:
 ```
 
 2. Start the server:
