@@ -9,7 +9,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import type { SelectionBatchActions } from '../components/batch/SelectionManageMenu';
 import { AuthorMissingBooksSection } from '../components/library/AuthorMissingBooksSection';
 import { BookCard } from '../components/library/BookCard';
@@ -41,7 +41,7 @@ import {
   type SingleBookEntry,
   shouldFlattenSingleBookSeries,
 } from '../lib/library-display';
-import { libraryPaths } from '../lib/library-routes';
+import { libraryPaths, parseGroupSeriesParam } from '../lib/library-routes';
 import { type AuthorMissingBookEntry, getMissingBookUnmonitorKey } from '../lib/series-missing';
 import {
   compareSeriesSequence,
@@ -149,14 +149,26 @@ export function LibraryPage({
     readStoredCardSize(CARD_SIZE_STORAGE_KEY)
   );
 
+  const [searchParams, setSearchParams] = useSearchParams();
   const groupSeriesStorageKey = `${storageKeyPrefix}_group_series`;
   const [groupSeries, setGroupSeries] = useState<boolean>(() => {
+    const paramValue = parseGroupSeriesParam(searchParams);
+    if (paramValue !== null) return paramValue;
     try {
       return localStorage.getItem(groupSeriesStorageKey) !== 'false';
     } catch {
       return true;
     }
   });
+
+  useEffect(() => {
+    const paramValue = parseGroupSeriesParam(searchParams);
+    if (paramValue === null) return;
+    setGroupSeries(paramValue);
+    const next = new URLSearchParams(searchParams);
+    next.delete('groupSeries');
+    setSearchParams(next, { replace: true });
+  }, [searchParams, setSearchParams]);
 
   const [expandedSeriesKeys, setExpandedSeriesKeys] = useState<Set<string>>(() => new Set());
   const [collapsedSeriesOverrides, setCollapsedSeriesOverrides] = useState<Set<string>>(

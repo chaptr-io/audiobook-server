@@ -30,6 +30,13 @@ export function extractLibrarySection(pathname: string): LibrarySection | null {
   return 'home';
 }
 
+export function parseGroupSeriesParam(searchParams: URLSearchParams): boolean | null {
+  const raw = searchParams.get('groupSeries')?.trim().toLowerCase();
+  if (raw === 'true' || raw === '1') return true;
+  if (raw === 'false' || raw === '0') return false;
+  return null;
+}
+
 export function libraryPaths(libraryId: string | null | undefined) {
   const buildSeriesUrl = (baseBooksPath: string, params?: Record<string, string>) => {
     const search = new URLSearchParams({ type: 'series', ...(params ?? {}) });

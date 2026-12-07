@@ -1,6 +1,7 @@
 import type {
   AuthorSummary,
   BookSummary,
+  CollectionSummary,
   NarratorSummary,
   SeriesSummary,
   UserStatsResponse,
@@ -10,6 +11,7 @@ import { getBookLastPlayedKey } from './sort';
 
 const HOME_SNAPSHOT_PREFIX = 'audiobook_home_snapshot_v1:';
 const HOME_STATS_PREFIX = 'audiobook_home_stats_v1:';
+const HOME_COLLECTIONS_KEY = 'audiobook_home_collections_v1';
 const BROWSE_LISTS_PREFIX = 'audiobook_browse_lists_v1:';
 const MAX_CACHED_BROWSE_ITEMS = 500;
 const FULL_LIBRARY_CACHE_LIMIT = 200;
@@ -243,6 +245,28 @@ export function writeCachedHomeStats(libraryId: string, stats: UserStatsResponse
   }
 }
 
+export function readCachedHomeCollections(): CollectionSummary[] {
+  if (typeof localStorage === 'undefined') return [];
+  try {
+    const raw = localStorage.getItem(HOME_COLLECTIONS_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed as CollectionSummary[];
+  } catch {
+    return [];
+  }
+}
+
+export function writeCachedHomeCollections(collections: CollectionSummary[]): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    localStorage.setItem(HOME_COLLECTIONS_KEY, JSON.stringify(collections));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export interface CachedBrowseLists {
   libraryId: string;
   authors: AuthorSummary[];
@@ -311,6 +335,7 @@ export function clearHomeCaches(): void {
         key &&
         (key.startsWith(HOME_SNAPSHOT_PREFIX) ||
           key.startsWith(HOME_STATS_PREFIX) ||
+          key === HOME_COLLECTIONS_KEY ||
           key.startsWith(BROWSE_LISTS_PREFIX))
       ) {
         keysToRemove.push(key);

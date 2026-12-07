@@ -38,7 +38,12 @@ import { StickyToolbar } from '../components/ui/StickyToolbar';
 import { usePlayer } from '../context/PlayerContext';
 import { api } from '../lib/api';
 import { formatDuration, formatRelativeTime } from '../lib/format';
-import { readCachedHomeStats, writeCachedHomeStats } from '../lib/home-cache';
+import {
+  readCachedHomeCollections,
+  readCachedHomeStats,
+  writeCachedHomeCollections,
+  writeCachedHomeStats,
+} from '../lib/home-cache';
 import {
   HOME_CARD_SIZE_STEPS,
   HOME_COMPACT_CARD_THRESHOLD,
@@ -170,7 +175,9 @@ export function HomePage({
     readCachedHomeStats(activeLibraryId)
   );
   const [statsLoading, setStatsLoading] = useState(false);
-  const [collections, setCollections] = useState<CollectionSummary[]>([]);
+  const [collections, setCollections] = useState<CollectionSummary[]>(() =>
+    readCachedHomeCollections()
+  );
   const [customizeOpen, setCustomizeOpen] = useState(false);
   const headerRowRef = useRef<HTMLDivElement | null>(null);
   const headerLeftRef = useRef<HTMLDivElement | null>(null);
@@ -240,7 +247,10 @@ export function HomePage({
     api
       .getCollections()
       .then((res) => {
-        if (active) setCollections(res.items);
+        if (active) {
+          setCollections(res.items);
+          writeCachedHomeCollections(res.items);
+        }
       })
       .catch(() => {
         // Keep previous collections on transient network errors
@@ -589,7 +599,7 @@ export function HomePage({
                 </button>
               )}
               <Link
-                to={paths.series}
+                to={paths.seriesWithParams({ groupSeries: 'true' })}
                 className="inline-flex items-center gap-1 text-xs font-medium text-amber-400 hover:text-amber-300"
               >
                 View all ({seriesList.length})

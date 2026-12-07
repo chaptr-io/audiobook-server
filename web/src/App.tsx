@@ -1170,9 +1170,9 @@ function RootRouter() {
 export default function App() {
   return (
     <AuthProvider>
-      <ScrollToTop />
       <NativePullToRefresh />
       <RootRouter />
+      <ScrollToTop />
     </AuthProvider>
   );
 }

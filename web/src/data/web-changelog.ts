@@ -7,6 +7,23 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.9.9',
+    date: '2026-12-06',
+    title: 'Homepage back-navigation scroll restoration',
+    changes: [
+      'Restore homepage scroll position reliably on browser Back with post-paint verification and body/document resize observation',
+      'Cache homepage collections locally to prevent pinned-collection layout shifts on remount',
+    ],
+  },
+  {
+    version: '1.9.8',
+    date: '2026-12-06',
+    title: 'Series View All Group Series',
+    changes: [
+      'Clicking View all on the Home page Series shelf now opens the Library page with Group series enabled',
+    ],
+  },
+  {
     version: '1.9.7',
     date: '2026-12-06',
     title: 'Blink-free Android pull-to-refresh',

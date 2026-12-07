@@ -104,20 +104,26 @@ export function ScrollToTop() {
       return;
     }
 
-    // POP navigation: restore saved scroll position (with async-height observer fallback).
-    window.scrollTo({ top: action.top, left: 0, behavior: 'instant' });
-    if (action.top === 0 || Math.abs(window.scrollY - action.top) <= 2) {
+    // POP navigation: restore saved scroll position with post-paint verification
+    // and async-height observer fallback.
+    if (action.top === 0) {
+      window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
       return;
     }
 
     isRestoringRef.current = true;
     let cleanedUp = false;
     let observer: ResizeObserver | null = null;
+    let rafId: number | null = null;
 
     const cleanup = () => {
       if (cleanedUp) return;
       cleanedUp = true;
       isRestoringRef.current = false;
+      if (rafId !== null) {
+        window.cancelAnimationFrame(rafId);
+        rafId = null;
+      }
       observer?.disconnect();
       observer = null;
       window.clearTimeout(timeoutId);
@@ -130,26 +136,41 @@ export function ScrollToTop() {
       }
     };
 
+    const tryRestore = (): boolean => {
+      window.scrollTo({ top: action.top, left: 0, behavior: 'instant' });
+      return Math.abs(window.scrollY - action.top) <= 2;
+    };
+
     const timeoutId = window.setTimeout(cleanup, 2000);
     window.addEventListener('wheel', cleanup, { passive: true });
     window.addEventListener('touchstart', cleanup, { passive: true });
     window.addEventListener('pointerdown', cleanup, { passive: true });
     window.addEventListener('keydown', cleanup, { passive: true });
 
-    if (typeof ResizeObserver !== 'undefined') {
-      observer = new ResizeObserver((entries) => {
-        const entry = entries[entries.length - 1];
-        const borderBox = entry?.borderBoxSize?.[0];
-        const docHeight = borderBox ? borderBox.blockSize : entry?.contentRect.height;
-        const maxScrollTop =
-          docHeight !== undefined ? Math.max(0, docHeight - window.innerHeight) : null;
+    // Initial synchronous attempt before paint
+    tryRestore();
 
-        window.scrollTo({ top: action.top, left: 0, behavior: 'instant' });
-        if (maxScrollTop !== null && maxScrollTop >= action.top - 2) {
+    // Always verify on the next animation frame in case the browser/WebView clamped
+    // or reset scroll during popstate before first paint.
+    rafId = window.requestAnimationFrame(() => {
+      rafId = null;
+      if (cleanedUp) return;
+      if (tryRestore()) {
+        cleanup();
+      }
+    });
+
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(() => {
+        if (cleanedUp) return;
+        if (tryRestore()) {
           cleanup();
         }
       });
       observer.observe(document.documentElement);
+      if (document.body) {
+        observer.observe(document.body);
+      }
     }
 
     cancelRestoreRef.current = cleanup;
