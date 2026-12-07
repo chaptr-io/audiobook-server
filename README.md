@@ -43,7 +43,8 @@ services:
       - "3000:3000"
     environment:
       TZ: America/Los_Angeles
-      COOKIE_SECURE: auto
+      # Trust X-Forwarded-* headers from a reverse proxy (Caddy, Nginx, Cloudflare Tunnel)
+      # for HTTPS detection and real client IP rate-limiting.
       TRUST_PROXY: "true"
     volumes:
       - audiobook_data:/data
