@@ -32,11 +32,6 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
-    # tmpfs counts toward mem_limit, so 10g leaves ~2 GB for the server/FFmpeg
-    # on top of the 8 GB /tmp below. (Lower-RAM hosts can reduce mem_limit to 4g
-    # and switch to Option 2 disk-backed /tmp below.)
-    mem_limit: 10g
-    pids_limit: 256
     # /tmp Option 1 (default): Fast in-memory tmpfs (auto-cleaned on restart).
     # Metadata embedding with remux can temporarily hold 2x a book's size in /tmp,
     # so 8g safely covers audiobooks up to ~3-4 GB (only uses RAM while in use).
