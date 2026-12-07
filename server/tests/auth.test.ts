@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from 'bun:test';
 import { eq } from 'drizzle-orm';
+import { createConfig } from '../src/config';
 import { sessions } from '../src/db/schema';
 import {
   createTestContext,
@@ -13,6 +14,14 @@ describe('Multi-device Auth & Sessions', () => {
 
   afterEach(() => {
     ctx?.cleanup();
+  });
+
+  it('defaults ALLOW_REGISTRATION to false when unset', () => {
+    const config = createConfig({
+      NODE_ENV: 'test',
+      JWT_SECRET: 'test-jwt-secret-that-is-plenty-long-123456',
+    });
+    expect(config.ALLOW_REGISTRATION).toBe(false);
   });
 
   it('promotes first registered user to admin and enforces ALLOW_REGISTRATION', async () => {

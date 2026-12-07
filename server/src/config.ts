@@ -25,7 +25,7 @@ const envSchema = z.object({
   PORT: z.coerce.number().int().min(1).max(65535).default(3000),
   NODE_ENV: z.enum(['development', 'production', 'test']).default('development'),
   JWT_SECRET: z.string().optional(),
-  ALLOW_REGISTRATION: boolString.default(true),
+  ALLOW_REGISTRATION: boolString.default(false),
   ACCESS_TOKEN_TTL_SEC: z.coerce.number().int().min(60).default(900),
   REFRESH_TOKEN_TTL_DAYS: z.coerce.number().int().min(1).default(30),
   REFRESH_GRACE_SEC: z.coerce.number().int().min(0).max(300).default(20),

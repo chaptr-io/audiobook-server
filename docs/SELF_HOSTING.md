@@ -28,7 +28,7 @@ Deploy Audiobook Server on your own PC, NAS, or home server using Docker Compose
 
 1. Open the web UI and register your first account — the first registered user automatically becomes an **Admin**.
 2. Go to **Admin → Libraries** to trigger your initial scan (your `/audiobooks` folder is added automatically as the default library).
-3. *(Optional)* In **Admin → Settings**, disable public registration once you've created accounts for your household.
+3. Public registration is closed by default after the first admin user is created. To let others self-register, enable **Allow new user registration** in **Admin → Users** (or create accounts for them there directly).
 
 ## Security & HTTPS
 

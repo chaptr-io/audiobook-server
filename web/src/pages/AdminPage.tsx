@@ -125,7 +125,7 @@ export function AdminPage({
 
   const [latestRun, setLatestRun] = useState<ScanRun | null>(null);
   const [users, setUsers] = useState<User[]>([]);
-  const [allowRegistration, setAllowRegistration] = useState<boolean>(true);
+  const [allowRegistration, setAllowRegistration] = useState<boolean>(false);
   const [savingRegistration, setSavingRegistration] = useState(false);
   const [disableLocalLogin, setDisableLocalLogin] = useState<boolean>(false);
   const [savingDisableLocalLogin, setSavingDisableLocalLogin] = useState(false);

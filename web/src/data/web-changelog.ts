@@ -7,6 +7,14 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.10.14',
+    date: '2026-12-07',
+    title: 'Disable public registration by default',
+    changes: [
+      'Closed new user registration by default after the first admin user is created (re-enable anytime in Admin → Users or via ALLOW_REGISTRATION=true)',
+    ],
+  },
+  {
     version: '1.10.13',
     date: '2026-12-06',
     title: 'Playback History Play & Pause',

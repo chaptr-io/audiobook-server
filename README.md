@@ -24,7 +24,8 @@ services:
     container_name: audiobook-server
     restart: unless-stopped
     # Match your host folder's UID:GID (run `id -u` / `id -g` on Linux, or use "0:0"
-    # if the folder is owned by root, e.g., Dockge/Portainer) so the container can write to ./data and ./audiobooks.
+    # if the folder is owned by root, e.g., Dockge/Portainer) so the container can write to 
+    # ./data and ./audiobooks.
     user: "1000:1000"
     read_only: true
     cap_drop:
