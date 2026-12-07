@@ -1,0 +1,950 @@
+import {
+  AlertTriangle,
+  ArrowLeft,
+  CalendarClock,
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  Copy,
+  Eye,
+  EyeOff,
+  FolderOpen,
+  Loader2,
+  Monitor,
+  Save,
+  X,
+} from 'lucide-react';
+import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
+import {
+  copyTextToClipboard,
+  type ResolvedClientTarget,
+  resolveClientTarget,
+  triggerOpenClientFolder,
+  useClientFolderPreferences,
+} from '../../lib/client-paths';
+import { formatBytes, formatDurationLong } from '../../lib/format';
+import { libraryPaths } from '../../lib/library-routes';
+import type { SeriesDownloadSummary } from '../../lib/series-downloads';
+import { formatSeriesBookRef, type SeriesBookStatusSummary } from '../../lib/series-metadata';
+import type { MissingSeriesBookItem } from '../../lib/series-missing';
+import { useAdaptiveRowLabel } from '../../lib/useAdaptiveRowLabel';
+import type {
+  AudibleRegion,
+  AuthorRef,
+  BookSummary,
+  CustomSearchLink,
+  LibrarySummary,
+  SeriesDetail,
+} from '../../types/api';
+import { type SelectionBatchActions, SelectionManageMenu } from '../batch/SelectionManageMenu';
+import { ClearableInput } from '../ui/ClearableInput';
+import { LazyRichTextEditor } from '../ui/LazyRichTextEditor';
+import { StickyToolbar } from '../ui/StickyToolbar';
+import { SeriesExternalLinksMenu } from './BookExternalLinksMenu';
+import { hasOfflineDownloadAction } from './OfflineDownloadMenuItem';
+import { CollapsibleStatusBookList } from './SeriesBooksSection';
+import { SeriesManageMenu } from './SeriesManageMenu';
+
+export interface SeriesMetadataHeaderProps {
+  detail: SeriesDetail;
+  libraryId?: string;
+  libraries: LibrarySummary[];
+  isAdmin: boolean;
+  canDownload: boolean;
+  isOnline: boolean;
+  seriesAuthors: AuthorRef[];
+  seriesBookStatus: SeriesBookStatusSummary<SeriesDetail['books'][number]>;
+  downloadSummary: SeriesDownloadSummary | null;
+  missingSequences: number[];
+  missingBooks: MissingSeriesBookItem[];
+  missingCount: number;
+  upcomingCount: number;
+  unmonitoredCount: number;
+  showUnmonitored: boolean;
+  onToggleShowUnmonitored: () => void;
+  audibleRegion: AudibleRegion;
+  onAudibleRegionChange: (region: AudibleRegion) => void;
+  customSearchLinks: CustomSearchLink[];
+  onCustomSearchLinksChange: (links: CustomSearchLink[]) => void;
+  audibleChecked: boolean;
+  checkingAudible: boolean;
+  audibleCheckError: string | null;
+  onDismissAudibleCheckError: () => void;
+  onCheckAudible: () => void;
+  togglingIgnoreMissing: boolean;
+  onToggleIgnoreMissing: () => void;
+  selectionBatchActions?: SelectionBatchActions;
+  isQuickMatching: boolean;
+  isCancellingQuickMatch: boolean;
+  onQuickMatchSeries?: (seriesId: string, seriesName: string, books: BookSummary[]) => void;
+  onCancelQuickMatchSeries?: (seriesId: string) => void;
+  onEmbedSeries?: (seriesId: string, seriesName: string, books: BookSummary[]) => void;
+  onOrganizeSeries?: (seriesId: string, seriesName: string) => void;
+  onOpenClientFolderSetup?: () => void;
+  onOpenDownloadModal: () => void;
+  onCancelDownloads: () => void;
+  onRequestDelete: () => void;
+  editing: boolean;
+  onToggleEdit: () => void;
+  name: string;
+  onNameChange: (name: string) => void;
+  description: string;
+  onDescriptionChange: (description: string) => void;
+  saving: boolean;
+  error: string | null;
+  onSave: (e: FormEvent) => void;
+}
+
+export function SeriesMetadataHeader({
+  detail,
+  libraryId,
+  libraries,
+  isAdmin,
+  canDownload,
+  isOnline,
+  seriesAuthors,
+  seriesBookStatus,
+  downloadSummary,
+  missingSequences,
+  missingBooks,
+  missingCount,
+  upcomingCount,
+  unmonitoredCount,
+  showUnmonitored,
+  onToggleShowUnmonitored,
+  audibleRegion,
+  onAudibleRegionChange,
+  customSearchLinks,
+  onCustomSearchLinksChange,
+  audibleChecked,
+  checkingAudible,
+  audibleCheckError,
+  onDismissAudibleCheckError,
+  onCheckAudible,
+  togglingIgnoreMissing,
+  onToggleIgnoreMissing,
+  selectionBatchActions,
+  isQuickMatching,
+  isCancellingQuickMatch,
+  onQuickMatchSeries,
+  onCancelQuickMatchSeries,
+  onEmbedSeries,
+  onOrganizeSeries,
+  onOpenClientFolderSetup,
+  onOpenDownloadModal,
+  onCancelDownloads,
+  onRequestDelete,
+  editing,
+  onToggleEdit,
+  name,
+  onNameChange,
+  description,
+  onDescriptionChange,
+  saving,
+  error,
+  onSave,
+}: SeriesMetadataHeaderProps) {
+  const paths = libraryPaths(libraryId);
+  const { prefs: clientFolderPrefs } = useClientFolderPreferences();
+  const [copiedFolderPath, setCopiedFolderPath] = useState<string | null>(null);
+  const [showSeriesPath, setShowSeriesPath] = useState(false);
+  const copyFolderTimerRef = useRef<number | null>(null);
+
+  const headerRowRef = useRef<HTMLDivElement | null>(null);
+  const headerLeftRef = useRef<HTMLDivElement | null>(null);
+  const headerTitleRef = useRef<HTMLHeadingElement | null>(null);
+  const headerControlsRef = useRef<HTMLDivElement | null>(null);
+
+  const resolvedCommonFolder = useMemo(() => {
+    if (!isAdmin || !detail.commonFolder) return null;
+    return resolveClientTarget(
+      {
+        folderId: detail.commonFolder.folderId,
+        folderFullPath: detail.commonFolder.folderFullPath,
+        relativePath: detail.commonFolder.relativePath,
+        pathKind: 'folder',
+      },
+      libraries
+    );
+  }, [isAdmin, detail.commonFolder, libraries]);
+
+  const resolvedDistinctFolders = useMemo(() => {
+    if (!isAdmin || !detail.distinctFolders?.length) return [];
+    const items: Array<{ target: ResolvedClientTarget; bookCount: number }> = [];
+    for (const loc of detail.distinctFolders) {
+      const target = resolveClientTarget(
+        {
+          folderId: loc.folderId,
+          folderFullPath: loc.folderFullPath,
+          relativePath: loc.relativePath,
+          pathKind: 'folder',
+        },
+        libraries
+      );
+      if (target) {
+        items.push({ target, bookCount: loc.bookCount });
+      }
+    }
+    return items;
+  }, [isAdmin, detail.distinctFolders, libraries]);
+
+  const bookById = useMemo(() => {
+    const map = new Map<string, SeriesDetail['books'][number]>();
+    for (const book of detail.books) {
+      map.set(book.id, book);
+    }
+    return map;
+  }, [detail.books]);
+
+  useEffect(() => {
+    setCopiedFolderPath(null);
+    setShowSeriesPath(false);
+  }, [detail.id]);
+
+  useEffect(() => {
+    setShowSeriesPath(false);
+  }, [audibleRegion]);
+
+  useEffect(() => {
+    return () => {
+      if (copyFolderTimerRef.current !== null) {
+        window.clearTimeout(copyFolderTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleCopySeriesFolder = async (clientPath: string) => {
+    const ok = await copyTextToClipboard(clientPath);
+    if (ok) {
+      setCopiedFolderPath(clientPath);
+      if (copyFolderTimerRef.current !== null) {
+        window.clearTimeout(copyFolderTimerRef.current);
+      }
+      copyFolderTimerRef.current = window.setTimeout(() => {
+        setCopiedFolderPath(null);
+        copyFolderTimerRef.current = null;
+      }, 1500);
+    }
+  };
+
+  const hasSelectionManage = Boolean(
+    selectionBatchActions && selectionBatchActions.selectedCount > 0
+  );
+  const showSeriesManageMenu = Boolean(
+    !hasSelectionManage &&
+      (isAdmin || hasOfflineDownloadAction(downloadSummary, detail.books.length, canDownload))
+  );
+  const seriesManageLabel = isQuickMatching
+    ? 'Matching…'
+    : checkingAudible
+      ? 'Checking…'
+      : downloadSummary?.isDownloading
+        ? `Downloading ${downloadSummary.activePercent}%`
+        : 'Manage';
+  const selectedCount = selectionBatchActions?.selectedCount ?? 0;
+  const hasSelection = selectedCount > 0;
+  const collapseManageLabel = useAdaptiveRowLabel({
+    rowRef: headerRowRef,
+    leftRef: headerLeftRef,
+    titleRef: headerTitleRef,
+    controlsRef: headerControlsRef,
+    title: detail.name,
+    label: hasSelection ? `Manage (${selectedCount})` : seriesManageLabel,
+    enabled: hasSelection || showSeriesManageMenu,
+  });
+
+  return (
+    <>
+      <StickyToolbar
+        singleRow
+        rowRef={headerRowRef}
+        leftRef={headerLeftRef}
+        controlsRef={headerControlsRef}
+        left={
+          <>
+            <Link
+              to={paths.series}
+              title="Back to Series"
+              aria-label="Back to Series"
+              className="inline-flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-xl border border-stone-800 bg-stone-900 text-stone-400 transition hover:border-stone-700 hover:bg-stone-800 hover:text-amber-300"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+            </Link>
+            <h1
+              ref={headerTitleRef}
+              className="line-clamp-2 min-w-0 text-base font-bold leading-snug text-stone-100 sm:text-lg lg:line-clamp-1"
+            >
+              {detail.name}
+            </h1>
+          </>
+        }
+        controlsClassName="flex shrink-0 items-center gap-1.5 sm:gap-2"
+        controls={
+          <>
+            {selectionBatchActions && selectionBatchActions.selectedCount > 0 ? (
+              <SelectionManageMenu
+                actions={selectionBatchActions}
+                size="sm"
+                iconOnlyOnMobile={collapseManageLabel}
+              />
+            ) : isAdmin ||
+              hasOfflineDownloadAction(downloadSummary, detail.books.length, canDownload) ? (
+              <SeriesManageMenu
+                seriesId={detail.id}
+                seriesName={detail.name}
+                bookCount={detail.books.length}
+                editing={editing}
+                downloadSummary={downloadSummary}
+                canDownload={canDownload}
+                onOpenDownloadModal={onOpenDownloadModal}
+                onCancelDownloads={onCancelDownloads}
+                onToggleEdit={isAdmin ? onToggleEdit : undefined}
+                onDelete={isAdmin ? onRequestDelete : undefined}
+                isQuickMatching={isAdmin ? isQuickMatching : false}
+                isCancellingQuickMatch={isAdmin ? isCancellingQuickMatch : false}
+                onQuickMatch={
+                  isAdmin && onQuickMatchSeries
+                    ? () => onQuickMatchSeries(detail.id, detail.name, detail.books)
+                    : undefined
+                }
+                onCancelQuickMatch={
+                  isAdmin && onCancelQuickMatchSeries
+                    ? () => onCancelQuickMatchSeries(detail.id)
+                    : undefined
+                }
+                checkingAudible={isAdmin ? checkingAudible : false}
+                audibleChecked={isAdmin ? audibleChecked : false}
+                isOnline={isOnline}
+                onCheckAudible={isAdmin ? onCheckAudible : undefined}
+                ignoreMissingReleased={isAdmin ? Boolean(detail.ignoreMissingReleased) : false}
+                togglingIgnoreMissing={isAdmin ? togglingIgnoreMissing : false}
+                onToggleIgnoreMissing={isAdmin ? onToggleIgnoreMissing : undefined}
+                onEmbedMetadata={
+                  isAdmin && onEmbedSeries
+                    ? () => onEmbedSeries(detail.id, detail.name, detail.books)
+                    : undefined
+                }
+                onOrganize={
+                  isAdmin && onOrganizeSeries
+                    ? () => onOrganizeSeries(detail.id, detail.name)
+                    : undefined
+                }
+                protocolHandlerEnabled={isAdmin ? clientFolderPrefs.protocolHandlerEnabled : false}
+                commonFolder={isAdmin ? resolvedCommonFolder : null}
+                distinctFolders={isAdmin ? resolvedDistinctFolders : []}
+                copiedFolderPath={copiedFolderPath}
+                onOpenFolder={triggerOpenClientFolder}
+                onCopyFolderPath={(clientPath) => void handleCopySeriesFolder(clientPath)}
+                onOpenClientFolderSetup={isAdmin ? onOpenClientFolderSetup : undefined}
+                iconOnlyOnMobile={collapseManageLabel}
+              />
+            ) : null}
+            <SeriesExternalLinksMenu
+              series={{ id: detail.id, name: detail.name, authors: seriesAuthors }}
+              missingSequences={missingSequences}
+              missingBooks={missingBooks}
+              region={audibleRegion}
+              onRegionChange={onAudibleRegionChange}
+              customSearchLinks={customSearchLinks}
+              onCustomSearchLinksChange={onCustomSearchLinksChange}
+              align="right"
+              size="sm"
+              iconOnlyOnMobile
+            />
+          </>
+        }
+      />
+
+      {/* Structured series metadata grid (matching BookDetailPage) */}
+      <dl className="grid min-w-0 grid-cols-[8rem_1fr] items-baseline gap-x-4 gap-y-1.5 text-sm sm:grid-cols-[9rem_1fr]">
+        {seriesAuthors.length > 0 && (
+          <>
+            <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
+              {seriesAuthors.length > 1 ? 'Authors' : 'Author'}
+            </dt>
+            <dd className="min-w-0 text-stone-200">
+              {seriesAuthors.map((author, idx) => (
+                <span key={author.id}>
+                  <Link
+                    to={paths.authorDetail(author.id)}
+                    className="text-amber-300/90 underline decoration-amber-400/40 underline-offset-4 transition hover:text-amber-200 hover:decoration-amber-300"
+                  >
+                    {author.name}
+                  </Link>
+                  {idx < seriesAuthors.length - 1 && <span className="text-stone-500">, </span>}
+                </span>
+              ))}
+            </dd>
+          </>
+        )}
+
+        {seriesBookStatus.narrators.length > 0 && (
+          <>
+            <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
+              {seriesBookStatus.narrators.length > 1 ? 'Narrators' : 'Narrator'}
+            </dt>
+            <dd className="min-w-0 text-stone-200">
+              {seriesBookStatus.narrators.map((narrator, idx) => (
+                <span key={narrator.id}>
+                  <Link
+                    to={paths.narratorDetail(narrator.id)}
+                    className="text-amber-300/90 underline decoration-amber-400/40 underline-offset-4 transition hover:text-amber-200 hover:decoration-amber-300"
+                  >
+                    {narrator.name}
+                  </Link>
+                  {idx < seriesBookStatus.narrators.length - 1 && (
+                    <span className="text-stone-500">, </span>
+                  )}
+                </span>
+              ))}
+            </dd>
+          </>
+        )}
+
+        {seriesBookStatus.publishedRange && (
+          <>
+            <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
+              Published
+            </dt>
+            <dd className="min-w-0 text-stone-200">{seriesBookStatus.publishedRange}</dd>
+          </>
+        )}
+
+        {seriesBookStatus.genres.length > 0 && (
+          <>
+            <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">Genres</dt>
+            <dd className="min-w-0 text-stone-200">
+              {seriesBookStatus.genres.map((genre, idx) => (
+                <span key={genre}>
+                  <Link
+                    to={`${paths.books}?genre=${encodeURIComponent(genre)}`}
+                    className="text-amber-300/90 underline decoration-amber-400/40 underline-offset-4 transition hover:text-amber-200 hover:decoration-amber-300"
+                  >
+                    {genre}
+                  </Link>
+                  {idx < seriesBookStatus.genres.length - 1 && (
+                    <span className="text-stone-500">, </span>
+                  )}
+                </span>
+              ))}
+            </dd>
+          </>
+        )}
+
+        <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">Books</dt>
+        <dd className="min-w-0 text-stone-200">
+          <span>
+            {detail.bookCount} {detail.bookCount === 1 ? 'Book' : 'Books'}
+          </span>
+          {detail.completedCount > 0 && (
+            <span
+              className={`ml-2.5 text-xs font-medium ${
+                detail.bookCount > 0 && detail.completedCount >= detail.bookCount
+                  ? 'text-emerald-400'
+                  : 'text-amber-300'
+              }`}
+            >
+              •{' '}
+              {detail.bookCount > 0 && detail.completedCount >= detail.bookCount
+                ? 'Completed'
+                : `${detail.completedCount} finished`}
+            </span>
+          )}
+        </dd>
+
+        <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
+          Total Duration
+        </dt>
+        <dd className="min-w-0 text-stone-200">{formatDurationLong(detail.totalDurationSec)}</dd>
+
+        {seriesBookStatus.totalSizeBytes > 0 && (
+          <>
+            <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
+              Total Size
+            </dt>
+            <dd className="min-w-0 text-stone-200">
+              {formatBytes(seriesBookStatus.totalSizeBytes)}
+            </dd>
+          </>
+        )}
+
+        {isAdmin && detail.books.length > 0 && (
+          <>
+            <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">Matched</dt>
+            <dd className="min-w-0 text-stone-200">
+              {seriesBookStatus.unmatchedBooks.length === 0 ? (
+                <span className="inline-flex items-center gap-1.5 text-emerald-300">
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                  <span>All matched</span>
+                </span>
+              ) : (
+                <CollapsibleStatusBookList
+                  key={`matched-${detail.id}`}
+                  label={`${seriesBookStatus.unmatchedBooks.length} unmatched`}
+                  books={seriesBookStatus.unmatchedBooks}
+                />
+              )}
+            </dd>
+
+            <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
+              Organized
+            </dt>
+            <dd className="min-w-0 text-stone-200">
+              {!seriesBookStatus.organizationConfigured ? (
+                <span className="text-stone-400">Not configured</span>
+              ) : seriesBookStatus.unorganizedBooks.length === 0 ? (
+                <span className="inline-flex items-center gap-1.5 text-emerald-300">
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                  <span>All organized</span>
+                </span>
+              ) : (
+                <CollapsibleStatusBookList
+                  key={`organized-${detail.id}`}
+                  label={`${seriesBookStatus.unorganizedBooks.length} unorganized`}
+                  books={seriesBookStatus.unorganizedBooks}
+                />
+              )}
+            </dd>
+
+            <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
+              Loudness
+            </dt>
+            <dd className="min-w-0 text-stone-200">
+              {seriesBookStatus.unanalyzedLoudnessBooks.length === 0 ? (
+                <span className="inline-flex items-center gap-1.5 text-emerald-300">
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                  <span>All analyzed</span>
+                </span>
+              ) : (
+                <CollapsibleStatusBookList
+                  key={`loudness-${detail.id}`}
+                  label={`${seriesBookStatus.unanalyzedLoudnessBooks.length} not analyzed`}
+                  books={seriesBookStatus.unanalyzedLoudnessBooks}
+                />
+              )}
+            </dd>
+
+            <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
+              File Metadata
+            </dt>
+            <dd className="min-w-0 text-stone-200">
+              {seriesBookStatus.unsyncedFileMetadataBooks.length === 0 ? (
+                <span className="inline-flex items-center gap-1.5 text-emerald-300">
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                  <span>All synced</span>
+                </span>
+              ) : (
+                <CollapsibleStatusBookList
+                  key={`file-metadata-${detail.id}`}
+                  label={`${seriesBookStatus.unsyncedFileMetadataBooks.length} out of sync`}
+                  books={seriesBookStatus.unsyncedFileMetadataBooks}
+                />
+              )}
+            </dd>
+
+            <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
+              Audible Check
+            </dt>
+            <dd className="min-w-0 text-stone-200">
+              {detail.audibleCheckedAt ? (
+                <span
+                  title={new Date(detail.audibleCheckedAt).toLocaleString()}
+                  className="inline-flex flex-wrap items-center gap-1.5 text-emerald-300"
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                  <span>Checked</span>
+                  <span className="text-xs text-stone-400">
+                    •{' '}
+                    {new Date(detail.audibleCheckedAt).toLocaleDateString(undefined, {
+                      month: 'short',
+                      day: 'numeric',
+                      year: 'numeric',
+                    })}
+                    {detail.audibleCheckedRegion
+                      ? ` (${detail.audibleCheckedRegion.toUpperCase()})`
+                      : ''}
+                  </span>
+                </span>
+              ) : (
+                <span className="text-stone-500">Not checked</span>
+              )}
+            </dd>
+
+            {(detail.commonFolder ||
+              (detail.distinctFolders && detail.distinctFolders.length > 0)) && (
+              <>
+                <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
+                  Path
+                </dt>
+                <dd className="min-w-0 text-stone-200">
+                  {detail.commonFolder ? (
+                    !showSeriesPath ? (
+                      <button
+                        type="button"
+                        onClick={() => setShowSeriesPath(true)}
+                        aria-expanded={false}
+                        className="inline-flex items-center gap-1.5 rounded-md border border-stone-800 bg-stone-900/70 px-2.5 py-0.5 text-xs font-medium text-stone-300 transition hover:border-amber-500/40 hover:bg-stone-800 hover:text-amber-200"
+                      >
+                        <Eye className="h-3.5 w-3.5 text-stone-400" />
+                        <span>Show path</span>
+                      </button>
+                    ) : (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <div className="flex min-w-0 max-w-full items-start gap-1.5 rounded-lg border border-stone-800/90 bg-stone-950/70 px-2 py-1">
+                          {resolvedCommonFolder ? (
+                            <Monitor
+                              className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400/90"
+                              aria-hidden="true"
+                            />
+                          ) : (
+                            <FolderOpen
+                              className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400/80"
+                              aria-hidden="true"
+                            />
+                          )}
+                          <code className="min-w-0 break-all font-mono text-xs leading-relaxed text-stone-200">
+                            {resolvedCommonFolder?.clientPath ??
+                              (detail.commonFolder.relativePath
+                                ? `${detail.commonFolder.folderFullPath}/${detail.commonFolder.relativePath}`
+                                : detail.commonFolder.folderFullPath)}
+                          </code>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void handleCopySeriesFolder(
+                              resolvedCommonFolder?.clientPath ??
+                                (detail.commonFolder!.relativePath
+                                  ? `${detail.commonFolder!.folderFullPath}/${detail.commonFolder!.relativePath}`
+                                  : detail.commonFolder!.folderFullPath)
+                            )
+                          }
+                          title="Copy folder path"
+                          className="inline-flex items-center gap-1 rounded-lg border border-stone-800 bg-stone-900 px-2 py-1 text-xs text-stone-300 transition hover:border-stone-700 hover:bg-stone-800 hover:text-stone-100"
+                        >
+                          {copiedFolderPath ===
+                          (resolvedCommonFolder?.clientPath ??
+                            (detail.commonFolder.relativePath
+                              ? `${detail.commonFolder.folderFullPath}/${detail.commonFolder.relativePath}`
+                              : detail.commonFolder.folderFullPath)) ? (
+                            <>
+                              <Check className="h-3 w-3 text-emerald-400" />
+                              <span className="text-emerald-300">Copied</span>
+                            </>
+                          ) : (
+                            <>
+                              <Copy className="h-3 w-3" />
+                              <span>Copy</span>
+                            </>
+                          )}
+                        </button>
+                        {resolvedCommonFolder && clientFolderPrefs.protocolHandlerEnabled && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              triggerOpenClientFolder(resolvedCommonFolder.protocolUri)
+                            }
+                            title="Open folder on this computer"
+                            className="inline-flex items-center gap-1 rounded-lg border border-stone-800 bg-stone-900 px-2 py-1 text-xs text-stone-300 transition hover:border-stone-700 hover:bg-stone-800 hover:text-stone-100"
+                          >
+                            <FolderOpen className="h-3 w-3" />
+                            <span>Open</span>
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => setShowSeriesPath(false)}
+                          aria-expanded={true}
+                          className="inline-flex items-center gap-1 rounded-md border border-stone-800 bg-stone-900/70 px-2 py-1 text-xs font-medium text-stone-400 transition hover:border-stone-700 hover:text-stone-200"
+                        >
+                          <EyeOff className="h-3 w-3" />
+                          <span>Hide</span>
+                        </button>
+                      </div>
+                    )
+                  ) : (
+                    <div>
+                      <button
+                        type="button"
+                        onClick={() => setShowSeriesPath((prev) => !prev)}
+                        aria-expanded={showSeriesPath}
+                        className="group inline-flex items-center gap-1.5 rounded-md text-left text-amber-300 transition hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
+                      >
+                        <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                        <span className="underline decoration-amber-400/40 underline-offset-4 group-hover:decoration-amber-300">
+                          Split across {detail.distinctFolders!.length} folders
+                        </span>
+                        {showSeriesPath ? (
+                          <ChevronUp className="h-3.5 w-3.5 shrink-0 text-amber-400/80" />
+                        ) : (
+                          <ChevronDown className="h-3.5 w-3.5 shrink-0 text-amber-400/80" />
+                        )}
+                      </button>
+                      {showSeriesPath && (
+                        <div className="mt-2 space-y-2.5">
+                          {detail.distinctFolders!.map((loc) => {
+                            const resolved = resolveClientTarget(
+                              {
+                                folderId: loc.folderId,
+                                folderFullPath: loc.folderFullPath,
+                                relativePath: loc.relativePath,
+                                pathKind: 'folder',
+                              },
+                              libraries
+                            );
+                            const displayPath =
+                              resolved?.clientPath ??
+                              (loc.relativePath
+                                ? `${loc.folderFullPath}/${loc.relativePath}`
+                                : loc.folderFullPath);
+                            const folderBooks = (loc.bookIds ?? [])
+                              .map((bookId) => bookById.get(bookId))
+                              .filter((b): b is SeriesDetail['books'][number] => Boolean(b));
+                            return (
+                              <div
+                                key={`${loc.folderId ?? 'default'}:${loc.relativePath}`}
+                                className="space-y-1"
+                              >
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  <div className="flex min-w-0 max-w-full items-start gap-1.5 rounded-lg border border-stone-800/90 bg-stone-950/70 px-2 py-1">
+                                    {resolved ? (
+                                      <Monitor
+                                        className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400/90"
+                                        aria-hidden="true"
+                                      />
+                                    ) : (
+                                      <FolderOpen
+                                        className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-400/80"
+                                        aria-hidden="true"
+                                      />
+                                    )}
+                                    <code className="min-w-0 break-all font-mono text-xs leading-relaxed text-stone-200">
+                                      {displayPath}
+                                    </code>
+                                  </div>
+                                  <span className="text-xs text-stone-500">
+                                    ({loc.bookCount} {loc.bookCount === 1 ? 'book' : 'books'})
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => void handleCopySeriesFolder(displayPath)}
+                                    title="Copy folder path"
+                                    className="inline-flex items-center gap-1 rounded-lg border border-stone-800 bg-stone-900 px-2 py-1 text-xs text-stone-300 transition hover:border-stone-700 hover:bg-stone-800 hover:text-stone-100"
+                                  >
+                                    {copiedFolderPath === displayPath ? (
+                                      <>
+                                        <Check className="h-3 w-3 text-emerald-400" />
+                                        <span className="text-emerald-300">Copied</span>
+                                      </>
+                                    ) : (
+                                      <>
+                                        <Copy className="h-3 w-3" />
+                                        <span>Copy</span>
+                                      </>
+                                    )}
+                                  </button>
+                                  {resolved && clientFolderPrefs.protocolHandlerEnabled && (
+                                    <button
+                                      type="button"
+                                      onClick={() => triggerOpenClientFolder(resolved.protocolUri)}
+                                      title="Open folder on this computer"
+                                      className="inline-flex items-center gap-1 rounded-lg border border-stone-800 bg-stone-900 px-2 py-1 text-xs text-stone-300 transition hover:border-stone-700 hover:bg-stone-800 hover:text-stone-100"
+                                    >
+                                      <FolderOpen className="h-3 w-3" />
+                                      <span>Open</span>
+                                    </button>
+                                  )}
+                                </div>
+                                {folderBooks.length > 0 && (
+                                  <div className="pl-2 text-xs leading-relaxed text-stone-300">
+                                    {folderBooks.map((book, bIdx) => (
+                                      <span key={book.id}>
+                                        <Link
+                                          to={`/books/${book.id}`}
+                                          className="text-amber-300/90 underline decoration-amber-400/40 underline-offset-4 transition hover:text-amber-200 hover:decoration-amber-300"
+                                        >
+                                          {formatSeriesBookRef(book)}
+                                        </Link>
+                                        {bIdx < folderBooks.length - 1 && (
+                                          <span className="text-stone-500">, </span>
+                                        )}
+                                      </span>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </dd>
+              </>
+            )}
+          </>
+        )}
+      </dl>
+
+      {(detail.ignoreMissingReleased ||
+        missingCount > 0 ||
+        upcomingCount > 0 ||
+        unmonitoredCount > 0 ||
+        (detail.audibleMissingCount ?? 0) > 0) && (
+        <div className="flex flex-wrap items-center gap-2">
+          {detail.ignoreMissingReleased ? (
+            <span
+              title="This series is excluded from missing released books lists and filters"
+              className="inline-flex items-center gap-1 rounded-full border border-stone-700/80 bg-stone-800/80 px-2.5 py-0.5 text-xs font-medium text-stone-400"
+            >
+              <EyeOff className="h-3 w-3 shrink-0" />
+              <span>Ignoring missing</span>
+            </span>
+          ) : (
+            (() => {
+              const displayedMissingCount = Math.max(missingCount, detail.audibleMissingCount ?? 0);
+              const missingBookDetailsUnavailable =
+                missingCount === 0 && (detail.audibleMissingCount ?? 0) > 0;
+              return (
+                <>
+                  {displayedMissingCount > 0 && (
+                    <span
+                      title={
+                        missingBookDetailsUnavailable
+                          ? `${displayedMissingCount} missing ${displayedMissingCount === 1 ? 'book' : 'books'} (re-check Audible to load book details)`
+                          : audibleChecked
+                            ? `${displayedMissingCount} missing ${displayedMissingCount === 1 ? 'book' : 'books'} (including Audible lookup)`
+                            : `${displayedMissingCount} missing ${displayedMissingCount === 1 ? 'book' : 'books'} detected from sequence gaps`
+                      }
+                      className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-0.5 text-xs font-semibold text-amber-300"
+                    >
+                      <AlertTriangle className="h-3 w-3 shrink-0" />
+                      <span>{displayedMissingCount} missing</span>
+                    </span>
+                  )}
+                  {upcomingCount > 0 && (
+                    <span
+                      title={`${upcomingCount} upcoming ${upcomingCount === 1 ? 'release' : 'releases'} on Audible`}
+                      className="inline-flex items-center gap-1 rounded-full border border-sky-500/40 bg-sky-500/15 px-2.5 py-0.5 text-xs font-semibold text-sky-300"
+                    >
+                      <CalendarClock className="h-3 w-3 shrink-0" />
+                      <span>{upcomingCount} upcoming</span>
+                    </span>
+                  )}
+                  {unmonitoredCount > 0 && (
+                    <button
+                      type="button"
+                      onClick={onToggleShowUnmonitored}
+                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-medium transition ${
+                        showUnmonitored
+                          ? 'border-stone-500 bg-stone-800 text-stone-100'
+                          : 'border-stone-700/80 bg-stone-900/80 text-stone-400 hover:border-stone-600 hover:text-stone-200'
+                      }`}
+                    >
+                      <EyeOff className="h-3 w-3 shrink-0" />
+                      <span>
+                        {showUnmonitored ? 'Hide' : 'Show'} unmonitored ({unmonitoredCount})
+                      </span>
+                    </button>
+                  )}
+                </>
+              );
+            })()
+          )}
+        </div>
+      )}
+
+      {error && (
+        <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-300">
+          {error}
+        </div>
+      )}
+
+      {audibleCheckError && (
+        <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-200">
+          <span>{audibleCheckError}</span>
+          <button
+            type="button"
+            onClick={onDismissAudibleCheckError}
+            aria-label="Dismiss Audible lookup error"
+            className="rounded p-0.5 text-amber-300/80 hover:text-amber-100"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      {isAdmin && editing && (
+        <form
+          onSubmit={onSave}
+          className="space-y-3 rounded-2xl border border-stone-800 bg-stone-900/60 p-4"
+        >
+          <div>
+            <label htmlFor="series-edit-name" className="mb-1 block text-xs text-stone-400">
+              Series Name (renames globally)
+            </label>
+            <ClearableInput
+              id="series-edit-name"
+              name="seriesName"
+              type="text"
+              required
+              value={name}
+              onChange={(e) => onNameChange(e.target.value)}
+              onClear={() => onNameChange('')}
+              clearLabel="Clear series name"
+              className="w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 text-sm text-stone-100 outline-none focus:border-amber-500"
+            />
+          </div>
+          <div>
+            <div className="mb-1 flex items-center justify-between gap-2">
+              <label className="block text-xs text-stone-400">Description</label>
+              {detail.fallbackDescription && (
+                <button
+                  type="button"
+                  onClick={() => onDescriptionChange(detail.fallbackDescription ?? '')}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-amber-400/90 transition hover:text-amber-300"
+                >
+                  <Copy className="h-3 w-3" />
+                  Copy from Book 1
+                </button>
+              )}
+            </div>
+            <LazyRichTextEditor
+              rows={4}
+              value={description}
+              onChange={onDescriptionChange}
+              disabled={saving}
+              ariaLabel="Series description"
+              placeholder={
+                detail.fallbackDescription
+                  ? 'Using Book 1 description by default — enter custom text to override'
+                  : 'Optional series description...'
+              }
+            />
+            {detail.fallbackDescription && detail.description && (
+              <p className="mt-1 text-[11px] text-stone-500">
+                Clear the description and save to revert to Book 1&apos;s description.
+              </p>
+            )}
+          </div>
+          <div className="flex justify-end">
+            <button
+              type="submit"
+              disabled={saving}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-4 py-2 text-xs font-semibold text-stone-950 hover:bg-amber-400 disabled:opacity-60"
+            >
+              {saving ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Save className="h-3.5 w-3.5" />
+              )}
+              Save Series
+            </button>
+          </div>
+        </form>
+      )}
+    </>
+  );
+}

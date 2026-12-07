@@ -1,0 +1,319 @@
+import { rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
+import { eq } from 'drizzle-orm';
+import { authors } from '../../db/schema';
+import { fetchRemoteImage } from '../../lib/audible';
+import { getOrCreateCoverThumbnail } from '../../lib/cover-thumbs';
+import { extractAndResizeCover } from '../../lib/ffprobe';
+import { imageExtFromMime, inspectImageBytes, inspectImageFile } from '../../lib/image-info';
+import { BodyTooLargeError, readStreamWithLimit } from '../../lib/read-body';
+import type { AppDependencies, HonoEnv } from '../../types';
+import { ErrorSchema } from '../schemas';
+import { idParam, MAX_AUTHOR_IMAGE_BYTES, resolveAuthorImageFullPath } from './shared';
+
+const getAuthorImageRoute = createRoute({
+  method: 'get',
+  path: '/authors/{id}/image',
+  tags: ['Browse'],
+  summary: 'Get an author portrait image',
+  security: [{ BearerAuth: [] }],
+  request: {
+    params: idParam,
+    query: z.object({
+      v: z.string().max(128).optional(),
+      size: z.enum(['full', 'thumb', 'small']).optional().default('full'),
+    }),
+  },
+  responses: {
+    200: { description: 'Author portrait image' },
+    304: { description: 'Not Modified' },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    404: {
+      description: 'Image not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+const uploadAuthorImageRoute = createRoute({
+  method: 'put',
+  path: '/authors/{id}/image',
+  tags: ['Browse'],
+  summary: 'Upload or fetch an author portrait image (admin only)',
+  security: [{ BearerAuth: [] }],
+  request: { params: idParam },
+  responses: {
+    200: {
+      description: 'Updated author portrait',
+      content: {
+        'application/json': {
+          schema: z.object({
+            imageUrl: z.string(),
+            updatedAt: z.string().datetime(),
+          }),
+        },
+      },
+    },
+    400: {
+      description: 'Invalid image or URL',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    404: {
+      description: 'Author not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+const deleteAuthorImageRoute = createRoute({
+  method: 'delete',
+  path: '/authors/{id}/image',
+  tags: ['Browse'],
+  summary: 'Remove an author portrait image (admin only)',
+  security: [{ BearerAuth: [] }],
+  request: { params: idParam },
+  responses: {
+    200: {
+      description: 'Deleted author portrait',
+      content: {
+        'application/json': {
+          schema: z.object({
+            deleted: z.boolean(),
+            updatedAt: z.string().datetime(),
+          }),
+        },
+      },
+    },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    404: {
+      description: 'Author not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+export async function saveAuthorPortraitBytes(
+  coversDir: string,
+  authorId: string,
+  bytes: Uint8Array,
+  ext: '.jpg' | '.png' | '.webp'
+): Promise<string> {
+  const tempPath = join(tmpdir(), `author-portrait-${authorId}-${Date.now()}${ext}`);
+  try {
+    writeFileSync(tempPath, bytes);
+    const relImagePath = `authors/${authorId}.jpg`;
+    const destPath = join(coversDir, relImagePath);
+    const ok = await extractAndResizeCover(tempPath, destPath);
+    if (!ok) {
+      throw new Error('Uploaded file is not a valid image');
+    }
+    return relImagePath;
+  } finally {
+    rmSync(tempPath, { force: true });
+  }
+}
+
+export function registerAuthorImageRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDependencies) {
+  router.openapi(getAuthorImageRoute, async (c) => {
+    const { id } = c.req.valid('param');
+    const { v, size } = c.req.valid('query');
+    const author = deps.db.select().from(authors).where(eq(authors.id, id)).get();
+    if (!author?.imagePath) {
+      return c.json({ error: 'Author image not found' }, 404);
+    }
+
+    const fullPath = resolveAuthorImageFullPath(deps.config.coversDir, author.imagePath);
+    if (!fullPath) {
+      return c.json({ error: 'Author image not found' }, 404);
+    }
+
+    const imageFile = Bun.file(fullPath);
+    if (!(await imageFile.exists())) {
+      return c.json({ error: 'Author image file missing on disk' }, 404);
+    }
+
+    const meta = inspectImageFile(fullPath);
+    let servedFile = imageFile;
+    let servedMime = meta?.mimeType ?? 'image/jpeg';
+
+    if (size === 'thumb' || size === 'small') {
+      const thumb = await getOrCreateCoverThumbnail(
+        deps.config.coversDir,
+        `author-${author.id}`,
+        fullPath,
+        size
+      );
+      if (thumb) {
+        const thumbFile = Bun.file(thumb.path);
+        if (await thumbFile.exists()) {
+          servedFile = thumbFile;
+          servedMime = thumb.mimeType;
+        }
+      }
+    }
+
+    const requestedVersion = v?.trim() || null;
+    const cacheControl =
+      requestedVersion && requestedVersion === author.updatedAt
+        ? 'private, max-age=3600'
+        : 'private, no-cache';
+    const etag = `"author-img-${size}-${author.id}-${servedFile.size}-${Math.trunc(servedFile.lastModified)}"`;
+    const headers: Record<string, string> = {
+      'Content-Type': servedMime,
+      ETag: etag,
+      'Cache-Control': cacheControl,
+    };
+
+    if (c.req.header('if-none-match') === etag) {
+      return new Response(null, { status: 304, headers });
+    }
+
+    return new Response(servedFile, { status: 200, headers });
+  });
+
+  router.openapi(uploadAuthorImageRoute, async (c) => {
+    const { id } = c.req.valid('param');
+    const author = deps.db.select().from(authors).where(eq(authors.id, id)).get();
+    if (!author) {
+      return c.json({ error: 'Author not found' }, 404);
+    }
+
+    const contentType = (c.req.header('content-type') ?? '').toLowerCase();
+    let imageBytes: Uint8Array | null = null;
+    let ext: '.jpg' | '.png' | '.webp' | null = null;
+
+    if (contentType.includes('application/json')) {
+      let parsedBody: { imageUrl?: unknown };
+      try {
+        parsedBody = (await c.req.json()) as { imageUrl?: unknown };
+      } catch {
+        return c.json({ error: 'Invalid JSON body' }, 400);
+      }
+      const rawUrl = typeof parsedBody.imageUrl === 'string' ? parsedBody.imageUrl.trim() : '';
+      if (!rawUrl) {
+        return c.json({ error: 'Provide an imageUrl string' }, 400);
+      }
+      try {
+        const downloaded = await fetchRemoteImage(rawUrl, deps.fetchFn);
+        imageBytes = downloaded.bytes;
+        ext = downloaded.ext;
+      } catch (err) {
+        return c.json(
+          { error: err instanceof Error ? err.message : 'Failed to fetch author image' },
+          400
+        );
+      }
+    } else if (contentType.includes('multipart/form-data')) {
+      const form = await c.req.formData();
+      const fileEntry = form.get('file');
+      if (!fileEntry || typeof fileEntry === 'string') {
+        return c.json({ error: 'Multipart form must include a "file" image field' }, 400);
+      }
+      if (fileEntry.size > MAX_AUTHOR_IMAGE_BYTES) {
+        return c.json({ error: 'Author image must be between 1 byte and 15 MB' }, 400);
+      }
+      imageBytes = new Uint8Array(await fileEntry.arrayBuffer());
+      ext = imageExtFromMime(fileEntry.type);
+      if (!ext) {
+        const rawMime = fileEntry.type.split(';')[0]?.trim().toLowerCase() ?? '';
+        if (!rawMime || rawMime === 'application/octet-stream') {
+          const detected = inspectImageBytes(imageBytes);
+          ext = detected.mimeType ? imageExtFromMime(detected.mimeType) : null;
+        }
+      }
+      if (!ext) {
+        return c.json({ error: 'Unsupported image type (use JPEG, PNG, or WebP)' }, 400);
+      }
+    } else {
+      ext = imageExtFromMime(contentType);
+      if (!ext) {
+        return c.json(
+          {
+            error:
+              'Unsupported Content-Type (use image/jpeg, image/png, image/webp, multipart/form-data, or application/json)',
+          },
+          400
+        );
+      }
+      const contentLength = Number.parseInt(c.req.header('content-length') ?? '', 10);
+      if (Number.isFinite(contentLength) && contentLength > MAX_AUTHOR_IMAGE_BYTES) {
+        return c.json({ error: 'Author image must be between 1 byte and 15 MB' }, 400);
+      }
+      try {
+        imageBytes = await readStreamWithLimit(c.req.raw.body, MAX_AUTHOR_IMAGE_BYTES);
+      } catch (err) {
+        if (err instanceof BodyTooLargeError) {
+          return c.json({ error: 'Author image must be between 1 byte and 15 MB' }, 400);
+        }
+        throw err;
+      }
+    }
+
+    if (
+      !imageBytes ||
+      imageBytes.byteLength === 0 ||
+      imageBytes.byteLength > MAX_AUTHOR_IMAGE_BYTES
+    ) {
+      return c.json({ error: 'Author image must be between 1 byte and 15 MB' }, 400);
+    }
+
+    try {
+      const relImagePath = await saveAuthorPortraitBytes(
+        deps.config.coversDir,
+        author.id,
+        imageBytes,
+        ext
+      );
+      const nowIso = new Date().toISOString();
+      deps.db
+        .update(authors)
+        .set({ imagePath: relImagePath, updatedAt: nowIso })
+        .where(eq(authors.id, author.id))
+        .run();
+
+      deps.events.emitLibraryUpdated('entity_updated');
+      return c.json({ imageUrl: `/api/authors/${author.id}/image`, updatedAt: nowIso }, 200);
+    } catch (err) {
+      return c.json(
+        { error: err instanceof Error ? err.message : 'Failed to save author image' },
+        400
+      );
+    }
+  });
+
+  router.openapi(deleteAuthorImageRoute, (c) => {
+    const { id } = c.req.valid('param');
+    const author = deps.db.select().from(authors).where(eq(authors.id, id)).get();
+    if (!author) {
+      return c.json({ error: 'Author not found' }, 404);
+    }
+
+    if (author.imagePath) {
+      const fullPath = resolveAuthorImageFullPath(deps.config.coversDir, author.imagePath);
+      if (fullPath) {
+        rmSync(fullPath, { force: true });
+      }
+    }
+
+    const nowIso = new Date().toISOString();
+    deps.db
+      .update(authors)
+      .set({ imagePath: null, updatedAt: nowIso })
+      .where(eq(authors.id, author.id))
+      .run();
+
+    deps.events.emitLibraryUpdated('entity_updated');
+    return c.json({ deleted: true, updatedAt: nowIso }, 200);
+  });
+}

@@ -61,7 +61,7 @@ import {
 } from './OfflineDownloadMenuItem';
 import { SeriesDownloadModal } from './SeriesDownloadModal';
 
-import type { BookSelectionProps } from './SeriesViews';
+import type { BookSelectionProps } from './selection-types';
 // ─── Shared Cover Visuals ─────────────────────────────────────────────────────
 
 export const CoverCollage = memo(function CoverCollage({
