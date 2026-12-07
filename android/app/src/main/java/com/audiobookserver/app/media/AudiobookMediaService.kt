@@ -423,7 +423,12 @@ class AudiobookMediaService : MediaLibraryService() {
         player.seekTo(clampedIdx, target.positionMs)
         player.prepare()
         if (target.shouldPlay) {
-            player.play()
+            suppressPlayPauseHistory = true
+            try {
+                player.play()
+            } finally {
+                suppressPlayPauseHistory = false
+            }
         }
     }
 
@@ -443,6 +448,7 @@ class AudiobookMediaService : MediaLibraryService() {
 
     private var lastPausedAtMs: Long? = null
     private var manualSeekSincePause: Boolean = false
+    private var suppressPlayPauseHistory: Boolean = false
 
     private fun startPlayerPlayback() {
         cancelRecovery()
@@ -1278,6 +1284,11 @@ class AudiobookMediaService : MediaLibraryService() {
             }
             cancelPendingSyncAndResume()
             cancelRecovery()
+            val switchingFromOtherBook = activeBook != null && activeBook?.id != book.id
+            val wasPlayingBeforeLoad = player.playWhenReady
+            if (switchingFromOtherBook && wasPlayingBeforeLoad) {
+                recordPositionHistory("pause")
+            }
             activeBook = book
             activeBookLoudnessLufs = book.loudness?.integratedLufs?.takeIf { it.isFinite() }
             applyResolvedBookAudioSettings(book.id)
@@ -1324,8 +1335,16 @@ class AudiobookMediaService : MediaLibraryService() {
             player.prepare()
             if (autoplay) {
                 player.play()
+                if (wasPlayingBeforeLoad) {
+                    recordPositionHistory("resume")
+                }
             } else {
-                player.pause()
+                suppressPlayPauseHistory = true
+                try {
+                    player.pause()
+                } finally {
+                    suppressPlayPauseHistory = false
+                }
             }
             persistLastPlayedSnapshot(overrideTrackIndex = targetIdx, overridePositionSec = safeStartSec)
             app.serverConfigStore.miniPlayerOpen = true
@@ -2073,6 +2092,17 @@ class AudiobookMediaService : MediaLibraryService() {
             Log.i(TAG, "onPlayWhenReadyChanged playWhenReady=$playWhenReady reason=$reason")
             if (!playWhenReady && reason == Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST) {
                 cancelRecovery()
+            }
+            if (!suppressPlayPauseHistory && activeBook != null) {
+                if (playWhenReady) {
+                    recordPositionHistory("resume")
+                } else if (
+                    reason != Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM &&
+                    player.playbackState != Player.STATE_ENDED &&
+                    player.playbackState != Player.STATE_IDLE
+                ) {
+                    recordPositionHistory("pause")
+                }
             }
             emitSnapshot()
         }

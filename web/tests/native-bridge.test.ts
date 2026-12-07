@@ -1,10 +1,12 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import {
+  canNativeOpenImageExternally,
   canToggleNativeAndroidPlayer,
   getUseNativeAndroidPlayer,
   hasNativeBottomChrome,
   NATIVE_PLAYER_PREF_EVENT,
   nativeDismissBooksWithoutSync,
+  nativeOpenImageExternally,
   setUseNativeAndroidPlayer,
   supportsNativeBottomChrome,
 } from '../src/lib/native-bridge';
@@ -169,5 +171,76 @@ describe('nativeDismissBooksWithoutSync', () => {
       },
     };
     expect(nativeDismissBooksWithoutSync(['', '   '], true)).toBe(false);
+  });
+});
+
+describe('nativeOpenImageExternally', () => {
+  const originalWindow = (globalThis as { window?: unknown }).window;
+
+  afterEach(() => {
+    if (originalWindow === undefined) {
+      delete (globalThis as { window?: unknown }).window;
+    } else {
+      (globalThis as { window?: unknown }).window = originalWindow;
+    }
+  });
+
+  test('resolves relative cover URLs against window.location.origin and forwards title', () => {
+    const calls: Array<{ url: string; title?: string }> = [];
+    (globalThis as { window?: unknown }).window = {
+      location: { origin: 'https://books.example.com' },
+      AudiobookNative: {
+        isAndroid: () => true,
+        openImageExternally: (url: string, title?: string) => {
+          calls.push({ url, title });
+        },
+      },
+    };
+
+    expect(canNativeOpenImageExternally()).toBe(true);
+    expect(nativeOpenImageExternally('/api/books/book-1/cover?v=abc', 'Dune')).toBe(true);
+    expect(calls).toEqual([
+      { url: 'https://books.example.com/api/books/book-1/cover?v=abc', title: 'Dune' },
+    ]);
+  });
+
+  test('preserves absolute URLs and handles missing title', () => {
+    const calls: Array<{ url: string; title?: string }> = [];
+    (globalThis as { window?: unknown }).window = {
+      location: { origin: 'https://books.example.com' },
+      AudiobookNative: {
+        isAndroid: () => true,
+        openImageExternally: (url: string, title?: string) => {
+          calls.push({ url, title });
+        },
+      },
+    };
+
+    expect(nativeOpenImageExternally('https://m.media-amazon.com/images/cover.jpg')).toBe(true);
+    expect(calls).toEqual([{ url: 'https://m.media-amazon.com/images/cover.jpg', title: '' }]);
+  });
+
+  test('returns false when bridge or method is unavailable or url is blank', () => {
+    (globalThis as { window?: unknown }).window = {};
+    expect(canNativeOpenImageExternally()).toBe(false);
+    expect(nativeOpenImageExternally('/api/books/1/cover', 'Dune')).toBe(false);
+
+    (globalThis as { window?: unknown }).window = {
+      location: { origin: 'https://books.example.com' },
+      AudiobookNative: {
+        isAndroid: () => true,
+      },
+    };
+    expect(canNativeOpenImageExternally()).toBe(false);
+    expect(nativeOpenImageExternally('/api/books/1/cover', 'Dune')).toBe(false);
+
+    (globalThis as { window?: unknown }).window = {
+      location: { origin: 'https://books.example.com' },
+      AudiobookNative: {
+        isAndroid: () => true,
+        openImageExternally: () => {},
+      },
+    };
+    expect(nativeOpenImageExternally('   ', 'Dune')).toBe(false);
   });
 });

@@ -436,7 +436,7 @@ export function StatsPage({ libraries }: StatsPageProps) {
             </div>
           )}
           {overviewLoading && !overview ? (
-            <PageLoadingPlaceholder active={true} minHeightClass="min-h-[24rem]" />
+            <PageLoadingPlaceholder active={true} minHeightClass="min-h-[24rem]" variant="stats" />
           ) : overview ? (
             <OverviewTab
               stats={overview}
@@ -459,7 +459,7 @@ export function StatsPage({ libraries }: StatsPageProps) {
             </div>
           )}
           {insightsLoading && !insights ? (
-            <PageLoadingPlaceholder active={true} minHeightClass="min-h-[24rem]" />
+            <PageLoadingPlaceholder active={true} minHeightClass="min-h-[24rem]" variant="stats" />
           ) : insights ? (
             <InsightsTab insights={insights} />
           ) : null}
@@ -474,7 +474,7 @@ export function StatsPage({ libraries }: StatsPageProps) {
             </div>
           )}
           {libraryLoading && !libraryStats ? (
-            <PageLoadingPlaceholder active={true} minHeightClass="min-h-[24rem]" />
+            <PageLoadingPlaceholder active={true} minHeightClass="min-h-[24rem]" variant="stats" />
           ) : libraryStats ? (
             <LibraryStatsTab data={libraryStats} />
           ) : null}

@@ -389,7 +389,7 @@ export function YearInReviewSection({
       )}
 
       {loading && ((mode === 'personal' && !personalData) || (mode === 'server' && !serverData)) ? (
-        <PageLoadingPlaceholder active={true} minHeightClass="min-h-[24rem]" />
+        <PageLoadingPlaceholder active={true} minHeightClass="min-h-[24rem]" variant="stats" />
       ) : mode === 'personal' && personalData ? (
         <>
           {/* Row 1: Annual KPI Summary */}

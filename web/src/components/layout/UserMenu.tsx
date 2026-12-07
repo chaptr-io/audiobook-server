@@ -176,7 +176,7 @@ export function UserMenu({
           role="menu"
           aria-label="Account menu"
           style={popoverStyle}
-          className="absolute z-40 flex w-60 flex-col overflow-y-auto rounded-xl border border-stone-800 bg-stone-950/98 shadow-2xl shadow-black/70 backdrop-blur-xl"
+          className="animate-popover-in absolute z-40 flex w-60 flex-col overflow-y-auto rounded-xl border border-stone-800 bg-stone-950/98 shadow-2xl shadow-black/70 backdrop-blur-xl"
         >
           {view === 'main' ? (
             <>

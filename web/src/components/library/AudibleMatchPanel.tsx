@@ -1346,7 +1346,7 @@ export function AudibleMatchPanel({
                           <RichText
                             content={row.incoming}
                             allowLinks={false}
-                            className="[&_strong]:text-white"
+                            className="[&_strong]:text-stone-50"
                           />
                         ) : (
                           <>

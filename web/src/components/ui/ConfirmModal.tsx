@@ -28,7 +28,7 @@ const TONE_STYLES: Record<ConfirmModalTone, { iconBg: string; confirmBtn: string
   },
   default: {
     iconBg: 'bg-stone-800 text-stone-200',
-    confirmBtn: 'bg-stone-100 text-stone-950 hover:bg-white',
+    confirmBtn: 'bg-stone-100 text-stone-950 hover:bg-stone-50',
   },
 };
 
@@ -84,11 +84,11 @@ export function ConfirmModal({
       onClick={() => {
         if (!isBusy) onClose();
       }}
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+      className="animate-backdrop-in fixed inset-0 z-[60] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-sm overflow-hidden rounded-2xl border border-stone-800 bg-stone-900 shadow-2xl"
+        className="animate-modal-in w-full max-w-sm overflow-hidden rounded-2xl border border-stone-800 bg-stone-900 shadow-2xl"
       >
         <div className="flex items-center justify-between gap-3 border-b border-stone-800 px-5 py-4">
           <div className="flex min-w-0 items-center gap-2.5">

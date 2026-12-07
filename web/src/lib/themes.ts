@@ -12,10 +12,18 @@ export const VISUAL_THEME_IDS = [
   'velvet-plum',
   'crimson-study',
   'sunset-copper',
+  'slate-dusk',
+  'warm-taupe',
+  'overcast',
+  'sandstone',
   'warm-paper',
   'clean-light',
   'sage-mist',
   'rose-quartz',
+  'lavender-cloud',
+  'coastal-breeze',
+  'solarized-cream',
+  'nordic-snow',
   'custom',
 ] as const;
 
@@ -238,6 +246,66 @@ export const VISUAL_THEMES: readonly VisualThemeDefinition[] = [
     },
   },
   {
+    id: 'slate-dusk',
+    name: 'Slate Dusk',
+    description: 'Soft medium slate twilight with periwinkle accents',
+    mode: 'dark',
+    themeColor: '#262b36',
+    swatch: {
+      bg: '#262b36',
+      surface: '#313746',
+      border: '#444c60',
+      text: '#f1f5f9',
+      muted: '#aeb7c9',
+      accent: '#818cf8',
+    },
+  },
+  {
+    id: 'warm-taupe',
+    name: 'Warm Taupe',
+    description: 'Cozy mid-tone mocha taupe with soft honey accents',
+    mode: 'dark',
+    themeColor: '#2c2623',
+    swatch: {
+      bg: '#2c2623',
+      surface: '#38302c',
+      border: '#4e433d',
+      text: '#f5f0eb',
+      muted: '#bfb2a8',
+      accent: '#eab308',
+    },
+  },
+  {
+    id: 'overcast',
+    name: 'Overcast',
+    description: 'Low-glare overcast gray with deep steel-blue ink',
+    mode: 'light',
+    themeColor: '#dce1e8',
+    swatch: {
+      bg: '#dce1e8',
+      surface: '#e8ecf1',
+      border: '#c2cbd6',
+      text: '#161f2c',
+      muted: '#4d5b6e',
+      accent: '#2563eb',
+    },
+  },
+  {
+    id: 'sandstone',
+    name: 'Sandstone',
+    description: 'Muted desert sandstone with burnt sienna accents',
+    mode: 'light',
+    themeColor: '#e5ddd0',
+    swatch: {
+      bg: '#e5ddd0',
+      surface: '#efe9df',
+      border: '#cdc2b0',
+      text: '#272018',
+      muted: '#5f5446',
+      accent: '#c2410c',
+    },
+  },
+  {
     id: 'warm-paper',
     name: 'Warm Paper',
     description: 'Soft sepia parchment with rich amber ink',
@@ -295,6 +363,66 @@ export const VISUAL_THEMES: readonly VisualThemeDefinition[] = [
       text: '#2b171d',
       muted: '#7a5c65',
       accent: '#be185d',
+    },
+  },
+  {
+    id: 'lavender-cloud',
+    name: 'Lavender Cloud',
+    description: 'Airy lilac-white surfaces with rich violet ink',
+    mode: 'light',
+    themeColor: '#f4f1fa',
+    swatch: {
+      bg: '#f4f1fa',
+      surface: '#fcfaff',
+      border: '#ddd6ee',
+      text: '#211833',
+      muted: '#62567c',
+      accent: '#7c3aed',
+    },
+  },
+  {
+    id: 'coastal-breeze',
+    name: 'Coastal Breeze',
+    description: 'Breezy sea-glass sky surfaces with ocean cyan',
+    mode: 'light',
+    themeColor: '#eff6f9',
+    swatch: {
+      bg: '#eff6f9',
+      surface: '#f9fdff',
+      border: '#cfe2eb',
+      text: '#0f2530',
+      muted: '#4b6b7a',
+      accent: '#0284c7',
+    },
+  },
+  {
+    id: 'solarized-cream',
+    name: 'Solarized Cream',
+    description: 'Classic warm solarized cream with teal-cobalt ink',
+    mode: 'light',
+    themeColor: '#f5eedc',
+    swatch: {
+      bg: '#f5eedc',
+      surface: '#fdf8eb',
+      border: '#dfd5bc',
+      text: '#223036',
+      muted: '#5e6d73',
+      accent: '#0d9488',
+    },
+  },
+  {
+    id: 'nordic-snow',
+    name: 'Nordic Snow',
+    description: 'Crisp frosted snow with arctic slate-blue accents',
+    mode: 'light',
+    themeColor: '#eef1f6',
+    swatch: {
+      bg: '#eef1f6',
+      surface: '#f8fafc',
+      border: '#d3dce8',
+      text: '#1e293b',
+      muted: '#55657d',
+      accent: '#3b82f6',
     },
   },
 ] as const;
@@ -682,6 +810,8 @@ export function writeStoredCustomVisualThemes(
   }
 }
 
+let pendingThemePreloadRaf: number | null = null;
+
 export function applyVisualTheme(
   themeId: VisualThemeId,
   doc: Document | null = typeof document !== 'undefined' ? document : null,
@@ -722,7 +852,21 @@ export function applyVisualTheme(
   if (!doc) return def;
 
   const root = doc.documentElement;
-  root.dataset.theme = isCustom ? 'custom' : def.id;
+  const nextThemeAttr = isCustom ? 'custom' : def.id;
+  const themeChanged = root.dataset.theme !== nextThemeAttr || isCustom;
+  const hadPreload = root.classList.contains('app-preload');
+  const shouldSuppressTransitions = themeChanged && !hadPreload;
+  const win = doc.defaultView;
+
+  if (shouldSuppressTransitions) {
+    if (pendingThemePreloadRaf !== null && win && typeof win.cancelAnimationFrame === 'function') {
+      win.cancelAnimationFrame(pendingThemePreloadRaf);
+      pendingThemePreloadRaf = null;
+    }
+    root.classList.add('app-preload');
+  }
+
+  root.dataset.theme = nextThemeAttr;
   root.classList.toggle('dark', def.mode === 'dark');
   root.classList.toggle('light', def.mode === 'light');
   root.style.colorScheme = def.mode;
@@ -753,6 +897,18 @@ export function applyVisualTheme(
   const colorSchemeMeta = doc.querySelector('meta[name="color-scheme"]');
   if (colorSchemeMeta) {
     colorSchemeMeta.setAttribute('content', def.mode);
+  }
+
+  if (shouldSuppressTransitions) {
+    void root.offsetHeight;
+    if (win && typeof win.requestAnimationFrame === 'function') {
+      pendingThemePreloadRaf = win.requestAnimationFrame(() => {
+        pendingThemePreloadRaf = null;
+        root.classList.remove('app-preload');
+      });
+    } else {
+      root.classList.remove('app-preload');
+    }
   }
 
   return def;

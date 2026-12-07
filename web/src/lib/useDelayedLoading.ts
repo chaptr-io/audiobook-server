@@ -5,11 +5,16 @@ import { useEffect, useState } from 'react';
  * complete without flashing a spinner or skeleton.
  */
 export function useDelayedLoading(loading: boolean, delayMs = 150): boolean {
-  const [visible, setVisible] = useState(false);
+  const [visible, setVisible] = useState(() => loading && delayMs <= 0);
 
   useEffect(() => {
     if (!loading) {
       setVisible(false);
+      return;
+    }
+
+    if (delayMs <= 0) {
+      setVisible(true);
       return;
     }
 
@@ -22,5 +27,5 @@ export function useDelayedLoading(loading: boolean, delayMs = 150): boolean {
     };
   }, [loading, delayMs]);
 
-  return loading && visible;
+  return loading && (delayMs <= 0 || visible);
 }

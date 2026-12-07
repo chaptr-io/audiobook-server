@@ -9,6 +9,46 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.2.3',
+    date: '2026-12-06',
+    title: 'Playback History Play & Pause',
+    changes: [
+      'Record Play and Pause events in Playback Position History alongside seek, skip, and chapter jumps',
+    ],
+  },
+  {
+    version: '1.2.2',
+    date: '2026-12-06',
+    title: 'Open full-res cover art in external viewer',
+    changes: [
+      "Open full-resolution book cover art from the cover lightbox in Android's native image viewer via FileProvider using the app's auth session and cover cache",
+      'Open third-party remote cover previews in the default web browser without sending server auth headers',
+    ],
+  },
+  {
+    version: '1.2.1',
+    date: '2026-12-06',
+    title: 'More Light & Mid-Tone Visual Themes',
+    changes: [
+      'Added 4 mid-tone themes (Slate Dusk, Warm Taupe, Overcast, Sandstone) and 4 new light themes (Lavender Cloud, Coastal Breeze, Solarized Cream, Nordic Snow)',
+    ],
+  },
+  {
+    version: '1.2.0',
+    date: '2026-12-06',
+    title: 'Unified Offline Mini-Player & Setup Screen Polish',
+    changes: [
+      'Reuse NativeMiniPlayer in Offline Library for exact online/offline parity',
+      'Add brand emblem and card layout to Server Setup screen and cache WOFF2 webfonts offline',
+    ],
+  },
+  {
+    version: '1.1.5',
+    date: '2026-12-06',
+    title: 'Theme & Light-Mode Player Fixes',
+    changes: ['Match controls lock overlay and chapter chip styling to active visual theme'],
+  },
+  {
     version: '1.1.4',
     date: '2026-12-06',
     title: 'Modularize Android server config storage',

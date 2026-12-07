@@ -20,6 +20,8 @@ interface UsePlaybackHistoryParams {
   bookRef: MutableRefObject<BookDetail | null>;
   trackIndexRef: MutableRefObject<number>;
   isStandbyBookRef: MutableRefObject<boolean>;
+  isPreviewOnlyRef: MutableRefObject<boolean>;
+  pendingSeekRef: MutableRefObject<number | null>;
   audioRef: MutableRefObject<HTMLAudioElement | null>;
   currentTimeRef: MutableRefObject<number>;
 }
@@ -29,13 +31,33 @@ export function usePlaybackHistory({
   bookRef,
   trackIndexRef,
   isStandbyBookRef,
+  isPreviewOnlyRef,
+  pendingSeekRef,
   audioRef,
   currentTimeRef,
 }: UsePlaybackHistoryParams) {
   const [playbackHistory, setPlaybackHistory] = useState<PlaybackPositionHistoryEntry[]>([]);
 
+  const refreshPlaybackHistory = useCallback(() => {
+    const activeBookId = bookRef.current?.id ?? null;
+    if (!activeBookId || isPreviewOnlyRef.current) return;
+    const localHistory = readLocalPlaybackHistory(activeBookId);
+    setPlaybackHistory(localHistory);
+    void api
+      .listPlaybackHistory(activeBookId)
+      .then((res) => {
+        if (bookRef.current?.id !== activeBookId) return;
+        const merged = mergePlaybackHistory(res.items, readLocalPlaybackHistory(activeBookId));
+        writeLocalPlaybackHistory(activeBookId, merged);
+        setPlaybackHistory(merged);
+      })
+      .catch(() => {
+        // Offline: keep local history
+      });
+  }, [bookRef, isPreviewOnlyRef]);
+
   useEffect(() => {
-    if (!bookId) {
+    if (!bookId || isPreviewOnlyRef.current) {
       setPlaybackHistory([]);
       return;
     }
@@ -58,17 +80,20 @@ export function usePlaybackHistory({
     return () => {
       cancelled = true;
     };
-  }, [bookId]);
+  }, [bookId, isPreviewOnlyRef]);
 
   const recordPositionHistory = useCallback(
     (reason: PlaybackPositionHistoryReason) => {
       const activeBook = bookRef.current;
-      if (!activeBook) return;
+      if (!activeBook || isPreviewOnlyRef.current) return;
       const track = activeBook.tracks[trackIndexRef.current] ?? null;
+      const audio = audioRef.current;
+      const resolvedAudioTime =
+        pendingSeekRef.current ?? (audio && audio.readyState >= 1 ? audio.currentTime : undefined);
       const posSec = resolveActivePositionSec({
         useNativeBridge: Boolean(getNativeBridge()),
         isStandbyBook: isStandbyBookRef.current,
-        audioCurrentTime: audioRef.current?.currentTime,
+        audioCurrentTime: resolvedAudioTime,
         fallbackCurrentTime: currentTimeRef.current,
       });
       const activeChapter =
@@ -100,7 +125,15 @@ export function usePlaybackHistory({
           });
       }
     },
-    [audioRef, bookRef, currentTimeRef, isStandbyBookRef, trackIndexRef]
+    [
+      audioRef,
+      bookRef,
+      currentTimeRef,
+      isPreviewOnlyRef,
+      isStandbyBookRef,
+      pendingSeekRef,
+      trackIndexRef,
+    ]
   );
 
   const clearPlaybackHistoryForBook = useCallback(async () => {
@@ -118,6 +151,7 @@ export function usePlaybackHistory({
   return {
     playbackHistory,
     recordPositionHistory,
+    refreshPlaybackHistory,
     clearPlaybackHistoryForBook,
   };
 }

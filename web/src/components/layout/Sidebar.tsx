@@ -26,7 +26,9 @@ import {
 } from '../../lib/library-routes';
 import { isMoreNavActive, partitionMobileNavPages } from '../../lib/mobile-nav';
 import {
+  hideNativeNavState,
   NATIVE_NAVIGATE_EVENT,
+  supportsNativeBottomChrome,
   syncNativeNavState,
   useNativeBottomChrome,
 } from '../../lib/native-bridge';
@@ -36,20 +38,28 @@ import { useElementHeightVar } from '../../lib/useElementHeightVar';
 import { DESKTOP_MEDIA_QUERY, useMediaQuery } from '../../lib/useMediaQuery';
 import { useModalBackHandler } from '../../lib/useModalBackHandler';
 
+export interface SidebarCounts {
+  books: number;
+  series: number;
+  authors: number;
+  downloads: number;
+  inbox: number;
+  issues: number;
+}
+
+export const NAV_COUNT_KEYS: Partial<Record<NavPageKey, keyof SidebarCounts>> = {
+  library: 'books',
+  authors: 'authors',
+  downloads: 'downloads',
+  inbox: 'inbox',
+};
+
 interface SidebarProps {
   activeLibraryId: string | null;
   collapsed: boolean;
   isAdmin: boolean;
   showDownloads?: boolean;
-  counts: {
-    books: number;
-    series: number;
-    authors: number;
-    narrators: number;
-    downloads: number;
-    inbox: number;
-    issues: number;
-  };
+  counts: SidebarCounts;
   onToggleCollapse: () => void;
   onMobilePlayerSlotChange?: (el: HTMLDivElement | null) => void;
 }
@@ -178,19 +188,6 @@ function MobileBottomNav({
     primaryItems,
     useNativeChrome,
   ]);
-
-  useEffect(() => {
-    if (!useNativeChrome) return;
-    return () => {
-      syncNativeNavState({
-        visible: false,
-        activeKey: null,
-        primary: [],
-        overflow: [],
-        hasMoreBadge: false,
-      });
-    };
-  }, [useNativeChrome]);
 
   if (useNativeChrome) {
     return null;
@@ -379,13 +376,13 @@ function MobileBottomNav({
               <div
                 aria-hidden="true"
                 onClick={() => setMoreOpen(false)}
-                className="fixed inset-0 bg-black/60 backdrop-blur-[2px]"
+                className="animate-backdrop-in fixed inset-0 bg-black/60 backdrop-blur-[2px]"
               />
               <div
                 role="dialog"
                 aria-modal="true"
                 aria-label="More navigation"
-                className="fixed inset-x-0 bottom-0 z-[51] rounded-t-2xl border-t border-stone-800 bg-stone-950/98 px-4 pt-2.5 shadow-2xl shadow-black/80"
+                className="animate-sheet-up fixed inset-x-0 bottom-0 z-[51] rounded-t-2xl border-t border-stone-800 bg-stone-950/98 px-4 pt-2.5 shadow-2xl shadow-black/80"
                 style={{ paddingBottom: 'calc(var(--safe-inset-bottom) + 1rem)' }}
               >
                 <div
@@ -474,6 +471,14 @@ export function Sidebar({
 }: SidebarProps) {
   const { pathname, search } = useLocation();
   const isDesktop = useMediaQuery(DESKTOP_MEDIA_QUERY);
+  const useNativeChrome = useNativeBottomChrome();
+
+  useEffect(() => {
+    if (!supportsNativeBottomChrome()) return;
+    if (isDesktop || !useNativeChrome) {
+      hideNativeNavState();
+    }
+  }, [isDesktop, useNativeChrome]);
 
   const hasIssues = counts.issues > 0;
   const navPages = getNavPages(activeLibraryId, isAdmin, hasIssues, showDownloads);
@@ -483,7 +488,6 @@ export function Sidebar({
     NavPageKey,
     {
       icon: typeof Home;
-      countKey?: keyof SidebarProps['counts'];
       isActive: boolean;
     }
   > = {
@@ -493,17 +497,14 @@ export function Sidebar({
     },
     library: {
       icon: BookHeadphones,
-      countKey: 'books',
       isActive: activeNavKey === 'library',
     },
     authors: {
       icon: UserRound,
-      countKey: 'authors',
       isActive: activeNavKey === 'authors',
     },
     narrators: {
       icon: Mic,
-      countKey: 'narrators',
       isActive: activeNavKey === 'narrators',
     },
     stats: {
@@ -516,12 +517,10 @@ export function Sidebar({
     },
     downloads: {
       icon: HardDriveDownload,
-      countKey: 'downloads',
       isActive: activeNavKey === 'downloads',
     },
     inbox: {
       icon: Inbox,
-      countKey: 'inbox',
       isActive: activeNavKey === 'inbox',
     },
     issues: {
@@ -538,9 +537,10 @@ export function Sidebar({
     },
   };
 
-  const allNavItems = navPages.map((page) => ({
+  const allNavItems: NavItemEntry[] = navPages.map((page) => ({
     ...page,
     ...navMeta[page.key],
+    countKey: NAV_COUNT_KEYS[page.key],
   }));
   const navItems = allNavItems.filter((item) => item.key !== 'issues');
 

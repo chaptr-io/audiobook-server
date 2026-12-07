@@ -411,8 +411,8 @@ fun OfflineNowPlayingSheet(
                         Surface(
                             onClick = { activePanel = OfflineSheetPanel.CHAPTERS },
                             shape = RoundedCornerShape(8.dp),
-                            color = Color.White.copy(alpha = 0.08f),
-                            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f)),
+                            color = theme.surfaceElevated.copy(alpha = if (theme.isLight) 0.85f else 0.65f),
+                            border = BorderStroke(1.dp, theme.border),
                         ) {
                             Row(
                                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),

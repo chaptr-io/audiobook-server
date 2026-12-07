@@ -68,7 +68,7 @@ export function SpeedControlPanel({
         aria-label="Playback speed slider"
         className="audio-range my-1 block w-full"
         style={{
-          background: `linear-gradient(to right, #f59e0b ${sliderPct}%, #292524 ${sliderPct}%)`,
+          background: `linear-gradient(to right, var(--color-amber-500, #f59e0b) ${sliderPct}%, var(--color-stone-800, #292524) ${sliderPct}%)`,
           height: '5px',
           borderRadius: '9999px',
         }}

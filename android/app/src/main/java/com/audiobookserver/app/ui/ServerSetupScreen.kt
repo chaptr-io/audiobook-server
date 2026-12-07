@@ -3,6 +3,7 @@ package com.audiobookserver.app.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,6 +28,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -42,13 +44,18 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.audiobookserver.app.R
 import com.audiobookserver.app.data.SavedServer
 import com.audiobookserver.app.data.ServerRegistryHelper
 import kotlinx.coroutines.launch
@@ -116,118 +123,166 @@ fun ServerSetupScreen(
     )
 
     if (isAddingServer || savedServers.isEmpty()) {
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(theme.bg)
-                .statusBarsPadding()
-                .navigationBarsPadding()
-                .padding(24.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally,
+                .background(theme.bg),
         ) {
-            Text(
-                text = if (savedServers.isEmpty()) "Audiobook Server" else "Add Server",
-                color = theme.text,
-                fontSize = 26.sp,
-                fontWeight = FontWeight.Bold,
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                text = "Enter your server URL (HTTPS or local LAN / Tailscale HTTP)",
-                color = theme.muted,
-                fontSize = 14.sp,
-            )
-            Spacer(modifier = Modifier.height(24.dp))
-
-            OutlinedTextField(
-                value = labelInput,
-                onValueChange = { labelInput = it },
-                label = { Text("Label (optional)") },
-                placeholder = { Text("e.g. Production or Dev") },
-                singleLine = true,
-                enabled = !isChecking,
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Text,
-                    imeAction = ImeAction.Next,
-                ),
-                colors = textFieldColors,
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            OutlinedTextField(
-                value = urlInput,
-                onValueChange = {
-                    urlInput = it
-                    errorMessage = null
-                },
-                label = { Text("Server URL") },
-                placeholder = { Text("https://audiobooks.example.com or http://192.168.1.50:3000") },
-                singleLine = true,
-                enabled = !isChecking,
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.Uri,
-                    imeAction = ImeAction.Go,
-                ),
-                keyboardActions = KeyboardActions(onGo = { submitNewServer() }),
-                colors = textFieldColors,
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            if (errorMessage != null) {
-                Spacer(modifier = Modifier.height(10.dp))
-                Text(
-                    text = errorMessage!!,
-                    color = theme.danger,
-                    fontSize = 13.sp,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-
-            Spacer(modifier = Modifier.height(20.dp))
-
-            Button(
-                onClick = { submitNewServer() },
-                enabled = !isChecking && urlInput.isNotBlank(),
-                shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = theme.accent,
-                    contentColor = theme.onAccent,
-                ),
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(48.dp),
+                    .height(340.dp)
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(
+                                theme.accent.copy(alpha = if (theme.isLight) 0.14f else 0.18f),
+                                Color.Transparent,
+                            ),
+                        ),
+                    ),
+            )
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .padding(24.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                if (isChecking) {
-                    CircularProgressIndicator(
-                        color = theme.onAccent,
-                        strokeWidth = 2.dp,
-                        modifier = Modifier.size(20.dp),
-                    )
-                } else {
-                    Text("Connect", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                }
-            }
-
-            if (savedServers.isNotEmpty() || canCancel) {
-                Spacer(modifier = Modifier.height(12.dp))
-                TextButton(
-                    onClick = {
-                        errorMessage = null
-                        if (savedServers.isNotEmpty()) {
-                            isAddingServer = false
-                        } else {
-                            onCancel()
-                        }
-                    },
-                    enabled = !isChecking,
+                Box(
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(theme.accent.copy(alpha = 0.14f))
+                        .border(
+                            width = 1.dp,
+                            color = theme.accent.copy(alpha = 0.32f),
+                            shape = RoundedCornerShape(16.dp),
+                        ),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    Text(
-                        text = if (savedServers.isNotEmpty()) "Back to Servers" else "Cancel",
-                        color = theme.muted,
+                    Icon(
+                        painter = painterResource(R.drawable.ic_headphones),
+                        contentDescription = null,
+                        tint = theme.accent,
+                        modifier = Modifier.size(28.dp),
                     )
+                }
+                Spacer(modifier = Modifier.height(14.dp))
+                Text(
+                    text = if (savedServers.isEmpty()) "Audiobook Server" else "Add Server",
+                    color = theme.text,
+                    fontSize = 26.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Enter your server URL (HTTPS or local LAN / Tailscale HTTP)",
+                    color = theme.muted,
+                    fontSize = 14.sp,
+                    textAlign = TextAlign.Center,
+                )
+                Spacer(modifier = Modifier.height(24.dp))
+
+                Surface(
+                    color = theme.surface,
+                    shape = RoundedCornerShape(20.dp),
+                    border = BorderStroke(1.dp, theme.border),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(modifier = Modifier.padding(20.dp)) {
+                        OutlinedTextField(
+                            value = labelInput,
+                            onValueChange = { labelInput = it },
+                            label = { Text("Label (optional)") },
+                            placeholder = { Text("e.g. Production or Dev") },
+                            singleLine = true,
+                            enabled = !isChecking,
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Text,
+                                imeAction = ImeAction.Next,
+                            ),
+                            colors = textFieldColors,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+
+                        Spacer(modifier = Modifier.height(14.dp))
+
+                        OutlinedTextField(
+                            value = urlInput,
+                            onValueChange = {
+                                urlInput = it
+                                errorMessage = null
+                            },
+                            label = { Text("Server URL") },
+                            placeholder = { Text("https://audiobooks.example.com or http://192.168.1.50:3000") },
+                            singleLine = true,
+                            enabled = !isChecking,
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Uri,
+                                imeAction = ImeAction.Go,
+                            ),
+                            keyboardActions = KeyboardActions(onGo = { submitNewServer() }),
+                            colors = textFieldColors,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+
+                        if (errorMessage != null) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text(
+                                text = errorMessage!!,
+                                color = theme.danger,
+                                fontSize = 13.sp,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(20.dp))
+
+                        Button(
+                            onClick = { submitNewServer() },
+                            enabled = !isChecking && urlInput.isNotBlank(),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = theme.accent,
+                                contentColor = theme.onAccent,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp),
+                        ) {
+                            if (isChecking) {
+                                CircularProgressIndicator(
+                                    color = theme.onAccent,
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            } else {
+                                Text("Connect", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                }
+
+                if (savedServers.isNotEmpty() || canCancel) {
+                    Spacer(modifier = Modifier.height(12.dp))
+                    TextButton(
+                        onClick = {
+                            errorMessage = null
+                            if (savedServers.isNotEmpty()) {
+                                isAddingServer = false
+                            } else {
+                                onCancel()
+                            }
+                        },
+                        enabled = !isChecking,
+                    ) {
+                        Text(
+                            text = if (savedServers.isNotEmpty()) "Back to Servers" else "Cancel",
+                            color = theme.muted,
+                        )
+                    }
                 }
             }
         }

@@ -280,6 +280,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const recordPositionHistoryRef = useRef<(reason: PlaybackPositionHistoryReason) => void>(
     () => {}
   );
+  const suppressNextPlayHistoryRef = useRef(false);
+  const suppressNextPauseHistoryRef = useRef(false);
   const [prefs, setPrefsState] = useState(() => readStoredPreferences());
   const [autoNormalizeEnabled, setAutoNormalizeEnabledState] = useState(
     () => prefs.autoNormalizeEnabled
@@ -882,7 +884,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       trackIndex: number,
       startSec: number,
       autoplay: boolean,
-      opts?: { forceStream?: boolean }
+      opts?: { forceStream?: boolean; suppressPlayPauseHistory?: boolean }
     ) => {
       const audio = audioRef.current;
       const track = targetBook.tracks[trackIndex];
@@ -945,6 +947,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         setPlaybackSource('stream');
         if (!sameSource) {
           if (!audio.paused) {
+            suppressNextPauseHistoryRef.current = true;
             audio.pause();
           }
           revokeActiveObjectUrl();
@@ -964,6 +967,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       lastChapterIdRef.current = ch?.id ?? null;
 
       if (autoplay) {
+        if (opts?.suppressPlayPauseHistory) {
+          suppressNextPlayHistoryRef.current = true;
+        }
         try {
           const playPromise = audio.play();
           if (!localBlob && audio.readyState < 3) {
@@ -972,6 +978,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           }
           await playPromise;
         } catch (err) {
+          suppressNextPlayHistoryRef.current = false;
           if (loadGen !== audioLoadGenRef.current) return;
           clearStallTimer();
           setIsPlaying(false);
@@ -992,7 +999,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       if (isNativeAndroid()) return;
       const active = bookRef.current;
       if (!active || active.id !== target.bookId) return;
-      void loadTrackIntoAudio(active, target.trackIndex, target.positionSec, target.shouldPlay);
+      void loadTrackIntoAudio(active, target.trackIndex, target.positionSec, target.shouldPlay, {
+        suppressPlayPauseHistory: true,
+      });
     },
     [loadTrackIntoAudio]
   );
@@ -1196,6 +1205,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
       // Flush current book progress & listening session before switching books
       if (!wasStandby && bookRef.current && bookRef.current.id !== bookId) {
+        if (audioRef.current && !audioRef.current.paused && !isPreviewOnlyRef.current) {
+          recordPositionHistoryRef.current('pause');
+        }
         await flushListeningSession({ force: true, clearAfter: true });
         await syncProgressNow({ requireActiveOrDirty: true });
       }
@@ -1586,7 +1598,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       const activeBook = bookRef.current;
       if (!activeBook || trackIndex < 0 || trackIndex >= activeBook.tracks.length) return;
       cancelStreamRecovery();
-      await loadTrackIntoAudio(activeBook, trackIndex, startSec, autoplay);
+      await loadTrackIntoAudio(activeBook, trackIndex, startSec, autoplay, {
+        suppressPlayPauseHistory: true,
+      });
       const track = activeBook.tracks[trackIndex];
       if (track) {
         hasUnsyncedLocalChangeRef.current = true;
@@ -2572,15 +2586,21 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     }
   }, [book?.id]);
 
-  const { playbackHistory, recordPositionHistory, clearPlaybackHistoryForBook } =
-    usePlaybackHistory({
-      bookId: book?.id ?? null,
-      bookRef,
-      trackIndexRef,
-      isStandbyBookRef,
-      audioRef,
-      currentTimeRef,
-    });
+  const {
+    playbackHistory,
+    recordPositionHistory,
+    refreshPlaybackHistory,
+    clearPlaybackHistoryForBook,
+  } = usePlaybackHistory({
+    bookId: book?.id ?? null,
+    bookRef,
+    trackIndexRef,
+    isStandbyBookRef,
+    isPreviewOnlyRef,
+    pendingSeekRef,
+    audioRef,
+    currentTimeRef,
+  });
 
   recordPositionHistoryRef.current = recordPositionHistory;
 
@@ -3043,6 +3063,11 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       resumeAudioContextIfCreated();
       clearStallTimer();
       setIsPlaying(true);
+      if (suppressNextPlayHistoryRef.current) {
+        suppressNextPlayHistoryRef.current = false;
+      } else if (!isPreviewOnlyRef.current) {
+        recordPositionHistoryRef.current('resume');
+      }
       emitPlaybackActivity('play_started');
       bufferingControllerRef.current!.clear();
       setPlaybackError(null);
@@ -3064,6 +3089,11 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       if (!hasLoadedAudioSource(audio)) return;
       bufferingControllerRef.current!.clear();
       setIsPlaying(false);
+      if (suppressNextPauseHistoryRef.current) {
+        suppressNextPauseHistoryRef.current = false;
+      } else if (!audio.ended && !isPreviewOnlyRef.current) {
+        recordPositionHistoryRef.current('pause');
+      }
       if (sleepTimerExpiredJustNowRef.current) {
         sleepTimerExpiredJustNowRef.current = false;
       } else {
@@ -3212,7 +3242,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
       const nextIdx = trackIndexRef.current + 1;
       if (nextIdx < activeBook.tracks.length) {
-        void loadTrackIntoAudio(activeBook, nextIdx, 0, true);
+        void loadTrackIntoAudio(activeBook, nextIdx, 0, true, {
+          suppressPlayPauseHistory: true,
+        });
         const nextTrackItem = activeBook.tracks[nextIdx];
         if (nextTrackItem) {
           void syncProgressNow({ overrideTrackId: nextTrackItem.id, overridePosition: 0 });
@@ -3936,6 +3968,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       applyCurrentEqAsDefault,
       resetBookEqToDefault,
       recordPositionHistory,
+      refreshPlaybackHistory,
       jumpToHistoryEntry,
       clearPlaybackHistoryForBook,
       toggleMute,
@@ -4089,6 +4122,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       applyCurrentEqAsDefault,
       resetBookEqToDefault,
       recordPositionHistory,
+      refreshPlaybackHistory,
       jumpToHistoryEntry,
       clearPlaybackHistoryForBook,
     ]
@@ -4133,6 +4167,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       revokeActiveObjectUrl();
       void loadTrackIntoAudio(activeBook, trackIndexRef.current, posSec, wasPlaying, {
         forceStream: true,
+        suppressPlayPauseHistory: true,
       });
     };
     const handleDownloadCompleted = (e: Event) => {
@@ -4146,7 +4181,9 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         ? audio.currentTime
         : currentTimeRef.current;
       const wasPlaying = !audio.paused;
-      void loadTrackIntoAudio(activeBook, trackIndexRef.current, posSec, wasPlaying);
+      void loadTrackIntoAudio(activeBook, trackIndexRef.current, posSec, wasPlaying, {
+        suppressPlayPauseHistory: true,
+      });
     };
     window.addEventListener(DOWNLOAD_DELETED_EVENT, handleDownloadDeleted);
     window.addEventListener(DOWNLOAD_COMPLETED_EVENT, handleDownloadCompleted);

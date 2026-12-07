@@ -25,7 +25,16 @@ import { ConnectedPlaybackSettingsSection } from '../components/admin/PlaybackSe
 import { ConnectedToneSettingsSection } from '../components/admin/ToneSettingsSection';
 import { PageHeader } from '../components/layout/PageHeader';
 import { HardcoverSettingsTab } from '../components/settings/HardcoverSettingsTab';
+import { PresetSwatchPicker } from '../components/settings/PresetSwatchPicker';
+import {
+  DARK_VISUAL_THEMES,
+  getThemesForTab,
+  getThemeTabForSelection,
+  LIGHT_VISUAL_THEMES,
+  type VisualThemeTab,
+} from '../components/settings/visual-theme-tabs';
 import { ClearableInput } from '../components/ui/ClearableInput';
+import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { SegmentedTabs } from '../components/ui/SegmentedTabs';
 import { useAuth } from '../context/AuthContext';
 import type { PlayerPreferencesPatch } from '../context/PlayerContext';
@@ -166,6 +175,9 @@ export function SettingsPage({
   const [transitionError, setTransitionError] = useState<string | null>(null);
 
   const effectiveCustomThemes = customThemes;
+  const selectedThemeTab = getThemeTabForSelection(theme, effectiveCustomThemes);
+  const [activeThemeTab, setActiveThemeTab] = useState<VisualThemeTab>(() => selectedThemeTab);
+  const [confirmDeleteCustomThemeOpen, setConfirmDeleteCustomThemeOpen] = useState(false);
   const activeCustomTheme = isCustomThemeId(theme)
     ? resolveCustomVisualTheme(theme, effectiveCustomThemes)
     : null;
@@ -316,6 +328,7 @@ export function SettingsPage({
       name = `Custom ${num}`;
     }
     const nextEntry: SavedCustomVisualTheme = { id, name, ...basePalette };
+    setActiveThemeTab('custom');
     onUpdatePreferences({
       theme: makeCustomThemeId(id),
       customThemes: [...effectiveCustomThemes, nextEntry],
@@ -335,6 +348,7 @@ export function SettingsPage({
       name: baseName,
       ...customDraft,
     };
+    setActiveThemeTab('custom');
     onUpdatePreferences({
       theme: makeCustomThemeId(id),
       customThemes: [...effectiveCustomThemes, nextEntry],
@@ -681,112 +695,175 @@ export function SettingsPage({
             })()}
 
             <div
-              role="radiogroup"
-              aria-label="Visual theme"
-              className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-4"
+              role="tablist"
+              aria-label="Theme categories"
+              className="grid grid-cols-3 gap-1 rounded-xl border border-stone-800 bg-stone-950/70 p-1"
             >
-              {VISUAL_THEMES.map((preset) => {
-                const active = theme === preset.id;
-                const { swatch } = preset;
+              {(
+                [
+                  { id: 'dark', label: 'Dark', count: DARK_VISUAL_THEMES.length },
+                  { id: 'light', label: 'Light', count: LIGHT_VISUAL_THEMES.length },
+                  { id: 'custom', label: 'Custom', count: effectiveCustomThemes.length },
+                ] as const
+              ).map((tab) => {
+                const isActiveTab = activeThemeTab === tab.id;
+                const holdsSelectedTheme = selectedThemeTab === tab.id;
                 return (
                   <button
-                    key={preset.id}
+                    key={tab.id}
                     type="button"
-                    role="radio"
-                    aria-checked={active}
-                    title={`${preset.name} (${preset.mode}) — ${preset.description}`}
-                    onClick={() => onUpdatePreferences({ theme: preset.id })}
-                    className={`group flex items-center gap-2 rounded-lg border px-2 py-1.5 text-left transition ${
-                      active
-                        ? 'border-amber-500 bg-amber-500/10 ring-1 ring-amber-500/30'
-                        : 'border-stone-800 bg-stone-950/60 hover:border-stone-700 hover:bg-stone-900/80'
+                    role="tab"
+                    aria-selected={isActiveTab}
+                    onClick={() => setActiveThemeTab(tab.id)}
+                    className={`flex items-center justify-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
+                      isActiveTab
+                        ? 'bg-stone-800 text-stone-100 shadow-sm'
+                        : 'text-stone-400 hover:bg-stone-900/70 hover:text-stone-200'
                     }`}
                   >
+                    {holdsSelectedTheme && (
+                      <span
+                        aria-hidden="true"
+                        className="h-1.5 w-1.5 shrink-0 rounded-full bg-amber-400"
+                      />
+                    )}
+                    <span>{tab.label}</span>
                     <span
-                      className="relative flex h-6 w-6 shrink-0 items-end justify-end overflow-hidden rounded-md p-0.5"
-                      style={{
-                        backgroundColor: swatch.bg,
-                        border: `1px solid ${swatch.border}`,
-                      }}
+                      className={`rounded-full px-1.5 py-0.2 text-[10px] font-semibold ${
+                        isActiveTab
+                          ? 'bg-stone-700/80 text-stone-200'
+                          : 'bg-stone-900 text-stone-500'
+                      }`}
                     >
-                      <span
-                        className="absolute inset-x-0 bottom-0 h-2.5"
-                        style={{ backgroundColor: swatch.surface }}
-                      />
-                      <span
-                        className="relative h-2 w-2 rounded-full"
-                        style={{ backgroundColor: swatch.accent }}
-                      />
+                      {tab.count}
                     </span>
-                    <span className="min-w-0 flex-1 truncate text-xs font-medium text-stone-100">
-                      {preset.name}
-                    </span>
-                    {active && <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-amber-400" />}
                   </button>
                 );
               })}
-
-              {/* Saved custom theme tiles */}
-              {effectiveCustomThemes.map((saved) => {
-                const active = activeCustomTheme?.id === saved.id;
-                const swatch = active ? customDraft : saved;
-                const displayName = active ? customNameDraft.trim() || saved.name : saved.name;
-                return (
-                  <button
-                    key={saved.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={active}
-                    title={`${displayName} (${swatch.mode}) — Custom color palette`}
-                    onClick={() => handleSelectSavedCustomTheme(saved)}
-                    className={`group flex items-center gap-2 rounded-lg border px-2 py-1.5 text-left transition ${
-                      active
-                        ? 'border-amber-500 bg-amber-500/10 ring-1 ring-amber-500/30'
-                        : 'border-stone-800 bg-stone-950/60 hover:border-stone-700 hover:bg-stone-900/80'
-                    }`}
-                  >
-                    <span
-                      className="relative flex h-6 w-6 shrink-0 items-end justify-end overflow-hidden rounded-md p-0.5"
-                      style={{
-                        backgroundColor: swatch.bg,
-                        border: `1px solid ${swatch.border}`,
-                      }}
-                    >
-                      <span
-                        className="absolute inset-x-0 bottom-0 h-2.5"
-                        style={{ backgroundColor: swatch.surface }}
-                      />
-                      <span
-                        className="relative h-2 w-2 rounded-full"
-                        style={{ backgroundColor: swatch.accent }}
-                      />
-                    </span>
-                    <span className="min-w-0 flex-1 truncate text-xs font-medium text-stone-100">
-                      {displayName}
-                    </span>
-                    {active && <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-amber-400" />}
-                  </button>
-                );
-              })}
-
-              {/* Add new custom theme tile */}
-              {effectiveCustomThemes.length < MAX_CUSTOM_VISUAL_THEMES && (
-                <button
-                  type="button"
-                  onClick={handleCreateCustomTheme}
-                  className="group flex items-center gap-2 rounded-lg border border-dashed border-stone-700 bg-stone-950/40 px-2 py-1.5 text-left transition hover:border-amber-500/60 hover:bg-stone-900/60"
-                >
-                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-stone-700 bg-stone-900 text-stone-300 transition group-hover:border-amber-500/50 group-hover:text-amber-300">
-                    <Plus className="h-3.5 w-3.5" />
-                  </span>
-                  <span className="min-w-0 flex-1 truncate text-xs font-medium text-stone-300 group-hover:text-amber-300">
-                    New custom
-                  </span>
-                </button>
-              )}
             </div>
 
-            {activeCustomTheme && (
+            {activeThemeTab !== 'custom' ? (
+              <div
+                role="radiogroup"
+                aria-label={`${activeThemeTab === 'dark' ? 'Dark' : 'Light'} visual themes`}
+                className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-4"
+              >
+                {getThemesForTab(activeThemeTab).map((preset) => {
+                  const active = theme === preset.id;
+                  const { swatch } = preset;
+                  return (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      title={`${preset.name} (${preset.mode}) — ${preset.description}`}
+                      onClick={() => onUpdatePreferences({ theme: preset.id })}
+                      className={`group flex items-center gap-2 rounded-lg border px-2 py-1.5 text-left transition ${
+                        active
+                          ? 'border-amber-500 bg-amber-500/10 ring-1 ring-amber-500/30'
+                          : 'border-stone-800 bg-stone-950/60 hover:border-stone-700 hover:bg-stone-900/80'
+                      }`}
+                    >
+                      <span
+                        className="relative flex h-6 w-6 shrink-0 items-end justify-end overflow-hidden rounded-md p-0.5"
+                        style={{
+                          backgroundColor: swatch.bg,
+                          border: `1px solid ${swatch.border}`,
+                        }}
+                      >
+                        <span
+                          className="absolute inset-x-0 bottom-0 h-2.5"
+                          style={{ backgroundColor: swatch.surface }}
+                        />
+                        <span
+                          className="relative h-2 w-2 rounded-full"
+                          style={{ backgroundColor: swatch.accent }}
+                        />
+                      </span>
+                      <span className="min-w-0 flex-1 truncate text-xs font-medium text-stone-100">
+                        {preset.name}
+                      </span>
+                      {active && <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-amber-400" />}
+                    </button>
+                  );
+                })}
+              </div>
+            ) : effectiveCustomThemes.length === 0 ? (
+              <button
+                type="button"
+                onClick={handleCreateCustomTheme}
+                className="group flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-stone-700 bg-stone-950/40 px-4 py-5 text-xs font-medium text-stone-300 transition hover:border-amber-500/60 hover:bg-stone-900/60 hover:text-amber-300"
+              >
+                <Plus className="h-4 w-4" />
+                <span>Create your first custom theme</span>
+              </button>
+            ) : (
+              <div
+                role="radiogroup"
+                aria-label="Custom visual themes"
+                className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-4"
+              >
+                {effectiveCustomThemes.map((saved) => {
+                  const active = activeCustomTheme?.id === saved.id;
+                  const swatch = active ? customDraft : saved;
+                  const displayName = active ? customNameDraft.trim() || saved.name : saved.name;
+                  return (
+                    <button
+                      key={saved.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      title={`${displayName} (${swatch.mode}) — Custom color palette`}
+                      onClick={() => handleSelectSavedCustomTheme(saved)}
+                      className={`group flex items-center gap-2 rounded-lg border px-2 py-1.5 text-left transition ${
+                        active
+                          ? 'border-amber-500 bg-amber-500/10 ring-1 ring-amber-500/30'
+                          : 'border-stone-800 bg-stone-950/60 hover:border-stone-700 hover:bg-stone-900/80'
+                      }`}
+                    >
+                      <span
+                        className="relative flex h-6 w-6 shrink-0 items-end justify-end overflow-hidden rounded-md p-0.5"
+                        style={{
+                          backgroundColor: swatch.bg,
+                          border: `1px solid ${swatch.border}`,
+                        }}
+                      >
+                        <span
+                          className="absolute inset-x-0 bottom-0 h-2.5"
+                          style={{ backgroundColor: swatch.surface }}
+                        />
+                        <span
+                          className="relative h-2 w-2 rounded-full"
+                          style={{ backgroundColor: swatch.accent }}
+                        />
+                      </span>
+                      <span className="min-w-0 flex-1 truncate text-xs font-medium text-stone-100">
+                        {displayName}
+                      </span>
+                      {active && <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-amber-400" />}
+                    </button>
+                  );
+                })}
+
+                {effectiveCustomThemes.length < MAX_CUSTOM_VISUAL_THEMES && (
+                  <button
+                    type="button"
+                    onClick={handleCreateCustomTheme}
+                    className="group flex items-center gap-2 rounded-lg border border-dashed border-stone-700 bg-stone-950/40 px-2 py-1.5 text-left transition hover:border-amber-500/60 hover:bg-stone-900/60"
+                  >
+                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-stone-700 bg-stone-900 text-stone-300 transition group-hover:border-amber-500/50 group-hover:text-amber-300">
+                      <Plus className="h-3.5 w-3.5" />
+                    </span>
+                    <span className="min-w-0 flex-1 truncate text-xs font-medium text-stone-300 group-hover:text-amber-300">
+                      New custom
+                    </span>
+                  </button>
+                )}
+              </div>
+            )}
+
+            {activeThemeTab === 'custom' && activeCustomTheme && (
               <div className="mt-2 space-y-2.5 rounded-xl border border-stone-800 bg-stone-950/60 p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
@@ -832,7 +909,7 @@ export function SettingsPage({
                     </button>
                     <button
                       type="button"
-                      onClick={handleDeleteCustomTheme}
+                      onClick={() => setConfirmDeleteCustomThemeOpen(true)}
                       title="Delete this custom theme"
                       className="inline-flex items-center gap-1 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 text-xs font-medium text-rose-300 transition hover:border-rose-500/50 hover:bg-rose-500/20"
                     >
@@ -882,26 +959,10 @@ export function SettingsPage({
                     >
                       Start from preset
                     </label>
-                    <select
+                    <PresetSwatchPicker
                       id="custom-theme-preset-copy"
-                      defaultValue=""
-                      onChange={(e) => {
-                        if (e.target.value) {
-                          handleCopyFromPreset(e.target.value);
-                          e.target.value = '';
-                        }
-                      }}
-                      className="w-full min-w-0 rounded-lg border border-stone-800 bg-stone-900 px-2.5 py-1.5 text-xs text-stone-200 focus:border-amber-500/60 focus:outline-none"
-                    >
-                      <option value="" disabled>
-                        Choose a preset to copy…
-                      </option>
-                      {VISUAL_THEMES.map((preset) => (
-                        <option key={preset.id} value={preset.id}>
-                          {preset.name} ({preset.mode})
-                        </option>
-                      ))}
-                    </select>
+                      onSelectPreset={handleCopyFromPreset}
+                    />
                   </div>
                 </div>
 
@@ -1103,6 +1164,20 @@ export function SettingsPage({
             </button>
           </form>
         </div>
+      )}
+
+      {confirmDeleteCustomThemeOpen && activeCustomTheme && (
+        <ConfirmModal
+          title="Delete custom theme?"
+          message={`Delete "${customNameDraft.trim() || activeCustomTheme.name}"? This cannot be undone.`}
+          confirmLabel="Delete"
+          tone="danger"
+          onConfirm={() => {
+            handleDeleteCustomTheme();
+            setConfirmDeleteCustomThemeOpen(false);
+          }}
+          onClose={() => setConfirmDeleteCustomThemeOpen(false)}
+        />
       )}
     </div>
   );

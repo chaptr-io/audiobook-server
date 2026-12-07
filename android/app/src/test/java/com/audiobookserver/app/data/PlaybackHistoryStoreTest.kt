@@ -72,6 +72,45 @@ class PlaybackHistoryStoreTest {
         assertFalse(differentTrack.deduplicated)
         assertEquals(2, differentTrack.list.size)
         assertEquals("id-3", differentTrack.list.first().id)
+        // Play/pause state flip within 3s/10s should NOT deduplicate
+        val playEntry = PlaybackHistoryStore.appendEntry(
+            existing = emptyList(),
+            bookId = "book-1",
+            trackId = "track-1",
+            positionSec = 200.0,
+            chapterTitle = "Ch 2",
+            reason = "resume",
+            createdAt = "2026-01-01T10:01:00Z",
+            idProvider = { "id-play" },
+        )
+        assertFalse(playEntry.deduplicated)
+
+        val pauseEntry = PlaybackHistoryStore.appendEntry(
+            existing = playEntry.list,
+            bookId = "book-1",
+            trackId = "track-1",
+            positionSec = 201.5,
+            chapterTitle = "Ch 2",
+            reason = "pause",
+            createdAt = "2026-01-01T10:01:02Z",
+            idProvider = { "id-pause" },
+        )
+        assertFalse(pauseEntry.deduplicated)
+        assertEquals(2, pauseEntry.list.size)
+
+        // Consecutive duplicate pause within 3s/10s DOES deduplicate
+        val duplicatePause = PlaybackHistoryStore.appendEntry(
+            existing = pauseEntry.list,
+            bookId = "book-1",
+            trackId = "track-1",
+            positionSec = 201.5,
+            chapterTitle = "Ch 2",
+            reason = "pause",
+            createdAt = "2026-01-01T10:01:04Z",
+            idProvider = { "id-pause-2" },
+        )
+        assertTrue(duplicatePause.deduplicated)
+        assertEquals(2, duplicatePause.list.size)
     }
 
     @Test
@@ -107,6 +146,16 @@ class PlaybackHistoryStoreTest {
                 reason = "seek",
                 createdAt = "2026-01-01T10:00:03Z",
             ),
+            // Same bucket & position but different reason (pause vs seek) -> kept
+            PlaybackPositionHistoryEntryDto(
+                id = "loc-pause",
+                bookId = "book-1",
+                trackId = "track-1",
+                positionSec = 120.0,
+                chapterTitle = "Ch 1",
+                reason = "pause",
+                createdAt = "2026-01-01T10:00:04Z",
+            ),
             // Newer offline entry -> kept and sorted first
             PlaybackPositionHistoryEntryDto(
                 id = "loc-2",
@@ -120,10 +169,11 @@ class PlaybackHistoryStoreTest {
         )
 
         val merged = PlaybackHistoryStore.mergeEntries(server, local)
-        assertEquals(3, merged.size)
+        assertEquals(4, merged.size)
         assertEquals("loc-2", merged[0].id)
-        assertEquals("srv-1", merged[1].id)
-        assertEquals("srv-2", merged[2].id)
+        assertEquals("loc-pause", merged[1].id)
+        assertEquals("srv-1", merged[2].id)
+        assertEquals("srv-2", merged[3].id)
     }
 
     @Test
@@ -132,7 +182,7 @@ class PlaybackHistoryStoreTest {
         assertEquals("Chapter", PlaybackHistoryStore.reasonLabel("chapter"))
         assertEquals("Skip", PlaybackHistoryStore.reasonLabel("skip"))
         assertEquals("Pause", PlaybackHistoryStore.reasonLabel("pause"))
-        assertEquals("Resume", PlaybackHistoryStore.reasonLabel("resume"))
+        assertEquals("Play", PlaybackHistoryStore.reasonLabel("resume"))
         assertEquals("Undo", PlaybackHistoryStore.reasonLabel("history_jump"))
         assertEquals("Seek", PlaybackHistoryStore.reasonLabel("unknown"))
 

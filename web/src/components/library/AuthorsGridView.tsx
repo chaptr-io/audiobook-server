@@ -36,15 +36,15 @@ function AuthorPortraitPlaceholder({ className = '' }: { className?: string }) {
         xmlns="http://www.w3.org/2000/svg"
         className="h-full w-full"
       >
-        <rect width="160" height="200" fill="#1c1917" />
-        <circle cx="80" cy="64" r="38" fill="#57534e" />
+        <rect width="160" height="200" fill="var(--color-stone-900, #1c1917)" />
+        <circle cx="80" cy="64" r="38" fill="var(--color-stone-600, #57534e)" />
         <path
           d="M16 196 C16 144 44 122 80 122 C116 122 144 144 144 196 L144 200 L16 200 Z"
-          fill="#57534e"
+          fill="var(--color-stone-600, #57534e)"
         />
         <path
           d="M80 122 L116 158 L104 170 L80 146 L56 170 L44 158 Z"
-          fill="#1c1917"
+          fill="var(--color-stone-900, #1c1917)"
           opacity="0.85"
         />
       </svg>

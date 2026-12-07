@@ -104,6 +104,7 @@ class AudiobookJsBridge(
     private val onSetVisualTheme: (String) -> Unit = {},
     private val onSetCustomVisualTheme: (String) -> Unit = {},
     private val onOpenNativePlayer: () -> Unit = {},
+    private val onOpenImageExternally: (String, String?) -> Unit = { _, _ -> },
     private val onPreferencesUpdated: () -> Unit = {},
     private val serverConfigStoreProvider: (() -> ServerConfigStore)? = null,
 ) {
@@ -547,6 +548,14 @@ class AudiobookJsBridge(
     fun openNativePlayer() {
         scope.launch(Dispatchers.Main) {
             onOpenNativePlayer()
+        }
+    }
+
+    @JavascriptInterface
+    fun openImageExternally(imageUrl: String, title: String? = null) {
+        if (imageUrl.isBlank()) return
+        scope.launch(Dispatchers.Main) {
+            onOpenImageExternally(imageUrl, title)
         }
     }
 

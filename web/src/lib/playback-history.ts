@@ -61,7 +61,15 @@ export function appendLocalPlaybackHistory(
     const posDelta = Math.abs(latest.positionSec - input.positionSec);
     const timeDelta = Math.abs(Date.parse(createdAt) - Date.parse(latest.createdAt));
     const sameTrack = (latest.trackId ?? null) === (input.trackId ?? null);
-    if (sameTrack && posDelta < DEDUP_POSITION_DELTA_SEC && timeDelta < DEDUP_TIME_WINDOW_MS) {
+    const isPlayPauseFlip =
+      (latest.reason === 'pause' && input.reason === 'resume') ||
+      (latest.reason === 'resume' && input.reason === 'pause');
+    if (
+      !isPlayPauseFlip &&
+      sameTrack &&
+      posDelta < DEDUP_POSITION_DELTA_SEC &&
+      timeDelta < DEDUP_TIME_WINDOW_MS
+    ) {
       return { entry: latest, deduplicated: true, list: existing };
     }
   }
@@ -90,7 +98,7 @@ export function mergePlaybackHistory(
 ): PlaybackPositionHistoryEntry[] {
   const byKey = new Map<string, PlaybackPositionHistoryEntry>();
   for (const item of [...serverItems, ...localItems]) {
-    const key = `${item.trackId ?? ''}:${Math.round(item.positionSec)}:${Math.floor(Date.parse(item.createdAt) / 5000)}`;
+    const key = `${item.trackId ?? ''}:${item.reason}:${Math.round(item.positionSec)}:${Math.floor(Date.parse(item.createdAt) / 5000)}`;
     if (!byKey.has(key)) {
       byKey.set(key, item);
     }

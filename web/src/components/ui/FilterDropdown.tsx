@@ -116,7 +116,7 @@ export function FilterDropdown<T extends string>({
           role="menu"
           aria-label={menuAriaLabel ?? ariaLabel}
           style={popoverStyle}
-          className="absolute z-40 w-56 max-w-[90vw] overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 py-1.5 shadow-2xl shadow-black/70 backdrop-blur-xl"
+          className="animate-popover-in absolute z-40 w-56 max-w-[90vw] overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 py-1.5 shadow-2xl shadow-black/70 backdrop-blur-xl"
         >
           {options.map((option) => {
             const active = value === option.key;

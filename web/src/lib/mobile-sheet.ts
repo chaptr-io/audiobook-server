@@ -2,8 +2,6 @@ export const EXPAND_SPRING_OMEGA = 20.0;
 export const SHRINK_SPRING_OMEGA = 21.5;
 export const CLOSE_EXIT_SPRING_OMEGA = 24.5;
 
-export const MAX_SHEET_TOP_RADIUS_PX = 24;
-
 export const SPRING_POSITION_EPSILON = 0.002;
 export const SPRING_VELOCITY_EPSILON = 0.025;
 export const FLING_VELOCITY_THRESHOLD = 0.85;

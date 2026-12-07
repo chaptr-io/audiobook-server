@@ -262,14 +262,25 @@ export function sleepTimerModeFromPrefs(
   return { kind: 'off' };
 }
 
-export function readStoredPreferences(): StoredPlayerPreferences {
+export function readStoredPreferences(
+  storage: Pick<Storage, 'getItem'> | null = typeof localStorage !== 'undefined'
+    ? localStorage
+    : null
+): StoredPlayerPreferences {
+  const fallback = (): StoredPlayerPreferences => ({
+    ...DEFAULT_PREFS,
+    theme: readStoredVisualTheme(storage),
+    customThemes: readStoredCustomVisualThemes(storage),
+    customSearchLinks: readStoredCustomSearchLinks(),
+  });
+  if (!storage) return fallback();
   try {
-    const raw = localStorage.getItem(PREFS_STORAGE_KEY);
-    if (!raw) return { ...DEFAULT_PREFS };
+    const raw = storage.getItem(PREFS_STORAGE_KEY);
+    if (!raw) return fallback();
     const parsed = JSON.parse(raw) as Partial<StoredPlayerPreferences>;
     return normalizePreferences(parsed);
   } catch {
-    return { ...DEFAULT_PREFS };
+    return fallback();
   }
 }
 

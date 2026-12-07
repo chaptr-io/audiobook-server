@@ -23,6 +23,12 @@ import { useAuth } from '../../context/AuthContext';
 import { usePlayerState } from '../../context/PlayerContext';
 import { isEqActive } from '../../lib/audio-eq';
 import type { computeScrubberState, getNextChapterTarget } from '../../lib/chapters';
+import {
+  type CoverAmbientPalette,
+  extractCoverPaletteFromUrl,
+  getCachedCoverPalette,
+  toRgbaCss,
+} from '../../lib/cover-palette';
 import { buildCoverUrl } from '../../lib/cover-url';
 import { formatClock } from '../../lib/format';
 import { canUserDownload } from '../../lib/permissions';
@@ -39,6 +45,7 @@ import {
   readViewportHeight,
   useSheetMorphGesture,
 } from './useSheetMorphGesture';
+import { WebAmbientPlayerBackdrop } from './WebAmbientPlayerBackdrop';
 
 export type ActivePlayerModal = 'chapters' | 'bookmarks' | 'settings' | null;
 
@@ -204,16 +211,43 @@ function MobileNowPlayingSheetImpl({
 
   const book = player.book;
   const currentTrack = player.currentTrack;
+  const ambientCoverSrc = book
+    ? buildCoverUrl(book.coverUrl, {
+        version: player.coverVersion,
+        size: 'thumb',
+      })
+    : null;
+  const [ambientPalette, setAmbientPalette] = useState<CoverAmbientPalette | null>(() =>
+    getCachedCoverPalette(ambientCoverSrc)
+  );
+
+  useEffect(() => {
+    if (!ambientCoverSrc) {
+      setAmbientPalette(null);
+      return;
+    }
+    const cached = getCachedCoverPalette(ambientCoverSrc);
+    if (cached) {
+      setAmbientPalette(cached);
+      return;
+    }
+    let active = true;
+    void extractCoverPaletteFromUrl(ambientCoverSrc).then((extracted) => {
+      if (active) {
+        setAmbientPalette(extracted);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [ambientCoverSrc]);
+
   if (!book || !currentTrack) return null;
 
   const togglePanel = (panel: 'speed' | 'boost' | 'sleep') => {
     setActivePanel((prev) => (prev === panel ? null : panel));
   };
 
-  const ambientCoverSrc = buildCoverUrl(book.coverUrl, {
-    version: player.coverVersion,
-    size: 'thumb',
-  });
   const { isCompact, coverMaxWidthPx } = computeMobilePlayerLayout(viewportH);
   const overallRemainingSec = Math.max(0, scrubber.overallDuration - scrubber.overallTime);
   const soundActive = player.volumeBoostDb > 0 || isEqActive(player.eqPreset, player.eqBands);
@@ -235,7 +269,7 @@ function MobileNowPlayingSheetImpl({
         role="dialog"
         aria-modal="true"
         aria-label="Now playing"
-        className="fixed inset-0 z-[45] flex flex-col overflow-hidden overscroll-contain bg-stone-950 shadow-[0_-12px_32px_rgba(0,0,0,0.65)] md:hidden"
+        className="fixed inset-0 z-[45] flex flex-col overflow-hidden overscroll-contain bg-stone-950 theme-sheet-shadow md:hidden"
         style={{
           paddingTop: 'var(--safe-inset-top)',
           paddingBottom: 'var(--safe-inset-bottom)',
@@ -243,21 +277,12 @@ function MobileNowPlayingSheetImpl({
           contain: 'layout paint',
         }}
       >
-        {ambientCoverSrc && (
-          <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
-            <img
-              src={ambientCoverSrc}
-              alt=""
-              className="absolute left-1/2 top-1/2 h-1/4 w-1/4 -translate-x-1/2 -translate-y-1/2 scale-[5] object-cover opacity-35 blur-lg saturate-150"
-            />
-            <div className="absolute inset-0 bg-gradient-to-b from-stone-950/40 via-stone-950/80 to-stone-950" />
-          </div>
-        )}
+        <WebAmbientPlayerBackdrop palette={ambientPalette} isPlaying={open && player.isPlaying} />
 
         {/* Drag handle & Header */}
         <div ref={headerRef} className="relative z-30 shrink-0 touch-none select-none">
           <div className={`flex justify-center ${isCompact ? 'pt-1.5' : 'pt-2'}`}>
-            <span aria-hidden="true" className="h-1 w-10 rounded-full bg-white/25" />
+            <span aria-hidden="true" className="h-1 w-10 rounded-full bg-stone-500/45" />
           </div>
 
           <div className={`flex items-center justify-between px-4 ${isCompact ? 'pt-1' : 'pt-2'}`}>
@@ -265,7 +290,7 @@ function MobileNowPlayingSheetImpl({
               type="button"
               onClick={onMinimize}
               aria-label="Minimize player"
-              className="rounded-xl p-2 text-stone-300 transition-colors hover:bg-white/10 hover:text-stone-100"
+              className="rounded-xl p-2 text-stone-300 transition-colors hover:bg-stone-800/70 hover:text-stone-100"
             >
               <ChevronDown className="h-5 w-5" />
             </button>
@@ -280,7 +305,7 @@ function MobileNowPlayingSheetImpl({
                 }}
                 aria-label="Lock controls"
                 title="Lock controls"
-                className="rounded-xl p-2 text-stone-300 transition-colors hover:bg-white/10 hover:text-stone-100"
+                className="rounded-xl p-2 text-stone-300 transition-colors hover:bg-stone-800/70 hover:text-stone-100"
               >
                 <Lock className="h-5 w-5" />
               </button>
@@ -292,7 +317,7 @@ function MobileNowPlayingSheetImpl({
                   aria-label="Player menu"
                   aria-expanded={showHeaderMenu}
                   aria-haspopup="menu"
-                  className="relative rounded-xl p-2 text-stone-300 transition-colors hover:bg-white/10 hover:text-stone-100"
+                  className="relative rounded-xl p-2 text-stone-300 transition-colors hover:bg-stone-800/70 hover:text-stone-100"
                 >
                   <MoreHorizontal className="h-5 w-5" />
                 </button>
@@ -367,7 +392,7 @@ function MobileNowPlayingSheetImpl({
         {/* Scrollable main content */}
         <div
           ref={scrollContainerRef}
-          className="no-scrollbar relative z-10 flex min-h-0 flex-1 flex-col justify-between overflow-y-auto overscroll-y-contain"
+          className="no-scrollbar relative z-10 -mt-10 flex min-h-0 flex-1 flex-col justify-between overflow-y-auto overscroll-y-contain pt-10"
         >
           {/* Artwork & Metadata */}
           <div
@@ -376,38 +401,52 @@ function MobileNowPlayingSheetImpl({
             }`}
           >
             <div
-              ref={fullCoverRef}
-              className="relative aspect-square w-[86%] shrink-0 overflow-hidden rounded-[18px] bg-stone-900 shadow-[0_24px_60px_rgba(0,0,0,0.75)] after:pointer-events-none after:absolute after:inset-0 after:rounded-[18px] after:border after:border-white/10"
+              className="relative flex w-[86%] shrink-0 items-center justify-center"
               style={{ maxWidth: `${coverMaxWidthPx}px` }}
             >
-              {player.isPreviewOnly ? (
-                <div className="block h-full w-full">
-                  <BookCover
-                    title={book.title}
-                    author={book.author}
-                    coverUrl={book.coverUrl}
-                    coverVersion={player.coverVersion}
-                    priority
-                    decoding="sync"
-                  />
-                </div>
-              ) : (
-                <Link
-                  to={`/books/${book.id}`}
-                  replace
-                  aria-label={`View ${book.title} details`}
-                  className="block h-full w-full transition hover:opacity-95"
-                >
-                  <BookCover
-                    title={book.title}
-                    author={book.author}
-                    coverUrl={book.coverUrl}
-                    coverVersion={player.coverVersion}
-                    priority
-                    decoding="sync"
-                  />
-                </Link>
-              )}
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute -inset-6 rounded-full blur-2xl transition-[background,opacity] duration-700 motion-reduce:transition-none"
+                style={{
+                  opacity: ambientPalette ? 'var(--ambient-orb-opacity, 1)' : 0,
+                  background: ambientPalette
+                    ? `radial-gradient(circle, ${toRgbaCss(ambientPalette.glow, 0.36)} 0%, ${toRgbaCss(ambientPalette.glow, 0.14)} 52%, transparent 72%)`
+                    : 'transparent',
+                }}
+              />
+              <div
+                ref={fullCoverRef}
+                className="relative z-10 aspect-square w-full overflow-hidden rounded-[18px] bg-stone-900 theme-cover-shadow after:pointer-events-none after:absolute after:inset-0 after:rounded-[18px] after:border after:border-stone-700/50"
+              >
+                {player.isPreviewOnly ? (
+                  <div className="block h-full w-full">
+                    <BookCover
+                      title={book.title}
+                      author={book.author}
+                      coverUrl={book.coverUrl}
+                      coverVersion={player.coverVersion}
+                      priority
+                      decoding="sync"
+                    />
+                  </div>
+                ) : (
+                  <Link
+                    to={`/books/${book.id}`}
+                    replace
+                    aria-label={`View ${book.title} details`}
+                    className="block h-full w-full transition hover:opacity-95"
+                  >
+                    <BookCover
+                      title={book.title}
+                      author={book.author}
+                      coverUrl={book.coverUrl}
+                      coverVersion={player.coverVersion}
+                      priority
+                      decoding="sync"
+                    />
+                  </Link>
+                )}
+              </div>
             </div>
 
             <div ref={metaRef} className="w-full max-w-sm text-center">
@@ -526,7 +565,7 @@ function MobileNowPlayingSheetImpl({
 
             {/* Bottom Utility Row (5 primary actions) */}
             <div className={`px-3 ${isCompact ? 'pb-2 pt-1' : 'pb-3 pt-2'}`}>
-              <div className="flex items-center gap-1 rounded-2xl border border-white/10 bg-stone-900/80 px-2 py-2">
+              <div className="flex items-center gap-1 rounded-2xl border border-stone-800/90 bg-stone-900/80 px-2 py-2">
                 <button
                   type="button"
                   onClick={() => togglePanel('speed')}
@@ -534,7 +573,7 @@ function MobileNowPlayingSheetImpl({
                   className={`flex flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 transition ${
                     activePanel === 'speed' || player.playbackRate !== 1
                       ? 'bg-amber-500/15 text-amber-300'
-                      : 'text-stone-200 hover:bg-white/5'
+                      : 'text-stone-200 hover:bg-stone-800/60'
                   }`}
                 >
                   <span className="flex h-5 items-center justify-center font-mono text-xs font-semibold tabular-nums">
@@ -559,7 +598,7 @@ function MobileNowPlayingSheetImpl({
                   className={`flex flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 transition ${
                     activePanel === 'boost' || soundActive
                       ? 'bg-amber-500/15 text-amber-300'
-                      : 'text-stone-200 hover:bg-white/5'
+                      : 'text-stone-200 hover:bg-stone-800/60'
                   }`}
                 >
                   <span className="flex h-5 items-center justify-center">
@@ -583,7 +622,7 @@ function MobileNowPlayingSheetImpl({
                   className={`flex flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 transition ${
                     activePanel === 'sleep' || player.sleepTimer.kind !== 'off'
                       ? 'bg-amber-500/15 text-amber-300'
-                      : 'text-stone-200 hover:bg-white/5'
+                      : 'text-stone-200 hover:bg-stone-800/60'
                   }`}
                 >
                   <span className="flex h-5 items-center justify-center">
@@ -615,7 +654,7 @@ function MobileNowPlayingSheetImpl({
                   className={`flex flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 transition ${
                     activeModal === 'bookmarks'
                       ? 'bg-amber-500/15 text-amber-300'
-                      : 'text-stone-200 hover:bg-white/5'
+                      : 'text-stone-200 hover:bg-stone-800/60'
                   }`}
                 >
                   <span className="flex h-5 items-center justify-center">
@@ -644,7 +683,7 @@ function MobileNowPlayingSheetImpl({
                   className={`flex flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 transition disabled:opacity-40 ${
                     activeModal === 'chapters'
                       ? 'bg-amber-500/15 text-amber-300'
-                      : 'text-stone-200 hover:bg-white/5'
+                      : 'text-stone-200 hover:bg-stone-800/60'
                   }`}
                 >
                   <span className="flex h-5 items-center justify-center">
@@ -668,7 +707,7 @@ function MobileNowPlayingSheetImpl({
       <div
         ref={flyingCoverRef}
         aria-hidden="true"
-        className="pointer-events-none fixed left-0 top-0 z-[47] md:hidden"
+        className="pointer-events-none fixed left-0 top-0 z-[47] rounded-[18px] theme-cover-shadow after:pointer-events-none after:absolute after:inset-0 after:rounded-[18px] after:border after:border-stone-700/50 md:hidden"
         style={{
           width: `${coverMaxWidthPx}px`,
           height: `${coverMaxWidthPx}px`,

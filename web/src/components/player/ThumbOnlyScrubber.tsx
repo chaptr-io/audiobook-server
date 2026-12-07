@@ -214,7 +214,7 @@ export function ThumbOnlyScrubber({
       className={`relative z-10 flex h-4 w-full select-none items-center focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 focus-visible:ring-offset-2 focus-visible:ring-offset-stone-950 ${className}`}
     >
       {/* Track (intentionally non-interactive so stray taps never scrub) */}
-      <div className="pointer-events-none relative h-[6px] w-full overflow-hidden rounded-full bg-[#292524]">
+      <div className="pointer-events-none relative h-[6px] w-full overflow-hidden rounded-full bg-stone-800">
         <div
           className={`h-full rounded-full ${locked ? 'bg-amber-500/50' : 'bg-amber-500'}`}
           style={{ width: `${percent}%` }}

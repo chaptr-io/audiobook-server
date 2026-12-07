@@ -128,6 +128,7 @@ export interface PlayerStateContextValue {
   applyCurrentEqAsDefault: () => void;
   resetBookEqToDefault: () => void;
   recordPositionHistory: (reason: PlaybackPositionHistoryReason) => void;
+  refreshPlaybackHistory: () => void;
   jumpToHistoryEntry: (entry: PlaybackPositionHistoryEntry) => Promise<void>;
   clearPlaybackHistoryForBook: () => Promise<void>;
   toggleMute: () => void;

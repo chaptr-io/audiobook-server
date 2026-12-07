@@ -1,15 +1,10 @@
 package com.audiobookserver.app.ui
 
-import com.audiobookserver.app.media.formatOfflineClock
-
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.util.LruCache
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,7 +14,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -31,7 +25,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -72,7 +65,6 @@ import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToInt
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun OfflineLibraryScreen(
     snapshot: DownloadsSnapshotDto,
@@ -216,178 +208,27 @@ fun OfflineLibraryScreen(
             )
         }
 
-        // Bottom mini-player when a book is active
+        // Bottom mini-player when a book is active (reuses online NativeMiniPlayer for exact parity)
         val activeBookId = playerState.bookId
         if (activeBookId != null) {
             val activeBookDetail = remember(activeBookId) { bookDetailProvider(activeBookId) }
-            val miniCoverSizePx = with(LocalDensity.current) { 44.dp.roundToPx() }
-            val activeCoverImage = rememberOfflineCoverImage(
+            val miniCoverSizePx = with(LocalDensity.current) { 40.dp.roundToPx() }
+            val activeCoverBitmap = rememberOfflineCoverBitmap(
                 bookId = activeBookId,
                 maxSizePx = miniCoverSizePx,
                 coverFileProvider = coverFileProvider,
             )
-            val miniScrubber = remember(activeBookDetail, playerState) {
-                OfflineChapterTimeline.computeScrubberState(
-                    book = activeBookDetail,
-                    playerState = playerState,
-                    useChapterTrack = playerState.useChapterTrack,
-                )
-            }
-            val sleepLabel = OfflineChapterTimeline.formatSleepCountdown(
-                playerState.sleepRemainingSec,
-                playerState.sleepTimerKind,
+            NativeMiniPlayer(
+                bookDetail = activeBookDetail,
+                fallbackTitle = activeItem?.title ?: activeBookDetail?.title ?: "Playing Offline",
+                playerState = playerState,
+                coverBitmap = activeCoverBitmap,
+                includeNavBarsPadding = true,
+                onExpand = { onPlayerExpandedChange(true) },
+                onTogglePlay = playerControls.onTogglePlay,
+                onSkip = playerControls.onSkip,
+                onClose = onClosePlayer,
             )
-
-            Surface(
-                color = theme.surface,
-                tonalElevation = 6.dp,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .clickable { onPlayerExpandedChange(true) },
-            ) {
-                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-                    LinearProgressIndicator(
-                        progress = { miniScrubber.progressFraction },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(3.dp)
-                            .clip(RoundedCornerShape(2.dp)),
-                        color = theme.accent,
-                        trackColor = theme.surfaceElevated,
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(theme.bg),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (activeCoverImage != null) {
-                                Image(
-                                    bitmap = activeCoverImage,
-                                    contentDescription = activeItem?.title ?: "Cover",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                            } else {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_headphones),
-                                    contentDescription = null,
-                                    tint = theme.muted,
-                                    modifier = Modifier.size(22.dp),
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = activeItem?.title ?: activeBookDetail?.title ?: "Playing Offline",
-                                color = theme.text,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            val subtitle = buildString {
-                                val heading = miniScrubber.chapterHeading
-                                if (!heading.isNullOrBlank()) {
-                                    append(heading)
-                                    append(" • ")
-                                }
-                                append(formatOfflineClock(miniScrubber.currentSec))
-                                append(" / ")
-                                append(formatOfflineClock(miniScrubber.durationSec))
-                                if (sleepLabel != null) {
-                                    append(" • ☾ ")
-                                    append(sleepLabel)
-                                }
-                            }
-                            Text(
-                                text = subtitle,
-                                color = theme.muted,
-                                style = MaterialTheme.typography.labelSmall,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .combinedClickable(
-                                    onClick = { playerControls.onSkip(-playerState.rewindSec.toDouble()) },
-                                    onLongClick = { playerControls.onSkip(-LONG_SKIP_SEC) },
-                                ),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_rewind),
-                                contentDescription = "Rewind",
-                                tint = theme.text,
-                                modifier = Modifier.size(22.dp),
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(CircleShape)
-                                .background(theme.accent)
-                                .clickable(onClick = playerControls.onTogglePlay),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            if (playerState.isBuffering) {
-                                CircularProgressIndicator(
-                                    color = theme.onAccent,
-                                    strokeWidth = 2.5.dp,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            } else {
-                                Icon(
-                                    painter = painterResource(if (playerState.isPlaying) R.drawable.ic_pause else R.drawable.ic_play),
-                                    contentDescription = if (playerState.isPlaying) "Pause" else "Play",
-                                    tint = theme.onAccent,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Box(
-                            modifier = Modifier
-                                .size(38.dp)
-                                .clip(CircleShape)
-                                .combinedClickable(
-                                    onClick = { playerControls.onSkip(playerState.forwardSec.toDouble()) },
-                                    onLongClick = { playerControls.onSkip(LONG_SKIP_SEC) },
-                                ),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_forward),
-                                contentDescription = "Forward",
-                                tint = theme.text,
-                                modifier = Modifier.size(22.dp),
-                            )
-                        }
-                        IconButton(
-                            onClick = onClosePlayer,
-                            modifier = Modifier.size(32.dp),
-                        ) {
-                            Text(
-                                text = "✕",
-                                color = theme.muted,
-                                style = MaterialTheme.typography.labelLarge,
-                            )
-                        }
-                    }
-                }
-            }
         }
     }
 
@@ -707,12 +548,4 @@ private fun formatBytes(bytes: Long): String {
     } else {
         "${mb.roundToInt()} MB"
     }
-}
-
-private fun formatClock(seconds: Double): String {
-    val total = seconds.toLong().coerceAtLeast(0L)
-    val h = total / 3600
-    val m = (total % 3600) / 60
-    val s = total % 60
-    return if (h > 0) String.format("%d:%02d:%02d", h, m, s) else String.format("%d:%02d", m, s)
 }

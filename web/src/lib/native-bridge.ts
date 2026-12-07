@@ -136,6 +136,7 @@ export interface AudiobookNativeBridge {
   syncRemoteProgress?: () => void;
   applyRemoteProgress?: (progressJson: string) => void;
   notifyBookMetadataUpdated?: (bookId: string, coverChanged: boolean) => void;
+  openImageExternally?: (imageUrl: string, title?: string) => void;
 }
 
 declare global {
@@ -247,11 +248,35 @@ export function useNativeBottomChrome(): boolean {
   return useSyncExternalStore(subscribeNativePlayerPref, hasNativeBottomChrome, () => false);
 }
 
+let lastSyncedNavBridge: AudiobookNativeBridge | null = null;
+let lastSyncedNavPayload: string | null = null;
+
 export function syncNativeNavState(state: NativeNavStatePayload): boolean {
   const bridge = getNativeBridge();
   if (!bridge || typeof bridge.syncNavState !== 'function') return false;
-  bridge.syncNavState(JSON.stringify(state));
+  const serialized = JSON.stringify(state);
+  if (bridge === lastSyncedNavBridge && serialized === lastSyncedNavPayload) {
+    return true;
+  }
+  lastSyncedNavBridge = bridge;
+  lastSyncedNavPayload = serialized;
+  bridge.syncNavState(serialized);
   return true;
+}
+
+export function hideNativeNavState(): boolean {
+  return syncNativeNavState({
+    visible: false,
+    activeKey: null,
+    primary: [],
+    overflow: [],
+    hasMoreBadge: false,
+  });
+}
+
+export function resetNativeNavSyncCacheForTests(): void {
+  lastSyncedNavBridge = null;
+  lastSyncedNavPayload = null;
 }
 
 export function openNativePlayer(): boolean {
@@ -757,6 +782,32 @@ export function startNativeSsoLogin(slug: string): boolean {
   if (!bridge?.startSsoLogin) return false;
   try {
     bridge.startSsoLogin(slug);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function canNativeOpenImageExternally(): boolean {
+  const bridge = getNativeBridge();
+  return Boolean(bridge && typeof bridge.openImageExternally === 'function');
+}
+
+export function nativeOpenImageExternally(imageUrl: string, title?: string): boolean {
+  const bridge = getNativeBridge();
+  if (!bridge || typeof bridge.openImageExternally !== 'function') return false;
+  const trimmed = imageUrl.trim();
+  if (!trimmed) return false;
+  let resolvedUrl = trimmed;
+  if (typeof window !== 'undefined' && window.location?.origin) {
+    try {
+      resolvedUrl = new URL(trimmed, window.location.origin).toString();
+    } catch {
+      return false;
+    }
+  }
+  try {
+    bridge.openImageExternally(resolvedUrl, title ?? '');
     return true;
   } catch {
     return false;

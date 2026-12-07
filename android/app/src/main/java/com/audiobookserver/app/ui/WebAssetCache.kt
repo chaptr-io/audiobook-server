@@ -97,7 +97,7 @@ class WebAssetCache(
 
     companion object {
         const val DEFAULT_MAX_FILES_PER_ORIGIN = 80
-        private val ASSET_PATH_REGEX = Regex("^/assets/[A-Za-z0-9._-]+\\.(?:js|mjs|css)$")
+        private val ASSET_PATH_REGEX = Regex("^/assets/[A-Za-z0-9._-]+\\.(?:js|mjs|css|woff2)$")
         private val HTML_ASSET_REGEX = Regex("/assets/[A-Za-z0-9._-]+\\.(?:js|mjs|css)")
 
         private fun effectivePort(uri: URI): Int {
@@ -151,10 +151,10 @@ class WebAssetCache(
 
         fun mimeTypeFor(requestUrl: String): String {
             val clean = requestUrl.substringBefore('?').substringBefore('#').lowercase()
-            return if (clean.endsWith(".css")) {
-                "text/css"
-            } else {
-                "application/javascript"
+            return when {
+                clean.endsWith(".woff2") -> "font/woff2"
+                clean.endsWith(".css") -> "text/css"
+                else -> "application/javascript"
             }
         }
 

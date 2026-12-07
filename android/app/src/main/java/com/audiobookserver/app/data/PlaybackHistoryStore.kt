@@ -111,7 +111,10 @@ class PlaybackHistoryStore(context: Context) {
                     Long.MAX_VALUE
                 }
                 val sameTrack = (latest.trackId?.takeIf { it.isNotBlank() }) == normalizedTrack
-                if (sameTrack && posDelta < DEDUP_POSITION_DELTA_SEC && timeDelta < DEDUP_TIME_WINDOW_MS) {
+                val isPlayPauseFlip =
+                    (latest.reason == "pause" && reason == "resume") ||
+                        (latest.reason == "resume" && reason == "pause")
+                if (!isPlayPauseFlip && sameTrack && posDelta < DEDUP_POSITION_DELTA_SEC && timeDelta < DEDUP_TIME_WINDOW_MS) {
                     return AppendPlaybackHistoryResult(
                         entry = latest,
                         deduplicated = true,
@@ -145,7 +148,7 @@ class PlaybackHistoryStore(context: Context) {
             for (item in serverItems + localItems) {
                 val ms = parseIsoMillis(item.createdAt) ?: 0L
                 val bucket = ms / 5000L
-                val key = "${item.trackId.orEmpty()}:${item.positionSec.roundToLong()}:$bucket"
+                val key = "${item.trackId.orEmpty()}:${item.reason}:${item.positionSec.roundToLong()}:$bucket"
                 if (!byKey.containsKey(key)) {
                     byKey[key] = item
                 }
@@ -160,7 +163,7 @@ class PlaybackHistoryStore(context: Context) {
             "chapter" -> "Chapter"
             "skip" -> "Skip"
             "pause" -> "Pause"
-            "resume" -> "Resume"
+            "resume" -> "Play"
             "history_jump" -> "Undo"
             else -> "Seek"
         }

@@ -1,6 +1,5 @@
 import { RefreshCw } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { triggerAppRefresh } from '../../lib/app-refresh';
 import { isNativeAndroid } from '../../lib/native-bridge';
 import {
   createPullToRefreshController,
@@ -31,7 +30,6 @@ export function NativePullToRefresh() {
   useEffect(() => {
     if (!android) return;
 
-    let mounted = true;
     const controller = controllerRef.current;
 
     const setReadyState = (next: boolean) => {
@@ -103,24 +101,7 @@ export function NativePullToRefresh() {
         setRefreshing(true);
         setReadyState(true);
         applyVisual(PULL_THRESHOLD_PX * 0.85, 1, true);
-
-        const startedAt = Date.now();
-        void triggerAppRefresh().then((handled) => {
-          if (!mounted) return;
-          if (!handled) {
-            window.location.reload();
-            return;
-          }
-          const remainingMs = Math.max(0, 250 - (Date.now() - startedAt));
-          window.setTimeout(() => {
-            if (!mounted) return;
-            refreshingRef.current = false;
-            setRefreshing(false);
-            setReadyState(false);
-            controller.finishRefresh();
-            applyVisual(0, 0, true);
-          }, remainingMs);
-        });
+        window.location.reload();
       } else {
         applyVisual(0, 0, true);
         setReadyState(false);
@@ -140,7 +121,6 @@ export function NativePullToRefresh() {
     window.addEventListener('touchcancel', handleTouchCancel, { passive: true });
 
     return () => {
-      mounted = false;
       window.removeEventListener('touchstart', handleTouchStart);
       window.removeEventListener('touchmove', handleTouchMove);
       window.removeEventListener('touchend', handleTouchEnd);

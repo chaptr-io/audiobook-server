@@ -24,7 +24,7 @@ function createMemoryStorage() {
 
 describe('themes', () => {
   it('validates and normalizes visual theme IDs', () => {
-    expect(VISUAL_THEMES.length).toBe(15);
+    expect(VISUAL_THEMES.length).toBe(23);
     expect(DEFAULT_VISUAL_THEME).toBe('oled-black');
     expect(isValidVisualTheme('oled-black')).toBe(true);
     expect(isValidVisualTheme('warm-stone')).toBe(true);
@@ -35,10 +35,18 @@ describe('themes', () => {
     expect(isValidVisualTheme('velvet-plum')).toBe(true);
     expect(isValidVisualTheme('crimson-study')).toBe(true);
     expect(isValidVisualTheme('sunset-copper')).toBe(true);
+    expect(isValidVisualTheme('slate-dusk')).toBe(true);
+    expect(isValidVisualTheme('warm-taupe')).toBe(true);
+    expect(isValidVisualTheme('overcast')).toBe(true);
+    expect(isValidVisualTheme('sandstone')).toBe(true);
     expect(isValidVisualTheme('warm-paper')).toBe(true);
     expect(isValidVisualTheme('clean-light')).toBe(true);
     expect(isValidVisualTheme('sage-mist')).toBe(true);
     expect(isValidVisualTheme('rose-quartz')).toBe(true);
+    expect(isValidVisualTheme('lavender-cloud')).toBe(true);
+    expect(isValidVisualTheme('coastal-breeze')).toBe(true);
+    expect(isValidVisualTheme('solarized-cream')).toBe(true);
+    expect(isValidVisualTheme('nordic-snow')).toBe(true);
     expect(isValidVisualTheme('unknown-theme')).toBe(false);
     expect(isValidVisualTheme(null)).toBe(false);
 
@@ -66,5 +74,106 @@ describe('themes', () => {
     expect(def.mode).toBe('light');
     expect(storage.map.get(VISUAL_THEME_STORAGE_KEY)).toBe('clean-light');
     expect(getVisualThemeDefinition('oled-black').themeColor).toBe('#000000');
+  });
+
+  it('suppresses CSS transitions via app-preload when switching themes and restores after frame', () => {
+    const classes = new Set<string>(['dark']);
+    const rafCallbacks: FrameRequestCallback[] = [];
+    const doc = {
+      documentElement: {
+        dataset: { theme: 'oled-black' } as Record<string, string>,
+        classList: {
+          contains: (name: string) => classes.has(name),
+          add: (name: string) => {
+            classes.add(name);
+          },
+          remove: (name: string) => {
+            classes.delete(name);
+          },
+          toggle: (name: string, force?: boolean) => {
+            const shouldAdd = force ?? !classes.has(name);
+            if (shouldAdd) classes.add(name);
+            else classes.delete(name);
+            return shouldAdd;
+          },
+        },
+        style: {
+          colorScheme: '',
+          backgroundColor: '',
+          color: '',
+          setProperty: () => {},
+          removeProperty: () => {},
+        },
+        offsetHeight: 0,
+      },
+      body: { style: { backgroundColor: '', color: '' } },
+      querySelector: () => null,
+      defaultView: {
+        requestAnimationFrame: (cb: FrameRequestCallback) => {
+          rafCallbacks.push(cb);
+          return rafCallbacks.length;
+        },
+        cancelAnimationFrame: () => {},
+      },
+    } as unknown as Document;
+
+    const storage = createMemoryStorage();
+    applyVisualTheme('sage-mist', doc, storage);
+
+    expect(doc.documentElement.dataset.theme).toBe('sage-mist');
+    expect(classes.has('light')).toBe(true);
+    expect(classes.has('dark')).toBe(false);
+    expect(classes.has('app-preload')).toBe(true);
+    expect(rafCallbacks.length).toBe(1);
+
+    rafCallbacks[0]?.(16);
+    expect(classes.has('app-preload')).toBe(false);
+  });
+
+  it('preserves existing app-preload class when already present during theme application', () => {
+    const classes = new Set<string>(['dark', 'app-preload']);
+    let rafCalled = false;
+    const doc = {
+      documentElement: {
+        dataset: { theme: 'oled-black' } as Record<string, string>,
+        classList: {
+          contains: (name: string) => classes.has(name),
+          add: (name: string) => {
+            classes.add(name);
+          },
+          remove: (name: string) => {
+            classes.delete(name);
+          },
+          toggle: (name: string, force?: boolean) => {
+            const shouldAdd = force ?? !classes.has(name);
+            if (shouldAdd) classes.add(name);
+            else classes.delete(name);
+            return shouldAdd;
+          },
+        },
+        style: {
+          colorScheme: '',
+          backgroundColor: '',
+          color: '',
+          setProperty: () => {},
+          removeProperty: () => {},
+        },
+        offsetHeight: 0,
+      },
+      body: { style: { backgroundColor: '', color: '' } },
+      querySelector: () => null,
+      defaultView: {
+        requestAnimationFrame: () => {
+          rafCalled = true;
+          return 1;
+        },
+        cancelAnimationFrame: () => {},
+      },
+    } as unknown as Document;
+
+    applyVisualTheme('sage-mist', doc, createMemoryStorage());
+
+    expect(classes.has('app-preload')).toBe(true);
+    expect(rafCalled).toBe(false);
   });
 });

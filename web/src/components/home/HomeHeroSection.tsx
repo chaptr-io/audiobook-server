@@ -255,7 +255,9 @@ export function HomeHeroSection({
         {/* Cover */}
         <div
           className={`group/cover relative isolate h-36 w-36 shrink-0 self-center overflow-hidden rounded-xl bg-stone-950 shadow-2xl shadow-black/70 transition [-webkit-touch-callout:none] select-none sm:h-44 sm:w-44 sm:self-auto ${
-            isSelected ? 'ring-2 ring-amber-400' : 'ring-1 ring-white/10 hover:ring-amber-400/50'
+            isSelected
+              ? 'ring-2 ring-amber-400'
+              : 'ring-1 ring-stone-700/60 hover:ring-amber-400/50'
           }`}
         >
           <Link

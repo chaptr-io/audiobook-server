@@ -34,6 +34,7 @@ import kotlinx.coroutines.delay
 internal fun PlayerControlsLockOverlay(
     onUnlock: () -> Unit,
 ) {
+    val theme = LocalVisualTheme.current
     var unlockHolding by remember { mutableStateOf(false) }
     LaunchedEffect(unlockHolding) {
         if (unlockHolding) {
@@ -63,7 +64,12 @@ internal fun PlayerControlsLockOverlay(
             Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(999.dp))
-                    .background(Color(0xFF0C0A09).copy(alpha = 0.9f))
+                    .background(theme.surface.copy(alpha = 0.94f))
+                    .border(
+                        width = 1.dp,
+                        color = theme.border,
+                        shape = RoundedCornerShape(999.dp),
+                    )
                     .padding(horizontal = 14.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -71,12 +77,12 @@ internal fun PlayerControlsLockOverlay(
                 Icon(
                     painter = painterResource(R.drawable.ic_lucide_lock),
                     contentDescription = null,
-                    tint = Color(0xFFF59E0B),
+                    tint = theme.accent,
                     modifier = Modifier.size(14.dp),
                 )
                 Text(
                     text = "Controls locked",
-                    color = Color(0xFFD6D3D1),
+                    color = theme.textSecondary,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                 )
@@ -84,10 +90,10 @@ internal fun PlayerControlsLockOverlay(
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(999.dp))
-                    .background(if (unlockHolding) Color(0xFFF59E0B) else Color(0xFF1C1917))
+                    .background(if (unlockHolding) theme.accent else theme.surface)
                     .border(
                         width = 1.dp,
-                        color = Color(0xFFF59E0B).copy(alpha = 0.6f),
+                        color = theme.accent.copy(alpha = 0.6f),
                         shape = RoundedCornerShape(999.dp),
                     )
                     .pointerInput(Unit) {
@@ -119,12 +125,12 @@ internal fun PlayerControlsLockOverlay(
                     Icon(
                         painter = painterResource(R.drawable.ic_lucide_lock),
                         contentDescription = null,
-                        tint = if (unlockHolding) Color(0xFF0C0A09) else Color(0xFFF59E0B),
+                        tint = if (unlockHolding) theme.onAccent else theme.accent,
                         modifier = Modifier.size(16.dp),
                     )
                     Text(
                         text = if (unlockHolding) "Unlocking…" else "Hold to unlock",
-                        color = if (unlockHolding) Color(0xFF0C0A09) else Color(0xFFF59E0B),
+                        color = if (unlockHolding) theme.onAccent else theme.accent,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,
                     )

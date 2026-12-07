@@ -419,7 +419,7 @@ export function SeriesDetailView({
   const isCancellingQuickMatch = Boolean(detail && cancellingQuickMatchSeriesIds?.has(detail.id));
 
   if (loading && !detail) {
-    return <PageLoadingPlaceholder active={true} />;
+    return <PageLoadingPlaceholder active={true} variant="detail" />;
   }
   if (!detail) {
     return (

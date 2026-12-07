@@ -238,7 +238,16 @@ export function createPlaybackHistoryRoutes(deps: AppDependencies) {
       const timeDelta = Math.abs(Date.parse(createdAt) - latestMs);
       const posDelta = Math.abs(latest.positionSec - body.positionSec);
       const sameTrack = (latest.trackId ?? null) === (body.trackId ?? null);
-      if (sameTrack && posDelta < DEDUP_POSITION_DELTA_SEC && timeDelta < DEDUP_TIME_WINDOW_MS) {
+      const nextReason = body.reason ?? 'seek';
+      const isPlayPauseFlip =
+        (latest.reason === 'pause' && nextReason === 'resume') ||
+        (latest.reason === 'resume' && nextReason === 'pause');
+      if (
+        !isPlayPauseFlip &&
+        sameTrack &&
+        posDelta < DEDUP_POSITION_DELTA_SEC &&
+        timeDelta < DEDUP_TIME_WINDOW_MS
+      ) {
         return c.json({ entry: serializeHistoryRow(latest), deduplicated: true }, 200);
       }
     }

@@ -16,7 +16,6 @@ import {
   decideSheetTarget,
   EXPAND_SPRING_OMEGA,
   evaluateSpringTrajectory,
-  MAX_SHEET_TOP_RADIUS_PX,
   SHRINK_SPRING_OMEGA,
   type SheetMorphGeometry,
   type SpringTrajectory,
@@ -234,10 +233,7 @@ export function useSheetMorphGesture({
         scrimEl.style.pointerEvents = 'auto';
       }
       if (sheetEl) {
-        const radius = `${MAX_SHEET_TOP_RADIUS_PX}px`;
         sheetEl.style.pointerEvents = 'auto';
-        sheetEl.style.borderTopLeftRadius = radius;
-        sheetEl.style.borderTopRightRadius = radius;
         sheetEl.removeAttribute('aria-hidden');
         if ('inert' in sheetEl) sheetEl.inert = false;
       }
@@ -249,6 +245,7 @@ export function useSheetMorphGesture({
         const initialVisual = computeSheetVisualState(clamp01(progressRef.current), geometry);
         const fc = initialVisual.flyingCover;
         flyingEl.style.transform = `translate3d(${fc.x.toFixed(2)}px, ${fc.y.toFixed(2)}px, 0) scale(${fc.scaleX.toFixed(4)}, ${fc.scaleY.toFixed(4)})`;
+        flyingEl.style.boxShadow = '';
         flyingEl.style.opacity = '1';
       }
       if (miniCoverEl) miniCoverEl.style.opacity = '0';
@@ -283,8 +280,6 @@ export function useSheetMorphGesture({
           sheetEl.style.opacity = '0';
           sheetEl.style.transform = 'translate3d(0, 100%, 0)';
           sheetEl.style.clipPath = '';
-          sheetEl.style.borderTopLeftRadius = '0px';
-          sheetEl.style.borderTopRightRadius = '0px';
           sheetEl.setAttribute('aria-hidden', 'true');
           if ('inert' in sheetEl) sheetEl.inert = true;
         }
@@ -314,8 +309,6 @@ export function useSheetMorphGesture({
           sheetEl.style.opacity = '1';
           sheetEl.style.transform = 'translate3d(0, 0px, 0)';
           sheetEl.style.clipPath = '';
-          sheetEl.style.borderTopLeftRadius = '0px';
-          sheetEl.style.borderTopRightRadius = '0px';
           sheetEl.removeAttribute('aria-hidden');
           if ('inert' in sheetEl) sheetEl.inert = false;
         }
@@ -384,8 +377,11 @@ export function useSheetMorphGesture({
       if (shouldDeferFlyingHide && settledGeometry && flyingEl) {
         // Keep the flying cover painted at the exact final rect for one frame while
         // fullCoverEl renders underneath at opacity: 1 to prevent a 1-frame handoff blink.
+        // Suppress the flying layer's shadow during overlap so it doesn't double-composite
+        // on top of fullCoverEl's theme-cover-shadow and blink when hidden.
         const finalFc = computeSheetVisualState(1, settledGeometry).flyingCover;
         flyingEl.style.transform = `translate3d(${finalFc.x.toFixed(2)}px, ${finalFc.y.toFixed(2)}px, 0) scale(${finalFc.scaleX.toFixed(4)}, ${finalFc.scaleY.toFixed(4)})`;
+        flyingEl.style.boxShadow = 'none';
         flyingEl.style.opacity = '1';
       }
       cancelActiveAnims();
@@ -397,6 +393,7 @@ export function useSheetMorphGesture({
             if (settleGen !== animGenRef.current) return;
             if (flyingCoverRef.current) {
               flyingCoverRef.current.style.opacity = '0';
+              flyingCoverRef.current.style.boxShadow = '';
             }
           });
         });
@@ -885,10 +882,7 @@ export function useSheetMorphGesture({
     if (metaRef.current) metaRef.current.style.opacity = '1';
     if (controlsRef.current) controlsRef.current.style.opacity = '1';
 
-    const radius = `${MAX_SHEET_TOP_RADIUS_PX}px`;
     sheetEl.style.pointerEvents = 'none';
-    sheetEl.style.borderTopLeftRadius = radius;
-    sheetEl.style.borderTopRightRadius = radius;
     if (scrimEl) {
       scrimEl.style.pointerEvents = 'none';
     }

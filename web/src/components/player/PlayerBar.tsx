@@ -125,6 +125,12 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
   const [showAudioMenu, setShowAudioMenu] = useState(false);
   const [showDownloadMenu, setShowDownloadMenu] = useState(false);
   const [showHistoryModal, setShowHistoryModal] = useState(false);
+
+  useEffect(() => {
+    if (showHistoryModal) {
+      player.refreshPlaybackHistory();
+    }
+  }, [showHistoryModal, player.refreshPlaybackHistory]);
   const [activeModal, setActiveModal] = useState<ActivePlayerModal>(null);
 
   const speedContainerRef = useRef<HTMLDivElement | null>(null);
@@ -324,8 +330,8 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
       ref={barRef}
       className={
         useMobileDockPortal
-          ? 'w-full border-t border-stone-800 bg-stone-950/98 shadow-[0_-12px_32px_rgba(0,0,0,0.65)]'
-          : 'fixed inset-x-0 z-30 border-t border-stone-800 bg-stone-950/98 shadow-[0_-12px_32px_rgba(0,0,0,0.65)] md:bg-stone-950/95 md:backdrop-blur-xl'
+          ? 'w-full border-t border-stone-800 bg-stone-950/98 theme-sheet-shadow'
+          : 'fixed inset-x-0 z-30 border-t border-stone-800 bg-stone-950/98 theme-sheet-shadow md:bg-stone-950/95 md:backdrop-blur-xl'
       }
       style={
         useMobileDockPortal
@@ -537,7 +543,7 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                     <div
                       ref={speedPanelRef}
                       style={speedPopoverStyle}
-                      className="absolute z-40 w-60 overflow-y-auto rounded-2xl border border-stone-700/80 bg-stone-900/95 p-3 shadow-2xl shadow-black/70 backdrop-blur-xl"
+                      className="animate-popover-in absolute z-40 w-60 overflow-y-auto rounded-2xl border border-stone-700/80 bg-stone-900/95 p-3 shadow-2xl shadow-black/70 backdrop-blur-xl"
                     >
                       <SpeedControlPanel
                         variant="desktop"
@@ -585,7 +591,7 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                     <div
                       ref={audioPanelRef}
                       style={audioPopoverStyle}
-                      className="absolute z-40 w-80 space-y-3 overflow-y-auto rounded-2xl border border-stone-700/80 bg-stone-900/95 p-3 shadow-2xl shadow-black/70 backdrop-blur-xl"
+                      className="animate-popover-in absolute z-40 w-80 space-y-3 overflow-y-auto rounded-2xl border border-stone-700/80 bg-stone-900/95 p-3 shadow-2xl shadow-black/70 backdrop-blur-xl"
                     >
                       <AudioBoostEqPanel
                         variant="desktop"
@@ -658,7 +664,7 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                     <div
                       ref={sleepPanelRef}
                       style={sleepPopoverStyle}
-                      className="absolute z-40 w-56 overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 p-1.5 shadow-2xl shadow-black/70 backdrop-blur-xl"
+                      className="animate-popover-in absolute z-40 w-56 overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 p-1.5 shadow-2xl shadow-black/70 backdrop-blur-xl"
                     >
                       <SleepTimerPanel
                         variant="desktop"
@@ -751,7 +757,7 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                     aria-label="Volume"
                     className="audio-range w-20"
                     style={{
-                      background: `linear-gradient(to right, #d6d3d1 ${(player.muted ? 0 : player.volume) * 100}%, #292524 ${(player.muted ? 0 : player.volume) * 100}%)`,
+                      background: `linear-gradient(to right, var(--color-stone-300, #d6d3d1) ${(player.muted ? 0 : player.volume) * 100}%, var(--color-stone-800, #292524) ${(player.muted ? 0 : player.volume) * 100}%)`,
                       height: '5px',
                       borderRadius: '9999px',
                     }}

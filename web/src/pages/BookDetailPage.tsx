@@ -632,7 +632,7 @@ export function BookDetailPage({
   });
 
   if (loading && !displayBook) {
-    return <PageLoadingPlaceholder active={true} />;
+    return <PageLoadingPlaceholder active={true} variant="detail" />;
   }
 
   const paths = libraryPaths(displayBook?.libraryId ?? activeLibraryId);

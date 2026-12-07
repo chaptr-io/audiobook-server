@@ -32,6 +32,8 @@ export interface ClearableInputProps
   wrapperClassName?: string;
   /** Optional element rendered inside the left edge (e.g. Search or Folder icon). */
   leftAdornment?: ReactNode;
+  /** Optional element rendered inside the right edge when the input is empty (e.g. a shortcut badge). */
+  rightAdornment?: ReactNode;
   /** Accessible label & tooltip for the clear button. */
   clearLabel?: string;
   /** Visual size for the clear icon and right padding ("sm" for compact py-1/py-1.5 inputs, "md" for standard py-2/py-2.5 inputs). */
@@ -58,6 +60,7 @@ export function ClearableInput({
   onClear,
   wrapperClassName = 'w-full',
   leftAdornment,
+  rightAdornment,
   clearLabel = 'Clear field',
   clearSize = 'md',
   className = '',
@@ -130,6 +133,7 @@ export function ClearableInput({
           {...rest}
         />
       )}
+      {!showClear && rightAdornment}
       {showClear && (
         <button
           type="button"

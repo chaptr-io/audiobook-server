@@ -114,7 +114,7 @@ export function MobileSheetTransport({
                   onClick={() => void player.prevChapter()}
                   title={prevLabel}
                   aria-label={prevLabel}
-                  className="-ml-2.5 inline-flex shrink-0 rounded-xl p-2.5 text-stone-300 transition hover:bg-white/10 hover:text-stone-100"
+                  className="-ml-2.5 inline-flex shrink-0 rounded-xl p-2.5 text-stone-300 transition hover:bg-stone-800/70 hover:text-stone-100"
                 >
                   <SkipBack className="h-5 w-5" />
                 </button>
@@ -124,7 +124,7 @@ export function MobileSheetTransport({
                 type="button"
                 onClick={onOpenChapters}
                 title={`Open ${chapterHeading.toLowerCase()} list`}
-                className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-lg border border-white/10 bg-white/8 px-3 py-1 text-xs text-stone-200 transition hover:bg-white/15 hover:text-amber-300"
+                className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-lg border border-stone-700/70 bg-stone-900/75 px-3 py-1 text-xs text-stone-200 transition hover:bg-stone-800/85 hover:text-amber-300"
               >
                 <span className="truncate font-medium">{centerLabel}</span>
                 {scrubber.mode === 'chapter' && (
@@ -141,7 +141,7 @@ export function MobileSheetTransport({
                   disabled={nextChapterTarget === null}
                   title={nextLabel}
                   aria-label={nextLabel}
-                  className="-mr-2.5 inline-flex shrink-0 rounded-xl p-2.5 text-stone-300 transition hover:bg-white/10 hover:text-stone-100 disabled:opacity-30"
+                  className="-mr-2.5 inline-flex shrink-0 rounded-xl p-2.5 text-stone-300 transition hover:bg-stone-800/70 hover:text-stone-100 disabled:opacity-30"
                 >
                   <SkipForward className="h-5 w-5" />
                 </button>

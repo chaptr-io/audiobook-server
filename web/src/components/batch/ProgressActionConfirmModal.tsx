@@ -72,8 +72,8 @@ export function ProgressActionConfirmModal({
     ? 'bg-emerald-500/15 text-emerald-400'
     : 'bg-amber-500/15 text-amber-400';
   const confirmButtonClass = isMarkFinished
-    ? 'bg-emerald-600 hover:bg-emerald-500'
-    : 'bg-amber-600 hover:bg-amber-500';
+    ? 'bg-emerald-600 text-white hover:bg-emerald-500'
+    : 'bg-amber-500 text-stone-950 hover:bg-amber-400';
 
   return (
     <div
@@ -83,11 +83,11 @@ export function ProgressActionConfirmModal({
       onClick={() => {
         if (!busy) onClose();
       }}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+      className="animate-backdrop-in fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-sm overflow-hidden rounded-2xl border border-stone-800 bg-stone-900 shadow-2xl"
+        className="animate-modal-in w-full max-w-sm overflow-hidden rounded-2xl border border-stone-800 bg-stone-900 shadow-2xl"
       >
         <div className="flex items-center justify-between border-b border-stone-800 px-5 py-4">
           <div className="flex items-center gap-2.5">
@@ -160,7 +160,7 @@ export function ProgressActionConfirmModal({
             type="button"
             disabled={busy}
             onClick={() => void handleConfirm()}
-            className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-white transition disabled:opacity-50 ${confirmButtonClass}`}
+            className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold transition disabled:opacity-50 ${confirmButtonClass}`}
           >
             {busy ? (
               <Loader2 className="h-3.5 w-3.5 animate-spin" />

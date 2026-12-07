@@ -1,6 +1,7 @@
 import { ExternalLink, X } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { type MouseEvent, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { canNativeOpenImageExternally, nativeOpenImageExternally } from '../../lib/native-bridge';
 import { useModalBackHandler } from '../../lib/useModalBackHandler';
 
 interface CoverLightboxProps {
@@ -60,6 +61,19 @@ export function CoverLightbox({ src, title, subtitle, onClose }: CoverLightboxPr
   if (subtitle) metaParts.push(subtitle);
   if (dimensions) metaParts.push(`${dimensions.width} × ${dimensions.height}`);
 
+  const openExternallyLabel = canNativeOpenImageExternally()
+    ? 'Open original cover image in external app'
+    : 'Open original cover image in new tab';
+  const openExternallyTitle = canNativeOpenImageExternally()
+    ? 'Open original image in external app'
+    : 'Open original image in new tab';
+
+  const handleOpenOriginalClick = (e: MouseEvent<HTMLAnchorElement>) => {
+    if (nativeOpenImageExternally(src, title)) {
+      e.preventDefault();
+    }
+  };
+
   return createPortal(
     <div
       role="dialog"
@@ -86,8 +100,9 @@ export function CoverLightbox({ src, title, subtitle, onClose }: CoverLightboxPr
             href={src}
             target="_blank"
             rel="noopener noreferrer"
-            aria-label="Open original cover image in new tab"
-            title="Open original image in new tab"
+            onClick={handleOpenOriginalClick}
+            aria-label={openExternallyLabel}
+            title={openExternallyTitle}
             className="flex h-9 w-9 items-center justify-center rounded-full border border-stone-700/80 bg-stone-900/90 text-stone-300 shadow-lg backdrop-blur transition hover:border-stone-600 hover:bg-stone-800 hover:text-stone-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
           >
             <ExternalLink className="h-4 w-4" />
@@ -98,7 +113,7 @@ export function CoverLightbox({ src, title, subtitle, onClose }: CoverLightboxPr
             onClick={onClose}
             aria-label="Close cover preview"
             title="Close (Esc)"
-            className="flex h-9 w-9 items-center justify-center rounded-full border border-stone-700/80 bg-stone-900/90 text-stone-200 shadow-lg backdrop-blur transition hover:border-stone-600 hover:bg-stone-800 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+            className="flex h-9 w-9 items-center justify-center rounded-full border border-stone-700/80 bg-stone-900/90 text-stone-200 shadow-lg backdrop-blur transition hover:border-stone-600 hover:bg-stone-800 hover:text-stone-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
           >
             <X className="h-5 w-5" />
           </button>

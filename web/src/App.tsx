@@ -6,7 +6,11 @@ import type { OrganizeTarget } from './components/batch/OrganizeFilesModal';
 import type { SelectionBatchActions } from './components/batch/SelectionManageMenu';
 import { AppHeader } from './components/layout/AppHeader';
 import { NativePullToRefresh } from './components/layout/NativePullToRefresh';
-import { PageLoadingPlaceholder, TopLoadingBar } from './components/layout/PageLoadingBar';
+import {
+  inferLoadingSkeletonVariant,
+  PageLoadingPlaceholder,
+  TopLoadingBar,
+} from './components/layout/PageLoadingBar';
 import { PageTransition } from './components/layout/PageTransition';
 import { ScrollToTop } from './components/layout/ScrollToTop';
 import { Sidebar } from './components/layout/Sidebar';
@@ -39,9 +43,11 @@ import { extractLibrarySection, libraryPaths } from './lib/library-routes';
 import {
   addNativeAccountForCurrentServer,
   getNativeCurrentServerAccounts,
+  hideNativeNavState,
   isNativeAndroid,
   openNativeServerSettings,
   removeNativeServerProfile,
+  supportsNativeBottomChrome,
   switchNativeServerProfile,
 } from './lib/native-bridge';
 import { canUserDownload } from './lib/permissions';
@@ -673,7 +679,6 @@ function LibraryWorkspace() {
             books: books.length,
             series: seriesList.length,
             authors: authorsList.length,
-            narrators: narratorsList.length,
             downloads: downloads.downloadedCount,
             inbox: inboxCount,
             issues: issuesCount,
@@ -716,7 +721,10 @@ function LibraryWorkspace() {
             </div>
           )}
           {isWorkspaceLoading ? (
-            <PageLoadingPlaceholder active={true} />
+            <PageLoadingPlaceholder
+              active={true}
+              variant={inferLoadingSkeletonVariant(location.pathname)}
+            />
           ) : (
             <PageTransition
               key={
@@ -729,7 +737,14 @@ function LibraryWorkspace() {
               skipEnter={!hasMountedPageRef.current}
               durationMs={player.pageTransitionMs}
             >
-              <Suspense fallback={<PageLoadingPlaceholder active={true} />}>
+              <Suspense
+                fallback={
+                  <PageLoadingPlaceholder
+                    active={true}
+                    variant={inferLoadingSkeletonVariant(location.pathname)}
+                  />
+                }
+              >
                 <WorkspaceRoutes
                   homeElement={homeElement}
                   activeLibraryId={activeLibraryId}
@@ -1140,6 +1155,12 @@ function LibraryWorkspace() {
 
 function RootRouter() {
   const { user, loading } = useAuth();
+
+  useEffect(() => {
+    if (!loading && !user && supportsNativeBottomChrome()) {
+      hideNativeNavState();
+    }
+  }, [loading, user]);
 
   if (loading) {
     return (

@@ -405,10 +405,18 @@ export const BuiltinVisualThemeSchema = z.enum([
   'velvet-plum',
   'crimson-study',
   'sunset-copper',
+  'slate-dusk',
+  'warm-taupe',
+  'overcast',
+  'sandstone',
   'warm-paper',
   'clean-light',
   'sage-mist',
   'rose-quartz',
+  'lavender-cloud',
+  'coastal-breeze',
+  'solarized-cream',
+  'nordic-snow',
   'custom',
 ]);
 

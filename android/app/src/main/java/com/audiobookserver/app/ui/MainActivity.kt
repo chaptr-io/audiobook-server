@@ -7,6 +7,7 @@ import android.annotation.SuppressLint
 import android.app.DownloadManager
 import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
+import android.content.ClipData
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -411,6 +412,9 @@ class MainActivity : ComponentActivity() {
                     nativeChromeState.isOnline = hasActiveNetwork()
                     syncOnlineOverlayVisibility()
                 }
+            },
+            onOpenImageExternally = { url, title ->
+                openImageExternally(url, title)
             },
             onPreferencesUpdated = {
                 mainHandler.post {
@@ -2871,6 +2875,106 @@ class MainActivity : ComponentActivity() {
             }
         }
         return true
+    }
+
+    private fun openImageExternally(rawUrl: String, title: String?) {
+        val activeServerUrl = app.serverConfigStore.serverUrl
+        val targetUrl = resolveCoverUrl(rawUrl, activeServerUrl)
+        if (targetUrl == null) {
+            Toast.makeText(this, "Unable to open cover image", Toast.LENGTH_SHORT).show()
+            return
+        }
+
+        if (!isTrustedServerOrigin(targetUrl, activeServerUrl)) {
+            val parsedUri = runCatching { Uri.parse(targetUrl) }.getOrNull()
+            if (parsedUri == null || !openExternalUrl(parsedUri)) {
+                Toast.makeText(this, "Unable to open cover image", Toast.LENGTH_SHORT).show()
+            }
+            return
+        }
+
+        val serverUrl = activeServerUrl ?: return
+        lifecycleScope.launch(Dispatchers.IO) {
+            var bytes = webCoverCache.readCachedCover(serverUrl, targetUrl)
+            if (bytes == null && hasActiveNetwork()) {
+                val cookie = runCatching { CookieManager.getInstance().getCookie(targetUrl) }.getOrNull()
+                val fetched = app.apiClient.fetchImageBytesBlocking(targetUrl, cookie)
+                if (fetched != null) {
+                    if (WebCoverCache.isCacheableCoverUrl(targetUrl, serverUrl)) {
+                        webCoverCache.writeCachedCover(serverUrl, targetUrl, fetched)
+                    }
+                    bytes = fetched
+                }
+            }
+            if (bytes == null) {
+                val bookId = WebCoverCache.extractSameOriginCoverBookId(targetUrl, serverUrl)
+                if (bookId != null) {
+                    bytes = runCatching {
+                        app.downloadStore.getLocalCoverFile(bookId)?.readBytes()
+                    }.getOrNull()?.takeIf { it.isNotEmpty() }
+                }
+            }
+
+            if (bytes == null) {
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(this@MainActivity, "Unable to load cover image", Toast.LENGTH_SHORT).show()
+                }
+                return@launch
+            }
+
+            val written = runCatching { writeSharedCoverFile(cacheDir, bytes, title) }.getOrNull()
+            withContext(Dispatchers.Main) {
+                if (written == null || isFinishing || isDestroyed) {
+                    if (!isFinishing && !isDestroyed) {
+                        Toast.makeText(this@MainActivity, "Unable to open cover image", Toast.LENGTH_SHORT).show()
+                    }
+                    return@withContext
+                }
+                val (sharedFile, mimeType) = written
+                val contentUri = runCatching {
+                    FileProvider.getUriForFile(
+                        this@MainActivity,
+                        "${BuildConfig.APPLICATION_ID}.fileprovider",
+                        sharedFile,
+                    )
+                }.getOrNull()
+                if (contentUri == null) {
+                    Toast.makeText(this@MainActivity, "Unable to open cover image", Toast.LENGTH_SHORT).show()
+                    return@withContext
+                }
+
+                val viewIntent = Intent(Intent.ACTION_VIEW).apply {
+                    setDataAndType(contentUri, mimeType)
+                    clipData = ClipData.newRawUri("cover", contentUri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                val launchViewer = {
+                    try {
+                        startActivity(viewIntent)
+                    } catch (_: ActivityNotFoundException) {
+                        clearResumeSnapshot()
+                        Toast.makeText(
+                            this@MainActivity,
+                            "No app found to view this image",
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                }
+                val wv = webView
+                if (wv == null || !wv.isAttachedToWindow) {
+                    launchViewer()
+                } else {
+                    wv.postOnAnimation {
+                        wv.postOnAnimation {
+                            captureResumeSnapshot(showImmediately = true) {
+                                launchViewer()
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private fun injectInsetsIntoWebView() {

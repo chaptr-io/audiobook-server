@@ -818,7 +818,7 @@ export function NarratorDetailView({
   }, [narratorCacheKey, detail, narratorId]);
 
   if (loading && !detail) {
-    return <PageLoadingPlaceholder active={true} />;
+    return <PageLoadingPlaceholder active={true} variant="detail" />;
   }
   if (!detail) {
     return <p className="text-sm text-rose-300">{error ?? 'Narrator not found'}</p>;

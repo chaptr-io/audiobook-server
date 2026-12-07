@@ -122,7 +122,7 @@ export function PlayerDownloadChip(props: PlayerDownloadChipProps) {
                 ? 'border-rose-500/40 bg-rose-500/15 text-rose-300'
                 : isDownloading
                   ? 'border-amber-500/45 bg-amber-500/15 text-amber-300'
-                  : 'border-white/15 bg-stone-900/70 text-stone-300/90 hover:bg-stone-800/80 disabled:hover:bg-stone-900/70'
+                  : 'border-stone-700/80 bg-stone-900/70 text-stone-300/90 hover:bg-stone-800/80 disabled:hover:bg-stone-900/70'
             }`}
           >
             {isDownloading ? (
@@ -265,7 +265,7 @@ export function PlayerDownloadChip(props: PlayerDownloadChipProps) {
         <div
           ref={props.panelRef}
           style={props.popoverStyle}
-          className="absolute z-40 w-64 overflow-y-auto rounded-2xl border border-stone-700/80 bg-stone-900/95 p-3 shadow-2xl shadow-black/70 backdrop-blur-xl"
+          className="animate-popover-in absolute z-40 w-64 overflow-y-auto rounded-2xl border border-stone-700/80 bg-stone-900/95 p-3 shadow-2xl shadow-black/70 backdrop-blur-xl"
         >
           {isDownloading ? (
             <div className="space-y-2.5">

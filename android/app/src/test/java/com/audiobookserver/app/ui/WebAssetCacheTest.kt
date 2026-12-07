@@ -22,6 +22,7 @@ class WebAssetCacheTest {
         assertTrue(WebAssetCache.isCacheableAssetUrl("https://books.example.com/assets/index-abc123.js", server))
         assertTrue(WebAssetCache.isCacheableAssetUrl("https://books.example.com:443/assets/vendor-1.mjs", server))
         assertTrue(WebAssetCache.isCacheableAssetUrl("https://books.example.com/assets/index-CE1zSwqp.css", server))
+        assertTrue(WebAssetCache.isCacheableAssetUrl("https://books.example.com/assets/inter-latin-wght-normal-abc123.woff2", server))
 
         assertFalse(WebAssetCache.isCacheableAssetUrl("https://books.example.com/assets/nested/file.js", server))
         assertFalse(WebAssetCache.isCacheableAssetUrl("https://books.example.com/assets/../index.js", server))
@@ -37,6 +38,7 @@ class WebAssetCacheTest {
         assertEquals("application/javascript", WebAssetCache.mimeTypeFor("https://a.test/assets/app-123.js?v=1"))
         assertEquals("application/javascript", WebAssetCache.mimeTypeFor("https://a.test/assets/app-123.mjs"))
         assertEquals("text/css", WebAssetCache.mimeTypeFor("https://a.test/assets/app-123.css"))
+        assertEquals("font/woff2", WebAssetCache.mimeTypeFor("https://a.test/assets/inter-latin-wght-normal-abc123.woff2"))
     }
 
     @Test

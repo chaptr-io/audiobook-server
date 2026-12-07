@@ -11,10 +11,18 @@
     'velvet-plum': { mode: 'dark', bg: '#110b18', fg: '#f5f0ff' },
     'crimson-study': { mode: 'dark', bg: '#140b0c', fg: '#fdf2f4' },
     'sunset-copper': { mode: 'dark', bg: '#120e0b', fg: '#fcf6f0' },
+    'slate-dusk': { mode: 'dark', bg: '#262b36', fg: '#f1f5f9' },
+    'warm-taupe': { mode: 'dark', bg: '#2c2623', fg: '#f5f0eb' },
+    'overcast': { mode: 'light', bg: '#dce1e8', fg: '#161f2c' },
+    'sandstone': { mode: 'light', bg: '#e5ddd0', fg: '#272018' },
     'warm-paper': { mode: 'light', bg: '#f7f2e8', fg: '#29231d' },
     'clean-light': { mode: 'light', bg: '#f4f6fa', fg: '#0f172a' },
     'sage-mist': { mode: 'light', bg: '#f1f5f2', fg: '#13241d' },
     'rose-quartz': { mode: 'light', bg: '#faf3f4', fg: '#2b171d' },
+    'lavender-cloud': { mode: 'light', bg: '#f4f1fa', fg: '#211833' },
+    'coastal-breeze': { mode: 'light', bg: '#eff6f9', fg: '#0f2530' },
+    'solarized-cream': { mode: 'light', bg: '#f5eedc', fg: '#223036' },
+    'nordic-snow': { mode: 'light', bg: '#eef1f6', fg: '#1e293b' },
   };
   try {
     var saved = window.localStorage.getItem('audiobook_visual_theme');

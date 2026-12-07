@@ -350,7 +350,7 @@ export function AuthorDetailPage({
   }, [cacheKey, detail, authorId]);
 
   if (loading && !detail) {
-    return <PageLoadingPlaceholder active={true} />;
+    return <PageLoadingPlaceholder active={true} variant="detail" />;
   }
   if (!detail) {
     return <p className="text-sm text-rose-300">{error ?? 'Author not found'}</p>;
@@ -395,11 +395,9 @@ export function AuthorDetailPage({
         </div>
 
         <div className="min-w-0 flex-1 space-y-2 pt-0.5">
-          {(detail.series.length > 0 || completedCount > 0) && (
+          {completedCount > 0 && (
             <p className="text-xs text-stone-400">
-              {detail.series.length > 0 && `${detail.series.length} series`}
-              {detail.series.length > 0 && completedCount > 0 && ' • '}
-              {completedCount > 0 && `${completedCount} finished`}
+              {completedCount} {completedCount === 1 ? 'book' : 'books'} finished
             </p>
           )}
           {detail.bio && (

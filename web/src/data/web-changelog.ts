@@ -7,6 +7,131 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.10.13',
+    date: '2026-12-06',
+    title: 'Playback History Play & Pause',
+    changes: [
+      'Record Play and Pause events in Playback Position History alongside seek, skip, and chapter jumps',
+      'Refresh playback position history from the server when opening the modal',
+    ],
+  },
+  {
+    version: '1.10.12',
+    date: '2026-12-06',
+    title: 'Author detail header cleanup',
+    changes: [
+      "Removed redundant series count above author description and updated finished label to '<N> books finished'",
+    ],
+  },
+  {
+    version: '1.10.11',
+    date: '2026-12-06',
+    title: 'Open full-res cover externally on Android',
+    changes: [
+      'Route the CoverLightbox open-original button through the Android native image viewer bridge while keeping new-tab behavior on web browsers',
+    ],
+  },
+  {
+    version: '1.10.10',
+    date: '2026-12-06',
+    title: 'Fix Android bottom bar and mini-player blink on pull-to-refresh',
+    changes: [
+      'Stop hiding native Android bottom chrome during Sidebar unmount/remount so pull-to-refresh reloads only the WebView without blinking the menu or mini-player',
+      'Deduplicate identical native nav state sync payloads and explicitly hide native chrome only when signed out or in desktop/web-player mode',
+    ],
+  },
+  {
+    version: '1.10.9',
+    date: '2026-12-06',
+    title: 'Tabbed Visual Theme Picker',
+    changes: [
+      'Organized Visual themes in Settings into Dark, Light, and Custom tabs with item counts and an active-theme indicator dot.',
+      "Replaced the plain 'Start from preset' dropdown in the Custom theme editor with a visual swatch picker grouped by Dark and Light presets.",
+    ],
+  },
+  {
+    version: '1.10.8',
+    date: '2026-12-06',
+    title: 'Square web mini-player sheet corners',
+    changes: [
+      'Remove rounded top corners during mobile web player expand/collapse transitions so corners stay square throughout.',
+    ],
+  },
+  {
+    version: '1.10.7',
+    date: '2026-12-06',
+    title: 'Full reload on Android pull-to-refresh',
+    changes: [
+      'Always reload the WebView on Android pull-to-refresh so the latest web version is loaded immediately',
+    ],
+  },
+  {
+    version: '1.10.6',
+    date: '2026-12-06',
+    title: 'More Light & Mid-Tone Visual Themes',
+    changes: [
+      'Added 4 mid-tone themes between dark and light: Slate Dusk, Warm Taupe, Overcast, and Sandstone',
+      'Added 4 new light themes: Lavender Cloud, Coastal Breeze, Solarized Cream, and Nordic Snow',
+    ],
+  },
+  {
+    version: '1.10.5',
+    date: '2026-12-06',
+    title: 'Fix mobile player cover shadow clipping',
+    changes: [
+      'Prevent the mobile Now Playing cover art shadow and ambient glow from clipping along the top edge above the artwork.',
+    ],
+  },
+  {
+    version: '1.10.4',
+    date: '2026-12-06',
+    title: 'Fix header button dark flash on initial load',
+    changes: [
+      'Suppress CSS transitions during theme changes so header buttons snap to the active theme in the same frame as the rest of the page, and preserve the stored visual theme fallback when reading preferences.',
+    ],
+  },
+  {
+    version: '1.10.3',
+    date: '2026-12-06',
+    title: 'Eliminate mobile mini-player expand shadow pop-in',
+    changes: [
+      'Matched cover drop shadow and border ring on the flying cover morph layer so there is no pop-in at 100% expansion',
+      "Pre-extracted the active book's ambient cover palette while minimized so the ambient backdrop and glow are ready before expanding",
+    ],
+  },
+  {
+    version: '1.10.2',
+    date: '2026-12-06',
+    title: 'Hide Narrators Menu Count',
+    changes: ['Remove the count badge from the Narrators navigation item on mobile and desktop'],
+  },
+  {
+    version: '1.10.1',
+    date: '2026-12-06',
+    title: 'Search Results Series Ordering',
+    changes: [
+      'Move the Series filter pill next to Books and place Series results directly below Books on the Search page',
+    ],
+  },
+  {
+    version: '1.10.0',
+    date: '2026-12-06',
+    title: 'Visual Atmosphere, Typography & Loading Polish',
+    changes: [
+      'Add ambient cover backdrop on Book Detail and animated cover-palette aura on Mobile Now Playing',
+      'Self-host Inter Variable font with offline caching, tabular numerals, layout-matching skeleton loaders, overlay entrance motion, and / or Ctrl+K global search shortcut',
+    ],
+  },
+  {
+    version: '1.9.10',
+    date: '2026-12-06',
+    title: 'Theme & Light-Mode Visual Polish',
+    changes: [
+      'Fix light-mode semantic badge, alert, and heatmap contrast across all themes',
+      'Theme player sliders, chapter chips, stats trend chart, author placeholders, and scan modal',
+    ],
+  },
+  {
     version: '1.9.9',
     date: '2026-12-06',
     title: 'Homepage back-navigation scroll restoration',

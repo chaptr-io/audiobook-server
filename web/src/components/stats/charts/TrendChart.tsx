@@ -144,8 +144,8 @@ export function TrendChart({
       >
         <defs>
           <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="rgb(245 158 11)" stopOpacity="0.32" />
-            <stop offset="100%" stopColor="rgb(245 158 11)" stopOpacity="0.02" />
+            <stop offset="0%" stopColor="var(--theme-accent, #fbbf24)" stopOpacity="0.32" />
+            <stop offset="100%" stopColor="var(--theme-accent, #fbbf24)" stopOpacity="0.02" />
           </linearGradient>
         </defs>
 
@@ -182,7 +182,7 @@ export function TrendChart({
             y1={goalY}
             x2={CHART_WIDTH - PAD_RIGHT}
             y2={goalY}
-            stroke="rgb(52 211 153)"
+            stroke="var(--color-emerald-400, #34d399)"
             strokeWidth="1.25"
             strokeDasharray="4 4"
             strokeOpacity="0.75"
@@ -222,7 +222,7 @@ export function TrendChart({
               <path
                 d={linePath}
                 fill="none"
-                stroke="rgb(245 158 11)"
+                stroke="var(--theme-accent, #fbbf24)"
                 strokeWidth="2"
                 strokeLinejoin="round"
                 strokeLinecap="round"
@@ -239,7 +239,7 @@ export function TrendChart({
               y1={PAD_TOP}
               x2={activeCoord.x}
               y2={baseY}
-              stroke="rgb(251 191 36)"
+              stroke="var(--theme-accent, #fbbf24)"
               strokeOpacity="0.35"
               strokeDasharray="2 3"
             />

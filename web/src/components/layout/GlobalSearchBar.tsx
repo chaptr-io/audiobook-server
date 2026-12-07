@@ -40,9 +40,35 @@ import type {
 } from '../../types/api';
 import { BookCover } from '../library/BookCover';
 import { SeriesCoverGrid } from '../library/SeriesCard';
-import { ClearableInput } from '../ui/ClearableInput';
+import { ClearableInput, type ClearableInputElement } from '../ui/ClearableInput';
 
 const DROPDOWN_LIMIT_PER_GROUP = 4;
+
+export interface GlobalSearchShortcutEvent {
+  key: string;
+  ctrlKey: boolean;
+  metaKey: boolean;
+  altKey: boolean;
+  defaultPrevented?: boolean;
+  targetTagName?: string | null;
+  isContentEditable?: boolean;
+}
+
+/** Returns true when a global keyboard shortcut (/ or Ctrl/Cmd+K) should focus GlobalSearchBar. */
+export function shouldFocusGlobalSearchFromKeyEvent(event: GlobalSearchShortcutEvent): boolean {
+  if (event.defaultPrevented || event.altKey) return false;
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+    return true;
+  }
+  if (event.key === '/' && !event.ctrlKey && !event.metaKey) {
+    const tag = event.targetTagName?.toLowerCase() ?? '';
+    if (tag === 'input' || tag === 'textarea' || tag === 'select' || event.isContentEditable) {
+      return false;
+    }
+    return true;
+  }
+  return false;
+}
 
 interface DropdownEntry {
   key: string;
@@ -98,7 +124,34 @@ export function GlobalSearchBar({
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [highlightedIndex, setHighlightedIndex] = useState(-1);
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const inputRef = useRef<HTMLInputElement | null>(null);
+  const inputRef = useRef<ClearableInputElement | null>(null);
+
+  // Focus global search on "/" (outside editable fields) or Ctrl/Cmd+K on desktop
+  useEffect(() => {
+    const handleGlobalKeyDown = (e: globalThis.KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        !shouldFocusGlobalSearchFromKeyEvent({
+          key: e.key,
+          ctrlKey: e.ctrlKey,
+          metaKey: e.metaKey,
+          altKey: e.altKey,
+          defaultPrevented: e.defaultPrevented,
+          targetTagName: target?.tagName ?? null,
+          isContentEditable: Boolean(target?.isContentEditable),
+        })
+      ) {
+        return;
+      }
+      const el = inputRef.current;
+      if (!el || el.offsetParent === null) return;
+      e.preventDefault();
+      el.focus();
+      el.select();
+    };
+    window.addEventListener('keydown', handleGlobalKeyDown);
+    return () => window.removeEventListener('keydown', handleGlobalKeyDown);
+  }, []);
 
   // Sync input when navigating to/from the dedicated search results page
   useEffect(() => {
@@ -404,6 +457,14 @@ export function GlobalSearchBar({
         leftAdornment={
           <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-500" />
         }
+        rightAdornment={
+          <kbd
+            aria-hidden="true"
+            className="pointer-events-none absolute right-2.5 top-1/2 hidden -translate-y-1/2 items-center rounded-md border border-stone-700/80 bg-stone-950/80 px-1.5 py-0.5 font-mono text-[10px] font-medium text-stone-400 sm:inline-flex"
+          >
+            /
+          </kbd>
+        }
         className="w-full rounded-xl border border-stone-800 bg-stone-900/90 py-2 pl-9 text-sm text-stone-100 placeholder-stone-500 outline-none focus:border-amber-500/60 focus:ring-2 focus:ring-amber-500/15"
       />
 
@@ -412,7 +473,7 @@ export function GlobalSearchBar({
           id="global-search-results"
           role="listbox"
           aria-label="Global search results"
-          className="absolute inset-x-0 top-full z-50 mt-1.5 max-h-[min(70vh,520px)] overflow-y-auto overscroll-contain rounded-2xl border border-stone-800 bg-stone-950/98 shadow-2xl ring-1 ring-black/40 backdrop-blur-xl"
+          className="animate-popover-in absolute inset-x-0 top-full z-50 mt-1.5 max-h-[min(70vh,520px)] overflow-y-auto overscroll-contain rounded-2xl border border-stone-800 bg-stone-950/98 shadow-2xl ring-1 ring-black/40 backdrop-blur-xl"
         >
           {canSearchAllLibraries && (
             <div className="flex items-center justify-between gap-2 border-b border-stone-800/80 px-3 py-2">

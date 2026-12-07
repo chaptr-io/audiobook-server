@@ -3,4 +3,7 @@
     <external-files-path
         name="apk_updates"
         path="Download/" />
+    <cache-path
+        name="shared_covers"
+        path="shared_covers/" />
 </paths>

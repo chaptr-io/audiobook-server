@@ -1,6 +1,7 @@
 package com.audiobookserver.app.ui
 
 import androidx.compose.ui.graphics.Color
+import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -63,5 +64,75 @@ class VisualThemeTest {
 
         val resolved = VisualThemes.resolve("custom", "bad-json")
         assertEquals(VisualThemes.OledBlack.id, resolved.id)
+    }
+
+    @Test
+    fun resolvesMidToneAndAdditionalLightThemes() {
+        assertEquals(23, VisualThemes.ALL.size)
+
+        val slateDusk = VisualThemes.resolve("slate-dusk", null)
+        assertEquals("slate-dusk", slateDusk.id)
+        assertFalse(slateDusk.isLight)
+
+        val warmTaupe = VisualThemes.resolve("warm-taupe", null)
+        assertEquals("warm-taupe", warmTaupe.id)
+        assertFalse(warmTaupe.isLight)
+
+        val overcast = VisualThemes.resolve("overcast", null)
+        assertEquals("overcast", overcast.id)
+        assertTrue(overcast.isLight)
+
+        val sandstone = VisualThemes.resolve("sandstone", null)
+        assertEquals("sandstone", sandstone.id)
+        assertTrue(sandstone.isLight)
+
+        for (id in listOf("lavender-cloud", "coastal-breeze", "solarized-cream", "nordic-snow")) {
+            val resolved = VisualThemes.resolve(id, null)
+            assertEquals(id, resolved.id)
+            assertTrue("Expected $id to be light", resolved.isLight)
+        }
+    }
+
+    private fun resolveUiSourceFile(relativePath: String): File {
+        val candidates = listOf(
+            File("src/main/java/com/audiobookserver/app/ui/$relativePath"),
+            File("app/src/main/java/com/audiobookserver/app/ui/$relativePath"),
+        )
+        return candidates.firstOrNull { it.exists() } ?: candidates.first()
+    }
+
+    @Test
+    fun playerLockOverlayAndChapterChipUseVisualTheme() {
+        val lockOverlayFile = resolveUiSourceFile("player/PlayerControlsLockOverlay.kt")
+        assertTrue("Expected PlayerControlsLockOverlay.kt to exist at ${lockOverlayFile.path}", lockOverlayFile.exists())
+        val lockOverlaySource = lockOverlayFile.readText()
+        assertTrue(lockOverlaySource.contains("LocalVisualTheme.current"))
+        assertFalse(lockOverlaySource.contains("Color(0xFF0C0A09)"))
+        assertFalse(lockOverlaySource.contains("Color(0xFF1C1917)"))
+        assertFalse(lockOverlaySource.contains("Color(0xFFD6D3D1)"))
+        assertFalse(lockOverlaySource.contains("Color(0xFFF59E0B)"))
+
+        val offlineSheetFile = resolveUiSourceFile("OfflineNowPlayingSheet.kt")
+        assertTrue("Expected OfflineNowPlayingSheet.kt to exist at ${offlineSheetFile.path}", offlineSheetFile.exists())
+        val offlineSheetSource = offlineSheetFile.readText()
+        assertFalse(offlineSheetSource.contains("Color.White.copy(alpha = 0.08f)"))
+        assertFalse(offlineSheetSource.contains("Color.White.copy(alpha = 0.10f)"))
+    }
+
+    @Test
+    fun offlineLibraryUsesNativeMiniPlayerAndServerSetupHasBrandCard() {
+        val offlineLibraryFile = resolveUiSourceFile("OfflineLibraryScreen.kt")
+        assertTrue("Expected OfflineLibraryScreen.kt to exist at ${offlineLibraryFile.path}", offlineLibraryFile.exists())
+        val offlineLibrarySource = offlineLibraryFile.readText()
+        assertTrue(offlineLibrarySource.contains("NativeMiniPlayer("))
+        assertTrue(offlineLibrarySource.contains("includeNavBarsPadding = true"))
+        assertFalse(offlineLibrarySource.contains("formatOfflineClock("))
+
+        val serverSetupFile = resolveUiSourceFile("ServerSetupScreen.kt")
+        assertTrue("Expected ServerSetupScreen.kt to exist at ${serverSetupFile.path}", serverSetupFile.exists())
+        val serverSetupSource = serverSetupFile.readText()
+        assertTrue(serverSetupSource.contains("R.drawable.ic_headphones"))
+        assertTrue(serverSetupSource.contains("color = theme.surface"))
+        assertTrue(serverSetupSource.contains("BorderStroke(1.dp, theme.border)"))
     }
 }

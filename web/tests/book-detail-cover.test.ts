@@ -11,6 +11,14 @@ const BOOK_HERO_SECTION_PATH = join(
   'book-detail',
   'BookHeroSection.tsx'
 );
+const COVER_LIGHTBOX_PATH = join(
+  import.meta.dir,
+  '..',
+  'src',
+  'components',
+  'ui',
+  'CoverLightbox.tsx'
+);
 
 describe('BookDetailPage cover loading', () => {
   const source = readFileSync(BOOK_DETAIL_PAGE_PATH, 'utf8');
@@ -18,15 +26,23 @@ describe('BookDetailPage cover loading', () => {
 
   it('uses cached thumb size with eager high-priority decoding for the hero BookCover', () => {
     const bookCoverTags = [...heroSource.matchAll(/<BookCover\b[\s\S]*?\/>/g)].map((m) => m[0]);
-    expect(bookCoverTags.length).toBeGreaterThanOrEqual(1);
+    const foregroundCoverTags = bookCoverTags.filter((tag) => !/\bdecorative\b/.test(tag));
+    expect(foregroundCoverTags.length).toBeGreaterThanOrEqual(1);
 
     for (const tag of bookCoverTags) {
       expect(tag).not.toContain('size="full"');
+    }
+
+    for (const tag of foregroundCoverTags) {
       expect(tag).toContain('size="thumb"');
       expect(tag).toContain('priority');
     }
 
-    const heroCoverTag = bookCoverTags.find((tag) =>
+    expect(heroSource).toContain(
+      "buildCoverUrl(coverUrl, { version: coverVersion, size: 'thumb' })"
+    );
+
+    const heroCoverTag = foregroundCoverTags.find((tag) =>
       tag.includes('coverUrl={displayBook.coverUrl}')
     );
     expect(heroCoverTag).toBeDefined();
@@ -53,5 +69,13 @@ describe('BookDetailPage cover loading', () => {
     expect(source).toContain('LazyChapterEditorModal');
     expect(source).toContain('LazyMetadataInspectorAccordion');
     expect(source).toContain('LazyBookHistoryAccordion');
+  });
+
+  it('delegates CoverLightbox open-original action to Android native viewer while keeping target="_blank" for web', () => {
+    const lightboxSource = readFileSync(COVER_LIGHTBOX_PATH, 'utf8');
+    expect(lightboxSource).toContain('nativeOpenImageExternally(src, title)');
+    expect(lightboxSource).toContain('e.preventDefault()');
+    expect(lightboxSource).toContain('target="_blank"');
+    expect(lightboxSource).toContain('rel="noopener noreferrer"');
   });
 });

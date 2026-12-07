@@ -181,7 +181,7 @@ export function DesktopPlayerScrubber({
             type="button"
             onClick={onOpenChapters}
             title={`Open ${chapterHeading.toLowerCase()} list`}
-            className="inline-flex min-w-0 items-center gap-1.5 rounded-lg border border-white/10 bg-white/8 px-2.5 py-0.5 text-stone-200 transition hover:bg-white/15 hover:text-amber-300"
+            className="inline-flex min-w-0 items-center gap-1.5 rounded-lg border border-stone-700/70 bg-stone-900/75 px-2.5 py-0.5 text-stone-200 transition hover:bg-stone-800/85 hover:text-amber-300"
           >
             <span className="truncate font-medium">{centerLabel}</span>
             {scrubber.mode === 'chapter' && (

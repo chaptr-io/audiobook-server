@@ -234,6 +234,66 @@ object VisualThemes {
         danger = Color(0xFFF87171),
     )
 
+    val SlateDusk = AppVisualTheme(
+        id = "slate-dusk",
+        isLight = false,
+        bg = Color(0xFF262B36),
+        surface = Color(0xFF313746),
+        surfaceElevated = Color(0xFF3C4456),
+        border = Color(0xFF444C60),
+        text = Color(0xFFF1F5F9),
+        textSecondary = Color(0xFFDDE4EF),
+        muted = Color(0xFFAEB7C9),
+        accent = Color(0xFF818CF8),
+        onAccent = Color(0xFF1E1B4B),
+        danger = Color(0xFFF87171),
+    )
+
+    val WarmTaupe = AppVisualTheme(
+        id = "warm-taupe",
+        isLight = false,
+        bg = Color(0xFF2C2623),
+        surface = Color(0xFF38302C),
+        surfaceElevated = Color(0xFF453B36),
+        border = Color(0xFF4E433D),
+        text = Color(0xFFF5F0EB),
+        textSecondary = Color(0xFFE5DCD4),
+        muted = Color(0xFFBFB2A8),
+        accent = Color(0xFFEAB308),
+        onAccent = Color(0xFF2C2623),
+        danger = Color(0xFFF87171),
+    )
+
+    val Overcast = AppVisualTheme(
+        id = "overcast",
+        isLight = true,
+        bg = Color(0xFFDCE1E8),
+        surface = Color(0xFFE8ECF1),
+        surfaceElevated = Color(0xFFD0D7E0),
+        border = Color(0xFFC2CBD6),
+        text = Color(0xFF161F2C),
+        textSecondary = Color(0xFF283446),
+        muted = Color(0xFF4D5B6E),
+        accent = Color(0xFF2563EB),
+        onAccent = Color(0xFFFFFFFF),
+        danger = Color(0xFFDC2626),
+    )
+
+    val Sandstone = AppVisualTheme(
+        id = "sandstone",
+        isLight = true,
+        bg = Color(0xFFE5DDD0),
+        surface = Color(0xFFEFE9DF),
+        surfaceElevated = Color(0xFFD9CFBF),
+        border = Color(0xFFCDC2B0),
+        text = Color(0xFF272018),
+        textSecondary = Color(0xFF3A3127),
+        muted = Color(0xFF5F5446),
+        accent = Color(0xFFC2410C),
+        onAccent = Color(0xFFFFFFFF),
+        danger = Color(0xFFDC2626),
+    )
+
     val WarmPaper = AppVisualTheme(
         id = "warm-paper",
         isLight = true,
@@ -294,6 +354,66 @@ object VisualThemes {
         danger = Color(0xFFDC2626),
     )
 
+    val LavenderCloud = AppVisualTheme(
+        id = "lavender-cloud",
+        isLight = true,
+        bg = Color(0xFFF4F1FA),
+        surface = Color(0xFFFCFAFF),
+        surfaceElevated = Color(0xFFEAE3F5),
+        border = Color(0xFFDDD6EE),
+        text = Color(0xFF211833),
+        textSecondary = Color(0xFF35294C),
+        muted = Color(0xFF62567C),
+        accent = Color(0xFF7C3AED),
+        onAccent = Color(0xFFFFFFFF),
+        danger = Color(0xFFDC2626),
+    )
+
+    val CoastalBreeze = AppVisualTheme(
+        id = "coastal-breeze",
+        isLight = true,
+        bg = Color(0xFFEFF6F9),
+        surface = Color(0xFFF9FDFF),
+        surfaceElevated = Color(0xFFE0EEF4),
+        border = Color(0xFFCFE2EB),
+        text = Color(0xFF0F2530),
+        textSecondary = Color(0xFF1E3B4A),
+        muted = Color(0xFF4B6B7A),
+        accent = Color(0xFF0284C7),
+        onAccent = Color(0xFFFFFFFF),
+        danger = Color(0xFFDC2626),
+    )
+
+    val SolarizedCream = AppVisualTheme(
+        id = "solarized-cream",
+        isLight = true,
+        bg = Color(0xFFF5EEDC),
+        surface = Color(0xFFFDF8EB),
+        surfaceElevated = Color(0xFFEBE2CA),
+        border = Color(0xFFDFD5BC),
+        text = Color(0xFF223036),
+        textSecondary = Color(0xFF34444B),
+        muted = Color(0xFF5E6D73),
+        accent = Color(0xFF0D9488),
+        onAccent = Color(0xFFFFFFFF),
+        danger = Color(0xFFDC2626),
+    )
+
+    val NordicSnow = AppVisualTheme(
+        id = "nordic-snow",
+        isLight = true,
+        bg = Color(0xFFEEF1F6),
+        surface = Color(0xFFF8FAFC),
+        surfaceElevated = Color(0xFFE2E8F0),
+        border = Color(0xFFD3DCE8),
+        text = Color(0xFF1E293B),
+        textSecondary = Color(0xFF334155),
+        muted = Color(0xFF55657D),
+        accent = Color(0xFF3B82F6),
+        onAccent = Color(0xFFFFFFFF),
+        danger = Color(0xFFDC2626),
+    )
+
     val ALL: List<AppVisualTheme> = listOf(
         OledBlack,
         WarmStone,
@@ -306,10 +426,18 @@ object VisualThemes {
         VelvetPlum,
         CrimsonStudy,
         SunsetCopper,
+        SlateDusk,
+        WarmTaupe,
+        Overcast,
+        Sandstone,
         WarmPaper,
         CleanLight,
         SageMist,
         RoseQuartz,
+        LavenderCloud,
+        CoastalBreeze,
+        SolarizedCream,
+        NordicSnow,
     )
 
     private val byId: Map<String, AppVisualTheme> = ALL.associateBy { it.id }

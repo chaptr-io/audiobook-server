@@ -41,13 +41,28 @@ function addDaysUTC(dt: Date, delta: number): Date {
   return new Date(dt.getTime() + delta * 86_400_000);
 }
 
-function getIntensityClass(seconds: number): string {
-  if (seconds <= 0) return 'bg-stone-800/75 border-stone-800/40';
+export type ActivityHeatmapTier = 0 | 1 | 2 | 3 | 4;
+
+/** Maps daily listening seconds to a 0-4 heatmap intensity tier. */
+export function getActivityHeatmapTier(seconds: number): ActivityHeatmapTier {
+  if (!Number.isFinite(seconds) || seconds <= 0) return 0;
   const mins = seconds / 60;
-  if (mins < 20) return 'bg-emerald-950 border-emerald-800/60';
-  if (mins < 60) return 'bg-emerald-700 border-emerald-600/60';
-  if (mins < 150) return 'bg-emerald-500 border-emerald-400/60';
-  return 'bg-emerald-400 border-emerald-300/70 shadow-[0_0_6px_rgba(52,211,153,0.35)]';
+  if (mins < 20) return 1;
+  if (mins < 60) return 2;
+  if (mins < 150) return 3;
+  return 4;
+}
+
+const HEATMAP_TIER_CLASSES: readonly string[] = [
+  'heatmap-cell-0',
+  'heatmap-cell-1',
+  'heatmap-cell-2',
+  'heatmap-cell-3',
+  'heatmap-cell-4',
+];
+
+function getIntensityClass(seconds: number): string {
+  return HEATMAP_TIER_CLASSES[getActivityHeatmapTier(seconds)]!;
 }
 
 type HeatmapCell = { date: string; seconds: number; inRange: boolean; month: number };
@@ -146,11 +161,9 @@ const HeatmapGrid = memo(function HeatmapGrid({
         {/* Legend */}
         <div className="mt-3 flex items-center justify-end gap-1.5 text-[11px] text-stone-500">
           <span>Less</span>
-          <span className="h-3 w-3 rounded-[2.5px] border border-stone-800/40 bg-stone-800/75" />
-          <span className="h-3 w-3 rounded-[2.5px] border border-emerald-800/60 bg-emerald-950" />
-          <span className="h-3 w-3 rounded-[2.5px] border border-emerald-600/60 bg-emerald-700" />
-          <span className="h-3 w-3 rounded-[2.5px] border border-emerald-400/60 bg-emerald-500" />
-          <span className="h-3 w-3 rounded-[2.5px] border border-emerald-300/70 bg-emerald-400" />
+          {HEATMAP_TIER_CLASSES.map((tierClass) => (
+            <span key={tierClass} className={`h-3 w-3 rounded-[2.5px] border ${tierClass}`} />
+          ))}
           <span>More</span>
         </div>
       </div>

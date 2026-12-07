@@ -128,7 +128,7 @@ export function BookCoverControls({ detail, onCoverUpdated, onStatusMsg }: BookC
           aria-label="Change cover"
           aria-haspopup="menu"
           aria-expanded={coverMenuOpen || coverUrlOpen}
-          className="absolute bottom-3 right-3 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-stone-950/80 text-stone-100 shadow-lg ring-1 ring-white/15 backdrop-blur-sm transition hover:bg-amber-500 hover:text-stone-950 disabled:opacity-50"
+          className="absolute bottom-3 right-3 z-10 flex h-8 w-8 items-center justify-center rounded-full bg-stone-950/80 text-stone-100 shadow-lg ring-1 ring-stone-700/60 backdrop-blur-sm transition hover:bg-amber-500 hover:text-stone-950 disabled:opacity-50"
         >
           {uploadingCover ? (
             <Loader2 className="h-4 w-4 animate-spin" />

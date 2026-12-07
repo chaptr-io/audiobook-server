@@ -21,7 +21,7 @@ const REASON_LABELS: Record<PlaybackPositionHistoryReason, string> = {
   chapter: 'Chapter',
   skip: 'Skip',
   pause: 'Pause',
-  resume: 'Resume',
+  resume: 'Play',
   history_jump: 'Undo',
 };
 
@@ -110,9 +110,10 @@ export function PlaybackHistoryModal({
         <div className="flex-1 overflow-y-auto p-3">
           {entries.length === 0 ? (
             <div className="py-10 text-center text-xs text-stone-400">
-              No position jumps recorded yet for this book.
+              No playback positions recorded yet for this book.
               <br />
-              Seeking, skipping, or changing chapters will appear here so you can jump back.
+              Playing, pausing, seeking, skipping, or changing chapters will appear here so you can
+              jump back.
             </div>
           ) : (
             <ul className="space-y-1.5">

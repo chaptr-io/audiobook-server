@@ -399,7 +399,7 @@ internal fun NativePlaybackHistoryDialog(
         text = {
             if (entries.isEmpty()) {
                 Text(
-                    text = "No position jumps recorded yet for this book.\nSeeking, skipping, or changing chapters will appear here so you can jump back.",
+                    text = "No playback positions recorded yet for this book.\nPlaying, pausing, seeking, skipping, or changing chapters will appear here so you can jump back.",
                     color = theme.muted,
                     style = MaterialTheme.typography.bodySmall,
                     textAlign = TextAlign.Center,

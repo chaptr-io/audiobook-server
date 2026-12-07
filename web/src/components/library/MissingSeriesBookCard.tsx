@@ -112,7 +112,7 @@ export const MissingSeriesBookCard = memo(function MissingSeriesBookCard({
               target="_blank"
               rel="noopener noreferrer"
               aria-label={`Search ${custom.label} for ${item.title}`}
-              className="inline-flex max-w-[7.5rem] items-center gap-1 rounded-full border border-stone-600/70 bg-stone-950/90 px-2.5 py-1 text-[11px] font-semibold text-stone-200 shadow-sm transition hover:border-stone-400 hover:bg-stone-800 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
+              className="inline-flex max-w-[7.5rem] items-center gap-1 rounded-full border border-stone-600/70 bg-stone-950/90 px-2.5 py-1 text-[11px] font-semibold text-stone-200 shadow-sm transition hover:border-stone-400 hover:bg-stone-800 hover:text-stone-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70"
             >
               <span className="truncate">{custom.label}</span>
               <ExternalLink className="h-3 w-3 shrink-0" />

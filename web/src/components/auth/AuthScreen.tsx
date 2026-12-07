@@ -168,15 +168,23 @@ export function AuthScreen() {
 
   return (
     <div
-      className="flex min-h-screen items-center justify-center bg-stone-950 px-4"
+      className="relative isolate flex min-h-screen items-center justify-center overflow-hidden bg-stone-950 px-4"
       style={{
         paddingTop: 'calc(var(--safe-inset-top) + 3rem)',
         paddingBottom: 'calc(var(--safe-inset-bottom) + 3rem)',
       }}
     >
-      <div className="w-full max-w-md space-y-6">
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 h-[28rem] opacity-70"
+        style={{
+          background:
+            'radial-gradient(ellipse 65% 55% at 50% 0%, color-mix(in oklab, var(--theme-accent, #fbbf24) 18%, transparent), transparent 72%)',
+        }}
+      />
+      <div className="relative z-10 w-full max-w-md space-y-6">
         <div className="flex flex-col items-center text-center">
-          <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-500/15 ring-1 ring-amber-500/30">
+          <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-500/15 shadow-lg shadow-amber-500/10 ring-1 ring-amber-500/30">
             <Headphones className="h-7 w-7 text-amber-400" />
           </div>
           <h1 className="text-2xl font-bold tracking-tight text-stone-100">Audiobook Server</h1>

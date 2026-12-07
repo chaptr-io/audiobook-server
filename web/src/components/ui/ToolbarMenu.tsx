@@ -139,7 +139,7 @@ export function ToolbarMenu({
           role="menu"
           aria-label={resolvedMenuLabel}
           style={popoverStyle}
-          className={`absolute z-40 overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 py-1.5 shadow-2xl shadow-black/70 backdrop-blur-xl ${panelClassName}`}
+          className={`animate-popover-in absolute z-40 overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 py-1.5 shadow-2xl shadow-black/70 backdrop-blur-xl ${panelClassName}`}
         >
           {children}
         </div>

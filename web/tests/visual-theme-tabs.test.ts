@@ -1,0 +1,44 @@
+import { describe, expect, it } from 'bun:test';
+import {
+  DARK_VISUAL_THEMES,
+  getThemesForTab,
+  getThemeTabForSelection,
+  LIGHT_VISUAL_THEMES,
+} from '../src/components/settings/visual-theme-tabs';
+import { type SavedCustomVisualTheme, VISUAL_THEMES } from '../src/lib/themes';
+
+describe('visual-theme-tabs', () => {
+  it('partitions all built-in presets into dark and light lists without overlap', () => {
+    expect(DARK_VISUAL_THEMES.length).toBeGreaterThan(0);
+    expect(LIGHT_VISUAL_THEMES.length).toBeGreaterThan(0);
+    expect(DARK_VISUAL_THEMES.length + LIGHT_VISUAL_THEMES.length).toBe(VISUAL_THEMES.length);
+    expect(DARK_VISUAL_THEMES.every((t) => t.mode === 'dark')).toBe(true);
+    expect(LIGHT_VISUAL_THEMES.every((t) => t.mode === 'light')).toBe(true);
+  });
+
+  it('returns the expected presets for dark and light tabs', () => {
+    expect(getThemesForTab('dark')).toBe(DARK_VISUAL_THEMES);
+    expect(getThemesForTab('light')).toBe(LIGHT_VISUAL_THEMES);
+  });
+
+  it('resolves the active tab for built-in dark, built-in light, and custom themes', () => {
+    const customThemes: SavedCustomVisualTheme[] = [
+      {
+        id: 'my-light',
+        name: 'My Light',
+        mode: 'light',
+        bg: '#ffffff',
+        surface: '#f5f5f5',
+        border: '#e5e5e5',
+        text: '#111111',
+        muted: '#666666',
+        accent: '#2563eb',
+      },
+    ];
+
+    expect(getThemeTabForSelection('oled-black', customThemes)).toBe('dark');
+    expect(getThemeTabForSelection('sandstone', customThemes)).toBe('light');
+    expect(getThemeTabForSelection('custom:my-light', customThemes)).toBe('custom');
+    expect(getThemeTabForSelection('custom', customThemes)).toBe('custom');
+  });
+});

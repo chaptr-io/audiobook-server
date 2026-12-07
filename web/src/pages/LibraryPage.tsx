@@ -851,7 +851,7 @@ export function LibraryPage({
                               href={custom.href}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="inline-flex max-w-[7.5rem] items-center gap-1 rounded-full border border-stone-700 bg-stone-950/80 px-2.5 py-1 text-[11px] font-semibold text-stone-200 transition hover:border-stone-500 hover:bg-stone-800 hover:text-white"
+                              className="inline-flex max-w-[7.5rem] items-center gap-1 rounded-full border border-stone-700 bg-stone-950/80 px-2.5 py-1 text-[11px] font-semibold text-stone-200 transition hover:border-stone-500 hover:bg-stone-800 hover:text-stone-50"
                             >
                               <span className="truncate">{custom.label}</span>
                               <ExternalLink className="h-3 w-3 shrink-0" />

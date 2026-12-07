@@ -46,9 +46,9 @@ const TAB_CHUNK_SIZE = 48;
 type SearchCategoryTab =
   | 'all'
   | 'books'
+  | 'series'
   | 'upcoming'
   | 'missing'
-  | 'series'
   | 'authors'
   | 'narrators';
 
@@ -56,9 +56,9 @@ function isValidCategoryTab(value: string | null): value is SearchCategoryTab {
   return (
     value === 'all' ||
     value === 'books' ||
+    value === 'series' ||
     value === 'upcoming' ||
     value === 'missing' ||
-    value === 'series' ||
     value === 'authors' ||
     value === 'narrators'
   );
@@ -188,9 +188,9 @@ export function SearchResultsPage({
   const tabs: Array<{ key: SearchCategoryTab; label: string; count: number }> = [
     { key: 'all', label: 'All', count: results.totalCount },
     { key: 'books', label: 'Books', count: results.totalBooks },
+    { key: 'series', label: 'Series', count: results.totalSeries },
     { key: 'upcoming', label: 'Upcoming', count: results.totalUpcomingBooks },
     { key: 'missing', label: 'Missing', count: results.totalMissingBooks },
-    { key: 'series', label: 'Series', count: results.totalSeries },
     { key: 'authors', label: 'Authors', count: results.totalAuthors },
     { key: 'narrators', label: 'Narrators', count: results.totalNarrators },
   ];
@@ -200,30 +200,30 @@ export function SearchResultsPage({
   const showCategoryTabs = Boolean(query) && (results.totalCount > 0 || activeTab !== 'all');
 
   const showBooks = (activeTab === 'all' || activeTab === 'books') && results.books.length > 0;
+  const showSeries = (activeTab === 'all' || activeTab === 'series') && results.series.length > 0;
   const showUpcoming =
     (activeTab === 'all' || activeTab === 'upcoming') && results.upcomingBooks.length > 0;
   const showMissing =
     (activeTab === 'all' || activeTab === 'missing') && results.missingBooks.length > 0;
-  const showSeries = (activeTab === 'all' || activeTab === 'series') && results.series.length > 0;
   const showAuthors =
     (activeTab === 'all' || activeTab === 'authors') && results.authors.length > 0;
   const showNarrators =
     (activeTab === 'all' || activeTab === 'narrators') && results.narrators.length > 0;
-  const hasCardResults = showBooks || showUpcoming || showMissing || showSeries;
+  const hasCardResults = showBooks || showSeries || showUpcoming || showMissing;
 
   const isAllTab = activeTab === 'all';
   const visibleBooks = isAllTab
     ? results.books.slice(0, ALL_TAB_CARD_LIMIT)
     : results.books.slice(0, tabVisibleCount);
+  const visibleSeries = isAllTab
+    ? results.series.slice(0, ALL_TAB_CARD_LIMIT)
+    : results.series.slice(0, tabVisibleCount);
   const visibleUpcoming = isAllTab
     ? results.upcomingBooks.slice(0, ALL_TAB_CARD_LIMIT)
     : results.upcomingBooks.slice(0, tabVisibleCount);
   const visibleMissing = isAllTab
     ? results.missingBooks.slice(0, ALL_TAB_CARD_LIMIT)
     : results.missingBooks.slice(0, tabVisibleCount);
-  const visibleSeries = isAllTab
-    ? results.series.slice(0, ALL_TAB_CARD_LIMIT)
-    : results.series.slice(0, tabVisibleCount);
   const visibleAuthors = isAllTab
     ? results.authors.slice(0, ALL_TAB_PEOPLE_LIMIT)
     : results.authors.slice(0, tabVisibleCount);
@@ -234,12 +234,12 @@ export function SearchResultsPage({
   const activeTabRemaining =
     activeTab === 'books'
       ? Math.max(0, results.books.length - visibleBooks.length)
-      : activeTab === 'upcoming'
-        ? Math.max(0, results.upcomingBooks.length - visibleUpcoming.length)
-        : activeTab === 'missing'
-          ? Math.max(0, results.missingBooks.length - visibleMissing.length)
-          : activeTab === 'series'
-            ? Math.max(0, results.series.length - visibleSeries.length)
+      : activeTab === 'series'
+        ? Math.max(0, results.series.length - visibleSeries.length)
+        : activeTab === 'upcoming'
+          ? Math.max(0, results.upcomingBooks.length - visibleUpcoming.length)
+          : activeTab === 'missing'
+            ? Math.max(0, results.missingBooks.length - visibleMissing.length)
             : activeTab === 'authors'
               ? Math.max(0, results.authors.length - visibleAuthors.length)
               : activeTab === 'narrators'
@@ -340,7 +340,7 @@ export function SearchResultsPage({
             {isSearchingAllLibraries ? 'Search all libraries' : 'Search your library'}
           </h2>
           <p className="mt-1 max-w-md text-sm text-stone-400">
-            Use the search bar above to find books, missing and upcoming releases, series, authors,
+            Use the search bar above to find books, series, upcoming and missing releases, authors,
             and narrators {isSearchingAllLibraries ? 'across all libraries' : 'across this library'}
             .
           </p>
@@ -398,6 +398,45 @@ export function SearchResultsPage({
                     />
                   );
                 })}
+              </div>
+            </div>
+          )}
+
+          {/* Series */}
+          {showSeries && (
+            <div className="space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Layers className="h-4 w-4 text-amber-400" aria-hidden="true" />
+                  <h2 className="text-sm font-semibold uppercase tracking-wider text-stone-300">
+                    Series ({results.totalSeries})
+                  </h2>
+                </div>
+                {isAllTab && results.totalSeries > visibleSeries.length && (
+                  <button
+                    type="button"
+                    onClick={() => handleSelectTab('series')}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-amber-400 transition hover:text-amber-300"
+                  >
+                    <span>View all {results.totalSeries}</span>
+                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                  </button>
+                )}
+              </div>
+              <div
+                style={gridStyle}
+                className="grid grid-cols-2 gap-4 sm:grid-cols-[repeat(auto-fill,minmax(var(--search-card-size),1fr))]"
+              >
+                {visibleSeries.map((series, index) => (
+                  <SeriesCard
+                    key={series.id}
+                    series={series}
+                    libraryId={resolveSeriesLibraryId(series.id)}
+                    coverVersions={coverVersions}
+                    compact={compactCards}
+                    priority={!showBooks ? index < 18 : results.books.length <= 12 && index < 12}
+                  />
+                ))}
               </div>
             </div>
           )}
@@ -504,45 +543,6 @@ export function SearchResultsPage({
                     />
                   );
                 })}
-              </div>
-            </div>
-          )}
-
-          {/* Series */}
-          {showSeries && (
-            <div className="space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2">
-                  <Layers className="h-4 w-4 text-amber-400" aria-hidden="true" />
-                  <h2 className="text-sm font-semibold uppercase tracking-wider text-stone-300">
-                    Series ({results.totalSeries})
-                  </h2>
-                </div>
-                {isAllTab && results.totalSeries > visibleSeries.length && (
-                  <button
-                    type="button"
-                    onClick={() => handleSelectTab('series')}
-                    className="inline-flex items-center gap-1 text-xs font-medium text-amber-400 transition hover:text-amber-300"
-                  >
-                    <span>View all {results.totalSeries}</span>
-                    <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-                  </button>
-                )}
-              </div>
-              <div
-                style={gridStyle}
-                className="grid grid-cols-2 gap-4 sm:grid-cols-[repeat(auto-fill,minmax(var(--search-card-size),1fr))]"
-              >
-                {visibleSeries.map((series, index) => (
-                  <SeriesCard
-                    key={series.id}
-                    series={series}
-                    libraryId={resolveSeriesLibraryId(series.id)}
-                    coverVersions={coverVersions}
-                    compact={compactCards}
-                    priority={!showBooks ? index < 18 : results.books.length <= 12 && index < 12}
-                  />
-                ))}
               </div>
             </div>
           )}

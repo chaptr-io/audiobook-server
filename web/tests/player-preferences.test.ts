@@ -6,9 +6,11 @@ import {
   normalizePreferences,
   normalizeShakeIntensity,
   pickMostRecentProgress,
+  readStoredPreferences,
   sleepTimerModeFromPrefs,
   sortBookmarksChronologically,
 } from '../src/context/player/preferences';
+import { VISUAL_THEME_STORAGE_KEY } from '../src/lib/themes';
 import type { Bookmark, Progress } from '../src/types/api';
 
 describe('player preferences & helpers', () => {
@@ -108,5 +110,13 @@ describe('player preferences & helpers', () => {
       { id: 'c', positionSec: 120, createdAt: '2025-12-31T00:00:00Z' },
     ] as Bookmark[];
     expect(sortBookmarksChronologically(bookmarks).map((b) => b.id)).toEqual(['c', 'b', 'a']);
+  });
+
+  test('readStoredPreferences falls back to stored visual theme when prefs key is absent', () => {
+    const store = new Map<string, string>([[VISUAL_THEME_STORAGE_KEY, 'sage-mist']]);
+    const prefs = readStoredPreferences({
+      getItem: (key: string) => store.get(key) ?? null,
+    });
+    expect(prefs.theme).toBe('sage-mist');
   });
 });
