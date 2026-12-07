@@ -11,7 +11,56 @@ Self-hosted, API-first audiobook server with a **Bun + Hono + SQLite** backend, 
 - **Android App:** Native ExoPlayer/Media3 playback, Android Auto browse tree, home-screen widgets, offline library, and in-app WebView integration.
 - **Admin & Observability:** Listening stats, scheduled background tasks, activity history, structured logs, and OpenAPI 3.1 / Scalar docs.
 
-## Quick Start (Development)
+## Quick Start (Docker Compose)
+
+No `.env` file or manual secrets required (`JWT_SECRET` is auto-generated in `/data/.jwt-secret`, and `COOKIE_SECURE=auto` works over both HTTP and HTTPS).
+
+1. Create a `compose.yml` file (replace `./audiobooks` with the path to your audiobook folder):
+
+```yaml
+services:
+  audiobook-server:
+    image: ghcr.io/chaptr-io/audiobook-server:latest
+    container_name: audiobook-server
+    restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 4g
+    pids_limit: 256
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=2g
+    ports:
+      - "3000:3000"
+    environment:
+      TZ: America/Los_Angeles
+      COOKIE_SECURE: auto
+      TRUST_PROXY: "true"
+    volumes:
+      - audiobook_data:/data
+      - ./audiobooks:/audiobooks
+
+volumes:
+  audiobook_data:
+```
+
+2. Start the server:
+
+```bash
+docker compose up -d
+```
+
+3. Open **http://localhost:3000** — the first user to register automatically becomes an **Admin**.
+
+See [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md) for updating, backups, and reverse-proxy HTTPS setup, or build directly from this repository:
+
+```bash
+docker compose -f docker-compose.prod.yml up -d --build
+```
+
+## Development
 
 ```bash
 cp .env.example .env
@@ -28,18 +77,6 @@ To also start the Android build/test container:
 
 ```bash
 ./dev up --android
-```
-
-## Production Deployment
-
-For the fastest zero-config deployment using the prebuilt image (`ghcr.io/chaptr-io/audiobook-server:latest`), see [docs/SELF_HOSTING.md](docs/SELF_HOSTING.md) and [`compose.release.yml`](compose.release.yml) — no `.env` file or manual `JWT_SECRET` required.
-
-To build and run directly from this repository (`Dockerfile` target `prod`, hardened read-only container):
-
-```bash
-# Optional: create .env to set AUDIOBOOKS_HOST_DIR or custom env vars
-# JWT_SECRET is auto-generated in /data/.jwt-secret if omitted, and COOKIE_SECURE=auto detects HTTP vs HTTPS
-docker compose -f docker-compose.prod.yml up -d --build
 ```
 
 ## Development CLI (`./dev`)
