@@ -36,18 +36,10 @@ services:
       # for HTTPS detection and real client IP rate-limiting.
       TRUST_PROXY: "true"
     volumes:
-      # App database, covers, and auto-generated secrets (named volume avoids UID issues):
-      - audiobook_data:/data
-      # Or use a local folder instead of a named volume:
-      # - ./data:/data
-
+      # App database, covers, backups, and auto-generated secrets:
+      - ./data:/data
       # /tmp Option 2: Disk-backed /tmp (recommended for multi-GB audiobook metadata embedding).
-      # Uncomment this line + audiobook_tmp below, and comment out tmpfs above.
-      # - audiobook_tmp:/tmp
-
-      # Your audiobook library folder:
+      # Uncomment this line and comment out tmpfs above.
+      # - ./tmp:/tmp
+      # Your audiobook library folder (replace ./audiobooks with your path):
       - ./audiobooks:/audiobooks
-
-volumes:
-  audiobook_data:
-  # audiobook_tmp:

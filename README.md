@@ -47,20 +47,19 @@ services:
       # for HTTPS detection and real client IP rate-limiting.
       TRUST_PROXY: "true"
     volumes:
-      - audiobook_data:/data
+      # App database, covers, backups, and auto-generated secrets:
+      - ./data:/data
       # /tmp Option 2: Disk-backed /tmp (recommended for multi-GB audiobook metadata embedding).
-      # Uncomment this line + audiobook_tmp below, and comment out tmpfs above.
-      # - audiobook_tmp:/tmp
+      # Uncomment this line and comment out tmpfs above.
+      # - ./tmp:/tmp
+      # Your audiobook library folder (replace ./audiobooks with your path):
       - ./audiobooks:/audiobooks
-
-volumes:
-  audiobook_data:
-  # audiobook_tmp:
 ```
 
-2. Start the server:
+2. Create the folders (so Linux sets your user ownership) and start the server:
 
 ```bash
+mkdir -p data audiobooks
 docker compose up -d
 ```
 
