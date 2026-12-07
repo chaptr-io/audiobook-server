@@ -1,7 +1,7 @@
 import { ChevronDown } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { VisualThemeDefinition } from '../../lib/themes';
-import { DARK_VISUAL_THEMES, LIGHT_VISUAL_THEMES } from './visual-theme-tabs';
+import { DARK_VISUAL_THEME_SECTIONS, LIGHT_VISUAL_THEME_SECTIONS } from './visual-theme-tabs';
 
 interface PresetSwatchPickerProps {
   id: string;
@@ -104,9 +104,25 @@ export function PresetSwatchPicker({ id, onSelectPreset }: PresetSwatchPickerPro
           aria-label="Start from preset"
           className="absolute left-0 right-0 z-30 mt-1 max-h-64 overflow-y-auto rounded-xl border border-stone-700 bg-stone-900 shadow-xl"
         >
-          {renderGroup('Dark', DARK_VISUAL_THEMES)}
+          {DARK_VISUAL_THEME_SECTIONS.map((section, idx) => (
+            <div key={`dark-${section.id}`}>
+              {idx > 0 && <div className="mx-2 border-t border-stone-800" />}
+              {renderGroup(
+                section.id === 'developer' ? 'Dark — Terminal & IDE' : 'Dark',
+                section.themes
+              )}
+            </div>
+          ))}
           <div className="mx-2 border-t border-stone-800" />
-          {renderGroup('Light', LIGHT_VISUAL_THEMES)}
+          {LIGHT_VISUAL_THEME_SECTIONS.map((section, idx) => (
+            <div key={`light-${section.id}`}>
+              {idx > 0 && <div className="mx-2 border-t border-stone-800" />}
+              {renderGroup(
+                section.id === 'developer' ? 'Light — Terminal & IDE' : 'Light',
+                section.themes
+              )}
+            </div>
+          ))}
         </div>
       )}
     </div>

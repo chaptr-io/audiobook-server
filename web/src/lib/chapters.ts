@@ -64,9 +64,158 @@ export interface PrevChapterTarget {
 export const PREV_CHAPTER_RESTART_THRESHOLD_SEC = 5;
 const CHAPTER_START_TOLERANCE_SEC = 0.1;
 const AUDIO_EXT_RE = /\.(mp3|m4b|m4a|ogg|opus|flac|wav|aac|wma)$/i;
+const TRACK_CHAPTER_KEYWORD_RE =
+  /^(chapter|ch\.?|part|pt\.?|track|trk\.?|disc|disk|cd|section|sec\.?|episode|ep\.?|prologue|epilogue|intro|introduction|outro|appendix|interlude)\b/i;
+const LEADING_ZEROS_LABEL_RE =
+  /^(chapter|ch\.?|part|pt\.?|track|trk\.?|disc|disk|cd|section|sec\.?|episode|ep\.?)\s+0+(\d+)\b/i;
+const TRAILING_NUMBER_RE = /^(.+?)\s+(\d+)$/;
+const PURE_DIGITS_RE = /^\d+$/;
+const EDGE_SEPARATORS_RE = /^[\s\-–—:|_]+|[\s\-–—:|_]+$/g;
 
 export function stripAudioExtension(filename: string): string {
   return filename.replace(AUDIO_EXT_RE, '').trim();
+}
+
+function normalizeForComparison(value: string): string {
+  return value.trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+function findLongestCommonPrefix(values: string[]): string {
+  if (values.length < 2) return '';
+  const first = values[0]!;
+  let len = first.length;
+  for (let i = 1; i < values.length; i++) {
+    const cur = values[i]!;
+    len = Math.min(len, cur.length);
+    let j = 0;
+    while (j < len && first[j]!.toLowerCase() === cur[j]!.toLowerCase()) {
+      j++;
+    }
+    len = j;
+    if (len === 0) return '';
+  }
+  return first.slice(0, len);
+}
+
+function findLongestCommonSuffix(values: string[]): string {
+  if (values.length < 2) return '';
+  const first = values[0]!;
+  let len = first.length;
+  for (let i = 1; i < values.length; i++) {
+    const cur = values[i]!;
+    len = Math.min(len, cur.length);
+    let j = 0;
+    while (
+      j < len &&
+      first[first.length - 1 - j]!.toLowerCase() === cur[cur.length - 1 - j]!.toLowerCase()
+    ) {
+      j++;
+    }
+    len = j;
+    if (len === 0) return '';
+  }
+  return first.slice(first.length - len);
+}
+
+function findLastPrefixSeparatorEnd(prefix: string): number {
+  const sepRe = /(?:\s*[-–—:|]\s+|\s+[-–—:|]\s*|_+|\.\s+)/g;
+  let lastEnd = 0;
+  for (const match of prefix.matchAll(sepRe)) {
+    const idx = match.index ?? 0;
+    if (idx > 0) {
+      lastEnd = idx + match[0].length;
+    }
+  }
+  return lastEnd;
+}
+
+function findFirstSuffixSeparatorStart(suffix: string): number {
+  const sepRe = /(?:\s+[-–—:|]\s*|\s*[-–—:|]\s+|_+)/;
+  const match = sepRe.exec(suffix);
+  if (!match || match.index === undefined) return -1;
+  return match.index;
+}
+
+/**
+ * Resolves clean display titles for synthesized track-chapters on multi-track books
+ * without explicit chapters. Discards repeated book-title ID3 tags, strips shared
+ * book/series filename prefixes and suffixes, and normalizes bare track numbers.
+ */
+export function resolveFallbackTrackTitles(
+  tracks: ReadonlyArray<Pick<Track, 'title' | 'filename'>>,
+  bookTitle?: string | null
+): string[] {
+  if (tracks.length === 0) return [];
+
+  const nonBlankTitles = tracks.map((t) => t.title?.trim() ?? '').filter((t) => t.length > 0);
+  const uniqueNormalizedTitles = new Set(nonBlankTitles.map(normalizeForComparison));
+  const normalizedBookTitle = bookTitle ? normalizeForComparison(bookTitle) : '';
+  const titlesAreUseless =
+    nonBlankTitles.length === 0 ||
+    (nonBlankTitles.length > 1 && uniqueNormalizedTitles.size <= 1) ||
+    (normalizedBookTitle.length > 0 &&
+      nonBlankTitles.every((t) => normalizeForComparison(t) === normalizedBookTitle));
+
+  let labels = tracks.map((t) => {
+    const raw = titlesAreUseless
+      ? stripAudioExtension(t.filename)
+      : t.title?.trim() || stripAudioExtension(t.filename);
+    return raw.trim();
+  });
+
+  if (labels.length > 1 && labels.every((l) => l.length > 0)) {
+    // 1. Strip shared separator-delimited prefix (e.g. "Series 05 - Book Title - ")
+    const lcp = findLongestCommonPrefix(labels);
+    const prefixCut = findLastPrefixSeparatorEnd(lcp);
+    if (prefixCut > 0) {
+      const prefixHead = lcp.slice(0, prefixCut).replace(EDGE_SEPARATORS_RE, '').trim();
+      if (prefixHead.length > 0 && !TRACK_CHAPTER_KEYWORD_RE.test(prefixHead)) {
+        const stripped = labels.map((l) => l.slice(prefixCut).trim());
+        if (stripped.every((s) => s.length > 0)) {
+          labels = stripped;
+        }
+      }
+    }
+
+    // 2. Strip shared non-keyword prefix before pure trailing numbers (e.g. "Death World 01")
+    const trailingMatches = labels.map((l) => TRAILING_NUMBER_RE.exec(l));
+    if (trailingMatches.every((m) => m !== null)) {
+      const firstHead = normalizeForComparison(trailingMatches[0]![1]!);
+      if (
+        firstHead.length > 0 &&
+        !TRACK_CHAPTER_KEYWORD_RE.test(firstHead) &&
+        trailingMatches.every((m) => normalizeForComparison(m![1]!) === firstHead)
+      ) {
+        labels = trailingMatches.map((m) => m![2]!);
+      }
+    }
+
+    // 3. Strip shared separator-delimited suffix (e.g. " - Book Title")
+    const lcs = findLongestCommonSuffix(labels);
+    const suffixStart = findFirstSuffixSeparatorStart(lcs);
+    if (suffixStart >= 0) {
+      const suffixLen = lcs.length - suffixStart;
+      if (suffixLen > 0) {
+        const stripped = labels.map((l) => l.slice(0, l.length - suffixLen).trim());
+        if (stripped.every((s) => s.length > 0)) {
+          labels = stripped;
+        }
+      }
+    }
+  }
+
+  return labels.map((raw, idx) => {
+    const cleaned = raw.replace(EDGE_SEPARATORS_RE, '').trim();
+    if (!cleaned) return `Chapter ${idx + 1}`;
+    if (PURE_DIGITS_RE.test(cleaned)) {
+      const parsed = Number.parseInt(cleaned, 10);
+      return Number.isFinite(parsed) ? `Chapter ${parsed}` : `Chapter ${idx + 1}`;
+    }
+    return cleaned.replace(
+      LEADING_ZEROS_LABEL_RE,
+      (_, keyword: string, digits: string) => `${keyword} ${Number.parseInt(digits, 10)}`
+    );
+  });
 }
 
 /**
@@ -96,7 +245,10 @@ export function formatChapterDuration(totalSec: number): string {
  * - Falls back to treating each audio track as a chapter on multi-track books without chapters.
  */
 export function buildBookTimeline(
-  book: Pick<BookDetail, 'tracks' | 'chapters' | 'durationSec'> | null | undefined
+  book:
+    | (Pick<BookDetail, 'tracks' | 'chapters' | 'durationSec'> & { title?: string })
+    | null
+    | undefined
 ): BookTimeline {
   if (!book) {
     return {
@@ -196,10 +348,11 @@ export function buildBookTimeline(
   }
 
   if (tracks.length > 1) {
+    const resolvedTitles = resolveFallbackTrackTitles(tracks, book.title);
     const trackChapters: TimelineChapter[] = tracks.map((t, idx) => {
       const dur = Math.max(0, t.durationSec || 0);
       const bookStartSec = trackOffsets[idx] ?? 0;
-      const label = t.title?.trim() || stripAudioExtension(t.filename) || `Track ${idx + 1}`;
+      const label = resolvedTitles[idx] || `Chapter ${idx + 1}`;
       return {
         id: t.id,
         index: idx,
@@ -360,7 +513,12 @@ export function computeScrubberState(params: {
       ? Math.max(0, Math.min(rawOverall, overallDuration))
       : Math.max(0, rawOverall);
 
-  if (useChapterTrack && activeChapter && activeChapter.durationSec > 0) {
+  if (
+    useChapterTrack &&
+    activeChapter &&
+    activeChapter.durationSec > 0 &&
+    overallTime <= activeChapter.bookEndSec + 1
+  ) {
     const max = activeChapter.durationSec;
     const value = Math.max(0, Math.min(overallTime - activeChapter.bookStartSec, max));
     const remaining = Math.max(0, max - value);

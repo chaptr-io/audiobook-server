@@ -156,7 +156,7 @@ const NarratorGridCard = memo(function NarratorGridCard({
 }) {
   return (
     <Link to={detailPath} className="group flex flex-col text-left">
-      <div className="relative aspect-square w-full overflow-hidden bg-stone-950 shadow-lg shadow-black/45">
+      <div className="relative aspect-square w-full overflow-hidden bg-stone-950 theme-card-elevation">
         <CoverCollage
           books={narrator.previewBooks}
           fallbackIcon="narrator"
@@ -424,16 +424,8 @@ export function NarratorsGridView({
   return (
     <section className="space-y-4">
       <StickyToolbar
-        left={
-          <>
-            <h1 className="text-lg font-bold text-stone-100">Narrators</h1>
-            <span className="text-xs font-medium text-stone-400">
-              {isFiltered
-                ? `${sortedItems.length} of ${items.length}`
-                : `${items.length} ${items.length === 1 ? 'Narrator' : 'Narrators'}`}
-            </span>
-          </>
-        }
+        singleRow
+        left={<h1 className="truncate text-lg font-bold text-stone-100">Narrators</h1>}
         controls={
           <>
             <ViewModeToggle value={viewMode} onChange={setViewMode} />
@@ -518,12 +510,18 @@ export function NarratorsGridView({
               direction={sortDir}
               onChange={handleSortChange}
               ariaLabel="Sort narrators"
-              className="min-w-0 flex-1 sm:flex-none"
-              buttonClassName="w-full min-w-0 sm:w-auto sm:min-w-[175px]"
+              className="min-w-0 shrink-0"
+              buttonClassName="max-w-[96px] min-w-0 sm:max-w-none sm:min-w-[175px]"
             />
           </>
         }
       />
+
+      <p className="text-xs font-medium text-stone-400">
+        {isFiltered
+          ? `${sortedItems.length} of ${items.length}`
+          : `${items.length} ${items.length === 1 ? 'Narrator' : 'Narrators'}`}
+      </p>
 
       {sortedItems.length === 0 ? (
         <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-stone-800 bg-stone-900/30 px-6 py-16 text-center">

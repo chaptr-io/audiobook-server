@@ -210,7 +210,7 @@ export function SeriesManageMenu({
             role="menu"
             aria-label={`Manage ${seriesName}`}
             style={popoverStyle}
-            className="absolute z-40 w-72 max-w-[90vw] overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 py-1.5 shadow-2xl shadow-black/70 backdrop-blur-xl"
+            className="absolute z-40 w-72 max-w-[90vw] overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 py-1.5 theme-popover-shadow backdrop-blur-xl"
           >
             {showDownloadItem && downloadSummary && onOpenDownloadModal && onCancelDownloads && (
               <>
@@ -574,7 +574,7 @@ export function SeriesManageMenu({
                   {distinctFolders.map(({ target, bookCount: folderBookCount }) => (
                     <div
                       key={target.clientPath}
-                      className="flex items-center gap-1 rounded-lg px-2 py-1.5 transition hover:bg-stone-800/90"
+                      className="flex items-stretch rounded-lg transition hover:bg-stone-800/90"
                     >
                       <button
                         type="button"
@@ -592,7 +592,7 @@ export function SeriesManageMenu({
                             ? `Open in Explorer: ${target.clientPath}`
                             : `Copy path: ${target.clientPath}`
                         }
-                        className="flex min-w-0 flex-1 items-start gap-2 text-left focus:outline-none"
+                        className="flex min-w-0 flex-1 cursor-pointer items-start gap-2 py-1.5 pl-2 pr-1 text-left focus:outline-none"
                       >
                         <FolderOpen className="mt-0.5 h-3.5 w-3.5 shrink-0 text-sky-400/80" />
                         <div className="min-w-0 flex-1">
@@ -604,19 +604,21 @@ export function SeriesManageMenu({
                           </p>
                         </div>
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => onCopyFolderPath(target.clientPath)}
-                        title={`Copy path: ${target.clientPath}`}
-                        aria-label={`Copy ${target.clientPath}`}
-                        className="shrink-0 rounded-md p-1.5 text-stone-400 transition hover:bg-stone-700/70 hover:text-stone-100"
-                      >
-                        {copiedFolderPath === target.clientPath ? (
-                          <Check className="h-3.5 w-3.5 text-emerald-400" />
-                        ) : (
-                          <Copy className="h-3.5 w-3.5" />
-                        )}
-                      </button>
+                      <div className="flex shrink-0 items-center py-1.5 pr-2">
+                        <button
+                          type="button"
+                          onClick={() => onCopyFolderPath(target.clientPath)}
+                          title={`Copy path: ${target.clientPath}`}
+                          aria-label={`Copy ${target.clientPath}`}
+                          className="shrink-0 rounded-md p-1.5 text-stone-400 transition hover:bg-stone-700/70 hover:text-stone-100"
+                        >
+                          {copiedFolderPath === target.clientPath ? (
+                            <Check className="h-3.5 w-3.5 text-emerald-400" />
+                          ) : (
+                            <Copy className="h-3.5 w-3.5" />
+                          )}
+                        </button>
+                      </div>
                     </div>
                   ))}
                 </div>

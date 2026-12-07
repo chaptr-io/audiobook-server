@@ -68,7 +68,7 @@ class VisualThemeTest {
 
     @Test
     fun resolvesMidToneAndAdditionalLightThemes() {
-        assertEquals(23, VisualThemes.ALL.size)
+        assertEquals(39, VisualThemes.ALL.size)
 
         val slateDusk = VisualThemes.resolve("slate-dusk", null)
         assertEquals("slate-dusk", slateDusk.id)
@@ -87,6 +87,38 @@ class VisualThemeTest {
         assertTrue(sandstone.isLight)
 
         for (id in listOf("lavender-cloud", "coastal-breeze", "solarized-cream", "nordic-snow")) {
+            val resolved = VisualThemes.resolve(id, null)
+            assertEquals(id, resolved.id)
+            assertTrue("Expected $id to be light", resolved.isLight)
+        }
+
+        val darkDeveloperIds = listOf(
+            "dracula",
+            "tokyo-night",
+            "catppuccin-mocha",
+            "gruvbox-dark",
+            "one-dark",
+            "monokai-pro",
+            "solarized-dark",
+            "github-dark",
+            "rose-pine",
+            "kanagawa",
+            "vscode-dark",
+            "phosphor-terminal",
+        )
+        for (id in darkDeveloperIds) {
+            val resolved = VisualThemes.resolve(id, null)
+            assertEquals(id, resolved.id)
+            assertFalse("Expected $id to be dark", resolved.isLight)
+        }
+
+        val lightDeveloperIds = listOf(
+            "catppuccin-latte",
+            "gruvbox-light",
+            "github-light",
+            "rose-pine-dawn",
+        )
+        for (id in lightDeveloperIds) {
             val resolved = VisualThemes.resolve(id, null)
             assertEquals(id, resolved.id)
             assertTrue("Expected $id to be light", resolved.isLight)
@@ -134,5 +166,41 @@ class VisualThemeTest {
         assertTrue(serverSetupSource.contains("R.drawable.ic_headphones"))
         assertTrue(serverSetupSource.contains("color = theme.surface"))
         assertTrue(serverSetupSource.contains("BorderStroke(1.dp, theme.border)"))
+    }
+
+    @Test
+    fun parsesAndAppliesVisualThemeStyleOverrides() {
+        val styleJson = """
+            {
+              "borders": "none",
+              "borderStrength": 0,
+              "shadows": "dramatic",
+              "shadowStrength": 165,
+              "shadowTint": "accent",
+              "radius": "sharp",
+              "ambientGlow": 80
+            }
+        """.trimIndent()
+
+        val resolved = VisualThemes.resolve("oled-black", null, styleJson)
+        assertEquals(Color.Transparent, resolved.border)
+        assertEquals("none", resolved.style.borders)
+        assertEquals(0, resolved.style.borderStrength)
+        assertEquals("dramatic", resolved.style.shadows)
+        assertEquals(165, resolved.style.shadowStrength)
+        assertEquals("accent", resolved.style.shadowTint)
+        assertEquals("sharp", resolved.style.radius)
+        assertEquals(80, resolved.style.ambientGlow)
+
+        val subtleResolved = VisualThemes.resolve(
+            "oled-black",
+            null,
+            """{"borders":"subtle","borderStrength":50}""",
+        )
+        assertEquals(0.5f, subtleResolved.border.alpha, 0.01f)
+
+        val malformedResolved = VisualThemes.resolve("oled-black", null, "not-json")
+        assertEquals(VisualThemes.OledBlack.border, malformedResolved.border)
+        assertEquals("default", malformedResolved.style.borders)
     }
 }

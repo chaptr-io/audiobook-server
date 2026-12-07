@@ -78,6 +78,7 @@ import {
   WebStreamRecoveryManager,
   type WebStreamRecoveryTarget,
 } from '../lib/stream-recovery';
+import { normalizeThemeStyle } from '../lib/theme-style';
 import {
   applyVisualTheme,
   normalizeSavedCustomVisualThemes,
@@ -1943,6 +1944,12 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     if (patch.customThemes !== undefined) {
       sanitizedPatch.customThemes = normalizeSavedCustomVisualThemes(patch.customThemes);
     }
+    if (patch.themeStyle !== undefined) {
+      sanitizedPatch.themeStyle = normalizeThemeStyle({
+        ...prefsRef.current.themeStyle,
+        ...patch.themeStyle,
+      });
+    }
     if (patch.customSearchLinks !== undefined) {
       sanitizedPatch.customSearchLinks = normalizeCustomSearchLinks(patch.customSearchLinks);
     }
@@ -1989,8 +1996,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useLayoutEffect(() => {
-    applyVisualTheme(prefs.theme, undefined, undefined, prefs.customThemes);
-  }, [prefs.theme, prefs.customThemes]);
+    applyVisualTheme(prefs.theme, undefined, undefined, prefs.customThemes, prefs.themeStyle);
+  }, [prefs.theme, prefs.customThemes, prefs.themeStyle]);
 
   useEffect(() => {
     writeStoredCustomSearchLinks(prefs.customSearchLinks);
@@ -3923,6 +3930,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       pageTransitionMs: prefs.pageTransitionMs,
       theme: prefs.theme,
       customThemes: prefs.customThemes,
+      themeStyle: prefs.themeStyle,
       customSearchLinks: prefs.customSearchLinks,
       searchAllLibraries: prefs.searchAllLibraries,
       homeLayout: prefs.homeLayout,
@@ -4033,6 +4041,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       prefs.pageTransitionMs,
       prefs.theme,
       prefs.customThemes,
+      prefs.themeStyle,
       prefs.customSearchLinks,
       prefs.searchAllLibraries,
       prefs.homeLayout,

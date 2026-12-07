@@ -300,7 +300,7 @@ export function BookMetadataEditor({
       className="space-y-4 rounded-2xl border border-stone-800 bg-stone-900/60 p-5"
     >
       <div
-        className="sticky z-20 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/25 bg-stone-950/95 px-3 py-2 shadow-lg shadow-black/40 backdrop-blur-md sm:px-4 sm:py-2.5"
+        className="sticky z-20 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/25 bg-stone-950/95 px-3 py-2 theme-toolbar-shadow backdrop-blur-md sm:px-4 sm:py-2.5"
         style={{
           top: `calc(var(--app-sticky-top, 65px) + ${stickyHeaderHeight}px + 0.5rem)`,
         }}

@@ -63,12 +63,12 @@ export function MobileMiniPlayer({
           style={{ width: `${Math.min(100, Math.max(0, scrubber.percent))}%` }}
         />
       </div>
-      <div className="flex items-center gap-2 px-3 py-2">
+      <div className="flex items-stretch">
         <button
           type="button"
           onClick={onExpand}
           aria-label="Expand player"
-          className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+          className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 py-2 pl-3 pr-2 text-left"
         >
           <div
             ref={miniCoverRef}
@@ -97,7 +97,7 @@ export function MobileMiniPlayer({
           </div>
         </button>
 
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="flex shrink-0 items-center gap-1 py-2 pr-3">
           <button
             type="button"
             {...rewindLongPress}

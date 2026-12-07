@@ -103,7 +103,7 @@ export function SelectionActionBar({
 
   return (
     <div
-      className="border-b border-amber-500/30 bg-stone-900/95 shadow-lg shadow-black/50 backdrop-blur-xl"
+      className="border-b border-amber-500/30 bg-stone-900/95 theme-toolbar-shadow backdrop-blur-xl"
       style={{ paddingTop: 'var(--safe-inset-top)' }}
     >
       <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
@@ -224,7 +224,7 @@ export function SelectionActionBar({
                 <div
                   ref={panelRef}
                   style={popoverStyle}
-                  className="absolute z-40 w-56 overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 py-1.5 shadow-2xl shadow-black/70 backdrop-blur-xl"
+                  className="absolute z-40 w-56 overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 py-1.5 theme-popover-shadow backdrop-blur-xl"
                 >
                   {isAdmin && (
                     <>

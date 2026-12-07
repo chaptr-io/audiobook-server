@@ -14,6 +14,11 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { DownloadToastSummary } from '../../../lib/download-toast';
 import { formatByteProgress, formatTransferRate } from '../../../lib/format';
+import {
+  computeByteEtaSec,
+  DiagnosticsHeaderRow,
+  DiagnosticsMetricCard,
+} from './ToastDiagnosticsPrimitives';
 
 type DownloadItemFilter = 'all' | 'active' | 'downloaded' | 'failed';
 
@@ -77,10 +82,31 @@ export function DownloadQueueToastCard({
     isDlRunning && current?.status === 'downloading'
       ? formatTransferRate(downloadSummary.bytesPerSec)
       : null;
+  const dlEtaSec =
+    isDlRunning && current?.status === 'downloading'
+      ? computeByteEtaSec(
+          downloadSummary.bytesDownloaded,
+          downloadSummary.totalBytes,
+          downloadSummary.bytesPerSec
+        )
+      : null;
+  const dlStageLabel = isDlRunning
+    ? current?.status === 'saving'
+      ? 'Saving to device storage'
+      : 'Downloading audio files'
+    : downloadSummary.hasFailures
+      ? 'Finished with errors'
+      : 'Ready for offline playback';
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-stone-700/80 bg-stone-900/95 shadow-2xl shadow-black/70 backdrop-blur-xl">
-      <div className="p-3.5">
+    <div className="overflow-hidden rounded-2xl border border-stone-700/80 bg-stone-900/95 theme-popover-shadow backdrop-blur-xl">
+      <div
+        className="cursor-pointer p-3.5 transition hover:bg-stone-800/30"
+        onClick={(e) => {
+          if ((e.target as HTMLElement).closest('button, a')) return;
+          onToggleExpand();
+        }}
+      >
         <div className="flex items-start justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
             {isDlRunning ? (
@@ -104,9 +130,14 @@ export function DownloadQueueToastCard({
             </span>
             <button
               type="button"
-              onClick={onToggleExpand}
-              title={isExpanded ? 'Collapse download list' : 'Show download list'}
-              aria-label={isExpanded ? 'Collapse download list' : 'Show download list'}
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleExpand();
+              }}
+              title={isExpanded ? 'Collapse download list' : 'Show download diagnostics & list'}
+              aria-label={
+                isExpanded ? 'Collapse download list' : 'Show download diagnostics & list'
+              }
               className="rounded-lg p-1 text-stone-400 hover:bg-stone-800 hover:text-stone-100"
             >
               {isExpanded ? (
@@ -118,7 +149,10 @@ export function DownloadQueueToastCard({
             {isDlRunning && onCancelAllDownloads && (
               <button
                 type="button"
-                onClick={onCancelAllDownloads}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onCancelAllDownloads();
+                }}
                 title="Cancel all offline downloads"
                 className="inline-flex items-center gap-1 rounded-lg border border-stone-700/80 bg-stone-800/80 px-2 py-1 text-[11px] font-medium text-stone-300 transition hover:border-rose-500/40 hover:bg-rose-500/15 hover:text-rose-300"
               >
@@ -129,7 +163,8 @@ export function DownloadQueueToastCard({
             {!isDlRunning && onDismissDownloads && (
               <button
                 type="button"
-                onClick={() => {
+                onClick={(e) => {
+                  e.stopPropagation();
                   if (isExpanded) onCollapse();
                   onDismissDownloads();
                 }}
@@ -166,7 +201,7 @@ export function DownloadQueueToastCard({
           </span>
           <Link
             to="/downloads"
-            className="font-medium text-amber-300/90 transition hover:text-amber-200 hover:underline"
+            className="font-medium text-amber-300/90 transition hover:text-amber-200"
           >
             View Downloads
           </Link>
@@ -203,6 +238,38 @@ export function DownloadQueueToastCard({
 
           return (
             <div className="border-t border-stone-800 bg-stone-950/70">
+              <div className="space-y-2 border-b border-stone-800/80 px-3.5 py-2.5 text-[11px]">
+                <DiagnosticsHeaderRow label={dlStageLabel} etaSec={dlEtaSec} />
+                <div className="grid grid-cols-2 gap-1.5">
+                  <DiagnosticsMetricCard
+                    label="Books"
+                    value={`${downloadSummary.completedCount} / ${downloadSummary.totalCount}`}
+                    detail={[
+                      queuedCount > 0 ? `${queuedCount} queued` : null,
+                      dlFailedCount > 0 ? `${dlFailedCount} failed` : null,
+                      queuedCount === 0 && dlFailedCount === 0
+                        ? isDlRunning
+                          ? 'In progress'
+                          : 'All saved'
+                        : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  />
+                  <DiagnosticsMetricCard
+                    label="Transfer"
+                    value={currentByteText ?? `${downloadSummary.percent}%`}
+                    detail={
+                      dlSpeedText ??
+                      (isDlRunning
+                        ? current?.status === 'saving'
+                          ? 'Writing offline cache…'
+                          : 'Starting transfer…'
+                        : 'Complete')
+                    }
+                  />
+                </div>
+              </div>
               {hasMultipleDlCategories && (
                 <div className="flex flex-wrap items-center gap-1 border-b border-stone-800/80 px-3 py-2">
                   <button
@@ -287,7 +354,7 @@ export function DownloadQueueToastCard({
                           <div className="min-w-0">
                             <Link
                               to={`/books/${encodeURIComponent(item.bookId)}`}
-                              className="block truncate font-medium text-stone-200 transition hover:text-amber-300 hover:underline"
+                              className="block truncate font-medium text-stone-200 transition hover:text-amber-300"
                               title={item.title}
                             >
                               {item.title}

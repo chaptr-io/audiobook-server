@@ -12,6 +12,8 @@ import {
   buildCustomSeriesSearchQuery,
   buildGoodreadsBookUrl,
   buildGoodreadsSeriesUrl,
+  buildHardcoverBookUrl,
+  buildHardcoverSeriesUrl,
   buildSeriesExternalLinks,
   buildSeriesSearchQuery,
   buildStoryGraphBookUrl,
@@ -64,7 +66,7 @@ describe('external-links', () => {
     expect(getPrimaryAuthor({ title: 'Untitled', author: null })).toBeNull();
   });
 
-  it('builds a direct Audible URL and search URLs for Goodreads, StoryGraph, and Amazon when ASIN is present', () => {
+  it('builds a direct Audible URL and search URLs for Goodreads, StoryGraph, Hardcover, and Amazon when ASIN is present', () => {
     const book = {
       title: 'Project Hail Mary (Unabridged)',
       authors: [{ name: 'Andy Weir' }],
@@ -76,7 +78,13 @@ describe('external-links', () => {
     expect(buildAudibleAsinUrl('invalid', 'us')).toBeNull();
 
     const links = buildBookExternalLinks(book, 'uk');
-    expect(links.map((l) => l.id)).toEqual(['audible', 'goodreads', 'storygraph', 'amazon']);
+    expect(links.map((l) => l.id)).toEqual([
+      'audible',
+      'goodreads',
+      'storygraph',
+      'hardcover',
+      'amazon',
+    ]);
 
     expect(links[0]).toEqual({
       id: 'audible',
@@ -103,6 +111,14 @@ describe('external-links', () => {
       kind: 'search',
     });
     expect(links[3]).toEqual({
+      id: 'hardcover',
+      siteId: 'hardcover',
+      label: 'Hardcover',
+      href: 'https://hardcover.app/search?q=Project%20Hail%20Mary%20Andy%20Weir',
+      description: 'Search by title & author',
+      kind: 'search',
+    });
+    expect(links[4]).toEqual({
       id: 'amazon',
       siteId: 'amazon',
       label: 'Amazon',
@@ -136,6 +152,9 @@ describe('external-links', () => {
     expect(buildStoryGraphBookUrl(book)).toBe(
       'https://app.thestorygraph.com/browse?search_term=Cradle%3A%20Unsouled%20%26%20Soulsmith%20Will%20Wight'
     );
+    expect(buildHardcoverBookUrl(book)).toBe(
+      'https://hardcover.app/search?q=Cradle%3A%20Unsouled%20%26%20Soulsmith%20Will%20Wight'
+    );
   });
 
   it('validates supported storefront regions', () => {
@@ -164,14 +183,20 @@ describe('external-links', () => {
     expect(buildSeriesSearchQuery({ name: 'Anthology Series' })).toBe('Anthology');
   });
 
-  it('builds regional series external links for Audible, Goodreads, StoryGraph, and Amazon by default', () => {
+  it('builds regional series external links for Audible, Goodreads, StoryGraph, Hardcover, and Amazon by default', () => {
     const series = {
       name: 'The Stormlight Archive',
       authors: [{ name: 'Brandon Sanderson' }],
     };
 
     const links = buildSeriesExternalLinks(series, 'uk');
-    expect(links.map((l) => l.id)).toEqual(['audible', 'goodreads', 'storygraph', 'amazon']);
+    expect(links.map((l) => l.id)).toEqual([
+      'audible',
+      'goodreads',
+      'storygraph',
+      'hardcover',
+      'amazon',
+    ]);
     expect(links[0]).toEqual({
       id: 'audible',
       siteId: 'audible',
@@ -197,6 +222,14 @@ describe('external-links', () => {
       kind: 'search',
     });
     expect(links[3]).toEqual({
+      id: 'hardcover',
+      siteId: 'hardcover',
+      label: 'Hardcover',
+      href: 'https://hardcover.app/search?q=The%20Stormlight%20Archive%20Brandon%20Sanderson',
+      description: 'Search by series & author',
+      kind: 'search',
+    });
+    expect(links[4]).toEqual({
       id: 'amazon',
       siteId: 'amazon',
       label: 'Amazon',
@@ -223,10 +256,14 @@ describe('external-links', () => {
     expect(buildStoryGraphSeriesUrl(series)).toBe(
       'https://app.thestorygraph.com/browse?search_term=Cradle%3A%20Unsouled%20%26%20Soulsmith'
     );
+    expect(buildHardcoverSeriesUrl(series)).toBe(
+      'https://hardcover.app/search?q=Cradle%3A%20Unsouled%20%26%20Soulsmith'
+    );
 
     const links = buildSeriesExternalLinks(series, 'us');
     expect(links[1]?.description).toBe('Search by series name');
     expect(links[2]?.description).toBe('Search by series name');
+    expect(links[3]?.description).toBe('Search by series name');
   });
 
   it('normalizes custom search links and rejects invalid URLs or missing placeholders', () => {
@@ -447,6 +484,9 @@ describe('external-links', () => {
     );
     expect(links.find((l) => l.id === 'storygraph')?.href).toBe(
       'https://app.thestorygraph.com/browse?search_term=The%20Expanse%20James%20S.%20A.%20Corey'
+    );
+    expect(links.find((l) => l.id === 'hardcover')?.href).toBe(
+      'https://hardcover.app/search?q=The%20Expanse%20James%20S.%20A.%20Corey'
     );
     expect(links.find((l) => l.id === 'amazon')?.href).toBe(
       'https://www.amazon.com/s?k=The%20Expanse%20James%20S.%20A.%20Corey'

@@ -1,4 +1,5 @@
 import { Headphones, RefreshCw, Search, StickyNote, X } from 'lucide-react';
+import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { WEB_APP_VERSION } from '../../lib/app-version';
 import type {
@@ -56,8 +57,10 @@ export interface AppHeaderProps {
   onOpenAdmin: () => void;
   onOpenChangelog: () => void;
   onOpenSettings: () => void;
+  onOpenThemes: () => void;
   onChangeServer?: () => void;
   onLogout: () => void;
+  tasksSlot?: ReactNode;
 }
 
 export function AppHeader({
@@ -103,12 +106,14 @@ export function AppHeader({
   onOpenAdmin,
   onOpenChangelog,
   onOpenSettings,
+  onOpenThemes,
   onChangeServer,
   onLogout,
+  tasksSlot,
 }: AppHeaderProps) {
   return (
     <header
-      className="border-b border-stone-800/80 bg-stone-950/98 md:bg-stone-950/90 md:backdrop-blur-xl"
+      className="border-b border-stone-800/80 bg-stone-950/80 backdrop-blur-md md:backdrop-blur-xl"
       style={{ paddingTop: 'var(--safe-inset-top)' }}
     >
       <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-2.5 px-4 py-2.5 sm:gap-3 sm:px-6 sm:py-3">
@@ -280,6 +285,8 @@ export function AppHeader({
             </button>
           )}
 
+          {tasksSlot}
+
           {user && (
             <UserMenu
               user={user}
@@ -291,6 +298,7 @@ export function AppHeader({
                 pathname.startsWith('/settings/libraries')
               }
               isSettingsActive={pathname === '/settings'}
+              isThemesActive={pathname === '/themes'}
               isChangelogActive={pathname === '/changelog'}
               switchableAccounts={switchableAccounts}
               onSwitchAccount={onSwitchAccount}
@@ -299,6 +307,7 @@ export function AppHeader({
               onOpenAdmin={onOpenAdmin}
               onOpenChangelog={onOpenChangelog}
               onOpenSettings={onOpenSettings}
+              onOpenThemes={onOpenThemes}
               onChangeServer={onChangeServer}
               onLogout={onLogout}
               versionLabel={nativeAppVersion ? `v${nativeAppVersion}` : `v${WEB_APP_VERSION}`}

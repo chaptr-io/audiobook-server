@@ -218,9 +218,7 @@ export function AdminScansTab({
                           <p className="text-lg font-bold text-emerald-300">
                             {latestRun.booksAdded}
                           </p>
-                          <p className="text-[10px] text-emerald-400/80 underline decoration-dotted underline-offset-2">
-                            Added
-                          </p>
+                          <p className="text-[10px] text-emerald-400/80">Added</p>
                         </button>
                       ) : (
                         <div className="py-1">
@@ -242,9 +240,7 @@ export function AdminScansTab({
                           <p className="text-lg font-bold text-amber-300">
                             {latestRun.booksUpdated}
                           </p>
-                          <p className="text-[10px] text-amber-400/80 underline decoration-dotted underline-offset-2">
-                            Updated
-                          </p>
+                          <p className="text-[10px] text-amber-400/80">Updated</p>
                         </button>
                       ) : (
                         <div className="py-1">
@@ -284,9 +280,7 @@ export function AdminScansTab({
                           <p className="text-lg font-bold text-rose-300">
                             {latestRun.booksMissing}
                           </p>
-                          <p className="text-[10px] text-rose-400/80 underline decoration-dotted underline-offset-2">
-                            Missing
-                          </p>
+                          <p className="text-[10px] text-rose-400/80">Missing</p>
                         </button>
                       ) : (
                         <div className="py-1">

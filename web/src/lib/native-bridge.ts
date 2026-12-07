@@ -126,6 +126,7 @@ export interface AudiobookNativeBridge {
   syncNavState?: (navJson: string) => void;
   setVisualTheme?: (themeId: string) => void;
   setCustomVisualTheme?: (customThemeJson: string) => void;
+  setVisualThemeStyle?: (themeStyleJson: string) => void;
   openNativePlayer?: () => void;
   downloadBook?: (bookId: string) => void;
   redownloadBook?: (bookId: string) => void;
@@ -176,12 +177,19 @@ export interface NativeNavStatePayload {
   hasMoreBadge: boolean;
 }
 
-export function syncNativeVisualTheme(themeId: string, customThemeJson?: string | null): void {
+export function syncNativeVisualTheme(
+  themeId: string,
+  customThemeJson?: string | null,
+  themeStyleJson?: string | null
+): void {
   const bridge = getNativeBridge();
   if (!bridge) return;
   try {
     if (customThemeJson !== undefined && typeof bridge.setCustomVisualTheme === 'function') {
       bridge.setCustomVisualTheme(customThemeJson ?? '');
+    }
+    if (themeStyleJson !== undefined && typeof bridge.setVisualThemeStyle === 'function') {
+      bridge.setVisualThemeStyle(themeStyleJson ?? '');
     }
     if (typeof bridge.setVisualTheme === 'function') {
       bridge.setVisualTheme(themeId);

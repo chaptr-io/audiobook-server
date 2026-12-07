@@ -13,16 +13,33 @@ import {
 } from '../../../lib/file-metadata-sync';
 import { inspectImageFile } from '../../../lib/image-info';
 import { analyzeBookLoudness } from '../../../lib/loudness';
+import {
+  formatMatchSourceLabel,
+  isBookMatched,
+  normalizeMatchMethod,
+  normalizeMatchSource,
+  normalizeMatchTimestamp,
+} from '../../../lib/match-status';
+import { parseStringListJson } from '../../../lib/metadata-utils';
 import { toCoverHashToken } from '../../../lib/serializers';
+import {
+  readSidecarMetadataAsync,
+  resolveSidecarMetadataPath,
+  type SidecarLoudness,
+  writeSidecarLoudness,
+  writeSidecarMetadata,
+} from '../../../lib/sidecar';
 import type { BatchJobItemResult, BatchJobState } from '../../events';
 import { importFileMetadataForBook } from '../../file-metadata-import';
-import { getTrackRootDir } from '../../libraries';
+import { getBookRootDir, getTrackRootDir } from '../../libraries';
 import { loadBookRelationsMap } from '../../relations';
 import type {
   BatchCheckFileMetadataOptions,
   BatchEmbedOptions,
   BatchImportFileMetadataOptions,
   BatchRescanOptions,
+  BatchSyncSidecarsOptions,
+  SyncSidecarsScope,
 } from '../types';
 import type { BatchJobHost } from './host';
 
@@ -176,6 +193,156 @@ export function startBatchImportFileMetadata(
           return {
             status: 'succeeded',
             message: parts.length > 0 ? parts.join(', ') : 'Metadata imported',
+          };
+        },
+        'book_updated',
+        signal
+      )
+  );
+}
+
+function getBookSidecarLoudness(book: {
+  loudnessI: number | null;
+  loudnessTp: number | null;
+  loudnessLra: number | null;
+  loudnessAnalyzedAt: string | null;
+}): SidecarLoudness | null {
+  if (
+    typeof book.loudnessI !== 'number' ||
+    !Number.isFinite(book.loudnessI) ||
+    typeof book.loudnessTp !== 'number' ||
+    !Number.isFinite(book.loudnessTp)
+  ) {
+    return null;
+  }
+  return {
+    integratedLufs: Math.round(book.loudnessI * 100) / 100,
+    truePeakDb: Math.round(book.loudnessTp * 100) / 100,
+    lra:
+      typeof book.loudnessLra === 'number' && Number.isFinite(book.loudnessLra)
+        ? Math.round(book.loudnessLra * 100) / 100
+        : null,
+    analyzedAt: normalizeMatchTimestamp(book.loudnessAnalyzedAt),
+  };
+}
+
+function areSidecarLoudnessEqual(
+  a: SidecarLoudness | null | undefined,
+  b: SidecarLoudness | null | undefined
+): boolean {
+  if (!a && !b) return true;
+  if (!a || !b) return false;
+  return (
+    Math.abs(a.integratedLufs - b.integratedLufs) < 0.01 &&
+    Math.abs(a.truePeakDb - b.truePeakDb) < 0.01 &&
+    (a.lra === null && b.lra === null
+      ? true
+      : a.lra !== null && b.lra !== null && Math.abs(a.lra - b.lra) < 0.01) &&
+    normalizeMatchTimestamp(a.analyzedAt) === normalizeMatchTimestamp(b.analyzedAt)
+  );
+}
+
+export function startBatchSyncSidecars(
+  host: BatchJobHost,
+  bookIds: string[],
+  options: BatchSyncSidecarsOptions = {}
+): BatchJobState {
+  const scope: SyncSidecarsScope =
+    options.scope ?? (options.onlyMatched === false ? 'all' : 'matched');
+  const skipUpToDate = options.skipUpToDate ?? true;
+
+  return host.launchQueueableJob(
+    'sync_sidecars',
+    bookIds,
+    { scope, skipUpToDate },
+    (jobId, queue, signal) =>
+      host.runSequentialJob(
+        jobId,
+        queue,
+        async (_bookId, book, _jobSignal, itemOptions) => {
+          if (!book || book.missingAt !== null || book.trashedAt !== null) {
+            return { status: 'failed', message: 'Book not found or missing' };
+          }
+          const bookMatched = isBookMatched(book);
+          const bookLoudness = getBookSidecarLoudness(book);
+          if (itemOptions.scope === 'matched' && !bookMatched) {
+            return { status: 'skipped', message: 'Book is not matched' };
+          }
+          if (itemOptions.scope === 'matched_or_analyzed' && !bookMatched && !bookLoudness) {
+            return { status: 'skipped', message: 'Book has no match status or loudness data' };
+          }
+
+          const bookRootDir = getBookRootDir(host.db, host.config, book);
+          const sidecarPath = resolveSidecarMetadataPath(bookRootDir, book.relativePath);
+          if (!sidecarPath) {
+            return { status: 'failed', message: 'Unable to resolve metadata.json path' };
+          }
+
+          if (itemOptions.skipUpToDate) {
+            const existing = await readSidecarMetadataAsync(sidecarPath);
+            if (existing !== null) {
+              const existingSource = normalizeMatchSource(existing.matchedSource);
+              const existingMethod = normalizeMatchMethod(existing.matchedMethod);
+              const existingAt = normalizeMatchTimestamp(existing.matchedAt);
+              const bookSource = normalizeMatchSource(book.matchedSource);
+              const bookMethod = normalizeMatchMethod(book.matchedMethod);
+              const bookAt = normalizeMatchTimestamp(book.matchedAt);
+
+              const matchInSync =
+                existingSource === bookSource &&
+                existingMethod === bookMethod &&
+                existingAt === bookAt;
+              const loudnessInSync = areSidecarLoudnessEqual(existing.loudness, bookLoudness);
+
+              if (matchInSync && loudnessInSync) {
+                return { status: 'skipped', message: 'metadata.json already up to date' };
+              }
+            }
+          }
+
+          const rel = loadBookRelationsMap(host.db, [book.id]).get(book.id);
+          const written = writeSidecarMetadata(sidecarPath, {
+            title: book.title,
+            subtitle: book.subtitle,
+            author: book.author,
+            narrator: book.narrator,
+            series: book.series,
+            seriesIndex: book.seriesIndex,
+            seriesList: (rel?.seriesList ?? []).map((s) => ({
+              name: s.name,
+              sequence: s.sequence,
+            })),
+            publisher: book.publisher,
+            description: book.description,
+            publishedYear: book.publishedYear,
+            publishedDate: book.publishedDate,
+            genres: parseStringListJson(book.genresJson),
+            tags: parseStringListJson(book.tagsJson),
+            language: book.language,
+            asin: book.asin,
+            isbn: book.isbn,
+            explicit: book.explicit,
+            abridged: book.abridged,
+            matchedSource: book.matchedSource,
+            matchedMethod: book.matchedMethod,
+            matchedAt: book.matchedAt,
+            ...(bookLoudness ? { loudness: bookLoudness } : {}),
+          });
+
+          if (!written) {
+            return { status: 'failed', message: 'Failed to write metadata.json' };
+          }
+
+          const details: string[] = [];
+          if (bookMatched) details.push(formatMatchSourceLabel(book.matchedSource));
+          if (bookLoudness) details.push(`${bookLoudness.integratedLufs.toFixed(1)} LUFS`);
+
+          return {
+            status: 'succeeded',
+            message:
+              details.length > 0
+                ? `Wrote metadata.json (${details.join(' • ')})`
+                : 'Wrote metadata.json',
           };
         },
         'book_updated',
@@ -345,6 +512,20 @@ export function startBatchAnalyzeLoudness(
                         })
                         .where(eq(books.id, book.id))
                         .run();
+
+                      const bookRootDir = getBookRootDir(host.db, host.config, book);
+                      const sidecarPath = resolveSidecarMetadataPath(
+                        bookRootDir,
+                        book.relativePath
+                      );
+                      if (sidecarPath) {
+                        writeSidecarLoudness(sidecarPath, {
+                          integratedLufs: measurement.integratedLufs,
+                          truePeakDb: measurement.truePeakDb,
+                          lra: measurement.lra,
+                          analyzedAt: nowIso,
+                        });
+                      }
 
                       host.events.emitLibraryUpdated(
                         'book_updated',

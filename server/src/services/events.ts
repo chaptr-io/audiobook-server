@@ -23,6 +23,24 @@ export interface ScanChangedBook {
   reasons: string[];
 }
 
+export type ScanActiveBookStage = 'probing' | 'chapters' | 'cover' | 'metadata' | 'saving';
+
+export interface ScanActiveBookState {
+  path: string;
+  stage: ScanActiveBookStage;
+  completedTracks: number;
+  totalTracks: number;
+  startedAt: string;
+}
+
+export interface ScanRecentBookState {
+  title: string;
+  path: string;
+  trackCount: number;
+  durationMs: number;
+  action: 'added' | 'updated' | 'unchanged';
+}
+
 export interface ScanProgressState {
   runId: string;
   libraryId: string | null;
@@ -36,9 +54,17 @@ export interface ScanProgressState {
   tracksScanned: number;
   tracksSkipped: number;
   tracksMoved: number;
+  totalTracks?: number;
+  discoveredFiles?: number;
+  discoveredDirs?: number;
+  currentDir?: string | null;
+  concurrency?: number;
+  activeBooks?: ScanActiveBookState[];
+  recentBooks?: ScanRecentBookState[];
   currentBookTitle: string | null;
   percent: number;
   startedAt: string;
+  scanningStartedAt?: string | null;
   finishedAt: string | null;
   error: string | null;
   changedBooks?: ScanChangedBook[];
@@ -107,6 +133,7 @@ export type BatchJobKind =
   | 'check_authors_audible'
   | 'import_file_metadata'
   | 'check_file_metadata'
+  | 'sync_sidecars'
   | 'organize'
   | 'move_library'
   | 'import'
@@ -292,6 +319,8 @@ export class EventBus {
       type: 'scan_progress',
       progress: {
         ...progress,
+        activeBooks: progress.activeBooks?.map((item) => ({ ...item })),
+        recentBooks: progress.recentBooks?.map((item) => ({ ...item })),
         changedBooks: progress.changedBooks?.map((item) => ({
           ...item,
           reasons: [...item.reasons],

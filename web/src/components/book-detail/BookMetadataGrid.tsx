@@ -215,7 +215,7 @@ export function BookMetadataGrid({
                   <span key={a.id}>
                     <Link
                       to={paths.authorDetail(a.id)}
-                      className="text-amber-300/90 underline decoration-amber-400/40 underline-offset-4 transition hover:text-amber-200 hover:decoration-amber-300"
+                      className="text-amber-300/90 transition hover:text-amber-200"
                     >
                       {a.name}
                     </Link>
@@ -240,7 +240,7 @@ export function BookMetadataGrid({
                   <span key={n.id}>
                     <Link
                       to={paths.narratorDetail(n.id)}
-                      className="text-amber-300/90 underline decoration-amber-400/40 underline-offset-4 transition hover:text-amber-200 hover:decoration-amber-300"
+                      className="text-amber-300/90 transition hover:text-amber-200"
                     >
                       {n.name}
                     </Link>
@@ -263,7 +263,7 @@ export function BookMetadataGrid({
                   <span key={s.id}>
                     <Link
                       to={paths.seriesDetail(s.id)}
-                      className="text-amber-300/90 underline decoration-amber-400/40 underline-offset-4 transition hover:text-amber-200 hover:decoration-amber-300"
+                      className="text-amber-300/90 transition hover:text-amber-200"
                     >
                       {s.name}
                       {s.sequence ? ` #${s.sequence}` : ''}
@@ -302,7 +302,7 @@ export function BookMetadataGrid({
               <span key={genre}>
                 <Link
                   to={`${paths.books}?genre=${encodeURIComponent(genre)}`}
-                  className="text-amber-300/90 underline decoration-amber-400/40 underline-offset-4 transition hover:text-amber-200 hover:decoration-amber-300"
+                  className="text-amber-300/90 transition hover:text-amber-200"
                 >
                   {genre}
                 </Link>
@@ -321,7 +321,7 @@ export function BookMetadataGrid({
               <span key={tag}>
                 <Link
                   to={`${paths.books}?tag=${encodeURIComponent(tag)}`}
-                  className="text-amber-300/90 underline decoration-amber-400/40 underline-offset-4 transition hover:text-amber-200 hover:decoration-amber-300"
+                  className="text-amber-300/90 transition hover:text-amber-200"
                 >
                   {tag}
                 </Link>
@@ -349,7 +349,7 @@ export function BookMetadataGrid({
                 target="_blank"
                 rel="noopener noreferrer"
                 title={`Open on audible.${AUDIBLE_REGION_TLD[audibleRegion]} in a new tab`}
-                className="group/asin inline-flex items-center gap-1.5 text-amber-300/90 underline decoration-amber-400/40 underline-offset-4 transition hover:text-amber-200 hover:decoration-amber-300"
+                className="group/asin inline-flex items-center gap-1.5 text-amber-300/90 transition hover:text-amber-200"
               >
                 <span>{displayBook.asin}</span>
                 <ExternalLink
@@ -418,7 +418,7 @@ export function BookMetadataGrid({
           <dd className="min-w-0 text-stone-200">
             <Link
               to={libraryPaths(assignedLibrary.id).books}
-              className="inline-flex items-center gap-1.5 text-amber-300/90 underline decoration-amber-400/40 underline-offset-4 transition hover:text-amber-200 hover:decoration-amber-300"
+              className="inline-flex items-center gap-1.5 text-amber-300/90 transition hover:text-amber-200"
             >
               <LibraryIcon
                 name={assignedLibrary.icon}
@@ -495,19 +495,19 @@ export function BookMetadataGrid({
                 {displayBook.isOrganized === true ? (
                   <>
                     <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                    <span className="text-emerald-300 underline decoration-emerald-400/40 underline-offset-2 group-hover:decoration-emerald-300">
+                    <span className="text-emerald-300 transition group-hover:text-emerald-200">
                       {displayBook.organizePathPinned ? 'Pinned' : 'Organized'}
                     </span>
                   </>
                 ) : displayBook.isOrganized === false ? (
                   <>
                     <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-                    <span className="text-amber-300 underline decoration-amber-400/40 underline-offset-2 group-hover:decoration-amber-300">
+                    <span className="text-amber-300 transition group-hover:text-amber-200">
                       Needs organization
                     </span>
                   </>
                 ) : (
-                  <span className="text-stone-400 underline decoration-stone-600 underline-offset-2 group-hover:text-stone-300">
+                  <span className="text-stone-400 transition group-hover:text-stone-300">
                     Not configured
                   </span>
                 )}

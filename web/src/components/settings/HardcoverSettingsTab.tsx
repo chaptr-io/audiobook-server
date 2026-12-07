@@ -237,7 +237,7 @@ export function HardcoverSettingsTab() {
                 href="https://hardcover.app/account/api"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-amber-300 underline decoration-amber-400/40 underline-offset-2 hover:text-amber-200"
+                className="inline-flex items-center gap-1 text-amber-300 transition hover:text-amber-200"
               >
                 Hardcover
                 <ExternalLink className="h-3 w-3" />

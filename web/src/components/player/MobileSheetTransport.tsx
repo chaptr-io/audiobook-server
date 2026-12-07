@@ -15,7 +15,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePlayerState } from '../../context/PlayerContext';
 import type { computeScrubberState, getNextChapterTarget } from '../../lib/chapters';
-import { formatClock } from '../../lib/format';
+import { formatClock, formatDuration } from '../../lib/format';
 import { useLongPress } from '../../lib/useLongPress';
 import { useScrubberLock, useUndoSeek } from '../../lib/useScrubberGuard';
 import { ThumbOnlyScrubber } from './ThumbOnlyScrubber';
@@ -31,7 +31,6 @@ export interface MobileSheetTransportProps {
   nextLabel: string;
   centerLabel: string;
   isCompact: boolean;
-  hasActivePanel: boolean;
   onOpenChapters: () => void;
 }
 
@@ -44,7 +43,6 @@ export function MobileSheetTransport({
   nextLabel,
   centerLabel,
   isCompact,
-  hasActivePanel,
   onOpenChapters,
 }: MobileSheetTransportProps) {
   const player = usePlayerState();
@@ -261,9 +259,27 @@ export function MobileSheetTransport({
           </button>
         </div>
 
-        <div className="mt-1 flex items-center justify-between font-mono text-xs tabular-nums text-stone-400">
-          <span>{formatClock(scrubPreviewValue ?? scrubber.value)}</span>
-          <span>
+        <div className="mt-1 flex items-center justify-between gap-2 font-mono text-xs tabular-nums text-stone-400">
+          <span className="shrink-0">{formatClock(scrubPreviewValue ?? scrubber.value)}</span>
+          {scrubber.overallDuration > 0 &&
+            (() => {
+              const overallRemainingSec = Math.max(
+                0,
+                scrubber.overallDuration - scrubber.overallTime
+              );
+              const bookPct = Math.min(
+                100,
+                Math.max(0, Math.round((scrubber.overallTime / scrubber.overallDuration) * 100))
+              );
+              return (
+                <span className="min-w-0 truncate font-sans text-[11px] tabular-nums text-stone-400/90">
+                  {scrubber.mode === 'chapter'
+                    ? `${formatDuration(overallRemainingSec)} left · ${bookPct}%`
+                    : `${bookPct}% of book`}
+                </span>
+              );
+            })()}
+          <span className="shrink-0">
             -{formatClock(Math.max(0, (scrubber.max || 0) - (scrubPreviewValue ?? scrubber.value)))}
           </span>
         </div>
@@ -292,7 +308,7 @@ export function MobileSheetTransport({
       {/* Primary transport controls */}
       <div
         className={`flex items-center justify-center gap-6 px-4 pt-2 ${
-          !hasActivePanel ? (isCompact ? 'pb-4' : 'pb-8') : 'pb-4'
+          isCompact ? 'pb-4' : 'pb-8'
         }`}
       >
         <button

@@ -9,6 +9,83 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.4.7',
+    date: '2026-12-07',
+    title: 'Player Transport & Layout Polish',
+    changes: [
+      'Shifted the Now Playing scrubber and transport controls higher above the bottom utility dock',
+      'Replaced skip buttons with circular rewind/forward arrow icons displaying the skip duration inside the ring',
+      'Added a theme-aware elevation shadow to the circular Play/Pause button',
+    ],
+  },
+  {
+    version: '1.4.6',
+    date: '2026-12-07',
+    title: 'Minimal player header',
+    changes: [
+      'Decluttered the Now Playing header by removing the status pill and book clock rows above the cover art, moving offline download into a compact top-bar icon and overflow menu',
+      'Unified book remaining time and percentage centered beneath the scrubber to match mobile web',
+    ],
+  },
+  {
+    version: '1.4.5',
+    date: '2026-12-07',
+    title: 'Center Skip Button Tap Highlight',
+    changes: [
+      'Center Android player rewind and fast-forward tap ripple around the icon and duration label',
+    ],
+  },
+  {
+    version: '1.4.4',
+    date: '2026-12-07',
+    title: 'Clean Multi-Track Chapter Fallback Titles',
+    changes: [
+      'Automatically cleans multi-track fallback chapter titles by ignoring repeated book-title tags, stripping shared filename prefixes/suffixes, and normalizing bare track numbers',
+    ],
+  },
+  {
+    version: '1.4.3',
+    date: '2026-12-07',
+    title: 'Fix mini-player chapter timeline progress',
+    changes: [
+      'Unified OfflineChapterTimeline with ChapterTimelineHelper.buildBookTimeline so track-local chapter offsets convert to book-global times and multi-track books synthesize track chapters',
+      'Fell back to full-book progress mode when stub or truncated chapter metadata ends before the current playback position instead of clamping to 0:00 / -0:00 and 100%',
+    ],
+  },
+  {
+    version: '1.4.2',
+    date: '2026-12-07',
+    title: 'Fix minimized mini-player progress bar',
+    changes: [
+      'Replaced Material 3 LinearProgressIndicator in NativeMiniPlayer with a deterministic two-layer Box progress bar matching the web mini-player, with a fallback track color for borderless themes',
+    ],
+  },
+  {
+    version: '1.4.1',
+    date: '2026-12-07',
+    title: 'Frosted translucent bottom chrome',
+    changes: [
+      'Overlaid native mini player and bottom navigation bar with translucent surfaces and synced WebView frosted-glass blur',
+      'Updated the Offline Downloads screen with translucent floating top and bottom bars',
+    ],
+  },
+  {
+    version: '1.4.0',
+    date: '2026-12-07',
+    title: 'Theme Surface & Elevation Parity',
+    changes: [
+      'Synced global and per-theme border, shadow, radius, and ambient glow settings from the WebView to native Android surfaces.',
+    ],
+  },
+  {
+    version: '1.3.0',
+    date: '2026-12-07',
+    title: 'Coding & Terminal Themes',
+    changes: [
+      'Added native Android theme palettes for all 16 new coding terminal, editor, and IDE themes (Dracula, Tokyo Night, Catppuccin, Gruvbox, One Dark, Monokai Pro, Solarized Dark, GitHub, Rosé Pine, Kanagawa, VS Code Dark+, and Phosphor Terminal)',
+    ],
+  },
+  {
     version: '1.2.3',
     date: '2026-12-06',
     title: 'Playback History Play & Pause',

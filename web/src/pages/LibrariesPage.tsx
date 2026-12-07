@@ -4,6 +4,7 @@ import {
   ArrowDownToLine,
   ArrowUp,
   FileSearch,
+  FileText,
   Folder,
   FolderOpen,
   FolderSync,
@@ -40,6 +41,10 @@ interface LibrariesPageProps {
   onCancelScanLibrary?: (library: LibrarySummary) => void;
   onImportLibraryFileMetadata: (library: LibrarySummary) => void;
   onCheckLibraryFileMetadata: (library: LibrarySummary) => void;
+  onSyncLibrarySidecars?: (
+    library: LibrarySummary,
+    options: { scope: 'matched_or_analyzed' | 'matched' | 'all'; skipUpToDate: boolean }
+  ) => Promise<void>;
   onOrganizeLibrary: (library: LibrarySummary) => void;
   onLibrariesReordered: (ordered: LibrarySummary[]) => void;
   onLibraryDeleted: (deletedId: string, deletedName: string) => void;
@@ -59,6 +64,7 @@ export function LibrariesPage({
   onCancelScanLibrary,
   onImportLibraryFileMetadata,
   onCheckLibraryFileMetadata,
+  onSyncLibrarySidecars,
   onOrganizeLibrary,
   onLibrariesReordered,
   onLibraryDeleted,
@@ -70,10 +76,30 @@ export function LibrariesPage({
   const [openMenuId, setOpenMenuId] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<LibrarySummary | null>(null);
   const [pendingCheckLibrary, setPendingCheckLibrary] = useState<LibrarySummary | null>(null);
+  const [pendingSyncSidecarsLibrary, setPendingSyncSidecarsLibrary] =
+    useState<LibrarySummary | null>(null);
+  const [syncSidecarsScope, setSyncSidecarsScope] = useState<
+    'matched_or_analyzed' | 'matched' | 'all'
+  >('matched_or_analyzed');
+  const [syncSidecarsSkipUpToDate, setSyncSidecarsSkipUpToDate] = useState(true);
+  const [startingSidecarSync, setStartingSidecarSync] = useState(false);
+  const [syncSidecarsError, setSyncSidecarsError] = useState<string | null>(null);
 
   useModalBackHandler(() => setPendingCheckLibrary(null), {
     enabled: Boolean(pendingCheckLibrary),
   });
+  useModalBackHandler(
+    () => {
+      if (!startingSidecarSync) {
+        setPendingSyncSidecarsLibrary(null);
+        setSyncSidecarsError(null);
+      }
+    },
+    {
+      enabled: Boolean(pendingSyncSidecarsLibrary),
+      canClose: () => !startingSidecarSync,
+    }
+  );
   const [deleting, setDeleting] = useState(false);
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
@@ -277,7 +303,7 @@ export function LibrariesPage({
                       setDraggedId(null);
                       setDragOverId(null);
                     }}
-                    className={`relative flex items-center justify-between gap-3 px-4 py-3.5 transition ${
+                    className={`relative flex items-stretch justify-between transition ${
                       isActive ? 'bg-stone-900/70' : 'hover:bg-stone-900/40'
                     } ${isDragOver ? 'ring-2 ring-inset ring-amber-500/60' : ''} ${
                       draggedId === lib.id ? 'opacity-50' : ''
@@ -297,7 +323,7 @@ export function LibrariesPage({
                     <button
                       type="button"
                       onClick={() => onSelectLibrary(lib.id)}
-                      className="flex min-w-0 flex-1 items-center gap-3 text-left"
+                      className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 py-3.5 pl-4 pr-3 text-left"
                       title={`Switch to ${lib.name}`}
                     >
                       <div
@@ -354,7 +380,7 @@ export function LibrariesPage({
                     </button>
 
                     {/* Right: Scan / Cancel buttons + 3-dots menu + Drag handle */}
-                    <div className="flex shrink-0 items-center gap-1.5">
+                    <div className="flex shrink-0 items-center gap-1.5 py-3.5 pr-4">
                       {isScanning && onCancelScanLibrary ? (
                         <button
                           type="button"
@@ -448,6 +474,23 @@ export function LibrariesPage({
                               <FileSearch className="h-3.5 w-3.5 text-amber-400" />
                               Check File Metadata
                             </button>
+                            {onSyncLibrarySidecars && (
+                              <button
+                                type="button"
+                                disabled={isScanning || lib.bookCount === 0}
+                                onClick={() => {
+                                  setOpenMenuId(null);
+                                  setSyncSidecarsScope('matched_or_analyzed');
+                                  setSyncSidecarsSkipUpToDate(true);
+                                  setSyncSidecarsError(null);
+                                  setPendingSyncSidecarsLibrary(lib);
+                                }}
+                                className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs text-stone-200 transition hover:bg-stone-900 disabled:opacity-50"
+                              >
+                                <FileText className="h-3.5 w-3.5 text-amber-400" />
+                                Sync Sidecars…
+                              </button>
+                            )}
                             <button
                               type="button"
                               disabled={isScanning || lib.bookCount === 0}
@@ -634,6 +677,174 @@ export function LibrariesPage({
               >
                 <FileSearch className="h-3.5 w-3.5" />
                 Start Check
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Sync Sidecars (metadata.json) confirmation modal */}
+      {pendingSyncSidecarsLibrary && onSyncLibrarySidecars && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+          onClick={() => {
+            if (!startingSidecarSync) {
+              setPendingSyncSidecarsLibrary(null);
+              setSyncSidecarsError(null);
+            }
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="sync-sidecars-modal-title"
+            className="w-full max-w-md overflow-hidden rounded-2xl border border-stone-800 bg-stone-950 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-stone-800 px-5 py-4">
+              <div className="flex items-center gap-2">
+                <FileText className="h-4 w-4 text-amber-400" />
+                <h3 id="sync-sidecars-modal-title" className="text-sm font-semibold text-stone-100">
+                  Sync metadata.json Sidecars
+                </h3>
+              </div>
+              <button
+                type="button"
+                disabled={startingSidecarSync}
+                onClick={() => {
+                  setPendingSyncSidecarsLibrary(null);
+                  setSyncSidecarsError(null);
+                }}
+                aria-label="Close"
+                className="rounded-lg p-1 text-stone-400 hover:bg-stone-800 hover:text-stone-100 disabled:opacity-50"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="space-y-3 px-5 py-4 text-sm text-stone-300">
+              <p>
+                Write{' '}
+                <code className="rounded bg-stone-900 px-1 py-0.5 text-xs text-amber-300">
+                  metadata.json
+                </code>{' '}
+                sidecars (including match status and loudness data) for{' '}
+                <span className="font-semibold text-stone-100">
+                  &ldquo;{pendingSyncSidecarsLibrary.name}&rdquo;
+                </span>
+                ?
+              </p>
+              <p className="text-xs leading-relaxed text-stone-400">
+                Writes current database metadata, match status (<code>matchedSource</code>,{' '}
+                <code>matchedMethod</code>, <code>matchedAt</code>), and loudness measurements (
+                <code>loudness</code>) alongside each audiobook so future scans preserve them
+                without re-running FFmpeg. Existing chapters and custom fields are preserved.
+              </p>
+
+              <div className="space-y-2.5 rounded-xl border border-stone-800 bg-stone-900/50 p-3">
+                <div className="space-y-1">
+                  <label
+                    htmlFor="sync-sidecars-scope"
+                    className="block text-xs font-medium text-stone-100"
+                  >
+                    Books to include
+                  </label>
+                  <select
+                    id="sync-sidecars-scope"
+                    name="syncSidecarsScope"
+                    value={syncSidecarsScope}
+                    disabled={startingSidecarSync}
+                    onChange={(e) =>
+                      setSyncSidecarsScope(
+                        e.target.value as 'matched_or_analyzed' | 'matched' | 'all'
+                      )
+                    }
+                    className="w-full rounded-lg border border-stone-700 bg-stone-950 px-2.5 py-1.5 text-xs text-stone-100 focus:border-amber-500/60 focus:outline-none focus:ring-1 focus:ring-amber-500/40 disabled:opacity-50"
+                  >
+                    <option value="matched_or_analyzed">
+                      Matched or loudness-analyzed books (Recommended)
+                    </option>
+                    <option value="matched">Only matched books</option>
+                    <option value="all">All books in library</option>
+                  </select>
+                </div>
+
+                <label
+                  htmlFor="sync-sidecars-skip-up-to-date"
+                  className="flex cursor-pointer items-start gap-2.5 text-xs text-stone-200"
+                >
+                  <input
+                    id="sync-sidecars-skip-up-to-date"
+                    name="skipUpToDate"
+                    type="checkbox"
+                    checked={syncSidecarsSkipUpToDate}
+                    disabled={startingSidecarSync}
+                    onChange={(e) => setSyncSidecarsSkipUpToDate(e.target.checked)}
+                    className="mt-0.5 h-3.5 w-3.5 rounded border-stone-700 bg-stone-950 text-amber-500 focus:ring-amber-500/40"
+                  />
+                  <span>
+                    <span className="font-medium text-stone-100">
+                      Skip books already up to date
+                    </span>
+                    <span className="block text-[11px] text-stone-400">
+                      Skip books whose metadata.json already has current match status and loudness
+                    </span>
+                  </span>
+                </label>
+              </div>
+
+              {syncSidecarsError && (
+                <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
+                  {syncSidecarsError}
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-2 border-t border-stone-800 px-5 py-3.5">
+              <button
+                type="button"
+                disabled={startingSidecarSync}
+                onClick={() => {
+                  setPendingSyncSidecarsLibrary(null);
+                  setSyncSidecarsError(null);
+                }}
+                className="rounded-xl border border-stone-700 bg-stone-900 px-3.5 py-1.5 text-xs font-medium text-stone-300 transition hover:bg-stone-800 disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={startingSidecarSync}
+                onClick={async () => {
+                  const target = pendingSyncSidecarsLibrary;
+                  setStartingSidecarSync(true);
+                  setSyncSidecarsError(null);
+                  try {
+                    await onSyncLibrarySidecars(target, {
+                      scope: syncSidecarsScope,
+                      skipUpToDate: syncSidecarsSkipUpToDate,
+                    });
+                    setPendingSyncSidecarsLibrary(null);
+                  } catch (err) {
+                    setSyncSidecarsError(
+                      err instanceof ApiError
+                        ? err.message
+                        : err instanceof Error
+                          ? err.message
+                          : 'Failed to start sidecar sync'
+                    );
+                  } finally {
+                    setStartingSidecarSync(false);
+                  }
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-1.5 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:opacity-50"
+              >
+                {startingSidecarSync ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <FileText className="h-3.5 w-3.5" />
+                )}
+                {startingSidecarSync ? 'Starting…' : 'Sync Sidecars'}
               </button>
             </div>
           </div>

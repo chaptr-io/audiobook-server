@@ -116,4 +116,66 @@ class ChapterTimelineTest {
         assertEquals(1, ChapterTimelineHelper.findActiveChapterIndex(tl, "t2", 50.0))
         assertEquals(2, ChapterTimelineHelper.findActiveChapterIndex(tl, "t2", 298.0))
     }
+
+    @Test
+    fun `ignores repeated book-title tags and strips shared filename prefixes on multi-track books`() {
+        val repeatedTag = "Death World Undying Mercenaries, Book 5 (Unabridged)"
+        val book = BookDetailDto(
+            id = "b5",
+            libraryId = "lib1",
+            title = "Death World",
+            durationSec = 2645.0,
+            tracks = listOf(
+                TrackDto(id = "t1", bookId = "b5", filename = "Undying Mercenaries 05 - Death World - Part 01.mp3", title = repeatedTag, trackIndex = 0, durationSec = 653.0),
+                TrackDto(id = "t2", bookId = "b5", filename = "Undying Mercenaries 05 - Death World - Part 02.mp3", title = repeatedTag, trackIndex = 1, durationSec = 1214.0),
+                TrackDto(id = "t3", bookId = "b5", filename = "Undying Mercenaries 05 - Death World - Part 03.mp3", title = repeatedTag, trackIndex = 2, durationSec = 778.0),
+            ),
+        )
+        val tl = ChapterTimelineHelper.buildBookTimeline(book)
+        assertEquals(listOf("Part 1", "Part 2", "Part 3"), tl.chapters.map { it.title })
+    }
+
+    @Test
+    fun `normalizes shared prefix or suffix and bare track numbers to Chapter N`() {
+        val prefixTracks = listOf(
+            TrackDto(id = "t1", bookId = "b6", filename = "Death World 01.mp3", trackIndex = 0, durationSec = 100.0),
+            TrackDto(id = "t2", bookId = "b6", filename = "Death World 02.mp3", trackIndex = 1, durationSec = 100.0),
+            TrackDto(id = "t3", bookId = "b6", filename = "Death World 10.mp3", trackIndex = 2, durationSec = 100.0),
+        )
+        assertEquals(
+            listOf("Chapter 1", "Chapter 2", "Chapter 10"),
+            ChapterTimelineHelper.resolveFallbackTrackTitles(prefixTracks, "Death World"),
+        )
+
+        val suffixTracks = listOf(
+            TrackDto(id = "t1", bookId = "b7", filename = "01 - Undying Mercenaries 05 - Death World.mp3", trackIndex = 0, durationSec = 100.0),
+            TrackDto(id = "t2", bookId = "b7", filename = "02 - Undying Mercenaries 05 - Death World.mp3", trackIndex = 1, durationSec = 100.0),
+        )
+        assertEquals(
+            listOf("Chapter 1", "Chapter 2"),
+            ChapterTimelineHelper.resolveFallbackTrackTitles(suffixTracks, "Death World"),
+        )
+    }
+
+    @Test
+    fun `preserves distinct meaningful track titles and strips shared book title prefix`() {
+        val distinctTracks = listOf(
+            TrackDto(id = "t1", bookId = "b8", filename = "01.mp3", title = "Prologue", trackIndex = 0, durationSec = 100.0),
+            TrackDto(id = "t2", bookId = "b8", filename = "02.mp3", title = "Chapter 1: Arrival", trackIndex = 1, durationSec = 100.0),
+            TrackDto(id = "t3", bookId = "b8", filename = "03.mp3", title = "Chapter 2: Escape", trackIndex = 2, durationSec = 100.0),
+        )
+        assertEquals(
+            listOf("Prologue", "Chapter 1: Arrival", "Chapter 2: Escape"),
+            ChapterTimelineHelper.resolveFallbackTrackTitles(distinctTracks),
+        )
+
+        val prefixedTitles = listOf(
+            TrackDto(id = "t1", bookId = "b9", filename = "01.mp3", title = "Dune - Chapter 01", trackIndex = 0, durationSec = 100.0),
+            TrackDto(id = "t2", bookId = "b9", filename = "02.mp3", title = "Dune - Chapter 02", trackIndex = 1, durationSec = 100.0),
+        )
+        assertEquals(
+            listOf("Chapter 1", "Chapter 2"),
+            ChapterTimelineHelper.resolveFallbackTrackTitles(prefixedTitles),
+        )
+    }
 }

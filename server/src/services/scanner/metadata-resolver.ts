@@ -355,6 +355,10 @@ interface ResolvedBookMetadata {
   finalMatchedSource: string | null;
   finalMatchedMethod: string | null;
   finalMatchedAt: string | null;
+  finalLoudnessI: number | null;
+  finalLoudnessTp: number | null;
+  finalLoudnessLra: number | null;
+  finalLoudnessAnalyzedAt: string | null;
 }
 
 export function resolveBookMetadata(params: {
@@ -390,6 +394,29 @@ export function resolveBookMetadata(params: {
           finalMatchedSource: targetBook?.matchedSource ?? null,
           finalMatchedMethod: targetBook?.matchedMethod ?? null,
           finalMatchedAt: targetBook?.matchedAt ?? null,
+        };
+
+  // Adopt loudness measurement from sidecar when present; never wipe existing DB loudness when omitted.
+  const resolvedLoudness = sidecar?.loudness
+    ? {
+        finalLoudnessI: sidecar.loudness.integratedLufs,
+        finalLoudnessTp: sidecar.loudness.truePeakDb,
+        finalLoudnessLra: sidecar.loudness.lra,
+        finalLoudnessAnalyzedAt:
+          sidecar.loudness.analyzedAt ?? targetBook?.loudnessAnalyzedAt ?? new Date().toISOString(),
+      }
+    : isNewBook
+      ? {
+          finalLoudnessI: null,
+          finalLoudnessTp: null,
+          finalLoudnessLra: null,
+          finalLoudnessAnalyzedAt: null,
+        }
+      : {
+          finalLoudnessI: targetBook?.loudnessI ?? null,
+          finalLoudnessTp: targetBook?.loudnessTp ?? null,
+          finalLoudnessLra: targetBook?.loudnessLra ?? null,
+          finalLoudnessAnalyzedAt: targetBook?.loudnessAnalyzedAt ?? null,
         };
 
   // Sidecar metadata.json -> embedded audio tags / folder fallback -> existing DB
@@ -466,5 +493,6 @@ export function resolveBookMetadata(params: {
     finalExplicit: sidecar?.explicit !== undefined ? sidecar.explicit : baseExplicit,
     finalAbridged: sidecar?.abridged !== undefined ? sidecar.abridged : baseAbridged,
     ...resolvedMatch,
+    ...resolvedLoudness,
   };
 }

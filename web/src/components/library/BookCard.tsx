@@ -129,7 +129,7 @@ export const BookCard = memo(function BookCard({
       {...longPressHandlers}
     >
       <div
-        className={`relative isolate aspect-square w-full overflow-hidden bg-stone-950 shadow-lg shadow-black/45 transition ${
+        className={`relative isolate aspect-square w-full overflow-hidden bg-stone-950 theme-card-elevation transition ${
           onToggleSelect ? '[-webkit-touch-callout:none] select-none' : ''
         } ${isSelected ? 'ring-2 ring-amber-400' : ''}`}
       >

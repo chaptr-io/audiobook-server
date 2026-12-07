@@ -243,14 +243,11 @@ export function BookmarksModal({
                 const ch = findChapterAtOverallTime(timeline, bm.timeSec);
 
                 return (
-                  <div
-                    key={bm.id}
-                    className="flex items-center gap-2.5 px-5 py-3 transition hover:bg-stone-900/70"
-                  >
+                  <div key={bm.id} className="flex items-stretch transition hover:bg-stone-900/70">
                     {isEditing ? (
                       <form
                         onSubmit={(e) => void handleSaveEdit(e, bm.id)}
-                        className="flex flex-1 items-center gap-2"
+                        className="flex flex-1 items-center gap-2 px-5 py-3"
                       >
                         <span className="shrink-0 rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 font-mono text-xs font-medium text-amber-300">
                           {formatClock(bm.timeSec)}
@@ -297,7 +294,7 @@ export function BookmarksModal({
                             onJumpToBookmark(bm);
                             onClose();
                           }}
-                          className="flex min-w-0 flex-1 items-start gap-3 text-left"
+                          className="flex min-w-0 flex-1 cursor-pointer items-start gap-3 py-3 pl-5 pr-2.5 text-left"
                         >
                           <span className="mt-0.5 shrink-0 rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 font-mono text-xs font-medium tabular-nums text-amber-300">
                             {formatClock(bm.timeSec)}
@@ -313,7 +310,7 @@ export function BookmarksModal({
                           </div>
                         </button>
 
-                        <div className="flex shrink-0 items-center gap-1">
+                        <div className="flex shrink-0 items-center gap-1 py-3 pr-5">
                           <button
                             type="button"
                             onClick={() => handleStartEdit(bm)}

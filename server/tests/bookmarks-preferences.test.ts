@@ -323,6 +323,15 @@ describe('Bookmarks & Player Preferences API', () => {
       pageTransitionMs: 0,
       theme: 'oled-black',
       customThemes: [],
+      themeStyle: {
+        borders: 'default',
+        borderStrength: 100,
+        shadows: 'default',
+        shadowStrength: 100,
+        shadowTint: 'default',
+        radius: 'default',
+        ambientGlow: 100,
+      },
       eqPreset: 'off',
       eqBands: [0, 0, 0, 0, 0],
       defaultPlaybackRate: 1,
@@ -772,6 +781,115 @@ describe('Bookmarks & Player Preferences API', () => {
       abortCtrl.abort();
       reader.releaseLock();
     }
+  });
+
+  it('persists and validates global themeStyle and per-custom-theme style overrides', async () => {
+    ctx = createTestContext();
+    const alice = await registerUser(ctx.app, 'alicestyle', 'password1234', 'Browser');
+    const aliceHeaders = {
+      Authorization: `Bearer ${alice.body.accessToken}`,
+      'Content-Type': 'application/json',
+    };
+    const initial = (await (
+      await ctx.app.request('/api/preferences', { headers: aliceHeaders })
+    ).json()) as { themeStyle: Record<string, unknown> };
+    expect(initial.themeStyle).toEqual({
+      borders: 'default',
+      borderStrength: 100,
+      shadows: 'default',
+      shadowStrength: 100,
+      shadowTint: 'default',
+      radius: 'default',
+      ambientGlow: 100,
+    });
+
+    const invalidBorders = await ctx.app.request('/api/preferences', {
+      method: 'PATCH',
+      headers: aliceHeaders,
+      body: JSON.stringify({ themeStyle: { borders: 'invisible' } }),
+    });
+    expect(invalidBorders.status).toBe(400);
+
+    const invalidShadowStrength = await ctx.app.request('/api/preferences', {
+      method: 'PATCH',
+      headers: aliceHeaders,
+      body: JSON.stringify({ themeStyle: { shadowStrength: 250 } }),
+    });
+    expect(invalidShadowStrength.status).toBe(400);
+
+    const patchRes = await ctx.app.request('/api/preferences', {
+      method: 'PATCH',
+      headers: aliceHeaders,
+      body: JSON.stringify({
+        themeStyle: {
+          borders: 'minimal',
+          borderStrength: 45,
+          shadows: 'dramatic',
+          shadowStrength: 165,
+          shadowTint: 'accent',
+          radius: 'rounded',
+          ambientGlow: 75,
+        },
+        customThemes: [
+          {
+            id: 'flat-dark',
+            name: 'Flat Dark',
+            mode: 'dark',
+            bg: '#000000',
+            surface: '#111111',
+            border: '#222222',
+            text: '#fafafa',
+            muted: '#a1a1aa',
+            accent: '#22d3ee',
+            style: {
+              borders: 'none',
+              borderStrength: 0,
+              shadows: 'none',
+              shadowStrength: 0,
+            },
+          },
+        ],
+      }),
+    });
+    expect(patchRes.status).toBe(200);
+    const updated = (await patchRes.json()) as {
+      themeStyle: Record<string, unknown>;
+      customThemes: Array<{ id: string; style?: Record<string, unknown> }>;
+    };
+    expect(updated.themeStyle).toEqual({
+      borders: 'minimal',
+      borderStrength: 45,
+      shadows: 'dramatic',
+      shadowStrength: 165,
+      shadowTint: 'accent',
+      radius: 'rounded',
+      ambientGlow: 75,
+    });
+    expect(updated.customThemes[0]?.style).toEqual({
+      borders: 'none',
+      borderStrength: 0,
+      shadows: 'none',
+      shadowStrength: 0,
+    });
+
+    // Partial themeStyle patch preserves other fields
+    const partialRes = await ctx.app.request('/api/preferences', {
+      method: 'PATCH',
+      headers: aliceHeaders,
+      body: JSON.stringify({ themeStyle: { radius: 'sharp' } }),
+    });
+    expect(partialRes.status).toBe(200);
+    expect(await partialRes.json()).toMatchObject({
+      themeStyle: {
+        borders: 'minimal',
+        borderStrength: 45,
+        shadows: 'dramatic',
+        shadowStrength: 165,
+        shadowTint: 'accent',
+        radius: 'sharp',
+        ambientGlow: 75,
+      },
+    });
   });
 
   it('migration 0052 migrates legacy custom_theme and string shake_to_reset_intensity rows', () => {

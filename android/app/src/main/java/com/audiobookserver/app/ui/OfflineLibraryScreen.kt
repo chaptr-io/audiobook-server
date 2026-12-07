@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -25,6 +26,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -35,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -46,10 +49,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.audiobookserver.app.R
 import com.audiobookserver.app.data.BookDetailDto
@@ -94,21 +99,87 @@ fun OfflineLibraryScreen(
     }
 
     val theme = LocalVisualTheme.current
-    Column(
+    val density = LocalDensity.current
+    val activeBookId = playerState.bookId
+    var headerHeightPx by remember { mutableIntStateOf(0) }
+    var miniPlayerHeightPx by remember { mutableIntStateOf(0) }
+    val headerHeightDp = with(density) { headerHeightPx.toDp() }
+    val miniPlayerHeightDp = if (activeBookId != null) {
+        with(density) { miniPlayerHeightPx.toDp() }
+    } else {
+        0.dp
+    }
+
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(theme.bg)
-            .statusBarsPadding()
     ) {
-        // Header
+        // Book list scrolls underneath the translucent top bar and mini player
+        if (downloaded.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(
+                        start = 24.dp,
+                        top = headerHeightDp + 24.dp,
+                        end = 24.dp,
+                        bottom = miniPlayerHeightDp + 24.dp,
+                    )
+                    .then(if (activeBookId == null) Modifier.navigationBarsPadding() else Modifier),
+                contentAlignment = Alignment.Center,
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_headphones),
+                        contentDescription = null,
+                        tint = theme.muted,
+                        modifier = Modifier.size(48.dp),
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = "No offline books on this device",
+                        color = theme.text,
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        text = "Download books when connected to listen without internet.",
+                        color = theme.muted,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+        } else {
+            OfflineDownloadedBooksList(
+                downloaded = downloaded,
+                activeBookId = playerState.bookId,
+                isActivePlaying = playerState.isPlaying,
+                coverFileProvider = coverFileProvider,
+                onPlayBook = onPlayBook,
+                onTogglePlay = playerControls.onTogglePlay,
+                onRequestDelete = { pendingDeleteBook = it },
+                topPadding = headerHeightDp + 16.dp,
+                bottomPadding = miniPlayerHeightDp + 16.dp,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(if (activeBookId == null) Modifier.navigationBarsPadding() else Modifier),
+            )
+        }
+
+        // Translucent floating header
         Column(
             modifier = Modifier
+                .align(Alignment.TopCenter)
                 .fillMaxWidth()
-                .background(theme.surface)
-                .padding(horizontal = 16.dp, vertical = 14.dp)
+                .onSizeChanged { headerHeightPx = it.height }
+                .background(theme.surface.copy(alpha = 0.82f))
+                .statusBarsPadding()
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -161,55 +232,10 @@ fun OfflineLibraryScreen(
                     }
                 }
             }
-        }
-
-        // Book list
-        if (downloaded.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .padding(24.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_headphones),
-                        contentDescription = null,
-                        tint = theme.muted,
-                        modifier = Modifier.size(48.dp),
-                    )
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Text(
-                        text = "No offline books on this device",
-                        color = theme.text,
-                        style = MaterialTheme.typography.titleMedium,
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "Download books when connected to listen without internet.",
-                        color = theme.muted,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-            }
-        } else {
-            OfflineDownloadedBooksList(
-                downloaded = downloaded,
-                activeBookId = playerState.bookId,
-                isActivePlaying = playerState.isPlaying,
-                coverFileProvider = coverFileProvider,
-                onPlayBook = onPlayBook,
-                onTogglePlay = playerControls.onTogglePlay,
-                onRequestDelete = { pendingDeleteBook = it },
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-            )
+            HorizontalDivider(color = theme.border.copy(alpha = NATIVE_CHROME_GLASS_ALPHA), thickness = 1.dp)
         }
 
         // Bottom mini-player when a book is active (reuses online NativeMiniPlayer for exact parity)
-        val activeBookId = playerState.bookId
         if (activeBookId != null) {
             val activeBookDetail = remember(activeBookId) { bookDetailProvider(activeBookId) }
             val miniCoverSizePx = with(LocalDensity.current) { 40.dp.roundToPx() }
@@ -218,17 +244,24 @@ fun OfflineLibraryScreen(
                 maxSizePx = miniCoverSizePx,
                 coverFileProvider = coverFileProvider,
             )
-            NativeMiniPlayer(
-                bookDetail = activeBookDetail,
-                fallbackTitle = activeItem?.title ?: activeBookDetail?.title ?: "Playing Offline",
-                playerState = playerState,
-                coverBitmap = activeCoverBitmap,
-                includeNavBarsPadding = true,
-                onExpand = { onPlayerExpandedChange(true) },
-                onTogglePlay = playerControls.onTogglePlay,
-                onSkip = playerControls.onSkip,
-                onClose = onClosePlayer,
-            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .onSizeChanged { miniPlayerHeightPx = it.height }
+            ) {
+                NativeMiniPlayer(
+                    bookDetail = activeBookDetail,
+                    fallbackTitle = activeItem?.title ?: activeBookDetail?.title ?: "Playing Offline",
+                    playerState = playerState,
+                    coverBitmap = activeCoverBitmap,
+                    includeNavBarsPadding = true,
+                    onExpand = { onPlayerExpandedChange(true) },
+                    onTogglePlay = playerControls.onTogglePlay,
+                    onSkip = playerControls.onSkip,
+                    onClose = onClosePlayer,
+                )
+            }
         }
     }
 
@@ -301,12 +334,19 @@ private fun OfflineDownloadedBooksList(
     onPlayBook: (String) -> Unit,
     onTogglePlay: () -> Unit,
     onRequestDelete: (BookDownloadStateDto) -> Unit,
+    topPadding: Dp = 16.dp,
+    bottomPadding: Dp = 16.dp,
     modifier: Modifier = Modifier,
 ) {
     val coverSizePx = with(LocalDensity.current) { 64.dp.roundToPx() }
     LazyColumn(
         modifier = modifier,
-        contentPadding = PaddingValues(16.dp),
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            top = topPadding,
+            end = 16.dp,
+            bottom = bottomPadding,
+        ),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         items(downloaded, key = { it.bookId }, contentType = { "book" }) { item ->

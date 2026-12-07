@@ -84,11 +84,13 @@ export function InboxHistorySection() {
 
   return (
     <section className="rounded-2xl border border-stone-800/80 bg-stone-900/50">
-      <div className="flex items-center justify-between gap-3 px-4 py-3.5 sm:px-5">
+      <div className="flex items-stretch justify-between">
         <button
           type="button"
           onClick={() => setExpanded((v) => !v)}
-          className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+          className={`flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 py-3.5 pl-4 text-left sm:pl-5 ${
+            expanded && total > 0 ? 'pr-3' : 'pr-4 sm:pr-5'
+          }`}
         >
           {expanded ? (
             <ChevronDown className="h-4 w-4 shrink-0 text-stone-400" />
@@ -105,19 +107,21 @@ export function InboxHistorySection() {
         </button>
 
         {expanded && total > 0 && (
-          <button
-            type="button"
-            disabled={clearing}
-            onClick={() => void handleClear()}
-            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-stone-700 px-2.5 py-1 text-xs font-medium text-stone-300 transition hover:border-red-500/50 hover:bg-red-500/10 hover:text-red-300 disabled:opacity-50"
-          >
-            {clearing ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <Trash2 className="h-3.5 w-3.5" />
-            )}
-            Clear history
-          </button>
+          <div className="flex shrink-0 items-center py-3.5 pr-4 sm:pr-5">
+            <button
+              type="button"
+              disabled={clearing}
+              onClick={() => void handleClear()}
+              className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-stone-700 px-2.5 py-1 text-xs font-medium text-stone-300 transition hover:border-red-500/50 hover:bg-red-500/10 hover:text-red-300 disabled:opacity-50"
+            >
+              {clearing ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Trash2 className="h-3.5 w-3.5" />
+              )}
+              Clear history
+            </button>
+          </div>
         )}
       </div>
 
@@ -172,7 +176,7 @@ export function InboxHistorySection() {
                         {entry.bookId ? (
                           <Link
                             to={`/books/${entry.bookId}`}
-                            className="truncate font-medium text-stone-200 hover:text-amber-300 hover:underline"
+                            className="truncate font-medium text-stone-200 transition hover:text-amber-300"
                           >
                             {entry.title}
                           </Link>

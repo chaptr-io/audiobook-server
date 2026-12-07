@@ -26,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
@@ -90,41 +91,31 @@ internal fun PlayerTransportControls(
         }
 
         // Rewind (tap = -rewindSec, long-press = -5m)
-        Box(
-            modifier = Modifier
-                .height(64.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .combinedClickable(
-                    onClick = { onSkip(-playerState.rewindSec.toDouble()) },
-                    onLongClick = {
-                        onSkip(-LONG_SKIP_SEC)
-                        onLongSkipFeedback("-5m")
-                    },
-                )
-                .padding(horizontal = 12.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                painter = painterResource(R.drawable.ic_rewind),
-                contentDescription = "Rewind ${playerState.rewindSec}s (hold for -5m)",
-                tint = theme.text,
-                modifier = Modifier.size(28.dp),
-            )
-            Text(
-                text = "${playerState.rewindSec}s",
-                color = theme.muted,
-                fontSize = 11.sp,
-                lineHeight = 12.sp,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier.align(Alignment.BottomCenter),
-            )
-        }
+        TransportSkipButton(
+            iconRes = R.drawable.ic_lucide_rotate_ccw,
+            seconds = playerState.rewindSec,
+            contentDescription = "Rewind ${playerState.rewindSec}s (hold for -5m)",
+            onClick = { onSkip(-playerState.rewindSec.toDouble()) },
+            onLongClick = {
+                onSkip(-LONG_SKIP_SEC)
+                onLongSkipFeedback("-5m")
+            },
+        )
 
         // Play / Pause
         Box(
             modifier = Modifier
                 .size(64.dp)
+                .shadow(
+                    elevation = 10.dp,
+                    shape = CircleShape,
+                    ambientColor = if (theme.isLight) {
+                        Color.Black.copy(alpha = 0.25f)
+                    } else {
+                        theme.accent.copy(alpha = 0.45f)
+                    },
+                    spotColor = theme.accent.copy(alpha = if (theme.isLight) 0.65f else 0.7f),
+                )
                 .clip(CircleShape)
                 .background(theme.accent)
                 .clickable(onClick = onTogglePlay),
@@ -147,36 +138,16 @@ internal fun PlayerTransportControls(
         }
 
         // Forward (tap = +forwardSec, long-press = +5m)
-        Box(
-            modifier = Modifier
-                .height(64.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .combinedClickable(
-                    onClick = { onSkip(playerState.forwardSec.toDouble()) },
-                    onLongClick = {
-                        onSkip(LONG_SKIP_SEC)
-                        onLongSkipFeedback("+5m")
-                    },
-                )
-                .padding(horizontal = 12.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                painter = painterResource(R.drawable.ic_forward),
-                contentDescription = "Forward ${playerState.forwardSec}s (hold for +5m)",
-                tint = theme.text,
-                modifier = Modifier.size(28.dp),
-            )
-            Text(
-                text = "${playerState.forwardSec}s",
-                color = theme.muted,
-                fontSize = 11.sp,
-                lineHeight = 12.sp,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier.align(Alignment.BottomCenter),
-            )
-        }
+        TransportSkipButton(
+            iconRes = R.drawable.ic_lucide_rotate_cw,
+            seconds = playerState.forwardSec,
+            contentDescription = "Forward ${playerState.forwardSec}s (hold for +5m)",
+            onClick = { onSkip(playerState.forwardSec.toDouble()) },
+            onLongClick = {
+                onSkip(LONG_SKIP_SEC)
+                onLongSkipFeedback("+5m")
+            },
+        )
 
         if (showChapterSkipButtons) {
             IconButton(
@@ -191,6 +162,46 @@ internal fun PlayerTransportControls(
                 )
             }
         }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun TransportSkipButton(
+    iconRes: Int,
+    seconds: Int,
+    contentDescription: String,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+) {
+    val theme = LocalVisualTheme.current
+    Box(
+        modifier = Modifier
+            .size(64.dp)
+            .clip(CircleShape)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painter = painterResource(iconRes),
+            contentDescription = contentDescription,
+            tint = theme.text,
+            modifier = Modifier.size(40.dp),
+        )
+        Text(
+            text = "$seconds",
+            color = theme.text,
+            fontSize = 11.sp,
+            lineHeight = 12.sp,
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.padding(top = 1.dp),
+        )
     }
 }
 

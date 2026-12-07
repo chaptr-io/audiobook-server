@@ -330,8 +330,8 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
       ref={barRef}
       className={
         useMobileDockPortal
-          ? 'w-full border-t border-stone-800 bg-stone-950/98 theme-sheet-shadow'
-          : 'fixed inset-x-0 z-30 border-t border-stone-800 bg-stone-950/98 theme-sheet-shadow md:bg-stone-950/95 md:backdrop-blur-xl'
+          ? 'w-full border-t border-stone-800/80 bg-stone-950/80 theme-sheet-shadow backdrop-blur-md'
+          : 'fixed inset-x-0 z-30 border-t border-stone-800/80 bg-stone-950/80 theme-sheet-shadow backdrop-blur-md md:backdrop-blur-xl'
       }
       style={
         useMobileDockPortal
@@ -543,7 +543,7 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                     <div
                       ref={speedPanelRef}
                       style={speedPopoverStyle}
-                      className="animate-popover-in absolute z-40 w-60 overflow-y-auto rounded-2xl border border-stone-700/80 bg-stone-900/95 p-3 shadow-2xl shadow-black/70 backdrop-blur-xl"
+                      className="animate-popover-in absolute z-40 w-60 overflow-y-auto rounded-2xl border border-stone-700/80 bg-stone-900/95 p-3 theme-popover-shadow backdrop-blur-xl"
                     >
                       <SpeedControlPanel
                         variant="desktop"
@@ -591,7 +591,7 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                     <div
                       ref={audioPanelRef}
                       style={audioPopoverStyle}
-                      className="animate-popover-in absolute z-40 w-80 space-y-3 overflow-y-auto rounded-2xl border border-stone-700/80 bg-stone-900/95 p-3 shadow-2xl shadow-black/70 backdrop-blur-xl"
+                      className="animate-popover-in absolute z-40 w-80 space-y-3 overflow-y-auto rounded-2xl border border-stone-700/80 bg-stone-900/95 p-3 theme-popover-shadow backdrop-blur-xl"
                     >
                       <AudioBoostEqPanel
                         variant="desktop"
@@ -664,7 +664,7 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                     <div
                       ref={sleepPanelRef}
                       style={sleepPopoverStyle}
-                      className="animate-popover-in absolute z-40 w-56 overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 p-1.5 shadow-2xl shadow-black/70 backdrop-blur-xl"
+                      className="animate-popover-in absolute z-40 w-56 overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 p-1.5 theme-popover-shadow backdrop-blur-xl"
                     >
                       <SleepTimerPanel
                         variant="desktop"

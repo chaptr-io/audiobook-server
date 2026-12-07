@@ -417,6 +417,22 @@ export const BuiltinVisualThemeSchema = z.enum([
   'coastal-breeze',
   'solarized-cream',
   'nordic-snow',
+  'dracula',
+  'tokyo-night',
+  'catppuccin-mocha',
+  'gruvbox-dark',
+  'one-dark',
+  'monokai-pro',
+  'solarized-dark',
+  'github-dark',
+  'rose-pine',
+  'kanagawa',
+  'vscode-dark',
+  'phosphor-terminal',
+  'catppuccin-latte',
+  'gruvbox-light',
+  'github-light',
+  'rose-pine-dawn',
   'custom',
 ]);
 
@@ -427,6 +443,36 @@ export const VisualThemeSchema = z.union([
 
 const HexColorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Expected #RRGGBB hex color');
 
+export const BorderStylePresetSchema = z
+  .enum(['default', 'subtle', 'minimal', 'none'])
+  .openapi('BorderStylePreset');
+
+export const ShadowStylePresetSchema = z
+  .enum(['none', 'subtle', 'default', 'dramatic'])
+  .openapi('ShadowStylePreset');
+
+export const RadiusStylePresetSchema = z
+  .enum(['sharp', 'default', 'rounded'])
+  .openapi('RadiusStylePreset');
+
+export const ShadowTintSchema = z
+  .union([z.literal('default'), z.literal('accent'), HexColorSchema])
+  .openapi('ShadowTint');
+
+export const ThemeStyleSchema = z
+  .object({
+    borders: BorderStylePresetSchema,
+    borderStrength: z.number().int().min(0).max(150),
+    shadows: ShadowStylePresetSchema,
+    shadowStrength: z.number().int().min(0).max(200),
+    shadowTint: ShadowTintSchema,
+    radius: RadiusStylePresetSchema,
+    ambientGlow: z.number().int().min(0).max(150),
+  })
+  .openapi('ThemeStyle');
+
+export const ThemeStyleOverrideSchema = ThemeStyleSchema.partial().openapi('ThemeStyleOverride');
+
 export const CustomVisualThemeSchema = z
   .object({
     mode: z.enum(['dark', 'light']),
@@ -436,6 +482,7 @@ export const CustomVisualThemeSchema = z
     text: HexColorSchema,
     muted: HexColorSchema,
     accent: HexColorSchema,
+    style: ThemeStyleOverrideSchema.optional(),
   })
   .openapi('CustomVisualTheme');
 
@@ -494,6 +541,7 @@ export const PlayerPreferencesSchema = z
     pageTransitionMs: z.number().int().min(0).max(2000),
     theme: VisualThemeSchema,
     customThemes: z.array(SavedCustomVisualThemeSchema).max(20),
+    themeStyle: ThemeStyleSchema,
     eqPreset: EqPresetSchema,
     eqBands: EqBandsSchema,
     defaultPlaybackRate: z.number().min(0.5).max(3),
@@ -1135,6 +1183,7 @@ export const BatchJobKindSchema = z.enum([
   'check_authors_audible',
   'import_file_metadata',
   'check_file_metadata',
+  'sync_sidecars',
   'organize',
   'move_library',
   'import',

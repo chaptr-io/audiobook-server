@@ -124,9 +124,16 @@ export interface Bookmark {
   updatedAt: string;
 }
 
+import type { ThemeStyleOverride, ThemeStyleSettings } from '../../lib/theme-style';
 import type { CustomVisualTheme, SavedCustomVisualTheme, VisualThemeId } from '../../lib/themes';
 
-export type { CustomVisualTheme, SavedCustomVisualTheme, VisualThemeId };
+export type {
+  CustomVisualTheme,
+  SavedCustomVisualTheme,
+  ThemeStyleOverride,
+  ThemeStyleSettings,
+  VisualThemeId,
+};
 export type SleepTimerKind = 'off' | 'minutes' | 'end_of_chapter';
 export type ShakeIntensity = number;
 export type TonePreset =
@@ -182,6 +189,7 @@ export interface PlayerPreferences {
   pageTransitionMs: number;
   theme: VisualThemeId;
   customThemes?: SavedCustomVisualTheme[];
+  themeStyle?: ThemeStyleSettings;
   eqPreset?: EqPreset;
   eqBands?: number[];
   defaultPlaybackRate?: number;

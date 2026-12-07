@@ -585,7 +585,7 @@ function convertElement(
         target="_blank"
         rel="noopener noreferrer"
         onClick={(e) => e.stopPropagation()}
-        className="text-amber-400 underline decoration-amber-400/50 underline-offset-2 transition hover:text-amber-300"
+        className="text-amber-400 transition hover:text-amber-300"
       >
         {children}
       </a>

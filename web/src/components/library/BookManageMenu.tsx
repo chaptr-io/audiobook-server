@@ -207,7 +207,7 @@ export function BookManageMenu({
             role="menu"
             aria-label={`Manage ${book.title}`}
             style={popoverStyle}
-            className="absolute z-40 w-64 overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 py-1.5 shadow-2xl shadow-black/70 backdrop-blur-xl"
+            className="absolute z-40 w-64 overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 py-1.5 theme-popover-shadow backdrop-blur-xl"
           >
             <ToolbarMenuSection label="Metadata & Matching" first />
             <button

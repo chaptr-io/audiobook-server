@@ -1,4 +1,5 @@
 import {
+  Book,
   BookMarked,
   BookOpen,
   ChevronDown,
@@ -106,6 +107,10 @@ const SITE_VISUALS: Record<
     icon: BookMarked,
     badgeClass: 'bg-teal-500/15 text-teal-300 ring-teal-500/25',
   },
+  hardcover: {
+    icon: Book,
+    badgeClass: 'bg-indigo-500/15 text-indigo-300 ring-indigo-500/25',
+  },
   amazon: {
     icon: ShoppingBag,
     badgeClass: 'bg-sky-500/15 text-sky-300 ring-sky-500/25',
@@ -210,7 +215,7 @@ export function ExternalLinksMenu({
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
         aria-label="External links"
-        title="External links (Audible, Goodreads, StoryGraph, Amazon)"
+        title="External links (Audible, Goodreads, StoryGraph, Hardcover, Amazon)"
         onClick={() => {
           setInstantClose(false);
           setOpen((v) => !v);
@@ -257,7 +262,7 @@ export function ExternalLinksMenu({
           role="menu"
           aria-label={ariaLabel}
           style={popoverStyle}
-          className="absolute z-40 w-64 overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 shadow-2xl shadow-black/70 backdrop-blur-xl"
+          className="absolute z-40 w-64 overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 theme-popover-shadow backdrop-blur-xl"
         >
           <div className="py-1.5">
             {links.map((link) => {

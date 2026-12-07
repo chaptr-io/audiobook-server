@@ -1,0 +1,191 @@
+import { AlertCircle, ListChecks, Loader2 } from 'lucide-react';
+import { type ReactNode, useEffect, useId, useRef } from 'react';
+import type { ToastTraySummary } from '../../lib/toast-stack';
+import { useModalBackHandler } from '../../lib/useModalBackHandler';
+import { usePopoverPosition } from '../../lib/usePopoverPosition';
+
+export interface HeaderTasksButtonProps {
+  summary: ToastTraySummary;
+  open: boolean;
+  isDocked: boolean;
+  onToggle: () => void;
+  onClose: () => void;
+  children: ReactNode;
+}
+
+const RING_RADIUS = 7;
+const RING_CIRCUMFERENCE = 2 * Math.PI * RING_RADIUS;
+
+export function HeaderTasksButton({
+  summary,
+  open,
+  isDocked,
+  onToggle,
+  onClose,
+  children,
+}: HeaderTasksButtonProps) {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const panelId = useId();
+
+  useModalBackHandler(onClose, { enabled: open });
+
+  const popoverStyle = usePopoverPosition({
+    open,
+    anchorRef: containerRef,
+    panelRef,
+    align: 'right',
+    side: 'bottom',
+    offset: 6,
+    recomputeKey: `${summary.totalCount}:${summary.runningCount}:${summary.errorCount}`,
+  });
+
+  useEffect(() => {
+    if (!open) return;
+
+    const handlePointerDown = (e: PointerEvent) => {
+      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
+        onClose();
+      }
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        onClose();
+        triggerRef.current?.focus();
+      }
+    };
+
+    document.addEventListener('pointerdown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('pointerdown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [open, onClose]);
+
+  const isRunning = summary.runningCount > 0;
+  const hasErrors = summary.errorCount > 0;
+
+  const buttonTone = open
+    ? 'border-amber-500/50 bg-amber-500/15 text-amber-300'
+    : hasErrors
+      ? 'border-rose-500/40 bg-rose-500/10 text-rose-300 hover:border-rose-400/60 hover:text-rose-200'
+      : isRunning
+        ? 'border-amber-500/40 bg-amber-500/10 text-amber-300 hover:border-amber-400/60 hover:text-amber-200'
+        : 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300 hover:border-emerald-400/50 hover:text-emerald-200';
+
+  const statusParts: string[] = [];
+  if (isRunning) {
+    statusParts.push(
+      summary.aggregatePercent !== null
+        ? `${summary.runningCount} running (${summary.aggregatePercent}%)`
+        : `${summary.runningCount} running`
+    );
+  }
+  if (summary.finishedCount > 0) {
+    statusParts.push(`${summary.finishedCount} finished`);
+  }
+  if (hasErrors) {
+    statusParts.push(`${summary.errorCount} with errors`);
+  }
+  const titleText = `Tasks — ${statusParts.join(', ')}${isDocked ? ' (minimized)' : ''}`;
+
+  const desktopLabel = isRunning
+    ? summary.aggregatePercent !== null
+      ? summary.totalCount > 1
+        ? `${summary.aggregatePercent}% (${summary.totalCount})`
+        : `${summary.aggregatePercent}%`
+      : `${summary.runningCount} running`
+    : `${summary.totalCount} ${summary.totalCount === 1 ? 'task' : 'tasks'}`;
+
+  const ringOffset =
+    summary.aggregatePercent !== null
+      ? RING_CIRCUMFERENCE * (1 - summary.aggregatePercent / 100)
+      : RING_CIRCUMFERENCE;
+
+  return (
+    <div ref={containerRef} className="relative">
+      <button
+        ref={triggerRef}
+        type="button"
+        onClick={onToggle}
+        aria-expanded={open}
+        aria-controls={open ? panelId : undefined}
+        aria-label={titleText}
+        title={titleText}
+        className={`relative inline-flex h-9 w-9 items-center justify-center gap-1.5 rounded-xl border text-xs font-medium transition sm:h-7 sm:w-auto sm:rounded-lg sm:px-2 sm:text-[11px] ${buttonTone}`}
+      >
+        {isRunning ? (
+          summary.aggregatePercent !== null ? (
+            <svg
+              viewBox="0 0 20 20"
+              className="h-4 w-4 shrink-0 -rotate-90 sm:h-3.5 sm:w-3.5"
+              aria-hidden="true"
+            >
+              <circle
+                cx="10"
+                cy="10"
+                r={RING_RADIUS}
+                fill="none"
+                stroke="currentColor"
+                strokeOpacity="0.25"
+                strokeWidth="2.5"
+              />
+              <circle
+                cx="10"
+                cy="10"
+                r={RING_RADIUS}
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.5"
+                strokeLinecap="round"
+                strokeDasharray={RING_CIRCUMFERENCE}
+                strokeDashoffset={ringOffset}
+                className="transition-[stroke-dashoffset] duration-300"
+              />
+            </svg>
+          ) : (
+            <Loader2 className="h-4 w-4 shrink-0 animate-spin sm:h-3.5 sm:w-3.5" />
+          )
+        ) : hasErrors ? (
+          <AlertCircle className="h-4 w-4 shrink-0 sm:h-3.5 sm:w-3.5" />
+        ) : (
+          <ListChecks className="h-4 w-4 shrink-0 sm:h-3.5 sm:w-3.5" />
+        )}
+
+        <span className="hidden tabular-nums sm:inline">{desktopLabel}</span>
+
+        {isRunning && hasErrors && (
+          <span
+            className="hidden h-1.5 w-1.5 rounded-full bg-rose-400 sm:inline-block"
+            aria-hidden="true"
+          />
+        )}
+
+        <span
+          className={`absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold tabular-nums text-stone-950 sm:hidden ${
+            hasErrors ? 'bg-rose-400' : isRunning ? 'bg-amber-400' : 'bg-emerald-400'
+          }`}
+          aria-hidden="true"
+        >
+          {summary.totalCount > 9 ? '9+' : summary.totalCount}
+        </span>
+      </button>
+
+      {open && (
+        <div
+          id={panelId}
+          ref={panelRef}
+          role="region"
+          aria-label="Background tasks"
+          style={popoverStyle}
+          className="animate-popover-in absolute z-40 w-[min(24rem,calc(100vw-1rem))] overflow-hidden rounded-2xl border border-stone-800/90 bg-stone-950/95 theme-popover-shadow backdrop-blur-xl"
+        >
+          {children}
+        </div>
+      )}
+    </div>
+  );
+}

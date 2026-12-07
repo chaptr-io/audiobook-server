@@ -24,6 +24,9 @@ export function matchesBookMatchFilter(
 
 const KNOWN_MATCH_SOURCE_LABELS: Record<string, string> = {
   audible: 'Audible',
+  itunes: 'iTunes',
+  google_books: 'Google Books',
+  open_library: 'Open Library',
 };
 
 export function formatMatchSourceLabel(source: string | null | undefined): string {
@@ -32,6 +35,10 @@ export function formatMatchSourceLabel(source: string | null | undefined): strin
   if (!key) return 'Unknown source';
   const known = KNOWN_MATCH_SOURCE_LABELS[key];
   if (known) return known;
+  if (key.startsWith('audible:')) {
+    const region = key.slice('audible:'.length).trim().toUpperCase();
+    return region ? `Audible (${region})` : 'Audible';
+  }
   return key
     .split(/[_-]+/)
     .filter(Boolean)

@@ -1,4 +1,13 @@
 import { syncNativeVisualTheme } from './native-bridge';
+import {
+  buildThemeStyleCssVars,
+  normalizeThemeStyleOverride,
+  resolveEffectiveThemeStyle,
+  THEME_STYLE_CSS_VAR_KEYS,
+  type ThemeStyleOverride,
+  type ThemeStyleSettings,
+  writeStoredThemeStyle,
+} from './theme-style';
 
 export const VISUAL_THEME_IDS = [
   'oled-black',
@@ -24,6 +33,22 @@ export const VISUAL_THEME_IDS = [
   'coastal-breeze',
   'solarized-cream',
   'nordic-snow',
+  'dracula',
+  'tokyo-night',
+  'catppuccin-mocha',
+  'gruvbox-dark',
+  'one-dark',
+  'monokai-pro',
+  'solarized-dark',
+  'github-dark',
+  'rose-pine',
+  'kanagawa',
+  'vscode-dark',
+  'phosphor-terminal',
+  'catppuccin-latte',
+  'gruvbox-light',
+  'github-light',
+  'rose-pine-dawn',
   'custom',
 ] as const;
 
@@ -44,6 +69,7 @@ export interface CustomVisualTheme {
   text: string;
   muted: string;
   accent: string;
+  style?: ThemeStyleOverride;
 }
 
 export interface SavedCustomVisualTheme extends CustomVisualTheme {
@@ -70,11 +96,14 @@ export interface VisualThemeSwatch {
   accent: string;
 }
 
+export type VisualThemeGroup = 'classic' | 'developer';
+
 export interface VisualThemeDefinition {
   id: VisualThemeId;
   name: string;
   description: string;
   mode: 'dark' | 'light';
+  group?: VisualThemeGroup;
   themeColor: string;
   swatch: VisualThemeSwatch;
 }
@@ -425,6 +454,262 @@ export const VISUAL_THEMES: readonly VisualThemeDefinition[] = [
       accent: '#3b82f6',
     },
   },
+  {
+    id: 'dracula',
+    name: 'Dracula',
+    description: 'Iconic dark purple-slate editor palette with vibrant violet',
+    mode: 'dark',
+    group: 'developer',
+    themeColor: '#282a36',
+    swatch: {
+      bg: '#282a36',
+      surface: '#313442',
+      border: '#44475a',
+      text: '#f8f8f2',
+      muted: '#909cc2',
+      accent: '#bd93f9',
+    },
+  },
+  {
+    id: 'tokyo-night',
+    name: 'Tokyo Night',
+    description: 'Deep indigo night IDE canvas with electric sky-blue accents',
+    mode: 'dark',
+    group: 'developer',
+    themeColor: '#1a1b26',
+    swatch: {
+      bg: '#1a1b26',
+      surface: '#24283b',
+      border: '#3b4261',
+      text: '#c0caf5',
+      muted: '#828bb8',
+      accent: '#7aa2f7',
+    },
+  },
+  {
+    id: 'catppuccin-mocha',
+    name: 'Catppuccin Mocha',
+    description: 'Soothing dark pastel surfaces with warm mauve accents',
+    mode: 'dark',
+    group: 'developer',
+    themeColor: '#1e1e2e',
+    swatch: {
+      bg: '#1e1e2e',
+      surface: '#2a2a3c',
+      border: '#45475a',
+      text: '#cdd6f4',
+      muted: '#9399b2',
+      accent: '#cba6f7',
+    },
+  },
+  {
+    id: 'gruvbox-dark',
+    name: 'Gruvbox Dark',
+    description: 'Retro warm earthy Vim and terminal palette with golden yellow',
+    mode: 'dark',
+    group: 'developer',
+    themeColor: '#282828',
+    swatch: {
+      bg: '#282828',
+      surface: '#32302f',
+      border: '#504945',
+      text: '#ebdbb2',
+      muted: '#a89984',
+      accent: '#fabd2f',
+    },
+  },
+  {
+    id: 'one-dark',
+    name: 'One Dark',
+    description: 'Classic Atom and VS Code One Dark Pro with crisp sky blue',
+    mode: 'dark',
+    group: 'developer',
+    themeColor: '#21252b',
+    swatch: {
+      bg: '#21252b',
+      surface: '#282c34',
+      border: '#3e4451',
+      text: '#d7dae0',
+      muted: '#8b929e',
+      accent: '#61afef',
+    },
+  },
+  {
+    id: 'monokai-pro',
+    name: 'Monokai Pro',
+    description: 'Warm Sublime and VS Code charcoal with sun-gold highlights',
+    mode: 'dark',
+    group: 'developer',
+    themeColor: '#221f22',
+    swatch: {
+      bg: '#221f22',
+      surface: '#2d2a2e',
+      border: '#49464b',
+      text: '#fcfcfa',
+      muted: '#9e9b9e',
+      accent: '#ffd866',
+    },
+  },
+  {
+    id: 'solarized-dark',
+    name: 'Solarized Dark',
+    description: 'Precision dark teal-slate terminal palette with cyan accents',
+    mode: 'dark',
+    group: 'developer',
+    themeColor: '#002b36',
+    swatch: {
+      bg: '#002b36',
+      surface: '#073642',
+      border: '#1a4b57',
+      text: '#eee8d5',
+      muted: '#93a1a1',
+      accent: '#2aa198',
+    },
+  },
+  {
+    id: 'github-dark',
+    name: 'GitHub Dark',
+    description: 'Clean GitHub Dark Default charcoal with crisp blue accents',
+    mode: 'dark',
+    group: 'developer',
+    themeColor: '#0d1117',
+    swatch: {
+      bg: '#0d1117',
+      surface: '#161b22',
+      border: '#30363d',
+      text: '#e6edf3',
+      muted: '#8b949e',
+      accent: '#58a6ff',
+    },
+  },
+  {
+    id: 'rose-pine',
+    name: 'Rosé Pine',
+    description: 'Soho muted indigo night with soft pine-rose accents',
+    mode: 'dark',
+    group: 'developer',
+    themeColor: '#191724',
+    swatch: {
+      bg: '#191724',
+      surface: '#1f1d2e',
+      border: '#393552',
+      text: '#e0def4',
+      muted: '#908caa',
+      accent: '#ebbcba',
+    },
+  },
+  {
+    id: 'kanagawa',
+    name: 'Kanagawa',
+    description: 'Neovim wave dark ink with serene surf-blue accents',
+    mode: 'dark',
+    group: 'developer',
+    themeColor: '#1f1f28',
+    swatch: {
+      bg: '#1f1f28',
+      surface: '#2a2a37',
+      border: '#363646',
+      text: '#dcd7ba',
+      muted: '#938aa9',
+      accent: '#7e9cd8',
+    },
+  },
+  {
+    id: 'vscode-dark',
+    name: 'VS Code Dark+',
+    description: 'Classic VS Code Dark Modern neutral gray with vivid blue',
+    mode: 'dark',
+    group: 'developer',
+    themeColor: '#181818',
+    swatch: {
+      bg: '#181818',
+      surface: '#1f1f1f',
+      border: '#3c3c3c',
+      text: '#d4d4d4',
+      muted: '#9d9d9d',
+      accent: '#3794ff',
+    },
+  },
+  {
+    id: 'phosphor-terminal',
+    name: 'Phosphor Terminal',
+    description: 'Retro green-on-black CRT terminal with glowing phosphor green',
+    mode: 'dark',
+    group: 'developer',
+    themeColor: '#080c08',
+    swatch: {
+      bg: '#080c08',
+      surface: '#0f170f',
+      border: '#1e331e',
+      text: '#d8f5d8',
+      muted: '#78a878',
+      accent: '#33ff66',
+    },
+  },
+  {
+    id: 'catppuccin-latte',
+    name: 'Catppuccin Latte',
+    description: 'Soothing pastel daylight canvas with rich mauve accents',
+    mode: 'light',
+    group: 'developer',
+    themeColor: '#eff1f5',
+    swatch: {
+      bg: '#eff1f5',
+      surface: '#f8f9fc',
+      border: '#ccd0da',
+      text: '#4c4f69',
+      muted: '#6c6f85',
+      accent: '#8839ef',
+    },
+  },
+  {
+    id: 'gruvbox-light',
+    name: 'Gruvbox Light',
+    description: 'Warm retro Vim parchment with burnt-orange ink',
+    mode: 'light',
+    group: 'developer',
+    themeColor: '#f2e5bc',
+    swatch: {
+      bg: '#f2e5bc',
+      surface: '#fbf1c7',
+      border: '#d5c4a1',
+      text: '#3c3836',
+      muted: '#665c54',
+      accent: '#d65d0e',
+    },
+  },
+  {
+    id: 'github-light',
+    name: 'GitHub Light',
+    description: 'Crisp GitHub Light Default surfaces with signature blue ink',
+    mode: 'light',
+    group: 'developer',
+    themeColor: '#f6f8fa',
+    swatch: {
+      bg: '#f6f8fa',
+      surface: '#ffffff',
+      border: '#d0d7de',
+      text: '#1f2328',
+      muted: '#656d76',
+      accent: '#0969da',
+    },
+  },
+  {
+    id: 'rose-pine-dawn',
+    name: 'Rosé Pine Dawn',
+    description: 'Soft warm paper surfaces with muted rose-pine ink',
+    mode: 'light',
+    group: 'developer',
+    themeColor: '#faf4ed',
+    swatch: {
+      bg: '#faf4ed',
+      surface: '#fffaf3',
+      border: '#dfdad9',
+      text: '#575279',
+      muted: '#797593',
+      accent: '#b4637a',
+    },
+  },
 ] as const;
 
 const THEME_BY_ID = new Map<VisualThemeId, VisualThemeDefinition>(
@@ -491,6 +776,7 @@ export function normalizeCustomVisualTheme(
     }
   }
   if (!isValidCustomVisualTheme(parsed)) return fallback;
+  const normalizedStyle = normalizeThemeStyleOverride((parsed as { style?: unknown }).style);
   return {
     mode: parsed.mode,
     bg: parsed.bg.toLowerCase(),
@@ -499,6 +785,7 @@ export function normalizeCustomVisualTheme(
     text: parsed.text.toLowerCase(),
     muted: parsed.muted.toLowerCase(),
     accent: parsed.accent.toLowerCase(),
+    ...(normalizedStyle ? { style: normalizedStyle } : {}),
   };
 }
 
@@ -696,7 +983,6 @@ export const CUSTOM_THEME_CSS_VAR_KEYS = [
   '--theme-bg-rgb',
   '--theme-fg',
   '--theme-accent',
-  '--theme-accent-underline',
   '--theme-thumb-ring',
   '--theme-thumb-border',
   '--theme-strong',
@@ -709,7 +995,6 @@ export const CUSTOM_THEME_CSS_VAR_KEYS = [
 export function buildCustomThemeCssVars(custom: CustomVisualTheme): Record<string, string> {
   const isLight = custom.mode === 'light';
   const [bgR, bgG, bgB] = parseHexRgb(custom.bg);
-  const [accR, accG, accB] = parseHexRgb(custom.accent);
   const [bdrR, bdrG, bdrB] = parseHexRgb(custom.border);
 
   // Neutral scale: 950 = bg, 900 = surface, 800 = border, 400 = muted, 100 = text
@@ -770,7 +1055,6 @@ export function buildCustomThemeCssVars(custom: CustomVisualTheme): Record<strin
     '--theme-bg-rgb': `${bgR} ${bgG} ${bgB}`,
     '--theme-fg': custom.text,
     '--theme-accent': custom.accent,
-    '--theme-accent-underline': `rgba(${accR}, ${accG}, ${accB}, ${isLight ? 0.45 : 0.5})`,
     '--theme-thumb-ring': `rgba(${bgR}, ${bgG}, ${bgB}, ${isLight ? 0.95 : 0.92})`,
     '--theme-thumb-border': custom.bg,
     '--theme-strong': strongText,
@@ -818,7 +1102,8 @@ export function applyVisualTheme(
   storage: Pick<Storage, 'setItem' | 'removeItem'> | null = typeof window !== 'undefined'
     ? window.localStorage
     : null,
-  customThemes?: readonly SavedCustomVisualTheme[] | null
+  customThemes?: readonly SavedCustomVisualTheme[] | null,
+  themeStyle?: ThemeStyleSettings | null
 ): VisualThemeDefinition {
   const normalizedId = normalizeVisualTheme(themeId);
   const isCustom = isCustomThemeId(normalizedId);
@@ -833,10 +1118,13 @@ export function applyVisualTheme(
           text: matchedSaved.text,
           muted: matchedSaved.muted,
           accent: matchedSaved.accent,
+          ...(matchedSaved.style ? { style: matchedSaved.style } : {}),
         }
       : DEFAULT_CUSTOM_VISUAL_THEME
     : null;
   const def = getVisualThemeDefinition(normalizedId, customThemes);
+  const effectiveStyle = resolveEffectiveThemeStyle(themeStyle, resolvedCustom?.style);
+
   writeStoredVisualTheme(def.id, storage);
   if (resolvedCustom) {
     writeStoredCustomVisualTheme(resolvedCustom, storage);
@@ -844,9 +1132,13 @@ export function applyVisualTheme(
   if (customThemes) {
     writeStoredCustomVisualThemes(customThemes, storage);
   }
+  if (themeStyle) {
+    writeStoredThemeStyle(themeStyle, storage);
+  }
   syncNativeVisualTheme(
     isCustom ? 'custom' : def.id,
-    resolvedCustom ? JSON.stringify(resolvedCustom) : undefined
+    resolvedCustom ? JSON.stringify(resolvedCustom) : undefined,
+    JSON.stringify(effectiveStyle)
   );
 
   if (!doc) return def;
@@ -882,6 +1174,45 @@ export function applyVisualTheme(
     for (const key of CUSTOM_THEME_CSS_VAR_KEYS) {
       root.style.removeProperty(key);
     }
+  }
+
+  // Apply surface & elevation style overrides
+  const effectiveBorderMode = effectiveStyle.borderStrength <= 0 ? 'none' : effectiveStyle.borders;
+  const effectiveShadowMode = effectiveStyle.shadowStrength <= 0 ? 'none' : effectiveStyle.shadows;
+
+  if (effectiveBorderMode === 'default') {
+    delete root.dataset.borders;
+  } else {
+    root.dataset.borders = effectiveBorderMode;
+  }
+
+  if (
+    (effectiveBorderMode === 'default' || effectiveBorderMode === 'subtle') &&
+    effectiveStyle.borderStrength !== 100
+  ) {
+    root.dataset.borderStrength = 'custom';
+  } else {
+    delete root.dataset.borderStrength;
+  }
+
+  if (effectiveShadowMode === 'default') {
+    delete root.dataset.shadows;
+  } else {
+    root.dataset.shadows = effectiveShadowMode;
+  }
+
+  if (effectiveStyle.radius === 'default') {
+    delete root.dataset.radius;
+  } else {
+    root.dataset.radius = effectiveStyle.radius;
+  }
+
+  for (const key of THEME_STYLE_CSS_VAR_KEYS) {
+    root.style.removeProperty(key);
+  }
+  const styleVars = buildThemeStyleCssVars(effectiveStyle, def.mode, def.swatch.accent);
+  for (const [key, value] of Object.entries(styleVars)) {
+    root.style.setProperty(key, value);
   }
 
   if (doc.body) {

@@ -9,6 +9,7 @@ import {
   getNextChapterTarget,
   getPrevChapterTarget,
   resolveBookPosition,
+  resolveFallbackTrackTitles,
 } from '../src/lib/chapters';
 import type { Bookmark, Chapter, Track } from '../src/types/api';
 
@@ -301,5 +302,92 @@ describe('chapter timeline & scrubber helpers', () => {
     expect(findActiveTimelineChapter(timeline, 't2', 0).chapter?.id).toBe('c2');
     expect(findActiveTimelineChapter(timeline, 't2', 50).chapter?.id).toBe('c2');
     expect(findActiveTimelineChapter(timeline, 't2', 298).chapter?.id).toBe('c3');
+  });
+
+  it('falls back to book scrubber mode when stub chapter metadata ends before current playback time', () => {
+    const timeline = buildBookTimeline({
+      durationSec: 46_440,
+      tracks: [makeTrack('t1', 0, 46_440)],
+      chapters: [makeChapter('c0', 't1', 0, 'Intro Stub', 0, 0.4)],
+    });
+    const active = findActiveTimelineChapter(timeline, 't1', 1_500).chapter;
+    const scrubber = computeScrubberState({
+      useChapterTrack: true,
+      timeline,
+      activeChapter: active,
+      currentTrackIndex: 0,
+      currentTime: 1_500,
+      trackDuration: 46_440,
+    });
+
+    expect(scrubber.mode).toBe('book');
+    expect(scrubber.value).toBe(1_500);
+    expect(scrubber.max).toBe(46_440);
+    expect(scrubber.percent).toBeCloseTo((1_500 / 46_440) * 100, 3);
+  });
+
+  it('ignores repeated book-title ID3 tags and strips shared filename prefixes on multi-track books', () => {
+    const repeatedTag = 'Death World Undying Mercenaries, Book 5 (Unabridged)';
+    const tracks = [
+      makeTrack('t1', 0, 653, repeatedTag, 'Undying Mercenaries 05 - Death World - Part 01.mp3'),
+      makeTrack('t2', 1, 1214, repeatedTag, 'Undying Mercenaries 05 - Death World - Part 02.mp3'),
+      makeTrack('t3', 2, 778, repeatedTag, 'Undying Mercenaries 05 - Death World - Part 03.mp3'),
+    ];
+
+    const timeline = buildBookTimeline({
+      title: 'Death World',
+      tracks,
+      chapters: [],
+      durationSec: 2645,
+    });
+
+    expect(timeline.chapters.map((c) => c.title)).toEqual(['Part 1', 'Part 2', 'Part 3']);
+  });
+
+  it('normalizes shared prefix/suffix and bare track numbers to Chapter N', () => {
+    expect(
+      resolveFallbackTrackTitles(
+        [
+          { title: null, filename: 'Death World 01.mp3' },
+          { title: null, filename: 'Death World 02.mp3' },
+          { title: null, filename: 'Death World 10.mp3' },
+        ],
+        'Death World'
+      )
+    ).toEqual(['Chapter 1', 'Chapter 2', 'Chapter 10']);
+
+    expect(
+      resolveFallbackTrackTitles(
+        [
+          { title: null, filename: '01 - Undying Mercenaries 05 - Death World.mp3' },
+          { title: null, filename: '02 - Undying Mercenaries 05 - Death World.mp3' },
+        ],
+        'Death World'
+      )
+    ).toEqual(['Chapter 1', 'Chapter 2']);
+  });
+
+  it('preserves distinct meaningful track titles and simple Part N filenames', () => {
+    expect(
+      resolveFallbackTrackTitles([
+        { title: 'Prologue', filename: '01.mp3' },
+        { title: 'Chapter 1: Arrival', filename: '02.mp3' },
+        { title: 'Chapter 2: Escape', filename: '03.mp3' },
+      ])
+    ).toEqual(['Prologue', 'Chapter 1: Arrival', 'Chapter 2: Escape']);
+
+    expect(
+      resolveFallbackTrackTitles([
+        { title: null, filename: 'Part 1.mp3' },
+        { title: null, filename: 'Part 2.mp3' },
+      ])
+    ).toEqual(['Part 1', 'Part 2']);
+
+    expect(
+      resolveFallbackTrackTitles([
+        { title: 'Dune - Chapter 01', filename: '01.mp3' },
+        { title: 'Dune - Chapter 02', filename: '02.mp3' },
+      ])
+    ).toEqual(['Chapter 1', 'Chapter 2']);
   });
 });

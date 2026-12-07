@@ -247,7 +247,7 @@ export function AuthorMissingBooksSection({
                               {group.seriesId && (
                                 <Link
                                   to={paths.seriesDetail(group.seriesId)}
-                                  className="text-xs font-medium text-amber-400 hover:underline"
+                                  className="text-xs font-medium text-amber-400 transition hover:text-amber-300"
                                 >
                                   Open Series →
                                 </Link>
@@ -377,7 +377,7 @@ export function AuthorMissingBooksSection({
                         <Link
                           to={paths.seriesDetail(group.seriesId)}
                           onClick={(e) => e.stopPropagation()}
-                          className="text-amber-400 hover:underline"
+                          className="text-amber-400 transition hover:text-amber-300"
                         >
                           Series →
                         </Link>

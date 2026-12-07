@@ -42,13 +42,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.audiobookserver.app.R
-import com.audiobookserver.app.media.formatOfflineClock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -63,8 +61,6 @@ internal fun PlayerSheetHeader(
     isDownloaded: Boolean,
     downloadPercentLabel: String?,
     downloadEnabled: Boolean,
-    overallPositionSec: Double,
-    overallDurationSec: Double,
     onCollapse: () -> Unit,
     onClosePlayer: () -> Unit,
     onLockControls: () -> Unit,
@@ -106,12 +102,15 @@ internal fun PlayerSheetHeader(
                 .background(theme.text.copy(alpha = 0.25f)),
         )
         Spacer(modifier = Modifier.height(6.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            IconButton(onClick = onCollapse, modifier = Modifier.size(36.dp)) {
+        val showDownloadButton =
+            isOnline && downloadEnabled && !isDownloaded && !isPlayingLocal && !isDownloading
+        Box(modifier = Modifier.fillMaxWidth()) {
+            IconButton(
+                onClick = onCollapse,
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .size(36.dp),
+            ) {
                 Icon(
                     painter = painterResource(R.drawable.ic_lucide_chevron_down),
                     contentDescription = "Minimize",
@@ -119,12 +118,68 @@ internal fun PlayerSheetHeader(
                     modifier = Modifier.size(22.dp),
                 )
             }
+
+            if (isDownloading) {
+                Surface(
+                    color = theme.accent.copy(alpha = 0.14f),
+                    shape = RoundedCornerShape(999.dp),
+                    border = BorderStroke(1.dp, theme.accent.copy(alpha = 0.45f)),
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .clip(RoundedCornerShape(999.dp))
+                        .clickable(onClick = onDownloadChipClick),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_lucide_download),
+                            contentDescription = null,
+                            tint = theme.accent,
+                            modifier = Modifier.size(12.dp),
+                        )
+                        Text(
+                            text = "Saving ${downloadPercentLabel ?: "..."}",
+                            color = theme.accent,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            } else if (!isOnline) {
+                Text(
+                    text = "Offline",
+                    color = theme.muted,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    modifier = Modifier.align(Alignment.Center),
+                )
+            }
+
             var showHeaderMenu by remember { mutableStateOf(false) }
 
             Row(
+                modifier = Modifier.align(Alignment.CenterEnd),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
+                if (showDownloadButton) {
+                    IconButton(
+                        onClick = onDownloadChipClick,
+                        modifier = Modifier.size(36.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_lucide_download),
+                            contentDescription = "Download for offline",
+                            tint = theme.textSecondary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
                 IconButton(
                     onClick = {
                         showHeaderMenu = false
@@ -185,6 +240,55 @@ internal fun PlayerSheetHeader(
                                 onOpenSettings()
                             },
                         )
+                        if (isDownloading) {
+                            DropdownMenuItem(
+                                leadingIcon = {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_lucide_x),
+                                        contentDescription = null,
+                                        tint = theme.muted,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                },
+                                text = {
+                                    Text(
+                                        text = "Cancel download",
+                                        color = theme.text,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                },
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 2.dp),
+                                onClick = {
+                                    showHeaderMenu = false
+                                    onDownloadChipClick()
+                                },
+                            )
+                        } else if (isOnline && isDownloaded) {
+                            DropdownMenuItem(
+                                leadingIcon = {
+                                    Icon(
+                                        painter = painterResource(R.drawable.ic_lucide_trash),
+                                        contentDescription = null,
+                                        tint = theme.muted,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                },
+                                text = {
+                                    Text(
+                                        text = "Remove download",
+                                        color = theme.text,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Medium,
+                                    )
+                                },
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 2.dp),
+                                onClick = {
+                                    showHeaderMenu = false
+                                    onDownloadChipClick()
+                                },
+                            )
+                        }
                         HorizontalDivider(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
                             color = theme.border,
@@ -216,64 +320,6 @@ internal fun PlayerSheetHeader(
                     }
                 }
             }
-        }
-        val sourceLabel = when {
-            isDownloading -> "SAVING ${downloadPercentLabel ?: "..."}"
-            !isOnline -> "PLAYING LOCALLY · OFFLINE"
-            isPlayingLocal || isDownloaded -> "PLAYING LOCALLY"
-            downloadEnabled -> "STREAMING · SAVE"
-            else -> "STREAMING"
-        }
-        val chipBorderColor = when {
-            isDownloading -> theme.accent.copy(alpha = 0.45f)
-            isDownloaded || isPlayingLocal -> theme.border.copy(alpha = 0.6f)
-            else -> theme.border.copy(alpha = 0.45f)
-        }
-        val chipBgColor = when {
-            isDownloading -> theme.accent.copy(alpha = 0.14f)
-            else -> theme.surface.copy(alpha = 0.72f)
-        }
-        val chipTextColor = when {
-            isDownloading -> theme.accent
-            else -> theme.textSecondary.copy(alpha = 0.9f)
-        }
-        Surface(
-            color = chipBgColor,
-            shape = RoundedCornerShape(999.dp),
-            border = BorderStroke(1.dp, chipBorderColor),
-            modifier = Modifier
-                .clip(RoundedCornerShape(999.dp))
-                .clickable(enabled = downloadEnabled, onClick = onDownloadChipClick),
-        ) {
-            Row(
-                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(5.dp),
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_lucide_download),
-                    contentDescription = null,
-                    tint = if (isDownloading) theme.accent else theme.muted,
-                    modifier = Modifier.size(12.dp),
-                )
-                Text(
-                    text = sourceLabel,
-                    color = chipTextColor,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 0.8.sp,
-                    maxLines = 1,
-                )
-            }
-        }
-        val overallRem = (overallDurationSec - overallPositionSec).coerceAtLeast(0.0)
-        if (overallDurationSec > 0.0) {
-            Text(
-                text = "Book ${formatOfflineClock(overallPositionSec)} / ${formatOfflineClock(overallDurationSec)} · ${formatOfflineClock(overallRem)} left",
-                color = theme.muted,
-                fontSize = 11.sp,
-                fontFamily = FontFamily.Monospace,
-            )
         }
     }
 }

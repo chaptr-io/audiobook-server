@@ -4,6 +4,7 @@ import {
   ChevronDown,
   ChevronRight,
   ChevronUp,
+  FileText,
   Square,
   X,
 } from 'lucide-react';
@@ -26,6 +27,12 @@ import {
   JOB_LABELS,
   JobIcon,
 } from '../batch-toast-utils';
+import {
+  computeByteEtaSec,
+  computeItemEtaSec,
+  DiagnosticsHeaderRow,
+  DiagnosticsMetricCard,
+} from './ToastDiagnosticsPrimitives';
 
 type BatchJobResultFilter = 'all' | 'succeeded' | 'skipped' | 'failed';
 
@@ -114,6 +121,7 @@ export function ServerBatchJobToastCard({
     (job.kind === 'rescan' ||
       job.kind === 'import_file_metadata' ||
       job.kind === 'check_file_metadata' ||
+      job.kind === 'sync_sidecars' ||
       job.kind === 'quick_match' ||
       job.kind === 'match_authors');
   const jobRateText = showItemRate
@@ -194,21 +202,65 @@ export function ServerBatchJobToastCard({
       (job.failedCount > 0 ? ` • ${job.failedCount} failed` : '');
   }
 
+  const canExpand =
+    isRunning ||
+    job.results.length > 0 ||
+    job.totalBooks > 0 ||
+    (job.totalBytes ?? 0) > 0 ||
+    Boolean(job.stage);
+  const activeBytesTransferred = matchedBookEmbed
+    ? matchedBookEmbed.transferredBytes
+    : job.transferredBytes;
+  const activeBytesTotal = matchedBookEmbed ? matchedBookEmbed.totalBytes : job.totalBytes;
+  const activeBytesPerSec = matchedBookEmbed
+    ? matchedBookEmbed.transferBytesPerSec
+    : job.transferBytesPerSec;
+  const liveEtaSec = isRunning
+    ? (computeByteEtaSec(activeBytesTransferred, activeBytesTotal, activeBytesPerSec) ??
+      computeItemEtaSec(job.completedBooks, job.totalBooks, jobElapsedMs))
+    : null;
+  const activeStageDisplay = matchedBookEmbed
+    ? getEmbedStageLabel(matchedBookEmbed.stage, {
+        waitingForStorage: matchedEmbedWaitingForStorage,
+      })
+    : isRunning
+      ? isCancelling
+        ? 'Stopping…'
+        : (job.stage ?? 'Running')
+      : isCancelled
+        ? 'Cancelled'
+        : job.status === 'failed'
+          ? 'Failed'
+          : 'Completed';
+  const itemUnitLabel = job.kind === 'match_authors' ? 'Authors' : 'Items';
+  const showItemsMetric = job.totalBooks > 0;
+  const showTransferMetric =
+    (activeBytesTotal ?? 0) > 0 ||
+    (activeBytesTransferred ?? 0) > 0 ||
+    (activeBytesPerSec ?? 0) > 0;
+
   return (
     <div
-      className={`overflow-hidden rounded-2xl border border-stone-700/80 bg-stone-900/95 shadow-2xl shadow-black/70 backdrop-blur-xl ${
+      className={`overflow-hidden rounded-2xl border border-stone-700/80 bg-stone-900/95 theme-popover-shadow backdrop-blur-xl ${
         primaryTarget ? 'transition hover:border-amber-500/40' : ''
       }`}
     >
       <div
-        className={`p-3.5 ${primaryTarget ? 'cursor-pointer' : ''}`}
+        className={`p-3.5 ${
+          primaryTarget || canExpand ? 'cursor-pointer transition hover:bg-stone-800/30' : ''
+        }`}
         onClick={
           primaryTarget
             ? (e) => {
                 if ((e.target as HTMLElement).closest('button, a')) return;
                 navigate(primaryTarget.href);
               }
-            : undefined
+            : canExpand
+              ? (e) => {
+                  if ((e.target as HTMLElement).closest('button, a')) return;
+                  onToggleExpand();
+                }
+              : undefined
         }
       >
         <div className="flex items-start justify-between gap-2">
@@ -240,10 +292,7 @@ export function ServerBatchJobToastCard({
                     <span className="shrink-0">
                       {job.completedBooks}/{job.totalBooks} •
                     </span>
-                    <Link
-                      to={currentItemHref}
-                      className="truncate transition hover:text-amber-300 hover:underline"
-                    >
+                    <Link to={currentItemHref} className="truncate transition hover:text-amber-300">
                       {job.currentBookTitle}
                     </Link>
                   </div>
@@ -268,14 +317,15 @@ export function ServerBatchJobToastCard({
                   : formatClock(jobElapsedSec)}
               </span>
             )}
-            {job.results.length > 0 && (
+            {canExpand && (
               <button
                 type="button"
                 onClick={(e) => {
                   e.stopPropagation();
                   onToggleExpand();
                 }}
-                title={isExpanded ? 'Hide details' : 'Show details'}
+                title={isExpanded ? 'Hide details' : 'Show live diagnostics & details'}
+                aria-label={isExpanded ? 'Hide details' : 'Show live diagnostics & details'}
                 className="rounded-lg p-1 text-stone-400 hover:bg-stone-800 hover:text-stone-200"
               >
                 {isExpanded ? (
@@ -404,8 +454,17 @@ export function ServerBatchJobToastCard({
       </div>
 
       {isExpanded &&
-        job.results.length > 0 &&
+        canExpand &&
         (() => {
+          const byteProgressText = formatByteProgress(activeBytesTransferred, activeBytesTotal);
+          const speedText = formatTransferRate(activeBytesPerSec);
+          const activeFile = matchedBookEmbed?.trackFilename ?? job.currentFile ?? null;
+          const finishedMs = job.finishedAt ? Date.parse(job.finishedAt) : NaN;
+          const totalDurationSec =
+            !isRunning && Number.isFinite(jobStartedMs) && Number.isFinite(finishedMs)
+              ? Math.max(0, Math.floor((finishedMs - jobStartedMs) / 1000))
+              : jobElapsedSec;
+
           const succeededResultsCount = job.results.filter(
             (item) => item.status === 'succeeded'
           ).length;
@@ -433,93 +492,179 @@ export function ServerBatchJobToastCard({
 
           return (
             <div className="border-t border-stone-800 bg-stone-950/70">
-              {hasMultipleResultCategories && (
-                <div className="flex flex-wrap items-center gap-1 border-b border-stone-800/80 px-3 py-2">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedFilter('all')}
-                    className={`rounded-md px-2 py-0.5 text-[10px] font-medium transition ${
-                      activeJobFilter === 'all'
-                        ? 'bg-stone-800 text-stone-100'
-                        : 'text-stone-400 hover:bg-stone-800/60 hover:text-stone-200'
+              {/* Live diagnostics summary */}
+              <div className="space-y-2 border-b border-stone-800/80 px-3.5 py-2.5 text-[11px]">
+                <DiagnosticsHeaderRow
+                  label={activeStageDisplay}
+                  etaSec={liveEtaSec}
+                  rightText={
+                    liveEtaSec == null && totalDurationSec > 0
+                      ? `${isRunning ? 'Elapsed' : 'Duration'} ${formatClock(totalDurationSec)}`
+                      : null
+                  }
+                />
+
+                {(showItemsMetric || showTransferMetric) && (
+                  <div
+                    className={`grid gap-1.5 ${
+                      showItemsMetric && showTransferMetric ? 'grid-cols-2' : 'grid-cols-1'
                     }`}
                   >
-                    All ({job.results.length})
-                  </button>
-                  {succeededResultsCount > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setSelectedFilter('succeeded')}
-                      className={`rounded-md px-2 py-0.5 text-[10px] font-medium transition ${
-                        activeJobFilter === 'succeeded'
-                          ? 'bg-emerald-500/20 text-emerald-300'
-                          : 'text-stone-400 hover:bg-stone-800/60 hover:text-emerald-300'
-                      }`}
-                    >
-                      Succeeded ({succeededResultsCount})
-                    </button>
-                  )}
-                  {skippedResultsCount > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setSelectedFilter('skipped')}
-                      className={`rounded-md px-2 py-0.5 text-[10px] font-medium transition ${
-                        activeJobFilter === 'skipped'
-                          ? 'bg-stone-700/70 text-stone-200'
-                          : 'text-stone-400 hover:bg-stone-800/60 hover:text-stone-200'
-                      }`}
-                    >
-                      Skipped ({skippedResultsCount})
-                    </button>
-                  )}
-                  {failedResultsCount > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setSelectedFilter('failed')}
-                      className={`rounded-md px-2 py-0.5 text-[10px] font-medium transition ${
-                        activeJobFilter === 'failed'
-                          ? 'bg-rose-500/20 text-rose-300'
-                          : 'text-stone-400 hover:bg-stone-800/60 hover:text-rose-300'
-                      }`}
-                    >
-                      Failed ({failedResultsCount})
-                    </button>
-                  )}
-                </div>
-              )}
-              <div className="max-h-48 overflow-y-auto px-3.5 py-2.5">
-                <ul className="space-y-1.5 text-[11px]">
-                  {filteredResults.map((item) => {
-                    const itemHref = getBatchJobResultHref(job.kind, item);
-                    return (
-                      <li key={item.bookId} className="flex items-start gap-1.5">
-                        {item.status === 'succeeded' ? (
-                          <CheckCircle2 className="mt-0.5 h-3 w-3 shrink-0 text-emerald-400" />
-                        ) : item.status === 'failed' ? (
-                          <AlertCircle className="mt-0.5 h-3 w-3 shrink-0 text-rose-400" />
+                    {showItemsMetric && (
+                      <DiagnosticsMetricCard
+                        label={itemUnitLabel}
+                        value={`${job.completedBooks.toLocaleString()} / ${job.totalBooks.toLocaleString()}`}
+                        detail={[
+                          `${job.succeededCount} ok`,
+                          job.skippedCount > 0 ? `${job.skippedCount} skip` : null,
+                          job.failedCount > 0 ? `${job.failedCount} fail` : null,
+                          jobRateText,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      />
+                    )}
+                    {showTransferMetric && (
+                      <DiagnosticsMetricCard
+                        label="Transfer"
+                        value={byteProgressText ?? `${effectivePercent}%`}
+                        detail={speedText ?? (isRunning ? 'Calculating speed…' : 'Done')}
+                      />
+                    )}
+                  </div>
+                )}
+
+                {isRunning && (job.currentBookTitle || activeFile || matchedBookEmbed) && (
+                  <div className="rounded-lg border border-stone-800/70 bg-stone-900/70 px-2 py-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex min-w-0 items-center gap-1.5 text-stone-200">
+                        <FileText className="h-3 w-3 shrink-0 text-amber-400/80" />
+                        {job.currentBookTitle && currentItemHref ? (
+                          <Link
+                            to={currentItemHref}
+                            className="truncate font-medium transition hover:text-amber-300"
+                            title={job.currentBookTitle}
+                          >
+                            {job.currentBookTitle}
+                          </Link>
                         ) : (
-                          <span className="mt-1 inline-block h-2 w-2 shrink-0 rounded-full bg-stone-500" />
+                          <span
+                            className="truncate font-medium"
+                            title={job.currentBookTitle ?? activeFile ?? undefined}
+                          >
+                            {job.currentBookTitle ?? activeFile}
+                          </span>
                         )}
-                        <div className="min-w-0">
-                          {itemHref ? (
-                            <Link
-                              to={itemHref}
-                              className="font-medium text-stone-200 transition hover:text-amber-300 hover:underline"
-                            >
-                              {item.title}
-                            </Link>
-                          ) : (
-                            <span className="font-medium text-stone-200">{item.title}</span>
-                          )}
-                          {item.message && (
-                            <span className="ml-1 text-stone-400">— {item.message}</span>
-                          )}
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ul>
+                      </div>
+                      {matchedBookEmbed && matchedBookEmbed.totalTracks > 0 && (
+                        <span className="shrink-0 rounded bg-stone-800 px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-amber-300/90">
+                          Track {matchedBookEmbed.currentTrack}/{matchedBookEmbed.totalTracks}
+                        </span>
+                      )}
+                    </div>
+                    {activeFile && activeFile !== job.currentBookTitle && (
+                      <div
+                        className="mt-1 truncate font-mono text-[10px] text-stone-400"
+                        title={activeFile}
+                      >
+                        {activeFile}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
+
+              {job.results.length > 0 && (
+                <>
+                  {hasMultipleResultCategories && (
+                    <div className="flex flex-wrap items-center gap-1 border-b border-stone-800/80 px-3 py-2">
+                      <button
+                        type="button"
+                        onClick={() => setSelectedFilter('all')}
+                        className={`rounded-md px-2 py-0.5 text-[10px] font-medium transition ${
+                          activeJobFilter === 'all'
+                            ? 'bg-stone-800 text-stone-100'
+                            : 'text-stone-400 hover:bg-stone-800/60 hover:text-stone-200'
+                        }`}
+                      >
+                        All ({job.results.length})
+                      </button>
+                      {succeededResultsCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setSelectedFilter('succeeded')}
+                          className={`rounded-md px-2 py-0.5 text-[10px] font-medium transition ${
+                            activeJobFilter === 'succeeded'
+                              ? 'bg-emerald-500/20 text-emerald-300'
+                              : 'text-stone-400 hover:bg-stone-800/60 hover:text-emerald-300'
+                          }`}
+                        >
+                          Succeeded ({succeededResultsCount})
+                        </button>
+                      )}
+                      {skippedResultsCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setSelectedFilter('skipped')}
+                          className={`rounded-md px-2 py-0.5 text-[10px] font-medium transition ${
+                            activeJobFilter === 'skipped'
+                              ? 'bg-stone-700/70 text-stone-200'
+                              : 'text-stone-400 hover:bg-stone-800/60 hover:text-stone-200'
+                          }`}
+                        >
+                          Skipped ({skippedResultsCount})
+                        </button>
+                      )}
+                      {failedResultsCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setSelectedFilter('failed')}
+                          className={`rounded-md px-2 py-0.5 text-[10px] font-medium transition ${
+                            activeJobFilter === 'failed'
+                              ? 'bg-rose-500/20 text-rose-300'
+                              : 'text-stone-400 hover:bg-stone-800/60 hover:text-rose-300'
+                          }`}
+                        >
+                          Failed ({failedResultsCount})
+                        </button>
+                      )}
+                    </div>
+                  )}
+                  <div className="max-h-48 overflow-y-auto px-3.5 py-2.5">
+                    <ul className="space-y-1.5 text-[11px]">
+                      {filteredResults.map((item) => {
+                        const itemHref = getBatchJobResultHref(job.kind, item);
+                        return (
+                          <li key={item.bookId} className="flex items-start gap-1.5">
+                            {item.status === 'succeeded' ? (
+                              <CheckCircle2 className="mt-0.5 h-3 w-3 shrink-0 text-emerald-400" />
+                            ) : item.status === 'failed' ? (
+                              <AlertCircle className="mt-0.5 h-3 w-3 shrink-0 text-rose-400" />
+                            ) : (
+                              <span className="mt-1 inline-block h-2 w-2 shrink-0 rounded-full bg-stone-500" />
+                            )}
+                            <div className="min-w-0">
+                              {itemHref ? (
+                                <Link
+                                  to={itemHref}
+                                  className="font-medium text-stone-200 transition hover:text-amber-300"
+                                >
+                                  {item.title}
+                                </Link>
+                              ) : (
+                                <span className="font-medium text-stone-200">{item.title}</span>
+                              )}
+                              {item.message && (
+                                <span className="ml-1 text-stone-400">— {item.message}</span>
+                              )}
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                </>
+              )}
             </div>
           );
         })()}

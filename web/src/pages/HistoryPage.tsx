@@ -249,7 +249,10 @@ function ActivityDetailsPanel({ entry }: { entry: ActivityLogEntry }) {
                   className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-800/50 pb-1 last:border-b-0 last:pb-0"
                 >
                   {itemHref ? (
-                    <Link to={itemHref} className="truncate text-amber-300 hover:underline">
+                    <Link
+                      to={itemHref}
+                      className="truncate text-amber-300 transition hover:text-amber-200"
+                    >
                       {itemLabel}
                     </Link>
                   ) : (
@@ -288,7 +291,7 @@ function ActivityDetailsPanel({ entry }: { entry: ActivityLogEntry }) {
                 {b.bookId ? (
                   <Link
                     to={`/books/${encodeURIComponent(b.bookId)}`}
-                    className="truncate text-amber-300 hover:underline"
+                    className="truncate text-amber-300 transition hover:text-amber-200"
                   >
                     {b.title ?? b.bookId}
                   </Link>
@@ -677,7 +680,7 @@ export function HistoryPage() {
                             return (
                               <Link
                                 to={targetHref}
-                                className="text-amber-400 hover:underline truncate max-w-[220px]"
+                                className="max-w-[220px] truncate text-amber-400 transition hover:text-amber-300"
                               >
                                 {entry.targetLabel ??
                                   (entry.targetType === 'series' ? 'View series' : 'View book')}

@@ -19,6 +19,7 @@ import {
   loadSearchResultsPage,
   loadSettingsPage,
   loadStatsPage,
+  loadThemesPage,
 } from '../../lib/route-preload';
 import type {
   AndroidApkInfo,
@@ -56,6 +57,7 @@ const SeriesDetailView = lazy(() =>
   loadBrowseViews().then((m) => ({ default: m.SeriesDetailView }))
 );
 const SettingsPage = lazy(() => loadSettingsPage().then((m) => ({ default: m.SettingsPage })));
+const ThemesPage = lazy(() => loadThemesPage().then((m) => ({ default: m.ThemesPage })));
 const AuthorDetailPage = lazy(() =>
   loadAuthorDetailPage().then((m) => ({ default: m.AuthorDetailPage }))
 );
@@ -127,6 +129,10 @@ export interface WorkspaceRoutesProps {
   onToggleSelectionMode: () => void;
   onVisibleBooksChange: (visibleBooks: BookSummary[]) => void;
   onCheckLibraryFileMetadata: (libraryId: string, onlyUnchecked: boolean) => void;
+  onSyncLibrarySidecars: (
+    libraryId: string,
+    options: { scope: 'matched_or_analyzed' | 'matched' | 'all'; skipUpToDate: boolean }
+  ) => Promise<void>;
   onEmbedJobUpdate: (job: EmbedJob) => void;
   onSetQuickMatchTarget: (target: QuickMatchTarget | null) => void;
   onCancelQuickMatchBook?: (bookId: string) => void;
@@ -209,6 +215,7 @@ export function WorkspaceRoutes({
   onToggleSelectionMode,
   onVisibleBooksChange,
   onCheckLibraryFileMetadata,
+  onSyncLibrarySidecars,
   onEmbedJobUpdate,
   onSetQuickMatchTarget,
   onCancelQuickMatchBook,
@@ -572,6 +579,19 @@ export function WorkspaceRoutes({
         element={<Navigate to="/settings?tab=search-links" replace />}
       />
 
+      {/* Themes */}
+      <Route
+        path="/themes"
+        element={
+          <ThemesPage
+            theme={player.theme}
+            customThemes={player.customThemes}
+            themeStyle={player.themeStyle}
+            onUpdatePreferences={player.updatePreferences}
+          />
+        }
+      />
+
       {/* Notes */}
       <Route path="/notes" element={<NotesPage userId={user?.id ?? null} />} />
 
@@ -616,6 +636,7 @@ export function WorkspaceRoutes({
                 onSetImportFileMetadataTarget({ mode: 'library', library: lib })
               }
               onCheckLibraryFileMetadata={(lib) => onCheckLibraryFileMetadata(lib.id, false)}
+              onSyncLibrarySidecars={(lib, options) => onSyncLibrarySidecars(lib.id, options)}
               onOrganizeLibrary={(lib) => onSetOrganizeTarget({ mode: 'library', library: lib })}
               onLibrariesReordered={onLibrariesReordered}
               onLibraryDeleted={onLibraryDeleted}

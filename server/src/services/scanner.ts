@@ -62,7 +62,15 @@ import {
   recordBookHistory,
   snapshotBookChapters,
 } from './book-history';
-import type { EventBus, ScanBookAction, ScanChangedBook, ScanProgressState } from './events';
+import type {
+  EventBus,
+  ScanActiveBookStage,
+  ScanActiveBookState,
+  ScanBookAction,
+  ScanChangedBook,
+  ScanProgressState,
+  ScanRecentBookState,
+} from './events';
 import { getBookRootDir, getTrackRootDir } from './libraries';
 import { evaluateBooksOrganizationStatus } from './organizer';
 import {
@@ -193,6 +201,7 @@ const ALL_LIBRARIES_LOCK = '__all__';
 const SCAN_BOOKS_BATCH_SIZE = 6;
 const SCAN_BOOKS_FLUSH_INTERVAL_MS = 350;
 const SCAN_PROGRESS_THROTTLE_MS = 250;
+const SCAN_RECENT_BOOKS_LIMIT = 8;
 export const MAX_INLINE_SCAN_ITEMS = 200;
 export const MAX_RETAINED_SCAN_ITEM_RUNS = 25;
 
@@ -434,6 +443,7 @@ export class LibraryScanner {
       currentBookTitle: null,
       percent: 0,
       startedAt,
+      scanningStartedAt: null,
       finishedAt: null,
       error: null,
     };
@@ -592,6 +602,8 @@ export class LibraryScanner {
         tracksSkipped: finalRun.tracksSkipped,
         tracksMoved: finalRun.tracksMoved,
         currentBookTitle: null,
+        currentDir: null,
+        activeBooks: [],
         percent: finalRun.status === 'cancelled' ? progress.percent : 100,
         finishedAt: finalRun.finishedAt,
         error: finalRun.error,
@@ -687,6 +699,7 @@ export class LibraryScanner {
           processedBooks: 0,
           totalBooks: 0,
           currentBookTitle: null,
+          scanningStartedAt: null,
         });
       }
 
@@ -859,12 +872,18 @@ export class LibraryScanner {
       const bookGroups: BookGroup[] = [];
       const dirMtimeByPathKey = new Map<string, number>();
 
+      let discoveredDirsBase = 0;
+      let discoveredFilesBase = 0;
+      let lastDiscoveryEmitAt = 0;
+
       for (const folder of folders) {
         if (signal.aborted) {
           return finishCancelled();
         }
         const activeInFolder = activeExistingBooks.filter((b) => b.folderId === folder.id);
 
+        let folderDirsCount = 0;
+        let folderFilesCount = 0;
         const {
           audioFiles,
           imagesByDir,
@@ -877,8 +896,28 @@ export class LibraryScanner {
           folder.id,
           folder.fullPath,
           signal,
-          this.config.SCAN_WALK_CONCURRENCY
+          this.config.SCAN_WALK_CONCURRENCY,
+          undefined,
+          undefined,
+          (info) => {
+            folderDirsCount = info.dirsScanned;
+            folderFilesCount = info.filesFound;
+            const nowMs = Date.now();
+            if (nowMs - lastDiscoveryEmitAt >= SCAN_PROGRESS_THROTTLE_MS) {
+              lastDiscoveryEmitAt = nowMs;
+              updateProgress({
+                libraryId: library.id,
+                libraryName: library.name,
+                phase: 'discovering',
+                discoveredDirs: discoveredDirsBase + info.dirsScanned,
+                discoveredFiles: discoveredFilesBase + info.filesFound,
+                currentDir: info.currentDir,
+              });
+            }
+          }
         );
+        discoveredDirsBase += folderDirsCount;
+        discoveredFilesBase += Math.max(folderFilesCount, audioFiles.length);
         if (signal.aborted) {
           return finishCancelled();
         }
@@ -955,20 +994,20 @@ export class LibraryScanner {
         bookGroups.map((g) => pathKey(g.folderId, g.bookRelPath))
       );
 
-      const hasOtherLibraryTracks = Boolean(
+      const otherLibraryFingerprints = new Set<string>(
         this.db
-          .select({ id: tracks.id })
+          .selectDistinct({ fingerprint: tracks.fingerprint })
           .from(tracks)
           .innerJoin(books, eq(tracks.bookId, books.id))
           .where(ne(books.libraryId, library.id))
-          .limit(1)
-          .get()
+          .all()
+          .map((row) => row.fingerprint)
       );
 
       const findCrossLibraryMovedTrack = (
         fingerprint: string
       ): { track: Track; book: Book } | null => {
-        if (!hasOtherLibraryTracks) return null;
+        if (!otherLibraryFingerprints.has(fingerprint)) return null;
         const rows = this.db
           .select({ track: tracks, book: books })
           .from(tracks)
@@ -998,12 +1037,38 @@ export class LibraryScanner {
         return null;
       };
 
+      const claimCrossLibraryMovedTrack = (fingerprint: string): Track | undefined => {
+        const crossMatch = findCrossLibraryMovedTrack(fingerprint);
+        if (!crossMatch) return undefined;
+        claimedTrackIds.add(crossMatch.track.id);
+        existingBooksById.set(crossMatch.book.id, crossMatch.book);
+        if (crossMatch.book.libraryId) {
+          crossLibraryBookSourceLib.set(crossMatch.book.id, crossMatch.book.libraryId);
+        }
+        const hasProg = this.db
+          .select({ bookId: progress.bookId })
+          .from(progress)
+          .where(eq(progress.bookId, crossMatch.book.id))
+          .limit(1)
+          .get();
+        if (hasProg) {
+          booksWithProgress.add(crossMatch.book.id);
+        }
+        return crossMatch.track;
+      };
+
       const seenBookIds = new Set<string>();
       const seenTrackIds = new Set<string>();
       const claimedTrackIds = new Set<string>();
       const existingRelationsMap = loadBookRelationsMap(this.db);
 
       const totalBooks = bookGroups.length;
+      const totalTracks = allAudioFiles.length;
+      const bookWorkerCount = Math.min(
+        this.config.SCAN_CONCURRENCY,
+        Math.max(1, bookGroups.length)
+      );
+      const scanningStartedAt = new Date().toISOString();
       updateProgress({
         libraryId: library.id,
         libraryName: library.name,
@@ -1016,12 +1081,25 @@ export class LibraryScanner {
         tracksScanned: priorTotals.tracksScanned,
         tracksSkipped: priorTotals.tracksSkipped,
         tracksMoved: priorTotals.tracksMoved,
+        totalTracks,
+        discoveredDirs: discoveredDirsBase,
+        discoveredFiles: totalTracks,
+        currentDir: null,
+        concurrency: bookWorkerCount,
+        activeBooks: [],
+        recentBooks: [],
         currentBookTitle: null,
-        percent: totalBooks === 0 ? 95 : 2,
+        percent: totalBooks === 0 ? 95 : 0,
+        scanningStartedAt,
       });
 
       let lastProgressEmitAt = Date.now();
+      let progressEmitTimer: ReturnType<typeof setTimeout> | null = null;
       let processedBooks = 0;
+      let lastBookTitle: string | null = null;
+      const inFlightBookFractions = new Map<number, number>();
+      const activeBooksMap = new Map<number, ScanActiveBookState>();
+      const recentBooks: ScanRecentBookState[] = [];
       const claimedBookIds = new Set<string>();
       const probeLimiter = createConcurrencyLimiter(this.config.SCAN_CONCURRENCY);
 
@@ -1031,8 +1109,89 @@ export class LibraryScanner {
       if (signal.aborted) workerAbort.abort();
       const workerSignal = workerAbort.signal;
 
-      const processBookGroup = async (group: BookGroup): Promise<void> => {
+      const clearProgressEmitTimer = () => {
+        if (progressEmitTimer !== null) {
+          clearTimeout(progressEmitTimer);
+          progressEmitTimer = null;
+        }
+      };
+
+      const computeScanPercent = (): number => {
+        if (totalBooks <= 0) return 95;
+        let inFlightSum = 0;
+        for (const frac of inFlightBookFractions.values()) {
+          inFlightSum += frac;
+        }
+        const effectiveBooks = Math.min(totalBooks, processedBooks + inFlightSum);
+        return Math.min(95, Math.round((effectiveBooks / totalBooks) * 95 * 10) / 10);
+      };
+
+      const buildProgressPatch = (): Partial<ScanProgressState> => ({
+        processedBooks,
+        totalBooks,
+        booksAdded: priorTotals.booksAdded + booksAdded,
+        booksUpdated: priorTotals.booksUpdated + booksUpdated,
+        tracksScanned: priorTotals.tracksScanned + tracksScanned,
+        tracksSkipped: priorTotals.tracksSkipped + tracksSkipped,
+        tracksMoved: priorTotals.tracksMoved + tracksMoved,
+        totalTracks,
+        concurrency: bookWorkerCount,
+        activeBooks: Array.from(activeBooksMap.values()),
+        recentBooks: recentBooks.slice(),
+        currentBookTitle: lastBookTitle,
+        percent: computeScanPercent(),
+      });
+
+      const emitScanProgressUpdate = (forceImmediate: boolean) => {
+        const nowMs = Date.now();
+        const elapsed = nowMs - lastProgressEmitAt;
+        const shouldEmitNow = forceImmediate || elapsed >= SCAN_PROGRESS_THROTTLE_MS;
+        updateProgress(buildProgressPatch(), shouldEmitNow);
+        if (shouldEmitNow) {
+          clearProgressEmitTimer();
+          lastProgressEmitAt = nowMs;
+        } else if (progressEmitTimer === null) {
+          const delayMs = Math.max(10, SCAN_PROGRESS_THROTTLE_MS - elapsed);
+          progressEmitTimer = setTimeout(() => {
+            progressEmitTimer = null;
+            if (workerSignal.aborted) return;
+            lastProgressEmitAt = Date.now();
+            updateProgress(buildProgressPatch(), true);
+          }, delayMs);
+        }
+      };
+
+      const processBookGroup = async (group: BookGroup, bookIdx: number): Promise<void> => {
         if (workerSignal.aborted) return;
+
+        const bookStartMs = Date.now();
+        const activeBookEntry: ScanActiveBookState = {
+          path: group.bookRelPath || basename(group.folderFullPath),
+          stage: 'probing',
+          completedTracks: 0,
+          totalTracks: group.files.length,
+          startedAt: new Date(bookStartMs).toISOString(),
+        };
+        activeBooksMap.set(bookIdx, activeBookEntry);
+        const setBookStage = (stage: ScanActiveBookStage) => {
+          activeBookEntry.stage = stage;
+          emitScanProgressUpdate(false);
+        };
+        emitScanProgressUpdate(false);
+
+        let completedTracksInBook = 0;
+        const totalTracksInBook = Math.max(1, group.files.length);
+        const recordTrackPrepared = () => {
+          completedTracksInBook++;
+          activeBookEntry.completedTracks = completedTracksInBook;
+          if (totalTracksInBook > 1) {
+            inFlightBookFractions.set(
+              bookIdx,
+              Math.min(0.95, (completedTracksInBook / totalTracksInBook) * 0.95)
+            );
+            emitScanProgressUpdate(false);
+          }
+        };
 
         // Stage 1: Prepare each track in this book group using the shared SMB/probe concurrency budget
         const preparedTracks = await runWithConcurrency(
@@ -1042,11 +1201,12 @@ export class LibraryScanner {
             if (workerSignal.aborted) {
               throw createAbortError('Library scan cancelled');
             }
+            let result: PreparedTrack;
             const byPath = existingTracksByPath.get(pathKey(file.folderId, file.relPath));
             if (byPath) {
               // Step 1: exact (folderId, relative_path) match
               if (byPath.sizeBytes === file.sizeBytes && byPath.mtimeMs === file.mtimeMs) {
-                return {
+                result = {
                   existingTrack: byPath,
                   wasMoved: false,
                   wasSkipped: true,
@@ -1054,105 +1214,118 @@ export class LibraryScanner {
                   fingerprint: byPath.fingerprint,
                   probe: null,
                 };
+              } else {
+                // File modified in place -> re-probe while keeping same track.id
+                result = await probeLimiter.run(
+                  async () => {
+                    const [fingerprint, probe] = await Promise.all([
+                      computeFileFingerprint(file.absPath, file.sizeBytes, workerSignal),
+                      probeAudioFile(file.absPath, workerSignal),
+                    ]);
+                    return {
+                      existingTrack: byPath,
+                      wasMoved: false,
+                      wasSkipped: false,
+                      file,
+                      fingerprint,
+                      probe,
+                    };
+                  },
+                  workerSignal,
+                  bookIdx
+                );
               }
-
-              // File modified in place -> re-probe while keeping same track.id
-              return probeLimiter.run(async () => {
-                const [fingerprint, probe] = await Promise.all([
-                  computeFileFingerprint(file.absPath, file.sizeBytes, workerSignal),
-                  probeAudioFile(file.absPath, workerSignal),
-                ]);
-                return {
-                  existingTrack: byPath,
-                  wasMoved: false,
-                  wasSkipped: false,
-                  file,
-                  fingerprint,
-                  probe,
-                };
-              }, workerSignal);
-            }
-
-            // Fast path: when no missing/unmatched tracks exist (e.g. initial library scan),
-            // overlap fingerprint and ffprobe concurrently under a single limiter slot.
-            if (unmatchedByFingerprint.size === 0 && !hasOtherLibraryTracks) {
-              return probeLimiter.run(async () => {
-                const [fingerprint, probe] = await Promise.all([
-                  computeFileFingerprint(file.absPath, file.sizeBytes, workerSignal),
-                  probeAudioFile(file.absPath, workerSignal),
-                ]);
-                return {
-                  existingTrack: null,
-                  wasMoved: false,
-                  wasSkipped: false,
-                  file,
-                  fingerprint,
-                  probe,
-                };
-              }, workerSignal);
-            }
-
-            // Step 2: moved/renamed recovery via partial content fingerprint (same or other library)
-            return probeLimiter.run(async () => {
-              const fingerprint = await computeFileFingerprint(
-                file.absPath,
-                file.sizeBytes,
-                workerSignal
-              );
-              if (workerSignal.aborted) {
-                throw createAbortError('Library scan cancelled');
-              }
-              const candidates = unmatchedByFingerprint.get(fingerprint) ?? [];
-              let movedMatch: Track | undefined = candidates.find(
-                (c) => !claimedTrackIds.has(c.id)
-              );
-
-              if (!movedMatch && hasOtherLibraryTracks) {
-                const crossMatch = findCrossLibraryMovedTrack(fingerprint);
-                if (crossMatch) {
-                  movedMatch = crossMatch.track;
-                  existingBooksById.set(crossMatch.book.id, crossMatch.book);
-                  if (crossMatch.book.libraryId) {
-                    crossLibraryBookSourceLib.set(crossMatch.book.id, crossMatch.book.libraryId);
+            } else if (unmatchedByFingerprint.size === 0) {
+              // Fast path: when no missing/unmatched tracks exist in this library (e.g. initial
+              // library scan), overlap fingerprint and probe concurrently under a single limiter slot,
+              // then check the preloaded cross-library fingerprint set in O(1) to preserve move recovery.
+              result = await probeLimiter.run(
+                async () => {
+                  const [fingerprint, probe] = await Promise.all([
+                    computeFileFingerprint(file.absPath, file.sizeBytes, workerSignal),
+                    probeAudioFile(file.absPath, workerSignal),
+                  ]);
+                  const movedMatch = claimCrossLibraryMovedTrack(fingerprint);
+                  if (movedMatch) {
+                    const needsProbe =
+                      movedMatch.sizeBytes !== file.sizeBytes || movedMatch.durationSec <= 0;
+                    return {
+                      existingTrack: movedMatch,
+                      wasMoved: true,
+                      wasSkipped: !needsProbe,
+                      file,
+                      fingerprint,
+                      probe: needsProbe ? probe : null,
+                    };
                   }
-                  const hasProg = this.db
-                    .select({ bookId: progress.bookId })
-                    .from(progress)
-                    .where(eq(progress.bookId, crossMatch.book.id))
-                    .limit(1)
-                    .get();
-                  if (hasProg) {
-                    booksWithProgress.add(crossMatch.book.id);
+                  return {
+                    existingTrack: null,
+                    wasMoved: false,
+                    wasSkipped: false,
+                    file,
+                    fingerprint,
+                    probe,
+                  };
+                },
+                workerSignal,
+                bookIdx
+              );
+            } else {
+              // Step 2: moved/renamed recovery via partial content fingerprint (same or other library)
+              result = await probeLimiter.run(
+                async () => {
+                  const fingerprint = await computeFileFingerprint(
+                    file.absPath,
+                    file.sizeBytes,
+                    workerSignal
+                  );
+                  if (workerSignal.aborted) {
+                    throw createAbortError('Library scan cancelled');
                   }
-                }
-              }
+                  const candidates = unmatchedByFingerprint.get(fingerprint) ?? [];
+                  let movedMatch: Track | undefined = candidates.find(
+                    (c) => !claimedTrackIds.has(c.id)
+                  );
 
-              if (movedMatch) {
-                claimedTrackIds.add(movedMatch.id);
-                const needsProbe =
-                  movedMatch.sizeBytes !== file.sizeBytes || movedMatch.durationSec <= 0;
-                const probe = needsProbe ? await probeAudioFile(file.absPath, workerSignal) : null;
-                return {
-                  existingTrack: movedMatch,
-                  wasMoved: true,
-                  wasSkipped: !needsProbe,
-                  file,
-                  fingerprint,
-                  probe,
-                };
-              }
+                  if (movedMatch) {
+                    claimedTrackIds.add(movedMatch.id);
+                  } else {
+                    movedMatch = claimCrossLibraryMovedTrack(fingerprint);
+                  }
 
-              // Step 3: genuinely new file
-              const probe = await probeAudioFile(file.absPath, workerSignal);
-              return {
-                existingTrack: null,
-                wasMoved: false,
-                wasSkipped: false,
-                file,
-                fingerprint,
-                probe,
-              };
-            }, workerSignal);
+                  if (movedMatch) {
+                    const needsProbe =
+                      movedMatch.sizeBytes !== file.sizeBytes || movedMatch.durationSec <= 0;
+                    const probe = needsProbe
+                      ? await probeAudioFile(file.absPath, workerSignal)
+                      : null;
+                    return {
+                      existingTrack: movedMatch,
+                      wasMoved: true,
+                      wasSkipped: !needsProbe,
+                      file,
+                      fingerprint,
+                      probe,
+                    };
+                  }
+
+                  // Step 3: genuinely new file
+                  const probe = await probeAudioFile(file.absPath, workerSignal);
+                  return {
+                    existingTrack: null,
+                    wasMoved: false,
+                    wasSkipped: false,
+                    file,
+                    fingerprint,
+                    probe,
+                  };
+                },
+                workerSignal,
+                bookIdx
+              );
+            }
+            recordTrackPrepared();
+            return result;
           },
           workerSignal
         );
@@ -1247,7 +1420,8 @@ export class LibraryScanner {
           const firstTrack = trackPayloads[0]!;
           const probed = await probeLimiter.run(
             () => probeAudioFile(firstTrack.prep.file.absPath, workerSignal),
-            workerSignal
+            workerSignal,
+            bookIdx
           );
           firstTrack.prep.probe = probed;
           firstTrack.prep.wasSkipped = false;
@@ -1265,13 +1439,14 @@ export class LibraryScanner {
 
         const totalDurationSec = trackPayloads.reduce((sum, t) => sum + t.durationSec, 0);
 
+        setBookStage('chapters');
         const { chaptersToWriteByTrackId, chaptersChangedFromCue } =
           await resolveEffectiveChaptersForBook({
             db: this.db,
             group,
             trackPayloads,
             probeTrack: (absPath) =>
-              probeLimiter.run(() => probeAudioFile(absPath, workerSignal), workerSignal),
+              probeLimiter.run(() => probeAudioFile(absPath, workerSignal), workerSignal, bookIdx),
           });
 
         if (workerSignal.aborted) return;
@@ -1341,7 +1516,8 @@ export class LibraryScanner {
               .run(
                 () =>
                   extractEmbeddedCoverBytes(primaryTrackPayload.prep.file.absPath, workerSignal),
-                workerSignal
+                workerSignal,
+                bookIdx
               )
               .catch((err) => {
                 if (isAbortError(err) || workerSignal.aborted) throw err;
@@ -1394,7 +1570,8 @@ export class LibraryScanner {
                   : null;
               const ok = await probeLimiter.run(
                 () => extractAndResizeCover(coverSource, destPath, workerSignal, preExtractedBytes),
-                workerSignal
+                workerSignal,
+                bookIdx
               );
               if (ok) {
                 if (externalCover && coverSource === externalCover) {
@@ -1476,6 +1653,7 @@ export class LibraryScanner {
           return null;
         };
 
+        setBookStage('cover');
         const [, sidecar, fileMetadataJson] = await Promise.all([
           coverTask(),
           sidecarPromise,
@@ -1488,6 +1666,7 @@ export class LibraryScanner {
         }
 
         // Stage 4 (synchronous): Metadata resolution, canonicalization, atomic SQLite TX & progress emit
+        setBookStage('saving');
         const usePathFallback = library.usePathFallback ?? true;
         const probesInOrder = trackPayloads
           .map((t) => t.prep.probe)
@@ -1526,6 +1705,10 @@ export class LibraryScanner {
           finalMatchedSource,
           finalMatchedMethod,
           finalMatchedAt,
+          finalLoudnessI,
+          finalLoudnessTp,
+          finalLoudnessLra,
+          finalLoudnessAnalyzedAt,
         } = resolvedMeta;
         const finalAuthors = canonicalEntities.authors;
         const finalAuthor = canonicalEntities.authorSummary;
@@ -1584,6 +1767,14 @@ export class LibraryScanner {
             finalMatchedAt !== targetBook.matchedAt
           ) {
             changedMetadataFields.push('match status');
+          }
+          if (
+            finalLoudnessI !== targetBook.loudnessI ||
+            finalLoudnessTp !== targetBook.loudnessTp ||
+            finalLoudnessLra !== targetBook.loudnessLra ||
+            finalLoudnessAnalyzedAt !== targetBook.loudnessAnalyzedAt
+          ) {
+            changedMetadataFields.push('loudness');
           }
         }
 
@@ -1701,6 +1892,10 @@ export class LibraryScanner {
                 matchedSource: finalMatchedSource,
                 matchedMethod: finalMatchedMethod,
                 matchedAt: finalMatchedAt,
+                loudnessI: finalLoudnessI,
+                loudnessTp: finalLoudnessTp,
+                loudnessLra: finalLoudnessLra,
+                loudnessAnalyzedAt: finalLoudnessAnalyzedAt,
                 missingAt: null,
                 createdAt: bookNowIso,
                 updatedAt: bookNowIso,
@@ -1746,6 +1941,10 @@ export class LibraryScanner {
                 matchedSource: finalMatchedSource,
                 matchedMethod: finalMatchedMethod,
                 matchedAt: finalMatchedAt,
+                loudnessI: finalLoudnessI,
+                loudnessTp: finalLoudnessTp,
+                loudnessLra: finalLoudnessLra,
+                loudnessAnalyzedAt: finalLoudnessAnalyzedAt,
                 missingAt: null,
                 updatedAt: anyChanged ? bookNowIso : targetBook!.updatedAt,
               })
@@ -2008,6 +2207,7 @@ export class LibraryScanner {
         if (isNewBook) booksAdded++;
         else if (anyChanged) booksUpdated++;
 
+        let flushedBooksThisStep = false;
         if (this.events && (isNewBook || anyChanged)) {
           const savedBook = this.db.select().from(books).where(eq(books.id, bookId)).get();
           if (savedBook) {
@@ -2031,44 +2231,32 @@ export class LibraryScanner {
               nowMs - lastBooksFlushAt >= SCAN_BOOKS_FLUSH_INTERVAL_MS
             ) {
               flushPendingBooks();
+              flushedBooksThisStep = true;
             }
           }
         }
 
-        processedBooks++;
-        const nowMs = Date.now();
-        const shouldEmitProgress =
-          processedBooks === 1 ||
-          processedBooks === totalBooks ||
-          nowMs - lastProgressEmitAt >= SCAN_PROGRESS_THROTTLE_MS;
-        updateProgress(
-          {
-            processedBooks,
-            totalBooks,
-            booksAdded: priorTotals.booksAdded + booksAdded,
-            booksUpdated: priorTotals.booksUpdated + booksUpdated,
-            tracksScanned: priorTotals.tracksScanned + tracksScanned,
-            tracksSkipped: priorTotals.tracksSkipped + tracksSkipped,
-            tracksMoved: priorTotals.tracksMoved + tracksMoved,
-            currentBookTitle: finalTitle,
-            percent:
-              totalBooks > 0
-                ? Math.min(95, Math.max(2, Math.round((processedBooks / totalBooks) * 95)))
-                : 95,
-          },
-          shouldEmitProgress
-        );
-        if (shouldEmitProgress) {
-          lastProgressEmitAt = nowMs;
+        inFlightBookFractions.delete(bookIdx);
+        activeBooksMap.delete(bookIdx);
+        recentBooks.unshift({
+          title: finalTitle,
+          path: group.bookRelPath || basename(group.folderFullPath),
+          trackCount: group.files.length,
+          durationMs: Math.max(0, Date.now() - bookStartMs),
+          action: isNewBook ? 'added' : anyChanged ? 'updated' : 'unchanged',
+        });
+        if (recentBooks.length > SCAN_RECENT_BOOKS_LIMIT) {
+          recentBooks.length = SCAN_RECENT_BOOKS_LIMIT;
         }
+        processedBooks++;
+        lastBookTitle = finalTitle;
+        emitScanProgressUpdate(
+          processedBooks === 1 || processedBooks === totalBooks || flushedBooksThisStep
+        );
       };
 
       let firstError: unknown = null;
       let nextGroupIdx = 0;
-      const bookWorkerCount = Math.min(
-        this.config.SCAN_CONCURRENCY,
-        Math.max(1, bookGroups.length)
-      );
 
       try {
         if (bookGroups.length > 0) {
@@ -2077,8 +2265,10 @@ export class LibraryScanner {
               const idx = nextGroupIdx++;
               if (idx >= bookGroups.length) break;
               try {
-                await processBookGroup(bookGroups[idx]!);
+                await processBookGroup(bookGroups[idx]!, idx);
               } catch (err) {
+                activeBooksMap.delete(idx);
+                inFlightBookFractions.delete(idx);
                 if (isAbortError(err) || workerSignal.aborted) {
                   return;
                 }
@@ -2093,6 +2283,9 @@ export class LibraryScanner {
           await Promise.all(workers);
         }
       } finally {
+        clearProgressEmitTimer();
+        inFlightBookFractions.clear();
+        activeBooksMap.clear();
         signal.removeEventListener('abort', onOuterAbort);
       }
 
@@ -2114,6 +2307,7 @@ export class LibraryScanner {
         phase: 'finalizing',
         processedBooks: totalBooks,
         totalBooks,
+        activeBooks: [],
         currentBookTitle: null,
         percent: 96,
       });
@@ -2851,6 +3045,10 @@ export class LibraryScanner {
       finalMatchedSource,
       finalMatchedMethod,
       finalMatchedAt,
+      finalLoudnessI,
+      finalLoudnessTp,
+      finalLoudnessLra,
+      finalLoudnessAnalyzedAt,
     } = resolvedMeta;
     const finalAuthors = canonicalEntities.authors;
     const finalAuthor = canonicalEntities.authorSummary;
@@ -2892,6 +3090,10 @@ export class LibraryScanner {
           matchedSource: finalMatchedSource,
           matchedMethod: finalMatchedMethod,
           matchedAt: finalMatchedAt,
+          loudnessI: finalLoudnessI,
+          loudnessTp: finalLoudnessTp,
+          loudnessLra: finalLoudnessLra,
+          loudnessAnalyzedAt: finalLoudnessAnalyzedAt,
           missingAt: null,
           updatedAt: nowIso,
         })
@@ -3385,6 +3587,10 @@ export class LibraryScanner {
           matchedSource: resolvedMeta.finalMatchedSource,
           matchedMethod: resolvedMeta.finalMatchedMethod,
           matchedAt: resolvedMeta.finalMatchedAt,
+          loudnessI: resolvedMeta.finalLoudnessI,
+          loudnessTp: resolvedMeta.finalLoudnessTp,
+          loudnessLra: resolvedMeta.finalLoudnessLra,
+          loudnessAnalyzedAt: resolvedMeta.finalLoudnessAnalyzedAt,
           missingAt: null,
           createdAt: nowIso,
           updatedAt: nowIso,

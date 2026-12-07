@@ -25,6 +25,7 @@ import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.PixelCopy
@@ -217,6 +218,7 @@ class MainActivity : ComponentActivity() {
 
     private var insetTopPx = 0
     private var insetBottomPx = 0
+    private var bottomChromeHeightCssPx = 0
     private var imeVisible = false
     private var imeBottomPx = 0
     private var hasAppliedInsets = false
@@ -289,7 +291,8 @@ class MainActivity : ComponentActivity() {
     private fun AppThemeHost(content: @Composable () -> Unit) {
         val themeId by app.serverConfigStore.visualThemeIdFlow.collectAsState()
         val customThemeJson by app.serverConfigStore.customVisualThemeJsonFlow.collectAsState()
-        val theme = VisualThemes.resolve(themeId, customThemeJson)
+        val themeStyleJson by app.serverConfigStore.visualThemeStyleJsonFlow.collectAsState()
+        val theme = VisualThemes.resolve(themeId, customThemeJson, themeStyleJson)
         CompositionLocalProvider(LocalVisualTheme provides theme) {
             MaterialTheme(
                 colorScheme = theme.toMaterialColorScheme(),
@@ -401,8 +404,17 @@ class MainActivity : ComponentActivity() {
             onSetCustomVisualTheme = { customThemeJson ->
                 app.serverConfigStore.customVisualThemeJson = customThemeJson
                 if (app.serverConfigStore.visualThemeId == "custom") {
-                    applySystemBarTheme(VisualThemes.resolve("custom", customThemeJson))
+                    applySystemBarTheme(
+                        VisualThemes.resolve(
+                            "custom",
+                            customThemeJson,
+                            app.serverConfigStore.visualThemeStyleJson,
+                        )
+                    )
                 }
+            },
+            onSetVisualThemeStyle = { themeStyleJson ->
+                app.serverConfigStore.visualThemeStyleJson = themeStyleJson
             },
             onOpenNativePlayer = {
                 if (playerSnapshot.bookId != null) {
@@ -457,11 +469,15 @@ class MainActivity : ComponentActivity() {
             )
         }
         bottomChromeComposeView = ComposeView(this).apply {
-            layoutParams = LinearLayout.LayoutParams(
+            layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM,
             )
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
+                updateBottomChromeHeightInset(view)
+            }
             setContent {
                 AppThemeHost {
                     val nav = nativeChromeState.navState
@@ -529,17 +545,15 @@ class MainActivity : ComponentActivity() {
         snapshotOverlayView = overlayImage
 
         val webAreaContainer = FrameLayout(this).apply {
-            layoutParams = LinearLayout.LayoutParams(
+            layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
-                0,
-                1f,
+                ViewGroup.LayoutParams.MATCH_PARENT,
             )
             addView(webViewHost)
             addView(loadingScrimView)
             addView(overlayImage)
         }
-        val mainColumn = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
+        val mainColumn = FrameLayout(this).apply {
             layoutParams = FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT,
@@ -658,6 +672,12 @@ class MainActivity : ComponentActivity() {
                 imeBottomPx = nextImeBottomPx
                 mainColumn.setPadding(0, 0, 0, imeBottomPx)
                 bottomChromeComposeView.visibility = if (imeVisible) View.GONE else View.VISIBLE
+                bottomChromeHeightCssPx = computeNativeBottomChromeCssPx(
+                    heightPx = bottomChromeComposeView.height,
+                    density = resources.displayMetrics.density,
+                    visible = bottomChromeComposeView.visibility == View.VISIBLE,
+                    imeVisible = imeVisible,
+                )
             }
             if (topPx != insetTopPx || bottomPx != insetBottomPx || imeChanged || !hasAppliedInsets) {
                 insetTopPx = topPx
@@ -2977,6 +2997,19 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun updateBottomChromeHeightInset(view: View) {
+        val next = computeNativeBottomChromeCssPx(
+            heightPx = view.height,
+            density = resources.displayMetrics.density,
+            visible = view.visibility == View.VISIBLE,
+            imeVisible = imeVisible,
+        )
+        if (next != bottomChromeHeightCssPx) {
+            bottomChromeHeightCssPx = next
+            injectInsetsIntoWebView()
+        }
+    }
+
     private fun injectInsetsIntoWebView() {
         val wv = webView ?: return
         if (insetTopPx == 0 && insetBottomPx == 0) {
@@ -2988,10 +3021,12 @@ class MainActivity : ComponentActivity() {
         }
         hasAppliedInsets = true
         val effectiveBottomPx = if (imeVisible) 0 else insetBottomPx
+        val effectiveBottomChromeCssPx = if (imeVisible) 0 else bottomChromeHeightCssPx
         wv.post {
             wv.evaluateJavascript(
                 "document.documentElement.style.setProperty('--native-inset-top', '${insetTopPx}px');" +
-                    "document.documentElement.style.setProperty('--native-inset-bottom', '${effectiveBottomPx}px');",
+                    "document.documentElement.style.setProperty('--native-inset-bottom', '${effectiveBottomPx}px');" +
+                    "document.documentElement.style.setProperty('--native-bottom-chrome-height', '${effectiveBottomChromeCssPx}px');",
                 null,
             )
         }

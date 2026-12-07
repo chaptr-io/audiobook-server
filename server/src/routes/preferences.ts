@@ -15,6 +15,8 @@ import {
   ShakeIntensitySchema,
   ShakeResetWindowSecSchema,
   SingleTonePresetSchema,
+  ThemeStyleOverrideSchema,
+  type ThemeStyleSchema,
   TonePresetSchema,
   VisualThemeSchema,
 } from './schemas';
@@ -23,6 +25,8 @@ export type TonePreset = z.infer<typeof TonePresetSchema>;
 export type SingleTonePreset = z.infer<typeof SingleTonePresetSchema>;
 export type VisualTheme = z.infer<typeof VisualThemeSchema>;
 export type SavedCustomVisualTheme = z.infer<typeof SavedCustomVisualThemeSchema>;
+export type ThemeStyle = z.infer<typeof ThemeStyleSchema>;
+export type ThemeStyleOverride = z.infer<typeof ThemeStyleOverrideSchema>;
 export type EqPreset = z.infer<typeof EqPresetSchema>;
 export type CustomSearchLink = z.infer<typeof CustomSearchLinkSchema>;
 export type HomeSectionItem = z.infer<typeof HomeSectionItemSchema>;
@@ -36,6 +40,15 @@ const VALID_EQ_PRESETS = new Set<string>(EqPresetSchema.options);
 const DEFAULT_EQ_BANDS: number[] = [0, 0, 0, 0, 0];
 const DEFAULT_CUSTOM_SEARCH_LINKS: CustomSearchLink[] = [];
 const DEFAULT_CUSTOM_THEMES: SavedCustomVisualTheme[] = [];
+const DEFAULT_THEME_STYLE: ThemeStyle = {
+  borders: 'default',
+  borderStrength: 100,
+  shadows: 'default',
+  shadowStrength: 100,
+  shadowTint: 'default',
+  radius: 'default',
+  ambientGlow: 100,
+};
 const MAX_CUSTOM_SEARCH_LINKS = 10;
 const MAX_HOME_LAYOUT_ITEMS = 60;
 const VALID_HOME_BUILTIN_SECTIONS = new Set<string>([
@@ -105,6 +118,7 @@ const DEFAULT_PLAYER_PREFERENCES = {
   pageTransitionMs: 0,
   theme: 'oled-black' as VisualTheme,
   customThemes: [...DEFAULT_CUSTOM_THEMES],
+  themeStyle: { ...DEFAULT_THEME_STYLE },
   eqPreset: 'off' as EqPreset,
   eqBands: [...DEFAULT_EQ_BANDS],
   defaultPlaybackRate: 1,
@@ -178,6 +192,72 @@ function normalizeTheme(raw: unknown): VisualTheme {
   return DEFAULT_PLAYER_PREFERENCES.theme;
 }
 
+function normalizeShadowTint(raw: unknown): ThemeStyle['shadowTint'] | undefined {
+  if (raw === 'default' || raw === 'accent') return raw;
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim().toLowerCase();
+    if (/^#[0-9a-f]{6}$/.test(trimmed)) return trimmed;
+  }
+  return undefined;
+}
+
+function normalizeThemeStyleOverride(raw: unknown): ThemeStyleOverride | undefined {
+  let parsed: unknown = raw;
+  if (typeof parsed === 'string') {
+    const trimmed = parsed.trim();
+    if (!trimmed || trimmed === 'null') return undefined;
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch {
+      return undefined;
+    }
+  }
+  if (!parsed || typeof parsed !== 'object') return undefined;
+  const obj = parsed as Record<string, unknown>;
+  const out: ThemeStyleOverride = {};
+  if (
+    obj.borders === 'default' ||
+    obj.borders === 'subtle' ||
+    obj.borders === 'minimal' ||
+    obj.borders === 'none'
+  ) {
+    out.borders = obj.borders;
+  }
+  if (typeof obj.borderStrength === 'number' && Number.isFinite(obj.borderStrength)) {
+    out.borderStrength = Math.max(0, Math.min(150, Math.round(obj.borderStrength)));
+  }
+  if (
+    obj.shadows === 'none' ||
+    obj.shadows === 'subtle' ||
+    obj.shadows === 'default' ||
+    obj.shadows === 'dramatic'
+  ) {
+    out.shadows = obj.shadows;
+  }
+  if (typeof obj.shadowStrength === 'number' && Number.isFinite(obj.shadowStrength)) {
+    out.shadowStrength = Math.max(0, Math.min(200, Math.round(obj.shadowStrength)));
+  }
+  const shadowTint = normalizeShadowTint(obj.shadowTint);
+  if (shadowTint !== undefined) {
+    out.shadowTint = shadowTint;
+  }
+  if (obj.radius === 'sharp' || obj.radius === 'default' || obj.radius === 'rounded') {
+    out.radius = obj.radius;
+  }
+  if (typeof obj.ambientGlow === 'number' && Number.isFinite(obj.ambientGlow)) {
+    out.ambientGlow = Math.max(0, Math.min(150, Math.round(obj.ambientGlow)));
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+function normalizeThemeStyle(raw: unknown): ThemeStyle {
+  const override = normalizeThemeStyleOverride(raw);
+  return {
+    ...DEFAULT_THEME_STYLE,
+    ...(override ?? {}),
+  };
+}
+
 function normalizeCustomThemes(raw: unknown): SavedCustomVisualTheme[] {
   let items: unknown = raw;
   if (typeof items === 'string') {
@@ -199,6 +279,7 @@ function normalizeCustomThemes(raw: unknown): SavedCustomVisualTheme[] {
     const d = parsed.data;
     if (seenIds.has(d.id)) continue;
     seenIds.add(d.id);
+    const normalizedStyle = normalizeThemeStyleOverride(d.style);
     result.push({
       id: d.id,
       name: d.name,
@@ -209,6 +290,7 @@ function normalizeCustomThemes(raw: unknown): SavedCustomVisualTheme[] {
       text: d.text.toLowerCase(),
       muted: d.muted.toLowerCase(),
       accent: d.accent.toLowerCase(),
+      ...(normalizedStyle ? { style: normalizedStyle } : {}),
     });
     if (result.length >= MAX_CUSTOM_THEMES) break;
   }
@@ -320,6 +402,7 @@ function serializePreferences(row: UserPreference | undefined) {
       pageTransitionMs: DEFAULT_PLAYER_PREFERENCES.pageTransitionMs,
       theme: DEFAULT_PLAYER_PREFERENCES.theme,
       customThemes: [...DEFAULT_CUSTOM_THEMES],
+      themeStyle: { ...DEFAULT_THEME_STYLE },
       eqPreset: DEFAULT_PLAYER_PREFERENCES.eqPreset,
       eqBands: [...DEFAULT_EQ_BANDS],
       defaultPlaybackRate: DEFAULT_PLAYER_PREFERENCES.defaultPlaybackRate,
@@ -362,6 +445,7 @@ function serializePreferences(row: UserPreference | undefined) {
     pageTransitionMs: normalizePageTransitionMs(row.pageTransitionMs),
     theme: normalizedTheme,
     customThemes: normalizedCustomThemes,
+    themeStyle: normalizeThemeStyle(row.themeStyle),
     eqPreset: normalizeEqPreset(row.eqPreset),
     eqBands: normalizeEqBands(row.eqBands),
     defaultPlaybackRate:
@@ -419,6 +503,7 @@ const UpdatePreferencesBodySchema = z
     pageTransitionMs: z.number().int().min(0).max(2000).optional(),
     theme: VisualThemeSchema.optional(),
     customThemes: z.array(SavedCustomVisualThemeSchema).max(MAX_CUSTOM_THEMES).optional(),
+    themeStyle: ThemeStyleOverrideSchema.optional(),
     eqPreset: EqPresetSchema.optional(),
     eqBands: EqBandsSchema.optional(),
     defaultPlaybackRate: z.number().min(0.5).max(3).optional(),
@@ -609,6 +694,16 @@ export function createPreferenceRoutes(deps: AppDependencies) {
             ? normalizeCustomThemes(existing.customThemes)
             : []
       ),
+      themeStyle: JSON.stringify(
+        body.themeStyle !== undefined
+          ? normalizeThemeStyle({
+              ...(existing ? normalizeThemeStyle(existing.themeStyle) : DEFAULT_THEME_STYLE),
+              ...body.themeStyle,
+            })
+          : existing
+            ? normalizeThemeStyle(existing.themeStyle)
+            : DEFAULT_THEME_STYLE
+      ),
       eqPreset:
         body.eqPreset ??
         (existing ? normalizeEqPreset(existing.eqPreset) : DEFAULT_PLAYER_PREFERENCES.eqPreset),
@@ -709,6 +804,7 @@ export function createPreferenceRoutes(deps: AppDependencies) {
           pageTransitionMs: nextRow.pageTransitionMs,
           theme: nextRow.theme,
           customThemes: nextRow.customThemes,
+          themeStyle: nextRow.themeStyle,
           eqPreset: nextRow.eqPreset,
           eqBands: nextRow.eqBands,
           defaultPlaybackRate: nextRow.defaultPlaybackRate,

@@ -158,12 +158,12 @@ export function BookBookmarksAccordion({
                     return (
                       <div
                         key={bm.id}
-                        className="flex items-center gap-3 px-4 py-2.5 text-xs transition odd:bg-stone-950/30 even:bg-stone-900/30 hover:bg-stone-800/50"
+                        className="flex items-stretch text-xs transition odd:bg-stone-950/30 even:bg-stone-900/30 hover:bg-stone-800/50"
                       >
                         {isEditingBm ? (
                           <form
                             onSubmit={(e) => onSaveBookmark(e, bm.id)}
-                            className="flex flex-1 items-center gap-2"
+                            className="flex flex-1 items-center gap-2 px-4 py-2.5"
                           >
                             <span className="shrink-0 rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 font-mono text-[11px] font-medium text-amber-300">
                               {formatClock(bm.timeSec)}
@@ -214,7 +214,7 @@ export function BookBookmarksAccordion({
                               type="button"
                               disabled={Boolean(detail.missingAt) || detail.tracks.length === 0}
                               onClick={() => onJumpToBookmark(bm)}
-                              className="flex min-w-0 flex-1 items-center gap-3 text-left disabled:cursor-not-allowed disabled:opacity-50"
+                              className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 py-2.5 pl-4 pr-3 text-left disabled:cursor-not-allowed disabled:opacity-50"
                             >
                               <BookmarkIcon className="h-3.5 w-3.5 shrink-0 text-amber-400/80" />
                               <span className="shrink-0 rounded-md border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 font-mono text-[11px] font-medium tabular-nums text-amber-300">
@@ -229,7 +229,7 @@ export function BookBookmarksAccordion({
                               </div>
                             </button>
 
-                            <div className="flex shrink-0 items-center gap-1">
+                            <div className="flex shrink-0 items-center gap-1 py-2.5 pr-4">
                               <button
                                 type="button"
                                 disabled={isDeletingBm}

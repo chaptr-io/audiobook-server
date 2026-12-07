@@ -55,6 +55,7 @@ export const loadInboxPage = createMemoizedLoader(() => import('../pages/InboxPa
 export const loadHistoryPage = createMemoizedLoader(() => import('../pages/HistoryPage'));
 export const loadAdminPage = createMemoizedLoader(() => import('../pages/AdminPage'));
 export const loadSettingsPage = createMemoizedLoader(() => import('../pages/SettingsPage'));
+export const loadThemesPage = createMemoizedLoader(() => import('../pages/ThemesPage'));
 export const loadLibraryPage = createMemoizedLoader(() => import('../pages/LibraryPage'));
 export const loadSearchResultsPage = createMemoizedLoader(
   () => import('../pages/SearchResultsPage')

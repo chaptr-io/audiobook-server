@@ -23,6 +23,22 @@
     'coastal-breeze': { mode: 'light', bg: '#eff6f9', fg: '#0f2530' },
     'solarized-cream': { mode: 'light', bg: '#f5eedc', fg: '#223036' },
     'nordic-snow': { mode: 'light', bg: '#eef1f6', fg: '#1e293b' },
+    'dracula': { mode: 'dark', bg: '#282a36', fg: '#f8f8f2' },
+    'tokyo-night': { mode: 'dark', bg: '#1a1b26', fg: '#c0caf5' },
+    'catppuccin-mocha': { mode: 'dark', bg: '#1e1e2e', fg: '#cdd6f4' },
+    'gruvbox-dark': { mode: 'dark', bg: '#282828', fg: '#ebdbb2' },
+    'one-dark': { mode: 'dark', bg: '#21252b', fg: '#d7dae0' },
+    'monokai-pro': { mode: 'dark', bg: '#221f22', fg: '#fcfcfa' },
+    'solarized-dark': { mode: 'dark', bg: '#002b36', fg: '#eee8d5' },
+    'github-dark': { mode: 'dark', bg: '#0d1117', fg: '#e6edf3' },
+    'rose-pine': { mode: 'dark', bg: '#191724', fg: '#e0def4' },
+    'kanagawa': { mode: 'dark', bg: '#1f1f28', fg: '#dcd7ba' },
+    'vscode-dark': { mode: 'dark', bg: '#181818', fg: '#d4d4d4' },
+    'phosphor-terminal': { mode: 'dark', bg: '#080c08', fg: '#d8f5d8' },
+    'catppuccin-latte': { mode: 'light', bg: '#eff1f5', fg: '#4c4f69' },
+    'gruvbox-light': { mode: 'light', bg: '#f2e5bc', fg: '#3c3836' },
+    'github-light': { mode: 'light', bg: '#f6f8fa', fg: '#1f2328' },
+    'rose-pine-dawn': { mode: 'light', bg: '#faf4ed', fg: '#575279' },
   };
   try {
     var saved = window.localStorage.getItem('audiobook_visual_theme');
@@ -50,6 +66,21 @@
     root.style.colorScheme = t.mode;
     root.style.backgroundColor = t.bg;
     root.style.color = t.fg;
+    var rawStyle = window.localStorage.getItem('audiobook_visual_theme_style');
+    var globalStyle = rawStyle ? JSON.parse(rawStyle) : null;
+    var customStyle = parsedCustom && parsedCustom.style && typeof parsedCustom.style === 'object' ? parsedCustom.style : null;
+    var mergedStyle = Object.assign({}, globalStyle || {}, customStyle || {});
+    var bMode = mergedStyle.borderStrength === 0 ? 'none' : mergedStyle.borders;
+    if (bMode === 'subtle' || bMode === 'minimal' || bMode === 'none') {
+      root.dataset.borders = bMode;
+    }
+    var sMode = mergedStyle.shadowStrength === 0 ? 'none' : mergedStyle.shadows;
+    if (sMode === 'none' || sMode === 'subtle' || sMode === 'dramatic') {
+      root.dataset.shadows = sMode;
+    }
+    if (mergedStyle.radius === 'sharp' || mergedStyle.radius === 'rounded') {
+      root.dataset.radius = mergedStyle.radius;
+    }
     var tc = document.querySelector('meta[name="theme-color"]');
     if (tc) tc.setAttribute('content', t.bg);
     var cs = document.querySelector('meta[name="color-scheme"]');

@@ -5,6 +5,7 @@ import {
   ChevronRight,
   History,
   LogOut,
+  Palette,
   Server,
   Settings,
   Shield,
@@ -14,7 +15,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import { runSpeculativePreload } from '../../lib/chunk-recovery';
-import { loadAdminPage, loadSettingsPage } from '../../lib/route-preload';
+import { loadAdminPage, loadSettingsPage, loadThemesPage } from '../../lib/route-preload';
 import { usePopoverPosition } from '../../lib/usePopoverPosition';
 import type { User } from '../../types/api';
 
@@ -30,6 +31,7 @@ export interface UserMenuProps {
   liveConnected: boolean;
   isAdminActive: boolean;
   isSettingsActive?: boolean;
+  isThemesActive?: boolean;
   isChangelogActive?: boolean;
   switchableAccounts?: SwitchableAccount[];
   onSwitchAccount?: (accountId: string) => void;
@@ -37,6 +39,7 @@ export interface UserMenuProps {
   onRemoveSavedAccount?: (accountId: string) => void;
   onOpenAdmin: () => void;
   onOpenSettings: () => void;
+  onOpenThemes: () => void;
   onOpenChangelog?: () => void;
   onChangeServer?: () => void;
   onLogout: () => void;
@@ -50,6 +53,7 @@ export function UserMenu({
   liveConnected,
   isAdminActive,
   isSettingsActive = false,
+  isThemesActive = false,
   isChangelogActive = false,
   switchableAccounts,
   onSwitchAccount,
@@ -57,6 +61,7 @@ export function UserMenu({
   onRemoveSavedAccount,
   onOpenAdmin,
   onOpenSettings,
+  onOpenThemes,
   onOpenChangelog,
   onChangeServer,
   onLogout,
@@ -83,6 +88,7 @@ export function UserMenu({
   useEffect(() => {
     if (!open || hasAppUpdate) return;
     void runSpeculativePreload(loadSettingsPage);
+    void runSpeculativePreload(loadThemesPage);
     if (isAdmin) {
       void runSpeculativePreload(loadAdminPage);
     }
@@ -140,7 +146,7 @@ export function UserMenu({
         title={`${user.username} — Account & settings`}
         onClick={() => setOpen((v) => !v)}
         className={`relative inline-flex h-9 items-center gap-1.5 rounded-xl border px-2 text-xs font-medium transition lg:gap-2 lg:px-2.5 ${
-          open || isAdminActive || isSettingsActive
+          open || isAdminActive || isSettingsActive || isThemesActive
             ? 'border-amber-500/40 bg-amber-500/10 text-stone-100'
             : 'border-stone-800 bg-stone-900 text-stone-200 hover:border-stone-700 hover:bg-stone-800'
         }`}
@@ -176,7 +182,7 @@ export function UserMenu({
           role="menu"
           aria-label="Account menu"
           style={popoverStyle}
-          className="animate-popover-in absolute z-40 flex w-60 flex-col overflow-y-auto rounded-xl border border-stone-800 bg-stone-950/98 shadow-2xl shadow-black/70 backdrop-blur-xl"
+          className="animate-popover-in absolute z-40 flex w-60 flex-col overflow-y-auto rounded-xl border border-stone-800 bg-stone-950/98 theme-popover-shadow backdrop-blur-xl"
         >
           {view === 'main' ? (
             <>
@@ -226,6 +232,26 @@ export function UserMenu({
                     }`}
                   />
                   <span>Settings</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => runAction(onOpenThemes)}
+                  className={`relative flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs transition ${
+                    isThemesActive
+                      ? 'bg-amber-500/12 font-semibold text-amber-200'
+                      : 'text-stone-300 hover:bg-stone-900 hover:text-stone-100'
+                  }`}
+                >
+                  {isThemesActive && (
+                    <span className="absolute inset-y-1 left-0 w-0.5 rounded-r bg-amber-400" />
+                  )}
+                  <Palette
+                    className={`h-3.5 w-3.5 shrink-0 ${
+                      isThemesActive ? 'text-amber-400' : 'text-stone-400'
+                    }`}
+                  />
+                  <span>Themes</span>
                 </button>
                 {isAdmin && (
                   <button

@@ -314,6 +314,26 @@ class ServerConfigStore(context: Context) {
             }
         }
 
+    private val visualThemeStyleJsonFlowLazy = lazy {
+        MutableStateFlow(prefs.getString(KEY_VISUAL_THEME_STYLE_JSON, null))
+    }
+    val visualThemeStyleJsonFlow: StateFlow<String?>
+        get() = visualThemeStyleJsonFlowLazy.value.asStateFlow()
+
+    var visualThemeStyleJson: String?
+        get() = prefs.getString(KEY_VISUAL_THEME_STYLE_JSON, null)
+        set(value) {
+            val normalized = value?.trim()?.takeIf { it.isNotEmpty() }
+            if (normalized == null) {
+                prefs.edit().remove(KEY_VISUAL_THEME_STYLE_JSON).apply()
+            } else {
+                prefs.edit().putString(KEY_VISUAL_THEME_STYLE_JSON, normalized).apply()
+            }
+            if (visualThemeStyleJsonFlowLazy.isInitialized()) {
+                visualThemeStyleJsonFlowLazy.value.value = normalized
+            }
+        }
+
     var lastPlayed: LastPlayedSnapshot?
         get() = readLastPlayed()
         set(value) {
@@ -349,6 +369,7 @@ class ServerConfigStore(context: Context) {
         private const val KEY_ACTIVE_SERVER_ID = "active_server_id"
         private const val KEY_VISUAL_THEME_ID = "visual_theme_id"
         private const val KEY_CUSTOM_VISUAL_THEME_JSON = "custom_visual_theme_json"
+        private const val KEY_VISUAL_THEME_STYLE_JSON = "visual_theme_style_json"
         private const val KEY_LAST_PLAYED_PREFIX = "last_played_"
         private const val KEY_MINI_PLAYER_OPEN_PREFIX = "mini_player_open_"
 

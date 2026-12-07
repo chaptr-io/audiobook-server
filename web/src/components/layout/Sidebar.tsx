@@ -189,8 +189,27 @@ function MobileBottomNav({
     useNativeChrome,
   ]);
 
+  useEffect(() => {
+    if (!useNativeChrome) return;
+    document.documentElement.style.setProperty(
+      '--app-bottom-nav-height',
+      'var(--native-bottom-chrome-height, 0px)'
+    );
+    return () => {
+      document.documentElement.style.setProperty('--app-bottom-nav-height', '0px');
+    };
+  }, [useNativeChrome]);
+
   if (useNativeChrome) {
-    return null;
+    return (
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-x-0 bottom-0 z-[31] backdrop-blur-md md:hidden"
+        style={{
+          height: 'max(0px, calc(var(--native-bottom-chrome-height, 0px) - 1px))',
+        }}
+      />
+    );
   }
 
   const exactTopLevelKey = getExactTopLevelNavKey(pathname, isAdmin);
@@ -207,7 +226,7 @@ function MobileBottomNav({
         <nav
           ref={bottomNavRef}
           aria-label="Primary navigation"
-          className="w-full border-t border-stone-800/90 bg-stone-950/98"
+          className="w-full border-t border-stone-800/80 bg-stone-950/80 backdrop-blur-md"
           style={{ paddingBottom: 'var(--safe-inset-bottom)' }}
         >
           <div className="grid grid-cols-5">
@@ -382,7 +401,7 @@ function MobileBottomNav({
                 role="dialog"
                 aria-modal="true"
                 aria-label="More navigation"
-                className="animate-sheet-up fixed inset-x-0 bottom-0 z-[51] rounded-t-2xl border-t border-stone-800 bg-stone-950/98 px-4 pt-2.5 shadow-2xl shadow-black/80"
+                className="animate-sheet-up fixed inset-x-0 bottom-0 z-[51] rounded-t-2xl border-t border-stone-800 bg-stone-950/98 px-4 pt-2.5 theme-sheet-shadow"
                 style={{ paddingBottom: 'calc(var(--safe-inset-bottom) + 1rem)' }}
               >
                 <div

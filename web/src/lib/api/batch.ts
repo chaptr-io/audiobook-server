@@ -89,6 +89,20 @@ export const batchApi = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     }),
+  batchSyncSidecars: (
+    payload: {
+      bookIds?: string[];
+      libraryId?: string;
+      scope?: 'matched_or_analyzed' | 'matched' | 'all';
+      onlyMatched?: boolean;
+      skipUpToDate?: boolean;
+    } = {}
+  ) =>
+    apiRequest<BatchJob>('/api/books/batch/sync-sidecars', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
   batchAnalyzeLoudness: (
     payload: { bookIds?: string[]; libraryId?: string; force?: boolean } = {}
   ) =>

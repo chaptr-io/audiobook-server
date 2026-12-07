@@ -251,16 +251,7 @@ export function SearchResultsPage({
       <StickyToolbar
         singleRow
         controlsClassName="flex shrink-0 items-center gap-1.5 sm:gap-2"
-        left={
-          <div className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
-            <h1 className="shrink-0 text-lg font-bold text-stone-100">Search</h1>
-            {query && (
-              <span className="truncate text-xs font-medium text-stone-400">
-                {results.totalCount} {results.totalCount === 1 ? 'result' : 'results'} for “{query}”
-              </span>
-            )}
-          </div>
-        }
+        left={<h1 className="truncate text-lg font-bold text-stone-100">Search</h1>}
         controls={
           <>
             {query && hasCardResults && (
@@ -298,38 +289,45 @@ export function SearchResultsPage({
             )}
           </>
         }
-      >
-        {showCategoryTabs && (
-          <div
-            role="tablist"
-            aria-label="Filter search results by type"
-            className="no-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap"
-          >
-            {visibleTabs.map((tab) => {
-              const active = activeTab === tab.key;
-              const disabled = tab.key !== 'all' && tab.count === 0;
-              return (
-                <button
-                  key={tab.key}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  disabled={disabled}
-                  onClick={() => handleSelectTab(tab.key)}
-                  className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-2.5 py-1 text-xs font-medium transition disabled:cursor-not-allowed disabled:opacity-40 ${
-                    active
-                      ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
-                      : 'border-stone-800 bg-stone-900 text-stone-300 hover:border-stone-700 hover:text-stone-100'
-                  }`}
-                >
-                  <span>{tab.label}</span>
-                  <span className="text-[11px] opacity-75">{tab.count}</span>
-                </button>
-              );
-            })}
-          </div>
-        )}
-      </StickyToolbar>
+      />
+
+      {query && (
+        <div className="space-y-3">
+          {showCategoryTabs && (
+            <div
+              role="tablist"
+              aria-label="Filter search results by type"
+              className="no-scrollbar flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-0.5 sm:flex-wrap"
+            >
+              {visibleTabs.map((tab) => {
+                const active = activeTab === tab.key;
+                const disabled = tab.key !== 'all' && tab.count === 0;
+                return (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    disabled={disabled}
+                    onClick={() => handleSelectTab(tab.key)}
+                    className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-2.5 py-1 text-xs font-medium transition disabled:cursor-not-allowed disabled:opacity-40 ${
+                      active
+                        ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
+                        : 'border-stone-800 bg-stone-900 text-stone-300 hover:border-stone-700 hover:text-stone-100'
+                    }`}
+                  >
+                    <span>{tab.label}</span>
+                    <span className="text-[11px] opacity-75">{tab.count}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+          <p className="text-xs font-medium text-stone-400">
+            {results.totalCount} {results.totalCount === 1 ? 'result' : 'results'} for “{query}”
+          </p>
+        </div>
+      )}
 
       {!query ? (
         <div className="flex flex-col items-center justify-center rounded-2xl border border-stone-800/80 bg-stone-900/40 px-6 py-16 text-center">

@@ -88,7 +88,7 @@ export function ConfirmModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="animate-modal-in w-full max-w-sm overflow-hidden rounded-2xl border border-stone-800 bg-stone-900 shadow-2xl"
+        className="animate-modal-in w-full max-w-sm overflow-hidden rounded-2xl border border-stone-800 bg-stone-900 theme-modal-shadow"
       >
         <div className="flex items-center justify-between gap-3 border-b border-stone-800 px-5 py-4">
           <div className="flex min-w-0 items-center gap-2.5">

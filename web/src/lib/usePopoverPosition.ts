@@ -234,7 +234,10 @@ export function usePopoverPosition({
           safeBottom: readCssPx(rootStyles, '--native-inset-bottom'),
           headerHeight: readCssPx(rootStyles, '--app-header-height'),
           mobileNavHeight: readCssPx(rootStyles, '--app-mobile-nav-height'),
-          bottomNavHeight: readCssPx(rootStyles, '--app-bottom-nav-height'),
+          bottomNavHeight: Math.max(
+            readCssPx(rootStyles, '--app-bottom-nav-height'),
+            readCssPx(rootStyles, '--native-bottom-chrome-height')
+          ),
           playerHeight: readCssPx(rootStyles, '--app-player-height'),
         },
       });

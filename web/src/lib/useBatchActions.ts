@@ -170,6 +170,21 @@ export function useBatchActions({
     [upsertBatchJob]
   );
 
+  const handleSyncLibrarySidecars = useCallback(
+    async (
+      targetLibraryId: string,
+      options: { scope: 'matched_or_analyzed' | 'matched' | 'all'; skipUpToDate: boolean }
+    ): Promise<void> => {
+      const job = await api.batchSyncSidecars({
+        libraryId: targetLibraryId,
+        scope: options.scope,
+        skipUpToDate: options.skipUpToDate,
+      });
+      upsertBatchJob(job);
+    },
+    [upsertBatchJob]
+  );
+
   const handleBatchRescan = async () => {
     if (selectedBooks.length === 0) return;
     setBatchBusyAction('rescan');
@@ -212,6 +227,7 @@ export function useBatchActions({
     handleBatchProgress,
     handleBatchQuickEmbed,
     handleCheckLibraryFileMetadata,
+    handleSyncLibrarySidecars,
     handleBatchRescan,
     handleBatchDownload,
   };

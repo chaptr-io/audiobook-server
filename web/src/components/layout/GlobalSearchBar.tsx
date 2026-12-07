@@ -473,7 +473,7 @@ export function GlobalSearchBar({
           id="global-search-results"
           role="listbox"
           aria-label="Global search results"
-          className="animate-popover-in absolute inset-x-0 top-full z-50 mt-1.5 max-h-[min(70vh,520px)] overflow-y-auto overscroll-contain rounded-2xl border border-stone-800 bg-stone-950/98 shadow-2xl ring-1 ring-black/40 backdrop-blur-xl"
+          className="animate-popover-in absolute inset-x-0 top-full z-50 mt-1.5 max-h-[min(70vh,520px)] overflow-y-auto overscroll-contain rounded-2xl border border-stone-800 bg-stone-950/98 theme-popover-shadow backdrop-blur-xl"
         >
           {canSearchAllLibraries && (
             <div className="flex items-center justify-between gap-2 border-b border-stone-800/80 px-3 py-2">

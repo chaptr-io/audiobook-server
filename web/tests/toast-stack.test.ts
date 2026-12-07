@@ -10,6 +10,7 @@ import {
   getBatchJobPrimaryTarget,
   getBatchJobResultHref,
   getDismissibleToastSummary,
+  getToastTraySummary,
   isBatchJobRunning,
   isEmbedRunning,
   isScanRunning,
@@ -963,5 +964,77 @@ describe('isServerBackedBatchJob and mergeBatchJobUpdate polish', () => {
     });
 
     expect(mergeBatchJobUpdate(withStage, withoutStage)).toBe(withStage);
+  });
+});
+
+describe('getToastTraySummary', () => {
+  it('returns an empty summary when no tasks exist', () => {
+    expect(
+      getToastTraySummary({
+        jobs: [],
+        scans: [],
+        embeds: [],
+        downloadSummary: null,
+        uploadSummary: null,
+      })
+    ).toEqual({
+      totalCount: 0,
+      runningCount: 0,
+      finishedCount: 0,
+      errorCount: 0,
+      aggregatePercent: null,
+      hasAny: false,
+    });
+  });
+
+  it('aggregates running percent, finished counts, and errors across all task types', () => {
+    const summary = getToastTraySummary({
+      jobs: [
+        makeBatchJob({ jobId: 'j1', status: 'running', percent: 40, finishedAt: null }),
+        makeBatchJob({ jobId: 'j2', status: 'completed', failedCount: 1, percent: 100 }),
+      ],
+      scans: [makeScan({ runId: 's1', phase: 'scanning', percent: 80, finishedAt: null })],
+      embeds: [makeEmbed({ jobId: 'e1', status: 'failed', error: 'FFmpeg failed', percent: 100 })],
+      downloadSummary: { isRunning: true, percent: 60, hasFailures: false },
+      uploadSummary: { isRunning: false, percent: 100, hasFailures: true },
+    });
+
+    expect(summary).toEqual({
+      totalCount: 6,
+      runningCount: 3,
+      finishedCount: 3,
+      errorCount: 3,
+      aggregatePercent: 60,
+      hasAny: true,
+    });
+  });
+
+  it('returns null aggregatePercent when all tasks are finished', () => {
+    const summary = getToastTraySummary({
+      jobs: [makeBatchJob({ status: 'completed', percent: 100 })],
+      scans: [makeScan({ phase: 'completed', percent: 100 })],
+      embeds: [],
+      downloadSummary: null,
+      uploadSummary: null,
+    });
+
+    expect(summary).toEqual({
+      totalCount: 2,
+      runningCount: 0,
+      finishedCount: 2,
+      errorCount: 0,
+      aggregatePercent: null,
+      hasAny: true,
+    });
+  });
+
+  it('clamps out-of-range percentages when computing aggregatePercent', () => {
+    const summary = getToastTraySummary({
+      jobs: [makeBatchJob({ status: 'running', percent: 150, finishedAt: null })],
+      scans: [makeScan({ phase: 'scanning', percent: -10, finishedAt: null })],
+      embeds: [],
+    });
+
+    expect(summary.aggregatePercent).toBe(50);
   });
 });

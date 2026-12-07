@@ -6,18 +6,20 @@ function createLimiterAbortError(): Error {
 
 export interface ConcurrencyLimiter {
   readonly limit: number;
-  run<T>(fn: () => Promise<T>, signal?: AbortSignal): Promise<T>;
+  run<T>(fn: () => Promise<T>, signal?: AbortSignal, priority?: number): Promise<T>;
 }
 
 interface QueueWaiter {
   resolve: () => void;
   reject: (err: Error) => void;
+  priority: number;
   signal?: AbortSignal;
   onAbort?: () => void;
 }
 
 /**
- * Creates an async concurrency limiter (semaphore) with AbortSignal-aware queueing.
+ * Creates an async concurrency limiter (semaphore) with AbortSignal-aware queueing
+ * and optional priority ordering (lower priority number runs first; FIFO within equal priority).
  * Ensures at most `limit` operations execute concurrently and immediately cancels
  * queued waiters if their AbortSignal fires.
  */
@@ -26,7 +28,19 @@ export function createConcurrencyLimiter(limit: number): ConcurrencyLimiter {
   let active = 0;
   const queue: QueueWaiter[] = [];
 
-  const acquire = (signal?: AbortSignal): Promise<void> => {
+  const enqueue = (waiter: QueueWaiter) => {
+    if (queue.length === 0 || queue[queue.length - 1]!.priority <= waiter.priority) {
+      queue.push(waiter);
+      return;
+    }
+    let insertAt = queue.length;
+    while (insertAt > 0 && queue[insertAt - 1]!.priority > waiter.priority) {
+      insertAt--;
+    }
+    queue.splice(insertAt, 0, waiter);
+  };
+
+  const acquire = (signal?: AbortSignal, priority = 0): Promise<void> => {
     if (signal?.aborted) {
       return Promise.reject(createLimiterAbortError());
     }
@@ -36,7 +50,7 @@ export function createConcurrencyLimiter(limit: number): ConcurrencyLimiter {
     }
 
     return new Promise<void>((resolve, reject) => {
-      const waiter: QueueWaiter = { resolve, reject, signal };
+      const waiter: QueueWaiter = { resolve, reject, priority, signal };
 
       if (signal) {
         const onAbort = () => {
@@ -50,7 +64,7 @@ export function createConcurrencyLimiter(limit: number): ConcurrencyLimiter {
         signal.addEventListener('abort', onAbort, { once: true });
       }
 
-      queue.push(waiter);
+      enqueue(waiter);
     });
   };
 
@@ -73,8 +87,8 @@ export function createConcurrencyLimiter(limit: number): ConcurrencyLimiter {
 
   return {
     limit: maxConcurrent,
-    async run<T>(fn: () => Promise<T>, signal?: AbortSignal): Promise<T> {
-      await acquire(signal);
+    async run<T>(fn: () => Promise<T>, signal?: AbortSignal, priority = 0): Promise<T> {
+      await acquire(signal, priority);
       try {
         if (signal?.aborted) {
           throw createLimiterAbortError();

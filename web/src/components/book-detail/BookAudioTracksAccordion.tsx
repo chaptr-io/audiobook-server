@@ -98,7 +98,8 @@ export function BookAudioTracksAccordion({
                     return (
                       <tr
                         key={row.key}
-                        className="border-b border-stone-800/40 text-stone-200 transition odd:bg-stone-950/30 even:bg-stone-900/30 hover:bg-stone-800/50 last:border-b-0"
+                        onClick={() => onToggleTrackDir(row.relativePath)}
+                        className="group cursor-pointer border-b border-stone-800/40 text-stone-200 transition odd:bg-stone-950/30 even:bg-stone-900/30 hover:bg-stone-800/50 last:border-b-0"
                       >
                         <td
                           className="[overflow-wrap:anywhere] py-2 pr-2 font-medium sm:pr-4"
@@ -106,9 +107,12 @@ export function BookAudioTracksAccordion({
                         >
                           <button
                             type="button"
-                            onClick={() => onToggleTrackDir(row.relativePath)}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onToggleTrackDir(row.relativePath);
+                            }}
                             aria-expanded={!row.isCollapsed}
-                            className="flex w-full items-start gap-1.5 text-left text-stone-200 hover:text-amber-200"
+                            className="flex w-full cursor-pointer items-start gap-1.5 text-left text-stone-200 group-hover:text-amber-200"
                           >
                             {row.isCollapsed ? (
                               <ChevronRight className="mt-0.5 h-3.5 w-3.5 shrink-0 text-stone-400" />

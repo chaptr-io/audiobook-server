@@ -42,6 +42,151 @@ object ChapterTimelineHelper {
     const val PREV_CHAPTER_RESTART_THRESHOLD_SEC = 5.0
     private const val CHAPTER_START_TOLERANCE_SEC = 0.1
     private val AUDIO_EXT_RE = Regex("\\.(mp3|m4b|m4a|ogg|opus|flac|wav|aac|wma)$", RegexOption.IGNORE_CASE)
+    private val TRACK_CHAPTER_KEYWORD_RE = Regex(
+        "^(chapter|ch\\.?|part|pt\\.?|track|trk\\.?|disc|disk|cd|section|sec\\.?|episode|ep\\.?|prologue|epilogue|intro|introduction|outro|appendix|interlude)\\b",
+        RegexOption.IGNORE_CASE,
+    )
+    private val LEADING_ZEROS_LABEL_RE = Regex(
+        "^(chapter|ch\\.?|part|pt\\.?|track|trk\\.?|disc|disk|cd|section|sec\\.?|episode|ep\\.?)\\s+0+(\\d+)\\b",
+        RegexOption.IGNORE_CASE,
+    )
+    private val TRAILING_NUMBER_RE = Regex("^(.+?)\\s+(\\d+)$")
+    private val PURE_DIGITS_RE = Regex("^\\d+$")
+    private val EDGE_SEPARATORS_RE = Regex("^[\\s\\-–—:|_]+|[\\s\\-–—:|_]+$")
+    private val PREFIX_SEP_RE = Regex("(?:\\s*[-–—:|]\\s+|\\s+[-–—:|]\\s*|_+|[.]\\s+)")
+    private val SUFFIX_SEP_RE = Regex("(?:\\s+[-–—:|]\\s*|\\s*[-–—:|]\\s+|_+)")
+    private val WHITESPACE_RE = Regex("\\s+")
+
+    private fun normalizeForComparison(value: String): String =
+        value.trim().replace(WHITESPACE_RE, " ").lowercase()
+
+    private fun findLongestCommonPrefix(values: List<String>): String {
+        if (values.size < 2) return ""
+        val first = values[0]
+        var len = first.length
+        for (i in 1 until values.size) {
+            val cur = values[i]
+            len = minOf(len, cur.length)
+            var j = 0
+            while (j < len && first[j].lowercaseChar() == cur[j].lowercaseChar()) {
+                j++
+            }
+            len = j
+            if (len == 0) return ""
+        }
+        return first.substring(0, len)
+    }
+
+    private fun findLongestCommonSuffix(values: List<String>): String {
+        if (values.size < 2) return ""
+        val first = values[0]
+        var len = first.length
+        for (i in 1 until values.size) {
+            val cur = values[i]
+            len = minOf(len, cur.length)
+            var j = 0
+            while (
+                j < len &&
+                first[first.length - 1 - j].lowercaseChar() == cur[cur.length - 1 - j].lowercaseChar()
+            ) {
+                j++
+            }
+            len = j
+            if (len == 0) return ""
+        }
+        return first.substring(first.length - len)
+    }
+
+    private fun findLastPrefixSeparatorEnd(prefix: String): Int {
+        var lastEnd = 0
+        for (match in PREFIX_SEP_RE.findAll(prefix)) {
+            if (match.range.first > 0) {
+                lastEnd = match.range.last + 1
+            }
+        }
+        return lastEnd
+    }
+
+    private fun findFirstSuffixSeparatorStart(suffix: String): Int {
+        val match = SUFFIX_SEP_RE.find(suffix) ?: return -1
+        return match.range.first
+    }
+
+    fun resolveFallbackTrackTitles(tracks: List<TrackDto>, bookTitle: String? = null): List<String> {
+        if (tracks.isEmpty()) return emptyList()
+
+        val nonBlankTitles = tracks.mapNotNull { it.title?.trim()?.takeIf { s -> s.isNotEmpty() } }
+        val uniqueNormalizedTitles = nonBlankTitles.map { normalizeForComparison(it) }.toSet()
+        val normalizedBookTitle = bookTitle?.let { normalizeForComparison(it) } ?: ""
+        val titlesAreUseless = nonBlankTitles.isEmpty() ||
+            (nonBlankTitles.size > 1 && uniqueNormalizedTitles.size <= 1) ||
+            (normalizedBookTitle.isNotEmpty() &&
+                nonBlankTitles.all { normalizeForComparison(it) == normalizedBookTitle })
+
+        var labels = tracks.map { track ->
+            val raw = if (titlesAreUseless) {
+                track.filename.replace(AUDIO_EXT_RE, "")
+            } else {
+                track.title?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: track.filename.replace(AUDIO_EXT_RE, "")
+            }
+            raw.trim()
+        }
+
+        if (labels.size > 1 && labels.all { it.isNotEmpty() }) {
+            val lcp = findLongestCommonPrefix(labels)
+            val prefixCut = findLastPrefixSeparatorEnd(lcp)
+            if (prefixCut > 0) {
+                val prefixHead = lcp.substring(0, prefixCut).replace(EDGE_SEPARATORS_RE, "").trim()
+                if (prefixHead.isNotEmpty() && !TRACK_CHAPTER_KEYWORD_RE.containsMatchIn(prefixHead)) {
+                    val stripped = labels.map { it.substring(prefixCut).trim() }
+                    if (stripped.all { it.isNotEmpty() }) {
+                        labels = stripped
+                    }
+                }
+            }
+
+            val trailingMatches = labels.map { TRAILING_NUMBER_RE.matchEntire(it) }
+            if (trailingMatches.all { it != null }) {
+                val firstHead = normalizeForComparison(trailingMatches[0]!!.groupValues[1])
+                if (
+                    firstHead.isNotEmpty() &&
+                    !TRACK_CHAPTER_KEYWORD_RE.containsMatchIn(firstHead) &&
+                    trailingMatches.all { normalizeForComparison(it!!.groupValues[1]) == firstHead }
+                ) {
+                    labels = trailingMatches.map { it!!.groupValues[2] }
+                }
+            }
+
+            val lcs = findLongestCommonSuffix(labels)
+            val suffixStart = findFirstSuffixSeparatorStart(lcs)
+            if (suffixStart >= 0) {
+                val suffixLen = lcs.length - suffixStart
+                if (suffixLen > 0) {
+                    val stripped = labels.map { it.substring(0, it.length - suffixLen).trim() }
+                    if (stripped.all { it.isNotEmpty() }) {
+                        labels = stripped
+                    }
+                }
+            }
+        }
+
+        return labels.mapIndexed { idx, raw ->
+            val cleaned = raw.replace(EDGE_SEPARATORS_RE, "").trim()
+            when {
+                cleaned.isEmpty() -> "Chapter ${idx + 1}"
+                PURE_DIGITS_RE.matches(cleaned) -> {
+                    val parsed = cleaned.toIntOrNull()
+                    if (parsed != null) "Chapter $parsed" else "Chapter ${idx + 1}"
+                }
+                else -> LEADING_ZEROS_LABEL_RE.replace(cleaned) { m ->
+                    val keyword = m.groupValues[1]
+                    val num = m.groupValues[2].toIntOrNull()
+                    if (num != null) "$keyword $num" else m.value
+                }
+            }
+        }
+    }
 
     fun buildBookTimeline(book: BookDetailDto?): BookTimeline {
         if (book == null) {
@@ -111,11 +256,12 @@ object ChapterTimelineHelper {
         }
 
         if (tracks.size > 1) {
+            val resolvedTitles = resolveFallbackTrackTitles(tracks, book.title)
             val chapters = tracks.mapIndexed { idx, track ->
                 val trackOffset = offsets[idx]
                 val dur = max(0.0, track.durationSec)
-                val cleanTitle = track.title?.takeIf { it.isNotBlank() }
-                    ?: track.filename.replace(AUDIO_EXT_RE, "").trim().ifBlank { "Part ${idx + 1}" }
+                val cleanTitle = resolvedTitles.getOrNull(idx)?.takeIf { it.isNotBlank() }
+                    ?: "Chapter ${idx + 1}"
                 TimelineChapter(
                     id = "track:${track.id}",
                     index = idx,

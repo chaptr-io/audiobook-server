@@ -74,7 +74,7 @@ export function FilterDropdown<T extends string>({
           onClick={() => setOpen((v) => !v)}
           className={`inline-flex items-center gap-1.5 transition ${
             activeOption
-              ? 'py-1.5 pl-2.5 pr-1.5 hover:bg-amber-500/10 sm:pl-3 sm:pr-2'
+              ? 'px-2 py-2 hover:bg-amber-500/10 sm:py-1.5 sm:pl-3 sm:pr-2'
               : 'px-2 py-2 sm:px-3 sm:py-1.5'
           }`}
         >
@@ -82,7 +82,7 @@ export function FilterDropdown<T extends string>({
             className={`h-3.5 w-3.5 shrink-0 ${activeOption ? 'text-amber-400' : 'text-stone-400'}`}
           />
           {activeOption ? (
-            <span className="max-w-[88px] truncate sm:max-w-[140px]">{activeOption.label}</span>
+            <span className="hidden max-w-[140px] truncate sm:inline">{activeOption.label}</span>
           ) : (
             <>
               <span className="hidden sm:inline">{label}</span>
@@ -116,7 +116,7 @@ export function FilterDropdown<T extends string>({
           role="menu"
           aria-label={menuAriaLabel ?? ariaLabel}
           style={popoverStyle}
-          className="animate-popover-in absolute z-40 w-56 max-w-[90vw] overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 py-1.5 shadow-2xl shadow-black/70 backdrop-blur-xl"
+          className="animate-popover-in absolute z-40 w-56 max-w-[90vw] overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 py-1.5 theme-popover-shadow backdrop-blur-xl"
         >
           {options.map((option) => {
             const active = value === option.key;

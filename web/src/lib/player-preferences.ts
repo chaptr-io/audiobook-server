@@ -6,6 +6,7 @@ import type {
   SleepTimerKind,
   TonePreset,
 } from '../types/api';
+import type { ThemeStyleOverride } from './theme-style';
 import type { SavedCustomVisualTheme, VisualThemeId } from './themes';
 
 export interface ActiveListeningSession {
@@ -68,6 +69,7 @@ export interface PlayerPreferencesPatch {
   pageTransitionMs?: number;
   theme?: VisualThemeId;
   customThemes?: SavedCustomVisualTheme[];
+  themeStyle?: ThemeStyleOverride;
   customSearchLinks?: CustomSearchLink[];
   searchAllLibraries?: boolean;
   homeLayout?: HomeSectionItem[] | null;

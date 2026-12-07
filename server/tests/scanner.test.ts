@@ -1778,4 +1778,95 @@ describe('Library Scanner, Stable IDs & Safe Re-scans', () => {
     expect(listB.items.length).toBe(1);
     expect(listB.items[0]!.id).not.toBe(origBookId);
   });
+
+  it('emits accurate initial scan percent (0%), sets scanningStartedAt, and keeps scan_progress caught up with scan_books flushes', async () => {
+    ctx = createTestContext();
+    const admin = await registerUser(ctx.app, 'admin');
+    const authHeaders = { Authorization: `Bearer ${admin.body.accessToken}` };
+
+    // Create 8 books (> SCAN_BOOKS_BATCH_SIZE = 6) so multiple scan_books flushes occur
+    for (let i = 1; i <= 8; i++) {
+      await createMp3Fixture(join(ctx.audiobooksDir, `Book ${i}.mp3`), {
+        durationSec: 0.5,
+        title: `Book ${i}`,
+        artist: 'Author Test',
+      });
+    }
+
+    const progressEvents: Array<{
+      phase: string;
+      processedBooks: number;
+      totalBooks: number;
+      booksAdded: number;
+      percent: number;
+      scanningStartedAt?: string | null;
+      totalTracks?: number;
+      concurrency?: number;
+      discoveredDirs?: number;
+      activeBooksCount: number;
+      recentBooksCount: number;
+    }> = [];
+    let totalFlushedBooks = 0;
+    const timeline: Array<{ type: 'progress' | 'books'; count: number }> = [];
+
+    const unsubscribe = ctx.deps.events.subscribe((ev) => {
+      if (ev.type === 'scan_progress') {
+        progressEvents.push({
+          phase: ev.progress.phase,
+          processedBooks: ev.progress.processedBooks,
+          totalBooks: ev.progress.totalBooks,
+          booksAdded: ev.progress.booksAdded,
+          percent: ev.progress.percent,
+          scanningStartedAt: ev.progress.scanningStartedAt,
+          totalTracks: ev.progress.totalTracks,
+          concurrency: ev.progress.concurrency,
+          discoveredDirs: ev.progress.discoveredDirs,
+          activeBooksCount: ev.progress.activeBooks?.length ?? 0,
+          recentBooksCount: ev.progress.recentBooks?.length ?? 0,
+        });
+        timeline.push({ type: 'progress', count: ev.progress.booksAdded });
+      } else if (ev.type === 'scan_books') {
+        totalFlushedBooks += ev.payload.booksAddedDelta;
+        timeline.push({ type: 'books', count: totalFlushedBooks });
+      }
+    });
+
+    try {
+      const scanRes = await ctx.app.request('/api/admin/scan', {
+        method: 'POST',
+        headers: authHeaders,
+      });
+      expect(scanRes.status).toBe(200);
+    } finally {
+      unsubscribe();
+    }
+
+    const firstScanning = progressEvents.find((e) => e.phase === 'scanning');
+    expect(firstScanning).toBeDefined();
+    expect(firstScanning!.processedBooks).toBe(0);
+    expect(firstScanning!.totalBooks).toBe(8);
+    expect(firstScanning!.totalTracks).toBe(8);
+    expect(firstScanning!.concurrency).toBeGreaterThanOrEqual(1);
+    expect(firstScanning!.discoveredDirs).toBeGreaterThanOrEqual(1);
+    expect(firstScanning!.percent).toBe(0);
+    expect(typeof firstScanning!.scanningStartedAt).toBe('string');
+
+    // Every scan_books flush must be immediately followed by a scan_progress event
+    // with booksAdded >= the flushed total so the toast never lags behind the library UI.
+    for (let i = 0; i < timeline.length; i++) {
+      const entry = timeline[i]!;
+      if (entry.type === 'books') {
+        const nextProgress = timeline.slice(i + 1).find((e) => e.type === 'progress');
+        expect(nextProgress).toBeDefined();
+        expect(nextProgress!.count).toBeGreaterThanOrEqual(entry.count);
+      }
+    }
+
+    const lastEvent = progressEvents[progressEvents.length - 1];
+    expect(lastEvent?.phase).toBe('completed');
+    expect(lastEvent?.booksAdded).toBe(8);
+    expect(lastEvent?.percent).toBe(100);
+    expect(lastEvent?.activeBooksCount).toBe(0);
+    expect(lastEvent?.recentBooksCount).toBe(8);
+  });
 });

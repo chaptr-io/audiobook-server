@@ -32,6 +32,17 @@ class PlayerFormattersTest {
     }
 
     @Test
+    fun formatCompactDuration_formatsHoursMinutesAndSeconds() {
+        assertEquals("0m", formatCompactDuration(-10.0))
+        assertEquals("0m", formatCompactDuration(0.0))
+        assertEquals("0m", formatCompactDuration(Double.NaN))
+        assertEquals("45s", formatCompactDuration(45.9))
+        assertEquals("42m", formatCompactDuration(42 * 60.0 + 15.0))
+        assertEquals("2h", formatCompactDuration(2 * 3600.0))
+        assertEquals("12h 10m", formatCompactDuration(12 * 3600.0 + 10 * 60.0 + 11.0))
+    }
+
+    @Test
     fun formatSleepDurationShort_formatsSecondsMinutesAndZeroLabel() {
         assertEquals("Anytime", formatSleepDurationShort(0, zeroLabel = "Anytime"))
         assertEquals("0s", formatSleepDurationShort(0))

@@ -3,6 +3,8 @@ package com.audiobookserver.app.ui
 import com.audiobookserver.app.data.BookDetailDto
 import com.audiobookserver.app.data.ChapterDto
 import com.audiobookserver.app.data.NativePlayerStateSnapshot
+import com.audiobookserver.app.media.ChapterTimelineHelper
+import com.audiobookserver.app.media.TimelineChapter
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -65,24 +67,23 @@ internal object OfflineChapterTimeline {
         return max(book.durationSec, max(sumTracks, playerState.duration)).coerceAtLeast(0.0)
     }
 
-    fun findChapterAtOverallTime(
-        chapters: List<ChapterDto>,
+    fun findTimelineChapterAtOverallTime(
+        chapters: List<TimelineChapter>,
         overallSec: Double,
-    ): Pair<Int, ChapterDto>? {
+    ): Pair<Int, TimelineChapter>? {
         if (chapters.isEmpty()) return null
-        val sorted = chapters.sortedBy { it.chapterIndex }
         val pos = overallSec.coerceAtLeast(0.0)
-        for (i in sorted.indices) {
-            val ch = sorted[i]
-            val isLast = i == sorted.lastIndex
-            if (pos >= ch.startSec - 0.05 && (pos < ch.endSec - 0.05 || isLast)) {
+        for (i in chapters.indices) {
+            val ch = chapters[i]
+            val isLast = i == chapters.lastIndex
+            if (pos >= ch.bookStartSec - 0.05 && (pos < ch.bookEndSec - 0.05 || isLast)) {
                 return i to ch
             }
         }
-        return if (pos < sorted.first().startSec) {
-            0 to sorted.first()
+        return if (pos < chapters.first().bookStartSec) {
+            0 to chapters.first()
         } else {
-            sorted.lastIndex to sorted.last()
+            chapters.lastIndex to chapters.last()
         }
     }
 
@@ -91,34 +92,45 @@ internal object OfflineChapterTimeline {
         playerState: NativePlayerStateSnapshot,
         useChapterTrack: Boolean,
     ): OfflineScrubberState {
-        val overallDuration = computeOverallDurationSec(book, playerState)
-        val overallPos = computeOverallPositionSec(book, playerState)
-        val chapters = book?.chapters?.sortedBy { it.chapterIndex }.orEmpty()
-        val found = findChapterAtOverallTime(chapters, overallPos)
+        val normalizedBook = book?.let { b ->
+            if (b.tracks.size > 1) b.copy(tracks = b.tracks.sortedBy { it.trackIndex }) else b
+        }
+        val timeline = ChapterTimelineHelper.buildBookTimeline(normalizedBook)
+        val overallDuration = max(
+            timeline.totalDurationSec,
+            computeOverallDurationSec(normalizedBook, playerState),
+        )
+        val overallPos = computeOverallPositionSec(normalizedBook, playerState)
+            .coerceIn(0.0, overallDuration)
+        val found = findTimelineChapterAtOverallTime(timeline.chapters, overallPos)
         val activeIdx = found?.first ?: -1
-        val activeChapter = found?.second
-        val heading = activeChapter?.title?.takeIf { it.isNotBlank() }
-            ?: book?.tracks?.sortedBy { it.trackIndex }?.getOrNull(playerState.trackIndex)?.let { track ->
+        val activeTimelineChapter = found?.second
+        val activeChapterDto = activeTimelineChapter?.let { tc ->
+            normalizedBook?.chapters?.firstOrNull { it.id == tc.id }
+        }
+        val heading = activeTimelineChapter?.title?.takeIf { it.isNotBlank() }
+            ?: normalizedBook?.tracks?.getOrNull(playerState.trackIndex)?.let { track ->
                 track.title?.takeIf { it.isNotBlank() } ?: "Track ${track.trackIndex + 1}"
             }
 
-        if (useChapterTrack && activeChapter != null) {
-            val chStart = activeChapter.startSec.coerceAtLeast(0.0)
-            val chDur = max(0.0, activeChapter.endSec - chStart)
-            if (chDur > 0.0) {
-                return OfflineScrubberState(
-                    mode = OfflineScrubberState.Mode.CHAPTER,
-                    currentSec = (overallPos - chStart).coerceIn(0.0, chDur),
-                    durationSec = chDur,
-                    rangeStartOverallSec = chStart,
-                    overallPositionSec = overallPos,
-                    overallDurationSec = overallDuration,
-                    activeChapter = activeChapter,
-                    activeChapterIndex = activeIdx,
-                    chapterCount = chapters.size,
-                    chapterHeading = heading,
-                )
-            }
+        val chapterCoversPosition = activeTimelineChapter != null &&
+            activeTimelineChapter.durationSec > 0.0 &&
+            overallPos <= activeTimelineChapter.bookEndSec + 1.0
+
+        if (useChapterTrack && chapterCoversPosition) {
+            val ch = activeTimelineChapter
+            return OfflineScrubberState(
+                mode = OfflineScrubberState.Mode.CHAPTER,
+                currentSec = (overallPos - ch.bookStartSec).coerceIn(0.0, ch.durationSec),
+                durationSec = ch.durationSec,
+                rangeStartOverallSec = ch.bookStartSec,
+                overallPositionSec = overallPos,
+                overallDurationSec = overallDuration,
+                activeChapter = activeChapterDto,
+                activeChapterIndex = activeIdx,
+                chapterCount = timeline.chapters.size,
+                chapterHeading = heading,
+            )
         }
 
         return OfflineScrubberState(
@@ -128,9 +140,9 @@ internal object OfflineChapterTimeline {
             rangeStartOverallSec = 0.0,
             overallPositionSec = overallPos,
             overallDurationSec = overallDuration,
-            activeChapter = activeChapter,
+            activeChapter = activeChapterDto,
             activeChapterIndex = activeIdx,
-            chapterCount = chapters.size,
+            chapterCount = timeline.chapters.size,
             chapterHeading = heading,
         )
     }

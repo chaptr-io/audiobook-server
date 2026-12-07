@@ -273,6 +273,12 @@ const DEFAULT_WALK_FS_OPS: WalkFsOps = {
   stat: (filePath) => stat(filePath),
 };
 
+export interface WalkProgressInfo {
+  dirsScanned: number;
+  filesFound: number;
+  currentDir: string;
+}
+
 export async function walkAudioFiles(
   rootDir: string,
   folderId: string,
@@ -280,7 +286,8 @@ export async function walkAudioFiles(
   signal?: AbortSignal,
   concurrency = 24,
   fsOps: WalkFsOps = DEFAULT_WALK_FS_OPS,
-  audioExtensions: ReadonlySet<string> = AUDIO_EXTENSIONS
+  audioExtensions: ReadonlySet<string> = AUDIO_EXTENSIONS,
+  onProgress?: (info: WalkProgressInfo) => void
 ): Promise<{
   audioFiles: DiscoveredFile[];
   imagesByDir: Map<string, string[]>;
@@ -295,6 +302,7 @@ export async function walkAudioFiles(
   const metadataDirs = new Set<string>();
   const sidecarPathByLower = new Map<string, string>();
   const dirMtimeByRelPath = new Map<string, number>();
+  let dirsScanned = 0;
 
   const dirLimiter = createConcurrencyLimiter(Math.max(4, Math.min(32, concurrency)));
   const statLimiter = createConcurrencyLimiter(Math.max(6, Math.min(64, concurrency)));
@@ -337,6 +345,13 @@ export async function walkAudioFiles(
     if (walkSignal.aborted) {
       throw createAbortError('Library scan cancelled');
     }
+
+    dirsScanned++;
+    onProgress?.({
+      dirsScanned,
+      filesFound: audioFiles.length,
+      currentDir: currentDirRelPath || basename(rootDir) || rootDir,
+    });
 
     const subDirs: string[] = [];
     const pendingAudio: Array<{
@@ -418,6 +433,11 @@ export async function walkAudioFiles(
             ext: item.ext,
             sizeBytes: st.size,
             mtimeMs: Math.trunc(st.mtimeMs),
+          });
+          onProgress?.({
+            dirsScanned,
+            filesFound: audioFiles.length,
+            currentDir: currentDirRelPath || basename(rootDir) || rootDir,
           });
         }, walkSignal)
       );

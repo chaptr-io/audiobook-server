@@ -1,15 +1,11 @@
 import {
   ArrowLeft,
-  ChevronDown,
   ChevronRight,
-  Filter,
   Folder,
   FolderOpen,
-  FolderSync,
   Home,
   Loader2,
   Plus,
-  RotateCcw,
   Trash2,
   X,
 } from 'lucide-react';
@@ -17,29 +13,20 @@ import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, api } from '../../lib/api';
 import { isLibraryIconName, LIBRARY_ICON_OPTIONS, LibraryIcon } from '../../lib/library-icons';
 import {
-  buildOrganizationExamples,
   DEFAULT_ORGANIZATION_CONFIG,
-  detectMatchingPresetId,
   isCustomOrganizationConfig,
-  MULTI_FILE_TOKENS,
-  normalizeDistinctTitleFiltersClient,
-  ORGANIZATION_PRESETS,
-  SERIES_FOLDER_TOKENS,
-  SINGLE_FILE_TOKENS,
-  STANDALONE_FOLDER_TOKENS,
   validateOrganizationConfigClient,
 } from '../../lib/organizer-preview';
 import { useModalBackHandler } from '../../lib/useModalBackHandler';
 import { usePopoverPosition } from '../../lib/usePopoverPosition';
 import type {
-  BookNumberPadding,
   FilesystemBrowseResponse,
   LibraryIconName,
   LibraryOrganizationConfig,
   LibrarySummary,
 } from '../../types/api';
 import { ClearableInput } from '../ui/ClearableInput';
-import { DistinctTitleFiltersEditor } from './DistinctTitleFiltersEditor';
+import { LibraryOrganizationSchemaSection } from './LibraryOrganizationSchemaSection';
 
 interface EditableFolder {
   id?: string;
@@ -76,24 +63,10 @@ export function LibraryFormModal({
       initialExpandOrganization ||
       Boolean(library?.organization && isCustomOrganizationConfig(library.organization))
   );
-  const [titleFiltersExpanded, setTitleFiltersExpanded] = useState<boolean>(() => {
-    const f = normalizeDistinctTitleFiltersClient(library?.organization?.distinctTitleFilters);
-    return f.ignoredPhrases.length > 0 || f.extraGenreKeywords.length > 0;
-  });
-
-  const libTitleFilters = useMemo(
-    () => normalizeDistinctTitleFiltersClient(organization.distinctTitleFilters),
-    [organization.distinctTitleFilters]
-  );
 
   const orgValidationError = useMemo(
     () => validateOrganizationConfigClient(organization),
     [organization]
-  );
-  const activePresetId = useMemo(() => detectMatchingPresetId(organization), [organization]);
-  const orgExamples = useMemo(
-    () => buildOrganizationExamples(organization, name.trim() || library?.name || 'Audiobooks'),
-    [organization, name, library?.name]
   );
   const [folders, setFolders] = useState<EditableFolder[]>(
     library
@@ -249,12 +222,8 @@ export function LibraryFormModal({
       role="dialog"
       aria-modal="true"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
-      onClick={() => !saving && onClose()}
     >
-      <div
-        className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-stone-800 bg-stone-950 shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
+      <div className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-stone-800 bg-stone-950 shadow-2xl">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-stone-800 px-5 py-4">
           <div className="flex items-center gap-2.5">
@@ -334,27 +303,29 @@ export function LibraryFormModal({
                 browseData.directories.map((dir) => (
                   <div
                     key={dir.fullPath}
-                    className="flex items-center justify-between gap-2 px-3 py-2 transition hover:bg-stone-800/60"
+                    className="flex items-stretch justify-between transition hover:bg-stone-800/60"
                   >
                     <button
                       type="button"
                       onClick={() => void loadDirectory(dir.fullPath)}
-                      className="flex min-w-0 flex-1 items-center gap-2.5 text-left text-xs text-stone-200 hover:text-amber-300"
+                      className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 py-2.5 pl-3 pr-2 text-left text-xs text-stone-200 hover:text-amber-300"
                     >
                       <Folder className="h-4 w-4 shrink-0 text-amber-400/80" />
                       <span className="truncate">{dir.name}</span>
                       <ChevronRight className="ml-auto h-3.5 w-3.5 shrink-0 text-stone-600" />
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        addFolderPath(dir.fullPath);
-                        setBrowsing(false);
-                      }}
-                      className="shrink-0 rounded-lg border border-stone-700 bg-stone-950 px-2.5 py-1 text-[11px] font-medium text-stone-300 hover:border-amber-500/50 hover:text-amber-300"
-                    >
-                      Select
-                    </button>
+                    <div className="flex shrink-0 items-center py-2 pr-3">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          addFolderPath(dir.fullPath);
+                          setBrowsing(false);
+                        }}
+                        className="cursor-pointer rounded-lg border border-stone-700 bg-stone-950 px-2.5 py-1 text-[11px] font-medium text-stone-300 hover:border-amber-500/50 hover:text-amber-300"
+                      >
+                        Select
+                      </button>
+                    </div>
                   </div>
                 ))
               ) : (
@@ -400,10 +371,15 @@ export function LibraryFormModal({
             {/* Name + Icon row */}
             <div className="flex items-end gap-3">
               <div className="min-w-0 flex-1">
-                <label className="mb-1.5 block text-xs font-medium text-stone-300">
+                <label
+                  htmlFor="library-form-name"
+                  className="mb-1.5 block text-xs font-medium text-stone-300"
+                >
                   Library Name
                 </label>
                 <ClearableInput
+                  id="library-form-name"
+                  name="name"
                   type="text"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
@@ -465,7 +441,12 @@ export function LibraryFormModal({
             {/* Folders Section */}
             <div className="space-y-2.5">
               <div className="flex items-center justify-between">
-                <label className="text-xs font-medium text-stone-300">Folders</label>
+                <label
+                  htmlFor="library-form-new-folder"
+                  className="text-xs font-medium text-stone-300"
+                >
+                  Folders
+                </label>
                 <span className="text-[11px] text-stone-500">
                   {folders.length} {folders.length === 1 ? 'folder' : 'folders'}
                 </span>
@@ -505,6 +486,8 @@ export function LibraryFormModal({
               {/* Direct folder path entry */}
               <div className="flex items-center gap-2">
                 <ClearableInput
+                  id="library-form-new-folder"
+                  name="newFolderPath"
                   type="text"
                   wrapperClassName="flex-1"
                   value={newFolderInput}
@@ -590,472 +573,14 @@ export function LibraryFormModal({
             </div>
 
             {/* File System Organization Schema */}
-            <div className="overflow-hidden rounded-xl border border-stone-800 bg-stone-900/40">
-              <button
-                type="button"
-                onClick={() => setOrgExpanded((v) => !v)}
-                className="flex w-full items-center justify-between gap-3 px-3.5 py-3 text-left transition hover:bg-stone-900/70"
-              >
-                <div className="flex min-w-0 items-center gap-2.5">
-                  <FolderSync className="h-4 w-4 shrink-0 text-amber-400" />
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-xs font-semibold text-stone-200">
-                        File Organization Schema
-                      </span>
-                      <span className="rounded-full bg-stone-800 px-2 py-0.5 text-[10px] font-medium text-stone-300">
-                        {ORGANIZATION_PRESETS.find((p) => p.id === activePresetId)?.label ??
-                          'Custom'}
-                      </span>
-                      {orgValidationError && (
-                        <span className="rounded-full bg-rose-500/20 px-2 py-0.5 text-[10px] font-medium text-rose-300">
-                          Invalid
-                        </span>
-                      )}
-                    </div>
-                    <p className="mt-0.5 truncate font-mono text-[11px] text-stone-500">
-                      {organization.seriesFolderTemplate}
-                    </p>
-                  </div>
-                </div>
-                {orgExpanded ? (
-                  <ChevronDown className="h-4 w-4 shrink-0 text-stone-400" />
-                ) : (
-                  <ChevronRight className="h-4 w-4 shrink-0 text-stone-400" />
-                )}
-              </button>
-
-              {orgExpanded && (
-                <div className="space-y-4 border-t border-stone-800/80 p-3.5">
-                  {/* Presets */}
-                  <div className="space-y-1.5">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[11px] font-medium text-stone-400">Schema Preset</span>
-                      {isCustomOrganizationConfig(organization) && (
-                        <button
-                          type="button"
-                          onClick={() => setOrganization({ ...DEFAULT_ORGANIZATION_CONFIG })}
-                          className="inline-flex items-center gap-1 text-[11px] font-medium text-stone-400 transition hover:text-amber-300"
-                        >
-                          <RotateCcw className="h-3 w-3" />
-                          Reset defaults
-                        </button>
-                      )}
-                    </div>
-                    <div className="flex flex-wrap gap-1.5">
-                      {ORGANIZATION_PRESETS.map((preset) => {
-                        const active = activePresetId === preset.id;
-                        return (
-                          <button
-                            key={preset.id}
-                            type="button"
-                            title={preset.description}
-                            onClick={() =>
-                              setOrganization((prev) => ({
-                                ...prev,
-                                seriesFolderTemplate: preset.seriesFolderTemplate,
-                                standaloneFolderTemplate: preset.standaloneFolderTemplate,
-                                singleFileTemplate: preset.singleFileTemplate,
-                                multiFileTemplate: preset.multiFileTemplate,
-                              }))
-                            }
-                            className={`rounded-lg border px-2.5 py-1 text-[11px] font-medium transition ${
-                              active
-                                ? 'border-amber-500/60 bg-amber-500/15 text-amber-200'
-                                : 'border-stone-800 bg-stone-950/70 text-stone-400 hover:border-stone-700 hover:text-stone-200'
-                            }`}
-                          >
-                            {preset.label}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {/* Series Folder Template */}
-                  <div className="space-y-1.5">
-                    <label
-                      htmlFor="library-form-series-folder-template"
-                      className="block text-[11px] font-medium text-stone-300"
-                    >
-                      Series Books Folder Path{' '}
-                      <span className="font-normal text-stone-500">
-                        (relative to library folder)
-                      </span>
-                    </label>
-                    <ClearableInput
-                      id="library-form-series-folder-template"
-                      name="seriesFolderTemplate"
-                      type="text"
-                      clearSize="sm"
-                      value={organization.seriesFolderTemplate}
-                      onChange={(e) =>
-                        setOrganization((prev) => ({
-                          ...prev,
-                          seriesFolderTemplate: e.target.value,
-                        }))
-                      }
-                      onClear={() =>
-                        setOrganization((prev) => ({
-                          ...prev,
-                          seriesFolderTemplate: '',
-                        }))
-                      }
-                      className="w-full rounded-lg border border-stone-800 bg-stone-950 px-3 py-2 font-mono text-xs text-stone-100 outline-none focus:border-amber-500/60"
-                    />
-                    <div className="flex flex-wrap gap-1">
-                      {SERIES_FOLDER_TOKENS.map((tok) => (
-                        <button
-                          key={tok}
-                          type="button"
-                          title={
-                            tok === '{distinct_title}'
-                              ? 'Smart title: omits or strips redundant series name and book number from {title}'
-                              : undefined
-                          }
-                          onClick={() =>
-                            setOrganization((prev) => ({
-                              ...prev,
-                              seriesFolderTemplate: `${prev.seriesFolderTemplate}${tok}`,
-                            }))
-                          }
-                          className="rounded border border-stone-800 bg-stone-950/80 px-1.5 py-0.5 font-mono text-[10px] text-stone-400 transition hover:border-amber-500/40 hover:text-amber-300"
-                        >
-                          {tok}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Standalone Folder Template */}
-                  <div className="space-y-1.5">
-                    <label
-                      htmlFor="library-form-standalone-folder-template"
-                      className="block text-[11px] font-medium text-stone-300"
-                    >
-                      Standalone Books Folder Path
-                    </label>
-                    <ClearableInput
-                      id="library-form-standalone-folder-template"
-                      name="standaloneFolderTemplate"
-                      type="text"
-                      clearSize="sm"
-                      value={organization.standaloneFolderTemplate}
-                      onChange={(e) =>
-                        setOrganization((prev) => ({
-                          ...prev,
-                          standaloneFolderTemplate: e.target.value,
-                        }))
-                      }
-                      onClear={() =>
-                        setOrganization((prev) => ({
-                          ...prev,
-                          standaloneFolderTemplate: '',
-                        }))
-                      }
-                      className="w-full rounded-lg border border-stone-800 bg-stone-950 px-3 py-2 font-mono text-xs text-stone-100 outline-none focus:border-amber-500/60"
-                    />
-                    <div className="flex flex-wrap gap-1">
-                      {STANDALONE_FOLDER_TOKENS.map((tok) => (
-                        <button
-                          key={tok}
-                          type="button"
-                          onClick={() =>
-                            setOrganization((prev) => ({
-                              ...prev,
-                              standaloneFolderTemplate: `${prev.standaloneFolderTemplate}${tok}`,
-                            }))
-                          }
-                          className="rounded border border-stone-800 bg-stone-950/80 px-1.5 py-0.5 font-mono text-[10px] text-stone-400 transition hover:border-amber-500/40 hover:text-amber-300"
-                        >
-                          {tok}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Book Number Padding */}
-                  <div className="space-y-1.5">
-                    <label className="block text-[11px] font-medium text-stone-300">
-                      Book Number Leading Zeros
-                    </label>
-                    <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
-                      {(
-                        [
-                          { value: 'auto', label: 'Auto', hint: '01 / 001 (100+)' },
-                          { value: '2', label: '2 Digits', hint: '01, 01.5, 10' },
-                          { value: '3', label: '3 Digits', hint: '001, 001.5, 010' },
-                          { value: 'none', label: 'None', hint: '1, 1.5, 10' },
-                        ] as Array<{ value: BookNumberPadding; label: string; hint: string }>
-                      ).map((opt) => (
-                        <button
-                          key={opt.value}
-                          type="button"
-                          onClick={() =>
-                            setOrganization((prev) => ({ ...prev, bookNumberPadding: opt.value }))
-                          }
-                          className={`rounded-lg border px-2.5 py-1.5 text-left transition ${
-                            organization.bookNumberPadding === opt.value
-                              ? 'border-amber-500/60 bg-amber-500/10 text-stone-100'
-                              : 'border-stone-800 bg-stone-950/60 text-stone-400 hover:border-stone-700 hover:text-stone-200'
-                          }`}
-                        >
-                          <div className="text-[11px] font-semibold">{opt.label}</div>
-                          <div className="font-mono text-[10px] text-stone-500">{opt.hint}</div>
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Audio File Renaming */}
-                  <div className="space-y-3 rounded-xl border border-stone-800/90 bg-stone-950/50 p-3">
-                    <label className="flex cursor-pointer items-start gap-2.5 text-xs">
-                      <input
-                        id="library-form-rename-audio-files"
-                        name="renameAudioFiles"
-                        type="checkbox"
-                        checked={organization.renameAudioFiles}
-                        onChange={(e) =>
-                          setOrganization((prev) => ({
-                            ...prev,
-                            renameAudioFiles: e.target.checked,
-                          }))
-                        }
-                        className="mt-0.5 h-4 w-4 rounded border-stone-700 bg-stone-900 accent-amber-500"
-                      />
-                      <span>
-                        <strong className="block text-xs font-medium text-stone-200">
-                          Rename audio files inside book folders
-                        </strong>
-                        <span className="text-[11px] text-stone-500">
-                          By default names files after their parent folder (
-                          <code className="text-stone-400">{'{parent_folder}'}</code>) while
-                          preserving extensions.
-                        </span>
-                      </span>
-                    </label>
-
-                    {organization.renameAudioFiles && (
-                      <div className="space-y-3 pt-1">
-                        <div className="space-y-1">
-                          <label
-                            htmlFor="library-form-single-file-template"
-                            className="block text-[11px] font-medium text-stone-300"
-                          >
-                            Single-File Audio Name
-                          </label>
-                          <ClearableInput
-                            id="library-form-single-file-template"
-                            name="singleFileTemplate"
-                            type="text"
-                            clearSize="sm"
-                            value={organization.singleFileTemplate}
-                            onChange={(e) =>
-                              setOrganization((prev) => ({
-                                ...prev,
-                                singleFileTemplate: e.target.value,
-                              }))
-                            }
-                            onClear={() =>
-                              setOrganization((prev) => ({
-                                ...prev,
-                                singleFileTemplate: '',
-                              }))
-                            }
-                            className="w-full rounded-lg border border-stone-800 bg-stone-950 px-3 py-1.5 font-mono text-xs text-stone-100 outline-none focus:border-amber-500/60"
-                          />
-                          <div className="flex flex-wrap gap-1">
-                            {SINGLE_FILE_TOKENS.map((tok) => (
-                              <button
-                                key={tok}
-                                type="button"
-                                onClick={() =>
-                                  setOrganization((prev) => ({
-                                    ...prev,
-                                    singleFileTemplate: `${prev.singleFileTemplate}${tok}`,
-                                  }))
-                                }
-                                className="rounded border border-stone-800 bg-stone-950/80 px-1.5 py-0.5 font-mono text-[10px] text-stone-400 transition hover:border-amber-500/40 hover:text-amber-300"
-                              >
-                                {tok}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-
-                        <div className="space-y-1">
-                          <label
-                            htmlFor="library-form-multi-file-template"
-                            className="block text-[11px] font-medium text-stone-300"
-                          >
-                            Multi-File Audio Track Name{' '}
-                            <span className="font-normal text-stone-500">
-                              (must include {'{track_number}'})
-                            </span>
-                          </label>
-                          <ClearableInput
-                            id="library-form-multi-file-template"
-                            name="multiFileTemplate"
-                            type="text"
-                            clearSize="sm"
-                            value={organization.multiFileTemplate}
-                            onChange={(e) =>
-                              setOrganization((prev) => ({
-                                ...prev,
-                                multiFileTemplate: e.target.value,
-                              }))
-                            }
-                            onClear={() =>
-                              setOrganization((prev) => ({
-                                ...prev,
-                                multiFileTemplate: '',
-                              }))
-                            }
-                            className="w-full rounded-lg border border-stone-800 bg-stone-950 px-3 py-1.5 font-mono text-xs text-stone-100 outline-none focus:border-amber-500/60"
-                          />
-                          <div className="flex flex-wrap gap-1">
-                            {MULTI_FILE_TOKENS.map((tok) => (
-                              <button
-                                key={tok}
-                                type="button"
-                                onClick={() =>
-                                  setOrganization((prev) => ({
-                                    ...prev,
-                                    multiFileTemplate: `${prev.multiFileTemplate}${tok}`,
-                                  }))
-                                }
-                                className="rounded border border-stone-800 bg-stone-950/80 px-1.5 py-0.5 font-mono text-[10px] text-stone-400 transition hover:border-amber-500/40 hover:text-amber-300"
-                              >
-                                {tok}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Additional Options */}
-                  <div className="space-y-2">
-                    <label className="flex cursor-pointer items-center gap-2 text-xs text-stone-300">
-                      <input
-                        id="library-form-group-multi-author-series"
-                        name="groupMultiAuthorSeries"
-                        type="checkbox"
-                        checked={organization.groupMultiAuthorSeries}
-                        onChange={(e) =>
-                          setOrganization((prev) => ({
-                            ...prev,
-                            groupMultiAuthorSeries: e.target.checked,
-                          }))
-                        }
-                        className="h-3.5 w-3.5 rounded border-stone-700 bg-stone-900 accent-amber-500"
-                      />
-                      <span>
-                        Group multi-author series under the series&apos;s most common primary author
-                      </span>
-                    </label>
-                    <label className="flex cursor-pointer items-center gap-2 text-xs text-stone-300">
-                      <input
-                        id="library-form-clean-empty-folders"
-                        name="cleanEmptyFolders"
-                        type="checkbox"
-                        checked={organization.cleanEmptyFolders}
-                        onChange={(e) =>
-                          setOrganization((prev) => ({
-                            ...prev,
-                            cleanEmptyFolders: e.target.checked,
-                          }))
-                        }
-                        className="h-3.5 w-3.5 rounded border-stone-700 bg-stone-900 accent-amber-500"
-                      />
-                      <span>Clean up empty source folders after moving</span>
-                    </label>
-                  </div>
-
-                  {/* Per-Library Smart Title Filters */}
-                  <div className="overflow-hidden rounded-xl border border-stone-800/90 bg-stone-950/50">
-                    <button
-                      type="button"
-                      onClick={() => setTitleFiltersExpanded((v) => !v)}
-                      className="flex w-full items-center justify-between gap-2 px-3 py-2.5 text-left transition hover:bg-stone-900/50"
-                    >
-                      <div className="flex min-w-0 items-center gap-2">
-                        <Filter className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-                        <span className="text-[11px] font-semibold text-stone-200">
-                          Smart Title Filters
-                        </span>
-                        <span className="rounded-full bg-stone-800 px-2 py-0.5 text-[10px] font-medium text-stone-400">
-                          {libTitleFilters.ignoredPhrases.length +
-                            libTitleFilters.extraGenreKeywords.length}{' '}
-                          active
-                        </span>
-                      </div>
-                      {titleFiltersExpanded ? (
-                        <ChevronDown className="h-3.5 w-3.5 shrink-0 text-stone-400" />
-                      ) : (
-                        <ChevronRight className="h-3.5 w-3.5 shrink-0 text-stone-400" />
-                      )}
-                    </button>
-                    {titleFiltersExpanded && (
-                      <div className="border-t border-stone-800/80 p-3">
-                        <DistinctTitleFiltersEditor
-                          compact
-                          value={libTitleFilters}
-                          onChange={(nextFilters) =>
-                            setOrganization((prev) => ({
-                              ...prev,
-                              distinctTitleFilters: nextFilters,
-                            }))
-                          }
-                        />
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Validation error */}
-                  {orgValidationError && (
-                    <div className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-[11px] text-rose-300">
-                      {orgValidationError}
-                    </div>
-                  )}
-
-                  {/* Live Preview */}
-                  <div className="space-y-2 rounded-xl border border-stone-800 bg-stone-950/80 p-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-semibold uppercase tracking-wider text-stone-400">
-                        Live Preview
-                      </span>
-                      <span className="text-[10px] text-stone-500">
-                        Wrap optional parts in <code className="text-stone-300">[...]</code>
-                      </span>
-                    </div>
-                    <div className="space-y-2">
-                      {orgExamples.map((ex) => (
-                        <div key={ex.label} className="space-y-0.5">
-                          <div className="text-[10px] font-medium text-stone-500">{ex.label}</div>
-                          <div className="break-all font-mono text-[11px] text-amber-300/90">
-                            {ex.folderPath}
-                          </div>
-                          {ex.sampleFiles.length > 0 && (
-                            <div className="space-y-0.5 pl-3">
-                              {ex.sampleFiles.map((file) => (
-                                <div
-                                  key={file}
-                                  className="break-all font-mono text-[10px] text-stone-400"
-                                >
-                                  ↳ {file}
-                                </div>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              )}
-            </div>
+            <LibraryOrganizationSchemaSection
+              organization={organization}
+              onChange={setOrganization}
+              expanded={orgExpanded}
+              onToggleExpanded={() => setOrgExpanded((v) => !v)}
+              libraryNamePreview={name.trim() || library?.name || 'Audiobooks'}
+              validationError={orgValidationError}
+            />
 
             {/* Footer */}
             <div className="flex items-center justify-end gap-2 border-t border-stone-800 pt-4">

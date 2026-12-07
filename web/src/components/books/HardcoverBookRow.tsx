@@ -86,7 +86,7 @@ export function HardcoverBookRow({ bookId, bookTitle, bookAuthor }: HardcoverBoo
                 href={mapping.hardcoverUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-amber-300/90 underline decoration-amber-400/40 underline-offset-4 transition hover:text-amber-200"
+                className="inline-flex items-center gap-1 text-amber-300/90 transition hover:text-amber-200"
               >
                 <span className="max-w-[220px] truncate">
                   {mapping.hardcoverTitle || `Book #${mapping.hardcoverBookId}`}

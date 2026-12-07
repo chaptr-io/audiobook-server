@@ -238,34 +238,12 @@ export function LibraryToolbar({
   return (
     <>
       <StickyToolbar
+        singleRow
         left={
           <>
             {headerLeading}
-            <h1 className="text-lg font-bold text-stone-100">{heading}</h1>
+            <h1 className="truncate text-lg font-bold text-stone-100">{heading}</h1>
             {headerTitleSuffix}
-            <span className="text-xs font-medium text-stone-400">
-              {isShowingMissingBooks ? (
-                filteredMissingCount !== activeMissingPoolCount ? (
-                  `${filteredMissingCount} of ${activeMissingPoolCount} ${isShowingUpcomingBooks ? 'Upcoming Releases' : 'Missing Books'}`
-                ) : (
-                  `${activeMissingPoolCount} ${isShowingUpcomingBooks ? (activeMissingPoolCount === 1 ? 'Upcoming Release' : 'Upcoming Releases') : activeMissingPoolCount === 1 ? 'Missing Book' : 'Missing Books'}`
-                )
-              ) : (
-                <>
-                  {formatLibraryHeaderCount({
-                    groupSeries,
-                    displayEntries,
-                    filteredBookCount,
-                    totalBookCount,
-                    isFiltered,
-                  })}
-                  {totalVisibleDurationSec > 0 && ` · ${formatDuration(totalVisibleDurationSec)}`}
-                  {sort === 'size' &&
-                    totalVisibleSizeBytes > 0 &&
-                    ` · ${formatBytes(totalVisibleSizeBytes)}`}
-                </>
-              )}
-            </span>
           </>
         }
         controls={
@@ -721,12 +699,37 @@ export function LibraryToolbar({
               direction={sortDir}
               onChange={onSortChange}
               ariaLabel="Sort books"
-              className="min-w-0 flex-1 sm:flex-none"
-              buttonClassName="w-full min-w-0 sm:w-auto sm:min-w-[175px]"
+              className="min-w-0 shrink-0"
+              buttonClassName="max-w-[96px] min-w-0 sm:max-w-none sm:min-w-[175px]"
             />
           </>
         }
       />
+
+      {/* Library count / duration summary at top of body */}
+      <p className="text-xs font-medium text-stone-400">
+        {isShowingMissingBooks ? (
+          filteredMissingCount !== activeMissingPoolCount ? (
+            `${filteredMissingCount} of ${activeMissingPoolCount} ${isShowingUpcomingBooks ? 'Upcoming Releases' : 'Missing Books'}`
+          ) : (
+            `${activeMissingPoolCount} ${isShowingUpcomingBooks ? (activeMissingPoolCount === 1 ? 'Upcoming Release' : 'Upcoming Releases') : activeMissingPoolCount === 1 ? 'Missing Book' : 'Missing Books'}`
+          )
+        ) : (
+          <>
+            {formatLibraryHeaderCount({
+              groupSeries,
+              displayEntries,
+              filteredBookCount,
+              totalBookCount,
+              isFiltered,
+            })}
+            {totalVisibleDurationSec > 0 && ` · ${formatDuration(totalVisibleDurationSec)}`}
+            {sort === 'size' &&
+              totalVisibleSizeBytes > 0 &&
+              ` · ${formatBytes(totalVisibleSizeBytes)}`}
+          </>
+        )}
+      </p>
 
       {/* Active secondary filter chips */}
       {hasSecondaryFilters && (
@@ -850,7 +853,7 @@ export function LibraryToolbar({
           <button
             type="button"
             onClick={onClearSecondaryFilters}
-            className="text-xs font-medium text-stone-400 underline decoration-stone-700 underline-offset-2 hover:text-amber-300"
+            className="text-xs font-medium text-stone-400 transition hover:text-amber-300"
           >
             Clear all
           </button>

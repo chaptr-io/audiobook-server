@@ -39,7 +39,7 @@ describe('BookDetailPage cover loading', () => {
     }
 
     expect(heroSource).toContain(
-      "buildCoverUrl(coverUrl, { version: coverVersion, size: 'thumb' })"
+      "buildCoverUrl(displayBook.coverUrl, { version: coverVersion, size: 'thumb' })"
     );
 
     const heroCoverTag = foregroundCoverTags.find((tag) =>

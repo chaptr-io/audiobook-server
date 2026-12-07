@@ -229,6 +229,114 @@ export function getDismissibleToastSummary(params: {
   };
 }
 
+export interface ToastTraySummary {
+  totalCount: number;
+  runningCount: number;
+  finishedCount: number;
+  errorCount: number;
+  aggregatePercent: number | null;
+  hasAny: boolean;
+}
+
+export function getToastTraySummary(params: {
+  jobs: BatchJob[];
+  scans: ScanProgress[];
+  embeds: EmbedJob[];
+  downloadSummary?: {
+    isRunning: boolean;
+    percent: number;
+    hasFailures: boolean;
+  } | null;
+  uploadSummary?: {
+    isRunning: boolean;
+    percent: number;
+    hasFailures: boolean;
+  } | null;
+}): ToastTraySummary {
+  const { jobs, scans, embeds, downloadSummary = null, uploadSummary = null } = params;
+
+  let totalCount = 0;
+  let runningCount = 0;
+  let errorCount = 0;
+  let percentSum = 0;
+  let percentCount = 0;
+
+  const recordPercent = (value: number | null | undefined) => {
+    if (typeof value === 'number' && Number.isFinite(value)) {
+      percentSum += Math.max(0, Math.min(100, value));
+      percentCount += 1;
+    }
+  };
+
+  if (uploadSummary) {
+    totalCount += 1;
+    if (uploadSummary.isRunning) {
+      runningCount += 1;
+      recordPercent(uploadSummary.percent);
+    }
+    if (uploadSummary.hasFailures) {
+      errorCount += 1;
+    }
+  }
+
+  if (downloadSummary) {
+    totalCount += 1;
+    if (downloadSummary.isRunning) {
+      runningCount += 1;
+      recordPercent(downloadSummary.percent);
+    }
+    if (downloadSummary.hasFailures) {
+      errorCount += 1;
+    }
+  }
+
+  for (const embed of embeds) {
+    totalCount += 1;
+    if (isEmbedRunning(embed.status)) {
+      runningCount += 1;
+      recordPercent(embed.percent);
+    }
+    if (embed.status === 'failed' || embed.error) {
+      errorCount += 1;
+    }
+  }
+
+  for (const scan of scans) {
+    totalCount += 1;
+    if (isScanRunning(scan.phase)) {
+      runningCount += 1;
+      recordPercent(scan.percent);
+    }
+    if (scan.phase === 'failed' || scan.error) {
+      errorCount += 1;
+    }
+  }
+
+  for (const job of jobs) {
+    totalCount += 1;
+    if (isBatchJobRunning(job.status)) {
+      runningCount += 1;
+      recordPercent(job.percent);
+    }
+    if (job.status === 'failed' || job.failedCount > 0 || job.error) {
+      errorCount += 1;
+    }
+  }
+
+  const finishedCount = totalCount - runningCount;
+  const aggregatePercent =
+    runningCount > 0 && percentCount > 0 ? Math.round(percentSum / percentCount) : null;
+
+  return {
+    totalCount,
+    runningCount,
+    finishedCount,
+    errorCount,
+    aggregatePercent,
+    hasAny: totalCount > 0,
+  };
+}
+
 export function getBatchJobItemHref(
   kind: BatchJobKind,
   itemId: string | null | undefined

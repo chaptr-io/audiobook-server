@@ -4,6 +4,12 @@ import { ApiError, api } from '../lib/api';
 import { buildDownloadToastSummary, syncTrackedDownloadIds } from '../lib/download-toast';
 import { requestServerEventsReconnect } from '../lib/events';
 import {
+  extractPersistedToastState,
+  loadPersistedToastState,
+  type PersistedToastState,
+  savePersistedToastState,
+} from '../lib/toast-persistence';
+import {
   isBatchJobRunning,
   isEmbedRunning,
   isScanRunning,
@@ -19,7 +25,24 @@ import type {
   ScanProgress,
 } from '../types/api';
 
+function embedListToMap(embeds: EmbedJob[]): Record<string, EmbedJob> {
+  const map: Record<string, EmbedJob> = {};
+  for (const job of embeds) {
+    map[job.bookId] = job;
+  }
+  return map;
+}
+
+function downloadListToMap(items: DownloadEntry[]): Record<string, DownloadEntry> {
+  const map: Record<string, DownloadEntry> = {};
+  for (const item of items) {
+    map[item.bookId] = item;
+  }
+  return map;
+}
+
 interface UseJobToastTrackerOptions {
+  userId: string | null;
   isAdmin: boolean;
   activeLibraryId: string | null;
   activeLibrary: LibrarySummary | null;
@@ -34,6 +57,7 @@ interface UseJobToastTrackerOptions {
 }
 
 export function useJobToastTracker({
+  userId,
   isAdmin,
   activeLibraryId,
   activeLibrary,
@@ -46,15 +70,25 @@ export function useJobToastTracker({
   bumpRefreshKey,
   onInboxCountChanged,
 }: UseJobToastTrackerOptions) {
+  const initialPersistedRef = useRef<PersistedToastState | null>(null);
+  if (initialPersistedRef.current === null) {
+    initialPersistedRef.current = loadPersistedToastState(userId);
+  }
+  const initialPersisted = initialPersistedRef.current;
+
   const [scanningLibraryIds, setScanningLibraryIds] = useState<Set<string>>(() => new Set());
-  const [embedJobs, setEmbedJobs] = useState<Record<string, EmbedJob>>({});
+  const [embedJobs, setEmbedJobs] = useState<Record<string, EmbedJob>>(() =>
+    embedListToMap(initialPersisted.embeds)
+  );
   const [cancellingEmbedBookIds, setCancellingEmbedBookIds] = useState<Set<string>>(
     () => new Set()
   );
   const [dismissedEmbedJobIds, setDismissedEmbedJobIds] = useState<Set<string>>(() => new Set());
-  const [batchJobs, setBatchJobs] = useState<BatchJob[]>([]);
+  const [batchJobs, setBatchJobs] = useState<BatchJob[]>(() => initialPersisted.batchJobs);
   const [cancellingBatchJobIds, setCancellingBatchJobIds] = useState<Set<string>>(() => new Set());
-  const [scanProgressList, setScanProgressList] = useState<ScanProgress[]>([]);
+  const [scanProgressList, setScanProgressList] = useState<ScanProgress[]>(
+    () => initialPersisted.scans
+  );
   const [cancellingScanRunIds, setCancellingScanRunIds] = useState<Set<string>>(() => new Set());
   const [directCancellingLibraryIds, setDirectCancellingLibraryIds] = useState<Set<string>>(
     () => new Set()
@@ -337,30 +371,90 @@ export function useJobToastTracker({
     [dismissedEmbedJobIds, embedJobs]
   );
 
-  const [trackedDownloadIds, setTrackedDownloadIds] = useState<string[]>([]);
+  const [trackedDownloadIds, setTrackedDownloadIds] = useState<string[]>(
+    () => initialPersisted.downloads?.trackedIds ?? []
+  );
+  const [persistedDownloadEntriesById, setPersistedDownloadEntriesById] = useState<
+    Record<string, DownloadEntry>
+  >(() => downloadListToMap(initialPersisted.downloads?.items ?? []));
+
+  const mergedDownloadItems = useMemo(() => {
+    if (Object.keys(persistedDownloadEntriesById).length === 0) return downloadItems;
+    const byId: Record<string, DownloadEntry> = { ...persistedDownloadEntriesById };
+    for (const item of downloadItems) {
+      byId[item.bookId] = item;
+    }
+    return Object.values(byId);
+  }, [downloadItems, persistedDownloadEntriesById]);
 
   useEffect(() => {
-    setTrackedDownloadIds((prev) => syncTrackedDownloadIds(prev, downloadItems));
-  }, [downloadItems]);
+    setTrackedDownloadIds((prev) => syncTrackedDownloadIds(prev, mergedDownloadItems));
+  }, [mergedDownloadItems]);
 
   const downloadToastSummary = useMemo(() => {
     if (trackedDownloadIds.length === 0) return null;
-    const byId: Record<string, DownloadEntry> = {};
+    const byId: Record<string, DownloadEntry> = { ...persistedDownloadEntriesById };
     for (const item of downloadItems) {
       byId[item.bookId] = item;
     }
     return buildDownloadToastSummary(trackedDownloadIds, byId);
-  }, [trackedDownloadIds, downloadItems]);
+  }, [trackedDownloadIds, downloadItems, persistedDownloadEntriesById]);
 
   const {
     uploadToastSummary,
     handleStartInboxUpload,
     handleCancelInboxUpload,
     handleDismissInboxUpload,
+    restoreUploadState,
   } = useInboxUpload({
+    initialUpload: initialPersisted.upload,
     onInboxCountChanged,
     onBatchJobStarted: upsertBatchJob,
   });
+
+  const activePersistedUserIdRef = useRef<string | null>(userId);
+  const skipNextPersistSaveRef = useRef(false);
+
+  useEffect(() => {
+    if (activePersistedUserIdRef.current === userId) return;
+    activePersistedUserIdRef.current = userId;
+    skipNextPersistSaveRef.current = true;
+    const persisted = loadPersistedToastState(userId);
+    setBatchJobs(persisted.batchJobs);
+    setScanProgressList(persisted.scans);
+    setEmbedJobs(embedListToMap(persisted.embeds));
+    setDismissedEmbedJobIds(new Set());
+    setTrackedDownloadIds(persisted.downloads?.trackedIds ?? []);
+    setPersistedDownloadEntriesById(downloadListToMap(persisted.downloads?.items ?? []));
+    restoreUploadState(persisted.upload);
+  }, [restoreUploadState, userId]);
+
+  useEffect(() => {
+    if (skipNextPersistSaveRef.current) {
+      skipNextPersistSaveRef.current = false;
+      return;
+    }
+    if (activePersistedUserIdRef.current !== userId) return;
+    savePersistedToastState(
+      userId,
+      extractPersistedToastState({
+        batchJobs,
+        scans: scanProgressList,
+        embeds: visibleStandaloneEmbeds,
+        trackedDownloadIds,
+        downloadSummary: downloadToastSummary,
+        uploadSummary: uploadToastSummary,
+      })
+    );
+  }, [
+    batchJobs,
+    downloadToastSummary,
+    scanProgressList,
+    trackedDownloadIds,
+    uploadToastSummary,
+    userId,
+    visibleStandaloneEmbeds,
+  ]);
 
   // Report completed/failed/cancelled client-side download & upload toast outcomes to server history
   const prevDownloadRunningRef = useRef(false);
@@ -421,6 +515,7 @@ export function useJobToastTracker({
     setScanProgressList((prev) => prev.filter((s) => isScanRunning(s.phase)));
     if (!downloadToastSummary?.isRunning) {
       setTrackedDownloadIds([]);
+      setPersistedDownloadEntriesById({});
     }
     handleDismissInboxUpload();
     const finishedEmbedIds = visibleStandaloneEmbeds
@@ -555,6 +650,7 @@ export function useJobToastTracker({
 
   const handleDismissDownloads = useCallback(() => {
     setTrackedDownloadIds([]);
+    setPersistedDownloadEntriesById({});
   }, []);
 
   const handleScanCompleted = useCallback((completedProgress: ScanProgress) => {

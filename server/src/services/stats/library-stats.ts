@@ -9,6 +9,7 @@ import {
   tracks,
   users,
 } from '../../db/schema';
+import { isBookMatched } from '../../lib/match-status';
 import { buildAccessibleBooksConditions } from '../../lib/permissions';
 import type { AuthContext } from '../../types';
 import { bucketBookLengths } from './aggregations';
@@ -244,7 +245,7 @@ export function buildLibraryStats(
     const sourceCounts = new Map<string, number>();
 
     for (const b of accessibleBooks) {
-      if (b.matchedAt) {
+      if (isBookMatched(b)) {
         metadataMatchedCount++;
         const src = b.matchedSource?.trim() || 'unknown';
         sourceCounts.set(src, (sourceCounts.get(src) ?? 0) + 1);

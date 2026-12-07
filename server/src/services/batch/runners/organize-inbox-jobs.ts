@@ -5,6 +5,7 @@ import { getInboxConfig } from '../../../lib/app-settings';
 import type { AudibleRegion } from '../../../lib/audible';
 import { isAbortError } from '../../../lib/ffprobe';
 import { analyzeBookLoudness } from '../../../lib/loudness';
+import { resolveSidecarMetadataPath, writeSidecarLoudness } from '../../../lib/sidecar';
 import { recordBookHistory } from '../../book-history';
 import type { BatchJobItemResult, BatchJobKind, BatchJobState } from '../../events';
 import {
@@ -15,7 +16,7 @@ import {
   validateInboxPath,
 } from '../../inbox';
 import { recordInboxHistory } from '../../inbox-history';
-import { getTrackRootDir } from '../../libraries';
+import { getBookRootDir, getTrackRootDir } from '../../libraries';
 import {
   executeOrganizePlan,
   type InternalOrganizePlan,
@@ -394,6 +395,27 @@ export function startInboxImportJob(
                           })
                           .where(eq(books.id, importedBookId))
                           .run();
+
+                        const importedBook = host.db
+                          .select()
+                          .from(books)
+                          .where(eq(books.id, importedBookId))
+                          .get();
+                        if (importedBook) {
+                          const bookRootDir = getBookRootDir(host.db, host.config, importedBook);
+                          const sidecarPath = resolveSidecarMetadataPath(
+                            bookRootDir,
+                            importedBook.relativePath
+                          );
+                          if (sidecarPath) {
+                            writeSidecarLoudness(sidecarPath, {
+                              integratedLufs: measurement.integratedLufs,
+                              truePeakDb: measurement.truePeakDb,
+                              lra: measurement.lra,
+                              analyzedAt: nowIso,
+                            });
+                          }
+                        }
                       }
                     }
                   } catch (loudnessErr) {

@@ -21,9 +21,10 @@ class OfflineChapterTimelineTest {
             TrackDto(id = "t2", bookId = "b1", filename = "02.mp3", title = "Part 2", trackIndex = 1, durationSec = 200.0),
         ),
         chapters = listOf(
+            // Track-local timestamps matching the server API schema
             ChapterDto(id = "c1", bookId = "b1", trackId = "t1", chapterIndex = 0, title = "Chapter 1", startSec = 0.0, endSec = 100.0),
-            ChapterDto(id = "c2", bookId = "b1", trackId = "t2", chapterIndex = 1, title = "Chapter 2", startSec = 100.0, endSec = 220.0),
-            ChapterDto(id = "c3", bookId = "b1", trackId = "t2", chapterIndex = 2, title = "Chapter 3", startSec = 220.0, endSec = 300.0),
+            ChapterDto(id = "c2", bookId = "b1", trackId = "t2", chapterIndex = 1, title = "Chapter 2", startSec = 0.0, endSec = 120.0),
+            ChapterDto(id = "c3", bookId = "b1", trackId = "t2", chapterIndex = 2, title = "Chapter 3", startSec = 120.0, endSec = 200.0),
         ),
     )
 
@@ -79,5 +80,82 @@ class OfflineChapterTimelineTest {
         assertEquals("14:05", OfflineChapterTimeline.formatSleepCountdown(845, "minutes"))
         assertEquals("1:05:00", OfflineChapterTimeline.formatSleepCountdown(3900, "minutes"))
         assertNull(OfflineChapterTimeline.formatSleepCountdown(0, "off"))
+    }
+
+    @Test
+    fun `falls back to book scrubber when stub chapter metadata ends before playback position`() {
+        val stubBook = BookDetailDto(
+            id = "b2",
+            libraryId = "lib1",
+            title = "Death World",
+            author = "B. V. Larson",
+            durationSec = 46_440.0, // 12h 54m
+            tracks = listOf(
+                TrackDto(
+                    id = "t1",
+                    bookId = "b2",
+                    filename = "death-world.m4b",
+                    title = "Death World",
+                    trackIndex = 0,
+                    durationSec = 46_440.0,
+                ),
+            ),
+            chapters = listOf(
+                // Stub/truncated intro chapter ending at 0.4s on a 12h54m book
+                ChapterDto(
+                    id = "c0",
+                    bookId = "b2",
+                    trackId = "t1",
+                    chapterIndex = 0,
+                    title = "Death World Undying Mercenaries, Book 5",
+                    startSec = 0.0,
+                    endSec = 0.4,
+                ),
+            ),
+        )
+        val state = NativePlayerStateSnapshot(
+            bookId = "b2",
+            trackIndex = 0,
+            trackId = "t1",
+            currentTime = 1_500.0, // 25m
+            duration = 46_440.0,
+            useChapterTrack = true,
+        )
+
+        val scrubber = OfflineChapterTimeline.computeScrubberState(stubBook, state, useChapterTrack = true)
+        assertEquals(OfflineScrubberState.Mode.BOOK, scrubber.mode)
+        assertEquals(1_500.0, scrubber.currentSec, 0.01)
+        assertEquals(46_440.0, scrubber.durationSec, 0.01)
+        assertEquals(1_500.0 / 46_440.0, scrubber.progressFraction.toDouble(), 0.001)
+    }
+
+    @Test
+    fun `synthesizes track-based chapters on multi-track books with no embedded chapters`() {
+        val multiTrackBook = BookDetailDto(
+            id = "b3",
+            libraryId = "lib1",
+            title = "Multi-Track",
+            durationSec = 600.0,
+            tracks = listOf(
+                TrackDto(id = "t1", bookId = "b3", filename = "01.mp3", title = "Part 1", trackIndex = 0, durationSec = 200.0),
+                TrackDto(id = "t2", bookId = "b3", filename = "02.mp3", title = "Part 2", trackIndex = 1, durationSec = 400.0),
+            ),
+            chapters = emptyList(),
+        )
+        val state = NativePlayerStateSnapshot(
+            bookId = "b3",
+            trackIndex = 1,
+            trackId = "t2",
+            currentTime = 100.0, // 100s into Part 2 (25% of track)
+            duration = 400.0,
+            useChapterTrack = true,
+        )
+
+        val scrubber = OfflineChapterTimeline.computeScrubberState(multiTrackBook, state, useChapterTrack = true)
+        assertEquals(OfflineScrubberState.Mode.CHAPTER, scrubber.mode)
+        assertEquals("Part 2", scrubber.chapterHeading)
+        assertEquals(100.0, scrubber.currentSec, 0.01)
+        assertEquals(400.0, scrubber.durationSec, 0.01)
+        assertEquals(0.25f, scrubber.progressFraction, 0.001f)
     }
 }

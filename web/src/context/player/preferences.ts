@@ -6,6 +6,13 @@ import {
   DEFAULT_SMART_REWIND_MAX_SEC,
 } from '../../lib/smart-rewind';
 import {
+  DEFAULT_THEME_STYLE,
+  normalizeThemeStyle,
+  readStoredThemeStyle,
+  type ThemeStyleOverride,
+  type ThemeStyleSettings,
+} from '../../lib/theme-style';
+import {
   DEFAULT_VISUAL_THEME,
   normalizeSavedCustomVisualThemes,
   normalizeVisualTheme,
@@ -80,6 +87,7 @@ export interface StoredPlayerPreferences {
   pageTransitionMs: number;
   theme: VisualThemeId;
   customThemes: SavedCustomVisualTheme[];
+  themeStyle: ThemeStyleSettings;
   customSearchLinks: CustomSearchLink[];
   searchAllLibraries: boolean;
   homeLayout: HomeSectionItem[] | null;
@@ -114,6 +122,7 @@ export const DEFAULT_PREFS: StoredPlayerPreferences = {
   pageTransitionMs: 0,
   theme: DEFAULT_VISUAL_THEME,
   customThemes: [],
+  themeStyle: { ...DEFAULT_THEME_STYLE },
   customSearchLinks: [],
   searchAllLibraries: false,
   homeLayout: null,
@@ -167,7 +176,7 @@ export function formatShakeIntensityLabel(value: number): string {
 }
 
 export function normalizePreferences(
-  raw: Partial<StoredPlayerPreferences>
+  raw: Omit<Partial<StoredPlayerPreferences>, 'themeStyle'> & { themeStyle?: ThemeStyleOverride }
 ): StoredPlayerPreferences {
   const kind = normalizeSleepTimerKind(raw.sleepTimerKind);
   const minutes = kind === 'minutes' ? clampSleepMinutes(raw.sleepTimerMinutes) : null;
@@ -225,6 +234,8 @@ export function normalizePreferences(
       raw.customThemes !== undefined
         ? normalizeSavedCustomVisualThemes(raw.customThemes)
         : readStoredCustomVisualThemes(),
+    themeStyle:
+      raw.themeStyle !== undefined ? normalizeThemeStyle(raw.themeStyle) : readStoredThemeStyle(),
     customSearchLinks:
       raw.customSearchLinks !== undefined
         ? normalizeCustomSearchLinks(raw.customSearchLinks)
@@ -271,6 +282,7 @@ export function readStoredPreferences(
     ...DEFAULT_PREFS,
     theme: readStoredVisualTheme(storage),
     customThemes: readStoredCustomVisualThemes(storage),
+    themeStyle: readStoredThemeStyle(storage),
     customSearchLinks: readStoredCustomSearchLinks(),
   });
   if (!storage) return fallback();

@@ -42,7 +42,7 @@ export const MissingSeriesBookCard = memo(function MissingSeriesBookCard({
             : 'border-amber-500/35 hover:border-amber-400/65'
       }`}
     >
-      <div className="relative aspect-square w-full overflow-hidden bg-stone-950/70">
+      <div className="relative aspect-square w-full overflow-hidden bg-stone-950/70 theme-card-elevation">
         {showCover ? (
           <>
             <img

@@ -17,8 +17,8 @@ services:
       - ALL
     security_opt:
       - no-new-privileges:true
-    mem_limit: 4g
-    pids_limit: 256
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=8g
     ports:
       - "${PORT:-3000}:3000"
     env_file:

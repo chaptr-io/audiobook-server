@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import {
   applyVisualTheme,
   DEFAULT_VISUAL_THEME,
@@ -24,7 +26,7 @@ function createMemoryStorage() {
 
 describe('themes', () => {
   it('validates and normalizes visual theme IDs', () => {
-    expect(VISUAL_THEMES.length).toBe(23);
+    expect(VISUAL_THEMES.length).toBe(39);
     expect(DEFAULT_VISUAL_THEME).toBe('oled-black');
     expect(isValidVisualTheme('oled-black')).toBe(true);
     expect(isValidVisualTheme('warm-stone')).toBe(true);
@@ -47,12 +49,46 @@ describe('themes', () => {
     expect(isValidVisualTheme('coastal-breeze')).toBe(true);
     expect(isValidVisualTheme('solarized-cream')).toBe(true);
     expect(isValidVisualTheme('nordic-snow')).toBe(true);
+    for (const devId of [
+      'dracula',
+      'tokyo-night',
+      'catppuccin-mocha',
+      'gruvbox-dark',
+      'one-dark',
+      'monokai-pro',
+      'solarized-dark',
+      'github-dark',
+      'rose-pine',
+      'kanagawa',
+      'vscode-dark',
+      'phosphor-terminal',
+      'catppuccin-latte',
+      'gruvbox-light',
+      'github-light',
+      'rose-pine-dawn',
+    ]) {
+      expect(isValidVisualTheme(devId)).toBe(true);
+    }
     expect(isValidVisualTheme('unknown-theme')).toBe(false);
     expect(isValidVisualTheme(null)).toBe(false);
 
     expect(normalizeVisualTheme('deep-forest')).toBe('deep-forest');
+    expect(normalizeVisualTheme('dracula')).toBe('dracula');
     expect(normalizeVisualTheme('invalid')).toBe(DEFAULT_VISUAL_THEME);
     expect(normalizeVisualTheme('invalid', 'midnight-blue')).toBe('midnight-blue');
+  });
+
+  it('keeps theme-init.js and index.css in sync with all built-in visual themes', () => {
+    const webRoot = join(import.meta.dir, '..');
+    const themeInit = readFileSync(join(webRoot, 'public', 'theme-init.js'), 'utf8');
+    const indexCss = readFileSync(join(webRoot, 'src', 'index.css'), 'utf8');
+
+    for (const preset of VISUAL_THEMES) {
+      expect(themeInit).toContain(`'${preset.id}':`);
+      if (preset.id !== 'warm-stone') {
+        expect(indexCss).toContain(`html[data-theme="${preset.id}"]`);
+      }
+    }
   });
 
   it('reads and writes stored visual theme with fallback', () => {

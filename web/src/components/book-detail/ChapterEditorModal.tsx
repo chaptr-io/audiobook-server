@@ -3,6 +3,7 @@ import {
   Download,
   FileText,
   Hash,
+  ListMusic,
   Loader2,
   Pause,
   Play,
@@ -551,6 +552,22 @@ export function ChapterEditorModal({
     setInfo('Auto-numbered all chapters.');
   };
 
+  const handleGenerateFromTracks = () => {
+    if (detail.tracks.length === 0) return;
+    let offset = 0;
+    const generated = detail.tracks.map((track, idx) => {
+      const row = makeRow(`Chapter ${idx + 1}`, offset);
+      offset += Math.max(0, track.durationSec || 0);
+      return row;
+    });
+    setRows(generated);
+    setDirty(true);
+    setError(null);
+    setInfo(
+      `Generated ${generated.length} chapter${generated.length === 1 ? '' : 's'} from audio tracks. Review and click Save.`
+    );
+  };
+
   const handleApplyShift = () => {
     const delta = Number.parseFloat(shiftSecInput);
     if (!Number.isFinite(delta) || delta === 0) return;
@@ -741,6 +758,18 @@ export function ChapterEditorModal({
             <AudioLines className="h-3.5 w-3.5" />
             <span>Detect Silence</span>
           </button>
+
+          {detail.tracks.length > 1 && (
+            <button
+              type="button"
+              disabled={isBusy}
+              onClick={handleGenerateFromTracks}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1.5 text-xs font-medium text-stone-200 transition hover:bg-stone-800 disabled:opacity-50"
+            >
+              <ListMusic className="h-3.5 w-3.5 text-sky-400" />
+              <span>From Tracks</span>
+            </button>
+          )}
 
           {detail.asin && (
             <button

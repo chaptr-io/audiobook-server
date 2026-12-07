@@ -215,7 +215,7 @@ const AuthorGridCard = memo(function AuthorGridCard({
       }`}
       className="group flex flex-col text-left focus-visible:outline-none"
     >
-      <div className="relative aspect-square w-full overflow-hidden bg-stone-950 shadow-lg shadow-black/45 ring-1 ring-stone-800/80 transition duration-200 group-hover:shadow-xl group-hover:shadow-black/60 group-hover:ring-amber-500/45 group-focus-visible:ring-2 group-focus-visible:ring-amber-400">
+      <div className="relative aspect-square w-full overflow-hidden bg-stone-950 theme-card-elevation transition duration-200 group-focus-visible:ring-2 group-focus-visible:ring-amber-400">
         <div className="h-full w-full transition-transform duration-300 group-hover:scale-[1.03]">
           <AuthorPanelMosaic
             authorName={author.name}

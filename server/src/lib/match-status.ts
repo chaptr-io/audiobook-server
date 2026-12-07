@@ -1,5 +1,8 @@
 export const KNOWN_MATCH_SOURCES = {
   audible: 'Audible',
+  itunes: 'iTunes',
+  google_books: 'Google Books',
+  open_library: 'Open Library',
 } as const;
 
 export type KnownMatchSource = keyof typeof KNOWN_MATCH_SOURCES;
@@ -49,6 +52,10 @@ export function formatMatchSourceLabel(source: string | null | undefined): strin
   if (!key) return 'Unknown source';
   if (key in KNOWN_MATCH_SOURCES) {
     return KNOWN_MATCH_SOURCES[key as KnownMatchSource];
+  }
+  if (key.startsWith('audible:')) {
+    const region = key.slice('audible:'.length).trim().toUpperCase();
+    return region ? `Audible (${region})` : 'Audible';
   }
   return key
     .split(/[_-]+/)

@@ -146,7 +146,7 @@ export function OrganizeOptionsStrip({
                 type="button"
                 disabled={loading || starting}
                 onClick={onClearAllOverrides}
-                className="ml-0.5 text-[10px] font-semibold text-amber-300 underline decoration-amber-400/50 underline-offset-2 transition hover:text-amber-100 disabled:opacity-50"
+                className="ml-0.5 text-[10px] font-semibold text-amber-300 transition hover:text-amber-100 disabled:opacity-50"
               >
                 Clear
               </button>

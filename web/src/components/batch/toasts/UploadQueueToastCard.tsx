@@ -3,6 +3,11 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { formatByteProgress, formatTransferRate } from '../../../lib/format';
 import type { InboxUploadToastSummary } from '../../../lib/upload-toast';
+import {
+  computeByteEtaSec,
+  DiagnosticsHeaderRow,
+  DiagnosticsMetricCard,
+} from './ToastDiagnosticsPrimitives';
 
 type UploadItemFilter = 'all' | 'active' | 'uploaded' | 'failed' | 'cancelled';
 
@@ -53,10 +58,30 @@ export function UploadQueueToastCard({
           ? `${currentByteText} · Ready in inbox`
           : 'Ready in inbox';
   const upSpeedText = isUpRunning ? formatTransferRate(uploadSummary.bytesPerSec) : null;
+  const upEtaSec = isUpRunning
+    ? computeByteEtaSec(
+        uploadSummary.bytesUploaded,
+        uploadSummary.totalBytes,
+        uploadSummary.bytesPerSec
+      )
+    : null;
+  const upStageLabel = isUpRunning
+    ? 'Uploading to server inbox'
+    : uploadSummary.isCancelled
+      ? 'Upload cancelled'
+      : uploadSummary.hasFailures
+        ? 'Finished with errors'
+        : 'Upload complete';
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-stone-700/80 bg-stone-900/95 shadow-2xl shadow-black/70 backdrop-blur-xl">
-      <div className="p-3.5">
+    <div className="overflow-hidden rounded-2xl border border-stone-700/80 bg-stone-900/95 theme-popover-shadow backdrop-blur-xl">
+      <div
+        className="cursor-pointer p-3.5 transition hover:bg-stone-800/30"
+        onClick={(e) => {
+          if ((e.target as HTMLElement).closest('button, a')) return;
+          onToggleExpand();
+        }}
+      >
         <div className="flex items-start justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
             {isUpRunning ? (
@@ -82,7 +107,10 @@ export function UploadQueueToastCard({
             </span>
             <button
               type="button"
-              onClick={onToggleExpand}
+              onClick={(e) => {
+                e.stopPropagation();
+                onToggleExpand();
+              }}
               className="rounded-lg p-1 text-stone-400 transition hover:bg-stone-800 hover:text-stone-200"
               aria-label={isExpanded ? 'Collapse upload details' : 'Expand upload details'}
             >
@@ -95,7 +123,10 @@ export function UploadQueueToastCard({
             {isUpRunning && onCancelUpload && (
               <button
                 type="button"
-                onClick={onCancelUpload}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onCancelUpload();
+                }}
                 title="Cancel upload"
                 className="inline-flex items-center gap-1 rounded-lg border border-stone-700/80 bg-stone-800/80 px-2 py-1 text-[11px] font-medium text-stone-300 transition hover:border-rose-500/40 hover:bg-rose-500/15 hover:text-rose-300"
               >
@@ -106,7 +137,10 @@ export function UploadQueueToastCard({
             {!isUpRunning && onDismissUpload && (
               <button
                 type="button"
-                onClick={onDismissUpload}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onDismissUpload();
+                }}
                 className="rounded-lg p-1 text-stone-400 transition hover:bg-stone-800 hover:text-stone-200"
                 aria-label="Dismiss upload notification"
               >
@@ -140,7 +174,7 @@ export function UploadQueueToastCard({
           </span>
           <Link
             to="/inbox"
-            className="font-medium text-amber-300/90 transition hover:text-amber-200 hover:underline"
+            className="font-medium text-amber-300/90 transition hover:text-amber-200"
           >
             View Inbox
           </Link>
@@ -183,6 +217,38 @@ export function UploadQueueToastCard({
 
           return (
             <div className="border-t border-stone-800 bg-stone-950/70">
+              <div className="space-y-2 border-b border-stone-800/80 px-3.5 py-2.5 text-[11px]">
+                <DiagnosticsHeaderRow label={upStageLabel} etaSec={upEtaSec} />
+                <div className="grid grid-cols-2 gap-1.5">
+                  <DiagnosticsMetricCard
+                    label="Files"
+                    value={`${uploadSummary.completedCount} / ${uploadSummary.totalCount}`}
+                    detail={[
+                      upActiveCount > 0 ? `${upActiveCount} remaining` : null,
+                      upFailedCount > 0 ? `${upFailedCount} failed` : null,
+                      upCancelledCount > 0 ? `${upCancelledCount} cancelled` : null,
+                      upActiveCount === 0 && upFailedCount === 0 && upCancelledCount === 0
+                        ? 'All uploaded'
+                        : null,
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  />
+                  <DiagnosticsMetricCard
+                    label="Transfer"
+                    value={currentByteText ?? `${uploadSummary.percent}%`}
+                    detail={upSpeedText ?? (isUpRunning ? 'Uploading…' : 'Complete')}
+                  />
+                </div>
+                {isUpRunning && current && (
+                  <div
+                    className="truncate rounded-lg border border-stone-800/70 bg-stone-900/70 px-2 py-1 font-mono text-[10px] text-stone-400"
+                    title={current.relativePath}
+                  >
+                    {current.relativePath}
+                  </div>
+                )}
+              </div>
               {hasMultipleUpCategories && (
                 <div className="flex flex-wrap items-center gap-1 border-b border-stone-800/80 px-3 py-2">
                   <button

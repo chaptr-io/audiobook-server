@@ -1,0 +1,165 @@
+import { describe, expect, test } from 'bun:test';
+import {
+  buildThemeStyleCssVars,
+  DEFAULT_THEME_STYLE,
+  getThemeStyleSummary,
+  getThemeStyleSummaryParts,
+  isDefaultThemeStyle,
+  normalizeThemeStyle,
+  normalizeThemeStyleOverride,
+  resolveEffectiveThemeStyle,
+} from '../src/lib/theme-style';
+import { normalizeCustomVisualTheme } from '../src/lib/themes';
+
+describe('theme surface & elevation style helpers', () => {
+  test('normalizes valid and invalid theme style payloads with clamping', () => {
+    expect(normalizeThemeStyle(null)).toEqual(DEFAULT_THEME_STYLE);
+    expect(normalizeThemeStyle('not-json')).toEqual(DEFAULT_THEME_STYLE);
+
+    const normalized = normalizeThemeStyle({
+      borders: 'minimal',
+      borderStrength: 220,
+      shadows: 'dramatic',
+      shadowStrength: -15,
+      shadowTint: '#AABBCC',
+      radius: 'rounded',
+      ambientGlow: 180,
+    });
+    expect(normalized).toEqual({
+      borders: 'minimal',
+      borderStrength: 150,
+      shadows: 'dramatic',
+      shadowStrength: 0,
+      shadowTint: '#aabbcc',
+      radius: 'rounded',
+      ambientGlow: 150,
+    });
+
+    expect(normalizeThemeStyleOverride({ borders: 'invalid', shadowTint: 'bad' })).toBeUndefined();
+  });
+
+  test('resolves effective style by merging global style with per-custom-theme override', () => {
+    const globalStyle = normalizeThemeStyle({
+      borders: 'subtle',
+      borderStrength: 50,
+      shadows: 'dramatic',
+      shadowStrength: 165,
+      radius: 'sharp',
+    });
+    const merged = resolveEffectiveThemeStyle(globalStyle, {
+      borders: 'none',
+      borderStrength: 0,
+      shadowTint: 'accent',
+    });
+
+    expect(merged.borders).toBe('none');
+    expect(merged.borderStrength).toBe(0);
+    expect(merged.shadows).toBe('dramatic');
+    expect(merged.shadowStrength).toBe(165);
+    expect(merged.shadowTint).toBe('accent');
+    expect(merged.radius).toBe('sharp');
+  });
+
+  test('buildThemeStyleCssVars returns empty map for default style', () => {
+    expect(isDefaultThemeStyle(DEFAULT_THEME_STYLE)).toBe(true);
+    expect(buildThemeStyleCssVars(DEFAULT_THEME_STYLE, 'dark', '#fbbf24')).toEqual({});
+    expect(buildThemeStyleCssVars(DEFAULT_THEME_STYLE, 'light', '#2563eb')).toEqual({});
+  });
+
+  test('buildThemeStyleCssVars disables rims for minimal/none borders and shadows for none', () => {
+    const vars = buildThemeStyleCssVars(
+      {
+        ...DEFAULT_THEME_STYLE,
+        borders: 'minimal',
+        shadows: 'none',
+        shadowStrength: 0,
+        ambientGlow: 0,
+      },
+      'dark',
+      '#fbbf24'
+    );
+
+    expect(vars['--theme-card-rim']).toBe('none');
+    expect(vars['--theme-card-rim-hover']).toBe('none');
+    expect(vars['--theme-card-shadow']).toBe('none');
+    expect(vars['--theme-modal-shadow']).toBe('none');
+    expect(vars['--theme-popover-shadow']).toBe('none');
+    expect(vars['--ambient-orb-opacity']).toBe('0');
+  });
+
+  test('buildThemeStyleCssVars supports accent-tinted and custom-hex shadows plus border strength', () => {
+    const accentVars = buildThemeStyleCssVars(
+      {
+        ...DEFAULT_THEME_STYLE,
+        borderStrength: 60,
+        shadows: 'dramatic',
+        shadowStrength: 165,
+        shadowTint: 'accent',
+      },
+      'dark',
+      '#22d3ee'
+    );
+
+    expect(accentVars['--theme-border-override']).toContain('60%');
+    expect(accentVars['--theme-card-shadow']).toContain('rgba(34, 211, 238,');
+    expect(accentVars['--theme-modal-shadow']).toContain('rgba(34, 211, 238,');
+
+    const boostedVars = buildThemeStyleCssVars(
+      {
+        ...DEFAULT_THEME_STYLE,
+        borderStrength: 135,
+        shadowTint: '#ff0088',
+      },
+      'light',
+      '#2563eb'
+    );
+    expect(boostedVars['--theme-border-override']).toContain('var(--color-stone-500)');
+    expect(boostedVars['--theme-card-shadow']).toContain('rgba(255, 0, 136,');
+  });
+
+  test('normalizeCustomVisualTheme preserves optional per-theme style overrides', () => {
+    const normalized = normalizeCustomVisualTheme({
+      mode: 'dark',
+      bg: '#101218',
+      surface: '#1b1f2a',
+      border: '#2d3345',
+      text: '#f3f6ff',
+      muted: '#94a0bd',
+      accent: '#22d3ee',
+      style: {
+        borders: 'none',
+        borderStrength: 0,
+        shadowTint: 'accent',
+      },
+    });
+
+    expect(normalized?.style).toEqual({
+      borders: 'none',
+      borderStrength: 0,
+      shadowTint: 'accent',
+    });
+  });
+
+  test('getThemeStyleSummary and getThemeStyleSummaryParts format readable badge labels', () => {
+    expect(getThemeStyleSummaryParts(DEFAULT_THEME_STYLE)).toEqual([]);
+    expect(getThemeStyleSummary(DEFAULT_THEME_STYLE)).toBe('Default');
+    const customStyle = {
+      ...DEFAULT_THEME_STYLE,
+      borders: 'none' as const,
+      borderStrength: 0,
+      shadows: 'dramatic' as const,
+      shadowStrength: 165,
+      shadowTint: 'accent' as const,
+      radius: 'sharp' as const,
+    };
+    expect(getThemeStyleSummaryParts(customStyle)).toEqual([
+      'No borders',
+      'Dramatic shadows',
+      'Accent glow',
+      'Sharp corners',
+    ]);
+    expect(getThemeStyleSummary(customStyle)).toBe(
+      'No borders · Dramatic shadows · Accent glow · Sharp corners'
+    );
+  });
+});

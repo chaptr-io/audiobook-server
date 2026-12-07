@@ -48,14 +48,27 @@ export async function probeMp3InProcess(
   }
 
   try {
-    const meta = await parseFile(filePath, {
-      duration: true,
+    let meta = await parseFile(filePath, {
+      duration: false,
       skipCovers: false,
-      skipPostHeaders: false,
+      skipPostHeaders: true,
     });
 
     if (signal?.aborted) {
       throw createAbortError('MP3 probe cancelled');
+    }
+
+    // Fall back to reading post-headers (ID3v1/APE) only when no leading tags (e.g. ID3v2) were found
+    if (Object.keys(meta.native).length === 0) {
+      meta = await parseFile(filePath, {
+        duration: false,
+        skipCovers: false,
+        skipPostHeaders: false,
+      });
+
+      if (signal?.aborted) {
+        throw createAbortError('MP3 probe cancelled');
+      }
     }
 
     const durationSec =
@@ -165,11 +178,13 @@ export async function probeMp3InProcess(
       }
     }
 
-    // Preserve multi-value ID3v2 frames (e.g. multiple authors/narrators separated by NUL)
-    const id3Multi = await readId3v2MultiValueTagsAsync(filePath).catch(() => []);
-    for (const entry of id3Multi) {
-      if (entry.values.length > 0 && entry.defaultKey) {
-        rawTags[entry.defaultKey.toLowerCase()] = entry.values.join('; ');
+    // Preserve multi-value ID3v2.3/2.4 frames (e.g. multiple authors/narrators separated by NUL)
+    if ('ID3v2.3' in meta.native || 'ID3v2.4' in meta.native) {
+      const id3Multi = await readId3v2MultiValueTagsAsync(filePath).catch(() => []);
+      for (const entry of id3Multi) {
+        if (entry.values.length > 0 && entry.defaultKey) {
+          rawTags[entry.defaultKey.toLowerCase()] = entry.values.join('; ');
+        }
       }
     }
 

@@ -27,6 +27,7 @@ import {
   startBatchEmbed,
   startBatchImportFileMetadata,
   startBatchRescan,
+  startBatchSyncSidecars,
   startDetectSilenceJob,
 } from './batch/runners/metadata-jobs';
 import {
@@ -42,6 +43,7 @@ import {
   type BatchMatchAuthorsOptions,
   type BatchQuickMatchOptions,
   type BatchRescanOptions,
+  type BatchSyncSidecarsOptions,
   type CancelBatchJobOutcome,
   isBatchJobActive,
   QUICK_MATCH_OVERWRITE_FIELDS,
@@ -61,6 +63,7 @@ export {
   type BatchMatchAuthorsOptions,
   type BatchQuickMatchOptions,
   type BatchRescanOptions,
+  type BatchSyncSidecarsOptions,
   type CancelBatchJobOutcome,
   type InboxScanResult,
   QUICK_MATCH_OVERWRITE_FIELDS,
@@ -283,6 +286,10 @@ export class BatchJobManager {
     options: BatchCheckFileMetadataOptions = {}
   ): BatchJobState {
     return startBatchCheckFileMetadata(this.host, bookIds, options);
+  }
+
+  startBatchSyncSidecars(bookIds: string[], options: BatchSyncSidecarsOptions = {}): BatchJobState {
+    return startBatchSyncSidecars(this.host, bookIds, options);
   }
 
   startBatchQuickMatch(bookIds: string[], options: BatchQuickMatchOptions = {}): BatchJobState {

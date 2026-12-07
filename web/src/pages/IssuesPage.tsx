@@ -59,7 +59,7 @@ const MissingBookCard = memo(function MissingBookCard({
 }) {
   return (
     <div className="group relative flex flex-col">
-      <div className="relative aspect-square w-full overflow-hidden bg-stone-950 shadow-lg shadow-black/45 ring-1 ring-rose-500/35">
+      <div className="relative aspect-square w-full overflow-hidden border border-rose-500/40 bg-stone-950 theme-card-elevation">
         <Link to={`/books/${book.id}`} className="block h-full w-full">
           <BookCover
             title={book.title}

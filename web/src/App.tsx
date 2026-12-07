@@ -5,6 +5,7 @@ import { ScanModeModal } from './components/admin/ScanModeModal';
 import type { OrganizeTarget } from './components/batch/OrganizeFilesModal';
 import type { SelectionBatchActions } from './components/batch/SelectionManageMenu';
 import { AppHeader } from './components/layout/AppHeader';
+import { HeaderTasksButton } from './components/layout/HeaderTasksButton';
 import { NativePullToRefresh } from './components/layout/NativePullToRefresh';
 import {
   inferLoadingSkeletonVariant,
@@ -54,6 +55,8 @@ import { canUserDownload } from './lib/permissions';
 import { clearCachedPlayerStandby } from './lib/player-standby-cache';
 import { createMemoizedLoader } from './lib/route-preload';
 import { summarizeSeriesDownloads } from './lib/series-downloads';
+import { loadToastsDockedState, saveToastsDockedState } from './lib/toast-persistence';
+import { getToastTraySummary } from './lib/toast-stack';
 import { useBatchActions } from './lib/useBatchActions';
 import { useBookSelection } from './lib/useBookSelection';
 import { useElementHeightVar } from './lib/useElementHeightVar';
@@ -224,6 +227,7 @@ function LibraryWorkspace() {
     handleScanProgressEvent,
     handleBatchProgressEvent,
   } = useJobToastTracker({
+    userId: user?.id ?? null,
     isAdmin,
     activeLibraryId,
     activeLibrary,
@@ -427,6 +431,7 @@ function LibraryWorkspace() {
     handleBatchProgress,
     handleBatchQuickEmbed,
     handleCheckLibraryFileMetadata,
+    handleSyncLibrarySidecars,
     handleBatchRescan,
     handleBatchDownload,
   } = useBatchActions({
@@ -498,6 +503,86 @@ function LibraryWorkspace() {
         void downloads.cancelDownloads(selectionDownloadSummary.activeBooks.map((b) => b.id));
       }
     },
+  };
+
+  const [toastsDocked, setToastsDocked] = useState(() => loadToastsDockedState(user?.id));
+  const [tasksTrayOpen, setTasksTrayOpen] = useState(false);
+  const dockedUserIdRef = useRef<string | null>(user?.id ?? null);
+
+  useEffect(() => {
+    const nextUserId = user?.id ?? null;
+    if (dockedUserIdRef.current !== nextUserId) {
+      dockedUserIdRef.current = nextUserId;
+      setToastsDocked(loadToastsDockedState(nextUserId));
+      setTasksTrayOpen(false);
+    }
+  }, [user?.id]);
+
+  useEffect(() => {
+    if (dockedUserIdRef.current !== (user?.id ?? null)) return;
+    saveToastsDockedState(user?.id, toastsDocked);
+  }, [user?.id, toastsDocked]);
+
+  const toastTraySummary = useMemo(
+    () =>
+      getToastTraySummary({
+        jobs: batchJobs,
+        scans: scanProgressList,
+        embeds: visibleStandaloneEmbeds,
+        downloadSummary: downloadToastSummary,
+        uploadSummary: uploadToastSummary,
+      }),
+    [batchJobs, scanProgressList, visibleStandaloneEmbeds, downloadToastSummary, uploadToastSummary]
+  );
+
+  const prevHasAnyToastsRef = useRef(toastTraySummary.hasAny);
+  useEffect(() => {
+    if (prevHasAnyToastsRef.current && !toastTraySummary.hasAny) {
+      setToastsDocked(false);
+    }
+    if (!toastTraySummary.hasAny) {
+      setTasksTrayOpen(false);
+    }
+    prevHasAnyToastsRef.current = toastTraySummary.hasAny;
+  }, [toastTraySummary.hasAny]);
+
+  const prevTasksPathnameRef = useRef(location.pathname);
+  useEffect(() => {
+    if (prevTasksPathnameRef.current !== location.pathname) {
+      prevTasksPathnameRef.current = location.pathname;
+      setTasksTrayOpen(false);
+    }
+  }, [location.pathname]);
+
+  const sharedBatchJobToastProps = {
+    jobs: batchJobs,
+    scans: scanProgressList,
+    embeds: visibleStandaloneEmbeds,
+    embedsByBookId: embedJobs,
+    hasPlayerBar: Boolean(player.book),
+    isAdmin,
+    cancellingScanRunIds,
+    cancellingBatchJobIds,
+    cancellingEmbedBookIds,
+    onDismiss: handleDismissBatchJob,
+    onCancelJob: isAdmin ? (jobId: string) => void handleCancelBatchJob(jobId) : undefined,
+    onDismissScan: handleDismissScan,
+    onCancelScan: isAdmin ? (runId: string) => void handleCancelScan(runId) : undefined,
+    onDismissEmbed: dismissEmbedJob,
+    onCancelEmbed: isAdmin ? (bookId: string) => void handleCancelEmbed(bookId) : undefined,
+    downloadSummary: downloadToastSummary,
+    onCancelAllDownloads: () => {
+      if (!downloadToastSummary) return;
+      void downloads.cancelDownloads(downloadToastSummary.activeItems.map((i) => i.bookId));
+    },
+    onCancelDownload: (bookId: string) => void downloads.cancelDownload(bookId),
+    onRetryDownload: (bookId: string) => void downloads.downloadBook(bookId),
+    onDismissDownloads: handleDismissDownloads,
+    uploadSummary: uploadToastSummary,
+    onCancelUpload: handleCancelInboxUpload,
+    onDismissUpload: handleDismissInboxUpload,
+    onDismissAll: handleDismissAllToasts,
+    onLoadScanItems: isAdmin ? handleLoadScanItems : undefined,
   };
 
   const homeElement = (
@@ -663,8 +748,33 @@ function LibraryWorkspace() {
           onOpenAdmin={() => navigate('/admin')}
           onOpenChangelog={() => navigate('/changelog')}
           onOpenSettings={() => navigate('/settings')}
+          onOpenThemes={() => navigate('/themes')}
           onChangeServer={isNativeAndroid() ? openNativeServerSettings : undefined}
           onLogout={() => setShowSignOutConfirm(true)}
+          tasksSlot={
+            toastTraySummary.hasAny ? (
+              <HeaderTasksButton
+                summary={toastTraySummary}
+                open={tasksTrayOpen}
+                isDocked={toastsDocked}
+                onToggle={() => setTasksTrayOpen((v) => !v)}
+                onClose={() => setTasksTrayOpen(false)}
+              >
+                <Suspense fallback={null}>
+                  <BatchJobToast
+                    {...sharedBatchJobToastProps}
+                    mode="tray"
+                    isDocked={toastsDocked}
+                    onUndock={() => {
+                      setToastsDocked(false);
+                      setTasksTrayOpen(false);
+                    }}
+                    onCloseTray={() => setTasksTrayOpen(false)}
+                  />
+                </Suspense>
+              </HeaderTasksButton>
+            ) : undefined
+          }
         />
       </div>
 
@@ -709,7 +819,7 @@ function LibraryWorkspace() {
               </div>
               <Link
                 to="/downloads"
-                className="font-semibold text-amber-300 underline decoration-amber-500/50 underline-offset-2 hover:text-amber-200"
+                className="font-semibold text-amber-300 transition hover:text-amber-200"
               >
                 Open Downloads
               </Link>
@@ -792,6 +902,7 @@ function LibraryWorkspace() {
                   onCheckLibraryFileMetadata={(libId, onlyUnchecked) =>
                     void handleCheckLibraryFileMetadata(libId, onlyUnchecked)
                   }
+                  onSyncLibrarySidecars={handleSyncLibrarySidecars}
                   onEmbedJobUpdate={upsertEmbedJob}
                   onSetQuickMatchTarget={setQuickMatchTarget}
                   onCancelQuickMatchBook={isAdmin ? handleCancelQuickMatchBook : undefined}
@@ -896,41 +1007,12 @@ function LibraryWorkspace() {
       <PlayerBar mobileDockSlot={mobilePlayerDockSlot} />
 
       {/* Live Scan, Embed & Batch Job Progress Stack */}
-      {(batchJobs.length > 0 ||
-        scanProgressList.length > 0 ||
-        visibleStandaloneEmbeds.length > 0 ||
-        Boolean(downloadToastSummary) ||
-        Boolean(uploadToastSummary)) && (
+      {toastTraySummary.hasAny && !toastsDocked && !tasksTrayOpen && (
         <Suspense fallback={null}>
           <BatchJobToast
-            jobs={batchJobs}
-            scans={scanProgressList}
-            embeds={visibleStandaloneEmbeds}
-            embedsByBookId={embedJobs}
-            hasPlayerBar={Boolean(player.book)}
-            isAdmin={isAdmin}
-            cancellingScanRunIds={cancellingScanRunIds}
-            cancellingBatchJobIds={cancellingBatchJobIds}
-            cancellingEmbedBookIds={cancellingEmbedBookIds}
-            onDismiss={handleDismissBatchJob}
-            onCancelJob={isAdmin ? (jobId) => void handleCancelBatchJob(jobId) : undefined}
-            onDismissScan={handleDismissScan}
-            onCancelScan={isAdmin ? (runId) => void handleCancelScan(runId) : undefined}
-            onDismissEmbed={dismissEmbedJob}
-            onCancelEmbed={isAdmin ? (bookId) => void handleCancelEmbed(bookId) : undefined}
-            downloadSummary={downloadToastSummary}
-            onCancelAllDownloads={() => {
-              if (!downloadToastSummary) return;
-              void downloads.cancelDownloads(downloadToastSummary.activeItems.map((i) => i.bookId));
-            }}
-            onCancelDownload={(bookId) => void downloads.cancelDownload(bookId)}
-            onRetryDownload={(bookId) => void downloads.downloadBook(bookId)}
-            onDismissDownloads={handleDismissDownloads}
-            uploadSummary={uploadToastSummary}
-            onCancelUpload={handleCancelInboxUpload}
-            onDismissUpload={handleDismissInboxUpload}
-            onDismissAll={handleDismissAllToasts}
-            onLoadScanItems={isAdmin ? handleLoadScanItems : undefined}
+            {...sharedBatchJobToastProps}
+            mode="floating"
+            onMinimize={() => setToastsDocked(true)}
           />
         </Suspense>
       )}

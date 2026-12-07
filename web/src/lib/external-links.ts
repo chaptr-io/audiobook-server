@@ -205,7 +205,13 @@ export interface SeriesExternalLinkInput {
   authors?: Array<{ name: string }>;
 }
 
-export type ExternalLinkSiteId = 'audible' | 'goodreads' | 'storygraph' | 'amazon' | 'custom';
+export type ExternalLinkSiteId =
+  | 'audible'
+  | 'goodreads'
+  | 'storygraph'
+  | 'hardcover'
+  | 'amazon'
+  | 'custom';
 
 export interface ExternalLinkItem {
   id: string;
@@ -361,6 +367,11 @@ export function buildStoryGraphBookUrl(book: BookExternalLinkInput): string {
   return `https://app.thestorygraph.com/browse?search_term=${encodeURIComponent(query)}`;
 }
 
+export function buildHardcoverBookUrl(book: BookExternalLinkInput): string {
+  const query = buildBookSearchQuery(book);
+  return `https://hardcover.app/search?q=${encodeURIComponent(query)}`;
+}
+
 export function buildAmazonBookUrl(
   book: BookExternalLinkInput,
   region: AudibleRegion = 'us'
@@ -424,6 +435,14 @@ export function buildBookExternalLinks(
       kind: 'search',
     },
     {
+      id: 'hardcover',
+      siteId: 'hardcover',
+      label: 'Hardcover',
+      href: buildHardcoverBookUrl(book),
+      description: 'Search by title & author',
+      kind: 'search',
+    },
+    {
       id: 'amazon',
       siteId: 'amazon',
       label: 'Amazon',
@@ -471,6 +490,11 @@ export function buildGoodreadsSeriesUrl(series: SeriesExternalLinkInput): string
 export function buildStoryGraphSeriesUrl(series: SeriesExternalLinkInput): string {
   const query = buildSeriesSearchQuery(series);
   return `https://app.thestorygraph.com/browse?search_term=${encodeURIComponent(query)}`;
+}
+
+export function buildHardcoverSeriesUrl(series: SeriesExternalLinkInput): string {
+  const query = buildSeriesSearchQuery(series);
+  return `https://hardcover.app/search?q=${encodeURIComponent(query)}`;
 }
 
 export function buildAmazonSeriesUrl(
@@ -543,6 +567,14 @@ export function buildSeriesExternalLinks(
       siteId: 'storygraph',
       label: 'The StoryGraph',
       href: buildStoryGraphSeriesUrl(series),
+      description: searchDescription,
+      kind: 'search',
+    },
+    {
+      id: 'hardcover',
+      siteId: 'hardcover',
+      label: 'Hardcover',
+      href: buildHardcoverSeriesUrl(series),
       description: searchDescription,
       kind: 'search',
     },

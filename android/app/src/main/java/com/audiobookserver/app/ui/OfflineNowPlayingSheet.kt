@@ -282,8 +282,6 @@ fun OfflineNowPlayingSheet(
                     isDownloaded = isDownloaded,
                     downloadPercentLabel = downloadPercentLabel,
                     downloadEnabled = downloadEnabled,
-                    overallPositionSec = scrubber.overallPositionSec,
-                    overallDurationSec = scrubber.overallDurationSec,
                     onCollapse = onCollapse,
                     onClosePlayer = onClosePlayer,
                     onLockControls = {
@@ -300,7 +298,7 @@ fun OfflineNowPlayingSheet(
                     },
                 )
 
-                Spacer(modifier = Modifier.weight(1f, fill = true))
+                Spacer(modifier = Modifier.weight(0.8f, fill = true))
 
                 // Cover Art with soft ambient radial glow behind the card
                 Box(
@@ -456,7 +454,8 @@ fun OfflineNowPlayingSheet(
                     }
                 }
 
-                Spacer(modifier = Modifier.weight(1f, fill = true))
+                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.weight(0.55f, fill = true))
 
                 PlayerScrubberSection(
                     scrubber = scrubber,
@@ -512,6 +511,7 @@ fun OfflineNowPlayingSheet(
                 )
 
                 Spacer(modifier = Modifier.height(24.dp))
+                Spacer(modifier = Modifier.weight(0.65f, fill = true))
 
                 PlayerUtilityBar(
                     playbackRate = playerState.playbackRate,

@@ -24,43 +24,167 @@ export interface DesktopPlayerDownloadChipProps extends BasePlayerDownloadChipPr
   popoverStyle: CSSProperties;
 }
 
-export interface MobilePlayerDownloadChipProps extends BasePlayerDownloadChipProps {
-  variant: 'mobile';
-  sheetOpen: boolean;
+export interface MobilePlayerDownloadState {
+  isOnline: boolean;
+  isDownloading: boolean;
+  isFailed: boolean;
+  isDownloaded: boolean;
+  canStartDownload: boolean;
+  showDownloadButton: boolean;
+  canRemoveDownload: boolean;
+  savingLabel: string;
+  downloadDialog: 'cancel' | 'remove' | null;
+  setDownloadDialog: (dialog: 'cancel' | 'remove' | null) => void;
+  startDownload: () => void;
+  confirmDialogAction: () => void;
 }
 
-export type PlayerDownloadChipProps =
-  | DesktopPlayerDownloadChipProps
-  | MobilePlayerDownloadChipProps;
-
-export function PlayerDownloadChip(props: PlayerDownloadChipProps) {
-  const { bookId, bookTitle, missingAt, trackCount, canDownload, playbackSource } = props;
+export function useMobilePlayerDownload({
+  bookId,
+  missingAt,
+  trackCount,
+  canDownload,
+  playbackSource,
+  sheetOpen,
+}: BasePlayerDownloadChipProps & { sheetOpen: boolean }): MobilePlayerDownloadState {
   const downloads = useDownloads();
-  const [confirmDeleteDownload, setConfirmDeleteDownload] = useState(false);
   const [downloadDialog, setDownloadDialog] = useState<'cancel' | 'remove' | null>(null);
 
   useModalBackHandler(() => setDownloadDialog(null), {
-    enabled: props.variant === 'mobile' && downloadDialog !== null,
+    enabled: downloadDialog !== null,
   });
 
   useEffect(() => {
-    setConfirmDeleteDownload(false);
     setDownloadDialog(null);
   }, [bookId]);
 
-  const desktopOpen = props.variant === 'desktop' ? props.open : false;
   useEffect(() => {
-    if (!desktopOpen) {
-      setConfirmDeleteDownload(false);
-    }
-  }, [desktopOpen]);
-
-  const mobileSheetOpen = props.variant === 'mobile' ? props.sheetOpen : false;
-  useEffect(() => {
-    if (!mobileSheetOpen) {
+    if (!sheetOpen) {
       setDownloadDialog(null);
     }
-  }, [mobileSheetOpen]);
+  }, [sheetOpen]);
+
+  const dl = downloads.getDownload(bookId);
+  const dlPct =
+    dl && dl.totalBytes > 0
+      ? Math.min(100, Math.round((dl.bytesDownloaded / dl.totalBytes) * 100))
+      : 0;
+  const isDownloading =
+    dl?.status === 'downloading' || dl?.status === 'queued' || dl?.status === 'saving';
+  const isFailed = dl?.status === 'failed';
+  const isDownloaded = dl?.status === 'downloaded';
+  const canStartDownload = canDownload && downloads.isOnline && !missingAt && trackCount > 0;
+  const showDownloadButton =
+    !isDownloading && !isFailed && !isDownloaded && playbackSource !== 'local' && canStartDownload;
+  const canRemoveDownload = downloads.isOnline && isDownloaded;
+  const savingLabel =
+    dl?.status === 'queued' || dl?.status === 'saving' ? 'Saving…' : `Saving ${dlPct}%`;
+
+  const startDownload = () => {
+    if (canStartDownload) {
+      void downloads.downloadBook(bookId);
+    }
+  };
+
+  const confirmDialogAction = () => {
+    const action = downloadDialog;
+    setDownloadDialog(null);
+    if (action === 'cancel') {
+      void downloads.cancelDownload(bookId);
+    } else if (action === 'remove') {
+      void downloads.deleteDownload(bookId);
+    }
+  };
+
+  return {
+    isOnline: downloads.isOnline,
+    isDownloading,
+    isFailed,
+    isDownloaded,
+    canStartDownload,
+    showDownloadButton,
+    canRemoveDownload,
+    savingLabel,
+    downloadDialog,
+    setDownloadDialog,
+    startDownload,
+    confirmDialogAction,
+  };
+}
+
+export function MobilePlayerDownloadDialog({
+  bookTitle,
+  downloadDialog,
+  onDismiss,
+  onConfirm,
+}: {
+  bookTitle: string;
+  downloadDialog: 'cancel' | 'remove' | null;
+  onDismiss: () => void;
+  onConfirm: () => void;
+}) {
+  if (downloadDialog === null || typeof document === 'undefined') {
+    return null;
+  }
+
+  return createPortal(
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={downloadDialog === 'cancel' ? 'Cancel download' : 'Remove download'}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+      onClick={onDismiss}
+    >
+      <div
+        className="w-full max-w-xs rounded-2xl border border-stone-800 bg-stone-950 p-5 shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <h2 className="text-base font-semibold text-stone-100">
+          {downloadDialog === 'cancel' ? 'Cancel Download?' : 'Remove Download?'}
+        </h2>
+        <p className="mt-2 text-sm text-stone-400">
+          {downloadDialog === 'cancel'
+            ? `Stop downloading "${bookTitle}" for offline listening?`
+            : `Remove the offline copy of "${bookTitle}" from this device?`}
+        </p>
+        <div className="mt-5 flex items-center justify-end gap-2">
+          <button
+            type="button"
+            onClick={onDismiss}
+            className="rounded-xl px-3.5 py-2 text-xs font-medium text-stone-300 transition hover:bg-stone-800 hover:text-stone-100"
+          >
+            Keep
+          </button>
+          <button
+            type="button"
+            onClick={onConfirm}
+            className="rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-rose-500"
+          >
+            {downloadDialog === 'cancel' ? 'Cancel Download' : 'Remove'}
+          </button>
+        </div>
+      </div>
+    </div>,
+    document.body
+  );
+}
+
+export type PlayerDownloadChipProps = DesktopPlayerDownloadChipProps;
+
+export function PlayerDownloadChip(props: PlayerDownloadChipProps) {
+  const { bookId, missingAt, trackCount, canDownload, playbackSource } = props;
+  const downloads = useDownloads();
+  const [confirmDeleteDownload, setConfirmDeleteDownload] = useState(false);
+
+  useEffect(() => {
+    setConfirmDeleteDownload(false);
+  }, [bookId]);
+
+  useEffect(() => {
+    if (!props.open) {
+      setConfirmDeleteDownload(false);
+    }
+  }, [props.open]);
 
   const dl = downloads.getDownload(bookId);
   const dlPct =
@@ -71,124 +195,6 @@ export function PlayerDownloadChip(props: PlayerDownloadChipProps) {
     dl?.status === 'downloading' || dl?.status === 'queued' || dl?.status === 'saving';
   const isFailed = dl?.status === 'failed';
   const canStartDownload = canDownload && downloads.isOnline && !missingAt && trackCount > 0;
-
-  if (props.variant === 'mobile') {
-    const isDownloaded = dl?.status === 'downloaded' || !downloads.isOnline;
-    const chipClickable = isDownloading
-      ? true
-      : isDownloaded
-        ? downloads.isOnline && dl?.status === 'downloaded'
-        : canStartDownload;
-    const chipLabel = isDownloading
-      ? dl?.status === 'queued'
-        ? 'SAVING ...'
-        : dl?.status === 'saving'
-          ? 'SAVING ...'
-          : `SAVING ${dlPct}%`
-      : isFailed
-        ? canStartDownload
-          ? 'DOWNLOAD FAILED · RETRY'
-          : 'DOWNLOAD FAILED'
-        : !downloads.isOnline
-          ? 'PLAYING LOCALLY · OFFLINE'
-          : playbackSource === 'local' || dl?.status === 'downloaded'
-            ? 'PLAYING LOCALLY'
-            : canStartDownload
-              ? 'STREAMING · SAVE'
-              : 'STREAMING';
-
-    const handleChipClick = () => {
-      if (isDownloading) {
-        setDownloadDialog('cancel');
-      } else if (isDownloaded) {
-        if (downloads.isOnline && dl?.status === 'downloaded') {
-          setDownloadDialog('remove');
-        }
-      } else if (canStartDownload) {
-        void downloads.downloadBook(bookId);
-      }
-    };
-
-    return (
-      <>
-        <div className="mb-1 flex items-center justify-center">
-          <button
-            type="button"
-            disabled={!chipClickable}
-            onClick={handleChipClick}
-            aria-label="Offline download"
-            className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] font-semibold tracking-wider transition disabled:cursor-default ${
-              isFailed
-                ? 'border-rose-500/40 bg-rose-500/15 text-rose-300'
-                : isDownloading
-                  ? 'border-amber-500/45 bg-amber-500/15 text-amber-300'
-                  : 'border-stone-700/80 bg-stone-900/70 text-stone-300/90 hover:bg-stone-800/80 disabled:hover:bg-stone-900/70'
-            }`}
-          >
-            {isDownloading ? (
-              <Loader2 className="h-3 w-3 animate-spin" />
-            ) : isFailed ? (
-              <AlertCircle className="h-3 w-3" />
-            ) : (
-              <Download className="h-3 w-3 text-stone-400" />
-            )}
-            <span>{chipLabel}</span>
-          </button>
-        </div>
-
-        {downloadDialog !== null &&
-          typeof document !== 'undefined' &&
-          createPortal(
-            <div
-              role="dialog"
-              aria-modal="true"
-              aria-label={downloadDialog === 'cancel' ? 'Cancel download' : 'Remove download'}
-              className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
-              onClick={() => setDownloadDialog(null)}
-            >
-              <div
-                className="w-full max-w-xs rounded-2xl border border-stone-800 bg-stone-950 p-5 shadow-2xl"
-                onClick={(e) => e.stopPropagation()}
-              >
-                <h2 className="text-base font-semibold text-stone-100">
-                  {downloadDialog === 'cancel' ? 'Cancel Download?' : 'Remove Download?'}
-                </h2>
-                <p className="mt-2 text-sm text-stone-400">
-                  {downloadDialog === 'cancel'
-                    ? `Stop downloading "${bookTitle}" for offline listening?`
-                    : `Remove the offline copy of "${bookTitle}" from this device?`}
-                </p>
-                <div className="mt-5 flex items-center justify-end gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setDownloadDialog(null)}
-                    className="rounded-xl px-3.5 py-2 text-xs font-medium text-stone-300 transition hover:bg-stone-800 hover:text-stone-100"
-                  >
-                    Keep
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const action = downloadDialog;
-                      setDownloadDialog(null);
-                      if (action === 'cancel') {
-                        void downloads.cancelDownload(bookId);
-                      } else {
-                        void downloads.deleteDownload(bookId);
-                      }
-                    }}
-                    className="rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-rose-500"
-                  >
-                    {downloadDialog === 'cancel' ? 'Cancel Download' : 'Remove'}
-                  </button>
-                </div>
-              </div>
-            </div>,
-            document.body
-          )}
-      </>
-    );
-  }
 
   // Desktop variant
   if (!playbackSource && !dl) return null;
@@ -265,7 +271,7 @@ export function PlayerDownloadChip(props: PlayerDownloadChipProps) {
         <div
           ref={props.panelRef}
           style={props.popoverStyle}
-          className="animate-popover-in absolute z-40 w-64 overflow-y-auto rounded-2xl border border-stone-700/80 bg-stone-900/95 p-3 shadow-2xl shadow-black/70 backdrop-blur-xl"
+          className="animate-popover-in absolute z-40 w-64 overflow-y-auto rounded-2xl border border-stone-700/80 bg-stone-900/95 p-3 theme-popover-shadow backdrop-blur-xl"
         >
           {isDownloading ? (
             <div className="space-y-2.5">

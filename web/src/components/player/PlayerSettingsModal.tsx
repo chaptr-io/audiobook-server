@@ -39,7 +39,7 @@ export function PlayerSettingsModal({
       onClick={onClose}
     >
       <div
-        className="flex h-full w-full flex-col overflow-hidden bg-stone-950 pt-[var(--safe-inset-top)] pb-[var(--safe-inset-bottom)] md:h-auto md:max-w-md md:rounded-2xl md:border md:border-stone-800 md:pt-0 md:pb-0 md:shadow-2xl"
+        className="flex h-full w-full flex-col overflow-hidden bg-stone-950 pt-[var(--safe-inset-top)] pb-[var(--safe-inset-bottom)] md:h-auto md:max-w-md md:rounded-2xl md:border md:border-stone-800 md:pt-0 md:pb-0 md:[box-shadow:var(--theme-modal-shadow)]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-stone-800 px-5 py-4">

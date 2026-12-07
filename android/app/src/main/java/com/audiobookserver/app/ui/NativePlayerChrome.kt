@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -31,7 +32,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -53,6 +53,25 @@ import com.audiobookserver.app.data.BookDetailDto
 import com.audiobookserver.app.data.NativeNavItemDto
 import com.audiobookserver.app.data.NativeNavStateDto
 import com.audiobookserver.app.data.NativePlayerStateSnapshot
+import kotlin.math.ceil
+
+internal const val NATIVE_CHROME_GLASS_ALPHA = 0.80f
+
+internal fun computeNativeBottomChromeCssPx(
+    heightPx: Int,
+    density: Float,
+    visible: Boolean,
+    imeVisible: Boolean,
+): Int {
+    if (!visible || imeVisible || heightPx <= 0) return 0
+    val safeDensity = if (density.isFinite() && density > 0f) density.coerceAtLeast(1f) else 1f
+    return ceil(heightPx / safeDensity).toInt()
+}
+
+internal fun normalizeMiniProgressFraction(fraction: Float): Float {
+    if (!fraction.isFinite() || fraction <= 0f) return 0f
+    return fraction.coerceIn(0f, 1f)
+}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -86,7 +105,7 @@ fun NativeMiniPlayer(
 
     val theme = LocalVisualTheme.current
     Surface(
-        color = theme.bg,
+        color = theme.bg.copy(alpha = NATIVE_CHROME_GLASS_ALPHA),
         modifier = Modifier
             .fillMaxWidth()
             .then(if (includeNavBarsPadding) Modifier.navigationBarsPadding() else Modifier)
@@ -94,16 +113,27 @@ fun NativeMiniPlayer(
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             // Edge-to-edge 2.5dp accent progress bar matching web PlayerBar
-            LinearProgressIndicator(
-                progress = { miniScrubber.progressFraction },
+            val progressFraction = normalizeMiniProgressFraction(miniScrubber.progressFraction)
+            val trackColor = if (theme.border.alpha > 0f) {
+                theme.border.copy(alpha = (theme.border.alpha * 0.9f).coerceAtLeast(0.25f))
+            } else {
+                theme.muted.copy(alpha = 0.25f)
+            }
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(2.5.dp),
-                color = theme.accent,
-                trackColor = theme.border,
-                gapSize = 0.dp,
-                drawStopIndicator = {},
-            )
+                    .height(2.5.dp)
+                    .background(trackColor),
+            ) {
+                if (progressFraction > 0f) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .fillMaxWidth(progressFraction)
+                            .background(theme.accent),
+                    )
+                }
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -257,11 +287,11 @@ fun NativeBottomNavBar(
     val theme = LocalVisualTheme.current
     val moreActive = moreOpen || navState.overflow.any { it.isActive }
     Surface(
-        color = theme.bg,
+        color = theme.bg.copy(alpha = NATIVE_CHROME_GLASS_ALPHA),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(modifier = Modifier.navigationBarsPadding()) {
-            HorizontalDivider(color = theme.border, thickness = 1.dp)
+            HorizontalDivider(color = theme.border.copy(alpha = NATIVE_CHROME_GLASS_ALPHA), thickness = 1.dp)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

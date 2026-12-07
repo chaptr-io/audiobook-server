@@ -1,11 +1,15 @@
 import {
+  AlertCircle,
   Bookmark as BookmarkIcon,
   ChevronDown,
+  Download,
   List,
+  Loader2,
   Lock,
   Moon,
   MoreHorizontal,
   Settings,
+  Trash2,
   Volume2,
   X,
 } from 'lucide-react';
@@ -35,16 +39,12 @@ import { canUserDownload } from '../../lib/permissions';
 import { useModalBackHandler } from '../../lib/useModalBackHandler';
 import { BookCover } from '../library/BookCover';
 import { AudioBoostEqPanel } from './controls/AudioBoostEqPanel';
-import { PlayerDownloadChip } from './controls/PlayerDownloadChip';
+import { MobilePlayerDownloadDialog, useMobilePlayerDownload } from './controls/PlayerDownloadChip';
 import { SleepTimerPanel } from './controls/SleepTimerPanel';
 import { SpeedControlPanel } from './controls/SpeedControlPanel';
 import { MobileSheetTransport } from './MobileSheetTransport';
 import { computeMobilePlayerLayout, formatRate } from './player-bar-utils';
-import {
-  isReducedMotionPreferred,
-  readViewportHeight,
-  useSheetMorphGesture,
-} from './useSheetMorphGesture';
+import { readViewportHeight, useSheetMorphGesture } from './useSheetMorphGesture';
 import { WebAmbientPlayerBackdrop } from './WebAmbientPlayerBackdrop';
 
 export type ActivePlayerModal = 'chapters' | 'bookmarks' | 'settings' | null;
@@ -139,11 +139,13 @@ function MobileNowPlayingSheetImpl({
   }, [cancelUnlockHold]);
 
   useModalBackHandler(() => setShowHeaderMenu(false), { enabled: showHeaderMenu });
+  useModalBackHandler(() => setActivePanel(null), { enabled: open && activePanel !== null });
   useModalBackHandler(() => {}, { enabled: controlsLocked, canClose: () => false });
 
   useEffect(() => {
     if (!open) {
       setShowHeaderMenu(false);
+      setActivePanel(null);
       cancelUnlockHold();
       setControlsLocked(false);
     }
@@ -194,23 +196,17 @@ function MobileNowPlayingSheetImpl({
     return () => document.removeEventListener('keydown', handleKeyDown);
   }, [activeModal, activePanel, open]);
 
-  useEffect(() => {
-    if (!open) return;
-    const el = scrollContainerRef.current;
-    if (!el || typeof el.scrollTo !== 'function') return;
-    const behavior: ScrollBehavior = isReducedMotionPreferred() ? 'auto' : 'smooth';
-    const rafId = requestAnimationFrame(() => {
-      if (activePanel !== null) {
-        el.scrollTo({ top: el.scrollHeight, behavior });
-      } else if (el.scrollTop > 0) {
-        el.scrollTo({ top: 0, behavior });
-      }
-    });
-    return () => cancelAnimationFrame(rafId);
-  }, [activePanel, open, scrollContainerRef]);
-
   const book = player.book;
   const currentTrack = player.currentTrack;
+  const mobileDownload = useMobilePlayerDownload({
+    bookId: book?.id ?? '',
+    bookTitle: book?.title ?? '',
+    missingAt: book?.missingAt,
+    trackCount: book?.tracks.length ?? 0,
+    canDownload,
+    playbackSource: player.playbackSource,
+    sheetOpen: open,
+  });
   const ambientCoverSrc = book
     ? buildCoverUrl(book.coverUrl, {
         version: player.coverVersion,
@@ -249,7 +245,6 @@ function MobileNowPlayingSheetImpl({
   };
 
   const { isCompact, coverMaxWidthPx } = computeMobilePlayerLayout(viewportH);
-  const overallRemainingSec = Math.max(0, scrubber.overallDuration - scrubber.overallTime);
   const soundActive = player.volumeBoostDb > 0 || isEqActive(player.eqPreset, player.eqBands);
 
   return (
@@ -285,17 +280,66 @@ function MobileNowPlayingSheetImpl({
             <span aria-hidden="true" className="h-1 w-10 rounded-full bg-stone-500/45" />
           </div>
 
-          <div className={`flex items-center justify-between px-4 ${isCompact ? 'pt-1' : 'pt-2'}`}>
+          <div
+            className={`relative flex items-center justify-between px-4 ${
+              isCompact ? 'pb-1 pt-1' : 'pb-1.5 pt-2'
+            }`}
+          >
             <button
               type="button"
               onClick={onMinimize}
               aria-label="Minimize player"
-              className="rounded-xl p-2 text-stone-300 transition-colors hover:bg-stone-800/70 hover:text-stone-100"
+              className="relative z-10 rounded-xl p-2 text-stone-300 transition-colors hover:bg-stone-800/70 hover:text-stone-100"
             >
               <ChevronDown className="h-5 w-5" />
             </button>
 
-            <div className="flex items-center gap-1">
+            {(mobileDownload.isDownloading ||
+              mobileDownload.isFailed ||
+              !mobileDownload.isOnline) && (
+              <div className="pointer-events-none absolute inset-x-0 flex justify-center">
+                {mobileDownload.isDownloading ? (
+                  <button
+                    type="button"
+                    onClick={() => mobileDownload.setDownloadDialog('cancel')}
+                    aria-label="Cancel offline download"
+                    className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-amber-500/45 bg-amber-500/15 px-2.5 py-1 text-[11px] font-semibold text-amber-300 transition hover:bg-amber-500/25"
+                  >
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                    <span className="tabular-nums">{mobileDownload.savingLabel}</span>
+                  </button>
+                ) : mobileDownload.isFailed ? (
+                  <button
+                    type="button"
+                    disabled={!mobileDownload.canStartDownload}
+                    onClick={mobileDownload.startDownload}
+                    aria-label="Retry offline download"
+                    className="pointer-events-auto inline-flex items-center gap-1.5 rounded-full border border-rose-500/40 bg-rose-500/15 px-2.5 py-1 text-[11px] font-semibold text-rose-300 transition hover:bg-rose-500/25 disabled:cursor-default"
+                  >
+                    <AlertCircle className="h-3 w-3" />
+                    <span>{mobileDownload.canStartDownload ? 'Failed · Retry' : 'Failed'}</span>
+                  </button>
+                ) : (
+                  <span className="text-[11px] font-medium tracking-wide text-stone-400">
+                    Offline
+                  </span>
+                )}
+              </div>
+            )}
+
+            <div className="relative z-10 flex items-center gap-1">
+              {mobileDownload.showDownloadButton && (
+                <button
+                  type="button"
+                  onClick={mobileDownload.startDownload}
+                  aria-label="Download for offline"
+                  title="Download for offline"
+                  className="rounded-xl p-2 text-stone-300 transition-colors hover:bg-stone-800/70 hover:text-stone-100"
+                >
+                  <Download className="h-5 w-5" />
+                </button>
+              )}
+
               <button
                 type="button"
                 onClick={() => {
@@ -331,7 +375,7 @@ function MobileNowPlayingSheetImpl({
                     />
                     <div
                       role="menu"
-                      className="absolute right-0 top-full z-40 mt-1.5 w-52 overflow-hidden rounded-xl border border-stone-800 bg-stone-900/95 py-1 shadow-2xl backdrop-blur-md"
+                      className="absolute right-0 top-full z-40 mt-1.5 w-52 overflow-hidden rounded-xl border border-stone-800 bg-stone-900/95 py-1 theme-popover-shadow backdrop-blur-md"
                     >
                       <button
                         type="button"
@@ -345,6 +389,34 @@ function MobileNowPlayingSheetImpl({
                         <Settings className="h-4 w-4 text-stone-400" />
                         Player settings
                       </button>
+                      {mobileDownload.isDownloading && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setShowHeaderMenu(false);
+                            mobileDownload.setDownloadDialog('cancel');
+                          }}
+                          className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-sm text-stone-100 transition hover:bg-stone-800"
+                        >
+                          <X className="h-4 w-4 text-stone-400" />
+                          Cancel download
+                        </button>
+                      )}
+                      {!mobileDownload.isDownloading && mobileDownload.canRemoveDownload && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            setShowHeaderMenu(false);
+                            mobileDownload.setDownloadDialog('remove');
+                          }}
+                          className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-sm text-stone-100 transition hover:bg-stone-800"
+                        >
+                          <Trash2 className="h-4 w-4 text-stone-400" />
+                          Remove download
+                        </button>
+                      )}
                       <div className="my-1 border-t border-stone-800" />
                       <button
                         type="button"
@@ -364,35 +436,12 @@ function MobileNowPlayingSheetImpl({
               </div>
             </div>
           </div>
-
-          <div className={`min-w-0 px-4 pt-0.5 text-center ${isCompact ? 'pb-1.5' : 'pb-2'}`}>
-            <PlayerDownloadChip
-              variant="mobile"
-              bookId={book.id}
-              bookTitle={book.title}
-              missingAt={book.missingAt}
-              trackCount={book.tracks.length}
-              canDownload={canDownload}
-              playbackSource={player.playbackSource}
-              sheetOpen={open}
-            />
-            {scrubber.mode === 'chapter' ? (
-              <p className="font-mono text-[11px] tabular-nums text-stone-400">
-                Book {formatClock(scrubber.overallTime)} / {formatClock(scrubber.overallDuration)} ·{' '}
-                {formatClock(overallRemainingSec)} left
-              </p>
-            ) : scrubber.overallDuration > 0 ? (
-              <p className="font-mono text-[11px] tabular-nums text-stone-400">
-                {formatClock(overallRemainingSec)} left
-              </p>
-            ) : null}
-          </div>
         </div>
 
         {/* Scrollable main content */}
         <div
           ref={scrollContainerRef}
-          className="no-scrollbar relative z-10 -mt-10 flex min-h-0 flex-1 flex-col justify-between overflow-y-auto overscroll-y-contain pt-10"
+          className="no-scrollbar relative z-10 flex min-h-0 flex-1 flex-col justify-between overflow-y-auto overscroll-y-contain"
         >
           {/* Artwork & Metadata */}
           <div
@@ -487,81 +536,8 @@ function MobileNowPlayingSheetImpl({
               nextLabel={nextLabel}
               centerLabel={centerLabel}
               isCompact={isCompact}
-              hasActivePanel={activePanel !== null}
               onOpenChapters={() => onOpenModal('chapters')}
             />
-
-            {/* Inline Speed / Sound / Sleep drawer */}
-            {activePanel === 'speed' && (
-              <div className="mx-4 mb-2 rounded-2xl border border-stone-800 bg-stone-900 p-3">
-                <SpeedControlPanel
-                  variant="mobile"
-                  playbackRate={player.playbackRate}
-                  defaultPlaybackRate={player.defaultPlaybackRate}
-                  hasBookRateOverride={player.hasBookRateOverride}
-                  onChangeRate={player.setPlaybackRate}
-                  onApplyAsDefault={player.applyCurrentRateAsDefault}
-                  onResetToDefault={player.resetBookRateToDefault}
-                />
-              </div>
-            )}
-
-            {activePanel === 'boost' && (
-              <div className="mx-4 mb-2 space-y-3 rounded-2xl border border-stone-800 bg-stone-900 p-3">
-                <AudioBoostEqPanel
-                  variant="mobile"
-                  hasLoudnessAnalysis={Boolean(player.book?.loudness)}
-                  autoNormalizeEnabled={player.autoNormalizeEnabled}
-                  autoNormalizeGainDb={player.autoNormalizeGainDb}
-                  drcEnabled={player.drcEnabled}
-                  hasBookAutoNormalizeOverride={player.hasBookAutoNormalizeOverride}
-                  hasBookDrcOverride={player.hasBookDrcOverride}
-                  volumeBoostDb={player.volumeBoostDb}
-                  defaultVolumeBoostDb={player.defaultVolumeBoostDb}
-                  hasBookBoostOverride={player.hasBookBoostOverride}
-                  eqPreset={player.eqPreset}
-                  eqBands={player.eqBands}
-                  hasBookEqOverride={player.hasBookEqOverride}
-                  onSetAutoNormalizeEnabled={player.setAutoNormalizeEnabled}
-                  onSetDrcEnabled={player.setDrcEnabled}
-                  onResetBookAutoNormalizeToDefault={player.resetBookAutoNormalizeToDefault}
-                  onResetBookDrcToDefault={player.resetBookDrcToDefault}
-                  onSetVolumeBoostDb={player.setVolumeBoostDb}
-                  onApplyCurrentBoostAsDefault={player.applyCurrentBoostAsDefault}
-                  onResetBookBoostToDefault={player.resetBookBoostToDefault}
-                  onSelectEqPreset={player.setEqPreset}
-                  onChangeEqBand={player.setEqBand}
-                  onResetEq={player.resetEq}
-                  onApplyCurrentEqAsDefault={player.applyCurrentEqAsDefault}
-                  onResetBookEqToDefault={player.resetBookEqToDefault}
-                />
-              </div>
-            )}
-
-            {activePanel === 'sleep' && (
-              <div className="mx-4 mb-2 rounded-2xl border border-stone-800 bg-stone-900 p-2">
-                <SleepTimerPanel
-                  variant="mobile"
-                  sleepTimer={player.sleepTimer}
-                  shakeToResetSleepTimer={player.shakeToResetSleepTimer}
-                  shakeToResetIntensity={player.shakeToResetIntensity}
-                  onSetSleepMinutes={player.setSleepMinutes}
-                  onSetSleepDurationSec={player.setSleepDurationSec}
-                  onSetSleepEndOfChapter={player.setSleepEndOfChapter}
-                  onToggleShakeToReset={() =>
-                    player.updatePreferences({
-                      shakeToResetSleepTimer: !player.shakeToResetSleepTimer,
-                    })
-                  }
-                  onChangeShakeIntensity={(intensity) =>
-                    player.updatePreferences({
-                      shakeToResetIntensity: intensity,
-                    })
-                  }
-                  onClose={() => setActivePanel(null)}
-                />
-              </div>
-            )}
 
             {/* Bottom Utility Row (5 primary actions) */}
             <div className={`px-3 ${isCompact ? 'pb-2 pt-1' : 'pb-3 pt-2'}`}>
@@ -727,6 +703,123 @@ function MobileNowPlayingSheetImpl({
         />
       </div>
 
+      {/* Bottom-sheet overlay for Speed / Sound / Sleep controls */}
+      {open && activePanel !== null && (
+        <div
+          className="fixed inset-0 z-[46] flex flex-col justify-end bg-black/55 backdrop-blur-[2px] md:hidden"
+          onClick={() => setActivePanel(null)}
+          onPointerDown={(e) => e.stopPropagation()}
+          onTouchStart={(e) => e.stopPropagation()}
+          role="dialog"
+          aria-modal="true"
+          aria-label={
+            activePanel === 'speed'
+              ? 'Playback speed'
+              : activePanel === 'boost'
+                ? 'Sound'
+                : 'Sleep timer'
+          }
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex max-h-[82dvh] w-full flex-col overflow-hidden rounded-t-2xl border-t border-stone-800 bg-stone-900 shadow-2xl"
+            style={{ paddingBottom: 'var(--safe-inset-bottom)' }}
+          >
+            <div className="shrink-0 border-b border-stone-800/80 px-4 pb-2.5 pt-2">
+              <div className="mb-2 flex justify-center">
+                <span aria-hidden="true" className="h-1 w-10 rounded-full bg-stone-600/70" />
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <h3 className="text-sm font-semibold text-stone-100">
+                  {activePanel === 'speed'
+                    ? 'Playback speed'
+                    : activePanel === 'boost'
+                      ? 'Sound'
+                      : 'Sleep timer'}
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => setActivePanel(null)}
+                  aria-label="Close panel"
+                  className="rounded-lg p-1.5 text-stone-400 transition hover:bg-stone-800 hover:text-stone-100"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-4 pb-4 pt-3">
+              {activePanel === 'speed' && (
+                <SpeedControlPanel
+                  variant="mobile"
+                  playbackRate={player.playbackRate}
+                  defaultPlaybackRate={player.defaultPlaybackRate}
+                  hasBookRateOverride={player.hasBookRateOverride}
+                  onChangeRate={player.setPlaybackRate}
+                  onApplyAsDefault={player.applyCurrentRateAsDefault}
+                  onResetToDefault={player.resetBookRateToDefault}
+                />
+              )}
+
+              {activePanel === 'boost' && (
+                <div className="space-y-3">
+                  <AudioBoostEqPanel
+                    variant="mobile"
+                    hasLoudnessAnalysis={Boolean(player.book?.loudness)}
+                    autoNormalizeEnabled={player.autoNormalizeEnabled}
+                    autoNormalizeGainDb={player.autoNormalizeGainDb}
+                    drcEnabled={player.drcEnabled}
+                    hasBookAutoNormalizeOverride={player.hasBookAutoNormalizeOverride}
+                    hasBookDrcOverride={player.hasBookDrcOverride}
+                    volumeBoostDb={player.volumeBoostDb}
+                    defaultVolumeBoostDb={player.defaultVolumeBoostDb}
+                    hasBookBoostOverride={player.hasBookBoostOverride}
+                    eqPreset={player.eqPreset}
+                    eqBands={player.eqBands}
+                    hasBookEqOverride={player.hasBookEqOverride}
+                    onSetAutoNormalizeEnabled={player.setAutoNormalizeEnabled}
+                    onSetDrcEnabled={player.setDrcEnabled}
+                    onResetBookAutoNormalizeToDefault={player.resetBookAutoNormalizeToDefault}
+                    onResetBookDrcToDefault={player.resetBookDrcToDefault}
+                    onSetVolumeBoostDb={player.setVolumeBoostDb}
+                    onApplyCurrentBoostAsDefault={player.applyCurrentBoostAsDefault}
+                    onResetBookBoostToDefault={player.resetBookBoostToDefault}
+                    onSelectEqPreset={player.setEqPreset}
+                    onChangeEqBand={player.setEqBand}
+                    onResetEq={player.resetEq}
+                    onApplyCurrentEqAsDefault={player.applyCurrentEqAsDefault}
+                    onResetBookEqToDefault={player.resetBookEqToDefault}
+                  />
+                </div>
+              )}
+
+              {activePanel === 'sleep' && (
+                <SleepTimerPanel
+                  variant="mobile"
+                  sleepTimer={player.sleepTimer}
+                  shakeToResetSleepTimer={player.shakeToResetSleepTimer}
+                  shakeToResetIntensity={player.shakeToResetIntensity}
+                  onSetSleepMinutes={player.setSleepMinutes}
+                  onSetSleepDurationSec={player.setSleepDurationSec}
+                  onSetSleepEndOfChapter={player.setSleepEndOfChapter}
+                  onToggleShakeToReset={() =>
+                    player.updatePreferences({
+                      shakeToResetSleepTimer: !player.shakeToResetSleepTimer,
+                    })
+                  }
+                  onChangeShakeIntensity={(intensity) =>
+                    player.updatePreferences({
+                      shakeToResetIntensity: intensity,
+                    })
+                  }
+                  onClose={() => setActivePanel(null)}
+                />
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {open && controlsLocked && (
         <div
           className="fixed inset-0 z-50 flex flex-col items-center justify-end bg-black/55 pb-12 backdrop-blur-[2px] select-none touch-none"
@@ -769,6 +862,13 @@ function MobileNowPlayingSheetImpl({
           </button>
         </div>
       )}
+
+      <MobilePlayerDownloadDialog
+        bookTitle={book.title}
+        downloadDialog={mobileDownload.downloadDialog}
+        onDismiss={() => mobileDownload.setDownloadDialog(null)}
+        onConfirm={mobileDownload.confirmDialogAction}
+      />
     </>
   );
 }

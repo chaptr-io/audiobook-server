@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'bun:test';
 import {
   DARK_VISUAL_THEMES,
+  getGroupedThemesForTab,
   getThemesForTab,
   getThemeTabForSelection,
   LIGHT_VISUAL_THEMES,
+  parseVisualThemeTab,
 } from '../src/components/settings/visual-theme-tabs';
 import { type SavedCustomVisualTheme, VISUAL_THEMES } from '../src/lib/themes';
 
@@ -19,6 +21,16 @@ describe('visual-theme-tabs', () => {
   it('returns the expected presets for dark and light tabs', () => {
     expect(getThemesForTab('dark')).toBe(DARK_VISUAL_THEMES);
     expect(getThemesForTab('light')).toBe(LIGHT_VISUAL_THEMES);
+  });
+
+  it('groups dark and light presets into Classic and Terminal & IDE sections without loss', () => {
+    const darkSections = getGroupedThemesForTab('dark');
+    expect(darkSections.map((s) => s.id)).toEqual(['classic', 'developer']);
+    expect(darkSections.flatMap((s) => s.themes).length).toBe(DARK_VISUAL_THEMES.length);
+
+    const lightSections = getGroupedThemesForTab('light');
+    expect(lightSections.map((s) => s.id)).toEqual(['classic', 'developer']);
+    expect(lightSections.flatMap((s) => s.themes).length).toBe(LIGHT_VISUAL_THEMES.length);
   });
 
   it('resolves the active tab for built-in dark, built-in light, and custom themes', () => {
@@ -40,5 +52,14 @@ describe('visual-theme-tabs', () => {
     expect(getThemeTabForSelection('sandstone', customThemes)).toBe('light');
     expect(getThemeTabForSelection('custom:my-light', customThemes)).toBe('custom');
     expect(getThemeTabForSelection('custom', customThemes)).toBe('custom');
+  });
+
+  it('parses valid URL theme tab query values and rejects invalid ones', () => {
+    expect(parseVisualThemeTab('dark')).toBe('dark');
+    expect(parseVisualThemeTab('light')).toBe('light');
+    expect(parseVisualThemeTab('custom')).toBe('custom');
+    expect(parseVisualThemeTab(null)).toBeNull();
+    expect(parseVisualThemeTab('')).toBeNull();
+    expect(parseVisualThemeTab('system')).toBeNull();
   });
 });

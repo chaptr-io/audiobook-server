@@ -68,13 +68,13 @@ export function SortDropdown<T extends string>({
         aria-haspopup="listbox"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
-        className={`inline-flex items-center justify-between gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition sm:gap-2 sm:px-3 ${buttonClassName} ${
+        className={`inline-flex items-center justify-between gap-1 rounded-xl border px-2 py-1.5 text-xs font-medium transition sm:gap-2 sm:px-3 ${buttonClassName} ${
           open
             ? 'border-amber-500/60 bg-stone-900 text-stone-100 ring-2 ring-amber-500/15'
             : 'border-stone-800 bg-stone-900 text-stone-200 hover:border-stone-700 hover:bg-stone-800/80'
         }`}
       >
-        <span className="flex items-center gap-1.5 truncate">
+        <span className="flex items-center gap-1 truncate sm:gap-1.5">
           {direction === 'asc' ? (
             <ArrowUp className="h-3.5 w-3.5 shrink-0 text-amber-400" />
           ) : (
@@ -95,7 +95,7 @@ export function SortDropdown<T extends string>({
           role="listbox"
           aria-label={ariaLabel}
           style={popoverStyle}
-          className="animate-popover-in absolute z-40 w-52 overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 py-1 shadow-2xl shadow-black/70 backdrop-blur-xl"
+          className="animate-popover-in absolute z-40 w-52 overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 py-1 theme-popover-shadow backdrop-blur-xl"
         >
           {options.map((opt) => {
             const isSelected = opt.value === value;

@@ -23,8 +23,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.audiobookserver.app.R
+import com.audiobookserver.app.media.formatCompactDuration
 import com.audiobookserver.app.media.formatOfflineClock
 import kotlin.math.roundToInt
 
@@ -136,26 +138,39 @@ internal fun PlayerScrubberSection(
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = formatOfflineClock(displayedSec),
             color = theme.muted,
             style = MaterialTheme.typography.labelSmall,
+            maxLines = 1,
         )
-        if (scrubber.mode == OfflineScrubberState.Mode.CHAPTER && scrubber.overallDurationSec > 0.0) {
+        if (scrubber.overallDurationSec > 0.0) {
             val bookPct = ((scrubber.overallPositionSec / scrubber.overallDurationSec) * 100)
                 .roundToInt()
                 .coerceIn(0, 100)
+            val centerText = if (scrubber.mode == OfflineScrubberState.Mode.CHAPTER) {
+                val overallRem = (scrubber.overallDurationSec - scrubber.overallPositionSec)
+                    .coerceAtLeast(0.0)
+                "${formatCompactDuration(overallRem)} left · $bookPct%"
+            } else {
+                "$bookPct% of book"
+            }
             Text(
-                text = "$bookPct% of book",
-                color = theme.muted.copy(alpha = 0.8f),
+                text = centerText,
+                color = theme.muted.copy(alpha = 0.85f),
                 style = MaterialTheme.typography.labelSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 8.dp),
             )
         }
         Text(
             text = "-${formatOfflineClock(displayedRemaining)}",
             color = theme.muted,
             style = MaterialTheme.typography.labelSmall,
+            maxLines = 1,
         )
     }
 

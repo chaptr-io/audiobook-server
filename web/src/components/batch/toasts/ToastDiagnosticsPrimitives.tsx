@@ -1,0 +1,104 @@
+import { Activity } from 'lucide-react';
+import type { ReactNode } from 'react';
+import { formatClock } from '../../../lib/format';
+
+export function formatDurationMs(ms: number): string {
+  if (!Number.isFinite(ms) || ms < 0) return '0ms';
+  if (ms < 1000) return `${Math.round(ms)}ms`;
+  const sec = ms / 1000;
+  if (sec < 60) return `${sec.toFixed(sec < 10 ? 1 : 0)}s`;
+  return formatClock(Math.floor(sec));
+}
+
+export function computeByteEtaSec(
+  transferredBytes: number | null | undefined,
+  totalBytes: number | null | undefined,
+  bytesPerSec: number | null | undefined
+): number | null {
+  if (
+    transferredBytes == null ||
+    totalBytes == null ||
+    bytesPerSec == null ||
+    !Number.isFinite(transferredBytes) ||
+    !Number.isFinite(totalBytes) ||
+    !Number.isFinite(bytesPerSec) ||
+    bytesPerSec <= 0 ||
+    totalBytes <= 0
+  ) {
+    return null;
+  }
+  const remaining = totalBytes - transferredBytes;
+  if (remaining <= 0) return null;
+  return Math.max(1, Math.round(remaining / bytesPerSec));
+}
+
+export function computeItemEtaSec(
+  completed: number,
+  total: number,
+  elapsedMs: number,
+  minCompleted = 1
+): number | null {
+  if (
+    !Number.isFinite(completed) ||
+    !Number.isFinite(total) ||
+    !Number.isFinite(elapsedMs) ||
+    completed < minCompleted ||
+    total <= completed ||
+    elapsedMs < 1000
+  ) {
+    return null;
+  }
+  const remaining = total - completed;
+  return Math.max(1, Math.round((remaining * elapsedMs) / (completed * 1000)));
+}
+
+interface DiagnosticsHeaderRowProps {
+  label: string;
+  etaSec?: number | null;
+  rightText?: string | null;
+  icon?: ReactNode;
+}
+
+export function DiagnosticsHeaderRow({
+  label,
+  etaSec,
+  rightText,
+  icon,
+}: DiagnosticsHeaderRowProps) {
+  const badge = rightText ?? (etaSec != null ? `ETA ~${formatClock(etaSec)}` : null);
+  return (
+    <div className="flex items-center justify-between gap-2 text-stone-300">
+      <div className="flex min-w-0 items-center gap-1.5 font-medium">
+        {icon ?? <Activity className="h-3.5 w-3.5 shrink-0 text-amber-400" />}
+        <span className="truncate" title={label}>
+          {label}
+        </span>
+      </div>
+      {badge && (
+        <span className="shrink-0 font-mono text-[10px] tabular-nums text-stone-400">{badge}</span>
+      )}
+    </div>
+  );
+}
+
+interface DiagnosticsMetricCardProps {
+  label: string;
+  value: string;
+  detail?: string | null;
+}
+
+export function DiagnosticsMetricCard({ label, value, detail }: DiagnosticsMetricCardProps) {
+  return (
+    <div className="min-w-0 rounded-lg border border-stone-800/80 bg-stone-900/60 px-2 py-1.5">
+      <div className="text-[10px] uppercase tracking-wider text-stone-500">{label}</div>
+      <div className="mt-0.5 truncate font-mono text-[11px] tabular-nums text-stone-200">
+        {value}
+      </div>
+      {detail && (
+        <div className="mt-0.5 truncate text-[10px] text-stone-400" title={detail}>
+          {detail}
+        </div>
+      )}
+    </div>
+  );
+}

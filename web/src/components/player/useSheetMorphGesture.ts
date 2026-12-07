@@ -42,6 +42,46 @@ function isDesktopViewport(): boolean {
   return typeof window !== 'undefined' && window.matchMedia?.(DESKTOP_MEDIA_QUERY).matches;
 }
 
+export interface SheetMorphStyleElements {
+  sheetEl: { style: Pick<CSSStyleDeclaration, 'opacity' | 'transform' | 'clipPath'> } | null;
+  scrimEl: { style: Pick<CSSStyleDeclaration, 'opacity'> } | null;
+  headerEl: { style: Pick<CSSStyleDeclaration, 'opacity'> } | null;
+  metaEl: { style: Pick<CSSStyleDeclaration, 'opacity'> } | null;
+  controlsEl: { style: Pick<CSSStyleDeclaration, 'opacity'> } | null;
+  flyingEl: { style: Pick<CSSStyleDeclaration, 'transform'> } | null;
+}
+
+/**
+ * Pre-seeds inline base styles to the spring's target state immediately before
+ * starting `fill: 'forwards'` WAAPI animations. Because WAAPI sits above inline
+ * styles in the CSS cascade, frames[0] still renders immediately while the
+ * compositor's committed base layer already matches the settled target—preventing
+ * a 1-frame flash back to collapsed styles when `anim.cancel()` runs on finish.
+ */
+export function applySpringTargetBaseStyles(
+  elements: SheetMorphStyleElements,
+  target: 0 | 1,
+  finalCoverTransform?: string
+): void {
+  const { sheetEl, scrimEl, headerEl, metaEl, controlsEl, flyingEl } = elements;
+  const settledOpacity = target === 1 ? '1' : '0';
+
+  if (sheetEl) {
+    sheetEl.style.opacity = settledOpacity;
+    sheetEl.style.transform = target === 1 ? 'translate3d(0, 0px, 0)' : 'translate3d(0, 100%, 0)';
+    sheetEl.style.clipPath = '';
+  }
+  if (scrimEl) {
+    scrimEl.style.opacity = settledOpacity;
+  }
+  if (headerEl) headerEl.style.opacity = settledOpacity;
+  if (metaEl) metaEl.style.opacity = settledOpacity;
+  if (controlsEl) controlsEl.style.opacity = settledOpacity;
+  if (flyingEl && finalCoverTransform) {
+    flyingEl.style.transform = finalCoverTransform;
+  }
+}
+
 export interface UseSheetMorphGestureOptions {
   open: boolean;
   dragLockRef: MutableRefObject<boolean>;
@@ -255,7 +295,11 @@ export function useSheetMorphGesture({
   );
 
   const applyVisualProgress = useCallback(
-    (p: number, mode: 'morph' | 'settled-closed' | 'settled-open') => {
+    (
+      p: number,
+      mode: 'morph' | 'settled-closed' | 'settled-open',
+      options?: { deferBackdropCleanup?: boolean }
+    ) => {
       const scrimEl = scrimRef.current;
       const sheetEl = sheetRef.current;
       const headerEl = headerRef.current;
@@ -298,10 +342,13 @@ export function useSheetMorphGesture({
         progressRef.current = 1;
         morphChromePreparedRef.current = false;
         lastContentOpacityRef.current = '1';
-        setBodySheetActive(true);
+        const deferBackdropCleanup = Boolean(options?.deferBackdropCleanup);
+        if (!deferBackdropCleanup) {
+          setBodySheetActive(true);
+        }
 
         if (scrimEl) {
-          scrimEl.style.opacity = '0';
+          scrimEl.style.opacity = deferBackdropCleanup ? '1' : '0';
           scrimEl.style.pointerEvents = 'none';
         }
         if (sheetEl) {
@@ -344,10 +391,6 @@ export function useSheetMorphGesture({
       }
       if (sheetEl) {
         sheetEl.style.transform = `translate3d(0, ${state.sheetTranslateY.toFixed(2)}px, 0)`;
-        sheetEl.style.clipPath =
-          state.sheetClipBottom > 0
-            ? `inset(0px 0px ${state.sheetClipBottom.toFixed(2)}px 0px)`
-            : '';
         sheetEl.style.opacity = String(state.sheetOpacity);
       }
       const contentOpacity = String(state.contentOpacity);
@@ -369,12 +412,13 @@ export function useSheetMorphGesture({
     (target: 0 | 1) => {
       const settledGeometry = geometryRef.current;
       const flyingEl = flyingCoverRef.current;
-      const shouldDeferFlyingHide =
-        target === 1 &&
-        Boolean(settledGeometry && flyingEl && typeof requestAnimationFrame === 'function');
+      const shouldDeferOpenHandoff =
+        target === 1 && Boolean(settledGeometry && typeof requestAnimationFrame === 'function');
 
-      applyVisualProgress(target, target === 1 ? 'settled-open' : 'settled-closed');
-      if (shouldDeferFlyingHide && settledGeometry && flyingEl) {
+      applyVisualProgress(target, target === 1 ? 'settled-open' : 'settled-closed', {
+        deferBackdropCleanup: shouldDeferOpenHandoff,
+      });
+      if (shouldDeferOpenHandoff && settledGeometry && flyingEl) {
         // Keep the flying cover painted at the exact final rect for one frame while
         // fullCoverEl renders underneath at opacity: 1 to prevent a 1-frame handoff blink.
         // Suppress the flying layer's shadow during overlap so it doesn't double-composite
@@ -385,7 +429,7 @@ export function useSheetMorphGesture({
         flyingEl.style.opacity = '1';
       }
       cancelActiveAnims();
-      if (shouldDeferFlyingHide && flyingEl) {
+      if (shouldDeferOpenHandoff) {
         const settleGen = animGenRef.current;
         requestAnimationFrame(() => {
           if (settleGen !== animGenRef.current) return;
@@ -395,6 +439,11 @@ export function useSheetMorphGesture({
               flyingCoverRef.current.style.opacity = '0';
               flyingCoverRef.current.style.boxShadow = '';
             }
+            if (scrimRef.current) {
+              scrimRef.current.style.opacity = '0';
+              scrimRef.current.style.pointerEvents = 'none';
+            }
+            setBodySheetActive(true);
           });
         });
       }
@@ -408,7 +457,7 @@ export function useSheetMorphGesture({
         }
       }
     },
-    [applyVisualProgress, cancelActiveAnims, releaseAnimLock]
+    [applyVisualProgress, cancelActiveAnims, releaseAnimLock, setBodySheetActive]
   );
 
   const startSpring = useCallback(
@@ -453,20 +502,18 @@ export function useSheetMorphGesture({
       const contentFrames: Keyframe[] = [];
       const coverFrames: Keyframe[] = [];
 
-      const hasBottomClip = (geometry.miniBarBottomInset ?? 0) > 0;
-
       for (const sample of trajectory.samples) {
         const visual = computeSheetVisualState(sample.progress, geometry);
         scrimFrames.push({
           offset: sample.offset,
           opacity: visual.scrimOpacity,
         });
+        // Animate only compositor-native transform + opacity (matching willChange).
+        // Animating clipPath via WAAPI creates a Chromium ClipPathPaintWorklet mask
+        // whose teardown on anim.cancel() causes a 1-frame flash of content underneath.
         sheetFrames.push({
           offset: sample.offset,
           transform: `translate3d(0, ${visual.sheetTranslateY.toFixed(2)}px, 0)`,
-          ...(hasBottomClip
-            ? { clipPath: `inset(0px 0px ${visual.sheetClipBottom.toFixed(2)}px 0px)` }
-            : {}),
           opacity: visual.sheetOpacity,
         });
         contentFrames.push({
@@ -485,6 +532,20 @@ export function useSheetMorphGesture({
         fill: 'forwards',
       };
 
+      const finalCoverTransform = String(coverFrames[coverFrames.length - 1]?.transform ?? '');
+      applySpringTargetBaseStyles(
+        {
+          sheetEl,
+          scrimEl: scrimRef.current,
+          headerEl: headerRef.current,
+          metaEl: metaRef.current,
+          controlsEl: controlsRef.current,
+          flyingEl: flyingCoverRef.current,
+        },
+        target,
+        finalCoverTransform
+      );
+
       const gen = animGenRef.current;
       const anims: Animation[] = [];
       const sheetAnim = sheetEl.animate(sheetFrames, timing);
@@ -495,7 +556,6 @@ export function useSheetMorphGesture({
       if (metaRef.current) anims.push(metaRef.current.animate(contentFrames, timing));
       if (controlsRef.current) anims.push(controlsRef.current.animate(contentFrames, timing));
       if (flyingCoverRef.current) {
-        flyingCoverRef.current.style.transform = String(coverFrames[0]?.transform ?? '');
         anims.push(flyingCoverRef.current.animate(coverFrames, timing));
       }
 
@@ -912,6 +972,11 @@ export function useSheetMorphGesture({
       easing: 'linear',
       fill: 'forwards',
     };
+
+    // Pre-seed final hidden base styles before WAAPI takes over so cancelling
+    // onfinish cannot flash the sheet back to opacity: 1 for a frame.
+    sheetEl.style.opacity = '0';
+    if (scrimEl) scrimEl.style.opacity = '0';
 
     const gen = animGenRef.current;
     const sheetAnim = sheetEl.animate(sheetFrames, timing);

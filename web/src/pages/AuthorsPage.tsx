@@ -312,16 +312,8 @@ export function AuthorsPage({
   return (
     <section className="space-y-4">
       <StickyToolbar
-        left={
-          <>
-            <h1 className="text-lg font-bold text-stone-100">Authors</h1>
-            <span className="text-xs font-medium text-stone-400">
-              {isFiltered
-                ? `${visibleAuthors.length} of ${authors.length}`
-                : `${authors.length} ${authors.length === 1 ? 'Author' : 'Authors'}`}
-            </span>
-          </>
-        }
+        singleRow
+        left={<h1 className="truncate text-lg font-bold text-stone-100">Authors</h1>}
         controls={
           <>
             <ViewModeToggle value={viewMode} onChange={setViewMode} />
@@ -552,12 +544,18 @@ export function AuthorsPage({
                 setSortDir(nextDir);
               }}
               ariaLabel="Sort authors"
-              className="min-w-0 flex-1 sm:flex-none"
-              buttonClassName="w-full min-w-0 sm:w-auto sm:min-w-[175px]"
+              className="min-w-0 shrink-0"
+              buttonClassName="max-w-[96px] min-w-0 sm:max-w-none sm:min-w-[175px]"
             />
           </>
         }
       />
+
+      <p className="text-xs font-medium text-stone-400">
+        {isFiltered
+          ? `${visibleAuthors.length} of ${authors.length}`
+          : `${authors.length} ${authors.length === 1 ? 'Author' : 'Authors'}`}
+      </p>
 
       {manageError && (
         <div className="flex items-center justify-between gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-300">

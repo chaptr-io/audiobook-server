@@ -14,6 +14,7 @@ import { formatItemRate, isScanRunning } from '../../../lib/toast-stack';
 import type { ScanBookAction, ScanProgress } from '../../../types/api';
 import { formatScanCompletedSummary } from '../batch-toast-utils';
 import { type ScanActionFilter, ScanChangedBooksList } from '../ScanChangedBooksList';
+import { ScanDiagnosticsPanel } from './ScanDiagnosticsPanel';
 
 interface ScanToastCardProps {
   scan: ScanProgress;
@@ -53,10 +54,17 @@ export function ScanToastCard({
   const isError = scan.phase === 'failed' || scan.phase === 'aborted';
   const scopeName = scan.libraryName ?? 'Library';
   const totalChanges = scan.booksAdded + scan.booksUpdated + scan.booksMissing;
-  const canExpand =
+  const canExpandChanges =
     !running &&
     totalChanges > 0 &&
     ((scan.changedBooks?.length ?? 0) > 0 || (isAdmin && hasLoadScanItems));
+  const hasDiagnosticsData =
+    running ||
+    scan.processedBooks > 0 ||
+    scan.tracksScanned > 0 ||
+    scan.tracksSkipped > 0 ||
+    (scan.recentBooks?.length ?? 0) > 0;
+  const canExpand = running || canExpandChanges || hasDiagnosticsData;
   const showExpanded = isExpanded && canExpand;
   const allItems = scan.changedBooks ?? [];
   const categoryButtons: Array<{
@@ -70,7 +78,7 @@ export function ScanToastCard({
       action: 'added',
       label: `+${scan.booksAdded} added`,
       count: scan.booksAdded,
-      hoverClass: 'hover:text-emerald-300 hover:decoration-emerald-400/70',
+      hoverClass: 'hover:text-emerald-300',
     });
   }
   if (scan.booksUpdated > 0) {
@@ -78,7 +86,7 @@ export function ScanToastCard({
       action: 'updated',
       label: `${scan.booksUpdated} updated`,
       count: scan.booksUpdated,
-      hoverClass: 'hover:text-amber-300 hover:decoration-amber-400/70',
+      hoverClass: 'hover:text-amber-300',
     });
   }
   if (scan.booksMissing > 0) {
@@ -86,17 +94,23 @@ export function ScanToastCard({
       action: 'missing',
       label: `${scan.booksMissing} missing`,
       count: scan.booksMissing,
-      hoverClass: 'hover:text-rose-300 hover:decoration-rose-400/70',
+      hoverClass: 'hover:text-rose-300',
     });
   }
   const scanStartedMs = Date.parse(scan.startedAt);
   const scanElapsedMs =
     running && Number.isFinite(scanStartedMs) ? Math.max(0, nowMs - scanStartedMs) : 0;
   const scanElapsedSec = Math.floor(scanElapsedMs / 1000);
+  const scanningStartedMs = scan.scanningStartedAt ? Date.parse(scan.scanningStartedAt) : NaN;
+  const scanningElapsedMs =
+    running && Number.isFinite(scanningStartedMs)
+      ? Math.max(0, nowMs - scanningStartedMs)
+      : scanElapsedMs;
   const scanRateText =
-    running && scan.phase === 'scanning' && scanElapsedMs >= 1000 && scan.processedBooks > 0
-      ? formatItemRate((scan.processedBooks * 1000) / scanElapsedMs)
+    running && scan.phase === 'scanning' && scanningElapsedMs >= 1000 && scan.processedBooks > 0
+      ? formatItemRate((scan.processedBooks * 1000) / scanningElapsedMs)
       : null;
+  const percentText = scan.percent > 0 && scan.percent < 1 ? '<1%' : `${Math.round(scan.percent)}%`;
 
   let subtitle: string;
   if (running && isCancelling) {
@@ -105,7 +119,12 @@ export function ScanToastCard({
         ? `Stopping at ${scan.processedBooks}/${scan.totalBooks}…`
         : 'Stopping scan…';
   } else if (scan.phase === 'discovering') {
-    subtitle = 'Discovering audiobooks…';
+    const files = scan.discoveredFiles ?? 0;
+    const dirs = scan.discoveredDirs ?? 0;
+    subtitle =
+      files > 0 || dirs > 0
+        ? `Discovering… ${files.toLocaleString()} files in ${dirs.toLocaleString()} folders`
+        : 'Discovering audiobooks…';
   } else if (scan.phase === 'scanning') {
     const countPart =
       scan.totalBooks > 0 ? `${scan.processedBooks}/${scan.totalBooks}` : 'Scanning files…';
@@ -127,11 +146,14 @@ export function ScanToastCard({
   }
 
   const showExpandableSummary =
-    (scan.phase === 'completed' || isCancelled) && canExpand && categoryButtons.length > 0;
+    (scan.phase === 'completed' || isCancelled) && canExpandChanges && categoryButtons.length > 0;
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-stone-700/80 bg-stone-900/95 shadow-2xl shadow-black/70 backdrop-blur-xl">
-      <div className="p-3.5">
+    <div className="overflow-hidden rounded-2xl border border-stone-700/80 bg-stone-900/95 theme-popover-shadow backdrop-blur-xl">
+      <div
+        className={`p-3.5 ${canExpand ? 'cursor-pointer transition hover:bg-stone-800/30' : ''}`}
+        onClick={canExpand ? () => onToggleDetails(scan, 'all') : undefined}
+      >
         <div className="flex items-start justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
             {running ? (
@@ -172,8 +194,11 @@ export function ScanToastCard({
                       {idx > 0 && <span aria-hidden="true">•</span>}
                       <button
                         type="button"
-                        onClick={() => onToggleDetails(scan, seg.action)}
-                        className={`cursor-pointer underline decoration-stone-600 decoration-dotted underline-offset-2 transition ${seg.hoverClass}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onToggleDetails(scan, seg.action);
+                        }}
+                        className={`cursor-pointer transition ${seg.hoverClass}`}
                         title={`Show ${seg.action} books`}
                       >
                         {seg.label}
@@ -190,17 +215,36 @@ export function ScanToastCard({
           </div>
 
           {running ? (
-            <div className="flex shrink-0 items-center gap-1.5">
+            <div className="flex shrink-0 items-center gap-1">
               <span className="font-mono text-[11px] font-medium tabular-nums text-stone-300">
                 {scan.totalBooks > 0
-                  ? `${Math.round(scan.percent)}% · ${formatClock(scanElapsedSec)}`
+                  ? `${percentText} · ${formatClock(scanElapsedSec)}`
                   : formatClock(scanElapsedSec)}
               </span>
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onToggleDetails(scan, 'all');
+                }}
+                title={showExpanded ? 'Hide scan diagnostics' : 'Show live scan diagnostics'}
+                aria-label={showExpanded ? 'Hide scan diagnostics' : 'Show live scan diagnostics'}
+                className="rounded-lg p-1 text-stone-400 hover:bg-stone-800 hover:text-stone-200"
+              >
+                {showExpanded ? (
+                  <ChevronDown className="h-3.5 w-3.5" />
+                ) : (
+                  <ChevronUp className="h-3.5 w-3.5" />
+                )}
+              </button>
               {isAdmin && onCancelScan && (
                 <button
                   type="button"
                   disabled={isCancelling}
-                  onClick={() => onCancelScan(scan.runId)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onCancelScan(scan.runId);
+                  }}
                   title={isCancelling ? 'Stopping scan…' : 'Cancel scan'}
                   className="inline-flex items-center gap-1 rounded-lg border border-stone-700/80 bg-stone-800/80 px-2 py-1 text-[11px] font-medium text-stone-300 transition hover:border-rose-500/40 hover:bg-rose-500/15 hover:text-rose-300 disabled:cursor-not-allowed disabled:opacity-50"
                 >
@@ -214,9 +258,24 @@ export function ScanToastCard({
               {canExpand && (
                 <button
                   type="button"
-                  onClick={() => onToggleDetails(scan, 'all')}
-                  title={showExpanded ? 'Hide changed books' : 'Show changed books'}
-                  aria-label={showExpanded ? 'Hide changed books' : 'Show changed books'}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onToggleDetails(scan, 'all');
+                  }}
+                  title={
+                    showExpanded
+                      ? 'Hide scan details'
+                      : canExpandChanges
+                        ? 'Show changed books'
+                        : 'Show scan details'
+                  }
+                  aria-label={
+                    showExpanded
+                      ? 'Hide scan details'
+                      : canExpandChanges
+                        ? 'Show changed books'
+                        : 'Show scan details'
+                  }
                   className="rounded-lg p-1 text-stone-400 hover:bg-stone-800 hover:text-stone-200"
                 >
                   {showExpanded ? (
@@ -229,7 +288,10 @@ export function ScanToastCard({
               {onDismissScan && (
                 <button
                   type="button"
-                  onClick={() => onDismissScan(scan.runId)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onDismissScan(scan.runId);
+                  }}
                   title="Dismiss"
                   className="shrink-0 rounded-lg p-1 text-stone-400 hover:bg-stone-800 hover:text-stone-100"
                 >
@@ -255,13 +317,7 @@ export function ScanToastCard({
                       : 'bg-amber-400'
               }`}
               style={{
-                width: `${
-                  isCancelled
-                    ? scan.percent > 0
-                      ? Math.min(100, Math.max(4, scan.percent))
-                      : 0
-                    : Math.min(100, Math.max(4, scan.percent))
-                }%`,
+                width: `${scan.percent > 0 ? Math.min(100, Math.max(2, scan.percent)) : 0}%`,
               }}
             />
           )}
@@ -270,22 +326,25 @@ export function ScanToastCard({
         {isError && scan.error && <p className="mt-2 text-[11px] text-rose-300">{scan.error}</p>}
       </div>
 
-      {showExpanded && (
-        <ScanChangedBooksList
-          items={allItems}
-          booksAdded={scan.booksAdded}
-          booksUpdated={scan.booksUpdated}
-          booksMissing={scan.booksMissing}
-          activeFilter={activeFilter}
-          onSelectFilter={(filter) => onSelectFilter(scan, filter)}
-          isLoading={isLoadingItems}
-          loadError={loadError}
-          truncated={scan.changedBooksTruncated}
-          canLoadAll={isAdmin && hasLoadScanItems}
-          onLoadAll={() => onLoadAllItems(scan.runId)}
-          variant="toast"
-        />
-      )}
+      {showExpanded &&
+        (running || !canExpandChanges ? (
+          <ScanDiagnosticsPanel scan={scan} nowMs={nowMs} />
+        ) : (
+          <ScanChangedBooksList
+            items={allItems}
+            booksAdded={scan.booksAdded}
+            booksUpdated={scan.booksUpdated}
+            booksMissing={scan.booksMissing}
+            activeFilter={activeFilter}
+            onSelectFilter={(filter) => onSelectFilter(scan, filter)}
+            isLoading={isLoadingItems}
+            loadError={loadError}
+            truncated={scan.changedBooksTruncated}
+            canLoadAll={isAdmin && hasLoadScanItems}
+            onLoadAll={() => onLoadAllItems(scan.runId)}
+            variant="toast"
+          />
+        ))}
     </div>
   );
 }

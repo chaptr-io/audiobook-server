@@ -35,9 +35,7 @@ export function CollapsibleStatusBookList({
         className="group inline-flex items-center gap-1.5 rounded-md text-left text-amber-300 transition hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
       >
         <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-        <span className="underline decoration-amber-400/40 underline-offset-4 group-hover:decoration-amber-300">
-          {label}
-        </span>
+        <span>{label}</span>
         {expanded ? (
           <ChevronUp className="h-3.5 w-3.5 shrink-0 text-amber-400/80" />
         ) : (
@@ -50,7 +48,7 @@ export function CollapsibleStatusBookList({
             <span key={book.id}>
               <Link
                 to={`/books/${book.id}`}
-                className="text-amber-300/90 underline decoration-amber-400/40 underline-offset-4 transition hover:text-amber-200 hover:decoration-amber-300"
+                className="text-amber-300/90 transition hover:text-amber-200"
               >
                 {formatSeriesBookRef(book)}
               </Link>

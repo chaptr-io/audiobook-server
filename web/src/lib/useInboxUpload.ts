@@ -3,18 +3,38 @@ import type { PreparedInboxUploadFile } from '../components/admin/InboxUploadMod
 import type { AudibleRegion, BatchJob } from '../types/api';
 import { api } from './api';
 import { DownloadSpeedTracker } from './download-speed';
+import type { PersistedUploadToastState } from './toast-persistence';
 import { buildUploadToastSummary, type InboxUploadFileEntry } from './upload-toast';
 
 export interface UseInboxUploadOptions {
+  initialUpload?: PersistedUploadToastState | null;
   onInboxCountChanged: (count: number) => void;
   onBatchJobStarted: (job: BatchJob) => void;
 }
 
-export function useInboxUpload({ onInboxCountChanged, onBatchJobStarted }: UseInboxUploadOptions) {
-  const [inboxUploadItems, setInboxUploadItems] = useState<InboxUploadFileEntry[]>([]);
-  const [inboxUploadStartedAtMs, setInboxUploadStartedAtMs] = useState<number>(0);
+export function useInboxUpload({
+  initialUpload = null,
+  onInboxCountChanged,
+  onBatchJobStarted,
+}: UseInboxUploadOptions) {
+  const [inboxUploadItems, setInboxUploadItems] = useState<InboxUploadFileEntry[]>(
+    () => initialUpload?.items ?? []
+  );
+  const [inboxUploadStartedAtMs, setInboxUploadStartedAtMs] = useState<number>(
+    () => initialUpload?.startedAtMs ?? 0
+  );
   const inboxUploadAbortRef = useRef<AbortController | null>(null);
   const inboxUploadSpeedRef = useRef(new DownloadSpeedTracker());
+
+  const restoreUploadState = useCallback((state: PersistedUploadToastState | null) => {
+    if (inboxUploadAbortRef.current) {
+      inboxUploadAbortRef.current.abort();
+      inboxUploadAbortRef.current = null;
+    }
+    inboxUploadSpeedRef.current.clearAll();
+    setInboxUploadItems(state?.items ?? []);
+    setInboxUploadStartedAtMs(state?.startedAtMs ?? 0);
+  }, []);
 
   const uploadToastSummary = useMemo(
     () => buildUploadToastSummary(inboxUploadItems, inboxUploadStartedAtMs),
@@ -174,5 +194,6 @@ export function useInboxUpload({ onInboxCountChanged, onBatchJobStarted }: UseIn
     handleStartInboxUpload,
     handleCancelInboxUpload,
     handleDismissInboxUpload,
+    restoreUploadState,
   };
 }

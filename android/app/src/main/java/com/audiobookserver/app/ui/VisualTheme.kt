@@ -12,6 +12,28 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 @Serializable
+data class VisualThemeStylePayload(
+    val borders: String = "default",
+    val borderStrength: Int = 100,
+    val shadows: String = "default",
+    val shadowStrength: Int = 100,
+    val shadowTint: String = "default",
+    val radius: String = "default",
+    val ambientGlow: Int = 100,
+)
+
+@Immutable
+data class VisualThemeStyle(
+    val borders: String = "default",
+    val borderStrength: Int = 100,
+    val shadows: String = "default",
+    val shadowStrength: Int = 100,
+    val shadowTint: String = "default",
+    val radius: String = "default",
+    val ambientGlow: Int = 100,
+)
+
+@Serializable
 data class CustomVisualThemePayload(
     val mode: String,
     val bg: String,
@@ -20,6 +42,7 @@ data class CustomVisualThemePayload(
     val text: String,
     val muted: String,
     val accent: String,
+    val style: VisualThemeStylePayload? = null,
 )
 
 @Immutable
@@ -36,6 +59,7 @@ data class AppVisualTheme(
     val accent: Color,
     val onAccent: Color,
     val danger: Color,
+    val style: VisualThemeStyle = VisualThemeStyle(),
 ) {
     fun toMaterialColorScheme(): ColorScheme = if (isLight) {
         lightColorScheme(
@@ -414,6 +438,246 @@ object VisualThemes {
         danger = Color(0xFFDC2626),
     )
 
+    val Dracula = AppVisualTheme(
+        id = "dracula",
+        isLight = false,
+        bg = Color(0xFF282A36),
+        surface = Color(0xFF313442),
+        surfaceElevated = Color(0xFF3B3F51),
+        border = Color(0xFF44475A),
+        text = Color(0xFFF8F8F2),
+        textSecondary = Color(0xFFD9DBE4),
+        muted = Color(0xFF909CC2),
+        accent = Color(0xFFBD93F9),
+        onAccent = Color(0xFF1E1B2E),
+        danger = Color(0xFFFF5555),
+    )
+
+    val TokyoNight = AppVisualTheme(
+        id = "tokyo-night",
+        isLight = false,
+        bg = Color(0xFF1A1B26),
+        surface = Color(0xFF24283B),
+        surfaceElevated = Color(0xFF2F354D),
+        border = Color(0xFF3B4261),
+        text = Color(0xFFC0CAF5),
+        textSecondary = Color(0xFFA9B4E0),
+        muted = Color(0xFF828BB8),
+        accent = Color(0xFF7AA2F7),
+        onAccent = Color(0xFF151724),
+        danger = Color(0xFFF7768E),
+    )
+
+    val CatppuccinMocha = AppVisualTheme(
+        id = "catppuccin-mocha",
+        isLight = false,
+        bg = Color(0xFF1E1E2E),
+        surface = Color(0xFF2A2A3C),
+        surfaceElevated = Color(0xFF36364D),
+        border = Color(0xFF45475A),
+        text = Color(0xFFCDD6F4),
+        textSecondary = Color(0xFFBAC2DE),
+        muted = Color(0xFF9399B2),
+        accent = Color(0xFFCBA6F7),
+        onAccent = Color(0xFF1E1E2E),
+        danger = Color(0xFFF38BA8),
+    )
+
+    val GruvboxDark = AppVisualTheme(
+        id = "gruvbox-dark",
+        isLight = false,
+        bg = Color(0xFF282828),
+        surface = Color(0xFF32302F),
+        surfaceElevated = Color(0xFF3C3836),
+        border = Color(0xFF504945),
+        text = Color(0xFFEBDBB2),
+        textSecondary = Color(0xFFD5C4A1),
+        muted = Color(0xFFA89984),
+        accent = Color(0xFFFABD2F),
+        onAccent = Color(0xFF282828),
+        danger = Color(0xFFFB4934),
+    )
+
+    val OneDark = AppVisualTheme(
+        id = "one-dark",
+        isLight = false,
+        bg = Color(0xFF21252B),
+        surface = Color(0xFF282C34),
+        surfaceElevated = Color(0xFF323742),
+        border = Color(0xFF3E4451),
+        text = Color(0xFFD7DAE0),
+        textSecondary = Color(0xFFBFC5D0),
+        muted = Color(0xFF8B929E),
+        accent = Color(0xFF61AFEF),
+        onAccent = Color(0xFF181C22),
+        danger = Color(0xFFE06C75),
+    )
+
+    val MonokaiPro = AppVisualTheme(
+        id = "monokai-pro",
+        isLight = false,
+        bg = Color(0xFF221F22),
+        surface = Color(0xFF2D2A2E),
+        surfaceElevated = Color(0xFF3A363B),
+        border = Color(0xFF49464B),
+        text = Color(0xFFFCFCFA),
+        textSecondary = Color(0xFFDFDEDC),
+        muted = Color(0xFF9E9B9E),
+        accent = Color(0xFFFFD866),
+        onAccent = Color(0xFF221F22),
+        danger = Color(0xFFFF6188),
+    )
+
+    val SolarizedDark = AppVisualTheme(
+        id = "solarized-dark",
+        isLight = false,
+        bg = Color(0xFF002B36),
+        surface = Color(0xFF073642),
+        surfaceElevated = Color(0xFF0E414E),
+        border = Color(0xFF1A4B57),
+        text = Color(0xFFEEE8D5),
+        textSecondary = Color(0xFFCFD2C3),
+        muted = Color(0xFF93A1A1),
+        accent = Color(0xFF2AA198),
+        onAccent = Color(0xFF002B36),
+        danger = Color(0xFFDC322F),
+    )
+
+    val GithubDark = AppVisualTheme(
+        id = "github-dark",
+        isLight = false,
+        bg = Color(0xFF0D1117),
+        surface = Color(0xFF161B22),
+        surfaceElevated = Color(0xFF21262D),
+        border = Color(0xFF30363D),
+        text = Color(0xFFE6EDF3),
+        textSecondary = Color(0xFFC9D1D9),
+        muted = Color(0xFF8B949E),
+        accent = Color(0xFF58A6FF),
+        onAccent = Color(0xFF0D1117),
+        danger = Color(0xFFF85149),
+    )
+
+    val RosePine = AppVisualTheme(
+        id = "rose-pine",
+        isLight = false,
+        bg = Color(0xFF191724),
+        surface = Color(0xFF1F1D2E),
+        surfaceElevated = Color(0xFF2A273F),
+        border = Color(0xFF393552),
+        text = Color(0xFFE0DEF4),
+        textSecondary = Color(0xFFC7C4DC),
+        muted = Color(0xFF908CAA),
+        accent = Color(0xFFEBBCBA),
+        onAccent = Color(0xFF191724),
+        danger = Color(0xFFEB6F92),
+    )
+
+    val Kanagawa = AppVisualTheme(
+        id = "kanagawa",
+        isLight = false,
+        bg = Color(0xFF1F1F28),
+        surface = Color(0xFF2A2A37),
+        surfaceElevated = Color(0xFF333343),
+        border = Color(0xFF363646),
+        text = Color(0xFFDCD7BA),
+        textSecondary = Color(0xFFC5BFB4),
+        muted = Color(0xFF938AA9),
+        accent = Color(0xFF7E9CD8),
+        onAccent = Color(0xFF1F1F28),
+        danger = Color(0xFFE82424),
+    )
+
+    val VscodeDark = AppVisualTheme(
+        id = "vscode-dark",
+        isLight = false,
+        bg = Color(0xFF181818),
+        surface = Color(0xFF1F1F1F),
+        surfaceElevated = Color(0xFF2B2B2B),
+        border = Color(0xFF3C3C3C),
+        text = Color(0xFFD4D4D4),
+        textSecondary = Color(0xFFC2C2C2),
+        muted = Color(0xFF9D9D9D),
+        accent = Color(0xFF3794FF),
+        onAccent = Color(0xFF0B192C),
+        danger = Color(0xFFF14C4C),
+    )
+
+    val PhosphorTerminal = AppVisualTheme(
+        id = "phosphor-terminal",
+        isLight = false,
+        bg = Color(0xFF080C08),
+        surface = Color(0xFF0F170F),
+        surfaceElevated = Color(0xFF162416),
+        border = Color(0xFF1E331E),
+        text = Color(0xFFD8F5D8),
+        textSecondary = Color(0xFFB8DFB8),
+        muted = Color(0xFF78A878),
+        accent = Color(0xFF33FF66),
+        onAccent = Color(0xFF051A09),
+        danger = Color(0xFFFF6B6B),
+    )
+
+    val CatppuccinLatte = AppVisualTheme(
+        id = "catppuccin-latte",
+        isLight = true,
+        bg = Color(0xFFEFF1F5),
+        surface = Color(0xFFF8F9FC),
+        surfaceElevated = Color(0xFFE6E9EF),
+        border = Color(0xFFCCD0DA),
+        text = Color(0xFF4C4F69),
+        textSecondary = Color(0xFF575B74),
+        muted = Color(0xFF6C6F85),
+        accent = Color(0xFF8839EF),
+        onAccent = Color(0xFFFFFFFF),
+        danger = Color(0xFFD20F39),
+    )
+
+    val GruvboxLight = AppVisualTheme(
+        id = "gruvbox-light",
+        isLight = true,
+        bg = Color(0xFFF2E5BC),
+        surface = Color(0xFFFBF1C7),
+        surfaceElevated = Color(0xFFEBDBB2),
+        border = Color(0xFFD5C4A1),
+        text = Color(0xFF3C3836),
+        textSecondary = Color(0xFF4A4542),
+        muted = Color(0xFF665C54),
+        accent = Color(0xFFD65D0E),
+        onAccent = Color(0xFFFFFFFF),
+        danger = Color(0xFFCC241D),
+    )
+
+    val GithubLight = AppVisualTheme(
+        id = "github-light",
+        isLight = true,
+        bg = Color(0xFFF6F8FA),
+        surface = Color(0xFFFFFFFF),
+        surfaceElevated = Color(0xFFEAEEF2),
+        border = Color(0xFFD0D7DE),
+        text = Color(0xFF1F2328),
+        textSecondary = Color(0xFF32383F),
+        muted = Color(0xFF656D76),
+        accent = Color(0xFF0969DA),
+        onAccent = Color(0xFFFFFFFF),
+        danger = Color(0xFFCF222E),
+    )
+
+    val RosePineDawn = AppVisualTheme(
+        id = "rose-pine-dawn",
+        isLight = true,
+        bg = Color(0xFFFAF4ED),
+        surface = Color(0xFFFFFAF3),
+        surfaceElevated = Color(0xFFF2E9E1),
+        border = Color(0xFFDFDAD9),
+        text = Color(0xFF575279),
+        textSecondary = Color(0xFF625D82),
+        muted = Color(0xFF797593),
+        accent = Color(0xFFB4637A),
+        onAccent = Color(0xFFFFFFFF),
+        danger = Color(0xFFB4637A),
+    )
+
     val ALL: List<AppVisualTheme> = listOf(
         OledBlack,
         WarmStone,
@@ -438,6 +702,22 @@ object VisualThemes {
         CoastalBreeze,
         SolarizedCream,
         NordicSnow,
+        Dracula,
+        TokyoNight,
+        CatppuccinMocha,
+        GruvboxDark,
+        OneDark,
+        MonokaiPro,
+        SolarizedDark,
+        GithubDark,
+        RosePine,
+        Kanagawa,
+        VscodeDark,
+        PhosphorTerminal,
+        CatppuccinLatte,
+        GruvboxLight,
+        GithubLight,
+        RosePineDawn,
     )
 
     private val byId: Map<String, AppVisualTheme> = ALL.associateBy { it.id }
@@ -497,15 +777,65 @@ object VisualThemes {
         )
     }
 
+    fun parseStyleJson(rawJson: String?): VisualThemeStyle {
+        if (rawJson.isNullOrBlank()) return VisualThemeStyle()
+        val payload = runCatching {
+            customJsonParser.decodeFromString<VisualThemeStylePayload>(rawJson)
+        }.getOrNull() ?: return VisualThemeStyle()
+        val borders = when (payload.borders.trim().lowercase()) {
+            "default", "subtle", "minimal", "none" -> payload.borders.trim().lowercase()
+            else -> "default"
+        }
+        val shadows = when (payload.shadows.trim().lowercase()) {
+            "none", "subtle", "default", "dramatic" -> payload.shadows.trim().lowercase()
+            else -> "default"
+        }
+        val radius = when (payload.radius.trim().lowercase()) {
+            "sharp", "default", "rounded" -> payload.radius.trim().lowercase()
+            else -> "default"
+        }
+        val shadowTintRaw = payload.shadowTint.trim().lowercase()
+        val shadowTint = when {
+            shadowTintRaw == "default" || shadowTintRaw == "accent" -> shadowTintRaw
+            shadowTintRaw.matches(Regex("^#[0-9a-f]{6}$")) -> shadowTintRaw
+            else -> "default"
+        }
+        return VisualThemeStyle(
+            borders = borders,
+            borderStrength = payload.borderStrength.coerceIn(0, 150),
+            shadows = shadows,
+            shadowStrength = payload.shadowStrength.coerceIn(0, 200),
+            shadowTint = shadowTint,
+            radius = radius,
+            ambientGlow = payload.ambientGlow.coerceIn(0, 150),
+        )
+    }
+
+    fun applyStyle(base: AppVisualTheme, style: VisualThemeStyle): AppVisualTheme {
+        val effectiveBorder = when {
+            style.borders == "none" || style.borderStrength <= 0 -> Color.Transparent
+            style.borders == "minimal" -> Color.Transparent
+            style.borderStrength < 100 ->
+                base.border.copy(alpha = (style.borderStrength / 100f).coerceIn(0.1f, 1f))
+            style.borderStrength > 100 ->
+                lerp(base.border, base.muted, ((style.borderStrength - 100) / 100f).coerceIn(0f, 0.6f))
+            else -> base.border
+        }
+        return base.copy(border = effectiveBorder, style = style)
+    }
+
     fun fromId(id: String?): AppVisualTheme =
         byId[id?.trim()?.lowercase()] ?: OledBlack
 
-    fun resolve(id: String?, customJson: String?): AppVisualTheme {
+    fun resolve(id: String?, customJson: String?, styleJson: String? = null): AppVisualTheme {
         val normalized = id?.trim()?.lowercase()
-        if (normalized == "custom") {
-            return fromCustomJson(customJson) ?: OledBlack
+        val base = if (normalized == "custom") {
+            fromCustomJson(customJson) ?: OledBlack
+        } else {
+            fromId(normalized)
         }
-        return fromId(normalized)
+        val style = parseStyleJson(styleJson)
+        return applyStyle(base, style)
     }
 }
 

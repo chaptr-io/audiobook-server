@@ -36,6 +36,24 @@ export interface ScanRunItemsResponse {
   items: ScanChangedBook[];
 }
 
+export type ScanActiveBookStage = 'probing' | 'chapters' | 'cover' | 'metadata' | 'saving';
+
+export interface ScanActiveBook {
+  path: string;
+  stage: ScanActiveBookStage;
+  completedTracks: number;
+  totalTracks: number;
+  startedAt: string;
+}
+
+export interface ScanRecentBook {
+  title: string;
+  path: string;
+  trackCount: number;
+  durationMs: number;
+  action: 'added' | 'updated' | 'unchanged';
+}
+
 export interface ScanProgress {
   runId: string;
   libraryId: string | null;
@@ -49,9 +67,17 @@ export interface ScanProgress {
   tracksScanned: number;
   tracksSkipped: number;
   tracksMoved: number;
+  totalTracks?: number;
+  discoveredFiles?: number;
+  discoveredDirs?: number;
+  currentDir?: string | null;
+  concurrency?: number;
+  activeBooks?: ScanActiveBook[];
+  recentBooks?: ScanRecentBook[];
   currentBookTitle: string | null;
   percent: number;
   startedAt: string;
+  scanningStartedAt?: string | null;
   finishedAt: string | null;
   error: string | null;
   changedBooks?: ScanChangedBook[];
@@ -252,6 +278,7 @@ export type BatchJobKind =
   | 'check_authors_audible'
   | 'import_file_metadata'
   | 'check_file_metadata'
+  | 'sync_sidecars'
   | 'organize'
   | 'move_library'
   | 'import'

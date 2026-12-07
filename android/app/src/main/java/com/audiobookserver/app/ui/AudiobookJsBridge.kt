@@ -103,6 +103,7 @@ class AudiobookJsBridge(
     private val onSyncNavState: (String) -> Unit = {},
     private val onSetVisualTheme: (String) -> Unit = {},
     private val onSetCustomVisualTheme: (String) -> Unit = {},
+    private val onSetVisualThemeStyle: (String) -> Unit = {},
     private val onOpenNativePlayer: () -> Unit = {},
     private val onOpenImageExternally: (String, String?) -> Unit = { _, _ -> },
     private val onPreferencesUpdated: () -> Unit = {},
@@ -134,6 +135,13 @@ class AudiobookJsBridge(
     fun setCustomVisualTheme(customThemeJson: String) {
         scope.launch(Dispatchers.Main) {
             onSetCustomVisualTheme(customThemeJson)
+        }
+    }
+
+    @JavascriptInterface
+    fun setVisualThemeStyle(themeStyleJson: String) {
+        scope.launch(Dispatchers.Main) {
+            onSetVisualThemeStyle(themeStyleJson)
         }
     }
 

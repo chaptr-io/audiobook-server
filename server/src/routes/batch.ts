@@ -1,7 +1,7 @@
 import { existsSync, rmSync, statSync } from 'node:fs';
 import { extname, join, resolve, sep } from 'node:path';
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
-import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull, or } from 'drizzle-orm';
 import { books, type Progress, progress, tracks } from '../db/schema';
 import { invalidateCoverThumbnail } from '../lib/cover-thumbs';
 import {
@@ -428,6 +428,46 @@ const batchCheckFileMetadataRoute = createRoute({
   },
 });
 
+const BatchSyncSidecarsBodySchema = z
+  .object({
+    bookIds: z.array(z.string().uuid()).min(1).max(2000).optional(),
+    libraryId: z.string().uuid().optional(),
+    scope: z.enum(['matched_or_analyzed', 'matched', 'all']).optional(),
+    onlyMatched: z.boolean().optional(),
+    skipUpToDate: z.boolean().optional().default(true),
+  })
+  .openapi('BatchSyncSidecarsRequest');
+
+const batchSyncSidecarsRoute = createRoute({
+  method: 'post',
+  path: '/sync-sidecars',
+  tags: ['Batch Operations'],
+  summary:
+    'Queue background write/backfill of metadata.json sidecars (including match status) for matched books or a library (admin only)',
+  security: [{ BearerAuth: [] }],
+  request: {
+    body: {
+      content: { 'application/json': { schema: BatchSyncSidecarsBodySchema } },
+      required: false,
+    },
+  },
+  responses: {
+    202: {
+      description: 'Batch sidecar sync job started',
+      content: { 'application/json': { schema: BatchJobSchema } },
+    },
+    400: {
+      description: 'No matching books found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
 const BatchAnalyzeLoudnessBodySchema = z
   .object({
     bookIds: z.array(z.string().uuid()).min(1).max(2000).optional(),
@@ -576,6 +616,7 @@ export function createBatchRoutes(deps: AppDependencies) {
   router.use('/rescan', requireAdmin);
   router.use('/import-file-metadata', requireAdmin);
   router.use('/check-file-metadata', requireAdmin);
+  router.use('/sync-sidecars', requireAdmin);
   router.use('/analyze-loudness', requireAdmin);
   // Note: /jobs routes enforce admin-only for global jobs and owner-only for user-scoped jobs (e.g. hardcover_sync)
 
@@ -1122,6 +1163,67 @@ export function createBatchRoutes(deps: AppDependencies) {
 
     const job = deps.batchJobs.startBatchCheckFileMetadata(targetBookIds, {
       onlyUnchecked: body.onlyUnchecked,
+    });
+    return c.json(job, 202);
+  });
+
+  // 6c-2. Batch Sync metadata.json Sidecars (Admin only)
+  router.openapi(batchSyncSidecarsRoute, (c) => {
+    const body = c.req.valid('json') ?? { skipUpToDate: true };
+    const scope =
+      body.scope ??
+      (body.onlyMatched === false
+        ? 'all'
+        : body.onlyMatched === true
+          ? 'matched'
+          : 'matched_or_analyzed');
+    const skipUpToDate = body.skipUpToDate ?? true;
+    let targetBookIds: string[];
+
+    if (body.bookIds && body.bookIds.length > 0) {
+      targetBookIds = body.bookIds;
+    } else {
+      const conditions = [isNull(books.missingAt), isNull(books.trashedAt)];
+      if (body.libraryId) {
+        conditions.push(eq(books.libraryId, body.libraryId));
+      }
+      if (scope === 'matched') {
+        conditions.push(or(isNotNull(books.matchedSource), isNotNull(books.matchedAt))!);
+      } else if (scope === 'matched_or_analyzed') {
+        conditions.push(
+          or(
+            isNotNull(books.matchedSource),
+            isNotNull(books.matchedAt),
+            isNotNull(books.loudnessI)
+          )!
+        );
+      }
+      targetBookIds = deps.db
+        .select({ id: books.id })
+        .from(books)
+        .where(and(...conditions))
+        .orderBy(asc(books.title))
+        .all()
+        .map((b) => b.id);
+    }
+
+    if (targetBookIds.length === 0) {
+      return c.json(
+        {
+          error:
+            scope === 'matched'
+              ? 'No matched audiobooks found to sync metadata.json for'
+              : scope === 'matched_or_analyzed'
+                ? 'No matched or loudness-analyzed audiobooks found to sync metadata.json for'
+                : 'No active audiobooks found to sync metadata.json for',
+        },
+        400
+      );
+    }
+
+    const job = deps.batchJobs.startBatchSyncSidecars(targetBookIds, {
+      scope,
+      skipUpToDate,
     });
     return c.json(job, 202);
   });

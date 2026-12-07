@@ -205,7 +205,7 @@ export function AuthScreen() {
                 return (
                   <div
                     key={acc.id}
-                    className="flex items-center justify-between gap-2 rounded-xl border border-stone-800/80 bg-stone-950/70 px-3 py-2"
+                    className="flex items-stretch justify-between rounded-xl border border-stone-800/80 bg-stone-950/70"
                   >
                     <button
                       type="button"
@@ -228,7 +228,7 @@ export function AuthScreen() {
                           setSwitchingUserId(null);
                         }
                       }}
-                      className="flex min-w-0 flex-1 items-center gap-2.5 text-left transition hover:opacity-90 disabled:opacity-50"
+                      className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 py-2 pl-3 pr-2 text-left transition hover:opacity-90 disabled:opacity-50"
                     >
                       <span
                         className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-semibold uppercase ring-1 ${
@@ -258,18 +258,20 @@ export function AuthScreen() {
                         </span>
                       )}
                     </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setPendingRemoveAccount({ id: acc.id, username: acc.username })
-                      }
-                      disabled={switchingUserId !== null}
-                      aria-label={`Remove ${acc.username}`}
-                      title={`Remove ${acc.username}`}
-                      className="rounded-lg p-1 text-stone-500 transition hover:bg-stone-800 hover:text-rose-300 disabled:opacity-40"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
+                    <div className="flex shrink-0 items-center py-2 pr-3">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPendingRemoveAccount({ id: acc.id, username: acc.username })
+                        }
+                        disabled={switchingUserId !== null}
+                        aria-label={`Remove ${acc.username}`}
+                        title={`Remove ${acc.username}`}
+                        className="rounded-lg p-1 text-stone-500 transition hover:bg-stone-800 hover:text-rose-300 disabled:opacity-40"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                   </div>
                 );
               })}
@@ -316,7 +318,7 @@ export function AuthScreen() {
                   <button
                     type="button"
                     onClick={() => setForceLocalLogin(true)}
-                    className="text-xs text-stone-500 underline decoration-stone-700 underline-offset-2 transition hover:text-stone-300"
+                    className="text-xs text-stone-500 transition hover:text-stone-300"
                   >
                     Admin local sign-in
                   </button>

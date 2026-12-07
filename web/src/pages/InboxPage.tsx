@@ -808,7 +808,7 @@ export function InboxPage({
 
       {/* Action Bar */}
       {items.length > 0 && (
-        <div className="sticky top-[var(--app-sticky-top,65px)] z-20 flex flex-col gap-2.5 rounded-2xl border border-stone-800 bg-stone-900/95 px-3 py-2.5 shadow-lg shadow-black/40 backdrop-blur-md md:top-[calc(var(--app-sticky-top,65px)+0.5rem)] md:flex-row md:flex-wrap md:items-center md:justify-between md:gap-3 md:px-4 md:py-3">
+        <div className="sticky top-[var(--app-sticky-top,65px)] z-20 flex flex-col gap-2.5 rounded-2xl border border-stone-800 bg-stone-900/95 px-3 py-2.5 theme-toolbar-shadow backdrop-blur-md md:top-[calc(var(--app-sticky-top,65px)+0.5rem)] md:flex-row md:flex-wrap md:items-center md:justify-between md:gap-3 md:px-4 md:py-3">
           <div className="flex items-center justify-between gap-2 md:justify-start md:gap-3">
             <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
               <button

@@ -7,6 +7,248 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.18.13',
+    date: '2026-12-07',
+    title: 'Simplify Border & Shadow Controls',
+    changes: [
+      'Removed the Border strength and Shadow intensity sliders from Surface & Style controls, keeping the preset selectors and Shadow tint options.',
+    ],
+  },
+  {
+    version: '1.18.12',
+    date: '2026-12-07',
+    title: 'Collapsible Themes Panel',
+    changes: [
+      'Made the Color Theme selection panel on the Themes page collapsible to match Surface & Style.',
+      'Persisted the expanded/collapsed state of both Surface & Style and Color Theme panels across sessions.',
+    ],
+  },
+  {
+    version: '1.18.11',
+    date: '2026-12-07',
+    title: 'Minimal mobile player header',
+    changes: [
+      'Decluttered the mobile Now Playing header by removing the status pill and book clock rows above the cover art, moving offline download into a compact top-bar icon and overflow menu',
+      'Added unified book remaining time and percentage centered beneath the scrubber to match Android',
+    ],
+  },
+  {
+    version: '1.18.10',
+    date: '2026-12-07',
+    title: 'Fix mobile player Sound drawer overlap',
+    changes: [
+      'Fixed mobile web Now Playing header text overlapping the book title when scrolling or opening Sound, Speed, or Sleep controls',
+      'Moved mobile web Speed, Sound, and Sleep panels into a bottom-sheet overlay so opening them no longer pushes the player upward',
+    ],
+  },
+  {
+    version: '1.18.9',
+    date: '2026-12-07',
+    title: 'Clean Multi-Track Chapters & From Tracks Generator',
+    changes: [
+      "Added a one-click 'From Tracks' button in the Chapter Editor for multi-file audiobooks to generate Chapter 1, Chapter 2, ... entries from track start times",
+      'Automatically cleans multi-track fallback chapter titles by ignoring repeated book-title ID3 tags and stripping shared filename prefixes/suffixes',
+    ],
+  },
+  {
+    version: '1.18.8',
+    date: '2026-12-07',
+    title: 'Surface & Style Pill Layout',
+    changes: [
+      'Moved custom Surface & Style summary pills on the Themes page onto their own full-width row below the section subtitle.',
+    ],
+  },
+  {
+    version: '1.18.7',
+    date: '2026-12-07',
+    title: 'Single-row sticky Search header',
+    changes: [
+      'Move Search category filter pills out of the sticky toolbar into the scrollable page body so the sticky Search header stays one row tall',
+    ],
+  },
+  {
+    version: '1.18.6',
+    date: '2026-12-07',
+    title: 'Fallback from truncated chapter metadata',
+    changes: [
+      'Fell back to full-book scrubber mode when stub or truncated chapter metadata ends before the current playback position',
+    ],
+  },
+  {
+    version: '1.18.5',
+    date: '2026-12-07',
+    title: 'Surface & Style UI Fixes',
+    changes: [
+      'Replaced the single Surface & Style summary pill on the Themes page with compact accent-tinted chips so custom themes with dark borders no longer show a solid black pill.',
+      'Fixed missing track bars on the Border strength, Shadow intensity, and Ambient glow sliders.',
+    ],
+  },
+  {
+    version: '1.18.4',
+    date: '2026-12-07',
+    title: 'Unboxed book detail hero',
+    changes: [
+      'Removed the bordered card container and blurred backdrop around the cover, actions, and metadata on the book detail page',
+    ],
+  },
+  {
+    version: '1.18.3',
+    date: '2026-12-07',
+    title: 'Fix mobile player expand flash',
+    changes: [
+      'Eliminate the 1-frame flash of underlying page content when the mobile web mini player finishes expanding to full screen',
+    ],
+  },
+  {
+    version: '1.18.2',
+    date: '2026-12-07',
+    title: 'Frosted translucent chrome bars',
+    changes: [
+      'Applied unified frosted-glass translucency to the player bar, mobile bottom navigation bar, app header, and sticky toolbars',
+      "Added a synced WebView backdrop-blur glass plate for the Android app's overlaid native bottom chrome",
+    ],
+  },
+  {
+    version: '1.18.1',
+    date: '2026-12-07',
+    title: 'Compact Single-Row Page Headers',
+    changes: [
+      'Moved count, duration, and search summary text out of sticky headers to the top of the page body',
+      'Fitted page titles and toolbar controls onto a single row across Library, Authors, Narrators, Search, and detail views',
+    ],
+  },
+  {
+    version: '1.18.0',
+    date: '2026-12-07',
+    title: 'Theme Surface & Elevation Controls',
+    changes: [
+      'Added global Surface & Style controls on the Themes page to customize borders (None, Minimal, Subtle, Default + strength slider), shadows (intensity + neutral/accent/custom tint), corner radius, and ambient glow across all built-in and custom themes.',
+      'Added per-custom-theme surface & elevation overrides in the Custom Theme Editor with instant live preview and cross-device sync.',
+    ],
+  },
+  {
+    version: '1.17.0',
+    date: '2026-12-07',
+    title: 'Dockable Task Toasts',
+    changes: [
+      'Added a Minimize action to floating background job toasts so running or finished tasks can be tucked into a compact Tasks button in the header without cancelling or dismissing them.',
+      'Added a header Tasks popover with a live progress ring, error indicator, and pop-out toggle to inspect or manage background jobs anytime.',
+    ],
+  },
+  {
+    version: '1.16.0',
+    date: '2026-12-07',
+    title: 'Dedicated Themes Page',
+    changes: [
+      'Added a dedicated Themes page (/themes) with Dark, Light, and Custom theme selection, URL tab history, and the custom theme editor.',
+      'Added a Themes link between Settings and Admin in the user menu and replaced the inline picker in Settings → Display with a quick link card.',
+    ],
+  },
+  {
+    version: '1.15.1',
+    date: '2026-12-07',
+    title: 'Compact Mobile Library Menu',
+    changes: [
+      'Matched the mobile library switcher dropdown width, padding, typography, and icon sizing to desktop and other header menus.',
+    ],
+  },
+  {
+    version: '1.15.0',
+    date: '2026-12-07',
+    title: 'Coding & Terminal Themes',
+    changes: [
+      'Added 16 popular coding terminal, editor, and IDE themes (12 dark including Dracula, Tokyo Night, Catppuccin Mocha, Gruvbox Dark, One Dark, Monokai Pro, Solarized Dark, GitHub Dark, Rosé Pine, Kanagawa, VS Code Dark+, and Phosphor Terminal, plus 4 light: Catppuccin Latte, Gruvbox Light, GitHub Light, and Rosé Pine Dawn)',
+      'Organized Settings visual themes and the custom-theme preset picker into Classic and Terminal & IDE subsections within the Dark and Light tabs',
+    ],
+  },
+  {
+    version: '1.14.2',
+    date: '2026-12-07',
+    title: 'Full-Row Click Targets',
+    changes: [
+      'Expanded clickable hit areas across folder browser rows, library rows, audio track folders, bookmarks, history headers, series folders, saved accounts, and the mobile mini-player so clicking anywhere on a row works reliably.',
+    ],
+  },
+  {
+    version: '1.14.1',
+    date: '2026-12-07',
+    title: 'Hardcover External Links',
+    changes: [
+      'Added Hardcover to the external Links dropdown across book, series, and inbox views',
+    ],
+  },
+  {
+    version: '1.14.0',
+    date: '2026-12-07',
+    title: 'Sidecar Loudness Persistence',
+    changes: [
+      'Store and restore EBU R128 loudness measurements (integratedLufs, truePeakDb, lra, analyzedAt) in metadata.json sidecars across scans and loudness analysis jobs',
+      'Expand Admin → Libraries → Sync Sidecars… to backfill both match status and loudness data with selectable scope',
+    ],
+  },
+  {
+    version: '1.13.2',
+    date: '2026-12-07',
+    title: 'Remove link underlines',
+    changes: [
+      'Removed resting and hover underlines from links and inline text action buttons across the web UI',
+    ],
+  },
+  {
+    version: '1.13.1',
+    date: '2026-12-07',
+    title: 'Persist completed toasts',
+    changes: [
+      'Keep finished job, scan, embed, download, and upload toasts visible across page reloads until explicitly dismissed.',
+    ],
+  },
+  {
+    version: '1.13.0',
+    date: '2026-12-07',
+    title: 'Sidecar Match Status Backfill',
+    changes: [
+      'Add Sync Sidecars (metadata.json) batch action under Admin → Libraries to backfill match status (matchedSource, matchedMethod, matchedAt) for already-matched books',
+      'Count matchedSource-only sidecar matches in Library Stats and format iTunes, Google Books, Open Library, and region-scoped Audible source labels cleanly',
+    ],
+  },
+  {
+    version: '1.12.0',
+    date: '2026-12-07',
+    title: 'Live diagnostics drawers across all toasts',
+    changes: [
+      'Click any running or completed toast (batch jobs, backups, embeds, downloads, uploads) to inspect live stage, ETA, active file/track, and transfer throughput',
+      'Allow expanding server batch jobs even while running before the first item completes',
+    ],
+  },
+  {
+    version: '1.11.0',
+    date: '2026-12-07',
+    title: 'Live scan diagnostics drawer',
+    changes: [
+      'Click the library scan toast (or expand chevron) while scanning to inspect active workers, per-book stages, track progress, ETA, and slow-book durations',
+      'Stream live folder and file counts during the directory discovery phase',
+    ],
+  },
+  {
+    version: '1.10.17',
+    date: '2026-12-07',
+    title: 'Fix scan progress reporting on large libraries',
+    changes: [
+      'Keep scan toast counts synced with newly scanned books via trailing-edge progress updates',
+      'Prioritize finishing in-progress multi-track books so #/total advances steadily',
+      'Show accurate sub-1% scan progress and exclude directory discovery time from books/min rate',
+    ],
+  },
+  {
+    version: '1.10.16',
+    date: '2026-12-07',
+    title: 'Library Modal & Organization Schema Polish',
+    changes: [
+      'Prevented accidental closing of the New/Edit Library modal when clicking outside the dialog and widened the modal for better readability.',
+      'Redesigned the File Organization Schema editor with visual preset cards, an upfront live preview, and a collapsible Customize Templates section with on-demand variable pickers.',
+    ],
+  },
+  {
     version: '1.10.15',
     date: '2026-12-07',
     title: 'Simplify Library Metadata & Display Settings',

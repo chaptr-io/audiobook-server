@@ -1097,7 +1097,7 @@ export function AudibleMatchPanel({
                 <button
                   type="button"
                   onClick={() => setAllFields(true)}
-                  className="text-amber-300 hover:underline"
+                  className="text-amber-300 transition hover:text-amber-200"
                 >
                   Select all
                 </button>
@@ -1105,7 +1105,7 @@ export function AudibleMatchPanel({
                 <button
                   type="button"
                   onClick={() => setAllFields(false)}
-                  className="text-stone-400 hover:text-stone-200 hover:underline"
+                  className="text-stone-400 transition hover:text-stone-200"
                 >
                   Select none
                 </button>

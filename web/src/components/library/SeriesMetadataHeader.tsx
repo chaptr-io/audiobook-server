@@ -369,7 +369,7 @@ export function SeriesMetadataHeader({
                 <span key={author.id}>
                   <Link
                     to={paths.authorDetail(author.id)}
-                    className="text-amber-300/90 underline decoration-amber-400/40 underline-offset-4 transition hover:text-amber-200 hover:decoration-amber-300"
+                    className="text-amber-300/90 transition hover:text-amber-200"
                   >
                     {author.name}
                   </Link>
@@ -390,7 +390,7 @@ export function SeriesMetadataHeader({
                 <span key={narrator.id}>
                   <Link
                     to={paths.narratorDetail(narrator.id)}
-                    className="text-amber-300/90 underline decoration-amber-400/40 underline-offset-4 transition hover:text-amber-200 hover:decoration-amber-300"
+                    className="text-amber-300/90 transition hover:text-amber-200"
                   >
                     {narrator.name}
                   </Link>
@@ -420,7 +420,7 @@ export function SeriesMetadataHeader({
                 <span key={genre}>
                   <Link
                     to={`${paths.books}?genre=${encodeURIComponent(genre)}`}
-                    className="text-amber-300/90 underline decoration-amber-400/40 underline-offset-4 transition hover:text-amber-200 hover:decoration-amber-300"
+                    className="text-amber-300/90 transition hover:text-amber-200"
                   >
                     {genre}
                   </Link>
@@ -673,9 +673,7 @@ export function SeriesMetadataHeader({
                         className="group inline-flex items-center gap-1.5 rounded-md text-left text-amber-300 transition hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
                       >
                         <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-                        <span className="underline decoration-amber-400/40 underline-offset-4 group-hover:decoration-amber-300">
-                          Split across {detail.distinctFolders!.length} folders
-                        </span>
+                        <span>Split across {detail.distinctFolders!.length} folders</span>
                         {showSeriesPath ? (
                           <ChevronUp className="h-3.5 w-3.5 shrink-0 text-amber-400/80" />
                         ) : (
@@ -763,7 +761,7 @@ export function SeriesMetadataHeader({
                                       <span key={book.id}>
                                         <Link
                                           to={`/books/${book.id}`}
-                                          className="text-amber-300/90 underline decoration-amber-400/40 underline-offset-4 transition hover:text-amber-200 hover:decoration-amber-300"
+                                          className="text-amber-300/90 transition hover:text-amber-200"
                                         >
                                           {formatSeriesBookRef(book)}
                                         </Link>

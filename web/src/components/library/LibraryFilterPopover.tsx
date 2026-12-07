@@ -632,7 +632,7 @@ export function LibraryFilterPopover({
         <div
           ref={panelRef}
           style={popoverStyle}
-          className="absolute z-40 flex w-72 flex-col overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 shadow-2xl shadow-black/70 backdrop-blur-xl sm:w-80"
+          className="absolute z-40 flex w-72 flex-col overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 theme-popover-shadow backdrop-blur-xl sm:w-80"
         >
           {activeCategory === null ? (
             /* Level 1: Category Menu */

@@ -20,6 +20,19 @@ internal fun formatOfflineClock(seconds: Double): String {
     }
 }
 
+internal fun formatCompactDuration(seconds: Double): String {
+    if (!seconds.isFinite() || seconds <= 0.0) return "0m"
+    val total = seconds.toLong()
+    val hours = total / 3600
+    val mins = (total % 3600) / 60
+    val secs = total % 60
+    return when {
+        hours > 0 -> if (mins > 0) "${hours}h ${mins}m" else "${hours}h"
+        mins > 0 -> "${mins}m"
+        else -> "${secs}s"
+    }
+}
+
 internal fun formatSleepDurationShort(seconds: Int, zeroLabel: String? = null): String {
     if (seconds <= 0 && zeroLabel != null) return zeroLabel
     val safe = seconds.coerceAtLeast(0)

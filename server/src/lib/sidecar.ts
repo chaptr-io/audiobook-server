@@ -33,6 +33,13 @@ export interface SidecarChapterEntry {
   endSec: number;
 }
 
+export interface SidecarLoudness {
+  integratedLufs: number;
+  truePeakDb: number;
+  lra: number | null;
+  analyzedAt: string | null;
+}
+
 export interface SidecarMetadata {
   title?: string | null;
   subtitle?: string | null;
@@ -57,6 +64,7 @@ export interface SidecarMetadata {
   matchedSource?: string | null;
   matchedMethod?: MatchMethod | null;
   matchedAt?: string | null;
+  loudness?: SidecarLoudness;
   chapters?: SidecarChapterEntry[];
 }
 
@@ -357,6 +365,28 @@ function parsePublishedYear(val: unknown): number | undefined {
   return undefined;
 }
 
+function parseSidecarLoudness(raw: unknown): SidecarLoudness | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const obj = raw as Record<string, unknown>;
+  const iRaw = obj['integratedLufs'] ?? obj['integrated_lufs'] ?? obj['loudnessI'];
+  const tpRaw = obj['truePeakDb'] ?? obj['true_peak_db'] ?? obj['loudnessTp'];
+  const lraRaw = obj['lra'] ?? obj['loudnessLra'];
+  const atRaw = obj['analyzedAt'] ?? obj['analyzed_at'] ?? obj['loudnessAnalyzedAt'];
+
+  if (typeof iRaw !== 'number' || !Number.isFinite(iRaw)) return undefined;
+  if (typeof tpRaw !== 'number' || !Number.isFinite(tpRaw)) return undefined;
+
+  const lra = typeof lraRaw === 'number' && Number.isFinite(lraRaw) ? lraRaw : null;
+  const analyzedAt = normalizeMatchTimestamp(atRaw);
+
+  return {
+    integratedLufs: Math.round(iRaw * 100) / 100,
+    truePeakDb: Math.round(tpRaw * 100) / 100,
+    lra: lra !== null ? Math.round(lra * 100) / 100 : null,
+    analyzedAt,
+  };
+}
+
 function parseSidecarChapters(raw: unknown): SidecarChapterEntry[] | undefined {
   if (!Array.isArray(raw)) return undefined;
   const parsed: SidecarChapterEntry[] = [];
@@ -429,6 +459,7 @@ function parseSidecarMetadataJson(rawText: string): SidecarMetadata | null {
     const matchedSource = normalizeMatchSource(parsed['matchedSource'] ?? parsed['matched_source']);
     const matchedMethod = normalizeMatchMethod(parsed['matchedMethod'] ?? parsed['matched_method']);
     const matchedAt = normalizeMatchTimestamp(parsed['matchedAt'] ?? parsed['matched_at']);
+    const loudness = parseSidecarLoudness(parsed['loudness']);
     const chapters = parseSidecarChapters(parsed['chapters']);
 
     const result: SidecarMetadata = {};
@@ -461,6 +492,7 @@ function parseSidecarMetadataJson(rawText: string): SidecarMetadata | null {
     if (matchedSource !== null) result.matchedSource = matchedSource;
     if (matchedMethod !== null) result.matchedMethod = matchedMethod;
     if (matchedAt !== null) result.matchedAt = matchedAt;
+    if (loudness !== undefined) result.loudness = loudness;
     if (chapters !== undefined) result.chapters = chapters;
 
     return result;
@@ -530,6 +562,7 @@ export function writeSidecarMetadata(
     matchedSource?: string | null;
     matchedMethod?: MatchMethod | string | null;
     matchedAt?: string | null;
+    loudness?: SidecarLoudness | null;
     chapters?: SidecarChapterEntry[];
   }
 ): boolean {
@@ -610,6 +643,26 @@ export function writeSidecarMetadata(
       }
     }
 
+    if (data.loudness !== undefined) {
+      if (
+        data.loudness !== null &&
+        Number.isFinite(data.loudness.integratedLufs) &&
+        Number.isFinite(data.loudness.truePeakDb)
+      ) {
+        payload['loudness'] = {
+          integratedLufs: Math.round(data.loudness.integratedLufs * 100) / 100,
+          truePeakDb: Math.round(data.loudness.truePeakDb * 100) / 100,
+          lra:
+            typeof data.loudness.lra === 'number' && Number.isFinite(data.loudness.lra)
+              ? Math.round(data.loudness.lra * 100) / 100
+              : null,
+          analyzedAt: normalizeMatchTimestamp(data.loudness.analyzedAt),
+        };
+      } else {
+        delete payload['loudness'];
+      }
+    }
+
     if (data.chapters !== undefined) {
       payload['chapters'] = data.chapters;
     }
@@ -649,6 +702,51 @@ export function writeSidecarChapters(
         endSec: Math.round(ch.endSec * 1000) / 1000,
       })),
     };
+    writeFileSync(sidecarPath, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Updates only the `loudness` field in a book's metadata.json sidecar, preserving all other fields.
+ */
+export function writeSidecarLoudness(
+  sidecarPath: string,
+  loudness: SidecarLoudness | null
+): boolean {
+  try {
+    mkdirSync(dirname(sidecarPath), { recursive: true });
+    let existing: Record<string, unknown> = {};
+    if (existsSync(sidecarPath)) {
+      try {
+        const parsed = JSON.parse(readFileSync(sidecarPath, 'utf8')) as unknown;
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+          existing = parsed as Record<string, unknown>;
+        }
+      } catch {
+        // Ignore malformed existing file
+      }
+    }
+    const payload: Record<string, unknown> = { ...existing };
+    if (
+      loudness !== null &&
+      Number.isFinite(loudness.integratedLufs) &&
+      Number.isFinite(loudness.truePeakDb)
+    ) {
+      payload['loudness'] = {
+        integratedLufs: Math.round(loudness.integratedLufs * 100) / 100,
+        truePeakDb: Math.round(loudness.truePeakDb * 100) / 100,
+        lra:
+          typeof loudness.lra === 'number' && Number.isFinite(loudness.lra)
+            ? Math.round(loudness.lra * 100) / 100
+            : null,
+        analyzedAt: normalizeMatchTimestamp(loudness.analyzedAt),
+      };
+    } else {
+      delete payload['loudness'];
+    }
     writeFileSync(sidecarPath, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
     return true;
   } catch {
