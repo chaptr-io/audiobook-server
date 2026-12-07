@@ -375,7 +375,7 @@ describe('Multi-Library Support (Audiobookshelf-style)', () => {
     expect(remainingBooks.total).toBe(2);
   });
 
-  it('respects per-library metadataPrecedence (audio_first vs sidecar_first) across scans and incremental re-scans', async () => {
+  it('always prefers metadata.json over embedded audio tags across scans and incremental re-scans', async () => {
     ctx = createTestContext();
     const admin = await registerUser(ctx.app, 'admin');
     const authHeaders = { Authorization: `Bearer ${admin.body.accessToken}` };
@@ -396,13 +396,13 @@ describe('Multi-Library Support (Audiobookshelf-style)', () => {
       }
     );
 
-    // Simulate ABS-generated metadata.json where parent Series folder was parsed as author
+    // Sidecar overrides title and adds narrators/series/asin/description, while omitting authors
+    // so embedded audio tags still fill missing fields.
     writeFileSync(
       join(bookDir, 'metadata.json'),
       JSON.stringify({
         title: 'Broken Universe 01 Homecoming',
         subtitle: 'Broken Universe, Book 1',
-        authors: ['Broken Universe'],
         narrators: ['Rylee Kuberra', 'Boise Blue'],
         series: ['Broken Universe #1'],
         asin: 'B0FPMQCC7J',
@@ -411,7 +411,6 @@ describe('Multi-Library Support (Audiobookshelf-style)', () => {
       'utf8'
     );
 
-    // 1. Create library with default precedence (sidecar_first)
     const createRes = await ctx.app.request('/api/libraries', {
       method: 'POST',
       headers: jsonHeaders,
@@ -422,8 +421,7 @@ describe('Multi-Library Support (Audiobookshelf-style)', () => {
       }),
     });
     expect(createRes.status).toBe(201);
-    const lib = (await createRes.json()) as { id: string; metadataPrecedence: string };
-    expect(lib.metadataPrecedence).toBe('sidecar_first');
+    const lib = (await createRes.json()) as { id: string };
 
     await ctx.app.request(`/api/libraries/${lib.id}/scan`, {
       method: 'POST',
@@ -437,6 +435,7 @@ describe('Multi-Library Support (Audiobookshelf-style)', () => {
         id: string;
         title: string;
         author: string | null;
+        narrator: string | null;
         asin: string | null;
         description: string | null;
         series: string | null;
@@ -445,52 +444,15 @@ describe('Multi-Library Support (Audiobookshelf-style)', () => {
     };
     expect(firstBooks.items.length).toBe(1);
     expect(firstBooks.items[0]!.title).toBe('Broken Universe 01 Homecoming');
-    expect(firstBooks.items[0]!.author).toBe('Broken Universe');
+    // Embedded audio tag fills missing author when omitted from metadata.json
+    expect(firstBooks.items[0]!.author).toBe('D.K. Landtroop');
+    expect(firstBooks.items[0]!.narrator).toBe('Rylee Kuberra, Boise Blue');
+    expect(firstBooks.items[0]!.series).toBe('Broken Universe');
+    expect(firstBooks.items[0]!.seriesIndex).toBe('1');
+    expect(firstBooks.items[0]!.asin).toBe('B0FPMQCC7J');
+    expect(firstBooks.items[0]!.description).toBe('From sidecar description');
 
-    // 2. Switch library to audio_first and re-scan existing books via batch rescan
-    const patchRes = await ctx.app.request(`/api/libraries/${lib.id}`, {
-      method: 'PATCH',
-      headers: jsonHeaders,
-      body: JSON.stringify({ metadataPrecedence: 'audio_first' }),
-    });
-    expect(patchRes.status).toBe(200);
-    const updatedLib = (await patchRes.json()) as { metadataPrecedence: string };
-    expect(updatedLib.metadataPrecedence).toBe('audio_first');
-
-    const batchRescanRes = await ctx.app.request('/api/books/batch/rescan', {
-      method: 'POST',
-      headers: jsonHeaders,
-      body: JSON.stringify({ bookIds: firstBooks.items.map((b) => b.id), rescanMetadata: true }),
-    });
-    expect(batchRescanRes.status).toBe(202);
-    const batchRescanJob = (await batchRescanRes.json()) as { jobId: string };
-    const finishedBatchRescan = await ctx.deps.batchJobs.waitForJob(batchRescanJob.jobId);
-    expect(finishedBatchRescan?.status).toBe('completed');
-
-    const audioFirstBooks = (await (
-      await ctx.app.request(`/api/books?libraryId=${lib.id}`, { headers: authHeaders })
-    ).json()) as {
-      items: Array<{
-        id: string;
-        title: string;
-        author: string | null;
-        narrator: string | null;
-        asin: string | null;
-        description: string | null;
-        series: string | null;
-        seriesIndex: string | null;
-      }>;
-    };
-    expect(audioFirstBooks.items[0]!.title).toBe('Homecoming');
-    expect(audioFirstBooks.items[0]!.author).toBe('D.K. Landtroop');
-    // Sidecar still fills in fields absent from the audio file
-    expect(audioFirstBooks.items[0]!.narrator).toBe('Rylee Kuberra, Boise Blue');
-    expect(audioFirstBooks.items[0]!.series).toBe('Broken Universe');
-    expect(audioFirstBooks.items[0]!.seriesIndex).toBe('1');
-    expect(audioFirstBooks.items[0]!.asin).toBe('B0FPMQCC7J');
-    expect(audioFirstBooks.items[0]!.description).toBe('From sidecar description');
-
-    // 3. Subsequent incremental scan (files unchanged -> tracks skipped) must NOT revert to stale sidecar
+    // Subsequent incremental scan preserves sidecar-first metadata
     await ctx.app.request(`/api/libraries/${lib.id}/scan`, {
       method: 'POST',
       headers: authHeaders,
@@ -501,7 +463,7 @@ describe('Multi-Library Support (Audiobookshelf-style)', () => {
     ).json()) as {
       items: Array<{ title: string; author: string | null }>;
     };
-    expect(afterIncremental.items[0]!.title).toBe('Homecoming');
+    expect(afterIncremental.items[0]!.title).toBe('Broken Universe 01 Homecoming');
     expect(afterIncremental.items[0]!.author).toBe('D.K. Landtroop');
   });
 
@@ -770,7 +732,8 @@ describe('Multi-Library Support (Audiobookshelf-style)', () => {
     expect(narratorsRes.items.length).toBe(0);
     expect(seriesRes.items.length).toBe(0);
 
-    // 3. Switch to audio_first (still usePathFallback: false) with a partial sidecar on Book 1
+    // 3. With a partial sidecar on Book 1 (still usePathFallback: false), sidecar overrides tags
+    // while missing fields stay null instead of falling back to folder/filename parsing
     writeFileSync(
       join(book1Dir, 'metadata.json'),
       JSON.stringify({
@@ -779,40 +742,34 @@ describe('Multi-Library Support (Audiobookshelf-style)', () => {
       }),
       'utf8'
     );
-    const patchAudioFirstRes = await ctx.app.request(`/api/libraries/${lib.id}`, {
-      method: 'PATCH',
-      headers: jsonHeaders,
-      body: JSON.stringify({ metadataPrecedence: 'audio_first' }),
-    });
-    expect(patchAudioFirstRes.status).toBe(200);
 
-    const rescanAudioFirstRes = await ctx.app.request('/api/books/batch/rescan', {
+    const rescanSidecarRes = await ctx.app.request('/api/books/batch/rescan', {
       method: 'POST',
       headers: jsonHeaders,
       body: JSON.stringify({ bookIds: initialBooks.map((b) => b.id), rescanMetadata: true }),
     });
-    expect(rescanAudioFirstRes.status).toBe(202);
-    const rescanAudioFirstJob = (await rescanAudioFirstRes.json()) as { jobId: string };
-    const finishedAudioFirstRescan = await ctx.deps.batchJobs.waitForJob(rescanAudioFirstJob.jobId);
-    expect(finishedAudioFirstRescan?.status).toBe('completed');
+    expect(rescanSidecarRes.status).toBe(202);
+    const rescanSidecarJob = (await rescanSidecarRes.json()) as { jobId: string };
+    const finishedSidecarRescan = await ctx.deps.batchJobs.waitForJob(rescanSidecarJob.jobId);
+    expect(finishedSidecarRescan?.status).toBe('completed');
 
-    const audioFirstBooks = await fetchBooks();
-    const book1AudioFirst = audioFirstBooks.find((b) => b.id === book1Initial.id)!;
-    const book2AudioFirst = audioFirstBooks.find((b) => b.id === book2Initial.id)!;
+    const sidecarBooks = await fetchBooks();
+    const book1Sidecar = sidecarBooks.find((b) => b.id === book1Initial.id)!;
+    const book2Sidecar = sidecarBooks.find((b) => b.id === book2Initial.id)!;
 
-    expect(book1AudioFirst.title).toBe('Broken Universe 01');
-    expect(book1AudioFirst.author).toBe('Sidecar Author');
-    expect(book1AudioFirst.narrator).toBeNull();
-    expect(book1AudioFirst.series).toBeNull();
-    expect(book1AudioFirst.seriesIndex).toBeNull();
-    expect(book1AudioFirst.publishedYear).toBeNull();
-    expect(book1AudioFirst.asin).toBeNull();
-    expect(book1AudioFirst.abridged).toBe(false);
+    expect(book1Sidecar.title).toBe('Sidecar Title');
+    expect(book1Sidecar.author).toBe('Sidecar Author');
+    expect(book1Sidecar.narrator).toBeNull();
+    expect(book1Sidecar.series).toBeNull();
+    expect(book1Sidecar.seriesIndex).toBeNull();
+    expect(book1Sidecar.publishedYear).toBeNull();
+    expect(book1Sidecar.asin).toBeNull();
+    expect(book1Sidecar.abridged).toBe(false);
 
-    expect(book2AudioFirst.title).toBe(book2FolderName);
-    expect(book2AudioFirst.author).toBeNull();
-    expect(book2AudioFirst.publishedYear).toBeNull();
-    expect(book2AudioFirst.asin).toBeNull();
+    expect(book2Sidecar.title).toBe(book2FolderName);
+    expect(book2Sidecar.author).toBeNull();
+    expect(book2Sidecar.publishedYear).toBeNull();
+    expect(book2Sidecar.asin).toBeNull();
 
     // 4. Single-book rescan (via /api/books/batch/rescan -> scanner.rescanBook) also respects usePathFallback: false
     const singleRescanRes = await ctx.app.request('/api/books/batch/rescan', {
@@ -829,114 +786,10 @@ describe('Multi-Library Support (Audiobookshelf-style)', () => {
     const afterSingleRescan = (await (
       await ctx.app.request(`/api/books/${book1Initial.id}`, { headers: authHeaders })
     ).json()) as BookRow;
-    expect(afterSingleRescan.title).toBe('Broken Universe 01');
+    expect(afterSingleRescan.title).toBe('Sidecar Title');
     expect(afterSingleRescan.author).toBe('Sidecar Author');
     expect(afterSingleRescan.narrator).toBeNull();
     expect(afterSingleRescan.series).toBeNull();
     expect(afterSingleRescan.asin).toBeNull();
-  });
-
-  it('defaults showSubtitleUnderTitle to false and supports create/update persistence', async () => {
-    ctx = createTestContext();
-    const admin = await registerUser(ctx.app, 'admin');
-    const authHeaders = { Authorization: `Bearer ${admin.body.accessToken}` };
-    const jsonHeaders = { ...authHeaders, 'Content-Type': 'application/json' };
-
-    // Auto-created default library has showSubtitleUnderTitle = false
-    const listInitRes = await ctx.app.request('/api/libraries', { headers: authHeaders });
-    expect(listInitRes.status).toBe(200);
-    const listInitBody = (await listInitRes.json()) as {
-      items: Array<{ id: string; showSubtitleUnderTitle: boolean }>;
-    };
-    expect(listInitBody.items[0]!.showSubtitleUnderTitle).toBe(false);
-
-    const dirA = join(ctx.audiobooksDir, 'sub-default');
-    const dirB = join(ctx.audiobooksDir, 'sub-enabled');
-    mkdirSync(dirA, { recursive: true });
-    mkdirSync(dirB, { recursive: true });
-
-    // POST without showSubtitleUnderTitle defaults to false
-    const createDefaultRes = await ctx.app.request('/api/libraries', {
-      method: 'POST',
-      headers: jsonHeaders,
-      body: JSON.stringify({
-        name: 'Default Subtitle Off',
-        icon: 'book',
-        folders: [{ fullPath: dirA }],
-      }),
-    });
-    expect(createDefaultRes.status).toBe(201);
-    const libDefault = (await createDefaultRes.json()) as {
-      id: string;
-      showSubtitleUnderTitle: boolean;
-    };
-    expect(libDefault.showSubtitleUnderTitle).toBe(false);
-
-    // POST with showSubtitleUnderTitle: true persists true
-    const createEnabledRes = await ctx.app.request('/api/libraries', {
-      method: 'POST',
-      headers: jsonHeaders,
-      body: JSON.stringify({
-        name: 'Subtitle On',
-        icon: 'sparkles',
-        showSubtitleUnderTitle: true,
-        folders: [{ fullPath: dirB }],
-      }),
-    });
-    expect(createEnabledRes.status).toBe(201);
-    const libEnabled = (await createEnabledRes.json()) as {
-      id: string;
-      showSubtitleUnderTitle: boolean;
-    };
-    expect(libEnabled.showSubtitleUnderTitle).toBe(true);
-
-    // Verify GET /api/libraries/:id and GET /api/libraries return persisted value
-    const getEnabledRes = await ctx.app.request(`/api/libraries/${libEnabled.id}`, {
-      headers: authHeaders,
-    });
-    expect(getEnabledRes.status).toBe(200);
-    expect(
-      ((await getEnabledRes.json()) as { showSubtitleUnderTitle: boolean }).showSubtitleUnderTitle
-    ).toBe(true);
-
-    const listAllRes = await ctx.app.request('/api/libraries', { headers: authHeaders });
-    const listAllBody = (await listAllRes.json()) as {
-      items: Array<{ id: string; showSubtitleUnderTitle: boolean }>;
-    };
-    expect(listAllBody.items.find((l) => l.id === libEnabled.id)?.showSubtitleUnderTitle).toBe(
-      true
-    );
-
-    // PATCH omitting showSubtitleUnderTitle preserves existing value
-    const patchRenameRes = await ctx.app.request(`/api/libraries/${libEnabled.id}`, {
-      method: 'PATCH',
-      headers: jsonHeaders,
-      body: JSON.stringify({ name: 'Subtitle Still On' }),
-    });
-    expect(patchRenameRes.status).toBe(200);
-    expect(
-      ((await patchRenameRes.json()) as { showSubtitleUnderTitle: boolean }).showSubtitleUnderTitle
-    ).toBe(true);
-
-    // PATCH toggling showSubtitleUnderTitle to false and back to true
-    const patchOffRes = await ctx.app.request(`/api/libraries/${libEnabled.id}`, {
-      method: 'PATCH',
-      headers: jsonHeaders,
-      body: JSON.stringify({ showSubtitleUnderTitle: false }),
-    });
-    expect(patchOffRes.status).toBe(200);
-    expect(
-      ((await patchOffRes.json()) as { showSubtitleUnderTitle: boolean }).showSubtitleUnderTitle
-    ).toBe(false);
-
-    const patchOnRes = await ctx.app.request(`/api/libraries/${libEnabled.id}`, {
-      method: 'PATCH',
-      headers: jsonHeaders,
-      body: JSON.stringify({ showSubtitleUnderTitle: true }),
-    });
-    expect(patchOnRes.status).toBe(200);
-    expect(
-      ((await patchOnRes.json()) as { showSubtitleUnderTitle: boolean }).showSubtitleUnderTitle
-    ).toBe(true);
   });
 });

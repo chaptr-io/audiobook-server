@@ -20,7 +20,6 @@ import {
   getLibraryWithStats,
   LIBRARY_ICONS,
   listLibrariesWithStats,
-  METADATA_PRECEDENCE_VALUES,
   normalizeClientPath,
   normalizeFolderPath,
 } from '../services/libraries';
@@ -34,15 +33,12 @@ import {
 
 const idParam = z.object({ id: z.string().uuid() });
 const iconSchema = z.enum(LIBRARY_ICONS);
-const metadataPrecedenceSchema = z.enum(METADATA_PRECEDENCE_VALUES);
 
 const CreateLibraryBodySchema = z
   .object({
     name: z.string().trim().min(1, 'Library name is required').max(120),
     icon: iconSchema.optional().default('headphones'),
-    metadataPrecedence: metadataPrecedenceSchema.optional().default('sidecar_first'),
     usePathFallback: z.boolean().optional().default(true),
-    showSubtitleUnderTitle: z.boolean().optional().default(false),
     organization: LibraryOrganizationConfigPatchSchema.optional(),
     folders: z
       .array(
@@ -59,9 +55,7 @@ const UpdateLibraryBodySchema = z
   .object({
     name: z.string().trim().min(1).max(120).optional(),
     icon: iconSchema.optional(),
-    metadataPrecedence: metadataPrecedenceSchema.optional(),
     usePathFallback: z.boolean().optional(),
-    showSubtitleUnderTitle: z.boolean().optional(),
     organization: LibraryOrganizationConfigPatchSchema.optional(),
     folders: z
       .array(
@@ -501,9 +495,7 @@ export function createLibraryRoutes(deps: AppDependencies) {
           id: libId,
           name: body.name,
           icon: body.icon,
-          metadataPrecedence: body.metadataPrecedence,
           usePathFallback: body.usePathFallback,
-          showSubtitleUnderTitle: body.showSubtitleUnderTitle,
           organizationConfigJson,
           displayOrder: nextOrder,
           createdAt: nowIso,
@@ -687,9 +679,7 @@ export function createLibraryRoutes(deps: AppDependencies) {
           .set({
             name: body.name ?? existing.name,
             icon: body.icon ?? existing.icon,
-            metadataPrecedence: body.metadataPrecedence ?? existing.metadataPrecedence,
             usePathFallback: body.usePathFallback ?? existing.usePathFallback,
-            showSubtitleUnderTitle: body.showSubtitleUnderTitle ?? existing.showSubtitleUnderTitle,
             organizationConfigJson: nextOrganizationConfigJson,
             updatedAt: nowIso,
           })
@@ -703,9 +693,7 @@ export function createLibraryRoutes(deps: AppDependencies) {
         .set({
           name: body.name ?? existing.name,
           icon: body.icon ?? existing.icon,
-          metadataPrecedence: body.metadataPrecedence ?? existing.metadataPrecedence,
           usePathFallback: body.usePathFallback ?? existing.usePathFallback,
-          showSubtitleUnderTitle: body.showSubtitleUnderTitle ?? existing.showSubtitleUnderTitle,
           organizationConfigJson: nextOrganizationConfigJson,
           updatedAt: nowIso,
         })

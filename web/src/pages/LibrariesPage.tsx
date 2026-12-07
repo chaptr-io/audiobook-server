@@ -317,28 +317,12 @@ export function LibrariesPage({
                           <span className="shrink-0 rounded-full bg-stone-900 px-2 py-0.5 text-[11px] font-medium text-stone-400 ring-1 ring-stone-800">
                             {lib.bookCount} {lib.bookCount === 1 ? 'book' : 'books'}
                           </span>
-                          {lib.metadataPrecedence === 'audio_first' && (
-                            <span
-                              title="Embedded audio file metadata takes priority over metadata.json during scans"
-                              className="shrink-0 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-300 ring-1 ring-amber-500/30"
-                            >
-                              Audio tags first
-                            </span>
-                          )}
                           {!lib.usePathFallback && (
                             <span
                               title="Folder path and filename metadata fallback is disabled for scans on this library"
                               className="shrink-0 rounded-full bg-stone-800 px-2 py-0.5 text-[10px] font-medium text-stone-300 ring-1 ring-stone-700"
                             >
                               No path fallback
-                            </span>
-                          )}
-                          {lib.showSubtitleUnderTitle && (
-                            <span
-                              title="Book subtitles are displayed beneath the title on the book detail page"
-                              className="shrink-0 rounded-full bg-stone-800 px-2 py-0.5 text-[10px] font-medium text-stone-300 ring-1 ring-stone-700"
-                            >
-                              Subtitle under title
                             </span>
                           )}
                         </div>

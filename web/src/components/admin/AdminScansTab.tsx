@@ -134,14 +134,6 @@ export function AdminScansTab({
                   <h2 className="text-base font-semibold text-stone-100">
                     Library Scanner{activeLibrary ? ` • ${activeLibrary.name}` : ''}
                   </h2>
-                  {activeLibrary?.metadataPrecedence === 'audio_first' && (
-                    <span
-                      title="Embedded audio file metadata takes priority over metadata.json during scans"
-                      className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-300 ring-1 ring-amber-500/30"
-                    >
-                      Audio tags first
-                    </span>
-                  )}
                   {activeLibrary && !activeLibrary.usePathFallback && (
                     <span
                       title="Folder path and filename metadata fallback is disabled for scans on this library"

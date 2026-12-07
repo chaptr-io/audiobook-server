@@ -463,16 +463,10 @@ export function BookDetailPage({
   const isCurrentBook = player.book?.id === displayBook?.id;
   const isFinished = displayBook?.progress?.isFinished ?? false;
   const isInProgress = displayBook ? isBookInProgress(displayBook) : false;
-  const bookLibrary = useMemo(() => {
-    const targetId = displayBook?.libraryId ?? activeLibraryId;
-    if (!targetId) return null;
-    return libraries.find((l) => l.id === targetId) ?? null;
-  }, [displayBook?.libraryId, activeLibraryId, libraries]);
   const assignedLibrary = useMemo(() => {
     if (!displayBook?.libraryId) return null;
     return libraries.find((l) => l.id === displayBook.libraryId) ?? null;
   }, [displayBook?.libraryId, libraries]);
-  const showSubtitleUnderTitle = bookLibrary?.showSubtitleUnderTitle === true;
 
   useEffect(() => {
     if (!editing && !matchingAudible) return;
@@ -865,7 +859,6 @@ export function BookDetailPage({
         isCurrentBook={isCurrentBook}
         isFinished={isFinished}
         isInProgress={isInProgress}
-        showSubtitleUnderTitle={showSubtitleUnderTitle}
         coverVersion={coverVersion}
         progressBusy={progressBusy}
         onToggleFinished={handleToggleFinished}

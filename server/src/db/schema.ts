@@ -102,15 +102,7 @@ export const libraries = sqliteTable('libraries', {
   id: text('id').primaryKey(),
   name: text('name').notNull(),
   icon: text('icon').notNull().default('headphones'),
-  metadataPrecedence: text('metadata_precedence', {
-    enum: ['sidecar_first', 'audio_first'],
-  })
-    .notNull()
-    .default('sidecar_first'),
   usePathFallback: integer('use_path_fallback', { mode: 'boolean' }).notNull().default(true),
-  showSubtitleUnderTitle: integer('show_subtitle_under_title', { mode: 'boolean' })
-    .notNull()
-    .default(false),
   organizationConfigJson: text('organization_config_json'),
   displayOrder: integer('display_order').notNull().default(0),
   createdAt: text('created_at').notNull(),

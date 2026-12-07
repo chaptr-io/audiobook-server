@@ -551,10 +551,6 @@ export const FolderLocationSchema = z
   })
   .openapi('FolderLocation');
 
-export const MetadataPrecedenceSchema = z
-  .enum(['sidecar_first', 'audio_first'])
-  .openapi('MetadataPrecedence');
-
 export const BookNumberPaddingSchema = z
   .enum(['auto', '2', '3', 'none'])
   .openapi('BookNumberPadding');
@@ -588,9 +584,7 @@ export const LibrarySummarySchema = z
     id: z.string().uuid(),
     name: z.string(),
     icon: z.string(),
-    metadataPrecedence: MetadataPrecedenceSchema,
     usePathFallback: z.boolean(),
-    showSubtitleUnderTitle: z.boolean(),
     organization: LibraryOrganizationConfigSchema,
     displayOrder: z.number().int().nonnegative(),
     bookCount: z.number().int().nonnegative(),

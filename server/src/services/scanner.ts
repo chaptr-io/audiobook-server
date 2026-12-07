@@ -63,7 +63,7 @@ import {
   snapshotBookChapters,
 } from './book-history';
 import type { EventBus, ScanBookAction, ScanChangedBook, ScanProgressState } from './events';
-import { getBookRootDir, getTrackRootDir, type MetadataPrecedence } from './libraries';
+import { getBookRootDir, getTrackRootDir } from './libraries';
 import { evaluateBooksOrganizationStatus } from './organizer';
 import {
   cleanupOrphanedEntities,
@@ -1375,19 +1375,12 @@ export class LibraryScanner {
             }
           }
 
-          const precedence: MetadataPrecedence = library.metadataPrecedence ?? 'sidecar_first';
           const shouldRefreshCover =
-            !coverFileOnDisk ||
-            anyProbed ||
-            mergedIntoFolderBook ||
-            (precedence !== 'audio_first' && externalCoverIsNewer);
+            !coverFileOnDisk || anyProbed || mergedIntoFolderBook || externalCoverIsNewer;
 
           if (shouldRefreshCover) {
             const embeddedTrack = trackPayloads.find((t) => t.prep.probe?.hasEmbeddedCover);
-            const coverSource =
-              precedence === 'audio_first'
-                ? (embeddedTrack?.prep.file.absPath ?? externalCover ?? null)
-                : (externalCover ?? embeddedTrack?.prep.file.absPath ?? null);
+            const coverSource = externalCover ?? embeddedTrack?.prep.file.absPath ?? null;
 
             if (coverSource) {
               if (workerSignal.aborted) {
@@ -1495,7 +1488,6 @@ export class LibraryScanner {
         }
 
         // Stage 4 (synchronous): Metadata resolution, canonicalization, atomic SQLite TX & progress emit
-        const precedence: MetadataPrecedence = library.metadataPrecedence ?? 'sidecar_first';
         const usePathFallback = library.usePathFallback ?? true;
         const probesInOrder = trackPayloads
           .map((t) => t.prep.probe)
@@ -1510,7 +1502,6 @@ export class LibraryScanner {
           targetBook,
           existingRel,
           isNewBook,
-          precedence,
           usePathFallback,
         });
         const canonicalEntities = resolveCanonicalBookEntities(this.db, {
@@ -2718,18 +2709,16 @@ export class LibraryScanner {
         probeTrack: (absPath) => probeAudioFile(absPath),
       });
 
-    // Look up library metadata precedence and path fallback setting
+    // Look up library path fallback setting
     const parentLibrary = book.libraryId
       ? this.db
           .select({
-            metadataPrecedence: libraries.metadataPrecedence,
             usePathFallback: libraries.usePathFallback,
           })
           .from(libraries)
           .where(eq(libraries.id, book.libraryId))
           .get()
       : undefined;
-    const precedence: MetadataPrecedence = parentLibrary?.metadataPrecedence ?? 'sidecar_first';
     const usePathFallback = parentLibrary?.usePathFallback ?? true;
 
     // Refresh cover art
@@ -2743,10 +2732,7 @@ export class LibraryScanner {
     const coverFileOnDisk = cachedCoverFile ? await cachedCoverFile.exists() : false;
     const externalCover = findExternalCover(group, group.imagesByDir);
     const embeddedTrack = trackPayloads.find((t) => t.prep.probe?.hasEmbeddedCover);
-    const coverSource =
-      precedence === 'audio_first'
-        ? (embeddedTrack?.prep.file.absPath ?? externalCover ?? null)
-        : (externalCover ?? embeddedTrack?.prep.file.absPath ?? null);
+    const coverSource = externalCover ?? embeddedTrack?.prep.file.absPath ?? null;
 
     if (coverSource && (!coverFileOnDisk || anyProbed || rescanMetadata)) {
       const coverFilename = `${book.id}.jpg`;
@@ -2841,7 +2827,6 @@ export class LibraryScanner {
       targetBook: book,
       existingRel,
       isNewBook: false,
-      precedence,
       usePathFallback,
     });
     const canonicalEntities = resolveCanonicalBookEntities(this.db, {
@@ -3276,7 +3261,6 @@ export class LibraryScanner {
     });
 
     const bookId = generateId();
-    const precedence: MetadataPrecedence = library.metadataPrecedence ?? 'sidecar_first';
     const usePathFallback = library.usePathFallback ?? true;
 
     let coverPath: string | null = null;
@@ -3284,10 +3268,7 @@ export class LibraryScanner {
     let coverHash: string | null = null;
     const externalCover = findExternalCover(group, group.imagesByDir);
     const embeddedTrack = trackPayloads.find((t) => t.prep.probe?.hasEmbeddedCover);
-    const coverSource =
-      precedence === 'audio_first'
-        ? (embeddedTrack?.prep.file.absPath ?? externalCover ?? null)
-        : (externalCover ?? embeddedTrack?.prep.file.absPath ?? null);
+    const coverSource = externalCover ?? embeddedTrack?.prep.file.absPath ?? null;
 
     if (coverSource) {
       const coverFilename = `${bookId}.jpg`;
@@ -3361,7 +3342,6 @@ export class LibraryScanner {
       targetBook: null,
       existingRel: undefined,
       isNewBook: true,
-      precedence,
       usePathFallback,
     });
     const canonicalEntities = resolveCanonicalBookEntities(this.db, {

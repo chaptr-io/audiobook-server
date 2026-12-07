@@ -114,3 +114,10 @@ All tooling runs inside Docker via `./dev` (using fast `docker compose exec -T` 
 - `web/` — React 19 + Vite + Tailwind CSS v4 PWA web UI, persistent audio player, offline storage, and unit tests.
 - `android/` — Kotlin + Jetpack Compose + Media3 Android client (offline playback, Android Auto, widgets, and JVM unit tests).
 - `audiobooks/` — Default local directory mounted into `/audiobooks`.
+
+## License
+
+This project is licensed under the **[PolyForm Noncommercial License 1.0.0](LICENSE)** (see also [NOTICE](NOTICE)).
+
+- **Permitted:** Free for personal, self-hosted, educational, charitable, and other noncommercial use, modification, and redistribution.
+- **Not Permitted:** Commercial use, resale, or offering this software as a paid/commercial hosted service without separate written permission from `chaptr-io`.

@@ -50,9 +50,6 @@ export const LIBRARY_ICONS = [
 
 export type LibraryIconName = (typeof LIBRARY_ICONS)[number];
 
-export const METADATA_PRECEDENCE_VALUES = ['sidecar_first', 'audio_first'] as const;
-export type MetadataPrecedence = (typeof METADATA_PRECEDENCE_VALUES)[number];
-
 export interface LibraryFolderDTO {
   id: string;
   fullPath: string;
@@ -70,9 +67,7 @@ export interface LibrarySummaryDTO {
   id: string;
   name: string;
   icon: string;
-  metadataPrecedence: MetadataPrecedence;
   usePathFallback: boolean;
-  showSubtitleUnderTitle: boolean;
   organization: LibraryOrganizationConfig;
   displayOrder: number;
   bookCount: number;
@@ -363,9 +358,7 @@ export function listLibrariesWithStats(
     id: lib.id,
     name: lib.name,
     icon: lib.icon,
-    metadataPrecedence: lib.metadataPrecedence,
     usePathFallback: lib.usePathFallback,
-    showSubtitleUnderTitle: lib.showSubtitleUnderTitle,
     organization: parseLibraryOrganizationConfig(lib.organizationConfigJson),
     displayOrder: lib.displayOrder,
     bookCount: countByLib.get(lib.id) ?? 0,
@@ -407,9 +400,7 @@ export function getLibraryWithStats(
     id: lib.id,
     name: lib.name,
     icon: lib.icon,
-    metadataPrecedence: lib.metadataPrecedence,
     usePathFallback: lib.usePathFallback,
-    showSubtitleUnderTitle: lib.showSubtitleUnderTitle,
     organization: parseLibraryOrganizationConfig(lib.organizationConfigJson),
     displayOrder: lib.displayOrder,
     bookCount: activeBooks.length,

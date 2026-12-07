@@ -7,6 +7,15 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.10.15',
+    date: '2026-12-07',
+    title: 'Simplify Library Metadata & Display Settings',
+    changes: [
+      'Removed the Audio File Tags First scan priority option so metadata.json always takes precedence over embedded audio tags',
+      'Removed the Show subtitle under title on book detail page library setting',
+    ],
+  },
+  {
     version: '1.10.14',
     date: '2026-12-07',
     title: 'Disable public registration by default',

@@ -91,7 +91,6 @@ interface BookHeroSectionProps {
   isCurrentBook: boolean;
   isFinished: boolean;
   isInProgress: boolean;
-  showSubtitleUnderTitle: boolean;
   coverVersion: number;
   progressBusy: 'toggle-finished' | 'reset' | null;
   onToggleFinished: () => void;
@@ -114,7 +113,6 @@ export function BookHeroSection({
   isCurrentBook,
   isFinished,
   isInProgress,
-  showSubtitleUnderTitle,
   coverVersion,
   progressBusy,
   onToggleFinished,
@@ -223,12 +221,8 @@ export function BookHeroSection({
             )}
           </div>
 
-          {/* Subtitle & Playback, Progress & Download Actions (title lives in sticky header) */}
+          {/* Playback, Progress & Download Actions (title lives in sticky header) */}
           <div className="order-2 min-w-0 space-y-3 md:order-none md:col-start-2 md:row-start-1">
-            {showSubtitleUnderTitle && displayBook.subtitle && (
-              <p className="text-xl font-normal text-stone-200">{displayBook.subtitle}</p>
-            )}
-
             {/* Playback, Progress & Download Actions */}
             <div className="flex flex-wrap items-center gap-2">
               <button

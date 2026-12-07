@@ -37,7 +37,6 @@ import type {
   LibraryIconName,
   LibraryOrganizationConfig,
   LibrarySummary,
-  MetadataPrecedence,
 } from '../../types/api';
 import { ClearableInput } from '../ui/ClearableInput';
 import { DistinctTitleFiltersEditor } from './DistinctTitleFiltersEditor';
@@ -66,13 +65,7 @@ export function LibraryFormModal({
   const [icon, setIcon] = useState<LibraryIconName>(
     library && isLibraryIconName(library.icon) ? library.icon : 'headphones'
   );
-  const [metadataPrecedence, setMetadataPrecedence] = useState<MetadataPrecedence>(
-    library?.metadataPrecedence ?? 'sidecar_first'
-  );
   const [usePathFallback, setUsePathFallback] = useState<boolean>(library?.usePathFallback ?? true);
-  const [showSubtitleUnderTitle, setShowSubtitleUnderTitle] = useState<boolean>(
-    library?.showSubtitleUnderTitle ?? false
-  );
   const [organization, setOrganization] = useState<LibraryOrganizationConfig>(() =>
     library?.organization
       ? { ...DEFAULT_ORGANIZATION_CONFIG, ...library.organization }
@@ -232,18 +225,14 @@ export function LibraryFormModal({
         ? await api.updateLibrary(library.id, {
             name: trimmedName,
             icon,
-            metadataPrecedence,
             usePathFallback,
-            showSubtitleUnderTitle,
             organization,
             folders: folderPayload,
           })
         : await api.createLibrary({
             name: trimmedName,
             icon,
-            metadataPrecedence,
             usePathFallback,
-            showSubtitleUnderTitle,
             organization,
             folders: folderPayload.map(({ fullPath }) => ({ fullPath })),
           });
@@ -564,43 +553,11 @@ export function LibraryFormModal({
               )}
             </div>
 
-            {/* Metadata Priority */}
+            {/* Scan Metadata Options */}
             <div className="space-y-2">
               <label className="block text-xs font-medium text-stone-300">
-                Scan Metadata Priority
+                Scan Metadata Options
               </label>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-                <button
-                  type="button"
-                  onClick={() => setMetadataPrecedence('sidecar_first')}
-                  className={`rounded-xl border px-3 py-2.5 text-left transition ${
-                    metadataPrecedence === 'sidecar_first'
-                      ? 'border-amber-500/60 bg-amber-500/10 text-stone-100'
-                      : 'border-stone-800 bg-stone-900/60 text-stone-400 hover:border-stone-700 hover:text-stone-200'
-                  }`}
-                >
-                  <div className="text-xs font-semibold">metadata.json First</div>
-                  <p className="mt-0.5 text-[11px] leading-snug text-stone-400">
-                    Sidecar <code className="text-stone-300">metadata.json</code> overrides embedded
-                    audio tags (default).
-                  </p>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMetadataPrecedence('audio_first')}
-                  className={`rounded-xl border px-3 py-2.5 text-left transition ${
-                    metadataPrecedence === 'audio_first'
-                      ? 'border-amber-500/60 bg-amber-500/10 text-stone-100'
-                      : 'border-stone-800 bg-stone-900/60 text-stone-400 hover:border-stone-700 hover:text-stone-200'
-                  }`}
-                >
-                  <div className="text-xs font-semibold">Audio File Tags First</div>
-                  <p className="mt-0.5 text-[11px] leading-snug text-stone-400">
-                    Embedded tags override <code className="text-stone-300">metadata.json</code>
-                    {';'} sidecar fills missing fields.
-                  </p>
-                </button>
-              </div>
               <div className="rounded-xl border border-stone-800 bg-stone-900/60 p-3">
                 <label className="flex cursor-pointer items-start gap-2.5 text-xs">
                   <input
@@ -624,41 +581,12 @@ export function LibraryFormModal({
                   </span>
                 </label>
               </div>
-              {isEdit &&
-                (metadataPrecedence !== library.metadataPrecedence ||
-                  usePathFallback !== library.usePathFallback) && (
-                  <p className="text-[11px] text-amber-300/90">
-                    Updated scan metadata settings apply to new scans. For already-scanned books,
-                    use <strong>Import File Metadata</strong> or per-book <strong>Re-Scan</strong>.
-                  </p>
-                )}
-            </div>
-
-            {/* Display Options */}
-            <div className="space-y-2">
-              <label className="block text-xs font-medium text-stone-300">Display Options</label>
-              <div className="rounded-xl border border-stone-800 bg-stone-900/60 p-3">
-                <label className="flex cursor-pointer items-start gap-2.5 text-xs">
-                  <input
-                    id="library-form-show-subtitle-under-title"
-                    name="showSubtitleUnderTitle"
-                    type="checkbox"
-                    checked={showSubtitleUnderTitle}
-                    onChange={(e) => setShowSubtitleUnderTitle(e.target.checked)}
-                    className="mt-0.5 h-4 w-4 rounded border-stone-700 bg-stone-900 accent-amber-500"
-                  />
-                  <span>
-                    <strong className="block text-xs font-medium text-stone-200">
-                      Show subtitle under title on book detail page
-                    </strong>
-                    <span className="text-[11px] leading-snug text-stone-400">
-                      When enabled, displays the book&apos;s subtitle directly beneath the title in
-                      the book detail header. Off by default (subtitle still appears in the metadata
-                      table).
-                    </span>
-                  </span>
-                </label>
-              </div>
+              {isEdit && usePathFallback !== library.usePathFallback && (
+                <p className="text-[11px] text-amber-300/90">
+                  Updated scan metadata settings apply to new scans. For already-scanned books, use{' '}
+                  <strong>Import File Metadata</strong> or per-book <strong>Re-Scan</strong>.
+                </p>
+              )}
             </div>
 
             {/* File System Organization Schema */}

@@ -4,7 +4,6 @@ import type {
   LibraryIconName,
   LibraryOrganizationConfig,
   LibrarySummary,
-  MetadataPrecedence,
   OrganizePlan,
   OrganizeRequestInput,
   ScanRun,
@@ -17,9 +16,7 @@ export const librariesApi = {
   createLibrary: (data: {
     name: string;
     icon: LibraryIconName;
-    metadataPrecedence?: MetadataPrecedence;
     usePathFallback?: boolean;
-    showSubtitleUnderTitle?: boolean;
     organization?: Partial<LibraryOrganizationConfig>;
     folders: Array<{ fullPath: string; clientPath?: string | null }>;
   }) =>
@@ -33,9 +30,7 @@ export const librariesApi = {
     data: {
       name?: string;
       icon?: LibraryIconName;
-      metadataPrecedence?: MetadataPrecedence;
       usePathFallback?: boolean;
-      showSubtitleUnderTitle?: boolean;
       organization?: Partial<LibraryOrganizationConfig>;
       folders?: Array<{ id?: string; fullPath: string; clientPath?: string | null }>;
     }

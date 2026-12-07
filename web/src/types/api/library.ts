@@ -66,8 +66,6 @@ export interface FolderLocation {
   bookIds?: string[];
 }
 
-export type MetadataPrecedence = 'sidecar_first' | 'audio_first';
-
 export type BookNumberPadding = 'auto' | '2' | '3' | 'none';
 
 export interface DistinctTitleFilters {
@@ -91,9 +89,7 @@ export interface LibrarySummary {
   id: string;
   name: string;
   icon: string;
-  metadataPrecedence: MetadataPrecedence;
   usePathFallback: boolean;
-  showSubtitleUnderTitle: boolean;
   organization: LibraryOrganizationConfig;
   displayOrder: number;
   bookCount: number;

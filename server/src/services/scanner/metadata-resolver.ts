@@ -5,7 +5,6 @@ import { type Book, chapters } from '../../db/schema';
 import { mapBookChaptersToTracks } from '../../lib/chapters';
 import { resolveCueChaptersForTracks } from '../../lib/cue';
 import type { ProbedChapter, ProbeResult } from '../../lib/ffprobe';
-import { isBookMatched } from '../../lib/match-status';
 import { parseStringListJson, serializeStringListJson } from '../../lib/metadata-utils';
 import {
   isPlaceholderAuthorTag,
@@ -19,7 +18,6 @@ import {
   resolveSidecarMetadataPath,
   type SidecarMetadata,
 } from '../../lib/sidecar';
-import type { MetadataPrecedence } from '../libraries';
 import { type BookRelationsDTO, type SeriesEntryInput, splitNames } from '../relations';
 import {
   AUDIO_EXTENSIONS,
@@ -366,283 +364,35 @@ export function resolveBookMetadata(params: {
   targetBook: Book | null;
   existingRel: BookRelationsDTO | undefined;
   isNewBook: boolean;
-  precedence: MetadataPrecedence;
   usePathFallback: boolean;
 }): ResolvedBookMetadata {
-  const {
-    group,
-    probes,
-    sidecar,
-    targetBook,
-    existingRel,
-    isNewBook,
-    precedence,
-    usePathFallback,
-  } = params;
+  const { group, probes, sidecar, targetBook, existingRel, isNewBook, usePathFallback } = params;
 
   const hasSidecarMatch = Boolean(
     sidecar && (sidecar.matchedSource !== undefined || sidecar.matchedAt !== undefined)
   );
-  const dbHasMatch = Boolean(targetBook && isBookMatched(targetBook));
 
-  // Audio files do not carry server match tracking, so adopt sidecar match info on new books,
-  // respect precedence on existing books, and never wipe DB match status when a sidecar omits it.
-  const resolvedMatch = isNewBook
-    ? hasSidecarMatch
+  // Audio files do not carry server match tracking, so adopt sidecar match info when present
+  // and never wipe existing DB match status when a sidecar omits it.
+  const resolvedMatch = hasSidecarMatch
+    ? {
+        finalMatchedSource: sidecar?.matchedSource ?? null,
+        finalMatchedMethod: sidecar?.matchedMethod ?? null,
+        finalMatchedAt: sidecar?.matchedAt ?? null,
+      }
+    : isNewBook
       ? {
-          finalMatchedSource: sidecar?.matchedSource ?? null,
-          finalMatchedMethod: sidecar?.matchedMethod ?? null,
-          finalMatchedAt: sidecar?.matchedAt ?? null,
-        }
-      : {
           finalMatchedSource: null,
           finalMatchedMethod: null,
           finalMatchedAt: null,
         }
-    : precedence === 'audio_first'
-      ? dbHasMatch
-        ? {
-            finalMatchedSource: targetBook!.matchedSource,
-            finalMatchedMethod: targetBook!.matchedMethod,
-            finalMatchedAt: targetBook!.matchedAt,
-          }
-        : hasSidecarMatch
-          ? {
-              finalMatchedSource: sidecar?.matchedSource ?? null,
-              finalMatchedMethod: sidecar?.matchedMethod ?? null,
-              finalMatchedAt: sidecar?.matchedAt ?? null,
-            }
-          : {
-              finalMatchedSource: null,
-              finalMatchedMethod: null,
-              finalMatchedAt: null,
-            }
-      : hasSidecarMatch
-        ? {
-            finalMatchedSource: sidecar?.matchedSource ?? null,
-            finalMatchedMethod: sidecar?.matchedMethod ?? null,
-            finalMatchedAt: sidecar?.matchedAt ?? null,
-          }
-        : {
-            finalMatchedSource: targetBook?.matchedSource ?? null,
-            finalMatchedMethod: targetBook?.matchedMethod ?? null,
-            finalMatchedAt: targetBook?.matchedAt ?? null,
-          };
+      : {
+          finalMatchedSource: targetBook?.matchedSource ?? null,
+          finalMatchedMethod: targetBook?.matchedMethod ?? null,
+          finalMatchedAt: targetBook?.matchedAt ?? null,
+        };
 
-  if (precedence === 'audio_first') {
-    const firstProbe = probes[0] ?? null;
-    const rawTaggedAuthors = firstProbe
-      ? splitNames(firstProbe.albumArtist ?? firstProbe.artist).filter(
-          (name) => !isPlaceholderAuthorTag(name)
-        )
-      : [];
-    const pathFallback = usePathFallback ? inferFolderFallback(group, rawTaggedAuthors) : null;
-
-    if (firstProbe) {
-      const rawTaggedTitle =
-        group.files.length > 1
-          ? (firstProbe.album ?? firstProbe.title ?? null)
-          : (firstProbe.title ?? firstProbe.album ?? null);
-      const taggedTitle =
-        rawTaggedTitle &&
-        !isPlaceholderTitleTag(rawTaggedTitle) &&
-        !(pathFallback && isSeriesPlaceholderTitle(rawTaggedTitle, pathFallback))
-          ? rawTaggedTitle
-          : null;
-      const taggedAuthors = rawTaggedAuthors;
-      const taggedNarrators = splitNames(firstProbe.narrator).filter(
-        (name) => !isPlaceholderAuthorTag(name)
-      );
-      const taggedSeriesList: SeriesEntryInput[] =
-        firstProbe.seriesList.length > 0
-          ? firstProbe.seriesList.map((s) => ({ name: s.name, sequence: s.sequence }))
-          : firstProbe.series
-            ? [{ name: firstProbe.series, sequence: firstProbe.seriesIndex }]
-            : [];
-      const taggedSeriesIndex =
-        taggedSeriesList.length > 0
-          ? (taggedSeriesList[0]?.sequence ?? null)
-          : firstProbe.seriesIndex;
-
-      const lowerTagKeys = new Set(Object.keys(firstProbe.rawTags).map((k) => k.toLowerCase()));
-      const hasExplicitTag =
-        lowerTagKeys.has('explicit') ||
-        lowerTagKeys.has('itunesadvisory') ||
-        lowerTagKeys.has('rtng') ||
-        lowerTagKeys.has('advisory');
-      const hasAbridgedTag = lowerTagKeys.has('abridged');
-
-      const finalAuthors =
-        taggedAuthors.length > 0
-          ? taggedAuthors
-          : sidecar?.authors
-            ? sidecar.authors
-            : pathFallback
-              ? splitNames(pathFallback.author)
-              : [];
-
-      const finalNarrators =
-        taggedNarrators.length > 0
-          ? taggedNarrators
-          : sidecar?.narrators
-            ? sidecar.narrators
-            : pathFallback
-              ? splitNames(pathFallback.narrator)
-              : [];
-
-      const finalSeriesList: SeriesEntryInput[] =
-        taggedSeriesList.length > 0
-          ? taggedSeriesList
-          : sidecar?.seriesList
-            ? sidecar.seriesList
-            : pathFallback?.series
-              ? [
-                  {
-                    name: pathFallback.series,
-                    sequence: taggedSeriesIndex ?? pathFallback.seriesIndex,
-                  },
-                ]
-              : [];
-
-      const finalTitle =
-        taggedTitle ||
-        sidecar?.title ||
-        pathFallback?.title ||
-        getRawFallbackTitle(group.bookRelPath);
-      const finalSubtitle =
-        firstProbe.subtitle ?? (sidecar?.subtitle !== undefined ? sidecar.subtitle : null);
-      const finalAuthor = finalAuthors.length > 0 ? finalAuthors.join(', ') : null;
-      const finalNarrator = finalNarrators.length > 0 ? finalNarrators.join(', ') : null;
-      const finalSeries = finalSeriesList[0]?.name ?? null;
-      const finalSeriesIndex = finalSeriesList[0]?.sequence ?? null;
-      const finalPublisher =
-        firstProbe.publisher ?? (sidecar?.publisher !== undefined ? sidecar.publisher : null);
-      const finalDescription =
-        firstProbe.description ?? (sidecar?.description !== undefined ? sidecar.description : null);
-      const finalPublishedYear =
-        firstProbe.publishedYear ??
-        (sidecar?.publishedYear !== undefined
-          ? sidecar.publishedYear
-          : (pathFallback?.publishedYear ?? null));
-      const finalPublishedDate =
-        firstProbe.publishedDate ??
-        (sidecar?.publishedDate !== undefined ? sidecar.publishedDate : null);
-      const finalGenresJson = serializeStringListJson(
-        firstProbe.genres.length > 0
-          ? firstProbe.genres
-          : sidecar?.genres !== undefined
-            ? sidecar.genres
-            : []
-      );
-      const finalTagsJson = serializeStringListJson(
-        firstProbe.tags.length > 0
-          ? firstProbe.tags
-          : sidecar?.tags !== undefined
-            ? sidecar.tags
-            : []
-      );
-      const finalLanguage =
-        firstProbe.language ?? (sidecar?.language !== undefined ? sidecar.language : null);
-      const finalAsin =
-        firstProbe.asin ??
-        (sidecar?.asin !== undefined ? sidecar.asin : (pathFallback?.asin ?? null));
-      const finalIsbn = firstProbe.isbn ?? (sidecar?.isbn !== undefined ? sidecar.isbn : null);
-      const finalExplicit = hasExplicitTag
-        ? firstProbe.explicit
-        : sidecar?.explicit !== undefined
-          ? sidecar.explicit
-          : false;
-      const finalAbridged = hasAbridgedTag
-        ? firstProbe.abridged
-        : sidecar?.abridged !== undefined
-          ? sidecar.abridged
-          : (pathFallback?.abridged ?? false);
-
-      return {
-        finalTitle,
-        finalSubtitle,
-        finalAuthors,
-        finalAuthor,
-        finalNarrators,
-        finalNarrator,
-        finalSeriesList,
-        finalSeries,
-        finalSeriesIndex,
-        finalPublisher,
-        finalDescription,
-        finalPublishedYear,
-        finalPublishedDate,
-        finalGenresJson,
-        finalTagsJson,
-        finalLanguage,
-        finalAsin,
-        finalIsbn,
-        finalExplicit,
-        finalAbridged,
-        ...resolvedMatch,
-      };
-    }
-
-    // No probe available (tracks skipped on incremental scan): preserve existing DB values
-    // ahead of sidecar so stale sidecar files don't clobber audio-derived DB metadata.
-    if (!isNewBook && targetBook) {
-      const dbAuthors =
-        existingRel && existingRel.authors.length > 0
-          ? existingRel.authors.map((a) => a.name)
-          : splitNames(targetBook.author);
-      const dbNarrators =
-        existingRel && existingRel.narrators.length > 0
-          ? existingRel.narrators.map((n) => n.name)
-          : splitNames(targetBook.narrator);
-      const dbSeriesList: SeriesEntryInput[] =
-        existingRel && existingRel.seriesList.length > 0
-          ? existingRel.seriesList.map((s) => ({ name: s.name, sequence: s.sequence }))
-          : targetBook.series
-            ? [{ name: targetBook.series, sequence: targetBook.seriesIndex }]
-            : [];
-      const dbGenres = parseStringListJson(targetBook.genresJson);
-      const dbTags = parseStringListJson(targetBook.tagsJson);
-
-      const finalAuthors =
-        dbAuthors.length > 0 ? dbAuthors : sidecar?.authors ? sidecar.authors : [];
-      const finalNarrators =
-        dbNarrators.length > 0 ? dbNarrators : sidecar?.narrators ? sidecar.narrators : [];
-      const finalSeriesList =
-        dbSeriesList.length > 0 ? dbSeriesList : sidecar?.seriesList ? sidecar.seriesList : [];
-
-      return {
-        finalTitle:
-          targetBook.title ||
-          sidecar?.title ||
-          pathFallback?.title ||
-          getRawFallbackTitle(group.bookRelPath),
-        finalSubtitle: targetBook.subtitle ?? sidecar?.subtitle ?? null,
-        finalAuthors,
-        finalAuthor: finalAuthors.length > 0 ? finalAuthors.join(', ') : null,
-        finalNarrators,
-        finalNarrator: finalNarrators.length > 0 ? finalNarrators.join(', ') : null,
-        finalSeriesList,
-        finalSeries: finalSeriesList[0]?.name ?? null,
-        finalSeriesIndex: finalSeriesList[0]?.sequence ?? null,
-        finalPublisher: targetBook.publisher ?? sidecar?.publisher ?? null,
-        finalDescription: targetBook.description ?? sidecar?.description ?? null,
-        finalPublishedYear: targetBook.publishedYear ?? sidecar?.publishedYear ?? null,
-        finalPublishedDate: targetBook.publishedDate ?? sidecar?.publishedDate ?? null,
-        finalGenresJson: serializeStringListJson(
-          dbGenres.length > 0 ? dbGenres : (sidecar?.genres ?? [])
-        ),
-        finalTagsJson: serializeStringListJson(dbTags.length > 0 ? dbTags : (sidecar?.tags ?? [])),
-        finalLanguage: targetBook.language ?? sidecar?.language ?? null,
-        finalAsin: targetBook.asin ?? sidecar?.asin ?? null,
-        finalIsbn: targetBook.isbn ?? sidecar?.isbn ?? null,
-        finalExplicit: targetBook.explicit,
-        finalAbridged: targetBook.abridged,
-        ...resolvedMatch,
-      };
-    }
-  }
-
-  // Default ('sidecar_first') or new book with no probes: sidecar -> embedded/folder -> existing DB
+  // Sidecar metadata.json -> embedded audio tags / folder fallback -> existing DB
   const inferred =
     probes.length > 0 || isNewBook ? inferBookMetadata(group, probes, usePathFallback) : null;
 
