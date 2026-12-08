@@ -25,8 +25,7 @@ class OfflineSyncStore(
     private val _pendingCountFlow = MutableStateFlow(0)
     val pendingCountFlow: StateFlow<Int> = _pendingCountFlow.asStateFlow()
 
-    private fun sanitizeId(id: String): String =
-        id.trim().replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { ServerConfigStore.DEFAULT_SERVER_ID }
+    private fun sanitizeId(id: String): String = ServerRegistryHelper.sanitizeServerId(id)
 
     private fun queueFileFor(serverId: String? = activeServerIdProvider?.invoke()): File {
         if (serverId == null) return storagePath
@@ -111,7 +110,11 @@ class OfflineSyncStore(
         synchronized(fileLock) {
             val snap = readSnapshot()
             val existing = snap.pendingProgress[bookId]
-            if (existing == null || request.updatedAt >= existing.request.updatedAt) {
+            val isNewerOrEqual = existing == null || isTimestampNewerOrEqual(
+                candidate = request.updatedAt,
+                existing = existing.request.updatedAt,
+            )
+            if (isNewerOrEqual) {
                 val nextMap = snap.pendingProgress.toMutableMap()
                 nextMap[bookId] = PendingProgressEntry(bookId = bookId, request = request)
                 writeSnapshot(snap.copy(pendingProgress = nextMap))
@@ -315,6 +318,16 @@ class OfflineSyncStore(
                 )
             }
             return serverProgress
+        }
+
+        internal fun isTimestampNewerOrEqual(candidate: String, existing: String): Boolean {
+            val candidateMs = runCatching { Instant.parse(candidate).toEpochMilli() }.getOrNull()
+            val existingMs = runCatching { Instant.parse(existing).toEpochMilli() }.getOrNull()
+            return if (candidateMs != null && existingMs != null) {
+                candidateMs >= existingMs
+            } else {
+                candidate >= existing
+            }
         }
     }
 }

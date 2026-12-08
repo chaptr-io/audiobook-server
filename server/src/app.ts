@@ -136,7 +136,7 @@ export function createApp(deps: AppDependencies) {
       },
       credentials: true,
       allowMethods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-      allowHeaders: ['Authorization', 'Content-Type', 'Range', 'If-None-Match'],
+      allowHeaders: ['Authorization', 'Content-Type', 'Range', 'If-None-Match', 'If-Range'],
       exposeHeaders: [
         'Accept-Ranges',
         'Content-Length',

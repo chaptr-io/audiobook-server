@@ -132,8 +132,7 @@ class AudiobookMediaService : MediaLibraryService() {
     @Volatile private var playbackError: String? = null
     private var loudnessEnhancer: LoudnessEnhancer? = null
     private var loudnessEnhancerSessionId: Int = C.AUDIO_SESSION_ID_UNSET
-    private var audioEqualizer: Equalizer? = null
-    private var audioEqualizerSessionId: Int = C.AUDIO_SESSION_ID_UNSET
+    private val audioEqualizerController = AudioEqualizerController()
     private val json = Json { ignoreUnknownKeys = true }
 
     private data class BookmarkReturnState(
@@ -1657,55 +1656,11 @@ class AudiobookMediaService : MediaLibraryService() {
     }
 
     private fun applyAudioEq(preset: String, bandsJson: String) {
-        val bandsDb = parseEqBands(bandsJson)
-        val active = preset != "off" && bandsDb.any { kotlin.math.abs(it) > 0.01f }
-        val sessionId = player.audioSessionId
-        if (sessionId == C.AUDIO_SESSION_ID_UNSET || sessionId == 0) {
-            if (!active) releaseAudioEqualizer()
-            return
-        }
-        if (!active) {
-            runCatching {
-                audioEqualizer?.enabled = false
-            }
-            return
-        }
-        runCatching {
-            if (audioEqualizer == null || audioEqualizerSessionId != sessionId) {
-                releaseAudioEqualizer()
-                audioEqualizer = Equalizer(0, sessionId)
-                audioEqualizerSessionId = sessionId
-            }
-            val eq = audioEqualizer ?: return
-            val targetFreqsHz = floatArrayOf(60f, 230f, 910f, 3600f, 14000f)
-            val range = eq.bandLevelRange
-            val minMb = range[0].toInt()
-            val maxMb = range[1].toInt()
-            val numBands = eq.numberOfBands.toInt()
-            for (b in 0 until numBands) {
-                val centerHz = eq.getCenterFreq(b.toShort()) / 1000f
-                var nearestIdx = 0
-                var bestDist = Float.MAX_VALUE
-                for (i in targetFreqsHz.indices) {
-                    val dist = kotlin.math.abs(kotlin.math.ln(centerHz.coerceAtLeast(20f)) - kotlin.math.ln(targetFreqsHz[i]))
-                    if (dist < bestDist) {
-                        bestDist = dist
-                        nearestIdx = i
-                    }
-                }
-                val levelMb = (bandsDb[nearestIdx] * 100f).toInt().coerceIn(minMb, maxMb)
-                eq.setBandLevel(b.toShort(), levelMb.toShort())
-            }
-            eq.enabled = true
-        }.onFailure {
-            releaseAudioEqualizer()
-        }
+        audioEqualizerController.apply(player.audioSessionId, preset, parseEqBands(bandsJson))
     }
 
     private fun releaseAudioEqualizer() {
-        runCatching { audioEqualizer?.release() }
-        audioEqualizer = null
-        audioEqualizerSessionId = C.AUDIO_SESSION_ID_UNSET
+        audioEqualizerController.release()
     }
 
     private fun jumpToBookmark(

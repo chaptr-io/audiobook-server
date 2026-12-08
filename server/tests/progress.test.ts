@@ -350,4 +350,54 @@ describe('Cross-device Progress & Offline Conflict-Safe Sync', () => {
     expect(rowD.track_id).toBe(bookD.tracks[0]!.id);
     expect(rowD.is_finished).toBe(1);
   });
+
+  it('delta sync filters restricted books in a single joined query', async () => {
+    ctx = createTestContext();
+    const admin = await registerUser(ctx.app, 'admin');
+    const restricted = await registerUser(ctx.app, 'restricted_sync');
+    const authHeaders = { Authorization: `Bearer ${restricted.body.accessToken}` };
+
+    await createMp3Fixture(join(ctx.audiobooksDir, 'AllowedSync.mp3'), {
+      durationSec: 2.0,
+      title: 'Allowed Sync',
+    });
+    await createMp3Fixture(join(ctx.audiobooksDir, 'ExplicitSync.mp3'), {
+      durationSec: 2.0,
+      title: 'Explicit Sync',
+    });
+
+    await ctx.app.request('/api/admin/scan', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${admin.body.accessToken}` },
+    });
+
+    const allBooks = ctx.deps.sqlite
+      .prepare('SELECT id, title FROM books ORDER BY title ASC')
+      .all() as Array<{ id: string; title: string }>;
+    const allowedBook = allBooks.find((b) => b.title === 'Allowed Sync')!;
+    const explicitBook = allBooks.find((b) => b.title === 'Explicit Sync')!;
+
+    ctx.deps.sqlite
+      .prepare('UPDATE users SET can_access_explicit = 0 WHERE id = ?')
+      .run(restricted.body.user.id);
+    ctx.deps.sqlite.prepare('UPDATE books SET explicit = 1 WHERE id = ?').run(explicitBook.id);
+
+    const exactTs = '2026-06-01T12:00:00.123Z';
+    const sinceTs = '2026-06-01T12:00:00.122Z';
+    const insertProgress = ctx.deps.sqlite.prepare(
+      `INSERT INTO progress (user_id, book_id, track_id, position_sec, is_finished, finished_at, credit_duration, client_updated_at, server_updated_at)
+       VALUES (?, ?, NULL, ?, 0, NULL, 0, ?, ?)`
+    );
+    insertProgress.run(restricted.body.user.id, allowedBook.id, 1.0, exactTs, exactTs);
+    insertProgress.run(restricted.body.user.id, explicitBook.id, 1.0, exactTs, exactTs);
+
+    const deltaRes = await ctx.app.request(`/api/progress?since=${encodeURIComponent(sinceTs)}`, {
+      headers: authHeaders,
+    });
+    expect(deltaRes.status).toBe(200);
+    const deltaBody = (await deltaRes.json()) as {
+      items: Array<{ bookId: string }>;
+    };
+    expect(deltaBody.items.map((i) => i.bookId)).toEqual([allowedBook.id]);
+  });
 });

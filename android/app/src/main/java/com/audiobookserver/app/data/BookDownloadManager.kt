@@ -10,6 +10,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import java.io.File
 import java.time.Instant
 import java.util.concurrent.ConcurrentHashMap
@@ -22,6 +24,7 @@ class BookDownloadManager(
     private val activeServerIdProvider: () -> String = { ServerConfigStore.DEFAULT_SERVER_ID },
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val downloadSemaphore = Semaphore(MAX_CONCURRENT_DOWNLOADS)
     private val activeStates = ConcurrentHashMap<String, BookDownloadStateDto>()
     private val activeJobs = ConcurrentHashMap<String, Job>()
     private val retryableFailedBooks = ConcurrentHashMap<String, Boolean>()
@@ -61,7 +64,9 @@ class BookDownloadManager(
 
         val job = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             try {
-                runDownload(bookId, forceRedownload)
+                downloadSemaphore.withPermit {
+                    runDownload(bookId, forceRedownload)
+                }
             } finally {
                 activeJobs.remove(bookId)
                 if (activeJobs.isEmpty()) {
@@ -200,6 +205,20 @@ class BookDownloadManager(
             }
 
             val expectedTotal = detail.tracks.sumOf { it.sizeBytes.coerceAtLeast(0L) }
+            val availableBytes = downloadStore.availableStorageBytes()
+            if (expectedTotal > 0L && availableBytes != null && availableBytes < expectedTotal + MIN_FREE_STORAGE_BUFFER_BYTES) {
+                activeStates[bookId] = BookDownloadStateDto(
+                    bookId = detail.id,
+                    title = detail.title,
+                    author = detail.author,
+                    coverUrl = detail.coverUrl,
+                    durationSec = detail.durationSec,
+                    status = "failed",
+                    error = "Not enough storage space available",
+                )
+                emitSnapshot()
+                return
+            }
             var completedTracksBytes = 0L
             var totalBytes = expectedTotal
             val trackFiles = LinkedHashMap<String, String>()
@@ -341,10 +360,14 @@ class BookDownloadManager(
             }
             val isPermanent = err is ApiHttpException &&
                 (err.statusCode == 400 || err.statusCode == 404 || err.statusCode == 410 || err.statusCode == 422)
-            if (isPermanent && previousRecord != null) {
-                for ((staged, _) in stagedFiles) {
-                    staged.delete()
-                    File(staged.parentFile, "${staged.name}.part").delete()
+            if (isPermanent) {
+                if (previousRecord != null) {
+                    for ((staged, _) in stagedFiles) {
+                        staged.delete()
+                        File(staged.parentFile, "${staged.name}.part").delete()
+                    }
+                } else {
+                    downloadStore.deleteBook(bookId)
                 }
             }
             if (!isPermanent) {
@@ -419,5 +442,10 @@ class BookDownloadManager(
             availableBytes = downloadStore.availableStorageBytes(),
             pendingSyncCount = offlineSyncStore.pendingCount(),
         )
+    }
+
+    companion object {
+        private const val MAX_CONCURRENT_DOWNLOADS = 2
+        private const val MIN_FREE_STORAGE_BUFFER_BYTES = 50L * 1024L * 1024L
     }
 }

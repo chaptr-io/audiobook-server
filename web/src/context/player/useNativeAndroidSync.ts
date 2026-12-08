@@ -1,0 +1,425 @@
+import { type Dispatch, type MutableRefObject, type SetStateAction, useEffect } from 'react';
+import { api } from '../../lib/api';
+import {
+  DEFAULT_EQ_BANDS,
+  type EqBands,
+  type EqPresetId,
+  getPresetBands,
+  normalizeEqBands,
+  normalizeEqPreset,
+} from '../../lib/audio-eq';
+import { setBookPlaybackOverride } from '../../lib/book-playback-overrides';
+import type { BookmarkReturnPosition } from '../../lib/bookmark-return';
+import {
+  getNativeBridge,
+  getNativeOfflineBookDetail,
+  isNativeAndroid,
+  NATIVE_STATE_EVENT,
+  type NativePlayerStateSnapshot,
+} from '../../lib/native-bridge';
+import { clearCachedPlayerStandby } from '../../lib/player-standby-cache';
+import {
+  reconcileNativeSleepTimer,
+  type SleepTimerMode,
+  type TimeUpdateGate,
+} from '../../lib/player-time-gate';
+import { clampVolumeBoostDb } from '../../lib/volume-boost';
+import type { BookDetail, Bookmark, Progress } from '../../types/api';
+import { type StoredPlayerPreferences, sleepTimerModeFromPrefs } from './preferences';
+
+export interface NativeAudioSnapshotRef {
+  bookId: string;
+  playbackRate: number;
+  volumeBoostDb: number;
+  autoNormalizeEnabled: boolean;
+  drcEnabled: boolean;
+}
+
+export interface NativeEqSnapshotRef {
+  bookId: string;
+  eqPreset: EqPresetId;
+  eqBands: EqBands;
+}
+
+export interface UseNativeAndroidSyncParams {
+  bookRef: MutableRefObject<BookDetail | null>;
+  isStandbyBookRef: MutableRefObject<boolean>;
+  isCachedStandbyRef: MutableRefObject<boolean>;
+  nativeHadActiveBookRef: MutableRefObject<boolean>;
+  pendingNativeBookRef: MutableRefObject<{ bookId: string; untilMs: number } | null>;
+  prefsRef: MutableRefObject<StoredPlayerPreferences>;
+  timeGateRef: MutableRefObject<TimeUpdateGate | null>;
+  trackIndexRef: MutableRefObject<number>;
+  currentTimeRef: MutableRefObject<number>;
+  defaultPlaybackRateRef: MutableRefObject<number>;
+  defaultVolumeBoostDbRef: MutableRefObject<number>;
+  lastNativeAudioRef: MutableRefObject<NativeAudioSnapshotRef | null>;
+  lastNativeEqRef: MutableRefObject<NativeEqSnapshotRef | null>;
+  eqDiffersFromDefaultRef: MutableRefObject<(preset: EqPresetId, bands: EqBands) => boolean>;
+  bookmarkReturnPositionRef: MutableRefObject<BookmarkReturnPosition | null>;
+  setBook: Dispatch<SetStateAction<BookDetail | null>>;
+  setIsPlaying: Dispatch<SetStateAction<boolean>>;
+  setIsBuffering: Dispatch<SetStateAction<boolean>>;
+  setCurrentTime: Dispatch<SetStateAction<number>>;
+  setDuration: Dispatch<SetStateAction<number>>;
+  setSleepTimer: Dispatch<SetStateAction<SleepTimerMode>>;
+  setSleepRemainingSec: Dispatch<SetStateAction<number | null>>;
+  setUserClosed: (closed: boolean) => void;
+  setCurrentTrackIndex: Dispatch<SetStateAction<number>>;
+  setPlaybackRateState: Dispatch<SetStateAction<number>>;
+  setHasBookRateOverride: Dispatch<SetStateAction<boolean>>;
+  setVolumeBoostDbState: Dispatch<SetStateAction<number>>;
+  setHasBookBoostOverride: Dispatch<SetStateAction<boolean>>;
+  setAutoNormalizeEnabledState: Dispatch<SetStateAction<boolean>>;
+  setHasBookAutoNormalizeOverride: Dispatch<SetStateAction<boolean>>;
+  setDrcEnabledState: Dispatch<SetStateAction<boolean>>;
+  setHasBookDrcOverride: Dispatch<SetStateAction<boolean>>;
+  setEqPresetState: Dispatch<SetStateAction<EqPresetId>>;
+  setEqBandsState: Dispatch<SetStateAction<EqBands>>;
+  setHasBookEqOverride: Dispatch<SetStateAction<boolean>>;
+  setBookmarkReturnPosition: (next: BookmarkReturnPosition | null) => void;
+  notifyProgressListeners: (progress: Progress) => void;
+  syncBookmarksForBook: (bookId: string, items: Bookmark[]) => void;
+}
+
+export function useNativeAndroidSync(params: UseNativeAndroidSyncParams): void {
+  const {
+    bookRef,
+    isStandbyBookRef,
+    isCachedStandbyRef,
+    nativeHadActiveBookRef,
+    pendingNativeBookRef,
+    prefsRef,
+    timeGateRef,
+    trackIndexRef,
+    currentTimeRef,
+    defaultPlaybackRateRef,
+    defaultVolumeBoostDbRef,
+    lastNativeAudioRef,
+    lastNativeEqRef,
+    eqDiffersFromDefaultRef,
+    bookmarkReturnPositionRef,
+    setBook,
+    setIsPlaying,
+    setIsBuffering,
+    setCurrentTime,
+    setDuration,
+    setSleepTimer,
+    setSleepRemainingSec,
+    setUserClosed,
+    setCurrentTrackIndex,
+    setPlaybackRateState,
+    setHasBookRateOverride,
+    setVolumeBoostDbState,
+    setHasBookBoostOverride,
+    setAutoNormalizeEnabledState,
+    setHasBookAutoNormalizeOverride,
+    setDrcEnabledState,
+    setHasBookDrcOverride,
+    setEqPresetState,
+    setEqBandsState,
+    setHasBookEqOverride,
+    setBookmarkReturnPosition,
+    notifyProgressListeners,
+    syncBookmarksForBook,
+  } = params;
+
+  useEffect(() => {
+    if (!isNativeAndroid()) return;
+
+    let fetchingBookId: string | null = null;
+    const onNativeState = (ev: Event) => {
+      const snap = (ev as CustomEvent<NativePlayerStateSnapshot>).detail;
+      if (!snap) return;
+
+      if (!snap.bookId) {
+        if (
+          isStandbyBookRef.current ||
+          !nativeHadActiveBookRef.current ||
+          (pendingNativeBookRef.current !== null &&
+            Date.now() < pendingNativeBookRef.current.untilMs)
+        ) {
+          return;
+        }
+        nativeHadActiveBookRef.current = false;
+        isCachedStandbyRef.current = false;
+        clearCachedPlayerStandby();
+        const armed = sleepTimerModeFromPrefs(prefsRef.current, false);
+        timeGateRef.current!.clearPending();
+        setBook(null);
+        setIsPlaying(false);
+        setIsBuffering(false);
+        setCurrentTime(0);
+        setDuration(0);
+        setSleepTimer(armed);
+        setSleepRemainingSec(armed.kind === 'minutes' ? armed.durationSec : null);
+        return;
+      }
+
+      if (
+        pendingNativeBookRef.current &&
+        pendingNativeBookRef.current.bookId !== snap.bookId &&
+        Date.now() < pendingNativeBookRef.current.untilMs
+      ) {
+        return;
+      }
+      if (pendingNativeBookRef.current?.bookId === snap.bookId) {
+        pendingNativeBookRef.current = null;
+      }
+      nativeHadActiveBookRef.current = true;
+      isStandbyBookRef.current = false;
+      setUserClosed(false);
+
+      const needsBookFetch = bookRef.current?.id !== snap.bookId || isCachedStandbyRef.current;
+      if (needsBookFetch && fetchingBookId !== snap.bookId) {
+        if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+          const offlineBook = getNativeOfflineBookDetail(snap.bookId);
+          if (offlineBook) {
+            isCachedStandbyRef.current = false;
+            bookRef.current = offlineBook;
+            setBook(offlineBook);
+            syncBookmarksForBook(offlineBook.id, offlineBook.bookmarks);
+          }
+        } else {
+          fetchingBookId = snap.bookId;
+          void api
+            .getBook(snap.bookId)
+            .then((fresh) => {
+              if (fetchingBookId === snap.bookId) {
+                isCachedStandbyRef.current = false;
+                bookRef.current = fresh;
+                setBook(fresh);
+                syncBookmarksForBook(fresh.id, fresh.bookmarks);
+              }
+            })
+            .catch(() => {
+              const offlineBook = getNativeOfflineBookDetail(snap.bookId!);
+              if (offlineBook && fetchingBookId === snap.bookId) {
+                isCachedStandbyRef.current = false;
+                bookRef.current = offlineBook;
+                setBook(offlineBook);
+                syncBookmarksForBook(offlineBook.id, offlineBook.bookmarks);
+              }
+            })
+            .finally(() => {
+              if (fetchingBookId === snap.bookId) fetchingBookId = null;
+            });
+        }
+      }
+
+      const nextTrackIndex =
+        typeof snap.trackIndex === 'number' && Number.isFinite(snap.trackIndex)
+          ? Math.max(0, Math.floor(snap.trackIndex))
+          : 0;
+      const nextCurrentTime =
+        typeof snap.currentTime === 'number' && Number.isFinite(snap.currentTime)
+          ? Math.max(0, snap.currentTime)
+          : 0;
+      const nextDuration =
+        typeof snap.duration === 'number' && Number.isFinite(snap.duration)
+          ? Math.max(0, snap.duration)
+          : 0;
+      trackIndexRef.current = nextTrackIndex;
+      setCurrentTrackIndex(nextTrackIndex);
+      currentTimeRef.current = nextCurrentTime;
+      timeGateRef.current!.pushTime(nextCurrentTime);
+      setDuration(nextDuration);
+      setIsPlaying(Boolean(snap.isPlaying));
+      setIsBuffering(Boolean(snap.isBuffering));
+      const activeAudioBookId = bookRef.current?.id;
+      const prevNativeAudio = lastNativeAudioRef.current;
+      const isSameNativeAudioBook =
+        Boolean(activeAudioBookId) &&
+        snap.bookId === activeAudioBookId &&
+        prevNativeAudio !== null &&
+        prevNativeAudio.bookId === activeAudioBookId;
+
+      const nextNativeRate =
+        Number.isFinite(snap.playbackRate) && snap.playbackRate > 0
+          ? Math.max(0.5, Math.min(3, Math.round(snap.playbackRate * 40) / 40))
+          : null;
+      if (nextNativeRate !== null) {
+        setPlaybackRateState(nextNativeRate);
+        if (
+          isSameNativeAudioBook &&
+          Math.abs(prevNativeAudio!.playbackRate - nextNativeRate) > 0.001
+        ) {
+          setBookPlaybackOverride(activeAudioBookId!, { playbackRate: nextNativeRate });
+          setHasBookRateOverride(Math.abs(nextNativeRate - defaultPlaybackRateRef.current) > 0.001);
+        }
+      }
+      const nextNativeBoost =
+        typeof snap.volumeBoostDb === 'number' && Number.isFinite(snap.volumeBoostDb)
+          ? clampVolumeBoostDb(snap.volumeBoostDb)
+          : null;
+      if (nextNativeBoost !== null) {
+        setVolumeBoostDbState(nextNativeBoost);
+        if (isSameNativeAudioBook && prevNativeAudio!.volumeBoostDb !== nextNativeBoost) {
+          setBookPlaybackOverride(activeAudioBookId!, { volumeBoostDb: nextNativeBoost });
+          setHasBookBoostOverride(nextNativeBoost !== defaultVolumeBoostDbRef.current);
+        }
+      }
+      const nextNativeAutoNorm =
+        typeof snap.autoNormalizeEnabled === 'boolean' ? snap.autoNormalizeEnabled : null;
+      if (nextNativeAutoNorm !== null) {
+        setAutoNormalizeEnabledState(nextNativeAutoNorm);
+        if (activeAudioBookId && snap.bookId === activeAudioBookId) {
+          setHasBookAutoNormalizeOverride(
+            nextNativeAutoNorm !== prefsRef.current.autoNormalizeEnabled
+          );
+          if (
+            isSameNativeAudioBook &&
+            prevNativeAudio!.autoNormalizeEnabled !== nextNativeAutoNorm
+          ) {
+            setBookPlaybackOverride(activeAudioBookId, {
+              autoNormalizeEnabled: nextNativeAutoNorm,
+            });
+          }
+        }
+      }
+      const nextNativeDrc = typeof snap.drcEnabled === 'boolean' ? snap.drcEnabled : null;
+      if (nextNativeDrc !== null) {
+        setDrcEnabledState(nextNativeDrc);
+        if (activeAudioBookId && snap.bookId === activeAudioBookId) {
+          setHasBookDrcOverride(nextNativeDrc !== prefsRef.current.drcEnabled);
+          if (isSameNativeAudioBook && prevNativeAudio!.drcEnabled !== nextNativeDrc) {
+            setBookPlaybackOverride(activeAudioBookId, { drcEnabled: nextNativeDrc });
+          }
+        }
+      }
+      if (activeAudioBookId && snap.bookId === activeAudioBookId) {
+        lastNativeAudioRef.current = {
+          bookId: activeAudioBookId,
+          playbackRate:
+            nextNativeRate ?? prevNativeAudio?.playbackRate ?? defaultPlaybackRateRef.current,
+          volumeBoostDb:
+            nextNativeBoost ?? prevNativeAudio?.volumeBoostDb ?? defaultVolumeBoostDbRef.current,
+          autoNormalizeEnabled:
+            nextNativeAutoNorm ??
+            prevNativeAudio?.autoNormalizeEnabled ??
+            prefsRef.current.autoNormalizeEnabled,
+          drcEnabled: nextNativeDrc ?? prevNativeAudio?.drcEnabled ?? prefsRef.current.drcEnabled,
+        };
+      }
+      if (typeof snap.eqPreset === 'string' || Array.isArray(snap.eqBands)) {
+        const nextPreset =
+          typeof snap.eqPreset === 'string'
+            ? normalizeEqPreset(snap.eqPreset)
+            : (lastNativeEqRef.current?.eqPreset ?? 'off');
+        const nextBands = Array.isArray(snap.eqBands)
+          ? normalizeEqBands(snap.eqBands)
+          : getPresetBands(nextPreset, lastNativeEqRef.current?.eqBands ?? DEFAULT_EQ_BANDS);
+        const effectiveBands = getPresetBands(nextPreset, nextBands);
+
+        if (typeof snap.eqPreset === 'string') {
+          setEqPresetState(nextPreset);
+        }
+        if (Array.isArray(snap.eqBands)) {
+          setEqBandsState((prev) =>
+            prev.length === nextBands.length && prev.every((v, i) => v === nextBands[i])
+              ? prev
+              : nextBands
+          );
+        }
+
+        const activeBookId = bookRef.current?.id;
+        if (activeBookId && snap.bookId === activeBookId) {
+          const prevNative = lastNativeEqRef.current;
+          const changedFromPrevious =
+            prevNative !== null &&
+            prevNative.bookId === activeBookId &&
+            (prevNative.eqPreset !== nextPreset ||
+              prevNative.eqBands.some((v, i) => Math.abs(v - (effectiveBands[i] ?? 0)) > 0.01));
+
+          lastNativeEqRef.current = {
+            bookId: activeBookId,
+            eqPreset: nextPreset,
+            eqBands: effectiveBands,
+          };
+
+          if (changedFromPrevious) {
+            setHasBookEqOverride(eqDiffersFromDefaultRef.current(nextPreset, effectiveBands));
+            setBookPlaybackOverride(activeBookId, {
+              eqPreset: nextPreset,
+              eqBands: effectiveBands,
+            });
+          }
+        }
+      }
+      setSleepTimer((prev) => reconcileNativeSleepTimer(prev, snap));
+      const nextSleepRemaining = snap.sleepTimerKind === 'minutes' ? snap.sleepRemainingSec : null;
+      timeGateRef.current!.pushSleepRemaining(nextSleepRemaining);
+      if (snap.progress) {
+        notifyProgressListeners(snap.progress);
+      }
+      if (
+        typeof snap.bookmarkReturnOverallSec === 'number' &&
+        Number.isFinite(snap.bookmarkReturnOverallSec)
+      ) {
+        const existing = bookmarkReturnPositionRef.current;
+        if (
+          !existing ||
+          existing.bookId !== snap.bookId ||
+          Math.abs(existing.overallTimeSec - snap.bookmarkReturnOverallSec) > 0.5 ||
+          existing.bookmarkTitle !== (snap.bookmarkReturnTitle ?? null)
+        ) {
+          setBookmarkReturnPosition({
+            bookId: snap.bookId,
+            trackIndex: 0,
+            trackId: null,
+            positionSec: 0,
+            overallTimeSec: Math.max(0, snap.bookmarkReturnOverallSec),
+            bookmarkTitle: snap.bookmarkReturnTitle ?? null,
+          });
+        }
+      } else if (snap.bookmarkReturnOverallSec === null && bookmarkReturnPositionRef.current) {
+        setBookmarkReturnPosition(null);
+      }
+    };
+
+    window.addEventListener(NATIVE_STATE_EVENT, onNativeState);
+    getNativeBridge()?.requestStateSync();
+    return () => {
+      window.removeEventListener(NATIVE_STATE_EVENT, onNativeState);
+    };
+  }, [
+    bookRef,
+    bookmarkReturnPositionRef,
+    currentTimeRef,
+    defaultPlaybackRateRef,
+    defaultVolumeBoostDbRef,
+    eqDiffersFromDefaultRef,
+    isCachedStandbyRef,
+    isStandbyBookRef,
+    lastNativeAudioRef,
+    lastNativeEqRef,
+    nativeHadActiveBookRef,
+    notifyProgressListeners,
+    pendingNativeBookRef,
+    prefsRef,
+    setAutoNormalizeEnabledState,
+    setBook,
+    setBookmarkReturnPosition,
+    setCurrentTime,
+    setCurrentTrackIndex,
+    setDrcEnabledState,
+    setDuration,
+    setEqBandsState,
+    setEqPresetState,
+    setHasBookAutoNormalizeOverride,
+    setHasBookBoostOverride,
+    setHasBookDrcOverride,
+    setHasBookEqOverride,
+    setHasBookRateOverride,
+    setIsBuffering,
+    setIsPlaying,
+    setPlaybackRateState,
+    setSleepRemainingSec,
+    setSleepTimer,
+    setUserClosed,
+    setVolumeBoostDbState,
+    syncBookmarksForBook,
+    timeGateRef,
+    trackIndexRef,
+  ]);
+}

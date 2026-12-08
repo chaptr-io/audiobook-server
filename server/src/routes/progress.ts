@@ -409,23 +409,8 @@ export function createProgressRoutes(deps: AppDependencies) {
 
     const normalizedSince = since ? new Date(Date.parse(since)).toISOString() : null;
 
-    let rows = normalizedSince
-      ? deps.db
-          .select()
-          .from(progress)
-          .where(
-            and(eq(progress.userId, auth.userId), gt(progress.serverUpdatedAt, normalizedSince))
-          )
-          .orderBy(asc(progress.serverUpdatedAt))
-          .all()
-      : deps.db
-          .select()
-          .from(progress)
-          .where(eq(progress.userId, auth.userId))
-          .orderBy(asc(progress.serverUpdatedAt))
-          .all();
-
-    if (isContentRestricted(auth) && rows.length > 0) {
+    let rows: Progress[];
+    if (isContentRestricted(auth)) {
       const joined = deps.db
         .select({
           progress,
@@ -443,6 +428,22 @@ export function createProgressRoutes(deps: AppDependencies) {
         .orderBy(asc(progress.serverUpdatedAt))
         .all();
       rows = joined.filter((r) => canAccessBook(auth, r)).map((r) => r.progress);
+    } else {
+      rows = normalizedSince
+        ? deps.db
+            .select()
+            .from(progress)
+            .where(
+              and(eq(progress.userId, auth.userId), gt(progress.serverUpdatedAt, normalizedSince))
+            )
+            .orderBy(asc(progress.serverUpdatedAt))
+            .all()
+        : deps.db
+            .select()
+            .from(progress)
+            .where(eq(progress.userId, auth.userId))
+            .orderBy(asc(progress.serverUpdatedAt))
+            .all();
     }
 
     const trackOffsets = computeProgressTrackOffsets(deps.db, rows);

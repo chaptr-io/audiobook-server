@@ -30,7 +30,9 @@ class AudiobookApplication : Application(), Configuration.Provider {
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder().build()
     val applicationScope = CoroutineScope(
-        SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, _ -> },
+        SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, throwable ->
+            android.util.Log.e("AudiobookApp", "Uncaught coroutine exception", throwable)
+        },
     )
 
     lateinit var serverConfigStore: ServerConfigStore

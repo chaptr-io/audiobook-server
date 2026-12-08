@@ -731,18 +731,6 @@ export function createAuthRoutes(deps: AppDependencies) {
       const graceMs = deps.config.REFRESH_GRACE_SEC * 1000;
       const graceUntilIso = graceMs > 0 ? new Date(now.getTime() + graceMs).toISOString() : null;
 
-      deps.db
-        .update(sessions)
-        .set({
-          refreshTokenHash: newRefreshHash,
-          prevRefreshTokenHash: tokenHash,
-          prevTokenGraceUntil: graceUntilIso,
-          lastUsedAt: nowIso,
-          expiresAt: newExpiresAt,
-        })
-        .where(eq(sessions.id, currentSession.id))
-        .run();
-
       const accessToken = await signAccessToken(
         {
           userId: user.id,
@@ -753,6 +741,48 @@ export function createAuthRoutes(deps: AppDependencies) {
         deps.config.JWT_SECRET,
         deps.config.ACCESS_TOKEN_TTL_SEC
       );
+
+      const updatedRows = deps.db
+        .update(sessions)
+        .set({
+          refreshTokenHash: newRefreshHash,
+          prevRefreshTokenHash: tokenHash,
+          prevTokenGraceUntil: graceUntilIso,
+          lastUsedAt: nowIso,
+          expiresAt: newExpiresAt,
+        })
+        .where(and(eq(sessions.id, currentSession.id), eq(sessions.refreshTokenHash, tokenHash)))
+        .returning({ id: sessions.id })
+        .all();
+
+      if (updatedRows.length === 0) {
+        const cached = deps.refreshGraceCache.get(tokenHash);
+        if (cached && cached.expiresAtMs > Date.now()) {
+          if (shouldSetCookies) {
+            setAuthCookies(c, deps, cached.accessToken, cached.refreshToken);
+            upsertSavedAccountInJar(c, deps, user.id, {
+              sessionId: currentSession.id,
+              refreshToken: cached.refreshToken,
+            });
+          }
+          const allowedLibraryIds =
+            user.role !== 'admin' && !user.canAccessAllLibraries
+              ? loadUserAllowedLibraryIds(deps.db, user.id)
+              : [];
+          return c.json(
+            {
+              accessToken: cached.accessToken,
+              refreshToken: cached.refreshToken,
+              expiresIn: deps.config.ACCESS_TOKEN_TTL_SEC,
+              sessionId: currentSession.id,
+              user: serializeUser(user, allowedLibraryIds),
+            },
+            200
+          );
+        }
+        clearAuthCookies(c, deps);
+        return c.json({ error: 'Invalid refresh token' }, 401);
+      }
 
       if (graceMs > 0) {
         deps.refreshGraceCache.set(tokenHash, {
@@ -810,6 +840,7 @@ export function createAuthRoutes(deps: AppDependencies) {
           .set({ revokedAt: nowIso })
           .where(eq(sessions.id, prevSession.id))
           .run();
+        invalidateAuthCacheForSession(prevSession.id);
         clearAuthCookies(c, deps);
         return c.json({ error: 'Refresh token reuse detected; session revoked' }, 401);
       }
@@ -833,6 +864,10 @@ export function createAuthRoutes(deps: AppDependencies) {
       if (cached && cached.expiresAtMs > Date.now()) {
         if (shouldSetCookies) {
           setAuthCookies(c, deps, cached.accessToken, cached.refreshToken);
+          upsertSavedAccountInJar(c, deps, user.id, {
+            sessionId: prevSession.id,
+            refreshToken: cached.refreshToken,
+          });
         }
         return c.json(
           {
@@ -871,6 +906,10 @@ export function createAuthRoutes(deps: AppDependencies) {
 
       if (shouldSetCookies) {
         setAuthCookies(c, deps, accessToken, fallbackRefresh);
+        upsertSavedAccountInJar(c, deps, user.id, {
+          sessionId: prevSession.id,
+          refreshToken: fallbackRefresh,
+        });
       }
 
       return c.json(

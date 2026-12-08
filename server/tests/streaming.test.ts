@@ -173,4 +173,42 @@ describe('Authenticated HTTP Range Streaming & Resumable Downloads', () => {
     });
     expect(listenerStreamRes.status).toBe(404);
   });
+
+  it('honors If-Range header: returns 206 on ETag match and 200 full file on mismatch', async () => {
+    ctx = createTestContext();
+    const user = await registerUser(ctx.app, 'ifrangeuser');
+    const authHeaders = { Authorization: `Bearer ${user.body.accessToken}` };
+
+    const mp3Path = join(ctx.audiobooksDir, 'IfRangeTrack.mp3');
+    await createMp3Fixture(mp3Path, { durationSec: 1.5, title: 'IfRange Track' });
+
+    await ctx.app.request('/api/admin/scan', { method: 'POST', headers: authHeaders });
+    const booksJson = (await (
+      await ctx.app.request('/api/books', { headers: authHeaders })
+    ).json()) as { items: Array<{ id: string }> };
+    const detail = (await (
+      await ctx.app.request(`/api/books/${booksJson.items[0]!.id}`, { headers: authHeaders })
+    ).json()) as { tracks: Array<{ streamUrl: string }> };
+    const streamUrl = detail.tracks[0]!.streamUrl;
+
+    const fullRes = await ctx.app.request(streamUrl, { headers: authHeaders });
+    expect(fullRes.status).toBe(200);
+    const etag = fullRes.headers.get('etag');
+    const fullSize = (await fullRes.arrayBuffer()).byteLength;
+    expect(etag).toBeTruthy();
+
+    // Matching If-Range -> 206 Partial Content
+    const matchRes = await ctx.app.request(streamUrl, {
+      headers: { ...authHeaders, Range: 'bytes=0-31', 'If-Range': etag! },
+    });
+    expect(matchRes.status).toBe(206);
+    expect((await matchRes.arrayBuffer()).byteLength).toBe(32);
+
+    // Mismatched If-Range -> 200 OK with full file
+    const mismatchRes = await ctx.app.request(streamUrl, {
+      headers: { ...authHeaders, Range: 'bytes=0-31', 'If-Range': '"stale-etag"' },
+    });
+    expect(mismatchRes.status).toBe(200);
+    expect((await mismatchRes.arrayBuffer()).byteLength).toBe(fullSize);
+  });
 });

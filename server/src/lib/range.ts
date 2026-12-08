@@ -113,7 +113,16 @@ export async function serveAudioFile(
   }
 
   const isHead = c.req.method === 'HEAD';
-  const rangeHeader = c.req.header('range');
+  const rawRangeHeader = c.req.header('range');
+  const ifRange = c.req.header('if-range')?.trim();
+  const ifRangeMatches =
+    !ifRange ||
+    ifRange === options.etag ||
+    (ifRange.length > 0 &&
+      !ifRange.startsWith('"') &&
+      !ifRange.startsWith('W/') &&
+      ifRange === lastModified);
+  const rangeHeader = ifRangeMatches ? rawRangeHeader : undefined;
   const parsedRange = parseRangeHeader(rangeHeader, fileSize);
 
   if (parsedRange === 'invalid') {

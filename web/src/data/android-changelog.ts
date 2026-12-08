@@ -9,6 +9,15 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.5.1',
+    date: '2026-12-08',
+    title: 'patch',
+    changes: [
+      '--note',
+      'Harden offline downloads (pre-flight storage check, permanent-error cleanup, 2-book concurrency cap) and migrate OfflineSyncWorker to CoroutineWorker',
+    ],
+  },
+  {
     version: '1.5.0',
     date: '2026-12-08',
     title: 'Configurable Per-Tone Audio Ducking',

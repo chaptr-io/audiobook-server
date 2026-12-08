@@ -633,7 +633,8 @@ export function createBatchRoutes(deps: AppDependencies) {
       .select()
       .from(books)
       .where(and(inArray(books.id, uniqueIds), isNull(books.missingAt)))
-      .all();
+      .all()
+      .filter((b) => canAccessBook(auth, b));
 
     if (foundBooks.length === 0) {
       return c.json({ updatedCount: 0, items: [] }, 200);

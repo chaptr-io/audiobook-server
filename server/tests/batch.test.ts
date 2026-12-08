@@ -2452,4 +2452,42 @@ describe('Batch Operations API (Phase 1)', () => {
       unsub();
     }
   });
+
+  it('batch progress ignores books inaccessible to a content-restricted user', async () => {
+    ctx = createTestContext();
+    await registerUser(ctx.app, 'admin');
+    const restricted = await registerUser(ctx.app, 'restricted');
+    await seedTwoBooks(ctx);
+
+    // Restrict user from explicit books and mark one book explicit
+    ctx.deps.sqlite
+      .prepare('UPDATE users SET can_access_explicit = 0 WHERE id = ?')
+      .run(restricted.body.user.id);
+
+    const allBooks = ctx.deps.sqlite
+      .prepare('SELECT id FROM books ORDER BY title ASC')
+      .all() as Array<{ id: string }>;
+    expect(allBooks).toHaveLength(2);
+    const [allowedBook, explicitBook] = allBooks;
+    ctx.deps.sqlite.prepare('UPDATE books SET explicit = 1 WHERE id = ?').run(explicitBook!.id);
+
+    const res = await ctx.app.request('/api/books/batch/progress', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${restricted.body.accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        bookIds: [allowedBook!.id, explicitBook!.id],
+        isFinished: true,
+      }),
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      updatedCount: number;
+      items: Array<{ bookId: string }>;
+    };
+    expect(body.updatedCount).toBe(1);
+    expect(body.items.map((i) => i.bookId)).toEqual([allowedBook!.id]);
+  });
 });

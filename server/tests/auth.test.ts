@@ -513,4 +513,54 @@ describe('Multi-device Auth & Sessions', () => {
       second.sessionId,
     ]);
   });
+
+  it('returns identical rotated tokens on concurrent refresh requests and invalidates authCache on reuse revocation', async () => {
+    ctx = createTestContext();
+    const reg = await registerUser(ctx.app, 'concurrentuser');
+
+    // Concurrent refresh with the same refresh token must return identical tokens
+    const [r1, r2] = await Promise.all([
+      ctx.app.request('/api/auth/refresh', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refreshToken: reg.body.refreshToken, setCookies: false }),
+      }),
+      ctx.app.request('/api/auth/refresh', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refreshToken: reg.body.refreshToken, setCookies: false }),
+      }),
+    ]);
+
+    expect(r1.status).toBe(200);
+    expect(r2.status).toBe(200);
+    const b1 = (await r1.json()) as { accessToken: string; refreshToken: string };
+    const b2 = (await r2.json()) as { accessToken: string; refreshToken: string };
+    expect(b1.refreshToken).toBe(b2.refreshToken);
+    expect(b1.accessToken).toBe(b2.accessToken);
+
+    // Populate authCache with the valid access token
+    const meBefore = await ctx.app.request('/api/auth/me', {
+      headers: { Authorization: `Bearer ${b1.accessToken}` },
+    });
+    expect(meBefore.status).toBe(200);
+
+    // Expire the grace window in DB and replay the old refresh token -> triggers reuse revocation
+    ctx.deps.sqlite
+      .prepare('UPDATE sessions SET prev_token_grace_until = ? WHERE id = ?')
+      .run('2020-01-01T00:00:00.000Z', reg.body.sessionId);
+
+    const reuseRes = await ctx.app.request('/api/auth/refresh', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken: reg.body.refreshToken, setCookies: false }),
+    });
+    expect(reuseRes.status).toBe(401);
+
+    // Access token must be rejected immediately (not served from stale authCache)
+    const meAfter = await ctx.app.request('/api/auth/me', {
+      headers: { Authorization: `Bearer ${b1.accessToken}` },
+    });
+    expect(meAfter.status).toBe(401);
+  });
 });
