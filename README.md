@@ -94,7 +94,7 @@ To also start the Android build/test container:
 All tooling runs inside Docker via `./dev` (using fast `docker compose exec -T` when containers are up):
 
 ```bash
-./dev check                  # Smart diff check (versions + lint + typecheck + tests + build)
+./dev check                  # Smart diff check (versions + lint + typecheck + tests; add --build for vite build, --base <ref> to diff against a ref)
 ./dev check --all            # Run all checks across server, web, and Android
 ./dev lint [api|web|all]     # Biome lint & format check
 ./dev format [api|web|all]   # Auto-format server/ and web/ with Biome
@@ -103,10 +103,22 @@ All tooling runs inside Docker via `./dev` (using fast `docker compose exec -T` 
 ./dev typecheck [api|web|all]
 ./dev build [web|android|all]
 ./dev restart [api|web|all]  # Restart running container(s)
+./dev logs [api|web]         # Tail Docker container logs
+./dev install-hooks          # Install repository git hooks
 ./dev check-versions         # Verify SemVer versions match changelogs
 ./dev bump-web --patch "Title" "Change 1"
 ./dev bump-android --patch "Title" "Change 1"
+./dev help                   # Show full ./dev CLI help
 ```
+
+## Environment Variables
+
+All server configuration options are documented with defaults in [`.env.example`](.env.example):
+
+- **Server & Logging:** `PORT` (`3000`), `NODE_ENV` (`development`), `TZ`, `LOG_FORMAT` (`text` | `json`), `ENABLE_API_DOCS`
+- **Auth & Security:** `JWT_SECRET` (auto-generated if unset), `ALLOW_REGISTRATION` (`false`), `ACCESS_TOKEN_TTL_SEC` (`900`), `REFRESH_TOKEN_TTL_DAYS` (`30`), `REFRESH_GRACE_SEC` (`20`), `COOKIE_SECURE` (`auto` | `true` | `false`), `CORS_ORIGINS`, `TRUST_PROXY` (`false`)
+- **Paths:** `DATA_DIR` (`/data`), `DATABASE_PATH`, `AUDIOBOOKS_DIR` (`/audiobooks`), `AUDIOBOOKS_HOST_DIR`, `INBOX_DIR`, `WEB_DIST_DIR`, `ANDROID_APK_PATH`
+- **Scanner & Metadata:** `SCAN_CONCURRENCY` (`8`), `SCAN_WALK_CONCURRENCY` (`24`), `GOOGLE_BOOKS_API_KEY`
 
 ## Project Layout
 

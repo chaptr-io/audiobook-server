@@ -155,7 +155,7 @@ export async function searchGoogleBooks(opts: ProviderSearchOptions): Promise<Au
     maxResults: String(limit),
     printType: 'books',
   });
-  const apiKey = cleanString(process.env.GOOGLE_BOOKS_API_KEY);
+  const apiKey = cleanString(opts.googleBooksApiKey ?? process.env.GOOGLE_BOOKS_API_KEY);
   if (apiKey) {
     params.set('key', apiKey);
   }

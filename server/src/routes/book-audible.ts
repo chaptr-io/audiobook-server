@@ -493,6 +493,7 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
           region: query.region,
           limit: 12,
           fetchFn,
+          googleBooksApiKey: deps.config.GOOGLE_BOOKS_API_KEY,
         });
       } catch (err) {
         return c.json(

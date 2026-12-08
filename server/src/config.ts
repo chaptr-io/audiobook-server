@@ -50,6 +50,7 @@ const envSchema = z.object({
   ANDROID_APK_PATH: z.string().optional(),
   SCAN_CONCURRENCY: z.coerce.number().int().min(1).max(16).default(8),
   SCAN_WALK_CONCURRENCY: z.coerce.number().int().min(1).max(64).default(24),
+  GOOGLE_BOOKS_API_KEY: z.string().optional(),
 });
 
 export type AppConfig = Omit<

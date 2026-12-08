@@ -12,6 +12,7 @@ export interface ProviderSearchOptions {
   limit?: number;
   fetchFn?: FetchLike;
   signal?: AbortSignal;
+  googleBooksApiKey?: string;
 }
 
 export function getMatchKey(match: Pick<AudibleBookMatch, 'asin' | 'externalId'>): string {

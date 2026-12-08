@@ -261,6 +261,7 @@ export function startBatchQuickMatch(
                 limit: 10,
                 fetchFn,
                 signal: jobSignal,
+                googleBooksApiKey: host.config.GOOGLE_BOOKS_API_KEY,
               });
               const picked = pickBestAudibleMatch(matchInput, extItems);
               if (picked) {
