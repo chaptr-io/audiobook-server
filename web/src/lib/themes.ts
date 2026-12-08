@@ -2,6 +2,7 @@ import { syncNativeVisualTheme } from './native-bridge';
 import {
   buildThemeStyleCssVars,
   normalizeThemeStyleOverride,
+  type ResolvedSurfaceEffect,
   resolveEffectiveThemeStyle,
   THEME_STYLE_CSS_VAR_KEYS,
   type ThemeStyleOverride,
@@ -49,6 +50,24 @@ export const VISUAL_THEME_IDS = [
   'gruvbox-light',
   'github-light',
   'rose-pine-dawn',
+  'synthwave-84',
+  'cyberpunk',
+  'pipboy-amber',
+  'matrix',
+  'gameboy-dmg',
+  'vaporwave',
+  'espresso',
+  'kyoto-dusk',
+  'ocean-abyss',
+  'autumn-library',
+  'matcha',
+  'desert-mirage',
+  'nord',
+  'everforest-dark',
+  'ayu-mirage',
+  'catppuccin-macchiato',
+  'everforest-light',
+  'flexoki-light',
   'custom',
 ] as const;
 
@@ -96,7 +115,7 @@ export interface VisualThemeSwatch {
   accent: string;
 }
 
-export type VisualThemeGroup = 'classic' | 'developer';
+export type VisualThemeGroup = 'classic' | 'retro' | 'atmospheric' | 'developer';
 
 export interface VisualThemeDefinition {
   id: VisualThemeId;
@@ -104,6 +123,7 @@ export interface VisualThemeDefinition {
   description: string;
   mode: 'dark' | 'light';
   group?: VisualThemeGroup;
+  defaultSurfaceEffect?: Exclude<ResolvedSurfaceEffect, 'none'>;
   themeColor: string;
   swatch: VisualThemeSwatch;
 }
@@ -710,6 +730,308 @@ export const VISUAL_THEMES: readonly VisualThemeDefinition[] = [
       accent: '#b4637a',
     },
   },
+  // Retro & Neon
+  {
+    id: 'synthwave-84',
+    name: "SynthWave '84",
+    description: 'Deep retro-futuristic indigo with electric magenta glow',
+    mode: 'dark',
+    group: 'retro',
+    defaultSurfaceEffect: 'neon-glow',
+    themeColor: '#1a102b',
+    swatch: {
+      bg: '#1a102b',
+      surface: '#26173e',
+      border: '#3d2661',
+      text: '#f5ebff',
+      muted: '#b59cd6',
+      accent: '#ff2e97',
+    },
+  },
+  {
+    id: 'cyberpunk',
+    name: 'Cyberpunk',
+    description: 'Nocturnal Night City obsidian with high-voltage yellow',
+    mode: 'dark',
+    group: 'retro',
+    defaultSurfaceEffect: 'neon-glow',
+    themeColor: '#0b0c14',
+    swatch: {
+      bg: '#0b0c14',
+      surface: '#151726',
+      border: '#2b2f4a',
+      text: '#f2f5ff',
+      muted: '#949dc2',
+      accent: '#fcee0a',
+    },
+  },
+  {
+    id: 'pipboy-amber',
+    name: 'Pip-Boy Amber',
+    description: 'Warm monochrome amber CRT display with crisp scanlines',
+    mode: 'dark',
+    group: 'retro',
+    defaultSurfaceEffect: 'scanlines',
+    themeColor: '#120d05',
+    swatch: {
+      bg: '#120d05',
+      surface: '#1c1408',
+      border: '#3b290f',
+      text: '#ffcf70',
+      muted: '#b88635',
+      accent: '#ffb000',
+    },
+  },
+  {
+    id: 'matrix',
+    name: 'Matrix',
+    description: 'Digital rain emerald on pitch-black CRT glass',
+    mode: 'dark',
+    group: 'retro',
+    defaultSurfaceEffect: 'scanlines',
+    themeColor: '#030804',
+    swatch: {
+      bg: '#030804',
+      surface: '#09140b',
+      border: '#17361d',
+      text: '#d4ffe0',
+      muted: '#66b87a',
+      accent: '#00ff41',
+    },
+  },
+  {
+    id: 'gameboy-dmg',
+    name: 'Game Boy DMG',
+    description: 'Classic olive-green dot-matrix handheld screen',
+    mode: 'light',
+    group: 'retro',
+    defaultSurfaceEffect: 'scanlines',
+    themeColor: '#cadc9f',
+    swatch: {
+      bg: '#cadc9f',
+      surface: '#d7e6b3',
+      border: '#8bac0f',
+      text: '#0f380f',
+      muted: '#306230',
+      accent: '#306230',
+    },
+  },
+  {
+    id: 'vaporwave',
+    name: 'Vaporwave',
+    description: 'Dreamy pastel sunset lavender with hot pink & teal accents',
+    mode: 'light',
+    group: 'retro',
+    defaultSurfaceEffect: 'neon-glow',
+    themeColor: '#f7ecff',
+    swatch: {
+      bg: '#f7ecff',
+      surface: '#fff7ff',
+      border: '#e2c4f5',
+      text: '#2d1b4e',
+      muted: '#6e5299',
+      accent: '#ff4da6',
+    },
+  },
+  // Atmospheric
+  {
+    id: 'espresso',
+    name: 'Espresso',
+    description: 'Rich dark-roast coffee canvas with warm crema gold',
+    mode: 'dark',
+    group: 'atmospheric',
+    themeColor: '#140e0b',
+    swatch: {
+      bg: '#140e0b',
+      surface: '#211813',
+      border: '#382921',
+      text: '#f5ebe4',
+      muted: '#b0998b',
+      accent: '#d99b52',
+    },
+  },
+  {
+    id: 'kyoto-dusk',
+    name: 'Kyoto Dusk',
+    description: 'Twilight temple indigo lit by warm vermilion lanterns',
+    mode: 'dark',
+    group: 'atmospheric',
+    themeColor: '#12131f',
+    swatch: {
+      bg: '#12131f',
+      surface: '#1c1e30',
+      border: '#2e324d',
+      text: '#f2f0ec',
+      muted: '#9b9db8',
+      accent: '#e85d4a',
+    },
+  },
+  {
+    id: 'ocean-abyss',
+    name: 'Ocean Abyss',
+    description: 'Deep pelagic trench navy with bioluminescent cyan',
+    mode: 'dark',
+    group: 'atmospheric',
+    themeColor: '#06111a',
+    swatch: {
+      bg: '#06111a',
+      surface: '#0c1d2b',
+      border: '#19354a',
+      text: '#e6f4fa',
+      muted: '#7ea6bf',
+      accent: '#22d3ee',
+    },
+  },
+  {
+    id: 'autumn-library',
+    name: 'Autumn Library',
+    description: 'Warm parchment pages with aged leather & burnt sienna',
+    mode: 'light',
+    group: 'atmospheric',
+    defaultSurfaceEffect: 'paper-grain',
+    themeColor: '#f5ede0',
+    swatch: {
+      bg: '#f5ede0',
+      surface: '#fcf7ee',
+      border: '#dfd0ba',
+      text: '#332418',
+      muted: '#735b48',
+      accent: '#b8532a',
+    },
+  },
+  {
+    id: 'matcha',
+    name: 'Matcha',
+    description: 'Soft ceremonial green tea over natural rice paper',
+    mode: 'light',
+    group: 'atmospheric',
+    defaultSurfaceEffect: 'paper-grain',
+    themeColor: '#f2f5eb',
+    swatch: {
+      bg: '#f2f5eb',
+      surface: '#fafcf7',
+      border: '#d3dec4',
+      text: '#1f2e1c',
+      muted: '#596e54',
+      accent: '#4f7a3e',
+    },
+  },
+  {
+    id: 'desert-mirage',
+    name: 'Desert Mirage',
+    description: 'Sunlit sandstone & warm terracotta earth tones',
+    mode: 'light',
+    group: 'atmospheric',
+    defaultSurfaceEffect: 'paper-grain',
+    themeColor: '#f7efe6',
+    swatch: {
+      bg: '#f7efe6',
+      surface: '#fffaf5',
+      border: '#e5d2bf',
+      text: '#3b261d',
+      muted: '#826356',
+      accent: '#c9643b',
+    },
+  },
+  // Additional Terminal & IDE
+  {
+    id: 'nord',
+    name: 'Nord',
+    description: 'Arctic bluish-gray polar night with frost cyan accents',
+    mode: 'dark',
+    group: 'developer',
+    themeColor: '#2e3440',
+    swatch: {
+      bg: '#2e3440',
+      surface: '#3b4252',
+      border: '#4c566a',
+      text: '#eceff4',
+      muted: '#a5b1c4',
+      accent: '#88c0d0',
+    },
+  },
+  {
+    id: 'everforest-dark',
+    name: 'Everforest Dark',
+    description: 'Comfortable earthy forest slate with gentle sage green',
+    mode: 'dark',
+    group: 'developer',
+    themeColor: '#272e33',
+    swatch: {
+      bg: '#272e33',
+      surface: '#2e383c',
+      border: '#414b50',
+      text: '#d3c6aa',
+      muted: '#859289',
+      accent: '#a7c080',
+    },
+  },
+  {
+    id: 'ayu-mirage',
+    name: 'Ayu Mirage',
+    description: 'Deep twilight slate-blue with warm tangerine gold',
+    mode: 'dark',
+    group: 'developer',
+    themeColor: '#1f2430',
+    swatch: {
+      bg: '#1f2430',
+      surface: '#272d3b',
+      border: '#374054',
+      text: '#cbccc6',
+      muted: '#707a8c',
+      accent: '#ffcc66',
+    },
+  },
+  {
+    id: 'catppuccin-macchiato',
+    name: 'Catppuccin Macchiato',
+    description: 'Balanced mid-dark indigo with soothing pastel mauve',
+    mode: 'dark',
+    group: 'developer',
+    themeColor: '#24273a',
+    swatch: {
+      bg: '#24273a',
+      surface: '#30344c',
+      border: '#494d64',
+      text: '#cad3f5',
+      muted: '#939ab7',
+      accent: '#c6a0f6',
+    },
+  },
+  {
+    id: 'everforest-light',
+    name: 'Everforest Light',
+    description: 'Soft warm cream parchment with natural forest-green ink',
+    mode: 'light',
+    group: 'developer',
+    defaultSurfaceEffect: 'paper-grain',
+    themeColor: '#fdf6e3',
+    swatch: {
+      bg: '#fdf6e3',
+      surface: '#f4f0d9',
+      border: '#e0dcc7',
+      text: '#5c6a72',
+      muted: '#829181',
+      accent: '#8da101',
+    },
+  },
+  {
+    id: 'flexoki-light',
+    name: 'Flexoki Light',
+    description: 'Inky warm paper palette crafted for long-form reading',
+    mode: 'light',
+    group: 'developer',
+    defaultSurfaceEffect: 'paper-grain',
+    themeColor: '#fffcf0',
+    swatch: {
+      bg: '#fffcf0',
+      surface: '#f2f0e5',
+      border: '#dad8ce',
+      text: '#100f0f',
+      muted: '#6f6e69',
+      accent: '#205ea6',
+    },
+  },
 ] as const;
 
 const THEME_BY_ID = new Map<VisualThemeId, VisualThemeDefinition>(
@@ -1205,6 +1527,19 @@ export function applyVisualTheme(
     delete root.dataset.radius;
   } else {
     root.dataset.radius = effectiveStyle.radius;
+  }
+
+  const resolvedSurfaceEffect: ResolvedSurfaceEffect =
+    effectiveStyle.surfaceEffectStrength <= 0
+      ? 'none'
+      : effectiveStyle.surfaceEffect === 'auto'
+        ? (def.defaultSurfaceEffect ?? 'none')
+        : effectiveStyle.surfaceEffect;
+
+  if (resolvedSurfaceEffect === 'none') {
+    delete root.dataset.surfaceEffect;
+  } else {
+    root.dataset.surfaceEffect = resolvedSurfaceEffect;
   }
 
   for (const key of THEME_STYLE_CSS_VAR_KEYS) {

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
   bookmarks,
   books,
+  chapters,
   collectionBooks,
   collections,
   listeningSessions,
@@ -853,7 +854,9 @@ export function importUserData(
       fingerprint: tracks.fingerprint,
       relativePath: tracks.relativePath,
       filename: tracks.filename,
+      title: tracks.title,
       trackIndex: tracks.trackIndex,
+      durationSec: tracks.durationSec,
     })
     .from(tracks)
     .all();
@@ -1198,6 +1201,116 @@ export function importUserData(
         .all();
       const existingByBookId = new Map(existingProgressRows.map((r) => [r.bookId, r]));
 
+      const matchedProgressBookIds = Array.from(
+        new Set(
+          snapshot.progress
+            .map((e) => bookMap.get(e.bookKey)?.bookId)
+            .filter((id): id is string => Boolean(id))
+        )
+      );
+      const matchedProgressBookIdSet = new Set(matchedProgressBookIds);
+
+      const tracksByProgressBook = new Map<string, typeof targetTracks>();
+      for (const t of targetTracks) {
+        if (!matchedProgressBookIdSet.has(t.bookId)) continue;
+        const list = tracksByProgressBook.get(t.bookId);
+        if (list) list.push(t);
+        else tracksByProgressBook.set(t.bookId, [t]);
+      }
+
+      const trackStartOffsetById = new Map<string, number>();
+      const trackMetaById = new Map<
+        string,
+        { trackIndex: number; title: string | null; trackCount: number }
+      >();
+      for (const bookTracks of tracksByProgressBook.values()) {
+        bookTracks.sort((a, b) => a.trackIndex - b.trackIndex);
+        let offsetSec = 0;
+        for (const t of bookTracks) {
+          trackStartOffsetById.set(t.id, offsetSec);
+          trackMetaById.set(t.id, {
+            trackIndex: t.trackIndex,
+            title: t.title,
+            trackCount: bookTracks.length,
+          });
+          offsetSec += Math.max(0, t.durationSec);
+        }
+      }
+
+      const chaptersByTrackId = new Map<
+        string,
+        Array<{ chapterIndex: number; title: string; startSec: number; endSec: number }>
+      >();
+      if (matchedProgressBookIds.length > 0) {
+        const chapterRows = deps.db
+          .select({
+            trackId: chapters.trackId,
+            chapterIndex: chapters.chapterIndex,
+            title: chapters.title,
+            startSec: chapters.startSec,
+            endSec: chapters.endSec,
+          })
+          .from(chapters)
+          .where(inArray(chapters.bookId, matchedProgressBookIds))
+          .orderBy(asc(chapters.chapterIndex))
+          .all();
+        for (const ch of chapterRows) {
+          const list = chaptersByTrackId.get(ch.trackId);
+          if (list) list.push(ch);
+          else chaptersByTrackId.set(ch.trackId, [ch]);
+        }
+      }
+
+      const describeProgressPos = (
+        trackId: string | null | undefined,
+        positionSec: number
+      ): { overallPos: string; label: string | null } => {
+        const offsetSec = trackId ? (trackStartOffsetById.get(trackId) ?? 0) : 0;
+        const overallPos = formatPosBrief(offsetSec + positionSec);
+        if (!trackId) return { overallPos, label: null };
+
+        const trackChapters = chaptersByTrackId.get(trackId);
+        const firstChapter = trackChapters?.[0];
+        if (trackChapters && firstChapter) {
+          let active = firstChapter;
+          for (const ch of trackChapters) {
+            if (ch.startSec <= positionSec) {
+              active = ch;
+            } else {
+              break;
+            }
+          }
+          const chTitle = active.title.trim();
+          return {
+            overallPos,
+            label: chTitle || `Ch. ${active.chapterIndex + 1}`,
+          };
+        }
+
+        const meta = trackMetaById.get(trackId);
+        if (meta && meta.trackCount > 1) {
+          const trackTitle = meta.title?.trim();
+          const label =
+            trackTitle && trackTitle.length <= 40 ? trackTitle : `Track ${meta.trackIndex + 1}`;
+          return { overallPos, label };
+        }
+
+        return { overallPos, label: null };
+      };
+
+      const formatSinglePos = (pos: { overallPos: string; label: string | null }): string =>
+        pos.label ? `${pos.overallPos} (${pos.label})` : pos.overallPos;
+
+      const formatPosTransition = (
+        prev: { overallPos: string; label: string | null },
+        next: { overallPos: string; label: string | null }
+      ): string => {
+        if (prev.label && next.label && prev.label === next.label) {
+          return `${prev.overallPos} → ${next.overallPos} (${next.label})`;
+        }
+        return `${formatSinglePos(prev)} → ${formatSinglePos(next)}`;
+      };
+
       for (const entry of snapshot.progress) {
         const matched = bookMap.get(entry.bookKey);
         if (!matched) {
@@ -1212,12 +1325,13 @@ export function importUserData(
 
         if (!existing) {
           stats.progress.created++;
+          const nextPos = describeProgressPos(targetTrackId, entry.positionSec);
           pushChange({
             category: 'progress',
             action: 'created',
             label: bookLabel,
             bookId: matched.bookId,
-            detail: entry.isFinished ? 'Finished' : `At ${formatPosBrief(entry.positionSec)}`,
+            detail: entry.isFinished ? 'Finished' : `At ${formatSinglePos(nextPos)}`,
           });
           if (!dryRun) {
             const newRow = {
@@ -1256,11 +1370,14 @@ export function importUserData(
 
           if (shouldUpdate) {
             stats.progress.updated++;
+            const prevPos = describeProgressPos(existing.trackId, existing.positionSec);
+            const nextPos = describeProgressPos(targetTrackId, entry.positionSec);
             const detailParts: string[] = [];
-            if (Math.round(existing.positionSec) !== Math.round(entry.positionSec)) {
-              detailParts.push(
-                `${formatPosBrief(existing.positionSec)} → ${formatPosBrief(entry.positionSec)}`
-              );
+            if (
+              existing.trackId !== targetTrackId ||
+              Math.round(existing.positionSec) !== Math.round(entry.positionSec)
+            ) {
+              detailParts.push(formatPosTransition(prevPos, nextPos));
             }
             if (entry.isFinished && !existing.isFinished) {
               detailParts.push('Marked finished');
@@ -1273,9 +1390,7 @@ export function importUserData(
               label: bookLabel,
               bookId: matched.bookId,
               detail:
-                detailParts.length > 0
-                  ? detailParts.join(' · ')
-                  : `At ${formatPosBrief(entry.positionSec)}`,
+                detailParts.length > 0 ? detailParts.join(' · ') : `At ${formatSinglePos(nextPos)}`,
             });
             if (!dryRun) {
               deps.db

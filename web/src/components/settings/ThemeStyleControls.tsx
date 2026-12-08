@@ -9,6 +9,7 @@ import {
   SHADOW_PRESET_STRENGTH,
   type ShadowStylePreset,
   type ShadowTintMode,
+  type SurfaceEffectPreset,
   type ThemeStyleSettings,
 } from '../../lib/theme-style';
 import { isValidHexColor } from '../../lib/themes';
@@ -43,6 +44,18 @@ const RADIUS_OPTIONS: ReadonlyArray<{ id: RadiusStylePreset; label: string }> = 
   { id: 'sharp', label: 'Sharp' },
   { id: 'default', label: 'Default' },
   { id: 'rounded', label: 'Rounded' },
+];
+
+const SURFACE_EFFECT_OPTIONS: ReadonlyArray<{
+  id: SurfaceEffectPreset;
+  label: string;
+  hint: string;
+}> = [
+  { id: 'auto', label: 'Auto', hint: 'Use each theme’s signature effect (if any)' },
+  { id: 'none', label: 'None', hint: 'Disable all surface overlays and glow' },
+  { id: 'scanlines', label: 'Scanlines', hint: 'Subtle retro CRT scanline overlay' },
+  { id: 'paper-grain', label: 'Paper', hint: 'Fine tactile paper grain texture' },
+  { id: 'neon-glow', label: 'Neon', hint: 'Subtle accent-tinted neon edge glow' },
 ];
 
 function buildRangeTrackStyle(value: number, min: number, max: number): CSSProperties {
@@ -368,6 +381,65 @@ export function ThemeStyleControls({
             Controls background cover-art glow on book details and player views.
           </p>
         </div>
+      </div>
+
+      {/* Surface Effects */}
+      <div className="space-y-2.5 rounded-xl border border-stone-800 bg-stone-950/60 p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <p className="text-xs font-semibold text-stone-100">Surface effect</p>
+            <p className="text-[11px] text-stone-400">
+              {SURFACE_EFFECT_OPTIONS.find((opt) => opt.id === value.surfaceEffect)?.hint}
+            </p>
+          </div>
+          <span className="font-mono text-[11px] text-stone-400">
+            {value.surfaceEffect === 'none' || value.surfaceEffectStrength === 0
+              ? 'Off'
+              : `${value.surfaceEffectStrength}%`}
+          </span>
+        </div>
+        <div
+          role="radiogroup"
+          aria-label="Surface effect preset"
+          className="grid grid-cols-5 gap-1 rounded-lg border border-stone-800 bg-stone-900/70 p-1"
+        >
+          {SURFACE_EFFECT_OPTIONS.map((opt) => {
+            const active = value.surfaceEffect === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                onClick={() => onChange({ ...value, surfaceEffect: opt.id }, true)}
+                className={`cursor-pointer rounded-md px-1.5 py-1.5 text-center text-xs font-medium transition ${
+                  active
+                    ? 'bg-amber-500/20 text-amber-300'
+                    : 'text-stone-400 hover:bg-stone-800/70 hover:text-stone-200'
+                }`}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+        {value.surfaceEffect !== 'none' && (
+          <LockableSlider
+            id={`${idPrefix}-surface-effect-strength`}
+            name={`${idPrefix}SurfaceEffectStrength`}
+            lockLabel="surface effect intensity"
+            min={0}
+            max={150}
+            step={5}
+            value={value.surfaceEffectStrength}
+            onChange={(e) =>
+              onChange({ ...value, surfaceEffectStrength: Number(e.target.value) }, false)
+            }
+            wrapperClassName="my-1.5"
+            className="audio-range block w-full"
+            style={buildRangeTrackStyle(value.surfaceEffectStrength, 0, 150)}
+          />
+        )}
       </div>
 
       {/* Live mini preview + Reset */}

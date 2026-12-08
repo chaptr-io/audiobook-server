@@ -9,6 +9,23 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.6.0',
+    date: '2026-12-08',
+    title: '18 New Visual Theme Palettes',
+    changes: [
+      'Added 18 new native visual theme palettes matching the web Retro & Neon, Atmospheric, and Terminal & IDE expansion',
+      'Added forward-compatible surface effect style parsing',
+    ],
+  },
+  {
+    version: '1.5.4',
+    date: '2026-12-08',
+    title: 'Modular Media Service',
+    changes: [
+      'Decompose AudiobookMediaService into modular remote sync, playback controls, persistence, and session callback helpers',
+    ],
+  },
+  {
     version: '1.5.3',
     date: '2026-12-08',
     title: 'Modular Android Audio & Service Refactor',

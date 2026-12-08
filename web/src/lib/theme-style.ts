@@ -2,6 +2,8 @@ export type BorderStylePreset = 'default' | 'subtle' | 'minimal' | 'none';
 export type ShadowStylePreset = 'none' | 'subtle' | 'default' | 'dramatic';
 export type RadiusStylePreset = 'sharp' | 'default' | 'rounded';
 export type ShadowTintMode = 'default' | 'accent' | `#${string}`;
+export type SurfaceEffectPreset = 'auto' | 'none' | 'scanlines' | 'paper-grain' | 'neon-glow';
+export type ResolvedSurfaceEffect = Exclude<SurfaceEffectPreset, 'auto'>;
 
 export interface ThemeStyleSettings {
   borders: BorderStylePreset;
@@ -11,6 +13,8 @@ export interface ThemeStyleSettings {
   shadowTint: ShadowTintMode;
   radius: RadiusStylePreset;
   ambientGlow: number;
+  surfaceEffect: SurfaceEffectPreset;
+  surfaceEffectStrength: number;
 }
 
 export type ThemeStyleOverride = Partial<ThemeStyleSettings>;
@@ -25,6 +29,8 @@ export const DEFAULT_THEME_STYLE: ThemeStyleSettings = {
   shadowTint: 'default',
   radius: 'default',
   ambientGlow: 100,
+  surfaceEffect: 'auto',
+  surfaceEffectStrength: 100,
 };
 
 export const BORDER_PRESET_STRENGTH: Record<BorderStylePreset, number> = {
@@ -53,6 +59,16 @@ export function isValidShadowPreset(value: unknown): value is ShadowStylePreset 
 
 export function isValidRadiusPreset(value: unknown): value is RadiusStylePreset {
   return value === 'sharp' || value === 'default' || value === 'rounded';
+}
+
+export function isValidSurfaceEffectPreset(value: unknown): value is SurfaceEffectPreset {
+  return (
+    value === 'auto' ||
+    value === 'none' ||
+    value === 'scanlines' ||
+    value === 'paper-grain' ||
+    value === 'neon-glow'
+  );
 }
 
 export function normalizeShadowTint(value: unknown): ShadowTintMode | undefined {
@@ -101,6 +117,12 @@ export function normalizeThemeStyleOverride(raw: unknown): ThemeStyleOverride | 
   if (typeof obj.ambientGlow === 'number' && Number.isFinite(obj.ambientGlow)) {
     out.ambientGlow = Math.max(0, Math.min(150, Math.round(obj.ambientGlow)));
   }
+  if (isValidSurfaceEffectPreset(obj.surfaceEffect)) {
+    out.surfaceEffect = obj.surfaceEffect;
+  }
+  if (typeof obj.surfaceEffectStrength === 'number' && Number.isFinite(obj.surfaceEffectStrength)) {
+    out.surfaceEffectStrength = Math.max(0, Math.min(150, Math.round(obj.surfaceEffectStrength)));
+  }
 
   return Object.keys(out).length > 0 ? out : undefined;
 }
@@ -138,7 +160,9 @@ export function isDefaultThemeStyle(style: ThemeStyleSettings): boolean {
     style.shadowStrength === DEFAULT_THEME_STYLE.shadowStrength &&
     style.shadowTint === DEFAULT_THEME_STYLE.shadowTint &&
     style.radius === DEFAULT_THEME_STYLE.radius &&
-    style.ambientGlow === DEFAULT_THEME_STYLE.ambientGlow
+    style.ambientGlow === DEFAULT_THEME_STYLE.ambientGlow &&
+    style.surfaceEffect === DEFAULT_THEME_STYLE.surfaceEffect &&
+    style.surfaceEffectStrength === DEFAULT_THEME_STYLE.surfaceEffectStrength
   );
 }
 
@@ -206,6 +230,7 @@ export const THEME_STYLE_CSS_VAR_KEYS = [
   '--ambient-orb-opacity',
   '--theme-border-override',
   '--theme-border-override-strong',
+  '--theme-surface-effect-strength',
 ] as const;
 
 export function buildThemeStyleCssVars(
@@ -319,6 +344,15 @@ export function buildThemeStyleCssVars(
     vars['--ambient-orb-opacity'] = scaled.toFixed(3).replace(/0+$/, '').replace(/\.$/, '');
   }
 
+  // 4. Surface effect strength
+  if (style.surfaceEffectStrength !== 100) {
+    const scaled = Math.max(0, Math.min(1.5, style.surfaceEffectStrength / 100));
+    vars['--theme-surface-effect-strength'] = scaled
+      .toFixed(3)
+      .replace(/0+$/, '')
+      .replace(/\.$/, '');
+  }
+
   return vars;
 }
 
@@ -358,6 +392,21 @@ export function getThemeStyleSummaryParts(style: ThemeStyleSettings): string[] {
 
   if (style.ambientGlow !== 100) {
     parts.push(`Glow ${style.ambientGlow}%`);
+  }
+
+  if (style.surfaceEffect !== 'auto') {
+    parts.push(
+      style.surfaceEffect === 'none'
+        ? 'No effect'
+        : style.surfaceEffect === 'scanlines'
+          ? 'Scanlines'
+          : style.surfaceEffect === 'paper-grain'
+            ? 'Paper grain'
+            : 'Neon glow'
+    );
+  }
+  if (style.surfaceEffectStrength !== 100 && style.surfaceEffect !== 'none') {
+    parts.push(`Effect ${style.surfaceEffectStrength}%`);
   }
 
   return parts;

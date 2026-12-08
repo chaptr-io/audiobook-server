@@ -10,7 +10,7 @@ import {
 export type VisualThemeTab = 'dark' | 'light' | 'custom';
 
 export interface VisualThemeSection {
-  id: 'classic' | 'developer';
+  id: 'classic' | 'retro' | 'atmospheric' | 'developer';
   label: string;
   themes: readonly VisualThemeDefinition[];
 }
@@ -24,11 +24,19 @@ export const LIGHT_VISUAL_THEMES: readonly VisualThemeDefinition[] = VISUAL_THEM
 );
 
 function buildSections(presets: readonly VisualThemeDefinition[]): readonly VisualThemeSection[] {
-  const classic = presets.filter((preset) => preset.group !== 'developer');
+  const classic = presets.filter((preset) => !preset.group || preset.group === 'classic');
+  const retro = presets.filter((preset) => preset.group === 'retro');
+  const atmospheric = presets.filter((preset) => preset.group === 'atmospheric');
   const developer = presets.filter((preset) => preset.group === 'developer');
   const sections: VisualThemeSection[] = [];
   if (classic.length > 0) {
     sections.push({ id: 'classic', label: 'Classic', themes: classic });
+  }
+  if (retro.length > 0) {
+    sections.push({ id: 'retro', label: 'Retro & Neon', themes: retro });
+  }
+  if (atmospheric.length > 0) {
+    sections.push({ id: 'atmospheric', label: 'Atmospheric', themes: atmospheric });
   }
   if (developer.length > 0) {
     sections.push({ id: 'developer', label: 'Terminal & IDE', themes: developer });

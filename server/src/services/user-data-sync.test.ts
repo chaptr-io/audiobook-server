@@ -4,6 +4,7 @@ import { createTestContext, registerUser, type TestContext } from '../../tests/h
 import {
   bookmarks,
   books,
+  chapters,
   collectionBooks,
   collections,
   libraries,
@@ -940,5 +941,180 @@ describe('user-data-sync service & routes', () => {
       skipped: 0,
       unmatched: 0,
     });
+  });
+
+  it('formats progress sync changes with overall book position and track/chapter label', async () => {
+    const srcCtx = makeCtx();
+    const dstCtx = makeCtx();
+    const srcUser = await registerUser(srcCtx.app, 'alice', 'Password123!');
+    const dstUser = await registerUser(dstCtx.app, 'alice', 'Password123!');
+    const now = new Date().toISOString();
+
+    // 1. Multi-track book (no embedded chapters): track 0 (600s) + track 1 (600s)
+    const seedMultiTrack = (ctx: TestContext, prefix: string) => {
+      seedBook(ctx, {
+        id: `${prefix}-multi`,
+        trackId: `${prefix}-mt1`,
+        title: 'Death World',
+        author: 'Harry Harrison',
+        relativePath: 'Harry Harrison/Death World',
+        fingerprint: 'fp-dw-t1',
+        filename: '01.mp3',
+        durationSec: 600,
+      });
+      const folder = ctx.deps.db.select().from(libraryFolders).limit(1).get()!;
+      ctx.deps.db
+        .insert(tracks)
+        .values({
+          id: `${prefix}-mt2`,
+          bookId: `${prefix}-multi`,
+          folderId: folder.id,
+          relativePath: 'Harry Harrison/Death World/02.mp3',
+          filename: '02.mp3',
+          title: 'Part 2',
+          trackIndex: 1,
+          durationSec: 600,
+          sizeBytes: 1024,
+          mtimeMs: Date.now(),
+          fingerprint: 'fp-dw-t2',
+          mimeType: 'audio/mpeg',
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
+    };
+
+    seedMultiTrack(srcCtx, 'src');
+    seedMultiTrack(dstCtx, 'dst');
+
+    // 2. Single-track book with embedded chapters
+    const seedChaptered = (ctx: TestContext, prefix: string) => {
+      seedBook(ctx, {
+        id: `${prefix}-chap`,
+        trackId: `${prefix}-ct1`,
+        title: 'Dune',
+        author: 'Frank Herbert',
+        relativePath: 'Frank Herbert/Dune',
+        fingerprint: 'fp-dune-t1',
+        filename: 'Dune.m4b',
+        durationSec: 3600,
+      });
+      ctx.deps.db
+        .insert(chapters)
+        .values([
+          {
+            id: `${prefix}-ch1`,
+            bookId: `${prefix}-chap`,
+            trackId: `${prefix}-ct1`,
+            chapterIndex: 0,
+            title: 'Chapter 1',
+            startSec: 0,
+            endSec: 600,
+          },
+          {
+            id: `${prefix}-ch2`,
+            bookId: `${prefix}-chap`,
+            trackId: `${prefix}-ct1`,
+            chapterIndex: 1,
+            title: 'Chapter 2',
+            startSec: 600,
+            endSec: 1800,
+          },
+        ])
+        .run();
+    };
+
+    seedChaptered(srcCtx, 'src');
+    seedChaptered(dstCtx, 'dst');
+
+    // Existing progress on dst:
+    // - Death World: track 0 at 210s (3:30)
+    // - Dune: chapter 1 at 120s (2:00)
+    dstCtx.deps.db
+      .insert(progress)
+      .values([
+        {
+          userId: dstUser.body.user.id,
+          bookId: 'dst-multi',
+          trackId: 'dst-mt1',
+          positionSec: 210,
+          isFinished: false,
+          creditDuration: true,
+          clientUpdatedAt: '2026-04-01T10:00:00.000Z',
+          serverUpdatedAt: '2026-04-01T10:00:00.000Z',
+        },
+        {
+          userId: dstUser.body.user.id,
+          bookId: 'dst-chap',
+          trackId: 'dst-ct1',
+          positionSec: 120,
+          isFinished: false,
+          creditDuration: true,
+          clientUpdatedAt: '2026-04-01T10:00:00.000Z',
+          serverUpdatedAt: '2026-04-01T10:00:00.000Z',
+        },
+      ])
+      .run();
+
+    // Newer progress on src:
+    // - Death World: track 1 at 280s (overall 600 + 280 = 880s = 14:40, Part 2)
+    // - Dune: still chapter 1 at 300s (5:00)
+    srcCtx.deps.db
+      .insert(progress)
+      .values([
+        {
+          userId: srcUser.body.user.id,
+          bookId: 'src-multi',
+          trackId: 'src-mt2',
+          positionSec: 280,
+          isFinished: false,
+          creditDuration: true,
+          clientUpdatedAt: '2026-04-01T11:00:00.000Z',
+          serverUpdatedAt: '2026-04-01T11:00:00.000Z',
+        },
+        {
+          userId: srcUser.body.user.id,
+          bookId: 'src-chap',
+          trackId: 'src-ct1',
+          positionSec: 300,
+          isFinished: false,
+          creditDuration: true,
+          clientUpdatedAt: '2026-04-01T11:00:00.000Z',
+          serverUpdatedAt: '2026-04-01T11:00:00.000Z',
+        },
+      ])
+      .run();
+
+    const snap1 = exportUserData(srcCtx.deps, srcUser.body.user.id);
+    const res1 = importUserData(dstCtx.deps, dstUser.body.user.id, snap1, {
+      mode: 'merge',
+      categories: ['progress'],
+    });
+
+    const dwChange = res1.changes?.find((c) => c.label === 'Death World');
+    expect(dwChange?.detail).toBe('3:30 (Part 1) → 14:40 (Part 2)');
+
+    const duneSameChapChange = res1.changes?.find((c) => c.label === 'Dune');
+    expect(duneSameChapChange?.detail).toBe('2:00 → 5:00 (Chapter 1)');
+
+    // Move Dune into Chapter 2 (750s = 12:30) and verify cross-chapter format
+    srcCtx.deps.db
+      .update(progress)
+      .set({
+        positionSec: 750,
+        clientUpdatedAt: '2026-04-01T12:00:00.000Z',
+        serverUpdatedAt: '2026-04-01T12:00:00.000Z',
+      })
+      .where(eq(progress.bookId, 'src-chap'))
+      .run();
+
+    const snap2 = exportUserData(srcCtx.deps, srcUser.body.user.id);
+    const res2 = importUserData(dstCtx.deps, dstUser.body.user.id, snap2, {
+      mode: 'merge',
+      categories: ['progress'],
+    });
+
+    const duneCrossChapChange = res2.changes?.find((c) => c.label === 'Dune');
+    expect(duneCrossChapChange?.detail).toBe('5:00 (Chapter 1) → 12:30 (Chapter 2)');
   });
 });

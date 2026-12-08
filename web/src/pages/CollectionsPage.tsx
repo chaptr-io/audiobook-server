@@ -1,9 +1,9 @@
 import { Folders, Globe, Loader2, Pencil, Pin, PinOff, Plus, Trash2, X } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { PageHeader } from '../components/layout/PageHeader';
 import { ClearableInput } from '../components/ui/ClearableInput';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
+import { StickyToolbar } from '../components/ui/StickyToolbar';
 import { usePlayer } from '../context/PlayerContext';
 import { ApiError, api } from '../lib/api';
 import { useAppRefresh } from '../lib/app-refresh';
@@ -121,17 +121,16 @@ export function CollectionsPage({ isAdmin }: CollectionsPageProps) {
 
   return (
     <div className="space-y-6 pb-8">
-      <PageHeader
-        title="Collections"
-        subtitle="Organize books into personal shelves or shared library collections"
-        icon={<Folders className="h-5 w-5 text-amber-400" />}
-        actions={
+      <StickyToolbar
+        singleRow
+        left={<h1 className="truncate text-lg font-bold text-stone-100">Collections</h1>}
+        controls={
           <button
             type="button"
             onClick={openCreateModal}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-semibold text-stone-950 transition hover:bg-amber-400"
+            className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3 py-1.5 text-xs font-semibold text-stone-950 transition hover:bg-amber-400"
           >
-            <Plus className="h-4 w-4" />
+            <Plus className="h-3.5 w-3.5" />
             New Collection
           </button>
         }

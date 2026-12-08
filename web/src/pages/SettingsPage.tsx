@@ -12,7 +12,6 @@ import {
   Palette,
   RefreshCw,
   Search,
-  Settings,
   SlidersHorizontal,
   Smartphone,
   Trash2,
@@ -24,11 +23,11 @@ import { ConnectedAudioSettingsSection } from '../components/admin/AudioSettings
 import { CustomSearchLinksSection } from '../components/admin/CustomSearchLinksSection';
 import { ConnectedPlaybackSettingsSection } from '../components/admin/PlaybackSettingsSection';
 import { ConnectedToneSettingsSection } from '../components/admin/ToneSettingsSection';
-import { PageHeader } from '../components/layout/PageHeader';
 import { DataSyncSettingsTab } from '../components/settings/DataSyncSettingsTab';
 import { HardcoverSettingsTab } from '../components/settings/HardcoverSettingsTab';
 import { SettingsPanel } from '../components/settings/SettingsPanel';
 import { SegmentedTabs } from '../components/ui/SegmentedTabs';
+import { StickyToolbar } from '../components/ui/StickyToolbar';
 import { useAuth } from '../context/AuthContext';
 import type { PlayerPreferencesPatch } from '../context/PlayerContext';
 import { ApiError, api } from '../lib/api';
@@ -305,382 +304,389 @@ export function SettingsPage({
   };
 
   return (
-    <div className="mx-auto max-w-4xl space-y-5">
-      <PageHeader
-        title="Settings"
-        titleBadge={
-          user && (
-            <span className="rounded-full bg-stone-800 px-2 py-0.5 text-[11px] font-medium text-stone-300">
-              {user.username}
-            </span>
-          )
+    <div className="space-y-5">
+      <StickyToolbar
+        singleRow
+        left={
+          <>
+            <h1 className="truncate text-lg font-bold text-stone-100">Settings</h1>
+            {user && (
+              <span className="rounded-full bg-stone-800 px-2 py-0.5 text-[11px] font-medium text-stone-300">
+                {user.username}
+              </span>
+            )}
+          </>
         }
-        subtitle="Synced playback, display & search link preferences, active devices, and password."
-        icon={<Settings className="h-5 w-5" />}
       />
 
-      <SegmentedTabs
-        ariaLabel="Settings sections"
-        activeTab={activeTab}
-        onChange={setActiveTab}
-        listClassName="grid-cols-3 sm:grid-cols-5 xl:grid-cols-9"
-        tabs={[
-          {
-            id: 'playback',
-            label: 'Playback',
-            icon: <Headphones className="h-3.5 w-3.5 shrink-0 text-amber-400" />,
-          },
-          {
-            id: 'audio',
-            label: 'Audio',
-            icon: <Volume2 className="h-3.5 w-3.5 shrink-0 text-amber-400" />,
-          },
-          {
-            id: 'sleep-timer',
-            label: 'Sleep Timer',
-            icon: <Bell className="h-3.5 w-3.5 shrink-0 text-amber-400" />,
-          },
-          {
-            id: 'display',
-            label: 'Display',
-            icon: <SlidersHorizontal className="h-3.5 w-3.5 shrink-0 text-amber-400" />,
-          },
-          {
-            id: 'search-links',
-            label: 'Search Links',
-            icon: <Search className="h-3.5 w-3.5 shrink-0 text-amber-400" />,
-          },
-          {
-            id: 'hardcover',
-            label: 'Hardcover',
-            icon: <BookOpen className="h-3.5 w-3.5 shrink-0 text-amber-400" />,
-          },
-          {
-            id: 'data-sync',
-            label: 'Data Sync',
-            icon: <RefreshCw className="h-3.5 w-3.5 shrink-0 text-amber-400" />,
-          },
-          {
-            id: 'devices',
-            label: 'Devices',
-            icon: <Laptop className="h-3.5 w-3.5 shrink-0 text-amber-400" />,
-          },
-          {
-            id: 'password',
-            label: 'Password',
-            icon: <KeyRound className="h-3.5 w-3.5 shrink-0 text-amber-400" />,
-          },
-        ]}
-      />
-
-      {/* Active Tab Content */}
-      {activeTab === 'playback' ? (
-        <ConnectedPlaybackSettingsSection />
-      ) : activeTab === 'audio' ? (
-        <ConnectedAudioSettingsSection onBatchJobStarted={onBatchJobStarted} />
-      ) : activeTab === 'sleep-timer' ? (
-        <ConnectedToneSettingsSection />
-      ) : activeTab === 'search-links' ? (
-        <CustomSearchLinksSection
-          links={customSearchLinks}
-          onChange={(links) => onUpdatePreferences({ customSearchLinks: links })}
+      <div className="mx-auto max-w-4xl space-y-5">
+        <SegmentedTabs
+          ariaLabel="Settings sections"
+          activeTab={activeTab}
+          onChange={setActiveTab}
+          listClassName="grid-cols-3 sm:grid-cols-5 xl:grid-cols-9"
+          tabs={[
+            {
+              id: 'playback',
+              label: 'Playback',
+              icon: <Headphones className="h-3.5 w-3.5 shrink-0 text-amber-400" />,
+            },
+            {
+              id: 'audio',
+              label: 'Audio',
+              icon: <Volume2 className="h-3.5 w-3.5 shrink-0 text-amber-400" />,
+            },
+            {
+              id: 'sleep-timer',
+              label: 'Sleep Timer',
+              icon: <Bell className="h-3.5 w-3.5 shrink-0 text-amber-400" />,
+            },
+            {
+              id: 'display',
+              label: 'Display',
+              icon: <SlidersHorizontal className="h-3.5 w-3.5 shrink-0 text-amber-400" />,
+            },
+            {
+              id: 'search-links',
+              label: 'Search Links',
+              icon: <Search className="h-3.5 w-3.5 shrink-0 text-amber-400" />,
+            },
+            {
+              id: 'hardcover',
+              label: 'Hardcover',
+              icon: <BookOpen className="h-3.5 w-3.5 shrink-0 text-amber-400" />,
+            },
+            {
+              id: 'data-sync',
+              label: 'Data Sync',
+              icon: <RefreshCw className="h-3.5 w-3.5 shrink-0 text-amber-400" />,
+            },
+            {
+              id: 'devices',
+              label: 'Devices',
+              icon: <Laptop className="h-3.5 w-3.5 shrink-0 text-amber-400" />,
+            },
+            {
+              id: 'password',
+              label: 'Password',
+              icon: <KeyRound className="h-3.5 w-3.5 shrink-0 text-amber-400" />,
+            },
+          ]}
         />
-      ) : activeTab === 'hardcover' ? (
-        <HardcoverSettingsTab />
-      ) : activeTab === 'data-sync' ? (
-        <DataSyncSettingsTab />
-      ) : activeTab === 'display' ? (
-        <div className="space-y-4">
-          <SettingsPanel
-            title="Page Transitions"
-            summary={pageTransitionMs === 0 ? 'Off' : `${pageTransitionMs}ms`}
-            bodyClassName="space-y-3 p-4"
-          >
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <p className="text-sm font-medium text-stone-100">Page transition fade-in</p>
-                <p className="mt-0.5 text-xs leading-relaxed text-stone-400">
-                  Controls the fade-in duration when navigating between pages. Set to 0ms for
-                  instant page loads. Synced to your account across devices.
-                </p>
-              </div>
-              <span className="shrink-0 rounded-full bg-amber-500/15 px-2.5 py-0.5 font-mono text-xs font-semibold text-amber-300">
-                {pageTransitionMs === 0 ? 'Off' : `${pageTransitionMs}ms`}
-              </span>
-            </div>
 
-            <div className="grid grid-cols-4 gap-1.5">
-              {PAGE_TRANSITION_PRESETS.map((ms) => {
-                const active = pageTransitionMs === ms;
-                return (
-                  <button
-                    key={ms}
-                    type="button"
-                    onClick={() => onUpdatePreferences({ pageTransitionMs: ms })}
-                    className={`rounded-lg py-1.5 font-mono text-xs transition ${
-                      active
-                        ? 'bg-amber-500 font-semibold text-stone-950'
-                        : 'bg-stone-950 text-stone-300 hover:bg-stone-800'
-                    }`}
-                  >
-                    {ms === 0 ? 'Off (0ms)' : `${ms}ms`}
-                  </button>
-                );
-              })}
-            </div>
-
-            <form onSubmit={handleTransitionSubmit} className="flex items-center gap-2 pt-1">
-              <label htmlFor={transitionInputId} className="text-xs text-stone-400">
-                Custom (0–2000ms)
-              </label>
-              <input
-                id={transitionInputId}
-                type="number"
-                min={0}
-                max={2000}
-                step={1}
-                value={transitionInput}
-                onChange={(e) => {
-                  setTransitionInput(e.target.value);
-                  setTransitionError(null);
-                }}
-                onBlur={() => commitPageTransitionMs(transitionInput)}
-                className="w-20 rounded-lg border border-stone-700 bg-stone-950 px-2.5 py-1 text-center font-mono text-xs text-stone-100 outline-none focus:border-amber-500"
-              />
-              <button
-                type="submit"
-                className="rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1 text-xs font-medium text-stone-200 transition hover:border-amber-500/50 hover:text-amber-300"
-              >
-                Apply
-              </button>
-            </form>
-            {transitionError && <p className="text-xs text-rose-300">{transitionError}</p>}
-            <p className="text-[11px] leading-relaxed text-stone-500">
-              System Reduced Motion preferences always disable page animations regardless of this
-              setting.
-            </p>
-          </SettingsPanel>
-
-          {(() => {
-            const activeThemeDef = getVisualThemeDefinition(theme, customThemes);
-            const { swatch } = activeThemeDef;
-            return (
-              <SettingsPanel title="Visual Theme" summary={activeThemeDef.name} bodyClassName="p-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex min-w-0 items-center gap-3">
-                    <span
-                      className="relative flex h-9 w-9 shrink-0 items-end justify-end overflow-hidden rounded-lg p-1"
-                      style={{
-                        backgroundColor: swatch.bg,
-                        border: `1px solid ${swatch.border}`,
-                      }}
-                    >
-                      <span
-                        className="absolute inset-x-0 bottom-0 h-3"
-                        style={{ backgroundColor: swatch.surface }}
-                      />
-                      <span
-                        className="relative h-2.5 w-2.5 rounded-full"
-                        style={{ backgroundColor: swatch.accent }}
-                      />
-                    </span>
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <p className="text-sm font-medium text-stone-100">Visual theme</p>
-                        <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-300">
-                          {activeThemeDef.name}
-                        </span>
-                      </div>
-                      <p className="mt-0.5 text-xs leading-relaxed text-stone-400">
-                        {activeThemeDef.description}. Synced per device type (web browsers sync
-                        together; Android devices sync together).
-                      </p>
-                    </div>
-                  </div>
-                  <Link
-                    to="/themes"
-                    className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-stone-700 bg-stone-950 px-3 py-1.5 text-xs font-medium text-stone-200 transition hover:border-amber-500/50 hover:text-amber-300"
-                  >
-                    <Palette className="h-3.5 w-3.5 text-amber-400" />
-                    <span>Open Themes</span>
-                    <ArrowRight className="h-3.5 w-3.5" />
-                  </Link>
-                </div>
-              </SettingsPanel>
-            );
-          })()}
-
-          <SettingsPanel
-            title="Diagnostics"
-            summary={reloadDiagnosticsEnabled ? 'On' : 'Off'}
-            bodyClassName="p-4"
-          >
-            <label
-              htmlFor={reloadDiagnosticsInputId}
-              className="flex cursor-pointer items-start justify-between gap-4"
+        {/* Active Tab Content */}
+        {activeTab === 'playback' ? (
+          <ConnectedPlaybackSettingsSection />
+        ) : activeTab === 'audio' ? (
+          <ConnectedAudioSettingsSection onBatchJobStarted={onBatchJobStarted} />
+        ) : activeTab === 'sleep-timer' ? (
+          <ConnectedToneSettingsSection />
+        ) : activeTab === 'search-links' ? (
+          <CustomSearchLinksSection
+            links={customSearchLinks}
+            onChange={(links) => onUpdatePreferences({ customSearchLinks: links })}
+          />
+        ) : activeTab === 'hardcover' ? (
+          <HardcoverSettingsTab />
+        ) : activeTab === 'data-sync' ? (
+          <DataSyncSettingsTab />
+        ) : activeTab === 'display' ? (
+          <div className="space-y-4">
+            <SettingsPanel
+              title="Page Transitions"
+              summary={pageTransitionMs === 0 ? 'Off' : `${pageTransitionMs}ms`}
+              bodyClassName="space-y-3 p-4"
             >
-              <div className="min-w-0">
-                <p className="text-sm font-medium text-stone-100">
-                  Show reload &amp; blink cause toasts
-                </p>
-                <p className="mt-0.5 text-xs leading-relaxed text-stone-400">
-                  Displays a diagnostic toast when the page reloads or the Android WebView blinks on
-                  resume (e.g. OS renderer kill, Activity recreation, surface redraw timeout, or
-                  Vite full-reload). Stored locally on this device.
-                </p>
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <p className="text-sm font-medium text-stone-100">Page transition fade-in</p>
+                  <p className="mt-0.5 text-xs leading-relaxed text-stone-400">
+                    Controls the fade-in duration when navigating between pages. Set to 0ms for
+                    instant page loads. Synced to your account across devices.
+                  </p>
+                </div>
+                <span className="shrink-0 rounded-full bg-amber-500/15 px-2.5 py-0.5 font-mono text-xs font-semibold text-amber-300">
+                  {pageTransitionMs === 0 ? 'Off' : `${pageTransitionMs}ms`}
+                </span>
               </div>
-              <span className="relative mt-0.5 inline-flex shrink-0 items-center">
-                <input
-                  id={reloadDiagnosticsInputId}
-                  name="reloadDiagnosticsEnabled"
-                  type="checkbox"
-                  checked={reloadDiagnosticsEnabled}
-                  onChange={(e) => setReloadDiagnosticsEnabled(e.target.checked)}
-                  className="peer sr-only"
-                />
-                <span className="h-6 w-11 rounded-full border border-stone-700 bg-stone-950 transition peer-checked:border-amber-500/60 peer-checked:bg-amber-500/80 peer-focus-visible:ring-2 peer-focus-visible:ring-amber-400/50" />
-                <span className="pointer-events-none absolute left-0.5 h-5 w-5 rounded-full bg-stone-300 shadow transition-transform peer-checked:translate-x-5 peer-checked:bg-stone-950" />
-              </span>
-            </label>
-          </SettingsPanel>
-        </div>
-      ) : activeTab === 'devices' ? (
-        <SettingsPanel
-          title="Active Devices"
-          summary={loading ? '…' : `${sessions.length}`}
-          bodyClassName="space-y-3 p-4"
-        >
-          {sessionsError && (
-            <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-300">
-              {sessionsError}
-            </div>
-          )}
 
-          {loading ? (
-            <div className="flex h-32 items-center justify-center">
-              <Loader2 className="h-6 w-6 animate-spin text-amber-400" />
-            </div>
-          ) : sessions.length === 0 ? (
-            <p className="py-8 text-center text-sm text-stone-400">No active sessions found.</p>
-          ) : (
-            <div className="space-y-2.5">
-              {sessions.map((s) => {
-                const name = s.deviceName || 'Unnamed Device';
-                const isMobile = /iphone|ipad|android|mobile|ios/i.test(
-                  `${name} ${s.userAgent ?? ''}`
-                );
-                return (
-                  <div
-                    key={s.id}
-                    className="flex items-center justify-between gap-3 rounded-xl border border-stone-800 bg-stone-950/60 px-4 py-3"
-                  >
+              <div className="grid grid-cols-4 gap-1.5">
+                {PAGE_TRANSITION_PRESETS.map((ms) => {
+                  const active = pageTransitionMs === ms;
+                  return (
+                    <button
+                      key={ms}
+                      type="button"
+                      onClick={() => onUpdatePreferences({ pageTransitionMs: ms })}
+                      className={`rounded-lg py-1.5 font-mono text-xs transition ${
+                        active
+                          ? 'bg-amber-500 font-semibold text-stone-950'
+                          : 'bg-stone-950 text-stone-300 hover:bg-stone-800'
+                      }`}
+                    >
+                      {ms === 0 ? 'Off (0ms)' : `${ms}ms`}
+                    </button>
+                  );
+                })}
+              </div>
+
+              <form onSubmit={handleTransitionSubmit} className="flex items-center gap-2 pt-1">
+                <label htmlFor={transitionInputId} className="text-xs text-stone-400">
+                  Custom (0–2000ms)
+                </label>
+                <input
+                  id={transitionInputId}
+                  type="number"
+                  min={0}
+                  max={2000}
+                  step={1}
+                  value={transitionInput}
+                  onChange={(e) => {
+                    setTransitionInput(e.target.value);
+                    setTransitionError(null);
+                  }}
+                  onBlur={() => commitPageTransitionMs(transitionInput)}
+                  className="w-20 rounded-lg border border-stone-700 bg-stone-950 px-2.5 py-1 text-center font-mono text-xs text-stone-100 outline-none focus:border-amber-500"
+                />
+                <button
+                  type="submit"
+                  className="rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1 text-xs font-medium text-stone-200 transition hover:border-amber-500/50 hover:text-amber-300"
+                >
+                  Apply
+                </button>
+              </form>
+              {transitionError && <p className="text-xs text-rose-300">{transitionError}</p>}
+              <p className="text-[11px] leading-relaxed text-stone-500">
+                System Reduced Motion preferences always disable page animations regardless of this
+                setting.
+              </p>
+            </SettingsPanel>
+
+            {(() => {
+              const activeThemeDef = getVisualThemeDefinition(theme, customThemes);
+              const { swatch } = activeThemeDef;
+              return (
+                <SettingsPanel
+                  title="Visual Theme"
+                  summary={activeThemeDef.name}
+                  bodyClassName="p-4"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-3">
                     <div className="flex min-w-0 items-center gap-3">
-                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-stone-800 text-amber-400">
-                        {isMobile ? (
-                          <Smartphone className="h-4 w-4" />
-                        ) : (
-                          <Laptop className="h-4 w-4" />
-                        )}
-                      </div>
+                      <span
+                        className="relative flex h-9 w-9 shrink-0 items-end justify-end overflow-hidden rounded-lg p-1"
+                        style={{
+                          backgroundColor: swatch.bg,
+                          border: `1px solid ${swatch.border}`,
+                        }}
+                      >
+                        <span
+                          className="absolute inset-x-0 bottom-0 h-3"
+                          style={{ backgroundColor: swatch.surface }}
+                        />
+                        <span
+                          className="relative h-2.5 w-2.5 rounded-full"
+                          style={{ backgroundColor: swatch.accent }}
+                        />
+                      </span>
                       <div className="min-w-0">
-                        <div className="flex items-center gap-2">
-                          <p className="truncate text-sm font-medium text-stone-100">{name}</p>
-                          {s.isCurrent && (
-                            <span className="shrink-0 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
-                              This device
-                            </span>
-                          )}
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="text-sm font-medium text-stone-100">Visual theme</p>
+                          <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-semibold text-amber-300">
+                            {activeThemeDef.name}
+                          </span>
                         </div>
-                        <p className="text-xs text-stone-500">
-                          Last active {formatRelativeTime(s.lastUsedAt)} • Signed in{' '}
-                          {formatRelativeTime(s.createdAt)}
+                        <p className="mt-0.5 text-xs leading-relaxed text-stone-400">
+                          {activeThemeDef.description}. Synced per device type (web browsers sync
+                          together; Android devices sync together).
                         </p>
                       </div>
                     </div>
-
-                    <button
-                      type="button"
-                      disabled={revokingId === s.id}
-                      onClick={() => handleRevoke(s)}
-                      className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-stone-700 px-2.5 py-1.5 text-xs font-medium text-stone-300 transition hover:border-rose-500/50 hover:bg-rose-500/10 hover:text-rose-300 disabled:opacity-50"
+                    <Link
+                      to="/themes"
+                      className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-stone-700 bg-stone-950 px-3 py-1.5 text-xs font-medium text-stone-200 transition hover:border-amber-500/50 hover:text-amber-300"
                     >
-                      {revokingId === s.id ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        <Trash2 className="h-3.5 w-3.5" />
-                      )}
-                      Revoke
-                    </button>
+                      <Palette className="h-3.5 w-3.5 text-amber-400" />
+                      <span>Open Themes</span>
+                      <ArrowRight className="h-3.5 w-3.5" />
+                    </Link>
                   </div>
-                );
-              })}
-            </div>
-          )}
-        </SettingsPanel>
-      ) : (
-        <SettingsPanel title="Change Password" bodyClassName="p-4 sm:p-5">
-          <form onSubmit={handleChangePassword} className="max-w-lg space-y-4">
-            <PasswordField
-              label="Current Password"
-              value={currentPassword}
-              onChange={setCurrentPassword}
-              show={showCurrent}
-              onToggleShow={() => setShowCurrent((v) => !v)}
-              autoComplete="current-password"
-              placeholder="••••••••"
-            />
+                </SettingsPanel>
+              );
+            })()}
 
-            <PasswordField
-              label="New Password"
-              value={newPassword}
-              onChange={setNewPassword}
-              show={showNew}
-              onToggleShow={() => setShowNew((v) => !v)}
-              autoComplete="new-password"
-              placeholder="At least 8 characters"
-              minLength={8}
-            />
-
-            <PasswordField
-              label="Confirm New Password"
-              value={confirmPassword}
-              onChange={setConfirmPassword}
-              show={showConfirm}
-              onToggleShow={() => setShowConfirm((v) => !v)}
-              autoComplete="new-password"
-              placeholder="Re-enter new password"
-              minLength={8}
-            />
-
-            <p className="text-xs text-stone-400">
-              Changing your password will sign out all other devices while keeping this device
-              signed in.
-            </p>
-
-            {passwordError && (
-              <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-300">
-                {passwordError}
-              </div>
-            )}
-
-            {passwordSuccess && (
-              <div className="flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-300">
-                <CheckCircle2 className="h-4 w-4 shrink-0" />
-                <span>{passwordSuccess}</span>
-              </div>
-            )}
-
-            <button
-              type="submit"
-              disabled={changingPassword}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 py-2.5 text-sm font-semibold text-stone-950 transition hover:bg-amber-400 disabled:opacity-60"
+            <SettingsPanel
+              title="Diagnostics"
+              summary={reloadDiagnosticsEnabled ? 'On' : 'Off'}
+              bodyClassName="p-4"
             >
-              {changingPassword && <Loader2 className="h-4 w-4 animate-spin" />}
-              Update Password
-            </button>
-          </form>
-        </SettingsPanel>
-      )}
+              <label
+                htmlFor={reloadDiagnosticsInputId}
+                className="flex cursor-pointer items-start justify-between gap-4"
+              >
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-stone-100">
+                    Show reload &amp; blink cause toasts
+                  </p>
+                  <p className="mt-0.5 text-xs leading-relaxed text-stone-400">
+                    Displays a diagnostic toast when the page reloads or the Android WebView blinks
+                    on resume (e.g. OS renderer kill, Activity recreation, surface redraw timeout,
+                    or Vite full-reload). Stored locally on this device.
+                  </p>
+                </div>
+                <span className="relative mt-0.5 inline-flex shrink-0 items-center">
+                  <input
+                    id={reloadDiagnosticsInputId}
+                    name="reloadDiagnosticsEnabled"
+                    type="checkbox"
+                    checked={reloadDiagnosticsEnabled}
+                    onChange={(e) => setReloadDiagnosticsEnabled(e.target.checked)}
+                    className="peer sr-only"
+                  />
+                  <span className="h-6 w-11 rounded-full border border-stone-700 bg-stone-950 transition peer-checked:border-amber-500/60 peer-checked:bg-amber-500/80 peer-focus-visible:ring-2 peer-focus-visible:ring-amber-400/50" />
+                  <span className="pointer-events-none absolute left-0.5 h-5 w-5 rounded-full bg-stone-300 shadow transition-transform peer-checked:translate-x-5 peer-checked:bg-stone-950" />
+                </span>
+              </label>
+            </SettingsPanel>
+          </div>
+        ) : activeTab === 'devices' ? (
+          <SettingsPanel
+            title="Active Devices"
+            summary={loading ? '…' : `${sessions.length}`}
+            bodyClassName="space-y-3 p-4"
+          >
+            {sessionsError && (
+              <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-300">
+                {sessionsError}
+              </div>
+            )}
+
+            {loading ? (
+              <div className="flex h-32 items-center justify-center">
+                <Loader2 className="h-6 w-6 animate-spin text-amber-400" />
+              </div>
+            ) : sessions.length === 0 ? (
+              <p className="py-8 text-center text-sm text-stone-400">No active sessions found.</p>
+            ) : (
+              <div className="space-y-2.5">
+                {sessions.map((s) => {
+                  const name = s.deviceName || 'Unnamed Device';
+                  const isMobile = /iphone|ipad|android|mobile|ios/i.test(
+                    `${name} ${s.userAgent ?? ''}`
+                  );
+                  return (
+                    <div
+                      key={s.id}
+                      className="flex items-center justify-between gap-3 rounded-xl border border-stone-800 bg-stone-950/60 px-4 py-3"
+                    >
+                      <div className="flex min-w-0 items-center gap-3">
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-stone-800 text-amber-400">
+                          {isMobile ? (
+                            <Smartphone className="h-4 w-4" />
+                          ) : (
+                            <Laptop className="h-4 w-4" />
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2">
+                            <p className="truncate text-sm font-medium text-stone-100">{name}</p>
+                            {s.isCurrent && (
+                              <span className="shrink-0 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
+                                This device
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-xs text-stone-500">
+                            Last active {formatRelativeTime(s.lastUsedAt)} • Signed in{' '}
+                            {formatRelativeTime(s.createdAt)}
+                          </p>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        disabled={revokingId === s.id}
+                        onClick={() => handleRevoke(s)}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-stone-700 px-2.5 py-1.5 text-xs font-medium text-stone-300 transition hover:border-rose-500/50 hover:bg-rose-500/10 hover:text-rose-300 disabled:opacity-50"
+                      >
+                        {revokingId === s.id ? (
+                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                        ) : (
+                          <Trash2 className="h-3.5 w-3.5" />
+                        )}
+                        Revoke
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </SettingsPanel>
+        ) : (
+          <SettingsPanel title="Change Password" bodyClassName="p-4 sm:p-5">
+            <form onSubmit={handleChangePassword} className="max-w-lg space-y-4">
+              <PasswordField
+                label="Current Password"
+                value={currentPassword}
+                onChange={setCurrentPassword}
+                show={showCurrent}
+                onToggleShow={() => setShowCurrent((v) => !v)}
+                autoComplete="current-password"
+                placeholder="••••••••"
+              />
+
+              <PasswordField
+                label="New Password"
+                value={newPassword}
+                onChange={setNewPassword}
+                show={showNew}
+                onToggleShow={() => setShowNew((v) => !v)}
+                autoComplete="new-password"
+                placeholder="At least 8 characters"
+                minLength={8}
+              />
+
+              <PasswordField
+                label="Confirm New Password"
+                value={confirmPassword}
+                onChange={setConfirmPassword}
+                show={showConfirm}
+                onToggleShow={() => setShowConfirm((v) => !v)}
+                autoComplete="new-password"
+                placeholder="Re-enter new password"
+                minLength={8}
+              />
+
+              <p className="text-xs text-stone-400">
+                Changing your password will sign out all other devices while keeping this device
+                signed in.
+              </p>
+
+              {passwordError && (
+                <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-300">
+                  {passwordError}
+                </div>
+              )}
+
+              {passwordSuccess && (
+                <div className="flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-300">
+                  <CheckCircle2 className="h-4 w-4 shrink-0" />
+                  <span>{passwordSuccess}</span>
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={changingPassword}
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 py-2.5 text-sm font-semibold text-stone-950 transition hover:bg-amber-400 disabled:opacity-60"
+              >
+                {changingPassword && <Loader2 className="h-4 w-4 animate-spin" />}
+                Update Password
+              </button>
+            </form>
+          </SettingsPanel>
+        )}
+      </div>
     </div>
   );
 }

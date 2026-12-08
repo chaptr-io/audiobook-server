@@ -20,6 +20,8 @@ data class VisualThemeStylePayload(
     val shadowTint: String = "default",
     val radius: String = "default",
     val ambientGlow: Int = 100,
+    val surfaceEffect: String = "auto",
+    val surfaceEffectStrength: Int = 100,
 )
 
 @Immutable
@@ -31,6 +33,8 @@ data class VisualThemeStyle(
     val shadowTint: String = "default",
     val radius: String = "default",
     val ambientGlow: Int = 100,
+    val surfaceEffect: String = "auto",
+    val surfaceEffectStrength: Int = 100,
 )
 
 @Serializable
@@ -678,6 +682,276 @@ object VisualThemes {
         danger = Color(0xFFB4637A),
     )
 
+    val Synthwave84 = AppVisualTheme(
+        id = "synthwave-84",
+        isLight = false,
+        bg = Color(0xFF1A102B),
+        surface = Color(0xFF26173E),
+        surfaceElevated = Color(0xFF311E50),
+        border = Color(0xFF3D2661),
+        text = Color(0xFFF5EBFF),
+        textSecondary = Color(0xFFD5C3EC),
+        muted = Color(0xFFB59CD6),
+        accent = Color(0xFFFF2E97),
+        onAccent = Color(0xFFFFFFFF),
+        danger = Color(0xFFF87171),
+    )
+
+    val Cyberpunk = AppVisualTheme(
+        id = "cyberpunk",
+        isLight = false,
+        bg = Color(0xFF0B0C14),
+        surface = Color(0xFF151726),
+        surfaceElevated = Color(0xFF1F2238),
+        border = Color(0xFF2B2F4A),
+        text = Color(0xFFF2F5FF),
+        textSecondary = Color(0xFFC3C9E2),
+        muted = Color(0xFF949DC2),
+        accent = Color(0xFFFCEE0A),
+        onAccent = Color(0xFF0B0C14),
+        danger = Color(0xFFF87171),
+    )
+
+    val PipboyAmber = AppVisualTheme(
+        id = "pipboy-amber",
+        isLight = false,
+        bg = Color(0xFF120D05),
+        surface = Color(0xFF1C1408),
+        surfaceElevated = Color(0xFF291D0B),
+        border = Color(0xFF3B290F),
+        text = Color(0xFFFFCF70),
+        textSecondary = Color(0xFFDCAA53),
+        muted = Color(0xFFB88635),
+        accent = Color(0xFFFFB000),
+        onAccent = Color(0xFF120D05),
+        danger = Color(0xFFF87171),
+    )
+
+    val Matrix = AppVisualTheme(
+        id = "matrix",
+        isLight = false,
+        bg = Color(0xFF030804),
+        surface = Color(0xFF09140B),
+        surfaceElevated = Color(0xFF102214),
+        border = Color(0xFF17361D),
+        text = Color(0xFFD4FFE0),
+        textSecondary = Color(0xFF9DDCAE),
+        muted = Color(0xFF66B87A),
+        accent = Color(0xFF00FF41),
+        onAccent = Color(0xFF030804),
+        danger = Color(0xFFF87171),
+    )
+
+    val GameboyDmg = AppVisualTheme(
+        id = "gameboy-dmg",
+        isLight = true,
+        bg = Color(0xFFCADC9F),
+        surface = Color(0xFFD7E6B3),
+        surfaceElevated = Color(0xFFC0D492),
+        border = Color(0xFF8BAC0F),
+        text = Color(0xFF0F380F),
+        textSecondary = Color(0xFF1F4D1F),
+        muted = Color(0xFF306230),
+        accent = Color(0xFF306230),
+        onAccent = Color(0xFFF3F8E4),
+        danger = Color(0xFFDC2626),
+    )
+
+    val Vaporwave = AppVisualTheme(
+        id = "vaporwave",
+        isLight = true,
+        bg = Color(0xFFF7ECFF),
+        surface = Color(0xFFFFF7FF),
+        surfaceElevated = Color(0xFFF2E2FA),
+        border = Color(0xFFE2C4F5),
+        text = Color(0xFF2D1B4E),
+        textSecondary = Color(0xFF4E3774),
+        muted = Color(0xFF6E5299),
+        accent = Color(0xFFFF4DA6),
+        onAccent = Color(0xFFFFFFFF),
+        danger = Color(0xFFDC2626),
+    )
+
+    val Espresso = AppVisualTheme(
+        id = "espresso",
+        isLight = false,
+        bg = Color(0xFF140E0B),
+        surface = Color(0xFF211813),
+        surfaceElevated = Color(0xFF2C2019),
+        border = Color(0xFF382921),
+        text = Color(0xFFF5EBE4),
+        textSecondary = Color(0xFFD3C2B7),
+        muted = Color(0xFFB0998B),
+        accent = Color(0xFFD99B52),
+        onAccent = Color(0xFF140E0B),
+        danger = Color(0xFFF87171),
+    )
+
+    val KyotoDusk = AppVisualTheme(
+        id = "kyoto-dusk",
+        isLight = false,
+        bg = Color(0xFF12131F),
+        surface = Color(0xFF1C1E30),
+        surfaceElevated = Color(0xFF252840),
+        border = Color(0xFF2E324D),
+        text = Color(0xFFF2F0EC),
+        textSecondary = Color(0xFFC7C7D2),
+        muted = Color(0xFF9B9DB8),
+        accent = Color(0xFFE85D4A),
+        onAccent = Color(0xFFFFFFFF),
+        danger = Color(0xFFF87171),
+    )
+
+    val OceanAbyss = AppVisualTheme(
+        id = "ocean-abyss",
+        isLight = false,
+        bg = Color(0xFF06111A),
+        surface = Color(0xFF0C1D2B),
+        surfaceElevated = Color(0xFF12293C),
+        border = Color(0xFF19354A),
+        text = Color(0xFFE6F4FA),
+        textSecondary = Color(0xFFB2CDDC),
+        muted = Color(0xFF7EA6BF),
+        accent = Color(0xFF22D3EE),
+        onAccent = Color(0xFF06111A),
+        danger = Color(0xFFF87171),
+    )
+
+    val AutumnLibrary = AppVisualTheme(
+        id = "autumn-library",
+        isLight = true,
+        bg = Color(0xFFF5EDE0),
+        surface = Color(0xFFFCF7EE),
+        surfaceElevated = Color(0xFFF1E6D6),
+        border = Color(0xFFDFD0BA),
+        text = Color(0xFF332418),
+        textSecondary = Color(0xFF534030),
+        muted = Color(0xFF735B48),
+        accent = Color(0xFFB8532A),
+        onAccent = Color(0xFFFFFFFF),
+        danger = Color(0xFFDC2626),
+    )
+
+    val Matcha = AppVisualTheme(
+        id = "matcha",
+        isLight = true,
+        bg = Color(0xFFF2F5EB),
+        surface = Color(0xFFFAFCF7),
+        surfaceElevated = Color(0xFFE9EFE0),
+        border = Color(0xFFD3DEC4),
+        text = Color(0xFF1F2E1C),
+        textSecondary = Color(0xFF3C4E38),
+        muted = Color(0xFF596E54),
+        accent = Color(0xFF4F7A3E),
+        onAccent = Color(0xFFFFFFFF),
+        danger = Color(0xFFDC2626),
+    )
+
+    val DesertMirage = AppVisualTheme(
+        id = "desert-mirage",
+        isLight = true,
+        bg = Color(0xFFF7EFE6),
+        surface = Color(0xFFFFFAF5),
+        surfaceElevated = Color(0xFFF4E7D9),
+        border = Color(0xFFE5D2BF),
+        text = Color(0xFF3B261D),
+        textSecondary = Color(0xFF5F453A),
+        muted = Color(0xFF826356),
+        accent = Color(0xFFC9643B),
+        onAccent = Color(0xFFFFFFFF),
+        danger = Color(0xFFDC2626),
+    )
+
+    val Nord = AppVisualTheme(
+        id = "nord",
+        isLight = false,
+        bg = Color(0xFF2E3440),
+        surface = Color(0xFF3B4252),
+        surfaceElevated = Color(0xFF434C5E),
+        border = Color(0xFF4C566A),
+        text = Color(0xFFECEFF4),
+        textSecondary = Color(0xFFC9D0DC),
+        muted = Color(0xFFA5B1C4),
+        accent = Color(0xFF88C0D0),
+        onAccent = Color(0xFF2E3440),
+        danger = Color(0xFFF87171),
+    )
+
+    val EverforestDark = AppVisualTheme(
+        id = "everforest-dark",
+        isLight = false,
+        bg = Color(0xFF272E33),
+        surface = Color(0xFF2E383C),
+        surfaceElevated = Color(0xFF374247),
+        border = Color(0xFF414B50),
+        text = Color(0xFFD3C6AA),
+        textSecondary = Color(0xFFACAC9A),
+        muted = Color(0xFF859289),
+        accent = Color(0xFFA7C080),
+        onAccent = Color(0xFF272E33),
+        danger = Color(0xFFF87171),
+    )
+
+    val AyuMirage = AppVisualTheme(
+        id = "ayu-mirage",
+        isLight = false,
+        bg = Color(0xFF1F2430),
+        surface = Color(0xFF272D3B),
+        surfaceElevated = Color(0xFF303748),
+        border = Color(0xFF374054),
+        text = Color(0xFFCBCCC6),
+        textSecondary = Color(0xFF9EA3A9),
+        muted = Color(0xFF707A8C),
+        accent = Color(0xFFFFCC66),
+        onAccent = Color(0xFF1F2430),
+        danger = Color(0xFFF87171),
+    )
+
+    val CatppuccinMacchiato = AppVisualTheme(
+        id = "catppuccin-macchiato",
+        isLight = false,
+        bg = Color(0xFF24273A),
+        surface = Color(0xFF30344C),
+        surfaceElevated = Color(0xFF3C415D),
+        border = Color(0xFF494D64),
+        text = Color(0xFFCAD3F5),
+        textSecondary = Color(0xFFAFB7D6),
+        muted = Color(0xFF939AB7),
+        accent = Color(0xFFC6A0F6),
+        onAccent = Color(0xFF24273A),
+        danger = Color(0xFFF87171),
+    )
+
+    val EverforestLight = AppVisualTheme(
+        id = "everforest-light",
+        isLight = true,
+        bg = Color(0xFFFDF6E3),
+        surface = Color(0xFFF4F0D9),
+        surfaceElevated = Color(0xFFEBE6CE),
+        border = Color(0xFFE0DCC7),
+        text = Color(0xFF5C6A72),
+        textSecondary = Color(0xFF6F7E7A),
+        muted = Color(0xFF829181),
+        accent = Color(0xFF8DA101),
+        onAccent = Color(0xFFFFFFFF),
+        danger = Color(0xFFDC2626),
+    )
+
+    val FlexokiLight = AppVisualTheme(
+        id = "flexoki-light",
+        isLight = true,
+        bg = Color(0xFFFFFCF0),
+        surface = Color(0xFFF2F0E5),
+        surfaceElevated = Color(0xFFE8E6DA),
+        border = Color(0xFFDAD8CE),
+        text = Color(0xFF100F0F),
+        textSecondary = Color(0xFF403F3C),
+        muted = Color(0xFF6F6E69),
+        accent = Color(0xFF205EA6),
+        onAccent = Color(0xFFFFFFFF),
+        danger = Color(0xFFDC2626),
+    )
+
     val ALL: List<AppVisualTheme> = listOf(
         OledBlack,
         WarmStone,
@@ -718,6 +992,24 @@ object VisualThemes {
         GruvboxLight,
         GithubLight,
         RosePineDawn,
+        Synthwave84,
+        Cyberpunk,
+        PipboyAmber,
+        Matrix,
+        GameboyDmg,
+        Vaporwave,
+        Espresso,
+        KyotoDusk,
+        OceanAbyss,
+        AutumnLibrary,
+        Matcha,
+        DesertMirage,
+        Nord,
+        EverforestDark,
+        AyuMirage,
+        CatppuccinMacchiato,
+        EverforestLight,
+        FlexokiLight,
     )
 
     private val byId: Map<String, AppVisualTheme> = ALL.associateBy { it.id }
@@ -800,6 +1092,10 @@ object VisualThemes {
             shadowTintRaw.matches(Regex("^#[0-9a-f]{6}$")) -> shadowTintRaw
             else -> "default"
         }
+        val surfaceEffect = when (payload.surfaceEffect.trim().lowercase()) {
+            "auto", "none", "scanlines", "paper-grain", "neon-glow" -> payload.surfaceEffect.trim().lowercase()
+            else -> "auto"
+        }
         return VisualThemeStyle(
             borders = borders,
             borderStrength = payload.borderStrength.coerceIn(0, 150),
@@ -808,6 +1104,8 @@ object VisualThemes {
             shadowTint = shadowTint,
             radius = radius,
             ambientGlow = payload.ambientGlow.coerceIn(0, 150),
+            surfaceEffect = surfaceEffect,
+            surfaceEffectStrength = payload.surfaceEffectStrength.coerceIn(0, 150),
         )
     }
 

@@ -226,6 +226,24 @@ export const BuiltinVisualThemeSchema = z.enum([
   'gruvbox-light',
   'github-light',
   'rose-pine-dawn',
+  'synthwave-84',
+  'cyberpunk',
+  'pipboy-amber',
+  'matrix',
+  'gameboy-dmg',
+  'vaporwave',
+  'espresso',
+  'kyoto-dusk',
+  'ocean-abyss',
+  'autumn-library',
+  'matcha',
+  'desert-mirage',
+  'nord',
+  'everforest-dark',
+  'ayu-mirage',
+  'catppuccin-macchiato',
+  'everforest-light',
+  'flexoki-light',
   'custom',
 ]);
 
@@ -252,6 +270,10 @@ export const ShadowTintSchema = z
   .union([z.literal('default'), z.literal('accent'), HexColorSchema])
   .openapi('ShadowTint');
 
+export const SurfaceEffectPresetSchema = z
+  .enum(['auto', 'none', 'scanlines', 'paper-grain', 'neon-glow'])
+  .openapi('SurfaceEffectPreset');
+
 export const ThemeStyleSchema = z
   .object({
     borders: BorderStylePresetSchema,
@@ -261,6 +283,8 @@ export const ThemeStyleSchema = z
     shadowTint: ShadowTintSchema,
     radius: RadiusStylePresetSchema,
     ambientGlow: z.number().int().min(0).max(150),
+    surfaceEffect: SurfaceEffectPresetSchema.optional(),
+    surfaceEffectStrength: z.number().int().min(0).max(150).optional(),
   })
   .openapi('ThemeStyle');
 

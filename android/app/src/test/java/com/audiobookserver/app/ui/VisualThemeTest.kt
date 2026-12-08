@@ -68,7 +68,7 @@ class VisualThemeTest {
 
     @Test
     fun resolvesMidToneAndAdditionalLightThemes() {
-        assertEquals(39, VisualThemes.ALL.size)
+        assertEquals(57, VisualThemes.ALL.size)
 
         val slateDusk = VisualThemes.resolve("slate-dusk", null)
         assertEquals("slate-dusk", slateDusk.id)
@@ -105,6 +105,17 @@ class VisualThemeTest {
             "kanagawa",
             "vscode-dark",
             "phosphor-terminal",
+            "synthwave-84",
+            "cyberpunk",
+            "pipboy-amber",
+            "matrix",
+            "espresso",
+            "kyoto-dusk",
+            "ocean-abyss",
+            "nord",
+            "everforest-dark",
+            "ayu-mirage",
+            "catppuccin-macchiato",
         )
         for (id in darkDeveloperIds) {
             val resolved = VisualThemes.resolve(id, null)
@@ -117,6 +128,13 @@ class VisualThemeTest {
             "gruvbox-light",
             "github-light",
             "rose-pine-dawn",
+            "gameboy-dmg",
+            "vaporwave",
+            "autumn-library",
+            "matcha",
+            "desert-mirage",
+            "everforest-light",
+            "flexoki-light",
         )
         for (id in lightDeveloperIds) {
             val resolved = VisualThemes.resolve(id, null)

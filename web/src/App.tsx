@@ -626,6 +626,12 @@ function LibraryWorkspace() {
     prevToastKeysRef.current = activeToastKeys;
   }, [toastTraySummary.hasAny, activeToastKeys]);
 
+  useEffect(() => {
+    if (!floatingToasts.hasDocked) {
+      setTasksTrayOpen(false);
+    }
+  }, [floatingToasts.hasDocked]);
+
   const prevTasksPathnameRef = useRef(location.pathname);
   useEffect(() => {
     if (prevTasksPathnameRef.current !== location.pathname) {
@@ -855,7 +861,7 @@ function LibraryWorkspace() {
           onChangeServer={isNativeAndroid() ? openNativeServerSettings : undefined}
           onLogout={() => setShowSignOutConfirm(true)}
           tasksSlot={
-            toastTraySummary.hasAny ? (
+            floatingToasts.hasDocked ? (
               <HeaderTasksButton
                 summary={toastTraySummary}
                 open={tasksTrayOpen}

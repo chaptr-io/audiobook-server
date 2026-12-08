@@ -7,6 +7,15 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.28.0',
+    date: '2026-12-08',
+    title: '18 New Themes & Subtle Surface Effects',
+    changes: [
+      "Added 18 new visual themes across Retro & Neon (SynthWave '84, Cyberpunk, Pip-Boy Amber, Matrix, Game Boy DMG, Vaporwave), Atmospheric (Espresso, Kyoto Dusk, Ocean Abyss, Autumn Library, Matcha, Desert Mirage), and Terminal & IDE (Nord, Everforest Dark/Light, Ayu Mirage, Catppuccin Macchiato, Flexoki Light)",
+      'Added toggleable subtle surface effects (Auto, None, CRT Scanlines, Paper Grain, Neon Glow) with an intensity slider in Theme Style',
+    ],
+  },
+  {
     version: '1.27.0',
     date: '2026-12-08',
     title: 'Configurable Per-Tone Audio Ducking',

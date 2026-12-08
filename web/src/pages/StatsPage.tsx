@@ -1,5 +1,4 @@
 import {
-  BarChart3,
   Clock,
   LayoutDashboard,
   Library,
@@ -339,16 +338,13 @@ export function StatsPage({ libraries }: StatsPageProps) {
   }, [annualBooksGoal, dailyGoalMinutes]);
 
   return (
-    <div className="mx-auto max-w-6xl space-y-5">
+    <div className="space-y-5">
       {/* Shared Sticky Header & Controls */}
-      <StickyToolbar className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
-          <div className="flex items-center gap-2">
-            <BarChart3 className="h-5 w-5 text-amber-400" />
-            <h1 className="text-lg font-bold text-stone-100">Stats</h1>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
+      <StickyToolbar
+        singleRow
+        left={<h1 className="truncate text-lg font-bold text-stone-100">Stats</h1>}
+        controls={
+          <>
             <button
               type="button"
               onClick={() => setGoalsModalOpen(true)}
@@ -387,9 +383,9 @@ export function StatsPage({ libraries }: StatsPageProps) {
               <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? 'animate-spin' : ''}`} />
               <span className="hidden sm:inline">Refresh</span>
             </button>
-          </div>
-        </div>
-
+          </>
+        }
+      >
         {/* Navigation Tabs + Global Timeframe Switcher */}
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div className="max-w-full overflow-x-auto pb-0.5">
@@ -427,97 +423,111 @@ export function StatsPage({ libraries }: StatsPageProps) {
         </div>
       </StickyToolbar>
 
-      {/* Active Tab Content */}
-      {activeTab === 'overview' && (
-        <>
-          {overviewError && (
-            <div className="rounded-xl border border-rose-500/40 bg-rose-950/40 px-4 py-3 text-sm text-rose-200">
-              {overviewError}
-            </div>
-          )}
-          {overviewLoading && !overview ? (
-            <PageLoadingPlaceholder active={true} minHeightClass="min-h-[24rem]" variant="stats" />
-          ) : overview ? (
-            <OverviewTab
-              stats={overview}
-              range={range}
-              dailyGoalMinutes={dailyGoalMinutes}
-              annualBooksGoal={annualBooksGoal}
-              onOpenGoals={() => setGoalsModalOpen(true)}
-              onSelectDate={(date) => updateParams({ tab: 'sessions', date })}
-              onOpenAllSessions={() => updateParams({ tab: 'sessions', date: null })}
-            />
-          ) : null}
-        </>
-      )}
+      <div className="mx-auto max-w-6xl space-y-5">
+        {/* Active Tab Content */}
+        {activeTab === 'overview' && (
+          <>
+            {overviewError && (
+              <div className="rounded-xl border border-rose-500/40 bg-rose-950/40 px-4 py-3 text-sm text-rose-200">
+                {overviewError}
+              </div>
+            )}
+            {overviewLoading && !overview ? (
+              <PageLoadingPlaceholder
+                active={true}
+                minHeightClass="min-h-[24rem]"
+                variant="stats"
+              />
+            ) : overview ? (
+              <OverviewTab
+                stats={overview}
+                range={range}
+                dailyGoalMinutes={dailyGoalMinutes}
+                annualBooksGoal={annualBooksGoal}
+                onOpenGoals={() => setGoalsModalOpen(true)}
+                onSelectDate={(date) => updateParams({ tab: 'sessions', date })}
+                onOpenAllSessions={() => updateParams({ tab: 'sessions', date: null })}
+              />
+            ) : null}
+          </>
+        )}
 
-      {activeTab === 'insights' && (
-        <>
-          {insightsError && (
-            <div className="rounded-xl border border-rose-500/40 bg-rose-950/40 px-4 py-3 text-sm text-rose-200">
-              {insightsError}
-            </div>
-          )}
-          {insightsLoading && !insights ? (
-            <PageLoadingPlaceholder active={true} minHeightClass="min-h-[24rem]" variant="stats" />
-          ) : insights ? (
-            <InsightsTab insights={insights} />
-          ) : null}
-        </>
-      )}
+        {activeTab === 'insights' && (
+          <>
+            {insightsError && (
+              <div className="rounded-xl border border-rose-500/40 bg-rose-950/40 px-4 py-3 text-sm text-rose-200">
+                {insightsError}
+              </div>
+            )}
+            {insightsLoading && !insights ? (
+              <PageLoadingPlaceholder
+                active={true}
+                minHeightClass="min-h-[24rem]"
+                variant="stats"
+              />
+            ) : insights ? (
+              <InsightsTab insights={insights} />
+            ) : null}
+          </>
+        )}
 
-      {activeTab === 'library' && (
-        <>
-          {libraryError && (
-            <div className="rounded-xl border border-rose-500/40 bg-rose-950/40 px-4 py-3 text-sm text-rose-200">
-              {libraryError}
-            </div>
-          )}
-          {libraryLoading && !libraryStats ? (
-            <PageLoadingPlaceholder active={true} minHeightClass="min-h-[24rem]" variant="stats" />
-          ) : libraryStats ? (
-            <LibraryStatsTab data={libraryStats} />
-          ) : null}
-        </>
-      )}
+        {activeTab === 'library' && (
+          <>
+            {libraryError && (
+              <div className="rounded-xl border border-rose-500/40 bg-rose-950/40 px-4 py-3 text-sm text-rose-200">
+                {libraryError}
+              </div>
+            )}
+            {libraryLoading && !libraryStats ? (
+              <PageLoadingPlaceholder
+                active={true}
+                minHeightClass="min-h-[24rem]"
+                variant="stats"
+              />
+            ) : libraryStats ? (
+              <LibraryStatsTab data={libraryStats} />
+            ) : null}
+          </>
+        )}
 
-      {activeTab === 'review' && (
-        <YearInReviewSection
-          availableYears={overview?.availableYears ?? [new Date().getFullYear()]}
-          isAdmin={isAdmin}
-          libraryId={selectedLibraryId || undefined}
-          timeZone={timeZone}
-          selectedYear={yirYear}
-          onYearChange={(year) => updateParams({ yir: String(year) })}
-          mode={yirMode}
-          onModeChange={(mode) => updateParams({ yirMode: mode === 'personal' ? null : mode })}
-          refreshToken={reviewRefreshToken}
-        />
-      )}
+        {activeTab === 'review' && (
+          <YearInReviewSection
+            availableYears={overview?.availableYears ?? [new Date().getFullYear()]}
+            isAdmin={isAdmin}
+            libraryId={selectedLibraryId || undefined}
+            timeZone={timeZone}
+            selectedYear={yirYear}
+            onYearChange={(year) => updateParams({ yir: String(year) })}
+            mode={yirMode}
+            onModeChange={(mode) => updateParams({ yirMode: mode === 'personal' ? null : mode })}
+            refreshToken={reviewRefreshToken}
+          />
+        )}
 
-      {activeTab === 'sessions' && (
-        <SessionsTab
-          libraryId={selectedLibraryId || undefined}
-          range={range}
-          dateFilter={sessionDateFilter}
-          timeZone={timeZone}
-          onDateFilterChange={(date) => updateParams({ date })}
-          onSessionDeleted={() => {
-            void loadOverview();
-            if (insights) void loadInsights();
-          }}
-        />
-      )}
+        {activeTab === 'sessions' && (
+          <SessionsTab
+            libraryId={selectedLibraryId || undefined}
+            range={range}
+            dateFilter={sessionDateFilter}
+            timeZone={timeZone}
+            onDateFilterChange={(date) => updateParams({ date })}
+            onSessionDeleted={() => {
+              void loadOverview();
+              if (insights) void loadInsights();
+            }}
+          />
+        )}
 
-      {/* Synced Goals Modal */}
-      {goalsModalOpen && (
-        <GoalsModal
-          dailyGoalMinutes={dailyGoalMinutes}
-          annualBooksGoal={annualBooksGoal}
-          onSave={handleSaveGoals}
-          onClose={() => setGoalsModalOpen(false)}
-        />
-      )}
+        {/* Synced Goals Modal */}
+        {goalsModalOpen && (
+          <GoalsModal
+            dailyGoalMinutes={dailyGoalMinutes}
+            annualBooksGoal={annualBooksGoal}
+            onSave={handleSaveGoals}
+            onClose={() => setGoalsModalOpen(false)}
+          />
+        )}
+      </div>
     </div>
   );
 }

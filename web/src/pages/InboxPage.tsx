@@ -2,7 +2,6 @@ import {
   AlertCircle,
   AlertTriangle,
   Check,
-  CheckCircle2,
   FolderInput,
   Inbox,
   Loader2,
@@ -30,6 +29,7 @@ import {
 } from '../components/inbox/InboxStagedItemCard';
 import { useInboxAudioPreview } from '../components/inbox/useInboxAudioPreview';
 import { CoverLightbox } from '../components/ui/CoverLightbox';
+import { StickyToolbar } from '../components/ui/StickyToolbar';
 import { usePlayerState } from '../context/PlayerContext';
 import { ApiError, api } from '../lib/api';
 import { useAppRefresh } from '../lib/app-refresh';
@@ -661,97 +661,178 @@ export function InboxPage({
 
   return (
     <div className="space-y-6">
-      {/* Header */}
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
-          <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="flex items-center gap-2.5 text-2xl font-bold text-stone-100">
-              <Inbox className="h-6 w-6 text-amber-400" />
-              Audiobook Inbox
-            </h1>
-            {!loadingConfig && config && (
-              <span
-                className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ${
-                  config.valid
-                    ? 'bg-emerald-500/15 text-emerald-300 ring-emerald-500/30'
-                    : 'bg-amber-500/15 text-amber-300 ring-amber-500/30'
-                }`}
-              >
-                {config.valid ? (
-                  <>
-                    <CheckCircle2 className="h-3.5 w-3.5" />
-                    Ready
-                  </>
-                ) : (
-                  <>
-                    <AlertTriangle className="h-3.5 w-3.5" />
-                    {config.inboxPath ? 'Invalid Path' : 'Not Configured'}
-                  </>
-                )}
+      {/* Sticky Header & Controls */}
+      <StickyToolbar
+        singleRow
+        left={
+          <>
+            <h1 className="truncate text-lg font-bold text-stone-100">Audiobook Inbox</h1>
+            {!loadingConfig && config && !config.valid && (
+              <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-300 ring-1 ring-amber-500/30">
+                <AlertTriangle className="h-3 w-3" />
+                {config.inboxPath ? 'Invalid Path' : 'Not Configured'}
               </span>
             )}
-          </div>
-          <p className="mt-1 text-sm text-stone-400">
-            Drop downloaded audiobooks into your inbox folder, review Audible matches and library
-            placement, and move them cleanly into organized library folders.
-          </p>
-          {config?.inboxPath && (
-            <p className="mt-1.5 font-mono text-xs text-stone-500">
-              Inbox: <span className="text-stone-300">{config.inboxPath}</span>
-              {scannedAt && (
-                <span className="ml-3 text-stone-500">
-                  Last scanned {new Date(scannedAt).toLocaleTimeString()}
-                </span>
-              )}
-            </p>
-          )}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setSettingsOpen((prev) => !prev)}
-            className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-sm font-medium transition ${
-              settingsOpen
-                ? 'border-amber-500/40 bg-amber-500/10 text-amber-300'
-                : 'border-stone-700 bg-stone-900 text-stone-200 hover:bg-stone-800'
-            }`}
-          >
-            <Settings className="h-4 w-4" />
-            Configure
-          </button>
-
-          {onStartUpload && (
+          </>
+        }
+        controls={
+          <>
             <button
               type="button"
-              onClick={() => setUploadModalOpen(true)}
-              disabled={!config?.valid || isUploading}
-              className="inline-flex items-center gap-2 rounded-xl border border-stone-700 bg-stone-900 px-3.5 py-2 text-sm font-medium text-stone-200 transition hover:bg-stone-800 disabled:cursor-not-allowed disabled:opacity-50"
+              onClick={() => setSettingsOpen((prev) => !prev)}
+              aria-label="Configure inbox"
+              title="Configure"
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition sm:px-3 ${
+                settingsOpen
+                  ? 'border-amber-500/40 bg-amber-500/10 text-amber-300'
+                  : 'border-stone-700 bg-stone-900 text-stone-200 hover:bg-stone-800'
+              }`}
             >
-              {isUploading ? (
-                <Loader2 className="h-4 w-4 animate-spin text-amber-400" />
-              ) : (
-                <Upload className="h-4 w-4 text-amber-400" />
-              )}
-              {isUploading ? 'Uploading…' : 'Upload Books'}
+              <Settings className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Configure</span>
             </button>
-          )}
 
-          <button
-            type="button"
-            onClick={() => void handleScanInbox()}
-            disabled={isScanning || !config?.valid || Boolean(activeImportJob)}
-            className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-4 py-2 text-sm font-semibold text-stone-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {isScanning ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <RefreshCw className="h-4 w-4" />
+            {onStartUpload && (
+              <button
+                type="button"
+                onClick={() => setUploadModalOpen(true)}
+                disabled={!config?.valid || isUploading}
+                aria-label={isUploading ? 'Uploading books' : 'Upload books'}
+                title={isUploading ? 'Uploading…' : 'Upload Books'}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-stone-700 bg-stone-900 px-2.5 py-1.5 text-xs font-medium text-stone-200 transition hover:bg-stone-800 disabled:cursor-not-allowed disabled:opacity-50 sm:px-3"
+              >
+                {isUploading ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-400" />
+                ) : (
+                  <Upload className="h-3.5 w-3.5 text-amber-400" />
+                )}
+                <span className="hidden sm:inline">
+                  {isUploading ? 'Uploading…' : 'Upload Books'}
+                </span>
+              </button>
             )}
-            {isScanning ? 'Scanning Inbox…' : 'Scan Inbox'}
-          </button>
-        </div>
-      </div>
+
+            <button
+              type="button"
+              onClick={() => void handleScanInbox()}
+              disabled={isScanning || !config?.valid || Boolean(activeImportJob)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-2.5 py-1.5 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50 sm:px-3"
+            >
+              {isScanning ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <RefreshCw className="h-3.5 w-3.5" />
+              )}
+              <span className="sm:hidden">{isScanning ? 'Scanning…' : 'Scan'}</span>
+              <span className="hidden sm:inline">{isScanning ? 'Scanning…' : 'Scan Inbox'}</span>
+            </button>
+          </>
+        }
+      >
+        {items.length > 0 && (
+          <div className="flex flex-col gap-2 border-t border-stone-800/60 pt-2.5 md:flex-row md:flex-wrap md:items-center md:justify-between md:gap-3">
+            <div className="flex items-center justify-between gap-2 md:justify-start md:gap-3">
+              <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+                <button
+                  type="button"
+                  onClick={handleToggleAll}
+                  className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-stone-700 bg-stone-950 px-2.5 text-xs font-medium text-stone-200 hover:bg-stone-800 md:h-auto md:gap-2 md:px-3 md:py-1.5"
+                >
+                  <Check className="h-3.5 w-3.5 text-amber-400" />
+                  {items.every((it) => it.selected) ? 'Deselect All' : 'Select All'}
+                </button>
+
+                <span className="text-xs text-stone-400">
+                  {selectedItems.length} selected •{' '}
+                  <span className="text-emerald-400">{selectedReadyItems.length} ready</span>
+                  {conflictCount > 0 && (
+                    <span className="text-rose-400"> • {conflictCount} conflict</span>
+                  )}
+                  {previewing && <span className="ml-2 text-amber-400">Updating preview…</span>}
+                </span>
+              </div>
+
+              {selectedItems.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => openDeleteModal(selectedItems)}
+                  disabled={deleting || importing || isScanning || Boolean(activeImportJob)}
+                  aria-label={`Delete Selected (${selectedItems.length})`}
+                  title={`Delete Selected (${selectedItems.length})`}
+                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-rose-500/40 bg-rose-500/10 text-rose-300 transition hover:bg-rose-500/20 disabled:cursor-not-allowed disabled:opacity-50 md:hidden"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2 md:flex-wrap md:gap-2.5">
+              {libraries.length > 1 && selectedItems.length > 0 && (
+                <select
+                  id="inbox-bulk-library"
+                  name="bulkLibraryId"
+                  value=""
+                  onChange={(e) => {
+                    handleBulkAssignLibrary(e.target.value);
+                    e.target.value = '';
+                  }}
+                  aria-label="Set library for selected items"
+                  className="h-8 min-w-0 flex-1 rounded-xl border border-stone-700 bg-stone-950 px-2.5 text-xs text-stone-200 focus:border-amber-500 focus:outline-none md:flex-initial md:px-3"
+                >
+                  <option value="">Assign library…</option>
+                  {libraries.map((lib) => (
+                    <option key={lib.id} value={lib.id}>
+                      {lib.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              {selectedItems.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => openDeleteModal(selectedItems)}
+                  disabled={deleting || importing || isScanning || Boolean(activeImportJob)}
+                  className="hidden h-8 items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 text-xs font-semibold text-rose-300 transition hover:bg-rose-500/20 disabled:cursor-not-allowed disabled:opacity-50 md:inline-flex"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Delete Selected ({selectedItems.length})
+                </button>
+              )}
+
+              <button
+                type="button"
+                onClick={() => void handleImportSelected()}
+                disabled={selectedReadyItems.length === 0 || importing || Boolean(activeImportJob)}
+                className={`inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-emerald-500 px-3 text-xs font-semibold text-stone-950 transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-50 md:flex-initial md:gap-2 md:px-3.5 ${
+                  libraries.length > 1 && selectedItems.length > 0 ? '' : 'flex-1'
+                }`}
+              >
+                {importing ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <FolderInput className="h-3.5 w-3.5" />
+                )}
+                <span className="md:hidden">Import ({selectedReadyItems.length})</span>
+                <span className="hidden md:inline">
+                  Import Selected ({selectedReadyItems.length})
+                </span>
+              </button>
+            </div>
+          </div>
+        )}
+      </StickyToolbar>
+
+      {config?.inboxPath && (
+        <p className="font-mono text-xs text-stone-500">
+          Inbox: <span className="text-stone-300">{config.inboxPath}</span>
+          {scannedAt && (
+            <span className="ml-3 text-stone-500">
+              Last scanned {new Date(scannedAt).toLocaleTimeString()}
+            </span>
+          )}
+        </p>
+      )}
 
       <InboxUploadModal
         isOpen={uploadModalOpen}
@@ -815,100 +896,6 @@ export function InboxPage({
           <span className="shrink-0 font-mono text-xs font-semibold text-amber-300">
             {activeImportJob.percent}%
           </span>
-        </div>
-      )}
-
-      {/* Action Bar */}
-      {items.length > 0 && (
-        <div className="sticky top-[var(--app-sticky-top,65px)] z-20 flex flex-col gap-2.5 rounded-2xl border border-stone-800 bg-stone-900/95 px-3 py-2.5 theme-toolbar-shadow backdrop-blur-md md:top-[calc(var(--app-sticky-top,65px)+0.5rem)] md:flex-row md:flex-wrap md:items-center md:justify-between md:gap-3 md:px-4 md:py-3">
-          <div className="flex items-center justify-between gap-2 md:justify-start md:gap-3">
-            <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
-              <button
-                type="button"
-                onClick={handleToggleAll}
-                className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-stone-700 bg-stone-950 px-2.5 text-xs font-medium text-stone-200 hover:bg-stone-800 md:h-auto md:gap-2 md:px-3 md:py-1.5"
-              >
-                <Check className="h-3.5 w-3.5 text-amber-400" />
-                {items.every((it) => it.selected) ? 'Deselect All' : 'Select All'}
-              </button>
-
-              <span className="text-xs text-stone-400">
-                {selectedItems.length} selected •{' '}
-                <span className="text-emerald-400">{selectedReadyItems.length} ready</span>
-                {conflictCount > 0 && (
-                  <span className="text-rose-400"> • {conflictCount} conflict</span>
-                )}
-                {previewing && <span className="ml-2 text-amber-400">Updating preview…</span>}
-              </span>
-            </div>
-
-            {selectedItems.length > 0 && (
-              <button
-                type="button"
-                onClick={() => openDeleteModal(selectedItems)}
-                disabled={deleting || importing || isScanning || Boolean(activeImportJob)}
-                aria-label={`Delete Selected (${selectedItems.length})`}
-                title={`Delete Selected (${selectedItems.length})`}
-                className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-rose-500/40 bg-rose-500/10 text-rose-300 transition hover:bg-rose-500/20 disabled:cursor-not-allowed disabled:opacity-50 md:hidden"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-              </button>
-            )}
-          </div>
-
-          <div className="flex items-center gap-2 md:flex-wrap md:gap-2.5">
-            {libraries.length > 1 && selectedItems.length > 0 && (
-              <select
-                id="inbox-bulk-library"
-                name="bulkLibraryId"
-                value=""
-                onChange={(e) => {
-                  handleBulkAssignLibrary(e.target.value);
-                  e.target.value = '';
-                }}
-                aria-label="Set library for selected items"
-                className="h-9 min-w-0 flex-1 rounded-xl border border-stone-700 bg-stone-950 px-2.5 text-xs text-stone-200 focus:border-amber-500 focus:outline-none md:flex-initial md:px-3"
-              >
-                <option value="">Assign library…</option>
-                {libraries.map((lib) => (
-                  <option key={lib.id} value={lib.id}>
-                    {lib.name}
-                  </option>
-                ))}
-              </select>
-            )}
-
-            {selectedItems.length > 0 && (
-              <button
-                type="button"
-                onClick={() => openDeleteModal(selectedItems)}
-                disabled={deleting || importing || isScanning || Boolean(activeImportJob)}
-                className="hidden h-9 items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 text-xs font-semibold text-rose-300 transition hover:bg-rose-500/20 disabled:cursor-not-allowed disabled:opacity-50 md:inline-flex"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                Delete Selected ({selectedItems.length})
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() => void handleImportSelected()}
-              disabled={selectedReadyItems.length === 0 || importing || Boolean(activeImportJob)}
-              className={`inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 text-xs font-semibold text-stone-950 transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-50 sm:text-sm md:flex-initial md:gap-2 md:px-4 ${
-                libraries.length > 1 && selectedItems.length > 0 ? '' : 'flex-1'
-              }`}
-            >
-              {importing ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <FolderInput className="h-4 w-4" />
-              )}
-              <span className="md:hidden">Import ({selectedReadyItems.length})</span>
-              <span className="hidden md:inline">
-                Import Selected ({selectedReadyItems.length})
-              </span>
-            </button>
-          </div>
         </div>
       )}
 

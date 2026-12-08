@@ -24,6 +24,8 @@ describe('theme surface & elevation style helpers', () => {
       shadowTint: '#AABBCC',
       radius: 'rounded',
       ambientGlow: 180,
+      surfaceEffect: 'scanlines',
+      surfaceEffectStrength: 200,
     });
     expect(normalized).toEqual({
       borders: 'minimal',
@@ -33,6 +35,8 @@ describe('theme surface & elevation style helpers', () => {
       shadowTint: '#aabbcc',
       radius: 'rounded',
       ambientGlow: 150,
+      surfaceEffect: 'scanlines',
+      surfaceEffectStrength: 150,
     });
 
     expect(normalizeThemeStyleOverride({ borders: 'invalid', shadowTint: 'bad' })).toBeUndefined();

@@ -17,11 +17,11 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { PageHeader } from '../components/layout/PageHeader';
 import { BookCover } from '../components/library/BookCover';
 import { ClearableInput } from '../components/ui/ClearableInput';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { SortDropdown } from '../components/ui/SortDropdown';
+import { StickyToolbar } from '../components/ui/StickyToolbar';
 import { type DownloadEntry, useDownloads } from '../context/DownloadsContext';
 import { usePlayerState } from '../context/PlayerContext';
 import type { TrackDigest } from '../lib/download-sync';
@@ -595,13 +595,11 @@ export function DownloadsPage() {
   };
 
   return (
-    <div className="mx-auto max-w-4xl space-y-6">
-      <PageHeader
-        title="Downloads"
-        subtitle="Play downloaded audiobooks offline. Progress syncs automatically when reconnected."
-        icon={<HardDriveDownload className="h-5 w-5" />}
-        bordered
-        actions={
+    <div className="space-y-6">
+      <StickyToolbar
+        singleRow
+        left={<h1 className="truncate text-lg font-bold text-stone-100">Downloads</h1>}
+        controls={
           (!isOnline || pendingSyncCount > 0) && (
             <>
               {!isOnline && (
@@ -630,439 +628,443 @@ export function DownloadsPage() {
         }
       />
 
-      {/* Storage summary */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-        <div className="rounded-2xl border border-stone-800/80 bg-stone-900/50 p-4">
-          <div className="text-xs font-medium uppercase tracking-wider text-stone-500">
-            Downloaded Books
+      <div className="mx-auto max-w-4xl space-y-6">
+        {/* Storage summary */}
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <div className="rounded-2xl border border-stone-800/80 bg-stone-900/50 p-4">
+            <div className="text-xs font-medium uppercase tracking-wider text-stone-500">
+              Downloaded Books
+            </div>
+            <div className="mt-1 text-2xl font-bold text-stone-100">{downloadedCount}</div>
           </div>
-          <div className="mt-1 text-2xl font-bold text-stone-100">{downloadedCount}</div>
-        </div>
-        <div className="rounded-2xl border border-stone-800/80 bg-stone-900/50 p-4">
-          <div className="flex items-center gap-1.5 text-xs font-medium uppercase tracking-wider text-stone-500">
-            <HardDrive className="h-3.5 w-3.5" />
-            <span>Storage Used</span>
+          <div className="rounded-2xl border border-stone-800/80 bg-stone-900/50 p-4">
+            <div className="flex items-center gap-1.5 text-xs font-medium uppercase tracking-wider text-stone-500">
+              <HardDrive className="h-3.5 w-3.5" />
+              <span>Storage Used</span>
+            </div>
+            <div className="mt-1 text-2xl font-bold text-stone-100">{formatBytes(totalBytes)}</div>
           </div>
-          <div className="mt-1 text-2xl font-bold text-stone-100">{formatBytes(totalBytes)}</div>
-        </div>
-        <div
-          className="rounded-2xl border border-stone-800/80 bg-stone-900/50 p-4"
-          title={freeSpaceCard.tooltip ?? undefined}
-        >
-          <div className="text-xs font-medium uppercase tracking-wider text-stone-500">
-            {freeSpaceCard.label}
-          </div>
-          <div className="mt-1 text-2xl font-bold text-stone-100">
-            {availableBytes !== null ? formatBytes(availableBytes) : '—'}
-          </div>
-          {freeSpaceCard.helperText && (
-            <div className="mt-1 text-xs text-stone-500">{freeSpaceCard.helperText}</div>
-          )}
-        </div>
-      </div>
-
-      {/* Active / Failed Downloads */}
-      {activeItems.length > 0 && (
-        <section className="space-y-3">
-          <h2 className="text-sm font-semibold uppercase tracking-wider text-stone-400">
-            Active Queue
-          </h2>
-          <div className="space-y-2.5">
-            {activeItems.map((entry) => {
-              const pct =
-                entry.totalBytes > 0
-                  ? Math.min(100, Math.round((entry.bytesDownloaded / entry.totalBytes) * 100))
-                  : 0;
-              const speedText =
-                entry.status === 'downloading' ? formatTransferRate(entry.bytesPerSec) : null;
-              return (
-                <div
-                  key={entry.bookId}
-                  className="flex items-center gap-4 rounded-2xl border border-stone-800 bg-stone-900/70 p-3.5"
-                >
-                  <div className="h-14 w-14 shrink-0 overflow-hidden rounded-xl bg-stone-950">
-                    <BookCover
-                      title={entry.title}
-                      author={entry.author}
-                      coverUrl={entry.localCoverObjectUrl || entry.coverUrl}
-                      coverVersion={player.coverVersion}
-                    />
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <div className="truncate text-sm font-semibold text-stone-100">
-                      {entry.title}
-                    </div>
-                    {entry.author && (
-                      <div className="truncate text-xs text-stone-400">{entry.author}</div>
-                    )}
-                    {entry.status === 'failed' ? (
-                      <div className="mt-1 text-xs text-rose-400">
-                        {entry.error || 'Download failed'}
-                      </div>
-                    ) : (
-                      <div className="mt-2 space-y-1">
-                        <div className="flex items-center justify-between text-[11px] text-stone-400">
-                          <span className="tabular-nums">
-                            {entry.status === 'queued'
-                              ? 'Queued'
-                              : entry.status === 'saving'
-                                ? 'Saving to device...'
-                                : `Downloading ${pct}%${speedText ? ` · ${speedText}` : ''}`}
-                          </span>
-                          <span className="tabular-nums">
-                            {formatBytes(entry.bytesDownloaded)}
-                            {entry.totalBytes > 0 ? ` / ${formatBytes(entry.totalBytes)}` : ''}
-                          </span>
-                        </div>
-                        <div className="h-1.5 w-full overflow-hidden rounded-full bg-stone-800">
-                          <div
-                            className={`h-full rounded-full bg-amber-500 transition-all ${
-                              entry.status === 'saving' ? 'animate-pulse' : ''
-                            }`}
-                            style={{ width: `${pct}%` }}
-                          />
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                  <div className="flex shrink-0 items-center gap-2">
-                    {entry.status === 'failed' && (
-                      <button
-                        type="button"
-                        disabled={!isOnline}
-                        onClick={() => void retryDownload(entry.bookId)}
-                        title={isOnline ? 'Retry download' : 'Connect to the server to retry'}
-                        className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 px-3 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/25 disabled:cursor-not-allowed disabled:opacity-40"
-                      >
-                        <RefreshCw className="h-3.5 w-3.5" />
-                        <span>Retry</span>
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => void cancelDownload(entry.bookId)}
-                      title="Cancel download"
-                      className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-stone-700 bg-stone-800/80 text-stone-300 transition hover:bg-stone-700 hover:text-stone-100"
-                    >
-                      <X className="h-4 w-4" />
-                    </button>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </section>
-      )}
-
-      {/* Downloaded Books */}
-      <section className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold uppercase tracking-wider text-stone-400">
-            On This Device
-          </h2>
-          <div className="flex items-center gap-2">
-            {hasFiltersActive && downloadedItems.length > 0 && (
-              <span className="text-xs text-stone-400">
-                Showing {filteredDownloaded.length} of {downloadedItems.length} books
-              </span>
-            )}
-            {prefs.groupBySeries && seriesRows.length > 0 && !isSearchActive && (
-              <button
-                type="button"
-                onClick={handleToggleAllSeries}
-                className="rounded-lg border border-stone-800 bg-stone-900/80 px-2.5 py-1 text-xs font-medium text-stone-300 transition hover:border-stone-700 hover:text-stone-100"
-              >
-                {allSeriesExpanded ? 'Collapse all' : 'Expand all'}
-              </button>
+          <div
+            className="rounded-2xl border border-stone-800/80 bg-stone-900/50 p-4"
+            title={freeSpaceCard.tooltip ?? undefined}
+          >
+            <div className="text-xs font-medium uppercase tracking-wider text-stone-500">
+              {freeSpaceCard.label}
+            </div>
+            <div className="mt-1 text-2xl font-bold text-stone-100">
+              {availableBytes !== null ? formatBytes(availableBytes) : '—'}
+            </div>
+            {freeSpaceCard.helperText && (
+              <div className="mt-1 text-xs text-stone-500">{freeSpaceCard.helperText}</div>
             )}
           </div>
         </div>
 
-        {downloadedItems.length > 0 &&
-          (() => {
-            const showAuthorFilter = availableAuthors.length > 1 || Boolean(filters.author);
-            const showSyncFilter = hasSyncIssues || filters.sync !== 'all';
-            const showSecondaryRow = showAuthorFilter || showSyncFilter || hasFiltersActive;
-
-            return (
-              <div className="space-y-2.5 rounded-2xl border border-stone-800/80 bg-stone-900/40 p-3">
-                {/* Search, Group toggle, Sort */}
-                <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-                  <ClearableInput
-                    id="downloads-search"
-                    name="downloadsSearch"
-                    type="search"
-                    value={filters.query}
-                    onChange={(e) => setFilters((prev) => ({ ...prev, query: e.target.value }))}
-                    onClear={() => setFilters((prev) => ({ ...prev, query: '' }))}
-                    placeholder="Search title, author, or series..."
-                    aria-label="Search downloaded books"
-                    clearLabel="Clear search"
-                    clearSize="sm"
-                    wrapperClassName="w-full sm:min-w-[200px] sm:flex-1"
-                    leftAdornment={
-                      <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-stone-500" />
-                    }
-                    className="min-h-9 w-full rounded-xl border border-stone-800 bg-stone-950/70 py-[9px] pl-8 text-xs leading-4 text-stone-100 placeholder:text-stone-500 focus:border-amber-500/60 focus:outline-none focus:ring-2 focus:ring-amber-500/15"
-                  />
-
-                  <div className="flex items-center gap-2 sm:shrink-0">
-                    <button
-                      type="button"
-                      aria-pressed={prefs.groupBySeries}
-                      onClick={() =>
-                        updatePrefs((prev) => ({
-                          ...prev,
-                          groupBySeries: !prev.groupBySeries,
-                        }))
-                      }
-                      className={`inline-flex h-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border px-3 text-xs font-medium transition ${
-                        prefs.groupBySeries
-                          ? 'border-amber-500/40 bg-amber-500/15 text-amber-200'
-                          : 'border-stone-800 bg-stone-900 text-stone-300 hover:border-stone-700 hover:text-stone-100'
-                      }`}
-                    >
-                      <Layers className="h-3.5 w-3.5" />
-                      <span>Group by series</span>
-                    </button>
-
-                    <SortDropdown
-                      options={DOWNLOADS_SORT_OPTIONS}
-                      value={prefs.sort}
-                      direction={prefs.direction}
-                      onChange={handleSortChange}
-                      ariaLabel="Sort downloaded books"
-                      className="min-w-0 flex-1 sm:flex-none"
-                      buttonClassName="h-9 w-full sm:w-auto sm:min-w-[175px]"
-                    />
-                  </div>
-                </div>
-
-                {/* Filter pills & dropdowns */}
-                <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+        {/* Active / Failed Downloads */}
+        {activeItems.length > 0 && (
+          <section className="space-y-3">
+            <h2 className="text-sm font-semibold uppercase tracking-wider text-stone-400">
+              Active Queue
+            </h2>
+            <div className="space-y-2.5">
+              {activeItems.map((entry) => {
+                const pct =
+                  entry.totalBytes > 0
+                    ? Math.min(100, Math.round((entry.bytesDownloaded / entry.totalBytes) * 100))
+                    : 0;
+                const speedText =
+                  entry.status === 'downloading' ? formatTransferRate(entry.bytesPerSec) : null;
+                return (
                   <div
-                    role="group"
-                    aria-label="Filter by listening status"
-                    className="grid w-full grid-cols-4 gap-1 rounded-xl border border-stone-800/90 bg-stone-950/60 p-1 sm:inline-flex sm:w-auto sm:items-center"
+                    key={entry.bookId}
+                    className="flex items-center gap-4 rounded-2xl border border-stone-800 bg-stone-900/70 p-3.5"
                   >
-                    {PROGRESS_FILTER_OPTIONS.map((opt) => {
-                      const active = filters.progress === opt.value;
-                      return (
-                        <button
-                          key={opt.value}
-                          type="button"
-                          aria-pressed={active}
-                          onClick={() => setFilters((prev) => ({ ...prev, progress: opt.value }))}
-                          className={`whitespace-nowrap rounded-lg px-1.5 py-1.5 text-center text-xs font-medium transition sm:px-2.5 sm:py-1 ${
-                            active
-                              ? 'bg-amber-500/20 text-amber-200'
-                              : 'text-stone-400 hover:text-stone-200'
-                          }`}
-                        >
-                          {opt.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  {showSecondaryRow && (
-                    <div className="flex flex-wrap items-center gap-2 sm:flex-1">
-                      {showAuthorFilter && (
-                        <div className="relative min-w-0 flex-1 sm:flex-none">
-                          <select
-                            id="downloads-author-filter"
-                            name="downloadsAuthorFilter"
-                            aria-label="Filter by author"
-                            value={filters.author}
-                            onChange={(e) =>
-                              setFilters((prev) => ({ ...prev, author: e.target.value }))
-                            }
-                            className="h-9 w-full appearance-none truncate rounded-xl border border-stone-800 bg-stone-950/70 pl-3 pr-8 text-xs font-medium text-stone-200 transition hover:border-stone-700 focus:border-amber-500/60 focus:outline-none focus:ring-2 focus:ring-amber-500/15 sm:w-auto sm:min-w-[140px]"
-                          >
-                            <option value="">All authors</option>
-                            {availableAuthors.map((author) => (
-                              <option key={author} value={author}>
-                                {author}
-                              </option>
-                            ))}
-                          </select>
-                          <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-stone-400" />
-                        </div>
-                      )}
-
-                      {showSyncFilter && (
-                        <div className="relative min-w-0 flex-1 sm:flex-none">
-                          <select
-                            id="downloads-sync-filter"
-                            name="downloadsSyncFilter"
-                            aria-label="Filter by sync status"
-                            value={filters.sync}
-                            onChange={(e) =>
-                              setFilters((prev) => ({
-                                ...prev,
-                                sync: e.target.value as DownloadsSyncFilter,
-                              }))
-                            }
-                            className="h-9 w-full appearance-none truncate rounded-xl border border-stone-800 bg-stone-950/70 pl-3 pr-8 text-xs font-medium text-stone-200 transition hover:border-stone-700 focus:border-amber-500/60 focus:outline-none focus:ring-2 focus:ring-amber-500/15 sm:w-auto sm:min-w-[140px]"
-                          >
-                            <option value="all">All sync statuses</option>
-                            <option value="update_available">Update available</option>
-                            <option value="removed">Removed from server</option>
-                          </select>
-                          <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-stone-400" />
-                        </div>
-                      )}
-
-                      {hasFiltersActive && (
-                        <button
-                          type="button"
-                          onClick={() => setFilters(DEFAULT_DOWNLOADS_FILTER_STATE)}
-                          className="h-9 shrink-0 rounded-xl border border-stone-800 bg-stone-900 px-3 text-xs font-medium text-amber-300 transition hover:border-amber-500/40 hover:bg-amber-500/10 sm:ml-auto"
-                        >
-                          Clear filters
-                        </button>
-                      )}
-                    </div>
-                  )}
-                </div>
-              </div>
-            );
-          })()}
-
-        {downloadedItems.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-stone-800 bg-stone-900/30 px-6 py-12 text-center">
-            <HardDriveDownload className="mx-auto h-9 w-9 text-stone-600" />
-            <p className="mt-3 text-sm font-medium text-stone-300">No audiobooks downloaded yet</p>
-            <p className="mt-1 text-xs text-stone-500">
-              Open any book and tap Download to save it for offline listening.
-            </p>
-          </div>
-        ) : rows.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-stone-800 bg-stone-900/30 px-6 py-10 text-center">
-            <Search className="mx-auto h-8 w-8 text-stone-600" />
-            <p className="mt-3 text-sm font-medium text-stone-300">
-              No downloaded books match your filters
-            </p>
-            <p className="mt-1 text-xs text-stone-500">
-              Try adjusting your search query or clearing active filters.
-            </p>
-            <button
-              type="button"
-              onClick={() => setFilters(DEFAULT_DOWNLOADS_FILTER_STATE)}
-              className="mt-4 inline-flex items-center rounded-xl border border-amber-500/40 bg-amber-500/15 px-3.5 py-1.5 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/25"
-            >
-              Clear filters
-            </button>
-          </div>
-        ) : (
-          <div className="space-y-2.5">
-            {rows.map((row) => {
-              if (row.kind === 'book') {
-                return renderBookRow(row.entry, {
-                  showSeriesLine: !prefs.groupBySeries,
-                });
-              }
-
-              const isExpanded = isSearchActive || expandedSeriesKeys.has(row.key);
-              const progressPct = Math.round(row.progressRatio * 100);
-              const countLabel =
-                row.books.length < row.totalInSeriesDownloaded
-                  ? `${row.books.length} of ${row.totalInSeriesDownloaded} books`
-                  : `${row.books.length} ${row.books.length === 1 ? 'book' : 'books'}`;
-
-              return (
-                <div
-                  key={row.key}
-                  className="overflow-hidden rounded-2xl border border-stone-800/90 bg-stone-900/60"
-                >
-                  <div
-                    onClick={() => handleToggleSeries(row.key)}
-                    className="flex cursor-pointer flex-col gap-3 p-3.5 transition hover:bg-stone-900/90 sm:flex-row sm:items-center"
-                  >
-                    <div className="flex min-w-0 flex-1 items-center gap-3">
-                      <button
-                        type="button"
-                        aria-expanded={isExpanded}
-                        aria-label={`${isExpanded ? 'Collapse' : 'Expand'} ${row.seriesName}`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleToggleSeries(row.key);
-                        }}
-                        className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-stone-400 transition hover:bg-stone-800 hover:text-stone-100"
-                      >
-                        {isExpanded ? (
-                          <ChevronDown className="h-4 w-4" />
-                        ) : (
-                          <ChevronRight className="h-4 w-4" />
-                        )}
-                      </button>
-
-                      <DownloadedSeriesIdentity
-                        row={row}
-                        isOnline={isOnline}
+                    <div className="h-14 w-14 shrink-0 overflow-hidden rounded-xl bg-stone-950">
+                      <BookCover
+                        title={entry.title}
+                        author={entry.author}
+                        coverUrl={entry.localCoverObjectUrl || entry.coverUrl}
                         coverVersion={player.coverVersion}
-                        countLabel={countLabel}
-                        progressPct={progressPct}
                       />
                     </div>
-
-                    <div className="flex shrink-0 items-center justify-end gap-2">
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-sm font-semibold text-stone-100">
+                        {entry.title}
+                      </div>
+                      {entry.author && (
+                        <div className="truncate text-xs text-stone-400">{entry.author}</div>
+                      )}
+                      {entry.status === 'failed' ? (
+                        <div className="mt-1 text-xs text-rose-400">
+                          {entry.error || 'Download failed'}
+                        </div>
+                      ) : (
+                        <div className="mt-2 space-y-1">
+                          <div className="flex items-center justify-between text-[11px] text-stone-400">
+                            <span className="tabular-nums">
+                              {entry.status === 'queued'
+                                ? 'Queued'
+                                : entry.status === 'saving'
+                                  ? 'Saving to device...'
+                                  : `Downloading ${pct}%${speedText ? ` · ${speedText}` : ''}`}
+                            </span>
+                            <span className="tabular-nums">
+                              {formatBytes(entry.bytesDownloaded)}
+                              {entry.totalBytes > 0 ? ` / ${formatBytes(entry.totalBytes)}` : ''}
+                            </span>
+                          </div>
+                          <div className="h-1.5 w-full overflow-hidden rounded-full bg-stone-800">
+                            <div
+                              className={`h-full rounded-full bg-amber-500 transition-all ${
+                                entry.status === 'saving' ? 'animate-pulse' : ''
+                              }`}
+                              style={{ width: `${pct}%` }}
+                            />
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      {entry.status === 'failed' && (
+                        <button
+                          type="button"
+                          disabled={!isOnline}
+                          onClick={() => void retryDownload(entry.bookId)}
+                          title={isOnline ? 'Retry download' : 'Connect to the server to retry'}
+                          className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 px-3 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/25 disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          <RefreshCw className="h-3.5 w-3.5" />
+                          <span>Retry</span>
+                        </button>
+                      )}
                       <button
                         type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setPendingDelete({ kind: 'series', group: row });
-                        }}
-                        title={`Delete ${row.books.length === 1 ? 'download' : `all ${row.books.length} downloads`} in this series`}
-                        className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-stone-800 bg-stone-950/70 px-3 text-xs font-medium text-stone-300 transition hover:border-rose-500/40 hover:bg-rose-950/40 hover:text-rose-200"
+                        onClick={() => void cancelDownload(entry.bookId)}
+                        title="Cancel download"
+                        className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-stone-700 bg-stone-800/80 text-stone-300 transition hover:bg-stone-700 hover:text-stone-100"
                       >
-                        <Trash2 className="h-3.5 w-3.5" />
-                        <span>Delete all</span>
+                        <X className="h-4 w-4" />
                       </button>
                     </div>
                   </div>
+                );
+              })}
+            </div>
+          </section>
+        )}
 
-                  {isExpanded && (
-                    <div className="space-y-2 border-t border-stone-800/80 bg-stone-950/35 p-3 pl-4 sm:pl-6">
-                      {row.books.map((book) =>
-                        renderBookRow(book, {
-                          showSequenceBadge: true,
-                          nested: true,
-                        })
-                      )}
+        {/* Downloaded Books */}
+        <section className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold uppercase tracking-wider text-stone-400">
+              On This Device
+            </h2>
+            <div className="flex items-center gap-2">
+              {hasFiltersActive && downloadedItems.length > 0 && (
+                <span className="text-xs text-stone-400">
+                  Showing {filteredDownloaded.length} of {downloadedItems.length} books
+                </span>
+              )}
+              {prefs.groupBySeries && seriesRows.length > 0 && !isSearchActive && (
+                <button
+                  type="button"
+                  onClick={handleToggleAllSeries}
+                  className="rounded-lg border border-stone-800 bg-stone-900/80 px-2.5 py-1 text-xs font-medium text-stone-300 transition hover:border-stone-700 hover:text-stone-100"
+                >
+                  {allSeriesExpanded ? 'Collapse all' : 'Expand all'}
+                </button>
+              )}
+            </div>
+          </div>
+
+          {downloadedItems.length > 0 &&
+            (() => {
+              const showAuthorFilter = availableAuthors.length > 1 || Boolean(filters.author);
+              const showSyncFilter = hasSyncIssues || filters.sync !== 'all';
+              const showSecondaryRow = showAuthorFilter || showSyncFilter || hasFiltersActive;
+
+              return (
+                <div className="space-y-2.5 rounded-2xl border border-stone-800/80 bg-stone-900/40 p-3">
+                  {/* Search, Group toggle, Sort */}
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                    <ClearableInput
+                      id="downloads-search"
+                      name="downloadsSearch"
+                      type="search"
+                      value={filters.query}
+                      onChange={(e) => setFilters((prev) => ({ ...prev, query: e.target.value }))}
+                      onClear={() => setFilters((prev) => ({ ...prev, query: '' }))}
+                      placeholder="Search title, author, or series..."
+                      aria-label="Search downloaded books"
+                      clearLabel="Clear search"
+                      clearSize="sm"
+                      wrapperClassName="w-full sm:min-w-[200px] sm:flex-1"
+                      leftAdornment={
+                        <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-stone-500" />
+                      }
+                      className="min-h-9 w-full rounded-xl border border-stone-800 bg-stone-950/70 py-[9px] pl-8 text-xs leading-4 text-stone-100 placeholder:text-stone-500 focus:border-amber-500/60 focus:outline-none focus:ring-2 focus:ring-amber-500/15"
+                    />
+
+                    <div className="flex items-center gap-2 sm:shrink-0">
+                      <button
+                        type="button"
+                        aria-pressed={prefs.groupBySeries}
+                        onClick={() =>
+                          updatePrefs((prev) => ({
+                            ...prev,
+                            groupBySeries: !prev.groupBySeries,
+                          }))
+                        }
+                        className={`inline-flex h-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border px-3 text-xs font-medium transition ${
+                          prefs.groupBySeries
+                            ? 'border-amber-500/40 bg-amber-500/15 text-amber-200'
+                            : 'border-stone-800 bg-stone-900 text-stone-300 hover:border-stone-700 hover:text-stone-100'
+                        }`}
+                      >
+                        <Layers className="h-3.5 w-3.5" />
+                        <span>Group by series</span>
+                      </button>
+
+                      <SortDropdown
+                        options={DOWNLOADS_SORT_OPTIONS}
+                        value={prefs.sort}
+                        direction={prefs.direction}
+                        onChange={handleSortChange}
+                        ariaLabel="Sort downloaded books"
+                        className="min-w-0 flex-1 sm:flex-none"
+                        buttonClassName="h-9 w-full sm:w-auto sm:min-w-[175px]"
+                      />
                     </div>
-                  )}
+                  </div>
+
+                  {/* Filter pills & dropdowns */}
+                  <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+                    <div
+                      role="group"
+                      aria-label="Filter by listening status"
+                      className="grid w-full grid-cols-4 gap-1 rounded-xl border border-stone-800/90 bg-stone-950/60 p-1 sm:inline-flex sm:w-auto sm:items-center"
+                    >
+                      {PROGRESS_FILTER_OPTIONS.map((opt) => {
+                        const active = filters.progress === opt.value;
+                        return (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            aria-pressed={active}
+                            onClick={() => setFilters((prev) => ({ ...prev, progress: opt.value }))}
+                            className={`whitespace-nowrap rounded-lg px-1.5 py-1.5 text-center text-xs font-medium transition sm:px-2.5 sm:py-1 ${
+                              active
+                                ? 'bg-amber-500/20 text-amber-200'
+                                : 'text-stone-400 hover:text-stone-200'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {showSecondaryRow && (
+                      <div className="flex flex-wrap items-center gap-2 sm:flex-1">
+                        {showAuthorFilter && (
+                          <div className="relative min-w-0 flex-1 sm:flex-none">
+                            <select
+                              id="downloads-author-filter"
+                              name="downloadsAuthorFilter"
+                              aria-label="Filter by author"
+                              value={filters.author}
+                              onChange={(e) =>
+                                setFilters((prev) => ({ ...prev, author: e.target.value }))
+                              }
+                              className="h-9 w-full appearance-none truncate rounded-xl border border-stone-800 bg-stone-950/70 pl-3 pr-8 text-xs font-medium text-stone-200 transition hover:border-stone-700 focus:border-amber-500/60 focus:outline-none focus:ring-2 focus:ring-amber-500/15 sm:w-auto sm:min-w-[140px]"
+                            >
+                              <option value="">All authors</option>
+                              {availableAuthors.map((author) => (
+                                <option key={author} value={author}>
+                                  {author}
+                                </option>
+                              ))}
+                            </select>
+                            <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-stone-400" />
+                          </div>
+                        )}
+
+                        {showSyncFilter && (
+                          <div className="relative min-w-0 flex-1 sm:flex-none">
+                            <select
+                              id="downloads-sync-filter"
+                              name="downloadsSyncFilter"
+                              aria-label="Filter by sync status"
+                              value={filters.sync}
+                              onChange={(e) =>
+                                setFilters((prev) => ({
+                                  ...prev,
+                                  sync: e.target.value as DownloadsSyncFilter,
+                                }))
+                              }
+                              className="h-9 w-full appearance-none truncate rounded-xl border border-stone-800 bg-stone-950/70 pl-3 pr-8 text-xs font-medium text-stone-200 transition hover:border-stone-700 focus:border-amber-500/60 focus:outline-none focus:ring-2 focus:ring-amber-500/15 sm:w-auto sm:min-w-[140px]"
+                            >
+                              <option value="all">All sync statuses</option>
+                              <option value="update_available">Update available</option>
+                              <option value="removed">Removed from server</option>
+                            </select>
+                            <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-stone-400" />
+                          </div>
+                        )}
+
+                        {hasFiltersActive && (
+                          <button
+                            type="button"
+                            onClick={() => setFilters(DEFAULT_DOWNLOADS_FILTER_STATE)}
+                            className="h-9 shrink-0 rounded-xl border border-stone-800 bg-stone-900 px-3 text-xs font-medium text-amber-300 transition hover:border-amber-500/40 hover:bg-amber-500/10 sm:ml-auto"
+                          >
+                            Clear filters
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
                 </div>
               );
-            })}
-          </div>
-        )}
-      </section>
+            })()}
 
-      {pendingDelete &&
-        (() => {
-          const modalCopy = getDeleteDownloadModalCopy(pendingDelete);
-          return (
-            <ConfirmModal
-              title={modalCopy.title}
-              message={
-                <div className="space-y-2">
-                  <p>{modalCopy.description}</p>
-                  {modalCopy.warning && (
-                    <p className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-2 text-rose-200">
-                      {modalCopy.warning}
-                    </p>
-                  )}
-                </div>
-              }
-              confirmLabel={modalCopy.confirmLabel}
-              confirmingLabel="Deleting…"
-              tone="danger"
-              onConfirm={handleConfirmPendingDelete}
-              onClose={() => setPendingDelete(null)}
-            />
-          );
-        })()}
+          {downloadedItems.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-stone-800 bg-stone-900/30 px-6 py-12 text-center">
+              <HardDriveDownload className="mx-auto h-9 w-9 text-stone-600" />
+              <p className="mt-3 text-sm font-medium text-stone-300">
+                No audiobooks downloaded yet
+              </p>
+              <p className="mt-1 text-xs text-stone-500">
+                Open any book and tap Download to save it for offline listening.
+              </p>
+            </div>
+          ) : rows.length === 0 ? (
+            <div className="rounded-2xl border border-dashed border-stone-800 bg-stone-900/30 px-6 py-10 text-center">
+              <Search className="mx-auto h-8 w-8 text-stone-600" />
+              <p className="mt-3 text-sm font-medium text-stone-300">
+                No downloaded books match your filters
+              </p>
+              <p className="mt-1 text-xs text-stone-500">
+                Try adjusting your search query or clearing active filters.
+              </p>
+              <button
+                type="button"
+                onClick={() => setFilters(DEFAULT_DOWNLOADS_FILTER_STATE)}
+                className="mt-4 inline-flex items-center rounded-xl border border-amber-500/40 bg-amber-500/15 px-3.5 py-1.5 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/25"
+              >
+                Clear filters
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {rows.map((row) => {
+                if (row.kind === 'book') {
+                  return renderBookRow(row.entry, {
+                    showSeriesLine: !prefs.groupBySeries,
+                  });
+                }
+
+                const isExpanded = isSearchActive || expandedSeriesKeys.has(row.key);
+                const progressPct = Math.round(row.progressRatio * 100);
+                const countLabel =
+                  row.books.length < row.totalInSeriesDownloaded
+                    ? `${row.books.length} of ${row.totalInSeriesDownloaded} books`
+                    : `${row.books.length} ${row.books.length === 1 ? 'book' : 'books'}`;
+
+                return (
+                  <div
+                    key={row.key}
+                    className="overflow-hidden rounded-2xl border border-stone-800/90 bg-stone-900/60"
+                  >
+                    <div
+                      onClick={() => handleToggleSeries(row.key)}
+                      className="flex cursor-pointer flex-col gap-3 p-3.5 transition hover:bg-stone-900/90 sm:flex-row sm:items-center"
+                    >
+                      <div className="flex min-w-0 flex-1 items-center gap-3">
+                        <button
+                          type="button"
+                          aria-expanded={isExpanded}
+                          aria-label={`${isExpanded ? 'Collapse' : 'Expand'} ${row.seriesName}`}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleToggleSeries(row.key);
+                          }}
+                          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-stone-400 transition hover:bg-stone-800 hover:text-stone-100"
+                        >
+                          {isExpanded ? (
+                            <ChevronDown className="h-4 w-4" />
+                          ) : (
+                            <ChevronRight className="h-4 w-4" />
+                          )}
+                        </button>
+
+                        <DownloadedSeriesIdentity
+                          row={row}
+                          isOnline={isOnline}
+                          coverVersion={player.coverVersion}
+                          countLabel={countLabel}
+                          progressPct={progressPct}
+                        />
+                      </div>
+
+                      <div className="flex shrink-0 items-center justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setPendingDelete({ kind: 'series', group: row });
+                          }}
+                          title={`Delete ${row.books.length === 1 ? 'download' : `all ${row.books.length} downloads`} in this series`}
+                          className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-stone-800 bg-stone-950/70 px-3 text-xs font-medium text-stone-300 transition hover:border-rose-500/40 hover:bg-rose-950/40 hover:text-rose-200"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          <span>Delete all</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {isExpanded && (
+                      <div className="space-y-2 border-t border-stone-800/80 bg-stone-950/35 p-3 pl-4 sm:pl-6">
+                        {row.books.map((book) =>
+                          renderBookRow(book, {
+                            showSequenceBadge: true,
+                            nested: true,
+                          })
+                        )}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        {pendingDelete &&
+          (() => {
+            const modalCopy = getDeleteDownloadModalCopy(pendingDelete);
+            return (
+              <ConfirmModal
+                title={modalCopy.title}
+                message={
+                  <div className="space-y-2">
+                    <p>{modalCopy.description}</p>
+                    {modalCopy.warning && (
+                      <p className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-2 text-rose-200">
+                        {modalCopy.warning}
+                      </p>
+                    )}
+                  </div>
+                }
+                confirmLabel={modalCopy.confirmLabel}
+                confirmingLabel="Deleting…"
+                tone="danger"
+                onConfirm={handleConfirmPendingDelete}
+                onClose={() => setPendingDelete(null)}
+              />
+            );
+          })()}
+      </div>
     </div>
   );
 }

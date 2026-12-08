@@ -1,12 +1,4 @@
-import {
-  DatabaseBackup,
-  FolderKanban,
-  RefreshCw,
-  Shield,
-  Terminal,
-  Trash2,
-  Users,
-} from 'lucide-react';
+import { DatabaseBackup, FolderKanban, RefreshCw, Terminal, Trash2, Users } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { AdminLibrariesTab } from '../components/admin/AdminLibrariesTab';
@@ -17,9 +9,9 @@ import { RecycleBinSection } from '../components/admin/RecycleBinSection';
 import { ScanModeModal } from '../components/admin/ScanModeModal';
 import { ServerLogViewer } from '../components/admin/ServerLogViewer';
 import { SystemMemoryCard } from '../components/admin/SystemMemoryCard';
-import { PageHeader } from '../components/layout/PageHeader';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { SegmentedTabs } from '../components/ui/SegmentedTabs';
+import { StickyToolbar } from '../components/ui/StickyToolbar';
 import { ApiError, api } from '../lib/api';
 import type { BatchJob, LibrarySummary, ScanProgress, ScanRun, User } from '../types/api';
 
@@ -433,225 +425,226 @@ export function AdminPage({
   };
 
   return (
-    <div className="mx-auto max-w-4xl space-y-5">
-      <PageHeader
-        title="Admin"
-        subtitle="Manage libraries, scans & schedules, backups, users, recycle bin, and system logs."
-        icon={<Shield className="h-5 w-5" />}
+    <div className="space-y-5">
+      <StickyToolbar
+        singleRow
+        left={<h1 className="truncate text-lg font-bold text-stone-100">Admin</h1>}
       />
 
-      <SegmentedTabs
-        ariaLabel="Admin sections"
-        activeTab={activeTab}
-        onChange={setActiveTab}
-        listClassName="grid-cols-3 sm:grid-cols-6"
-        tabs={[
-          {
-            id: 'libraries',
-            label: 'Libraries',
-            className: 'sm:px-2 md:px-3',
-            icon: <FolderKanban className="h-3.5 w-3.5 shrink-0 text-amber-400" />,
-            badge: (
-              <span className="rounded-full bg-stone-950/70 px-1.5 py-0.5 text-[10px] text-stone-300">
-                {libraries.length}
-              </span>
-            ),
-          },
-          {
-            id: 'scans',
-            label: 'Scans',
-            className: 'sm:px-2 md:px-3',
-            icon: (
-              <RefreshCw
-                className={`h-3.5 w-3.5 shrink-0 text-amber-400 ${scanning ? 'animate-spin' : ''}`}
-              />
-            ),
-          },
-          {
-            id: 'backups',
-            label: 'Backups',
-            className: 'sm:px-2 md:px-3',
-            icon: <DatabaseBackup className="h-3.5 w-3.5 shrink-0 text-amber-400" />,
-          },
-          {
-            id: 'users',
-            label: 'Users',
-            className: 'sm:px-2 md:px-3',
-            icon: <Users className="h-3.5 w-3.5 shrink-0 text-amber-400" />,
-            badge: !loadingAdminData ? (
-              <span className="rounded-full bg-stone-950/70 px-1.5 py-0.5 text-[10px] text-stone-300">
-                {users.length}
-              </span>
-            ) : undefined,
-          },
-          {
-            id: 'recycle-bin',
-            label: 'Recycle Bin',
-            className: 'sm:px-2 md:px-3',
-            icon: <Trash2 className="h-3.5 w-3.5 shrink-0 text-amber-400" />,
-          },
-          {
-            id: 'system',
-            label: 'System',
-            className: 'sm:px-2 md:px-3',
-            icon: <Terminal className="h-3.5 w-3.5 shrink-0 text-amber-400" />,
-          },
-        ]}
-      />
-
-      {/* Status banners */}
-      {message && (
-        <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-300">
-          {message}
-        </div>
-      )}
-      {error && (
-        <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-300">
-          {error}
-        </div>
-      )}
-
-      {activeTab === 'libraries' && (
-        <AdminLibrariesTab
-          libraries={libraries}
-          activeLibraryId={activeLibraryId}
-          scanningLibraryIds={scanningLibraryIds}
-          cancellingLibraryIds={cancellingLibraryIds}
-          bookHistoryEnabled={bookHistoryEnabled}
-          bookHistoryStats={bookHistoryStats}
-          savingBookHistory={savingBookHistory}
-          clearingBookHistory={clearingBookHistory}
-          defaultOpenHelper={defaultOpenHelper}
-          onSelectLibrary={onSelectLibrary}
-          onAddLibrary={onAddLibrary}
-          onEditLibrary={onEditLibrary}
-          onLibrariesUpdated={onLibrariesUpdated}
-          onScanLibrary={onScanLibrary}
-          onCancelScanLibrary={onCancelScanLibrary}
-          onImportLibraryFileMetadata={onImportLibraryFileMetadata}
-          onCheckLibraryFileMetadata={onCheckLibraryFileMetadata}
-          onSyncLibrarySidecars={onSyncLibrarySidecars}
-          onOrganizeLibrary={onOrganizeLibrary}
-          onLibrariesReordered={onLibrariesReordered}
-          onLibraryDeleted={onLibraryDeleted}
-          onToggleBookHistory={() => void handleToggleBookHistory()}
-          onRequestClearBookHistory={() => setConfirmClearBookHistoryOpen(true)}
+      <div className="mx-auto max-w-4xl space-y-5">
+        <SegmentedTabs
+          ariaLabel="Admin sections"
+          activeTab={activeTab}
+          onChange={setActiveTab}
+          listClassName="grid-cols-3 sm:grid-cols-6"
+          tabs={[
+            {
+              id: 'libraries',
+              label: 'Libraries',
+              className: 'sm:px-2 md:px-3',
+              icon: <FolderKanban className="h-3.5 w-3.5 shrink-0 text-amber-400" />,
+              badge: (
+                <span className="rounded-full bg-stone-950/70 px-1.5 py-0.5 text-[10px] text-stone-300">
+                  {libraries.length}
+                </span>
+              ),
+            },
+            {
+              id: 'scans',
+              label: 'Scans',
+              className: 'sm:px-2 md:px-3',
+              icon: (
+                <RefreshCw
+                  className={`h-3.5 w-3.5 shrink-0 text-amber-400 ${scanning ? 'animate-spin' : ''}`}
+                />
+              ),
+            },
+            {
+              id: 'backups',
+              label: 'Backups',
+              className: 'sm:px-2 md:px-3',
+              icon: <DatabaseBackup className="h-3.5 w-3.5 shrink-0 text-amber-400" />,
+            },
+            {
+              id: 'users',
+              label: 'Users',
+              className: 'sm:px-2 md:px-3',
+              icon: <Users className="h-3.5 w-3.5 shrink-0 text-amber-400" />,
+              badge: !loadingAdminData ? (
+                <span className="rounded-full bg-stone-950/70 px-1.5 py-0.5 text-[10px] text-stone-300">
+                  {users.length}
+                </span>
+              ) : undefined,
+            },
+            {
+              id: 'recycle-bin',
+              label: 'Recycle Bin',
+              className: 'sm:px-2 md:px-3',
+              icon: <Trash2 className="h-3.5 w-3.5 shrink-0 text-amber-400" />,
+            },
+            {
+              id: 'system',
+              label: 'System',
+              className: 'sm:px-2 md:px-3',
+              icon: <Terminal className="h-3.5 w-3.5 shrink-0 text-amber-400" />,
+            },
+          ]}
         />
-      )}
 
-      {activeTab === 'scans' && (
-        <AdminScansTab
-          libraries={libraries}
-          activeLibrary={activeLibrary}
-          loadingAdminData={loadingAdminData}
-          scanning={scanning}
-          isScanCancelling={isScanCancelling}
-          activeRunningScanId={activeRunningScanId}
-          pruning={pruning}
-          latestRun={latestRun}
-          activeScanProgress={activeScanProgress}
-          defaultOpenSchedules={defaultOpenSchedules}
-          onOpenScanModal={(scanAll) => setScanModalTarget({ scanAll })}
-          onCancelActiveScan={() => void handleCancelActiveScan()}
-          onRequestPrune={() => setConfirmPruneOpen(true)}
-          onBatchJobStarted={onBatchJobStarted}
-        />
-      )}
+        {/* Status banners */}
+        {message && (
+          <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-300">
+            {message}
+          </div>
+        )}
+        {error && (
+          <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-300">
+            {error}
+          </div>
+        )}
 
-      {activeTab === 'users' && (
-        <AdminUsersTab
-          users={users}
-          libraries={libraries}
-          currentUserId={currentUserId}
-          loadingAdminData={loadingAdminData}
-          allowRegistration={allowRegistration}
-          savingRegistration={savingRegistration}
-          disableLocalLogin={disableLocalLogin}
-          savingDisableLocalLogin={savingDisableLocalLogin}
-          onToggleRegistration={() => void handleToggleRegistration()}
-          onToggleDisableLocalLogin={(nextVal) => void handleToggleDisableLocalLogin(nextVal)}
-          onUsersChange={setUsers}
-          onStatusMessage={setMessage}
-          onStatusError={setError}
-        />
-      )}
+        {activeTab === 'libraries' && (
+          <AdminLibrariesTab
+            libraries={libraries}
+            activeLibraryId={activeLibraryId}
+            scanningLibraryIds={scanningLibraryIds}
+            cancellingLibraryIds={cancellingLibraryIds}
+            bookHistoryEnabled={bookHistoryEnabled}
+            bookHistoryStats={bookHistoryStats}
+            savingBookHistory={savingBookHistory}
+            clearingBookHistory={clearingBookHistory}
+            defaultOpenHelper={defaultOpenHelper}
+            onSelectLibrary={onSelectLibrary}
+            onAddLibrary={onAddLibrary}
+            onEditLibrary={onEditLibrary}
+            onLibrariesUpdated={onLibrariesUpdated}
+            onScanLibrary={onScanLibrary}
+            onCancelScanLibrary={onCancelScanLibrary}
+            onImportLibraryFileMetadata={onImportLibraryFileMetadata}
+            onCheckLibraryFileMetadata={onCheckLibraryFileMetadata}
+            onSyncLibrarySidecars={onSyncLibrarySidecars}
+            onOrganizeLibrary={onOrganizeLibrary}
+            onLibrariesReordered={onLibrariesReordered}
+            onLibraryDeleted={onLibraryDeleted}
+            onToggleBookHistory={() => void handleToggleBookHistory()}
+            onRequestClearBookHistory={() => setConfirmClearBookHistoryOpen(true)}
+          />
+        )}
 
-      {activeTab === 'recycle-bin' && (
-        <RecycleBinSection
-          libraries={libraries}
-          onLibraryChanged={onLibraryChanged}
-          onBatchJobStarted={onBatchJobStarted}
-        />
-      )}
+        {activeTab === 'scans' && (
+          <AdminScansTab
+            libraries={libraries}
+            activeLibrary={activeLibrary}
+            loadingAdminData={loadingAdminData}
+            scanning={scanning}
+            isScanCancelling={isScanCancelling}
+            activeRunningScanId={activeRunningScanId}
+            pruning={pruning}
+            latestRun={latestRun}
+            activeScanProgress={activeScanProgress}
+            defaultOpenSchedules={defaultOpenSchedules}
+            onOpenScanModal={(scanAll) => setScanModalTarget({ scanAll })}
+            onCancelActiveScan={() => void handleCancelActiveScan()}
+            onRequestPrune={() => setConfirmPruneOpen(true)}
+            onBatchJobStarted={onBatchJobStarted}
+          />
+        )}
 
-      {activeTab === 'backups' && (
-        <BackupsTab batchJobs={batchJobs} onBatchJobStarted={onBatchJobStarted} />
-      )}
+        {activeTab === 'users' && (
+          <AdminUsersTab
+            users={users}
+            libraries={libraries}
+            currentUserId={currentUserId}
+            loadingAdminData={loadingAdminData}
+            allowRegistration={allowRegistration}
+            savingRegistration={savingRegistration}
+            disableLocalLogin={disableLocalLogin}
+            savingDisableLocalLogin={savingDisableLocalLogin}
+            onToggleRegistration={() => void handleToggleRegistration()}
+            onToggleDisableLocalLogin={(nextVal) => void handleToggleDisableLocalLogin(nextVal)}
+            onUsersChange={setUsers}
+            onStatusMessage={setMessage}
+            onStatusError={setError}
+          />
+        )}
 
-      {activeTab === 'system' && (
-        <div className="space-y-4">
-          <SystemMemoryCard />
-          <ServerLogViewer />
-        </div>
-      )}
+        {activeTab === 'recycle-bin' && (
+          <RecycleBinSection
+            libraries={libraries}
+            onLibraryChanged={onLibraryChanged}
+            onBatchJobStarted={onBatchJobStarted}
+          />
+        )}
 
-      {confirmClearBookHistoryOpen && (
-        <ConfirmModal
-          title="Clear All Book History?"
-          message={`Clear all ${bookHistoryStats.totalEntries} recorded book history entries across all books? This cannot be undone.`}
-          confirmLabel="Clear History"
-          confirmingLabel="Clearing…"
-          tone="danger"
-          busy={clearingBookHistory}
-          onConfirm={confirmClearAllBookHistory}
-          onClose={() => setConfirmClearBookHistoryOpen(false)}
-        />
-      )}
+        {activeTab === 'backups' && (
+          <BackupsTab batchJobs={batchJobs} onBatchJobStarted={onBatchJobStarted} />
+        )}
 
-      <ScanModeModal
-        isOpen={scanModalTarget !== null}
-        scopeLabel={
-          scanModalTarget?.scanAll
-            ? 'All Libraries'
-            : activeLibrary
-              ? `"${activeLibrary.name}"`
-              : 'Library'
-        }
-        isBusy={scanning}
-        onClose={() => setScanModalTarget(null)}
-        onConfirm={() => {
-          const target = scanModalTarget;
-          setScanModalTarget(null);
-          if (target) {
-            void handleScan(false, target.scanAll);
+        {activeTab === 'system' && (
+          <div className="space-y-4">
+            <SystemMemoryCard />
+            <ServerLogViewer />
+          </div>
+        )}
+
+        {confirmClearBookHistoryOpen && (
+          <ConfirmModal
+            title="Clear All Book History?"
+            message={`Clear all ${bookHistoryStats.totalEntries} recorded book history entries across all books? This cannot be undone.`}
+            confirmLabel="Clear History"
+            confirmingLabel="Clearing…"
+            tone="danger"
+            busy={clearingBookHistory}
+            onConfirm={confirmClearAllBookHistory}
+            onClose={() => setConfirmClearBookHistoryOpen(false)}
+          />
+        )}
+
+        <ScanModeModal
+          isOpen={scanModalTarget !== null}
+          scopeLabel={
+            scanModalTarget?.scanAll
+              ? 'All Libraries'
+              : activeLibrary
+                ? `"${activeLibrary.name}"`
+                : 'Library'
           }
-        }}
-      />
-
-      {confirmPruneOpen && (
-        <ConfirmModal
-          title="Prune Missing Books?"
-          message={
-            <>
-              Permanently delete all missing (soft-deleted) books and tracks{' '}
-              {activeLibrary ? (
-                <>
-                  in <span className="font-semibold text-stone-100">{activeLibrary.name}</span>
-                </>
-              ) : (
-                'across all libraries'
-              )}
-              ? This cannot be undone.
-            </>
-          }
-          confirmLabel="Prune"
-          confirmingLabel="Pruning…"
-          tone="danger"
-          busy={pruning}
-          onConfirm={confirmPrune}
-          onClose={() => setConfirmPruneOpen(false)}
+          isBusy={scanning}
+          onClose={() => setScanModalTarget(null)}
+          onConfirm={() => {
+            const target = scanModalTarget;
+            setScanModalTarget(null);
+            if (target) {
+              void handleScan(false, target.scanAll);
+            }
+          }}
         />
-      )}
+
+        {confirmPruneOpen && (
+          <ConfirmModal
+            title="Prune Missing Books?"
+            message={
+              <>
+                Permanently delete all missing (soft-deleted) books and tracks{' '}
+                {activeLibrary ? (
+                  <>
+                    in <span className="font-semibold text-stone-100">{activeLibrary.name}</span>
+                  </>
+                ) : (
+                  'across all libraries'
+                )}
+                ? This cannot be undone.
+              </>
+            }
+            confirmLabel="Prune"
+            confirmingLabel="Pruning…"
+            tone="danger"
+            busy={pruning}
+            onConfirm={confirmPrune}
+            onClose={() => setConfirmPruneOpen(false)}
+          />
+        )}
+      </div>
     </div>
   );
 }
