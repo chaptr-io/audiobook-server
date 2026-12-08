@@ -56,7 +56,7 @@ import {
   useContainerWidth,
   useWindowVirtualizer,
 } from '../lib/useWindowVirtualizer';
-import type { BookSummary, SeriesSummary } from '../types/api';
+import type { BatchJob, BookSummary, SeriesSummary } from '../types/api';
 
 type LibraryViewMode = 'grid' | 'list';
 
@@ -95,6 +95,7 @@ interface LibraryPageProps {
   beforeContent?: ReactNode;
   customManageMenu?: ReactNode;
   authorMissingActions?: AuthorMissingActions;
+  onBatchJobStarted?: (job: BatchJob) => void;
   emptyMessage?: string;
 }
 
@@ -127,6 +128,7 @@ export function LibraryPage({
   beforeContent,
   customManageMenu,
   authorMissingActions,
+  onBatchJobStarted,
   emptyMessage = 'No audiobooks match your current filter.',
 }: LibraryPageProps) {
   const paths = useMemo(() => libraryPaths(libraryId), [libraryId]);
@@ -597,6 +599,7 @@ export function LibraryPage({
         totalVisibleDurationSec={totalVisibleDurationSec}
         totalVisibleSizeBytes={totalVisibleSizeBytes}
         selectionBatchActions={selectionBatchActions}
+        onBatchJobStarted={onBatchJobStarted}
         customManageMenu={customManageMenu}
         authorMissingActions={authorMissingActions}
         hideAuthorFilter={hideAuthorFilter}

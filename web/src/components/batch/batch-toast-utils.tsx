@@ -37,9 +37,14 @@ export const JOB_LABELS: Record<BatchJobKind, string> = {
   import: 'Import from Inbox',
   inbox_scan: 'Scan Inbox',
   backup: 'Database Backup',
+  backup_restore: 'Restore Backup',
   hardcover_sync: 'Sync to Hardcover',
+  batch_delete: 'Delete Audiobooks',
   recycle_restore: 'Restore from Recycle Bin',
   recycle_delete: 'Delete from Recycle Bin',
+  inbox_delete: 'Delete Inbox Items',
+  prune_missing: 'Purge Missing Items',
+  scheduled_task: 'Scheduled Task',
 };
 
 export function JobIcon({ kind, status }: { kind: BatchJobKind; status: BatchJob['status'] }) {
@@ -84,13 +89,18 @@ export function JobIcon({ kind, status }: { kind: BatchJobKind; status: BatchJob
   if (kind === 'inbox_scan') {
     return <Inbox className="h-4 w-4 shrink-0 text-emerald-400" />;
   }
-  if (kind === 'backup') {
+  if (kind === 'backup' || kind === 'backup_restore') {
     return <DatabaseBackup className="h-4 w-4 shrink-0 text-emerald-400" />;
   }
   if (kind === 'recycle_restore') {
     return <ArchiveRestore className="h-4 w-4 shrink-0 text-emerald-400" />;
   }
-  if (kind === 'recycle_delete') {
+  if (
+    kind === 'recycle_delete' ||
+    kind === 'batch_delete' ||
+    kind === 'inbox_delete' ||
+    kind === 'prune_missing'
+  ) {
     return <Trash2 className="h-4 w-4 shrink-0 text-emerald-400" />;
   }
   return <RefreshCw className="h-4 w-4 shrink-0 text-emerald-400" />;

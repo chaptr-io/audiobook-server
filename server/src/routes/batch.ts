@@ -1084,6 +1084,54 @@ export function createBatchRoutes(deps: AppDependencies) {
     );
   });
 
+  // 3b. Async Batch Delete / Trash (Admin only, 202 Accepted)
+  const batchDeleteStartRoute = createRoute({
+    method: 'post',
+    path: '/delete/start',
+    tags: ['Batch'],
+    summary: 'Start an asynchronous batch delete/trash job (admin only)',
+    security: [{ BearerAuth: [] }],
+    request: {
+      body: {
+        content: {
+          'application/json': {
+            schema: z.object({
+              bookIds: z.array(z.string().uuid()).min(1).max(2000),
+              mode: z.enum(['recycle_bin', 'db_only', 'delete_files']).optional(),
+              deleteFiles: z.boolean().optional(),
+            }),
+          },
+        },
+      },
+    },
+    responses: {
+      202: {
+        description: 'Batch delete job started',
+        content: { 'application/json': { schema: BatchJobSchema } },
+      },
+      401: {
+        description: 'Unauthorized',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      403: {
+        description: 'Admin privileges required',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+    },
+  });
+
+  router.openapi(batchDeleteStartRoute, (c) => {
+    const body = c.req.valid('json');
+    const auth = c.get('auth');
+    const mode = body.mode ?? (body.deleteFiles ? 'delete_files' : 'recycle_bin');
+    const job = deps.batchJobs.startBatchDeleteJob(body.bookIds, {
+      mode,
+      actorUserId: auth?.userId ?? null,
+      actorUsername: auth?.username ?? null,
+    });
+    return c.json(job, 202);
+  });
+
   // 4. Batch Quick Embed Metadata (Admin only)
   router.openapi(batchEmbedRoute, (c) => {
     const body = c.req.valid('json');

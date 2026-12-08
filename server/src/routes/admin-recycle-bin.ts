@@ -339,6 +339,90 @@ export function registerAdminRecycleBinRoutes(router: OpenAPIHono<HonoEnv>, deps
     return c.json(emptyRecycleBin(deps, { libraryId, source }), 200);
   });
 
+  const startRecycleRestoreRoute = createRoute({
+    method: 'post',
+    path: '/recycle-bin/restore/start',
+    tags: ['Admin'],
+    summary: 'Start an asynchronous recycle-bin restore job (admin only)',
+    security: [{ BearerAuth: [] }],
+    request: {
+      body: {
+        content: {
+          'application/json': {
+            schema: z.object({ bookIds: z.array(z.string().uuid()).min(1).max(2000) }),
+          },
+        },
+      },
+    },
+    responses: {
+      202: { description: 'Recycle-bin restore job started' },
+      401: {
+        description: 'Unauthorized',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      403: {
+        description: 'Admin privileges required',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+    },
+  });
+
+  router.openapi(startRecycleRestoreRoute, (c) => {
+    const { bookIds } = c.req.valid('json');
+    const auth = c.get('auth');
+    const job = deps.batchJobs.startRecycleRestoreJob(
+      bookIds,
+      auth ? { userId: auth.userId, username: auth.username } : null
+    );
+    return c.json(job, 202);
+  });
+
+  const startRecycleDeleteRoute = createRoute({
+    method: 'post',
+    path: '/recycle-bin/delete/start',
+    tags: ['Admin'],
+    summary: 'Start an asynchronous recycle-bin permanent delete or empty job (admin only)',
+    security: [{ BearerAuth: [] }],
+    request: {
+      query: z.object({
+        libraryId: z.string().uuid().optional(),
+        source: z.enum(['library', 'inbox']).optional(),
+      }),
+      body: {
+        required: false,
+        content: {
+          'application/json': {
+            schema: z
+              .object({ bookIds: z.array(z.string().uuid()).max(2000).optional() })
+              .optional(),
+          },
+        },
+      },
+    },
+    responses: {
+      202: { description: 'Recycle-bin delete job started' },
+      401: {
+        description: 'Unauthorized',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      403: {
+        description: 'Admin privileges required',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+    },
+  });
+
+  router.openapi(startRecycleDeleteRoute, (c) => {
+    const { libraryId, source } = c.req.valid('query');
+    const body = c.req.valid('json');
+    const job = deps.batchJobs.startRecycleDeleteJob({
+      bookIds: body?.bookIds,
+      libraryId,
+      source,
+    });
+    return c.json(job, 202);
+  });
+
   router.openapi(updateRecycleBinSettingsRoute, (c) => {
     const { retentionDays } = c.req.valid('json');
     const saved = setRecycleBinRetentionDays(deps.db, retentionDays);

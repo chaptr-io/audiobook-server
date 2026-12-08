@@ -30,7 +30,7 @@ import {
   writeSidecarLoudness,
   writeSidecarMetadata,
 } from '../../../lib/sidecar';
-import type { BatchJobItemResult, BatchJobState } from '../../events';
+import type { BatchJobItemResult, BatchJobState, EmbedJobState } from '../../events';
 import { importFileMetadataForBook } from '../../file-metadata-import';
 import { getBookRootDir, getTrackRootDir } from '../../libraries';
 import { loadBookRelationsMap } from '../../relations';
@@ -43,6 +43,15 @@ import type {
   SyncSidecarsScope,
 } from '../types';
 import type { BatchJobHost } from './host';
+
+const EMBED_STAGE_LABELS: Record<EmbedJobState['stage'], string> = {
+  preparing: 'Preparing audio metadata',
+  remuxing: 'Writing audio tags',
+  verifying: 'Verifying audio file',
+  completed: 'Completed',
+  cancelled: 'Cancelled',
+  failed: 'Failed',
+};
 
 export function startBatchEmbed(
   host: BatchJobHost,
@@ -60,30 +69,51 @@ export function startBatchEmbed(
           return { status: 'failed', message: 'Book not found or missing' };
         }
 
-        const start = host.embedder.startEmbed(bookId, {
-          embedCover: itemOptions.embedCover,
-          batchJobId: jobId,
-          signal: jobSignal,
+        const unsubscribe = host.events.subscribe((event) => {
+          if (event.type !== 'embed_progress') return;
+          const ej = event.job;
+          if (ej.bookId !== bookId) return;
+          if (ej.batchJobId && ej.batchJobId !== jobId) return;
+          const current = host.getJobRef(jobId);
+          if (!current || current.currentBookId !== bookId) return;
+          host.applyBookTelemetry(current, {
+            stage: EMBED_STAGE_LABELS[ej.stage] ?? ej.stage,
+            currentFile: ej.trackFilename,
+            transferredBytes: ej.transferredBytes,
+            totalBytes: ej.totalBytes,
+            transferBytesPerSec: ej.transferBytesPerSec,
+            bookFraction: Math.max(0, Math.min(1, ej.percent / 100)),
+          });
         });
-        if (start.status === 'not_found') {
-          return { status: 'failed', message: 'Book not found' };
-        }
-        if (start.status === 'no_tracks') {
-          return { status: 'skipped', message: 'No active audio tracks' };
-        }
 
-        const finalEmbed = await host.embedder.waitForJob(bookId);
-        if (jobSignal.aborted || finalEmbed?.status === 'cancelled') {
-          throw createAbortError('Batch embed cancelled');
-        }
-        if (!finalEmbed || finalEmbed.status === 'failed') {
-          return {
-            status: 'failed',
-            message: finalEmbed?.error ?? 'Metadata embed failed',
-          };
-        }
+        try {
+          const start = host.embedder.startEmbed(bookId, {
+            embedCover: itemOptions.embedCover,
+            batchJobId: jobId,
+            signal: jobSignal,
+          });
+          if (start.status === 'not_found') {
+            return { status: 'failed', message: 'Book not found' };
+          }
+          if (start.status === 'no_tracks') {
+            return { status: 'skipped', message: 'No active audio tracks' };
+          }
 
-        return { status: 'succeeded', message: 'Metadata embedded' };
+          const finalEmbed = await host.embedder.waitForJob(bookId);
+          if (jobSignal.aborted || finalEmbed?.status === 'cancelled') {
+            throw createAbortError('Batch embed cancelled');
+          }
+          if (!finalEmbed || finalEmbed.status === 'failed') {
+            return {
+              status: 'failed',
+              message: finalEmbed?.error ?? 'Metadata embed failed',
+            };
+          }
+
+          return { status: 'succeeded', message: 'Metadata embedded' };
+        } finally {
+          unsubscribe();
+        }
       },
       'book_updated',
       signal
@@ -279,6 +309,15 @@ export function startBatchSyncSidecars(
             return { status: 'failed', message: 'Unable to resolve metadata.json path' };
           }
 
+          const currentForCheck = host.getJobRef(jobId);
+          if (currentForCheck && currentForCheck.currentBookId === book.id) {
+            host.applyBookTelemetry(currentForCheck, {
+              stage: 'Checking metadata.json',
+              currentFile: basename(sidecarPath),
+              bookFraction: 0.25,
+            });
+          }
+
           if (itemOptions.skipUpToDate) {
             const existing = await readSidecarMetadataAsync(sidecarPath);
             if (existing !== null) {
@@ -299,6 +338,15 @@ export function startBatchSyncSidecars(
                 return { status: 'skipped', message: 'metadata.json already up to date' };
               }
             }
+          }
+
+          const currentForWrite = host.getJobRef(jobId);
+          if (currentForWrite && currentForWrite.currentBookId === book.id) {
+            host.applyBookTelemetry(currentForWrite, {
+              stage: 'Writing metadata.json',
+              currentFile: basename(sidecarPath),
+              bookFraction: 0.7,
+            });
           }
 
           const rel = loadBookRelationsMap(host.db, [book.id]).get(book.id);

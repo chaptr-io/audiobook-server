@@ -566,6 +566,26 @@ export function registerAdminScanRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
     return c.json(result, 200);
   });
 
+  const startPruneMissingRoute = createRoute({
+    method: 'post',
+    path: '/library/missing/prune/start',
+    tags: ['Admin'],
+    summary: 'Start an asynchronous missing-items purge job (admin only)',
+    security: [{ BearerAuth: [] }],
+    request: {
+      query: z.object({ libraryId: z.string().uuid().optional() }),
+    },
+    responses: {
+      202: { description: 'Missing-items purge job started' },
+    },
+  });
+
+  router.openapi(startPruneMissingRoute, (c) => {
+    const { libraryId } = c.req.valid('query');
+    const job = deps.batchJobs.startPruneMissingJob(libraryId);
+    return c.json(job, 202);
+  });
+
   router.openapi(pruneMissingBookRoute, (c) => {
     const { id } = c.req.valid('param');
     const result = deps.scanner.pruneMissingBook(id);

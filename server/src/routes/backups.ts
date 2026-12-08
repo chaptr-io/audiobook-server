@@ -286,5 +286,150 @@ export function createBackupRoutes(deps: AppDependencies) {
     }
   });
 
+  const startRestoreExistingRoute = createRoute({
+    method: 'post',
+    path: '/{filename}/restore/start',
+    tags: ['Admin', 'Backups'],
+    security: [{ BearerAuth: [] }],
+    request: {
+      params: z.object({ filename: z.string().min(1) }),
+    },
+    responses: {
+      202: { description: 'Async backup restore job started' },
+      400: { description: 'Invalid backup filename' },
+      404: { description: 'Backup not found' },
+      409: { description: 'A backup or restore is already running' },
+    },
+  });
+
+  app.openapi(startRestoreExistingRoute, async (c) => {
+    const auth = c.get('auth');
+    const { filename } = c.req.valid('param');
+    let absPath: string;
+    try {
+      absPath = resolveBackupFilePath(deps.config.backupsDir, filename);
+    } catch {
+      return c.json({ error: 'Invalid backup filename' }, 400);
+    }
+    if (!existsSync(absPath)) {
+      return c.json({ error: 'Backup not found' }, 404);
+    }
+
+    let clearSessions = true;
+    try {
+      const raw = await c.req.json();
+      const parsed = RestoreBackupBodySchema.safeParse(raw);
+      if (parsed.success) {
+        clearSessions = parsed.data.clearSessions;
+      }
+    } catch {
+      // default clearSessions = true
+    }
+
+    try {
+      const job = deps.batchJobs.startBackupRestoreJob(deps, absPath, {
+        clearSessions,
+        actorUserId: auth.userId,
+        actorUsername: auth.username,
+        displayName: filename,
+      });
+      return c.json(job, 202);
+    } catch (err) {
+      if (err instanceof BackupAlreadyRunningError) {
+        return c.json({ error: err.message }, 409);
+      }
+      return c.json(
+        { error: err instanceof Error ? err.message : 'Failed to start backup restore' },
+        400
+      );
+    }
+  });
+
+  const startRestoreUploadRoute = createRoute({
+    method: 'post',
+    path: '/restore-upload/start',
+    tags: ['Admin', 'Backups'],
+    security: [{ BearerAuth: [] }],
+    responses: {
+      202: { description: 'Uploaded backup received and async restore job started' },
+      400: { description: 'Invalid or corrupt backup upload' },
+      409: { description: 'A backup or restore is already running' },
+    },
+  });
+
+  app.openapi(startRestoreUploadRoute, async (c) => {
+    const auth = c.get('auth');
+    let formData: FormData;
+    try {
+      formData = await c.req.formData();
+    } catch {
+      return c.json({ error: 'Expected multipart/form-data with a backup file' }, 400);
+    }
+
+    const fileEntry = formData.get('file');
+    if (!(fileEntry instanceof File)) {
+      return c.json({ error: 'Missing "file" field in upload' }, 400);
+    }
+    if (!fileEntry.name.toLowerCase().endsWith('.tar.gz')) {
+      return c.json({ error: 'Backup file must be a .tar.gz archive' }, 400);
+    }
+
+    const clearSessionsRaw = formData.get('clearSessions');
+    const clearSessions =
+      clearSessionsRaw === null
+        ? true
+        : String(clearSessionsRaw).toLowerCase() !== 'false' && String(clearSessionsRaw) !== '0';
+
+    mkdirSync(deps.config.backupsDir, { recursive: true });
+    const tmpUploadPath = join(
+      deps.config.backupsDir,
+      `.restore-upload-${Date.now()}-${Math.random().toString(36).slice(2, 10)}.tar.gz`
+    );
+
+    try {
+      await Bun.write(tmpUploadPath, fileEntry);
+      const job = deps.batchJobs.startBackupRestoreJob(deps, tmpUploadPath, {
+        clearSessions,
+        actorUserId: auth.userId,
+        actorUsername: auth.username,
+        displayName: fileEntry.name,
+        deleteArchiveOnFinish: true,
+      });
+      return c.json(job, 202);
+    } catch (err) {
+      rmSync(tmpUploadPath, { force: true });
+      if (err instanceof BackupAlreadyRunningError) {
+        return c.json({ error: err.message }, 409);
+      }
+      return c.json(
+        { error: err instanceof Error ? err.message : 'Failed to start uploaded backup restore' },
+        400
+      );
+    }
+  });
+
+  const getRestoreResultRoute = createRoute({
+    method: 'get',
+    path: '/restore/{jobId}/result',
+    tags: ['Admin', 'Backups'],
+    security: [{ BearerAuth: [] }],
+    request: {
+      params: z.object({ jobId: z.string().min(1) }),
+    },
+    responses: {
+      200: { description: 'Backup restore result' },
+      404: { description: 'Restore result not found' },
+    },
+  });
+
+  app.openapi(getRestoreResultRoute, (c) => {
+    const { jobId } = c.req.valid('param');
+    const result = deps.batchJobs.getBackupRestoreResult(jobId);
+    if (!result) {
+      return c.json({ error: 'Restore result not found' }, 404);
+    }
+    return c.json(result, 200);
+  });
+
   return app;
 }

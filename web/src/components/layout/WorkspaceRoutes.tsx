@@ -276,6 +276,7 @@ export function WorkspaceRoutes({
             seriesList={seriesList}
             libraryId={activeLibraryId}
             isAdmin={isAdmin}
+            onBatchJobStarted={onBatchJobStarted}
             coverVersions={coverVersions}
             activeBookId={player.book?.id ?? null}
             isPlaying={player.isPlaying}
@@ -510,6 +511,7 @@ export function WorkspaceRoutes({
               scanning={quickScanning}
               onScan={onQuickScan}
               onLibraryChanged={onLibraryChanged}
+              onBatchJobStarted={onBatchJobStarted}
             />
           ) : (
             <Navigate to={paths.home} replace />
@@ -571,6 +573,7 @@ export function WorkspaceRoutes({
             customThemes={player.customThemes}
             customSearchLinks={player.customSearchLinks}
             onUpdatePreferences={player.updatePreferences}
+            onBatchJobStarted={onBatchJobStarted}
           />
         }
       />

@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, api } from '../../lib/api';
+import { DownloadSpeedTracker } from '../../lib/download-speed';
 import { formatBytes, formatRelativeTime } from '../../lib/format';
 import { isBatchJobRunning } from '../../lib/toast-stack';
 import type { BackupItem, BackupTrigger, BatchJob, LiveBackupBreakdown } from '../../types/api';
@@ -68,6 +69,13 @@ export function BackupsTab({ batchJobs = [], onBatchJobStarted }: BackupsTabProp
     new Set(
       batchJobs
         .filter((job) => job.kind === 'backup' && job.status === 'completed')
+        .map((job) => job.jobId)
+    )
+  );
+  const handledCompletedRestoreIdsRef = useRef<Set<string>>(
+    new Set(
+      batchJobs
+        .filter((job) => job.kind === 'backup_restore' && job.status === 'completed')
         .map((job) => job.jobId)
     )
   );
@@ -152,6 +160,31 @@ export function BackupsTab({ batchJobs = [], onBatchJobStarted }: BackupsTabProp
     );
   }, []);
 
+  useEffect(() => {
+    for (const job of batchJobs) {
+      if (job.kind !== 'backup_restore' || job.status !== 'completed') continue;
+      if (job.jobId.startsWith('client-restore-upload-')) continue;
+      if (handledCompletedRestoreIdsRef.current.has(job.jobId)) continue;
+      handledCompletedRestoreIdsRef.current.add(job.jobId);
+      void api
+        .getRestoreBackupResult(job.jobId)
+        .then((res) => {
+          if (res.restarting) {
+            void waitForServerRestart(res.safetyBackupFilename);
+          } else {
+            setMessage(
+              `Restore staged (safety backup: ${res.safetyBackupFilename}). Restart the server to apply.`
+            );
+          }
+        })
+        .catch(() => {
+          const fallbackSafety =
+            job.results[0]?.message?.replace(/^Safety backup:\s*/i, '') || 'pre-restore backup';
+          void waitForServerRestart(fallbackSafety);
+        });
+    }
+  }, [batchJobs, waitForServerRestart]);
+
   const handleCreateBackup = async () => {
     setCreating(true);
     setError(null);
@@ -190,17 +223,11 @@ export function BackupsTab({ batchJobs = [], onBatchJobStarted }: BackupsTabProp
     setError(null);
     setMessage(null);
     try {
-      const res = await api.restoreBackup(restoreTarget.filename, { clearSessions });
+      const job = await api.startRestoreBackup(restoreTarget.filename, { clearSessions });
+      onBatchJobStarted?.(job);
       setRestoreTarget(null);
-      if (res.restarting) {
-        void waitForServerRestart(res.safetyBackupFilename);
-      } else {
-        setMessage(
-          `Restore staged (safety backup: ${res.safetyBackupFilename}). Restart the server to apply.`
-        );
-      }
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to restore backup');
+      setError(err instanceof ApiError ? err.message : 'Failed to start backup restore');
       setRestoreTarget(null);
     } finally {
       setRestoring(false);
@@ -209,23 +236,125 @@ export function BackupsTab({ batchJobs = [], onBatchJobStarted }: BackupsTabProp
 
   const handleConfirmRestoreUpload = async () => {
     if (!selectedFile) return;
+    const file = selectedFile;
     setRestoring(true);
     setError(null);
     setMessage(null);
+    const uploadJobId = `client-restore-upload-${Date.now()}`;
+    const startedAt = new Date().toISOString();
+    const speedTracker = new DownloadSpeedTracker();
+    let lastEmitMs = 0;
+
+    onBatchJobStarted?.({
+      jobId: uploadJobId,
+      kind: 'backup_restore',
+      status: 'running',
+      totalBooks: 1,
+      completedBooks: 0,
+      succeededCount: 0,
+      skippedCount: 0,
+      failedCount: 0,
+      currentBookId: file.name,
+      currentBookTitle: file.name,
+      percent: 0,
+      stage: 'Uploading backup archive',
+      currentFile: file.name,
+      transferredBytes: 0,
+      totalBytes: file.size,
+      transferBytesPerSec: null,
+      startedAt,
+      finishedAt: null,
+      results: [],
+      error: null,
+    });
+
     try {
-      const res = await api.restoreBackupUpload(selectedFile, { clearSessions });
+      const job = await api.startRestoreBackupUpload(file, {
+        clearSessions,
+        onProgress: ({ loadedBytes, totalBytes }) => {
+          const now = Date.now();
+          const speed = speedTracker.record(uploadJobId, loadedBytes, now);
+          if (now - lastEmitMs < 150 && loadedBytes < totalBytes) return;
+          lastEmitMs = now;
+          const pct =
+            totalBytes > 0 ? Math.min(99, Math.round((loadedBytes / totalBytes) * 100)) : 0;
+          onBatchJobStarted?.({
+            jobId: uploadJobId,
+            kind: 'backup_restore',
+            status: 'running',
+            totalBooks: 1,
+            completedBooks: 0,
+            succeededCount: 0,
+            skippedCount: 0,
+            failedCount: 0,
+            currentBookId: file.name,
+            currentBookTitle: file.name,
+            percent: pct,
+            stage: 'Uploading backup archive',
+            currentFile: file.name,
+            transferredBytes: loadedBytes,
+            totalBytes,
+            transferBytesPerSec: speed,
+            startedAt,
+            finishedAt: null,
+            results: [],
+            error: null,
+          });
+        },
+      });
+      onBatchJobStarted?.({
+        jobId: uploadJobId,
+        kind: 'backup_restore',
+        status: 'completed',
+        totalBooks: 1,
+        completedBooks: 1,
+        succeededCount: 1,
+        skippedCount: 0,
+        failedCount: 0,
+        currentBookId: null,
+        currentBookTitle: null,
+        percent: 100,
+        stage: null,
+        currentFile: null,
+        transferredBytes: file.size,
+        totalBytes: file.size,
+        transferBytesPerSec: null,
+        startedAt,
+        finishedAt: new Date().toISOString(),
+        results: [
+          {
+            bookId: file.name,
+            title: file.name,
+            status: 'succeeded',
+            message: 'Uploaded — staging restore',
+          },
+        ],
+        error: null,
+      });
+      onBatchJobStarted?.(job);
       setConfirmUploadRestoreOpen(false);
       setSelectedFile(null);
       if (fileInputRef.current) fileInputRef.current.value = '';
-      if (res.restarting) {
-        void waitForServerRestart(res.safetyBackupFilename);
-      } else {
-        setMessage(
-          `Uploaded backup staged (safety backup: ${res.safetyBackupFilename}). Restart the server to apply.`
-        );
-      }
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to restore uploaded backup');
+      const msg = err instanceof ApiError ? err.message : 'Failed to upload backup for restore';
+      setError(msg);
+      onBatchJobStarted?.({
+        jobId: uploadJobId,
+        kind: 'backup_restore',
+        status: 'failed',
+        totalBooks: 1,
+        completedBooks: 1,
+        succeededCount: 0,
+        skippedCount: 0,
+        failedCount: 1,
+        currentBookId: null,
+        currentBookTitle: null,
+        percent: 0,
+        startedAt,
+        finishedAt: new Date().toISOString(),
+        results: [{ bookId: file.name, title: file.name, status: 'failed', message: msg }],
+        error: msg,
+      });
       setConfirmUploadRestoreOpen(false);
     } finally {
       setRestoring(false);

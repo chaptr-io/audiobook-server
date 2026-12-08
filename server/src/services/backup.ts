@@ -135,6 +135,10 @@ export interface StageRestoreOptions {
   clearSessions?: boolean;
   actorUserId?: string | null;
   actorUsername?: string | null;
+  signal?: AbortSignal;
+  onProgress?: (update: BackupProgressUpdate) => void;
+  /** When true, caller triggers `deps.onRequestRestart?.()` after emitting final SSE state. */
+  deferRestart?: boolean;
 }
 
 export interface StageRestoreResult {
@@ -1265,11 +1269,21 @@ export async function stageRestoreFromArchive(
   }
 
   // 1. Validate tar entries before extracting anything
+  options.onProgress?.({
+    stage: 'Validating backup archive',
+    percent: 10,
+    currentFile: basename(archivePath),
+  });
   await validateBackupArchiveEntries(archivePath);
 
   // 2. Extract into a temporary staging directory and validate SQLite integrity
   const stageDir = uniqueTempDir(config.backupsDir, 'restore-stage');
   try {
+    options.onProgress?.({
+      stage: 'Extracting backup archive',
+      percent: 22,
+      currentFile: basename(archivePath),
+    });
     await runTar(['-xzf', archivePath, '-C', stageDir]);
 
     const stagedDbPath = join(stageDir, 'audiobooks.sqlite');
@@ -1277,6 +1291,11 @@ export async function stageRestoreFromArchive(
       throw new Error('Backup archive did not contain audiobooks.sqlite');
     }
 
+    options.onProgress?.({
+      stage: 'Verifying database integrity',
+      percent: 32,
+      currentFile: 'audiobooks.sqlite',
+    });
     validateAndPrepareStagedDatabase(stagedDbPath, clearSessions);
 
     let stagedManifest: BackupManifest | null = null;
@@ -1299,14 +1318,39 @@ export async function stageRestoreFromArchive(
     }
 
     // 3. Create an automatic pre-restore safety backup of the current live database & covers
+    options.onProgress?.({
+      stage: 'Creating pre-restore safety backup',
+      percent: 38,
+      currentFile: null,
+    });
     const { backup: safetyBackup } = await createBackup(deps, {
       trigger: 'pre-restore',
       includeCovers: true,
       actorUserId: options.actorUserId ?? null,
       actorUsername: options.actorUsername ?? null,
+      signal: options.signal,
+      onProgress: (sub) => {
+        const scaledPercent = Math.min(90, Math.round(38 + (sub.percent / 100) * 52));
+        options.onProgress?.({
+          stage: `Safety backup: ${sub.stage}`,
+          percent: scaledPercent,
+          currentFile: sub.currentFile,
+          transferredBytes: sub.transferredBytes,
+          totalBytes: sub.totalBytes,
+          transferBytesPerSec: sub.transferBytesPerSec,
+        });
+      },
     });
 
     // 4. Atomically place the validated staging directory at .pending-restore
+    options.onProgress?.({
+      stage: 'Staging restore for restart',
+      percent: 94,
+      currentFile: null,
+      transferredBytes: null,
+      totalBytes: null,
+      transferBytesPerSec: null,
+    });
     const pendingDir = join(config.backupsDir, PENDING_RESTORE_DIR_NAME);
     rmSync(pendingDir, { recursive: true, force: true });
     renameSync(stageDir, pendingDir);
@@ -1329,7 +1373,9 @@ export async function stageRestoreFromArchive(
     });
 
     const restarting = Boolean(deps.onRequestRestart);
-    deps.onRequestRestart?.();
+    if (!options.deferRestart) {
+      deps.onRequestRestart?.();
+    }
 
     return {
       stagedManifest,
@@ -1340,6 +1386,19 @@ export async function stageRestoreFromArchive(
     };
   } catch (err) {
     rmSync(stageDir, { recursive: true, force: true });
+    const message = err instanceof Error ? err.message : String(err);
+    recordActivity(db, {
+      category: 'admin',
+      action: 'backup.restore',
+      status: 'failed',
+      summary: `Failed to stage restore from ${basename(archivePath)}: ${message}`,
+      actorUserId: options.actorUserId ?? null,
+      actorUsername: options.actorUsername ?? null,
+      targetType: 'backup',
+      targetId: basename(archivePath),
+      targetLabel: basename(archivePath),
+      details: { error: message },
+    });
     throw err;
   }
 }

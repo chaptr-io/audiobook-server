@@ -574,7 +574,9 @@ export function AdminPage({
         />
       )}
 
-      {activeTab === 'schedules' && <SchedulesTab libraries={libraries} />}
+      {activeTab === 'schedules' && (
+        <SchedulesTab libraries={libraries} onBatchJobStarted={onBatchJobStarted} />
+      )}
 
       {activeTab === 'users' && (
         <AdminUsersTab

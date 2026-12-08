@@ -3,6 +3,7 @@ import type {
   AdminSsoProvider,
   AdminSystemDiagnostics,
   AndroidApkInfo,
+  BatchJob,
   BookDetail,
   BookHistoryResponse,
   BookPathHistoryResponse,
@@ -69,6 +70,12 @@ export const adminApi = {
         method: 'DELETE',
       }
     );
+  },
+  startPruneMissing: (libraryId?: string) => {
+    const qs = libraryId ? `?libraryId=${encodeURIComponent(libraryId)}` : '';
+    return apiRequest<BatchJob>(`/api/admin/library/missing/prune/start${qs}`, {
+      method: 'POST',
+    });
   },
   pruneMissingBook: (id: string) =>
     apiRequest<{ booksPruned: number; tracksPruned: number }>(`/api/admin/library/missing/${id}`, {

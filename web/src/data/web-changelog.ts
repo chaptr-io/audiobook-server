@@ -7,6 +7,16 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.18.22',
+    date: '2026-12-07',
+    title: 'Live batch progress telemetry, async cleanup/restore jobs & unified BatchJobToast',
+    changes: [
+      'Stream live embedder bytes/percent during batch embed and stage updates across Audible & sidecar batch jobs',
+      'Add async 202 Accepted job endpoints for backup restore, batch delete, recycle-bin restore/delete, inbox delete, and missing-items purge',
+      'Route loudness analysis, Audible series check, backup restore/upload progress, schedule runs, and missing-items purge through BatchJobToast',
+    ],
+  },
+  {
     version: '1.18.21',
     date: '2026-12-07',
     title: 'Harden offline auth, audio handle release, path safety & sidecar sync',

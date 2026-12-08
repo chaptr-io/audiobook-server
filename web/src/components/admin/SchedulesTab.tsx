@@ -17,6 +17,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '../../lib/api';
 import { SCHEDULED_TASK_UPDATED_EVENT } from '../../lib/events';
 import type {
+  BatchJob,
   LibrarySummary,
   ScheduledTask,
   ScheduledTaskRun,
@@ -28,6 +29,7 @@ import { ScheduleModal } from './ScheduleModal';
 
 interface SchedulesTabProps {
   libraries: LibrarySummary[];
+  onBatchJobStarted?: (job: BatchJob) => void;
 }
 
 const TASK_TYPE_LABELS: Record<ScheduledTaskType, string> = {
@@ -102,7 +104,7 @@ function formatDuration(startedAt: string, finishedAt: string | null): string {
   return `${min}m ${remSec}s`;
 }
 
-export function SchedulesTab({ libraries }: SchedulesTabProps) {
+export function SchedulesTab({ libraries, onBatchJobStarted }: SchedulesTabProps) {
   const [tasks, setTasks] = useState<ScheduledTask[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -218,6 +220,8 @@ export function SchedulesTab({ libraries }: SchedulesTabProps) {
   const handleRunNow = async (task: ScheduledTask) => {
     setTriggeringId(task.id);
     setError(null);
+    const toastJobId = `client-schedule-${task.id}-${Date.now()}`;
+    const startedAt = new Date().toISOString();
     try {
       await api.runScheduleNow(task.id);
       const updatedTasks = await loadTasks(true);
@@ -225,24 +229,103 @@ export function SchedulesTab({ libraries }: SchedulesTabProps) {
         await loadRuns(task.id);
       }
       const refreshed = updatedTasks?.find((t) => t.id === task.id);
+      const finishedAt = new Date().toISOString();
       if (refreshed?.isRunning) {
         setTransientRunFeedback(task.id, {
           kind: 'running',
           message: 'Started — running in background',
         });
+        onBatchJobStarted?.({
+          jobId: toastJobId,
+          kind: 'scheduled_task',
+          status: 'completed',
+          totalBooks: 1,
+          completedBooks: 1,
+          succeededCount: 1,
+          skippedCount: 0,
+          failedCount: 0,
+          currentBookId: null,
+          currentBookTitle: null,
+          percent: 100,
+          startedAt,
+          finishedAt,
+          results: [
+            {
+              bookId: task.id,
+              title: task.name,
+              status: 'succeeded',
+              message: 'Started — running in background',
+            },
+          ],
+          error: null,
+        });
       } else if (refreshed?.lastStatus === 'failed') {
+        const msg = refreshed.lastSummary || 'Task failed';
         setTransientRunFeedback(task.id, {
           kind: 'failed',
-          message: refreshed.lastSummary || 'Task failed',
+          message: msg,
+        });
+        onBatchJobStarted?.({
+          jobId: toastJobId,
+          kind: 'scheduled_task',
+          status: 'failed',
+          totalBooks: 1,
+          completedBooks: 1,
+          succeededCount: 0,
+          skippedCount: 0,
+          failedCount: 1,
+          currentBookId: null,
+          currentBookTitle: null,
+          percent: 100,
+          startedAt,
+          finishedAt,
+          results: [{ bookId: task.id, title: task.name, status: 'failed', message: msg }],
+          error: msg,
         });
       } else {
+        const msg = refreshed?.lastSummary ? `Completed — ${refreshed.lastSummary}` : 'Completed';
         setTransientRunFeedback(task.id, {
           kind: 'completed',
-          message: refreshed?.lastSummary ? `Completed — ${refreshed.lastSummary}` : 'Completed',
+          message: msg,
+        });
+        onBatchJobStarted?.({
+          jobId: toastJobId,
+          kind: 'scheduled_task',
+          status: 'completed',
+          totalBooks: 1,
+          completedBooks: 1,
+          succeededCount: 1,
+          skippedCount: 0,
+          failedCount: 0,
+          currentBookId: null,
+          currentBookTitle: null,
+          percent: 100,
+          startedAt,
+          finishedAt,
+          results: [{ bookId: task.id, title: task.name, status: 'succeeded', message: msg }],
+          error: null,
         });
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to trigger scheduled task');
+      const msg = err instanceof Error ? err.message : 'Failed to trigger scheduled task';
+      setError(msg);
+      onBatchJobStarted?.({
+        jobId: toastJobId,
+        kind: 'scheduled_task',
+        status: 'failed',
+        totalBooks: 1,
+        completedBooks: 1,
+        succeededCount: 0,
+        skippedCount: 0,
+        failedCount: 1,
+        currentBookId: null,
+        currentBookTitle: null,
+        percent: 0,
+        startedAt,
+        finishedAt: new Date().toISOString(),
+        results: [{ bookId: task.id, title: task.name, status: 'failed', message: msg }],
+        error: msg,
+      });
     } finally {
       setTriggeringId(null);
     }

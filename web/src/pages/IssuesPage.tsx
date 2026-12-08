@@ -22,7 +22,7 @@ import {
   useContainerWidth,
   useWindowVirtualizer,
 } from '../lib/useWindowVirtualizer';
-import type { MissingBookSummary } from '../types/api';
+import type { BatchJob, MissingBookSummary } from '../types/api';
 
 type IssuesSortField = 'title' | 'author' | 'missing';
 
@@ -42,6 +42,7 @@ interface IssuesPageProps {
   scanning: boolean;
   onScan: () => void;
   onLibraryChanged: () => void;
+  onBatchJobStarted?: (job: BatchJob) => void;
 }
 
 type ConfirmTarget = { kind: 'all' } | { kind: 'single'; book: MissingBookSummary };
@@ -135,6 +136,7 @@ export function IssuesPage({
   scanning,
   onScan,
   onLibraryChanged,
+  onBatchJobStarted,
 }: IssuesPageProps) {
   const [sortField, setSortField] = useState<IssuesSortField>('title');
   const [sortDir, setSortDir] = useState<SortDirection>('asc');
@@ -214,7 +216,8 @@ export function IssuesPage({
     setError(null);
     try {
       if (confirmTarget.kind === 'all') {
-        await api.pruneMissing(libraryId);
+        const job = await api.startPruneMissing(libraryId);
+        onBatchJobStarted?.(job);
       } else {
         await api.pruneMissingBook(confirmTarget.book.id);
       }

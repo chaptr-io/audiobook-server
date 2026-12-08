@@ -1,5 +1,14 @@
+import { rmSync } from 'node:fs';
+import { basename } from 'node:path';
 import { isAbortError } from '../../../lib/ffprobe';
-import { BackupAlreadyRunningError, type CreateBackupOptions, createBackup } from '../../backup';
+import type { AppDependencies } from '../../../types';
+import {
+  BackupAlreadyRunningError,
+  type CreateBackupOptions,
+  createBackup,
+  type StageRestoreOptions,
+  stageRestoreFromArchive,
+} from '../../backup';
 import type { BatchJobState } from '../../events';
 import type { HardcoverSyncService } from '../../hardcover-sync';
 import { type BatchJobHost, MAX_RETAINED_INBOX_SCANS } from './host';
@@ -188,4 +197,125 @@ export function startBackupJob(
       host.cleanupActiveJob(jobId);
     }
   });
+}
+
+export function startBackupRestoreJob(
+  host: BatchJobHost,
+  deps: AppDependencies,
+  archivePath: string,
+  options: Omit<StageRestoreOptions, 'signal' | 'onProgress' | 'deferRestart'> & {
+    displayName?: string;
+    deleteArchiveOnFinish?: boolean;
+  }
+): BatchJobState {
+  for (const activeJob of host.getActiveJobs()) {
+    if (activeJob.kind === 'backup' || activeJob.kind === 'backup_restore') {
+      throw new BackupAlreadyRunningError('A backup or restore is already running');
+    }
+  }
+
+  const label = options.displayName ?? basename(archivePath);
+
+  return host.launchJob(
+    'backup_restore',
+    1,
+    async (jobId, signal) => {
+      try {
+        const result = await stageRestoreFromArchive(deps, archivePath, {
+          clearSessions: options.clearSessions,
+          actorUserId: options.actorUserId,
+          actorUsername: options.actorUsername,
+          signal,
+          deferRestart: true,
+          onProgress: (update) => {
+            const current = host.getJobRef(jobId);
+            if (!current) return;
+            const stageChanged = current.stage !== update.stage;
+            current.stage = update.stage;
+            if (update.currentFile !== undefined) {
+              current.currentFile = update.currentFile;
+            }
+            if (update.transferredBytes !== undefined) {
+              current.transferredBytes = update.transferredBytes;
+            }
+            if (update.totalBytes !== undefined) {
+              current.totalBytes = update.totalBytes;
+            }
+            if (update.transferBytesPerSec !== undefined) {
+              current.transferBytesPerSec = update.transferBytesPerSec;
+            }
+            current.percent = Math.max(current.percent, Math.min(99, update.percent));
+
+            const now = Date.now();
+            const lastEmit = host.lastTelemetryEmitMs.get(jobId) ?? 0;
+            if (stageChanged || now - lastEmit >= 150) {
+              host.lastTelemetryEmitMs.set(jobId, now);
+              host.events.emitBatchProgress(current);
+            }
+          },
+        });
+
+        host.backupRestoreResults.set(jobId, result);
+        while (host.backupRestoreResults.size > MAX_RETAINED_INBOX_SCANS) {
+          const oldestKey = host.backupRestoreResults.keys().next().value;
+          if (!oldestKey || oldestKey === jobId) break;
+          host.backupRestoreResults.delete(oldestKey);
+        }
+
+        const done = host.getJobRef(jobId)!;
+        done.status = 'completed';
+        done.totalBooks = 1;
+        done.completedBooks = 1;
+        done.succeededCount = 1;
+        done.skippedCount = 0;
+        done.failedCount = 0;
+        done.currentBookId = null;
+        done.currentBookTitle = null;
+        host.clearJobTelemetry(done);
+        done.percent = 100;
+        done.results = [
+          {
+            bookId: label,
+            title: label,
+            status: 'succeeded',
+            message: `Safety backup: ${result.safetyBackupFilename}`,
+          },
+        ];
+        done.finishedAt = new Date().toISOString();
+        host.events.emitBatchProgress(done);
+
+        if (result.restarting) {
+          // Give SSE a brief moment to deliver the completed job event before shutting down
+          globalThis.setTimeout(() => {
+            deps.onRequestRestart?.();
+          }, 350);
+        }
+
+        return host.cloneJob(done);
+      } catch (err) {
+        const current = host.getJobRef(jobId)!;
+        current.currentBookId = null;
+        current.currentBookTitle = null;
+        host.clearJobTelemetry(current);
+        current.finishedAt = new Date().toISOString();
+        if (isAbortError(err) || signal.aborted) {
+          current.status = 'cancelled';
+        } else {
+          current.status = 'failed';
+          current.failedCount = 1;
+          current.error = err instanceof Error ? err.message : String(err);
+        }
+        host.events.emitBatchProgress(current);
+        return host.cloneJob(current);
+      } finally {
+        if (options.deleteArchiveOnFinish) {
+          rmSync(archivePath, { force: true });
+        }
+        host.cleanupActiveJob(jobId);
+      }
+    },
+    undefined,
+    null,
+    { bookId: label, bookTitle: label }
+  );
 }

@@ -780,7 +780,8 @@ export function BookDetailPage({
                 setStartingLoudness(true);
                 setError(null);
                 try {
-                  await api.batchAnalyzeLoudness({ bookIds: [detail.id], force: true });
+                  const job = await api.batchAnalyzeLoudness({ bookIds: [detail.id], force: true });
+                  onBatchJobStarted?.(job);
                 } catch (err) {
                   setError(
                     err instanceof Error ? err.message : 'Failed to start loudness analysis'

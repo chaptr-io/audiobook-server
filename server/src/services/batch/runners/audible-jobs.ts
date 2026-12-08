@@ -290,6 +290,13 @@ export function startBatchQuickMatch(
 
         // Enrich the single winning Audible candidate via Audnexus once before applying
         if (match.source === 'audible' || match.source === 'audnexus') {
+          const currentForEnrich = host.getJobRef(jobId);
+          if (currentForEnrich && currentForEnrich.currentBookId === bookId) {
+            host.applyBookTelemetry(currentForEnrich, {
+              stage: 'Fetching metadata details',
+              bookFraction: 0.45,
+            });
+          }
           match = await enrichAudibleCandidate(match, region, fetchFn, jobSignal);
         }
 
@@ -301,6 +308,13 @@ export function startBatchQuickMatch(
         // leaves the in-flight book completely untouched.
         let remoteCover: { bytes: Uint8Array; ext: '.jpg' | '.png' | '.webp' } | null = null;
         if (match.coverUrl && (overwriteCover || !book.coverPath)) {
+          const currentForCover = host.getJobRef(jobId);
+          if (currentForCover && currentForCover.currentBookId === bookId) {
+            host.applyBookTelemetry(currentForCover, {
+              stage: 'Downloading cover artwork',
+              bookFraction: 0.7,
+            });
+          }
           try {
             remoteCover =
               match.source === 'audible' || match.source === 'audnexus'
@@ -613,6 +627,14 @@ export function startBatchCheckSeriesAudible(
             itemOptions.region
           );
 
+          const currentForSeriesSearch = host.getJobRef(jobId);
+          if (currentForSeriesSearch && currentForSeriesSearch.currentBookId === seriesId) {
+            host.applyBookTelemetry(currentForSeriesSearch, {
+              stage: 'Searching Audible catalog',
+              bookFraction: 0.35,
+            });
+          }
+
           const fetchFn = host.getFetchFn();
           const audibleBooks = await searchAudibleSeriesBooks({
             seriesName: seriesRow.name,
@@ -721,6 +743,14 @@ export function startBatchCheckAuthorsAudible(
             itemOptions.region
           );
 
+          const currentForAuthorSearch = host.getJobRef(jobId);
+          if (currentForAuthorSearch && currentForAuthorSearch.currentBookId === authorId) {
+            host.applyBookTelemetry(currentForAuthorSearch, {
+              stage: 'Searching Audible catalog',
+              bookFraction: 0.35,
+            });
+          }
+
           const fetchFn = host.getFetchFn();
           const audibleBooks = await searchAudibleAuthorBooks({
             authorName: authorRow.name,
@@ -807,6 +837,14 @@ export function startBatchMatchAuthors(
             return { status: 'skipped', message: 'Already has photo and bio' };
           }
 
+          const currentForAudnexus = host.getJobRef(jobId);
+          if (currentForAudnexus && currentForAudnexus.currentBookId === authorId) {
+            host.applyBookTelemetry(currentForAudnexus, {
+              stage: 'Searching Audnexus authors',
+              bookFraction: 0.3,
+            });
+          }
+
           const fetchFn = host.getFetchFn();
           const candidates = await searchAudnexusAuthors(
             { name: author.name, region },
@@ -827,6 +865,13 @@ export function startBatchMatchAuthors(
           let imageError: string | null = null;
 
           if (needImage && match.imageUrl) {
+            const currentForPortrait = host.getJobRef(jobId);
+            if (currentForPortrait && currentForPortrait.currentBookId === authorId) {
+              host.applyBookTelemetry(currentForPortrait, {
+                stage: 'Downloading author portrait',
+                bookFraction: 0.65,
+              });
+            }
             try {
               const remote = await fetchRemoteImage(match.imageUrl, fetchFn, jobSignal);
               if (jobSignal.aborted) {

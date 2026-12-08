@@ -5,6 +5,7 @@ import { usePlayerState } from '../../context/PlayerContext';
 import { api } from '../../lib/api';
 import type { EqBands, EqPresetId } from '../../lib/audio-eq';
 import { formatVolumeBoostLabel, VOLUME_BOOST_PRESETS } from '../../lib/volume-boost';
+import type { BatchJob } from '../../types/api';
 import { AudioEqControl } from '../player/AudioEqControl';
 
 export interface AudioSettingsSectionProps {
@@ -20,6 +21,7 @@ export interface AudioSettingsSectionProps {
   onSelectDefaultEqPreset: (preset: EqPresetId) => void;
   onChangeDefaultEqBand: (index: number, db: number) => void;
   onResetDefaultEq: () => void;
+  onBatchJobStarted?: (job: BatchJob) => void;
   compact?: boolean;
 }
 
@@ -63,6 +65,7 @@ export function AudioSettingsSection({
   onSelectDefaultEqPreset,
   onChangeDefaultEqBand,
   onResetDefaultEq,
+  onBatchJobStarted,
   compact = false,
 }: AudioSettingsSectionProps) {
   const [analyzingLoudness, setAnalyzingLoudness] = useState(false);
@@ -124,8 +127,11 @@ export function AudioSettingsSection({
                     setAnalyzingLoudness(true);
                     setLoudnessJobMessage(null);
                     try {
-                      await api.batchAnalyzeLoudness();
-                      setLoudnessJobMessage('Loudness analysis started in background.');
+                      const job = await api.batchAnalyzeLoudness();
+                      onBatchJobStarted?.(job);
+                      if (!onBatchJobStarted) {
+                        setLoudnessJobMessage('Loudness analysis started in background.');
+                      }
                     } catch (err) {
                       setLoudnessJobMessage(
                         err instanceof Error ? err.message : 'Failed to start loudness analysis'
@@ -205,7 +211,13 @@ export function AudioSettingsSection({
   );
 }
 
-export function ConnectedAudioSettingsSection({ compact = false }: { compact?: boolean }) {
+export function ConnectedAudioSettingsSection({
+  compact = false,
+  onBatchJobStarted,
+}: {
+  compact?: boolean;
+  onBatchJobStarted?: (job: BatchJob) => void;
+}) {
   const { user } = useAuth();
   const player = usePlayerState();
 
@@ -223,6 +235,7 @@ export function ConnectedAudioSettingsSection({ compact = false }: { compact?: b
       onSelectDefaultEqPreset={player.setDefaultEqPreset}
       onChangeDefaultEqBand={player.setDefaultEqBand}
       onResetDefaultEq={player.resetDefaultEq}
+      onBatchJobStarted={onBatchJobStarted}
       compact={compact}
     />
   );

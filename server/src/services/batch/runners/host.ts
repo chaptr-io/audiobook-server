@@ -4,7 +4,7 @@ import type { AppDatabase } from '../../../db';
 import type { Author, Book, Series } from '../../../db/schema';
 import type { FetchLike } from '../../../lib/audible';
 import type { SilenceDetectResult } from '../../../lib/chapters';
-import type { CreateBackupResult } from '../../backup';
+import type { CreateBackupResult, StageRestoreResult } from '../../backup';
 import type { MetadataEmbedder } from '../../embedder';
 import type { BatchJobKind, BatchJobState, EventBus } from '../../events';
 import type { scanInbox } from '../../inbox';
@@ -40,6 +40,7 @@ export interface BatchJobHost {
   readonly inboxScanResults: Map<string, InboxScanResult>;
   readonly silenceDetectResults: Map<string, { bookId: string; result: SilenceDetectResult }>;
   readonly backupResults: Map<string, CreateBackupResult>;
+  readonly backupRestoreResults: Map<string, StageRestoreResult>;
   getFetchFn(): FetchLike;
   setLatestInboxScanJobId(jobId: string | null): void;
   getJobRef(jobId: string): BatchJobState | undefined;

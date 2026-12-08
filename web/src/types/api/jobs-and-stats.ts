@@ -286,9 +286,14 @@ export type BatchJobKind =
   | 'analyze_loudness'
   | 'detect_silence'
   | 'backup'
+  | 'backup_restore'
   | 'hardcover_sync'
+  | 'batch_delete'
   | 'recycle_restore'
-  | 'recycle_delete';
+  | 'recycle_delete'
+  | 'inbox_delete'
+  | 'prune_missing'
+  | 'scheduled_task';
 
 export type OrganizeScope = 'library' | 'series' | 'book' | 'books';
 

@@ -37,6 +37,22 @@ export const batchApi = {
         deleteFiles: options?.deleteFiles ?? options?.mode === 'permanent',
       }),
     }),
+  startBatchDelete: (
+    bookIds: string[],
+    options?: { mode?: BatchDeleteMode; deleteFiles?: boolean }
+  ) =>
+    apiRequest<BatchJob>('/api/books/batch/delete/start', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        bookIds,
+        mode:
+          options?.mode === 'permanent'
+            ? 'delete_files'
+            : (options?.mode ?? (options?.deleteFiles ? 'delete_files' : 'recycle_bin')),
+        deleteFiles: options?.deleteFiles ?? options?.mode === 'permanent',
+      }),
+    }),
   batchEmbed: (bookIds: string[], embedCover = true) =>
     apiRequest<BatchJob>('/api/books/batch/embed', {
       method: 'POST',

@@ -7,20 +7,38 @@ import type { AudibleRegion, FetchLike } from '../lib/audible';
 import type { SilenceDetectOptions, SilenceDetectResult } from '../lib/chapters';
 import { generateId } from '../lib/crypto';
 import { isAbortError } from '../lib/ffprobe';
-import type { CreateBackupOptions, CreateBackupResult } from './backup';
+import type { AppDependencies } from '../types';
+import type {
+  CreateBackupOptions,
+  CreateBackupResult,
+  StageRestoreOptions,
+  StageRestoreResult,
+} from './backup';
 import {
   startBatchCheckAuthorsAudible,
   startBatchCheckSeriesAudible,
   startBatchMatchAuthors,
   startBatchQuickMatch,
 } from './batch/runners/audible-jobs';
+import {
+  type BatchDeleteJobOptions,
+  startBatchDeleteJob,
+  startInboxDeleteJob,
+  startPruneMissingJob,
+  startRecycleDeleteJob,
+  startRecycleRestoreJob,
+} from './batch/runners/cleanup-jobs';
 import type {
   BatchJobHost,
   BatchQueueItem,
   BookTelemetryUpdate,
   InboxScanResult,
 } from './batch/runners/host';
-import { startBackupJob, startHardcoverSync } from './batch/runners/maintenance-jobs';
+import {
+  startBackupJob,
+  startBackupRestoreJob,
+  startHardcoverSync,
+} from './batch/runners/maintenance-jobs';
 import {
   startBatchAnalyzeLoudness,
   startBatchCheckFileMetadata,
@@ -52,7 +70,7 @@ import {
 import type { MetadataEmbedder } from './embedder';
 import type { BatchJobItemResult, BatchJobKind, BatchJobState, EventBus } from './events';
 import type { HardcoverSyncService } from './hardcover-sync';
-import type { InboxStagedItem } from './inbox';
+import type { InboxDeleteItemInput, InboxStagedItem } from './inbox';
 import type { InternalOrganizePlan } from './organizer';
 import type { LibraryScanner } from './scanner';
 
@@ -93,6 +111,7 @@ export class BatchJobManager {
     { bookId: string; result: SilenceDetectResult }
   >();
   private readonly backupResults = new Map<string, CreateBackupResult>();
+  private readonly backupRestoreResults = new Map<string, StageRestoreResult>();
   private readonly host: BatchJobHost;
 
   constructor(
@@ -116,6 +135,7 @@ export class BatchJobManager {
       inboxScanResults: this.inboxScanResults,
       silenceDetectResults: this.silenceDetectResults,
       backupResults: this.backupResults,
+      backupRestoreResults: this.backupRestoreResults,
       getFetchFn: () => this.getFetchFn(),
       setLatestInboxScanJobId: (jobId) => {
         this.latestInboxScanJobId = jobId;
@@ -363,6 +383,55 @@ export class BatchJobManager {
 
   startBackupJob(options: Omit<CreateBackupOptions, 'signal' | 'onProgress'>): BatchJobState {
     return startBackupJob(this.host, options);
+  }
+
+  startBackupRestoreJob(
+    deps: AppDependencies,
+    archivePath: string,
+    options: Omit<StageRestoreOptions, 'signal' | 'onProgress' | 'deferRestart'> & {
+      displayName?: string;
+      deleteArchiveOnFinish?: boolean;
+    }
+  ): BatchJobState {
+    return startBackupRestoreJob(this.host, deps, archivePath, options);
+  }
+
+  getBackupRestoreResult(jobId: string): StageRestoreResult | null {
+    return this.backupRestoreResults.get(jobId) ?? null;
+  }
+
+  startBatchDeleteJob(bookIds: string[], options: BatchDeleteJobOptions): BatchJobState {
+    return startBatchDeleteJob(this.host, bookIds, options);
+  }
+
+  startRecycleRestoreJob(
+    bookIds: string[],
+    actor?: { userId?: string | null; username?: string | null } | null
+  ): BatchJobState {
+    return startRecycleRestoreJob(this.host, bookIds, actor);
+  }
+
+  startRecycleDeleteJob(options: {
+    bookIds?: string[];
+    libraryId?: string;
+    source?: 'library' | 'inbox';
+  }): BatchJobState {
+    return startRecycleDeleteJob(this.host, options);
+  }
+
+  startInboxDeleteJob(
+    items: InboxDeleteItemInput[],
+    options: {
+      mode: 'recycle_bin' | 'permanent';
+      actorUserId?: string | null;
+      onDeletedPaths?: (paths: string[]) => void;
+    }
+  ): BatchJobState {
+    return startInboxDeleteJob(this.host, items, options);
+  }
+
+  startPruneMissingJob(libraryId?: string): BatchJobState {
+    return startPruneMissingJob(this.host, libraryId);
   }
 
   startDetectSilenceJob(

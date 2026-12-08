@@ -1193,7 +1193,14 @@ export const BatchJobKindSchema = z.enum([
   'analyze_loudness',
   'detect_silence',
   'backup',
+  'backup_restore',
   'hardcover_sync',
+  'batch_delete',
+  'recycle_restore',
+  'recycle_delete',
+  'inbox_delete',
+  'prune_missing',
+  'scheduled_task',
 ]);
 
 export const OrganizeTrackChangeSchema = z

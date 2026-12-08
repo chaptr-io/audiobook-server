@@ -21,6 +21,7 @@ import type { LibraryStatusFilter } from '../../lib/library-filters';
 import type { libraryPaths } from '../../lib/library-routes';
 import type { SeriesDownloadSummary } from '../../lib/series-downloads';
 import type { LibrarySort, SortDirection } from '../../lib/sort';
+import type { BatchJob } from '../../types/api';
 import { type SelectionBatchActions, SelectionManageMenu } from '../batch/SelectionManageMenu';
 import { CardSizeStepper } from '../ui/CardSizeStepper';
 import { SortDropdown, type SortDropdownOption } from '../ui/SortDropdown';
@@ -98,6 +99,7 @@ interface LibraryToolbarProps {
   totalVisibleSizeBytes: number;
   // Manage menu
   selectionBatchActions?: SelectionBatchActions;
+  onBatchJobStarted?: (job: BatchJob) => void;
   customManageMenu?: ReactNode;
   authorMissingActions?: AuthorMissingActions;
   // Filter state & options
@@ -216,6 +218,7 @@ export function LibraryToolbar({
   sort,
   sortDir,
   onSortChange,
+  onBatchJobStarted,
 }: LibraryToolbarProps) {
   const [startingAudibleCheck, setStartingAudibleCheck] = useState(false);
   const [manageMenuOpen, setManageMenuOpen] = useState(false);
@@ -224,16 +227,34 @@ export function LibraryToolbar({
     if (!isAdmin || !isOnline || startingAudibleCheck) return;
     setStartingAudibleCheck(true);
     try {
-      await api.startCheckSeriesAudible({
+      const job = await api.startCheckSeriesAudible({
         region: readStoredAudibleRegion(),
         libraryId: libraryId ?? undefined,
       });
-    } catch {
-      // Batch job toast or network error handles feedback
+      onBatchJobStarted?.(job);
+    } catch (err) {
+      const nowIso = new Date().toISOString();
+      onBatchJobStarted?.({
+        jobId: `client-check-series-err-${Date.now()}`,
+        kind: 'check_series_audible',
+        status: 'failed',
+        totalBooks: 0,
+        completedBooks: 0,
+        succeededCount: 0,
+        skippedCount: 0,
+        failedCount: 1,
+        currentBookId: null,
+        currentBookTitle: null,
+        percent: 0,
+        startedAt: nowIso,
+        finishedAt: nowIso,
+        results: [],
+        error: err instanceof Error ? err.message : 'Failed to start Audible series check',
+      });
     } finally {
       setStartingAudibleCheck(false);
     }
-  }, [isAdmin, isOnline, startingAudibleCheck, libraryId]);
+  }, [isAdmin, isOnline, startingAudibleCheck, libraryId, onBatchJobStarted]);
 
   return (
     <>

@@ -916,6 +916,63 @@ export function createInboxRoutes(deps: AppDependencies) {
     }
   });
 
+  const startInboxDeleteRoute = createRoute({
+    method: 'post',
+    path: '/delete/start',
+    tags: ['Inbox'],
+    summary: 'Start an asynchronous inbox delete/trash job (admin only)',
+    security: [{ BearerAuth: [] }],
+    request: {
+      body: {
+        content: {
+          'application/json': {
+            schema: z.object({
+              items: z
+                .array(
+                  z.object({
+                    sourceRelativePath: z.string().min(1),
+                    sourceKind: z.enum(['folder', 'file']),
+                    title: z.string().optional(),
+                    author: z.string().nullable().optional(),
+                    durationSec: z.number().optional(),
+                  })
+                )
+                .min(1)
+                .max(2000),
+              mode: z.enum(['recycle_bin', 'permanent']).optional(),
+            }),
+          },
+        },
+      },
+    },
+    responses: {
+      202: { description: 'Inbox delete job started' },
+      409: {
+        description: 'Inbox scan or import is currently running',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+    },
+  });
+
+  router.openapi(startInboxDeleteRoute, (c) => {
+    const body = c.req.valid('json');
+    for (const activeJob of deps.batchJobs.getActiveJobs()) {
+      if (activeJob.kind === 'import' || activeJob.kind === 'inbox_scan') {
+        return c.json(
+          { error: 'Cannot delete inbox items while an inbox scan or import is running' },
+          409
+        );
+      }
+    }
+    const auth = c.get('auth');
+    const job = deps.batchJobs.startInboxDeleteJob(body.items, {
+      mode: body.mode ?? 'recycle_bin',
+      actorUserId: auth?.userId ?? null,
+      onDeletedPaths: (deletedPaths) => deps.batchJobs.pruneInboxScanResults(deletedPaths),
+    });
+    return c.json(job, 202);
+  });
+
   const getInboxHistoryRoute = createRoute({
     method: 'get',
     path: '/history',

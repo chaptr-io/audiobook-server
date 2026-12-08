@@ -39,7 +39,7 @@ import {
   type SavedCustomVisualTheme,
   type VisualThemeId,
 } from '../lib/themes';
-import type { CustomSearchLink, Session } from '../types/api';
+import type { BatchJob, CustomSearchLink, Session } from '../types/api';
 
 const PAGE_TRANSITION_PRESETS = [0, 150, 300, 600, 1000, 1300, 1500, 2000];
 
@@ -88,6 +88,7 @@ export interface SettingsPageProps {
   customThemes: SavedCustomVisualTheme[];
   customSearchLinks: CustomSearchLink[];
   onUpdatePreferences: (patch: PlayerPreferencesPatch) => void;
+  onBatchJobStarted?: (job: BatchJob) => void;
 }
 
 interface PasswordInputProps {
@@ -148,6 +149,7 @@ export function SettingsPage({
   customThemes,
   customSearchLinks,
   onUpdatePreferences,
+  onBatchJobStarted,
 }: SettingsPageProps) {
   const { user, logout } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -365,7 +367,7 @@ export function SettingsPage({
       {activeTab === 'playback' ? (
         <ConnectedPlaybackSettingsSection />
       ) : activeTab === 'audio' ? (
-        <ConnectedAudioSettingsSection />
+        <ConnectedAudioSettingsSection onBatchJobStarted={onBatchJobStarted} />
       ) : activeTab === 'sleep-timer' ? (
         <ConnectedToneSettingsSection />
       ) : activeTab === 'search-links' ? (

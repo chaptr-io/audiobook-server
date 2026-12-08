@@ -141,7 +141,14 @@ export type BatchJobKind =
   | 'analyze_loudness'
   | 'detect_silence'
   | 'backup'
-  | 'hardcover_sync';
+  | 'backup_restore'
+  | 'hardcover_sync'
+  | 'batch_delete'
+  | 'recycle_restore'
+  | 'recycle_delete'
+  | 'inbox_delete'
+  | 'prune_missing'
+  | 'scheduled_task';
 
 export interface BatchJobItemResult {
   bookId: string;
