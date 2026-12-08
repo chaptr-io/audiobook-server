@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { usePlayer } from '../../context/PlayerContext';
+import { releasePlayerIfTargetingBooks } from '../../context/player/release-audio-handle';
 import { ApiError, api } from '../../lib/api';
 import { buildAudioTracksTreeRows, buildLibraryFilesTreeRows } from '../../lib/library-files-tree';
 import type {
@@ -32,6 +34,7 @@ export function useBookDetailFiles({
   onStatusMsg,
   onCloseMenu,
 }: UseBookDetailFilesOptions) {
+  const player = usePlayer();
   const [tracksOpen, setTracksOpen] = useState(false);
   const [filesOpen, setFilesOpen] = useState(false);
   const [bookFiles, setBookFiles] = useState<BookLibraryFiles | null>(null);
@@ -239,6 +242,7 @@ export function useBookDetailFiles({
     setDeletingFilePath(file.relativePath);
     onStatusMsg(null);
     try {
+      await releasePlayerIfTargetingBooks(player, [detail.id]);
       await api.deleteBookFile(detail.id, file.relativePath);
       const updated = await api.getBook(detail.id);
       onDetailUpdated(updated);
@@ -262,6 +266,7 @@ export function useBookDetailFiles({
     onMetaInspectorBump,
     onStatusMsg,
     pendingDeleteFile,
+    player,
   ]);
 
   return {

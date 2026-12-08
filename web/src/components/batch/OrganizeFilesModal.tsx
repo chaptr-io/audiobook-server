@@ -12,6 +12,7 @@ import {
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { usePlayer } from '../../context/PlayerContext';
+import { releasePlayerIfTargetingBooks } from '../../context/player/release-audio-handle';
 import { ApiError, api } from '../../lib/api';
 import {
   DEFAULT_ORGANIZATION_CONFIG,
@@ -621,10 +622,7 @@ export function OrganizeFilesModal({
         selectedMovableCount < movableItems.length
           ? checkedBookIds
           : new Set(movableItems.map((i) => i.bookId));
-      if (player.book && targetBookIds.has(player.book.id)) {
-        player.closePlayer();
-        await new Promise((resolve) => setTimeout(resolve, 150));
-      }
+      await releasePlayerIfTargetingBooks(player, targetBookIds);
       const payload = buildRequestPayload();
       const job = await api.executeOrganize({
         ...payload,

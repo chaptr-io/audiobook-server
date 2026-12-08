@@ -41,6 +41,7 @@ import {
   writeSidecarCover,
   writeSidecarMetadata,
 } from '../../../lib/sidecar';
+import { syncBookSidecars } from '../../../routes/browse/shared';
 import { recordBookDiff } from '../../book-history';
 import type { BatchJobState } from '../../events';
 import { getBookRootDir } from '../../libraries';
@@ -387,6 +388,7 @@ export function startBatchQuickMatch(
           : book.abridged || match.abridged;
 
         const nowIso = new Date().toISOString();
+        let siblingBookIds: string[] = [];
         const tx = host.sqlite.transaction(() => {
           const summaries = syncBookRelations(
             host.db,
@@ -405,6 +407,7 @@ export function startBatchQuickMatch(
               },
             }
           );
+          siblingBookIds = summaries.siblingBookIds;
 
           host.db
             .update(books)
@@ -437,6 +440,10 @@ export function startBatchQuickMatch(
           cleanupOrphanedEntities(host.db);
         });
         tx();
+
+        if (siblingBookIds.length > 0) {
+          syncBookSidecars(host, siblingBookIds);
+        }
 
         const updatedBook = host.db.select().from(books).where(eq(books.id, bookId)).get()!;
         const updatedRel = loadBookRelationsMap(host.db, [bookId]).get(bookId);

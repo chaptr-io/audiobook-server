@@ -535,15 +535,15 @@ export function createCollectionRoutes(deps: AppDependencies) {
       return c.json({ error: 'You do not have permission to modify this collection' }, 403);
     }
 
-    deps.db
-      .delete(collectionBooks)
-      .where(and(eq(collectionBooks.collectionId, id), eq(collectionBooks.bookId, bookId)))
-      .run();
-    deps.db
-      .update(collections)
-      .set({ updatedAt: new Date().toISOString() })
-      .where(eq(collections.id, id))
-      .run();
+    deps.db.transaction((tx) => {
+      tx.delete(collectionBooks)
+        .where(and(eq(collectionBooks.collectionId, id), eq(collectionBooks.bookId, bookId)))
+        .run();
+      tx.update(collections)
+        .set({ updatedAt: new Date().toISOString() })
+        .where(eq(collections.id, id))
+        .run();
+    });
 
     return c.json({ removed: true, bookId }, 200);
   });

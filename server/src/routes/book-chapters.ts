@@ -1,4 +1,3 @@
-import { resolve } from 'node:path';
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import { books, chapters, tracks } from '../db/schema';
@@ -6,6 +5,7 @@ import { AUDIBLE_REGIONS, type AudibleRegion, fetchAudibleChapters } from '../li
 import { mapBookChaptersToTracks, parsePlainTextChapters } from '../lib/chapters';
 import { generateId } from '../lib/crypto';
 import { parseCueSheet } from '../lib/cue';
+import { resolvePathInsideRoot } from '../lib/path-safety';
 import { resolveSidecarMetadataPath, writeSidecarChapters } from '../lib/sidecar';
 import { requireAdmin } from '../middleware/auth';
 import { recordActivity } from '../services/activity-log';
@@ -449,10 +449,18 @@ export function registerBookChapterRoutes(
       return c.json({ error: 'Book has no active audio tracks' }, 400);
     }
 
-    const trackInputs = bookTracks.map((t) => ({
-      absPath: resolve(getTrackRootDir(deps.db, deps.config, t), t.relativePath),
-      durationSec: t.durationSec,
-    }));
+    const trackInputs: Array<{ absPath: string; durationSec: number }> = [];
+    for (const t of bookTracks) {
+      const rootDir = getTrackRootDir(deps.db, deps.config, t);
+      const safePath = resolvePathInsideRoot(rootDir, t.relativePath, { strict: true });
+      if (!safePath) {
+        return c.json({ error: 'Track path is outside the library root' }, 400);
+      }
+      trackInputs.push({
+        absPath: safePath,
+        durationSec: t.durationSec,
+      });
+    }
 
     const job = deps.batchJobs.startDetectSilenceJob(book.id, book.title, trackInputs, {
       noiseDb,

@@ -308,33 +308,36 @@ export function registerBookFileRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
       const beforeChapters = snapshotBookChapters(beforeTracks, beforeChaptersRows);
 
       const now = new Date().toISOString();
-      deps.db.delete(chapters).where(eq(chapters.trackId, matchingTrack.id)).run();
-      deps.db.delete(tracks).where(eq(tracks.id, matchingTrack.id)).run();
+      const remainingTracks = deps.db.transaction((tx) => {
+        tx.delete(chapters).where(eq(chapters.trackId, matchingTrack.id)).run();
+        tx.delete(tracks).where(eq(tracks.id, matchingTrack.id)).run();
 
-      const remainingTracks = deps.db
-        .select()
-        .from(tracks)
-        .where(and(eq(tracks.bookId, book.id), isNull(tracks.missingAt)))
-        .orderBy(asc(tracks.trackIndex))
-        .all();
-      const totalDuration = remainingTracks.reduce((sum, t) => sum + t.durationSec, 0);
+        const nextTracks = tx
+          .select()
+          .from(tracks)
+          .where(and(eq(tracks.bookId, book.id), isNull(tracks.missingAt)))
+          .orderBy(asc(tracks.trackIndex))
+          .all();
+        const totalDuration = nextTracks.reduce((sum, t) => sum + t.durationSec, 0);
 
-      const cachedMeta = parseCachedFileMetadataSnapshot(book.fileMetadataJson);
-      const shouldClearFileMeta =
-        cachedMeta !== null &&
-        (cachedMeta.trackId === matchingTrack.id || remainingTracks.length === 0);
+        const cachedMeta = parseCachedFileMetadataSnapshot(book.fileMetadataJson);
+        const shouldClearFileMeta =
+          cachedMeta !== null &&
+          (cachedMeta.trackId === matchingTrack.id || nextTracks.length === 0);
 
-      deps.db
-        .update(books)
-        .set({
-          durationSec: totalDuration,
-          isSingleFile: remainingTracks.length <= 1,
-          missingAt: remainingTracks.length === 0 ? now : book.missingAt,
-          ...(shouldClearFileMeta ? { fileMetadataJson: null } : {}),
-          updatedAt: now,
-        })
-        .where(eq(books.id, book.id))
-        .run();
+        tx.update(books)
+          .set({
+            durationSec: totalDuration,
+            isSingleFile: nextTracks.length <= 1,
+            missingAt: nextTracks.length === 0 ? now : book.missingAt,
+            ...(shouldClearFileMeta ? { fileMetadataJson: null } : {}),
+            updatedAt: now,
+          })
+          .where(eq(books.id, book.id))
+          .run();
+
+        return nextTracks;
+      });
 
       const afterChaptersRows = deps.db
         .select({

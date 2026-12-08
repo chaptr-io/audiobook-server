@@ -1,4 +1,3 @@
-import { resolve, sep } from 'node:path';
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import { eq } from 'drizzle-orm';
 import type { Context } from 'hono';
@@ -73,13 +72,10 @@ const downloadHeadRoute = createRoute({
   responses: streamResponses,
 });
 
+import { resolvePathInsideRoot } from '../lib/path-safety';
+
 function resolveTrackPath(audiobooksDir: string, relativePath: string): string | null {
-  const root = resolve(audiobooksDir);
-  const full = resolve(root, relativePath);
-  if (full !== root && !full.startsWith(root + sep)) {
-    return null;
-  }
-  return full;
+  return resolvePathInsideRoot(audiobooksDir, relativePath);
 }
 
 export function createStreamRoutes(deps: AppDependencies) {

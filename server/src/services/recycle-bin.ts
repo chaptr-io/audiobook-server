@@ -28,6 +28,7 @@ import {
   inspectImageBytes,
 } from '../lib/image-info';
 import { naturalCompare } from '../lib/natural-sort';
+import { isInsideRoot, isStrictlyInsideRoot } from '../lib/path-safety';
 import { isStandaloneFileBook } from '../lib/series-folder';
 import { resolveSidecarCoverPath, resolveSidecarMetadataPath } from '../lib/sidecar';
 import type { AppDependencies } from '../types';
@@ -144,7 +145,7 @@ function computePathSizeBytes(targetPath: string): number {
 function cleanupEmptyParentDirs(startDir: string, stopAtDir: string): void {
   const resolvedStop = resolve(stopAtDir);
   let current = resolve(startDir);
-  while (current !== resolvedStop && current.startsWith(resolvedStop + sep)) {
+  while (isStrictlyInsideRoot(resolvedStop, current)) {
     try {
       const entries = readdirSync(current);
       if (entries.length > 0) break;
@@ -202,7 +203,7 @@ export function moveBooksToRecycleBin(
     let newBookRelPath = binBookRelDir;
     const trackPathUpdates: Array<{ id: string; relativePath: string }> = [];
 
-    const isSafePath = absBookPath !== rootDir && absBookPath.startsWith(rootDir + sep);
+    const isSafePath = isStrictlyInsideRoot(rootDir, absBookPath);
     if (!isSafePath) {
       warnings.push(`Skipped moving files for "${book.title}": unsafe path`);
     } else {
@@ -242,7 +243,7 @@ export function moveBooksToRecycleBin(
           const hasNestedOtherBook = otherActiveBooks.some((other) => {
             const otherRoot = resolve(getBookRootDir(deps.db, deps.config, other));
             const otherAbs = resolve(otherRoot, other.relativePath);
-            return otherAbs === absBookPath || otherAbs.startsWith(absBookPath + sep);
+            return isInsideRoot(absBookPath, otherAbs);
           });
 
           if (hasNestedOtherBook) {
@@ -252,7 +253,7 @@ export function moveBooksToRecycleBin(
               const trackAbs = resolve(trackRoot, t.relativePath);
               const fileName = basename(t.relativePath);
               if (
-                trackAbs.startsWith(trackRoot + sep) &&
+                isStrictlyInsideRoot(trackRoot, trackAbs) &&
                 existsSync(trackAbs) &&
                 statSync(trackAbs).isFile()
               ) {
@@ -427,7 +428,7 @@ export function restoreRecycledBooks(
     const binBookAbsDir = resolve(rootDir, RECYCLE_BIN_DIR_NAME, book.id);
     const currentAbs = resolve(rootDir, book.relativePath);
 
-    if (destAbs === rootDir || !destAbs.startsWith(rootDir + sep)) {
+    if (!isStrictlyInsideRoot(rootDir, destAbs)) {
       conflicts.push({
         bookId: book.id,
         title: book.title,
@@ -578,7 +579,7 @@ export function restoreRecycledBooks(
       }
 
       const destAbs = resolve(activeInboxRoot, item.originalRelativePath);
-      if (destAbs === activeInboxRoot || !destAbs.startsWith(activeInboxRoot + sep)) {
+      if (!isStrictlyInsideRoot(activeInboxRoot, destAbs)) {
         conflicts.push({
           bookId: item.id,
           title: item.title,
@@ -600,11 +601,7 @@ export function restoreRecycledBooks(
       const binItemAbsDir = resolve(storedInboxRoot, RECYCLE_BIN_DIR_NAME, item.id);
       const currentAbs = resolve(storedInboxRoot, item.binRelativePath);
 
-      if (
-        currentAbs === storedInboxRoot ||
-        !currentAbs.startsWith(storedInboxRoot + sep) ||
-        !existsSync(currentAbs)
-      ) {
+      if (!isStrictlyInsideRoot(storedInboxRoot, currentAbs) || !existsSync(currentAbs)) {
         conflicts.push({
           bookId: item.id,
           title: item.title,
@@ -667,7 +664,7 @@ function purgeBookRowsAndFiles(
   for (const book of targetBooks) {
     const rootDir = resolve(getBookRootDir(deps.db, deps.config, book));
     const binBookAbsDir = resolve(rootDir, RECYCLE_BIN_DIR_NAME, book.id);
-    if (binBookAbsDir.startsWith(rootDir + sep) && existsSync(binBookAbsDir)) {
+    if (isStrictlyInsideRoot(rootDir, binBookAbsDir) && existsSync(binBookAbsDir)) {
       try {
         rmSync(binBookAbsDir, { recursive: true, force: true });
         filesDeletedCount++;
@@ -722,7 +719,7 @@ function purgeInboxRowsAndFiles(
   for (const item of targetItems) {
     const storedInboxRoot = resolve(item.inboxRootPath);
     const binItemAbsDir = resolve(storedInboxRoot, RECYCLE_BIN_DIR_NAME, item.id);
-    if (binItemAbsDir.startsWith(storedInboxRoot + sep) && existsSync(binItemAbsDir)) {
+    if (isStrictlyInsideRoot(storedInboxRoot, binItemAbsDir) && existsSync(binItemAbsDir)) {
       try {
         rmSync(binItemAbsDir, { recursive: true, force: true });
         filesDeletedCount++;
@@ -1026,7 +1023,7 @@ export function listRecycledInboxAudioFiles(
 
   const storedInboxRoot = resolve(item.inboxRootPath);
   const currentAbs = resolve(storedInboxRoot, item.binRelativePath);
-  if (currentAbs === storedInboxRoot || !currentAbs.startsWith(storedInboxRoot + sep)) {
+  if (!isStrictlyInsideRoot(storedInboxRoot, currentAbs)) {
     return [];
   }
   if (!existsSync(currentAbs)) return [];
@@ -1242,7 +1239,7 @@ export async function resolveRecycledInboxCover(
 
   const storedInboxRoot = resolve(item.inboxRootPath);
   const currentAbs = resolve(storedInboxRoot, item.binRelativePath);
-  if (currentAbs === storedInboxRoot || !currentAbs.startsWith(storedInboxRoot + sep)) {
+  if (!isStrictlyInsideRoot(storedInboxRoot, currentAbs)) {
     return null;
   }
   if (!existsSync(currentAbs)) return null;

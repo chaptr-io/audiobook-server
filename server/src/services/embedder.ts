@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { readdir, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { basename, dirname, extname, join, resolve, sep } from 'node:path';
+import { basename, dirname, extname, join, resolve } from 'node:path';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import type { AppConfig } from '../config';
 import type { AppDatabase } from '../db';
@@ -25,6 +25,7 @@ import {
   inspectImageFile,
 } from '../lib/image-info';
 import { parseStringListJson } from '../lib/metadata-utils';
+import { resolvePathInsideRoot } from '../lib/path-safety';
 import { EMBED_TMP_PREFIX } from '../lib/temp-names';
 import { recordBookHistory } from './book-history';
 import type { EmbedJobState, EventBus } from './events';
@@ -129,12 +130,7 @@ export async function cleanupOrphanedTrackEmbedTemps(
 }
 
 function resolveSafeAudioPath(audiobooksDir: string, relativePath: string): string | null {
-  const root = resolve(audiobooksDir);
-  const full = resolve(root, relativePath);
-  if (full !== root && !full.startsWith(root + sep)) {
-    return null;
-  }
-  return full;
+  return resolvePathInsideRoot(audiobooksDir, relativePath);
 }
 
 /**
@@ -1302,34 +1298,37 @@ export class MetadataEmbedder {
         const finalStat = statSync(absPath);
         const finalMtimeMs = Math.trunc(finalStat.mtimeMs);
         const nextFingerprint = await computeFileFingerprint(absPath, finalStat.size);
-        this.db
-          .update(tracks)
-          .set({
-            sizeBytes: finalStat.size,
-            mtimeMs: finalMtimeMs,
-            fingerprint: nextFingerprint,
-            updatedAt: new Date().toISOString(),
-          })
-          .where(eq(tracks.id, track.id))
-          .run();
-
-        if (idx === 0) {
-          const snapshot = buildCachedFileMetadataSnapshotFromProbe({
-            probed: verifiedProbe,
-            embeddedCoverBytes: primaryEmbeddedCoverBytes,
-            track: {
-              id: track.id,
+        const snapshot =
+          idx === 0
+            ? buildCachedFileMetadataSnapshotFromProbe({
+                probed: verifiedProbe,
+                embeddedCoverBytes: primaryEmbeddedCoverBytes,
+                track: {
+                  id: track.id,
+                  sizeBytes: finalStat.size,
+                  mtimeMs: finalMtimeMs,
+                },
+                isSingleFile: book.isSingleFile,
+              })
+            : null;
+        this.db.transaction((tx) => {
+          tx.update(tracks)
+            .set({
               sizeBytes: finalStat.size,
               mtimeMs: finalMtimeMs,
-            },
-            isSingleFile: book.isSingleFile,
-          });
-          this.db
-            .update(books)
-            .set({ fileMetadataJson: serializeCachedFileMetadataSnapshot(snapshot) })
-            .where(eq(books.id, book.id))
+              fingerprint: nextFingerprint,
+              updatedAt: new Date().toISOString(),
+            })
+            .where(eq(tracks.id, track.id))
             .run();
-        }
+
+          if (snapshot) {
+            tx.update(books)
+              .set({ fileMetadataJson: serializeCachedFileMetadataSnapshot(snapshot) })
+              .where(eq(books.id, book.id))
+              .run();
+          }
+        });
         updateTrackPercent(1);
       }
 

@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, statSync } from 'node:fs';
-import { dirname, join, resolve, sep } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 import { count, eq } from 'drizzle-orm';
 import { libraryFolders, ssoProviders } from '../db/schema';
@@ -12,6 +12,7 @@ import {
   setDisableLocalLogin,
 } from '../lib/app-settings';
 import { naturalCompare } from '../lib/natural-sort';
+import { isRealPathInsideAnyRoot } from '../lib/path-safety';
 import { isInternalTempName } from '../lib/temp-names';
 import { clearAllBookHistory, getBookHistoryStats } from '../services/book-history';
 import { normalizeFolderPath } from '../services/libraries';
@@ -285,17 +286,8 @@ export function registerAdminSystemRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
         allowedRoots.add(normalizeFolderPath(folder.fullPath));
       }
     }
-    const isWithinAllowedRoots = (candidate: string): boolean => {
-      for (const root of allowedRoots) {
-        if (
-          candidate === root ||
-          candidate.startsWith(root.endsWith(sep) ? root : `${root}${sep}`)
-        ) {
-          return true;
-        }
-      }
-      return false;
-    };
+    const isWithinAllowedRoots = (candidate: string): boolean =>
+      isRealPathInsideAnyRoot(allowedRoots, candidate);
 
     if (!isWithinAllowedRoots(targetPath)) {
       return c.json(
@@ -322,7 +314,7 @@ export function registerAdminSystemRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
         let isDir = entry.isDirectory();
         if (!isDir && entry.isSymbolicLink()) {
           try {
-            isDir = statSync(fullPath).isDirectory();
+            isDir = statSync(fullPath).isDirectory() && isWithinAllowedRoots(fullPath);
           } catch {
             isDir = false;
           }

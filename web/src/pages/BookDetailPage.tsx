@@ -30,6 +30,7 @@ import { ExpandableRichText } from '../components/ui/RichText';
 import { useAuth } from '../context/AuthContext';
 import { useDownloads } from '../context/DownloadsContext';
 import { usePlayerState, usePlayerTime } from '../context/PlayerContext';
+import { releasePlayerIfTargetingBooks } from '../context/player/release-audio-handle';
 import { ApiError, api } from '../lib/api';
 import { useAppRefresh } from '../lib/app-refresh';
 import { getOrFetchBookDetail } from '../lib/book-prefetch';
@@ -1095,10 +1096,7 @@ export function BookDetailPage({
                 setDetail(fresh);
                 setChaptersOpen(true);
                 if (embedAfterSave) {
-                  if (player.book?.id === detail.id) {
-                    player.closePlayer();
-                    await new Promise((r) => setTimeout(r, 150));
-                  }
+                  await releasePlayerIfTargetingBooks(player, [detail.id]);
                   const job = await api.startEmbed(detail.id, true, true);
                   onEmbedJobUpdate(job);
                   setStatusMsg('Chapters saved and started embedding into audio file.');

@@ -1,11 +1,12 @@
 import { statSync } from 'node:fs';
-import { basename, extname, resolve, sep } from 'node:path';
+import { basename, extname } from 'node:path';
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import { eq, inArray } from 'drizzle-orm';
 import type { Context } from 'hono';
 import { libraries } from '../db/schema';
 import { getInboxConfig, INBOX_ROUTING_RULE_FIELDS, setInboxConfig } from '../lib/app-settings';
 import { searchAudibleBooksWithMeta } from '../lib/audible';
+import { resolvePathInsideRoot } from '../lib/path-safety';
 import { serveAudioFile } from '../lib/range';
 import { createAuthMiddleware, requireAdmin } from '../middleware/auth';
 import {
@@ -1041,9 +1042,8 @@ export function createInboxRoutes(deps: AppDependencies) {
       return c.json({ error: 'Invalid audio file path' }, 400);
     }
 
-    const root = resolve(inboxConfig.inboxPath);
-    const fullPath = resolve(root, cleanedRel);
-    if (fullPath !== root && !fullPath.startsWith(root + sep)) {
+    const fullPath = resolvePathInsideRoot(inboxConfig.inboxPath, cleanedRel);
+    if (!fullPath) {
       return c.json({ error: 'Invalid audio file path' }, 400);
     }
 

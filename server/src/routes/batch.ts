@@ -1,5 +1,5 @@
 import { existsSync, rmSync, statSync } from 'node:fs';
-import { extname, join, resolve, sep } from 'node:path';
+import { extname, join, resolve } from 'node:path';
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import { and, asc, eq, inArray, isNotNull, isNull, or } from 'drizzle-orm';
 import { books, type Progress, progress, tracks } from '../db/schema';
@@ -10,6 +10,7 @@ import {
   parseStringListJson,
   serializeStringListJson,
 } from '../lib/metadata-utils';
+import { isInsideRoot, isStrictlyInsideRoot, resolvePathInsideRoot } from '../lib/path-safety';
 import { canAccessBook, canUserDownload } from '../lib/permissions';
 import { computeProgressTrackOffsets } from '../lib/progress-offset';
 import { isStandaloneFileBook } from '../lib/series-folder';
@@ -34,6 +35,7 @@ import {
 } from '../services/relations';
 import type { AppDependencies, HonoEnv } from '../types';
 import { serializeBookSummary, serializeProgress } from './books';
+import { syncBookSidecars } from './browse/shared';
 import {
   AudibleRegionSchema,
   BatchJobSchema,
@@ -745,6 +747,7 @@ export function createBatchRoutes(deps: AppDependencies) {
     const foundIds = existingBooks.map((b) => b.id);
     const existingRelMap = loadBookRelationsMap(deps.db, foundIds);
     const nowIso = new Date().toISOString();
+    const siblingBookIds = new Set<string>();
 
     const tx = deps.sqlite.transaction(() => {
       for (const existing of existingBooks) {
@@ -806,6 +809,9 @@ export function createBatchRoutes(deps: AppDependencies) {
           nowIso,
           { updateEntityCasing: true }
         );
+        for (const sid of summaries.siblingBookIds) {
+          siblingBookIds.add(sid);
+        }
 
         deps.db
           .update(books)
@@ -831,6 +837,11 @@ export function createBatchRoutes(deps: AppDependencies) {
       cleanupOrphanedEntities(deps.db);
     });
     tx();
+
+    const externalSiblingIds = Array.from(siblingBookIds).filter((sid) => !foundIds.includes(sid));
+    if (externalSiblingIds.length > 0) {
+      syncBookSidecars(deps, externalSiblingIds);
+    }
 
     const updatedBooks = deps.db.select().from(books).where(inArray(books.id, foundIds)).all();
     const updatedRelMap = loadBookRelationsMap(deps.db, foundIds);
@@ -970,9 +981,9 @@ export function createBatchRoutes(deps: AppDependencies) {
 
       for (const book of targetBooks) {
         const rootDir = resolve(getBookRootDir(deps.db, deps.config, book));
-        const absBookPath = resolve(rootDir, book.relativePath);
+        const absBookPath = resolvePathInsideRoot(rootDir, book.relativePath, { strict: true });
 
-        if (absBookPath === rootDir || !absBookPath.startsWith(rootDir + sep)) {
+        if (!absBookPath) {
           warnings.push(`Skipped deleting files for "${book.title}": unsafe path`);
           continue;
         }
@@ -1001,7 +1012,7 @@ export function createBatchRoutes(deps: AppDependencies) {
             const hasNestedOtherBook = nonSelectedBooks.some((other) => {
               const otherRoot = resolve(getBookRootDir(deps.db, deps.config, other));
               const otherAbs = resolve(otherRoot, other.relativePath);
-              return otherAbs === absBookPath || otherAbs.startsWith(absBookPath + sep);
+              return isInsideRoot(absBookPath, otherAbs);
             });
 
             if (hasNestedOtherBook) {
@@ -1015,7 +1026,7 @@ export function createBatchRoutes(deps: AppDependencies) {
                 const trackRoot = resolve(getTrackRootDir(deps.db, deps.config, t));
                 const trackAbs = resolve(trackRoot, t.relativePath);
                 if (
-                  trackAbs.startsWith(trackRoot + sep) &&
+                  isStrictlyInsideRoot(trackRoot, trackAbs) &&
                   existsSync(trackAbs) &&
                   statSync(trackAbs).isFile()
                 ) {
@@ -1422,8 +1433,8 @@ export function createBatchRoutes(deps: AppDependencies) {
 
       for (const track of bookTracks) {
         const trackRoot = resolve(getTrackRootDir(deps.db, deps.config, track));
-        const absPath = resolve(trackRoot, track.relativePath);
-        if (!absPath.startsWith(trackRoot + sep) || !existsSync(absPath)) continue;
+        const absPath = resolvePathInsideRoot(trackRoot, track.relativePath, { strict: true });
+        if (!absPath || !existsSync(absPath)) continue;
 
         let stat;
         try {

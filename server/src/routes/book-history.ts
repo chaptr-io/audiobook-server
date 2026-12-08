@@ -45,6 +45,7 @@ import {
 } from '../services/relations';
 import type { AppDependencies, HonoEnv } from '../types';
 import { serializeBookSummary } from './books';
+import { syncBookSidecars } from './browse/shared';
 import {
   BookHistoryResponseSchema,
   BookPathHistoryResponseSchema,
@@ -450,6 +451,7 @@ export function registerBookHistoryRoutes(
     }
 
     const nowIso = new Date().toISOString();
+    let siblingBookIds: string[] = [];
     const tx = deps.sqlite.transaction(() => {
       if (relationsTouched) {
         const summaries = syncBookRelations(
@@ -463,6 +465,7 @@ export function registerBookHistoryRoutes(
           nowIso,
           { updateEntityCasing: true }
         );
+        siblingBookIds = summaries.siblingBookIds;
         patch.author = summaries.authorSummary;
         patch.narrator = summaries.narratorSummary;
         patch.series = summaries.seriesSummary;
@@ -494,6 +497,10 @@ export function registerBookHistoryRoutes(
       }
     });
     tx();
+
+    if (siblingBookIds.length > 0) {
+      syncBookSidecars(deps, siblingBookIds);
+    }
 
     if (revertedNormalizedChapters !== null) {
       deps.batchJobs.clearSilenceDetectResultsForBook(id);

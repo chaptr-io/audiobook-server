@@ -1,4 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
+import { usePlayer } from '../context/PlayerContext';
+import { releasePlayerIfTargetingBooks } from '../context/player/release-audio-handle';
 import type { BatchJob, BookSummary, Progress } from '../types/api';
 import { api } from './api';
 import type { SelectionProgressState } from './progress';
@@ -32,6 +34,7 @@ export function useBatchActions({
   bumpRefreshKey,
   clearSelection,
 }: UseBatchActionsOptions) {
+  const player = usePlayer();
   const [batchBusyAction, setBatchBusyAction] = useState<string | null>(null);
 
   const activeQuickMatchJobsById = useMemo(() => {
@@ -132,10 +135,9 @@ export function useBatchActions({
     if (selectedBooks.length === 0) return;
     setBatchBusyAction('embed');
     try {
-      const job = await api.batchEmbed(
-        selectedBooks.map((b) => b.id),
-        true
-      );
+      const targetBookIds = selectedBooks.map((b) => b.id);
+      await releasePlayerIfTargetingBooks(player, targetBookIds);
+      const job = await api.batchEmbed(targetBookIds, true);
       upsertBatchJob(job);
       clearSelection();
     } catch {

@@ -463,4 +463,58 @@ describe('Optional Sidecar metadata.json & cover.jpg/cover.png Support', () => {
     expect(unmatchedRes.items.map((b) => b.title)).toEqual(['Unmatched Book']);
     expect(unmatchedRes.items[0]?.isMatched).toBe(false);
   });
+
+  it('syncs sibling book sidecars when editing one book updates shared entity casing', async () => {
+    ctx = createTestContext();
+    const admin = await registerUser(ctx.app, 'admin');
+    const authHeaders = {
+      Authorization: `Bearer ${admin.body.accessToken}`,
+      'Content-Type': 'application/json',
+    };
+
+    const book1Dir = join(ctx.audiobooksDir, 'Author', 'Book One');
+    const book2Dir = join(ctx.audiobooksDir, 'Author', 'Book Two');
+    await createMp3Fixture(join(book1Dir, '01.mp3'), {
+      durationSec: 1.0,
+      title: 'Book One',
+      album: 'Book One',
+      artist: 'frank herbert',
+    });
+    await createMp3Fixture(join(book2Dir, '01.mp3'), {
+      durationSec: 1.0,
+      title: 'Book Two',
+      album: 'Book Two',
+      artist: 'frank herbert',
+    });
+
+    const scanRes = await ctx.app.request('/api/admin/scan', {
+      method: 'POST',
+      headers: authHeaders,
+    });
+    expect(scanRes.status).toBe(200);
+
+    const list = (await (await ctx.app.request('/api/books', { headers: authHeaders })).json()) as {
+      items: Array<{ id: string; title: string; author: string | null }>;
+    };
+    const book1 = list.items.find((b) => b.title === 'Book One')!;
+    expect(book1.author).toBe('frank herbert');
+
+    // Update Book One's author casing -> sibling Book Two's DB summary and metadata.json must sync
+    const patchRes = await ctx.app.request(`/api/books/${book1.id}`, {
+      method: 'PATCH',
+      headers: authHeaders,
+      body: JSON.stringify({
+        authors: ['Frank Herbert'],
+        writeSidecar: true,
+      }),
+    });
+    expect(patchRes.status).toBe(200);
+
+    const siblingSidecarPath = join(book2Dir, 'metadata.json');
+    expect(existsSync(siblingSidecarPath)).toBe(true);
+    const siblingSidecar = JSON.parse(readFileSync(siblingSidecarPath, 'utf8')) as {
+      author?: string;
+    };
+    expect(siblingSidecar.author).toBe('Frank Herbert');
+  });
 });

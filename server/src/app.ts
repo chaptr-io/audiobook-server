@@ -1,9 +1,10 @@
 import { existsSync, statSync } from 'node:fs';
-import { join, resolve, sep } from 'node:path';
+import { join, resolve } from 'node:path';
 import { OpenAPIHono } from '@hono/zod-openapi';
 import { Scalar } from '@scalar/hono-api-reference';
 import { cors } from 'hono/cors';
 import { logger } from 'hono/logger';
+import { resolvePathInsideRoot } from './lib/path-safety';
 import { createSecurityHeadersMiddleware } from './middleware/security-headers';
 import { createActivityRoutes } from './routes/activity';
 import { createAdminRoutes } from './routes/admin';
@@ -215,8 +216,8 @@ export function createApp(deps: AppDependencies) {
 
       const relPath = reqPath.replace(/^\/+/, '');
       if (relPath) {
-        const candidate = resolve(webDistDir, relPath);
-        if (candidate.startsWith(webDistDir + sep) && existsSync(candidate)) {
+        const candidate = resolvePathInsideRoot(webDistDir, relPath, { strict: true });
+        if (candidate && existsSync(candidate)) {
           try {
             if (statSync(candidate).isFile()) {
               const file = Bun.file(candidate);

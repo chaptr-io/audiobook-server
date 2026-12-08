@@ -1,5 +1,7 @@
 import { AlertCircle, AlertTriangle, CheckCircle2, FileAudio, Loader2, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
+import { usePlayer } from '../../context/PlayerContext';
+import { releasePlayerIfTargetingBooks } from '../../context/player/release-audio-handle';
 import { ApiError, api } from '../../lib/api';
 import { getDiffFields, type MetadataFieldDef } from '../../lib/metadata-diff';
 import { useModalBackHandler } from '../../lib/useModalBackHandler';
@@ -40,6 +42,7 @@ export function EmbedMetadataModal({
   onClose,
   onEmbedStarted,
 }: EmbedMetadataModalProps) {
+  const player = usePlayer();
   const [embedCover, setEmbedCover] = useState(hasCover);
   const [startingEmbed, setStartingEmbed] = useState(false);
   const [embedError, setEmbedError] = useState<string | null>(null);
@@ -120,6 +123,7 @@ export function EmbedMetadataModal({
     setStartingEmbed(true);
     setEmbedError(null);
     try {
+      await releasePlayerIfTargetingBooks(player, [bookId]);
       const job = await api.startEmbed(bookId, hasCover && embedCover);
       onEmbedStarted(job);
       onClose();

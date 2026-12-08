@@ -1,6 +1,7 @@
 import { AlertTriangle, ArchiveRestore, Database, Loader2, Trash2, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { usePlayer } from '../../context/PlayerContext';
+import { releasePlayerIfTargetingBooks } from '../../context/player/release-audio-handle';
 import { ApiError, api } from '../../lib/api';
 import { useModalBackHandler } from '../../lib/useModalBackHandler';
 import type { BatchDeleteMode, BatchDeleteResult, BookSummary } from '../../types/api';
@@ -32,14 +33,9 @@ export function BatchDeleteModal({ books, title, onClose, onDeleted }: BatchDele
     setDeleting(true);
     setError(null);
     try {
-      if (player.book && books.some((b) => b.id === player.book?.id)) {
-        player.closePlayer();
-        await new Promise((resolve) => setTimeout(resolve, 150));
-      }
-      const res = await api.batchDelete(
-        books.map((b) => b.id),
-        { mode }
-      );
+      const targetBookIds = books.map((b) => b.id);
+      await releasePlayerIfTargetingBooks(player, targetBookIds);
+      const res = await api.batchDelete(targetBookIds, { mode });
       onDeleted(res);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to delete selected audiobooks');

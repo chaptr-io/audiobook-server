@@ -1,10 +1,11 @@
-import { basename, resolve, sep } from 'node:path';
+import { basename } from 'node:path';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import { books, tracks } from '../../../db/schema';
 import { getInboxConfig } from '../../../lib/app-settings';
 import type { AudibleRegion } from '../../../lib/audible';
 import { isAbortError } from '../../../lib/ffprobe';
 import { analyzeBookLoudness } from '../../../lib/loudness';
+import { resolvePathInsideRoot } from '../../../lib/path-safety';
 import { resolveSidecarMetadataPath, writeSidecarLoudness } from '../../../lib/sidecar';
 import { recordBookHistory } from '../../book-history';
 import type { BatchJobItemResult, BatchJobKind, BatchJobState } from '../../events';
@@ -336,9 +337,11 @@ export function startInboxImportJob(
 
                     const trackInputs: Array<{ path: string; durationSec: number }> = [];
                     for (const t of activeTracks) {
-                      const trackRoot = resolve(getTrackRootDir(host.db, host.config, t));
-                      const absTrackPath = resolve(trackRoot, t.relativePath);
-                      if (absTrackPath === trackRoot || absTrackPath.startsWith(trackRoot + sep)) {
+                      const absTrackPath = resolvePathInsideRoot(
+                        getTrackRootDir(host.db, host.config, t),
+                        t.relativePath
+                      );
+                      if (absTrackPath) {
                         trackInputs.push({ path: absTrackPath, durationSec: t.durationSec });
                       }
                     }

@@ -1,4 +1,4 @@
-import { basename, join, resolve, sep } from 'node:path';
+import { basename, join } from 'node:path';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import { books, tracks } from '../../../db/schema';
 import { detectSilenceChapters, type SilenceDetectOptions } from '../../../lib/chapters';
@@ -21,6 +21,7 @@ import {
   normalizeMatchTimestamp,
 } from '../../../lib/match-status';
 import { parseStringListJson } from '../../../lib/metadata-utils';
+import { resolvePathInsideRoot } from '../../../lib/path-safety';
 import { toCoverHashToken } from '../../../lib/serializers';
 import {
   readSidecarMetadataAsync,
@@ -438,9 +439,11 @@ export function startBatchAnalyzeLoudness(
                 } else {
                   const trackInputs: Array<{ path: string; durationSec: number }> = [];
                   for (const t of activeTracks) {
-                    const trackRoot = resolve(getTrackRootDir(host.db, host.config, t));
-                    const absTrackPath = resolve(trackRoot, t.relativePath);
-                    if (absTrackPath === trackRoot || absTrackPath.startsWith(trackRoot + sep)) {
+                    const absTrackPath = resolvePathInsideRoot(
+                      getTrackRootDir(host.db, host.config, t),
+                      t.relativePath
+                    );
+                    if (absTrackPath) {
                       trackInputs.push({ path: absTrackPath, durationSec: t.durationSec });
                     }
                   }
@@ -706,9 +709,11 @@ export function startBatchCheckFileMetadata(
                       message: 'Already checked',
                     };
                   } else {
-                    const trackRoot = resolve(getTrackRootDir(host.db, host.config, primaryTrack));
-                    const absTrackPath = resolve(trackRoot, primaryTrack.relativePath);
-                    if (absTrackPath !== trackRoot && !absTrackPath.startsWith(trackRoot + sep)) {
+                    const absTrackPath = resolvePathInsideRoot(
+                      getTrackRootDir(host.db, host.config, primaryTrack),
+                      primaryTrack.relativePath
+                    );
+                    if (!absTrackPath) {
                       itemResult = {
                         bookId,
                         title,

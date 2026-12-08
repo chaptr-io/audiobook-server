@@ -1,11 +1,17 @@
 import { afterEach, describe, expect, it } from 'bun:test';
 import {
+  isConfirmedUnauthorizedAfterHydrate,
+  resolveRefreshUserSession,
+} from '../src/context/AuthContext';
+import {
+  ApiError,
   api,
   ensureFreshSessionDetailed,
   refreshAuthCookieDetailed,
   setAuthExpiredHandler,
   waitForInFlightAuthRefresh,
 } from '../src/lib/api';
+import type { User } from '../src/types/api';
 
 describe('Token refresh resilience on network/transient errors', () => {
   const originalFetch = globalThis.fetch;
@@ -120,5 +126,126 @@ describe('Token refresh resilience on network/transient errors', () => {
     await expect(api.me()).rejects.toThrow('Authentication required');
     await expect(api.login('admin', 'wrong')).rejects.toThrow('Authentication required');
     expect(calls).toEqual(['/api/auth/me', '/api/auth/login']);
+  });
+
+  it('marks ApiError.authRefreshTransient when 401 retry refresh fails transiently', async () => {
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url === '/api/auth/sessions') {
+        return new Response(JSON.stringify({ error: 'Authentication required' }), { status: 401 });
+      }
+      if (url === '/api/auth/refresh') {
+        return new Response('Bad Gateway', { status: 502 });
+      }
+      return new Response('Not found', { status: 404 });
+    }) as unknown as typeof fetch;
+
+    let caught: unknown;
+    try {
+      await api.listSessions();
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toBeInstanceOf(ApiError);
+    expect((caught as ApiError).status).toBe(401);
+    expect((caught as ApiError).authRefreshTransient).toBe(true);
+  });
+});
+
+describe('AuthContext offline resilience helpers', () => {
+  const sampleUser: User = {
+    id: 'u1',
+    username: 'alice',
+    role: 'user',
+    isActive: true,
+    createdAt: '2026-01-01T00:00:00.000Z',
+  };
+
+  it('does not confirm unauthorized when post-refresh hydrate retry fails transiently', () => {
+    expect(
+      isConfirmedUnauthorizedAfterHydrate({
+        refreshResult: 'ok',
+        retryError: new TypeError('Failed to fetch'),
+      })
+    ).toBe(false);
+
+    expect(
+      isConfirmedUnauthorizedAfterHydrate({
+        refreshResult: 'ok',
+        retryError: new ApiError(503, 'Service Unavailable'),
+      })
+    ).toBe(false);
+
+    expect(
+      isConfirmedUnauthorizedAfterHydrate({
+        refreshResult: 'ok',
+        retryError: new ApiError(401, 'Unauthorized'),
+      })
+    ).toBe(true);
+
+    expect(
+      isConfirmedUnauthorizedAfterHydrate({
+        refreshResult: 'unauthorized',
+        retryError: null,
+      })
+    ).toBe(true);
+  });
+
+  it('resolveRefreshUserSession preserves auth on transient refresh/retry failures and clears only on confirmed 401/403', async () => {
+    // Initial 401 -> refresh transient_error -> transient_error (no sign-out)
+    const transientRefresh = await resolveRefreshUserSession(
+      async () => {
+        throw new ApiError(401, 'Expired');
+      },
+      async () => 'transient_error'
+    );
+    expect(transientRefresh).toEqual({ status: 'transient_error' });
+
+    // Initial 401 -> refresh ok -> retry 503 -> transient_error (no sign-out)
+    let attempts = 0;
+    const transientRetry = await resolveRefreshUserSession(
+      async () => {
+        attempts += 1;
+        if (attempts === 1) throw new ApiError(401, 'Expired');
+        throw new ApiError(503, 'Down');
+      },
+      async () => 'ok'
+    );
+    expect(transientRetry).toEqual({ status: 'transient_error' });
+
+    // Initial 401 -> refresh ok -> retry succeeds -> ok
+    attempts = 0;
+    const recovered = await resolveRefreshUserSession(
+      async () => {
+        attempts += 1;
+        if (attempts === 1) throw new ApiError(401, 'Expired');
+        return { user: sampleUser, sessionId: 's1' };
+      },
+      async () => 'ok'
+    );
+    expect(recovered).toEqual({ status: 'ok', user: sampleUser, sessionId: 's1' });
+
+    // Initial 401 -> refresh unauthorized -> unauthorized
+    const revoked = await resolveRefreshUserSession(
+      async () => {
+        throw new ApiError(401, 'Expired');
+      },
+      async () => 'unauthorized'
+    );
+    expect(revoked).toEqual({ status: 'unauthorized' });
+
+    // Initial 401 with authRefreshTransient -> transient_error without calling refresh again
+    let refreshCalls = 0;
+    const alreadyTransient = await resolveRefreshUserSession(
+      async () => {
+        throw new ApiError(401, 'Expired', { authRefreshTransient: true });
+      },
+      async () => {
+        refreshCalls += 1;
+        return 'unauthorized';
+      }
+    );
+    expect(alreadyTransient).toEqual({ status: 'transient_error' });
+    expect(refreshCalls).toBe(0);
   });
 });

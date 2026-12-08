@@ -8,6 +8,8 @@ import {
   X,
 } from 'lucide-react';
 import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
+import { usePlayer } from '../../context/PlayerContext';
+import { releasePlayerIfTargetingBooks } from '../../context/player/release-audio-handle';
 import { ApiError, api } from '../../lib/api';
 import { useModalBackHandler } from '../../lib/useModalBackHandler';
 import type { BatchJob, BookSummary } from '../../types/api';
@@ -33,6 +35,7 @@ export function BatchEmbedMetadataModal({
   onStarted,
   onCheckStarted,
 }: BatchEmbedMetadataModalProps) {
+  const player = usePlayer();
   const [currentBooks, setCurrentBooks] = useState<BookSummary[]>(books);
   useEffect(() => {
     setCurrentBooks(books);
@@ -153,10 +156,9 @@ export function BatchEmbedMetadataModal({
     setStarting(true);
     setError(null);
     try {
-      const job = await api.batchEmbed(
-        targetBooks.map((b) => b.id),
-        anyHasCover && embedCover
-      );
+      const targetBookIds = targetBooks.map((b) => b.id);
+      await releasePlayerIfTargetingBooks(player, targetBookIds);
+      const job = await api.batchEmbed(targetBookIds, anyHasCover && embedCover);
       onStarted(job);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to start batch embed');

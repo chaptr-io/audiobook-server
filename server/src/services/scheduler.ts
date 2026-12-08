@@ -230,26 +230,26 @@ export class TaskScheduler {
 
   private recoverStaleRuns(): void {
     const nowIso = new Date().toISOString();
-    this.deps.db
-      .update(scheduledTaskRuns)
-      .set({
-        status: 'failed',
-        error: 'Interrupted by server restart',
-        summary: 'Interrupted by server restart',
-        finishedAt: nowIso,
-      })
-      .where(eq(scheduledTaskRuns.status, 'running'))
-      .run();
+    this.deps.db.transaction((tx) => {
+      tx.update(scheduledTaskRuns)
+        .set({
+          status: 'failed',
+          error: 'Interrupted by server restart',
+          summary: 'Interrupted by server restart',
+          finishedAt: nowIso,
+        })
+        .where(eq(scheduledTaskRuns.status, 'running'))
+        .run();
 
-    this.deps.db
-      .update(scheduledTasks)
-      .set({
-        lastStatus: 'failed',
-        lastSummary: 'Interrupted by server restart',
-        updatedAt: nowIso,
-      })
-      .where(eq(scheduledTasks.lastStatus, 'running'))
-      .run();
+      tx.update(scheduledTasks)
+        .set({
+          lastStatus: 'failed',
+          lastSummary: 'Interrupted by server restart',
+          updatedAt: nowIso,
+        })
+        .where(eq(scheduledTasks.lastStatus, 'running'))
+        .run();
+    });
   }
 
   private recomputeAllNextRuns(now: Date = new Date()): void {
@@ -513,17 +513,18 @@ export class TaskScheduler {
       finishedAt: null,
     };
 
-    this.deps.db.insert(scheduledTaskRuns).values(runRow).run();
-    this.deps.db
-      .update(scheduledTasks)
-      .set({
-        lastRunAt: nowIso,
-        lastStatus: 'running',
-        lastSummary: null,
-        updatedAt: nowIso,
-      })
-      .where(eq(scheduledTasks.id, taskId))
-      .run();
+    this.deps.db.transaction((tx) => {
+      tx.insert(scheduledTaskRuns).values(runRow).run();
+      tx.update(scheduledTasks)
+        .set({
+          lastRunAt: nowIso,
+          lastStatus: 'running',
+          lastSummary: null,
+          updatedAt: nowIso,
+        })
+        .where(eq(scheduledTasks.id, taskId))
+        .run();
+    });
     this.deps.events.emitScheduledTaskUpdated(taskId);
 
     // Run asynchronously so HTTP /run returns immediately while the task executes
@@ -549,17 +550,18 @@ export class TaskScheduler {
       startedAt: nowIso,
       finishedAt: nowIso,
     };
-    this.deps.db.insert(scheduledTaskRuns).values(runRow).run();
-    this.deps.db
-      .update(scheduledTasks)
-      .set({
-        lastRunAt: nowIso,
-        lastStatus: 'skipped',
-        lastSummary: reason,
-        updatedAt: nowIso,
-      })
-      .where(eq(scheduledTasks.id, task.id))
-      .run();
+    this.deps.db.transaction((tx) => {
+      tx.insert(scheduledTaskRuns).values(runRow).run();
+      tx.update(scheduledTasks)
+        .set({
+          lastRunAt: nowIso,
+          lastStatus: 'skipped',
+          lastSummary: reason,
+          updatedAt: nowIso,
+        })
+        .where(eq(scheduledTasks.id, task.id))
+        .run();
+    });
     this.pruneOldRuns(task.id);
 
     recordActivity(this.deps.db, {
@@ -594,26 +596,26 @@ export class TaskScheduler {
       const finishedAt = new Date().toISOString();
       const durationMs = Math.max(0, Date.now() - startedAtMs);
 
-      this.deps.db
-        .update(scheduledTaskRuns)
-        .set({
-          status: outcome.status,
-          summary: outcome.summary,
-          error: outcome.error ?? null,
-          finishedAt,
-        })
-        .where(eq(scheduledTaskRuns.id, runId))
-        .run();
+      this.deps.db.transaction((tx) => {
+        tx.update(scheduledTaskRuns)
+          .set({
+            status: outcome.status,
+            summary: outcome.summary,
+            error: outcome.error ?? null,
+            finishedAt,
+          })
+          .where(eq(scheduledTaskRuns.id, runId))
+          .run();
 
-      this.deps.db
-        .update(scheduledTasks)
-        .set({
-          lastStatus: outcome.status,
-          lastSummary: outcome.summary,
-          updatedAt: finishedAt,
-        })
-        .where(eq(scheduledTasks.id, task.id))
-        .run();
+        tx.update(scheduledTasks)
+          .set({
+            lastStatus: outcome.status,
+            lastSummary: outcome.summary,
+            updatedAt: finishedAt,
+          })
+          .where(eq(scheduledTasks.id, task.id))
+          .run();
+      });
 
       this.pruneOldRuns(task.id);
 
@@ -645,26 +647,26 @@ export class TaskScheduler {
       const finishedAt = new Date().toISOString();
       const durationMs = Math.max(0, Date.now() - startedAtMs);
 
-      this.deps.db
-        .update(scheduledTaskRuns)
-        .set({
-          status: 'failed',
-          summary: errorMsg,
-          error: errorMsg,
-          finishedAt,
-        })
-        .where(eq(scheduledTaskRuns.id, runId))
-        .run();
+      this.deps.db.transaction((tx) => {
+        tx.update(scheduledTaskRuns)
+          .set({
+            status: 'failed',
+            summary: errorMsg,
+            error: errorMsg,
+            finishedAt,
+          })
+          .where(eq(scheduledTaskRuns.id, runId))
+          .run();
 
-      this.deps.db
-        .update(scheduledTasks)
-        .set({
-          lastStatus: 'failed',
-          lastSummary: errorMsg,
-          updatedAt: finishedAt,
-        })
-        .where(eq(scheduledTasks.id, task.id))
-        .run();
+        tx.update(scheduledTasks)
+          .set({
+            lastStatus: 'failed',
+            lastSummary: errorMsg,
+            updatedAt: finishedAt,
+          })
+          .where(eq(scheduledTasks.id, task.id))
+          .run();
+      });
 
       this.pruneOldRuns(task.id);
 

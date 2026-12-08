@@ -58,11 +58,7 @@ function toPosix(p: string): string {
   return p.split(sep).join('/');
 }
 
-function isInsideRoot(rootDir: string, targetPath: string): boolean {
-  const root = resolve(rootDir);
-  const full = resolve(targetPath);
-  return full === root || full.startsWith(root + sep);
-}
+import { isInsideRoot } from './path-safety';
 
 export async function inspectBookMetadataSources(params: {
   audiobooksDir: string;

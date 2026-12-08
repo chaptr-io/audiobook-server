@@ -302,6 +302,7 @@ export function syncBookRelations(
   narratorSummary: string | null;
   seriesSummary: string | null;
   seriesIndexSummary: string | null;
+  siblingBookIds: string[];
 } {
   const updateAuthorCasing =
     typeof options.updateEntityCasing === 'boolean'
@@ -367,6 +368,7 @@ export function syncBookRelations(
   }
 
   // If any shared entity's casing changed, keep sibling books' denormalized summaries in sync
+  const updatedSiblingBookIds: string[] = [];
   if (renamedAuthorIds.length > 0 || renamedNarratorIds.length > 0 || renamedSeriesIds.length > 0) {
     const siblingBookIds = new Set<string>();
     if (renamedAuthorIds.length > 0) {
@@ -400,7 +402,9 @@ export function syncBookRelations(
       }
     }
     if (siblingBookIds.size > 0) {
-      refreshBookSummaries(db, Array.from(siblingBookIds), nowIso);
+      const siblingList = Array.from(siblingBookIds);
+      refreshBookSummaries(db, siblingList, nowIso);
+      updatedSiblingBookIds.push(...siblingList);
     }
   }
 
@@ -414,6 +418,7 @@ export function syncBookRelations(
     narratorSummary,
     seriesSummary,
     seriesIndexSummary,
+    siblingBookIds: updatedSiblingBookIds,
   };
 }
 

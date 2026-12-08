@@ -66,6 +66,7 @@ import { registerBookEmbedRoutes } from './book-embed';
 import { registerBookFileRoutes } from './book-files';
 import { registerBookHistoryRoutes } from './book-history';
 import { registerBookMetadataSourceRoutes } from './book-metadata-sources';
+import { syncBookSidecars } from './browse/shared';
 import {
   BookDetailSchema,
   BookSummarySchema,
@@ -986,8 +987,9 @@ export function createBookRoutes(deps: AppDependencies) {
         ? normalizeStringList(body.tags)
         : parseStringListJson(existing.tagsJson);
 
+    let siblingBookIds: string[] = [];
     const tx = deps.sqlite.transaction(() => {
-      summaries = syncBookRelations(
+      const synced = syncBookRelations(
         deps.db,
         id,
         {
@@ -998,6 +1000,8 @@ export function createBookRoutes(deps: AppDependencies) {
         nowIso,
         { updateEntityCasing: true }
       );
+      summaries = synced;
+      siblingBookIds = synced.siblingBookIds;
 
       deps.db
         .update(books)
@@ -1031,6 +1035,10 @@ export function createBookRoutes(deps: AppDependencies) {
       cleanupOrphanedEntities(deps.db);
     });
     tx();
+
+    if (siblingBookIds.length > 0) {
+      syncBookSidecars(deps, siblingBookIds);
+    }
 
     const updatedBook = deps.db.select().from(books).where(eq(books.id, id)).get()!;
     recordBookDiff(deps.db, {

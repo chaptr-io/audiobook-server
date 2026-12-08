@@ -1,6 +1,6 @@
 import type { Database } from 'bun:sqlite';
 import { existsSync } from 'node:fs';
-import { extname, join, resolve, sep } from 'node:path';
+import { extname, join, resolve } from 'node:path';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import type { AppConfig } from '../config';
 import type { AppDatabase } from '../db';
@@ -31,6 +31,7 @@ import {
   writeSidecarCoverFromBytesOrCache,
   writeSidecarMetadata,
 } from '../lib/sidecar';
+import { syncBookSidecars } from '../routes/browse/shared';
 import { recordBookDiff } from './book-history';
 import { getBookRootDir, getTrackRootDir } from './libraries';
 import {
@@ -65,11 +66,7 @@ export interface ImportFileMetadataResult {
   error?: string;
 }
 
-function isInsideRoot(rootDir: string, targetPath: string): boolean {
-  const root = resolve(rootDir);
-  const full = resolve(targetPath);
-  return full === root || full.startsWith(root + sep);
-}
+import { isInsideRoot } from '../lib/path-safety';
 
 /**
  * Probes a book's embedded audio file tags (using the fast ID3v2 path for MP3s and
@@ -326,6 +323,7 @@ export async function importFileMetadataForBook(params: {
   const nextAbridged = hasAbridgedTag ? probed.abridged : book.abridged;
 
   const nowIso = new Date().toISOString();
+  let siblingBookIds: string[] = [];
   const tx = sqlite.transaction(() => {
     const summaries = syncBookRelations(
       db,
@@ -338,6 +336,7 @@ export async function importFileMetadataForBook(params: {
       nowIso,
       { updateEntityCasing: true }
     );
+    siblingBookIds = summaries.siblingBookIds;
 
     db.update(books)
       .set({
@@ -366,6 +365,10 @@ export async function importFileMetadataForBook(params: {
     cleanupOrphanedEntities(db);
   });
   tx();
+
+  if (siblingBookIds.length > 0) {
+    syncBookSidecars({ db, config }, siblingBookIds);
+  }
 
   const bookRootDir = getBookRootDir(db, config, book);
 

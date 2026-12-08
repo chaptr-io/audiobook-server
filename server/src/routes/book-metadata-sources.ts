@@ -1,5 +1,5 @@
 import { existsSync } from 'node:fs';
-import { join, resolve, sep } from 'node:path';
+import { join } from 'node:path';
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import { books, progress, tracks } from '../db/schema';
@@ -17,6 +17,7 @@ import {
 } from '../lib/image-info';
 import { inspectBookMetadataSources } from '../lib/metadata-sources';
 import { normalizeStringList, serializeStringListJson } from '../lib/metadata-utils';
+import { resolvePathInsideRoot } from '../lib/path-safety';
 import { serializeBookSummary, toCoverHashToken } from '../lib/serializers';
 import {
   readSidecarMetadata,
@@ -36,6 +37,7 @@ import {
   syncBookRelations,
 } from '../services/relations';
 import type { AppDependencies, HonoEnv } from '../types';
+import { syncBookSidecars } from './browse/shared';
 import { BookSummarySchema, ErrorSchema, MetadataSourcesResponseSchema } from './schemas';
 
 const getMetadataSourcesRoute = createRoute({
@@ -285,12 +287,11 @@ export function registerBookMetadataSourceRoutes(
       return c.json({ error: 'Audio track not found' }, 404);
     }
 
-    const root = resolve(getTrackRootDir(deps.db, deps.config, selectedTrack));
-    const absTrackPath = resolve(root, selectedTrack.relativePath);
-    if (
-      (absTrackPath !== root && !absTrackPath.startsWith(root + sep)) ||
-      !existsSync(absTrackPath)
-    ) {
+    const absTrackPath = resolvePathInsideRoot(
+      getTrackRootDir(deps.db, deps.config, selectedTrack),
+      selectedTrack.relativePath
+    );
+    if (!absTrackPath || !existsSync(absTrackPath)) {
       return c.json({ error: 'Audio file not found' }, 404);
     }
 
@@ -405,6 +406,7 @@ export function registerBookMetadataSourceRoutes(
     );
 
     const nowIso = new Date().toISOString();
+    let siblingBookIds: string[] = [];
     const tx = deps.sqlite.transaction(() => {
       const summaries = syncBookRelations(
         deps.db,
@@ -417,6 +419,7 @@ export function registerBookMetadataSourceRoutes(
         nowIso,
         { updateEntityCasing: true }
       );
+      siblingBookIds = summaries.siblingBookIds;
 
       deps.db
         .update(books)
@@ -455,6 +458,10 @@ export function registerBookMetadataSourceRoutes(
       cleanupOrphanedEntities(deps.db);
     });
     tx();
+
+    if (siblingBookIds.length > 0) {
+      syncBookSidecars(deps, siblingBookIds);
+    }
 
     let coverUpdated = false;
     if (body.importCover) {

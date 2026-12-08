@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { basename, dirname, extname, join, resolve, sep } from 'node:path';
+import { basename, dirname, extname, join, resolve } from 'node:path';
 import { readId3v2CoverBytesAsync } from './id3v2';
 import { readMp4CoverBytes } from './mp4';
 
@@ -235,11 +235,7 @@ export function inspectImageFile(filePath: string): ParsedImageMeta | null {
   }
 }
 
-function isInsideRoot(rootDir: string, targetPath: string): boolean {
-  const root = resolve(rootDir);
-  const full = resolve(targetPath);
-  return full === root || full.startsWith(root + sep);
-}
+import { isInsideRoot } from './path-safety';
 
 /**
  * Finds an existing sidecar cover image alongside a book (folder cover.jpg/png/webp

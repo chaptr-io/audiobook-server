@@ -791,29 +791,30 @@ export class HardcoverSyncService {
       );
 
       const nowIso = new Date().toISOString();
-      this.db
-        .update(userHardcoverBooks)
-        .set({
-          hardcoverUserBookId: userBookId,
-          hardcoverReadId: readId,
-          lastSyncedPositionSec: overallPositionSec,
-          lastSyncedFinished: prog.isFinished,
-          lastSyncedAt: nowIso,
-          lastError: null,
-          updatedAt: nowIso,
-        })
-        .where(eq(userHardcoverBooks.id, mapping.id))
-        .run();
+      const mappingId = mapping.id;
+      this.db.transaction((tx) => {
+        tx.update(userHardcoverBooks)
+          .set({
+            hardcoverUserBookId: userBookId,
+            hardcoverReadId: readId,
+            lastSyncedPositionSec: overallPositionSec,
+            lastSyncedFinished: prog.isFinished,
+            lastSyncedAt: nowIso,
+            lastError: null,
+            updatedAt: nowIso,
+          })
+          .where(eq(userHardcoverBooks.id, mappingId))
+          .run();
 
-      this.db
-        .update(userHardcoverSettings)
-        .set({
-          lastSyncedAt: nowIso,
-          lastError: null,
-          updatedAt: nowIso,
-        })
-        .where(eq(userHardcoverSettings.userId, userId))
-        .run();
+        tx.update(userHardcoverSettings)
+          .set({
+            lastSyncedAt: nowIso,
+            lastError: null,
+            updatedAt: nowIso,
+          })
+          .where(eq(userHardcoverSettings.userId, userId))
+          .run();
+      });
 
       const updated = this.getBookMapping(userId, bookId);
       const label = prog.isFinished
@@ -826,18 +827,18 @@ export class HardcoverSyncService {
       }
       const msg = err instanceof Error ? err.message : 'Hardcover sync failed';
       const nowIso = new Date().toISOString();
-      if (mapping) {
-        this.db
-          .update(userHardcoverBooks)
+      this.db.transaction((tx) => {
+        if (mapping) {
+          tx.update(userHardcoverBooks)
+            .set({ lastError: msg, updatedAt: nowIso })
+            .where(eq(userHardcoverBooks.id, mapping.id))
+            .run();
+        }
+        tx.update(userHardcoverSettings)
           .set({ lastError: msg, updatedAt: nowIso })
-          .where(eq(userHardcoverBooks.id, mapping.id))
+          .where(eq(userHardcoverSettings.userId, userId))
           .run();
-      }
-      this.db
-        .update(userHardcoverSettings)
-        .set({ lastError: msg, updatedAt: nowIso })
-        .where(eq(userHardcoverSettings.userId, userId))
-        .run();
+      });
 
       return {
         status: 'failed',

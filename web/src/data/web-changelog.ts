@@ -7,6 +7,16 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.18.21',
+    date: '2026-12-07',
+    title: 'Harden offline auth, audio handle release, path safety & sidecar sync',
+    changes: [
+      'Prevent forced web sign-out when token refresh or session checks hit transient network errors',
+      'Release active audio handles before embedding metadata, deleting library files, or applying Audible embeds',
+      'Harden server filesystem symlink/path containment, wrap multi-step DB updates in transactions, and sync sibling metadata.json sidecars on entity casing changes',
+    ],
+  },
+  {
     version: '1.18.20',
     date: '2026-12-07',
     title: 'Android Hard-Refresh Bottom Chrome Sync',

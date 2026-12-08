@@ -1,6 +1,7 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useState } from 'react';
 import {
   ApiError,
+  type AuthRefreshResult,
   api,
   markSessionFresh,
   refreshAuthCookieDetailed,
@@ -93,6 +94,65 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
+export function isConfirmedUnauthorizedAfterHydrate(params: {
+  refreshResult: AuthRefreshResult;
+  retryError: unknown;
+}): boolean {
+  if (params.refreshResult === 'unauthorized') return true;
+  if (
+    params.retryError instanceof ApiError &&
+    (params.retryError.status === 401 || params.retryError.status === 403) &&
+    !params.retryError.authRefreshTransient
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export type RefreshUserOutcome =
+  | { status: 'ok'; user: User; sessionId: string }
+  | { status: 'unauthorized' }
+  | { status: 'transient_error' };
+
+export async function resolveRefreshUserSession(
+  fetchMe: () => Promise<{ user: User; sessionId: string }>,
+  refreshCookie: () => Promise<AuthRefreshResult>
+): Promise<RefreshUserOutcome> {
+  try {
+    const res = await fetchMe();
+    return { status: 'ok', user: res.user, sessionId: res.sessionId };
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 401) {
+      if (err.authRefreshTransient) {
+        return { status: 'transient_error' };
+      }
+      const refreshResult = await refreshCookie();
+      if (refreshResult === 'ok') {
+        try {
+          const res = await fetchMe();
+          return { status: 'ok', user: res.user, sessionId: res.sessionId };
+        } catch (retryErr) {
+          if (
+            retryErr instanceof ApiError &&
+            (retryErr.status === 401 || retryErr.status === 403) &&
+            !retryErr.authRefreshTransient
+          ) {
+            return { status: 'unauthorized' };
+          }
+          return { status: 'transient_error' };
+        }
+      }
+      return refreshResult === 'unauthorized'
+        ? { status: 'unauthorized' }
+        : { status: 'transient_error' };
+    }
+    if (err instanceof ApiError && err.status === 403) {
+      return { status: 'unauthorized' };
+    }
+    return { status: 'transient_error' };
+  }
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [initialAuth] = useState<CachedAuth | null>(() => readCachedAuth());
   const [user, setUser] = useState<User | null>(() => initialAuth?.user ?? null);
@@ -160,6 +220,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const refreshResult = isUnauthorized
           ? await refreshAuthCookieDetailed()
           : ('transient_error' as const);
+        let retryError: unknown = null;
         if (refreshResult === 'ok' && active) {
           try {
             const res = await api.me();
@@ -173,15 +234,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
               setSavedAccounts(listSavedWebAccounts());
             }
             return;
-          } catch {
-            // fall through
+          } catch (err2) {
+            retryError = err2;
           }
         }
         if (active) {
-          if (
-            refreshResult !== 'unauthorized' &&
-            (!isUnauthorized || refreshResult === 'transient_error')
-          ) {
+          if (!isConfirmedUnauthorizedAfterHydrate({ refreshResult, retryError })) {
             const cached = readCachedAuth();
             if (cached) {
               setUser(cached.user);
@@ -432,21 +490,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const refreshUser = useCallback(async () => {
-    try {
-      const res = await api.me();
+    const outcome = await resolveRefreshUserSession(() => api.me(), refreshAuthCookieDetailed);
+    if (outcome.status === 'ok') {
       markSessionFresh();
-      writeCachedAuth(res.user, res.sessionId);
+      writeCachedAuth(outcome.user, outcome.sessionId);
       setIsOfflineAuth(false);
-      setUser(res.user);
-      setSessionId(res.sessionId);
-    } catch (err) {
-      if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
-        clearNativeAuth();
-        clearCachedAuth();
-        setIsOfflineAuth(false);
-        setUser(null);
-        setSessionId(null);
-      }
+      setUser(outcome.user);
+      setSessionId(outcome.sessionId);
+    } else if (outcome.status === 'unauthorized') {
+      clearNativeAuth();
+      clearCachedAuth();
+      setIsOfflineAuth(false);
+      setUser(null);
+      setSessionId(null);
     }
   }, []);
 

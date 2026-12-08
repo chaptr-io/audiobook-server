@@ -3,12 +3,16 @@ import { isNativeAndroid, nativeRefreshAuthDetailed } from '../native-bridge';
 import { updateSavedWebAccountTokens } from '../web-accounts';
 
 export class ApiError extends Error {
+  public readonly authRefreshTransient: boolean;
+
   constructor(
     public readonly status: number,
-    message: string
+    message: string,
+    options?: { authRefreshTransient?: boolean }
   ) {
     super(message);
     this.name = 'ApiError';
+    this.authRefreshTransient = options?.authRefreshTransient ?? false;
   }
 }
 
@@ -238,6 +242,10 @@ export async function apiRequest<T>(
     }
     if (refreshResult === 'unauthorized') {
       onAuthExpiredCallback?.();
+    } else if (refreshResult === 'transient_error') {
+      throw new ApiError(res.status, await parseErrorMessage(res), {
+        authRefreshTransient: true,
+      });
     }
   }
 

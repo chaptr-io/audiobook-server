@@ -1,7 +1,7 @@
 import type { Database } from 'bun:sqlite';
 import { existsSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { stat } from 'node:fs/promises';
-import { basename, dirname, extname, join, resolve, sep } from 'node:path';
+import { basename, dirname, extname, join, resolve } from 'node:path';
 import { and, asc, desc, eq, inArray, isNotNull, isNull, ne, notInArray } from 'drizzle-orm';
 import type { AppConfig } from '../config';
 import type { AppDatabase } from '../db';
@@ -40,6 +40,7 @@ import {
 import { extractEmbeddedCoverBytes, inspectImageFile } from '../lib/image-info';
 import { parseStringListJson, serializeStringListJson } from '../lib/metadata-utils';
 import { compareTracks, naturalCompare } from '../lib/natural-sort';
+import { isInsideRoot, isStrictlyInsideRoot } from '../lib/path-safety';
 import {
   type SerializedBookSummary,
   serializeBookSummary,
@@ -2582,7 +2583,7 @@ export class LibraryScanner {
     }
 
     const absBookPath = resolve(rootDir, book.relativePath);
-    if (absBookPath !== rootDir && !absBookPath.startsWith(rootDir + sep)) {
+    if (!isInsideRoot(rootDir, absBookPath)) {
       return {
         ok: false,
         status: 'error',
@@ -3345,7 +3346,7 @@ export class LibraryScanner {
 
     const rootDir = resolve(folder.fullPath);
     const absBookPath = resolve(rootDir, params.relativePath);
-    if (!absBookPath.startsWith(rootDir + sep)) {
+    if (!isStrictlyInsideRoot(rootDir, absBookPath)) {
       return { ok: false, bookId: null, tracksScanned: 0, error: 'Book path escapes library root' };
     }
 

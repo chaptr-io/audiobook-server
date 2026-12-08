@@ -8,7 +8,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { readFile } from 'node:fs/promises';
-import { basename, dirname, extname, join, resolve, sep } from 'node:path';
+import { basename, dirname, extname, join, resolve } from 'node:path';
 import { imageExtFromMime, inspectImageBytes } from './image-info';
 import {
   type MatchMethod,
@@ -68,15 +68,10 @@ export interface SidecarMetadata {
   chapters?: SidecarChapterEntry[];
 }
 
+import { isInsideRoot } from './path-safety';
 import { isStandaloneFileBook } from './series-folder';
 
 const AUDIO_EXTENSIONS = new Set(['.mp3', '.m4b', '.m4a']);
-
-function isInsideRoot(rootDir: string, targetPath: string): boolean {
-  const root = resolve(rootDir);
-  const full = resolve(targetPath);
-  return full === root || full.startsWith(root + sep);
-}
 
 /**
  * Resolves the sidecar metadata.json path for a book:

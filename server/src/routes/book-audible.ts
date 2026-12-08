@@ -52,6 +52,7 @@ import {
   syncBookRelations,
 } from '../services/relations';
 import type { AppDependencies, HonoEnv } from '../types';
+import { syncBookSidecars } from './browse/shared';
 import {
   AudibleBookMatchSchema,
   AudibleMatchConfidenceSchema,
@@ -811,6 +812,7 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
         ? normalizeStringList(body.tags)
         : parseStringListJson(existing.tagsJson);
 
+    let siblingBookIds: string[] = [];
     const tx = deps.sqlite.transaction(() => {
       const summaries = syncBookRelations(
         deps.db,
@@ -823,6 +825,7 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
         nowIso,
         { updateEntityCasing: true }
       );
+      siblingBookIds = summaries.siblingBookIds;
 
       deps.db
         .update(books)
@@ -859,6 +862,10 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
       cleanupOrphanedEntities(deps.db);
     });
     tx();
+
+    if (siblingBookIds.length > 0) {
+      syncBookSidecars(deps, siblingBookIds);
+    }
 
     // Optionally download & cache remote cover image
     let coverUpdated = false;

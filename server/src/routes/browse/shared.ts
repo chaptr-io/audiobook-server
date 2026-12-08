@@ -1,9 +1,10 @@
 import { existsSync } from 'node:fs';
-import { dirname, resolve, sep } from 'node:path';
+import { dirname } from 'node:path';
 import { z } from '@hono/zod-openapi';
 import { and, eq, inArray } from 'drizzle-orm';
 import { books, type Progress, progress } from '../../db/schema';
 import { parseStringListJson } from '../../lib/metadata-utils';
+import { resolvePathInsideRoot } from '../../lib/path-safety';
 import { resolveSidecarMetadataPath, writeSidecarMetadata } from '../../lib/sidecar';
 import { getBookRootDir } from '../../services/libraries';
 import { loadBookRelationsMap } from '../../services/relations';
@@ -12,10 +13,7 @@ import type { AppDependencies } from '../../types';
 export const MAX_AUTHOR_IMAGE_BYTES = 15 * 1024 * 1024; // 15 MB
 
 export function resolveAuthorImageFullPath(coversDir: string, imagePath: string): string | null {
-  const baseDir = resolve(coversDir);
-  const fullPath = resolve(baseDir, imagePath);
-  if (!fullPath.startsWith(baseDir + sep)) return null;
-  return fullPath;
+  return resolvePathInsideRoot(coversDir, imagePath, { strict: true });
 }
 
 export const idParam = z.object({ id: z.string().uuid() });
@@ -51,7 +49,10 @@ export function getUserProgressMap(
  * Skips missing books or books whose parent directory does not exist on disk
  * so we never create phantom folders.
  */
-export function syncBookSidecars(deps: AppDependencies, bookIds: string[]): number {
+export function syncBookSidecars(
+  deps: Pick<AppDependencies, 'db' | 'config'>,
+  bookIds: string[]
+): number {
   const uniqueIds = Array.from(new Set(bookIds));
   if (uniqueIds.length === 0) return 0;
 
