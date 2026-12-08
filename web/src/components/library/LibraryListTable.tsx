@@ -11,7 +11,7 @@ import {
   Play,
 } from 'lucide-react';
 import type { RefObject } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { prefetchBookDetail } from '../../lib/book-prefetch';
 import { formatBytes, formatDuration } from '../../lib/format';
 import { type CollapsedSeriesGroup, getSeriesProgressSummary } from '../../lib/library-display';
@@ -73,6 +73,7 @@ export function LibraryListTable({
   onToggleSelectBooks,
   onToggleSeriesExpanded,
 }: LibraryListTableProps) {
+  const navigate = useNavigate();
   const renderSortIcon = (field: LibrarySort) => {
     const matches = sort === field || (field === 'author' && sort === 'author_last_first');
     if (!matches) return null;
@@ -100,7 +101,14 @@ export function LibraryListTable({
       <tr
         key={book.id}
         id={opts?.anchorId}
-        className={`group scroll-mt-24 border-b border-stone-800/70 transition last:border-b-0 ${
+        onClick={(e) => {
+          if (selectionMode) {
+            onToggleSelect(book, filteredBooks, e.shiftKey);
+          } else {
+            navigate(`/books/${book.id}`, { state: { bookSummary: book } });
+          }
+        }}
+        className={`group cursor-pointer scroll-mt-24 border-b border-stone-800/70 transition last:border-b-0 ${
           isSelected
             ? 'bg-amber-500/10'
             : opts?.indented
@@ -112,7 +120,10 @@ export function LibraryListTable({
         <td className="w-10 py-2.5 pl-3 pr-1">
           <button
             type="button"
-            onClick={(e) => onToggleSelect(book, filteredBooks, e.shiftKey)}
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleSelect(book, filteredBooks, e.shiftKey);
+            }}
             aria-label={isSelected ? `Deselect ${book.title}` : `Select ${book.title}`}
             aria-pressed={isSelected}
             className={`flex h-5 w-5 items-center justify-center rounded-md border transition ${
@@ -139,12 +150,17 @@ export function LibraryListTable({
               {!selectionMode && (
                 <button
                   type="button"
-                  onClick={() => onQuickPlay(book)}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onQuickPlay(book);
+                  }}
                   aria-label={
                     isActiveBook && isPlaying ? `Pause ${book.title}` : `Play ${book.title}`
                   }
                   className={`absolute inset-0 flex items-center justify-center bg-black/55 text-amber-400 transition ${
-                    isActiveBook ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+                    isActiveBook
+                      ? 'opacity-100'
+                      : 'opacity-80 sm:opacity-0 sm:group-hover:opacity-100'
                   }`}
                 >
                   {isActiveBook && isPlaying ? (
@@ -166,6 +182,7 @@ export function LibraryListTable({
                   if (!selectionMode) prefetchBookDetail(book.id);
                 }}
                 onClick={(e) => {
+                  e.stopPropagation();
                   if (selectionMode || e.shiftKey) {
                     e.preventDefault();
                     onToggleSelect(book, filteredBooks, e.shiftKey);

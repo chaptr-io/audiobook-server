@@ -448,19 +448,15 @@ export function MetadataInspectorAccordion({
   return (
     <div className="rounded-xl border border-stone-800/90 bg-stone-900/70">
       <div
-        onClick={() => setOpen((v) => !v)}
-        className={`flex cursor-pointer items-center justify-between gap-3 px-4 py-3.5 transition hover:bg-stone-800/40 ${
+        className={`flex items-stretch justify-between transition hover:bg-stone-800/40 ${
           open ? 'rounded-t-xl' : 'rounded-xl'
         }`}
       >
         <button
           type="button"
           aria-expanded={open}
-          onClick={(e) => {
-            e.stopPropagation();
-            setOpen((v) => !v);
-          }}
-          className="flex flex-1 items-center gap-2.5 text-left"
+          onClick={() => setOpen((v) => !v)}
+          className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 px-4 py-3.5 text-left"
         >
           <span className="text-sm font-semibold text-stone-100">Metadata</span>
           {data && (hasAnyLoadedSources || hasSourceError) ? (
@@ -492,7 +488,10 @@ export function MetadataInspectorAccordion({
           )}
         </button>
 
-        <div className="flex items-center gap-2">
+        <div
+          onClick={() => setOpen((v) => !v)}
+          className="flex shrink-0 cursor-pointer items-center gap-2 py-3.5 pl-2 pr-4"
+        >
           {open && (
             <button
               type="button"

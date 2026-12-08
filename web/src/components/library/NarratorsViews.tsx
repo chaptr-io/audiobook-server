@@ -10,7 +10,7 @@ import {
   UserRound,
 } from 'lucide-react';
 import { type FormEvent, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useDownloads } from '../../context/DownloadsContext';
 import { ApiError, api } from '../../lib/api';
@@ -298,6 +298,7 @@ export function NarratorsGridView({
   ];
 
   const isFiltered = filter !== 'all';
+  const navigate = useNavigate();
   const [sortField, setSortField] = useState<NarratorSortField>(() => {
     const param = searchParams.get('sort');
     if (isValidNarratorSortField(param)) return param;
@@ -358,7 +359,7 @@ export function NarratorsGridView({
         next.set('sort', nextField);
         next.set('dir', nextDir);
       }
-      setSearchParams(next, { replace: true });
+      setSearchParams(next);
     },
     [searchParams, setSearchParams]
   );
@@ -449,6 +450,7 @@ export function NarratorsGridView({
                 ariaLabel="Manage narrators"
                 title="Manage narrators"
               >
+                <ToolbarMenuSection label="Cleanup" first />
                 <button
                   type="button"
                   role="menuitem"
@@ -578,11 +580,13 @@ export function NarratorsGridView({
                 .map((narrator) => (
                   <tr
                     key={narrator.id}
-                    className="border-b border-stone-800/70 transition last:border-b-0 hover:bg-stone-900/70"
+                    onClick={() => navigate(paths.narratorDetail(narrator.id))}
+                    className="cursor-pointer border-b border-stone-800/70 transition last:border-b-0 hover:bg-stone-900/70"
                   >
                     <td className="py-2 pl-4 pr-3">
                       <Link
                         to={paths.narratorDetail(narrator.id)}
+                        onClick={(e) => e.stopPropagation()}
                         className="group flex items-center gap-3"
                       >
                         <div className="h-10 w-10 shrink-0 overflow-hidden rounded-lg bg-stone-950 ring-1 ring-stone-800/80">

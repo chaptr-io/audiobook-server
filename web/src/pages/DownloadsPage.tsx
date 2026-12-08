@@ -729,16 +729,6 @@ export function DownloadsPage() {
                   />
 
                   <div className="flex items-center gap-2 sm:shrink-0">
-                    <SortDropdown
-                      options={DOWNLOADS_SORT_OPTIONS}
-                      value={prefs.sort}
-                      direction={prefs.direction}
-                      onChange={handleSortChange}
-                      ariaLabel="Sort downloaded books"
-                      className="min-w-0 flex-1 sm:order-2 sm:flex-none"
-                      buttonClassName="h-9 w-full sm:w-auto sm:min-w-[175px]"
-                    />
-
                     <button
                       type="button"
                       aria-pressed={prefs.groupBySeries}
@@ -748,7 +738,7 @@ export function DownloadsPage() {
                           groupBySeries: !prev.groupBySeries,
                         }))
                       }
-                      className={`sm:order-1 inline-flex h-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border px-3 text-xs font-medium transition ${
+                      className={`inline-flex h-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border px-3 text-xs font-medium transition ${
                         prefs.groupBySeries
                           ? 'border-amber-500/40 bg-amber-500/15 text-amber-200'
                           : 'border-stone-800 bg-stone-900 text-stone-300 hover:border-stone-700 hover:text-stone-100'
@@ -757,6 +747,16 @@ export function DownloadsPage() {
                       <Layers className="h-3.5 w-3.5" />
                       <span>Group by series</span>
                     </button>
+
+                    <SortDropdown
+                      options={DOWNLOADS_SORT_OPTIONS}
+                      value={prefs.sort}
+                      direction={prefs.direction}
+                      onChange={handleSortChange}
+                      ariaLabel="Sort downloaded books"
+                      className="min-w-0 flex-1 sm:flex-none"
+                      buttonClassName="h-9 w-full sm:w-auto sm:min-w-[175px]"
+                    />
                   </div>
                 </div>
 

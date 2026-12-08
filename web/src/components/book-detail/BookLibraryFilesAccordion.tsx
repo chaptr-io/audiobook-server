@@ -104,7 +104,7 @@ export function BookLibraryFilesAccordion({
           ) : libraryFileRows.length === 0 ? (
             <p className="px-4 py-4 text-xs text-stone-500">No files found on disk.</p>
           ) : (
-            <table className="w-full border-collapse text-left text-xs">
+            <table className="w-full table-fixed border-collapse text-left text-xs">
               <thead>
                 <tr className="border-b border-stone-800/80 bg-stone-950/50 text-[11px] font-semibold text-stone-400">
                   <th className="px-3 py-2.5 sm:px-4">Path</th>

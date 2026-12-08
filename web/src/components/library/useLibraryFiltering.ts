@@ -315,7 +315,7 @@ export function useLibraryFiltering({
     if (persistFilters && hasFilterKey) {
       savePersistedLibraryFilters(libraryId, extractLibraryFiltersFromSearchParams(next, isAdmin));
     }
-    setSearchParams(next, { replace: true });
+    setSearchParams(next);
   };
 
   const updateQueryParam = (key: string, value: string | null) => {
@@ -341,7 +341,7 @@ export function useLibraryFiltering({
     if (persistFilters) {
       savePersistedLibraryFilters(libraryId, extractLibraryFiltersFromSearchParams(next, isAdmin));
     }
-    setSearchParams(next, { replace: true });
+    setSearchParams(next);
   };
 
   const handleClearSecondaryFilters = () => {
@@ -358,7 +358,7 @@ export function useLibraryFiltering({
     if (persistFilters) {
       savePersistedLibraryFilters(libraryId, extractLibraryFiltersFromSearchParams(next, isAdmin));
     }
-    setSearchParams(next, { replace: true });
+    setSearchParams(next);
   };
 
   const handleSortChange = (nextSort: LibrarySort, nextDir: SortDirection) => {
@@ -382,7 +382,7 @@ export function useLibraryFiltering({
       next.set('sort', nextSort);
       next.set('dir', nextDir);
     }
-    setSearchParams(next, { replace: true });
+    setSearchParams(next);
   };
 
   const handleColumnSort = (field: LibrarySort) => {

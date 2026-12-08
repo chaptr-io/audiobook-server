@@ -539,6 +539,7 @@ export function LibraryToolbar({
                 )}
                 {!authorMissingActions && isAdmin && seriesCount > 0 && (
                   <>
+                    <ToolbarMenuSection label="Metadata & Matching" first />
                     <button
                       type="button"
                       role="menuitem"

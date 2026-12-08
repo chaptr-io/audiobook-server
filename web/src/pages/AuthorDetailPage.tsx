@@ -381,7 +381,7 @@ export function AuthorDetailPage({
                 disabled={uploadingImage}
                 onClick={() => portraitInputRef.current?.click()}
                 title="Upload author portrait"
-                className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-stone-950/65 text-xs font-medium text-stone-100 opacity-0 transition group-hover:opacity-100 focus:opacity-100 disabled:opacity-75"
+                className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-1.5 bg-stone-950/75 py-1.5 text-xs font-medium text-stone-100 transition focus:opacity-100 disabled:opacity-75 sm:inset-0 sm:flex-col sm:bg-stone-950/65 sm:py-0 sm:opacity-0 sm:group-hover:opacity-100"
               >
                 {uploadingImage ? (
                   <Loader2 className="h-5 w-5 animate-spin text-amber-400" />

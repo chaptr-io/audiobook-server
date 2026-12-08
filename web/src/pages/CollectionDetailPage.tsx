@@ -12,13 +12,25 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { CardSizeStepper } from '../components/ui/CardSizeStepper';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
+import { StickyToolbar } from '../components/ui/StickyToolbar';
+import { ViewModeToggle } from '../components/ui/ViewModeToggle';
 import { usePlayer } from '../context/PlayerContext';
 import { ApiError, api } from '../lib/api';
 import { useAppRefresh } from '../lib/app-refresh';
+import {
+  CARD_SIZE_STEPS,
+  readStoredCardSize,
+  stepCardSize,
+  writeStoredCardSize,
+} from '../lib/card-size';
 import { formatDuration } from '../lib/format';
 import { isCollectionPinned, toggleCollectionPin } from '../lib/home-layout';
 import type { CollectionDetail, ShelfBookItem } from '../types/api';
+
+const COLLECTION_VIEW_MODE_KEY = 'abs_collection_detail_view_mode';
+const COLLECTION_CARD_SIZE_KEY = 'abs_collection_detail_card_size';
 
 interface CollectionDetailPageProps {
   onPlayBookId: (bookId: string) => void;
@@ -33,6 +45,32 @@ export function CollectionDetailPage({ onPlayBookId }: CollectionDetailPageProps
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [viewMode, setViewMode] = useState<'grid' | 'list'>(() => {
+    try {
+      return localStorage.getItem(COLLECTION_VIEW_MODE_KEY) === 'grid' ? 'grid' : 'list';
+    } catch {
+      return 'list';
+    }
+  });
+  const [cardSizePx, setCardSizePx] = useState<number>(() =>
+    readStoredCardSize(COLLECTION_CARD_SIZE_KEY)
+  );
+  const canShrink = cardSizePx > CARD_SIZE_STEPS[0]!;
+  const canGrow = cardSizePx < CARD_SIZE_STEPS[CARD_SIZE_STEPS.length - 1]!;
+
+  const handleViewModeChange = (mode: 'grid' | 'list') => {
+    setViewMode(mode);
+    try {
+      localStorage.setItem(COLLECTION_VIEW_MODE_KEY, mode);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleCardSizeChange = (nextSize: number) => {
+    setCardSizePx(nextSize);
+    writeStoredCardSize(COLLECTION_CARD_SIZE_KEY, nextSize);
+  };
   const [deleting, setDeleting] = useState(false);
   const [unpinOpen, setUnpinOpen] = useState(false);
 
@@ -214,6 +252,31 @@ export function CollectionDetailPage({ onPlayBookId }: CollectionDetailPageProps
         </div>
       )}
 
+      {collection.books.length > 0 && (
+        <StickyToolbar
+          singleRow
+          left={
+            <span className="text-xs font-medium text-stone-400">
+              {collection.books.length} {collection.books.length === 1 ? 'book' : 'books'}
+            </span>
+          }
+          controls={
+            <>
+              <ViewModeToggle value={viewMode} onChange={handleViewModeChange} />
+              {viewMode === 'grid' && (
+                <CardSizeStepper
+                  value={cardSizePx}
+                  canShrink={canShrink}
+                  canGrow={canGrow}
+                  onShrink={() => handleCardSizeChange(stepCardSize(cardSizePx, -1))}
+                  onGrow={() => handleCardSizeChange(stepCardSize(cardSizePx, 1))}
+                />
+              )}
+            </>
+          }
+        />
+      )}
+
       {collection.books.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-stone-800 bg-stone-900/30 px-6 py-14 text-center">
           <Folders className="mx-auto mb-2.5 h-8 w-8 text-stone-600" />
@@ -221,6 +284,49 @@ export function CollectionDetailPage({ onPlayBookId }: CollectionDetailPageProps
           <p className="mt-1 text-xs text-stone-500">
             Open any book and click &ldquo;Collection&rdquo; to add it here.
           </p>
+        </div>
+      ) : viewMode === 'grid' ? (
+        <div
+          className="grid gap-4"
+          style={{
+            gridTemplateColumns: `repeat(auto-fill, minmax(${cardSizePx}px, 1fr))`,
+          }}
+        >
+          {collection.books.map((book, idx) => (
+            <div
+              key={book.id}
+              onClick={() => navigate(`/books/${book.id}`)}
+              className="group flex cursor-pointer flex-col overflow-hidden rounded-2xl border border-stone-800/80 bg-stone-900/50 transition hover:border-amber-500/40"
+            >
+              <div className="relative aspect-square w-full overflow-hidden bg-stone-950">
+                {book.coverUrl ? (
+                  <img
+                    src={book.coverUrl}
+                    alt={book.title}
+                    className="h-full w-full object-cover"
+                    loading="lazy"
+                  />
+                ) : (
+                  <div className="flex h-full w-full items-center justify-center text-stone-600">
+                    <Folders className="h-8 w-8" />
+                  </div>
+                )}
+                <span className="absolute left-2 top-2 rounded-full bg-stone-950/80 px-2 py-0.5 font-mono text-[11px] font-semibold text-stone-200 ring-1 ring-stone-700/70">
+                  #{idx + 1}
+                </span>
+              </div>
+              <div className="flex min-w-0 flex-1 flex-col gap-1 p-3">
+                <Link
+                  to={`/books/${book.id}`}
+                  onClick={(e) => e.stopPropagation()}
+                  className="truncate text-sm font-semibold text-stone-100 hover:text-amber-300"
+                >
+                  {book.title}
+                </Link>
+                <p className="truncate text-xs text-stone-400">{book.author ?? 'Unknown Author'}</p>
+              </div>
+            </div>
+          ))}
         </div>
       ) : (
         <div className="divide-y divide-stone-800/80 overflow-hidden rounded-2xl border border-stone-800/90 bg-stone-900/50">

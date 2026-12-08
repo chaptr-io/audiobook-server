@@ -212,7 +212,7 @@ export function ChangelogPage({
   const latestAndroidVersion = androidEntries[0]?.version ?? null;
 
   const selectTab = (tab: ChangelogTab) => {
-    setSearchParams({ tab }, { replace: true });
+    setSearchParams({ tab });
   };
 
   return (

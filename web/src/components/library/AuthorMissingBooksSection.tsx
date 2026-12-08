@@ -336,15 +336,15 @@ export function AuthorMissingBooksSection({
           )}
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-2xl border border-dashed border-amber-500/30 bg-stone-900/30">
-          <table className="w-full text-left text-sm">
+        <div className="overflow-hidden rounded-2xl border border-dashed border-amber-500/30 bg-stone-900/30">
+          <table className="w-full table-fixed text-left text-sm">
             <thead>
               <tr className="border-b border-stone-800/80 bg-stone-900/70 text-[11px] font-semibold uppercase tracking-wider text-stone-400">
                 <th className="py-2.5 pl-4 pr-3">Title</th>
-                <th className="hidden px-3 py-2.5 sm:table-cell">Series</th>
-                <th className="whitespace-nowrap px-3 py-2.5">Release Date</th>
-                <th className="hidden px-3 py-2.5 lg:table-cell">Length</th>
-                <th className="py-2.5 pl-3 pr-4 text-right">Find</th>
+                <th className="hidden w-28 px-3 py-2.5 sm:table-cell">Series</th>
+                <th className="w-28 whitespace-nowrap px-3 py-2.5">Release Date</th>
+                <th className="hidden w-24 px-3 py-2.5 lg:table-cell">Length</th>
+                <th className="w-20 py-2.5 pl-3 pr-4 text-right">Find</th>
               </tr>
             </thead>
             <tbody>
@@ -397,10 +397,10 @@ export function AuthorMissingBooksSection({
                             key={`group-item-${entry.key}`}
                             className="border-b border-stone-800/50 bg-stone-950/30 transition hover:bg-stone-900/50"
                           >
-                            <td className="py-2 pl-10 pr-3 text-stone-200">
-                              <div>{entry.missing.title}</div>
+                            <td className="min-w-0 py-2 pl-10 pr-3 text-stone-200">
+                              <div className="min-w-0 truncate">{entry.missing.title}</div>
                               {entry.missing.sequence && (
-                                <div className="text-[11px] text-stone-400 sm:hidden">
+                                <div className="truncate text-[11px] text-stone-400 sm:hidden">
                                   #{entry.missing.sequence}
                                 </div>
                               )}

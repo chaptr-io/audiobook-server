@@ -17,6 +17,7 @@ import { ApiError, api } from '../../lib/api';
 import { DownloadSpeedTracker } from '../../lib/download-speed';
 import { formatBytes, formatRelativeTime } from '../../lib/format';
 import { isBatchJobRunning } from '../../lib/toast-stack';
+import { useModalBackHandler } from '../../lib/useModalBackHandler';
 import type { BackupItem, BackupTrigger, BatchJob, LiveBackupBreakdown } from '../../types/api';
 import { ConfirmModal } from '../ui/ConfirmModal';
 import { BackupArchiveBreakdownPanel, BackupBreakdownCard } from './BackupBreakdownCard';
@@ -95,6 +96,11 @@ export function BackupsTab({ batchJobs = [], onBatchJobStarted }: BackupsTabProp
     safetyBackupFilename: string;
     phase: 'restarting' | 'reconnected';
   } | null>(null);
+
+  useModalBackHandler(() => {}, {
+    enabled: Boolean(restartingInfo),
+    canClose: () => false,
+  });
 
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -737,7 +743,12 @@ export function BackupsTab({ batchJobs = [], onBatchJobStarted }: BackupsTabProp
 
       {/* Server Restarting Overlay */}
       {restartingInfo && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Server restarting"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+        >
           <div className="w-full max-w-md rounded-2xl border border-stone-800 bg-stone-900 p-6 text-center shadow-2xl">
             {restartingInfo.phase === 'restarting' ? (
               <>

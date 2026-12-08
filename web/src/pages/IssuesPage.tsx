@@ -13,6 +13,7 @@ import { Link } from 'react-router-dom';
 import { getBookSeriesSequence, SeriesSequenceBadge } from '../components/library/BookCard';
 import { BookCover } from '../components/library/BookCover';
 import { SortDropdown, type SortDropdownOption } from '../components/ui/SortDropdown';
+import { StickyToolbar } from '../components/ui/StickyToolbar';
 import { ApiError, api } from '../lib/api';
 import { formatRelativeTime } from '../lib/format';
 import type { SortDirection } from '../lib/sort';
@@ -233,74 +234,76 @@ export function IssuesPage({
 
   return (
     <section className="space-y-5">
-      {/* Top toolbar inspired by Audiobookshelf Issues view */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-stone-800/80 bg-stone-900/40 px-4 py-3">
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="flex items-center gap-2">
-            <AlertTriangle
-              className={`h-4 w-4 ${hasAnyMissing ? 'text-rose-400' : 'text-stone-500'}`}
-            />
-            <h2 className="text-base font-bold text-stone-100">
-              {search.trim()
-                ? `${filteredBooks.length} of ${books.length} ${books.length === 1 ? 'Book' : 'Books'}`
-                : `${books.length} ${books.length === 1 ? 'Book' : 'Books'}`}
-            </h2>
-          </div>
-          <span
-            className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ring-1 ${
-              hasAnyMissing
-                ? 'bg-rose-500/15 text-rose-300 ring-rose-500/30'
-                : 'bg-emerald-500/15 text-emerald-300 ring-emerald-500/30'
-            }`}
-          >
-            {hasAnyMissing ? 'Issues • Missing Files' : 'No Issues'}
-            {libraryName ? ` • ${libraryName}` : ''}
-          </span>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {books.length > 0 && (
-            <SortDropdown
-              options={ISSUES_SORT_OPTIONS}
-              value={sortField}
-              direction={sortDir}
-              onChange={(field, dir) => {
-                setSortField(field);
-                setSortDir(dir);
-              }}
-            />
-          )}
-
-          <button
-            type="button"
-            disabled={scanning}
-            onClick={onScan}
-            title="Re-scan library to recover restored files"
-            className="inline-flex items-center gap-1.5 rounded-xl border border-stone-700 bg-stone-900 px-3 py-1.5 text-xs font-medium text-stone-200 transition hover:border-amber-500/40 hover:text-amber-300 disabled:opacity-50"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${scanning ? 'animate-spin' : ''}`} />
-            {scanning ? 'Scanning…' : 'Scan Library'}
-          </button>
-
-          {hasAnyMissing && (
+      <StickyToolbar
+        left={
+          <>
+            <div className="flex items-center gap-2">
+              <AlertTriangle
+                className={`h-4 w-4 ${hasAnyMissing ? 'text-rose-400' : 'text-stone-500'}`}
+              />
+              <h2 className="text-base font-bold text-stone-100">
+                {search.trim()
+                  ? `${filteredBooks.length} of ${books.length} ${books.length === 1 ? 'Book' : 'Books'}`
+                  : `${books.length} ${books.length === 1 ? 'Book' : 'Books'}`}
+              </h2>
+            </div>
+            <span
+              className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ring-1 ${
+                hasAnyMissing
+                  ? 'bg-rose-500/15 text-rose-300 ring-rose-500/30'
+                  : 'bg-emerald-500/15 text-emerald-300 ring-emerald-500/30'
+              }`}
+            >
+              {hasAnyMissing ? 'Issues • Missing Files' : 'No Issues'}
+              {libraryName ? ` • ${libraryName}` : ''}
+            </span>
+          </>
+        }
+        controls={
+          <>
             <button
               type="button"
-              disabled={purging}
-              onClick={() => setConfirmTarget({ kind: 'all' })}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-lg shadow-rose-950/50 transition hover:bg-rose-500 disabled:opacity-50"
+              disabled={scanning}
+              onClick={onScan}
+              title="Re-scan library to recover restored files"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-stone-700 bg-stone-900 px-3 py-1.5 text-xs font-medium text-stone-200 transition hover:border-amber-500/40 hover:text-amber-300 disabled:opacity-50"
             >
-              {purging ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Trash2 className="h-3.5 w-3.5" />
-              )}
-              {books.length > 0
-                ? `Purge All ${books.length} ${books.length === 1 ? 'Book' : 'Books'}`
-                : `Purge ${orphanedTracksCount} Missing ${orphanedTracksCount === 1 ? 'Track' : 'Tracks'}`}
+              <RefreshCw className={`h-3.5 w-3.5 ${scanning ? 'animate-spin' : ''}`} />
+              {scanning ? 'Scanning…' : 'Scan Library'}
             </button>
-          )}
-        </div>
-      </div>
+
+            {hasAnyMissing && (
+              <button
+                type="button"
+                disabled={purging}
+                onClick={() => setConfirmTarget({ kind: 'all' })}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-lg shadow-rose-950/50 transition hover:bg-rose-500 disabled:opacity-50"
+              >
+                {purging ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <Trash2 className="h-3.5 w-3.5" />
+                )}
+                {books.length > 0
+                  ? `Purge All ${books.length} ${books.length === 1 ? 'Book' : 'Books'}`
+                  : `Purge ${orphanedTracksCount} Missing ${orphanedTracksCount === 1 ? 'Track' : 'Tracks'}`}
+              </button>
+            )}
+
+            {books.length > 0 && (
+              <SortDropdown
+                options={ISSUES_SORT_OPTIONS}
+                value={sortField}
+                direction={sortDir}
+                onChange={(field, dir) => {
+                  setSortField(field);
+                  setSortDir(dir);
+                }}
+              />
+            )}
+          </>
+        }
+      />
 
       {error && (
         <div className="flex items-center justify-between rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-300">

@@ -822,7 +822,8 @@ function MobileNowPlayingSheetImpl({
 
       {open && controlsLocked && (
         <div
-          className="fixed inset-0 z-50 flex flex-col items-center justify-end bg-black/55 pb-12 backdrop-blur-[2px] select-none touch-none"
+          className="fixed inset-0 z-50 flex flex-col items-center justify-end bg-black/55 backdrop-blur-[2px] select-none touch-none"
+          style={{ paddingBottom: 'calc(3rem + var(--safe-inset-bottom, 0px))' }}
           onPointerDown={(e) => e.stopPropagation()}
           onTouchStart={(e) => e.stopPropagation()}
           onClick={(e) => e.stopPropagation()}

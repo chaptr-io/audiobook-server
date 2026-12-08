@@ -1,6 +1,6 @@
 import { ArrowDown, ArrowUp, UserRound } from 'lucide-react';
 import { type CSSProperties, memo, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { COMPACT_CARD_SIZE_THRESHOLD, DEFAULT_CARD_SIZE } from '../../lib/card-size';
 import { formatDuration } from '../../lib/format';
 import { libraryPaths } from '../../lib/library-routes';
@@ -362,6 +362,7 @@ export function AuthorsTableView({
   onColumnSort: (field: AuthorSortField) => void;
   emptyMessage?: string;
 }) {
+  const navigate = useNavigate();
   const paths = libraryPaths(libraryId);
   const listContainerRef = useRef<HTMLTableSectionElement | null>(null);
 
@@ -443,11 +444,13 @@ export function AuthorsTableView({
             return (
               <tr
                 key={author.id}
-                className="border-b border-stone-800/70 transition last:border-b-0 hover:bg-stone-900/70"
+                onClick={() => navigate(paths.authorDetail(author.id))}
+                className="cursor-pointer border-b border-stone-800/70 transition last:border-b-0 hover:bg-stone-900/70"
               >
                 <td className="py-2 pl-4 pr-3">
                   <Link
                     to={paths.authorDetail(author.id)}
+                    onClick={(e) => e.stopPropagation()}
                     className="group flex items-center gap-3"
                   >
                     <div className="h-10 w-10 shrink-0 overflow-hidden rounded-lg bg-stone-950 ring-1 ring-stone-800/80">

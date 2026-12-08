@@ -7,6 +7,16 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.18.23',
+    date: '2026-12-07',
+    title: 'Web UI polish: history, full-row click targets, toolbars & view modes',
+    changes: [
+      'Push browser history entries for Changelog tabs and library/narrator filter & sort changes, and guard the backup restart overlay with hardware Back handling',
+      'Make Author, Narrator, and Library table rows and Book Chapters/Metadata accordion headers full-row click targets',
+      'Standardize toolbar ordering, Manage menu sections, compact table-fixed layouts, mobile safe-area/touch controls, and Grid/List + CardSizeStepper views on Series and Collection detail pages',
+    ],
+  },
+  {
     version: '1.18.22',
     date: '2026-12-07',
     title: 'Live batch progress telemetry, async cleanup/restore jobs & unified BatchJobToast',
