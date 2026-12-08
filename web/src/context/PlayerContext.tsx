@@ -9,7 +9,7 @@ import {
   useRef,
   useState,
 } from 'react';
-import { api, ensureFreshSession, refreshAuthCookieDetailed } from '../lib/api';
+import { api, ensureFreshSession } from '../lib/api';
 import {
   clampEqDb,
   DEFAULT_EQ_BANDS,
@@ -48,7 +48,6 @@ import { classifyPlaybackError, isBenignPlayRejection } from '../lib/playback-er
 import {
   type BufferingDelayController,
   createBufferingDelayController,
-  hasLoadedAudioSource,
 } from '../lib/player-buffering';
 import { readPlayerClosed, writePlayerClosed } from '../lib/player-closed';
 import { mergeActiveBookMetadata } from '../lib/player-metadata';
@@ -73,7 +72,6 @@ import {
   awaitWithTimeoutBound,
   buildStreamLoadUrl,
   isOfflineBlobAudioSource,
-  isRecoverableWebStreamError,
   WebStreamRecoveryManager,
   type WebStreamRecoveryTarget,
 } from '../lib/stream-recovery';
@@ -95,8 +93,6 @@ import {
   normalizeSingleTonePreset,
   normalizeTonePreset,
   playTone,
-  resolveToneLoudness,
-  shouldTriggerSleepWarning,
   type ToneEvent,
 } from '../lib/tones';
 import { clampVolumeBoostDb, MAX_VOLUME_BOOST_DB, MIN_VOLUME_BOOST_DB } from '../lib/volume-boost';
@@ -105,6 +101,7 @@ import {
   DOWNLOAD_DELETED_EVENT,
   PENDING_SYNC_CHANGED_EVENT,
 } from './DownloadsContext';
+import { useAudioElementEvents } from './player/useAudioElementEvents';
 import { useBookmarks } from './player/useBookmarks';
 import { useListeningSession } from './player/useListeningSession';
 import { useMediaSessionAndHotkeys } from './player/useMediaSessionAndHotkeys';
@@ -2919,358 +2916,51 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   );
   applyRemoteProgressRef.current = applyRemoteProgress;
 
-  // Wire up HTMLAudioElement events
-  useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio) return;
-
-    const onLoadedMetadata = () => {
-      if (Number.isFinite(audio.duration) && audio.duration > 0) {
-        setDuration(audio.duration);
-      }
-      audio.playbackRate = playbackRate;
-      if (pendingSeekRef.current !== null) {
-        const target = Math.min(pendingSeekRef.current, audio.duration || pendingSeekRef.current);
-        audio.currentTime = target;
-        currentTimeRef.current = target;
-        timeGateRef.current!.clearPendingTime();
-        setCurrentTime(target);
-        pendingSeekRef.current = null;
-      }
-    };
-
-    const onTimeUpdate = () => {
-      const t = audio.currentTime;
-      currentTimeRef.current = t;
-      timeGateRef.current!.pushTime(t);
-      if (!audio.paused) {
-        hasUnsyncedLocalChangeRef.current = true;
-        lastLocalProgressMsRef.current = Date.now();
-      }
-
-      // End-of-chapter sleep timer check (for .m4b embedded chapters)
-      const activeBook = bookRef.current;
-      const track = activeBook?.tracks[trackIndexRef.current];
-      if (activeBook && track && activeBook.chapters.length > 0) {
-        const ch = findActiveChapter(activeBook, track.id, t);
-        const chId = ch?.id ?? null;
-        if (
-          sleepTimerRef.current.kind === 'end_of_chapter' &&
-          lastChapterIdRef.current !== null &&
-          chId !== null &&
-          chId !== lastChapterIdRef.current
-        ) {
-          audio.pause();
-        }
-        lastChapterIdRef.current = chId;
-      }
-
-      // About-to-sleep warning tone for End of Chapter sleep timer (web playback)
-      if (!isNativeAndroid() && !audio.paused && sleepTimerRef.current.kind === 'end_of_chapter') {
-        const tl = timelineRef.current;
-        if (activeBook && track && tl) {
-          let remAudioSec: number | null = null;
-          let chapterKey: string | null = null;
-          if (tl.chapters.length > 0) {
-            const { chapter } = findActiveTimelineChapter(tl, track.id, t);
-            if (chapter) {
-              remAudioSec = Math.max(0, chapter.trackEndSec - t);
-              chapterKey = `eoc:${activeBook.id}:${chapter.id}`;
-            }
-          } else {
-            const trackDur =
-              Number.isFinite(audio.duration) && audio.duration > 0
-                ? audio.duration
-                : track.durationSec;
-            if (trackDur > 0) {
-              remAudioSec = Math.max(0, trackDur - t);
-              chapterKey = `eoc:${activeBook.id}:${track.id}`;
-            }
-          }
-          const currentPrefs = prefsRef.current;
-          if (remAudioSec !== null && chapterKey !== null) {
-            const realRemSec = Math.ceil(remAudioSec / Math.max(0.5, playbackRateRef.current));
-            if (
-              realRemSec > currentPrefs.sleepTimerWarningLeadSec &&
-              sleepWarningFiredKeyRef.current === chapterKey
-            ) {
-              sleepWarningFiredKeyRef.current = null;
-            }
-            if (
-              shouldTriggerSleepWarning({
-                enabled: currentPrefs.sleepTimerWarningToneEnabled,
-                isPlaying: true,
-                remainingSec: realRemSec,
-                leadSec: currentPrefs.sleepTimerWarningLeadSec,
-                sessionKey: chapterKey,
-                lastFiredKey: sleepWarningFiredKeyRef.current,
-              })
-            ) {
-              sleepWarningFiredKeyRef.current = chapterKey;
-              const loudness = resolveToneLoudness(currentPrefs.sleepTimerWarningToneLoudness);
-              const duckPercent = currentPrefs.sleepTimerWarningToneDuckPercent;
-              if (loudness > 0 && duckPercent > 0) {
-                duckAudioElement(
-                  audio,
-                  getToneDurationMs(
-                    'sleep_timer_warning',
-                    currentPrefs.sleepTimerWarningTonePreset
-                  ),
-                  { duckRatio: duckPercentToVolumeRatio(duckPercent) }
-                );
-              }
-              playTone(
-                'sleep_timer_warning',
-                currentPrefs.sleepTimerWarningTonePreset,
-                loudness,
-                duckPercent
-              );
-            }
-          }
-        }
-      }
-    };
-
-    const onPlay = () => {
-      if (!hasLoadedAudioSource(audio)) return;
-      audioUnlockedRef.current = true;
-      resumeAudioContextIfCreated();
-      clearStallTimer();
-      setIsPlaying(true);
-      if (suppressNextPlayHistoryRef.current) {
-        suppressNextPlayHistoryRef.current = false;
-      } else if (!isPreviewOnlyRef.current) {
-        recordPositionHistoryRef.current('resume');
-      }
-      emitPlaybackActivity('play_started');
-      bufferingControllerRef.current!.clear();
-      setPlaybackError(null);
-      hasUnsyncedLocalChangeRef.current = true;
-      lastLocalProgressMsRef.current = Date.now();
-      ensureListeningSessionRunning();
-      // Restart sleep timer countdown from its full duration when playback resumes
-      const st = sleepTimerRef.current;
-      if (st.kind === 'minutes' && st.endsAtMs === null) {
-        setSleepTimer({
-          kind: 'minutes',
-          durationSec: st.durationSec,
-          endsAtMs: Date.now() + st.durationSec * 1000,
-        });
-      }
-    };
-
-    const onPause = () => {
-      if (!hasLoadedAudioSource(audio)) return;
-      bufferingControllerRef.current!.clear();
-      setIsPlaying(false);
-      if (suppressNextPauseHistoryRef.current) {
-        suppressNextPauseHistoryRef.current = false;
-      } else if (!audio.ended && !isPreviewOnlyRef.current) {
-        recordPositionHistoryRef.current('pause');
-      }
-      if (sleepTimerExpiredJustNowRef.current) {
-        sleepTimerExpiredJustNowRef.current = false;
-      } else {
-        emitPlaybackActivity('play_paused');
-      }
-      sleepWarningFiredKeyRef.current = null;
-      commitListeningDelta(true);
-      void flushListeningSession({ force: true });
-      // Reset sleep timer back to full duration (paused) whenever playback pauses
-      const st = sleepTimerRef.current;
-      if (st.kind === 'minutes' && st.endsAtMs !== null) {
-        setSleepTimer({
-          kind: 'minutes',
-          durationSec: st.durationSec,
-          endsAtMs: null,
-        });
-      }
-      void syncProgressNow({ requireActiveOrDirty: true });
-    };
-
-    const onWaiting = () => {
-      if (!hasLoadedAudioSource(audio)) return;
-      bufferingControllerRef.current!.schedule();
-      commitListeningDelta(true);
-      armStallWatchdog();
-    };
-    const onStalled = () => {
-      armStallWatchdog();
-    };
-    const onCanPlay = () => {
-      clearStallTimer();
-      if (streamRecoveryRef.current.waitingForReconnect) {
-        cancelStreamRecovery();
-      }
-      bufferingControllerRef.current!.clear();
-      setPlaybackError(null);
-      if (!audio.paused) {
-        ensureListeningSessionRunning();
-      }
-    };
-    const onPlaying = () => {
-      clearStallTimer();
-      bufferingControllerRef.current!.clear();
-    };
-
-    const onError = () => {
-      const activeBook = bookRef.current;
-      const srcAttr = audio.getAttribute('src');
-      if (!activeBook || !srcAttr) return;
-
-      clearStallTimer();
-      bufferingControllerRef.current!.clear();
-      setIsPlaying(false);
-      if (sleepTimerExpiredJustNowRef.current) {
-        sleepTimerExpiredJustNowRef.current = false;
-      } else {
-        emitPlaybackActivity('play_paused');
-      }
-      commitListeningDelta(true);
-
-      const mediaErrorCode = audio.error?.code ?? null;
-      if (mediaErrorCode === 1) return; // MEDIA_ERR_ABORTED
-
-      const isOfflineBlob = isOfflineBlobAudioSource(activeObjectUrlRef.current, srcAttr);
-      const track = activeBook.tracks[trackIndexRef.current];
-      const loadGen = audioLoadGenRef.current;
-
-      const initiallyRecoverable =
-        !isOfflineBlob && isRecoverableWebStreamError({ mediaErrorCode, isOfflineBlob: false });
-
-      if (initiallyRecoverable) {
-        scheduleRecoverableFailureRef.current(mediaErrorCode);
-      } else {
-        setPlaybackError(classifyPlaybackError({ mediaErrorCode, isOfflineBlob }));
-      }
-
-      if (!isOfflineBlob && track?.streamUrl) {
-        const probeController = new AbortController();
-        const probeTimer = window.setTimeout(() => probeController.abort(), 5000);
-        void fetch(track.streamUrl, {
-          method: 'HEAD',
-          credentials: 'include',
-          signal: probeController.signal,
-        })
-          .then(async (res) => {
-            window.clearTimeout(probeTimer);
-            if (loadGen !== audioLoadGenRef.current) return;
-            if (res.status === 401) {
-              const refreshResult = await refreshAuthCookieDetailed();
-              if (loadGen !== audioLoadGenRef.current) return;
-              if (refreshResult === 'ok') {
-                if (!streamRecoveryRef.current.waitingForReconnect) {
-                  scheduleRecoverableFailureRef.current(mediaErrorCode);
-                }
-                return;
-              }
-            }
-            if (!res.ok) {
-              if (
-                isRecoverableWebStreamError({
-                  mediaErrorCode,
-                  httpStatus: res.status,
-                  isOfflineBlob: false,
-                })
-              ) {
-                if (!streamRecoveryRef.current.waitingForReconnect) {
-                  scheduleRecoverableFailureRef.current(mediaErrorCode);
-                }
-              } else {
-                cancelStreamRecovery();
-                setIsBuffering(false);
-                setPlaybackError(
-                  classifyPlaybackError({
-                    mediaErrorCode,
-                    httpStatus: res.status,
-                    isOfflineBlob: false,
-                  })
-                );
-              }
-            } else if (!streamRecoveryRef.current.waitingForReconnect) {
-              scheduleRecoverableFailureRef.current(mediaErrorCode);
-            }
-          })
-          .catch(() => {
-            window.clearTimeout(probeTimer);
-            if (loadGen !== audioLoadGenRef.current) return;
-            if (!streamRecoveryRef.current.waitingForReconnect) {
-              scheduleRecoverableFailureRef.current(mediaErrorCode);
-            }
-          });
-      }
-    };
-
-    const onEnded = () => {
-      const activeBook = bookRef.current;
-      if (!activeBook) return;
-
-      if (sleepTimerRef.current.kind === 'end_of_chapter') {
-        lastChapterIdRef.current = null;
-        setIsPlaying(false);
-        commitListeningDelta(true);
-        void flushListeningSession({ force: true });
-        void syncProgressNow();
-        return;
-      }
-
-      const nextIdx = trackIndexRef.current + 1;
-      if (nextIdx < activeBook.tracks.length) {
-        void loadTrackIntoAudio(activeBook, nextIdx, 0, true, {
-          suppressPlayPauseHistory: true,
-        });
-        const nextTrackItem = activeBook.tracks[nextIdx];
-        if (nextTrackItem) {
-          void syncProgressNow({ overrideTrackId: nextTrackItem.id, overridePosition: 0 });
-        }
-      } else {
-        setIsPlaying(false);
-        void flushListeningSession({ force: true, clearAfter: true });
-        void syncProgressNow({
-          isFinished: true,
-          creditDuration: false,
-          overridePosition: audio.duration || duration,
-        });
-      }
-    };
-
-    audio.addEventListener('loadedmetadata', onLoadedMetadata);
-    audio.addEventListener('timeupdate', onTimeUpdate);
-    audio.addEventListener('play', onPlay);
-    audio.addEventListener('pause', onPause);
-    audio.addEventListener('waiting', onWaiting);
-    audio.addEventListener('stalled', onStalled);
-    audio.addEventListener('canplay', onCanPlay);
-    audio.addEventListener('playing', onPlaying);
-    audio.addEventListener('ended', onEnded);
-    audio.addEventListener('error', onError);
-
-    return () => {
-      bufferingControllerRef.current?.dispose();
-      audio.removeEventListener('loadedmetadata', onLoadedMetadata);
-      audio.removeEventListener('timeupdate', onTimeUpdate);
-      audio.removeEventListener('play', onPlay);
-      audio.removeEventListener('pause', onPause);
-      audio.removeEventListener('waiting', onWaiting);
-      audio.removeEventListener('stalled', onStalled);
-      audio.removeEventListener('canplay', onCanPlay);
-      audio.removeEventListener('playing', onPlaying);
-      audio.removeEventListener('ended', onEnded);
-      audio.removeEventListener('error', onError);
-    };
-  }, [
-    armStallWatchdog,
-    cancelStreamRecovery,
-    clearStallTimer,
-    commitListeningDelta,
+  useAudioElementEvents({
+    audioRef,
+    bookRef,
+    trackIndexRef,
+    currentTimeRef,
+    pendingSeekRef,
+    timeGateRef,
+    bufferingControllerRef,
+    hasUnsyncedLocalChangeRef,
+    lastLocalProgressMsRef,
+    sleepTimerRef,
+    lastChapterIdRef,
+    timelineRef,
+    prefsRef,
+    playbackRateRef,
+    sleepWarningFiredKeyRef,
+    audioUnlockedRef,
+    suppressNextPlayHistoryRef,
+    suppressNextPauseHistoryRef,
+    isPreviewOnlyRef,
+    recordPositionHistoryRef,
+    sleepTimerExpiredJustNowRef,
+    streamRecoveryRef,
+    activeObjectUrlRef,
+    audioLoadGenRef,
+    scheduleRecoverableFailureRef,
+    playbackRate,
     duration,
+    setDuration,
+    setCurrentTime,
+    setIsPlaying,
+    setIsBuffering,
+    setPlaybackError,
+    setSleepTimer,
+    resumeAudioContextIfCreated,
+    emitPlaybackActivity,
+    armStallWatchdog,
+    clearStallTimer,
+    cancelStreamRecovery,
+    commitListeningDelta,
     ensureListeningSessionRunning,
     flushListeningSession,
     loadTrackIntoAudio,
-    playbackRate,
     syncProgressNow,
-  ]);
-
+  });
   // 10-second heartbeat sync while actively playing (progress + listening session)
   useEffect(() => {
     if (!isPlaying) return;

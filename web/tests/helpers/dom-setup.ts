@@ -5,15 +5,7 @@ export interface DomTestEnvironment {
   cleanup: () => void;
 }
 
-const DOM_GLOBALS = [
-  'window',
-  'document',
-  'navigator',
-  'localStorage',
-  'HTMLElement',
-  'CustomEvent',
-  'Event',
-] as const;
+const DOM_GLOBALS = ['window', 'document', 'navigator', 'localStorage', 'HTMLElement'] as const;
 
 export function setupDomEnvironment(): DomTestEnvironment {
   const win = new Window({ url: 'http://localhost:5173/' });

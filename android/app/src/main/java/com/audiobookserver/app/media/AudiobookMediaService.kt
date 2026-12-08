@@ -127,13 +127,16 @@ class AudiobookMediaService : MediaLibraryService() {
     private lateinit var shakeDetector: AndroidShakeDetector
     private val tonePlayer = SleepTimerTonePlayer()
     private var toneDuckCount: Int = 0
-    private val speechAudioProcessor = SpeechAudioProcessor()
-    private var activeBookLoudnessLufs: Double? = null
+    private val audioEffects = AudioEffectsCoordinator()
+    private val speechAudioProcessor get() = audioEffects.speechAudioProcessor
+    private var activeBookLoudnessLufs: Double?
+        get() = audioEffects.activeBookLoudnessLufs
+        set(value) {
+            audioEffects.activeBookLoudnessLufs = value
+        }
     @Volatile private var playbackError: String? = null
-    private var loudnessEnhancer: LoudnessEnhancer? = null
-    private var loudnessEnhancerSessionId: Int = C.AUDIO_SESSION_ID_UNSET
-    private val audioEqualizerController = AudioEqualizerController()
-    private val json = Json { ignoreUnknownKeys = true }
+    private val audioEqualizerController get() = audioEffects.audioEqualizerController
+    private val json get() = com.audiobookserver.app.data.AppJson.instance
 
     private data class BookmarkReturnState(
         val bookId: String,
@@ -1604,11 +1607,9 @@ class AudiobookMediaService : MediaLibraryService() {
     }
 
     private fun applyVolumeBoost(db: Int) {
-        val clamped = db.coerceIn(0, 12)
-        speechAudioProcessor.configureLeveling(
-            manualBoostDb = clamped,
+        audioEffects.applyLeveling(
+            manualBoostDb = db,
             autoNormalizeEnabled = app.serverConfigStore.autoNormalizeEnabled,
-            bookLoudnessLufs = activeBookLoudnessLufs,
             drcEnabled = app.serverConfigStore.drcEnabled,
         )
     }
@@ -1638,9 +1639,7 @@ class AudiobookMediaService : MediaLibraryService() {
     }
 
     private fun releaseLoudnessEnhancer() {
-        runCatching { loudnessEnhancer?.release() }
-        loudnessEnhancer = null
-        loudnessEnhancerSessionId = C.AUDIO_SESSION_ID_UNSET
+        audioEffects.releaseLoudnessEnhancer()
     }
 
     private fun setAudioEq(preset: String, bandsJson: String) {

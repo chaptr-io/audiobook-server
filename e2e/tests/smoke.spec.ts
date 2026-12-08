@@ -158,5 +158,14 @@ test.describe.serial('Audiobook Server E2E Smoke', () => {
     await page.goBack();
     await expect(page.getByRole('heading', { name: /delete backup\?/i })).toBeHidden();
     await expect(page).toHaveURL(/\/admin\?tab=backups/);
+
+    // 7. Verify mobile viewport renders navigation cleanly without horizontal overflow
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/library');
+    await expect(page.getByText('Smoke Test Audiobook').first()).toBeVisible();
+    const hasOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth + 2
+    );
+    expect(hasOverflow).toBe(false);
   });
 });
