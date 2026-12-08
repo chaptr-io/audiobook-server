@@ -2901,123 +2901,27 @@ class MainActivity : ComponentActivity() {
         return topPx to bottomPx
     }
 
+    private val apkUpdateController by lazy {
+        ApkUpdateController(this, unknownSourcesPermissionLauncher)
+    }
+
     private fun handleApkDownloadComplete(downloadId: Long, tracked: TrackedApkDownload) {
-        val dm = getSystemService(DownloadManager::class.java) ?: return
-        val status = runCatching {
-            val query = DownloadManager.Query().setFilterById(downloadId)
-            dm.query(query)?.use { cursor ->
-                if (cursor.moveToFirst()) {
-                    val idx = cursor.getColumnIndex(DownloadManager.COLUMN_STATUS)
-                    if (idx >= 0) cursor.getInt(idx) else null
-                } else {
-                    null
-                }
-            }
-        }.getOrNull()
-
-        when (status) {
-            DownloadManager.STATUS_SUCCESSFUL -> {
-                val localFile = tracked.localFile?.takeIf { it.exists() && it.length() > 0L }
-                val fallbackUri = if (localFile == null) {
-                    runCatching { dm.getUriForDownloadedFile(downloadId) }.getOrNull()
-                } else {
-                    null
-                }
-                if (localFile != null || fallbackUri != null) {
-                    requestApkInstall(localFile, fallbackUri)
-                } else {
-                    Toast.makeText(
-                        this,
-                        "Downloaded ${tracked.filename}, but could not locate APK file",
-                        Toast.LENGTH_SHORT,
-                    ).show()
-                }
-            }
-
-            DownloadManager.STATUS_FAILED -> {
-                Toast.makeText(
-                    this,
-                    "Failed to download ${tracked.filename}",
-                    Toast.LENGTH_SHORT,
-                ).show()
-            }
-        }
+        apkUpdateController.handleApkDownloadComplete(downloadId, tracked.localFile, tracked.filename)
     }
 
-    private fun consumePendingApkTarget(): Pair<File?, Uri?> {
-        val file = pendingInstallApkPath?.let { File(it) }
-        val uri = pendingInstallApkUri?.let { runCatching { Uri.parse(it) }.getOrNull() }
-        clearPendingApkInstall()
-        return file to uri
-    }
+    private fun consumePendingApkTarget(): Pair<File?, Uri?> =
+        apkUpdateController.consumePendingApkTarget()
 
     private fun clearPendingApkInstall() {
-        pendingInstallApkPath = null
-        pendingInstallApkUri = null
+        apkUpdateController.clearPendingApkInstall()
     }
 
     private fun requestApkInstall(apkFile: File?, fallbackUri: Uri?) {
-        val action = decideApkInstallAction(
-            canRequestPackageInstalls = packageManager.canRequestPackageInstalls(),
-            isActivityForeground = lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED),
-        )
-        when (action) {
-            ApkInstallAction.LAUNCH_INSTALLER -> {
-                launchApkInstaller(apkFile, fallbackUri)
-            }
-
-            ApkInstallAction.DEFER_UNTIL_RESUME -> {
-                pendingInstallApkPath = apkFile?.absolutePath
-                pendingInstallApkUri = fallbackUri?.toString()
-            }
-
-            ApkInstallAction.REQUEST_UNKNOWN_SOURCES_PERMISSION -> {
-                pendingInstallApkPath = apkFile?.absolutePath
-                pendingInstallApkUri = fallbackUri?.toString()
-                awaitingUnknownSourcesResult = true
-                Toast.makeText(
-                    this,
-                    "Allow installing unknown apps to update",
-                    Toast.LENGTH_LONG,
-                ).show()
-                runCatching {
-                    unknownSourcesPermissionLauncher.launch(
-                        createUnknownAppSourcesSettingsIntent(packageName),
-                    )
-                }.onFailure {
-                    awaitingUnknownSourcesResult = false
-                    clearPendingApkInstall()
-                    Toast.makeText(
-                        this,
-                        "Unable to open install permission settings",
-                        Toast.LENGTH_SHORT,
-                    ).show()
-                }
-            }
-        }
+        apkUpdateController.requestApkInstall(apkFile, fallbackUri)
     }
 
     private fun launchApkInstaller(apkFile: File?, fallbackUri: Uri?) {
-        val apkUri = if (apkFile != null && apkFile.exists() && apkFile.length() > 0L) {
-            runCatching {
-                FileProvider.getUriForFile(
-                    this,
-                    "${BuildConfig.APPLICATION_ID}.fileprovider",
-                    apkFile,
-                )
-            }.getOrNull()
-        } else {
-            fallbackUri
-        }
-        if (apkUri == null) {
-            Toast.makeText(this, "Unable to open downloaded APK", Toast.LENGTH_SHORT).show()
-            return
-        }
-        runCatching {
-            startActivity(createApkInstallIntent(apkUri))
-        }.onFailure {
-            Toast.makeText(this, "Unable to launch package installer", Toast.LENGTH_SHORT).show()
-        }
+        apkUpdateController.launchApkInstaller(apkFile, fallbackUri)
     }
 
     private fun launchExternalIntent(uri: Uri): Boolean {

@@ -102,8 +102,21 @@ cmd_test() {
 }
 
 cmd_e2e() {
-  log_step "Building production image for E2E smoke tests"
-  docker build --target prod -t audiobook-server:e2e .
+  local skip_build=0
+  for arg in "$@"; do
+    case "$arg" in
+      --skip-build) skip_build=1 ;;
+      *)
+        log_err "Unknown option for e2e: $arg"
+        exit 1
+        ;;
+    esac
+  done
+
+  if [[ "$skip_build" -eq 0 ]]; then
+    log_step "Building production image for E2E smoke tests"
+    docker build --target prod -t audiobook-server:e2e .
+  fi
 
   E2E_TMP_ROOT="$(mktemp -d)"
   local tmp_books="${E2E_TMP_ROOT}/audiobooks"
@@ -164,6 +177,7 @@ cmd_e2e() {
     -v "${ROOT_DIR}/e2e:/e2e" \
     -v audiobook_e2e_node_modules:/e2e/node_modules \
     -w /e2e \
+    -e CI="${CI:-}" \
     -e E2E_BASE_URL=http://127.0.0.1:13001 \
     mcr.microsoft.com/playwright:v1.65.2-noble \
     sh -c 'lock_hash=$(sha256sum package-lock.json | cut -d" " -f1); if [ ! -d node_modules/@playwright/test ] || [ "$(cat node_modules/.lock-hash 2>/dev/null)" != "$lock_hash" ]; then npm ci --no-audit --no-fund && printf "%s" "$lock_hash" > node_modules/.lock-hash; fi && npx playwright test'

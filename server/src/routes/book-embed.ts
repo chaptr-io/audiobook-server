@@ -143,9 +143,16 @@ export function registerBookEmbedRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
     const contentType = c.req.header('content-type') ?? '';
     if (contentType.includes('application/json')) {
       try {
-        const raw = (await c.req.json()) as { embedCover?: boolean; embedChapters?: boolean };
-        if (typeof raw.embedCover === 'boolean') embedCover = raw.embedCover;
-        if (typeof raw.embedChapters === 'boolean') embedChapters = raw.embedChapters;
+        const parsed = z
+          .object({
+            embedCover: z.boolean().optional(),
+            embedChapters: z.boolean().optional(),
+          })
+          .safeParse(await c.req.json());
+        if (parsed.success) {
+          if (parsed.data.embedCover !== undefined) embedCover = parsed.data.embedCover;
+          if (parsed.data.embedChapters !== undefined) embedChapters = parsed.data.embedChapters;
+        }
       } catch {
         // ignore empty body
       }

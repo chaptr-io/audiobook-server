@@ -194,15 +194,17 @@ export function registerAuthorImageRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
     let ext: '.jpg' | '.png' | '.webp' | null = null;
 
     if (contentType.includes('application/json')) {
-      let parsedBody: { imageUrl?: unknown };
+      let rawUrl = '';
       try {
-        parsedBody = (await c.req.json()) as { imageUrl?: unknown };
+        const parsed = z
+          .object({ imageUrl: z.string().trim().min(1) })
+          .safeParse(await c.req.json());
+        if (!parsed.success) {
+          return c.json({ error: 'Provide an imageUrl string' }, 400);
+        }
+        rawUrl = parsed.data.imageUrl;
       } catch {
         return c.json({ error: 'Invalid JSON body' }, 400);
-      }
-      const rawUrl = typeof parsedBody.imageUrl === 'string' ? parsedBody.imageUrl.trim() : '';
-      if (!rawUrl) {
-        return c.json({ error: 'Provide an imageUrl string' }, 400);
       }
       try {
         const downloaded = await fetchRemoteImage(rawUrl, deps.fetchFn);

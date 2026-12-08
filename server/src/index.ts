@@ -38,21 +38,7 @@ const events = new EventBus();
 const scanner = new LibraryScanner(config, conn.db, conn.sqlite, events);
 const embedder = new MetadataEmbedder(config, conn.db, events);
 let shuttingDown = false;
-const deps: AppDependencies = {
-  config,
-  db: conn.db,
-  sqlite: conn.sqlite,
-  scanner,
-  events,
-  embedder,
-  batchJobs: null as unknown as BatchJobManager,
-  refreshGraceCache: new Map(),
-  isShuttingDown: () => shuttingDown,
-  onRequestRestart: () => {
-    setTimeout(() => void shutdown('RESTORE'), 300);
-  },
-};
-deps.batchJobs = new BatchJobManager(
+const batchJobs = new BatchJobManager(
   config,
   conn.db,
   conn.sqlite,
@@ -61,6 +47,20 @@ deps.batchJobs = new BatchJobManager(
   events,
   () => deps.fetchFn ?? fetch
 );
+const deps: AppDependencies = {
+  config,
+  db: conn.db,
+  sqlite: conn.sqlite,
+  scanner,
+  events,
+  embedder,
+  batchJobs,
+  refreshGraceCache: new Map(),
+  isShuttingDown: () => shuttingDown,
+  onRequestRestart: () => {
+    setTimeout(() => void shutdown('RESTORE'), 300);
+  },
+};
 deps.scheduler = new TaskScheduler(deps);
 deps.scheduler.ensureDefaultSchedules();
 deps.hardcoverSync = new HardcoverSyncService(config, conn.db, () => deps.fetchFn ?? fetch);

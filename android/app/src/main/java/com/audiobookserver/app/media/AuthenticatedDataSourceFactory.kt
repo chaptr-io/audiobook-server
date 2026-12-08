@@ -6,6 +6,7 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import com.audiobookserver.app.data.ApiClient
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
@@ -29,7 +30,9 @@ class AuthenticatedDataSourceFactory(
             val response = chain.proceed(firstReq)
             if (response.code == 401) {
                 val refreshed = runBlocking {
-                    apiClient.refreshTokens(force = false, failedAccessToken = token)
+                    withTimeoutOrNull(10_000L) {
+                        apiClient.refreshTokens(force = false, failedAccessToken = token)
+                    } ?: false
                 }
                 if (refreshed) {
                     val newToken = apiClient.currentAccessToken()

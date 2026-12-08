@@ -70,10 +70,6 @@ export function createApp(deps: AppDependencies) {
   app.use('*', async (c, next) => {
     await next();
 
-    c.header('X-Content-Type-Options', 'nosniff');
-    c.header('X-Frame-Options', 'DENY');
-    c.header('Referrer-Policy', 'strict-origin-when-cross-origin');
-
     const acceptEncoding = c.req.header('accept-encoding') ?? '';
     if (!/\bgzip\b/i.test(acceptEncoding)) return;
 

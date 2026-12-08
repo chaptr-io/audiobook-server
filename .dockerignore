@@ -10,7 +10,6 @@ data
 coverage
 *.log
 README.md
-certs
 android
 .github
 .agents

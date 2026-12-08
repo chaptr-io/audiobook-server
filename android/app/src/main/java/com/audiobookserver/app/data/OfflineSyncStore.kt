@@ -1,5 +1,6 @@
 package com.audiobookserver.app.data
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -230,12 +231,16 @@ class OfflineSyncStore(
                         if (isPermanentHttpStatus(retryErr.statusCode)) {
                             removePendingProgressIfUnchanged(bookId, entry.request.updatedAt)
                         }
+                    } catch (e: CancellationException) {
+                        throw e
                     } catch (_: Throwable) {
                         // Keep queued for transient retry
                     }
                 } else if (isPermanentHttpStatus(e.statusCode)) {
                     removePendingProgressIfUnchanged(bookId, entry.request.updatedAt)
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Throwable) {
                 // Keep queued for transient retry
             }
@@ -258,6 +263,8 @@ class OfflineSyncStore(
                 if (isPermanentHttpStatus(e.statusCode)) {
                     removePendingSession(session)
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Throwable) {
                 // Keep queued for transient retry
             }
@@ -281,6 +288,8 @@ class OfflineSyncStore(
                 if (isPermanentHttpStatus(e.statusCode)) {
                     clearPendingPreferencesIfUnchanged(pendingPrefs)
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Throwable) {
                 // Keep queued for transient retry
             }

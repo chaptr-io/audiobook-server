@@ -3,6 +3,7 @@ import { isChunkLoadError, tryRecoverFromChunkError } from '../lib/chunk-recover
 
 interface AppErrorBoundaryProps {
   children: ReactNode;
+  resetKey?: string;
 }
 
 interface AppErrorBoundaryState {
@@ -21,6 +22,12 @@ export class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorB
       hasError: true,
       reloadingForUpdate: false,
     };
+  }
+
+  componentDidUpdate(prevProps: AppErrorBoundaryProps) {
+    if (this.state.hasError && prevProps.resetKey !== this.props.resetKey) {
+      this.setState({ hasError: false, reloadingForUpdate: false });
+    }
   }
 
   componentDidCatch(error: Error, _errorInfo: ErrorInfo) {

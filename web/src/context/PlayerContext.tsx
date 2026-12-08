@@ -106,6 +106,7 @@ import {
   PENDING_SYNC_CHANGED_EVENT,
 } from './DownloadsContext';
 import { useBookmarks } from './player/useBookmarks';
+import { useListeningSession } from './player/useListeningSession';
 import { useMediaSessionAndHotkeys } from './player/useMediaSessionAndHotkeys';
 import { useNativeAndroidSync } from './player/useNativeAndroidSync';
 import { usePlaybackHistory } from './player/usePlaybackHistory';
@@ -117,14 +118,7 @@ const loadOfflineDb = () => (offlineDbPromise ??= import('../lib/offline-db'));
 let webDownloadsPromise: Promise<typeof import('../lib/web-downloads')> | null = null;
 const loadWebDownloads = () => (webDownloadsPromise ??= import('../lib/web-downloads'));
 
-import {
-  type ActiveListeningSession,
-  generateUuid,
-  MAX_SINGLE_DELTA_SEC,
-  MIN_SESSION_PERSIST_SEC,
-  type PlayerPreferencesPatch,
-  SESSION_COALESCE_MS,
-} from '../lib/player-preferences';
+import type { ActiveListeningSession, PlayerPreferencesPatch } from '../lib/player-preferences';
 import type {
   BookDetail,
   Bookmark,
@@ -630,108 +624,15 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     return computeOverallPosition(activeBook.tracks, trackIndexRef.current, posSec);
   }, []);
 
-  const commitListeningDelta = useCallback((pauseAfter = false) => {
-    const s = listeningSessionRef.current;
-    if (!s) return;
-    const now = Date.now();
-    if (s.playingSinceMs !== null) {
-      const elapsedSec = Math.max(0, (now - s.playingSinceMs) / 1000);
-      const safeDelta = Math.min(elapsedSec, MAX_SINGLE_DELTA_SEC);
-      s.accumulatedSec += safeDelta;
-      s.lastActivityMs = now;
-      s.playingSinceMs = pauseAfter ? null : now;
-    } else if (pauseAfter) {
-      s.playingSinceMs = null;
-    }
-  }, []);
-
-  const flushListeningSession = useCallback(
-    async (opts?: { force?: boolean; keepalive?: boolean; clearAfter?: boolean }) => {
-      if (isPreviewOnlyRef.current) return;
-      const s = listeningSessionRef.current;
-      if (!s) return;
-      commitListeningDelta(Boolean(opts?.clearAfter));
-
-      const totalSec = Math.round(s.accumulatedSec * 100) / 100;
-      const shouldSend =
-        totalSec >= MIN_SESSION_PERSIST_SEC && (opts?.force || totalSec - s.lastFlushedSec >= 10);
-
-      if (shouldSend) {
-        const payload = {
-          bookId: s.bookId,
-          startedAt: s.startedAtIso,
-          endedAt: new Date().toISOString(),
-          timeListeningSec: totalSec,
-          startPositionSec: Number(s.startPositionSec.toFixed(2)),
-          endPositionSec: Number(getCurrentOverallPos().toFixed(2)),
-          playbackRate: playbackRateRef.current,
-        };
-        s.lastFlushedSec = totalSec;
-
-        if (opts?.keepalive) {
-          try {
-            void fetch(`/api/stats/sessions/${s.id}`, {
-              method: 'PUT',
-              credentials: 'include',
-              keepalive: true,
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify(payload),
-            });
-          } catch {
-            // ignore
-          }
-        } else {
-          try {
-            await api.upsertListeningSession(s.id, payload);
-          } catch {
-            const { savePendingSession } = await loadOfflineDb();
-            await savePendingSession({ id: s.id, ...payload });
-            window.dispatchEvent(new CustomEvent(PENDING_SYNC_CHANGED_EVENT));
-          }
-        }
-      }
-
-      if (opts?.clearAfter) {
-        listeningSessionRef.current = null;
-      }
-    },
-    [commitListeningDelta, getCurrentOverallPos]
-  );
-
-  const ensureListeningSessionRunning = useCallback(() => {
-    const activeBook = bookRef.current;
-    if (!activeBook || isPreviewOnlyRef.current) return;
-    const now = Date.now();
-    const existing = listeningSessionRef.current;
-
-    if (
-      existing &&
-      existing.bookId === activeBook.id &&
-      now - existing.lastActivityMs <= SESSION_COALESCE_MS
-    ) {
-      if (existing.playingSinceMs === null) {
-        existing.playingSinceMs = now;
-      }
-      existing.lastActivityMs = now;
-      return;
-    }
-
-    // Flush any previous session from another book or expired idle gap
-    if (existing) {
-      void flushListeningSession({ force: true, clearAfter: true });
-    }
-
-    listeningSessionRef.current = {
-      id: generateUuid(),
-      bookId: activeBook.id,
-      startedAtIso: new Date(now).toISOString(),
-      startPositionSec: getCurrentOverallPos(),
-      accumulatedSec: 0,
-      playingSinceMs: now,
-      lastActivityMs: now,
-      lastFlushedSec: 0,
-    };
-  }, [flushListeningSession, getCurrentOverallPos]);
+  const { commitListeningDelta, flushListeningSession, ensureListeningSessionRunning } =
+    useListeningSession({
+      bookRef,
+      isPreviewOnlyRef,
+      playbackRateRef,
+      listeningSessionRef,
+      getCurrentOverallPos,
+      loadOfflineDb,
+    });
 
   const currentTrack = book?.tracks[currentTrackIndex] ?? book?.tracks[0] ?? null;
   const activeChapter =
@@ -4078,11 +3979,59 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     };
   }, [revokeActiveObjectUrl]);
 
-  return (
-    <PlayerStateContext.Provider value={stateValue}>
-      <PlayerTimeContext.Provider value={timeValue}>{children}</PlayerTimeContext.Provider>
-    </PlayerStateContext.Provider>
+  const actionsValue = useMemo(
+    () => ({
+      playBook,
+      togglePlay,
+      closePlayer,
+      updateActiveBookMetadata,
+      seek,
+      seekOverall,
+      nextChapter,
+      prevChapter,
+      selectTrack,
+    }),
+    [
+      playBook,
+      togglePlay,
+      closePlayer,
+      updateActiveBookMetadata,
+      seek,
+      seekOverall,
+      nextChapter,
+      prevChapter,
+      selectTrack,
+    ]
   );
+
+  return (
+    <PlayerActionsContext.Provider value={actionsValue}>
+      <PlayerStateContext.Provider value={stateValue}>
+        <PlayerTimeContext.Provider value={timeValue}>{children}</PlayerTimeContext.Provider>
+      </PlayerStateContext.Provider>
+    </PlayerActionsContext.Provider>
+  );
+}
+
+export type PlayerActionsContextValue = Pick<
+  PlayerStateContextValue,
+  | 'playBook'
+  | 'togglePlay'
+  | 'closePlayer'
+  | 'updateActiveBookMetadata'
+  | 'seek'
+  | 'seekOverall'
+  | 'nextChapter'
+  | 'prevChapter'
+  | 'selectTrack'
+>;
+
+const PlayerActionsContext = createContext<PlayerActionsContextValue | null>(null);
+
+export function usePlayerActions(): PlayerActionsContextValue {
+  const ctx = useContext(PlayerActionsContext);
+  if (!ctx) throw new Error('usePlayerActions must be used within PlayerProvider');
+  return ctx;
 }
 
 export function usePlayerState(): PlayerStateContextValue {

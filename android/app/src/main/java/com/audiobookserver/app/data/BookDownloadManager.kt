@@ -1,7 +1,9 @@
 package com.audiobookserver.app.data
 
 import android.content.Context
+import android.util.Log
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -23,7 +25,13 @@ class BookDownloadManager(
     private val offlineSyncStore: OfflineSyncStore,
     private val activeServerIdProvider: () -> String = { ServerConfigStore.DEFAULT_SERVER_ID },
 ) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(
+        SupervisorJob() +
+            Dispatchers.IO +
+            CoroutineExceptionHandler { _, throwable ->
+                Log.e("BookDownloadManager", "Uncaught coroutine exception", throwable)
+            },
+    )
     private val downloadSemaphore = Semaphore(MAX_CONCURRENT_DOWNLOADS)
     private val activeStates = ConcurrentHashMap<String, BookDownloadStateDto>()
     private val activeJobs = ConcurrentHashMap<String, Job>()

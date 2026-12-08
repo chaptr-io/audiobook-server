@@ -23,41 +23,48 @@ test.describe.serial('Audiobook Server E2E Smoke', () => {
     await expect(page.getByRole('link', { name: /library/i }).first()).toBeVisible();
 
     // 3. Trigger library scan via authenticated browser context and wait for completion
-    const scanResult = await page.evaluate(async () => {
+    const libId = await page.evaluate(async () => {
       const libsRes = await fetch('/api/libraries', { credentials: 'include' });
       const libsData = (await libsRes.json()) as {
         items?: Array<{ id: string }>;
         libraries?: Array<{ id: string }>;
       };
-      const libId = (libsData.items ?? libsData.libraries ?? [])[0]?.id;
-      if (!libId) throw new Error(`No library returned: ${JSON.stringify(libsData)}`);
+      const id = (libsData.items ?? libsData.libraries ?? [])[0]?.id;
+      if (!id) throw new Error(`No library returned: ${JSON.stringify(libsData)}`);
       const scanRes = await fetch('/api/admin/scan', {
         method: 'POST',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ libraryId: libId }),
+        body: JSON.stringify({ libraryId: id }),
       });
       if (!scanRes.ok) {
         throw new Error(`Scan request failed: ${scanRes.status}`);
       }
-      // Poll until the seeded book appears
-      for (let i = 0; i < 40; i += 1) {
-        const booksRes = await fetch(`/api/books?libraryId=${encodeURIComponent(libId)}`, {
-          credentials: 'include',
-        });
-        const booksData = (await booksRes.json()) as {
-          total: number;
-          items: Array<{ id: string; title: string }>;
-        };
-        if (booksData.total > 0) {
-          return { libId, book: booksData.items[0] };
-        }
-        await new Promise((r) => setTimeout(r, 300));
-      }
-      throw new Error('Timed out waiting for scanned audiobook');
+      return id;
     });
 
-    expect(scanResult.book.title).toContain('Smoke Test');
+    let scannedBook: { id: string; title: string } | undefined;
+    await expect
+      .poll(
+        async () => {
+          const item = await page.evaluate(async (id) => {
+            const booksRes = await fetch(`/api/books?libraryId=${encodeURIComponent(id)}`, {
+              credentials: 'include',
+            });
+            const booksData = (await booksRes.json()) as {
+              total: number;
+              items: Array<{ id: string; title: string }>;
+            };
+            return booksData.total > 0 ? booksData.items[0] : undefined;
+          }, libId);
+          scannedBook = item;
+          return item?.title;
+        },
+        { timeout: 15_000, intervals: [300] }
+      )
+      .toContain('Smoke Test');
+
+    const scanResult = { libId, book: scannedBook! };
 
     // 4. Verify FTS5 prefix + multi-word search via API & Library UI
     const ftsMatchCount = await page.evaluate(async (libId) => {
@@ -87,6 +94,24 @@ test.describe.serial('Audiobook Server E2E Smoke', () => {
     ).toBeVisible();
     await expect(page.getByRole('button', { name: '1x' })).toBeVisible();
     await expect(page.getByText(/audio file could not be loaded/i)).toHaveCount(0);
+    await expect
+      .poll(
+        () =>
+          page.evaluate(() => {
+            const audio = document.querySelector('audio');
+            if (!audio) return { ok: false, reason: 'no-audio-element' };
+            return {
+              ok:
+                Boolean(audio.currentSrc || audio.getAttribute('src')) &&
+                audio.error === null &&
+                audio.readyState >= 1,
+              readyState: audio.readyState,
+              error: audio.error?.code ?? null,
+            };
+          }),
+        { timeout: 10_000 }
+      )
+      .toMatchObject({ ok: true, error: null });
 
     // 6. Navigate to Admin → Backups, expand & unlock Create Backup, create a backup, and verify Back button closes ConfirmModal
     await page.goto('/admin?tab=backups');
@@ -94,7 +119,12 @@ test.describe.serial('Audiobook Server E2E Smoke', () => {
     await page.getByRole('button', { name: /unlock create backup/i }).click();
     await expect(page.getByRole('button', { name: /back up now/i })).toBeVisible();
 
+    const backupResponsePromise = page.waitForResponse(
+      (res) => res.url().includes('/api/admin/backups') && res.request().method() === 'POST'
+    );
     await page.getByRole('button', { name: /back up now/i }).click();
+    const backupResponse = await backupResponsePromise;
+    expect(backupResponse.ok()).toBe(true);
     await expect(page.getByRole('button', { name: /back up now/i })).toBeEnabled();
 
     // Clear or minimize any floating BatchJobToast stack so it doesn't overlap right-aligned panel controls

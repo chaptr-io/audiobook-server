@@ -1400,8 +1400,13 @@ export function createBatchRoutes(deps: AppDependencies) {
 
     if (contentType.includes('application/json')) {
       try {
-        const body = (await c.req.json()) as { bookIds?: unknown };
-        rawBookIds = body?.bookIds;
+        const parsed = z
+          .object({ bookIds: z.array(z.string()).optional() })
+          .safeParse(await c.req.json());
+        if (!parsed.success) {
+          return c.json({ error: 'Invalid JSON body' }, 400);
+        }
+        rawBookIds = parsed.data.bookIds;
       } catch {
         return c.json({ error: 'Invalid JSON body' }, 400);
       }

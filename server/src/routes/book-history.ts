@@ -272,9 +272,16 @@ export function registerBookHistoryRoutes(
     const contentType = c.req.header('content-type') ?? '';
     if (contentType.includes('application/json')) {
       try {
-        const raw = (await c.req.json()) as { fields?: string[]; writeSidecar?: boolean };
-        if (Array.isArray(raw.fields)) fieldsFilter = raw.fields;
-        if (typeof raw.writeSidecar === 'boolean') writeSidecar = raw.writeSidecar;
+        const parsed = z
+          .object({
+            fields: z.array(z.string()).optional(),
+            writeSidecar: z.boolean().optional(),
+          })
+          .safeParse(await c.req.json());
+        if (parsed.success) {
+          if (parsed.data.fields !== undefined) fieldsFilter = parsed.data.fields;
+          if (parsed.data.writeSidecar !== undefined) writeSidecar = parsed.data.writeSidecar;
+        }
       } catch {
         // empty body is fine
       }

@@ -191,10 +191,26 @@ export function NotesPage({ userId }: NotesPageProps) {
         debounceTimerRef.current = null;
       }
       if (pendingSyncRef.current && navigator.onLine) {
-        void api.saveUserNote(latestContentRef.current).catch(() => {});
+        const contentToSave = latestContentRef.current;
+        void api
+          .saveUserNote(contentToSave)
+          .then((res) => {
+            writeCachedNote(userId, {
+              content: res.content,
+              updatedAt: res.updatedAt,
+              pendingSync: false,
+            });
+          })
+          .catch(() => {
+            writeCachedNote(userId, {
+              content: contentToSave,
+              updatedAt: null,
+              pendingSync: true,
+            });
+          });
       }
     };
-  }, [userId]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [userId]);
 
   // Auto-sync when coming back online
   useEffect(() => {

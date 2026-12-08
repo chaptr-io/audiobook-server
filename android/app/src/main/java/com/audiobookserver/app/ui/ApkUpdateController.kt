@@ -1,0 +1,140 @@
+package com.audiobookserver.app.ui
+
+import android.app.DownloadManager
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.result.ActivityResultLauncher
+import androidx.core.content.FileProvider
+import androidx.lifecycle.Lifecycle
+import com.audiobookserver.app.BuildConfig
+import java.io.File
+
+internal class ApkUpdateController(
+    private val activity: ComponentActivity,
+    private val unknownSourcesPermissionLauncher: ActivityResultLauncher<Intent>,
+) {
+    var pendingInstallApkPath: String? = null
+    var pendingInstallApkUri: String? = null
+    var awaitingUnknownSourcesResult: Boolean = false
+
+    fun handleApkDownloadComplete(downloadId: Long, localFile: File?, filename: String) {
+        val dm = activity.getSystemService(DownloadManager::class.java) ?: return
+        val status = runCatching {
+            val query = DownloadManager.Query().setFilterById(downloadId)
+            dm.query(query)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val idx = cursor.getColumnIndex(DownloadManager.COLUMN_STATUS)
+                    if (idx >= 0) cursor.getInt(idx) else null
+                } else {
+                    null
+                }
+            }
+        }.getOrNull()
+
+        when (status) {
+            DownloadManager.STATUS_SUCCESSFUL -> {
+                val validFile = localFile?.takeIf { it.exists() && it.length() > 0L }
+                val fallbackUri = if (validFile == null) {
+                    runCatching { dm.getUriForDownloadedFile(downloadId) }.getOrNull()
+                } else {
+                    null
+                }
+                if (validFile != null || fallbackUri != null) {
+                    requestApkInstall(validFile, fallbackUri)
+                } else {
+                    Toast.makeText(
+                        activity,
+                        "Downloaded $filename, but could not locate APK file",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            }
+
+            DownloadManager.STATUS_FAILED -> {
+                Toast.makeText(
+                    activity,
+                    "Failed to download $filename",
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
+    }
+
+    fun consumePendingApkTarget(): Pair<File?, Uri?> {
+        val file = pendingInstallApkPath?.let { File(it) }
+        val uri = pendingInstallApkUri?.let { runCatching { Uri.parse(it) }.getOrNull() }
+        clearPendingApkInstall()
+        return file to uri
+    }
+
+    fun clearPendingApkInstall() {
+        pendingInstallApkPath = null
+        pendingInstallApkUri = null
+    }
+
+    fun requestApkInstall(apkFile: File?, fallbackUri: Uri?) {
+        val action = decideApkInstallAction(
+            canRequestPackageInstalls = activity.packageManager.canRequestPackageInstalls(),
+            isActivityForeground = activity.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED),
+        )
+        when (action) {
+            ApkInstallAction.LAUNCH_INSTALLER -> {
+                launchApkInstaller(apkFile, fallbackUri)
+            }
+
+            ApkInstallAction.DEFER_UNTIL_RESUME -> {
+                pendingInstallApkPath = apkFile?.absolutePath
+                pendingInstallApkUri = fallbackUri?.toString()
+            }
+
+            ApkInstallAction.REQUEST_UNKNOWN_SOURCES_PERMISSION -> {
+                pendingInstallApkPath = apkFile?.absolutePath
+                pendingInstallApkUri = fallbackUri?.toString()
+                awaitingUnknownSourcesResult = true
+                Toast.makeText(
+                    activity,
+                    "Allow installing unknown apps to update",
+                    Toast.LENGTH_LONG,
+                ).show()
+                runCatching {
+                    unknownSourcesPermissionLauncher.launch(
+                        createUnknownAppSourcesSettingsIntent(activity.packageName),
+                    )
+                }.onFailure {
+                    awaitingUnknownSourcesResult = false
+                    clearPendingApkInstall()
+                    Toast.makeText(
+                        activity,
+                        "Unable to open install permission settings",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            }
+        }
+    }
+
+    fun launchApkInstaller(apkFile: File?, fallbackUri: Uri?) {
+        val apkUri = if (apkFile != null && apkFile.exists() && apkFile.length() > 0L) {
+            runCatching {
+                FileProvider.getUriForFile(
+                    activity,
+                    "${BuildConfig.APPLICATION_ID}.fileprovider",
+                    apkFile,
+                )
+            }.getOrNull()
+        } else {
+            fallbackUri
+        }
+        if (apkUri == null) {
+            Toast.makeText(activity, "Unable to open downloaded APK", Toast.LENGTH_SHORT).show()
+            return
+        }
+        runCatching {
+            activity.startActivity(createApkInstallIntent(apkUri))
+        }.onFailure {
+            Toast.makeText(activity, "Unable to launch package installer", Toast.LENGTH_SHORT).show()
+        }
+    }
+}

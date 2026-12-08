@@ -9,6 +9,12 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.5.2',
+    date: '2026-12-08',
+    title: 'patch',
+    changes: ['Remove unused Compose tooling-preview dependency'],
+  },
+  {
     version: '1.5.1',
     date: '2026-12-08',
     title: 'patch',

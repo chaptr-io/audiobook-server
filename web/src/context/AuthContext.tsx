@@ -1,4 +1,12 @@
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useState } from 'react';
+import {
+  createContext,
+  type ReactNode,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from 'react';
 import {
   ApiError,
   type AuthRefreshResult,
@@ -506,26 +514,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  return (
-    <AuthContext.Provider
-      value={{
-        user,
-        sessionId,
-        loading,
-        isOfflineAuth,
-        savedAccounts,
-        login,
-        register,
-        logout,
-        refreshUser,
-        switchAccount,
-        addAccount,
-        removeSavedAccount,
-      }}
-    >
-      {children}
-    </AuthContext.Provider>
+  const authContextValue = useMemo<AuthContextValue>(
+    () => ({
+      user,
+      sessionId,
+      loading,
+      isOfflineAuth,
+      savedAccounts,
+      login,
+      register,
+      logout,
+      refreshUser,
+      switchAccount,
+      addAccount,
+      removeSavedAccount,
+    }),
+    [
+      user,
+      sessionId,
+      loading,
+      isOfflineAuth,
+      savedAccounts,
+      login,
+      register,
+      logout,
+      refreshUser,
+      switchAccount,
+      addAccount,
+      removeSavedAccount,
+    ]
   );
+
+  return <AuthContext.Provider value={authContextValue}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth(): AuthContextValue {

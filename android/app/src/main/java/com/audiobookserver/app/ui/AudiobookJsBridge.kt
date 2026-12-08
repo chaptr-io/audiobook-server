@@ -22,75 +22,13 @@ import com.audiobookserver.app.data.TokenRefreshResult
 import com.audiobookserver.app.media.AudiobookMediaService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import com.audiobookserver.app.data.AppJson
 import kotlinx.coroutines.launch
-import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
-
-@Serializable
-private data class AuthPayload(
-    val accessToken: String,
-    val refreshToken: String,
-    val sessionId: String? = null,
-    val username: String? = null,
-    val role: String? = null,
-)
-
-@Serializable
-data class NativeServerAccountDto(
-    val id: String,
-    val username: String,
-    val role: String? = null,
-    val isActive: Boolean,
-)
-
-@Serializable
-private data class PreferencesPayload(
-    val useChapterTrack: Boolean? = null,
-    val showChapterSkipButtons: Boolean? = null,
-    val rewindSec: Int? = null,
-    val forwardSec: Int? = null,
-    val smartRewindEnabled: Boolean? = null,
-    val smartRewindMaxSec: Int? = null,
-    val shakeToResetSleepTimer: Boolean? = null,
-    val shakeToResetIntensity: Int? = null,
-    val shakeToResetWindowSec: Int? = null,
-    val sleepTimerResetToneEnabled: Boolean? = null,
-    val sleepTimerResetTonePreset: String? = null,
-    val sleepTimerResetToneLoudness: Int? = null,
-    val sleepTimerResetToneDuckPercent: Int? = null,
-    val sleepTimerWarningToneEnabled: Boolean? = null,
-    val sleepTimerWarningLeadSec: Int? = null,
-    val sleepTimerWarningTonePreset: String? = null,
-    val sleepTimerWarningToneLoudness: Int? = null,
-    val sleepTimerWarningToneDuckPercent: Int? = null,
-    val headsetRewindToneEnabled: Boolean? = null,
-    val headsetRewindTonePreset: String? = null,
-    val headsetRewindToneLoudness: Int? = null,
-    val headsetRewindToneDuckPercent: Int? = null,
-    val eqPreset: String? = null,
-    val eqBands: List<Float>? = null,
-    val autoNormalizeEnabled: Boolean? = null,
-    val drcEnabled: Boolean? = null,
-    val defaultPlaybackRate: Float? = null,
-    val defaultVolumeBoostDb: Int? = null,
-)
-
-@Serializable
-data class PendingExpandPlayerRequest(
-    val bookId: String? = null,
-)
-
-@Serializable
-data class ReloadDiagnosticDto(
-    val cause: String,
-    val detail: String? = null,
-    val source: String = "android",
-    val timestampMs: Long = System.currentTimeMillis(),
-)
 
 class AudiobookJsBridge(
     private val scope: CoroutineScope,
@@ -127,12 +65,7 @@ class AudiobookJsBridge(
     private val downloadManager: BookDownloadManager get() = downloadManagerProvider()
     private val downloadStore: DownloadStore get() = downloadStoreProvider()
     private val offlineSyncStore: OfflineSyncStore get() = offlineSyncStoreProvider()
-    private val json by lazy {
-        Json {
-            ignoreUnknownKeys = true
-            encodeDefaults = true
-        }
-    }
+    private val json get() = AppJson.instance
 
     @JavascriptInterface
     fun isAndroid(): Boolean = true

@@ -1,0 +1,356 @@
+import { z } from '@hono/zod-openapi';
+
+export const ProgressSchema = z
+  .object({
+    bookId: z.string().uuid(),
+    trackId: z.string().uuid().nullable(),
+    positionSec: z.number().nonnegative(),
+    overallPositionSec: z.number().nonnegative().optional(),
+    isFinished: z.boolean(),
+    finishedAt: z.string().datetime().nullable(),
+    playbackRate: z.number().min(0.5).max(3).nullable().optional(),
+    volumeBoostDb: z.number().int().min(0).max(12).nullable().optional(),
+    autoNormalizeEnabled: z.boolean().nullable().optional(),
+    drcEnabled: z.boolean().nullable().optional(),
+    eqPreset: z
+      .enum(['off', 'vocal_clarity', 'reduce_bass', 'treble_boost', 'warm', 'custom'])
+      .nullable()
+      .optional(),
+    eqBands: z.array(z.number().min(-12).max(12)).length(5).nullable().optional(),
+    clientUpdatedAt: z.string().datetime(),
+    serverUpdatedAt: z.string().datetime(),
+  })
+  .openapi('Progress');
+
+export const PlaybackPositionHistoryReasonSchema = z.enum([
+  'seek',
+  'chapter',
+  'skip',
+  'pause',
+  'resume',
+  'history_jump',
+]);
+
+export const PlaybackPositionHistoryEntrySchema = z
+  .object({
+    id: z.string().uuid(),
+    bookId: z.string().uuid(),
+    trackId: z.string().uuid().nullable(),
+    positionSec: z.number().nonnegative(),
+    chapterTitle: z.string().nullable(),
+    reason: PlaybackPositionHistoryReasonSchema,
+    createdAt: z.string().datetime(),
+  })
+  .openapi('PlaybackPositionHistoryEntry');
+
+export const TrackSchema = z
+  .object({
+    id: z.string().uuid(),
+    bookId: z.string().uuid(),
+    filename: z.string(),
+    relativePath: z.string(),
+    fullPath: z.string(),
+    title: z.string().nullable(),
+    trackIndex: z.number().int().nonnegative(),
+    discNumber: z.number().int().nullable(),
+    trackNumber: z.number().int().nullable(),
+    durationSec: z.number().nonnegative(),
+    sizeBytes: z.number().int().nonnegative(),
+    mimeType: z.string(),
+    codec: z.string().nullable(),
+    bitrate: z.number().int().nullable(),
+    fingerprint: z.string(),
+    streamUrl: z.string(),
+    downloadUrl: z.string(),
+  })
+  .openapi('Track');
+
+export const DownloadCheckRequestSchema = z
+  .object({
+    bookIds: z.array(z.string().uuid()).max(200),
+  })
+  .openapi('DownloadCheckRequest');
+
+export const DownloadCheckTrackSchema = z
+  .object({
+    id: z.string().uuid(),
+    fingerprint: z.string(),
+    sizeBytes: z.number().int().nonnegative(),
+    durationSec: z.number().nonnegative(),
+  })
+  .openapi('DownloadCheckTrack');
+
+export const DownloadCheckItemSchema = z
+  .object({
+    status: z.enum(['ok', 'missing']),
+    updatedAt: z.string().datetime().nullable(),
+    coverUrl: z.string().nullable(),
+    title: z.string().nullable(),
+    author: z.string().nullable(),
+    durationSec: z.number().nonnegative(),
+    tracks: z.array(DownloadCheckTrackSchema),
+  })
+  .openapi('DownloadCheckItem');
+
+export const DownloadCheckResponseSchema = z
+  .object({
+    items: z.record(z.string().uuid(), DownloadCheckItemSchema),
+  })
+  .openapi('DownloadCheckResponse');
+
+export const LibraryFileTypeSchema = z
+  .enum(['audio', 'image', 'metadata', 'document', 'unknown'])
+  .openapi('LibraryFileType');
+
+export const LibraryFileSchema = z
+  .object({
+    filename: z.string(),
+    relativePath: z.string(),
+    fullPath: z.string(),
+    sizeBytes: z.number().int().nonnegative(),
+    fileType: LibraryFileTypeSchema,
+    downloadUrl: z.string(),
+  })
+  .openapi('LibraryFile');
+
+export const LibraryDirectoryEntrySchema = z
+  .object({
+    name: z.string(),
+    relativePath: z.string(),
+    fullPath: z.string(),
+    kind: z.enum(['directory', 'file']),
+    sizeBytes: z.number().int().nonnegative().nullable(),
+    fileType: LibraryFileTypeSchema.nullable(),
+  })
+  .openapi('LibraryDirectoryEntry');
+
+export const LibraryParentDirectorySchema = z
+  .object({
+    name: z.string(),
+    relativePath: z.string(),
+    fullPath: z.string(),
+    entries: z.array(LibraryDirectoryEntrySchema),
+  })
+  .openapi('LibraryParentDirectory');
+
+export const ChapterSchema = z
+  .object({
+    id: z.string().uuid(),
+    bookId: z.string().uuid(),
+    trackId: z.string().uuid(),
+    chapterIndex: z.number().int().nonnegative(),
+    title: z.string(),
+    startSec: z.number().nonnegative(),
+    endSec: z.number().nonnegative(),
+  })
+  .openapi('Chapter');
+
+export const BookmarkSchema = z
+  .object({
+    id: z.string().uuid(),
+    bookId: z.string().uuid(),
+    trackId: z.string().uuid().nullable(),
+    positionSec: z.number().nonnegative(),
+    timeSec: z.number().nonnegative(),
+    title: z.string(),
+    createdAt: z.string().datetime(),
+    updatedAt: z.string().datetime(),
+  })
+  .openapi('Bookmark');
+
+export const ShakeIntensitySchema = z.number().int().min(0).max(100);
+export const TonePresetSchema = z.enum([
+  'soft_chime',
+  'warm_bell',
+  'gentle_pulse',
+  'crystal_harp',
+  'wood_marimba',
+  'music_box',
+  'deep_gong',
+  'soft_triple',
+]);
+export const SingleTonePresetSchema = z.enum([
+  'soft_ping',
+  'warm_bell',
+  'wood_tap',
+  'crisp_blip',
+  'gentle_pulse',
+  'crystal_tick',
+  'music_box',
+  'deep_bowl',
+]);
+export const ShakeResetWindowSecSchema = z
+  .number()
+  .int()
+  .refine((v) => v === 0 || (v >= 5 && v <= 3600), {
+    message: 'Must be 0 (anytime) or between 5 and 3600 seconds',
+  });
+
+export const BuiltinVisualThemeSchema = z.enum([
+  'oled-black',
+  'warm-stone',
+  'graphite',
+  'gunmetal',
+  'ash-amber',
+  'midnight-blue',
+  'deep-forest',
+  'nordic-frost',
+  'velvet-plum',
+  'crimson-study',
+  'sunset-copper',
+  'slate-dusk',
+  'warm-taupe',
+  'overcast',
+  'sandstone',
+  'warm-paper',
+  'clean-light',
+  'sage-mist',
+  'rose-quartz',
+  'lavender-cloud',
+  'coastal-breeze',
+  'solarized-cream',
+  'nordic-snow',
+  'dracula',
+  'tokyo-night',
+  'catppuccin-mocha',
+  'gruvbox-dark',
+  'one-dark',
+  'monokai-pro',
+  'solarized-dark',
+  'github-dark',
+  'rose-pine',
+  'kanagawa',
+  'vscode-dark',
+  'phosphor-terminal',
+  'catppuccin-latte',
+  'gruvbox-light',
+  'github-light',
+  'rose-pine-dawn',
+  'custom',
+]);
+
+export const VisualThemeSchema = z.union([
+  BuiltinVisualThemeSchema,
+  z.string().regex(/^custom:[a-zA-Z0-9_-]{1,64}$/, 'Expected built-in theme ID or custom:<id>'),
+]);
+
+const HexColorSchema = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Expected #RRGGBB hex color');
+
+export const BorderStylePresetSchema = z
+  .enum(['default', 'subtle', 'minimal', 'none'])
+  .openapi('BorderStylePreset');
+
+export const ShadowStylePresetSchema = z
+  .enum(['none', 'subtle', 'default', 'dramatic'])
+  .openapi('ShadowStylePreset');
+
+export const RadiusStylePresetSchema = z
+  .enum(['sharp', 'default', 'rounded'])
+  .openapi('RadiusStylePreset');
+
+export const ShadowTintSchema = z
+  .union([z.literal('default'), z.literal('accent'), HexColorSchema])
+  .openapi('ShadowTint');
+
+export const ThemeStyleSchema = z
+  .object({
+    borders: BorderStylePresetSchema,
+    borderStrength: z.number().int().min(0).max(150),
+    shadows: ShadowStylePresetSchema,
+    shadowStrength: z.number().int().min(0).max(200),
+    shadowTint: ShadowTintSchema,
+    radius: RadiusStylePresetSchema,
+    ambientGlow: z.number().int().min(0).max(150),
+  })
+  .openapi('ThemeStyle');
+
+export const ThemeStyleOverrideSchema = ThemeStyleSchema.partial().openapi('ThemeStyleOverride');
+
+export const CustomVisualThemeSchema = z
+  .object({
+    mode: z.enum(['dark', 'light']),
+    bg: HexColorSchema,
+    surface: HexColorSchema,
+    border: HexColorSchema,
+    text: HexColorSchema,
+    muted: HexColorSchema,
+    accent: HexColorSchema,
+    style: ThemeStyleOverrideSchema.optional(),
+  })
+  .openapi('CustomVisualTheme');
+
+export const SavedCustomVisualThemeSchema = CustomVisualThemeSchema.extend({
+  id: z.string().regex(/^[a-zA-Z0-9_-]{1,64}$/, 'Expected alphanumeric/dash/underscore id'),
+  name: z.string().trim().min(1).max(40),
+}).openapi('SavedCustomVisualTheme');
+
+export const EqPresetSchema = z.enum([
+  'off',
+  'vocal_clarity',
+  'reduce_bass',
+  'treble_boost',
+  'warm',
+  'custom',
+]);
+
+export const EqBandsSchema = z.array(z.number().min(-12).max(12)).length(5);
+
+export const CustomSearchLinkSchema = z
+  .object({
+    id: z.string().min(1).max(64),
+    label: z.string().min(1).max(40),
+    urlTemplate: z.string().min(1).max(500),
+  })
+  .openapi('CustomSearchLink');
+
+export const HomeSectionItemSchema = z
+  .object({
+    id: z.string().min(1).max(120),
+    visible: z.boolean(),
+  })
+  .openapi('HomeSectionItem');
+
+export const PlayerPreferencesSchema = z
+  .object({
+    useChapterTrack: z.boolean(),
+    showChapterSkipButtons: z.boolean(),
+    rewindSec: z.number().int().min(1).max(300),
+    forwardSec: z.number().int().min(1).max(300),
+    smartRewindEnabled: z.boolean(),
+    smartRewindMaxSec: z.number().int().min(5).max(120),
+    shakeToResetSleepTimer: z.boolean(),
+    shakeToResetIntensity: ShakeIntensitySchema,
+    shakeToResetWindowSec: ShakeResetWindowSecSchema,
+    sleepTimerResetToneEnabled: z.boolean(),
+    sleepTimerResetTonePreset: TonePresetSchema,
+    sleepTimerResetToneLoudness: z.number().int().min(0).max(100).nullable(),
+    sleepTimerResetToneDuckPercent: z.number().int().min(0).max(100),
+    sleepTimerWarningToneEnabled: z.boolean(),
+    sleepTimerWarningLeadSec: z.number().int().min(5).max(3600),
+    sleepTimerWarningTonePreset: TonePresetSchema,
+    sleepTimerWarningToneLoudness: z.number().int().min(0).max(100).nullable(),
+    sleepTimerWarningToneDuckPercent: z.number().int().min(0).max(100),
+    headsetRewindToneEnabled: z.boolean(),
+    headsetRewindTonePreset: SingleTonePresetSchema,
+    headsetRewindToneLoudness: z.number().int().min(0).max(100).nullable(),
+    headsetRewindToneDuckPercent: z.number().int().min(0).max(100),
+    pageTransitionMs: z.number().int().min(0).max(2000),
+    theme: VisualThemeSchema,
+    customThemes: z.array(SavedCustomVisualThemeSchema).max(20),
+    themeStyle: ThemeStyleSchema,
+    androidTheme: VisualThemeSchema.nullable().optional(),
+    androidThemeStyle: ThemeStyleSchema.nullable().optional(),
+    eqPreset: EqPresetSchema,
+    eqBands: EqBandsSchema,
+    defaultPlaybackRate: z.number().min(0.5).max(3),
+    defaultVolumeBoostDb: z.number().int().min(0).max(12),
+    autoNormalizeEnabled: z.boolean(),
+    drcEnabled: z.boolean(),
+    customSearchLinks: z.array(CustomSearchLinkSchema),
+    searchAllLibraries: z.boolean(),
+    dailyGoalMinutes: z.number().int().min(0).max(600),
+    annualBooksGoal: z.number().int().min(0).max(500),
+    homeLayout: z.array(HomeSectionItemSchema).max(60).nullable(),
+    updatedAt: z.string().datetime().nullable(),
+  })
+  .openapi('PlayerPreferences');

@@ -1,6 +1,7 @@
 import { CloudOff } from 'lucide-react';
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { AppErrorBoundary } from './components/AppErrorBoundary';
 import { ScanModeModal } from './components/admin/ScanModeModal';
 import type { OrganizeTarget } from './components/batch/OrganizeFilesModal';
 import type { SelectionBatchActions } from './components/batch/SelectionManageMenu';
@@ -848,157 +849,159 @@ function LibraryWorkspace() {
               skipEnter={!hasMountedPageRef.current}
               durationMs={player.pageTransitionMs}
             >
-              <Suspense
-                fallback={
-                  <PageLoadingPlaceholder
-                    active={true}
-                    variant={inferLoadingSkeletonVariant(location.pathname)}
+              <AppErrorBoundary resetKey={location.pathname}>
+                <Suspense
+                  fallback={
+                    <PageLoadingPlaceholder
+                      active={true}
+                      variant={inferLoadingSkeletonVariant(location.pathname)}
+                    />
+                  }
+                >
+                  <WorkspaceRoutes
+                    homeElement={homeElement}
+                    activeLibraryId={activeLibraryId}
+                    activeLibrary={activeLibrary}
+                    libraries={libraries}
+                    books={books}
+                    seriesList={seriesList}
+                    authorsList={authorsList}
+                    narratorsList={narratorsList}
+                    missingBooks={missingBooks}
+                    orphanedMissingTracks={orphanedMissingTracks}
+                    isAdmin={isAdmin}
+                    user={user}
+                    coverVersions={coverVersions}
+                    refreshKey={refreshKey}
+                    player={player}
+                    selectedIds={selectedIds}
+                    selectionMode={selectionMode}
+                    bookSelection={bookSelection}
+                    selectionBatchActions={selectionBatchActions}
+                    isCheckingFileMetadata={isCheckingFileMetadata}
+                    embedJobs={embedJobs}
+                    batchJobs={batchJobs}
+                    runningQuickMatchBookIds={runningQuickMatchBookIds}
+                    cancellableQuickMatchBookIds={cancellableQuickMatchBookIds}
+                    cancellingQuickMatchBookIds={cancellingQuickMatchBookIds}
+                    runningQuickMatchSeriesIds={runningQuickMatchSeriesIds}
+                    cancellingQuickMatchSeriesIds={cancellingQuickMatchSeriesIds}
+                    inboxCount={inboxCount}
+                    isUploadingInbox={Boolean(uploadToastSummary?.isRunning)}
+                    quickScanning={quickScanning}
+                    scanningLibraryIds={scanningLibraryIds}
+                    cancellingLibraryIds={cancellingLibraryIds}
+                    activeScanProgress={activeScanProgress}
+                    cancellingScanRunIds={cancellingScanRunIds}
+                    liveConnected={liveConnected}
+                    nativeAppVersion={nativeAppVersion}
+                    androidApk={androidApk}
+                    lookupBookSummary={lookupBookSummary}
+                    onQuickPlay={handleQuickPlay}
+                    onToggleSelect={handleToggleSelect}
+                    onToggleSelectBooks={handleToggleSelectBooks}
+                    onToggleSelectionMode={handleToggleSelectionMode}
+                    onVisibleBooksChange={handleVisibleBooksChange}
+                    onCheckLibraryFileMetadata={(libId, onlyUnchecked) =>
+                      void handleCheckLibraryFileMetadata(libId, onlyUnchecked)
+                    }
+                    onSyncLibrarySidecars={handleSyncLibrarySidecars}
+                    onEmbedJobUpdate={upsertEmbedJob}
+                    onSetQuickMatchTarget={setQuickMatchTarget}
+                    onCancelQuickMatchBook={isAdmin ? handleCancelQuickMatchBook : undefined}
+                    onCancelQuickMatchSeries={isAdmin ? handleCancelQuickMatchSeries : undefined}
+                    onSetEmbedSeriesTarget={setEmbedSeriesTarget}
+                    onSetOrganizeTarget={setOrganizeTarget}
+                    onSetSingleDeleteBook={setSingleDeleteBook}
+                    onOpenClientFolderSetup={
+                      isAdmin ? () => navigate('/admin?tab=helpers') : undefined
+                    }
+                    onBookLoaded={(loaded) => {
+                      if (loaded.libraryId && loaded.libraryId !== storedLibraryId) {
+                        persistActiveLibraryId(loaded.libraryId);
+                      }
+                      player.updateActiveBookMetadata(loaded, false);
+                    }}
+                    onBookUpdated={(updated, coverChanged) => {
+                      setBooks((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
+                      if (coverChanged) {
+                        setCoverVersions((prev) => ({
+                          ...prev,
+                          [updated.id]: (prev[updated.id] ?? 0) + 1,
+                        }));
+                      }
+                      player.updateActiveBookMetadata(updated, Boolean(coverChanged));
+                      void loadAll();
+                    }}
+                    onBookPurged={() => {
+                      void loadAll();
+                      bumpRefreshKey();
+                    }}
+                    onProgressChanged={applyProgressUpdate}
+                    onEntityUpdated={() => void loadAll()}
+                    onBatchJobStarted={upsertBatchJob}
+                    onAuthorsChanged={() => {
+                      void loadAll();
+                      bumpRefreshKey();
+                    }}
+                    onAuthorsMerged={(mergedIds) => {
+                      if (mergedIds.length > 0) {
+                        const removed = new Set(mergedIds);
+                        setAuthorsList((prev) => prev.filter((a) => !removed.has(a.id)));
+                      }
+                      void loadAll();
+                      bumpRefreshKey();
+                    }}
+                    onNarratorsMerged={(mergedIds) => {
+                      if (mergedIds.length > 0) {
+                        const removed = new Set(mergedIds);
+                        setNarratorsList((prev) => prev.filter((n) => !removed.has(n.id)));
+                      }
+                      void loadAll();
+                      bumpRefreshKey();
+                    }}
+                    onQuickScan={() => {
+                      if (activeLibrary) setScanModalLibrary(activeLibrary);
+                    }}
+                    onLibraryChanged={() => {
+                      void loadLibraries();
+                      void loadAll();
+                      bumpRefreshKey();
+                    }}
+                    onStartInboxUpload={(files, options) =>
+                      void handleStartInboxUpload(files, options)
+                    }
+                    onInboxCountChanged={handleInboxCountChanged}
+                    onForceRefreshAndroidApk={forceRefreshAndroidApk}
+                    onSelectLibrary={handleSelectLibrary}
+                    onSetLibraryFormState={setLibraryFormState}
+                    onLibrariesUpdated={(updatedLibs) => {
+                      const byId = new Map(updatedLibs.map((l) => [l.id, l]));
+                      invalidatePendingLibrariesLoad();
+                      setLibraries((prev) => prev.map((l) => byId.get(l.id) ?? l));
+                      void loadLibraries();
+                    }}
+                    onScanLibrary={(lib) => setScanModalLibrary(lib)}
+                    onCancelScanLibrary={(lib) => void handleCancelLibraryScan(lib)}
+                    onCancelScan={(runId) => void handleCancelScan(runId)}
+                    onScanCompleted={handleScanCompleted}
+                    onSetImportFileMetadataTarget={setImportFileMetadataTarget}
+                    onLibrariesReordered={(ordered) => {
+                      invalidatePendingLibrariesLoad();
+                      setLibraries(ordered);
+                    }}
+                    onLibraryDeleted={(deletedId) => {
+                      const remaining = libraries.filter((l) => l.id !== deletedId);
+                      invalidatePendingLibrariesLoad();
+                      setLibraries(remaining);
+                      if (activeLibraryId === deletedId) {
+                        persistActiveLibraryId(remaining[0]?.id ?? null);
+                      }
+                      void loadLibraries();
+                    }}
                   />
-                }
-              >
-                <WorkspaceRoutes
-                  homeElement={homeElement}
-                  activeLibraryId={activeLibraryId}
-                  activeLibrary={activeLibrary}
-                  libraries={libraries}
-                  books={books}
-                  seriesList={seriesList}
-                  authorsList={authorsList}
-                  narratorsList={narratorsList}
-                  missingBooks={missingBooks}
-                  orphanedMissingTracks={orphanedMissingTracks}
-                  isAdmin={isAdmin}
-                  user={user}
-                  coverVersions={coverVersions}
-                  refreshKey={refreshKey}
-                  player={player}
-                  selectedIds={selectedIds}
-                  selectionMode={selectionMode}
-                  bookSelection={bookSelection}
-                  selectionBatchActions={selectionBatchActions}
-                  isCheckingFileMetadata={isCheckingFileMetadata}
-                  embedJobs={embedJobs}
-                  batchJobs={batchJobs}
-                  runningQuickMatchBookIds={runningQuickMatchBookIds}
-                  cancellableQuickMatchBookIds={cancellableQuickMatchBookIds}
-                  cancellingQuickMatchBookIds={cancellingQuickMatchBookIds}
-                  runningQuickMatchSeriesIds={runningQuickMatchSeriesIds}
-                  cancellingQuickMatchSeriesIds={cancellingQuickMatchSeriesIds}
-                  inboxCount={inboxCount}
-                  isUploadingInbox={Boolean(uploadToastSummary?.isRunning)}
-                  quickScanning={quickScanning}
-                  scanningLibraryIds={scanningLibraryIds}
-                  cancellingLibraryIds={cancellingLibraryIds}
-                  activeScanProgress={activeScanProgress}
-                  cancellingScanRunIds={cancellingScanRunIds}
-                  liveConnected={liveConnected}
-                  nativeAppVersion={nativeAppVersion}
-                  androidApk={androidApk}
-                  lookupBookSummary={lookupBookSummary}
-                  onQuickPlay={handleQuickPlay}
-                  onToggleSelect={handleToggleSelect}
-                  onToggleSelectBooks={handleToggleSelectBooks}
-                  onToggleSelectionMode={handleToggleSelectionMode}
-                  onVisibleBooksChange={handleVisibleBooksChange}
-                  onCheckLibraryFileMetadata={(libId, onlyUnchecked) =>
-                    void handleCheckLibraryFileMetadata(libId, onlyUnchecked)
-                  }
-                  onSyncLibrarySidecars={handleSyncLibrarySidecars}
-                  onEmbedJobUpdate={upsertEmbedJob}
-                  onSetQuickMatchTarget={setQuickMatchTarget}
-                  onCancelQuickMatchBook={isAdmin ? handleCancelQuickMatchBook : undefined}
-                  onCancelQuickMatchSeries={isAdmin ? handleCancelQuickMatchSeries : undefined}
-                  onSetEmbedSeriesTarget={setEmbedSeriesTarget}
-                  onSetOrganizeTarget={setOrganizeTarget}
-                  onSetSingleDeleteBook={setSingleDeleteBook}
-                  onOpenClientFolderSetup={
-                    isAdmin ? () => navigate('/admin?tab=helpers') : undefined
-                  }
-                  onBookLoaded={(loaded) => {
-                    if (loaded.libraryId && loaded.libraryId !== storedLibraryId) {
-                      persistActiveLibraryId(loaded.libraryId);
-                    }
-                    player.updateActiveBookMetadata(loaded, false);
-                  }}
-                  onBookUpdated={(updated, coverChanged) => {
-                    setBooks((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
-                    if (coverChanged) {
-                      setCoverVersions((prev) => ({
-                        ...prev,
-                        [updated.id]: (prev[updated.id] ?? 0) + 1,
-                      }));
-                    }
-                    player.updateActiveBookMetadata(updated, Boolean(coverChanged));
-                    void loadAll();
-                  }}
-                  onBookPurged={() => {
-                    void loadAll();
-                    bumpRefreshKey();
-                  }}
-                  onProgressChanged={applyProgressUpdate}
-                  onEntityUpdated={() => void loadAll()}
-                  onBatchJobStarted={upsertBatchJob}
-                  onAuthorsChanged={() => {
-                    void loadAll();
-                    bumpRefreshKey();
-                  }}
-                  onAuthorsMerged={(mergedIds) => {
-                    if (mergedIds.length > 0) {
-                      const removed = new Set(mergedIds);
-                      setAuthorsList((prev) => prev.filter((a) => !removed.has(a.id)));
-                    }
-                    void loadAll();
-                    bumpRefreshKey();
-                  }}
-                  onNarratorsMerged={(mergedIds) => {
-                    if (mergedIds.length > 0) {
-                      const removed = new Set(mergedIds);
-                      setNarratorsList((prev) => prev.filter((n) => !removed.has(n.id)));
-                    }
-                    void loadAll();
-                    bumpRefreshKey();
-                  }}
-                  onQuickScan={() => {
-                    if (activeLibrary) setScanModalLibrary(activeLibrary);
-                  }}
-                  onLibraryChanged={() => {
-                    void loadLibraries();
-                    void loadAll();
-                    bumpRefreshKey();
-                  }}
-                  onStartInboxUpload={(files, options) =>
-                    void handleStartInboxUpload(files, options)
-                  }
-                  onInboxCountChanged={handleInboxCountChanged}
-                  onForceRefreshAndroidApk={forceRefreshAndroidApk}
-                  onSelectLibrary={handleSelectLibrary}
-                  onSetLibraryFormState={setLibraryFormState}
-                  onLibrariesUpdated={(updatedLibs) => {
-                    const byId = new Map(updatedLibs.map((l) => [l.id, l]));
-                    invalidatePendingLibrariesLoad();
-                    setLibraries((prev) => prev.map((l) => byId.get(l.id) ?? l));
-                    void loadLibraries();
-                  }}
-                  onScanLibrary={(lib) => setScanModalLibrary(lib)}
-                  onCancelScanLibrary={(lib) => void handleCancelLibraryScan(lib)}
-                  onCancelScan={(runId) => void handleCancelScan(runId)}
-                  onScanCompleted={handleScanCompleted}
-                  onSetImportFileMetadataTarget={setImportFileMetadataTarget}
-                  onLibrariesReordered={(ordered) => {
-                    invalidatePendingLibrariesLoad();
-                    setLibraries(ordered);
-                  }}
-                  onLibraryDeleted={(deletedId) => {
-                    const remaining = libraries.filter((l) => l.id !== deletedId);
-                    invalidatePendingLibrariesLoad();
-                    setLibraries(remaining);
-                    if (activeLibraryId === deletedId) {
-                      persistActiveLibraryId(remaining[0]?.id ?? null);
-                    }
-                    void loadLibraries();
-                  }}
-                />
-              </Suspense>
+                </Suspense>
+              </AppErrorBoundary>
             </PageTransition>
           )}
         </main>

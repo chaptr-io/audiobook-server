@@ -23,7 +23,7 @@ USER bun
 EXPOSE 5173
 CMD ["sh", "-c", "bun install --no-save >/dev/null 2>&1 || bun install; exec bun run dev"]
 
-FROM oven/bun:1-slim AS web-build
+FROM --platform=$BUILDPLATFORM oven/bun:1-slim AS web-build
 WORKDIR /app/web
 COPY web/package.json web/bun.lock* ./
 RUN bun install

@@ -26,7 +26,7 @@ services:
         required: false
     environment:
       TZ: ${TZ:-America/Los_Angeles}
-      PORT: ${PORT:-3000}
+      PORT: 3000
       NODE_ENV: ${NODE_ENV:-development}
       JWT_SECRET: ${JWT_SECRET:-}
       ALLOW_REGISTRATION: ${ALLOW_REGISTRATION:-false}
@@ -35,7 +35,7 @@ services:
       DATA_DIR: /data
       AUDIOBOOKS_DIR: /audiobooks
       INBOX_DIR: ${INBOX_DIR:-}
-      SCAN_CONCURRENCY: ${SCAN_CONCURRENCY:-4}
+      SCAN_CONCURRENCY: ${SCAN_CONCURRENCY:-8}
       WEB_DIST_DIR: /app/web/dist
       ANDROID_APK_PATH: /android-app/build/outputs/apk/debug/app-debug.apk
       GOOGLE_BOOKS_API_KEY: ${GOOGLE_BOOKS_API_KEY:-}
