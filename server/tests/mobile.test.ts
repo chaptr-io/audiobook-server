@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'bun:test';
-import { writeFileSync } from 'node:fs';
+import { mkdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createTestContext, registerUser, type TestContext } from './helpers/test-app';
 
@@ -65,6 +65,48 @@ describe('Mobile APK routes (/api/mobile)', () => {
       headers: { Authorization: `Bearer ${accessToken}` },
     });
     expect(apkRes.status).toBe(404);
+  });
+
+  it('auto-discovers the newest APK in a directory in production and parses version from filename', async () => {
+    ctx = createTestContext({ NODE_ENV: 'production' });
+    const apkDir = join(ctx.rootDir, 'android-apk');
+    mkdirSync(apkDir, { recursive: true });
+    const olderApk = join(apkDir, 'audiobook-server-v1.4.10.apk');
+    const newerApk = join(apkDir, 'audiobook-server-v1.4.14.apk');
+    const newerContent = Buffer.from('PK\x03\x04newer-prod-apk');
+    writeFileSync(olderApk, 'PK-old');
+    writeFileSync(newerApk, newerContent);
+    utimesSync(olderApk, new Date('2026-01-01T00:00:00Z'), new Date('2026-01-01T00:00:00Z'));
+    utimesSync(newerApk, new Date('2026-06-01T00:00:00Z'), new Date('2026-06-01T00:00:00Z'));
+    ctx.config.ANDROID_APK_PATH = apkDir;
+
+    const { body } = await registerUser(ctx.app, 'alice');
+    const accessToken = body.accessToken;
+
+    const infoRes = await ctx.app.request('/api/mobile/android', {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    expect(infoRes.status).toBe(200);
+    const info = (await infoRes.json()) as {
+      available: boolean;
+      filename: string | null;
+      version: string | null;
+      sizeBytes: number | null;
+      updatedAt: string | null;
+    };
+    expect(info.available).toBe(true);
+    expect(info.filename).toBe('audiobook-server-v1.4.14.apk');
+    expect(info.version).toBe('1.4.14');
+    expect(info.sizeBytes).toBe(newerContent.length);
+
+    const apkRes = await ctx.app.request('/api/mobile/android/apk', {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    expect(apkRes.status).toBe(200);
+    expect(apkRes.headers.get('content-disposition')).toBe(
+      'attachment; filename="audiobook-server-v1.4.14.apk"'
+    );
+    expect(Buffer.from(await apkRes.arrayBuffer())).toEqual(newerContent);
   });
 
   it('reports unavailable and returns 404 when APK is not built in dev/test', async () => {

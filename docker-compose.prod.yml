@@ -42,15 +42,13 @@ services:
       DATA_DIR: /data
       AUDIOBOOKS_DIR: /audiobooks
       WEB_DIST_DIR: /app/web/dist
-      ANDROID_APK_PATH: ${ANDROID_APK_PATH:-}
     volumes:
       - audiobook_data:/data
       # /tmp Option 2: Disk-backed /tmp (recommended for multi-GB audiobook metadata embedding).
       # Uncomment this line + audiobook_tmp below, and comment out tmpfs above.
       # - audiobook_tmp:/tmp
       - ${AUDIOBOOKS_HOST_DIR:-./audiobooks}:/audiobooks
-      # Optional: mount an Android APK directory read-only and set ANDROID_APK_PATH in .env
-      # to expose the sideload APK download link on the Changelog page.
+      # Optional: override the APK baked into the production image with a local build directory.
       # - ./android/app/build/outputs/apk/debug:/android-apk:ro
 
 volumes:

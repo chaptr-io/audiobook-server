@@ -1,6 +1,7 @@
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import {
   buildApkDownloadFilename,
+  DEFAULT_ANDROID_APK_MOUNT_DIR,
   resolveAndroidApkInfo,
   resolveApkStat,
   resolveApkVersion,
@@ -62,13 +63,16 @@ export function createMobileRoutes(deps: AppDependencies) {
 
   router.use('*', requireAuth);
 
+  const getFallbackDirs = () =>
+    deps.config.NODE_ENV === 'test' ? [] : [DEFAULT_ANDROID_APK_MOUNT_DIR];
+
   router.openapi(getAndroidInfoRoute, (c) => {
     c.header('Cache-Control', 'no-store');
-    return c.json(resolveAndroidApkInfo(deps.config.ANDROID_APK_PATH), 200);
+    return c.json(resolveAndroidApkInfo(deps.config.ANDROID_APK_PATH, getFallbackDirs()), 200);
   });
 
   router.openapi(downloadAndroidApkRoute, (c) => {
-    const found = resolveApkStat(deps.config.ANDROID_APK_PATH);
+    const found = resolveApkStat(deps.config.ANDROID_APK_PATH, getFallbackDirs());
     c.header('Cache-Control', 'no-store');
     if (!found) {
       return c.json({ error: 'Android APK not built yet' }, 404);

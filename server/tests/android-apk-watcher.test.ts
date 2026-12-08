@@ -100,4 +100,37 @@ describe('AndroidApkWatcher', () => {
       unsubscribe();
     }
   });
+
+  it('watches fallback directories when apkPath is undefined', () => {
+    dir = mkdtempSync(join(tmpdir(), 'apk-watcher-fallback-'));
+    const events = new EventBus();
+    const received: AndroidApkInfo[] = [];
+
+    const unsubscribe = events.subscribe((event: ServerEvent) => {
+      if (event.type === 'android_apk_updated') {
+        received.push(event.apk);
+      }
+    });
+
+    const watcher = new AndroidApkWatcher(undefined, events, {
+      intervalMs: 60_000,
+      fallbackDirs: [dir],
+    });
+    watcher.start();
+
+    try {
+      expect(watcher.checkNow()).toBe(false);
+      writeFileSync(join(dir, 'audiobook-server-v1.5.0.apk'), 'PK-v150');
+      expect(watcher.checkNow()).toBe(true);
+      expect(received).toHaveLength(1);
+      expect(received[0]).toMatchObject({
+        available: true,
+        filename: 'audiobook-server-v1.5.0.apk',
+        version: '1.5.0',
+      });
+    } finally {
+      watcher.stop();
+      unsubscribe();
+    }
+  });
 });

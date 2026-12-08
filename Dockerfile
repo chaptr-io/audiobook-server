@@ -41,7 +41,9 @@ ENV WEB_DIST_DIR=/app/web/dist
 COPY --from=prod-deps /app/server/node_modules ./node_modules
 COPY server/ ./
 COPY --from=web-build /app/web/dist /app/web/dist
-RUN mkdir -p /data/covers /audiobooks && chown -R bun:bun /data
+RUN mkdir -p /data/covers /audiobooks /android-apk && chown -R bun:bun /data
+COPY .dockerignore android-apk* /tmp/apk-stage/
+RUN cp /tmp/apk-stage/*.apk /tmp/apk-stage/output-metadata.json /android-apk/ 2>/dev/null || true && rm -rf /tmp/apk-stage
 USER bun
 EXPOSE 3000
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \

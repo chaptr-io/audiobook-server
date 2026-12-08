@@ -4,6 +4,7 @@ import { createApp } from './app';
 import { createConfig } from './config';
 import { createDatabase, runMigrations } from './db';
 import { books } from './db/schema';
+import { DEFAULT_ANDROID_APK_MOUNT_DIR } from './lib/android-apk';
 import { warmCoverThumbnails } from './lib/cover-thumbs';
 import { AndroidApkWatcher } from './services/android-apk-watcher';
 import { applyPendingRestoreIfPresent } from './services/backup';
@@ -94,10 +95,10 @@ scanner.setOnNewBooksScanned((bookIds) => {
 });
 
 const app = createApp(deps);
-const apkWatcher = config.ANDROID_APK_PATH
-  ? new AndroidApkWatcher(config.ANDROID_APK_PATH, events)
-  : null;
-apkWatcher?.start();
+const apkWatcher = new AndroidApkWatcher(config.ANDROID_APK_PATH, events, {
+  fallbackDirs: [DEFAULT_ANDROID_APK_MOUNT_DIR],
+});
+apkWatcher.start();
 deps.scheduler.start();
 deps.userRemoteSync.start();
 
