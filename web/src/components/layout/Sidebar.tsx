@@ -618,11 +618,11 @@ export function Sidebar({
       }`}
     >
       <div
-        className={`sticky top-[var(--app-header-height,65px)] flex h-[calc(100vh-var(--app-header-height,65px))] flex-col justify-between ${
+        className={`sticky top-[var(--app-header-height,65px)] flex h-[calc(100dvh-var(--app-header-height,65px)-var(--app-player-height,0px))] flex-col gap-2 ${
           collapsed ? 'p-2' : 'p-2.5'
         }`}
       >
-        <nav className="space-y-1">
+        <nav className="-m-0.5 min-h-0 flex-1 space-y-1 overflow-y-auto p-0.5">
           {(() => {
             const browseItems = navItems.filter(
               (item) => !PERSONAL_NAV_KEYS.has(item.key) && !ADMIN_NAV_KEYS.has(item.key)
@@ -780,7 +780,7 @@ export function Sidebar({
           onClick={onToggleCollapse}
           title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-          className="flex w-full items-center justify-center gap-2 rounded-xl border border-stone-800/80 bg-stone-900/50 px-3 py-2 text-xs text-stone-400 transition hover:bg-stone-900 hover:text-stone-200"
+          className="flex w-full shrink-0 items-center justify-center gap-2 rounded-xl border border-stone-800/80 bg-stone-900/50 px-3 py-2 text-xs text-stone-400 transition hover:bg-stone-900 hover:text-stone-200"
         >
           {collapsed ? (
             <PanelLeftOpen className="h-4 w-4" />

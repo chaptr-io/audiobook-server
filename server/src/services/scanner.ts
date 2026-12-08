@@ -69,6 +69,7 @@ import type {
   ScanActiveBookState,
   ScanBookAction,
   ScanChangedBook,
+  ScanLibrarySummary,
   ScanProgressState,
   ScanRecentBookState,
 } from './events';
@@ -118,6 +119,7 @@ export {
 export interface ScanOptions {
   libraryId?: string;
   triggeredBy?: string | null;
+  triggerSource?: 'manual' | 'scheduled';
   force?: boolean;
 }
 
@@ -185,8 +187,19 @@ export type CancelScanOutcome =
   | { outcome: 'not_found' };
 
 type LibraryScanResult =
-  | { ok: true; counts: LibraryScanCounts; movedFromLibraryIds: string[] }
-  | { ok: false; status: 'cancelled'; counts: LibraryScanCounts; movedFromLibraryIds: string[] }
+  | {
+      ok: true;
+      counts: LibraryScanCounts;
+      movedFromLibraryIds: string[];
+      summary: ScanLibrarySummary;
+    }
+  | {
+      ok: false;
+      status: 'cancelled';
+      counts: LibraryScanCounts;
+      movedFromLibraryIds: string[];
+      summary: ScanLibrarySummary;
+    }
   | { ok: false; status: 'aborted' | 'failed'; error: string };
 
 interface ActiveScanEntry {
@@ -433,14 +446,23 @@ export class LibraryScanner {
       libraryId: runLibraryId,
       libraryName: singleTargetLib?.name ?? (targetLibraries.length > 1 ? 'All Libraries' : null),
       phase: 'discovering',
+      triggerSource: options.triggerSource ?? 'manual',
+      triggeredBy: options.triggeredBy ?? null,
+      force: Boolean(options.force),
       processedBooks: 0,
       totalBooks: 0,
       booksAdded: 0,
       booksUpdated: 0,
+      booksUnchanged: 0,
       booksMissing: 0,
+      booksRestored: 0,
       tracksScanned: 0,
       tracksSkipped: 0,
       tracksMoved: 0,
+      tracksMissing: 0,
+      coversRefreshed: 0,
+      chaptersUpdated: 0,
+      sidecarsRead: 0,
       currentBookTitle: null,
       percent: 0,
       startedAt,
@@ -568,6 +590,8 @@ export class LibraryScanner {
       }
     };
 
+    const librariesScanned: ScanLibrarySummary[] = [];
+
     const finishRun = (patch: Partial<ScanRun>): ScanRun => {
       const finishedAt = new Date().toISOString();
       const updated = {
@@ -580,6 +604,17 @@ export class LibraryScanner {
       const allChangedBooks = this.getScanRunItems(runId) ?? [];
       const inlineChangedBooks = allChangedBooks.slice(0, MAX_INLINE_SCAN_ITEMS);
       const changedBooksTruncated = allChangedBooks.length > MAX_INLINE_SCAN_ITEMS;
+
+      const reasonCounts: Record<string, number> = {};
+      for (const item of allChangedBooks) {
+        for (const reason of item.reasons) {
+          reasonCounts[reason] = (reasonCounts[reason] ?? 0) + 1;
+        }
+      }
+
+      const hasLibSummaries = librariesScanned.length > 0;
+      const sumMetric = (pick: (lib: ScanLibrarySummary) => number): number =>
+        librariesScanned.reduce((acc, lib) => acc + pick(lib), 0);
 
       updateProgress({
         libraryId: finalRun.libraryId,
@@ -596,12 +631,34 @@ export class LibraryScanner {
               : finalRun.status === 'aborted'
                 ? 'aborted'
                 : 'failed',
+        triggerSource: options.triggerSource ?? 'manual',
+        triggeredBy: options.triggeredBy ?? null,
+        force: Boolean(options.force),
+        processedBooks: hasLibSummaries
+          ? sumMetric((l) => l.processedBooks)
+          : progress.processedBooks,
+        totalBooks: hasLibSummaries ? sumMetric((l) => l.totalBooks) : progress.totalBooks,
         booksAdded: finalRun.booksAdded,
         booksUpdated: finalRun.booksUpdated,
+        booksUnchanged: hasLibSummaries ? sumMetric((l) => l.booksUnchanged) : 0,
         booksMissing: finalRun.booksMissing,
+        booksRestored: hasLibSummaries ? sumMetric((l) => l.booksRestored) : 0,
         tracksScanned: finalRun.tracksScanned,
         tracksSkipped: finalRun.tracksSkipped,
         tracksMoved: finalRun.tracksMoved,
+        tracksMissing: hasLibSummaries ? sumMetric((l) => l.tracksMissing) : 0,
+        coversRefreshed: hasLibSummaries ? sumMetric((l) => l.coversRefreshed) : 0,
+        chaptersUpdated: hasLibSummaries ? sumMetric((l) => l.chaptersUpdated) : 0,
+        sidecarsRead: hasLibSummaries ? sumMetric((l) => l.sidecarsRead) : 0,
+        totalTracks: hasLibSummaries ? sumMetric((l) => l.discoveredFiles) : progress.totalTracks,
+        discoveredDirs: hasLibSummaries
+          ? sumMetric((l) => l.discoveredDirs)
+          : progress.discoveredDirs,
+        discoveredFiles: hasLibSummaries
+          ? sumMetric((l) => l.discoveredFiles)
+          : progress.discoveredFiles,
+        discoveryMs: hasLibSummaries ? sumMetric((l) => l.discoveryMs) : undefined,
+        scanningMs: hasLibSummaries ? sumMetric((l) => l.scanningMs) : undefined,
         currentBookTitle: null,
         currentDir: null,
         activeBooks: [],
@@ -609,7 +666,10 @@ export class LibraryScanner {
         finishedAt: finalRun.finishedAt,
         error: finalRun.error,
         changedBooks: inlineChangedBooks,
+        totalChangedBooks: allChangedBooks.length,
         changedBooksTruncated,
+        reasonCounts: Object.keys(reasonCounts).length > 0 ? reasonCounts : undefined,
+        librariesScanned: hasLibSummaries ? librariesScanned : undefined,
       });
 
       this.events?.emitScanStatus(finalRun);
@@ -707,6 +767,7 @@ export class LibraryScanner {
       const res = await this.scanSingleLibrary(runId, lib, options, totals, updateProgress, signal);
       if (!res.ok) {
         if (res.status === 'cancelled') {
+          librariesScanned.push(res.summary);
           for (const srcId of res.movedFromLibraryIds) movedFromLibraryIds.add(srcId);
           totals.booksAdded += res.counts.booksAdded;
           totals.booksUpdated += res.counts.booksUpdated;
@@ -725,6 +786,7 @@ export class LibraryScanner {
           ...totals,
         });
       }
+      librariesScanned.push(res.summary);
       for (const srcId of res.movedFromLibraryIds) movedFromLibraryIds.add(srcId);
       totals.booksAdded += res.counts.booksAdded;
       totals.booksUpdated += res.counts.booksUpdated;
@@ -748,11 +810,25 @@ export class LibraryScanner {
     updateProgress: (patch: Partial<ScanProgressState>, emit?: boolean) => void,
     signal: AbortSignal
   ): Promise<LibraryScanResult> {
+    const libraryStartMs = Date.now();
+    let discoveryEndMs: number | null = null;
+    let scanningEndMs: number | null = null;
+    let folderPaths: string[] = [];
+    let summaryDiscoveredDirs = 0;
+    let summaryDiscoveredFiles = 0;
+    let summaryTotalBooks = 0;
+    let summaryProcessedBooks = 0;
     let booksAdded = 0;
     let booksUpdated = 0;
+    let booksUnchanged = 0;
+    let booksRestored = 0;
     let tracksScanned = 0;
     let tracksSkipped = 0;
     let tracksMoved = 0;
+    let tracksMissing = 0;
+    let coversRefreshed = 0;
+    let chaptersUpdated = 0;
+    let sidecarsRead = 0;
     const absorbedBookIds = new Set<string>();
     const movedFromLibraryIds = new Set<string>();
     const crossLibraryBookSourceLib = new Map<string, string>();
@@ -780,6 +856,40 @@ export class LibraryScanner {
       lastBooksFlushAt = Date.now();
     };
 
+    const buildLibrarySummary = (booksMissingCount: number): ScanLibrarySummary => {
+      const nowMs = Date.now();
+      const discoveryMs =
+        discoveryEndMs !== null
+          ? Math.max(0, discoveryEndMs - libraryStartMs)
+          : Math.max(0, nowMs - libraryStartMs);
+      const scanningMs =
+        discoveryEndMs !== null ? Math.max(0, (scanningEndMs ?? nowMs) - discoveryEndMs) : 0;
+      return {
+        libraryId: library.id,
+        libraryName: library.name,
+        folderPaths,
+        totalBooks: summaryTotalBooks,
+        processedBooks: summaryProcessedBooks,
+        booksAdded,
+        booksUpdated,
+        booksUnchanged,
+        booksMissing: booksMissingCount,
+        booksRestored,
+        tracksScanned,
+        tracksSkipped,
+        tracksMoved,
+        tracksMissing,
+        coversRefreshed,
+        chaptersUpdated,
+        sidecarsRead,
+        discoveredDirs: summaryDiscoveredDirs,
+        discoveredFiles: summaryDiscoveredFiles,
+        discoveryMs,
+        scanningMs,
+        durationMs: Math.max(0, nowMs - libraryStartMs),
+      };
+    };
+
     const finishCancelled = (): LibraryScanResult => {
       flushPendingBooks();
       if (absorbedBookIds.size > 0 || booksUpdated > 0) {
@@ -800,6 +910,7 @@ export class LibraryScanner {
           tracksMoved,
         },
         movedFromLibraryIds: Array.from(movedFromLibraryIds),
+        summary: buildLibrarySummary(0),
       };
     };
 
@@ -814,6 +925,7 @@ export class LibraryScanner {
       .where(eq(libraryFolders.libraryId, library.id))
       .orderBy(asc(libraryFolders.createdAt))
       .all();
+    folderPaths = folders.map((f) => f.fullPath);
 
     if (folders.length === 0) {
       return {
@@ -1065,6 +1177,10 @@ export class LibraryScanner {
 
       const totalBooks = bookGroups.length;
       const totalTracks = allAudioFiles.length;
+      summaryTotalBooks = totalBooks;
+      summaryDiscoveredDirs = discoveredDirsBase;
+      summaryDiscoveredFiles = totalTracks;
+      discoveryEndMs = Date.now();
       const bookWorkerCount = Math.min(
         this.config.SCAN_CONCURRENCY,
         Math.max(1, bookGroups.length)
@@ -2206,7 +2322,15 @@ export class LibraryScanner {
         }
 
         if (isNewBook) booksAdded++;
-        else if (anyChanged) booksUpdated++;
+        else if (anyChanged) {
+          booksUpdated++;
+          if (wasRestored) booksRestored++;
+        } else {
+          booksUnchanged++;
+        }
+        if (coverRefreshed) coversRefreshed++;
+        if (chaptersChangedFromCue) chaptersUpdated++;
+        if (sidecar !== null) sidecarsRead++;
 
         let flushedBooksThisStep = false;
         if (this.events && (isNewBook || anyChanged)) {
@@ -2250,6 +2374,7 @@ export class LibraryScanner {
           recentBooks.length = SCAN_RECENT_BOOKS_LIMIT;
         }
         processedBooks++;
+        summaryProcessedBooks = processedBooks;
         lastBookTitle = finalTitle;
         emitScanProgressUpdate(
           processedBooks === 1 || processedBooks === totalBooks || flushedBooksThisStep
@@ -2304,6 +2429,8 @@ export class LibraryScanner {
         return finishCancelled();
       }
 
+      scanningEndMs = Date.now();
+
       updateProgress({
         phase: 'finalizing',
         processedBooks: totalBooks,
@@ -2328,6 +2455,7 @@ export class LibraryScanner {
               .set({ missingAt: nowIso, updatedAt: nowIso })
               .where(eq(tracks.id, t.id))
               .run();
+            tracksMissing++;
           }
         }
         for (const b of existingBooks) {
@@ -2385,6 +2513,7 @@ export class LibraryScanner {
           tracksMoved,
         },
         movedFromLibraryIds: Array.from(movedFromLibraryIds),
+        summary: buildLibrarySummary(booksMissing),
       };
     } catch (err) {
       if (isAbortError(err) || signal.aborted) {

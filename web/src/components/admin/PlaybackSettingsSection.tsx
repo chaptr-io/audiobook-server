@@ -14,6 +14,8 @@ import {
   SINGLE_TONE_PRESET_OPTIONS,
 } from '../../lib/tones';
 import type { SingleTonePreset } from '../../types/api';
+import { LockableSlider } from '../settings/LockableSlider';
+import { SettingsPanel } from '../settings/SettingsPanel';
 
 const SKIP_PRESETS = [5, 10, 15, 30, 45, 60];
 const SMART_REWIND_PRESETS = [15, 30, 45, 60];
@@ -207,72 +209,59 @@ export function PlaybackSettingsSection({
   return (
     <div className="space-y-4">
       {/* Player Controls */}
-      <div className="rounded-xl border border-stone-800 bg-stone-900/60">
-        <div className="border-b border-stone-800/80 px-4 py-2.5">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-stone-400">
-            Player Controls
-          </h3>
-        </div>
-        <div className="divide-y divide-stone-800/70">
-          {canToggleNativePlayer && (
-            <div className="flex items-start justify-between gap-4 p-4">
-              <div className="min-w-0">
-                <p className="text-sm font-medium text-stone-100">Use native Android player</p>
-                <p className="mt-0.5 text-xs leading-relaxed text-stone-400">
-                  Use the native Android mini-player, bottom bar, and full-screen player. Turn off
-                  to use the web player interface instead.
-                </p>
-              </div>
-              <SettingSwitch
-                checked={useNativePlayer}
-                label="Use native Android player"
-                onToggle={() => setUseNativeAndroidPlayer(!useNativePlayer)}
-              />
-            </div>
-          )}
-
+      <SettingsPanel title="Player Controls">
+        {canToggleNativePlayer && (
           <div className="flex items-start justify-between gap-4 p-4">
             <div className="min-w-0">
-              <p className="text-sm font-medium text-stone-100">Use chapter track</p>
+              <p className="text-sm font-medium text-stone-100">Use native Android player</p>
               <p className="mt-0.5 text-xs leading-relaxed text-stone-400">
-                Scope the progress bar and elapsed/remaining timers to the current chapter (or
-                current track on multi-file books without chapters).
+                Use the native Android mini-player, bottom bar, and full-screen player. Turn off to
+                use the web player interface instead.
               </p>
             </div>
             <SettingSwitch
-              checked={useChapterTrack}
-              label="Use chapter track"
-              onToggle={() => onUpdatePreferences({ useChapterTrack: !useChapterTrack })}
+              checked={useNativePlayer}
+              label="Use native Android player"
+              onToggle={() => setUseNativeAndroidPlayer(!useNativePlayer)}
             />
           </div>
+        )}
 
-          <div className="flex items-start justify-between gap-4 p-4">
-            <div className="min-w-0">
-              <p className="text-sm font-medium text-stone-100">Show previous / next buttons</p>
-              <p className="mt-0.5 text-xs leading-relaxed text-stone-400">
-                Show previous and next chapter/track skip buttons in the player controls. You can
-                still switch chapters from the chapter title or chapter list.
-              </p>
-            </div>
-            <SettingSwitch
-              checked={showChapterSkipButtons}
-              label="Show previous / next buttons"
-              onToggle={() =>
-                onUpdatePreferences({ showChapterSkipButtons: !showChapterSkipButtons })
-              }
-            />
+        <div className="flex items-start justify-between gap-4 p-4">
+          <div className="min-w-0">
+            <p className="text-sm font-medium text-stone-100">Use chapter track</p>
+            <p className="mt-0.5 text-xs leading-relaxed text-stone-400">
+              Scope the progress bar and elapsed/remaining timers to the current chapter (or current
+              track on multi-file books without chapters).
+            </p>
           </div>
+          <SettingSwitch
+            checked={useChapterTrack}
+            label="Use chapter track"
+            onToggle={() => onUpdatePreferences({ useChapterTrack: !useChapterTrack })}
+          />
         </div>
-      </div>
+
+        <div className="flex items-start justify-between gap-4 p-4">
+          <div className="min-w-0">
+            <p className="text-sm font-medium text-stone-100">Show previous / next buttons</p>
+            <p className="mt-0.5 text-xs leading-relaxed text-stone-400">
+              Show previous and next chapter/track skip buttons in the player controls. You can
+              still switch chapters from the chapter title or chapter list.
+            </p>
+          </div>
+          <SettingSwitch
+            checked={showChapterSkipButtons}
+            label="Show previous / next buttons"
+            onToggle={() =>
+              onUpdatePreferences({ showChapterSkipButtons: !showChapterSkipButtons })
+            }
+          />
+        </div>
+      </SettingsPanel>
 
       {/* Skip & Rewind */}
-      <div className="rounded-xl border border-stone-800 bg-stone-900/60">
-        <div className="border-b border-stone-800/80 px-4 py-2.5">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-stone-400">
-            Skip &amp; Rewind
-          </h3>
-        </div>
-
+      <SettingsPanel title="Skip & Rewind" summary={`${rewindSec}s / ${forwardSec}s`}>
         <div
           className={
             compact
@@ -539,21 +528,55 @@ export function PlaybackSettingsSection({
             </div>
           )}
         </div>
-      </div>
+      </SettingsPanel>
 
       {/* Headset Controls */}
-      <div className="rounded-xl border border-stone-800 bg-stone-900/60">
-        <div className="border-b border-stone-800/80 px-4 py-2.5">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-stone-400">
-            Headset Controls
-          </h3>
+      <SettingsPanel title="Headset Controls" summary={headsetRewindToneEnabled ? 'On' : 'Off'}>
+        <div className="flex items-start justify-between gap-4 p-4">
+          <div className="min-w-0">
+            <p className="text-sm font-medium text-stone-100">Double-tap rewind tone</p>
+            <p className="mt-0.5 text-xs leading-relaxed text-stone-400">
+              Play a short single confirmation tone when double-tapping your headset&apos;s
+              play/pause button to rewind.
+              {!onAndroid && ' Applies on the Android app.'}
+            </p>
+          </div>
+          <SettingSwitch
+            checked={headsetRewindToneEnabled}
+            label="Double-tap rewind tone"
+            onToggle={() =>
+              onUpdatePreferences({ headsetRewindToneEnabled: !headsetRewindToneEnabled })
+            }
+          />
         </div>
 
-        <div className="space-y-3.5 p-4">
-          <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <p className="text-sm font-medium text-stone-100">Double-tap rewind tone</p>
+        {headsetRewindToneEnabled && (
+          <div className="space-y-3.5 p-4">
+            <div className="space-y-1.5">
+              <label
+                htmlFor={headsetTonePresetId}
+                className="block text-xs font-medium text-stone-200"
+              >
+                Sound preset
+              </label>
+              <div className="flex items-center gap-2">
+                <select
+                  id={headsetTonePresetId}
+                  name="headsetRewindTonePreset"
+                  value={headsetRewindTonePreset}
+                  onChange={(e) =>
+                    onUpdatePreferences({
+                      headsetRewindTonePreset: e.target.value as SingleTonePreset,
+                    })
+                  }
+                  className="min-w-0 flex-1 rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 text-xs font-medium text-stone-100 outline-none transition focus:border-amber-500"
+                >
+                  {SINGLE_TONE_PRESET_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
                 <button
                   type="button"
                   disabled={isHeadsetToneMuted}
@@ -565,9 +588,9 @@ export function PlaybackSettingsSection({
                     )
                   }
                   title={
-                    isHeadsetToneMuted ? 'Increase loudness above 0% to preview' : 'Preview tone'
+                    isHeadsetToneMuted ? 'Increase volume above 0% to preview' : 'Preview tone'
                   }
-                  className="inline-flex items-center gap-1 rounded-lg border border-stone-700 bg-stone-950 px-2 py-1 text-[11px] font-medium text-stone-200 transition hover:border-amber-500/50 hover:text-amber-300 disabled:cursor-not-allowed disabled:opacity-45"
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 text-xs font-medium text-stone-200 transition hover:border-amber-500/50 hover:text-amber-300 disabled:cursor-not-allowed disabled:opacity-45"
                 >
                   {isHeadsetToneMuted ? (
                     <VolumeX className="h-3.5 w-3.5 text-stone-400" />
@@ -577,110 +600,69 @@ export function PlaybackSettingsSection({
                   Preview
                 </button>
               </div>
-              <p className="mt-0.5 text-xs leading-relaxed text-stone-400">
-                Play a short single confirmation tone when double-tapping your headset&apos;s
-                play/pause button to rewind.
-                {!onAndroid && ' Applies on the Android app.'}
-              </p>
-            </div>
-            <SettingSwitch
-              checked={headsetRewindToneEnabled}
-              label="Double-tap rewind tone"
-              onToggle={() =>
-                onUpdatePreferences({ headsetRewindToneEnabled: !headsetRewindToneEnabled })
-              }
-            />
-          </div>
-
-          <div className="space-y-1.5 border-t border-stone-800/80 pt-3">
-            <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
-              <label htmlFor={headsetTonePresetId} className="text-xs font-medium text-stone-200">
-                Sound preset
-              </label>
               {headsetTonePresetDescription && (
-                <span className="text-[11px] text-stone-400">{headsetTonePresetDescription}</span>
+                <p className="text-[11px] text-stone-400">{headsetTonePresetDescription}</p>
               )}
             </div>
-            <select
-              id={headsetTonePresetId}
-              name="headsetRewindTonePreset"
-              value={headsetRewindTonePreset}
-              onChange={(e) =>
-                onUpdatePreferences({
-                  headsetRewindTonePreset: e.target.value as SingleTonePreset,
-                })
-              }
-              className="w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 text-xs font-medium text-stone-100 outline-none transition focus:border-amber-500"
-            >
-              {SINGLE_TONE_PRESET_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </div>
 
-          <div className="space-y-2 border-t border-stone-800/80 pt-3">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <label htmlFor={headsetToneLoudnessId} className="text-xs font-medium text-stone-200">
-                Rewind tone loudness
-              </label>
-              <div className="flex items-center gap-1.5">
-                <span className="rounded-full bg-amber-500/15 px-2 py-0.5 font-mono text-[11px] font-semibold text-amber-300">
-                  {headsetToneEffectiveLoudness === 0
-                    ? 'Muted'
-                    : `${headsetToneEffectiveLoudness}%`}
-                </span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    onUpdatePreferences({
-                      headsetRewindToneLoudness:
-                        headsetToneEffectiveLoudness === 0 ? lastNonZeroHeadsetLoudness : 0,
-                    })
-                  }
-                  aria-label={
-                    headsetToneEffectiveLoudness === 0
-                      ? 'Unmute rewind tone loudness'
-                      : 'Mute rewind tone loudness'
-                  }
-                  title={headsetToneEffectiveLoudness === 0 ? 'Unmute tone' : 'Mute tone'}
-                  className="rounded-lg border border-stone-700 bg-stone-950 p-1 text-stone-300 transition hover:border-amber-500/50 hover:text-amber-300"
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label
+                  htmlFor={headsetToneLoudnessId}
+                  className="text-xs font-medium text-stone-200"
                 >
-                  {headsetToneEffectiveLoudness === 0 ? (
-                    <VolumeX className="h-3.5 w-3.5 text-stone-400" />
-                  ) : (
-                    <Volume2 className="h-3.5 w-3.5 text-amber-400" />
-                  )}
-                </button>
+                  Tone volume
+                </label>
+                <div className="flex items-center gap-1.5">
+                  <span className="rounded-full bg-amber-500/15 px-2 py-0.5 font-mono text-[11px] font-semibold text-amber-300">
+                    {isHeadsetToneMuted ? 'Muted' : `${headsetToneEffectiveLoudness}%`}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdatePreferences({
+                        headsetRewindToneLoudness: isHeadsetToneMuted
+                          ? lastNonZeroHeadsetLoudness
+                          : 0,
+                      })
+                    }
+                    aria-label={
+                      isHeadsetToneMuted
+                        ? 'Unmute rewind tone loudness'
+                        : 'Mute rewind tone loudness'
+                    }
+                    title={isHeadsetToneMuted ? 'Unmute tone' : 'Mute tone'}
+                    className="rounded-lg border border-stone-700 bg-stone-950 p-1 text-stone-300 transition hover:border-amber-500/50 hover:text-amber-300"
+                  >
+                    {isHeadsetToneMuted ? (
+                      <VolumeX className="h-3.5 w-3.5 text-stone-400" />
+                    ) : (
+                      <Volume2 className="h-3.5 w-3.5 text-amber-400" />
+                    )}
+                  </button>
+                </div>
               </div>
-            </div>
 
-            <input
-              id={headsetToneLoudnessId}
-              name="headsetRewindToneLoudness"
-              type="range"
-              min={0}
-              max={100}
-              step={1}
-              value={headsetToneEffectiveLoudness}
-              onChange={(e) =>
-                onUpdatePreferences({ headsetRewindToneLoudness: Number(e.target.value) })
-              }
-              className="h-2 w-full cursor-pointer accent-amber-500"
-            />
+              <LockableSlider
+                id={headsetToneLoudnessId}
+                name="headsetRewindToneLoudness"
+                lockLabel="rewind tone volume"
+                min={0}
+                max={100}
+                step={1}
+                value={headsetToneEffectiveLoudness}
+                onChange={(e) =>
+                  onUpdatePreferences({ headsetRewindToneLoudness: Number(e.target.value) })
+                }
+              />
+            </div>
           </div>
-        </div>
-      </div>
+        )}
+      </SettingsPanel>
 
       {/* Default Speed */}
       {onChangeDefaultPlaybackRate !== undefined && defaultPlaybackRate !== undefined && (
-        <div className="rounded-xl border border-stone-800 bg-stone-900/60">
-          <div className="border-b border-stone-800/80 px-4 py-2.5">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-stone-400">
-              Default Speed
-            </h3>
-          </div>
+        <SettingsPanel title="Default Speed" summary={formatRate(defaultPlaybackRate)}>
           <div className="space-y-2.5 p-4">
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-2 text-sm font-medium text-stone-100">
@@ -734,7 +716,7 @@ export function PlaybackSettingsSection({
               </button>
             </div>
           </div>
-        </div>
+        </SettingsPanel>
       )}
 
       <p className="pt-1 text-[11px] leading-relaxed text-stone-500">

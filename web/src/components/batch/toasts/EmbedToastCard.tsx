@@ -22,6 +22,7 @@ import {
   computeByteEtaSec,
   DiagnosticsHeaderRow,
   DiagnosticsMetricCard,
+  ToastStartedAt,
 } from './ToastDiagnosticsPrimitives';
 
 interface EmbedToastCardProps {
@@ -193,6 +194,8 @@ export function EmbedToastCard({
             />
           )}
         </div>
+
+        <ToastStartedAt startedAt={embed.startedAt} className="mt-1.5" />
 
         {isFailed && embed.error && <p className="mt-2 text-[11px] text-rose-300">{embed.error}</p>}
       </div>

@@ -106,8 +106,8 @@ describe('client-paths', () => {
     expect(normalizeClientRoot('z:/')).toBe('Z:\\');
     expect(normalizeClientRoot('z:\\Audiobooks\\')).toBe('Z:\\Audiobooks');
     expect(normalizeClientRoot('  //NAS/Audiobooks///  ')).toBe('\\\\NAS\\Audiobooks');
-    expect(normalizeClientRoot('\\\\wsl.localhost\\Ubuntu\\home\\twl\\books\\')).toBe(
-      '\\\\wsl.localhost\\Ubuntu\\home\\twl\\books'
+    expect(normalizeClientRoot('\\\\wsl.localhost\\Ubuntu\\home\\user\\books\\')).toBe(
+      '\\\\wsl.localhost\\Ubuntu\\home\\user\\books'
     );
     expect(normalizeClientRoot('/Volumes/Audiobooks/')).toBe('/Volumes/Audiobooks');
     expect(normalizeClientRoot('/')).toBe('/');

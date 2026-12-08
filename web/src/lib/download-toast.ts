@@ -17,6 +17,7 @@ export interface DownloadToastSummary {
   percent: number;
   isRunning: boolean;
   hasFailures: boolean;
+  startedAtMs: number | null;
 }
 
 export function syncTrackedDownloadIds(prevIds: string[], items: DownloadEntry[]): string[] {
@@ -50,7 +51,8 @@ export function syncTrackedDownloadIds(prevIds: string[], items: DownloadEntry[]
 
 export function buildDownloadToastSummary(
   trackedIds: string[],
-  itemsById: Record<string, DownloadEntry>
+  itemsById: Record<string, DownloadEntry>,
+  startedAtMs?: number | null
 ): DownloadToastSummary | null {
   const items: DownloadEntry[] = [];
   const seen = new Set<string>();
@@ -122,6 +124,24 @@ export function buildDownloadToastSummary(
         ? Math.round(((completedItems.length + failedItems.length) / items.length) * 100)
         : 0;
 
+  let resolvedStartedAtMs: number | null =
+    typeof startedAtMs === 'number' && Number.isFinite(startedAtMs) && startedAtMs > 0
+      ? startedAtMs
+      : null;
+  if (resolvedStartedAtMs === null) {
+    let earliestDownloadedMs = Number.POSITIVE_INFINITY;
+    for (const item of items) {
+      if (!item.downloadedAt) continue;
+      const parsed = Date.parse(item.downloadedAt);
+      if (Number.isFinite(parsed) && parsed > 0 && parsed < earliestDownloadedMs) {
+        earliestDownloadedMs = parsed;
+      }
+    }
+    if (Number.isFinite(earliestDownloadedMs)) {
+      resolvedStartedAtMs = earliestDownloadedMs;
+    }
+  }
+
   return {
     items,
     activeItems,
@@ -138,5 +158,6 @@ export function buildDownloadToastSummary(
     percent,
     isRunning: activeItems.length > 0,
     hasFailures: failedItems.length > 0,
+    startedAtMs: resolvedStartedAtMs,
   };
 }

@@ -188,6 +188,7 @@ export class HardcoverSyncService {
       token,
       fetchFn: this.getFetchFn(),
       minRequestIntervalMs: this.config.NODE_ENV === 'test' ? 0 : 1050,
+      retryBaseDelayMs: this.config.NODE_ENV === 'test' ? 0 : 1500,
     });
   }
 
@@ -545,7 +546,10 @@ export class HardcoverSyncService {
       isbn: string | null;
       durationSec: number;
     },
-    signal?: AbortSignal
+    opts?: {
+      signal?: AbortSignal;
+      onStage?: (stage: string) => void;
+    }
   ): Promise<UserHardcoverBookRow | null> {
     const existing = this.db
       .select()
@@ -562,9 +566,14 @@ export class HardcoverSyncService {
     const cleanAsin = normalizeIdentifier(book.asin);
     const cleanIsbn = normalizeIdentifier(book.isbn);
     if (cleanAsin || cleanIsbn) {
+      opts?.onStage?.('Checking ASIN/ISBN on Hardcover…');
       const idCandidates = await client.findEditionsByIdentifiers(
         { asin: cleanAsin, isbn: cleanIsbn },
-        signal
+        {
+          signal: opts?.signal,
+          onStatus: opts?.onStage,
+          stepLabel: 'Checking ASIN/ISBN',
+        }
       );
       if (idCandidates.length > 0) {
         matchedBook = idCandidates[0]!;
@@ -582,8 +591,44 @@ export class HardcoverSyncService {
     // 2. Fallback to strict Title + Author search (with initial normalization & safe fallbacks)
     if (!matchedBook) {
       const searchQueries = buildHardcoverAutoMatchQueries(book.title, book.author);
-      for (const searchQuery of searchQueries) {
-        const candidates = await client.searchBooks(searchQuery, 8, signal);
+      for (let idx = 0; idx < searchQueries.length; idx++) {
+        const searchQuery = searchQueries[idx]!;
+        const stepLabel =
+          searchQueries.length > 1
+            ? `Searching Hardcover (${idx + 1}/${searchQueries.length})`
+            : 'Searching Hardcover';
+        opts?.onStage?.(`${stepLabel}…`);
+
+        let candidates = await client.searchBooks(searchQuery, 8, {
+          signal: opts?.signal,
+          onStatus: opts?.onStage,
+          stepLabel,
+          includeEditions: false,
+        });
+
+        // If the book has an author and any search hits lacked author_names, fetch full records so scoring is accurate
+        if (book.author && candidates.some((cand) => cand.authors.length === 0)) {
+          opts?.onStage?.('Loading Hardcover book details…');
+          const enriched = await client.getBooksWithEditions(
+            candidates.map((cand) => cand.id),
+            {
+              signal: opts?.signal,
+              onStatus: opts?.onStage,
+              stepLabel: 'Loading book details',
+            }
+          );
+          const enrichedById = new Map(enriched.map((cand) => [cand.id, cand]));
+          candidates = candidates.map((cand) => {
+            const full = enrichedById.get(cand.id);
+            if (!full) return cand;
+            return {
+              ...full,
+              authors: full.authors.length > 0 ? full.authors : cand.authors,
+              coverUrl: full.coverUrl ?? cand.coverUrl,
+            };
+          });
+        }
+
         let bestScore = 0;
         let bestCandidate: HardcoverBookCandidate | null = null;
         for (const cand of candidates) {
@@ -597,8 +642,25 @@ export class HardcoverSyncService {
           }
         }
         if (bestCandidate && bestScore >= STRICT_AUTO_MATCH_THRESHOLD) {
-          matchedBook = bestCandidate;
-          matchedEdition = pickBestEdition(bestCandidate.editions, {
+          let resolvedBook = bestCandidate;
+          if (resolvedBook.editions.length === 0) {
+            opts?.onStage?.('Loading Hardcover editions…');
+            const enriched = await client.getBooksWithEditions([bestCandidate.id], {
+              signal: opts?.signal,
+              onStatus: opts?.onStage,
+              stepLabel: 'Loading editions',
+            });
+            const full = enriched.find((cand) => cand.id === bestCandidate.id);
+            if (full) {
+              resolvedBook = {
+                ...full,
+                authors: full.authors.length > 0 ? full.authors : bestCandidate.authors,
+                coverUrl: full.coverUrl ?? bestCandidate.coverUrl,
+              };
+            }
+          }
+          matchedBook = resolvedBook;
+          matchedEdition = pickBestEdition(resolvedBook.editions, {
             localDurationSec: book.durationSec,
           });
           matchMethod = 'title_author';
@@ -645,6 +707,7 @@ export class HardcoverSyncService {
       skipIfUnchanged?: boolean;
       signal?: AbortSignal;
       trackOffsetSec?: number;
+      onStage?: (stage: string) => void;
     }
   ): Promise<SyncBookResult> {
     const resolved = this.getClientForUser(userId);
@@ -732,7 +795,10 @@ export class HardcoverSyncService {
 
     let mapping: UserHardcoverBookRow | null = null;
     try {
-      mapping = await this.resolveOrCreateMapping(userId, client, book, opts?.signal);
+      mapping = await this.resolveOrCreateMapping(userId, client, book, {
+        signal: opts?.signal,
+        onStage: opts?.onStage,
+      });
       if (!mapping) {
         return {
           status: 'skipped',
@@ -747,7 +813,12 @@ export class HardcoverSyncService {
       let startedAt: string | null | undefined;
 
       if (!remoteUserBookId || !remoteReadId) {
-        const remote = await client.getUserBook(mapping.hardcoverBookId, opts?.signal);
+        opts?.onStage?.('Checking Hardcover shelf…');
+        const remote = await client.getUserBook(mapping.hardcoverBookId, {
+          signal: opts?.signal,
+          onStatus: opts?.onStage,
+          stepLabel: 'Checking Hardcover shelf',
+        });
         if (remote) {
           remoteUserBookId = remote.id;
           if (remote.latestRead) {
@@ -766,6 +837,7 @@ export class HardcoverSyncService {
         editionPages: mapping.editionPages,
       });
 
+      opts?.onStage?.('Updating Hardcover status…');
       const userBookId = await client.upsertUserBook(
         {
           existingUserBookId: remoteUserBookId,
@@ -773,10 +845,15 @@ export class HardcoverSyncService {
           editionId: mapping.hardcoverEditionId,
           statusId: payload.statusId,
         },
-        opts?.signal
+        {
+          signal: opts?.signal,
+          onStatus: opts?.onStage,
+          stepLabel: 'Updating Hardcover status',
+        }
       );
 
       const todayIso = new Date().toISOString().slice(0, 10);
+      opts?.onStage?.('Updating reading progress…');
       const readId = await client.upsertUserBookRead(
         {
           userBookId,
@@ -787,7 +864,11 @@ export class HardcoverSyncService {
           startedAt: startedAt ?? todayIso,
           finishedAt: payload.finishedAt ?? null,
         },
-        opts?.signal
+        {
+          signal: opts?.signal,
+          onStatus: opts?.onStage,
+          stepLabel: 'Updating reading progress',
+        }
       );
 
       const nowIso = new Date().toISOString();
@@ -897,12 +978,19 @@ export class HardcoverSyncService {
       return overall >= 60;
     });
 
+    const syncStartMs = Date.now();
     const totalBooks = eligible.length;
     let completedBooks = 0;
     let succeededCount = 0;
     let skippedCount = 0;
     let failedCount = 0;
     let cancelled = false;
+    const itemResults: Array<{
+      bookId: string;
+      title: string;
+      status: 'succeeded' | 'skipped' | 'failed';
+      message?: string;
+    }> = [];
 
     opts?.onProgress?.({
       completedBooks: 0,
@@ -929,7 +1017,7 @@ export class HardcoverSyncService {
         failedCount,
         currentBookId: row.bookId,
         currentBookTitle: row.title,
-        stage: `Syncing "${row.title}"`,
+        stage: 'Checking book status…',
       });
 
       let result: SyncBookResult;
@@ -939,6 +1027,18 @@ export class HardcoverSyncService {
           skipIfUnchanged: !opts?.force,
           signal: opts?.signal,
           trackOffsetSec: offsets.get(row.bookId) ?? 0,
+          onStage: (stage) => {
+            opts?.onProgress?.({
+              completedBooks,
+              totalBooks,
+              succeededCount,
+              skippedCount,
+              failedCount,
+              currentBookId: row.bookId,
+              currentBookTitle: row.title,
+              stage,
+            });
+          },
         });
       } catch (err) {
         if (err instanceof DOMException && err.name === 'AbortError') {
@@ -956,6 +1056,13 @@ export class HardcoverSyncService {
       if (result.status === 'succeeded') succeededCount++;
       else if (result.status === 'skipped') skippedCount++;
       else failedCount++;
+
+      itemResults.push({
+        bookId: row.bookId,
+        title: row.title,
+        status: result.status,
+        message: result.message,
+      });
 
       opts?.onProgress?.({
         completedBooks,
@@ -975,6 +1082,7 @@ export class HardcoverSyncService {
       });
     }
 
+    const inlineResults = itemResults.slice(0, 100);
     recordActivity(this.db, {
       category: 'job',
       action: 'hardcover_sync',
@@ -983,6 +1091,19 @@ export class HardcoverSyncService {
         ? `Hardcover sync cancelled (${succeededCount} synced, ${skippedCount} skipped, ${failedCount} failed)`
         : `Hardcover sync finished (${succeededCount} synced, ${skippedCount} skipped, ${failedCount} failed)`,
       actorUserId: userId,
+      details: {
+        kind: 'hardcover_sync',
+        totalBooks,
+        completedBooks,
+        succeededBooks: succeededCount,
+        skippedBooks: skippedCount,
+        failedBooks: failedCount,
+        cancelled,
+        durationMs: Math.max(0, Date.now() - syncStartMs),
+        totalResults: itemResults.length,
+        resultsTruncated: itemResults.length > inlineResults.length,
+        results: inlineResults,
+      },
     });
 
     return { totalBooks, succeededCount, skippedCount, failedCount, cancelled };

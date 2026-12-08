@@ -13,6 +13,7 @@ import {
 } from '../../lib/theme-style';
 import { isValidHexColor } from '../../lib/themes';
 import { ClearableInput } from '../ui/ClearableInput';
+import { LockableSlider } from './LockableSlider';
 
 export interface ThemeStyleControlsProps {
   idPrefix: string;
@@ -350,16 +351,17 @@ export function ThemeStyleControls({
               {value.ambientGlow === 0 ? 'Off' : `${value.ambientGlow}%`}
             </span>
           </div>
-          <input
+          <LockableSlider
             id={`${idPrefix}-ambient-glow`}
             name={`${idPrefix}AmbientGlow`}
-            type="range"
+            lockLabel="ambient glow"
             min={0}
             max={150}
             step={5}
             value={value.ambientGlow}
             onChange={(e) => handleAmbientGlow(Number(e.target.value))}
-            className="audio-range my-1.5 block w-full cursor-pointer"
+            wrapperClassName="my-1.5"
+            className="audio-range block w-full"
             style={buildRangeTrackStyle(value.ambientGlow, 0, 150)}
           />
           <p className="text-[11px] text-stone-400">

@@ -148,10 +148,14 @@ describe('toast-persistence', () => {
       status: 'failed',
       error: 'Network error',
     });
-    const downloadSummary = buildDownloadToastSummary(['d-done', 'd-fail'], {
-      'd-done': downloadDone,
-      'd-fail': downloadFailed,
-    });
+    const downloadSummary = buildDownloadToastSummary(
+      ['d-done', 'd-fail'],
+      {
+        'd-done': downloadDone,
+        'd-fail': downloadFailed,
+      },
+      1700000005000
+    );
 
     const uploadDone = makeUploadEntry({ id: 'u-1', status: 'uploaded' });
     const uploadSummary = buildUploadToastSummary([uploadDone], 1700000000000);
@@ -187,6 +191,7 @@ describe('toast-persistence', () => {
     expect(extracted.scans.map((s) => s.runId)).toEqual(['scan-done', 'scan-failed']);
     expect(extracted.embeds.map((e) => e.jobId)).toEqual(['embed-done']);
     expect(extracted.downloads?.trackedIds).toEqual(['d-done', 'd-fail']);
+    expect(extracted.downloads?.startedAtMs).toBe(1700000005000);
     expect(extracted.downloads?.items[0]?.localCoverObjectUrl).toBeNull();
     expect(extracted.downloads?.items[0]?.bytesPerSec).toBeNull();
     expect(extracted.upload?.items).toHaveLength(1);
@@ -215,12 +220,14 @@ describe('toast-persistence', () => {
 
   it('round-trips persisted state per user and removes storage key when empty', () => {
     const storage = createMemoryStorage();
+    const dlEntry = makeDownloadEntry({ bookId: 'dl-a', status: 'downloaded' });
+    const dlSummary = buildDownloadToastSummary(['dl-a'], { 'dl-a': dlEntry }, 1700000009000);
     const state = extractPersistedToastState({
       batchJobs: [makeBatchJob({ jobId: 'job-a' })],
       scans: [makeScan({ runId: 'scan-a' })],
       embeds: [makeEmbed({ jobId: 'embed-a' })],
-      trackedDownloadIds: [],
-      downloadSummary: null,
+      trackedDownloadIds: ['dl-a'],
+      downloadSummary: dlSummary,
       uploadSummary: null,
     });
 
@@ -232,6 +239,7 @@ describe('toast-persistence', () => {
     expect(loadedUser1.batchJobs.map((j) => j.jobId)).toEqual(['job-a']);
     expect(loadedUser1.scans.map((s) => s.runId)).toEqual(['scan-a']);
     expect(loadedUser1.embeds.map((e) => e.jobId)).toEqual(['embed-a']);
+    expect(loadedUser1.downloads?.startedAtMs).toBe(1700000009000);
 
     const loadedUser2 = loadPersistedToastState('user-2', storage);
     expect(loadedUser2.batchJobs).toEqual([]);

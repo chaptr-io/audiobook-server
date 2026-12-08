@@ -1,4 +1,4 @@
-import { Check, Copy, KeyRound, Loader2, Pencil, Plus, ShieldCheck, Trash2, X } from 'lucide-react';
+import { Check, Copy, KeyRound, Loader2, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import { ApiError, api } from '../../lib/api';
 import { useModalBackHandler } from '../../lib/useModalBackHandler';
@@ -8,6 +8,7 @@ import type {
   DiscoverSsoProviderResponse,
   SsoProviderPreset,
 } from '../../types/api';
+import { SettingsPanel } from '../settings/SettingsPanel';
 import { ClearableInput } from '../ui/ClearableInput';
 import { ConfirmModal } from '../ui/ConfirmModal';
 
@@ -639,144 +640,153 @@ export function SsoSettingsSection({
     }
   };
 
+  const ssoSummary = loading
+    ? '…'
+    : providers.length === 0
+      ? 'Not configured'
+      : `${enabledProviderCount}/${providers.length} active`;
+
   return (
-    <div className="mt-6 border-t border-stone-800/80 pt-6">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <ShieldCheck className="h-4 w-4 text-amber-400" />
-          <h2 className="text-base font-semibold text-stone-100">
-            Single Sign-On (OIDC) ({providers.length})
-          </h2>
-        </div>
-        <button
-          type="button"
-          onClick={() => {
-            setEditingProvider(null);
-            setModalOpen(true);
-          }}
-          className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3 py-1.5 text-xs font-semibold text-stone-950 transition hover:bg-amber-400"
-        >
-          <Plus className="h-3.5 w-3.5" />
-          Add Provider
-        </button>
-      </div>
-
-      {error && (
-        <div className="mb-4 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-300">
-          {error}
-        </div>
-      )}
-
-      {/* Disable local password login toggle */}
-      <div className="mb-4 flex items-center justify-between gap-4 rounded-xl border border-stone-800/90 bg-stone-950/60 px-4 py-3">
-        <div className="min-w-0">
-          <div className="text-xs font-medium text-stone-200">Hide local password login</div>
-          <p className="mt-0.5 text-[11px] text-stone-400">
-            {enabledProviderCount === 0
-              ? 'Enable at least one OIDC provider first.'
-              : disableLocalLogin
-                ? 'Password sign-in is hidden for regular users. Admins can still recover via ?local=1.'
-                : 'Show both SSO buttons and local username/password sign-in.'}
+    <>
+      <SettingsPanel title="Single Sign-On (SSO)" summary={ssoSummary} bodyClassName="p-4">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+          <p className="text-xs text-stone-400">
+            Connect OpenID Connect (OIDC) providers and configure local login visibility.
           </p>
+          <button
+            type="button"
+            onClick={() => {
+              setEditingProvider(null);
+              setModalOpen(true);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3 py-1.5 text-xs font-semibold text-stone-950 transition hover:bg-amber-400"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            Add Provider
+          </button>
         </div>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={disableLocalLogin}
-          aria-label="Hide local password login"
-          disabled={savingDisableLocalLogin || (enabledProviderCount === 0 && !disableLocalLogin)}
-          onClick={() => onToggleDisableLocalLogin(!disableLocalLogin)}
-          className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition focus:outline-none focus:ring-2 focus:ring-amber-500/40 disabled:cursor-not-allowed disabled:opacity-50 ${
-            disableLocalLogin ? 'border-amber-500/60 bg-amber-500' : 'border-stone-700 bg-stone-800'
-          }`}
-        >
-          <span
-            className={`inline-block h-4 w-4 transform rounded-full bg-stone-950 shadow transition ${
-              disableLocalLogin ? 'translate-x-5' : 'translate-x-1'
-            }`}
-          />
-        </button>
-      </div>
 
-      {loading ? (
-        <div className="flex h-20 items-center justify-center">
-          <Loader2 className="h-5 w-5 animate-spin text-amber-400" />
+        {error && (
+          <div className="mb-4 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-300">
+            {error}
+          </div>
+        )}
+
+        {/* Disable local password login toggle */}
+        <div className="mb-4 flex items-center justify-between gap-4 rounded-xl border border-stone-800/90 bg-stone-950/60 px-4 py-3">
+          <div className="min-w-0">
+            <div className="text-xs font-medium text-stone-200">Hide local password login</div>
+            <p className="mt-0.5 text-[11px] text-stone-400">
+              {enabledProviderCount === 0
+                ? 'Enable at least one OIDC provider first.'
+                : disableLocalLogin
+                  ? 'Password sign-in is hidden for regular users. Admins can still recover via ?local=1.'
+                  : 'Show both SSO buttons and local username/password sign-in.'}
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={disableLocalLogin}
+            aria-label="Hide local password login"
+            disabled={savingDisableLocalLogin || (enabledProviderCount === 0 && !disableLocalLogin)}
+            onClick={() => onToggleDisableLocalLogin(!disableLocalLogin)}
+            className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition focus:outline-none focus:ring-2 focus:ring-amber-500/40 disabled:cursor-not-allowed disabled:opacity-50 ${
+              disableLocalLogin
+                ? 'border-amber-500/60 bg-amber-500'
+                : 'border-stone-700 bg-stone-800'
+            }`}
+          >
+            <span
+              className={`inline-block h-4 w-4 transform rounded-full bg-stone-950 shadow transition ${
+                disableLocalLogin ? 'translate-x-5' : 'translate-x-1'
+              }`}
+            />
+          </button>
         </div>
-      ) : providers.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-stone-800 bg-stone-950/40 px-4 py-6 text-center text-xs text-stone-400">
-          No OIDC providers configured yet. Add Google, Pocket ID, Authentik, or any OpenID Connect
-          provider.
-        </div>
-      ) : (
-        <div className="space-y-2.5">
-          {providers.map((provider) => (
-            <div
-              key={provider.id}
-              className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-stone-800/90 bg-stone-950/60 px-4 py-3 text-xs"
-            >
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-semibold text-stone-100">{provider.displayName}</span>
-                  <span className="rounded-md bg-stone-800 px-1.5 py-0.5 font-mono text-[10px] text-stone-400">
-                    {provider.slug}
-                  </span>
-                  <span
-                    className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${
-                      provider.autoRegister
-                        ? 'bg-sky-500/15 text-sky-300'
-                        : 'bg-stone-800 text-stone-400'
+
+        {loading ? (
+          <div className="flex h-20 items-center justify-center">
+            <Loader2 className="h-5 w-5 animate-spin text-amber-400" />
+          </div>
+        ) : providers.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-stone-800 bg-stone-950/40 px-4 py-6 text-center text-xs text-stone-400">
+            No OIDC providers configured yet. Add Google, Pocket ID, Authentik, or any OpenID
+            Connect provider.
+          </div>
+        ) : (
+          <div className="space-y-2.5">
+            {providers.map((provider) => (
+              <div
+                key={provider.id}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-stone-800/90 bg-stone-950/60 px-4 py-3 text-xs"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-semibold text-stone-100">{provider.displayName}</span>
+                    <span className="rounded-md bg-stone-800 px-1.5 py-0.5 font-mono text-[10px] text-stone-400">
+                      {provider.slug}
+                    </span>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${
+                        provider.autoRegister
+                          ? 'bg-sky-500/15 text-sky-300'
+                          : 'bg-stone-800 text-stone-400'
+                      }`}
+                    >
+                      {provider.autoRegister ? 'Auto-register' : 'Invite-only'}
+                    </span>
+                  </div>
+                  <div className="mt-1 truncate text-[11px] text-stone-400">
+                    {provider.issuerUrl}
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={provider.enabled}
+                    aria-label={`Enable ${provider.displayName}`}
+                    disabled={togglingId === provider.id}
+                    onClick={() => void handleToggleEnabled(provider)}
+                    className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition disabled:opacity-50 ${
+                      provider.enabled
+                        ? 'border-emerald-500/60 bg-emerald-500'
+                        : 'border-stone-700 bg-stone-800'
                     }`}
                   >
-                    {provider.autoRegister ? 'Auto-register' : 'Invite-only'}
-                  </span>
+                    <span
+                      className={`inline-block h-3.5 w-3.5 transform rounded-full bg-stone-950 shadow transition ${
+                        provider.enabled ? 'translate-x-4' : 'translate-x-0.5'
+                      }`}
+                    />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setEditingProvider(provider);
+                      setModalOpen(true);
+                    }}
+                    aria-label={`Edit ${provider.displayName}`}
+                    className="rounded-lg border border-stone-700 bg-stone-900 p-1.5 text-stone-300 transition hover:border-stone-600 hover:text-stone-100"
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPendingDelete(provider)}
+                    aria-label={`Delete ${provider.displayName}`}
+                    className="rounded-lg border border-stone-700 bg-stone-900 p-1.5 text-stone-400 transition hover:border-rose-500/50 hover:text-rose-300"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
                 </div>
-                <div className="mt-1 truncate text-[11px] text-stone-400">{provider.issuerUrl}</div>
               </div>
-
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={provider.enabled}
-                  aria-label={`Enable ${provider.displayName}`}
-                  disabled={togglingId === provider.id}
-                  onClick={() => void handleToggleEnabled(provider)}
-                  className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition disabled:opacity-50 ${
-                    provider.enabled
-                      ? 'border-emerald-500/60 bg-emerald-500'
-                      : 'border-stone-700 bg-stone-800'
-                  }`}
-                >
-                  <span
-                    className={`inline-block h-3.5 w-3.5 transform rounded-full bg-stone-950 shadow transition ${
-                      provider.enabled ? 'translate-x-4' : 'translate-x-0.5'
-                    }`}
-                  />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setEditingProvider(provider);
-                    setModalOpen(true);
-                  }}
-                  aria-label={`Edit ${provider.displayName}`}
-                  className="rounded-lg border border-stone-700 bg-stone-900 p-1.5 text-stone-300 transition hover:border-stone-600 hover:text-stone-100"
-                >
-                  <Pencil className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPendingDelete(provider)}
-                  aria-label={`Delete ${provider.displayName}`}
-                  className="rounded-lg border border-stone-700 bg-stone-900 p-1.5 text-stone-400 transition hover:border-rose-500/50 hover:text-rose-300"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
+            ))}
+          </div>
+        )}
+      </SettingsPanel>
 
       {modalOpen && (
         <SsoProviderModal
@@ -811,6 +821,6 @@ export function SsoSettingsSection({
           onConfirm={handleConfirmDelete}
         />
       )}
-    </div>
+    </>
   );
 }

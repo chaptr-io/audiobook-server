@@ -18,6 +18,54 @@ export function buildStreamLoadUrl(streamUrl: string, loadGen: number): string {
 }
 
 /**
+ * Returns true when the active HTMLAudioElement source is a local offline blob URL,
+ * checking both our tracked object URL ref and the element's `src` attribute as a
+ * defensive fallback so a local blob is never misclassified as a remote network stream.
+ */
+export function isOfflineBlobAudioSource(
+  activeObjectUrl: string | null,
+  audioSrcAttr: string | null | undefined
+): boolean {
+  if (activeObjectUrl !== null) return true;
+  return typeof audioSrcAttr === 'string' && audioSrcAttr.startsWith('blob:');
+}
+
+/**
+ * Waits for a best-effort background task (such as flushing listening progress before
+ * switching books) up to `timeoutMs`, letting the underlying promise finish in the
+ * background if the network is slow or offline.
+ */
+export async function awaitWithTimeoutBound(
+  task: Promise<unknown>,
+  timeoutMs: number
+): Promise<boolean> {
+  if (timeoutMs <= 0) {
+    void task.catch(() => {});
+    return false;
+  }
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let completed = false;
+  const wrapped = task
+    .then(() => {
+      completed = true;
+    })
+    .catch(() => {
+      completed = true;
+    });
+  const timeout = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, timeoutMs);
+  });
+  try {
+    await Promise.race([wrapped, timeout]);
+    return completed;
+  } finally {
+    if (timer !== null) {
+      clearTimeout(timer);
+    }
+  }
+}
+
+/**
  * Classifies whether a Web <audio> playback error or stalled stream should
  * trigger automatic connection recovery rather than stopping permanently.
  */

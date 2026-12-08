@@ -67,7 +67,7 @@ export function ScanDiagnosticsPanel({ scan, nowMs }: ScanDiagnosticsPanelProps)
       : null;
 
   return (
-    <div className="max-h-72 space-y-2.5 overflow-y-auto border-t border-stone-800/90 bg-stone-950/60 px-3.5 py-2.5 text-[11px]">
+    <div className="max-h-72 space-y-2.5 overflow-y-auto border-t border-stone-800/90 bg-stone-950/60 px-3.5 pt-2.5 pb-5 text-[11px]">
       <DiagnosticsHeaderRow label={formatPhaseLabel(scan.phase)} etaSec={etaSec} />
 
       {/* Discovery telemetry */}

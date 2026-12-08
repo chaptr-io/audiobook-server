@@ -11,6 +11,7 @@ import {
   MAX_EQ_DB,
   MIN_EQ_DB,
 } from '../../lib/audio-eq';
+import { LockableSlider } from '../settings/LockableSlider';
 
 interface AudioEqControlProps {
   eqPreset: EqPresetId;
@@ -114,17 +115,17 @@ export function AudioEqControl({
                 <span className="w-12 shrink-0 text-[11px] tabular-nums text-stone-400">
                   {band.label}
                 </span>
-                <input
+                <LockableSlider
                   id={`eq-band-${band.frequencyHz}`}
                   name={`eqBand${band.frequencyHz}`}
-                  type="range"
+                  lockLabel={`${band.label} EQ band`}
+                  size="sm"
                   min={MIN_EQ_DB}
                   max={MAX_EQ_DB}
                   step={0.5}
                   value={db}
                   aria-label={`${band.label} EQ band`}
                   onChange={(e) => onChangeBand(idx, Number(e.target.value))}
-                  className="h-1.5 flex-1 cursor-pointer accent-amber-500"
                 />
                 <span className="w-11 shrink-0 text-right text-[11px] tabular-nums text-stone-300">
                   {db > 0 ? `+${db}` : db} dB

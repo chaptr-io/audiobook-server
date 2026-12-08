@@ -200,4 +200,120 @@ describe('HardcoverClient', () => {
     expect(attempts).toBe(2);
     expect(me).toEqual({ id: 42, username: 'alice_reads' });
   });
+
+  it('retries transient ECONNREFUSED errors and emits live retry status', async () => {
+    let attempts = 0;
+    const statuses: string[] = [];
+    const client = new HardcoverClient({
+      token: 'hc_test_token',
+      minRequestIntervalMs: 0,
+      retryBaseDelayMs: 1,
+      maxRetries: 2,
+      fetchFn: async () => {
+        attempts++;
+        if (attempts === 1) {
+          const err = new Error(
+            'ECONNREFUSED: Unable to connect. Is the computer able to access the url?'
+          );
+          (err as NodeJS.ErrnoException).code = 'ECONNREFUSED';
+          throw err;
+        }
+        return new Response(JSON.stringify({ data: { me: [{ id: 7, username: 'recovered' }] } }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      },
+    });
+
+    const me = await client.getMe({ onStatus: (msg) => statuses.push(msg) });
+    expect(attempts).toBe(2);
+    expect(me).toEqual({ id: 7, username: 'recovered' });
+    expect(
+      statuses.some((s) => s.includes('connection refused') && s.includes('attempt 2/3'))
+    ).toBe(true);
+  });
+
+  it('enforces per-request timeout and throws a clear error once retries are exhausted', async () => {
+    let attempts = 0;
+    const statuses: string[] = [];
+    const client = new HardcoverClient({
+      token: 'hc_test_token',
+      minRequestIntervalMs: 0,
+      requestTimeoutMs: 30,
+      retryBaseDelayMs: 1,
+      maxRetries: 1,
+      fetchFn: async (_url, init) => {
+        attempts++;
+        return await new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener(
+            'abort',
+            () => reject(new DOMException('Aborted', 'AbortError')),
+            { once: true }
+          );
+        });
+      },
+    });
+
+    await expect(client.getMe({ onStatus: (msg) => statuses.push(msg) })).rejects.toThrow(
+      /timed out/i
+    );
+    expect(attempts).toBe(2);
+    expect(statuses.some((s) => s.includes('timed out') && s.includes('attempt 2/2'))).toBe(true);
+  });
+
+  it('cancels immediately during retry backoff when AbortSignal aborts', async () => {
+    const controller = new AbortController();
+    const client = new HardcoverClient({
+      token: 'hc_test_token',
+      minRequestIntervalMs: 0,
+      retryBaseDelayMs: 5_000,
+      maxRetries: 2,
+      fetchFn: async () =>
+        new Response('Service Unavailable', {
+          status: 503,
+        }),
+    });
+
+    const startedAt = Date.now();
+    setTimeout(() => controller.abort(), 25);
+    await expect(client.getMe({ signal: controller.signal })).rejects.toThrow(/Aborted/);
+    expect(Date.now() - startedAt).toBeLessThan(1_000);
+  });
+
+  it('skips BooksWithEditions when searchBooks is called with includeEditions: false', async () => {
+    const queries: string[] = [];
+    const client = new HardcoverClient({
+      token: 'hc_test_token',
+      minRequestIntervalMs: 0,
+      fetchFn: async (_url, init) => {
+        const body = JSON.parse(String(init?.body ?? '{}')) as { query: string };
+        queries.push(body.query);
+        return Response.json({
+          data: {
+            search: {
+              results: {
+                hits: [
+                  {
+                    document: {
+                      id: 99,
+                      title: 'Dune',
+                      slug: 'dune',
+                      author_names: ['Frank Herbert'],
+                    },
+                  },
+                ],
+              },
+            },
+          },
+        });
+      },
+    });
+
+    const results = await client.searchBooks('Dune', 5, { includeEditions: false });
+    expect(results).toHaveLength(1);
+    expect(results[0]?.title).toBe('Dune');
+    expect(results[0]?.authors).toEqual(['Frank Herbert']);
+    expect(queries).toHaveLength(1);
+    expect(queries[0]).toContain('SearchHardcoverBooks');
+  });
 });

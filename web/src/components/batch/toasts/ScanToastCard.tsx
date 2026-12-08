@@ -15,6 +15,7 @@ import type { ScanBookAction, ScanProgress } from '../../../types/api';
 import { formatScanCompletedSummary } from '../batch-toast-utils';
 import { type ScanActionFilter, ScanChangedBooksList } from '../ScanChangedBooksList';
 import { ScanDiagnosticsPanel } from './ScanDiagnosticsPanel';
+import { ToastStartedAt } from './ToastDiagnosticsPrimitives';
 
 interface ScanToastCardProps {
   scan: ScanProgress;
@@ -322,6 +323,8 @@ export function ScanToastCard({
             />
           )}
         </div>
+
+        <ToastStartedAt startedAt={scan.startedAt} className="mt-1.5" />
 
         {isError && scan.error && <p className="mt-2 text-[11px] text-rose-300">{scan.error}</p>}
       </div>

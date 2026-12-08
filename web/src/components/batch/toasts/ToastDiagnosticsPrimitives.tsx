@@ -1,4 +1,4 @@
-import { Activity } from 'lucide-react';
+import { Activity, Clock } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { formatClock } from '../../../lib/format';
 
@@ -50,6 +50,59 @@ export function computeItemEtaSec(
   }
   const remaining = total - completed;
   return Math.max(1, Math.round((remaining * elapsedMs) / (completed * 1000)));
+}
+
+export function formatToastStartedAt(
+  startedAt: string | number | null | undefined,
+  nowMs: number = Date.now()
+): { label: string; full: string } | null {
+  if (startedAt === null || startedAt === undefined) return null;
+  let ms: number;
+  if (typeof startedAt === 'number') {
+    if (!Number.isFinite(startedAt) || startedAt <= 0) return null;
+    ms = startedAt;
+  } else {
+    const trimmed = startedAt.trim();
+    if (!trimmed) return null;
+    ms = Date.parse(trimmed);
+    if (!Number.isFinite(ms) || ms <= 0) return null;
+  }
+
+  const date = new Date(ms);
+  const nowYear = new Date(nowMs).getFullYear();
+  const sameYear = date.getFullYear() === nowYear;
+  const label = date.toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    ...(sameYear ? {} : { year: 'numeric' }),
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+
+  return {
+    label,
+    full: `Started ${date.toLocaleString()}`,
+  };
+}
+
+interface ToastStartedAtProps {
+  startedAt: string | number | null | undefined;
+  className?: string;
+}
+
+export function ToastStartedAt({ startedAt, className = '' }: ToastStartedAtProps) {
+  const formatted = formatToastStartedAt(startedAt);
+  if (!formatted) return null;
+
+  return (
+    <div
+      className={`flex items-center gap-1 text-[10px] tabular-nums text-stone-500 ${className}`.trim()}
+      title={formatted.full}
+    >
+      <Clock className="h-2.5 w-2.5 shrink-0 opacity-80" />
+      <span className="truncate">Started {formatted.label}</span>
+    </div>
+  );
 }
 
 interface DiagnosticsHeaderRowProps {

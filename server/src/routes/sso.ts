@@ -251,12 +251,24 @@ export function createSsoRoutes(deps: AppDependencies, fetchFn: FetchLike = fetc
       const claims = extractOidcClaims(idTokenPayload, userInfoPayload, provider.groupsClaim);
       const policy = evaluateSsoAccessPolicy(provider, claims);
       if (!policy.allowed) {
+        const ssoUa = c.req.header('user-agent')?.slice(0, 160);
+        const ssoIp =
+          c.req.header('x-forwarded-for')?.split(',')[0]?.trim() ||
+          c.req.header('x-real-ip')?.trim();
         recordActivity(deps.db, {
           category: 'auth',
           action: 'sso_login_denied',
           status: 'failed',
           summary: `SSO sign-in denied by ${provider.displayName} policy (${policy.code})`,
-          details: { providerSlug: provider.slug, reason: policy.code, email: claims.email },
+          details: {
+            providerName: provider.displayName,
+            providerSlug: provider.slug,
+            client: clientMode,
+            reason: policy.code,
+            email: claims.email,
+            ...(ssoIp ? { ip: ssoIp } : {}),
+            ...(ssoUa ? { userAgent: ssoUa } : {}),
+          },
         });
         return c.redirect(buildErrorRedirect(clientMode, policy.code), 302);
       }
@@ -374,13 +386,25 @@ export function createSsoRoutes(deps: AppDependencies, fetchFn: FetchLike = fetc
         }
       );
 
+      const ssoUa = c.req.header('user-agent')?.slice(0, 160);
+      const ssoIp =
+        c.req.header('x-forwarded-for')?.split(',')[0]?.trim() || c.req.header('x-real-ip')?.trim();
+
       if (!resolved.ok) {
         recordActivity(deps.db, {
           category: 'auth',
           action: 'sso_login_denied',
           status: 'failed',
           summary: `SSO sign-in rejected via ${provider.displayName} (${resolved.code})`,
-          details: { providerSlug: provider.slug, reason: resolved.code, email: claims.email },
+          details: {
+            providerName: provider.displayName,
+            providerSlug: provider.slug,
+            client: clientMode,
+            reason: resolved.code,
+            email: claims.email,
+            ...(ssoIp ? { ip: ssoIp } : {}),
+            ...(ssoUa ? { userAgent: ssoUa } : {}),
+          },
         });
         return c.redirect(buildErrorRedirect(clientMode, resolved.code), 302);
       }
@@ -394,7 +418,14 @@ export function createSsoRoutes(deps: AppDependencies, fetchFn: FetchLike = fetc
         summary: resolved.created
           ? `Auto-registered ${resolved.user.username} via ${provider.displayName}`
           : `${resolved.user.username} signed in via ${provider.displayName}`,
-        details: { providerSlug: provider.slug, client: clientMode },
+        details: {
+          providerName: provider.displayName,
+          providerSlug: provider.slug,
+          client: clientMode,
+          ...(claims.email ? { email: claims.email } : {}),
+          ...(ssoIp ? { ip: ssoIp } : {}),
+          ...(ssoUa ? { userAgent: ssoUa } : {}),
+        },
       });
 
       if (clientMode === 'android') {

@@ -14,6 +14,7 @@ import { ApiError, api } from '../../lib/api';
 import type { HardcoverSettings } from '../../types/api';
 import { ClearableInput } from '../ui/ClearableInput';
 import { ConfirmModal } from '../ui/ConfirmModal';
+import { SettingsPanel } from './SettingsPanel';
 
 function formatRelativeTime(iso: string | null): string {
   if (!iso) return 'Never';
@@ -216,7 +217,17 @@ export function HardcoverSettingsTab() {
   return (
     <div className="space-y-4">
       {/* Connection Card */}
-      <div className="space-y-4 rounded-xl border border-stone-800 bg-stone-900/60 p-4">
+      <SettingsPanel
+        title="Hardcover Account"
+        summary={
+          settings.hasToken
+            ? settings.hardcoverUsername
+              ? `@${settings.hardcoverUsername}`
+              : 'Connected'
+            : 'Not connected'
+        }
+        bodyClassName="space-y-4 p-4"
+      >
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
@@ -358,11 +369,11 @@ export function HardcoverSettingsTab() {
             </div>
           </div>
         )}
-      </div>
+      </SettingsPanel>
 
       {/* Sync Preferences */}
-      <div className="space-y-4 rounded-xl border border-stone-800 bg-stone-900/60 p-4">
-        <div className="flex items-center justify-between gap-3">
+      <SettingsPanel title="Sync Preferences" summary={settings.enabled ? 'Enabled' : 'Disabled'}>
+        <div className="flex items-center justify-between gap-3 p-4">
           <div>
             <label htmlFor="hardcover-enabled" className="text-sm font-medium text-stone-100">
               Enable Hardcover Sync
@@ -382,7 +393,7 @@ export function HardcoverSettingsTab() {
           />
         </div>
 
-        <div className="flex items-center justify-between gap-3 border-t border-stone-800/80 pt-3">
+        <div className="flex items-center justify-between gap-3 p-4">
           <div>
             <label htmlFor="hardcover-auto-sync" className="text-sm font-medium text-stone-100">
               Auto-sync on playback &amp; finish
@@ -402,7 +413,7 @@ export function HardcoverSettingsTab() {
           />
         </div>
 
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-stone-800/80 pt-3">
+        <div className="flex flex-wrap items-center justify-between gap-3 p-4">
           <div>
             <label htmlFor="hardcover-min-progress" className="text-sm font-medium text-stone-100">
               Minimum progress threshold (%)
@@ -426,11 +437,11 @@ export function HardcoverSettingsTab() {
             className="w-20 rounded-lg border border-stone-700 bg-stone-950 px-2.5 py-1.5 text-right text-sm text-stone-100 focus:border-amber-500 focus:outline-none disabled:opacity-40"
           />
         </div>
-      </div>
+      </SettingsPanel>
 
       {/* Bulk Sync & Stats */}
-      <div className="space-y-3 rounded-xl border border-stone-800 bg-stone-900/60 p-4">
-        <div className="flex flex-wrap items-center justify-between gap-4">
+      <SettingsPanel title="Sync Library Progress" summary={`${settings.syncedBooksCount} synced`}>
+        <div className="flex flex-wrap items-center justify-between gap-4 p-4">
           <div className="space-y-1">
             <p className="text-sm font-medium text-stone-100">Sync Library Progress</p>
             <p className="text-xs text-stone-400">
@@ -457,7 +468,7 @@ export function HardcoverSettingsTab() {
 
         <label
           htmlFor="hardcover-force-resync"
-          className="flex cursor-pointer items-center gap-2 border-t border-stone-800/80 pt-3 text-xs text-stone-400"
+          className="flex cursor-pointer items-center gap-2 p-4 text-xs text-stone-400"
         >
           <input
             id="hardcover-force-resync"
@@ -470,7 +481,7 @@ export function HardcoverSettingsTab() {
           />
           <span>Force re-sync books whose progress hasn&apos;t changed since the last sync</span>
         </label>
-      </div>
+      </SettingsPanel>
 
       {disconnectModalOpen && (
         <ConfirmModal

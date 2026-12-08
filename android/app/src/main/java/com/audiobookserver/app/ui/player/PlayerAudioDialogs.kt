@@ -63,7 +63,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Slider
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -189,7 +188,7 @@ internal fun OfflineSpeedDialog(
                         Text("+0.025x", color = theme.text)
                     }
                 }
-                Slider(
+                PlayerSlider(
                     value = currentRate.coerceIn(0.5f, 3.0f),
                     onValueChange = { raw ->
                         val snapped = (raw.coerceIn(0.5f, 3.0f) * 40f).roundToInt() / 40.0

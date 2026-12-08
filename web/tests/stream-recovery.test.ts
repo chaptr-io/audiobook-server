@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import {
+  awaitWithTimeoutBound,
   buildStreamLoadUrl,
+  isOfflineBlobAudioSource,
   isRecoverableWebStreamError,
   WebStreamRecoveryManager,
 } from '../src/lib/stream-recovery';
@@ -100,5 +104,63 @@ describe('buildStreamLoadUrl', () => {
     expect(buildStreamLoadUrl('/api/tracks/abc/stream?token=xyz', 5)).toBe(
       '/api/tracks/abc/stream?token=xyz&_s=5'
     );
+  });
+});
+
+describe('isOfflineBlobAudioSource', () => {
+  it('detects offline blobs from either the tracked object URL ref or the audio src attribute', () => {
+    expect(isOfflineBlobAudioSource('blob:http://localhost/123', null)).toBe(true);
+    expect(isOfflineBlobAudioSource(null, 'blob:http://localhost/123')).toBe(true);
+    expect(isOfflineBlobAudioSource(null, '/api/tracks/abc/stream?_s=1')).toBe(false);
+    expect(isOfflineBlobAudioSource(null, '')).toBe(false);
+    expect(isOfflineBlobAudioSource(null, null)).toBe(false);
+  });
+});
+
+describe('awaitWithTimeoutBound', () => {
+  it('returns true when the task completes before the timeout', async () => {
+    const completed = await awaitWithTimeoutBound(Promise.resolve('ok'), 200);
+    expect(completed).toBe(true);
+  });
+
+  it('swallows task rejections and still resolves cleanly', async () => {
+    const completed = await awaitWithTimeoutBound(Promise.reject(new Error('offline')), 200);
+    expect(completed).toBe(true);
+  });
+
+  it('returns false once the timeout elapses for a slow task', async () => {
+    let release!: () => void;
+    const slowTask = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const completed = await awaitWithTimeoutBound(slowTask, 15);
+    expect(completed).toBe(false);
+    release();
+  });
+});
+
+describe('PlayerContext offline blob lifecycle regression guards', () => {
+  const playerContextSource = readFileSync(
+    resolve(import.meta.dir, '../src/context/PlayerContext.tsx'),
+    'utf8'
+  );
+
+  it('keeps loadTrackIntoAudio decoupled from playbackRate, volume, and muted state deps', () => {
+    const match = playerContextSource.match(
+      /const loadTrackIntoAudio = useCallback\([\s\S]*?,\s*\[([^\]]*)\]\s*\);/
+    );
+    expect(match).not.toBeNull();
+    const deps = match![1]!;
+    expect(deps).not.toContain('playbackRate');
+    expect(deps).not.toContain('volume');
+    expect(deps).not.toContain('muted');
+  });
+
+  it('does not revoke active object URLs in the download-event effect cleanup', () => {
+    const match = playerContextSource.match(
+      /window\.addEventListener\(DOWNLOAD_DELETED_EVENT[\s\S]*?window\.removeEventListener\(DOWNLOAD_COMPLETED_EVENT[\s\S]*?\}\s*,\s*\[([^\]]*)\]\);/
+    );
+    expect(match).not.toBeNull();
+    expect(match![0]).not.toContain('revokeActiveObjectUrl');
   });
 });

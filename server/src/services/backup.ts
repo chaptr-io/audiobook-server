@@ -892,6 +892,7 @@ export async function createBackup(
   const signal = options.signal;
   const onProgress = options.onProgress;
   const now = new Date();
+  const backupStartMs = now.getTime();
   const createdAt = now.toISOString();
 
   const checkAborted = () => {
@@ -1125,11 +1126,16 @@ export async function createBackup(
         targetId: finalFilename,
         targetLabel: finalFilename,
         details: {
+          filename: finalFilename,
           trigger: options.trigger,
           includeCovers,
           sizeBytes,
+          totalBytes: sizeBytes,
+          dbSizeBytes: breakdown.dbSizeBytes,
+          coversSizeBytes: breakdown.coversSizeBytes,
           coverCount,
           prunedCount,
+          durationMs: Math.max(0, Date.now() - backupStartMs),
         },
       });
     }
@@ -1150,6 +1156,12 @@ export async function createBackup(
         actorUsername:
           options.actorUsername ?? (options.trigger === 'scheduled' ? 'Scheduler' : null),
         targetType: 'backup',
+        details: {
+          trigger: options.trigger,
+          includeCovers,
+          durationMs: Math.max(0, Date.now() - backupStartMs),
+          error: err instanceof Error ? err.message : String(err),
+        },
       });
     }
     throw err;
@@ -1262,6 +1274,7 @@ export async function stageRestoreFromArchive(
   options: StageRestoreOptions = {}
 ): Promise<StageRestoreResult> {
   const { config, db } = deps;
+  const restoreStartMs = Date.now();
   const clearSessions = options.clearSessions ?? true;
 
   if (!existsSync(archivePath)) {
@@ -1366,9 +1379,13 @@ export async function stageRestoreFromArchive(
       targetId: basename(archivePath),
       targetLabel: basename(archivePath),
       details: {
+        archiveFilename: basename(archivePath),
         safetyBackupFilename: safetyBackup.filename,
         clearSessions,
         coverCount,
+        restoredCreatedAt: stagedManifest?.createdAt ?? undefined,
+        restarting: Boolean(deps.onRequestRestart) && !options.deferRestart,
+        durationMs: Math.max(0, Date.now() - restoreStartMs),
       },
     });
 
@@ -1397,7 +1414,11 @@ export async function stageRestoreFromArchive(
       targetType: 'backup',
       targetId: basename(archivePath),
       targetLabel: basename(archivePath),
-      details: { error: message },
+      details: {
+        archiveFilename: basename(archivePath),
+        durationMs: Math.max(0, Date.now() - restoreStartMs),
+        error: message,
+      },
     });
     throw err;
   }

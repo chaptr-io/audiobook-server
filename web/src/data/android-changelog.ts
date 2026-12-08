@@ -9,6 +9,22 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.4.14',
+    date: '2026-12-07',
+    title: 'Right-Side Slider Locks',
+    changes: [
+      'Added a right-side lock/unlock toggle (locked by default) to all Android player and settings sliders (Playback Speed, Shake Intensity, Tone Loudness, and Vocal EQ).',
+    ],
+  },
+  {
+    version: '1.4.13',
+    date: '2026-12-07',
+    title: 'Keep Shake-to-reset in Player Settings',
+    changes: [
+      'Remove inline Shake-to-reset toggle and slider from the Sleep Timer dialog so Shake-to-reset lives solely in Player Settings',
+    ],
+  },
+  {
     version: '1.4.12',
     date: '2026-12-07',
     title: 'Player parity: error banner, speed/sound overrides, sleep timer & chapter ticks',

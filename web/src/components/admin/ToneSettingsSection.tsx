@@ -1,5 +1,5 @@
-import { Bell, Smartphone, Volume2, VolumeX } from 'lucide-react';
-import { type FormEvent, useEffect, useId, useState } from 'react';
+import { Bell, ChevronDown, ChevronUp, Smartphone, Volume2, VolumeX } from 'lucide-react';
+import { type FormEvent, type ReactNode, useEffect, useId, useState } from 'react';
 import { type PlayerPreferencesPatch, usePlayerState } from '../../context/PlayerContext';
 import {
   formatShakeIntensityLabel,
@@ -7,6 +7,7 @@ import {
 } from '../../context/player/preferences';
 import { isNativeAndroid } from '../../lib/native-bridge';
 import {
+  DEFAULT_TONE_LOUDNESS,
   formatToneDuration,
   parseShakeWindowMinutesSeconds,
   parseWarningLeadMinutesSeconds,
@@ -17,8 +18,8 @@ import {
   type ToneEvent,
 } from '../../lib/tones';
 import type { ShakeIntensity, TonePreset } from '../../types/api';
-
-const DEFAULT_TONE_LOUDNESS = 80;
+import { LockableSlider } from '../settings/LockableSlider';
+import { SettingsPanel } from '../settings/SettingsPanel';
 
 const SHAKE_WINDOW_PRESETS: ReadonlyArray<{ value: number; label: string }> = [
   { value: 0, label: 'Anytime' },
@@ -47,6 +48,7 @@ export interface ToneSettingsSectionProps {
   sleepTimerWarningTonePreset: TonePreset;
   sleepTimerWarningToneLoudness: number | null;
   onUpdatePreferences: (patch: PlayerPreferencesPatch) => void;
+  defaultPanelsOpen?: boolean;
 }
 
 interface SwitchButtonProps {
@@ -55,7 +57,7 @@ interface SwitchButtonProps {
   onToggle: () => void;
 }
 
-function SwitchButton({ checked, label, onToggle }: SwitchButtonProps) {
+function SettingSwitch({ checked, label, onToggle }: SwitchButtonProps) {
   return (
     <button
       type="button"
@@ -76,46 +78,28 @@ function SwitchButton({ checked, label, onToggle }: SwitchButtonProps) {
   );
 }
 
-interface PresetPickerProps {
-  value: TonePreset;
-  onChange: (preset: TonePreset) => void;
-}
-
-function PresetPicker({ value, onChange }: PresetPickerProps) {
-  const selectId = useId();
-  const description = TONE_PRESET_OPTIONS.find((opt) => opt.value === value)?.description;
-
-  return (
-    <div className="space-y-1.5">
-      <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
-        <label htmlFor={selectId} className="text-xs font-medium text-stone-200">
-          Sound preset
-        </label>
-        {description && <span className="text-[11px] text-stone-400">{description}</span>}
-      </div>
-      <select
-        id={selectId}
-        value={value}
-        onChange={(e) => onChange(e.target.value as TonePreset)}
-        className="w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 text-xs font-medium text-stone-100 outline-none transition focus:border-amber-500"
-      >
-        {TONE_PRESET_OPTIONS.map((option) => (
-          <option key={option.value} value={option.value}>
-            {option.label}
-          </option>
-        ))}
-      </select>
-    </div>
-  );
-}
-
-interface PerToneLoudnessProps {
-  label: string;
+interface ToneSoundControlsProps {
+  preset: TonePreset;
+  presetName: string;
   loudness: number;
-  onChange: (value: number) => void;
+  loudnessName: string;
+  volumeLabel: string;
+  previewEvent: ToneEvent;
+  onPresetChange: (preset: TonePreset) => void;
+  onLoudnessChange: (value: number) => void;
 }
 
-function PerToneLoudnessControl({ label, loudness, onChange }: PerToneLoudnessProps) {
+function ToneSoundControls({
+  preset,
+  presetName,
+  loudness,
+  loudnessName,
+  volumeLabel,
+  previewEvent,
+  onPresetChange,
+  onLoudnessChange,
+}: ToneSoundControlsProps) {
+  const selectId = useId();
   const sliderId = useId();
   const [lastNonZero, setLastNonZero] = useState(() =>
     loudness > 0 ? loudness : DEFAULT_TONE_LOUDNESS
@@ -127,81 +111,36 @@ function PerToneLoudnessControl({ label, loudness, onChange }: PerToneLoudnessPr
     }
   }, [loudness]);
 
+  const description = TONE_PRESET_OPTIONS.find((opt) => opt.value === preset)?.description;
+  const isMuted = loudness <= 0;
+
   return (
-    <div className="space-y-2 border-t border-stone-800/80 pt-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <label htmlFor={sliderId} className="text-xs font-medium text-stone-200">
-          {label}
+    <div className="space-y-3.5">
+      {/* Sound preset + inline Preview */}
+      <div className="space-y-1.5">
+        <label htmlFor={selectId} className="block text-xs font-medium text-stone-200">
+          Sound preset
         </label>
-        <div className="flex items-center gap-1.5">
-          <span className="rounded-full bg-amber-500/15 px-2 py-0.5 font-mono text-[11px] font-semibold text-amber-300">
-            {loudness === 0 ? 'Muted' : `${loudness}%`}
-          </span>
-          <button
-            type="button"
-            onClick={() => onChange(loudness === 0 ? lastNonZero : 0)}
-            aria-label={
-              loudness === 0 ? `Unmute ${label.toLowerCase()}` : `Mute ${label.toLowerCase()}`
-            }
-            title={loudness === 0 ? 'Unmute tone' : 'Mute tone'}
-            className="rounded-lg border border-stone-700 bg-stone-950 p-1 text-stone-300 transition hover:border-amber-500/50 hover:text-amber-300"
+        <div className="flex items-center gap-2">
+          <select
+            id={selectId}
+            name={presetName}
+            value={preset}
+            onChange={(e) => onPresetChange(e.target.value as TonePreset)}
+            className="min-w-0 flex-1 rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 text-xs font-medium text-stone-100 outline-none transition focus:border-amber-500"
           >
-            {loudness === 0 ? (
-              <VolumeX className="h-3.5 w-3.5 text-stone-400" />
-            ) : (
-              <Volume2 className="h-3.5 w-3.5 text-amber-400" />
-            )}
-          </button>
-        </div>
-      </div>
-
-      <input
-        id={sliderId}
-        type="range"
-        min={0}
-        max={100}
-        step={1}
-        value={loudness}
-        onChange={(e) => onChange(Number(e.target.value))}
-        className="h-2 w-full cursor-pointer accent-amber-500"
-      />
-    </div>
-  );
-}
-
-interface ToneCardHeaderProps {
-  title: string;
-  subtitle: string;
-  enabled: boolean;
-  switchLabel: string;
-  onToggle: () => void;
-  previewEvent: ToneEvent;
-  previewPreset: TonePreset;
-  effectiveLoudness: number;
-}
-
-function ToneCardHeader({
-  title,
-  subtitle,
-  enabled,
-  switchLabel,
-  onToggle,
-  previewEvent,
-  previewPreset,
-  effectiveLoudness,
-}: ToneCardHeaderProps) {
-  const isMuted = effectiveLoudness <= 0;
-  return (
-    <div className="flex items-start justify-between gap-3">
-      <div className="min-w-0">
-        <div className="flex flex-wrap items-center gap-2">
-          <p className="text-sm font-medium text-stone-100">{title}</p>
+            {TONE_PRESET_OPTIONS.map((option) => (
+              <option key={option.value} value={option.value}>
+                {option.label}
+              </option>
+            ))}
+          </select>
           <button
             type="button"
             disabled={isMuted}
-            onClick={() => playTone(previewEvent, previewPreset, effectiveLoudness)}
-            title={isMuted ? 'Increase loudness above 0% to preview' : 'Preview tone'}
-            className="inline-flex items-center gap-1 rounded-lg border border-stone-700 bg-stone-950 px-2 py-1 text-[11px] font-medium text-stone-200 transition hover:border-amber-500/50 hover:text-amber-300 disabled:cursor-not-allowed disabled:opacity-45"
+            onClick={() => playTone(previewEvent, preset, loudness)}
+            title={isMuted ? 'Increase volume above 0% to preview' : 'Preview tone'}
+            className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 text-xs font-medium text-stone-200 transition hover:border-amber-500/50 hover:text-amber-300 disabled:cursor-not-allowed disabled:opacity-45"
           >
             {isMuted ? (
               <VolumeX className="h-3.5 w-3.5 text-stone-400" />
@@ -211,9 +150,235 @@ function ToneCardHeader({
             Preview
           </button>
         </div>
-        <p className="mt-0.5 text-xs leading-relaxed text-stone-400">{subtitle}</p>
+        {description && <p className="text-[11px] text-stone-400">{description}</p>}
       </div>
-      <SwitchButton checked={enabled} label={switchLabel} onToggle={onToggle} />
+
+      {/* Tone volume */}
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <label htmlFor={sliderId} className="text-xs font-medium text-stone-200">
+            {volumeLabel}
+          </label>
+          <div className="flex items-center gap-1.5">
+            <span className="rounded-full bg-amber-500/15 px-2 py-0.5 font-mono text-[11px] font-semibold text-amber-300">
+              {isMuted ? 'Muted' : `${loudness}%`}
+            </span>
+            <button
+              type="button"
+              onClick={() => onLoudnessChange(isMuted ? lastNonZero : 0)}
+              aria-label={
+                isMuted
+                  ? `Unmute ${volumeLabel.toLowerCase()}`
+                  : `Mute ${volumeLabel.toLowerCase()}`
+              }
+              title={isMuted ? 'Unmute tone' : 'Mute tone'}
+              className="rounded-lg border border-stone-700 bg-stone-950 p-1 text-stone-300 transition hover:border-amber-500/50 hover:text-amber-300"
+            >
+              {isMuted ? (
+                <VolumeX className="h-3.5 w-3.5 text-stone-400" />
+              ) : (
+                <Volume2 className="h-3.5 w-3.5 text-amber-400" />
+              )}
+            </button>
+          </div>
+        </div>
+
+        <LockableSlider
+          id={sliderId}
+          name={loudnessName}
+          lockLabel={volumeLabel.toLowerCase()}
+          min={0}
+          max={100}
+          step={1}
+          value={loudness}
+          onChange={(e) => onLoudnessChange(Number(e.target.value))}
+        />
+      </div>
+    </div>
+  );
+}
+
+interface DurationPresetControlProps {
+  icon: ReactNode;
+  label: string;
+  description?: string;
+  valueSec: number;
+  formattedValue: string;
+  presets: ReadonlyArray<{ value: number; label: string }>;
+  gridColsClass: string;
+  customHint: string;
+  minInputAriaLabel: string;
+  secInputAriaLabel: string;
+  minInputName: string;
+  secInputName: string;
+  parseCustom: (
+    minRaw: string,
+    secRaw: string
+  ) => { ok: true; seconds: number } | { ok: false; error: string };
+  onCommitSeconds: (seconds: number) => void;
+}
+
+function DurationPresetControl({
+  icon,
+  label,
+  description,
+  valueSec,
+  formattedValue,
+  presets,
+  gridColsClass,
+  customHint,
+  minInputAriaLabel,
+  secInputAriaLabel,
+  minInputName,
+  secInputName,
+  parseCustom,
+  onCommitSeconds,
+}: DurationPresetControlProps) {
+  const minInputId = useId();
+  const secInputId = useId();
+
+  const isPresetValue = presets.some((p) => p.value === valueSec);
+  const [customOpen, setCustomOpen] = useState(() => !isPresetValue);
+  const [minInput, setMinInput] = useState(() =>
+    String(splitDurationMinutesSeconds(valueSec).minutes)
+  );
+  const [secInput, setSecInput] = useState(() =>
+    String(splitDurationMinutesSeconds(valueSec).seconds)
+  );
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const split = splitDurationMinutesSeconds(valueSec);
+    setMinInput(String(split.minutes));
+    setSecInput(String(split.seconds));
+    setError(null);
+    if (!presets.some((p) => p.value === valueSec)) {
+      setCustomOpen(true);
+    }
+  }, [valueSec, presets]);
+
+  const showCustom = customOpen || !isPresetValue;
+
+  const handleSubmit = (e: FormEvent) => {
+    e.preventDefault();
+    const result = parseCustom(minInput, secInput);
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+    setError(null);
+    const normalized = splitDurationMinutesSeconds(result.seconds);
+    setMinInput(String(normalized.minutes));
+    setSecInput(String(normalized.seconds));
+    if (result.seconds !== valueSec) {
+      onCommitSeconds(result.seconds);
+    }
+  };
+
+  return (
+    <div className="space-y-2.5">
+      <div className="flex items-center justify-between gap-2">
+        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-stone-200">
+          {icon}
+          {label}
+        </span>
+        <div className="flex items-center gap-1.5">
+          <span className="rounded-full bg-amber-500/15 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-amber-300">
+            {formattedValue}
+          </span>
+          <button
+            type="button"
+            onClick={() => setCustomOpen((prev) => !prev)}
+            aria-expanded={showCustom}
+            className="inline-flex items-center gap-0.5 rounded-md px-1.5 py-0.5 text-[11px] text-stone-400 transition hover:bg-stone-800 hover:text-stone-200"
+          >
+            <span>Custom</span>
+            {showCustom ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+          </button>
+        </div>
+      </div>
+
+      {description && <p className="text-xs leading-relaxed text-stone-400">{description}</p>}
+
+      <div className={`grid gap-1.5 ${gridColsClass}`}>
+        {presets.map((preset) => {
+          const active = valueSec === preset.value;
+          return (
+            <button
+              key={preset.value}
+              type="button"
+              onClick={() => {
+                onCommitSeconds(preset.value);
+                setCustomOpen(false);
+              }}
+              className={`rounded-lg py-1.5 font-mono text-xs transition ${
+                active
+                  ? 'bg-amber-500 font-semibold text-stone-950'
+                  : 'bg-stone-950 text-stone-300 hover:bg-stone-800'
+              }`}
+            >
+              {preset.label}
+            </button>
+          );
+        })}
+      </div>
+
+      {showCustom && (
+        <form onSubmit={handleSubmit} className="flex flex-wrap items-center gap-2 pt-1">
+          <span className="text-xs text-stone-400">{customHint}</span>
+          <div className="flex flex-wrap items-center gap-2">
+            <label
+              htmlFor={minInputId}
+              className="inline-flex items-center gap-1 text-xs text-stone-400"
+            >
+              <input
+                id={minInputId}
+                name={minInputName}
+                type="number"
+                inputMode="numeric"
+                min={0}
+                step={1}
+                aria-label={minInputAriaLabel}
+                value={minInput}
+                onChange={(e) => {
+                  setMinInput(e.target.value);
+                  setError(null);
+                }}
+                className="w-16 rounded-lg border border-stone-700 bg-stone-950 px-2 py-1 text-center font-mono text-xs text-stone-100 outline-none focus:border-amber-500"
+              />
+              <span>m</span>
+            </label>
+            <label
+              htmlFor={secInputId}
+              className="inline-flex items-center gap-1 text-xs text-stone-400"
+            >
+              <input
+                id={secInputId}
+                name={secInputName}
+                type="number"
+                inputMode="numeric"
+                min={0}
+                step={1}
+                aria-label={secInputAriaLabel}
+                value={secInput}
+                onChange={(e) => {
+                  setSecInput(e.target.value);
+                  setError(null);
+                }}
+                className="w-16 rounded-lg border border-stone-700 bg-stone-950 px-2 py-1 text-center font-mono text-xs text-stone-100 outline-none focus:border-amber-500"
+              />
+              <span>s</span>
+            </label>
+            <button
+              type="submit"
+              className="rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1 text-xs font-medium text-stone-200 transition hover:border-amber-500/50 hover:text-amber-300"
+            >
+              Apply
+            </button>
+          </div>
+        </form>
+      )}
+      {error && <p className="text-xs text-rose-300">{error}</p>}
     </div>
   );
 }
@@ -230,100 +395,31 @@ export function ToneSettingsSection({
   sleepTimerWarningTonePreset,
   sleepTimerWarningToneLoudness,
   onUpdatePreferences,
+  defaultPanelsOpen = false,
 }: ToneSettingsSectionProps) {
   const shakeIntensitySliderId = useId();
-  const shakeMinInputId = useId();
-  const shakeSecInputId = useId();
-  const warningLeadMinInputId = useId();
-  const warningLeadSecInputId = useId();
-
-  const [shakeMinInput, setShakeMinInput] = useState(() =>
-    String(splitDurationMinutesSeconds(shakeToResetWindowSec).minutes)
-  );
-  const [shakeSecInput, setShakeSecInput] = useState(() =>
-    String(splitDurationMinutesSeconds(shakeToResetWindowSec).seconds)
-  );
-  const [shakeWindowError, setShakeWindowError] = useState<string | null>(null);
-  const [warningLeadMinInput, setWarningLeadMinInput] = useState(() =>
-    String(splitDurationMinutesSeconds(sleepTimerWarningLeadSec).minutes)
-  );
-  const [warningLeadSecInput, setWarningLeadSecInput] = useState(() =>
-    String(splitDurationMinutesSeconds(sleepTimerWarningLeadSec).seconds)
-  );
-  const [warningLeadError, setWarningLeadError] = useState<string | null>(null);
-
-  useEffect(() => {
-    const split = splitDurationMinutesSeconds(shakeToResetWindowSec);
-    setShakeMinInput(String(split.minutes));
-    setShakeSecInput(String(split.seconds));
-    setShakeWindowError(null);
-  }, [shakeToResetWindowSec]);
-
-  useEffect(() => {
-    const split = splitDurationMinutesSeconds(sleepTimerWarningLeadSec);
-    setWarningLeadMinInput(String(split.minutes));
-    setWarningLeadSecInput(String(split.seconds));
-    setWarningLeadError(null);
-  }, [sleepTimerWarningLeadSec]);
-
-  const commitShakeWindow = () => {
-    const result = parseShakeWindowMinutesSeconds(shakeMinInput, shakeSecInput);
-    if (!result.ok) {
-      setShakeWindowError(result.error);
-      return;
-    }
-    setShakeWindowError(null);
-    const normalized = splitDurationMinutesSeconds(result.seconds);
-    setShakeMinInput(String(normalized.minutes));
-    setShakeSecInput(String(normalized.seconds));
-    if (result.seconds !== shakeToResetWindowSec) {
-      onUpdatePreferences({ shakeToResetWindowSec: result.seconds });
-    }
-  };
-
-  const commitWarningLead = () => {
-    const result = parseWarningLeadMinutesSeconds(warningLeadMinInput, warningLeadSecInput);
-    if (!result.ok) {
-      setWarningLeadError(result.error);
-      return;
-    }
-    setWarningLeadError(null);
-    const normalized = splitDurationMinutesSeconds(result.seconds);
-    setWarningLeadMinInput(String(normalized.minutes));
-    setWarningLeadSecInput(String(normalized.seconds));
-    if (result.seconds !== sleepTimerWarningLeadSec) {
-      onUpdatePreferences({ sleepTimerWarningLeadSec: result.seconds });
-    }
-  };
-
-  const handleShakeWindowSubmit = (e: FormEvent) => {
-    e.preventDefault();
-    commitShakeWindow();
-  };
-
-  const handleWarningLeadSubmit = (e: FormEvent) => {
-    e.preventDefault();
-    commitWarningLead();
-  };
-
   const resetEffectiveLoudness = resolveToneLoudness(sleepTimerResetToneLoudness);
   const warningEffectiveLoudness = resolveToneLoudness(sleepTimerWarningToneLoudness);
   const onAndroid = isNativeAndroid();
 
   return (
     <div className="space-y-4">
-      {/* Shake to Reset Sleep Timer & Reset Tone */}
-      <div className="space-y-3.5 rounded-xl border border-stone-800 bg-stone-900/60 p-4">
-        <div className="flex items-start justify-between gap-4">
+      {/* Shake to Reset */}
+      <SettingsPanel
+        title="Shake to Reset"
+        summary={shakeToResetSleepTimer ? 'On' : 'Off'}
+        defaultOpen={defaultPanelsOpen}
+      >
+        <div className="flex items-start justify-between gap-4 p-4">
           <div className="min-w-0">
             <p className="text-sm font-medium text-stone-100">Shake to reset sleep timer</p>
             <p className="mt-0.5 text-xs leading-relaxed text-stone-400">
-              Shake your phone during active playback to reset a timed sleep timer. Works even with
-              the screen off.
+              Shake your phone during active playback to restart a timed sleep timer. Works even
+              with the screen off.
               {!onAndroid && ' Applies on the Android app.'}
             </p>
           </div>
-          <SwitchButton
+          <SettingSwitch
             checked={shakeToResetSleepTimer}
             label="Shake to reset sleep timer"
             onToggle={() =>
@@ -332,283 +428,193 @@ export function ToneSettingsSection({
           />
         </div>
 
-        <div className="space-y-2 border-t border-stone-800/80 pt-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <label htmlFor={shakeIntensitySliderId} className="text-xs font-medium text-stone-200">
-              Shake intensity
-            </label>
-            <span className="rounded-full bg-amber-500/15 px-2 py-0.5 font-mono text-[11px] font-semibold text-amber-300">
-              {shakeToResetIntensity}% · {formatShakeIntensityLabel(shakeToResetIntensity)}
-            </span>
-          </div>
-          <input
-            id={shakeIntensitySliderId}
-            name="shakeToResetIntensity"
-            type="range"
-            min={0}
-            max={100}
-            step={1}
-            value={shakeToResetIntensity}
-            onChange={(e) => onUpdatePreferences({ shakeToResetIntensity: Number(e.target.value) })}
-            className="h-2 w-full cursor-pointer accent-amber-500"
-          />
-          <div className="flex items-center justify-between gap-1.5">
-            {SHAKE_INTENSITY_PRESETS.map((preset) => {
-              const active = shakeToResetIntensity === preset.value;
-              return (
-                <button
-                  key={preset.label}
-                  type="button"
-                  onClick={() => onUpdatePreferences({ shakeToResetIntensity: preset.value })}
-                  className={`rounded-md px-2 py-0.5 text-[11px] font-medium transition ${
-                    active
-                      ? 'bg-amber-500 font-semibold text-stone-950'
-                      : 'bg-stone-950 text-stone-400 hover:bg-stone-800 hover:text-stone-200'
-                  }`}
+        {shakeToResetSleepTimer && (
+          <>
+            {/* Shake intensity */}
+            <div className="space-y-2.5 p-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label
+                  htmlFor={shakeIntensitySliderId}
+                  className="text-xs font-medium text-stone-200"
                 >
-                  {preset.label} ({preset.value}%)
-                </button>
-              );
-            })}
-          </div>
-        </div>
+                  Shake intensity
+                </label>
+                <span className="rounded-full bg-amber-500/15 px-2 py-0.5 font-mono text-[11px] font-semibold text-amber-300">
+                  {shakeToResetIntensity}% · {formatShakeIntensityLabel(shakeToResetIntensity)}
+                </span>
+              </div>
+              <LockableSlider
+                id={shakeIntensitySliderId}
+                name="shakeToResetIntensity"
+                lockLabel="shake intensity"
+                min={0}
+                max={100}
+                step={1}
+                value={shakeToResetIntensity}
+                onChange={(e) =>
+                  onUpdatePreferences({ shakeToResetIntensity: Number(e.target.value) })
+                }
+              />
+              <div className="flex items-center justify-between gap-1.5">
+                {SHAKE_INTENSITY_PRESETS.map((preset) => {
+                  const active = shakeToResetIntensity === preset.value;
+                  return (
+                    <button
+                      key={preset.label}
+                      type="button"
+                      onClick={() => onUpdatePreferences({ shakeToResetIntensity: preset.value })}
+                      className={`rounded-md px-2 py-0.5 text-[11px] font-medium transition ${
+                        active
+                          ? 'bg-amber-500 font-semibold text-stone-950'
+                          : 'bg-stone-950 text-stone-400 hover:bg-stone-800 hover:text-stone-200'
+                      }`}
+                    >
+                      {preset.label} ({preset.value}%)
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
 
-        <div className="space-y-3 border-t border-stone-800/80 pt-3">
-          <ToneCardHeader
-            title="Reset confirmation tone"
-            subtitle="Ascending confirmation chime when shake-to-reset extends an active sleep timer."
-            enabled={sleepTimerResetToneEnabled}
-            switchLabel="Enable sleep timer reset tone"
+            {/* Active window */}
+            <div className="p-4">
+              <DurationPresetControl
+                icon={<Smartphone className="h-3.5 w-3.5 text-amber-400" />}
+                label="Active window"
+                description={
+                  shakeToResetWindowSec === 0
+                    ? 'Works anytime while a timed sleep timer is counting down.'
+                    : `Only triggers during the final ${formatToneDuration(
+                        shakeToResetWindowSec
+                      )} before sleep.`
+                }
+                valueSec={shakeToResetWindowSec}
+                formattedValue={formatToneDuration(shakeToResetWindowSec, 'Anytime')}
+                presets={SHAKE_WINDOW_PRESETS}
+                gridColsClass="grid-cols-5"
+                customHint="Custom (0 = anytime, 5s–60m)"
+                minInputAriaLabel="Shake window minutes"
+                secInputAriaLabel="Shake window seconds"
+                minInputName="shakeToResetWindowMinutes"
+                secInputName="shakeToResetWindowSeconds"
+                parseCustom={parseShakeWindowMinutesSeconds}
+                onCommitSeconds={(seconds) =>
+                  onUpdatePreferences({ shakeToResetWindowSec: seconds })
+                }
+              />
+            </div>
+
+            {/* Confirmation tone (nested sub-feature) */}
+            <div className="p-4">
+              <div className="space-y-3 rounded-lg border border-stone-800/80 bg-stone-950/50 p-3.5">
+                <div className="flex items-start justify-between gap-4">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-stone-100">Confirmation tone</p>
+                    <p className="mt-0.5 text-xs leading-relaxed text-stone-400">
+                      Play an ascending chime when a shake extends an active sleep timer.
+                    </p>
+                  </div>
+                  <SettingSwitch
+                    checked={sleepTimerResetToneEnabled}
+                    label="Enable sleep timer reset tone"
+                    onToggle={() =>
+                      onUpdatePreferences({
+                        sleepTimerResetToneEnabled: !sleepTimerResetToneEnabled,
+                      })
+                    }
+                  />
+                </div>
+
+                {sleepTimerResetToneEnabled && (
+                  <div className="border-t border-stone-800/80 pt-3">
+                    <ToneSoundControls
+                      preset={sleepTimerResetTonePreset}
+                      presetName="sleepTimerResetTonePreset"
+                      loudness={resetEffectiveLoudness}
+                      loudnessName="sleepTimerResetToneLoudness"
+                      volumeLabel="Tone volume"
+                      previewEvent="sleep_timer_reset"
+                      onPresetChange={(preset) =>
+                        onUpdatePreferences({ sleepTimerResetTonePreset: preset })
+                      }
+                      onLoudnessChange={(val) =>
+                        onUpdatePreferences({ sleepTimerResetToneLoudness: val })
+                      }
+                    />
+                  </div>
+                )}
+              </div>
+            </div>
+          </>
+        )}
+      </SettingsPanel>
+
+      {/* Ending Warning */}
+      <SettingsPanel
+        title="Ending Warning"
+        summary={sleepTimerWarningToneEnabled ? 'On' : 'Off'}
+        defaultOpen={defaultPanelsOpen}
+      >
+        <div className="flex items-start justify-between gap-4 p-4">
+          <div className="min-w-0">
+            <p className="text-sm font-medium text-stone-100">About to sleep warning</p>
+            <p className="mt-0.5 text-xs leading-relaxed text-stone-400">
+              Play a gentle descending tone shortly before the sleep timer pauses playback (works
+              for timed and End of Chapter timers).
+            </p>
+          </div>
+          <SettingSwitch
+            checked={sleepTimerWarningToneEnabled}
+            label="Enable about to sleep warning tone"
             onToggle={() =>
-              onUpdatePreferences({ sleepTimerResetToneEnabled: !sleepTimerResetToneEnabled })
+              onUpdatePreferences({
+                sleepTimerWarningToneEnabled: !sleepTimerWarningToneEnabled,
+              })
             }
-            previewEvent="sleep_timer_reset"
-            previewPreset={sleepTimerResetTonePreset}
-            effectiveLoudness={resetEffectiveLoudness}
-          />
-
-          <PresetPicker
-            value={sleepTimerResetTonePreset}
-            onChange={(preset) => onUpdatePreferences({ sleepTimerResetTonePreset: preset })}
-          />
-
-          <PerToneLoudnessControl
-            label="Reset tone loudness"
-            loudness={resetEffectiveLoudness}
-            onChange={(val) => onUpdatePreferences({ sleepTimerResetToneLoudness: val })}
           />
         </div>
 
-        {/* Shake-to-reset window */}
-        <div className="space-y-2.5 border-t border-stone-800/80 pt-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-stone-200">
-              <Smartphone className="h-3.5 w-3.5 text-amber-400" />
-              Shake-to-reset window
-            </span>
-            <span className="rounded-full bg-amber-500/15 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-amber-300">
-              {formatToneDuration(shakeToResetWindowSec, 'Anytime')}
-            </span>
-          </div>
-
-          <p className="text-xs leading-relaxed text-stone-400">
-            {shakeToResetWindowSec === 0
-              ? 'Shake-to-reset works anytime while a timed sleep timer is counting down.'
-              : `Shake-to-reset only triggers during the final ${formatToneDuration(
-                  shakeToResetWindowSec
-                )} before sleep.`}
-            {!onAndroid && ' Applies on the Android app.'}
-            {onAndroid &&
-              !shakeToResetSleepTimer &&
-              ' Enable Shake to reset in Playback settings to use this.'}
-          </p>
-
-          <div className="grid grid-cols-5 gap-1.5">
-            {SHAKE_WINDOW_PRESETS.map((preset) => {
-              const active = shakeToResetWindowSec === preset.value;
-              return (
-                <button
-                  key={preset.value}
-                  type="button"
-                  onClick={() => onUpdatePreferences({ shakeToResetWindowSec: preset.value })}
-                  className={`rounded-lg py-1.5 font-mono text-xs transition ${
-                    active
-                      ? 'bg-amber-500 font-semibold text-stone-950'
-                      : 'bg-stone-950 text-stone-300 hover:bg-stone-800'
-                  }`}
-                >
-                  {preset.label}
-                </button>
-              );
-            })}
-          </div>
-
-          <form onSubmit={handleShakeWindowSubmit} className="flex flex-wrap items-center gap-2">
-            <span className="text-xs text-stone-400">Custom (0 = anytime, 5s–60m)</span>
-            <div className="flex flex-wrap items-center gap-2">
-              <label
-                htmlFor={shakeMinInputId}
-                className="inline-flex items-center gap-1 text-xs text-stone-400"
-              >
-                <input
-                  id={shakeMinInputId}
-                  type="number"
-                  inputMode="numeric"
-                  min={0}
-                  step={1}
-                  aria-label="Shake window minutes"
-                  value={shakeMinInput}
-                  onChange={(e) => {
-                    setShakeMinInput(e.target.value);
-                    setShakeWindowError(null);
-                  }}
-                  className="w-16 rounded-lg border border-stone-700 bg-stone-950 px-2 py-1 text-center font-mono text-xs text-stone-100 outline-none focus:border-amber-500"
-                />
-                <span>m</span>
-              </label>
-              <label
-                htmlFor={shakeSecInputId}
-                className="inline-flex items-center gap-1 text-xs text-stone-400"
-              >
-                <input
-                  id={shakeSecInputId}
-                  type="number"
-                  inputMode="numeric"
-                  min={0}
-                  step={1}
-                  aria-label="Shake window seconds"
-                  value={shakeSecInput}
-                  onChange={(e) => {
-                    setShakeSecInput(e.target.value);
-                    setShakeWindowError(null);
-                  }}
-                  className="w-16 rounded-lg border border-stone-700 bg-stone-950 px-2 py-1 text-center font-mono text-xs text-stone-100 outline-none focus:border-amber-500"
-                />
-                <span>s</span>
-              </label>
-              <button
-                type="submit"
-                className="rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1 text-xs font-medium text-stone-200 transition hover:border-amber-500/50 hover:text-amber-300"
-              >
-                Apply
-              </button>
+        {sleepTimerWarningToneEnabled && (
+          <>
+            <div className="p-4">
+              <DurationPresetControl
+                icon={<Bell className="h-3.5 w-3.5 text-amber-400" />}
+                label="Warn before sleep"
+                valueSec={sleepTimerWarningLeadSec}
+                formattedValue={formatToneDuration(sleepTimerWarningLeadSec)}
+                presets={WARNING_LEAD_PRESETS}
+                gridColsClass="grid-cols-4"
+                customHint="Custom (5s–60m)"
+                minInputAriaLabel="Warning lead minutes"
+                secInputAriaLabel="Warning lead seconds"
+                minInputName="sleepTimerWarningLeadMinutes"
+                secInputName="sleepTimerWarningLeadSeconds"
+                parseCustom={parseWarningLeadMinutesSeconds}
+                onCommitSeconds={(seconds) =>
+                  onUpdatePreferences({ sleepTimerWarningLeadSec: seconds })
+                }
+              />
             </div>
-          </form>
-          {shakeWindowError && <p className="text-xs text-rose-300">{shakeWindowError}</p>}
-        </div>
-      </div>
 
-      {/* About to Sleep Warning Tone */}
-      <div className="space-y-3.5 rounded-xl border border-stone-800 bg-stone-900/60 p-4">
-        <ToneCardHeader
-          title="About to sleep warning"
-          subtitle="Gentle descending tone before the sleep timer pauses playback (works for timed and End of Chapter timers, adjusted for playback speed)."
-          enabled={sleepTimerWarningToneEnabled}
-          switchLabel="Enable about to sleep warning tone"
-          onToggle={() =>
-            onUpdatePreferences({ sleepTimerWarningToneEnabled: !sleepTimerWarningToneEnabled })
-          }
-          previewEvent="sleep_timer_warning"
-          previewPreset={sleepTimerWarningTonePreset}
-          effectiveLoudness={warningEffectiveLoudness}
-        />
-
-        <div className="space-y-2.5 border-t border-stone-800/80 pt-3">
-          <div className="flex items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-stone-200">
-              <Bell className="h-3.5 w-3.5 text-amber-400" />
-              Play before sleep
-            </span>
-            <span className="rounded-full bg-amber-500/15 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-amber-300">
-              {formatToneDuration(sleepTimerWarningLeadSec)}
-            </span>
-          </div>
-
-          <div className="grid grid-cols-4 gap-1.5">
-            {WARNING_LEAD_PRESETS.map((preset) => {
-              const active = sleepTimerWarningLeadSec === preset.value;
-              return (
-                <button
-                  key={preset.value}
-                  type="button"
-                  onClick={() => onUpdatePreferences({ sleepTimerWarningLeadSec: preset.value })}
-                  className={`rounded-lg py-1.5 font-mono text-xs transition ${
-                    active
-                      ? 'bg-amber-500 font-semibold text-stone-950'
-                      : 'bg-stone-950 text-stone-300 hover:bg-stone-800'
-                  }`}
-                >
-                  {preset.label}
-                </button>
-              );
-            })}
-          </div>
-
-          <form onSubmit={handleWarningLeadSubmit} className="flex flex-wrap items-center gap-2">
-            <span className="text-xs text-stone-400">Custom (5s–60m)</span>
-            <div className="flex flex-wrap items-center gap-2">
-              <label
-                htmlFor={warningLeadMinInputId}
-                className="inline-flex items-center gap-1 text-xs text-stone-400"
-              >
-                <input
-                  id={warningLeadMinInputId}
-                  type="number"
-                  inputMode="numeric"
-                  min={0}
-                  step={1}
-                  aria-label="Warning lead minutes"
-                  value={warningLeadMinInput}
-                  onChange={(e) => {
-                    setWarningLeadMinInput(e.target.value);
-                    setWarningLeadError(null);
-                  }}
-                  className="w-16 rounded-lg border border-stone-700 bg-stone-950 px-2 py-1 text-center font-mono text-xs text-stone-100 outline-none focus:border-amber-500"
-                />
-                <span>m</span>
-              </label>
-              <label
-                htmlFor={warningLeadSecInputId}
-                className="inline-flex items-center gap-1 text-xs text-stone-400"
-              >
-                <input
-                  id={warningLeadSecInputId}
-                  type="number"
-                  inputMode="numeric"
-                  min={0}
-                  step={1}
-                  aria-label="Warning lead seconds"
-                  value={warningLeadSecInput}
-                  onChange={(e) => {
-                    setWarningLeadSecInput(e.target.value);
-                    setWarningLeadError(null);
-                  }}
-                  className="w-16 rounded-lg border border-stone-700 bg-stone-950 px-2 py-1 text-center font-mono text-xs text-stone-100 outline-none focus:border-amber-500"
-                />
-                <span>s</span>
-              </label>
-              <button
-                type="submit"
-                className="rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1 text-xs font-medium text-stone-200 transition hover:border-amber-500/50 hover:text-amber-300"
-              >
-                Apply
-              </button>
+            <div className="p-4">
+              <ToneSoundControls
+                preset={sleepTimerWarningTonePreset}
+                presetName="sleepTimerWarningTonePreset"
+                loudness={warningEffectiveLoudness}
+                loudnessName="sleepTimerWarningToneLoudness"
+                volumeLabel="Tone volume"
+                previewEvent="sleep_timer_warning"
+                onPresetChange={(preset) =>
+                  onUpdatePreferences({ sleepTimerWarningTonePreset: preset })
+                }
+                onLoudnessChange={(val) =>
+                  onUpdatePreferences({ sleepTimerWarningToneLoudness: val })
+                }
+              />
             </div>
-          </form>
-          {warningLeadError && <p className="text-xs text-rose-300">{warningLeadError}</p>}
-        </div>
-
-        <PresetPicker
-          value={sleepTimerWarningTonePreset}
-          onChange={(preset) => onUpdatePreferences({ sleepTimerWarningTonePreset: preset })}
-        />
-
-        <PerToneLoudnessControl
-          label="Warning tone loudness"
-          loudness={warningEffectiveLoudness}
-          onChange={(val) => onUpdatePreferences({ sleepTimerWarningToneLoudness: val })}
-        />
-      </div>
+          </>
+        )}
+      </SettingsPanel>
 
       <p className="pt-1 text-[11px] leading-relaxed text-stone-500">
         Sleep timer preferences sync to your account across devices.

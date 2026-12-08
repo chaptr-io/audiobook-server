@@ -13,13 +13,15 @@ Deploy Audiobook Server on your own PC, NAS, or home server using Docker Compose
 2. **Point to your audiobooks folder** by editing the volume line in `compose.yml`:
    ```yaml
    volumes:
-     - audiobook_data:/data
+     - ./data:/data
      - /path/to/your/audiobooks:/audiobooks
    ```
    - On Windows (Docker Desktop), you can use paths like `D:/Audiobooks:/audiobooks`.
+   - On Linux, match `user: "1000:1000"` to your host UID:GID (`id -u` / `id -g`) if needed so the container can write to `./data` and your audiobooks folder.
    - Optionally change `TZ` (e.g., `America/New_York`, `Europe/London`) or the host port (`"8080:3000"`).
-3. **Start the server**:
+3. **Create the local folders and start the server**:
    ```bash
+   mkdir -p data audiobooks
    docker compose up -d
    ```
    Then open **http://localhost:3000** (or `http://<your-server-ip>:3000` on your local network).
@@ -42,23 +44,20 @@ docker compose pull
 docker compose up -d
 ```
 
-Your database, listening progress, covers, and secrets stay safely inside the `audiobook_data` volume.
+Your database, listening progress, covers, and secrets stay safely inside your `./data` folder.
 
 ## Backing Up or Migrating `/data`
 
-Everything (SQLite database, reading/listening status, bookmarks, notes, user preferences, covers, and `.jwt-secret`) lives in `/data`.
+Everything (SQLite database, reading/listening status, bookmarks, notes, user preferences, covers, and `.jwt-secret`) lives in `./data` (mounted to `/data` inside the container).
 
-Because SQLite runs in WAL mode, **stop the container before copying `/data`** so the database checkpoints cleanly into a single `audiobooks.sqlite` file:
+Because SQLite runs in WAL mode, **stop the container before copying `./data`** so the database checkpoints cleanly into a single `audiobooks.sqlite` file:
 
 ```bash
 # 1. Stop the source container
 docker compose stop
 
-# 2. Export the named volume to a tarball
-docker run --rm \
-  -v audiobook_data:/data:ro \
-  -v "$(pwd)":/backup \
-  alpine tar czf /backup/audiobook-data-backup.tar.gz -C /data .
+# 2. Archive the ./data folder
+tar czf audiobook-data-backup.tar.gz -C data .
 
 # 3. Start the source container again
 docker compose start
@@ -67,12 +66,7 @@ docker compose start
 To restore onto a new server:
 
 ```bash
-docker compose up --no-start
-docker run --rm \
-  -v audiobook_data:/data \
-  -v "$(pwd)":/backup:ro \
-  alpine tar xzf /backup/audiobook-data-backup.tar.gz -C /data
+mkdir -p data
+tar xzf audiobook-data-backup.tar.gz -C data
 docker compose up -d
 ```
-
-> **Tip**: Check your actual Docker volume name with `docker volume ls | grep audiobook_data` (Docker Compose prefixes volume names with the project folder name, e.g., `audiobook-server_audiobook_data`).

@@ -73,7 +73,9 @@ import {
 } from '../lib/progress';
 import { clampSmartRewindMaxSec, computeSmartRewind } from '../lib/smart-rewind';
 import {
+  awaitWithTimeoutBound,
   buildStreamLoadUrl,
+  isOfflineBlobAudioSource,
   isRecoverableWebStreamError,
   WebStreamRecoveryManager,
   type WebStreamRecoveryTarget,
@@ -344,6 +346,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const listenersRef = useRef<Set<(p: Progress) => void>>(new Set());
   const listeningSessionRef = useRef<ActiveListeningSession | null>(null);
   const playbackRateRef = useRef(playbackRate);
+  const volumeRef = useRef(volume);
+  const mutedRef = useRef(muted);
   const prefsRef = useRef(prefs);
   const prefsVersionRef = useRef(0);
   const timelineRef = useRef<BookTimeline>(buildBookTimeline(null));
@@ -352,6 +356,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const activeObjectUrlRef = useRef<string | null>(null);
   const loadedStreamUrlRef = useRef<string | null>(null);
   const audioLoadGenRef = useRef(0);
+  const playBookGenRef = useRef(0);
   const metadataRefreshReqIdRef = useRef(0);
   const streamRecoveryRef = useRef(new WebStreamRecoveryManager());
   const recoveryTimerRef = useRef<number | null>(null);
@@ -385,7 +390,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     const audio = audioRef.current;
     if (
       !audio ||
-      activeObjectUrlRef.current !== null ||
+      isOfflineBlobAudioSource(activeObjectUrlRef.current, audio.getAttribute('src')) ||
       !bookRef.current ||
       audio.paused ||
       stallTimerRef.current !== null
@@ -398,7 +403,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       if (
         currentAudio &&
         !currentAudio.paused &&
-        activeObjectUrlRef.current === null &&
+        !isOfflineBlobAudioSource(activeObjectUrlRef.current, currentAudio.getAttribute('src')) &&
         bookRef.current
       ) {
         scheduleRecoverableFailureRef.current(null);
@@ -427,6 +432,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   currentTimeRef.current = timeGateRef.current.getPendingTime() ?? currentTime;
   isPlayingRef.current = isPlaying;
   playbackRateRef.current = playbackRate;
+  volumeRef.current = volume;
+  mutedRef.current = muted;
   prefsRef.current = prefs;
 
   const bookmarkActionsRef = useRef<{
@@ -930,16 +937,23 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       }
 
       if (localBlob) {
+        if (!audio.paused) {
+          suppressNextPauseHistoryRef.current = true;
+          audio.pause();
+        }
         const objectUrl = URL.createObjectURL(localBlob);
-        revokeActiveObjectUrl();
+        const prevObjectUrl = activeObjectUrlRef.current;
         loadedStreamUrlRef.current = null;
         activeObjectUrlRef.current = objectUrl;
         setPlaybackSource('local');
         pendingSeekRef.current = startSec;
         audio.src = objectUrl;
-        audio.playbackRate = playbackRate;
-        audio.volume = muted ? 0 : volume;
+        audio.playbackRate = playbackRateRef.current;
+        audio.volume = mutedRef.current ? 0 : volumeRef.current;
         audio.load();
+        if (prevObjectUrl) {
+          URL.revokeObjectURL(prevObjectUrl);
+        }
       } else {
         const sameSource =
           loadedStreamUrlRef.current === track.streamUrl &&
@@ -953,13 +967,17 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
             suppressNextPauseHistoryRef.current = true;
             audio.pause();
           }
-          revokeActiveObjectUrl();
+          const prevObjectUrl = activeObjectUrlRef.current;
+          activeObjectUrlRef.current = null;
           loadedStreamUrlRef.current = track.streamUrl;
           pendingSeekRef.current = startSec;
           audio.src = buildStreamLoadUrl(track.streamUrl, loadGen);
-          audio.playbackRate = playbackRate;
-          audio.volume = muted ? 0 : volume;
+          audio.playbackRate = playbackRateRef.current;
+          audio.volume = mutedRef.current ? 0 : volumeRef.current;
           audio.load();
+          if (prevObjectUrl) {
+            URL.revokeObjectURL(prevObjectUrl);
+          }
         } else {
           pendingSeekRef.current = null;
           audio.currentTime = startSec;
@@ -994,7 +1012,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         }
       }
     },
-    [armStallWatchdog, clearStallTimer, muted, playbackRate, revokeActiveObjectUrl, volume]
+    [armStallWatchdog, clearStallTimer]
   );
 
   const triggerStreamRecovery = useCallback(
@@ -1013,8 +1031,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     (_mediaErrorCode: number | null): boolean => {
       if (isNativeAndroid()) return false;
       const activeBook = bookRef.current;
-      if (!activeBook || activeObjectUrlRef.current !== null) return false;
       const audio = audioRef.current;
+      if (
+        !activeBook ||
+        isOfflineBlobAudioSource(activeObjectUrlRef.current, audio?.getAttribute('src'))
+      ) {
+        return false;
+      }
       const reportedPos =
         audio &&
         audio.readyState >= 1 &&
@@ -1080,6 +1103,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
   const playBook = useCallback(
     async (bookId: string, options: PlayBookOptions = {}) => {
+      const playGen = ++playBookGenRef.current;
       cancelStreamRecovery();
       const wasStandby = isStandbyBookRef.current;
       isStandbyBookRef.current = false;
@@ -1206,19 +1230,28 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         unlockAudioForGesture();
       }
 
-      // Flush current book progress & listening session before switching books
+      // Flush current book progress & listening session before switching books,
+      // bounding the wait so a slow or flaky network never stalls switching books.
       if (!wasStandby && bookRef.current && bookRef.current.id !== bookId) {
         if (audioRef.current && !audioRef.current.paused && !isPreviewOnlyRef.current) {
           recordPositionHistoryRef.current('pause');
         }
-        await flushListeningSession({ force: true, clearAfter: true });
-        await syncProgressNow({ requireActiveOrDirty: true });
+        await awaitWithTimeoutBound(
+          Promise.all([
+            flushListeningSession({ force: true, clearAfter: true }),
+            syncProgressNow({ requireActiveOrDirty: true }),
+          ]),
+          1500
+        );
+        if (playGen !== playBookGenRef.current) return;
       }
 
       // Fetch fresh book detail online, or start immediately from locally downloaded metadata
       // (avoiding multi-second stalls on lie-fi / flaky connections).
       const { getOfflineBook, getPendingProgress, reconcileBookProgress } = await loadOfflineDb();
+      if (playGen !== playBookGenRef.current) return;
       const offline = await getOfflineBook(bookId);
+      if (playGen !== playBookGenRef.current) return;
       let serverBook: BookDetail | null = null;
       if (offline && offline.detail.tracks.length > 0) {
         // When online, briefly check the server for fresher cross-device progress before starting
@@ -1246,6 +1279,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           if (!offline) throw err;
         }
       }
+      if (playGen !== playBookGenRef.current) return;
 
       const { detail: resolvedBook, usingOfflineTimeline } = resolvePlaybackBookDetail(
         serverBook,
@@ -1265,6 +1299,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       let freshBook = resolvedBook;
 
       const pendingProg = await getPendingProgress(bookId);
+      if (playGen !== playBookGenRef.current) return;
       const effectiveProgress = reconcileBookProgress(freshBook.progress, pendingProg);
       if (effectiveProgress !== freshBook.progress) {
         freshBook = { ...freshBook, progress: effectiveProgress };
@@ -1338,6 +1373,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const playPreviewBook = useCallback(
     async (previewBook: BookDetail, options: { autoplay?: boolean } = {}) => {
       if (previewBook.tracks.length === 0) return;
+      playBookGenRef.current += 1;
 
       const wasStandby = isStandbyBookRef.current;
       isStandbyBookRef.current = false;
@@ -2684,6 +2720,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     clearCachedPlayerStandby();
     nativeHadActiveBookRef.current = false;
     pendingNativeBookRef.current = null;
+    playBookGenRef.current += 1;
     audioLoadGenRef.current += 1;
     const armed = sleepTimerModeFromPrefs(prefsRef.current, false);
     const armedRem = armed.kind === 'minutes' ? armed.durationSec : null;
@@ -2716,10 +2753,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       pendingSeekRef.current = null;
       hasUnsyncedLocalChangeRef.current = false;
       lastLocalProgressMsRef.current = null;
-      revokeActiveObjectUrl();
       loadedStreamUrlRef.current = null;
       audio.removeAttribute('src');
       audio.load();
+      revokeActiveObjectUrl();
     }
     timeGateRef.current!.clearPending();
     setBook(null);
@@ -2748,6 +2785,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       clearCachedPlayerStandby();
       nativeHadActiveBookRef.current = false;
       pendingNativeBookRef.current = null;
+      playBookGenRef.current += 1;
       audioLoadGenRef.current += 1;
       const armed = sleepTimerModeFromPrefs(prefsRef.current, false);
       const armedRem = armed.kind === 'minutes' ? armed.durationSec : null;
@@ -2766,10 +2804,10 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
           audio.pause();
         }
         pendingSeekRef.current = null;
-        revokeActiveObjectUrl();
         loadedStreamUrlRef.current = null;
         audio.removeAttribute('src');
         audio.load();
+        revokeActiveObjectUrl();
       }
       timeGateRef.current!.clearPending();
       setBook(null);
@@ -3162,7 +3200,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       const mediaErrorCode = audio.error?.code ?? null;
       if (mediaErrorCode === 1) return; // MEDIA_ERR_ABORTED
 
-      const isOfflineBlob = activeObjectUrlRef.current !== null;
+      const isOfflineBlob = isOfflineBlobAudioSource(activeObjectUrlRef.current, srcAttr);
       const track = activeBook.tracks[trackIndexRef.current];
       const loadGen = audioLoadGenRef.current;
 
@@ -4171,7 +4209,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         ? audio.currentTime
         : currentTimeRef.current;
       const wasPlaying = !audio.paused;
-      revokeActiveObjectUrl();
       void loadTrackIntoAudio(activeBook, trackIndexRef.current, posSec, wasPlaying, {
         forceStream: true,
         suppressPlayPauseHistory: true,
@@ -4197,9 +4234,14 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     return () => {
       window.removeEventListener(DOWNLOAD_DELETED_EVENT, handleDownloadDeleted);
       window.removeEventListener(DOWNLOAD_COMPLETED_EVENT, handleDownloadCompleted);
+    };
+  }, [loadTrackIntoAudio]);
+
+  useEffect(() => {
+    return () => {
       revokeActiveObjectUrl();
     };
-  }, [loadTrackIntoAudio, revokeActiveObjectUrl]);
+  }, [revokeActiveObjectUrl]);
 
   return (
     <PlayerStateContext.Provider value={stateValue}>

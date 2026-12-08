@@ -411,6 +411,12 @@ export function registerBookChapterRoutes(
       targetLabel: book.title,
       actorUserId: auth?.userId ?? null,
       actorUsername: auth?.username ?? null,
+      details: {
+        author: book.author ?? undefined,
+        chapterCount: insertedRows.length,
+        previousChapterCount: beforeChapters.length,
+        sidecarUpdated,
+      },
     });
 
     return c.json({ chapters: insertedRows, sidecarUpdated }, 200);

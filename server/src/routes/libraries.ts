@@ -747,6 +747,7 @@ export function createLibraryRoutes(deps: AppDependencies) {
     const scanOpts = {
       libraryId: id,
       triggeredBy: auth.userId,
+      triggerSource: 'manual' as const,
       force: force === 'true',
     };
 

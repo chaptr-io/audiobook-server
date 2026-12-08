@@ -54,31 +54,176 @@ export interface HardcoverUserBook {
   latestRead: HardcoverUserBookRead | null;
 }
 
+export interface HardcoverRequestOptions {
+  signal?: AbortSignal;
+  onStatus?: (status: string) => void;
+  stepLabel?: string;
+}
+
+export interface HardcoverSearchOptions extends HardcoverRequestOptions {
+  /** Whether to enrich search hits with full edition details via BooksWithEditions. Defaults to true. */
+  includeEditions?: boolean;
+}
+
 export interface HardcoverClientOptions {
   token: string;
   fetchFn?: FetchLike;
   endpoint?: string;
   /** Minimum delay between consecutive requests (ms). Defaults to 1050ms (~57 req/min). */
   minRequestIntervalMs?: number;
-  /** Max retries on 429 or transient 5xx. Defaults to 2. */
+  /** Max retries on 429, transient 5xx, or transient network errors/timeouts. Defaults to 2. */
   maxRetries?: number;
+  /** Per-request timeout (ms). Defaults to 15000ms. */
+  requestTimeoutMs?: number;
+  /** Interval (ms) before reporting slow Hardcover API responses via onStatus. Defaults to 4000ms. */
+  slowRequestThresholdMs?: number;
+  /** Base backoff delay (ms) for retries. Defaults to 1500ms. */
+  retryBaseDelayMs?: number;
 }
 
 export class HardcoverApiError extends Error {
   status?: number;
   isAuthError: boolean;
   isRateLimited: boolean;
+  isTransient: boolean;
 
   constructor(
     message: string,
-    opts?: { status?: number; isAuthError?: boolean; isRateLimited?: boolean }
+    opts?: {
+      status?: number;
+      isAuthError?: boolean;
+      isRateLimited?: boolean;
+      isTransient?: boolean;
+    }
   ) {
     super(message);
     this.name = 'HardcoverApiError';
     this.status = opts?.status;
     this.isAuthError = Boolean(opts?.isAuthError);
     this.isRateLimited = Boolean(opts?.isRateLimited);
+    this.isTransient = Boolean(opts?.isTransient);
   }
+}
+
+function normalizeRequestOptions(
+  signalOrOpts?: AbortSignal | HardcoverRequestOptions
+): HardcoverRequestOptions {
+  if (!signalOrOpts) return {};
+  if (signalOrOpts instanceof AbortSignal) {
+    return { signal: signalOrOpts };
+  }
+  return signalOrOpts;
+}
+
+function sleepWithSignal(ms: number, signal?: AbortSignal): Promise<void> {
+  if (ms <= 0) {
+    if (signal?.aborted) {
+      return Promise.reject(new DOMException('Aborted', 'AbortError'));
+    }
+    return Promise.resolve();
+  }
+  return new Promise<void>((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DOMException('Aborted', 'AbortError'));
+      return;
+    }
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new DOMException('Aborted', 'AbortError'));
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+function classifyNetworkError(err: unknown): {
+  isTransient: boolean;
+  shortReason: string;
+  detailMessage: string;
+} {
+  const errObj = err as {
+    code?: unknown;
+    message?: unknown;
+    cause?: { code?: unknown; message?: unknown };
+  } | null;
+  const codeRaw =
+    (typeof errObj?.code === 'string' && errObj.code) ||
+    (typeof errObj?.cause?.code === 'string' && errObj.cause.code) ||
+    '';
+  const code = codeRaw.toUpperCase();
+  const message = [
+    typeof errObj?.message === 'string' ? errObj.message : '',
+    typeof errObj?.cause?.message === 'string' ? errObj.cause.message : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+  const lower = `${code} ${message}`.toLowerCase();
+
+  if (
+    code === 'ECONNREFUSED' ||
+    lower.includes('econnrefused') ||
+    lower.includes('connection refused')
+  ) {
+    return {
+      isTransient: true,
+      shortReason: 'connection refused',
+      detailMessage: 'Could not connect to Hardcover API (ECONNREFUSED)',
+    };
+  }
+  if (code === 'ECONNRESET' || lower.includes('econnreset') || lower.includes('connection reset')) {
+    return {
+      isTransient: true,
+      shortReason: 'connection reset',
+      detailMessage: 'Hardcover API connection reset (ECONNRESET)',
+    };
+  }
+  if (
+    code === 'ETIMEDOUT' ||
+    code === 'UND_ERR_CONNECT_TIMEOUT' ||
+    lower.includes('etimedout') ||
+    lower.includes('timed out')
+  ) {
+    return {
+      isTransient: true,
+      shortReason: 'connection timed out',
+      detailMessage: 'Hardcover API connection timed out',
+    };
+  }
+  if (
+    code === 'ENOTFOUND' ||
+    code === 'EAI_AGAIN' ||
+    lower.includes('enotfound') ||
+    lower.includes('eai_again')
+  ) {
+    return {
+      isTransient: true,
+      shortReason: 'DNS lookup failed',
+      detailMessage: `Could not resolve Hardcover API host (${code || 'DNS error'})`,
+    };
+  }
+  if (
+    code === 'EPIPE' ||
+    code === 'UND_ERR_SOCKET' ||
+    lower.includes('unable to connect') ||
+    lower.includes('fetch failed') ||
+    lower.includes('socket') ||
+    lower.includes('network')
+  ) {
+    return {
+      isTransient: true,
+      shortReason: 'network error',
+      detailMessage: `Hardcover API network error${code ? ` (${code})` : ''}`,
+    };
+  }
+
+  return {
+    isTransient: false,
+    shortReason: 'request failed',
+    detailMessage: message || 'Hardcover API request failed',
+  };
 }
 
 /**
@@ -584,6 +729,9 @@ export class HardcoverClient {
   private readonly endpoint: string;
   private readonly minRequestIntervalMs: number;
   private readonly maxRetries: number;
+  private readonly requestTimeoutMs: number;
+  private readonly slowRequestThresholdMs: number;
+  private readonly retryBaseDelayMs: number;
   private lastRequestAtMs = 0;
   private queue: Promise<void> = Promise.resolve();
 
@@ -593,6 +741,9 @@ export class HardcoverClient {
     this.endpoint = opts.endpoint ?? HARDCOVER_GRAPHQL_URL;
     this.minRequestIntervalMs = opts.minRequestIntervalMs ?? 1050;
     this.maxRetries = opts.maxRetries ?? 2;
+    this.requestTimeoutMs = opts.requestTimeoutMs ?? 15_000;
+    this.slowRequestThresholdMs = opts.slowRequestThresholdMs ?? 4_000;
+    this.retryBaseDelayMs = opts.retryBaseDelayMs ?? 1500;
   }
 
   private async waitForTurn(signal?: AbortSignal): Promise<void> {
@@ -608,21 +759,7 @@ export class HardcoverClient {
       const now = Date.now();
       const waitMs = Math.max(0, this.lastRequestAtMs + this.minRequestIntervalMs - now);
       if (waitMs > 0) {
-        await new Promise<void>((resolve, reject) => {
-          if (signal?.aborted) {
-            reject(new DOMException('Aborted', 'AbortError'));
-            return;
-          }
-          const timer = setTimeout(() => {
-            signal?.removeEventListener('abort', onAbort);
-            resolve();
-          }, waitMs);
-          const onAbort = () => {
-            clearTimeout(timer);
-            reject(new DOMException('Aborted', 'AbortError'));
-          };
-          signal?.addEventListener('abort', onAbort, { once: true });
-        });
+        await sleepWithSignal(waitMs, signal);
       }
       this.lastRequestAtMs = Date.now();
     } finally {
@@ -633,25 +770,95 @@ export class HardcoverClient {
   private async graphql<T>(
     query: string,
     variables?: Record<string, unknown>,
-    signal?: AbortSignal
+    signalOrOpts?: AbortSignal | HardcoverRequestOptions
   ): Promise<T> {
     if (!this.token) {
       throw new HardcoverApiError('Hardcover API token is empty', { isAuthError: true });
     }
 
+    const { signal, onStatus, stepLabel } = normalizeRequestOptions(signalOrOpts);
+    const totalAttempts = this.maxRetries + 1;
     let attempt = 0;
     while (true) {
       await this.waitForTurn(signal);
-      const res = await this.fetchFn(this.endpoint, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${this.token}`,
-          'User-Agent': 'AudiobookServer/1.0',
-        },
-        body: JSON.stringify({ query, variables }),
-        signal,
-      });
+      if (signal?.aborted) {
+        throw new DOMException('Aborted', 'AbortError');
+      }
+
+      const attemptController = new AbortController();
+      let timedOut = false;
+      const onExternalAbort = () => attemptController.abort();
+      signal?.addEventListener('abort', onExternalAbort, { once: true });
+
+      const timeoutTimer =
+        this.requestTimeoutMs > 0
+          ? setTimeout(() => {
+              timedOut = true;
+              attemptController.abort();
+            }, this.requestTimeoutMs)
+          : null;
+
+      const attemptStartedMs = Date.now();
+      const slowTimer =
+        onStatus && this.slowRequestThresholdMs > 0
+          ? setInterval(() => {
+              const elapsedSec = Math.max(1, Math.round((Date.now() - attemptStartedMs) / 1000));
+              const prefix = stepLabel ? `${stepLabel} — ` : '';
+              onStatus(`${prefix}waiting on Hardcover API (${elapsedSec}s)…`);
+            }, this.slowRequestThresholdMs)
+          : null;
+
+      let res: Response;
+      try {
+        res = await this.fetchFn(this.endpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${this.token}`,
+            'User-Agent': 'AudiobookServer/1.0',
+          },
+          body: JSON.stringify({ query, variables }),
+          signal: attemptController.signal,
+        });
+      } catch (err) {
+        if (signal?.aborted) {
+          throw new DOMException('Aborted', 'AbortError');
+        }
+        if (timedOut) {
+          if (attempt < this.maxRetries) {
+            attempt++;
+            const delayMs = Math.min(this.retryBaseDelayMs * 2 ** (attempt - 1), 10_000);
+            onStatus?.(
+              `Hardcover API timed out — retrying in ${Math.max(1, Math.ceil(delayMs / 1000))}s (attempt ${attempt + 1}/${totalAttempts})…`
+            );
+            await sleepWithSignal(delayMs, signal);
+            continue;
+          }
+          throw new HardcoverApiError(
+            `Hardcover API request timed out after ${Math.max(1, Math.round(this.requestTimeoutMs / 1000))}s`,
+            { isTransient: true }
+          );
+        }
+
+        const classified = classifyNetworkError(err);
+        if (classified.isTransient && attempt < this.maxRetries) {
+          attempt++;
+          const delayMs = Math.min(this.retryBaseDelayMs * 2 ** (attempt - 1), 10_000);
+          onStatus?.(
+            `Hardcover ${classified.shortReason} — retrying in ${Math.max(1, Math.ceil(delayMs / 1000))}s (attempt ${attempt + 1}/${totalAttempts})…`
+          );
+          await sleepWithSignal(delayMs, signal);
+          continue;
+        }
+        if (classified.isTransient) {
+          throw new HardcoverApiError(classified.detailMessage, { isTransient: true });
+        }
+        throw err;
+      } finally {
+        if (timeoutTimer) clearTimeout(timeoutTimer);
+        if (slowTimer) clearInterval(slowTimer);
+        signal?.removeEventListener('abort', onExternalAbort);
+      }
 
       if (res.status === 401 || res.status === 403) {
         throw new HardcoverApiError('Hardcover rejected the API token (unauthorized)', {
@@ -667,8 +874,14 @@ export class HardcoverClient {
         const delayMs =
           Number.isFinite(retrySec) && retrySec > 0
             ? Math.min(retrySec * 1000, 15_000)
-            : Math.min(1500 * 2 ** (attempt - 1), 10_000);
-        await new Promise<void>((resolve) => setTimeout(resolve, delayMs));
+            : Math.min(this.retryBaseDelayMs * 2 ** (attempt - 1), 10_000);
+        const waitSec = Math.max(1, Math.ceil(delayMs / 1000));
+        onStatus?.(
+          res.status === 429
+            ? `Rate limited by Hardcover (HTTP 429) — retrying in ${waitSec}s (attempt ${attempt + 1}/${totalAttempts})…`
+            : `Hardcover API error (HTTP ${res.status}) — retrying in ${waitSec}s (attempt ${attempt + 1}/${totalAttempts})…`
+        );
+        await sleepWithSignal(delayMs, signal);
         continue;
       }
 
@@ -676,6 +889,7 @@ export class HardcoverClient {
         throw new HardcoverApiError(`Hardcover API HTTP ${res.status}`, {
           status: res.status,
           isRateLimited: res.status === 429,
+          isTransient: res.status === 429 || res.status >= 500,
         });
       }
 
@@ -703,11 +917,11 @@ export class HardcoverClient {
     }
   }
 
-  async getMe(signal?: AbortSignal): Promise<HardcoverUser> {
+  async getMe(signalOrOpts?: AbortSignal | HardcoverRequestOptions): Promise<HardcoverUser> {
     const data = await this.graphql<{ me?: HardcoverUser[] | HardcoverUser }>(
       ME_QUERY,
       undefined,
-      signal
+      signalOrOpts
     );
     const me = Array.isArray(data.me) ? data.me[0] : data.me;
     if (!me || typeof me.id !== 'number') {
@@ -723,7 +937,7 @@ export class HardcoverClient {
 
   async findEditionsByIdentifiers(
     ids: { asin?: string | null; isbn?: string | null },
-    signal?: AbortSignal
+    signalOrOpts?: AbortSignal | HardcoverRequestOptions
   ): Promise<HardcoverBookCandidate[]> {
     const asin = normalizeIdentifier(ids.asin);
     const isbn = normalizeIdentifier(ids.isbn);
@@ -745,7 +959,7 @@ export class HardcoverClient {
     const data = await this.graphql<{ editions?: Array<Record<string, unknown>> }>(
       EDITIONS_BY_IDS_QUERY,
       { where: { _or: orClauses } },
-      signal
+      signalOrOpts
     );
     const rows = data.editions ?? [];
     const byBook = new Map<number, HardcoverBookCandidate>();
@@ -779,15 +993,21 @@ export class HardcoverClient {
   async searchBooks(
     query: string,
     limit = 8,
-    signal?: AbortSignal
+    signalOrOpts?: AbortSignal | HardcoverSearchOptions
   ): Promise<HardcoverBookCandidate[]> {
     const trimmed = query.trim();
     if (!trimmed) return [];
 
+    const reqOpts = normalizeRequestOptions(signalOrOpts);
+    const includeEditions =
+      signalOrOpts && !(signalOrOpts instanceof AbortSignal)
+        ? (signalOrOpts.includeEditions ?? true)
+        : true;
+
     const data = await this.graphql<{ search?: { results?: unknown } }>(
       SEARCH_BOOKS_QUERY,
       { query: trimmed, perPage: Math.max(1, Math.min(limit, 20)) },
-      signal
+      reqOpts
     );
 
     const rawResults = data.search?.results as
@@ -826,8 +1046,11 @@ export class HardcoverClient {
     }
 
     if (orderedIds.length === 0) return [];
+    if (!includeEditions) {
+      return orderedIds.map((id) => fallbackById.get(id)!);
+    }
 
-    const enriched = await this.getBooksWithEditions(orderedIds, signal);
+    const enriched = await this.getBooksWithEditions(orderedIds, reqOpts);
     const enrichedMap = new Map(enriched.map((b) => [b.id, b]));
 
     return orderedIds.map((id) => {
@@ -844,13 +1067,13 @@ export class HardcoverClient {
 
   async getBooksWithEditions(
     bookIds: number[],
-    signal?: AbortSignal
+    signalOrOpts?: AbortSignal | HardcoverRequestOptions
   ): Promise<HardcoverBookCandidate[]> {
     if (bookIds.length === 0) return [];
     const data = await this.graphql<{ books?: Array<Record<string, unknown>> }>(
       BOOKS_BY_IDS_QUERY,
       { ids: bookIds },
-      signal
+      signalOrOpts
     );
     return (data.books ?? []).map((row) => {
       const bookId = Number(row.id);
@@ -870,14 +1093,17 @@ export class HardcoverClient {
     });
   }
 
-  async getUserBook(bookId: number, signal?: AbortSignal): Promise<HardcoverUserBook | null> {
+  async getUserBook(
+    bookId: number,
+    signalOrOpts?: AbortSignal | HardcoverRequestOptions
+  ): Promise<HardcoverUserBook | null> {
     const data = await this.graphql<{
       me?:
         | Array<{ user_books?: Array<Record<string, unknown>> }>
         | {
             user_books?: Array<Record<string, unknown>>;
           };
-    }>(GET_USER_BOOK_QUERY, { bookId }, signal);
+    }>(GET_USER_BOOK_QUERY, { bookId }, signalOrOpts);
     const me = Array.isArray(data.me) ? data.me[0] : data.me;
     const row = me?.user_books?.[0];
     if (!row || typeof row.id !== 'number') return null;
@@ -912,14 +1138,14 @@ export class HardcoverClient {
       editionId?: number | null;
       statusId: HardcoverStatusId;
     },
-    signal?: AbortSignal
+    signalOrOpts?: AbortSignal | HardcoverRequestOptions
   ): Promise<number> {
     if (input.existingUserBookId) {
       const obj: Record<string, unknown> = { status_id: input.statusId };
       if (input.editionId) obj.edition_id = input.editionId;
       const data = await this.graphql<{
         update_user_book?: { id?: number | null; error?: string | null };
-      }>(UPDATE_USER_BOOK_MUTATION, { id: input.existingUserBookId, object: obj }, signal);
+      }>(UPDATE_USER_BOOK_MUTATION, { id: input.existingUserBookId, object: obj }, signalOrOpts);
       if (data.update_user_book?.error) {
         throw new HardcoverApiError(`Hardcover update_user_book: ${data.update_user_book.error}`);
       }
@@ -933,7 +1159,7 @@ export class HardcoverClient {
     if (input.editionId) obj.edition_id = input.editionId;
     const data = await this.graphql<{
       insert_user_book?: { id?: number | null; error?: string | null };
-    }>(INSERT_USER_BOOK_MUTATION, { object: obj }, signal);
+    }>(INSERT_USER_BOOK_MUTATION, { object: obj }, signalOrOpts);
     if (data.insert_user_book?.error) {
       throw new HardcoverApiError(`Hardcover insert_user_book: ${data.insert_user_book.error}`);
     }
@@ -953,7 +1179,7 @@ export class HardcoverClient {
       startedAt?: string | null;
       finishedAt?: string | null;
     },
-    signal?: AbortSignal
+    signalOrOpts?: AbortSignal | HardcoverRequestOptions
   ): Promise<number> {
     const payload: Record<string, unknown> = {};
     if (input.editionId) payload.edition_id = input.editionId;
@@ -973,7 +1199,11 @@ export class HardcoverClient {
     if (input.existingReadId) {
       const data = await this.graphql<{
         update_user_book_read?: { id?: number | null; error?: string | null };
-      }>(UPDATE_USER_BOOK_READ_MUTATION, { id: input.existingReadId, object: payload }, signal);
+      }>(
+        UPDATE_USER_BOOK_READ_MUTATION,
+        { id: input.existingReadId, object: payload },
+        signalOrOpts
+      );
       if (data.update_user_book_read?.error) {
         throw new HardcoverApiError(
           `Hardcover update_user_book_read: ${data.update_user_book_read.error}`
@@ -987,7 +1217,7 @@ export class HardcoverClient {
     }>(
       INSERT_USER_BOOK_READ_MUTATION,
       { userBookId: input.userBookId, userBookRead: payload },
-      signal
+      signalOrOpts
     );
     if (data.insert_user_book_read?.error) {
       throw new HardcoverApiError(

@@ -18,6 +18,7 @@ import {
   normalizeCustomSearchLinks,
 } from '../../lib/external-links';
 import type { CustomSearchLink } from '../../types/api';
+import { SettingsPanel } from '../settings/SettingsPanel';
 import { ClearableInput } from '../ui/ClearableInput';
 
 const PLACEHOLDER_TOKENS = [
@@ -158,26 +159,17 @@ export function CustomSearchLinksSection({ links, onChange }: CustomSearchLinksS
   };
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       {/* Configured Links Card */}
-      <section className="rounded-2xl border border-stone-800/80 bg-stone-900/50 p-4 sm:p-5">
-        <div className="mb-4 flex flex-wrap items-start justify-between gap-2">
-          <div className="flex items-start gap-3">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-400">
-              <Search className="h-4 w-4" />
-            </div>
-            <div>
-              <h2 className="text-sm font-semibold text-stone-100">Custom Search Links</h2>
-              <p className="mt-0.5 text-xs text-stone-400">
-                Add external search URLs that appear in Book &amp; Series external link menus and
-                missing-book cards. Synced across your devices.
-              </p>
-            </div>
-          </div>
-          <span className="rounded-full border border-stone-800 bg-stone-950/70 px-2.5 py-1 text-[11px] font-medium text-stone-400">
-            {links.length} / {MAX_CUSTOM_SEARCH_LINKS}
-          </span>
-        </div>
+      <SettingsPanel
+        title="Custom Search Links"
+        summary={`${links.length} / ${MAX_CUSTOM_SEARCH_LINKS}`}
+        bodyClassName="space-y-4 p-4"
+      >
+        <p className="text-xs leading-relaxed text-stone-400">
+          Add external search URLs that appear in Book &amp; Series external link menus and
+          missing-book cards. Synced across your devices.
+        </p>
 
         {links.length > 0 ? (
           <ul className="space-y-2.5">
@@ -357,12 +349,11 @@ export function CustomSearchLinksSection({ links, onChange }: CustomSearchLinksS
             </p>
           </div>
         )}
-      </section>
+      </SettingsPanel>
 
       {/* Add New Link Card */}
-      <section className="rounded-2xl border border-stone-800/80 bg-stone-900/50 p-4 sm:p-5">
-        <h3 className="text-sm font-semibold text-stone-100">Add a Custom Search Link</h3>
-        <p className="mt-1 text-xs leading-relaxed text-stone-400">
+      <SettingsPanel title="Add a Custom Search Link" bodyClassName="space-y-4 p-4">
+        <p className="text-xs leading-relaxed text-stone-400">
           Include at least one placeholder (such as{' '}
           <code className="rounded bg-stone-800 px-1 py-0.5 text-[11px] text-amber-300">
             {'{title}'}
@@ -472,7 +463,7 @@ export function CustomSearchLinksSection({ links, onChange }: CustomSearchLinksS
             </button>
           </div>
         </form>
-      </section>
+      </SettingsPanel>
     </div>
   );
 }

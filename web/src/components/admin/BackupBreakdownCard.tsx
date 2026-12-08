@@ -3,7 +3,6 @@ import {
   ChevronRight,
   Database,
   FileJson,
-  HardDrive,
   Image as ImageIcon,
   Info,
 } from 'lucide-react';
@@ -14,6 +13,7 @@ import type {
   BackupDbCategoryId,
   LiveBackupBreakdown,
 } from '../../types/api';
+import { SettingsPanel } from '../settings/SettingsPanel';
 
 const CATEGORY_COLOR: Record<BackupDbCategoryId | 'covers', string> = {
   covers: 'bg-amber-400',
@@ -104,18 +104,17 @@ export function BackupBreakdownCard({ breakdown, includeCovers }: BackupBreakdow
   const reclaimableDbBytes = breakdown.database.walBytes + breakdown.database.freelistBytes;
 
   return (
-    <div className="rounded-2xl border border-stone-800/90 bg-stone-900/50 p-5 shadow-xl">
+    <SettingsPanel
+      title="Storage Breakdown"
+      summary={formatBytes(activeTotalBytes)}
+      lockable={false}
+      bodyClassName="p-4"
+    >
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h2 className="flex items-center gap-2 text-base font-semibold text-stone-100">
-            <HardDrive className="h-4 w-4 text-amber-400" />
-            What&apos;s Included in a Backup
-          </h2>
-          <p className="mt-0.5 text-xs text-stone-400">
-            Live uncompressed breakdown of what will be packaged when you back up now (gzip
-            compression shrinks the final <code className="text-stone-300">.tar.gz</code> further).
-          </p>
-        </div>
+        <p className="text-xs text-stone-400">
+          Live uncompressed breakdown of what will be packaged when you back up now (gzip
+          compression shrinks the final <code className="text-stone-300">.tar.gz</code> further).
+        </p>
         <div className="text-right">
           <div className="text-sm font-semibold text-stone-100">
             {formatBytes(activeTotalBytes)}
@@ -289,7 +288,7 @@ export function BackupBreakdownCard({ breakdown, includeCovers }: BackupBreakdow
           </div>
         </div>
       </div>
-    </div>
+    </SettingsPanel>
   );
 }
 

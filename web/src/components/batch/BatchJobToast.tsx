@@ -386,8 +386,8 @@ export function BatchJobToast({
             )}
           </div>
         </div>
-        <div className="flex max-h-[min(70vh,28rem)] flex-col gap-2 overflow-y-auto p-2.5">
-          {cards}
+        <div className="max-h-[min(70vh,28rem)] overflow-y-auto">
+          <div className="flex flex-col gap-2 px-2.5 pt-2.5 pb-5">{cards}</div>
         </div>
       </div>
     );

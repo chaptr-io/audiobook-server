@@ -95,5 +95,23 @@ describe('buildDownloadToastSummary', () => {
     expect(summary!.percent).toBe(100);
     expect(summary!.currentItem).toBeNull();
     expect(summary!.bytesPerSec).toBeNull();
+    expect(summary!.startedAtMs).toBe(Date.parse('2026-01-01T00:00:00.000Z'));
+  });
+
+  test('prefers explicit startedAtMs and falls back to earliest downloadedAt', () => {
+    const earlier = makeEntry('b1', 'downloaded', 500, 500);
+    earlier.downloadedAt = '2026-02-01T10:00:00.000Z';
+    const later = makeEntry('b2', 'downloaded', 500, 500);
+    later.downloadedAt = '2026-02-01T12:00:00.000Z';
+
+    const withExplicit = buildDownloadToastSummary(
+      ['b1', 'b2'],
+      { b1: earlier, b2: later },
+      1_700_000_000_000
+    );
+    expect(withExplicit!.startedAtMs).toBe(1_700_000_000_000);
+
+    const withFallback = buildDownloadToastSummary(['b1', 'b2'], { b1: earlier, b2: later });
+    expect(withFallback!.startedAtMs).toBe(Date.parse('2026-02-01T10:00:00.000Z'));
   });
 });

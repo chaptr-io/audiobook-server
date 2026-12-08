@@ -124,16 +124,6 @@ internal fun PlayerSheetPanelHost(
                 sleepTimerKind = playerState.sleepTimerKind,
                 sleepRemainingSec = playerState.sleepRemainingSec,
                 sleepDurationSec = playerState.sleepDurationSec,
-                shakeToResetEnabled = preferences.shakeToResetSleepTimer,
-                shakeToResetIntensity = preferences.shakeToResetIntensity,
-                onUpdateShakeSettings = { enabled, intensity ->
-                    controls.onUpdatePreferences(
-                        preferences.copy(
-                            shakeToResetSleepTimer = enabled,
-                            shakeToResetIntensity = intensity,
-                        ),
-                    )
-                },
                 onSetMinutes = { mins ->
                     controls.onSetSleepMinutes(mins)
                     onPanelChange(null)

@@ -374,6 +374,9 @@ export function useJobToastTracker({
   const [trackedDownloadIds, setTrackedDownloadIds] = useState<string[]>(
     () => initialPersisted.downloads?.trackedIds ?? []
   );
+  const [downloadStartedAtMs, setDownloadStartedAtMs] = useState<number | null>(
+    () => initialPersisted.downloads?.startedAtMs ?? null
+  );
   const [persistedDownloadEntriesById, setPersistedDownloadEntriesById] = useState<
     Record<string, DownloadEntry>
   >(() => downloadListToMap(initialPersisted.downloads?.items ?? []));
@@ -388,7 +391,15 @@ export function useJobToastTracker({
   }, [downloadItems, persistedDownloadEntriesById]);
 
   useEffect(() => {
-    setTrackedDownloadIds((prev) => syncTrackedDownloadIds(prev, mergedDownloadItems));
+    setTrackedDownloadIds((prev) => {
+      const next = syncTrackedDownloadIds(prev, mergedDownloadItems);
+      if (prev.length === 0 && next.length > 0) {
+        setDownloadStartedAtMs(Date.now());
+      } else if (prev.length > 0 && next.length === 0) {
+        setDownloadStartedAtMs(null);
+      }
+      return next;
+    });
   }, [mergedDownloadItems]);
 
   const downloadToastSummary = useMemo(() => {
@@ -397,8 +408,8 @@ export function useJobToastTracker({
     for (const item of downloadItems) {
       byId[item.bookId] = item;
     }
-    return buildDownloadToastSummary(trackedDownloadIds, byId);
-  }, [trackedDownloadIds, downloadItems, persistedDownloadEntriesById]);
+    return buildDownloadToastSummary(trackedDownloadIds, byId, downloadStartedAtMs);
+  }, [trackedDownloadIds, downloadItems, persistedDownloadEntriesById, downloadStartedAtMs]);
 
   const {
     uploadToastSummary,
@@ -425,6 +436,7 @@ export function useJobToastTracker({
     setEmbedJobs(embedListToMap(persisted.embeds));
     setDismissedEmbedJobIds(new Set());
     setTrackedDownloadIds(persisted.downloads?.trackedIds ?? []);
+    setDownloadStartedAtMs(persisted.downloads?.startedAtMs ?? null);
     setPersistedDownloadEntriesById(downloadListToMap(persisted.downloads?.items ?? []));
     restoreUploadState(persisted.upload);
   }, [restoreUploadState, userId]);
@@ -515,6 +527,7 @@ export function useJobToastTracker({
     setScanProgressList((prev) => prev.filter((s) => isScanRunning(s.phase)));
     if (!downloadToastSummary?.isRunning) {
       setTrackedDownloadIds([]);
+      setDownloadStartedAtMs(null);
       setPersistedDownloadEntriesById({});
     }
     handleDismissInboxUpload();
@@ -650,6 +663,7 @@ export function useJobToastTracker({
 
   const handleDismissDownloads = useCallback(() => {
     setTrackedDownloadIds([]);
+    setDownloadStartedAtMs(null);
     setPersistedDownloadEntriesById({});
   }, []);
 

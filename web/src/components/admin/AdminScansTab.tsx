@@ -2,9 +2,17 @@ import { ChevronDown, ChevronUp, Loader2, RefreshCw, Square, Trash2 } from 'luci
 import { useEffect, useState } from 'react';
 import { ApiError, api } from '../../lib/api';
 import { formatRelativeTime } from '../../lib/format';
-import type { LibrarySummary, ScanChangedBook, ScanProgress, ScanRun } from '../../types/api';
+import type {
+  BatchJob,
+  LibrarySummary,
+  ScanChangedBook,
+  ScanProgress,
+  ScanRun,
+} from '../../types/api';
 import { type ScanActionFilter, ScanChangedBooksList } from '../batch/ScanChangedBooksList';
+import { SettingsPanel } from '../settings/SettingsPanel';
 import { ScanHistorySection } from './ScanHistorySection';
+import { SchedulesTab } from './SchedulesTab';
 
 interface AdminScansTabProps {
   libraries: LibrarySummary[];
@@ -16,9 +24,11 @@ interface AdminScansTabProps {
   pruning: boolean;
   latestRun: ScanRun | null;
   activeScanProgress: ScanProgress | null;
+  defaultOpenSchedules?: boolean;
   onOpenScanModal: (scanAll: boolean) => void;
   onCancelActiveScan: () => void;
   onRequestPrune: () => void;
+  onBatchJobStarted?: (job: BatchJob) => void;
 }
 
 export function AdminScansTab({
@@ -31,9 +41,11 @@ export function AdminScansTab({
   pruning,
   latestRun,
   activeScanProgress,
+  defaultOpenSchedules = false,
   onOpenScanModal,
   onCancelActiveScan,
   onRequestPrune,
+  onBatchJobStarted,
 }: AdminScansTabProps) {
   const [showChanges, setShowChanges] = useState(false);
   const [changesFilter, setChangesFilter] = useState<ScanActionFilter>('all');
@@ -119,9 +131,24 @@ export function AdminScansTab({
     }
   };
 
+  const scannerSummary = scanning
+    ? activeScanProgress && activeScanProgress.totalBooks > 0
+      ? `Scanning ${Math.round(activeScanProgress.percent)}%`
+      : 'Scanning…'
+    : loadingAdminData
+      ? '…'
+      : latestRun
+        ? `${latestRun.status} · ${formatRelativeTime(latestRun.finishedAt ?? latestRun.startedAt)}`
+        : 'Idle';
+
   return (
-    <>
-      <div className="rounded-2xl border border-stone-800/90 bg-stone-900/50 p-5 shadow-xl">
+    <div className="space-y-4">
+      <SettingsPanel
+        title="Library Scanner"
+        summary={scannerSummary}
+        autoOpen={scanning}
+        bodyClassName="p-4"
+      >
         {loadingAdminData ? (
           <div className="flex h-36 items-center justify-center">
             <Loader2 className="h-6 w-6 animate-spin text-amber-400" />
@@ -131,9 +158,9 @@ export function AdminScansTab({
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="text-base font-semibold text-stone-100">
-                    Library Scanner{activeLibrary ? ` • ${activeLibrary.name}` : ''}
-                  </h2>
+                  <p className="text-sm font-medium text-stone-100">
+                    {activeLibrary ? activeLibrary.name : 'All Libraries'}
+                  </p>
                   {activeLibrary && !activeLibrary.usePathFallback && (
                     <span
                       title="Folder path and filename metadata fallback is disabled for scans on this library"
@@ -334,9 +361,15 @@ export function AdminScansTab({
               })()}
           </>
         )}
-      </div>
+      </SettingsPanel>
 
       <ScanHistorySection libraries={libraries} refreshKey={latestRun?.id ?? null} />
-    </>
+
+      <SchedulesTab
+        libraries={libraries}
+        defaultOpen={defaultOpenSchedules}
+        onBatchJobStarted={onBatchJobStarted}
+      />
+    </div>
   );
 }

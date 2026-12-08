@@ -18,6 +18,7 @@ import {
   computeByteEtaSec,
   DiagnosticsHeaderRow,
   DiagnosticsMetricCard,
+  ToastStartedAt,
 } from './ToastDiagnosticsPrimitives';
 
 type DownloadItemFilter = 'all' | 'active' | 'downloaded' | 'failed';
@@ -206,6 +207,8 @@ export function DownloadQueueToastCard({
             View Downloads
           </Link>
         </div>
+
+        <ToastStartedAt startedAt={downloadSummary.startedAtMs} className="mt-1" />
       </div>
 
       {isExpanded &&
@@ -324,7 +327,7 @@ export function DownloadQueueToastCard({
                   )}
                 </div>
               )}
-              <div className="max-h-52 overflow-y-auto px-3.5 py-2.5">
+              <div className="max-h-52 overflow-y-auto px-3.5 pt-2.5 pb-5">
                 <ul className="space-y-2 text-[11px]">
                   {filteredDlItems.map((item) => {
                     const isItemActive =

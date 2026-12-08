@@ -32,6 +32,7 @@ import {
   computeItemEtaSec,
   DiagnosticsHeaderRow,
   DiagnosticsMetricCard,
+  ToastStartedAt,
 } from './ToastDiagnosticsPrimitives';
 
 type BatchJobResultFilter = 'all' | 'succeeded' | 'skipped' | 'failed';
@@ -123,7 +124,8 @@ export function ServerBatchJobToastCard({
       job.kind === 'check_file_metadata' ||
       job.kind === 'sync_sidecars' ||
       job.kind === 'quick_match' ||
-      job.kind === 'match_authors');
+      job.kind === 'match_authors' ||
+      job.kind === 'hardcover_sync');
   const jobRateText = showItemRate
     ? formatItemRate(
         (job.completedBooks * 1000) / jobElapsedMs,
@@ -450,6 +452,8 @@ export function ServerBatchJobToastCard({
           )}
         </div>
 
+        <ToastStartedAt startedAt={job.startedAt} className="mt-1.5" />
+
         {job.error && <p className="mt-2 text-[11px] text-rose-300">{job.error}</p>}
       </div>
 
@@ -630,7 +634,7 @@ export function ServerBatchJobToastCard({
                       )}
                     </div>
                   )}
-                  <div className="max-h-48 overflow-y-auto px-3.5 py-2.5">
+                  <div className="max-h-48 overflow-y-auto px-3.5 pt-2.5 pb-5">
                     <ul className="space-y-1.5 text-[11px]">
                       {filteredResults.map((item) => {
                         const itemHref = getBatchJobResultHref(job.kind, item);

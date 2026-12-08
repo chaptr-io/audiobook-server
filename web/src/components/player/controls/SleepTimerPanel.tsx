@@ -2,6 +2,7 @@ import { formatShakeIntensityLabel } from '../../../context/player/preferences';
 import { isNativeAndroid } from '../../../lib/native-bridge';
 import type { SleepTimerMode } from '../../../lib/player-time-gate';
 import { getActiveCustomSleepDurationSec, SLEEP_TIMER_PRESETS } from '../../../lib/sleep-timer';
+import { LockableSlider } from '../../settings/LockableSlider';
 import { CustomSleepTimerForm } from '../CustomSleepTimerForm';
 
 export interface SleepTimerPanelProps {
@@ -216,16 +217,16 @@ export function SleepTimerPanel({
                     {shakeToResetIntensity}% · {formatShakeIntensityLabel(shakeToResetIntensity)}
                   </span>
                 </div>
-                <input
+                <LockableSlider
                   id="mobile-sheet-shake-intensity"
                   name="shakeToResetIntensity"
-                  type="range"
+                  lockLabel="shake intensity"
+                  size="sm"
                   min={0}
                   max={100}
                   step={1}
                   value={shakeToResetIntensity}
                   onChange={(e) => onChangeShakeIntensity(Number(e.target.value))}
-                  className="h-2 w-full cursor-pointer accent-amber-500"
                 />
                 <div className="flex justify-between text-[10px] text-stone-500">
                   <span>Light</span>
@@ -273,16 +274,16 @@ export function SleepTimerPanel({
                     {shakeToResetIntensity}% · {formatShakeIntensityLabel(shakeToResetIntensity)}
                   </span>
                 </div>
-                <input
+                <LockableSlider
                   id="playerbar-shake-intensity"
                   name="shakeToResetIntensity"
-                  type="range"
+                  lockLabel="shake intensity"
+                  size="sm"
                   min={0}
                   max={100}
                   step={1}
                   value={shakeToResetIntensity}
                   onChange={(e) => onChangeShakeIntensity(Number(e.target.value))}
-                  className="h-1.5 w-full cursor-pointer accent-amber-500"
                 />
                 <div className="flex justify-between text-[9px] text-stone-500">
                   <span>Light</span>

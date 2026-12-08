@@ -123,9 +123,6 @@ internal fun OfflineSleepTimerDialog(
     sleepTimerKind: String,
     sleepRemainingSec: Int?,
     sleepDurationSec: Int?,
-    shakeToResetEnabled: Boolean,
-    shakeToResetIntensity: Int,
-    onUpdateShakeSettings: (Boolean, Int) -> Unit,
     onSetMinutes: (Int) -> Unit,
     onSetSeconds: (Int) -> Unit,
     onSetEndOfChapter: () -> Unit,
@@ -266,77 +263,6 @@ internal fun OfflineSleepTimerDialog(
                         color = theme.danger,
                         style = MaterialTheme.typography.bodySmall,
                     )
-                }
-                HorizontalDivider(color = theme.border)
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                onUpdateShakeSettings(!shakeToResetEnabled, shakeToResetIntensity)
-                            },
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Shake to reset",
-                                color = theme.text,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium,
-                            )
-                            Text(
-                                text = "Shake phone to restart active timer",
-                                color = theme.muted,
-                                style = MaterialTheme.typography.labelSmall,
-                            )
-                        }
-                        Switch(
-                            checked = shakeToResetEnabled,
-                            onCheckedChange = { checked ->
-                                onUpdateShakeSettings(checked, shakeToResetIntensity)
-                            },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = theme.onAccent,
-                                checkedTrackColor = theme.accent,
-                                uncheckedThumbColor = theme.textSecondary,
-                                uncheckedTrackColor = theme.surfaceElevated,
-                                uncheckedBorderColor = theme.border,
-                            ),
-                        )
-                    }
-                    if (shakeToResetEnabled) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = "Shake sensitivity",
-                                color = theme.muted,
-                                style = MaterialTheme.typography.labelSmall,
-                            )
-                            Text(
-                                text = "$shakeToResetIntensity / 10",
-                                color = theme.accent,
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        }
-                        Slider(
-                            value = shakeToResetIntensity.coerceIn(1, 10).toFloat(),
-                            onValueChange = { raw ->
-                                onUpdateShakeSettings(true, raw.roundToInt().coerceIn(1, 10))
-                            },
-                            valueRange = 1f..10f,
-                            steps = 8,
-                            colors = SliderDefaults.colors(
-                                thumbColor = theme.accent,
-                                activeTrackColor = theme.accent,
-                                inactiveTrackColor = theme.border,
-                            ),
-                        )
-                    }
                 }
                 if (activeLabel != null) {
                     OutlinedButton(

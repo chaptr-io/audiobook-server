@@ -1,4 +1,5 @@
 import { Minus, Plus } from 'lucide-react';
+import { LockableSlider } from '../../settings/LockableSlider';
 import { formatRate } from '../player-bar-utils';
 
 export interface SpeedControlPanelProps {
@@ -56,17 +57,19 @@ export function SpeedControlPanel({
         </button>
       </div>
 
-      <input
+      <LockableSlider
         id={isMobile ? 'mobile-player-playback-rate' : 'player-playback-rate'}
         name={isMobile ? 'mobilePlaybackRate' : 'playbackRate'}
-        type="range"
+        lockLabel="playback speed"
+        size="sm"
         min={0.5}
         max={3}
         step={0.025}
         value={playbackRate}
         onChange={(e) => onChangeRate(Number.parseFloat(e.target.value))}
         aria-label="Playback speed slider"
-        className="audio-range my-1 block w-full"
+        wrapperClassName="my-1"
+        className="audio-range block w-full"
         style={{
           background: `linear-gradient(to right, var(--color-amber-500, #f59e0b) ${sliderPct}%, var(--color-stone-800, #292524) ${sliderPct}%)`,
           height: '5px',

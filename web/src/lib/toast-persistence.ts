@@ -27,6 +27,7 @@ export interface PersistedUploadToastState {
 export interface PersistedDownloadToastState {
   trackedIds: string[];
   items: DownloadEntry[];
+  startedAtMs?: number;
 }
 
 export interface PersistedToastState {
@@ -167,6 +168,11 @@ export function extractPersistedToastState(params: {
       downloads = {
         trackedIds: trackedIds.length > 0 ? trackedIds : finishedItems.map((item) => item.bookId),
         items: finishedItems,
+        ...(typeof params.downloadSummary.startedAtMs === 'number' &&
+        Number.isFinite(params.downloadSummary.startedAtMs) &&
+        params.downloadSummary.startedAtMs > 0
+          ? { startedAtMs: params.downloadSummary.startedAtMs }
+          : {}),
       };
     }
   }
@@ -301,9 +307,16 @@ export function loadPersistedToastState(
             (id): id is string => typeof id === 'string' && validIds.has(id)
           )
         : [];
+      const startedAtMs =
+        typeof parsed.downloads.startedAtMs === 'number' &&
+        Number.isFinite(parsed.downloads.startedAtMs) &&
+        parsed.downloads.startedAtMs > 0
+          ? parsed.downloads.startedAtMs
+          : undefined;
       downloads = {
         trackedIds: trackedIds.length > 0 ? trackedIds : items.map((item) => item.bookId),
         items,
+        ...(startedAtMs !== undefined ? { startedAtMs } : {}),
       };
     }
   }

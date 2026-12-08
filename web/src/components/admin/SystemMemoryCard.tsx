@@ -2,6 +2,7 @@ import { Activity, Cpu, Pause, Play, RefreshCw } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { api } from '../../lib/api';
 import type { AdminMemorySample, AdminSystemDiagnostics } from '../../types/api';
+import { SettingsPanel } from '../settings/SettingsPanel';
 
 function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes < 0) return '0 B';
@@ -125,18 +126,28 @@ export function SystemMemoryCard() {
 
   const peakBytes = data ? Math.max(data.process.peakRssBytes, data.container.peakBytes ?? 0) : 0;
 
+  const memorySummary = data
+    ? `${formatBytes(currentBytes)} (${Math.round(usagePercent)}%)`
+    : loading
+      ? '…'
+      : 'Unavailable';
+
   return (
-    <section className="rounded-2xl border border-stone-800 bg-stone-900/70 p-4 shadow-sm">
+    <SettingsPanel
+      title="System & Memory"
+      summary={memorySummary}
+      lockable={false}
+      bodyClassName="p-4"
+    >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-start gap-2 min-w-0">
           <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-amber-400">
             <Cpu className="h-4 w-4" />
           </div>
           <div className="min-w-0">
-            <h2 className="text-sm font-semibold text-stone-100">System &amp; Memory</h2>
             {data ? (
               <>
-                <p className="truncate text-xs text-stone-400">
+                <p className="truncate text-xs font-medium text-stone-200">
                   Bun {data.runtime.bunVersion} · {data.runtime.platform}/{data.runtime.arch}
                 </p>
                 <p className="truncate text-xs text-stone-400">
@@ -246,6 +257,6 @@ export function SystemMemoryCard() {
           <MemorySparkline samples={data.history} />
         </div>
       ) : null}
-    </section>
+    </SettingsPanel>
   );
 }

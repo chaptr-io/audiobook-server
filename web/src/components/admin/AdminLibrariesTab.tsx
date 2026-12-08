@@ -1,5 +1,7 @@
 import { LibrariesPage } from '../../pages/LibrariesPage';
 import type { LibrarySummary } from '../../types/api';
+import { SettingsPanel } from '../settings/SettingsPanel';
+import { ClientFolderSetupPanel } from './ClientFolderSetupPanel';
 
 interface AdminLibrariesTabProps {
   libraries: LibrarySummary[];
@@ -10,9 +12,11 @@ interface AdminLibrariesTabProps {
   bookHistoryStats: { totalEntries: number; booksWithHistory: number };
   savingBookHistory: boolean;
   clearingBookHistory: boolean;
+  defaultOpenHelper?: boolean;
   onSelectLibrary: (libraryId: string) => void;
   onAddLibrary: () => void;
   onEditLibrary: (library: LibrarySummary) => void;
+  onLibrariesUpdated: (updated: LibrarySummary[]) => void;
   onScanLibrary: (library: LibrarySummary) => void;
   onCancelScanLibrary?: (library: LibrarySummary) => void;
   onImportLibraryFileMetadata: (library: LibrarySummary) => void;
@@ -37,9 +41,11 @@ export function AdminLibrariesTab({
   bookHistoryStats,
   savingBookHistory,
   clearingBookHistory,
+  defaultOpenHelper = false,
   onSelectLibrary,
   onAddLibrary,
   onEditLibrary,
+  onLibrariesUpdated,
   onScanLibrary,
   onCancelScanLibrary,
   onImportLibraryFileMetadata,
@@ -51,31 +57,47 @@ export function AdminLibrariesTab({
   onToggleBookHistory,
   onRequestClearBookHistory,
 }: AdminLibrariesTabProps) {
+  const mappedHelperCount = libraries.filter((lib) =>
+    lib.folders.some((f) => Boolean(f.clientPath?.trim()))
+  ).length;
+
   return (
     <div className="space-y-4">
-      <LibrariesPage
-        embedded
-        libraries={libraries}
-        activeLibraryId={activeLibraryId}
-        scanningLibraryIds={scanningLibraryIds}
-        cancellingLibraryIds={cancellingLibraryIds}
-        onSelectLibrary={onSelectLibrary}
-        onAddLibrary={onAddLibrary}
-        onEditLibrary={onEditLibrary}
-        onScanLibrary={onScanLibrary}
-        onCancelScanLibrary={onCancelScanLibrary}
-        onImportLibraryFileMetadata={onImportLibraryFileMetadata}
-        onCheckLibraryFileMetadata={onCheckLibraryFileMetadata}
-        onSyncLibrarySidecars={onSyncLibrarySidecars}
-        onOrganizeLibrary={onOrganizeLibrary}
-        onLibrariesReordered={onLibrariesReordered}
-        onLibraryDeleted={onLibraryDeleted}
-      />
+      <SettingsPanel title="Libraries" summary={`${libraries.length}`} overflowVisible>
+        <LibrariesPage
+          embedded
+          libraries={libraries}
+          activeLibraryId={activeLibraryId}
+          scanningLibraryIds={scanningLibraryIds}
+          cancellingLibraryIds={cancellingLibraryIds}
+          onSelectLibrary={onSelectLibrary}
+          onAddLibrary={onAddLibrary}
+          onEditLibrary={onEditLibrary}
+          onScanLibrary={onScanLibrary}
+          onCancelScanLibrary={onCancelScanLibrary}
+          onImportLibraryFileMetadata={onImportLibraryFileMetadata}
+          onCheckLibraryFileMetadata={onCheckLibraryFileMetadata}
+          onSyncLibrarySidecars={onSyncLibrarySidecars}
+          onOrganizeLibrary={onOrganizeLibrary}
+          onLibrariesReordered={onLibrariesReordered}
+          onLibraryDeleted={onLibraryDeleted}
+        />
+      </SettingsPanel>
 
-      <div className="rounded-2xl border border-stone-800/90 bg-stone-900/50 p-4 shadow-xl sm:p-5">
+      <SettingsPanel
+        title="Book Change History"
+        summary={
+          bookHistoryEnabled
+            ? `${bookHistoryStats.totalEntries.toLocaleString()} ${
+                bookHistoryStats.totalEntries === 1 ? 'entry' : 'entries'
+              }`
+            : 'Paused'
+        }
+        bodyClassName="p-4"
+      >
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0">
-            <div className="text-sm font-semibold text-stone-100">Book change history</div>
+            <div className="text-sm font-medium text-stone-100">Record book change history</div>
             <p className="mt-0.5 text-xs text-stone-400">
               {bookHistoryEnabled
                 ? 'Recording all metadata, cover, file, and scan changes across all libraries with revert support.'
@@ -120,7 +142,19 @@ export function AdminLibrariesTab({
             </button>
           </div>
         </div>
-      </div>
+      </SettingsPanel>
+
+      <SettingsPanel
+        title="Desktop Helper"
+        summary={libraries.length > 0 ? `${mappedHelperCount}/${libraries.length} mapped` : 'Setup'}
+        autoOpen={defaultOpenHelper}
+      >
+        <ClientFolderSetupPanel
+          embedded
+          libraries={libraries}
+          onLibrariesUpdated={onLibrariesUpdated}
+        />
+      </SettingsPanel>
     </div>
   );
 }

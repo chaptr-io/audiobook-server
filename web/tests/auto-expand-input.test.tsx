@@ -1,7 +1,94 @@
 import { describe, expect, it } from 'bun:test';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, relative } from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { AutoExpandInput, sanitizeSingleLineValue } from '../src/components/ui/AutoExpandInput';
 import { ClearableInput } from '../src/components/ui/ClearableInput';
+
+const WEB_SRC_DIR = join(import.meta.dir, '..', 'src');
+
+function collectTsxFiles(dir: string): string[] {
+  const results: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const fullPath = join(dir, entry.name);
+    if (entry.isDirectory()) {
+      results.push(...collectTsxFiles(fullPath));
+    } else if (entry.isFile() && entry.name.endsWith('.tsx') && !entry.name.includes('.test.')) {
+      results.push(fullPath);
+    }
+  }
+  return results.sort();
+}
+
+/**
+ * Extracts top-level `className` attribute values from `<ClearableInput ...>` and
+ * `<AutoExpandInput ...>` JSX tags without matching `className` inside nested
+ * JSX expressions (such as `leftAdornment={<Search className="h-3.5" />}`).
+ */
+function findAutoExpandClassNames(
+  source: string
+): Array<{ tag: string; line: number; value: string }> {
+  const results: Array<{ tag: string; line: number; value: string }> = [];
+  const tagStartRe = /<(ClearableInput|AutoExpandInput)(?=[\s/>])/g;
+
+  for (const match of source.matchAll(tagStartRe)) {
+    const tag = match[1];
+    const startIdx = match.index ?? 0;
+    const line = source.slice(0, startIdx).split('\n').length;
+    let i = startIdx + match[0].length;
+    let braceDepth = 0;
+    let quote: string | null = null;
+    let topLevelAttrs = '';
+
+    while (i < source.length) {
+      const ch = source[i];
+      if (quote) {
+        if (ch === '\\') {
+          if (braceDepth === 0) topLevelAttrs += source.slice(i, i + 2);
+          i += 2;
+          continue;
+        }
+        if (ch === quote) quote = null;
+        if (braceDepth === 0) topLevelAttrs += ch;
+        i += 1;
+        continue;
+      }
+
+      if (ch === '"' || ch === "'" || ch === '`') {
+        quote = ch;
+        if (braceDepth === 0) topLevelAttrs += ch;
+        i += 1;
+        continue;
+      }
+
+      if (ch === '{') {
+        braceDepth += 1;
+        i += 1;
+        continue;
+      }
+
+      if (ch === '}') {
+        braceDepth = Math.max(0, braceDepth - 1);
+        i += 1;
+        continue;
+      }
+
+      if (braceDepth === 0 && ch === '>') {
+        break;
+      }
+
+      if (braceDepth === 0) topLevelAttrs += ch;
+      i += 1;
+    }
+
+    const classMatch = topLevelAttrs.match(/\bclassName\s*=\s*(?:"([^"]*)"|'([^']*)')/);
+    if (classMatch) {
+      results.push({ tag, line, value: classMatch[1] ?? classMatch[2] ?? '' });
+    }
+  }
+
+  return results;
+}
 
 describe('AutoExpandInput', () => {
   it('renders a rows=1 non-resizable textarea with overflow-hidden', () => {
@@ -63,5 +150,29 @@ describe('ClearableInput auto-expansion', () => {
     );
     expect(passwordHtml).toContain('<input');
     expect(passwordHtml).not.toContain('<textarea');
+  });
+
+  it('never uses a fixed h-* class without vertical padding on ClearableInput/AutoExpandInput', () => {
+    const files = collectTsxFiles(WEB_SRC_DIR);
+    expect(files.length).toBeGreaterThan(0);
+
+    const violations: string[] = [];
+    for (const filePath of files) {
+      const source = readFileSync(filePath, 'utf8');
+      for (const { tag, line, value } of findAutoExpandClassNames(source)) {
+        const hasFixedHeight =
+          /(?:^|\s)(?:[a-z0-9-]+:)*h-(?:\d+(?:\.\d+)?|\[[^\]]+\])(?=\s|$)/.test(value);
+        const hasVerticalPadding =
+          /(?:^|\s)(?:[a-z0-9-]+:)*(?:py|p|pt|pb)-(?:\d+(?:\.\d+)?|\[[^\]]+\])(?=\s|$)/.test(value);
+        if (hasFixedHeight && !hasVerticalPadding) {
+          const relPath = relative(join(import.meta.dir, '..'), filePath);
+          violations.push(
+            `${relPath}:${line} <${tag}> uses fixed height without vertical padding: "${value}"`
+          );
+        }
+      }
+    }
+
+    expect(violations).toEqual([]);
   });
 });

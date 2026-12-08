@@ -3,6 +3,7 @@ import {
   computeByteEtaSec,
   computeItemEtaSec,
   formatDurationMs,
+  formatToastStartedAt,
 } from '../src/components/batch/toasts/ToastDiagnosticsPrimitives';
 
 describe('ToastDiagnosticsPrimitives helpers', () => {
@@ -31,5 +32,28 @@ describe('ToastDiagnosticsPrimitives helpers', () => {
     expect(computeItemEtaSec(10, 10, 10_000)).toBeNull();
     expect(computeItemEtaSec(10, 110, 10_000)).toBe(100);
     expect(computeItemEtaSec(2, 22, 4000, 2)).toBe(40);
+  });
+
+  it('formats toast start timestamps for ISO strings and ms values, handling same-year vs cross-year', () => {
+    expect(formatToastStartedAt(null)).toBeNull();
+    expect(formatToastStartedAt(undefined)).toBeNull();
+    expect(formatToastStartedAt('')).toBeNull();
+    expect(formatToastStartedAt('not-a-date')).toBeNull();
+    expect(formatToastStartedAt(0)).toBeNull();
+    expect(formatToastStartedAt(-1000)).toBeNull();
+    expect(formatToastStartedAt(Number.NaN)).toBeNull();
+
+    const nowMs = new Date(2026, 11, 7, 21, 30, 0).getTime();
+    const sameYearDate = new Date(2026, 11, 7, 14, 15, 0);
+    const sameYearFormatted = formatToastStartedAt(sameYearDate.toISOString(), nowMs);
+    expect(sameYearFormatted).not.toBeNull();
+    expect(sameYearFormatted!.label).not.toContain('2026');
+    expect(sameYearFormatted!.full).toBe(`Started ${sameYearDate.toLocaleString()}`);
+
+    const prevYearDate = new Date(2025, 4, 10, 9, 5, 0);
+    const prevYearFormatted = formatToastStartedAt(prevYearDate.getTime(), nowMs);
+    expect(prevYearFormatted).not.toBeNull();
+    expect(prevYearFormatted!.label).toContain('2025');
+    expect(prevYearFormatted!.full).toBe(`Started ${prevYearDate.toLocaleString()}`);
   });
 });

@@ -45,11 +45,13 @@ import { ClearableInput } from '../ui/ClearableInput';
 interface ClientFolderSetupPanelProps {
   libraries: LibrarySummary[];
   onLibrariesUpdated: (updated: LibrarySummary[]) => void;
+  embedded?: boolean;
 }
 
 export function ClientFolderSetupPanel({
   libraries,
   onLibrariesUpdated,
+  embedded = false,
 }: ClientFolderSetupPanelProps) {
   const { prefs, setProtocolHandlerEnabled, markRootsInstalled } = useClientFolderPreferences();
 
@@ -212,23 +214,31 @@ export function ClientFolderSetupPanel({
   };
 
   return (
-    <div className="space-y-4">
+    <div className={embedded ? 'divide-y divide-stone-800/70' : 'space-y-4'}>
       {/* Header & Device toggle */}
-      <div className="space-y-4 rounded-2xl border border-stone-800/90 bg-stone-900/50 p-4 shadow-xl sm:p-5">
-        <div className="flex items-start gap-3">
-          <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-amber-500/30 bg-amber-500/15 text-amber-400">
-            <Monitor className="h-4.5 w-4.5" />
+      <div
+        className={
+          embedded
+            ? 'space-y-4 p-4'
+            : 'space-y-4 rounded-2xl border border-stone-800/90 bg-stone-900/50 p-4 shadow-xl sm:p-5'
+        }
+      >
+        {!embedded && (
+          <div className="flex items-start gap-3">
+            <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-amber-500/30 bg-amber-500/15 text-amber-400">
+              <Monitor className="h-4.5 w-4.5" />
+            </div>
+            <div className="min-w-0">
+              <h2 className="text-base font-semibold text-stone-100">
+                Client Folders &amp; Explorer Helper
+              </h2>
+              <p className="mt-0.5 text-xs leading-relaxed text-stone-400">
+                Map server library folders to your client paths and install the one-time Windows
+                Explorer protocol handler.
+              </p>
+            </div>
           </div>
-          <div className="min-w-0">
-            <h2 className="text-base font-semibold text-stone-100">
-              Client Folders &amp; Explorer Helper
-            </h2>
-            <p className="mt-0.5 text-xs leading-relaxed text-stone-400">
-              Map server library folders to your client paths and install the one-time Windows
-              Explorer protocol handler.
-            </p>
-          </div>
-        </div>
+        )}
 
         <div className="flex items-center justify-between gap-4 rounded-xl border border-stone-800 bg-stone-950/60 px-4 py-3">
           <div className="min-w-0">
@@ -262,7 +272,13 @@ export function ClientFolderSetupPanel({
       </div>
 
       {/* Library Folder Mappings */}
-      <div className="space-y-4 rounded-2xl border border-stone-800/90 bg-stone-900/50 p-4 shadow-xl sm:p-5">
+      <div
+        className={
+          embedded
+            ? 'space-y-4 p-4'
+            : 'space-y-4 rounded-2xl border border-stone-800/90 bg-stone-900/50 p-4 shadow-xl sm:p-5'
+        }
+      >
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
             <h3 className="text-xs font-semibold uppercase tracking-wider text-stone-300">
@@ -420,7 +436,13 @@ export function ClientFolderSetupPanel({
       </div>
 
       {/* Windows Helper Setup */}
-      <div className="space-y-3 rounded-2xl border border-stone-800/90 bg-stone-900/50 p-4 shadow-xl sm:p-5">
+      <div
+        className={
+          embedded
+            ? 'space-y-3 p-4'
+            : 'space-y-3 rounded-2xl border border-stone-800/90 bg-stone-900/50 p-4 shadow-xl sm:p-5'
+        }
+      >
         <div className="flex items-start justify-between gap-3">
           <div>
             <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-stone-200">

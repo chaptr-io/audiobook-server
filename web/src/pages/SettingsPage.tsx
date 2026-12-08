@@ -25,6 +25,7 @@ import { ConnectedPlaybackSettingsSection } from '../components/admin/PlaybackSe
 import { ConnectedToneSettingsSection } from '../components/admin/ToneSettingsSection';
 import { PageHeader } from '../components/layout/PageHeader';
 import { HardcoverSettingsTab } from '../components/settings/HardcoverSettingsTab';
+import { SettingsPanel } from '../components/settings/SettingsPanel';
 import { SegmentedTabs } from '../components/ui/SegmentedTabs';
 import { useAuth } from '../context/AuthContext';
 import type { PlayerPreferencesPatch } from '../context/PlayerContext';
@@ -379,7 +380,11 @@ export function SettingsPage({
         <HardcoverSettingsTab />
       ) : activeTab === 'display' ? (
         <div className="space-y-4">
-          <div className="space-y-3 rounded-xl border border-stone-800 bg-stone-900/60 p-4">
+          <SettingsPanel
+            title="Page Transitions"
+            summary={pageTransitionMs === 0 ? 'Off' : `${pageTransitionMs}ms`}
+            bodyClassName="space-y-3 p-4"
+          >
             <div className="flex items-start justify-between gap-2">
               <div>
                 <p className="text-sm font-medium text-stone-100">Page transition fade-in</p>
@@ -443,13 +448,13 @@ export function SettingsPage({
               System Reduced Motion preferences always disable page animations regardless of this
               setting.
             </p>
-          </div>
+          </SettingsPanel>
 
-          <div className="rounded-xl border border-stone-800 bg-stone-900/60 p-4">
-            {(() => {
-              const activeThemeDef = getVisualThemeDefinition(theme, customThemes);
-              const { swatch } = activeThemeDef;
-              return (
+          {(() => {
+            const activeThemeDef = getVisualThemeDefinition(theme, customThemes);
+            const { swatch } = activeThemeDef;
+            return (
+              <SettingsPanel title="Visual Theme" summary={activeThemeDef.name} bodyClassName="p-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex min-w-0 items-center gap-3">
                     <span
@@ -476,7 +481,8 @@ export function SettingsPage({
                         </span>
                       </div>
                       <p className="mt-0.5 text-xs leading-relaxed text-stone-400">
-                        {activeThemeDef.description} Synced across devices.
+                        {activeThemeDef.description}. Synced per device type (web browsers sync
+                        together; Android devices sync together).
                       </p>
                     </div>
                   </div>
@@ -489,11 +495,15 @@ export function SettingsPage({
                     <ArrowRight className="h-3.5 w-3.5" />
                   </Link>
                 </div>
-              );
-            })()}
-          </div>
+              </SettingsPanel>
+            );
+          })()}
 
-          <div className="rounded-xl border border-stone-800 bg-stone-900/60 p-4">
+          <SettingsPanel
+            title="Diagnostics"
+            summary={reloadDiagnosticsEnabled ? 'On' : 'Off'}
+            bodyClassName="p-4"
+          >
             <label
               htmlFor={reloadDiagnosticsInputId}
               className="flex cursor-pointer items-start justify-between gap-4"
@@ -521,12 +531,16 @@ export function SettingsPage({
                 <span className="pointer-events-none absolute left-0.5 h-5 w-5 rounded-full bg-stone-300 shadow transition-transform peer-checked:translate-x-5 peer-checked:bg-stone-950" />
               </span>
             </label>
-          </div>
+          </SettingsPanel>
         </div>
       ) : activeTab === 'devices' ? (
-        <>
+        <SettingsPanel
+          title="Active Devices"
+          summary={loading ? '…' : `${sessions.length}`}
+          bodyClassName="space-y-3 p-4"
+        >
           {sessionsError && (
-            <div className="mb-4 rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-300">
+            <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-300">
               {sessionsError}
             </div>
           )}
@@ -547,7 +561,7 @@ export function SettingsPage({
                 return (
                   <div
                     key={s.id}
-                    className="flex items-center justify-between gap-3 rounded-xl border border-stone-800 bg-stone-900/60 px-4 py-3"
+                    className="flex items-center justify-between gap-3 rounded-xl border border-stone-800 bg-stone-950/60 px-4 py-3"
                   >
                     <div className="flex min-w-0 items-center gap-3">
                       <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-stone-800 text-amber-400">
@@ -591,9 +605,9 @@ export function SettingsPage({
               })}
             </div>
           )}
-        </>
+        </SettingsPanel>
       ) : (
-        <div className="rounded-2xl border border-stone-800/90 bg-stone-900/50 p-4 shadow-xl sm:p-5">
+        <SettingsPanel title="Change Password" bodyClassName="p-4 sm:p-5">
           <form onSubmit={handleChangePassword} className="max-w-lg space-y-4">
             <PasswordField
               label="Current Password"
@@ -654,7 +668,7 @@ export function SettingsPage({
               Update Password
             </button>
           </form>
-        </div>
+        </SettingsPanel>
       )}
     </div>
   );

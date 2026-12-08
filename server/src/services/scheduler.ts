@@ -574,7 +574,14 @@ export class TaskScheduler {
       targetType: 'scheduled_task',
       targetId: task.id,
       targetLabel: task.name,
-      details: { trigger, taskType: task.taskType, reason },
+      details: {
+        runId: runRow.id,
+        trigger,
+        taskType: task.taskType,
+        taskName: task.name,
+        cronExpression: task.cronExpression,
+        reason,
+      },
     });
 
     this.deps.events.emitScheduledTaskUpdated(task.id);
@@ -635,10 +642,16 @@ export class TaskScheduler {
         targetId: task.id,
         targetLabel: task.name,
         details: {
+          runId,
           trigger,
           taskType,
+          taskName: task.name,
+          cronExpression: task.cronExpression,
+          startedAt: new Date(startedAtMs).toISOString(),
+          finishedAt,
           durationMs,
           summary: outcome.summary,
+          ...(Object.keys(options).length > 0 ? { options } : {}),
           ...(outcome.error ? { error: outcome.error } : {}),
         },
       });
@@ -680,7 +693,18 @@ export class TaskScheduler {
         targetType: 'scheduled_task',
         targetId: task.id,
         targetLabel: task.name,
-        details: { trigger, taskType, durationMs, error: errorMsg },
+        details: {
+          runId,
+          trigger,
+          taskType,
+          taskName: task.name,
+          cronExpression: task.cronExpression,
+          startedAt: new Date(startedAtMs).toISOString(),
+          finishedAt,
+          durationMs,
+          ...(Object.keys(options).length > 0 ? { options } : {}),
+          error: errorMsg,
+        },
       });
     } finally {
       this.activeTaskIds.delete(task.id);
@@ -699,6 +723,7 @@ export class TaskScheduler {
           libraryId: options.libraryId || undefined,
           force: options.force ?? false,
           triggeredBy,
+          triggerSource: 'scheduled',
         });
         if (outcome.alreadyRunning) {
           return {

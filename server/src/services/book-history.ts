@@ -510,7 +510,7 @@ export function recordBookHistory(
   db.insert(bookHistory).values(row).run();
 
   const bookRow = db
-    .select({ title: books.title })
+    .select({ title: books.title, author: books.author, libraryId: books.libraryId })
     .from(books)
     .where(eq(books.id, params.bookId))
     .get();
@@ -526,7 +526,10 @@ export function recordBookHistory(
     targetId: params.bookId,
     targetLabel: bookTitle,
     details: {
+      bookHistoryId: row.id,
       source: params.source,
+      author: bookRow?.author ?? undefined,
+      libraryId: bookRow?.libraryId ?? undefined,
       scanRunId: row.scanRunId ?? undefined,
       changes,
     },

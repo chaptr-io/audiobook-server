@@ -41,19 +41,53 @@ export interface ScanRecentBookState {
   action: 'added' | 'updated' | 'unchanged';
 }
 
+export interface ScanLibrarySummary {
+  libraryId: string;
+  libraryName: string;
+  folderPaths: string[];
+  totalBooks: number;
+  processedBooks: number;
+  booksAdded: number;
+  booksUpdated: number;
+  booksUnchanged: number;
+  booksMissing: number;
+  booksRestored: number;
+  tracksScanned: number;
+  tracksSkipped: number;
+  tracksMoved: number;
+  tracksMissing: number;
+  coversRefreshed: number;
+  chaptersUpdated: number;
+  sidecarsRead: number;
+  discoveredDirs: number;
+  discoveredFiles: number;
+  discoveryMs: number;
+  scanningMs: number;
+  durationMs: number;
+}
+
 export interface ScanProgressState {
   runId: string;
   libraryId: string | null;
   libraryName: string | null;
   phase: ScanPhase;
+  triggerSource?: 'manual' | 'scheduled';
+  triggeredBy?: string | null;
+  force?: boolean;
   processedBooks: number;
   totalBooks: number;
   booksAdded: number;
   booksUpdated: number;
+  booksUnchanged?: number;
   booksMissing: number;
+  booksRestored?: number;
   tracksScanned: number;
   tracksSkipped: number;
   tracksMoved: number;
+  tracksMissing?: number;
+  coversRefreshed?: number;
+  chaptersUpdated?: number;
+  sidecarsRead?: number;
   totalTracks?: number;
   discoveredFiles?: number;
   discoveredDirs?: number;
@@ -66,9 +100,14 @@ export interface ScanProgressState {
   startedAt: string;
   scanningStartedAt?: string | null;
   finishedAt: string | null;
+  discoveryMs?: number;
+  scanningMs?: number;
   error: string | null;
   changedBooks?: ScanChangedBook[];
+  totalChangedBooks?: number;
   changedBooksTruncated?: boolean;
+  reasonCounts?: Record<string, number>;
+  librariesScanned?: ScanLibrarySummary[];
 }
 
 export interface ScanBooksPayload {
@@ -331,6 +370,11 @@ export class EventBus {
         changedBooks: progress.changedBooks?.map((item) => ({
           ...item,
           reasons: [...item.reasons],
+        })),
+        reasonCounts: progress.reasonCounts ? { ...progress.reasonCounts } : undefined,
+        librariesScanned: progress.librariesScanned?.map((lib) => ({
+          ...lib,
+          folderPaths: [...lib.folderPaths],
         })),
       },
     });

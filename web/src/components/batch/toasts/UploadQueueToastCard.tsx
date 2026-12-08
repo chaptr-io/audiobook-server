@@ -7,6 +7,7 @@ import {
   computeByteEtaSec,
   DiagnosticsHeaderRow,
   DiagnosticsMetricCard,
+  ToastStartedAt,
 } from './ToastDiagnosticsPrimitives';
 
 type UploadItemFilter = 'all' | 'active' | 'uploaded' | 'failed' | 'cancelled';
@@ -179,6 +180,8 @@ export function UploadQueueToastCard({
             View Inbox
           </Link>
         </div>
+
+        <ToastStartedAt startedAt={uploadSummary.startedAtMs} className="mt-1" />
       </div>
 
       {isExpanded &&
@@ -316,7 +319,7 @@ export function UploadQueueToastCard({
                   )}
                 </div>
               )}
-              <div className="max-h-52 overflow-y-auto px-3.5 py-2.5">
+              <div className="max-h-52 overflow-y-auto px-3.5 pt-2.5 pb-5">
                 <ul className="space-y-2 text-[11px]">
                   {filteredUpItems.map((item) => {
                     const itemPct =

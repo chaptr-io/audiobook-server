@@ -1,8 +1,6 @@
 import {
-  CalendarClock,
   DatabaseBackup,
   FolderKanban,
-  Monitor,
   RefreshCw,
   Shield,
   Terminal,
@@ -15,10 +13,8 @@ import { AdminLibrariesTab } from '../components/admin/AdminLibrariesTab';
 import { AdminScansTab } from '../components/admin/AdminScansTab';
 import { AdminUsersTab } from '../components/admin/AdminUsersTab';
 import { BackupsTab } from '../components/admin/BackupsTab';
-import { ClientFolderSetupPanel } from '../components/admin/ClientFolderSetupPanel';
 import { RecycleBinSection } from '../components/admin/RecycleBinSection';
 import { ScanModeModal } from '../components/admin/ScanModeModal';
-import { SchedulesTab } from '../components/admin/SchedulesTab';
 import { ServerLogViewer } from '../components/admin/ServerLogViewer';
 import { SystemMemoryCard } from '../components/admin/SystemMemoryCard';
 import { PageHeader } from '../components/layout/PageHeader';
@@ -27,25 +23,18 @@ import { SegmentedTabs } from '../components/ui/SegmentedTabs';
 import { ApiError, api } from '../lib/api';
 import type { BatchJob, LibrarySummary, ScanProgress, ScanRun, User } from '../types/api';
 
-export type AdminTab =
-  | 'libraries'
-  | 'scans'
-  | 'schedules'
-  | 'backups'
-  | 'users'
-  | 'recycle-bin'
-  | 'logs'
-  | 'helpers';
+export type AdminTab = 'libraries' | 'scans' | 'backups' | 'users' | 'recycle-bin' | 'system';
 
-function parseAdminTab(raw: string | null): AdminTab {
+export function parseAdminTab(raw: string | null): AdminTab {
+  if (raw === 'helpers') return 'libraries';
+  if (raw === 'schedules') return 'scans';
+  if (raw === 'logs') return 'system';
   if (
     raw === 'scans' ||
-    raw === 'schedules' ||
     raw === 'backups' ||
     raw === 'users' ||
     raw === 'recycle-bin' ||
-    raw === 'logs' ||
-    raw === 'helpers'
+    raw === 'system'
   ) {
     return raw;
   }
@@ -113,7 +102,10 @@ export function AdminPage({
   onBatchJobStarted,
 }: AdminPageProps) {
   const [searchParams, setSearchParams] = useSearchParams();
-  const activeTab = parseAdminTab(searchParams.get('tab'));
+  const rawTab = searchParams.get('tab');
+  const activeTab = parseAdminTab(rawTab);
+  const defaultOpenHelper = rawTab === 'helpers';
+  const defaultOpenSchedules = rawTab === 'schedules';
 
   const setActiveTab = (tab: AdminTab) => {
     if (tab === activeTab) return;
@@ -444,7 +436,7 @@ export function AdminPage({
     <div className="mx-auto max-w-4xl space-y-5">
       <PageHeader
         title="Admin"
-        subtitle="Manage libraries, run scans, configure user permissions, and set up desktop helpers."
+        subtitle="Manage libraries, scans & schedules, backups, users, recycle bin, and system logs."
         icon={<Shield className="h-5 w-5" />}
       />
 
@@ -452,7 +444,7 @@ export function AdminPage({
         ariaLabel="Admin sections"
         activeTab={activeTab}
         onChange={setActiveTab}
-        listClassName="grid-cols-3 sm:grid-cols-7"
+        listClassName="grid-cols-3 sm:grid-cols-6"
         tabs={[
           {
             id: 'libraries',
@@ -474,12 +466,6 @@ export function AdminPage({
                 className={`h-3.5 w-3.5 shrink-0 text-amber-400 ${scanning ? 'animate-spin' : ''}`}
               />
             ),
-          },
-          {
-            id: 'schedules',
-            label: 'Schedules',
-            className: 'sm:px-2 md:px-3',
-            icon: <CalendarClock className="h-3.5 w-3.5 shrink-0 text-amber-400" />,
           },
           {
             id: 'backups',
@@ -505,27 +491,21 @@ export function AdminPage({
             icon: <Trash2 className="h-3.5 w-3.5 shrink-0 text-amber-400" />,
           },
           {
-            id: 'logs',
-            label: 'Logs',
+            id: 'system',
+            label: 'System',
             className: 'sm:px-2 md:px-3',
             icon: <Terminal className="h-3.5 w-3.5 shrink-0 text-amber-400" />,
-          },
-          {
-            id: 'helpers',
-            label: 'Desktop Helper',
-            className: 'sm:px-2 md:px-3',
-            icon: <Monitor className="h-3.5 w-3.5 shrink-0 text-amber-400" />,
           },
         ]}
       />
 
-      {/* Status banners for Scans / Users */}
-      {activeTab !== 'libraries' && message && (
+      {/* Status banners */}
+      {message && (
         <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-300">
           {message}
         </div>
       )}
-      {activeTab !== 'libraries' && error && (
+      {error && (
         <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-300">
           {error}
         </div>
@@ -541,9 +521,11 @@ export function AdminPage({
           bookHistoryStats={bookHistoryStats}
           savingBookHistory={savingBookHistory}
           clearingBookHistory={clearingBookHistory}
+          defaultOpenHelper={defaultOpenHelper}
           onSelectLibrary={onSelectLibrary}
           onAddLibrary={onAddLibrary}
           onEditLibrary={onEditLibrary}
+          onLibrariesUpdated={onLibrariesUpdated}
           onScanLibrary={onScanLibrary}
           onCancelScanLibrary={onCancelScanLibrary}
           onImportLibraryFileMetadata={onImportLibraryFileMetadata}
@@ -568,14 +550,12 @@ export function AdminPage({
           pruning={pruning}
           latestRun={latestRun}
           activeScanProgress={activeScanProgress}
+          defaultOpenSchedules={defaultOpenSchedules}
           onOpenScanModal={(scanAll) => setScanModalTarget({ scanAll })}
           onCancelActiveScan={() => void handleCancelActiveScan()}
           onRequestPrune={() => setConfirmPruneOpen(true)}
+          onBatchJobStarted={onBatchJobStarted}
         />
-      )}
-
-      {activeTab === 'schedules' && (
-        <SchedulesTab libraries={libraries} onBatchJobStarted={onBatchJobStarted} />
       )}
 
       {activeTab === 'users' && (
@@ -608,15 +588,11 @@ export function AdminPage({
         <BackupsTab batchJobs={batchJobs} onBatchJobStarted={onBatchJobStarted} />
       )}
 
-      {activeTab === 'logs' && (
+      {activeTab === 'system' && (
         <div className="space-y-4">
           <SystemMemoryCard />
           <ServerLogViewer />
         </div>
-      )}
-
-      {activeTab === 'helpers' && (
-        <ClientFolderSetupPanel libraries={libraries} onLibrariesUpdated={onLibrariesUpdated} />
       )}
 
       {confirmClearBookHistoryOpen && (

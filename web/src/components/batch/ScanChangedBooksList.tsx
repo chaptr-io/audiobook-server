@@ -48,8 +48,8 @@ export function ScanChangedBooksList({
     : 'border-t border-stone-800 bg-stone-950/75';
   const pillTextClass = isPanel ? 'text-[11px]' : 'text-[10px]';
   const scrollClass = isPanel
-    ? 'max-h-80 overflow-y-auto px-3.5 py-2.5'
-    : 'max-h-56 overflow-y-auto px-3.5 py-2.5';
+    ? 'max-h-80 overflow-y-auto px-3.5 pt-2.5 pb-4'
+    : 'max-h-56 overflow-y-auto px-3.5 pt-2.5 pb-5';
   const iconClass = isPanel ? 'mt-0.5 h-3.5 w-3.5 shrink-0' : 'mt-0.5 h-3 w-3 shrink-0';
   const subTextClass = isPanel ? 'text-[11px]' : 'text-[10px]';
 

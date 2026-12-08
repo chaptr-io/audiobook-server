@@ -240,6 +240,7 @@ export function createActivityRoutes(deps: AppDependencies) {
       targetId: body.bookId ?? null,
       targetLabel: body.title,
       details: {
+        kind: body.kind,
         transferredBytes: body.transferredBytes,
         totalBytes: body.totalBytes,
         bytesPerSec: body.bytesPerSec,

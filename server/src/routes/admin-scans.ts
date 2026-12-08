@@ -360,6 +360,7 @@ export function registerAdminScanRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
     const scanOpts = {
       libraryId,
       triggeredBy: auth.userId,
+      triggerSource: 'manual' as const,
       force: force === 'true',
     };
 

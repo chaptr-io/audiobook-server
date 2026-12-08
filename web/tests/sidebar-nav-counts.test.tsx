@@ -113,4 +113,29 @@ describe('Sidebar navigation counts', () => {
     const authorsLink = getAnchorByHref(html, '/library/lib-1/authors');
     expect(authorsLink).toContain('title="Authors (17)"');
   });
+
+  it('keeps the desktop collapse button above the fixed player bar', () => {
+    const html = withDesktopMatchMedia(() =>
+      renderToStaticMarkup(
+        <MemoryRouter initialEntries={['/library/lib-1/books']}>
+          <Sidebar
+            activeLibraryId="lib-1"
+            collapsed={false}
+            isAdmin={true}
+            showDownloads={true}
+            counts={SAMPLE_COUNTS}
+            onToggleCollapse={() => {}}
+          />
+        </MemoryRouter>
+      )
+    );
+
+    expect(html).toContain(
+      'h-[calc(100dvh-var(--app-header-height,65px)-var(--app-player-height,0px))]'
+    );
+    expect(html).toMatch(/<nav[^>]*class="[^"]*min-h-0 flex-1[^"]*overflow-y-auto[^"]*"/);
+    expect(html).toMatch(
+      /<button[^>]*aria-label="Collapse sidebar"[^>]*class="[^"]*shrink-0[^"]*"/
+    );
+  });
 });

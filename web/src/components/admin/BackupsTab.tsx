@@ -10,7 +10,6 @@ import {
   RotateCcw,
   ShieldAlert,
   Trash2,
-  Upload,
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, api } from '../../lib/api';
@@ -19,6 +18,7 @@ import { formatBytes, formatRelativeTime } from '../../lib/format';
 import { isBatchJobRunning } from '../../lib/toast-stack';
 import { useModalBackHandler } from '../../lib/useModalBackHandler';
 import type { BackupItem, BackupTrigger, BatchJob, LiveBackupBreakdown } from '../../types/api';
+import { SettingsPanel } from '../settings/SettingsPanel';
 import { ConfirmModal } from '../ui/ConfirmModal';
 import { BackupArchiveBreakdownPanel, BackupBreakdownCard } from './BackupBreakdownCard';
 
@@ -51,10 +51,15 @@ function formatDateTime(iso: string): string {
 
 export interface BackupsTabProps {
   batchJobs?: BatchJob[];
+  defaultCreateOpen?: boolean;
   onBatchJobStarted?: (job: BatchJob) => void;
 }
 
-export function BackupsTab({ batchJobs = [], onBatchJobStarted }: BackupsTabProps) {
+export function BackupsTab({
+  batchJobs = [],
+  defaultCreateOpen = false,
+  onBatchJobStarted,
+}: BackupsTabProps) {
   const [backups, setBackups] = useState<BackupItem[]>([]);
   const [totalSizeBytes, setTotalSizeBytes] = useState(0);
   const [currentBreakdown, setCurrentBreakdown] = useState<LiveBackupBreakdown | null>(null);
@@ -62,7 +67,7 @@ export function BackupsTab({ batchJobs = [], onBatchJobStarted }: BackupsTabProp
   const [loading, setLoading] = useState(true);
   const [hasLoadedOnce, setHasLoadedOnce] = useState(false);
   const [creating, setCreating] = useState(false);
-  const [includeCovers, setIncludeCovers] = useState(true);
+  const [includeCovers, setIncludeCovers] = useState(false);
   const activeBackupJob =
     batchJobs.find((job) => job.kind === 'backup' && isBatchJobRunning(job.status)) ?? null;
   const isBackupRunning = creating || activeBackupJob !== null;
@@ -380,141 +385,138 @@ export function BackupsTab({ batchJobs = [], onBatchJobStarted }: BackupsTabProp
         </div>
       )}
 
-      {/* Create Backup & Upload Restore Cards */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        {/* Create Backup */}
-        <div className="rounded-2xl border border-stone-800/90 bg-stone-900/50 p-5 shadow-xl">
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <h2 className="flex items-center gap-2 text-base font-semibold text-stone-100">
-                <DatabaseBackup className="h-4 w-4 text-amber-400" />
-                Create Backup
-              </h2>
-              <p className="mt-1 text-xs text-stone-400">
-                Takes an atomic SQLite snapshot (users, libraries, progress, stats, bookmarks,
-                notes, settings) and optionally bundles cached cover art. Automatic daily backups
-                can be configured in the Schedules tab.
-              </p>
-            </div>
-          </div>
-
-          <div className="mt-4 space-y-3">
-            <label
-              htmlFor="backup-include-covers"
-              className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-stone-800 bg-stone-950/60 px-3.5 py-2.5 text-xs text-stone-300"
-            >
-              <input
-                id="backup-include-covers"
-                name="includeCovers"
-                type="checkbox"
-                checked={includeCovers}
-                onChange={(e) => setIncludeCovers(e.target.checked)}
-                disabled={isBackupRunning}
-                className="mt-0.5 h-4 w-4 rounded border-stone-600 bg-stone-900 text-amber-500 focus:ring-amber-500"
-              />
-              <span>
-                <span className="font-medium text-stone-200">Include cover art</span>
-                <span className="block text-stone-400">
-                  Recommended for moving between environments (e.g. Dev → Prod). Skips regenerable
-                  thumbnails.
-                </span>
-              </span>
-            </label>
-
-            <button
-              type="button"
-              onClick={() => void handleCreateBackup()}
-              disabled={isBackupRunning || restoring}
-              className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-4 py-2 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:opacity-50"
-            >
-              {isBackupRunning ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <DatabaseBackup className="h-3.5 w-3.5" />
-              )}
-              {isBackupRunning ? 'Creating Backup…' : 'Back Up Now'}
-            </button>
-          </div>
-        </div>
-
-        {/* Upload & Restore */}
-        <div className="rounded-2xl border border-stone-800/90 bg-stone-900/50 p-5 shadow-xl">
-          <h2 className="flex items-center gap-2 text-base font-semibold text-stone-100">
-            <Upload className="h-4 w-4 text-amber-400" />
-            Upload &amp; Restore Backup
-          </h2>
-          <p className="mt-1 text-xs text-stone-400">
-            Restore a <code className="text-stone-300">.tar.gz</code> backup downloaded from this
-            server or another environment. An automatic pre-restore safety backup is created first,
-            and the server restarts cleanly to apply the restore.
-          </p>
-
-          <div className="mt-4 space-y-3">
-            <div>
-              <label htmlFor="backup-upload-file" className="sr-only">
-                Select backup archive (.tar.gz)
-              </label>
-              <input
-                ref={fileInputRef}
-                id="backup-upload-file"
-                name="backupFile"
-                type="file"
-                accept=".tar.gz,application/gzip,application/x-gzip"
-                onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
-                disabled={restoring}
-                className="block w-full cursor-pointer rounded-xl border border-stone-700 bg-stone-950 px-3 py-2 text-xs text-stone-300 file:mr-3 file:rounded-lg file:border-0 file:bg-stone-800 file:px-3 file:py-1 file:text-xs file:font-medium file:text-stone-200 hover:file:bg-stone-700"
-              />
-            </div>
-
-            <label
-              htmlFor="backup-clear-sessions"
-              className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-stone-800 bg-stone-950/60 px-3.5 py-2.5 text-xs text-stone-300"
-            >
-              <input
-                id="backup-clear-sessions"
-                name="clearSessions"
-                type="checkbox"
-                checked={clearSessions}
-                onChange={(e) => setClearSessions(e.target.checked)}
-                disabled={restoring}
-                className="mt-0.5 h-4 w-4 rounded border-stone-600 bg-stone-900 text-amber-500 focus:ring-amber-500"
-              />
-              <span>
-                <span className="font-medium text-stone-200">Clear active sessions on restore</span>
-                <span className="block text-stone-400">
-                  Recommended when restoring across environments with different JWT secrets.
-                </span>
-              </span>
-            </label>
-
-            <button
-              type="button"
-              onClick={() => setConfirmUploadRestoreOpen(true)}
-              disabled={!selectedFile || restoring || isBackupRunning}
-              className="inline-flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/15 px-4 py-2 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/25 disabled:opacity-50"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              Upload &amp; Restore
-            </button>
-          </div>
-        </div>
-      </div>
-
       {/* Live Backup Contents Breakdown */}
       {currentBreakdown && (
         <BackupBreakdownCard breakdown={currentBreakdown} includeCovers={includeCovers} />
       )}
 
+      {/* Create Backup */}
+      <SettingsPanel
+        title="Create Backup"
+        summary={isBackupRunning ? 'Running…' : includeCovers ? 'DB + Covers' : 'DB only'}
+        defaultOpen={defaultCreateOpen}
+        bodyClassName="space-y-3 p-4"
+      >
+        <p className="text-xs text-stone-400">
+          Takes an atomic SQLite snapshot (users, libraries, progress, stats, bookmarks, notes,
+          settings) and optionally bundles cached cover art. Automatic daily backups can be
+          configured under Scans → Scheduled Tasks.
+        </p>
+
+        <label
+          htmlFor="backup-include-covers"
+          className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-stone-800 bg-stone-950/60 px-3.5 py-2.5 text-xs text-stone-300"
+        >
+          <input
+            id="backup-include-covers"
+            name="includeCovers"
+            type="checkbox"
+            checked={includeCovers}
+            onChange={(e) => setIncludeCovers(e.target.checked)}
+            disabled={isBackupRunning}
+            className="mt-0.5 h-4 w-4 rounded border-stone-600 bg-stone-900 text-amber-500 focus:ring-amber-500"
+          />
+          <span>
+            <span className="font-medium text-stone-200">Include cover art</span>
+            <span className="block text-stone-400">
+              Recommended for moving between environments (e.g. Dev → Prod). Skips regenerable
+              thumbnails.
+            </span>
+          </span>
+        </label>
+
+        <button
+          type="button"
+          onClick={() => void handleCreateBackup()}
+          disabled={isBackupRunning || restoring}
+          className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-4 py-2 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:opacity-50"
+        >
+          {isBackupRunning ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          ) : (
+            <DatabaseBackup className="h-3.5 w-3.5" />
+          )}
+          {isBackupRunning ? 'Creating Backup…' : 'Back Up Now'}
+        </button>
+      </SettingsPanel>
+
+      {/* Upload & Restore */}
+      <SettingsPanel
+        title="Upload & Restore"
+        summary={restoring ? 'Restoring…' : selectedFile ? selectedFile.name : '.tar.gz'}
+        bodyClassName="space-y-3 p-4"
+      >
+        <p className="text-xs text-stone-400">
+          Restore a <code className="text-stone-300">.tar.gz</code> backup downloaded from this
+          server or another environment. An automatic pre-restore safety backup is created first,
+          and the server restarts cleanly to apply the restore.
+        </p>
+
+        <div>
+          <label htmlFor="backup-upload-file" className="sr-only">
+            Select backup archive (.tar.gz)
+          </label>
+          <input
+            ref={fileInputRef}
+            id="backup-upload-file"
+            name="backupFile"
+            type="file"
+            accept=".tar.gz,application/gzip,application/x-gzip"
+            onChange={(e) => setSelectedFile(e.target.files?.[0] ?? null)}
+            disabled={restoring}
+            className="block w-full cursor-pointer rounded-xl border border-stone-700 bg-stone-950 px-3 py-2 text-xs text-stone-300 file:mr-3 file:rounded-lg file:border-0 file:bg-stone-800 file:px-3 file:py-1 file:text-xs file:font-medium file:text-stone-200 hover:file:bg-stone-700"
+          />
+        </div>
+
+        <label
+          htmlFor="backup-clear-sessions"
+          className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-stone-800 bg-stone-950/60 px-3.5 py-2.5 text-xs text-stone-300"
+        >
+          <input
+            id="backup-clear-sessions"
+            name="clearSessions"
+            type="checkbox"
+            checked={clearSessions}
+            onChange={(e) => setClearSessions(e.target.checked)}
+            disabled={restoring}
+            className="mt-0.5 h-4 w-4 rounded border-stone-600 bg-stone-900 text-amber-500 focus:ring-amber-500"
+          />
+          <span>
+            <span className="font-medium text-stone-200">Clear active sessions on restore</span>
+            <span className="block text-stone-400">
+              Recommended when restoring across environments with different JWT secrets.
+            </span>
+          </span>
+        </label>
+
+        <button
+          type="button"
+          onClick={() => setConfirmUploadRestoreOpen(true)}
+          disabled={!selectedFile || restoring || isBackupRunning}
+          className="inline-flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/15 px-4 py-2 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/25 disabled:opacity-50"
+        >
+          <RotateCcw className="h-3.5 w-3.5" />
+          Upload &amp; Restore
+        </button>
+      </SettingsPanel>
+
       {/* Saved Backups List */}
-      <div className="rounded-2xl border border-stone-800/90 bg-stone-900/50 p-5 shadow-xl">
+      <SettingsPanel
+        title="Saved Backups"
+        summary={
+          loading && !hasLoadedOnce
+            ? '…'
+            : backups.length > 0
+              ? `${backups.length} · ${formatBytes(totalSizeBytes)}`
+              : '0'
+        }
+        bodyClassName="space-y-3 p-4"
+      >
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-base font-semibold text-stone-100">Saved Backups</h2>
-            <p className="mt-0.5 text-xs text-stone-400">
-              {backups.length} {backups.length === 1 ? 'backup' : 'backups'} stored (
-              {formatBytes(totalSizeBytes)} total)
-            </p>
-          </div>
+          <p className="text-xs text-stone-400">
+            {backups.length} {backups.length === 1 ? 'backup' : 'backups'} stored (
+            {formatBytes(totalSizeBytes)} total)
+          </p>
           <button
             type="button"
             onClick={() => void loadBackups()}
@@ -653,7 +655,7 @@ export function BackupsTab({ batchJobs = [], onBatchJobStarted }: BackupsTabProp
             })}
           </div>
         )}
-      </div>
+      </SettingsPanel>
 
       {/* Confirm Delete Modal */}
       {deleteTarget && (

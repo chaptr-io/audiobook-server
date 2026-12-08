@@ -15,6 +15,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { CardSizeStepper } from '../components/ui/CardSizeStepper';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { StickyToolbar } from '../components/ui/StickyToolbar';
+import { ToolbarMenu, ToolbarMenuSection } from '../components/ui/ToolbarMenu';
 import { ViewModeToggle } from '../components/ui/ViewModeToggle';
 import { usePlayer } from '../context/PlayerContext';
 import { ApiError, api } from '../lib/api';
@@ -72,7 +73,10 @@ export function CollectionDetailPage({ onPlayBookId }: CollectionDetailPageProps
     writeStoredCardSize(COLLECTION_CARD_SIZE_KEY, nextSize);
   };
   const [deleting, setDeleting] = useState(false);
+  const [bookToRemove, setBookToRemove] = useState<ShelfBookItem | null>(null);
+  const [removingBook, setRemovingBook] = useState(false);
   const [unpinOpen, setUnpinOpen] = useState(false);
+  const [manageMenuOpen, setManageMenuOpen] = useState(false);
 
   const loadCollection = useCallback(async () => {
     if (!collectionId) return;
@@ -113,20 +117,26 @@ export function CollectionDetailPage({ onPlayBookId }: CollectionDetailPageProps
     }
   };
 
-  const handleRemoveBook = async (book: ShelfBookItem) => {
-    if (!collection) return;
-    const nextBooks = collection.books.filter((b) => b.id !== book.id);
-    setCollection({
-      ...collection,
-      books: nextBooks,
-      bookIds: nextBooks.map((b) => b.id),
-      bookCount: nextBooks.length,
-    });
+  const handleConfirmRemoveBook = async () => {
+    if (!collection || !bookToRemove) return;
+    const target = bookToRemove;
+    setRemovingBook(true);
     try {
-      await api.removeBookFromCollection(collection.id, book.id);
+      await api.removeBookFromCollection(collection.id, target.id);
+      const nextBooks = collection.books.filter((b) => b.id !== target.id);
+      setCollection({
+        ...collection,
+        books: nextBooks,
+        bookIds: nextBooks.map((b) => b.id),
+        bookCount: nextBooks.length,
+      });
+      setBookToRemove(null);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to remove book');
+      setBookToRemove(null);
       await loadCollection();
+    } finally {
+      setRemovingBook(false);
     }
   };
 
@@ -169,51 +179,61 @@ export function CollectionDetailPage({ onPlayBookId }: CollectionDetailPageProps
     );
   }
 
+  const pinned = isCollectionPinned(homeLayout, collection.id);
+  const bookCountLabel = `${collection.books.length} ${collection.books.length === 1 ? 'book' : 'books'}`;
+
   return (
     <div className="space-y-5 pb-8">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div className="min-w-0 space-y-1">
-          <Link
-            to="/collections"
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-stone-400 hover:text-stone-200"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            Collections
-          </Link>
-          <div className="flex flex-wrap items-center gap-2">
-            <h1 className="text-xl font-bold text-stone-100">{collection.name}</h1>
+      <StickyToolbar
+        singleRow
+        left={
+          <>
+            <Link
+              to="/collections"
+              title="Back to Collections"
+              aria-label="Back to Collections"
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-stone-800 bg-stone-900 text-stone-400 transition hover:border-stone-700 hover:bg-stone-800 hover:text-amber-300"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+            </Link>
+            <h1 className="truncate text-lg font-bold text-stone-100">{collection.name}</h1>
             {collection.isShared && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-sky-500/15 px-2 py-0.5 text-[11px] font-medium text-sky-300">
+              <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-sky-500/15 px-2 py-0.5 text-[11px] font-medium text-sky-300">
                 <Globe className="h-3 w-3" />
                 Shared
               </span>
             )}
-          </div>
-          {collection.description && (
-            <p className="max-w-2xl text-xs text-stone-400">{collection.description}</p>
-          )}
-          <p className="text-xs text-stone-500">
-            {collection.books.length} {collection.books.length === 1 ? 'book' : 'books'}
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {collection.books.length > 0 && (
-            <button
-              type="button"
-              onClick={() => onPlayBookId(collection.books[0]!.id)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-2 text-xs font-semibold text-stone-950 transition hover:bg-amber-400"
+            <span className="hidden shrink-0 text-xs font-medium text-stone-400 sm:inline">
+              {bookCountLabel}
+            </span>
+          </>
+        }
+        controls={
+          <>
+            {collection.books.length > 0 && (
+              <ViewModeToggle value={viewMode} onChange={handleViewModeChange} />
+            )}
+            {collection.books.length > 0 && viewMode === 'grid' && (
+              <CardSizeStepper
+                value={cardSizePx}
+                canShrink={canShrink}
+                canGrow={canGrow}
+                onShrink={() => handleCardSizeChange(stepCardSize(cardSizePx, -1))}
+                onGrow={() => handleCardSizeChange(stepCardSize(cardSizePx, 1))}
+              />
+            )}
+            <ToolbarMenu
+              open={manageMenuOpen}
+              onOpenChange={setManageMenuOpen}
+              ariaLabel="Manage collection"
+              title="Manage collection"
             >
-              <Play className="h-3.5 w-3.5 fill-current" />
-              Play First
-            </button>
-          )}
-          {(() => {
-            const pinned = isCollectionPinned(homeLayout, collection.id);
-            return (
+              <ToolbarMenuSection label="Home" first />
               <button
                 type="button"
+                role="menuitem"
                 onClick={() => {
+                  setManageMenuOpen(false);
                   if (pinned) {
                     setUnpinOpen(true);
                   } else {
@@ -222,59 +242,72 @@ export function CollectionDetailPage({ onPlayBookId }: CollectionDetailPageProps
                     });
                   }
                 }}
-                className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition ${
-                  pinned
-                    ? 'border-amber-500/40 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'
-                    : 'border-stone-700 bg-stone-900 text-stone-300 hover:border-stone-600 hover:text-stone-100'
-                }`}
+                className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none"
               >
-                {pinned ? <PinOff className="h-3.5 w-3.5" /> : <Pin className="h-3.5 w-3.5" />}
-                {pinned ? 'Pinned to Home' : 'Pin to Home'}
+                <span
+                  aria-hidden="true"
+                  className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ring-1 ${
+                    pinned
+                      ? 'bg-amber-500/15 text-amber-400 ring-amber-500/25'
+                      : 'bg-stone-800/80 text-stone-300 ring-stone-700/80'
+                  }`}
+                >
+                  {pinned ? <PinOff className="h-3.5 w-3.5" /> : <Pin className="h-3.5 w-3.5" />}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200">
+                    {pinned ? 'Unpin from Home' : 'Pin to Home'}
+                  </span>
+                  <span className="block truncate text-[11px] text-stone-400">
+                    {pinned
+                      ? 'Remove this shelf from your Home page'
+                      : 'Show this collection on your Home page'}
+                  </span>
+                </span>
               </button>
-            );
-          })()}
-          {collection.canEdit && (
-            <button
-              type="button"
-              onClick={() => setDeleteOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-stone-700 bg-stone-900 px-3 py-2 text-xs font-medium text-stone-300 transition hover:border-red-500/50 hover:bg-red-500/10 hover:text-red-300"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-              Delete
-            </button>
-          )}
-        </div>
-      </div>
+
+              {collection.canEdit && (
+                <>
+                  <ToolbarMenuSection label="Danger Zone" danger />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setManageMenuOpen(false);
+                      setDeleteOpen(true);
+                    }}
+                    className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-rose-500/10 focus:bg-rose-500/10 focus:outline-none"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-rose-500/15 text-rose-400 ring-1 ring-rose-500/25"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-xs font-medium text-rose-300 transition group-hover:text-rose-200">
+                        Delete Collection
+                      </span>
+                      <span className="block truncate text-[11px] text-stone-400">
+                        Remove this collection without deleting books
+                      </span>
+                    </span>
+                  </button>
+                </>
+              )}
+            </ToolbarMenu>
+          </>
+        }
+      />
+
+      {collection.description && (
+        <p className="max-w-2xl text-xs text-stone-400">{collection.description}</p>
+      )}
 
       {error && (
         <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2 text-xs text-rose-300">
           {error}
         </div>
-      )}
-
-      {collection.books.length > 0 && (
-        <StickyToolbar
-          singleRow
-          left={
-            <span className="text-xs font-medium text-stone-400">
-              {collection.books.length} {collection.books.length === 1 ? 'book' : 'books'}
-            </span>
-          }
-          controls={
-            <>
-              <ViewModeToggle value={viewMode} onChange={handleViewModeChange} />
-              {viewMode === 'grid' && (
-                <CardSizeStepper
-                  value={cardSizePx}
-                  canShrink={canShrink}
-                  canGrow={canGrow}
-                  onShrink={() => handleCardSizeChange(stepCardSize(cardSizePx, -1))}
-                  onGrow={() => handleCardSizeChange(stepCardSize(cardSizePx, 1))}
-                />
-              )}
-            </>
-          }
-        />
       )}
 
       {collection.books.length === 0 ? (
@@ -401,8 +434,9 @@ export function CollectionDetailPage({ onPlayBookId }: CollectionDetailPageProps
                     </button>
                     <button
                       type="button"
-                      onClick={() => void handleRemoveBook(book)}
+                      onClick={() => setBookToRemove(book)}
                       title="Remove from collection"
+                      aria-label={`Remove ${book.title} from collection`}
                       className="rounded-lg p-1.5 text-stone-400 transition hover:bg-red-500/10 hover:text-red-300"
                     >
                       <Trash2 className="h-3.5 w-3.5" />
@@ -413,6 +447,25 @@ export function CollectionDetailPage({ onPlayBookId }: CollectionDetailPageProps
             </div>
           ))}
         </div>
+      )}
+
+      {bookToRemove && (
+        <ConfirmModal
+          title="Remove Book from Collection?"
+          message={
+            <>
+              Remove <span className="font-semibold text-stone-100">{bookToRemove.title}</span> from{' '}
+              <span className="font-semibold text-stone-100">{collection.name}</span>? The audiobook
+              will remain in your library.
+            </>
+          }
+          confirmLabel="Remove"
+          confirmingLabel="Removing…"
+          tone="danger"
+          busy={removingBook}
+          onConfirm={handleConfirmRemoveBook}
+          onClose={() => setBookToRemove(null)}
+        />
       )}
 
       {deleteOpen && (

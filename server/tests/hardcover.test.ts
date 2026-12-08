@@ -581,4 +581,52 @@ describe('Hardcover Progress & Status Sync API', () => {
     expect(searchQueriesSent).toContain('Machine World Larson');
     expect(searchQueriesSent).toContain('Machine World');
   });
+
+  it('emits granular per-step stages during bulk Hardcover sync', async () => {
+    const mock = createMockHardcoverFetch();
+    ctx = createTestContext();
+    ctx.deps.fetchFn = mock.fetchFn;
+    const admin = await registerUser(ctx.app, 'admin', 'password1234', 'Web');
+    const headers = {
+      Authorization: `Bearer ${admin.body.accessToken}`,
+      'Content-Type': 'application/json',
+    };
+
+    await createMp3Fixture(join(ctx.audiobooksDir, 'ProjectHailMary.mp3'), {
+      durationSec: 120,
+      title: 'Project Hail Mary',
+      artist: 'Andy Weir',
+    });
+
+    await ctx.app.request('/api/admin/scan', { method: 'POST', headers });
+    const listJson = (await (await ctx.app.request('/api/books', { headers })).json()) as {
+      items: Array<{ id: string; title: string }>;
+    };
+    const book = listJson.items[0]!;
+
+    await ctx.app.request('/api/hardcover/settings', {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({ token: 'hc_valid_token', enabled: true, autoSync: false }),
+    });
+    await ctx.app.request(`/api/books/${book.id}/progress`, {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({ positionSec: 60, isFinished: false }),
+    });
+
+    const stages: string[] = [];
+    const summary = await ctx.deps.hardcoverSync!.syncAllBooksForUser(admin.body.user.id, {
+      onProgress: (update) => {
+        stages.push(update.stage);
+      },
+    });
+
+    expect(summary.succeededCount).toBe(1);
+    expect(stages.some((s) => s.includes('Searching Hardcover'))).toBe(true);
+    expect(stages.some((s) => s.includes('Loading Hardcover editions'))).toBe(true);
+    expect(stages.some((s) => s.includes('Checking Hardcover shelf'))).toBe(true);
+    expect(stages.some((s) => s.includes('Updating Hardcover status'))).toBe(true);
+    expect(stages.some((s) => s.includes('Updating reading progress'))).toBe(true);
+  });
 });

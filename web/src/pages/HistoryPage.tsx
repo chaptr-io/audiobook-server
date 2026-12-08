@@ -24,6 +24,10 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ServerLogViewer } from '../components/admin/ServerLogViewer';
 import { SystemMemoryCard } from '../components/admin/SystemMemoryCard';
+import {
+  ActivityDetailsPanel,
+  formatActivityPositionSec,
+} from '../components/history/ActivityDetailsPanel';
 import { ClearableInput } from '../components/ui/ClearableInput';
 import { SegmentedTabs } from '../components/ui/SegmentedTabs';
 import { usePlayerState } from '../context/PlayerContext';
@@ -36,12 +40,7 @@ import type {
 } from '../lib/api/activity';
 import { useAppRefresh } from '../lib/app-refresh';
 import { ACTIVITY_LOGGED_EVENT } from '../lib/events';
-import { formatByteProgress, formatTransferRate } from '../lib/format';
-import {
-  getHistoryEntryTargetHref,
-  getHistoryJobResultHref,
-  type HistoryJobResultItem,
-} from '../lib/history-links';
+import { getHistoryEntryTargetHref } from '../lib/history-links';
 import { useModalBackHandler } from '../lib/useModalBackHandler';
 
 const PAGE_SIZE = 50;
@@ -78,16 +77,6 @@ function formatRelativeTime(iso: string): string {
   return new Date(ts).toLocaleDateString();
 }
 
-function formatDurationMs(ms: unknown): string | null {
-  if (typeof ms !== 'number' || !Number.isFinite(ms) || ms < 0) return null;
-  if (ms < 1000) return `${Math.round(ms)}ms`;
-  const sec = ms / 1000;
-  if (sec < 60) return `${sec.toFixed(1)}s`;
-  const min = Math.floor(sec / 60);
-  const rem = Math.round(sec % 60);
-  return `${min}m ${rem}s`;
-}
-
 function StatusBadge({ status }: { status: ActivityStatus }) {
   if (status === 'failed') {
     return (
@@ -110,201 +99,6 @@ function StatusBadge({ status }: { status: ActivityStatus }) {
       <CheckCircle2 className="h-3 w-3" />
       {status === 'info' ? 'Info' : 'Done'}
     </span>
-  );
-}
-
-function formatPositionSec(sec: unknown): string | null {
-  if (typeof sec !== 'number' || !Number.isFinite(sec) || sec < 0) return null;
-  const total = Math.floor(sec);
-  const h = Math.floor(total / 3600);
-  const m = Math.floor((total % 3600) / 60);
-  const s = total % 60;
-  if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
-  return `${m}:${String(s).padStart(2, '0')}`;
-}
-
-function ActivityDetailsPanel({ entry }: { entry: ActivityLogEntry }) {
-  const details = entry.details ?? {};
-  const transferredBytes =
-    typeof details.transferredBytes === 'number' ? details.transferredBytes : null;
-  const totalBytes = typeof details.totalBytes === 'number' ? details.totalBytes : null;
-  const bytesPerSec = typeof details.bytesPerSec === 'number' ? details.bytesPerSec : null;
-  const durationLabel = formatDurationMs(details.durationMs);
-  const errorText = typeof details.error === 'string' && details.error ? details.error : null;
-
-  const changes = Array.isArray(details.changes)
-    ? (details.changes as Array<{ field?: string; before?: unknown; after?: unknown }>)
-    : null;
-  const results = Array.isArray(details.results)
-    ? (details.results as HistoryJobResultItem[])
-    : null;
-  const changedBooks = Array.isArray(details.changedBooks)
-    ? (details.changedBooks as Array<{
-        bookId?: string | null;
-        title?: string;
-        action?: string;
-      }>)
-    : null;
-
-  const byteSummary =
-    transferredBytes !== null || totalBytes !== null
-      ? formatByteProgress(transferredBytes ?? 0, totalBytes ?? transferredBytes ?? 0)
-      : null;
-  const speedSummary =
-    bytesPerSec !== null && bytesPerSec > 0 ? formatTransferRate(bytesPerSec) : null;
-
-  return (
-    <div className="mt-3 space-y-2.5 border-t border-stone-800/80 pt-3 text-xs text-stone-300">
-      <div className="flex flex-wrap gap-x-4 gap-y-1 text-stone-400">
-        <span>
-          Action: <code className="text-stone-200">{entry.action}</code>
-        </span>
-        <span>
-          Time: <span className="text-stone-200">{new Date(entry.createdAt).toLocaleString()}</span>
-        </span>
-        {durationLabel && (
-          <span>
-            Duration: <span className="text-stone-200">{durationLabel}</span>
-          </span>
-        )}
-        {byteSummary && (
-          <span>
-            Size: <span className="text-stone-200">{byteSummary}</span>
-          </span>
-        )}
-        {speedSummary && (
-          <span>
-            Speed: <span className="text-stone-200">{speedSummary}</span>
-          </span>
-        )}
-        {typeof details.chapterTitle === 'string' && details.chapterTitle && (
-          <span>
-            Chapter: <span className="text-stone-200">{details.chapterTitle}</span>
-          </span>
-        )}
-        {formatPositionSec(details.overallPositionSec ?? details.positionSec) && (
-          <span>
-            Position:{' '}
-            <span className="text-stone-200">
-              {formatPositionSec(details.overallPositionSec ?? details.positionSec)}
-            </span>
-          </span>
-        )}
-        {typeof details.device === 'string' && (
-          <span>
-            Device: <span className="capitalize text-stone-200">{details.device}</span>
-          </span>
-        )}
-        {typeof details.method === 'string' && typeof details.path === 'string' && (
-          <span>
-            Endpoint:{' '}
-            <code className="text-stone-200">
-              {details.method} {details.path}
-            </code>
-          </span>
-        )}
-      </div>
-
-      {errorText && (
-        <div className="rounded-lg border border-red-500/30 bg-red-950/30 px-3 py-2 text-red-200">
-          {errorText}
-        </div>
-      )}
-
-      {changes && changes.length > 0 && (
-        <div className="space-y-1">
-          <div className="text-[11px] font-medium uppercase tracking-wider text-stone-400">
-            Field Changes ({changes.length})
-          </div>
-          <div className="max-h-48 space-y-1 overflow-y-auto rounded-lg bg-stone-950/60 p-2">
-            {changes.map((ch, idx) => (
-              <div
-                key={idx}
-                className="flex flex-wrap items-baseline gap-1.5 font-mono text-[11px]"
-              >
-                <span className="font-semibold text-amber-300">{ch.field ?? 'field'}:</span>
-                <span className="text-red-300/80 line-through">
-                  {JSON.stringify(ch.before ?? null)}
-                </span>
-                <span className="text-stone-500">→</span>
-                <span className="text-emerald-300">{JSON.stringify(ch.after ?? null)}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {results && results.length > 0 && (
-        <div className="space-y-1">
-          <div className="text-[11px] font-medium uppercase tracking-wider text-stone-400">
-            Job Items ({results.length})
-          </div>
-          <div className="max-h-56 space-y-1 overflow-y-auto rounded-lg bg-stone-950/60 p-2">
-            {results.map((r, idx) => {
-              const itemHref = getHistoryJobResultHref(entry, r);
-              const itemLabel = r.title ?? r.bookId ?? 'Item';
-              return (
-                <div
-                  key={idx}
-                  className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-800/50 pb-1 last:border-b-0 last:pb-0"
-                >
-                  {itemHref ? (
-                    <Link
-                      to={itemHref}
-                      className="truncate text-amber-300 transition hover:text-amber-200"
-                    >
-                      {itemLabel}
-                    </Link>
-                  ) : (
-                    <span className="truncate text-stone-200">{itemLabel}</span>
-                  )}
-                  <span
-                    className={
-                      r.status === 'failed'
-                        ? 'text-red-300'
-                        : r.status === 'skipped'
-                          ? 'text-stone-400'
-                          : 'text-emerald-300'
-                    }
-                  >
-                    {r.status}
-                    {r.message ? ` — ${r.message}` : ''}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {changedBooks && changedBooks.length > 0 && (
-        <div className="space-y-1">
-          <div className="text-[11px] font-medium uppercase tracking-wider text-stone-400">
-            Scan Changes ({changedBooks.length})
-          </div>
-          <div className="max-h-56 space-y-1 overflow-y-auto rounded-lg bg-stone-950/60 p-2">
-            {changedBooks.map((b, idx) => (
-              <div
-                key={idx}
-                className="flex items-center justify-between gap-2 border-b border-stone-800/50 pb-1 last:border-b-0 last:pb-0"
-              >
-                {b.bookId ? (
-                  <Link
-                    to={`/books/${encodeURIComponent(b.bookId)}`}
-                    className="truncate text-amber-300 transition hover:text-amber-200"
-                  >
-                    {b.title ?? b.bookId}
-                  </Link>
-                ) : (
-                  <span className="truncate text-stone-200">{b.title ?? 'Book'}</span>
-                )}
-                <span className="shrink-0 uppercase text-[10px] text-stone-400">{b.action}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
-    </div>
   );
 }
 
@@ -634,21 +428,29 @@ export function HistoryPage() {
                 return (
                   <div
                     key={entry.id}
-                    className="rounded-xl border border-stone-800/80 bg-stone-900/50 px-3.5 py-3 transition hover:border-stone-700/80"
+                    className="overflow-hidden rounded-xl border border-stone-800/80 bg-stone-900/50 transition hover:border-stone-700/80"
                   >
-                    <div className="flex items-start gap-2.5">
-                      <button
-                        type="button"
-                        onClick={() => toggleExpanded(entry.id)}
-                        aria-label={expanded ? 'Collapse details' : 'Expand details'}
-                        className="mt-0.5 rounded p-0.5 text-stone-400 hover:bg-stone-800 hover:text-stone-200"
-                      >
+                    <div
+                      role="button"
+                      tabIndex={0}
+                      aria-expanded={expanded}
+                      onClick={() => toggleExpanded(entry.id)}
+                      onKeyDown={(e) => {
+                        if (e.target !== e.currentTarget) return;
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          toggleExpanded(entry.id);
+                        }
+                      }}
+                      className="flex cursor-pointer items-start gap-2.5 px-3.5 py-3 transition hover:bg-stone-800/30"
+                    >
+                      <span aria-hidden="true" className="mt-0.5 rounded p-0.5 text-stone-400">
                         {expanded ? (
                           <ChevronDown className="h-4 w-4" />
                         ) : (
                           <ChevronRight className="h-4 w-4" />
                         )}
-                      </button>
+                      </span>
 
                       <div className="mt-0.5 rounded-lg bg-stone-800/80 p-1.5 text-amber-400 shrink-0">
                         <Icon className="h-3.5 w-3.5" />
@@ -656,13 +458,9 @@ export function HistoryPage() {
 
                       <div className="min-w-0 flex-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => toggleExpanded(entry.id)}
-                            className="text-left text-sm font-medium text-stone-100 hover:text-amber-300 break-words"
-                          >
+                          <span className="text-left text-sm font-medium text-stone-100 break-words">
                             {entry.summary}
-                          </button>
+                          </span>
                           <StatusBadge status={entry.status} />
                         </div>
 
@@ -680,6 +478,7 @@ export function HistoryPage() {
                             return (
                               <Link
                                 to={targetHref}
+                                onClick={(e) => e.stopPropagation()}
                                 className="max-w-[220px] truncate text-amber-400 transition hover:text-amber-300"
                               >
                                 {entry.targetLabel ??
@@ -693,7 +492,8 @@ export function HistoryPage() {
                             typeof entry.details.positionSec === 'number' && (
                               <button
                                 type="button"
-                                onClick={() => {
+                                onClick={(e) => {
+                                  e.stopPropagation();
                                   const trackId =
                                     typeof entry.details.trackId === 'string'
                                       ? entry.details.trackId
@@ -708,7 +508,7 @@ export function HistoryPage() {
                               >
                                 <PlayCircle className="h-3 w-3" />
                                 Jump to{' '}
-                                {formatPositionSec(
+                                {formatActivityPositionSec(
                                   entry.details.overallPositionSec ?? entry.details.positionSec
                                 )}
                               </button>
@@ -721,10 +521,14 @@ export function HistoryPage() {
                             {formatRelativeTime(entry.createdAt)}
                           </span>
                         </div>
-
-                        {expanded && <ActivityDetailsPanel entry={entry} />}
                       </div>
                     </div>
+
+                    {expanded && (
+                      <div className="px-3.5 pb-3">
+                        <ActivityDetailsPanel entry={entry} />
+                      </div>
+                    )}
                   </div>
                 );
               })}

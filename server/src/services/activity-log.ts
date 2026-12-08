@@ -1,7 +1,7 @@
 import { and, count, desc, eq, lt, or, type SQL, sql } from 'drizzle-orm';
 import type { MiddlewareHandler } from 'hono';
 import type { AppDatabase } from '../db';
-import { type ActivityLogRow, activityLog, users } from '../db/schema';
+import { type ActivityLogRow, activityLog, books, libraries, users } from '../db/schema';
 import { generateId } from '../lib/crypto';
 import type { HonoEnv } from '../types';
 import type { EventBus, ServerEvent } from './events';
@@ -298,11 +298,15 @@ export function attachActivityEventRecorder(db: AppDatabase, events: EventBus): 
             ? `Library scan cancelled${libLabel}`
             : `Library scan failed${libLabel}${p.error ? `: ${p.error}` : ''}`;
 
+      const inlineChangedBooks = p.changedBooks?.slice(0, 100);
+      const totalChangedBooks = p.totalChangedBooks ?? p.changedBooks?.length ?? 0;
+
       recordActivity(db, {
         category: 'scan',
         action: `scan_${status}`,
         status,
         summary,
+        actorUserId: p.triggeredBy ?? null,
         targetType: p.libraryId ? 'library' : 'scan',
         targetId: p.libraryId ?? p.runId,
         targetLabel: p.libraryName ?? 'All Libraries',
@@ -310,17 +314,39 @@ export function attachActivityEventRecorder(db: AppDatabase, events: EventBus): 
           runId: p.runId,
           libraryId: p.libraryId,
           libraryName: p.libraryName,
+          triggerSource: p.triggerSource ?? 'manual',
+          force: Boolean(p.force),
+          concurrency: p.concurrency ?? undefined,
+          startedAt: p.startedAt,
+          finishedAt: p.finishedAt ?? undefined,
+          durationMs: durationMsBetween(p.startedAt, p.finishedAt),
+          discoveryMs: p.discoveryMs ?? undefined,
+          scanningMs: p.scanningMs ?? undefined,
+          discoveredDirs: p.discoveredDirs ?? undefined,
+          discoveredFiles: p.discoveredFiles ?? undefined,
           processedBooks: p.processedBooks,
           totalBooks: p.totalBooks,
+          totalTracks: p.totalTracks ?? undefined,
           booksAdded: p.booksAdded,
           booksUpdated: p.booksUpdated,
+          booksUnchanged: p.booksUnchanged ?? undefined,
           booksMissing: p.booksMissing,
+          booksRestored: p.booksRestored ?? undefined,
           tracksScanned: p.tracksScanned,
           tracksSkipped: p.tracksSkipped,
           tracksMoved: p.tracksMoved,
-          durationMs: durationMsBetween(p.startedAt, p.finishedAt),
+          tracksMissing: p.tracksMissing ?? undefined,
+          coversRefreshed: p.coversRefreshed ?? undefined,
+          chaptersUpdated: p.chaptersUpdated ?? undefined,
+          sidecarsRead: p.sidecarsRead ?? undefined,
+          reasonCounts: p.reasonCounts ?? undefined,
+          librariesScanned: p.librariesScanned ?? undefined,
           error: p.error ?? undefined,
-          changedBooks: p.changedBooks?.slice(0, 50),
+          totalChangedBooks,
+          changedBooksTruncated:
+            Boolean(p.changedBooksTruncated) ||
+            (inlineChangedBooks !== undefined && totalChangedBooks > inlineChangedBooks.length),
+          changedBooks: inlineChangedBooks,
         },
       });
       return;
@@ -347,25 +373,36 @@ export function attachActivityEventRecorder(db: AppDatabase, events: EventBus): 
             ? `Batch ${kindLabel} cancelled (${j.completedBooks}/${j.totalBooks})`
             : `Batch ${kindLabel} failed${j.error ? `: ${j.error}` : ''}`;
 
+      const totalResults = j.results.length;
+      const inlineResults = j.results.slice(0, 100);
       recordActivity(db, {
         category: 'job',
         action: `batch_${j.kind}`,
         status: j.status,
         summary,
+        actorUserId: j.ownerUserId ?? null,
         targetType: 'job',
         targetId: j.jobId,
         targetLabel: kindLabel,
         details: {
           jobId: j.jobId,
           kind: j.kind,
+          stage: j.stage ?? undefined,
+          startedAt: j.startedAt,
+          finishedAt: j.finishedAt ?? undefined,
           totalBooks: j.totalBooks,
           completedBooks: j.completedBooks,
           succeededBooks,
           failedBooks,
           skippedBooks,
+          transferredBytes: j.transferredBytes ?? undefined,
+          totalBytes: j.totalBytes ?? undefined,
+          bytesPerSec: j.transferBytesPerSec ?? undefined,
           durationMs: durationMsBetween(j.startedAt, j.finishedAt),
           error: j.error ?? undefined,
-          results: j.results.slice(0, 100),
+          totalResults,
+          resultsTruncated: totalResults > inlineResults.length,
+          results: inlineResults,
         },
       });
       return;
@@ -395,7 +432,12 @@ export function attachActivityEventRecorder(db: AppDatabase, events: EventBus): 
         targetLabel: e.bookTitle,
         details: {
           jobId: e.jobId,
+          stage: e.stage,
+          startedAt: e.startedAt,
+          finishedAt: e.finishedAt ?? undefined,
+          completedTracks: e.currentTrack,
           totalTracks: e.totalTracks,
+          currentFile: e.trackFilename ?? undefined,
           transferredBytes: e.transferredBytes ?? undefined,
           totalBytes: e.totalBytes ?? undefined,
           bytesPerSec: e.transferBytesPerSec ?? undefined,
@@ -549,6 +591,97 @@ function classifyHttpMutation(
   return null;
 }
 
+const SENSITIVE_KEY_PATTERN =
+  /pass(word)?|secret|token|api[-_]?key|auth|cookie|credential|hash|salt|private/i;
+
+const SAFE_BODY_VALUE_KEYS = new Set([
+  'name',
+  'title',
+  'role',
+  'isActive',
+  'canDownload',
+  'canAccessExplicit',
+  'canAccessAllLibraries',
+  'fullPath',
+  'positionSec',
+  'icon',
+  'usePathFallback',
+]);
+
+function extractClientIpFromHeaders(headers: Headers): string | undefined {
+  const forwarded = headers.get('x-forwarded-for');
+  if (forwarded) {
+    const first = forwarded.split(',')[0]?.trim();
+    if (first) return first.slice(0, 64);
+  }
+  const realIp = headers.get('x-real-ip')?.trim();
+  if (realIp) return realIp.slice(0, 64);
+  return undefined;
+}
+
+function extractUserAgent(headers: Headers): string | undefined {
+  const ua = headers.get('user-agent')?.trim();
+  if (!ua) return undefined;
+  return ua.length > 160 ? `${ua.slice(0, 157)}...` : ua;
+}
+
+function sanitizeQueryParams(url: string): Record<string, string> | undefined {
+  try {
+    const parsed = new URL(url);
+    const out: Record<string, string> = {};
+    let countKeys = 0;
+    for (const [k, v] of parsed.searchParams.entries()) {
+      if (countKeys >= 15) break;
+      if (SENSITIVE_KEY_PATTERN.test(k)) {
+        out[k] = '[redacted]';
+      } else {
+        out[k] = v.length > 120 ? `${v.slice(0, 117)}...` : v;
+      }
+      countKeys++;
+    }
+    return countKeys > 0 ? out : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function extractSafeBodyAudit(body: unknown): {
+  changedKeys?: string[];
+  summaryFields?: Record<string, string | number | boolean>;
+  username?: string;
+} {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) {
+    return {};
+  }
+  const record = body as Record<string, unknown>;
+  const changedKeys: string[] = [];
+  const summaryFields: Record<string, string | number | boolean> = {};
+  let username: string | undefined;
+
+  for (const [key, value] of Object.entries(record)) {
+    if (key === 'username' && typeof value === 'string' && value.trim()) {
+      username = value.trim();
+    }
+    if (changedKeys.length < 25) {
+      changedKeys.push(key);
+    }
+    if (SENSITIVE_KEY_PATTERN.test(key)) continue;
+    if (
+      SAFE_BODY_VALUE_KEYS.has(key) &&
+      (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean')
+    ) {
+      summaryFields[key] =
+        typeof value === 'string' && value.length > 120 ? `${value.slice(0, 117)}...` : value;
+    }
+  }
+
+  return {
+    changedKeys: changedKeys.length > 0 ? changedKeys : undefined,
+    summaryFields: Object.keys(summaryFields).length > 0 ? summaryFields : undefined,
+    username,
+  };
+}
+
 /**
  * HTTP middleware that records mutating API requests (admin, auth, libraries, bookmarks,
  * notes, preferences, inbox, book deletes) into `activity_log`.
@@ -569,14 +702,23 @@ export function createActivityAuditMiddleware(db: AppDatabase): MiddlewareHandle
     }
 
     const startMs = Date.now();
+    const ip = extractClientIpFromHeaders(c.req.raw.headers);
+    const userAgent = extractUserAgent(c.req.raw.headers);
+    const query = sanitizeQueryParams(c.req.url);
 
     let bodyUsername: string | null = null;
-    if (path.startsWith('/api/auth/') || path === '/api/admin/users') {
+    let changedKeys: string[] | undefined;
+    let summaryFields: Record<string, string | number | boolean> | undefined;
+    const contentType = c.req.header('content-type') ?? '';
+    if (contentType.includes('application/json')) {
       try {
         const clonedReq = c.req.raw.clone();
-        const body = (await clonedReq.json()) as { username?: unknown };
-        if (typeof body?.username === 'string' && body.username.trim()) {
-          bodyUsername = body.username.trim();
+        const body = await clonedReq.json();
+        const audit = extractSafeBodyAudit(body);
+        if (audit.username) bodyUsername = audit.username;
+        if (!path.startsWith('/api/auth/')) {
+          changedKeys = audit.changedKeys;
+          summaryFields = audit.summaryFields;
         }
       } catch {
         // ignore non-JSON or empty body
@@ -587,6 +729,8 @@ export function createActivityAuditMiddleware(db: AppDatabase): MiddlewareHandle
     let targetId: string | null = null;
     let targetLabel: string | null = null;
     const adminUserMatch = path.match(/^\/api\/admin\/users\/([^/]+)/);
+    const libraryMatch = path.match(/^\/api\/libraries\/([^/]+)/);
+    const bookMatch = path.match(/^\/api\/books\/([^/]+)/);
     if (adminUserMatch?.[1]) {
       targetType = 'user';
       targetId = decodeURIComponent(adminUserMatch[1]);
@@ -599,6 +743,28 @@ export function createActivityAuditMiddleware(db: AppDatabase): MiddlewareHandle
     } else if (path === '/api/admin/users' && bodyUsername) {
       targetType = 'user';
       targetLabel = bodyUsername;
+    } else if (libraryMatch?.[1]) {
+      targetType = 'library';
+      targetId = decodeURIComponent(libraryMatch[1]);
+      const libRow = db
+        .select({ name: libraries.name })
+        .from(libraries)
+        .where(eq(libraries.id, targetId))
+        .get();
+      targetLabel =
+        libRow?.name ?? (typeof summaryFields?.name === 'string' ? summaryFields.name : null);
+    } else if (path === '/api/libraries' && typeof summaryFields?.name === 'string') {
+      targetType = 'library';
+      targetLabel = summaryFields.name;
+    } else if (bookMatch?.[1]) {
+      targetType = 'book';
+      targetId = decodeURIComponent(bookMatch[1]);
+      const bookRow = db
+        .select({ title: books.title })
+        .from(books)
+        .where(eq(books.id, targetId))
+        .get();
+      targetLabel = bookRow?.title ?? null;
     }
 
     await next();
@@ -632,7 +798,8 @@ export function createActivityAuditMiddleware(db: AppDatabase): MiddlewareHandle
     const baseSummary =
       classified.category === 'auth' && actorUsername
         ? `${classified.summary}: ${actorUsername}`
-        : targetType === 'user' && targetLabel
+        : targetLabel &&
+            (targetType === 'user' || targetType === 'library' || targetType === 'book')
           ? `${classified.summary}: ${targetLabel}`
           : classified.summary;
 
@@ -651,6 +818,11 @@ export function createActivityAuditMiddleware(db: AppDatabase): MiddlewareHandle
         path,
         statusCode,
         durationMs: Date.now() - startMs,
+        ...(ip ? { ip } : {}),
+        ...(userAgent ? { userAgent } : {}),
+        ...(query ? { query } : {}),
+        ...(changedKeys ? { changedKeys } : {}),
+        ...(summaryFields ? summaryFields : {}),
       },
     });
   };

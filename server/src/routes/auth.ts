@@ -605,8 +605,10 @@ export function createAuthRoutes(deps: AppDependencies) {
     const recordFailedAttempt = () => {
       const failResult = accountLockout.recordFailure(usernameLower);
       if (failResult.locked) {
+        const clientIp = getClientIp(c, deps.config.TRUST_PROXY);
+        const userAgent = c.req.header('user-agent')?.slice(0, 160);
         console.warn(
-          `[auth] Account "${usernameLower}" locked for ${failResult.retryAfterSec}s after ${failResult.failures} failed attempts (ip=${getClientIp(c, deps.config.TRUST_PROXY)})`
+          `[auth] Account "${usernameLower}" locked for ${failResult.retryAfterSec}s after ${failResult.failures} failed attempts (ip=${clientIp})`
         );
         recordActivity(deps.db, {
           category: 'auth',
@@ -614,6 +616,12 @@ export function createAuthRoutes(deps: AppDependencies) {
           status: 'failed',
           summary: `Temporarily locked account "${usernameLower}" for ${failResult.retryAfterSec}s after ${failResult.failures} failed login attempts`,
           actorUsername: usernameLower,
+          details: {
+            failures: failResult.failures,
+            retryAfterSec: failResult.retryAfterSec,
+            ip: clientIp,
+            ...(userAgent ? { userAgent } : {}),
+          },
         });
       }
     };

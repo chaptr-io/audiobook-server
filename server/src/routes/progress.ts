@@ -154,6 +154,8 @@ export function createProgressRoutes(deps: AppDependencies) {
         libraryId: books.libraryId,
         explicit: books.explicit,
         missingAt: books.missingAt,
+        author: books.author,
+        durationSec: books.durationSec,
       })
       .from(books)
       .where(eq(books.id, bookId))
@@ -307,6 +309,35 @@ export function createProgressRoutes(deps: AppDependencies) {
       finishedAt: nextRow.finishedAt,
       wasFinished,
     });
+    const durationSec =
+      typeof book.durationSec === 'number' &&
+      Number.isFinite(book.durationSec) &&
+      book.durationSec > 0
+        ? book.durationSec
+        : undefined;
+    const percentComplete =
+      durationSec !== undefined
+        ? Math.min(
+            100,
+            Math.max(
+              0,
+              Math.round(
+                ((serialized.overallPositionSec ?? nextRow.positionSec) / durationSec) * 100
+              )
+            )
+          )
+        : undefined;
+    const progressDetails = {
+      author: book.author ?? undefined,
+      trackId: nextRow.trackId ?? undefined,
+      positionSec: nextRow.positionSec,
+      overallPositionSec: serialized.overallPositionSec,
+      durationSec,
+      percentComplete,
+      finishedAt: nextRow.finishedAt ?? undefined,
+      ...(existing ? { previousPositionSec: existing.positionSec } : {}),
+    };
+
     if (!wasFinished && nextRow.isFinished) {
       recordActivity(deps.db, {
         category: 'playback',
@@ -317,6 +348,7 @@ export function createProgressRoutes(deps: AppDependencies) {
         targetType: 'book',
         targetId: book.id,
         targetLabel: book.title,
+        details: progressDetails,
       });
     } else if (wasFinished && !nextRow.isFinished) {
       recordActivity(deps.db, {
@@ -328,6 +360,7 @@ export function createProgressRoutes(deps: AppDependencies) {
         targetType: 'book',
         targetId: book.id,
         targetLabel: book.title,
+        details: progressDetails,
       });
     } else if (!existing && nextRow.positionSec > 0) {
       recordActivity(deps.db, {
@@ -339,6 +372,7 @@ export function createProgressRoutes(deps: AppDependencies) {
         targetType: 'book',
         targetId: book.id,
         targetLabel: book.title,
+        details: progressDetails,
       });
     } else if (
       existing &&
@@ -355,6 +389,7 @@ export function createProgressRoutes(deps: AppDependencies) {
         targetType: 'book',
         targetId: book.id,
         targetLabel: book.title,
+        details: progressDetails,
       });
     }
 

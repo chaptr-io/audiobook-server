@@ -7,6 +7,182 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.23.3',
+    date: '2026-12-07',
+    title: 'Fix downloaded book playback timeout when switching books',
+    changes: [
+      'Prevent active offline audio blob URLs from being revoked prematurely when playback speed, volume, or mute state changes across book switches.',
+      'Pause and detach the audio element before revoking previous blob URLs, guard concurrent playBook calls against races, and bound pre-switch progress flushes so switching downloaded books starts promptly.',
+    ],
+  },
+  {
+    version: '1.23.2',
+    date: '2026-12-07',
+    title: 'Task toast start timestamps',
+    changes: [
+      'Show the date and time each task was started on all toast cards (batch jobs, scans, embeds, uploads, and downloads)',
+    ],
+  },
+  {
+    version: '1.23.1',
+    date: '2026-12-07',
+    title: 'Downloads page navigation & delete confirmation',
+    changes: [
+      'Restricted Downloads page series and book detail navigation to clicking the cover art so tapping titles or series rows no longer navigates away accidentally.',
+      'Replaced inline delete button confirmations on the Downloads page with a confirmation modal for both single-book and series downloads.',
+    ],
+  },
+  {
+    version: '1.23.0',
+    date: '2026-12-07',
+    title: 'Richer Activity History Across All Categories',
+    changes: [
+      'Enriched activity logging for jobs, scheduled tasks, Hardcover sync, backups, playback milestones, book edits, chapters, auth/SSO, transfers, and HTTP audit requests (with secret redaction).',
+      'Upgraded History details panel with category-specific cards, formatted field diffs, filterable/searchable job item lists, and an automatic fallback details grid so every tracked field is visible.',
+    ],
+  },
+  {
+    version: '1.22.1',
+    date: '2026-12-07',
+    title: 'Collapsible & Lockable Themes Panels',
+    changes: [
+      'Converted the Surface & Style and Color Theme panels on the Themes page to the shared collapsible, lock-by-default SettingsPanel style matching Settings and Admin.',
+    ],
+  },
+  {
+    version: '1.22.0',
+    date: '2026-12-07',
+    title: 'Themes Page Cleanup & Collapsible Panels',
+    changes: [
+      'Replaced the nested theme tabs and custom collapsible cards on Themes with top-level SegmentedTabs (Dark, Light, Custom, Surface & Style) synced with ?tab= URL state.',
+      'Unified every Themes section under collapsible, lock-by-default SettingsPanel headers with live summary pills matching Settings and Admin.',
+    ],
+  },
+  {
+    version: '1.21.1',
+    date: '2026-12-07',
+    title: 'Collection detail UI polish',
+    changes: [
+      'Removed the Play First button from the collection detail header.',
+      'Added a confirmation modal before removing an individual book from a collection.',
+    ],
+  },
+  {
+    version: '1.21.0',
+    date: '2026-12-07',
+    title: 'Admin Page Cleanup & Collapsible Panels',
+    changes: [
+      'Consolidated Admin into 6 balanced tabs (Libraries, Scans, Backups, Users, Recycle Bin, System) with backward-compatible URL redirects for ?tab=helpers, ?tab=schedules, and ?tab=logs.',
+      'Unified every Admin section under collapsible SettingsPanel headers with live summary pills, lock-by-default editing protection on configuration panels, and unlocked read-only inspection panels.',
+    ],
+  },
+  {
+    version: '1.20.2',
+    date: '2026-12-07',
+    title: 'Downloads Search Box Sizing',
+    changes: [
+      'Fixed the Downloads page search box collapsing vertically by adding vertical padding and minimum height matching adjacent toolbar controls.',
+    ],
+  },
+  {
+    version: '1.20.1',
+    date: '2026-12-07',
+    title: 'Server log retention info',
+    changes: [
+      'Added a clickable info icon in Admin Server Logs explaining the 2,000-entry in-memory ring buffer and restart behavior.',
+    ],
+  },
+  {
+    version: '1.20.0',
+    date: '2026-12-07',
+    title: 'Richer Scan History & Clickable Activity Rows',
+    changes: [
+      'Expanded scan history with full timing breakdowns, book/track/filesystem stats, per-library summaries, update reason filters, and per-book field diffs.',
+      'Made every History activity row clickable across its entire header to expand or collapse details.',
+    ],
+  },
+  {
+    version: '1.19.8',
+    date: '2026-12-07',
+    title: 'Unified Collection Detail Header',
+    changes: [
+      'Consolidated the Collection detail page into a single sticky toolbar, removing the overlapping double header and duplicate book count',
+    ],
+  },
+  {
+    version: '1.19.7',
+    date: '2026-12-07',
+    title: 'Unlock Desktop Volume Slider',
+    changes: [
+      'Removed the lock toggle from the desktop web player volume slider so volume can be adjusted directly.',
+    ],
+  },
+  {
+    version: '1.19.6',
+    date: '2026-12-07',
+    title: 'Desktop sidebar above player bar',
+    changes: [
+      'Keep the desktop sidebar expand/collapse button above the audio player bar and allow the navigation list to scroll independently on shorter viewports.',
+    ],
+  },
+  {
+    version: '1.19.5',
+    date: '2026-12-07',
+    title: 'Backups Default Option',
+    changes: ["Defaulted the 'Include cover art' checkbox on Admin → Backups to unchecked."],
+  },
+  {
+    version: '1.19.4',
+    date: '2026-12-07',
+    title: 'Center Settings Lock Icons',
+    changes: [
+      'Centered the lock toggle button inside its right-hand header slot in Settings panels with symmetric padding and a subtle divider, and gave slider lock buttons fixed square dimensions.',
+    ],
+  },
+  {
+    version: '1.19.3',
+    date: '2026-12-07',
+    title: 'Right-Side Slider & Panel Locks',
+    changes: [
+      'Moved the lock icon to the right side of every slider across Web (Settings, Player Speed, Volume, EQ, Sleep Timer, and Themes).',
+      'Added a lock/unlock toggle on the right side of every Settings panel header, locked by default on page load.',
+    ],
+  },
+  {
+    version: '1.19.2',
+    date: '2026-12-07',
+    title: 'Scrollable toast bottom padding',
+    changes: [
+      'Add extra bottom padding to scrollable toast detail lists and the Tasks tray popover, and prevent expanded toast cards from flex-shrinking inside the tray',
+    ],
+  },
+  {
+    version: '1.19.1',
+    date: '2026-12-07',
+    title: 'Hardcover Sync Reliability & Live Diagnostics',
+    changes: [
+      'Added a 15-second per-request timeout, cancellable retries for transient network errors (such as ECONNREFUSED/timeouts), and fewer redundant edition lookups during Hardcover auto-matching.',
+      'Streamed live per-step stages, slow-response heartbeats, retry countdowns, and book throughput to the Sync to Hardcover toast.',
+    ],
+  },
+  {
+    version: '1.19.0',
+    date: '2026-12-07',
+    title: 'Collapsible Settings Panels & Slider Locks',
+    changes: [
+      'Unified all Settings tabs under collapsible panels with status headers that start collapsed on page load.',
+      'Added a lock/unlock toggle to every slider on the Settings page, always locked by default to prevent accidental drags while scrolling.',
+    ],
+  },
+  {
+    version: '1.18.25',
+    date: '2026-12-07',
+    title: 'Cleaner Sleep Timer Settings',
+    changes: [
+      'Reorganized the Sleep Timer settings tab into clear Shake to Reset and Ending Warning cards with collapsible sub-controls, inline Preview buttons next to sound presets, and collapsible custom duration inputs.',
+    ],
+  },
+  {
     version: '1.18.24',
     date: '2026-12-07',
     title: 'Cross-platform player parity across Desktop Web, Mobile Web & Android',

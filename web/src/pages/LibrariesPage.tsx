@@ -211,13 +211,19 @@ export function LibrariesPage({
   };
 
   return (
-    <section className={embedded ? 'space-y-5' : 'mx-auto max-w-3xl space-y-5'}>
-      <div className="overflow-visible rounded-2xl border border-stone-800/90 bg-stone-900/50 shadow-xl">
+    <section className={embedded ? '' : 'mx-auto max-w-3xl space-y-5'}>
+      <div
+        className={
+          embedded
+            ? 'overflow-visible'
+            : 'overflow-visible rounded-2xl border border-stone-800/90 bg-stone-900/50 shadow-xl'
+        }
+      >
         {/* Card header */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-800/80 px-5 py-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-stone-800/80 px-4 py-3 sm:px-5">
           <div>
-            <h2 className="text-base font-bold text-stone-100">Libraries</h2>
-            <p className="mt-0.5 text-xs text-stone-400">
+            {!embedded && <h2 className="text-base font-bold text-stone-100">Libraries</h2>}
+            <p className={`${embedded ? '' : 'mt-0.5 '}text-xs text-stone-400`}>
               Organize your audiobooks into separate libraries with dedicated folders and icons.
             </p>
           </div>

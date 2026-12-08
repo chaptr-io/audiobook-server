@@ -8,7 +8,6 @@ import {
   HardDrive,
   HardDriveDownload,
   Layers,
-  Loader2,
   Pause,
   Play,
   RefreshCw,
@@ -21,6 +20,7 @@ import { Link } from 'react-router-dom';
 import { PageHeader } from '../components/layout/PageHeader';
 import { BookCover } from '../components/library/BookCover';
 import { ClearableInput } from '../components/ui/ClearableInput';
+import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { SortDropdown } from '../components/ui/SortDropdown';
 import { type DownloadEntry, useDownloads } from '../context/DownloadsContext';
 import { usePlayerState } from '../context/PlayerContext';
@@ -126,6 +126,191 @@ function SeriesCoverStack({
   );
 }
 
+export function DownloadedBookIdentity({
+  entry,
+  coverVersion,
+  showSeriesLine = false,
+  showSequenceBadge = false,
+}: {
+  entry: DownloadEntry;
+  coverVersion: number;
+  showSeriesLine?: boolean;
+  showSequenceBadge?: boolean;
+}) {
+  const pct = getEntryProgressPct(entry);
+  const seriesLabel = entry.series?.trim() || null;
+
+  return (
+    <div className="flex min-w-0 flex-1 items-center gap-3.5">
+      <Link
+        to={`/books/${entry.bookId}`}
+        aria-label={`Open ${entry.title} details`}
+        className="h-16 w-16 shrink-0 overflow-hidden rounded-xl bg-stone-950 ring-1 ring-stone-800 transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60"
+      >
+        <BookCover
+          title={entry.title}
+          author={entry.author}
+          coverUrl={entry.localCoverObjectUrl || entry.coverUrl}
+          coverVersion={coverVersion}
+        />
+      </Link>
+
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-2">
+          {showSequenceBadge && entry.seriesIndex && (
+            <span className="shrink-0 rounded-md border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
+              #{entry.seriesIndex}
+            </span>
+          )}
+          <span className="block truncate text-sm font-semibold text-stone-100">{entry.title}</span>
+        </div>
+        {entry.author && <div className="truncate text-xs text-stone-400">{entry.author}</div>}
+        {showSeriesLine && seriesLabel && (
+          <div className="mt-0.5 truncate text-[11px] text-stone-500">
+            <span>{seriesLabel}</span>
+            {entry.seriesIndex ? ` · #${entry.seriesIndex}` : ''}
+          </div>
+        )}
+        <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-stone-500">
+          <span className="inline-flex items-center gap-1 text-emerald-400">
+            <Download className="h-3 w-3" />
+            Downloaded
+          </span>
+          {entry.syncStatus === 'update_available' && (
+            <span
+              title="Audio tracks on the server have changed since this copy was downloaded"
+              className="inline-flex items-center rounded-md border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-300"
+            >
+              Update available
+            </span>
+          )}
+          {entry.syncStatus === 'removed' && (
+            <span
+              title="This audiobook was removed or replaced on the server. Your local copy still plays offline."
+              className="inline-flex items-center rounded-md border border-rose-500/30 bg-rose-500/10 px-1.5 py-0.5 text-[10px] font-medium text-rose-300"
+            >
+              Removed from server
+            </span>
+          )}
+          <span>{formatBytes(entry.totalBytes)}</span>
+          {entry.durationSec > 0 && <span>{formatDuration(entry.durationSec)}</span>}
+          {pct > 0 && <span>{pct}% listened</span>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function DownloadedSeriesIdentity({
+  row,
+  isOnline,
+  coverVersion,
+  countLabel,
+  progressPct,
+}: {
+  row: DownloadsSeriesGroup;
+  isOnline: boolean;
+  coverVersion: number;
+  countLabel: string;
+  progressPct: number;
+}) {
+  return (
+    <>
+      {isOnline && row.seriesId ? (
+        <Link
+          to={libraryPaths(row.libraryId).seriesDetail(row.seriesId)}
+          onClick={(e) => e.stopPropagation()}
+          aria-label={`Open ${row.seriesName} series details`}
+          className="shrink-0 rounded-xl transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60"
+        >
+          <SeriesCoverStack entries={row.coverEntries} coverVersion={coverVersion} />
+        </Link>
+      ) : (
+        <SeriesCoverStack entries={row.coverEntries} coverVersion={coverVersion} />
+      )}
+
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="truncate text-sm font-semibold text-stone-100">{row.seriesName}</span>
+          <span className="shrink-0 rounded-md border border-stone-700/80 bg-stone-800/70 px-1.5 py-0.5 text-[10px] font-medium text-stone-300">
+            {countLabel}
+          </span>
+        </div>
+
+        {row.primaryAuthor && (
+          <div className="truncate text-xs text-stone-400">{row.primaryAuthor}</div>
+        )}
+
+        <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-stone-500">
+          <span>{formatBytes(row.totalBytes)}</span>
+          {row.totalDurationSec > 0 && <span>{formatDuration(row.totalDurationSec)}</span>}
+          {row.finishedCount > 0 ? (
+            <span className="text-emerald-400/90">
+              {row.finishedCount}/{row.books.length} finished
+            </span>
+          ) : progressPct > 0 ? (
+            <span>{progressPct}% listened</span>
+          ) : null}
+          {row.hasUpdateAvailable && (
+            <span className="inline-flex items-center rounded-md border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-300">
+              Update available
+            </span>
+          )}
+          {row.hasRemoved && (
+            <span className="inline-flex items-center rounded-md border border-rose-500/30 bg-rose-500/10 px-1.5 py-0.5 text-[10px] font-medium text-rose-300">
+              Removed from server
+            </span>
+          )}
+        </div>
+      </div>
+    </>
+  );
+}
+
+export type PendingDownloadDeleteTarget =
+  | { kind: 'book'; entry: DownloadEntry }
+  | { kind: 'series'; group: DownloadsSeriesGroup };
+
+export function getDeleteDownloadModalCopy(target: PendingDownloadDeleteTarget): {
+  title: string;
+  confirmLabel: string;
+  description: string;
+  warning: string | null;
+} {
+  if (target.kind === 'book') {
+    const sizeText = formatBytes(target.entry.totalBytes);
+    const isRemoved = target.entry.syncStatus === 'removed';
+    return {
+      title: 'Delete Download',
+      confirmLabel: 'Delete',
+      description: `Remove the downloaded copy of "${target.entry.title}" (${sizeText}) from this device? ${
+        isRemoved
+          ? 'Your listening progress is preserved.'
+          : 'You can still stream it from the server or download it again later.'
+      }`,
+      warning: isRemoved
+        ? 'This audiobook was removed from the server, so you will not be able to re-download it.'
+        : null,
+    };
+  }
+
+  const count = target.group.books.length;
+  const sizeText = formatBytes(target.group.totalBytes);
+  const noun = count === 1 ? 'downloaded book' : `${count} downloaded books`;
+  return {
+    title: count === 1 ? 'Delete Download' : 'Delete Series Downloads',
+    confirmLabel: count === 1 ? 'Delete' : `Delete ${count} Downloads`,
+    description: `Remove ${noun} from "${target.group.seriesName}" (${sizeText}) on this device? ${
+      target.group.hasRemoved
+        ? 'Your listening progress is preserved.'
+        : 'You can still stream them from the server or download them again later.'
+    }`,
+    warning: target.group.hasRemoved
+      ? 'At least one book in this series was removed from the server and cannot be re-downloaded.'
+      : null,
+  };
+}
+
 export function DownloadsPage() {
   const {
     items,
@@ -150,10 +335,7 @@ export function DownloadsPage() {
     unavailableReason: storageUnavailableReason,
   });
   const player = usePlayerState();
-  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
-  const [deletingId, setDeletingId] = useState<string | null>(null);
-  const [confirmDeleteSeriesKey, setConfirmDeleteSeriesKey] = useState<string | null>(null);
-  const [deletingSeriesKey, setDeletingSeriesKey] = useState<string | null>(null);
+  const [pendingDelete, setPendingDelete] = useState<PendingDownloadDeleteTarget | null>(null);
 
   const [prefs, setPrefs] = useState<DownloadsViewPrefs>(() => loadDownloadsViewPrefs());
   const [filters, setFilters] = useState<DownloadsFilterState>(DEFAULT_DOWNLOADS_FILTER_STATE);
@@ -258,24 +440,14 @@ export function DownloadsPage() {
     updatePrefs((prev) => ({ ...prev, sort, direction }));
   };
 
-  const handleConfirmDelete = async (entry: DownloadEntry) => {
-    setDeletingId(entry.bookId);
-    try {
-      await deleteDownload(entry.bookId);
-      setConfirmDeleteId(null);
-    } finally {
-      setDeletingId(null);
+  const handleConfirmPendingDelete = async () => {
+    if (!pendingDelete) return;
+    if (pendingDelete.kind === 'book') {
+      await deleteDownload(pendingDelete.entry.bookId);
+    } else {
+      await deleteDownloads(pendingDelete.group.books.map((b) => b.bookId));
     }
-  };
-
-  const handleConfirmDeleteSeries = async (group: DownloadsSeriesGroup) => {
-    setDeletingSeriesKey(group.key);
-    try {
-      await deleteDownloads(group.books.map((b) => b.bookId));
-      setConfirmDeleteSeriesKey(null);
-    } finally {
-      setDeletingSeriesKey(null);
-    }
+    setPendingDelete(null);
   };
 
   const renderBookRow = (
@@ -284,10 +456,6 @@ export function DownloadsPage() {
   ) => {
     const isCurrent = player.book?.id === entry.bookId;
     const isPlaying = isCurrent && player.isPlaying;
-    const isConfirming = confirmDeleteId === entry.bookId;
-    const isDeleting = deletingId === entry.bookId;
-    const pct = getEntryProgressPct(entry);
-    const seriesLabel = entry.series?.trim() || null;
     const tracks = entry.tracks ?? [];
     const fileCount = tracks.length;
     const isFilesExpanded = fileCount > 0 && expandedFileBookIds.has(entry.bookId);
@@ -302,78 +470,12 @@ export function DownloadsPage() {
         }`}
       >
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-          <div className="flex min-w-0 flex-1 items-center gap-3.5">
-            <Link
-              to={`/books/${entry.bookId}`}
-              className="h-16 w-16 shrink-0 overflow-hidden rounded-xl bg-stone-950 ring-1 ring-stone-800"
-            >
-              <BookCover
-                title={entry.title}
-                author={entry.author}
-                coverUrl={entry.localCoverObjectUrl || entry.coverUrl}
-                coverVersion={player.coverVersion}
-              />
-            </Link>
-
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2">
-                {options.showSequenceBadge && entry.seriesIndex && (
-                  <span className="shrink-0 rounded-md border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
-                    #{entry.seriesIndex}
-                  </span>
-                )}
-                <Link
-                  to={`/books/${entry.bookId}`}
-                  className="block truncate text-sm font-semibold text-stone-100 hover:text-amber-300"
-                >
-                  {entry.title}
-                </Link>
-              </div>
-              {entry.author && (
-                <div className="truncate text-xs text-stone-400">{entry.author}</div>
-              )}
-              {options.showSeriesLine && seriesLabel && (
-                <div className="mt-0.5 truncate text-[11px] text-stone-500">
-                  {isOnline && entry.seriesId ? (
-                    <Link
-                      to={libraryPaths(entry.libraryId).seriesDetail(entry.seriesId)}
-                      className="hover:text-amber-300"
-                    >
-                      {seriesLabel}
-                    </Link>
-                  ) : (
-                    <span>{seriesLabel}</span>
-                  )}
-                  {entry.seriesIndex ? ` · #${entry.seriesIndex}` : ''}
-                </div>
-              )}
-              <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-stone-500">
-                <span className="inline-flex items-center gap-1 text-emerald-400">
-                  <Download className="h-3 w-3" />
-                  Downloaded
-                </span>
-                {entry.syncStatus === 'update_available' && (
-                  <span
-                    title="Audio tracks on the server have changed since this copy was downloaded"
-                    className="inline-flex items-center rounded-md border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-300"
-                  >
-                    Update available
-                  </span>
-                )}
-                {entry.syncStatus === 'removed' && (
-                  <span
-                    title="This audiobook was removed or replaced on the server. Your local copy still plays offline."
-                    className="inline-flex items-center rounded-md border border-rose-500/30 bg-rose-500/10 px-1.5 py-0.5 text-[10px] font-medium text-rose-300"
-                  >
-                    Removed from server
-                  </span>
-                )}
-                <span>{formatBytes(entry.totalBytes)}</span>
-                {entry.durationSec > 0 && <span>{formatDuration(entry.durationSec)}</span>}
-                {pct > 0 && <span>{pct}% listened</span>}
-              </div>
-            </div>
-          </div>
+          <DownloadedBookIdentity
+            entry={entry}
+            coverVersion={player.coverVersion}
+            showSeriesLine={options.showSeriesLine}
+            showSequenceBadge={options.showSequenceBadge}
+          />
 
           <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
             {fileCount > 0 && (
@@ -438,40 +540,15 @@ export function DownloadsPage() {
               )}
             </button>
 
-            {isConfirming ? (
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  disabled={isDeleting}
-                  onClick={() => void handleConfirmDelete(entry)}
-                  className="inline-flex h-9 items-center gap-1 rounded-xl bg-rose-600 px-3 text-xs font-semibold text-white transition hover:bg-rose-500 disabled:opacity-50"
-                >
-                  {isDeleting ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <span>Remove</span>
-                  )}
-                </button>
-                <button
-                  type="button"
-                  disabled={isDeleting}
-                  onClick={() => setConfirmDeleteId(null)}
-                  className="inline-flex h-9 items-center rounded-xl border border-stone-700 bg-stone-800 px-2.5 text-xs text-stone-300 hover:bg-stone-700"
-                >
-                  Cancel
-                </button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setConfirmDeleteId(entry.bookId)}
-                title="Delete download (switches back to streaming)"
-                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-stone-800 bg-stone-950/70 px-3 text-xs font-medium text-stone-300 transition hover:border-rose-500/40 hover:bg-rose-950/40 hover:text-rose-200"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                <span>Delete</span>
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={() => setPendingDelete({ kind: 'book', entry })}
+              title="Delete download (switches back to streaming)"
+              className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-stone-800 bg-stone-950/70 px-3 text-xs font-medium text-stone-300 transition hover:border-rose-500/40 hover:bg-rose-950/40 hover:text-rose-200"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>Delete</span>
+            </button>
           </div>
         </div>
 
@@ -714,6 +791,7 @@ export function DownloadsPage() {
                   <ClearableInput
                     id="downloads-search"
                     name="downloadsSearch"
+                    type="search"
                     value={filters.query}
                     onChange={(e) => setFilters((prev) => ({ ...prev, query: e.target.value }))}
                     onClear={() => setFilters((prev) => ({ ...prev, query: '' }))}
@@ -725,7 +803,7 @@ export function DownloadsPage() {
                     leftAdornment={
                       <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-stone-500" />
                     }
-                    className="h-9 w-full rounded-xl border border-stone-800 bg-stone-950/70 pl-8 text-xs text-stone-100 placeholder:text-stone-500 focus:border-amber-500/60 focus:outline-none focus:ring-2 focus:ring-amber-500/15"
+                    className="min-h-9 w-full rounded-xl border border-stone-800 bg-stone-950/70 py-[9px] pl-8 text-xs leading-4 text-stone-100 placeholder:text-stone-500 focus:border-amber-500/60 focus:outline-none focus:ring-2 focus:ring-amber-500/15"
                   />
 
                   <div className="flex items-center gap-2 sm:shrink-0">
@@ -886,8 +964,6 @@ export function DownloadsPage() {
               }
 
               const isExpanded = isSearchActive || expandedSeriesKeys.has(row.key);
-              const isConfirmingSeries = confirmDeleteSeriesKey === row.key;
-              const isDeletingSeries = deletingSeriesKey === row.key;
               const progressPct = Math.round(row.progressRatio * 100);
               const countLabel =
                 row.books.length < row.totalInSeriesDownloaded
@@ -921,105 +997,28 @@ export function DownloadsPage() {
                         )}
                       </button>
 
-                      <SeriesCoverStack
-                        entries={row.coverEntries}
+                      <DownloadedSeriesIdentity
+                        row={row}
+                        isOnline={isOnline}
                         coverVersion={player.coverVersion}
+                        countLabel={countLabel}
+                        progressPct={progressPct}
                       />
-
-                      <div className="min-w-0 flex-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          {isOnline && row.seriesId ? (
-                            <Link
-                              to={libraryPaths(row.libraryId).seriesDetail(row.seriesId)}
-                              onClick={(e) => e.stopPropagation()}
-                              className="truncate text-sm font-semibold text-stone-100 hover:text-amber-300"
-                            >
-                              {row.seriesName}
-                            </Link>
-                          ) : (
-                            <span className="truncate text-sm font-semibold text-stone-100">
-                              {row.seriesName}
-                            </span>
-                          )}
-                          <span className="shrink-0 rounded-md border border-stone-700/80 bg-stone-800/70 px-1.5 py-0.5 text-[10px] font-medium text-stone-300">
-                            {countLabel}
-                          </span>
-                        </div>
-
-                        {row.primaryAuthor && (
-                          <div className="truncate text-xs text-stone-400">{row.primaryAuthor}</div>
-                        )}
-
-                        <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-stone-500">
-                          <span>{formatBytes(row.totalBytes)}</span>
-                          {row.totalDurationSec > 0 && (
-                            <span>{formatDuration(row.totalDurationSec)}</span>
-                          )}
-                          {row.finishedCount > 0 ? (
-                            <span className="text-emerald-400/90">
-                              {row.finishedCount}/{row.books.length} finished
-                            </span>
-                          ) : progressPct > 0 ? (
-                            <span>{progressPct}% listened</span>
-                          ) : null}
-                          {row.hasUpdateAvailable && (
-                            <span className="inline-flex items-center rounded-md border border-amber-500/30 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-300">
-                              Update available
-                            </span>
-                          )}
-                          {row.hasRemoved && (
-                            <span className="inline-flex items-center rounded-md border border-rose-500/30 bg-rose-500/10 px-1.5 py-0.5 text-[10px] font-medium text-rose-300">
-                              Removed from server
-                            </span>
-                          )}
-                        </div>
-                      </div>
                     </div>
 
                     <div className="flex shrink-0 items-center justify-end gap-2">
-                      {isConfirmingSeries ? (
-                        <div className="flex items-center gap-1.5">
-                          <button
-                            type="button"
-                            disabled={isDeletingSeries}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              void handleConfirmDeleteSeries(row);
-                            }}
-                            className="inline-flex h-9 items-center gap-1 rounded-xl bg-rose-600 px-3 text-xs font-semibold text-white transition hover:bg-rose-500 disabled:opacity-50"
-                          >
-                            {isDeletingSeries ? (
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            ) : (
-                              <span>Remove {row.books.length}</span>
-                            )}
-                          </button>
-                          <button
-                            type="button"
-                            disabled={isDeletingSeries}
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              setConfirmDeleteSeriesKey(null);
-                            }}
-                            className="inline-flex h-9 items-center rounded-xl border border-stone-700 bg-stone-800 px-2.5 text-xs text-stone-300 hover:bg-stone-700"
-                          >
-                            Cancel
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setConfirmDeleteSeriesKey(row.key);
-                          }}
-                          title={`Delete ${row.books.length === 1 ? 'download' : `all ${row.books.length} downloads`} in this series`}
-                          className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-stone-800 bg-stone-950/70 px-3 text-xs font-medium text-stone-300 transition hover:border-rose-500/40 hover:bg-rose-950/40 hover:text-rose-200"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                          <span>Delete all</span>
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setPendingDelete({ kind: 'series', group: row });
+                        }}
+                        title={`Delete ${row.books.length === 1 ? 'download' : `all ${row.books.length} downloads`} in this series`}
+                        className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-stone-800 bg-stone-950/70 px-3 text-xs font-medium text-stone-300 transition hover:border-rose-500/40 hover:bg-rose-950/40 hover:text-rose-200"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        <span>Delete all</span>
+                      </button>
                     </div>
                   </div>
 
@@ -1039,6 +1038,31 @@ export function DownloadsPage() {
           </div>
         )}
       </section>
+
+      {pendingDelete &&
+        (() => {
+          const modalCopy = getDeleteDownloadModalCopy(pendingDelete);
+          return (
+            <ConfirmModal
+              title={modalCopy.title}
+              message={
+                <div className="space-y-2">
+                  <p>{modalCopy.description}</p>
+                  {modalCopy.warning && (
+                    <p className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-2 text-rose-200">
+                      {modalCopy.warning}
+                    </p>
+                  )}
+                </div>
+              }
+              confirmLabel={modalCopy.confirmLabel}
+              confirmingLabel="Deleting…"
+              tone="danger"
+              onConfirm={handleConfirmPendingDelete}
+              onClose={() => setPendingDelete(null)}
+            />
+          );
+        })()}
     </div>
   );
 }

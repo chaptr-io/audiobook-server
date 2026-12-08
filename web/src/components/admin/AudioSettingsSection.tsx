@@ -3,10 +3,11 @@ import { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { usePlayerState } from '../../context/PlayerContext';
 import { api } from '../../lib/api';
-import type { EqBands, EqPresetId } from '../../lib/audio-eq';
+import { type EqBands, type EqPresetId, formatEqPresetLabel } from '../../lib/audio-eq';
 import { formatVolumeBoostLabel, VOLUME_BOOST_PRESETS } from '../../lib/volume-boost';
 import type { BatchJob } from '../../types/api';
 import { AudioEqControl } from '../player/AudioEqControl';
+import { SettingsPanel } from '../settings/SettingsPanel';
 
 export interface AudioSettingsSectionProps {
   defaultVolumeBoostDb: number;
@@ -74,135 +75,131 @@ export function AudioSettingsSection({
   return (
     <div className="space-y-4">
       {/* Loudness & Dynamics */}
-      <div className="rounded-xl border border-stone-800 bg-stone-900/60">
-        <div className="border-b border-stone-800/80 px-4 py-2.5">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-stone-400">
-            Loudness &amp; Dynamics
-          </h3>
+      <SettingsPanel
+        title="Loudness & Dynamics"
+        summary={
+          autoNormalizeEnabled || drcEnabled
+            ? [autoNormalizeEnabled && 'Normalize', drcEnabled && 'DRC'].filter(Boolean).join(' · ')
+            : 'Off'
+        }
+      >
+        <div className="flex items-start justify-between gap-4 p-4">
+          <div className="min-w-0">
+            <p className="text-sm font-medium text-stone-100">Automatic loudness normalization</p>
+            <p className="mt-0.5 text-xs leading-relaxed text-stone-400">
+              Levels analyzed audiobooks to -16 LUFS so quiet and loud books play at a consistent
+              volume.
+            </p>
+          </div>
+          <SettingSwitch
+            checked={autoNormalizeEnabled}
+            label="Automatic loudness normalization"
+            onToggle={() => onChangeAutoNormalizeEnabled(!autoNormalizeEnabled)}
+          />
         </div>
-        <div className="divide-y divide-stone-800/70">
-          <div className="flex items-start justify-between gap-4 p-4">
-            <div className="min-w-0">
-              <p className="text-sm font-medium text-stone-100">Automatic loudness normalization</p>
-              <p className="mt-0.5 text-xs leading-relaxed text-stone-400">
-                Levels analyzed audiobooks to -16 LUFS so quiet and loud books play at a consistent
-                volume.
-              </p>
-            </div>
-            <SettingSwitch
-              checked={autoNormalizeEnabled}
-              label="Automatic loudness normalization"
-              onToggle={() => onChangeAutoNormalizeEnabled(!autoNormalizeEnabled)}
-            />
-          </div>
 
-          <div className="flex items-start justify-between gap-4 p-4">
-            <div className="min-w-0">
-              <p className="text-sm font-medium text-stone-100">Dynamic range compression</p>
-              <p className="mt-0.5 text-xs leading-relaxed text-stone-400">
-                Evens out quiet whispers and loud dialogue or sound effects within a book in real
-                time.
-              </p>
-            </div>
-            <SettingSwitch
-              checked={drcEnabled}
-              label="Dynamic range compression"
-              onToggle={() => onChangeDrcEnabled(!drcEnabled)}
-            />
+        <div className="flex items-start justify-between gap-4 p-4">
+          <div className="min-w-0">
+            <p className="text-sm font-medium text-stone-100">Dynamic range compression</p>
+            <p className="mt-0.5 text-xs leading-relaxed text-stone-400">
+              Evens out quiet whispers and loud dialogue or sound effects within a book in real
+              time.
+            </p>
           </div>
+          <SettingSwitch
+            checked={drcEnabled}
+            label="Dynamic range compression"
+            onToggle={() => onChangeDrcEnabled(!drcEnabled)}
+          />
+        </div>
 
-          {isAdmin && (
-            <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
-              <span className="text-xs text-stone-400">
-                Scan unanalyzed books across all libraries for loudness data.
-              </span>
-              <div className="flex flex-wrap items-center gap-2">
-                {loudnessJobMessage && (
-                  <span className="text-xs text-stone-400">{loudnessJobMessage}</span>
-                )}
-                <button
-                  type="button"
-                  disabled={analyzingLoudness}
-                  onClick={async () => {
-                    setAnalyzingLoudness(true);
-                    setLoudnessJobMessage(null);
-                    try {
-                      const job = await api.batchAnalyzeLoudness();
-                      onBatchJobStarted?.(job);
-                      if (!onBatchJobStarted) {
-                        setLoudnessJobMessage('Loudness analysis started in background.');
-                      }
-                    } catch (err) {
-                      setLoudnessJobMessage(
-                        err instanceof Error ? err.message : 'Failed to start loudness analysis'
-                      );
-                    } finally {
-                      setAnalyzingLoudness(false);
+        {isAdmin && (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+            <span className="text-xs text-stone-400">
+              Scan unanalyzed books across all libraries for loudness data.
+            </span>
+            <div className="flex flex-wrap items-center gap-2">
+              {loudnessJobMessage && (
+                <span className="text-xs text-stone-400">{loudnessJobMessage}</span>
+              )}
+              <button
+                type="button"
+                disabled={analyzingLoudness}
+                onClick={async () => {
+                  setAnalyzingLoudness(true);
+                  setLoudnessJobMessage(null);
+                  try {
+                    const job = await api.batchAnalyzeLoudness();
+                    onBatchJobStarted?.(job);
+                    if (!onBatchJobStarted) {
+                      setLoudnessJobMessage('Loudness analysis started in background.');
                     }
-                  }}
-                  className="rounded-lg border border-stone-700 bg-stone-950 px-3 py-1.5 text-xs font-medium text-stone-200 transition hover:border-amber-500/50 hover:text-amber-200 disabled:opacity-50"
-                >
-                  {analyzingLoudness ? 'Starting…' : "Analyze All Libraries' Loudness"}
-                </button>
-              </div>
+                  } catch (err) {
+                    setLoudnessJobMessage(
+                      err instanceof Error ? err.message : 'Failed to start loudness analysis'
+                    );
+                  } finally {
+                    setAnalyzingLoudness(false);
+                  }
+                }}
+                className="rounded-lg border border-stone-700 bg-stone-950 px-3 py-1.5 text-xs font-medium text-stone-200 transition hover:border-amber-500/50 hover:text-amber-200 disabled:opacity-50"
+              >
+                {analyzingLoudness ? 'Starting…' : "Analyze All Libraries' Loudness"}
+              </button>
             </div>
-          )}
-        </div>
-      </div>
+          </div>
+        )}
+      </SettingsPanel>
 
       {/* Default Volume Boost & Vocal EQ */}
-      <div className="rounded-xl border border-stone-800 bg-stone-900/60">
-        <div className="border-b border-stone-800/80 px-4 py-2.5">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-stone-400">
-            Volume Boost &amp; Vocal EQ
-          </h3>
-        </div>
-        <div className="divide-y divide-stone-800/70">
-          <div className="space-y-2.5 p-4">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5">
-                <Volume2 className="h-4 w-4 text-amber-400" />
-                <p className="text-sm font-medium text-stone-100">Default volume boost</p>
-              </div>
-              <span className="rounded-full bg-amber-500/15 px-2.5 py-0.5 font-mono text-xs font-semibold tabular-nums text-amber-300">
-                {formatVolumeBoostLabel(defaultVolumeBoostDb)}
-              </span>
+      <SettingsPanel
+        title="Volume Boost & Vocal EQ"
+        summary={`${formatVolumeBoostLabel(defaultVolumeBoostDb)} · ${formatEqPresetLabel(defaultEqPreset)}`}
+      >
+        <div className="space-y-2.5 p-4">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              <Volume2 className="h-4 w-4 text-amber-400" />
+              <p className="text-sm font-medium text-stone-100">Default volume boost</p>
             </div>
-            <div className="grid grid-cols-5 gap-1.5">
-              {VOLUME_BOOST_PRESETS.map((preset) => {
-                const selected = defaultVolumeBoostDb === preset.db;
-                return (
-                  <button
-                    key={preset.db}
-                    type="button"
-                    onClick={() => onChangeDefaultVolumeBoostDb(preset.db)}
-                    className={`rounded-lg px-2 py-2 font-mono text-xs transition ${
-                      selected
-                        ? 'bg-amber-500 font-semibold text-stone-950'
-                        : 'bg-stone-950 text-stone-300 hover:bg-stone-800'
-                    }`}
-                  >
-                    {preset.db === 0 ? 'Off' : `+${preset.db} dB`}
-                  </button>
-                );
-              })}
-            </div>
+            <span className="rounded-full bg-amber-500/15 px-2.5 py-0.5 font-mono text-xs font-semibold tabular-nums text-amber-300">
+              {formatVolumeBoostLabel(defaultVolumeBoostDb)}
+            </span>
           </div>
+          <div className="grid grid-cols-5 gap-1.5">
+            {VOLUME_BOOST_PRESETS.map((preset) => {
+              const selected = defaultVolumeBoostDb === preset.db;
+              return (
+                <button
+                  key={preset.db}
+                  type="button"
+                  onClick={() => onChangeDefaultVolumeBoostDb(preset.db)}
+                  className={`rounded-lg px-2 py-2 font-mono text-xs transition ${
+                    selected
+                      ? 'bg-amber-500 font-semibold text-stone-950'
+                      : 'bg-stone-950 text-stone-300 hover:bg-stone-800'
+                  }`}
+                >
+                  {preset.db === 0 ? 'Off' : `+${preset.db} dB`}
+                </button>
+              );
+            })}
+          </div>
+        </div>
 
-          <div className="p-4">
-            <AudioEqControl
-              title="Default Vocal EQ"
-              eqPreset={defaultEqPreset}
-              eqBands={defaultEqBands}
-              onSelectPreset={onSelectDefaultEqPreset}
-              onChangeBand={onChangeDefaultEqBand}
-              onReset={onResetDefaultEq}
-              compact={compact}
-              collapsibleBands
-            />
-          </div>
+        <div className="p-4">
+          <AudioEqControl
+            title="Default Vocal EQ"
+            eqPreset={defaultEqPreset}
+            eqBands={defaultEqBands}
+            onSelectPreset={onSelectDefaultEqPreset}
+            onChangeBand={onChangeDefaultEqBand}
+            onReset={onResetDefaultEq}
+            compact={compact}
+            collapsibleBands
+          />
         </div>
-      </div>
+      </SettingsPanel>
 
       <p className="pt-1 text-[11px] leading-relaxed text-stone-500">
         Default audio settings apply when starting a book without saved per-book audio overrides.
