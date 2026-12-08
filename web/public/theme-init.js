@@ -84,6 +84,30 @@
     root.style.colorScheme = t.mode;
     root.style.backgroundColor = t.bg;
     root.style.color = t.fg;
+    if (isCustom) {
+      var appliedCustomVars = false;
+      try {
+        var rawCustomVars = window.localStorage.getItem('audiobook_custom_visual_theme_vars');
+        var parsedCustomVars = rawCustomVars ? JSON.parse(rawCustomVars) : null;
+        if (parsedCustomVars && typeof parsedCustomVars === 'object') {
+          var varKeys = Object.keys(parsedCustomVars);
+          for (var i = 0; i < varKeys.length; i++) {
+            var k = varKeys[i];
+            if (k.indexOf('--') === 0 && typeof parsedCustomVars[k] === 'string') {
+              root.style.setProperty(k, parsedCustomVars[k]);
+              appliedCustomVars = true;
+            }
+          }
+        }
+      } catch (e) {}
+      if (!appliedCustomVars && parsedCustom) {
+        if (typeof parsedCustom.bg === 'string') root.style.setProperty('--color-stone-950', parsedCustom.bg);
+        if (typeof parsedCustom.surface === 'string') root.style.setProperty('--color-stone-900', parsedCustom.surface);
+        if (typeof parsedCustom.border === 'string') root.style.setProperty('--color-stone-800', parsedCustom.border);
+        if (typeof parsedCustom.text === 'string') root.style.setProperty('--color-stone-100', parsedCustom.text);
+        if (typeof parsedCustom.muted === 'string') root.style.setProperty('--color-stone-400', parsedCustom.muted);
+      }
+    }
     var rawStyle = window.localStorage.getItem('audiobook_visual_theme_style');
     var globalStyle = rawStyle ? JSON.parse(rawStyle) : null;
     var customStyle = parsedCustom && parsedCustom.style && typeof parsedCustom.style === 'object' ? parsedCustom.style : null;

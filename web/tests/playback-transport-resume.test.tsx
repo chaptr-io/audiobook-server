@@ -1,0 +1,189 @@
+import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { usePlaybackTransport } from '../src/context/player/usePlaybackTransport';
+import * as apiModule from '../src/lib/api';
+import type { BookDetail } from '../src/types/api';
+
+function createFakeBook(): BookDetail {
+  return {
+    id: 'book-1',
+    libraryId: 'lib-1',
+    title: 'Test Book',
+    subtitle: null,
+    author: 'Author',
+    narrator: null,
+    series: null,
+    seriesIndex: null,
+    seriesList: [],
+    description: null,
+    genres: [],
+    tags: [],
+    publishedYear: null,
+    publisher: null,
+    isbn: null,
+    asin: null,
+    language: null,
+    explicit: false,
+    abridged: false,
+    coverUrl: null,
+    durationSec: 600,
+    sizeBytes: 1000,
+    trackCount: 1,
+    chapterCount: 0,
+    missingAt: null,
+    createdAt: '2026-01-01T00:00:00Z',
+    updatedAt: '2026-01-01T00:00:00Z',
+    relativePath: 'test',
+    fullPath: '/test',
+    pathKind: 'directory',
+    progress: null,
+    tracks: [
+      {
+        id: 'track-1',
+        index: 0,
+        title: 'Track 1',
+        filename: 'track1.mp3',
+        relativePath: 'track1.mp3',
+        durationSec: 600,
+        sizeBytes: 1000,
+        mimeType: 'audio/mpeg',
+        codec: 'mp3',
+        bitrate: 128000,
+        sampleRate: 44100,
+        channels: 2,
+      },
+    ],
+    chapters: [],
+    bookmarks: [],
+  } as unknown as BookDetail;
+}
+
+function TransportHarness({
+  fakeAudio,
+  book,
+  onTransport,
+}: {
+  fakeAudio: HTMLAudioElement;
+  book: ReturnType<typeof createFakeBook>;
+  onTransport: (value: ReturnType<typeof usePlaybackTransport>) => void;
+}) {
+  const transport = usePlaybackTransport({
+    audioRef: { current: fakeAudio },
+    bookRef: { current: book },
+    trackIndexRef: { current: 0 },
+    currentTimeRef: { current: 42 },
+    duration: 600,
+    timelineRef: { current: { chapters: [], totalDurationSec: 600, trackOffsets: [0] } },
+    prefsRef: {
+      current: {
+        smartRewindEnabled: false,
+        smartRewindMaxSec: 10,
+      } as never,
+    },
+    timeGateRef: { current: null },
+    activeObjectUrlRef: { current: null },
+    audioLoadGenRef: { current: 1 },
+    isPreviewOnlyRef: { current: false },
+    isStandbyBookRef: { current: false },
+    lastChapterIdRef: { current: null },
+    lastPausedAtMsRef: { current: null },
+    manualSeekSincePauseRef: { current: false },
+    pendingSeekRef: { current: null },
+    hasUnsyncedLocalChangeRef: { current: false },
+    lastLocalProgressMsRef: { current: null },
+    recordPositionHistoryRef: { current: () => {} },
+    bookmarkActionsRef: {
+      current: {
+        getCurrentOverallPos: () => 42,
+        selectTrack: async () => {},
+        syncProgressNow: async () => {},
+      },
+    },
+    setCurrentTime: () => {},
+    setCurrentTrackIndex: () => {},
+    setDuration: () => {},
+    setIsBuffering: () => {},
+    setIsPlaying: () => {},
+    setPlaybackError: () => {},
+    loadOfflineDb: async () => ({}) as never,
+    playBook: async () => {},
+    activateStandbyBook: async () => {},
+    cancelStreamRecovery: () => {},
+    getCurrentOverallPos: () => 42,
+    loadTrackIntoAudio: async () => {},
+    notifyProgressListeners: () => {},
+    syncBookmarksForBook: () => {},
+    syncProgressNow: async () => {},
+    unlockAudioForGesture: () => {},
+  });
+  onTransport(transport);
+  return null;
+}
+
+describe('usePlaybackTransport togglePlay', () => {
+  const spies: Array<{ mockRestore: () => void }> = [];
+
+  afterEach(() => {
+    while (spies.length > 0) {
+      spies.pop()?.mockRestore();
+    }
+  });
+
+  it('starts local audio.play() immediately without blocking on remote reconciliation and guards rapid double-taps', async () => {
+    const ensureSpy = spyOn(apiModule, 'ensureFreshSession').mockImplementation(
+      () => new Promise<void>(() => {})
+    );
+    spies.push(ensureSpy);
+
+    let resolvePlay!: () => void;
+    let playCalls = 0;
+    const fakeAudio = {
+      paused: true,
+      readyState: 4,
+      error: null,
+      currentTime: 42,
+      duration: 600,
+      play: mock(() => {
+        playCalls += 1;
+        return new Promise<void>((resolve) => {
+          resolvePlay = () => {
+            fakeAudio.paused = false;
+            resolve();
+          };
+        });
+      }),
+      pause: mock(() => {
+        fakeAudio.paused = true;
+      }),
+    } as unknown as HTMLAudioElement;
+
+    let transport: ReturnType<typeof usePlaybackTransport> | null = null;
+    const book = createFakeBook();
+
+    renderToStaticMarkup(
+      <TransportHarness
+        fakeAudio={fakeAudio}
+        book={book}
+        onTransport={(value) => {
+          transport = value;
+        }}
+      />
+    );
+    expect(transport).not.toBeNull();
+
+    // Rapid double-tap while audio.play() is still pending and remote session check is stalled
+    const p1 = transport!.togglePlay();
+    const p2 = transport!.togglePlay();
+
+    expect(playCalls).toBe(1);
+    expect(ensureSpy).toHaveBeenCalledTimes(1);
+
+    resolvePlay();
+    await Promise.all([p1, p2]);
+    expect(fakeAudio.paused).toBe(false);
+
+    // Pausing works cleanly
+    await transport!.togglePlay();
+    expect(fakeAudio.paused).toBe(true);
+  });
+});

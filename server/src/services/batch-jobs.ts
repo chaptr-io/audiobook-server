@@ -809,7 +809,16 @@ export class BatchJobManager {
       .sort((a, b) => a.startedAt.localeCompare(b.startedAt));
     while (this.jobs.size > MAX_RETAINED_JOBS && finished.length > 0) {
       const oldest = finished.shift();
-      if (oldest) this.jobs.delete(oldest.jobId);
+      if (oldest) {
+        this.jobs.delete(oldest.jobId);
+        this.inboxScanResults.delete(oldest.jobId);
+        this.silenceDetectResults.delete(oldest.jobId);
+        this.backupResults.delete(oldest.jobId);
+        this.backupRestoreResults.delete(oldest.jobId);
+        if (this.latestInboxScanJobId === oldest.jobId) {
+          this.latestInboxScanJobId = null;
+        }
+      }
     }
   }
 

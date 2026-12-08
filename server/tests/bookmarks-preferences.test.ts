@@ -334,6 +334,8 @@ describe('Bookmarks & Player Preferences API', () => {
         shadowTint: 'default',
         radius: 'default',
         ambientGlow: 100,
+        surfaceEffect: 'auto',
+        surfaceEffectStrength: 100,
       },
       androidTheme: null,
       androidThemeStyle: null,
@@ -806,6 +808,8 @@ describe('Bookmarks & Player Preferences API', () => {
       shadowTint: 'default',
       radius: 'default',
       ambientGlow: 100,
+      surfaceEffect: 'auto',
+      surfaceEffectStrength: 100,
     });
 
     const invalidBorders = await ctx.app.request('/api/preferences', {
@@ -834,6 +838,8 @@ describe('Bookmarks & Player Preferences API', () => {
           shadowTint: 'accent',
           radius: 'rounded',
           ambientGlow: 75,
+          surfaceEffect: 'scanlines',
+          surfaceEffectStrength: 120,
         },
         customThemes: [
           {
@@ -851,6 +857,8 @@ describe('Bookmarks & Player Preferences API', () => {
               borderStrength: 0,
               shadows: 'none',
               shadowStrength: 0,
+              surfaceEffect: 'neon-glow',
+              surfaceEffectStrength: 85,
             },
           },
         ],
@@ -869,12 +877,16 @@ describe('Bookmarks & Player Preferences API', () => {
       shadowTint: 'accent',
       radius: 'rounded',
       ambientGlow: 75,
+      surfaceEffect: 'scanlines',
+      surfaceEffectStrength: 120,
     });
     expect(updated.customThemes[0]?.style).toEqual({
       borders: 'none',
       borderStrength: 0,
       shadows: 'none',
       shadowStrength: 0,
+      surfaceEffect: 'neon-glow',
+      surfaceEffectStrength: 85,
     });
 
     // Partial themeStyle patch preserves other fields
@@ -893,6 +905,8 @@ describe('Bookmarks & Player Preferences API', () => {
         shadowTint: 'accent',
         radius: 'sharp',
         ambientGlow: 75,
+        surfaceEffect: 'scanlines',
+        surfaceEffectStrength: 120,
       },
     });
   });

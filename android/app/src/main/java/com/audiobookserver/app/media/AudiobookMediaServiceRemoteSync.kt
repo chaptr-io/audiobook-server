@@ -189,7 +189,10 @@ internal fun AudiobookMediaService.applyRemoteSeek(
         hasUnsyncedLocalChange = false
     }
     if (remoteProgress != null) {
-        app.downloadStore.updateLocalBookProgress(updatedBook.id, remoteProgress)
+        val bookIdToUpdate = updatedBook.id
+        app.applicationScope.launch(Dispatchers.IO) {
+            app.downloadStore.updateLocalBookProgress(bookIdToUpdate, remoteProgress)
+        }
     }
     persistLastPlayedSnapshot(overrideTrackIndex = targetIdx, overridePositionSec = clampedSec)
     emitSnapshot(overrideProgress = remoteProgress)
@@ -209,8 +212,8 @@ internal fun AudiobookMediaService.clearPausedPlayerWithoutSync(remoteProgress: 
     val bookIdToClean = book.id
     app.applicationScope.launch(Dispatchers.IO) {
         app.offlineSyncStore.removePendingProgress(setOf(bookIdToClean))
+        app.downloadStore.updateLocalBookProgress(bookIdToClean, remoteProgress)
     }
-    app.downloadStore.updateLocalBookProgress(book.id, remoteProgress)
     progressSync.onPaused()
     app.serverConfigStore.miniPlayerOpen = false
     activeBook = null
@@ -343,7 +346,10 @@ internal fun AudiobookMediaService.applyRemoteProgressToPausedPlayer(
                 }
                 activeBook = updatedBook
                 localProgressUpdatedAtMs = remoteMs
-                app.downloadStore.updateLocalBookProgress(updatedBook.id, remote)
+                val bookIdToUpdate = updatedBook.id
+                app.applicationScope.launch(Dispatchers.IO) {
+                    app.downloadStore.updateLocalBookProgress(bookIdToUpdate, remote)
+                }
             }
         }
     }

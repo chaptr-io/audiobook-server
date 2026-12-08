@@ -22,6 +22,8 @@ class OfflineSyncStore(
     }
     private val fileLock = Any()
     private val flushMutex = Mutex()
+    private var cachedQueueFile: File? = null
+    private var cachedSnapshot: OfflineSyncQueueSnapshot? = null
 
     private val _pendingCountFlow = MutableStateFlow(0)
     val pendingCountFlow: StateFlow<Int> = _pendingCountFlow.asStateFlow()
@@ -36,7 +38,12 @@ class OfflineSyncStore(
 
     fun deleteForServer(serverId: String) {
         synchronized(fileLock) {
-            queueFileFor(serverId).delete()
+            val targetFile = queueFileFor(serverId)
+            targetFile.delete()
+            if (cachedQueueFile == targetFile) {
+                cachedQueueFile = null
+                cachedSnapshot = null
+            }
             if (activeServerIdProvider == null || sanitizeId(activeServerIdProvider.invoke()) == sanitizeId(serverId)) {
                 _pendingCountFlow.value = 0
             }
@@ -44,6 +51,10 @@ class OfflineSyncStore(
     }
 
     fun refreshPendingCount(): Int {
+        synchronized(fileLock) {
+            cachedQueueFile = null
+            cachedSnapshot = null
+        }
         val count = computePendingCount()
         _pendingCountFlow.value = count
         return count
@@ -71,10 +82,20 @@ class OfflineSyncStore(
     private fun readSnapshot(): OfflineSyncQueueSnapshot {
         synchronized(fileLock) {
             val queueFile = queueFileFor()
-            if (!queueFile.exists()) return OfflineSyncQueueSnapshot()
-            return runCatching {
-                json.decodeFromString<OfflineSyncQueueSnapshot>(queueFile.readText())
-            }.getOrElse { OfflineSyncQueueSnapshot() }
+            val cached = cachedSnapshot
+            if (cached != null && cachedQueueFile == queueFile) {
+                return cached
+            }
+            val loaded = if (!queueFile.exists()) {
+                OfflineSyncQueueSnapshot()
+            } else {
+                runCatching {
+                    json.decodeFromString<OfflineSyncQueueSnapshot>(queueFile.readText())
+                }.getOrElse { OfflineSyncQueueSnapshot() }
+            }
+            cachedQueueFile = queueFile
+            cachedSnapshot = loaded
+            return loaded
         }
     }
 
@@ -88,6 +109,8 @@ class OfflineSyncStore(
                 tmp.copyTo(queueFile, overwrite = true)
                 tmp.delete()
             }
+            cachedQueueFile = queueFile
+            cachedSnapshot = snapshot
             val count = snapshot.pendingProgress.size +
                 snapshot.pendingSessions.size +
                 if (snapshot.pendingPreferences != null) 1 else 0

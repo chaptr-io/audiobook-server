@@ -17,7 +17,7 @@ import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { StickyToolbar } from '../components/ui/StickyToolbar';
 import { ToolbarMenu, ToolbarMenuSection } from '../components/ui/ToolbarMenu';
 import { ViewModeToggle } from '../components/ui/ViewModeToggle';
-import { usePlayer } from '../context/PlayerContext';
+import { usePlayerState } from '../context/PlayerContext';
 import { ApiError, api } from '../lib/api';
 import { useAppRefresh } from '../lib/app-refresh';
 import {
@@ -40,7 +40,7 @@ interface CollectionDetailPageProps {
 export function CollectionDetailPage({ onPlayBookId }: CollectionDetailPageProps) {
   const { collectionId } = useParams<{ collectionId: string }>();
   const navigate = useNavigate();
-  const { homeLayout, updatePreferences } = usePlayer();
+  const { homeLayout, updatePreferences } = usePlayerState();
 
   const [collection, setCollection] = useState<CollectionDetail | null>(null);
   const [loading, setLoading] = useState(true);

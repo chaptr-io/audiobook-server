@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { usePlayer } from '../../context/PlayerContext';
+import { usePlayerState } from '../../context/PlayerContext';
 import { releasePlayerIfTargetingBooks } from '../../context/player/release-audio-handle';
 import { ApiError, api } from '../../lib/api';
 import { buildAudioTracksTreeRows, buildLibraryFilesTreeRows } from '../../lib/library-files-tree';
@@ -34,7 +34,7 @@ export function useBookDetailFiles({
   onStatusMsg,
   onCloseMenu,
 }: UseBookDetailFilesOptions) {
-  const player = usePlayer();
+  const player = usePlayerState();
   const [tracksOpen, setTracksOpen] = useState(false);
   const [filesOpen, setFilesOpen] = useState(false);
   const [bookFiles, setBookFiles] = useState<BookLibraryFiles | null>(null);

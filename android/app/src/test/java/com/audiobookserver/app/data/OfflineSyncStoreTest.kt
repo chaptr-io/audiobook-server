@@ -362,4 +362,47 @@ class OfflineSyncStoreTest {
         assertEquals(45.0, syncStore.getPendingProgress("book-2")?.request?.positionSec ?: 0.0, 0.01)
         assertEquals(2, syncStore.pendingCount())
     }
+
+    @Test
+    fun `in-memory snapshot cache serves reads without disk IO and invalidates on server switch or delete`() {
+        val dir = tempFolder.newFolder("offline_sync_cache")
+        var activeServer = "server-a"
+        val syncStore = OfflineSyncStore(dir, activeServerIdProvider = { activeServer })
+
+        val reqA = UpsertProgressRequest(
+            trackId = "t-a",
+            positionSec = 42.0,
+            isFinished = false,
+            updatedAt = "2026-12-08T10:00:00Z",
+        )
+        val prefsA = PlayerPreferencesDto(rewindSec = 20, forwardSec = 40)
+        syncStore.recordProgress("book-a", reqA)
+        syncStore.recordPreferences(prefsA)
+
+        // Delete backing file to prove reads are served from in-memory cache rather than disk.
+        val queueFileA = java.io.File(dir, "queue_server-a.json")
+        assertTrue(queueFileA.delete())
+
+        assertEquals(42.0, syncStore.getPendingProgress("book-a")?.request?.positionSec ?: 0.0, 0.01)
+        assertEquals(prefsA, syncStore.getPendingPreferences())
+
+        // Switching servers misses the cache and loads server-b's state.
+        activeServer = "server-b"
+        assertNull(syncStore.getPendingProgress("book-a"))
+        assertNull(syncStore.getPendingPreferences())
+
+        val reqB = UpsertProgressRequest(
+            trackId = "t-b",
+            positionSec = 99.0,
+            isFinished = false,
+            updatedAt = "2026-12-08T10:05:00Z",
+        )
+        syncStore.recordProgress("book-b", reqB)
+        assertEquals(99.0, syncStore.getPendingProgress("book-b")?.request?.positionSec ?: 0.0, 0.01)
+
+        // deleteForServer invalidates the cache for that server.
+        syncStore.deleteForServer("server-b")
+        assertNull(syncStore.getPendingProgress("book-b"))
+        assertEquals(0, syncStore.pendingCount())
+    }
 }

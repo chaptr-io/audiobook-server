@@ -9,6 +9,15 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.6.1',
+    date: '2026-12-08',
+    title: 'Performance & Reliability Fixes',
+    changes: [
+      'Sequence progress/session persistence before offline sync flush',
+      'Cache downloaded book metadata and pending sync snapshots in memory to eliminate main-thread disk I/O',
+    ],
+  },
+  {
     version: '1.6.0',
     date: '2026-12-08',
     title: '18 New Visual Theme Palettes',

@@ -36,6 +36,16 @@ class BookDownloadManager(
     private val activeStates = ConcurrentHashMap<String, BookDownloadStateDto>()
     private val activeJobs = ConcurrentHashMap<String, Job>()
     private val retryableFailedBooks = ConcurrentHashMap<String, Boolean>()
+    private val cacheLock = Any()
+
+    @Volatile
+    private var cachedDownloadedItems: List<BookDownloadStateDto> = emptyList()
+
+    @Volatile
+    private var cachedTotalBytes: Long = 0L
+
+    @Volatile
+    private var cachedAvailableBytes: Long? = null
 
     @Volatile
     var onDownloadDeleted: ((String) -> Unit)? = null
@@ -48,7 +58,9 @@ class BookDownloadManager(
 
     init {
         scope.launch {
+            reloadDownloadedCache()
             offlineSyncStore.refreshPendingCount()
+            emitSnapshot()
             offlineSyncStore.pendingCountFlow.collect {
                 emitSnapshot()
             }
@@ -58,7 +70,7 @@ class BookDownloadManager(
     fun getSnapshot(): DownloadsSnapshotDto = _stateFlow.value
 
     fun enqueueDownload(bookId: String, forceRedownload: Boolean = false) {
-        if (activeJobs.containsKey(bookId) || (!forceRedownload && downloadStore.isBookDownloaded(bookId))) {
+        if (activeJobs.containsKey(bookId) || (!forceRedownload && cachedDownloadedItems.any { it.bookId == bookId })) {
             return
         }
         retryableFailedBooks.remove(bookId)
@@ -72,6 +84,12 @@ class BookDownloadManager(
 
         val job = scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             try {
+                if (!forceRedownload && downloadStore.isBookDownloaded(bookId)) {
+                    activeStates.remove(bookId)
+                    reloadDownloadedCache()
+                    emitSnapshot()
+                    return@launch
+                }
                 downloadSemaphore.withPermit {
                     runDownload(bookId, forceRedownload)
                 }
@@ -116,6 +134,7 @@ class BookDownloadManager(
                 }
             }
             if (downloadStore.updateLocalBookMetadata(bookId, fresh)) {
+                reloadDownloadedCache()
                 emitSnapshot()
             }
         }
@@ -125,27 +144,34 @@ class BookDownloadManager(
         retryableFailedBooks.remove(bookId)
         activeJobs.remove(bookId)?.cancel()
         activeStates.remove(bookId)
-        if (downloadStore.getDownloadedBook(bookId) != null) {
-            downloadStore.cleanupStagedUpdateFiles(bookId)
-        } else {
-            downloadStore.deleteBook(bookId)
-        }
         if (activeJobs.isEmpty()) {
             DownloadForegroundService.stop(context)
         }
         emitSnapshot()
+        scope.launch {
+            if (downloadStore.getDownloadedBook(bookId) != null) {
+                downloadStore.cleanupStagedUpdateFiles(bookId)
+            } else {
+                downloadStore.deleteBook(bookId)
+            }
+            reloadDownloadedCache()
+            emitSnapshot()
+        }
     }
 
     fun deleteDownload(bookId: String) {
         retryableFailedBooks.remove(bookId)
         activeJobs.remove(bookId)?.cancel()
         activeStates.remove(bookId)
-        downloadStore.deleteBook(bookId)
         if (activeJobs.isEmpty()) {
             DownloadForegroundService.stop(context)
         }
-        emitSnapshot()
-        onDownloadDeleted?.invoke(bookId)
+        scope.launch {
+            downloadStore.deleteBook(bookId)
+            reloadDownloadedCache()
+            emitSnapshot()
+            onDownloadDeleted?.invoke(bookId)
+        }
     }
 
     fun retryFailedDownloads() {
@@ -163,12 +189,18 @@ class BookDownloadManager(
     }
 
     fun refreshSnapshot() {
-        emitSnapshot()
+        scope.launch {
+            reloadDownloadedCache()
+            emitSnapshot()
+        }
     }
 
     fun onActiveServerChanged() {
-        offlineSyncStore.refreshPendingCount()
-        emitSnapshot()
+        scope.launch {
+            reloadDownloadedCache()
+            offlineSyncStore.refreshPendingCount()
+            emitSnapshot()
+        }
     }
 
     fun cancelAllActiveDownloads() {
@@ -181,15 +213,21 @@ class BookDownloadManager(
         }
         activeJobs.clear()
         activeStates.clear()
-        for (bookId in allIds) {
-            if (downloadStore.getDownloadedBook(bookId) != null) {
-                downloadStore.cleanupStagedUpdateFiles(bookId)
-            } else {
-                downloadStore.deleteBook(bookId)
-            }
-        }
         DownloadForegroundService.stop(context)
         emitSnapshot()
+        if (allIds.isNotEmpty()) {
+            scope.launch {
+                for (bookId in allIds) {
+                    if (downloadStore.getDownloadedBook(bookId) != null) {
+                        downloadStore.cleanupStagedUpdateFiles(bookId)
+                    } else {
+                        downloadStore.deleteBook(bookId)
+                    }
+                }
+                reloadDownloadedCache()
+                emitSnapshot()
+            }
+        }
     }
 
     private suspend fun runDownload(bookId: String, forceRedownload: Boolean = false) {
@@ -346,6 +384,7 @@ class BookDownloadManager(
                 downloadStore.cleanupObsoleteTrackFiles(detail.id, trackFiles.values.toSet())
             }
             activeStates.remove(bookId)
+            reloadDownloadedCache()
             emitSnapshot()
             onDownloadCompleted?.invoke(bookId)
         } catch (ce: CancellationException) {
@@ -359,6 +398,7 @@ class BookDownloadManager(
                 } else {
                     downloadStore.deleteBook(bookId)
                 }
+                reloadDownloadedCache()
                 emitSnapshot()
             }
             throw ce
@@ -377,6 +417,7 @@ class BookDownloadManager(
                 } else {
                     downloadStore.deleteBook(bookId)
                 }
+                reloadDownloadedCache()
             }
             if (!isPermanent) {
                 retryableFailedBooks[bookId] = forceRedownload
@@ -393,61 +434,79 @@ class BookDownloadManager(
         }
     }
 
+    private fun reloadDownloadedCache() {
+        val downloaded = downloadStore.listDownloadedBooks()
+        val mapped = downloaded.map { rec ->
+            val primarySeries = rec.book.seriesList.firstOrNull()
+            val resolvedSeries = primarySeries?.name?.trim()?.takeIf { it.isNotEmpty() }
+                ?: rec.book.series?.trim()?.takeIf { it.isNotEmpty() }
+            val resolvedSeriesId = primarySeries?.id?.trim()?.takeIf { it.isNotEmpty() }
+            val resolvedSeriesIndex = primarySeries?.sequence?.trim()?.takeIf { it.isNotEmpty() }
+                ?: rec.book.seriesIndex?.trim()?.takeIf { it.isNotEmpty() }
+            BookDownloadStateDto(
+                bookId = rec.book.id,
+                title = rec.book.title,
+                author = rec.book.author,
+                coverUrl = rec.book.coverUrl,
+                durationSec = rec.book.durationSec,
+                status = "downloaded",
+                bytesDownloaded = rec.totalBytes,
+                totalBytes = rec.totalBytes,
+                downloadedAt = rec.downloadedAt,
+                progress = rec.book.progress,
+                tracks = rec.book.tracks.map { t ->
+                    DownloadTrackDigestDto(
+                        id = t.id,
+                        fingerprint = t.fingerprint,
+                        sizeBytes = t.sizeBytes,
+                        durationSec = t.durationSec,
+                    )
+                },
+                libraryId = rec.book.libraryId.takeIf { it.isNotBlank() },
+                series = resolvedSeries,
+                seriesId = resolvedSeriesId,
+                seriesIndex = resolvedSeriesIndex,
+            )
+        }
+        val totalBytes = downloaded.sumOf { it.totalBytes.coerceAtLeast(0L) }
+        val availableBytes = downloadStore.availableStorageBytes()
+        synchronized(cacheLock) {
+            cachedDownloadedItems = mapped
+            cachedTotalBytes = totalBytes
+            cachedAvailableBytes = availableBytes
+        }
+    }
+
     private fun emitSnapshot() {
         _stateFlow.value = buildSnapshot()
     }
 
     private fun buildSnapshot(): DownloadsSnapshotDto {
-        val downloaded = downloadStore.listDownloadedBooks()
-        val items = ArrayList<BookDownloadStateDto>(downloaded.size + activeStates.size)
+        val downloadedItems: List<BookDownloadStateDto>
+        val totalBytes: Long
+        val availableBytes: Long?
+        synchronized(cacheLock) {
+            downloadedItems = cachedDownloadedItems
+            totalBytes = cachedTotalBytes
+            availableBytes = cachedAvailableBytes
+        }
+        val items = ArrayList<BookDownloadStateDto>(downloadedItems.size + activeStates.size)
         val seenIds = HashSet<String>()
 
         for ((bookId, state) in activeStates) {
             seenIds.add(bookId)
             items.add(state)
         }
-        for (rec in downloaded) {
-            if (!seenIds.contains(rec.book.id)) {
-                val primarySeries = rec.book.seriesList.firstOrNull()
-                val resolvedSeries = primarySeries?.name?.trim()?.takeIf { it.isNotEmpty() }
-                    ?: rec.book.series?.trim()?.takeIf { it.isNotEmpty() }
-                val resolvedSeriesId = primarySeries?.id?.trim()?.takeIf { it.isNotEmpty() }
-                val resolvedSeriesIndex = primarySeries?.sequence?.trim()?.takeIf { it.isNotEmpty() }
-                    ?: rec.book.seriesIndex?.trim()?.takeIf { it.isNotEmpty() }
-                items.add(
-                    BookDownloadStateDto(
-                        bookId = rec.book.id,
-                        title = rec.book.title,
-                        author = rec.book.author,
-                        coverUrl = rec.book.coverUrl,
-                        durationSec = rec.book.durationSec,
-                        status = "downloaded",
-                        bytesDownloaded = rec.totalBytes,
-                        totalBytes = rec.totalBytes,
-                        downloadedAt = rec.downloadedAt,
-                        progress = rec.book.progress,
-                        tracks = rec.book.tracks.map { t ->
-                            DownloadTrackDigestDto(
-                                id = t.id,
-                                fingerprint = t.fingerprint,
-                                sizeBytes = t.sizeBytes,
-                                durationSec = t.durationSec,
-                            )
-                        },
-                        libraryId = rec.book.libraryId.takeIf { it.isNotBlank() },
-                        series = resolvedSeries,
-                        seriesId = resolvedSeriesId,
-                        seriesIndex = resolvedSeriesIndex,
-                    ),
-                )
+        for (item in downloadedItems) {
+            if (!seenIds.contains(item.bookId)) {
+                items.add(item)
             }
         }
 
-        val totalBytes = downloaded.sumOf { it.totalBytes.coerceAtLeast(0L) }
         return DownloadsSnapshotDto(
             items = items,
             totalBytes = totalBytes,
-            availableBytes = downloadStore.availableStorageBytes(),
+            availableBytes = availableBytes,
             pendingSyncCount = offlineSyncStore.pendingCount(),
         )
     }

@@ -11,7 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { lazy, type ReactNode, Suspense, useCallback, useEffect, useState } from 'react';
-import { useDownloads } from '../../context/DownloadsContext';
+import { useDownloadProgress, useDownloads } from '../../context/DownloadsContext';
 import { usePlayerState } from '../../context/PlayerContext';
 import { preloadCoverUrls } from '../../lib/cover-preload';
 import type { BookDetail, BookSummary } from '../../types/api';
@@ -65,6 +65,7 @@ export function BookHeroSection({
 }: BookHeroSectionProps) {
   const player = usePlayerState();
   const downloads = useDownloads();
+  const dlProgress = useDownloadProgress(displayBook.id);
   const [confirmDeleteDownload, setConfirmDeleteDownload] = useState(false);
   const [collectionModalOpen, setCollectionModalOpen] = useState(false);
   const [failedCoverSrc, setFailedCoverSrc] = useState<string | null>(null);
@@ -269,11 +270,11 @@ export function BookHeroSection({
                     ? 'Queued'
                     : dl.status === 'saving'
                       ? 'Saving...'
-                      : `${
-                          dl.totalBytes > 0
-                            ? Math.min(100, Math.round((dl.bytesDownloaded / dl.totalBytes) * 100))
-                            : 0
-                        }%`}
+                      : `${(() => {
+                          const done = dlProgress?.bytesDownloaded ?? dl.bytesDownloaded;
+                          const total = dlProgress?.totalBytes ?? dl.totalBytes;
+                          return total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
+                        })()}%`}
                 </span>
                 <X className="h-3.5 w-3.5 text-stone-400" />
               </button>

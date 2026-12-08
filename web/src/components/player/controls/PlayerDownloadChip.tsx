@@ -1,7 +1,7 @@
 import { AlertCircle, Download, HardDrive, Loader2, Radio, Trash2, X } from 'lucide-react';
 import { type CSSProperties, type RefObject, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useDownloads } from '../../../context/DownloadsContext';
+import { useDownloadProgress, useDownloads } from '../../../context/DownloadsContext';
 import { formatByteProgress, formatBytes } from '../../../lib/format';
 import { useModalBackHandler } from '../../../lib/useModalBackHandler';
 
@@ -48,6 +48,7 @@ export function useMobilePlayerDownload({
   sheetOpen,
 }: BasePlayerDownloadChipProps & { sheetOpen: boolean }): MobilePlayerDownloadState {
   const downloads = useDownloads();
+  const dlProgress = useDownloadProgress(bookId);
   const [downloadDialog, setDownloadDialog] = useState<'cancel' | 'remove' | null>(null);
 
   useModalBackHandler(() => setDownloadDialog(null), {
@@ -65,10 +66,10 @@ export function useMobilePlayerDownload({
   }, [sheetOpen]);
 
   const dl = downloads.getDownload(bookId);
+  const dlBytesDone = dlProgress?.bytesDownloaded ?? dl?.bytesDownloaded ?? 0;
+  const dlTotalBytes = dlProgress?.totalBytes ?? dl?.totalBytes ?? 0;
   const dlPct =
-    dl && dl.totalBytes > 0
-      ? Math.min(100, Math.round((dl.bytesDownloaded / dl.totalBytes) * 100))
-      : 0;
+    dl && dlTotalBytes > 0 ? Math.min(100, Math.round((dlBytesDone / dlTotalBytes) * 100)) : 0;
   const isDownloading =
     dl?.status === 'downloading' || dl?.status === 'queued' || dl?.status === 'saving';
   const isFailed = dl?.status === 'failed';
@@ -174,6 +175,7 @@ export type PlayerDownloadChipProps = DesktopPlayerDownloadChipProps;
 export function PlayerDownloadChip(props: PlayerDownloadChipProps) {
   const { bookId, missingAt, trackCount, canDownload, playbackSource } = props;
   const downloads = useDownloads();
+  const dlProgress = useDownloadProgress(bookId);
   const [confirmDeleteDownload, setConfirmDeleteDownload] = useState(false);
 
   useEffect(() => {
@@ -187,10 +189,10 @@ export function PlayerDownloadChip(props: PlayerDownloadChipProps) {
   }, [props.open]);
 
   const dl = downloads.getDownload(bookId);
+  const dlBytesDone = dlProgress?.bytesDownloaded ?? dl?.bytesDownloaded ?? 0;
+  const dlTotalBytes = dlProgress?.totalBytes ?? dl?.totalBytes ?? 0;
   const dlPct =
-    dl && dl.totalBytes > 0
-      ? Math.min(100, Math.round((dl.bytesDownloaded / dl.totalBytes) * 100))
-      : 0;
+    dl && dlTotalBytes > 0 ? Math.min(100, Math.round((dlBytesDone / dlTotalBytes) * 100)) : 0;
   const isDownloading =
     dl?.status === 'downloading' || dl?.status === 'queued' || dl?.status === 'saving';
   const isFailed = dl?.status === 'failed';
@@ -288,7 +290,7 @@ export function PlayerDownloadChip(props: PlayerDownloadChipProps) {
                     ? 'Waiting'
                     : dl.status === 'saving'
                       ? 'Finishing'
-                      : (formatByteProgress(dl.bytesDownloaded, dl.totalBytes) ?? `${dlPct}%`)}
+                      : (formatByteProgress(dlBytesDone, dlTotalBytes) ?? `${dlPct}%`)}
                 </span>
               </div>
               <div className="h-1.5 w-full overflow-hidden rounded-full bg-stone-800">

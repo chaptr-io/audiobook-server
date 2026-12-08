@@ -73,6 +73,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -603,8 +604,20 @@ class MainActivity : ComponentActivity() {
                 AppThemeHost {
                     if (nativeChromeState.playerExpanded && nativeChromeState.playerSnapshot.bookId != null) {
                         val activeBookId = nativeChromeState.playerSnapshot.bookId!!
-                        val detail = nativeChromeState.activeBook
-                            ?: app.downloadStore.getDownloadedBook(activeBookId)?.book
+                        val downloadedDetail by produceState<BookDetailDto?>(
+                            initialValue = null,
+                            key1 = activeBookId,
+                            key2 = nativeChromeState.activeBook == null,
+                        ) {
+                            value = if (nativeChromeState.activeBook == null) {
+                                withContext(Dispatchers.IO) {
+                                    app.downloadStore.getDownloadedBook(activeBookId)?.book
+                                }
+                            } else {
+                                null
+                            }
+                        }
+                        val detail = nativeChromeState.activeBook ?: downloadedDetail
                         val downloadsSnapshot by app.downloadManager.stateFlow.collectAsState()
                         val activeDownloadState = downloadsSnapshot.items.firstOrNull { it.bookId == activeBookId }
                         OfflineNowPlayingSheet(

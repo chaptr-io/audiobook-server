@@ -103,6 +103,27 @@ export class LibraryScanner {
     return this.activeScans.size > 0;
   }
 
+  recoverStaleScanRuns(): number {
+    const stale = this.db
+      .select({ id: scanRuns.id })
+      .from(scanRuns)
+      .where(eq(scanRuns.status, 'running'))
+      .all();
+    if (stale.length === 0) return 0;
+
+    const finishedAt = new Date().toISOString();
+    this.db
+      .update(scanRuns)
+      .set({
+        status: 'aborted',
+        error: 'Interrupted by server restart',
+        finishedAt,
+      })
+      .where(eq(scanRuns.status, 'running'))
+      .run();
+    return stale.length;
+  }
+
   getActiveScanProgress(): ScanProgressState[] {
     return Array.from(this.activeScans.values()).map((entry) => ({ ...entry.progress }));
   }

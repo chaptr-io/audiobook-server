@@ -1,4 +1,10 @@
-import { type Dispatch, type MutableRefObject, type SetStateAction, useCallback } from 'react';
+import {
+  type Dispatch,
+  type MutableRefObject,
+  type SetStateAction,
+  useCallback,
+  useRef,
+} from 'react';
 import { api, ensureFreshSession } from '../../lib/api';
 import {
   type BookTimeline,
@@ -78,6 +84,26 @@ export interface UsePlaybackTransportParams {
   unlockAudioForGesture: () => void;
 }
 
+const REMOTE_RECONCILE_TIMEOUT_MS = 3_000;
+
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = globalThis.setTimeout(() => {
+      reject(new Error('Remote progress reconciliation timed out'));
+    }, timeoutMs);
+    promise.then(
+      (value) => {
+        globalThis.clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        globalThis.clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
+}
+
 export function usePlaybackTransport({
   audioRef,
   bookRef,
@@ -116,6 +142,9 @@ export function usePlaybackTransport({
   syncProgressNow,
   unlockAudioForGesture,
 }: UsePlaybackTransportParams) {
+  const resumeGenRef = useRef(0);
+  const resumeInFlightRef = useRef(false);
+
   const togglePlay = useCallback(async () => {
     if (isStandbyBookRef.current && bookRef.current) {
       await playBook(bookRef.current.id, { autoplay: true });
@@ -130,36 +159,54 @@ export function usePlaybackTransport({
     if (!audio || !bookRef.current) return;
 
     if (audio.paused) {
+      if (resumeInFlightRef.current) return;
+      resumeInFlightRef.current = true;
+      const resumeGen = ++resumeGenRef.current;
+      const activeBook = bookRef.current;
+      const preResumeTrackId = activeBook.tracks[trackIndexRef.current]?.id ?? null;
+      const preResumePos =
+        pendingSeekRef.current ??
+        (audio.readyState >= 1 && !audio.error ? audio.currentTime : currentTimeRef.current);
+      const preResumeHasUnsynced = hasUnsyncedLocalChangeRef.current;
+      const preResumeLocalMs = lastLocalProgressMsRef.current;
+
       unlockAudioForGesture();
       cancelStreamRecovery();
       setPlaybackError(null);
-      await ensureFreshSession();
-      const activeBook = bookRef.current;
-      if (!activeBook || !audio.paused) return;
 
-      // Reconcile fresher remote progress (e.g. from phone) before resuming paused playback
+      // Kick off bounded remote progress reconciliation in parallel so local audio.play()
+      // executes immediately within the user gesture and works offline without blocking.
       if (!isPreviewOnlyRef.current) {
-        try {
-          const { getPendingProgress, reconcileBookProgress } = await loadOfflineDb();
-          const [fresh, pendingProg] = await Promise.all([
-            api.getBook(activeBook.id),
-            getPendingProgress(activeBook.id),
-          ]);
-          if (bookRef.current?.id === activeBook.id && audio.paused) {
+        void withTimeout(
+          (async () => {
+            await ensureFreshSession();
+            const { getPendingProgress, reconcileBookProgress } = await loadOfflineDb();
+            const [fresh, pendingProg] = await Promise.all([
+              api.getBook(activeBook.id),
+              getPendingProgress(activeBook.id),
+            ]);
+            return { fresh, pendingProg, reconcileBookProgress };
+          })(),
+          REMOTE_RECONCILE_TIMEOUT_MS
+        )
+          .then(async ({ fresh, pendingProg, reconcileBookProgress }) => {
+            if (resumeGenRef.current !== resumeGen || bookRef.current?.id !== activeBook.id) {
+              return;
+            }
             syncBookmarksForBook(activeBook.id, fresh.bookmarks);
             const effective = reconcileBookProgress(fresh.progress, pendingProg);
-            const localTrack = activeBook.tracks[trackIndexRef.current];
-            const localPos =
-              pendingSeekRef.current ??
-              (audio.readyState >= 1 && !audio.error ? audio.currentTime : currentTimeRef.current);
             const decision = resolveResumeProgressDecision({
-              localTrackId: localTrack?.id ?? null,
-              localPositionSec: localPos,
-              hasUnsyncedLocalChange: hasUnsyncedLocalChangeRef.current,
-              localUpdatedAtMs: lastLocalProgressMsRef.current,
+              localTrackId: preResumeTrackId,
+              localPositionSec: preResumePos,
+              hasUnsyncedLocalChange: preResumeHasUnsynced,
+              localUpdatedAtMs: preResumeLocalMs,
               serverProgress: effective,
             });
-            if (decision.action === 'adopt_server') {
+            if (
+              decision.action === 'adopt_server' &&
+              resumeGenRef.current === resumeGen &&
+              bookRef.current?.id === activeBook.id
+            ) {
               if (effective) {
                 notifyProgressListeners(effective);
                 const effMs = Date.parse(effective.clientUpdatedAt || effective.serverUpdatedAt);
@@ -173,83 +220,90 @@ export function usePlaybackTransport({
                 if (idx !== -1) targetIdx = idx;
               }
               hasUnsyncedLocalChangeRef.current = false;
-              await loadTrackIntoAudio(fresh, targetIdx, decision.positionSec, true);
-              return;
+              await loadTrackIntoAudio(fresh, targetIdx, decision.positionSec, !audio.paused);
+            }
+          })
+          .catch(() => {
+            // Offline, timed out, or transient network error: keep local playback running
+          });
+      }
+
+      try {
+        // Guard against unloaded/evicted <audio> restarting at 0:00
+        const smartRewindRefMs = lastPausedAtMsRef.current ?? lastLocalProgressMsRef.current;
+        const shouldApplySmartRewind =
+          prefsRef.current.smartRewindEnabled &&
+          !manualSeekSincePauseRef.current &&
+          smartRewindRefMs !== null;
+        lastPausedAtMsRef.current = null;
+        manualSeekSincePauseRef.current = false;
+
+        if (audio.readyState < 1 || audio.error) {
+          let resumePos = pendingSeekRef.current ?? currentTimeRef.current;
+          if (shouldApplySmartRewind && resumePos > 0) {
+            const activeTrack = activeBook.tracks[trackIndexRef.current];
+            const activeCh = activeTrack
+              ? findActiveChapter(activeBook, activeTrack.id, resumePos)
+              : null;
+            const rewound = computeSmartRewind({
+              elapsedMs: Date.now() - smartRewindRefMs,
+              maxRewindSec: prefsRef.current.smartRewindMaxSec,
+              currentPositionSec: resumePos,
+              chapterStartSec: activeCh?.startSec ?? null,
+            });
+            if (rewound.rewindSec > 0) {
+              resumePos = rewound.targetPositionSec;
             }
           }
-        } catch {
-          // Offline or transient network error: proceed with local playback
+          await loadTrackIntoAudio(activeBook, trackIndexRef.current, resumePos, true);
+          return;
         }
-      }
 
-      // Guard against unloaded/evicted <audio> restarting at 0:00
-      const smartRewindRefMs = lastPausedAtMsRef.current ?? lastLocalProgressMsRef.current;
-      const shouldApplySmartRewind =
-        prefsRef.current.smartRewindEnabled &&
-        !manualSeekSincePauseRef.current &&
-        smartRewindRefMs !== null;
-      lastPausedAtMsRef.current = null;
-      manualSeekSincePauseRef.current = false;
-
-      if (audio.readyState < 1 || audio.error) {
-        let resumePos = pendingSeekRef.current ?? currentTimeRef.current;
-        if (shouldApplySmartRewind && resumePos > 0) {
-          const activeTrack = activeBook.tracks[trackIndexRef.current];
-          const activeCh = activeTrack
-            ? findActiveChapter(activeBook, activeTrack.id, resumePos)
-            : null;
-          const rewound = computeSmartRewind({
-            elapsedMs: Date.now() - smartRewindRefMs,
-            maxRewindSec: prefsRef.current.smartRewindMaxSec,
-            currentPositionSec: resumePos,
-            chapterStartSec: activeCh?.startSec ?? null,
-          });
-          if (rewound.rewindSec > 0) {
-            resumePos = rewound.targetPositionSec;
+        if (shouldApplySmartRewind) {
+          const currentPos = pendingSeekRef.current ?? audio.currentTime;
+          if (currentPos > 0) {
+            const activeTrack = activeBook.tracks[trackIndexRef.current];
+            const activeCh = activeTrack
+              ? findActiveChapter(activeBook, activeTrack.id, currentPos)
+              : null;
+            const rewound = computeSmartRewind({
+              elapsedMs: Date.now() - smartRewindRefMs,
+              maxRewindSec: prefsRef.current.smartRewindMaxSec,
+              currentPositionSec: currentPos,
+              chapterStartSec: activeCh?.startSec ?? null,
+            });
+            if (rewound.rewindSec > 0) {
+              audio.currentTime = rewound.targetPositionSec;
+              currentTimeRef.current = rewound.targetPositionSec;
+              setCurrentTime(rewound.targetPositionSec);
+            }
           }
         }
-        await loadTrackIntoAudio(activeBook, trackIndexRef.current, resumePos, true);
-        return;
-      }
 
-      if (shouldApplySmartRewind) {
-        const currentPos = pendingSeekRef.current ?? audio.currentTime;
-        if (currentPos > 0) {
-          const activeTrack = activeBook.tracks[trackIndexRef.current];
-          const activeCh = activeTrack
-            ? findActiveChapter(activeBook, activeTrack.id, currentPos)
-            : null;
-          const rewound = computeSmartRewind({
-            elapsedMs: Date.now() - smartRewindRefMs,
-            maxRewindSec: prefsRef.current.smartRewindMaxSec,
-            currentPositionSec: currentPos,
-            chapterStartSec: activeCh?.startSec ?? null,
-          });
-          if (rewound.rewindSec > 0) {
-            audio.currentTime = rewound.targetPositionSec;
-            currentTimeRef.current = rewound.targetPositionSec;
-            setCurrentTime(rewound.targetPositionSec);
+        const loadGen = audioLoadGenRef.current;
+        try {
+          await audio.play();
+        } catch (err) {
+          if (loadGen !== audioLoadGenRef.current) return;
+          setIsPlaying(false);
+          setIsBuffering(false);
+          if (!audio.error && !isBenignPlayRejection(err)) {
+            setPlaybackError(
+              classifyPlaybackError({
+                mediaErrorCode: null,
+                isOfflineBlob: activeObjectUrlRef.current !== null,
+              })
+            );
           }
         }
-      }
-
-      const loadGen = audioLoadGenRef.current;
-      try {
-        await audio.play();
-      } catch (err) {
-        if (loadGen !== audioLoadGenRef.current) return;
-        setIsPlaying(false);
-        setIsBuffering(false);
-        if (!audio.error && !isBenignPlayRejection(err)) {
-          setPlaybackError(
-            classifyPlaybackError({
-              mediaErrorCode: null,
-              isOfflineBlob: activeObjectUrlRef.current !== null,
-            })
-          );
+      } finally {
+        if (resumeGenRef.current === resumeGen) {
+          resumeInFlightRef.current = false;
         }
       }
     } else {
+      resumeGenRef.current += 1;
+      resumeInFlightRef.current = false;
       cancelStreamRecovery();
       lastPausedAtMsRef.current = Date.now();
       manualSeekSincePauseRef.current = false;
@@ -265,6 +319,7 @@ export function usePlaybackTransport({
 
   const seek = useCallback(
     (seconds: number) => {
+      resumeGenRef.current += 1;
       recordPositionHistoryRef.current('seek');
       if (audioRef.current?.paused) {
         manualSeekSincePauseRef.current = true;
@@ -314,6 +369,7 @@ export function usePlaybackTransport({
 
   const selectTrack = useCallback(
     async (trackIndex: number, startSec = 0, autoplay = true) => {
+      resumeGenRef.current += 1;
       if (isStandbyBookRef.current && bookRef.current) {
         await activateStandbyBook(trackIndex, startSec, autoplay);
         return;

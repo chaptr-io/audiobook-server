@@ -22,7 +22,11 @@ import { ClearableInput } from '../components/ui/ClearableInput';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { SortDropdown } from '../components/ui/SortDropdown';
 import { StickyToolbar } from '../components/ui/StickyToolbar';
-import { type DownloadEntry, useDownloads } from '../context/DownloadsContext';
+import {
+  type DownloadEntry,
+  useDownloadProgressMap,
+  useDownloads,
+} from '../context/DownloadsContext';
 import { usePlayerState } from '../context/PlayerContext';
 import type { TrackDigest } from '../lib/download-sync';
 import {
@@ -329,6 +333,7 @@ export function DownloadsPage() {
     checkDownloadUpdates,
     syncNow,
   } = useDownloads();
+  const downloadProgressMap = useDownloadProgressMap();
   const freeSpaceCard = getStorageSpaceCardInfo({
     isNativeAndroid: isNativeAndroid(),
     availableBytes,
@@ -668,12 +673,16 @@ export function DownloadsPage() {
             </h2>
             <div className="space-y-2.5">
               {activeItems.map((entry) => {
+                const liveProg = downloadProgressMap[entry.bookId];
+                const bytesDownloaded = liveProg?.bytesDownloaded ?? entry.bytesDownloaded;
+                const totalBytes = liveProg?.totalBytes ?? entry.totalBytes;
+                const bytesPerSec = liveProg ? liveProg.bytesPerSec : entry.bytesPerSec;
                 const pct =
-                  entry.totalBytes > 0
-                    ? Math.min(100, Math.round((entry.bytesDownloaded / entry.totalBytes) * 100))
+                  totalBytes > 0
+                    ? Math.min(100, Math.round((bytesDownloaded / totalBytes) * 100))
                     : 0;
                 const speedText =
-                  entry.status === 'downloading' ? formatTransferRate(entry.bytesPerSec) : null;
+                  entry.status === 'downloading' ? formatTransferRate(bytesPerSec) : null;
                 return (
                   <div
                     key={entry.bookId}
@@ -709,8 +718,8 @@ export function DownloadsPage() {
                                   : `Downloading ${pct}%${speedText ? ` · ${speedText}` : ''}`}
                             </span>
                             <span className="tabular-nums">
-                              {formatBytes(entry.bytesDownloaded)}
-                              {entry.totalBytes > 0 ? ` / ${formatBytes(entry.totalBytes)}` : ''}
+                              {formatBytes(bytesDownloaded)}
+                              {totalBytes > 0 ? ` / ${formatBytes(totalBytes)}` : ''}
                             </span>
                           </div>
                           <div className="h-1.5 w-full overflow-hidden rounded-full bg-stone-800">

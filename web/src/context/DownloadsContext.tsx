@@ -105,10 +105,36 @@ interface DownloadsContextValue {
   refresh: () => Promise<void>;
 }
 
+export interface DownloadTransferProgress {
+  bytesDownloaded: number;
+  totalBytes: number;
+  bytesPerSec: number | null;
+}
+
+export type DownloadProgressMap = Record<string, DownloadTransferProgress>;
+
+function isSameDownloadStructure(a: DownloadEntry, b: DownloadEntry): boolean {
+  return (
+    a.bookId === b.bookId &&
+    a.title === b.title &&
+    a.author === b.author &&
+    a.coverUrl === b.coverUrl &&
+    a.durationSec === b.durationSec &&
+    a.status === b.status &&
+    a.error === b.error &&
+    a.downloadedAt === b.downloadedAt &&
+    a.localCoverObjectUrl === b.localCoverObjectUrl &&
+    a.syncStatus === b.syncStatus &&
+    (a.status !== 'downloaded' || a.totalBytes === b.totalBytes)
+  );
+}
+
 const DownloadsContext = createContext<DownloadsContextValue | null>(null);
+const DownloadProgressContext = createContext<DownloadProgressMap>({});
 
 export function DownloadsProvider({ children }: { children: ReactNode }) {
   const [itemsMap, setItemsMap] = useState<Record<string, DownloadEntry>>({});
+  const [progressMap, setProgressMap] = useState<DownloadProgressMap>({});
   const [syncStatusMap, setSyncStatusMap] = useState<Record<string, DownloadSyncStatus>>({});
   const [availableBytes, setAvailableBytes] = useState<number | null>(null);
   const [storageUnavailableReason, setStorageUnavailableReason] =
@@ -135,12 +161,25 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
   const applyNativeSnapshot = useCallback((snap: NativeDownloadsSnapshot) => {
     const now = Date.now();
     const next: Record<string, DownloadEntry> = {};
+    const nextProgress: DownloadProgressMap = {};
     for (const item of snap.items) {
       let bytesPerSec: number | null = null;
       if (item.status === 'downloading') {
         bytesPerSec = speedTrackerRef.current.record(item.bookId, item.bytesDownloaded, now);
+        nextProgress[item.bookId] = {
+          bytesDownloaded: item.bytesDownloaded,
+          totalBytes: item.totalBytes,
+          bytesPerSec,
+        };
       } else {
         speedTrackerRef.current.clear(item.bookId);
+        if (item.status === 'queued') {
+          nextProgress[item.bookId] = {
+            bytesDownloaded: item.bytesDownloaded,
+            totalBytes: item.totalBytes,
+            bytesPerSec: null,
+          };
+        }
       }
       next[item.bookId] = { ...item, bytesPerSec };
     }
@@ -150,7 +189,27 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
     setSyncStatusMap(
       (prev) => reconcileNativeSyncStatuses(prev, prevDownloadedAt, snap.items).nextSyncStatusMap
     );
-    setItemsMap(next);
+    setProgressMap((prev) => {
+      const prevKeys = Object.keys(prev);
+      const nextKeys = Object.keys(nextProgress);
+      if (prevKeys.length === 0 && nextKeys.length === 0) return prev;
+      return nextProgress;
+    });
+    setItemsMap((prev) => {
+      const prevKeys = Object.keys(prev);
+      const nextKeys = Object.keys(next);
+      if (
+        prevKeys.length === nextKeys.length &&
+        nextKeys.every((k) => {
+          const prevItem = prev[k];
+          const nextItem = next[k];
+          return Boolean(prevItem && nextItem && isSameDownloadStructure(prevItem, nextItem));
+        })
+      ) {
+        return prev;
+      }
+      return next;
+    });
     setAvailableBytes(snap.availableBytes ?? null);
     setStorageUnavailableReason(null);
     setPendingSyncCount(snap.pendingSyncCount ?? 0);
@@ -317,6 +376,14 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
       retryableFailedIdsRef.current.delete(bookId);
       speedTrackerRef.current.clear(bookId);
 
+      setProgressMap((prev) => ({
+        ...prev,
+        [bookId]: {
+          bytesDownloaded: 0,
+          totalBytes: itemsMapRef.current[bookId]?.totalBytes ?? meta?.sizeBytes ?? 0,
+          bytesPerSec: null,
+        },
+      }));
       setItemsMap((prev) => ({
         ...prev,
         [bookId]: {
@@ -346,26 +413,53 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
             } else {
               speedTrackerRef.current.clear(prog.bookId);
             }
-            setItemsMap((prev) => ({
+            const nextStatus: DownloadStatus = prog.phase === 'saving' ? 'saving' : 'downloading';
+            setProgressMap((prev) => ({
               ...prev,
               [bookId]: {
-                bookId: prog.bookId,
-                title: prog.title,
-                author: prog.author,
-                coverUrl: prog.coverUrl,
-                durationSec: prev[bookId]?.durationSec ?? meta?.durationSec ?? 0,
-                status: prog.phase === 'saving' ? 'saving' : 'downloading',
                 bytesDownloaded: prog.bytesDownloaded,
                 totalBytes: prog.totalBytes,
                 bytesPerSec,
-                error: null,
-                downloadedAt: null,
-                progress: prev[bookId]?.progress ?? null,
               },
             }));
+            setItemsMap((prev) => {
+              const existing = prev[bookId];
+              if (
+                existing &&
+                existing.status === nextStatus &&
+                existing.title === prog.title &&
+                existing.author === prog.author &&
+                existing.coverUrl === prog.coverUrl
+              ) {
+                return prev;
+              }
+              return {
+                ...prev,
+                [bookId]: {
+                  bookId: prog.bookId,
+                  title: prog.title,
+                  author: prog.author,
+                  coverUrl: prog.coverUrl,
+                  durationSec: existing?.durationSec ?? meta?.durationSec ?? 0,
+                  status: nextStatus,
+                  bytesDownloaded: prog.bytesDownloaded,
+                  totalBytes: prog.totalBytes,
+                  bytesPerSec,
+                  error: null,
+                  downloadedAt: null,
+                  progress: existing?.progress ?? null,
+                },
+              };
+            });
           },
         });
         speedTrackerRef.current.clear(bookId);
+        setProgressMap((prev) => {
+          if (!(bookId in prev)) return prev;
+          const next = { ...prev };
+          delete next[bookId];
+          return next;
+        });
         setSyncStatusMap((prev) => ({ ...prev, [bookId]: 'current' }));
         await refreshWebState();
         window.dispatchEvent(
@@ -373,6 +467,12 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
         );
       } catch (err) {
         speedTrackerRef.current.clear(bookId);
+        setProgressMap((prev) => {
+          if (!(bookId in prev)) return prev;
+          const next = { ...prev };
+          delete next[bookId];
+          return next;
+        });
         if ((err as Error)?.name === 'AbortError') {
           abortControllersRef.current.delete(bookId);
           setItemsMap((prev) => {
@@ -868,14 +968,16 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
     if (!hasDownloading) return;
     const id = window.setInterval(() => {
       const now = Date.now();
-      setItemsMap((prev) => {
+      setProgressMap((prev) => {
         let changed = false;
-        const next: Record<string, DownloadEntry> = { ...prev };
-        for (const [bookId, entry] of Object.entries(prev)) {
+        const next: DownloadProgressMap = { ...prev };
+        for (const [bookId, entry] of Object.entries(itemsMapRef.current)) {
           if (entry.status !== 'downloading') continue;
+          const prevProg = prev[bookId];
+          if (!prevProg) continue;
           const nextSpeed = speedTrackerRef.current.getSpeed(bookId, now);
-          if ((entry.bytesPerSec ?? null) !== nextSpeed) {
-            next[bookId] = { ...entry, bytesPerSec: nextSpeed };
+          if ((prevProg.bytesPerSec ?? null) !== nextSpeed) {
+            next[bookId] = { ...prevProg, bytesPerSec: nextSpeed };
             changed = true;
           }
         }
@@ -997,7 +1099,13 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
     ]
   );
 
-  return <DownloadsContext.Provider value={value}>{children}</DownloadsContext.Provider>;
+  return (
+    <DownloadsContext.Provider value={value}>
+      <DownloadProgressContext.Provider value={progressMap}>
+        {children}
+      </DownloadProgressContext.Provider>
+    </DownloadsContext.Provider>
+  );
 }
 
 export function useDownloads(): DownloadsContextValue {
@@ -1008,4 +1116,15 @@ export function useDownloads(): DownloadsContextValue {
 
 export function useDownloadsOptional(): DownloadsContextValue | null {
   return useContext(DownloadsContext);
+}
+
+export function useDownloadProgressMap(): DownloadProgressMap {
+  return useContext(DownloadProgressContext);
+}
+
+export function useDownloadProgress(
+  bookId: string | null | undefined
+): DownloadTransferProgress | null {
+  const progressMap = useContext(DownloadProgressContext);
+  return bookId ? (progressMap[bookId] ?? null) : null;
 }

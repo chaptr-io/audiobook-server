@@ -301,6 +301,8 @@ export type ServerEvent =
 
 export type EventListener = (event: ServerEvent) => void;
 
+export const MAX_LIVE_BATCH_RESULTS = 25;
+
 export class EventBus {
   private readonly listeners = new Set<EventListener>();
 
@@ -396,9 +398,14 @@ export class EventBus {
   }
 
   emitBatchProgress(job: BatchJobState): void {
+    const isLive = job.status === 'running' || job.status === 'cancelling';
+    const resultsSlice =
+      isLive && job.results.length > MAX_LIVE_BATCH_RESULTS
+        ? job.results.slice(-MAX_LIVE_BATCH_RESULTS)
+        : job.results;
     this.emit({
       type: 'batch_progress',
-      job: { ...job, results: job.results.map((r) => ({ ...r })) },
+      job: { ...job, results: resultsSlice.map((r) => ({ ...r })) },
     });
   }
 

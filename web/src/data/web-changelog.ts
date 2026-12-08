@@ -7,6 +7,16 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.28.1',
+    date: '2026-12-08',
+    title: 'Performance & Reliability Fixes',
+    changes: [
+      'Eliminate per-tick full-app re-renders and 10Hz download cover re-renders',
+      'Start local audio resume immediately with bounded background sync',
+      'Bound live batch SSE payloads, evict batch result caches, async backup cover copy, and recover stale scan runs',
+    ],
+  },
+  {
     version: '1.28.0',
     date: '2026-12-08',
     title: '18 New Themes & Subtle Surface Effects',

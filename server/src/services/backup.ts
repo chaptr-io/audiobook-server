@@ -1,6 +1,5 @@
 import { Database } from 'bun:sqlite';
 import {
-  copyFileSync,
   createWriteStream,
   existsSync,
   mkdirSync,
@@ -11,6 +10,7 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
+import { copyFile, readdir, stat } from 'node:fs/promises';
 import { basename, dirname, join, posix } from 'node:path';
 import { Readable, Transform } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -951,22 +951,34 @@ export async function createBackup(
     if (includeCovers && existsSync(config.coversDir)) {
       const stageCoversDir = join(stageDir, 'covers');
       mkdirSync(stageCoversDir, { recursive: true });
-      const coverEntries = readdirSync(config.coversDir, { withFileTypes: true }).filter(
+      const coverEntries = (await readdir(config.coversDir, { withFileTypes: true })).filter(
         (entry) => entry.isFile() && !entry.name.startsWith('.')
       );
       const coverFiles: Array<{ name: string; srcPath: string; size: number }> = [];
       let totalCoversBytes = 0;
-      for (const entry of coverEntries) {
-        const srcPath = join(config.coversDir, entry.name);
-        let size = 0;
-        try {
-          size = statSync(srcPath).size;
-        } catch {
-          continue;
+      const COVER_CONCURRENCY = 6;
+
+      let statIdx = 0;
+      const statWorkers = Array.from(
+        { length: Math.min(COVER_CONCURRENCY, coverEntries.length) },
+        async () => {
+          while (statIdx < coverEntries.length) {
+            checkAborted();
+            const entry = coverEntries[statIdx++]!;
+            const srcPath = join(config.coversDir, entry.name);
+            try {
+              const st = await stat(srcPath);
+              coverFiles.push({ name: entry.name, srcPath, size: st.size });
+              totalCoversBytes += st.size;
+            } catch {
+              // Skip unreadable/vanished cover file
+            }
+          }
         }
-        coverFiles.push({ name: entry.name, srcPath, size });
-        totalCoversBytes += size;
-      }
+      );
+      await Promise.all(statWorkers);
+      checkAborted();
+
       const totalCovers = coverFiles.length;
       if (totalCovers > 0) {
         const copyStartMs = Date.now();
@@ -979,38 +991,49 @@ export async function createBackup(
           transferBytesPerSec: null,
           currentFile: null,
         });
-        for (let i = 0; i < totalCovers; i += 1) {
-          checkAborted();
-          const item = coverFiles[i]!;
-          copyFileSync(item.srcPath, join(stageCoversDir, item.name));
-          coversSizeBytes += item.size;
-          coverFileSizes.push(item.size);
-          coverCount += 1;
-          const nowMs = Date.now();
-          if (
-            onProgress &&
-            (coverCount === totalCovers || coverCount % 25 === 0 || nowMs - lastCoverEmitMs >= 150)
-          ) {
-            lastCoverEmitMs = nowMs;
-            const ratio =
-              totalCoversBytes > 0 ? coversSizeBytes / totalCoversBytes : coverCount / totalCovers;
-            const pct = 15 + Math.round(Math.min(1, ratio) * 25);
-            const elapsedMs = nowMs - copyStartMs;
-            const transferBytesPerSec =
-              elapsedMs >= 150 && coversSizeBytes > 0
-                ? Math.round((coversSizeBytes * 1000) / elapsedMs)
-                : null;
-            onProgress({
-              stage: `Copying cover art (${coverCount}/${totalCovers})…`,
-              percent: pct,
-              transferredBytes: coversSizeBytes,
-              totalBytes: totalCoversBytes,
-              transferBytesPerSec,
-              currentFile: null,
-            });
-            await new Promise<void>((r) => setTimeout(r, 0));
+
+        let copyIdx = 0;
+        const copyWorkers = Array.from(
+          { length: Math.min(COVER_CONCURRENCY, totalCovers) },
+          async () => {
+            while (copyIdx < totalCovers) {
+              checkAborted();
+              const item = coverFiles[copyIdx++]!;
+              await copyFile(item.srcPath, join(stageCoversDir, item.name));
+              coversSizeBytes += item.size;
+              coverFileSizes.push(item.size);
+              coverCount += 1;
+              const nowMs = Date.now();
+              if (
+                onProgress &&
+                (coverCount === totalCovers ||
+                  coverCount % 25 === 0 ||
+                  nowMs - lastCoverEmitMs >= 150)
+              ) {
+                lastCoverEmitMs = nowMs;
+                const ratio =
+                  totalCoversBytes > 0
+                    ? coversSizeBytes / totalCoversBytes
+                    : coverCount / totalCovers;
+                const pct = 15 + Math.round(Math.min(1, ratio) * 25);
+                const elapsedMs = nowMs - copyStartMs;
+                const transferBytesPerSec =
+                  elapsedMs >= 150 && coversSizeBytes > 0
+                    ? Math.round((coversSizeBytes * 1000) / elapsedMs)
+                    : null;
+                onProgress({
+                  stage: `Copying cover art (${coverCount}/${totalCovers})…`,
+                  percent: pct,
+                  transferredBytes: coversSizeBytes,
+                  totalBytes: totalCoversBytes,
+                  transferBytesPerSec,
+                  currentFile: null,
+                });
+              }
+            }
           }
-        }
+        );
+        await Promise.all(copyWorkers);
       }
     }
 

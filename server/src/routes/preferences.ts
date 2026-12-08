@@ -48,6 +48,8 @@ const DEFAULT_THEME_STYLE: ThemeStyle = {
   shadowTint: 'default',
   radius: 'default',
   ambientGlow: 100,
+  surfaceEffect: 'auto',
+  surfaceEffectStrength: 100,
 };
 const MAX_CUSTOM_SEARCH_LINKS = 10;
 const MAX_HOME_LAYOUT_ITEMS = 60;
@@ -258,6 +260,18 @@ function normalizeThemeStyleOverride(raw: unknown): ThemeStyleOverride | undefin
   }
   if (typeof obj.ambientGlow === 'number' && Number.isFinite(obj.ambientGlow)) {
     out.ambientGlow = Math.max(0, Math.min(150, Math.round(obj.ambientGlow)));
+  }
+  if (
+    obj.surfaceEffect === 'auto' ||
+    obj.surfaceEffect === 'none' ||
+    obj.surfaceEffect === 'scanlines' ||
+    obj.surfaceEffect === 'paper-grain' ||
+    obj.surfaceEffect === 'neon-glow'
+  ) {
+    out.surfaceEffect = obj.surfaceEffect;
+  }
+  if (typeof obj.surfaceEffectStrength === 'number' && Number.isFinite(obj.surfaceEffectStrength)) {
+    out.surfaceEffectStrength = Math.max(0, Math.min(150, Math.round(obj.surfaceEffectStrength)));
   }
   return Object.keys(out).length > 0 ? out : undefined;
 }

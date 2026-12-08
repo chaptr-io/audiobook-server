@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from 'react';
-import { usePlayer } from '../context/PlayerContext';
+import { usePlayerState } from '../context/PlayerContext';
 import { releasePlayerIfTargetingBooks } from '../context/player/release-audio-handle';
 import type { BatchJob, BookSummary, Progress } from '../types/api';
 import { api } from './api';
@@ -34,7 +34,7 @@ export function useBatchActions({
   bumpRefreshKey,
   clearSelection,
 }: UseBatchActionsOptions) {
-  const player = usePlayer();
+  const player = usePlayerState();
   const [batchBusyAction, setBatchBusyAction] = useState<string | null>(null);
 
   const activeQuickMatchJobsById = useMemo(() => {

@@ -95,6 +95,10 @@ scanner.setOnNewBooksScanned((bookIds) => {
 });
 
 const app = createApp(deps);
+const recoveredScans = scanner.recoverStaleScanRuns();
+if (recoveredScans > 0) {
+  console.log(`Marked ${recoveredScans} stale scan run(s) as aborted after restart.`);
+}
 const apkWatcher = new AndroidApkWatcher(config.ANDROID_APK_PATH, events, {
   fallbackDirs: [DEFAULT_ANDROID_APK_MOUNT_DIR],
 });

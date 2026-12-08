@@ -35,7 +35,7 @@ import { SeriesCard } from '../components/library/SeriesCard';
 import { CardSizeStepper } from '../components/ui/CardSizeStepper';
 import { HorizontalShelf } from '../components/ui/HorizontalShelf';
 import { StickyToolbar } from '../components/ui/StickyToolbar';
-import { usePlayer } from '../context/PlayerContext';
+import { usePlayerState } from '../context/PlayerContext';
 import { api } from '../lib/api';
 import { formatDuration, formatRelativeTime } from '../lib/format';
 import {
@@ -147,7 +147,7 @@ export function HomePage({
   startupReady = true,
 }: HomePageProps) {
   const navigate = useNavigate();
-  const { homeLayout, updatePreferences } = usePlayer();
+  const { homeLayout, updatePreferences } = usePlayerState();
   const paths = useMemo(() => libraryPaths(activeLibraryId), [activeLibraryId]);
   const {
     unmonitoredKeys,

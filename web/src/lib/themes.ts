@@ -1492,9 +1492,19 @@ export function applyVisualTheme(
     for (const [key, value] of Object.entries(vars)) {
       root.style.setProperty(key, value);
     }
+    try {
+      storage?.setItem('audiobook_custom_visual_theme_vars', JSON.stringify(vars));
+    } catch {
+      // Ignore storage quota or private-mode errors
+    }
   } else {
     for (const key of CUSTOM_THEME_CSS_VAR_KEYS) {
       root.style.removeProperty(key);
+    }
+    try {
+      storage?.removeItem('audiobook_custom_visual_theme_vars');
+    } catch {
+      // Ignore storage errors
     }
   }
 

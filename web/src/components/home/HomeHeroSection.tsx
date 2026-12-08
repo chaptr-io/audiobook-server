@@ -15,7 +15,7 @@ import {
 import { type MouseEvent, useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { useDownloads } from '../../context/DownloadsContext';
+import { useDownloadProgress, useDownloads } from '../../context/DownloadsContext';
 import { prefetchBookDetail } from '../../lib/book-prefetch';
 import { formatDuration, formatRelativeTime } from '../../lib/format';
 import { LibraryIcon } from '../../lib/library-icons';
@@ -127,6 +127,7 @@ export function HomeHeroSection({
   const { user } = useAuth();
   const canDownload = canUserDownload(user);
   const downloads = useDownloads();
+  const heroDownloadProgress = useDownloadProgress(heroBook?.id);
   const [confirmDeleteHeroDownload, setConfirmDeleteHeroDownload] = useState(false);
 
   useEffect(() => {
@@ -486,13 +487,11 @@ export function HomeHeroSection({
                 heroDownload?.status === 'queued' ||
                 heroDownload?.status === 'saving'
               ) {
+                const doneBytes =
+                  heroDownloadProgress?.bytesDownloaded ?? heroDownload.bytesDownloaded;
+                const totalBytes = heroDownloadProgress?.totalBytes ?? heroDownload.totalBytes;
                 const pct =
-                  heroDownload.totalBytes > 0
-                    ? Math.min(
-                        100,
-                        Math.round((heroDownload.bytesDownloaded / heroDownload.totalBytes) * 100)
-                      )
-                    : 0;
+                  totalBytes > 0 ? Math.min(100, Math.round((doneBytes / totalBytes) * 100)) : 0;
                 return (
                   <button
                     type="button"
