@@ -120,7 +120,9 @@ class AudiobookMediaService : MediaLibraryService() {
     private lateinit var session: MediaLibrarySession
     private lateinit var browseTree: AutoBrowseTree
 
-    private val sleepTimer = SleepTimerController()
+    private val sleepCoordinator = SleepAndShakeCoordinator()
+    private val sleepTimer: SleepTimerController
+        get() = sleepCoordinator.sleepTimer
     private val progressSync = ProgressSyncManager()
     private val mediaButtonDetector = MediaButtonDoubleTapDetector()
     private val recoveryManager = PlaybackRecoveryManager()
@@ -978,9 +980,11 @@ class AudiobookMediaService : MediaLibraryService() {
     }
 
     private fun updateShakeDetectorState() {
-        val shouldListen = app.serverConfigStore.shakeToResetSleepTimer &&
-            player.isPlaying &&
-            sleepTimer.isWithinShakeWindow(app.serverConfigStore.shakeToResetWindowSec)
+        val shouldListen = sleepCoordinator.shouldListenForShake(
+            shakeEnabled = app.serverConfigStore.shakeToResetSleepTimer,
+            isPlaying = player.isPlaying,
+            windowSec = app.serverConfigStore.shakeToResetWindowSec,
+        )
         if (shouldListen) {
             shakeDetector.start()
         } else {
@@ -988,7 +992,11 @@ class AudiobookMediaService : MediaLibraryService() {
         }
     }
 
-    private var sleepTimerExpiredJustNow = false
+    private var sleepTimerExpiredJustNow: Boolean
+        get() = sleepCoordinator.expiredJustNow
+        set(value) {
+            sleepCoordinator.expiredJustNow = value
+        }
 
     private fun reportPlaybackEvent(
         event: String,
@@ -1024,23 +1032,32 @@ class AudiobookMediaService : MediaLibraryService() {
 
     private fun onShakeDetected() {
         val store = app.serverConfigStore
-        if (!store.shakeToResetSleepTimer || !player.isPlaying) return
-        if (!sleepTimer.isWithinShakeWindow(store.shakeToResetWindowSec)) return
-        val remBefore = sleepTimer.remainingSeconds()
-        if (sleepTimer.resetCountdown()) {
-            reportPlaybackEvent("sleep_timer_shake_reset", remainingSecBeforeReset = remBefore)
-            updateShakeDetectorState()
-            if (store.sleepTimerResetToneEnabled) {
-                val loudness = store.sleepTimerResetToneLoudness ?: 80
-                playToneWithDucking(
-                    event = ToneEvent.SLEEP_TIMER_RESET,
-                    preset = TonePreset.fromKey(store.sleepTimerResetTonePreset),
-                    loudnessPercent = loudness,
-                    duckPercent = store.sleepTimerResetToneDuckPercent,
-                )
-            }
-            emitSnapshot()
+        val result = sleepCoordinator.handleShakeDetected(
+            isPlaying = player.isPlaying,
+            config = SleepAndShakeCoordinator.ShakeConfig(
+                enabled = store.shakeToResetSleepTimer,
+                windowSec = store.shakeToResetWindowSec,
+                resetToneEnabled = store.sleepTimerResetToneEnabled,
+                resetTonePreset = store.sleepTimerResetTonePreset,
+                resetToneLoudness = store.sleepTimerResetToneLoudness,
+                resetToneDuckPercent = store.sleepTimerResetToneDuckPercent,
+            ),
+        )
+        if (!result.didReset) return
+        reportPlaybackEvent(
+            "sleep_timer_shake_reset",
+            remainingSecBeforeReset = result.remainingSecBeforeReset,
+        )
+        updateShakeDetectorState()
+        result.resetTone?.let { tone ->
+            playToneWithDucking(
+                event = tone.event,
+                preset = tone.preset,
+                loudnessPercent = tone.loudnessPercent,
+                duckPercent = tone.duckPercent,
+            )
         }
+        emitSnapshot()
     }
 
     private fun playToneWithDucking(
@@ -1164,43 +1181,38 @@ class AudiobookMediaService : MediaLibraryService() {
                     val activeChap = timeline.chapters.getOrNull(activeChapIdx)
                     val activeChapId = activeChap?.id
 
-                    if (player.isPlaying && sleepTimer.state is SleepTimerState.Minutes) {
-                        updateShakeDetectorState()
-                    }
-
                     val store = app.serverConfigStore
-                    if (store.sleepTimerWarningToneEnabled && player.isPlaying) {
-                        val speed = player.playbackParameters.speed.coerceAtLeast(0.5f).toDouble()
-                        val chapterRemRealSec: Int? = if (sleepTimer.state is SleepTimerState.EndOfChapter) {
-                            val remAudioSec = when {
-                                activeChap != null -> max(0.0, activeChap.trackEndSec - posSec)
-                                track != null && track.durationSec > 0.0 -> max(0.0, track.durationSec - posSec)
-                                player.duration > 0L -> max(0.0, (player.duration / 1000.0) - posSec)
-                                else -> null
-                            }
-                            remAudioSec?.let { kotlin.math.ceil(it / speed).toInt() }
-                        } else null
-
-                        val fallbackKey = track?.id?.let { "track:$it" }
-                        if (sleepTimer.checkWarningTrigger(
-                                isPlaying = true,
-                                leadSec = store.sleepTimerWarningLeadSec,
-                                chapterRemainingRealSec = chapterRemRealSec,
-                                fallbackChapterKey = fallbackKey,
-                            )
-                        ) {
-                            val loudness = store.sleepTimerWarningToneLoudness ?: 80
-                            playToneWithDucking(
-                                event = ToneEvent.SLEEP_TIMER_WARNING,
-                                preset = TonePreset.fromKey(store.sleepTimerWarningTonePreset),
-                                loudnessPercent = loudness,
-                                duckPercent = store.sleepTimerWarningToneDuckPercent,
-                            )
-                        }
+                    val tick = sleepCoordinator.onTick(
+                        isPlaying = player.isPlaying,
+                        shakeEnabled = store.shakeToResetSleepTimer,
+                        shakeWindowSec = store.shakeToResetWindowSec,
+                        warningConfig = SleepAndShakeCoordinator.WarningConfig(
+                            enabled = store.sleepTimerWarningToneEnabled,
+                            leadSec = store.sleepTimerWarningLeadSec,
+                            preset = store.sleepTimerWarningTonePreset,
+                            loudness = store.sleepTimerWarningToneLoudness,
+                            duckPercent = store.sleepTimerWarningToneDuckPercent,
+                        ),
+                        playbackSpeed = player.playbackParameters.speed,
+                        activeChapterId = activeChapId,
+                        activeChapterEndSec = activeChap?.trackEndSec,
+                        trackId = track?.id,
+                        trackDurationSec = track?.durationSec,
+                        playerDurationMs = player.duration,
+                        positionSec = posSec,
+                    )
+                    if (player.isPlaying && sleepTimer.state is SleepTimerState.Minutes) {
+                        if (tick.shouldListenForShake) shakeDetector.start() else shakeDetector.stop()
                     }
-
-                    if (sleepTimer.tick(player.isPlaying, activeChapId)) {
-                        sleepTimerExpiredJustNow = true
+                    tick.warningTone?.let { tone ->
+                        playToneWithDucking(
+                            event = tone.event,
+                            preset = tone.preset,
+                            loudnessPercent = tone.loudnessPercent,
+                            duckPercent = tone.duckPercent,
+                        )
+                    }
+                    if (tick.expired) {
                         reportPlaybackEvent("sleep_timer_expired")
                         player.pause()
                     }

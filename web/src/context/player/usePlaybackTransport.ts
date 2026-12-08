@@ -1,0 +1,575 @@
+import { type Dispatch, type MutableRefObject, type SetStateAction, useCallback } from 'react';
+import { api, ensureFreshSession } from '../../lib/api';
+import {
+  type BookTimeline,
+  findActiveTimelineChapter,
+  getNextChapterTarget,
+  getPrevChapterTarget,
+  resolveBookPosition,
+  type TimelineChapter,
+} from '../../lib/chapters';
+import { findActiveChapter } from '../../lib/format';
+import { getNativeBridge, isNativeAndroid } from '../../lib/native-bridge';
+import { classifyPlaybackError, isBenignPlayRejection } from '../../lib/playback-error';
+import type { TimeUpdateGate } from '../../lib/player-time-gate';
+import { resolveResumeProgressDecision } from '../../lib/progress';
+import { computeSmartRewind } from '../../lib/smart-rewind';
+import type {
+  BookDetail,
+  Bookmark,
+  Chapter,
+  PlaybackPositionHistoryReason,
+  Progress,
+} from '../../types/api';
+import type { StoredPlayerPreferences } from './preferences';
+import type { PlayBookOptions } from './types';
+
+export interface UsePlaybackTransportParams {
+  audioRef: MutableRefObject<HTMLAudioElement | null>;
+  bookRef: MutableRefObject<BookDetail | null>;
+  trackIndexRef: MutableRefObject<number>;
+  currentTimeRef: MutableRefObject<number>;
+  duration: number;
+  timelineRef: MutableRefObject<BookTimeline>;
+  prefsRef: MutableRefObject<StoredPlayerPreferences>;
+  timeGateRef: MutableRefObject<TimeUpdateGate | null>;
+  activeObjectUrlRef: MutableRefObject<string | null>;
+  audioLoadGenRef: MutableRefObject<number>;
+  isPreviewOnlyRef: MutableRefObject<boolean>;
+  isStandbyBookRef: MutableRefObject<boolean>;
+  lastChapterIdRef: MutableRefObject<string | null>;
+  lastPausedAtMsRef: MutableRefObject<number | null>;
+  manualSeekSincePauseRef: MutableRefObject<boolean>;
+  pendingSeekRef: MutableRefObject<number | null>;
+  hasUnsyncedLocalChangeRef: MutableRefObject<boolean>;
+  lastLocalProgressMsRef: MutableRefObject<number | null>;
+  recordPositionHistoryRef: MutableRefObject<(reason: PlaybackPositionHistoryReason) => void>;
+  bookmarkActionsRef: MutableRefObject<{
+    getCurrentOverallPos: () => number;
+    selectTrack: (trackIndex: number, startSec?: number, autoplay?: boolean) => Promise<void>;
+    syncProgressNow: (opts?: { requireActiveOrDirty?: boolean }) => Promise<void>;
+  }>;
+  setCurrentTime: Dispatch<SetStateAction<number>>;
+  setCurrentTrackIndex: Dispatch<SetStateAction<number>>;
+  setDuration: Dispatch<SetStateAction<number>>;
+  setIsBuffering: Dispatch<SetStateAction<boolean>>;
+  setIsPlaying: Dispatch<SetStateAction<boolean>>;
+  setPlaybackError: Dispatch<SetStateAction<string | null>>;
+  loadOfflineDb: () => Promise<typeof import('../../lib/offline-db')>;
+  playBook: (bookId: string, opts?: PlayBookOptions) => Promise<void>;
+  activateStandbyBook: (trackIndex: number, startSec: number, autoplay: boolean) => Promise<void>;
+  cancelStreamRecovery: () => void;
+  getCurrentOverallPos: () => number;
+  loadTrackIntoAudio: (
+    targetBook: BookDetail,
+    trackIndex: number,
+    startSec: number,
+    autoplay: boolean,
+    opts?: { forceStream?: boolean; suppressPlayPauseHistory?: boolean }
+  ) => Promise<void>;
+  notifyProgressListeners: (p: Progress) => void;
+  syncBookmarksForBook: (bookId: string, items: Bookmark[]) => void;
+  syncProgressNow: (opts?: {
+    overrideTrackId?: string;
+    overridePosition?: number;
+    overrideDuration?: number;
+    requireActiveOrDirty?: boolean;
+  }) => Promise<void>;
+  unlockAudioForGesture: () => void;
+}
+
+export function usePlaybackTransport({
+  audioRef,
+  bookRef,
+  trackIndexRef,
+  currentTimeRef,
+  duration,
+  timelineRef,
+  prefsRef,
+  timeGateRef,
+  activeObjectUrlRef,
+  audioLoadGenRef,
+  isPreviewOnlyRef,
+  isStandbyBookRef,
+  lastChapterIdRef,
+  lastPausedAtMsRef,
+  manualSeekSincePauseRef,
+  pendingSeekRef,
+  hasUnsyncedLocalChangeRef,
+  lastLocalProgressMsRef,
+  recordPositionHistoryRef,
+  bookmarkActionsRef,
+  setCurrentTime,
+  setCurrentTrackIndex,
+  setDuration,
+  setIsBuffering,
+  setIsPlaying,
+  setPlaybackError,
+  loadOfflineDb,
+  playBook,
+  activateStandbyBook,
+  cancelStreamRecovery,
+  getCurrentOverallPos,
+  loadTrackIntoAudio,
+  notifyProgressListeners,
+  syncBookmarksForBook,
+  syncProgressNow,
+  unlockAudioForGesture,
+}: UsePlaybackTransportParams) {
+  const togglePlay = useCallback(async () => {
+    if (isStandbyBookRef.current && bookRef.current) {
+      await playBook(bookRef.current.id, { autoplay: true });
+      return;
+    }
+    const nativeBridge = getNativeBridge();
+    if (nativeBridge && !isPreviewOnlyRef.current) {
+      nativeBridge.togglePlay();
+      return;
+    }
+    const audio = audioRef.current;
+    if (!audio || !bookRef.current) return;
+
+    if (audio.paused) {
+      unlockAudioForGesture();
+      cancelStreamRecovery();
+      setPlaybackError(null);
+      await ensureFreshSession();
+      const activeBook = bookRef.current;
+      if (!activeBook || !audio.paused) return;
+
+      // Reconcile fresher remote progress (e.g. from phone) before resuming paused playback
+      if (!isPreviewOnlyRef.current) {
+        try {
+          const { getPendingProgress, reconcileBookProgress } = await loadOfflineDb();
+          const [fresh, pendingProg] = await Promise.all([
+            api.getBook(activeBook.id),
+            getPendingProgress(activeBook.id),
+          ]);
+          if (bookRef.current?.id === activeBook.id && audio.paused) {
+            syncBookmarksForBook(activeBook.id, fresh.bookmarks);
+            const effective = reconcileBookProgress(fresh.progress, pendingProg);
+            const localTrack = activeBook.tracks[trackIndexRef.current];
+            const localPos =
+              pendingSeekRef.current ??
+              (audio.readyState >= 1 && !audio.error ? audio.currentTime : currentTimeRef.current);
+            const decision = resolveResumeProgressDecision({
+              localTrackId: localTrack?.id ?? null,
+              localPositionSec: localPos,
+              hasUnsyncedLocalChange: hasUnsyncedLocalChangeRef.current,
+              localUpdatedAtMs: lastLocalProgressMsRef.current,
+              serverProgress: effective,
+            });
+            if (decision.action === 'adopt_server') {
+              if (effective) {
+                notifyProgressListeners(effective);
+                const effMs = Date.parse(effective.clientUpdatedAt || effective.serverUpdatedAt);
+                if (Number.isFinite(effMs)) {
+                  lastLocalProgressMsRef.current = effMs;
+                }
+              }
+              let targetIdx = 0;
+              if (decision.trackId) {
+                const idx = fresh.tracks.findIndex((t) => t.id === decision.trackId);
+                if (idx !== -1) targetIdx = idx;
+              }
+              hasUnsyncedLocalChangeRef.current = false;
+              await loadTrackIntoAudio(fresh, targetIdx, decision.positionSec, true);
+              return;
+            }
+          }
+        } catch {
+          // Offline or transient network error: proceed with local playback
+        }
+      }
+
+      // Guard against unloaded/evicted <audio> restarting at 0:00
+      const smartRewindRefMs = lastPausedAtMsRef.current ?? lastLocalProgressMsRef.current;
+      const shouldApplySmartRewind =
+        prefsRef.current.smartRewindEnabled &&
+        !manualSeekSincePauseRef.current &&
+        smartRewindRefMs !== null;
+      lastPausedAtMsRef.current = null;
+      manualSeekSincePauseRef.current = false;
+
+      if (audio.readyState < 1 || audio.error) {
+        let resumePos = pendingSeekRef.current ?? currentTimeRef.current;
+        if (shouldApplySmartRewind && resumePos > 0) {
+          const activeTrack = activeBook.tracks[trackIndexRef.current];
+          const activeCh = activeTrack
+            ? findActiveChapter(activeBook, activeTrack.id, resumePos)
+            : null;
+          const rewound = computeSmartRewind({
+            elapsedMs: Date.now() - smartRewindRefMs,
+            maxRewindSec: prefsRef.current.smartRewindMaxSec,
+            currentPositionSec: resumePos,
+            chapterStartSec: activeCh?.startSec ?? null,
+          });
+          if (rewound.rewindSec > 0) {
+            resumePos = rewound.targetPositionSec;
+          }
+        }
+        await loadTrackIntoAudio(activeBook, trackIndexRef.current, resumePos, true);
+        return;
+      }
+
+      if (shouldApplySmartRewind) {
+        const currentPos = pendingSeekRef.current ?? audio.currentTime;
+        if (currentPos > 0) {
+          const activeTrack = activeBook.tracks[trackIndexRef.current];
+          const activeCh = activeTrack
+            ? findActiveChapter(activeBook, activeTrack.id, currentPos)
+            : null;
+          const rewound = computeSmartRewind({
+            elapsedMs: Date.now() - smartRewindRefMs,
+            maxRewindSec: prefsRef.current.smartRewindMaxSec,
+            currentPositionSec: currentPos,
+            chapterStartSec: activeCh?.startSec ?? null,
+          });
+          if (rewound.rewindSec > 0) {
+            audio.currentTime = rewound.targetPositionSec;
+            currentTimeRef.current = rewound.targetPositionSec;
+            setCurrentTime(rewound.targetPositionSec);
+          }
+        }
+      }
+
+      const loadGen = audioLoadGenRef.current;
+      try {
+        await audio.play();
+      } catch (err) {
+        if (loadGen !== audioLoadGenRef.current) return;
+        setIsPlaying(false);
+        setIsBuffering(false);
+        if (!audio.error && !isBenignPlayRejection(err)) {
+          setPlaybackError(
+            classifyPlaybackError({
+              mediaErrorCode: null,
+              isOfflineBlob: activeObjectUrlRef.current !== null,
+            })
+          );
+        }
+      }
+    } else {
+      cancelStreamRecovery();
+      lastPausedAtMsRef.current = Date.now();
+      manualSeekSincePauseRef.current = false;
+      audio.pause();
+    }
+  }, [
+    cancelStreamRecovery,
+    loadTrackIntoAudio,
+    notifyProgressListeners,
+    playBook,
+    syncBookmarksForBook,
+  ]);
+
+  const seek = useCallback(
+    (seconds: number) => {
+      recordPositionHistoryRef.current('seek');
+      if (audioRef.current?.paused) {
+        manualSeekSincePauseRef.current = true;
+      }
+      if (isStandbyBookRef.current && bookRef.current) {
+        const track = bookRef.current.tracks[trackIndexRef.current];
+        const maxDur = track?.durationSec ?? duration;
+        const clamped = Math.max(0, Math.min(seconds, maxDur || seconds));
+        currentTimeRef.current = clamped;
+        timeGateRef.current!.clearPendingTime();
+        setCurrentTime(clamped);
+        void activateStandbyBook(trackIndexRef.current, clamped, false);
+        return;
+      }
+      const nativeBridge = getNativeBridge();
+      if (nativeBridge && !isPreviewOnlyRef.current) {
+        nativeBridge.seek(Math.max(0, seconds));
+        return;
+      }
+      const audio = audioRef.current;
+      const activeBook = bookRef.current;
+      if (!audio) return;
+      const maxDur = Number.isFinite(audio.duration) ? audio.duration : duration;
+      const clamped = Math.max(0, Math.min(seconds, maxDur || seconds));
+      if (audio.readyState < 1 || audio.error) {
+        pendingSeekRef.current = clamped;
+      } else {
+        if (pendingSeekRef.current !== null) {
+          pendingSeekRef.current = clamped;
+        }
+        audio.currentTime = clamped;
+      }
+      currentTimeRef.current = clamped;
+      timeGateRef.current!.clearPendingTime();
+      setCurrentTime(clamped);
+      const track = activeBook?.tracks[trackIndexRef.current];
+      if (activeBook && track) {
+        const ch = findActiveChapter(activeBook, track.id, clamped);
+        lastChapterIdRef.current = ch?.id ?? null;
+      }
+      hasUnsyncedLocalChangeRef.current = true;
+      lastLocalProgressMsRef.current = Date.now();
+      void syncProgressNow({ overridePosition: clamped });
+    },
+    [activateStandbyBook, duration, syncProgressNow]
+  );
+
+  const selectTrack = useCallback(
+    async (trackIndex: number, startSec = 0, autoplay = true) => {
+      if (isStandbyBookRef.current && bookRef.current) {
+        await activateStandbyBook(trackIndex, startSec, autoplay);
+        return;
+      }
+      const nativeBridge = getNativeBridge();
+      if (nativeBridge && !isPreviewOnlyRef.current) {
+        nativeBridge.selectTrack(trackIndex, startSec, autoplay);
+        return;
+      }
+      const activeBook = bookRef.current;
+      if (!activeBook || trackIndex < 0 || trackIndex >= activeBook.tracks.length) return;
+      cancelStreamRecovery();
+      await loadTrackIntoAudio(activeBook, trackIndex, startSec, autoplay, {
+        suppressPlayPauseHistory: true,
+      });
+      const track = activeBook.tracks[trackIndex];
+      if (track) {
+        hasUnsyncedLocalChangeRef.current = true;
+        lastLocalProgressMsRef.current = Date.now();
+        void syncProgressNow({ overrideTrackId: track.id, overridePosition: startSec });
+      }
+    },
+    [activateStandbyBook, loadTrackIntoAudio, syncProgressNow]
+  );
+
+  const seekOverall = useCallback(
+    (overallSeconds: number) => {
+      recordPositionHistoryRef.current('seek');
+      if (isStandbyBookRef.current && bookRef.current) {
+        const activeBook = bookRef.current;
+        const resolved = resolveBookPosition(
+          activeBook.tracks,
+          Math.max(0, overallSeconds),
+          activeBook.durationSec
+        );
+        if (!resolved) return;
+        trackIndexRef.current = resolved.trackIndex;
+        setCurrentTrackIndex(resolved.trackIndex);
+        currentTimeRef.current = resolved.trackPositionSec;
+        timeGateRef.current!.clearPendingTime();
+        setCurrentTime(resolved.trackPositionSec);
+        const targetTrack = activeBook.tracks[resolved.trackIndex];
+        if (targetTrack) setDuration(targetTrack.durationSec || 0);
+        void activateStandbyBook(resolved.trackIndex, resolved.trackPositionSec, false);
+        return;
+      }
+      const nativeBridge = getNativeBridge();
+      if (nativeBridge && !isPreviewOnlyRef.current) {
+        nativeBridge.seekOverall(Math.max(0, overallSeconds));
+        return;
+      }
+      if ((isNativeAndroid() && !isPreviewOnlyRef.current) || isStandbyBookRef.current) return;
+      const activeBook = bookRef.current;
+      const audio = audioRef.current;
+      if (!activeBook || !audio) return;
+
+      const resolved = resolveBookPosition(
+        activeBook.tracks,
+        overallSeconds,
+        activeBook.durationSec
+      );
+      if (!resolved) return;
+
+      if (resolved.trackIndex === trackIndexRef.current) {
+        seek(resolved.trackPositionSec);
+      } else {
+        const wasPlaying = !audio.paused;
+        void selectTrack(resolved.trackIndex, resolved.trackPositionSec, wasPlaying);
+      }
+    },
+    [activateStandbyBook, seek, selectTrack]
+  );
+
+  const skip = useCallback(
+    (deltaSeconds: number) => {
+      recordPositionHistoryRef.current('skip');
+      if (isStandbyBookRef.current && bookRef.current) {
+        seekOverall(Math.max(0, getCurrentOverallPos() + deltaSeconds));
+        return;
+      }
+      const nativeBridge = getNativeBridge();
+      if (nativeBridge && !isPreviewOnlyRef.current) {
+        nativeBridge.skip(deltaSeconds);
+        return;
+      }
+      const audio = audioRef.current;
+      const activeBook = bookRef.current;
+      if (!audio || !activeBook) return;
+      if (activeBook.tracks.length > 1) {
+        seekOverall(getCurrentOverallPos() + deltaSeconds);
+      } else {
+        seek(audio.currentTime + deltaSeconds);
+      }
+    },
+    [getCurrentOverallPos, seek, seekOverall]
+  );
+
+  const selectChapter = useCallback(
+    async (chapter: Chapter) => {
+      const activeBook = bookRef.current;
+      if (!activeBook) return;
+      if (isStandbyBookRef.current) {
+        const idx = activeBook.tracks.findIndex((t) => t.id === chapter.trackId);
+        if (idx === -1) return;
+        await activateStandbyBook(idx, chapter.startSec, true);
+        return;
+      }
+      const nativeBridge = getNativeBridge();
+      if (nativeBridge && !isPreviewOnlyRef.current) {
+        nativeBridge.selectChapter(chapter.id, true);
+        return;
+      }
+      const idx = activeBook.tracks.findIndex((t) => t.id === chapter.trackId);
+      if (idx === -1) return;
+      await selectTrack(idx, chapter.startSec, true);
+    },
+    [activateStandbyBook, selectTrack]
+  );
+
+  const selectTimelineChapter = useCallback(
+    async (chapter: TimelineChapter, autoplay = true) => {
+      if (isStandbyBookRef.current && bookRef.current) {
+        await activateStandbyBook(chapter.trackIndex, chapter.trackStartSec, autoplay);
+        return;
+      }
+      const nativeBridge = getNativeBridge();
+      if (nativeBridge && !isPreviewOnlyRef.current) {
+        nativeBridge.selectTrack(chapter.trackIndex, chapter.trackStartSec, autoplay);
+        return;
+      }
+      await selectTrack(chapter.trackIndex, chapter.trackStartSec, autoplay);
+    },
+    [activateStandbyBook, selectTrack]
+  );
+
+  const nextTrack = useCallback(async () => {
+    const nativeBridge = getNativeBridge();
+    if (nativeBridge && !isPreviewOnlyRef.current) {
+      nativeBridge.nextTrack();
+      return;
+    }
+    const activeBook = bookRef.current;
+    if (!activeBook) return;
+    if (trackIndexRef.current + 1 < activeBook.tracks.length) {
+      await selectTrack(trackIndexRef.current + 1, 0, true);
+    }
+  }, [selectTrack]);
+
+  const prevTrack = useCallback(async () => {
+    const nativeBridge = getNativeBridge();
+    if (nativeBridge && !isPreviewOnlyRef.current) {
+      nativeBridge.prevTrack();
+      return;
+    }
+    const audio = audioRef.current;
+    if (!audio || !bookRef.current) return;
+    if (audio.currentTime > 5 || trackIndexRef.current === 0) {
+      seek(0);
+    } else {
+      await selectTrack(trackIndexRef.current - 1, 0, true);
+    }
+  }, [seek, selectTrack]);
+
+  const nextChapter = useCallback(async () => {
+    recordPositionHistoryRef.current('chapter');
+    if (isStandbyBookRef.current && bookRef.current) {
+      const activeBook = bookRef.current;
+      const tl = timelineRef.current;
+      const track = activeBook.tracks[trackIndexRef.current];
+      const { index: activeIdx } = findActiveTimelineChapter(tl, track?.id, currentTimeRef.current);
+      const target = getNextChapterTarget(tl, activeIdx);
+      if (!target) return;
+      await activateStandbyBook(target.trackIndex, target.trackStartSec, false);
+      return;
+    }
+    const nativeBridge = getNativeBridge();
+    if (nativeBridge && !isPreviewOnlyRef.current) {
+      nativeBridge.nextChapter();
+      return;
+    }
+    const activeBook = bookRef.current;
+    const audio = audioRef.current;
+    if (!activeBook || !audio) return;
+    const tl = timelineRef.current;
+    const track = activeBook.tracks[trackIndexRef.current];
+    const { index: activeIdx } = findActiveTimelineChapter(tl, track?.id, audio.currentTime || 0);
+    const target = getNextChapterTarget(tl, activeIdx);
+    if (!target) return;
+
+    if (target.trackIndex === trackIndexRef.current) {
+      seek(target.trackStartSec);
+    } else {
+      const wasPlaying = !audio.paused;
+      await selectTrack(target.trackIndex, target.trackStartSec, wasPlaying);
+    }
+  }, [activateStandbyBook, seek, selectTrack]);
+
+  const prevChapter = useCallback(async () => {
+    recordPositionHistoryRef.current('chapter');
+    if (isStandbyBookRef.current && bookRef.current) {
+      const activeBook = bookRef.current;
+      const tl = timelineRef.current;
+      if (tl.chapters.length === 0) {
+        await activateStandbyBook(trackIndexRef.current, 0, false);
+        return;
+      }
+      const track = activeBook.tracks[trackIndexRef.current];
+      const { index: activeIdx } = findActiveTimelineChapter(tl, track?.id, currentTimeRef.current);
+      const target = getPrevChapterTarget(tl, activeIdx, getCurrentOverallPos());
+      if (!target) return;
+      await activateStandbyBook(target.chapter.trackIndex, target.chapter.trackStartSec, false);
+      return;
+    }
+    const nativeBridge = getNativeBridge();
+    if (nativeBridge) {
+      nativeBridge.prevChapter();
+      return;
+    }
+    const activeBook = bookRef.current;
+    const audio = audioRef.current;
+    if (!activeBook || !audio) return;
+    const tl = timelineRef.current;
+    if (tl.chapters.length === 0) {
+      seek(0);
+      return;
+    }
+    const track = activeBook.tracks[trackIndexRef.current];
+    const { index: activeIdx } = findActiveTimelineChapter(tl, track?.id, audio.currentTime || 0);
+    const target = getPrevChapterTarget(tl, activeIdx, getCurrentOverallPos());
+    if (!target) return;
+
+    if (target.chapter.trackIndex === trackIndexRef.current) {
+      seek(target.chapter.trackStartSec);
+    } else {
+      const wasPlaying = !audio.paused;
+      await selectTrack(target.chapter.trackIndex, target.chapter.trackStartSec, wasPlaying);
+    }
+  }, [activateStandbyBook, getCurrentOverallPos, seek, selectTrack]);
+
+  bookmarkActionsRef.current = {
+    getCurrentOverallPos,
+    selectTrack,
+    syncProgressNow,
+  };
+
+  return {
+    togglePlay,
+    seek,
+    selectTrack,
+    seekOverall,
+    skip,
+    selectChapter,
+    selectTimelineChapter,
+    nextTrack,
+    prevTrack,
+    nextChapter,
+    prevChapter,
+  };
+}
