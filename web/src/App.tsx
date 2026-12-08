@@ -88,6 +88,30 @@ const NOOP_WORKSPACE_BRIDGE: WorkspaceExternalBridge = {
   refreshInboxCount: () => {},
 };
 
+function OfflineBanner() {
+  const { isOnline, pendingSyncCount } = useDownloads();
+  if (isOnline) return null;
+  return (
+    <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2 text-xs text-amber-200">
+      <div className="flex items-center gap-2">
+        <CloudOff className="h-4 w-4 shrink-0 text-amber-400" />
+        <span>
+          You are offline. Downloaded books are still playable
+          {pendingSyncCount > 0
+            ? ` (${pendingSyncCount} pending ${pendingSyncCount === 1 ? 'sync' : 'syncs'}).`
+            : '.'}
+        </span>
+      </div>
+      <Link
+        to="/downloads"
+        className="font-semibold text-amber-300 transition hover:text-amber-200"
+      >
+        Open Downloads
+      </Link>
+    </div>
+  );
+}
+
 function LibraryWorkspace() {
   const { user, sessionId, logout, refreshUser, savedAccounts, switchAccount, removeSavedAccount } =
     useAuth();
@@ -617,6 +641,29 @@ function LibraryWorkspace() {
     />
   );
 
+  const handleToggleSidebarCollapse = useCallback(() => {
+    setSidebarCollapsed((v) => !v);
+  }, []);
+
+  const sidebarCounts = useMemo(
+    () => ({
+      books: books.length,
+      series: seriesList.length,
+      authors: authorsList.length,
+      downloads: downloads.downloadedCount,
+      inbox: inboxCount,
+      issues: issuesCount,
+    }),
+    [
+      books.length,
+      seriesList.length,
+      authorsList.length,
+      downloads.downloadedCount,
+      inboxCount,
+      issuesCount,
+    ]
+  );
+
   return (
     <div className="min-h-screen bg-stone-950 text-stone-100">
       {/* Top Navbar */}
@@ -787,15 +834,8 @@ function LibraryWorkspace() {
           collapsed={sidebarCollapsed}
           isAdmin={isAdmin}
           showDownloads={canDownload || downloads.downloadedCount > 0}
-          counts={{
-            books: books.length,
-            series: seriesList.length,
-            authors: authorsList.length,
-            downloads: downloads.downloadedCount,
-            inbox: inboxCount,
-            issues: issuesCount,
-          }}
-          onToggleCollapse={() => setSidebarCollapsed((v) => !v)}
+          counts={sidebarCounts}
+          onToggleCollapse={handleToggleSidebarCollapse}
           onMobilePlayerSlotChange={setMobilePlayerDockSlot}
         />
 
@@ -808,25 +848,7 @@ function LibraryWorkspace() {
               : 'calc(var(--app-bottom-nav-height, 0px) + 2.5rem)',
           }}
         >
-          {!downloads.isOnline && (
-            <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2 text-xs text-amber-200">
-              <div className="flex items-center gap-2">
-                <CloudOff className="h-4 w-4 shrink-0 text-amber-400" />
-                <span>
-                  You are offline. Downloaded books are still playable
-                  {downloads.pendingSyncCount > 0
-                    ? ` (${downloads.pendingSyncCount} pending ${downloads.pendingSyncCount === 1 ? 'sync' : 'syncs'}).`
-                    : '.'}
-                </span>
-              </div>
-              <Link
-                to="/downloads"
-                className="font-semibold text-amber-300 transition hover:text-amber-200"
-              >
-                Open Downloads
-              </Link>
-            </div>
-          )}
+          <OfflineBanner />
           {error && (
             <div className="mb-4 rounded-2xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-300">
               {error}
