@@ -1,0 +1,351 @@
+import { afterEach, describe, expect, it } from 'bun:test';
+import { eq } from 'drizzle-orm';
+import { createTestContext, registerUser, type TestContext } from '../../tests/helpers/test-app';
+import {
+  books,
+  libraries,
+  libraryFolders,
+  progress,
+  sessions,
+  tracks,
+  userRemoteSyncSettings,
+} from '../db/schema';
+import type { SerializedUserRemoteSyncSettings } from './user-remote-sync';
+
+function seedBook(
+  ctx: TestContext,
+  opts: {
+    id: string;
+    trackId: string;
+    title: string;
+    relativePath: string;
+    fingerprint: string;
+  }
+) {
+  const lib = ctx.deps.db.select().from(libraries).limit(1).get()!;
+  const folder = ctx.deps.db.select().from(libraryFolders).limit(1).get()!;
+  const now = new Date().toISOString();
+
+  ctx.deps.db
+    .insert(books)
+    .values({
+      id: opts.id,
+      libraryId: lib.id,
+      folderId: folder.id,
+      title: opts.title,
+      relativePath: opts.relativePath,
+      durationSec: 3600,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .run();
+
+  ctx.deps.db
+    .insert(tracks)
+    .values({
+      id: opts.trackId,
+      bookId: opts.id,
+      folderId: folder.id,
+      relativePath: `${opts.relativePath}/book.m4b`,
+      filename: 'book.m4b',
+      title: 'Part 1',
+      trackIndex: 0,
+      durationSec: 3600,
+      sizeBytes: 1024,
+      mtimeMs: Date.now(),
+      fingerprint: opts.fingerprint,
+      mimeType: 'audio/mp4',
+      createdAt: now,
+      updatedAt: now,
+    })
+    .run();
+}
+
+function wireFetchToRemote(localCtx: TestContext, remoteCtx: TestContext) {
+  localCtx.deps.fetchFn = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = new URL(
+      typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+    );
+    return remoteCtx.app.request(`${url.pathname}${url.search}`, {
+      method: init?.method ?? 'GET',
+      headers: init?.headers,
+      body: init?.body,
+    });
+  }) as typeof fetch;
+}
+
+describe('UserRemoteSyncService — Bi-directional Smart Merge Auto-Sync', () => {
+  const contexts: TestContext[] = [];
+
+  function makeCtx(): TestContext {
+    const ctx = createTestContext();
+    contexts.push(ctx);
+    return ctx;
+  }
+
+  afterEach(() => {
+    while (contexts.length > 0) {
+      contexts.pop()?.cleanup();
+    }
+  });
+
+  it('connects with encrypted refresh token, runs dry-run & real bi-directional Smart Merge, rotates token, and is idempotent', async () => {
+    const devCtx = makeCtx();
+    const prodCtx = makeCtx();
+    wireFetchToRemote(devCtx, prodCtx);
+
+    const devUser = await registerUser(devCtx.app, 'alice', 'DevPass123!');
+    const prodUser = await registerUser(prodCtx.app, 'alice', 'ProdPass456!');
+    const devHeaders = {
+      Authorization: `Bearer ${devUser.body.accessToken}`,
+      'Content-Type': 'application/json',
+    };
+
+    // Seed Book A and Book B with completely different UUIDs on dev vs prod
+    seedBook(devCtx, {
+      id: 'dev-book-a',
+      trackId: 'dev-track-a',
+      title: 'Book A',
+      relativePath: 'Author/Book A',
+      fingerprint: 'fp-book-a',
+    });
+    seedBook(devCtx, {
+      id: 'dev-book-b',
+      trackId: 'dev-track-b',
+      title: 'Book B',
+      relativePath: 'Author/Book B',
+      fingerprint: 'fp-book-b',
+    });
+    seedBook(prodCtx, {
+      id: 'prod-book-a',
+      trackId: 'prod-track-a',
+      title: 'Book A',
+      relativePath: 'Library/Book A',
+      fingerprint: 'fp-book-a',
+    });
+    seedBook(prodCtx, {
+      id: 'prod-book-b',
+      trackId: 'prod-track-b',
+      title: 'Book B',
+      relativePath: 'Library/Book B',
+      fingerprint: 'fp-book-b',
+    });
+
+    // Dev has NEWER Book A (1500) and OLDER Book B (100)
+    devCtx.deps.db
+      .insert(progress)
+      .values([
+        {
+          userId: devUser.body.user.id,
+          bookId: 'dev-book-a',
+          trackId: 'dev-track-a',
+          positionSec: 1500,
+          isFinished: false,
+          creditDuration: true,
+          clientUpdatedAt: '2026-03-02T12:00:00.000Z',
+          serverUpdatedAt: '2026-03-02T12:00:00.000Z',
+        },
+        {
+          userId: devUser.body.user.id,
+          bookId: 'dev-book-b',
+          trackId: 'dev-track-b',
+          positionSec: 100,
+          isFinished: false,
+          creditDuration: true,
+          clientUpdatedAt: '2026-03-01T10:00:00.000Z',
+          serverUpdatedAt: '2026-03-01T10:00:00.000Z',
+        },
+      ])
+      .run();
+
+    // Prod has OLDER Book A (200) and NEWER Book B (2400)
+    prodCtx.deps.db
+      .insert(progress)
+      .values([
+        {
+          userId: prodUser.body.user.id,
+          bookId: 'prod-book-a',
+          trackId: 'prod-track-a',
+          positionSec: 200,
+          isFinished: false,
+          creditDuration: true,
+          clientUpdatedAt: '2026-03-01T10:00:00.000Z',
+          serverUpdatedAt: '2026-03-01T10:00:00.000Z',
+        },
+        {
+          userId: prodUser.body.user.id,
+          bookId: 'prod-book-b',
+          trackId: 'prod-track-b',
+          positionSec: 2400,
+          isFinished: false,
+          creditDuration: true,
+          clientUpdatedAt: '2026-03-02T15:00:00.000Z',
+          serverUpdatedAt: '2026-03-02T15:00:00.000Z',
+        },
+      ])
+      .run();
+
+    // 1. Connect dev -> prod
+    const connectRes = await devCtx.app.request('/api/user-data/auto-sync/connect', {
+      method: 'POST',
+      headers: devHeaders,
+      body: JSON.stringify({
+        remoteUrl: 'https://prod.example.com',
+        username: 'alice',
+        password: 'ProdPass456!',
+        direction: 'bidirectional',
+        autoSyncEnabled: true,
+        intervalMinutes: 60,
+      }),
+    });
+    expect(connectRes.status).toBe(200);
+    const connected = (await connectRes.json()) as SerializedUserRemoteSyncSettings;
+    expect(connected.connected).toBe(true);
+    expect(connected.remoteUrl).toBe('https://prod.example.com');
+    expect(connected.remoteUsername).toBe('alice');
+    expect(connected.direction).toBe('bidirectional');
+    expect(connected.autoSyncEnabled).toBe(true);
+    expect(connected.nextSyncAt).not.toBeNull();
+
+    // Stored token must be encrypted (and password never stored)
+    const rawRowBefore = devCtx.deps.db
+      .select()
+      .from(userRemoteSyncSettings)
+      .where(eq(userRemoteSyncSettings.userId, devUser.body.user.id))
+      .get();
+    expect(rawRowBefore?.encryptedRefreshToken).toBeTruthy();
+    expect(rawRowBefore?.encryptedRefreshToken).not.toContain('ProdPass456!');
+
+    // 2. Dry-run preview leaves both servers untouched
+    const dryRes = await devCtx.app.request('/api/user-data/auto-sync/run', {
+      method: 'POST',
+      headers: devHeaders,
+      body: JSON.stringify({ dryRun: true }),
+    });
+    expect(dryRes.status).toBe(200);
+    const dryBody = (await dryRes.json()) as {
+      pullResult: { dryRun: boolean; stats: { progress: { updated: number; skipped: number } } };
+      pushResult: { dryRun: boolean; stats: { progress: { updated: number; skipped: number } } };
+    };
+    expect(dryBody.pullResult.dryRun).toBe(true);
+    expect(dryBody.pullResult.stats.progress.updated).toBe(1); // Book B from prod
+    expect(dryBody.pushResult.dryRun).toBe(true);
+    expect(dryBody.pushResult.stats.progress.updated).toBe(1); // Book A from dev
+
+    // Refresh token rotated even on dry-run refresh
+    const rawRowAfterDry = devCtx.deps.db
+      .select()
+      .from(userRemoteSyncSettings)
+      .where(eq(userRemoteSyncSettings.userId, devUser.body.user.id))
+      .get();
+    expect(rawRowAfterDry?.encryptedRefreshToken).not.toBe(rawRowBefore?.encryptedRefreshToken);
+
+    // 3. Real bi-directional Smart Merge run
+    const runRes = await devCtx.app.request('/api/user-data/auto-sync/run', {
+      method: 'POST',
+      headers: devHeaders,
+      body: JSON.stringify({ dryRun: false }),
+    });
+    expect(runRes.status).toBe(200);
+    const runBody = (await runRes.json()) as {
+      settings: SerializedUserRemoteSyncSettings;
+    };
+    expect(runBody.settings.lastStatus).toBe('completed');
+    expect(runBody.settings.lastSummary).toContain('Pulled 1 change, pushed 1 change');
+
+    // Verify BOTH dev and prod now have newest progress for Book A (1500) and Book B (2400)
+    const devProg = devCtx.deps.db
+      .select()
+      .from(progress)
+      .where(eq(progress.userId, devUser.body.user.id))
+      .all();
+    expect(devProg.find((p) => p.bookId === 'dev-book-a')?.positionSec).toBe(1500);
+    expect(devProg.find((p) => p.bookId === 'dev-book-b')?.positionSec).toBe(2400);
+
+    const prodProg = prodCtx.deps.db
+      .select()
+      .from(progress)
+      .where(eq(progress.userId, prodUser.body.user.id))
+      .all();
+    expect(prodProg.find((p) => p.bookId === 'prod-book-a')?.positionSec).toBe(1500);
+    expect(prodProg.find((p) => p.bookId === 'prod-book-b')?.positionSec).toBe(2400);
+
+    // 4. Re-running immediately is 100% idempotent ("Already up to date")
+    const secondRun = await devCtx.app.request('/api/user-data/auto-sync/run', {
+      method: 'POST',
+      headers: devHeaders,
+      body: JSON.stringify({ dryRun: false }),
+    });
+    expect(secondRun.status).toBe(200);
+    const secondBody = (await secondRun.json()) as {
+      settings: SerializedUserRemoteSyncSettings;
+    };
+    expect(secondBody.settings.lastStatus).toBe('up_to_date');
+    expect(secondBody.settings.lastSummary).toBe('Already up to date');
+
+    // 5. Disconnect revokes remote session and clears saved row
+    const discRes = await devCtx.app.request('/api/user-data/auto-sync', {
+      method: 'DELETE',
+      headers: devHeaders,
+    });
+    expect(discRes.status).toBe(200);
+    const discBody = (await discRes.json()) as SerializedUserRemoteSyncSettings;
+    expect(discBody.connected).toBe(false);
+    expect(
+      devCtx.deps.db
+        .select()
+        .from(userRemoteSyncSettings)
+        .where(eq(userRemoteSyncSettings.userId, devUser.body.user.id))
+        .get()
+    ).toBeUndefined();
+  });
+
+  it('runs scheduled due auto-syncs and auto-pauses cleanly if remote session is revoked', async () => {
+    const devCtx = makeCtx();
+    const prodCtx = makeCtx();
+    wireFetchToRemote(devCtx, prodCtx);
+
+    const devUser = await registerUser(devCtx.app, 'bob', 'DevPass123!');
+    const prodUser = await registerUser(prodCtx.app, 'bob', 'ProdPass456!');
+
+    await devCtx.deps.userRemoteSync!.connect(devUser.body.user.id, {
+      remoteUrl: 'https://prod.example.com',
+      username: 'bob',
+      password: 'ProdPass456!',
+      direction: 'bidirectional',
+      autoSyncEnabled: true,
+      intervalMinutes: 60,
+    });
+
+    // Not due yet -> processes 0
+    const skippedCount = await devCtx.deps.userRemoteSync!.runDueAutoSyncs(Date.now());
+    expect(skippedCount).toBe(0);
+
+    // Force nextSyncAt into the past -> runs scheduled sync
+    devCtx.deps.db
+      .update(userRemoteSyncSettings)
+      .set({ nextSyncAt: '2020-01-01T00:00:00.000Z' })
+      .where(eq(userRemoteSyncSettings.userId, devUser.body.user.id))
+      .run();
+
+    const ranCount = await devCtx.deps.userRemoteSync!.runDueAutoSyncs(Date.now());
+    expect(ranCount).toBe(1);
+    const afterRun = devCtx.deps.userRemoteSync!.getSettings(devUser.body.user.id);
+    expect(afterRun.lastStatus).toBe('up_to_date');
+    expect(afterRun.autoSyncEnabled).toBe(true);
+
+    // Revoke all sessions on prod for bob, then trigger due sync -> should pause autoSyncEnabled
+    prodCtx.deps.db.delete(sessions).where(eq(sessions.userId, prodUser.body.user.id)).run();
+    devCtx.deps.db
+      .update(userRemoteSyncSettings)
+      .set({ nextSyncAt: '2020-01-01T00:00:00.000Z' })
+      .where(eq(userRemoteSyncSettings.userId, devUser.body.user.id))
+      .run();
+
+    await devCtx.deps.userRemoteSync!.runDueAutoSyncs(Date.now());
+    const afterRevoke = devCtx.deps.userRemoteSync!.getSettings(devUser.body.user.id);
+    expect(afterRevoke.autoSyncEnabled).toBe(false);
+    expect(afterRevoke.lastStatus).toBe('failed');
+    expect(afterRevoke.lastError).toContain('revoked');
+  });
+});

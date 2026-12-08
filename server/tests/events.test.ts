@@ -388,7 +388,7 @@ describe('Server-Sent Events (GET /api/events)', () => {
     }
   });
 
-  it('streams android_apk_updated events in dev/test and suppresses them in production', async () => {
+  it('streams android_apk_updated events in both dev/test and production', async () => {
     ctx = createTestContext();
     const alice = await registerUser(ctx.app, 'alice', 'password1234', 'Desktop');
 
@@ -436,19 +436,21 @@ describe('Server-Sent Events (GET /api/events)', () => {
     try {
       await collectSseEventsUntil(prodReader, (evs) => evs.some((e) => e.event === 'connected'));
 
-      ctx.deps.events.emitAndroidApkUpdated({
+      const prodApkInfo: AndroidApkInfo = {
         available: true,
         filename: 'app-release.apk',
         version: '1.29',
         sizeBytes: 999,
         updatedAt: '2026-11-27T15:05:00.000Z',
-      });
-      ctx.deps.events.emitLibraryUpdated('book_updated');
+      };
+      ctx.deps.events.emitAndroidApkUpdated(prodApkInfo);
 
       const prodEvents = await collectSseEventsUntil(prodReader, (evs) =>
-        evs.some((e) => e.event === 'library_updated')
+        evs.some((e) => e.event === 'android_apk_updated')
       );
-      expect(prodEvents.some((e) => e.event === 'android_apk_updated')).toBe(false);
+      const pushedProd = prodEvents.find((e) => e.event === 'android_apk_updated')
+        ?.data as AndroidApkInfo;
+      expect(pushedProd).toEqual(prodApkInfo);
     } finally {
       prodAbort.abort();
       await prodReader.cancel();

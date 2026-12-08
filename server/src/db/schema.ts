@@ -818,6 +818,35 @@ export const collectionBooks = sqliteTable(
   ]
 );
 
+export const userRemoteSyncSettings = sqliteTable(
+  'user_remote_sync_settings',
+  {
+    userId: text('user_id')
+      .primaryKey()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    remoteUrl: text('remote_url').notNull(),
+    remoteUsername: text('remote_username').notNull(),
+    encryptedRefreshToken: text('encrypted_refresh_token'),
+    direction: text('direction', { enum: ['bidirectional', 'push', 'pull'] })
+      .notNull()
+      .default('bidirectional'),
+    categoriesJson: text('categories_json').notNull(),
+    autoSyncEnabled: integer('auto_sync_enabled', { mode: 'boolean' }).notNull().default(false),
+    intervalMinutes: integer('interval_minutes').notNull().default(60),
+    nextSyncAt: text('next_sync_at'),
+    lastSyncedAt: text('last_synced_at'),
+    lastStatus: text('last_status'),
+    lastSummary: text('last_summary'),
+    lastError: text('last_error'),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+  },
+  (table) => [index('idx_user_remote_sync_due').on(table.autoSyncEnabled, table.nextSyncAt)]
+);
+
+export type UserRemoteSyncSettingsRow = typeof userRemoteSyncSettings.$inferSelect;
+export type NewUserRemoteSyncSettingsRow = typeof userRemoteSyncSettings.$inferInsert;
+
 export type CollectionRow = typeof collections.$inferSelect;
 export type NewCollectionRow = typeof collections.$inferInsert;
 export type CollectionBookRow = typeof collectionBooks.$inferSelect;

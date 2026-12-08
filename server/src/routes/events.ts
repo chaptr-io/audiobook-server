@@ -350,7 +350,6 @@ export function createEventRoutes(deps: AppDependencies, options?: { heartbeatMs
               closeStream();
             });
         } else if (event.type === 'android_apk_updated') {
-          if (deps.config.NODE_ENV === 'production') return;
           void stream
             .writeSSE({
               id: String(++eventSeq),

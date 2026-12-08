@@ -1,6 +1,11 @@
 import type {
+  ConnectAutoSyncInput,
   RemoteUserDataSyncInput,
   RemoteUserDataSyncResponse,
+  RunAutoSyncInput,
+  RunAutoSyncResponse,
+  UpdateAutoSyncInput,
+  UserAutoSyncSettings,
   UserDataExportSnapshot,
   UserDataImportInput,
   UserDataImportResult,
@@ -44,5 +49,47 @@ export const userDataSyncApi = {
       },
       { timeoutMs: 90_000 }
     );
+  },
+
+  getAutoSyncSettings(): Promise<UserAutoSyncSettings> {
+    return apiRequest<UserAutoSyncSettings>('/api/user-data/auto-sync');
+  },
+
+  connectAutoSync(input: ConnectAutoSyncInput): Promise<UserAutoSyncSettings> {
+    return apiRequest<UserAutoSyncSettings>(
+      '/api/user-data/auto-sync/connect',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(input),
+      },
+      { timeoutMs: 30_000 }
+    );
+  },
+
+  updateAutoSyncSettings(input: UpdateAutoSyncInput): Promise<UserAutoSyncSettings> {
+    return apiRequest<UserAutoSyncSettings>('/api/user-data/auto-sync', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    });
+  },
+
+  runAutoSync(input?: RunAutoSyncInput): Promise<RunAutoSyncResponse> {
+    return apiRequest<RunAutoSyncResponse>(
+      '/api/user-data/auto-sync/run',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(input ?? {}),
+      },
+      { timeoutMs: 90_000 }
+    );
+  },
+
+  disconnectAutoSync(): Promise<UserAutoSyncSettings> {
+    return apiRequest<UserAutoSyncSettings>('/api/user-data/auto-sync', {
+      method: 'DELETE',
+    });
   },
 };

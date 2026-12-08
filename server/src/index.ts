@@ -16,6 +16,7 @@ import { backfillBookRelations } from './services/relations';
 import { LibraryScanner } from './services/scanner';
 import { TaskScheduler } from './services/scheduler';
 import { installConsoleLogCapture } from './services/server-logs';
+import { UserRemoteSyncService } from './services/user-remote-sync';
 import type { AppDependencies } from './types';
 
 const config = createConfig();
@@ -62,6 +63,7 @@ deps.batchJobs = new BatchJobManager(
 deps.scheduler = new TaskScheduler(deps);
 deps.scheduler.ensureDefaultSchedules();
 deps.hardcoverSync = new HardcoverSyncService(config, conn.db, () => deps.fetchFn ?? fetch);
+deps.userRemoteSync = new UserRemoteSyncService(deps);
 const thumbWarmController = new AbortController();
 
 const warmBookCoversByIds = (bookIds: string[]) => {
@@ -92,10 +94,12 @@ scanner.setOnNewBooksScanned((bookIds) => {
 });
 
 const app = createApp(deps);
-const apkWatcher =
-  config.NODE_ENV !== 'production' ? new AndroidApkWatcher(config.ANDROID_APK_PATH, events) : null;
+const apkWatcher = config.ANDROID_APK_PATH
+  ? new AndroidApkWatcher(config.ANDROID_APK_PATH, events)
+  : null;
 apkWatcher?.start();
 deps.scheduler.start();
+deps.userRemoteSync.start();
 
 const server = Bun.serve({
   port: config.PORT,
@@ -143,6 +147,7 @@ const shutdown = async (signal: string) => {
   clearTimeout(thumbWarmTimer);
   thumbWarmController.abort();
   deps.scheduler?.stop();
+  deps.userRemoteSync?.stop();
   deps.hardcoverSync?.shutdown();
   apkWatcher?.stop();
 

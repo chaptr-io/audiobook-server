@@ -22,8 +22,8 @@ const AndroidApkInfoSchema = z
 const getAndroidInfoRoute = createRoute({
   method: 'get',
   path: '/android',
-  tags: ['Mobile (Dev Only)'],
-  summary: 'Check if a local dev Android debug APK is available for download',
+  tags: ['Mobile'],
+  summary: 'Check if an Android APK is available for sideload download',
   security: [{ BearerAuth: [] }],
   responses: {
     200: {
@@ -34,18 +34,14 @@ const getAndroidInfoRoute = createRoute({
       description: 'Unauthorized',
       content: { 'application/json': { schema: ErrorSchema } },
     },
-    404: {
-      description: 'Unavailable in production',
-      content: { 'application/json': { schema: ErrorSchema } },
-    },
   },
 });
 
 const downloadAndroidApkRoute = createRoute({
   method: 'get',
   path: '/android/apk',
-  tags: ['Mobile (Dev Only)'],
-  summary: 'Download the latest local dev Android debug APK',
+  tags: ['Mobile'],
+  summary: 'Download the latest Android APK',
   security: [{ BearerAuth: [] }],
   responses: {
     200: { description: 'Android APK binary' },
@@ -54,7 +50,7 @@ const downloadAndroidApkRoute = createRoute({
       content: { 'application/json': { schema: ErrorSchema } },
     },
     404: {
-      description: 'APK not built or unavailable in production',
+      description: 'APK not configured or not found on disk',
       content: { 'application/json': { schema: ErrorSchema } },
     },
   },
@@ -67,19 +63,11 @@ export function createMobileRoutes(deps: AppDependencies) {
   router.use('*', requireAuth);
 
   router.openapi(getAndroidInfoRoute, (c) => {
-    if (deps.config.NODE_ENV === 'production') {
-      return c.json({ error: 'Not found' }, 404);
-    }
-
     c.header('Cache-Control', 'no-store');
     return c.json(resolveAndroidApkInfo(deps.config.ANDROID_APK_PATH), 200);
   });
 
   router.openapi(downloadAndroidApkRoute, (c) => {
-    if (deps.config.NODE_ENV === 'production') {
-      return c.json({ error: 'Not found' }, 404);
-    }
-
     const found = resolveApkStat(deps.config.ANDROID_APK_PATH);
     c.header('Cache-Control', 'no-store');
     if (!found) {

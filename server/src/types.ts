@@ -8,6 +8,7 @@ import type { EventBus } from './services/events';
 import type { HardcoverSyncService } from './services/hardcover-sync';
 import type { LibraryScanner } from './services/scanner';
 import type { TaskScheduler } from './services/scheduler';
+import type { UserRemoteSyncService } from './services/user-remote-sync';
 
 export interface EffectiveUserPermissions {
   canAccessAllLibraries: boolean;
@@ -41,6 +42,7 @@ export interface AppDependencies {
   batchJobs: BatchJobManager;
   scheduler?: TaskScheduler;
   hardcoverSync?: HardcoverSyncService;
+  userRemoteSync?: UserRemoteSyncService;
   refreshGraceCache: Map<string, GraceTokenEntry>;
   fetchFn?: FetchLike;
   onRequestRestart?: () => void;

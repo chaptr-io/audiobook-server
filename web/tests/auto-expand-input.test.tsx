@@ -3,7 +3,10 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { AutoExpandInput, sanitizeSingleLineValue } from '../src/components/ui/AutoExpandInput';
-import { ClearableInput } from '../src/components/ui/ClearableInput';
+import {
+  ClearableInput,
+  requiresNativeInputForAutofill,
+} from '../src/components/ui/ClearableInput';
 
 const WEB_SRC_DIR = join(import.meta.dir, '..', 'src');
 
@@ -150,6 +153,64 @@ describe('ClearableInput auto-expansion', () => {
     );
     expect(passwordHtml).toContain('<input');
     expect(passwordHtml).not.toContain('<textarea');
+  });
+
+  it('uses native <input> for credential autoComplete tokens so password managers autofill them', () => {
+    for (const autoComplete of [
+      'username',
+      'username webauthn',
+      'section-login username',
+      'email',
+      'one-time-code',
+      'current-password',
+      'new-password',
+    ]) {
+      expect(requiresNativeInputForAutofill(autoComplete)).toBe(true);
+      const html = renderToStaticMarkup(
+        <ClearableInput
+          type="text"
+          name="username"
+          autoComplete={autoComplete}
+          value=""
+          onChange={() => {}}
+          onClear={() => {}}
+        />
+      );
+      expect(html).toContain('<input');
+      expect(html).toContain(`autoComplete="${autoComplete}"`);
+      expect(html).not.toContain('<textarea');
+    }
+
+    expect(requiresNativeInputForAutofill(undefined)).toBe(false);
+    expect(requiresNativeInputForAutofill('off')).toBe(false);
+    expect(requiresNativeInputForAutofill('on')).toBe(false);
+
+    const nonCredentialHtml = renderToStaticMarkup(
+      <ClearableInput
+        type="text"
+        name="deviceName"
+        autoComplete="off"
+        value="Chrome"
+        onChange={() => {}}
+        onClear={() => {}}
+      />
+    );
+    expect(nonCredentialHtml).toContain('<textarea');
+    expect(nonCredentialHtml).not.toContain('<input');
+  });
+
+  it('supports opting out of auto-expansion via autoExpand={false}', () => {
+    const html = renderToStaticMarkup(
+      <ClearableInput
+        type="text"
+        autoExpand={false}
+        value="Sample"
+        onChange={() => {}}
+        onClear={() => {}}
+      />
+    );
+    expect(html).toContain('<input');
+    expect(html).not.toContain('<textarea');
   });
 
   it('never uses a fixed h-* class without vertical padding on ClearableInput/AutoExpandInput', () => {

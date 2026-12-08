@@ -3,17 +3,18 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createTestContext, registerUser, type TestContext } from './helpers/test-app';
 
-describe('Dev-only Mobile APK routes (/api/mobile)', () => {
+describe('Mobile APK routes (/api/mobile)', () => {
   let ctx: TestContext;
 
   afterEach(() => {
     ctx?.cleanup();
   });
 
-  it('returns 404 in production even when ANDROID_APK_PATH exists', async () => {
+  it('serves APK metadata and binary stream in production when ANDROID_APK_PATH exists', async () => {
     ctx = createTestContext({ NODE_ENV: 'production' });
     const fakeApk = join(ctx.rootDir, 'app-debug.apk');
-    writeFileSync(fakeApk, 'PK-fake-apk');
+    const content = Buffer.from('PK\x03\x04fake-prod-android-apk');
+    writeFileSync(fakeApk, content);
     ctx.config.ANDROID_APK_PATH = fakeApk;
 
     const { body } = await registerUser(ctx.app, 'alice');
@@ -22,7 +23,43 @@ describe('Dev-only Mobile APK routes (/api/mobile)', () => {
     const infoRes = await ctx.app.request('/api/mobile/android', {
       headers: { Authorization: `Bearer ${accessToken}` },
     });
-    expect(infoRes.status).toBe(404);
+    expect(infoRes.status).toBe(200);
+    expect(infoRes.headers.get('cache-control')).toBe('no-store');
+    const info = (await infoRes.json()) as {
+      available: boolean;
+      filename: string | null;
+      version: string | null;
+      sizeBytes: number | null;
+      updatedAt: string | null;
+    };
+    expect(info.available).toBe(true);
+    expect(info.filename).toBe('app-debug.apk');
+    expect(info.sizeBytes).toBe(content.length);
+
+    const apkRes = await ctx.app.request('/api/mobile/android/apk', {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    expect(apkRes.status).toBe(200);
+    expect(apkRes.headers.get('content-type')).toBe('application/vnd.android.package-archive');
+    expect(Buffer.from(await apkRes.arrayBuffer())).toEqual(content);
+  });
+
+  it('reports unavailable and returns 404 in production when ANDROID_APK_PATH is unset', async () => {
+    ctx = createTestContext({ NODE_ENV: 'production' });
+    const { body } = await registerUser(ctx.app, 'alice');
+    const accessToken = body.accessToken;
+
+    const infoRes = await ctx.app.request('/api/mobile/android', {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    expect(infoRes.status).toBe(200);
+    expect(await infoRes.json()).toEqual({
+      available: false,
+      filename: null,
+      version: null,
+      sizeBytes: null,
+      updatedAt: null,
+    });
 
     const apkRes = await ctx.app.request('/api/mobile/android/apk', {
       headers: { Authorization: `Bearer ${accessToken}` },

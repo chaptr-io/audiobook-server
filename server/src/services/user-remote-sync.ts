@@ -1,0 +1,900 @@
+import { and, eq, isNotNull, lte, or } from 'drizzle-orm';
+import { z } from 'zod';
+import { type UserRemoteSyncSettingsRow, userRemoteSyncSettings, users } from '../db/schema';
+import { decryptSecret, encryptSecret } from '../lib/crypto';
+import type { AppDependencies } from '../types';
+import { recordActivity } from './activity-log';
+import {
+  exportUserData,
+  importUserData,
+  USER_DATA_SYNC_CATEGORIES,
+  UserDataExportV1Schema,
+  type UserDataImportResult,
+  type UserDataSyncCategory,
+  UserDataSyncCategorySchema,
+  type UserDataSyncMode,
+} from './user-data-sync';
+
+export type UserDataRemoteDirection = 'bidirectional' | 'push' | 'pull';
+export const UserDataRemoteDirectionSchema = z.enum(['bidirectional', 'push', 'pull']);
+
+const REMOTE_SYNC_TOKEN_PURPOSE = 'user-remote-sync-refresh-token';
+const SCHEDULER_TICK_MS = 60_000;
+
+export class RemoteSyncError extends Error {
+  status: number;
+  constructor(message: string, status = 502) {
+    super(message);
+    this.name = 'RemoteSyncError';
+    this.status = status;
+  }
+}
+
+export class RemoteSyncAlreadyRunningError extends RemoteSyncError {
+  constructor() {
+    super('A remote sync is already running for your account.', 409);
+    this.name = 'RemoteSyncAlreadyRunningError';
+  }
+}
+
+export class RemoteSyncAuthExpiredError extends RemoteSyncError {
+  constructor(message = 'Remote sync session expired or was revoked. Please reconnect.') {
+    super(message, 401);
+    this.name = 'RemoteSyncAuthExpiredError';
+  }
+}
+
+export function normalizeRemoteBaseUrl(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return null;
+  }
+  if (!parsed.hostname) return null;
+  const cleanPath = parsed.pathname.replace(/\/+$/, '').replace(/\/api$/i, '');
+  return `${parsed.origin}${cleanPath}`;
+}
+
+async function readJsonSafe(res: Response): Promise<unknown> {
+  try {
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+function extractRemoteError(body: unknown, fallback: string): string {
+  if (body && typeof body === 'object' && 'error' in body && typeof body.error === 'string') {
+    return body.error;
+  }
+  return fallback;
+}
+
+function parseCategoriesJson(raw: string | null | undefined): UserDataSyncCategory[] {
+  if (!raw) return [...USER_DATA_SYNC_CATEGORIES];
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [...USER_DATA_SYNC_CATEGORIES];
+    const valid: UserDataSyncCategory[] = [];
+    for (const item of parsed) {
+      const res = UserDataSyncCategorySchema.safeParse(item);
+      if (res.success && !valid.includes(res.data)) {
+        valid.push(res.data);
+      }
+    }
+    return valid.length > 0 ? valid : [...USER_DATA_SYNC_CATEGORIES];
+  } catch {
+    return [...USER_DATA_SYNC_CATEGORIES];
+  }
+}
+
+function countChanges(result: UserDataImportResult | undefined): number {
+  if (!result) return 0;
+  return Object.values(result.stats ?? {}).reduce(
+    (sum, s) => sum + (s?.created ?? 0) + (s?.updated ?? 0),
+    0
+  );
+}
+
+export interface ExecuteRemoteSyncParams {
+  baseUrl: string;
+  accessToken: string;
+  remoteUsername: string;
+  direction: UserDataRemoteDirection;
+  mode: UserDataSyncMode;
+  categories: UserDataSyncCategory[];
+  dryRun: boolean;
+  sessionId?: string | null;
+  actorUsername?: string | null;
+}
+
+export interface ExecuteRemoteSyncOutput {
+  direction: UserDataRemoteDirection;
+  remoteUrl: string;
+  remoteUser: { username: string };
+  /** Populated for 'pull' and 'bidirectional' */
+  pullResult?: UserDataImportResult;
+  /** Populated for 'push' and 'bidirectional' */
+  pushResult?: UserDataImportResult;
+  /** Backwards-compatible primary result (pullResult for pull/bidirectional, pushResult for push) */
+  result: UserDataImportResult;
+}
+
+export async function executeRemoteSyncWithToken(
+  deps: AppDependencies,
+  userId: string,
+  params: ExecuteRemoteSyncParams
+): Promise<ExecuteRemoteSyncOutput> {
+  const fetchImpl = deps.fetchFn ?? fetch;
+  const { baseUrl, accessToken, remoteUsername, direction, mode, categories, dryRun } = params;
+
+  let pullResult: UserDataImportResult | undefined;
+  let pushResult: UserDataImportResult | undefined;
+
+  if (direction === 'pull' || direction === 'bidirectional') {
+    const qs = new URLSearchParams({ categories: categories.join(',') });
+    let exportRes: Response;
+    try {
+      exportRes = await fetchImpl(`${baseUrl}/api/user-data/export?${qs.toString()}`, {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          Accept: 'application/json',
+        },
+        signal: AbortSignal.timeout(60_000),
+      });
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : 'Request failed';
+      throw new RemoteSyncError(`Failed to download data from remote server: ${detail}`, 502);
+    }
+
+    const exportJson = await readJsonSafe(exportRes);
+    if (!exportRes.ok) {
+      const msg = extractRemoteError(
+        exportJson,
+        exportRes.status === 404
+          ? 'Remote server does not support User Data Sync yet (update remote server first).'
+          : `Remote export failed with HTTP ${exportRes.status}`
+      );
+      throw new RemoteSyncError(msg, exportRes.status === 401 ? 401 : 502);
+    }
+
+    const parsedSnapshot = UserDataExportV1Schema.safeParse(exportJson);
+    if (!parsedSnapshot.success) {
+      throw new RemoteSyncError(
+        'Remote server returned an invalid user data export snapshot.',
+        502
+      );
+    }
+
+    pullResult = importUserData(deps, userId, parsedSnapshot.data, {
+      mode,
+      categories,
+      dryRun,
+      sessionId: params.sessionId,
+      actorUsername: params.actorUsername,
+      sourceLabel: `${baseUrl} (@${remoteUsername})`,
+    });
+  }
+
+  if (direction === 'push' || direction === 'bidirectional') {
+    const localSnapshot = exportUserData(deps, userId, { categories });
+    let importRes: Response;
+    try {
+      importRes = await fetchImpl(`${baseUrl}/api/user-data/import`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          snapshot: localSnapshot,
+          mode,
+          categories,
+          dryRun,
+        }),
+        signal: AbortSignal.timeout(60_000),
+      });
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : 'Request failed';
+      throw new RemoteSyncError(`Failed to push data to remote server: ${detail}`, 502);
+    }
+
+    const importJson = await readJsonSafe(importRes);
+    if (!importRes.ok) {
+      const msg = extractRemoteError(
+        importJson,
+        importRes.status === 404
+          ? 'Remote server does not support User Data Sync yet (update remote server first).'
+          : `Remote import failed with HTTP ${importRes.status}`
+      );
+      throw new RemoteSyncError(msg, importRes.status === 401 ? 401 : 502);
+    }
+
+    pushResult = importJson as UserDataImportResult;
+  }
+
+  const primaryResult = pullResult ?? pushResult!;
+  return {
+    direction,
+    remoteUrl: baseUrl,
+    remoteUser: { username: remoteUsername },
+    ...(pullResult ? { pullResult } : {}),
+    ...(pushResult ? { pushResult } : {}),
+    result: primaryResult,
+  };
+}
+
+export interface SerializedUserRemoteSyncSettings {
+  connected: boolean;
+  remoteUrl: string | null;
+  remoteUsername: string | null;
+  direction: UserDataRemoteDirection;
+  categories: UserDataSyncCategory[];
+  autoSyncEnabled: boolean;
+  intervalMinutes: number;
+  nextSyncAt: string | null;
+  lastSyncedAt: string | null;
+  lastStatus: 'completed' | 'up_to_date' | 'failed' | null;
+  lastSummary: string | null;
+  lastError: string | null;
+  isRunning: boolean;
+}
+
+export interface ConnectAutoSyncInput {
+  remoteUrl: string;
+  username: string;
+  password: string;
+  direction?: UserDataRemoteDirection;
+  categories?: UserDataSyncCategory[];
+  autoSyncEnabled?: boolean;
+  intervalMinutes?: number;
+}
+
+export interface UpdateAutoSyncInput {
+  direction?: UserDataRemoteDirection;
+  categories?: UserDataSyncCategory[];
+  autoSyncEnabled?: boolean;
+  intervalMinutes?: number;
+}
+
+export class UserRemoteSyncService {
+  private readonly deps: AppDependencies;
+  private readonly inFlightUsers = new Set<string>();
+  private timer: ReturnType<typeof setInterval> | null = null;
+  private tickRunning = false;
+
+  constructor(deps: AppDependencies) {
+    this.deps = deps;
+  }
+
+  start(): void {
+    if (this.timer) return;
+    this.timer = setInterval(() => {
+      void this.runDueAutoSyncs();
+    }, SCHEDULER_TICK_MS);
+    this.timer.unref?.();
+  }
+
+  stop(): void {
+    if (this.timer) {
+      clearInterval(this.timer);
+      this.timer = null;
+    }
+  }
+
+  private serialize(
+    row: UserRemoteSyncSettingsRow | undefined,
+    userId: string
+  ): SerializedUserRemoteSyncSettings {
+    if (!row?.encryptedRefreshToken) {
+      return {
+        connected: false,
+        remoteUrl: row?.remoteUrl ?? null,
+        remoteUsername: row?.remoteUsername ?? null,
+        direction: (row?.direction as UserDataRemoteDirection) ?? 'bidirectional',
+        categories: parseCategoriesJson(row?.categoriesJson),
+        autoSyncEnabled: false,
+        intervalMinutes: row?.intervalMinutes ?? 60,
+        nextSyncAt: null,
+        lastSyncedAt: row?.lastSyncedAt ?? null,
+        lastStatus: (row?.lastStatus as SerializedUserRemoteSyncSettings['lastStatus']) ?? null,
+        lastSummary: row?.lastSummary ?? null,
+        lastError: row?.lastError ?? null,
+        isRunning: this.inFlightUsers.has(userId),
+      };
+    }
+
+    return {
+      connected: true,
+      remoteUrl: row.remoteUrl,
+      remoteUsername: row.remoteUsername,
+      direction: row.direction as UserDataRemoteDirection,
+      categories: parseCategoriesJson(row.categoriesJson),
+      autoSyncEnabled: Boolean(row.autoSyncEnabled),
+      intervalMinutes: row.intervalMinutes,
+      nextSyncAt: row.nextSyncAt ?? null,
+      lastSyncedAt: row.lastSyncedAt ?? null,
+      lastStatus: (row.lastStatus as SerializedUserRemoteSyncSettings['lastStatus']) ?? null,
+      lastSummary: row.lastSummary ?? null,
+      lastError: row.lastError ?? null,
+      isRunning: this.inFlightUsers.has(userId),
+    };
+  }
+
+  getSettings(userId: string): SerializedUserRemoteSyncSettings {
+    const row = this.deps.db
+      .select()
+      .from(userRemoteSyncSettings)
+      .where(eq(userRemoteSyncSettings.userId, userId))
+      .get();
+    return this.serialize(row, userId);
+  }
+
+  private async bestEffortRevokeRemoteToken(baseUrl: string, encryptedToken: string | null) {
+    if (!encryptedToken) return;
+    let refreshToken: string;
+    try {
+      refreshToken = decryptSecret(
+        encryptedToken,
+        this.deps.config.JWT_SECRET,
+        REMOTE_SYNC_TOKEN_PURPOSE
+      );
+    } catch {
+      return;
+    }
+    const fetchImpl = this.deps.fetchFn ?? fetch;
+    try {
+      await fetchImpl(`${baseUrl}/api/auth/logout`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ refreshToken }),
+        signal: AbortSignal.timeout(5_000),
+      });
+    } catch {
+      // Ignore cleanup errors
+    }
+  }
+
+  async connect(
+    userId: string,
+    input: ConnectAutoSyncInput
+  ): Promise<SerializedUserRemoteSyncSettings> {
+    const baseUrl = normalizeRemoteBaseUrl(input.remoteUrl);
+    if (!baseUrl) {
+      throw new RemoteSyncError('Remote server URL must be a valid http:// or https:// URL.', 400);
+    }
+
+    const fetchImpl = this.deps.fetchFn ?? fetch;
+    let loginRes: Response;
+    try {
+      loginRes = await fetchImpl(`${baseUrl}/api/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: input.username.trim(),
+          password: input.password,
+          deviceName: 'Audiobook Server Auto-Sync',
+        }),
+        signal: AbortSignal.timeout(15_000),
+      });
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : 'Connection failed';
+      throw new RemoteSyncError(`Could not reach remote server (${baseUrl}): ${detail}`, 502);
+    }
+
+    const loginJson = await readJsonSafe(loginRes);
+    if (!loginRes.ok) {
+      const msg = extractRemoteError(loginJson, `Remote login failed with HTTP ${loginRes.status}`);
+      throw new RemoteSyncError(`Remote server authentication failed: ${msg}`, 401);
+    }
+
+    const loginParsed = z
+      .object({
+        accessToken: z.string().min(1),
+        refreshToken: z.string().min(1),
+        user: z.object({ username: z.string() }).optional(),
+      })
+      .safeParse(loginJson);
+
+    if (!loginParsed.success) {
+      throw new RemoteSyncError(
+        'Remote server did not return a refreshable session token. Verify the server URL.',
+        502
+      );
+    }
+
+    const remoteUsername = loginParsed.data.user?.username ?? input.username.trim();
+    const encryptedRefreshToken = encryptSecret(
+      loginParsed.data.refreshToken,
+      this.deps.config.JWT_SECRET,
+      REMOTE_SYNC_TOKEN_PURPOSE
+    );
+
+    const existing = this.deps.db
+      .select()
+      .from(userRemoteSyncSettings)
+      .where(eq(userRemoteSyncSettings.userId, userId))
+      .get();
+
+    if (existing?.encryptedRefreshToken) {
+      await this.bestEffortRevokeRemoteToken(existing.remoteUrl, existing.encryptedRefreshToken);
+    }
+
+    const nowIso = new Date().toISOString();
+    const direction: UserDataRemoteDirection = input.direction ?? 'bidirectional';
+    const categories =
+      input.categories && input.categories.length > 0
+        ? Array.from(new Set(input.categories))
+        : [...USER_DATA_SYNC_CATEGORIES];
+    const autoSyncEnabled = input.autoSyncEnabled ?? true;
+    const intervalMinutes = Math.max(5, Math.min(10080, Math.round(input.intervalMinutes ?? 60)));
+    const nextSyncAt = autoSyncEnabled
+      ? new Date(Date.now() + intervalMinutes * 60_000).toISOString()
+      : null;
+
+    if (existing) {
+      this.deps.db
+        .update(userRemoteSyncSettings)
+        .set({
+          remoteUrl: baseUrl,
+          remoteUsername,
+          encryptedRefreshToken,
+          direction,
+          categoriesJson: JSON.stringify(categories),
+          autoSyncEnabled,
+          intervalMinutes,
+          nextSyncAt,
+          lastError: null,
+          updatedAt: nowIso,
+        })
+        .where(eq(userRemoteSyncSettings.userId, userId))
+        .run();
+    } else {
+      this.deps.db
+        .insert(userRemoteSyncSettings)
+        .values({
+          userId,
+          remoteUrl: baseUrl,
+          remoteUsername,
+          encryptedRefreshToken,
+          direction,
+          categoriesJson: JSON.stringify(categories),
+          autoSyncEnabled,
+          intervalMinutes,
+          nextSyncAt,
+          lastSyncedAt: null,
+          lastStatus: null,
+          lastSummary: null,
+          lastError: null,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        })
+        .run();
+    }
+
+    return this.getSettings(userId);
+  }
+
+  updateSettings(userId: string, patch: UpdateAutoSyncInput): SerializedUserRemoteSyncSettings {
+    const existing = this.deps.db
+      .select()
+      .from(userRemoteSyncSettings)
+      .where(eq(userRemoteSyncSettings.userId, userId))
+      .get();
+    if (!existing?.encryptedRefreshToken) {
+      throw new RemoteSyncError('No saved remote sync connection found. Connect first.', 404);
+    }
+
+    const nowIso = new Date().toISOString();
+    const nextDirection = patch.direction ?? (existing.direction as UserDataRemoteDirection);
+    const nextCategories =
+      patch.categories && patch.categories.length > 0
+        ? Array.from(new Set(patch.categories))
+        : parseCategoriesJson(existing.categoriesJson);
+    const nextAutoSync =
+      patch.autoSyncEnabled !== undefined
+        ? patch.autoSyncEnabled
+        : Boolean(existing.autoSyncEnabled);
+    const nextInterval =
+      patch.intervalMinutes !== undefined
+        ? Math.max(5, Math.min(10080, Math.round(patch.intervalMinutes)))
+        : existing.intervalMinutes;
+
+    let nextSyncAt = existing.nextSyncAt;
+    if (!nextAutoSync) {
+      nextSyncAt = null;
+    } else if (
+      !existing.autoSyncEnabled ||
+      patch.intervalMinutes !== undefined ||
+      !existing.nextSyncAt
+    ) {
+      nextSyncAt = new Date(Date.now() + nextInterval * 60_000).toISOString();
+    }
+
+    this.deps.db
+      .update(userRemoteSyncSettings)
+      .set({
+        direction: nextDirection,
+        categoriesJson: JSON.stringify(nextCategories),
+        autoSyncEnabled: nextAutoSync,
+        intervalMinutes: nextInterval,
+        nextSyncAt,
+        updatedAt: nowIso,
+      })
+      .where(eq(userRemoteSyncSettings.userId, userId))
+      .run();
+
+    return this.getSettings(userId);
+  }
+
+  async disconnect(userId: string): Promise<SerializedUserRemoteSyncSettings> {
+    const existing = this.deps.db
+      .select()
+      .from(userRemoteSyncSettings)
+      .where(eq(userRemoteSyncSettings.userId, userId))
+      .get();
+
+    if (existing) {
+      await this.bestEffortRevokeRemoteToken(existing.remoteUrl, existing.encryptedRefreshToken);
+      this.deps.db
+        .delete(userRemoteSyncSettings)
+        .where(eq(userRemoteSyncSettings.userId, userId))
+        .run();
+    }
+
+    return this.getSettings(userId);
+  }
+
+  async runSavedSync(
+    userId: string,
+    options?: {
+      dryRun?: boolean;
+      trigger?: 'manual' | 'scheduled';
+      directionOverride?: UserDataRemoteDirection;
+      categoriesOverride?: UserDataSyncCategory[];
+      sessionId?: string | null;
+      actorUsername?: string | null;
+    }
+  ): Promise<ExecuteRemoteSyncOutput & { settings: SerializedUserRemoteSyncSettings }> {
+    if (this.inFlightUsers.has(userId)) {
+      throw new RemoteSyncAlreadyRunningError();
+    }
+
+    const row = this.deps.db
+      .select()
+      .from(userRemoteSyncSettings)
+      .where(eq(userRemoteSyncSettings.userId, userId))
+      .get();
+    if (!row?.encryptedRefreshToken) {
+      throw new RemoteSyncError('No saved remote sync connection found. Connect first.', 404);
+    }
+
+    const trigger = options?.trigger ?? 'manual';
+    const dryRun = Boolean(options?.dryRun);
+    const direction = options?.directionOverride ?? (row.direction as UserDataRemoteDirection);
+    const categories =
+      options?.categoriesOverride && options.categoriesOverride.length > 0
+        ? Array.from(new Set(options.categoriesOverride))
+        : parseCategoriesJson(row.categoriesJson);
+
+    this.inFlightUsers.add(userId);
+    const fetchImpl = this.deps.fetchFn ?? fetch;
+
+    try {
+      let refreshToken: string;
+      try {
+        refreshToken = decryptSecret(
+          row.encryptedRefreshToken,
+          this.deps.config.JWT_SECRET,
+          REMOTE_SYNC_TOKEN_PURPOSE
+        );
+      } catch {
+        const msg =
+          'Could not decrypt saved remote sync token (server secret may have changed). Please reconnect.';
+        this.markAuthExpired(userId, msg, trigger, options?.actorUsername ?? null);
+        throw new RemoteSyncAuthExpiredError(msg);
+      }
+
+      // Refresh accessToken + rotate stored refreshToken
+      let refreshRes: Response;
+      try {
+        refreshRes = await fetchImpl(`${row.remoteUrl}/api/auth/refresh`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ refreshToken }),
+          signal: AbortSignal.timeout(15_000),
+        });
+      } catch (err) {
+        const detail = err instanceof Error ? err.message : 'Connection failed';
+        const msg = `Could not reach remote server (${row.remoteUrl}): ${detail}`;
+        if (!dryRun) {
+          this.markTransientFailure(row, msg, trigger, options?.actorUsername ?? null);
+        }
+        throw new RemoteSyncError(msg, 502);
+      }
+
+      const refreshJson = await readJsonSafe(refreshRes);
+      if (refreshRes.status === 401 || refreshRes.status === 403) {
+        const msg = 'Remote sync session expired or was revoked. Please reconnect.';
+        this.markAuthExpired(userId, msg, trigger, options?.actorUsername ?? null);
+        throw new RemoteSyncAuthExpiredError(msg);
+      }
+      if (!refreshRes.ok) {
+        const msg = extractRemoteError(
+          refreshJson,
+          `Remote session refresh failed with HTTP ${refreshRes.status}`
+        );
+        if (!dryRun) {
+          this.markTransientFailure(row, msg, trigger, options?.actorUsername ?? null);
+        }
+        throw new RemoteSyncError(msg, 502);
+      }
+
+      const refreshParsed = z
+        .object({
+          accessToken: z.string().min(1),
+          refreshToken: z.string().min(1),
+        })
+        .safeParse(refreshJson);
+      if (!refreshParsed.success) {
+        const msg = 'Remote server returned an unexpected refresh response.';
+        if (!dryRun) {
+          this.markTransientFailure(row, msg, trigger, options?.actorUsername ?? null);
+        }
+        throw new RemoteSyncError(msg, 502);
+      }
+
+      // Immediately persist the rotated refresh token so it is never lost
+      const rotatedEncrypted = encryptSecret(
+        refreshParsed.data.refreshToken,
+        this.deps.config.JWT_SECRET,
+        REMOTE_SYNC_TOKEN_PURPOSE
+      );
+      this.deps.db
+        .update(userRemoteSyncSettings)
+        .set({
+          encryptedRefreshToken: rotatedEncrypted,
+          updatedAt: new Date().toISOString(),
+        })
+        .where(eq(userRemoteSyncSettings.userId, userId))
+        .run();
+
+      // Execute Smart Merge sync
+      let syncOutput: ExecuteRemoteSyncOutput;
+      try {
+        syncOutput = await executeRemoteSyncWithToken(this.deps, userId, {
+          baseUrl: row.remoteUrl,
+          accessToken: refreshParsed.data.accessToken,
+          remoteUsername: row.remoteUsername,
+          direction,
+          mode: 'merge',
+          categories,
+          dryRun,
+          sessionId: options?.sessionId ?? null,
+          actorUsername: options?.actorUsername ?? null,
+        });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Remote sync failed';
+        if (!dryRun) {
+          this.markTransientFailure(row, msg, trigger, options?.actorUsername ?? null);
+        }
+        throw err;
+      }
+
+      if (!dryRun) {
+        const pulledChanges = countChanges(syncOutput.pullResult);
+        const pushedChanges = countChanges(syncOutput.pushResult);
+        const totalChanges = pulledChanges + pushedChanges;
+        const status: 'completed' | 'up_to_date' = totalChanges > 0 ? 'completed' : 'up_to_date';
+
+        let summary: string;
+        if (totalChanges === 0) {
+          summary = 'Already up to date';
+        } else if (direction === 'bidirectional') {
+          summary = `Pulled ${pulledChanges} change${pulledChanges === 1 ? '' : 's'}, pushed ${pushedChanges} change${pushedChanges === 1 ? '' : 's'}`;
+        } else if (direction === 'pull') {
+          summary = `Pulled ${pulledChanges} change${pulledChanges === 1 ? '' : 's'}`;
+        } else {
+          summary = `Pushed ${pushedChanges} change${pushedChanges === 1 ? '' : 's'}`;
+        }
+
+        const nowIso = new Date().toISOString();
+        const nextSyncAt = row.autoSyncEnabled
+          ? new Date(Date.now() + row.intervalMinutes * 60_000).toISOString()
+          : null;
+
+        this.deps.db
+          .update(userRemoteSyncSettings)
+          .set({
+            lastSyncedAt: nowIso,
+            lastStatus: status,
+            lastSummary: summary,
+            lastError: null,
+            nextSyncAt,
+            updatedAt: nowIso,
+          })
+          .where(eq(userRemoteSyncSettings.userId, userId))
+          .run();
+
+        recordActivity(this.deps.db, {
+          category: 'user',
+          action: trigger === 'scheduled' ? 'user_data_auto_sync' : 'user_data_saved_sync',
+          status: totalChanges > 0 ? 'completed' : 'info',
+          summary: `${trigger === 'scheduled' ? 'Auto-sync' : 'Remote sync'} (${direction}) with ${row.remoteUrl}: ${summary}`,
+          actorUserId: userId,
+          actorUsername: options?.actorUsername ?? null,
+          details: {
+            trigger,
+            direction,
+            remoteUrl: row.remoteUrl,
+            remoteUsername: row.remoteUsername,
+            pulledChanges,
+            pushedChanges,
+          },
+        });
+      }
+
+      return {
+        ...syncOutput,
+        settings: this.getSettings(userId),
+      };
+    } finally {
+      this.inFlightUsers.delete(userId);
+    }
+  }
+
+  private markAuthExpired(
+    userId: string,
+    message: string,
+    trigger: 'manual' | 'scheduled',
+    actorUsername: string | null
+  ) {
+    const nowIso = new Date().toISOString();
+    this.deps.db
+      .update(userRemoteSyncSettings)
+      .set({
+        autoSyncEnabled: false,
+        nextSyncAt: null,
+        lastStatus: 'failed',
+        lastError: message,
+        updatedAt: nowIso,
+      })
+      .where(eq(userRemoteSyncSettings.userId, userId))
+      .run();
+
+    recordActivity(this.deps.db, {
+      category: 'user',
+      action: trigger === 'scheduled' ? 'user_data_auto_sync' : 'user_data_saved_sync',
+      status: 'failed',
+      summary: `Remote sync paused: ${message}`,
+      actorUserId: userId,
+      actorUsername,
+    });
+  }
+
+  private markTransientFailure(
+    row: UserRemoteSyncSettingsRow,
+    message: string,
+    trigger: 'manual' | 'scheduled',
+    actorUsername: string | null
+  ) {
+    const nowIso = new Date().toISOString();
+    const nextSyncAt = row.autoSyncEnabled
+      ? new Date(Date.now() + row.intervalMinutes * 60_000).toISOString()
+      : null;
+
+    this.deps.db
+      .update(userRemoteSyncSettings)
+      .set({
+        lastStatus: 'failed',
+        lastError: message,
+        nextSyncAt,
+        updatedAt: nowIso,
+      })
+      .where(eq(userRemoteSyncSettings.userId, row.userId))
+      .run();
+
+    recordActivity(this.deps.db, {
+      category: 'user',
+      action: trigger === 'scheduled' ? 'user_data_auto_sync' : 'user_data_saved_sync',
+      status: 'failed',
+      summary: `${trigger === 'scheduled' ? 'Auto-sync' : 'Remote sync'} with ${row.remoteUrl} failed: ${message}`,
+      actorUserId: row.userId,
+      actorUsername,
+    });
+  }
+
+  async runDueAutoSyncs(nowMs = Date.now()): Promise<number> {
+    if (this.tickRunning) return 0;
+    this.tickRunning = true;
+    let processed = 0;
+    try {
+      const nowIso = new Date(nowMs).toISOString();
+      const dueRows = this.deps.db
+        .select({
+          userId: userRemoteSyncSettings.userId,
+          username: users.username,
+        })
+        .from(userRemoteSyncSettings)
+        .innerJoin(users, eq(users.id, userRemoteSyncSettings.userId))
+        .where(
+          and(
+            eq(userRemoteSyncSettings.autoSyncEnabled, true),
+            isNotNull(userRemoteSyncSettings.encryptedRefreshToken),
+            or(
+              eq(userRemoteSyncSettings.nextSyncAt, ''),
+              lte(userRemoteSyncSettings.nextSyncAt, nowIso)
+            )
+          )
+        )
+        .all();
+
+      // Also include rows where nextSyncAt IS NULL
+      const nullNextRows = this.deps.db
+        .select({
+          userId: userRemoteSyncSettings.userId,
+          username: users.username,
+        })
+        .from(userRemoteSyncSettings)
+        .innerJoin(users, eq(users.id, userRemoteSyncSettings.userId))
+        .where(
+          and(
+            eq(userRemoteSyncSettings.autoSyncEnabled, true),
+            isNotNull(userRemoteSyncSettings.encryptedRefreshToken)
+          )
+        )
+        .all();
+
+      const seen = new Set<string>();
+      const queue: Array<{ userId: string; username: string }> = [];
+      for (const r of dueRows) {
+        if (!seen.has(r.userId)) {
+          seen.add(r.userId);
+          queue.push(r);
+        }
+      }
+      for (const r of nullNextRows) {
+        if (seen.has(r.userId)) continue;
+        const full = this.deps.db
+          .select({ nextSyncAt: userRemoteSyncSettings.nextSyncAt })
+          .from(userRemoteSyncSettings)
+          .where(eq(userRemoteSyncSettings.userId, r.userId))
+          .get();
+        if (!full?.nextSyncAt) {
+          seen.add(r.userId);
+          queue.push(r);
+        }
+      }
+
+      for (const item of queue) {
+        if (this.inFlightUsers.has(item.userId)) continue;
+        try {
+          await this.runSavedSync(item.userId, {
+            dryRun: false,
+            trigger: 'scheduled',
+            actorUsername: item.username,
+          });
+          processed++;
+        } catch (err) {
+          // Errors are already recorded on the row & activity log
+          if (this.deps.config.NODE_ENV !== 'test') {
+            console.error(
+              `[user-remote-sync] Scheduled sync failed for user ${item.username}:`,
+              err instanceof Error ? err.message : err
+            );
+          }
+        }
+      }
+    } finally {
+      this.tickRunning = false;
+    }
+    return processed;
+  }
+}

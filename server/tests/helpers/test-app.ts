@@ -11,6 +11,7 @@ import { HardcoverSyncService } from '../../src/services/hardcover-sync';
 import { ensureDefaultLibrary } from '../../src/services/libraries';
 import { backfillBookRelations } from '../../src/services/relations';
 import { LibraryScanner } from '../../src/services/scanner';
+import { UserRemoteSyncService } from '../../src/services/user-remote-sync';
 import type { AppDependencies } from '../../src/types';
 
 export interface TestContext {
@@ -73,6 +74,7 @@ export function createTestContext(envOverrides: Record<string, string> = {}): Te
     () => deps.fetchFn ?? fetch
   );
   deps.hardcoverSync = new HardcoverSyncService(config, conn.db, () => deps.fetchFn ?? fetch);
+  deps.userRemoteSync = new UserRemoteSyncService(deps);
 
   const app = createApp(deps);
 
@@ -84,6 +86,7 @@ export function createTestContext(envOverrides: Record<string, string> = {}): Te
     deps,
     app,
     cleanup: () => {
+      deps.userRemoteSync?.stop();
       deps.hardcoverSync?.shutdown();
       conn.close();
       rmSync(rootDir, { recursive: true, force: true });

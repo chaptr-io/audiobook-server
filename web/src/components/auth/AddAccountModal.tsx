@@ -145,6 +145,7 @@ export function AddAccountModal({
               id="add-acc-device"
               name="deviceName"
               type="text"
+              autoComplete="off"
               value={deviceName}
               onChange={(e) => setDeviceName(e.target.value)}
               onClear={() => setDeviceName('')}

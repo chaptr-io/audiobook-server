@@ -16,6 +16,29 @@ export type ClearableInputElement = HTMLInputElement | HTMLTextAreaElement;
 
 const AUTO_EXPAND_TYPES = new Set<string>(['text', 'search', 'url', 'email']);
 
+const NATIVE_INPUT_AUTOCOMPLETE_TOKENS = new Set<string>([
+  'username',
+  'email',
+  'current-password',
+  'new-password',
+  'one-time-code',
+  'webauthn',
+]);
+
+/**
+ * Browser password managers (e.g. Google Password Manager, Safari, 1Password)
+ * ignore textarea elements when matching credential fields. Any field whose
+ * `autoComplete` includes a credential token must render a native input element.
+ */
+export function requiresNativeInputForAutofill(autoComplete?: string): boolean {
+  if (!autoComplete) return false;
+  return autoComplete
+    .trim()
+    .toLowerCase()
+    .split(/\s+/)
+    .some((token) => NATIVE_INPUT_AUTOCOMPLETE_TOKENS.has(token));
+}
+
 export interface ClearableInputProps
   extends Omit<
     InputHTMLAttributes<HTMLInputElement>,
@@ -38,6 +61,8 @@ export interface ClearableInputProps
   clearLabel?: string;
   /** Visual size for the clear icon and right padding ("sm" for compact py-1/py-1.5 inputs, "md" for standard py-2/py-2.5 inputs). */
   clearSize?: 'sm' | 'md';
+  /** Set to false to force a native input element instead of an auto-expanding textarea. Automatically disabled for credential `autoComplete` fields (e.g. `username`). */
+  autoExpand?: boolean;
 }
 
 function assignRef<T>(ref: Ref<T> | undefined, value: T | null) {
@@ -63,6 +88,8 @@ export function ClearableInput({
   rightAdornment,
   clearLabel = 'Clear field',
   clearSize = 'md',
+  autoExpand = true,
+  autoComplete,
   className = '',
   disabled,
   readOnly,
@@ -80,7 +107,8 @@ export function ClearableInput({
 
   const hasValue = String(value).length > 0;
   const showClear = hasValue && !disabled && !readOnly;
-  const shouldAutoExpand = AUTO_EXPAND_TYPES.has(type);
+  const shouldAutoExpand =
+    autoExpand && AUTO_EXPAND_TYPES.has(type) && !requiresNativeInputForAutofill(autoComplete);
 
   const rightPaddingClass = clearSize === 'sm' ? 'pr-7' : 'pr-8';
 
@@ -103,6 +131,7 @@ export function ClearableInput({
           id={resolvedId}
           name={name}
           type={type as AutoExpandInputType}
+          autoComplete={autoComplete}
           value={String(value)}
           disabled={disabled}
           readOnly={readOnly}
@@ -122,6 +151,7 @@ export function ClearableInput({
           id={resolvedId}
           name={name}
           type={type}
+          autoComplete={autoComplete}
           value={value}
           disabled={disabled}
           readOnly={readOnly}

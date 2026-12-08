@@ -1,10 +1,9 @@
 import {
   AlertCircle,
   ArrowDownToLine,
+  ArrowLeftRight,
   ArrowUpFromLine,
   CheckCircle2,
-  ChevronDown,
-  ChevronUp,
   Download,
   Eye,
   EyeOff,
@@ -17,6 +16,7 @@ import { type ChangeEvent, type FormEvent, useId, useRef, useState } from 'react
 import { useAuth } from '../../context/AuthContext';
 import { ApiError, api } from '../../lib/api';
 import type {
+  RemoteUserDataSyncResponse,
   UserDataExportSnapshot,
   UserDataImportResult,
   UserDataRemoteDirection,
@@ -25,55 +25,11 @@ import type {
 } from '../../types/api';
 import { ClearableInput } from '../ui/ClearableInput';
 import { ConfirmModal } from '../ui/ConfirmModal';
+import { AutoSyncPanel } from './AutoSyncPanel';
 import { SettingsPanel } from './SettingsPanel';
+import { SyncSummaryCard, USER_DATA_SYNC_CATEGORY_OPTIONS } from './SyncSummaryCard';
 
 const LAST_REMOTE_URL_KEY = 'audiobook_sync_remote_url';
-
-const ALL_CATEGORIES: Array<{
-  id: UserDataSyncCategory;
-  label: string;
-  description: string;
-}> = [
-  {
-    id: 'preferences',
-    label: 'Settings & Themes',
-    description: 'Playback, audio/EQ, sleep timer, tones, themes, goals, search links, home layout',
-  },
-  {
-    id: 'progress',
-    label: 'Book Progress & Listens',
-    description: 'Current positions, finished books, and per-book audio overrides',
-  },
-  {
-    id: 'listeningSessions',
-    label: 'Listening Sessions',
-    description: 'Listening time history used for stats and streaks',
-  },
-  {
-    id: 'bookmarks',
-    label: 'Bookmarks',
-    description: 'Saved timestamps and labels inside books',
-  },
-  {
-    id: 'playbackHistory',
-    label: 'Playback Position History',
-    description: 'Seek and pause history points per book',
-  },
-  {
-    id: 'collections',
-    label: 'Collections',
-    description: 'Personal collections and their book order',
-  },
-  {
-    id: 'notes',
-    label: 'Personal Notes',
-    description: 'Your saved scratchpad notes',
-  },
-];
-
-const CATEGORY_LABELS: Record<UserDataSyncCategory, string> = Object.fromEntries(
-  ALL_CATEGORIES.map((c) => [c.id, c.label])
-) as Record<UserDataSyncCategory, string>;
 
 function loadSavedRemoteUrl(): string {
   try {
@@ -94,195 +50,6 @@ function saveRemoteUrl(url: string): void {
   }
 }
 
-interface SyncSummaryCardProps {
-  title: string;
-  result: UserDataImportResult;
-  onApply?: () => void;
-  applying?: boolean;
-  applyLabel?: string;
-}
-
-function SyncSummaryCard({
-  title,
-  result,
-  onApply,
-  applying = false,
-  applyLabel = 'Apply Changes',
-}: SyncSummaryCardProps) {
-  const [showUnmatched, setShowUnmatched] = useState(false);
-  const { bookMatching, stats, dryRun } = result;
-
-  const totalCreated = result.categories.reduce((sum, cat) => sum + (stats[cat]?.created ?? 0), 0);
-  const totalUpdated = result.categories.reduce((sum, cat) => sum + (stats[cat]?.updated ?? 0), 0);
-  const totalSkipped = result.categories.reduce((sum, cat) => sum + (stats[cat]?.skipped ?? 0), 0);
-
-  const matchMethods = [
-    { key: 'fingerprint' as const, label: 'Fingerprint' },
-    { key: 'path' as const, label: 'Path' },
-    { key: 'asin' as const, label: 'ASIN' },
-    { key: 'isbn' as const, label: 'ISBN' },
-    { key: 'titleAuthor' as const, label: 'Title & Author' },
-  ].filter((m) => (bookMatching.matchBreakdown[m.key] ?? 0) > 0);
-
-  return (
-    <div
-      className={`rounded-xl border p-4 ${
-        dryRun ? 'border-amber-500/35 bg-amber-500/5' : 'border-emerald-500/35 bg-emerald-500/5'
-      }`}
-    >
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          {dryRun ? (
-            <span className="rounded-full border border-amber-500/40 bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-amber-300">
-              Preview (No Changes Yet)
-            </span>
-          ) : (
-            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-emerald-300">
-              <CheckCircle2 className="h-3.5 w-3.5" />
-              Completed
-            </span>
-          )}
-          <span className="text-sm font-medium text-stone-100">{title}</span>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-3 text-xs text-stone-300">
-          <span>
-            <strong className="text-emerald-300">{totalCreated}</strong> created
-          </span>
-          <span>
-            <strong className="text-amber-300">{totalUpdated}</strong> updated
-          </span>
-          <span>
-            <strong className="text-stone-400">{totalSkipped}</strong> skipped
-          </span>
-        </div>
-      </div>
-
-      {/* Book matching summary */}
-      {bookMatching.totalSourceBooks > 0 && (
-        <div className="mt-3 rounded-lg border border-stone-800/80 bg-stone-900/60 p-3 text-xs">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-stone-300">
-              Books matched:{' '}
-              <strong className="text-stone-100">
-                {bookMatching.matchedBooks} / {bookMatching.totalSourceBooks}
-              </strong>
-              {bookMatching.unmatchedBooks > 0 && (
-                <span className="ml-2 text-amber-300">
-                  ({bookMatching.unmatchedBooks} not found on target)
-                </span>
-              )}
-            </span>
-            {matchMethods.length > 0 && (
-              <div className="flex flex-wrap gap-1.5">
-                {matchMethods.map((m) => (
-                  <span
-                    key={m.key}
-                    className="rounded-md border border-stone-700/70 bg-stone-800/80 px-2 py-0.5 text-[11px] text-stone-300"
-                  >
-                    {m.label}: {bookMatching.matchBreakdown[m.key]}
-                  </span>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {bookMatching.unmatchedSamples.length > 0 && (
-            <div className="mt-2">
-              <button
-                type="button"
-                onClick={() => setShowUnmatched((v) => !v)}
-                className="inline-flex items-center gap-1 text-xs font-medium text-amber-300 hover:text-amber-200 cursor-pointer"
-              >
-                {showUnmatched ? (
-                  <ChevronUp className="h-3.5 w-3.5" />
-                ) : (
-                  <ChevronDown className="h-3.5 w-3.5" />
-                )}
-                {showUnmatched ? 'Hide' : 'Show'} unmatched books (
-                {bookMatching.unmatchedSamples.length}
-                {bookMatching.unmatchedBooks > bookMatching.unmatchedSamples.length
-                  ? ` of ${bookMatching.unmatchedBooks}`
-                  : ''}
-                )
-              </button>
-              {showUnmatched && (
-                <ul className="mt-2 max-h-40 space-y-1 overflow-y-auto rounded-lg border border-stone-800 bg-stone-950/60 p-2 text-[11px] text-stone-400">
-                  {bookMatching.unmatchedSamples.map((sample, idx) => (
-                    <li key={`${sample.relativePath}-${idx}`} className="truncate">
-                      <span className="font-medium text-stone-200">{sample.title}</span>
-                      {sample.author ? ` — ${sample.author}` : ''}{' '}
-                      <span className="text-stone-500">({sample.relativePath})</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Per-category table */}
-      <div className="mt-3 overflow-hidden rounded-lg border border-stone-800/80 bg-stone-900/50">
-        <table className="w-full table-fixed text-left text-xs">
-          <thead>
-            <tr className="border-b border-stone-800/80 text-[11px] text-stone-400">
-              <th className="px-3 py-2 font-medium">Category</th>
-              <th className="w-16 px-2 py-2 text-right font-medium">New</th>
-              <th className="w-16 px-2 py-2 text-right font-medium">Updated</th>
-              <th className="w-16 px-2 py-2 text-right font-medium">Skipped</th>
-              <th className="w-20 px-2 py-2 text-right font-medium">Unmatched</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-stone-800/60">
-            {result.categories.map((cat) => {
-              const s = stats[cat];
-              if (!s) return null;
-              return (
-                <tr key={cat} className="text-stone-300">
-                  <td className="min-w-0 truncate px-3 py-1.5 font-medium text-stone-200">
-                    {CATEGORY_LABELS[cat]}
-                  </td>
-                  <td className="px-2 py-1.5 text-right tabular-nums text-emerald-300">
-                    {s.created}
-                  </td>
-                  <td className="px-2 py-1.5 text-right tabular-nums text-amber-300">
-                    {s.updated}
-                  </td>
-                  <td className="px-2 py-1.5 text-right tabular-nums text-stone-400">
-                    {s.skipped}
-                  </td>
-                  <td className="px-2 py-1.5 text-right tabular-nums text-stone-400">
-                    {s.unmatched}
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      </div>
-
-      {dryRun && onApply && (
-        <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
-          <button
-            type="button"
-            disabled={applying}
-            onClick={onApply}
-            className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-4 py-2 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:opacity-50 cursor-pointer"
-          >
-            {applying ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <RefreshCw className="h-3.5 w-3.5" />
-            )}
-            {applying ? 'Applying...' : applyLabel}
-          </button>
-        </div>
-      )}
-    </div>
-  );
-}
-
 export function DataSyncSettingsTab() {
   const { user } = useAuth();
   const remoteUrlId = useId();
@@ -291,24 +58,23 @@ export function DataSyncSettingsTab() {
   const fileInputId = useId();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
+  const [autoSyncConnected, setAutoSyncConnected] = useState(false);
+
   // Shared scope & conflict mode
   const [selectedCategories, setSelectedCategories] = useState<UserDataSyncCategory[]>(
-    ALL_CATEGORIES.map((c) => c.id)
+    USER_DATA_SYNC_CATEGORY_OPTIONS.map((c) => c.id)
   );
   const [mode, setMode] = useState<UserDataSyncMode>('merge');
 
-  // Direct Server-to-Server Sync state
-  const [direction, setDirection] = useState<UserDataRemoteDirection>('push');
+  // One-off Direct Server-to-Server Sync state
+  const [direction, setDirection] = useState<UserDataRemoteDirection>('bidirectional');
   const [remoteUrl, setRemoteUrl] = useState<string>(loadSavedRemoteUrl);
   const [remoteUsername, setRemoteUsername] = useState<string>(user?.username ?? '');
   const [remotePassword, setRemotePassword] = useState<string>('');
   const [showRemotePassword, setShowRemotePassword] = useState(false);
   const [remoteBusy, setRemoteBusy] = useState<'preview' | 'apply' | null>(null);
   const [remoteError, setRemoteError] = useState<string | null>(null);
-  const [remoteSummary, setRemoteSummary] = useState<{
-    title: string;
-    result: UserDataImportResult;
-  } | null>(null);
+  const [remoteResponse, setRemoteResponse] = useState<RemoteUserDataSyncResponse | null>(null);
 
   // JSON Export / Import state
   const [exporting, setExporting] = useState(false);
@@ -335,7 +101,8 @@ export function DataSyncSettingsTab() {
     );
   };
 
-  const selectAllCategories = () => setSelectedCategories(ALL_CATEGORIES.map((c) => c.id));
+  const selectAllCategories = () =>
+    setSelectedCategories(USER_DATA_SYNC_CATEGORY_OPTIONS.map((c) => c.id));
   const clearAllCategories = () => setSelectedCategories([]);
 
   const runRemoteSync = async (dryRun: boolean) => {
@@ -359,15 +126,11 @@ export function DataSyncSettingsTab() {
         username: trimmedUser,
         password: remotePassword,
         direction,
-        mode,
+        mode: direction === 'bidirectional' ? 'merge' : mode,
         categories: selectedCategories,
         dryRun,
       });
-      const verb = direction === 'push' ? 'Push to' : 'Pull from';
-      setRemoteSummary({
-        title: `${verb} ${res.remoteUrl} (@${res.remoteUser.username})`,
-        result: res.result,
-      });
+      setRemoteResponse(res);
     } catch (err) {
       setRemoteError(err instanceof ApiError ? err.message : 'Remote sync failed.');
     } finally {
@@ -381,7 +144,7 @@ export function DataSyncSettingsTab() {
   };
 
   const requestApplyRemote = () => {
-    if (mode === 'overwrite') {
+    if (mode === 'overwrite' && direction !== 'bidirectional') {
       setConfirmAction({
         kind: 'remote',
         title: 'Overwrite Remote/Target Data?',
@@ -509,43 +272,49 @@ export function DataSyncSettingsTab() {
 
   return (
     <div className="space-y-6">
+      {/* Auto-Sync & Saved Remote Server */}
+      <AutoSyncPanel
+        selectedCategories={selectedCategories}
+        onConnectedChange={setAutoSyncConnected}
+      />
+
       {/* Scope & Conflict Mode */}
       <SettingsPanel
-        title="What to Sync & Conflict Mode"
-        summary={`${selectedCategories.length}/${ALL_CATEGORIES.length} · ${mode === 'merge' ? 'Smart Merge' : 'Overwrite'}`}
-        defaultOpen
+        title="Sync Categories & Manual Conflict Mode"
+        summary={`${selectedCategories.length}/${USER_DATA_SYNC_CATEGORY_OPTIONS.length} · ${mode === 'merge' ? 'Smart Merge' : 'Overwrite'}`}
+        defaultOpen={!autoSyncConnected}
         lockable={false}
         bodyClassName="space-y-4 p-4"
       >
         <p className="text-xs leading-relaxed text-stone-400">
-          Choose which personal metadata categories to include and how conflicts are resolved. Books
-          are matched across servers by audio fingerprint, path, ASIN/ISBN, or title &amp; author.
+          Choose which personal metadata categories to include. Books are matched across servers by
+          audio fingerprint, path, ASIN/ISBN, or title &amp; author—even across different libraries.
         </p>
         <div className="space-y-4">
           <div>
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <span className="text-xs font-semibold uppercase tracking-wider text-stone-400">
-                Categories ({selectedCategories.length}/{ALL_CATEGORIES.length})
+                Categories ({selectedCategories.length}/{USER_DATA_SYNC_CATEGORY_OPTIONS.length})
               </span>
               <div className="flex items-center gap-3 text-xs">
                 <button
                   type="button"
                   onClick={selectAllCategories}
-                  className="text-amber-400 hover:text-amber-300 cursor-pointer"
+                  className="cursor-pointer text-amber-400 hover:text-amber-300"
                 >
                   Select all
                 </button>
                 <button
                   type="button"
                   onClick={clearAllCategories}
-                  className="text-stone-400 hover:text-stone-200 cursor-pointer"
+                  className="cursor-pointer text-stone-400 hover:text-stone-200"
                 >
                   Clear
                 </button>
               </div>
             </div>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              {ALL_CATEGORIES.map((cat) => {
+              {USER_DATA_SYNC_CATEGORY_OPTIONS.map((cat) => {
                 const checked = selectedCategories.includes(cat.id);
                 const inputId = `sync-cat-${cat.id}`;
                 return (
@@ -578,13 +347,13 @@ export function DataSyncSettingsTab() {
 
           <div className="border-t border-stone-800/80 pt-4">
             <span className="mb-2 block text-xs font-semibold uppercase tracking-wider text-stone-400">
-              Conflict Resolution
+              Manual Import / One-Way Conflict Resolution
             </span>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <button
                 type="button"
                 onClick={() => setMode('merge')}
-                className={`rounded-xl border p-3 text-left transition cursor-pointer ${
+                className={`cursor-pointer rounded-xl border p-3 text-left transition ${
                   mode === 'merge'
                     ? 'border-amber-500/50 bg-amber-500/10'
                     : 'border-stone-800 bg-stone-900/50 hover:border-stone-700'
@@ -601,7 +370,7 @@ export function DataSyncSettingsTab() {
               <button
                 type="button"
                 onClick={() => setMode('overwrite')}
-                className={`rounded-xl border p-3 text-left transition cursor-pointer ${
+                className={`cursor-pointer rounded-xl border p-3 text-left transition ${
                   mode === 'overwrite'
                     ? 'border-amber-500/50 bg-amber-500/10'
                     : 'border-stone-800 bg-stone-900/50 hover:border-stone-700'
@@ -618,27 +387,51 @@ export function DataSyncSettingsTab() {
         </div>
       </SettingsPanel>
 
-      {/* Direct Server-to-Server Sync */}
+      {/* One-Off Direct Server-to-Server Sync */}
       <SettingsPanel
-        title="Direct Server-to-Server Sync"
-        summary={direction === 'push' ? 'Push → Remote' : 'Pull ← Remote'}
-        defaultOpen
+        title="One-Off Server-to-Server Sync"
+        summary={
+          direction === 'bidirectional'
+            ? 'Bi-directional'
+            : direction === 'push'
+              ? 'Push → Remote'
+              : 'Pull ← Remote'
+        }
+        defaultOpen={false}
         lockable={false}
         bodyClassName="space-y-4 p-4"
       >
         <p className="text-xs leading-relaxed text-stone-400">
-          Connect directly from this server to another Audiobook Server (e.g., dev ↔ prod) to
-          preview and sync your user data in one step.
+          Run a single sync against another Audiobook Server without saving a persistent connection.
+          The temporary remote session is automatically logged out immediately after syncing.
         </p>
         <form onSubmit={handleRemoteSubmit} className="space-y-4">
-          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+            <button
+              type="button"
+              onClick={() => {
+                setDirection('bidirectional');
+                setRemoteResponse(null);
+              }}
+              className={`flex cursor-pointer items-center gap-2.5 rounded-xl border p-3 text-left transition ${
+                direction === 'bidirectional'
+                  ? 'border-amber-500/50 bg-amber-500/10 text-stone-100'
+                  : 'border-stone-800 bg-stone-900/50 text-stone-300 hover:border-stone-700'
+              }`}
+            >
+              <ArrowLeftRight className="h-4 w-4 shrink-0 text-amber-400" />
+              <div className="min-w-0">
+                <div className="text-sm font-medium">Bi-directional</div>
+                <div className="text-xs text-stone-400">Smart Merge both ways</div>
+              </div>
+            </button>
             <button
               type="button"
               onClick={() => {
                 setDirection('push');
-                setRemoteSummary(null);
+                setRemoteResponse(null);
               }}
-              className={`flex items-center gap-2.5 rounded-xl border p-3 text-left transition cursor-pointer ${
+              className={`flex cursor-pointer items-center gap-2.5 rounded-xl border p-3 text-left transition ${
                 direction === 'push'
                   ? 'border-amber-500/50 bg-amber-500/10 text-stone-100'
                   : 'border-stone-800 bg-stone-900/50 text-stone-300 hover:border-stone-700'
@@ -647,18 +440,16 @@ export function DataSyncSettingsTab() {
               <ArrowUpFromLine className="h-4 w-4 shrink-0 text-amber-400" />
               <div className="min-w-0">
                 <div className="text-sm font-medium">Push to Remote</div>
-                <div className="text-xs text-stone-400">
-                  Send this server&apos;s data → remote server
-                </div>
+                <div className="text-xs text-stone-400">This server → remote</div>
               </div>
             </button>
             <button
               type="button"
               onClick={() => {
                 setDirection('pull');
-                setRemoteSummary(null);
+                setRemoteResponse(null);
               }}
-              className={`flex items-center gap-2.5 rounded-xl border p-3 text-left transition cursor-pointer ${
+              className={`flex cursor-pointer items-center gap-2.5 rounded-xl border p-3 text-left transition ${
                 direction === 'pull'
                   ? 'border-amber-500/50 bg-amber-500/10 text-stone-100'
                   : 'border-stone-800 bg-stone-900/50 text-stone-300 hover:border-stone-700'
@@ -667,9 +458,7 @@ export function DataSyncSettingsTab() {
               <ArrowDownToLine className="h-4 w-4 shrink-0 text-amber-400" />
               <div className="min-w-0">
                 <div className="text-sm font-medium">Pull from Remote</div>
-                <div className="text-xs text-stone-400">
-                  Fetch remote server&apos;s data → this server
-                </div>
+                <div className="text-xs text-stone-400">Remote → this server</div>
               </div>
             </button>
           </div>
@@ -692,10 +481,6 @@ export function DataSyncSettingsTab() {
                 placeholder="https://audiobooks.example.com or http://192.168.1.50:3000"
                 className="w-full rounded-xl border border-stone-700/80 bg-stone-900 px-3.5 py-2.5 text-sm text-stone-100 placeholder-stone-500 outline-none focus:border-amber-500/70 focus:ring-2 focus:ring-amber-500/20"
               />
-              <p className="mt-1 text-[11px] text-stone-500">
-                Must be reachable from this server container (e.g., LAN IP, domain, or Docker host
-                URL).
-              </p>
             </div>
 
             <div>
@@ -739,7 +524,7 @@ export function DataSyncSettingsTab() {
                 <button
                   type="button"
                   onClick={() => setShowRemotePassword((v) => !v)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-stone-400 hover:text-stone-200 cursor-pointer"
+                  className="absolute right-3 top-1/2 -translate-y-1/2 cursor-pointer text-stone-400 hover:text-stone-200"
                   aria-label={showRemotePassword ? 'Hide password' : 'Show password'}
                 >
                   {showRemotePassword ? (
@@ -752,12 +537,6 @@ export function DataSyncSettingsTab() {
             </div>
           </div>
 
-          <p className="text-xs text-stone-500">
-            Your remote password is never saved and the temporary remote session is automatically
-            logged out immediately after syncing. SSO-only accounts can use JSON Export / Import
-            below.
-          </p>
-
           {remoteError && (
             <div className="flex items-start gap-2 rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-300">
               <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
@@ -769,7 +548,7 @@ export function DataSyncSettingsTab() {
             <button
               type="submit"
               disabled={remoteBusy !== null || selectedCategories.length === 0}
-              className="inline-flex items-center gap-2 rounded-xl border border-stone-700 bg-stone-800 px-4 py-2 text-xs font-semibold text-stone-100 transition hover:bg-stone-700 disabled:opacity-50 cursor-pointer"
+              className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-stone-700 bg-stone-800 px-4 py-2 text-xs font-semibold text-stone-100 transition hover:bg-stone-700 disabled:opacity-50"
             >
               {remoteBusy === 'preview' ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -782,10 +561,12 @@ export function DataSyncSettingsTab() {
               type="button"
               disabled={remoteBusy !== null || selectedCategories.length === 0}
               onClick={requestApplyRemote}
-              className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-4 py-2 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:opacity-50 cursor-pointer"
+              className="inline-flex cursor-pointer items-center gap-2 rounded-xl bg-amber-500 px-4 py-2 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:opacity-50"
             >
               {remoteBusy === 'apply' ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : direction === 'bidirectional' ? (
+                <ArrowLeftRight className="h-3.5 w-3.5" />
               ) : direction === 'push' ? (
                 <ArrowUpFromLine className="h-3.5 w-3.5" />
               ) : (
@@ -793,22 +574,41 @@ export function DataSyncSettingsTab() {
               )}
               {remoteBusy === 'apply'
                 ? 'Syncing...'
-                : direction === 'push'
-                  ? 'Push Now'
-                  : 'Pull Now'}
+                : direction === 'bidirectional'
+                  ? 'Sync Both Ways'
+                  : direction === 'push'
+                    ? 'Push Now'
+                    : 'Pull Now'}
             </button>
           </div>
 
-          {remoteSummary && (
-            <SyncSummaryCard
-              title={remoteSummary.title}
-              result={remoteSummary.result}
-              onApply={remoteSummary.result.dryRun ? requestApplyRemote : undefined}
-              applying={remoteBusy === 'apply'}
-              applyLabel={
-                direction === 'push' ? 'Apply Push to Remote' : 'Apply Pull to This Server'
-              }
-            />
+          {remoteResponse && (
+            <div className="space-y-3">
+              {remoteResponse.pullResult && (
+                <SyncSummaryCard
+                  title={`Pull ← ${remoteResponse.remoteUrl} (@${remoteResponse.remoteUser.username})`}
+                  result={remoteResponse.pullResult}
+                  onApply={
+                    remoteResponse.pullResult.dryRun && !remoteResponse.pushResult
+                      ? requestApplyRemote
+                      : undefined
+                  }
+                  applying={remoteBusy === 'apply'}
+                  applyLabel="Apply Pull to This Server"
+                />
+              )}
+              {remoteResponse.pushResult && (
+                <SyncSummaryCard
+                  title={`Push → ${remoteResponse.remoteUrl} (@${remoteResponse.remoteUser.username})`}
+                  result={remoteResponse.pushResult}
+                  onApply={remoteResponse.pushResult.dryRun ? requestApplyRemote : undefined}
+                  applying={remoteBusy === 'apply'}
+                  applyLabel={
+                    remoteResponse.pullResult ? 'Apply Bi-directional Sync' : 'Apply Push to Remote'
+                  }
+                />
+              )}
+            </div>
           )}
         </form>
       </SettingsPanel>
@@ -821,13 +621,13 @@ export function DataSyncSettingsTab() {
             <FileJson className="h-3 w-3" /> JSON v1
           </span>
         }
-        defaultOpen
+        defaultOpen={!autoSyncConnected}
         lockable={false}
         bodyClassName="space-y-4 p-4"
       >
         <p className="text-xs leading-relaxed text-stone-400">
           Download your user metadata as a portable JSON file from one server and upload it to
-          another—works even when servers cannot reach each other over the network.
+          another—works offline or for SSO-only accounts without a local password.
         </p>
         <div className="space-y-4">
           <div className="flex flex-wrap items-center gap-3">
@@ -835,7 +635,7 @@ export function DataSyncSettingsTab() {
               type="button"
               disabled={exporting || selectedCategories.length === 0}
               onClick={() => void handleDownloadExport()}
-              className="inline-flex items-center gap-2 rounded-xl border border-stone-700 bg-stone-800 px-4 py-2.5 text-xs font-semibold text-stone-100 transition hover:bg-stone-700 disabled:opacity-50 cursor-pointer"
+              className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-stone-700 bg-stone-800 px-4 py-2.5 text-xs font-semibold text-stone-100 transition hover:bg-stone-700 disabled:opacity-50"
             >
               {exporting ? (
                 <Loader2 className="h-4 w-4 animate-spin" />
@@ -847,7 +647,7 @@ export function DataSyncSettingsTab() {
 
             <label
               htmlFor={fileInputId}
-              className={`inline-flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/20 cursor-pointer ${
+              className={`inline-flex cursor-pointer items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/20 ${
                 importBusy !== null ? 'pointer-events-none opacity-50' : ''
               }`}
             >
@@ -873,7 +673,7 @@ export function DataSyncSettingsTab() {
                 type="button"
                 disabled={importBusy !== null}
                 onClick={() => void runJsonImport(parsedSnapshot, importFileName, true)}
-                className="text-xs font-medium text-stone-400 hover:text-stone-200 cursor-pointer"
+                className="cursor-pointer text-xs font-medium text-stone-400 hover:text-stone-200"
               >
                 Re-preview {importFileName}
               </button>

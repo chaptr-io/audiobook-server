@@ -7,6 +7,40 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.25.1',
+    date: '2026-12-08',
+    title: 'Production Android APK Sideloading',
+    changes: [
+      'Enabled the Android APK sideload download link and live update watcher in production whenever ANDROID_APK_PATH is configured.',
+    ],
+  },
+  {
+    version: '1.25.0',
+    date: '2026-12-08',
+    title: 'Bi-directional Smart Merge Auto-Sync',
+    changes: [
+      'Added saved remote server connection with encrypted revocable session tokens (no saved passwords) in Settings → Data Sync.',
+      'Added scheduled Bi-directional Smart Merge auto-sync (every 15m to daily) with 1-click Preview Sync, Sync Now, last-sync status, and automatic pause on session revocation.',
+      'Added Bi-directional Smart Merge support to one-off Server-to-Server Sync.',
+    ],
+  },
+  {
+    version: '1.24.2',
+    date: '2026-12-08',
+    title: 'Fix Password Autofill for Username',
+    changes: [
+      'Render native input elements for credential autofill fields (such as username) in ClearableInput so Google Password Manager and other browser password managers autofill both username and password.',
+    ],
+  },
+  {
+    version: '1.24.1',
+    date: '2026-12-08',
+    title: 'Mobile Data Sync Preview Layout',
+    changes: [
+      'Improved Data Sync preview and summary cards on mobile with stacked per-category rows, single-line status badges, readable unmatched book paths, and full-width mobile action buttons.',
+    ],
+  },
+  {
     version: '1.24.0',
     date: '2026-12-07',
     title: 'User Data Sync (Dev ↔ Prod)',

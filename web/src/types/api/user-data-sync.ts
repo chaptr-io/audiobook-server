@@ -8,7 +8,7 @@ export type UserDataSyncCategory =
   | 'notes';
 
 export type UserDataSyncMode = 'merge' | 'overwrite';
-export type UserDataRemoteDirection = 'pull' | 'push';
+export type UserDataRemoteDirection = 'bidirectional' | 'pull' | 'push';
 export type BookMatchMethod = 'fingerprint' | 'path' | 'asin' | 'isbn' | 'titleAuthor';
 
 export interface CategorySyncStats {
@@ -78,5 +78,50 @@ export interface RemoteUserDataSyncResponse {
   remoteUser: {
     username: string;
   };
+  pullResult?: UserDataImportResult;
+  pushResult?: UserDataImportResult;
   result: UserDataImportResult;
+}
+
+export interface UserAutoSyncSettings {
+  connected: boolean;
+  remoteUrl: string | null;
+  remoteUsername: string | null;
+  direction: UserDataRemoteDirection;
+  categories: UserDataSyncCategory[];
+  autoSyncEnabled: boolean;
+  intervalMinutes: number;
+  nextSyncAt: string | null;
+  lastSyncedAt: string | null;
+  lastStatus: 'completed' | 'up_to_date' | 'failed' | null;
+  lastSummary: string | null;
+  lastError: string | null;
+  isRunning: boolean;
+}
+
+export interface ConnectAutoSyncInput {
+  remoteUrl: string;
+  username: string;
+  password: string;
+  direction?: UserDataRemoteDirection;
+  categories?: UserDataSyncCategory[];
+  autoSyncEnabled?: boolean;
+  intervalMinutes?: number;
+}
+
+export interface UpdateAutoSyncInput {
+  direction?: UserDataRemoteDirection;
+  categories?: UserDataSyncCategory[];
+  autoSyncEnabled?: boolean;
+  intervalMinutes?: number;
+}
+
+export interface RunAutoSyncInput {
+  dryRun?: boolean;
+  direction?: UserDataRemoteDirection;
+  categories?: UserDataSyncCategory[];
+}
+
+export interface RunAutoSyncResponse extends RemoteUserDataSyncResponse {
+  settings: UserAutoSyncSettings;
 }

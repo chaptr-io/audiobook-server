@@ -81,7 +81,7 @@ export function createApp(deps: AppDependencies) {
     if (
       reqPath === '/api/events' ||
       reqPath.startsWith('/api/tracks/') ||
-      reqPath.startsWith('/api/mobile/android-apk') ||
+      reqPath.startsWith('/api/mobile/android/apk') ||
       reqPath.endsWith('/cover') ||
       reqPath.endsWith('/download')
     ) {

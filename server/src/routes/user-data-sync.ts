@@ -6,11 +6,17 @@ import {
   importUserData,
   USER_DATA_SYNC_CATEGORIES,
   UserDataExportV1Schema,
-  type UserDataImportResult,
   type UserDataSyncCategory,
   UserDataSyncCategorySchema,
   UserDataSyncModeSchema,
 } from '../services/user-data-sync';
+import {
+  executeRemoteSyncWithToken,
+  normalizeRemoteBaseUrl,
+  RemoteSyncError,
+  UserDataRemoteDirectionSchema,
+  UserRemoteSyncService,
+} from '../services/user-remote-sync';
 import type { AppDependencies, HonoEnv } from '../types';
 import { ErrorSchema } from './schemas';
 
@@ -33,10 +39,33 @@ const RemoteSyncBodySchema = z.object({
   remoteUrl: z.string().min(1).max(500),
   username: z.string().min(1).max(200),
   password: z.string().min(1).max(500),
-  direction: z.enum(['pull', 'push']),
+  direction: UserDataRemoteDirectionSchema,
   mode: UserDataSyncModeSchema.default('merge'),
   categories: z.array(UserDataSyncCategorySchema).min(1).optional(),
   dryRun: z.boolean().optional().default(false),
+});
+
+const ConnectAutoSyncBodySchema = z.object({
+  remoteUrl: z.string().min(1).max(500),
+  username: z.string().min(1).max(200),
+  password: z.string().min(1).max(500),
+  direction: UserDataRemoteDirectionSchema.optional().default('bidirectional'),
+  categories: z.array(UserDataSyncCategorySchema).min(1).optional(),
+  autoSyncEnabled: z.boolean().optional().default(true),
+  intervalMinutes: z.number().int().min(5).max(10080).optional().default(60),
+});
+
+const UpdateAutoSyncBodySchema = z.object({
+  direction: UserDataRemoteDirectionSchema.optional(),
+  categories: z.array(UserDataSyncCategorySchema).min(1).optional(),
+  autoSyncEnabled: z.boolean().optional(),
+  intervalMinutes: z.number().int().min(5).max(10080).optional(),
+});
+
+const RunAutoSyncBodySchema = z.object({
+  dryRun: z.boolean().optional().default(false),
+  direction: UserDataRemoteDirectionSchema.optional(),
+  categories: z.array(UserDataSyncCategorySchema).min(1).optional(),
 });
 
 function parseCategoriesParam(raw: string | undefined): UserDataSyncCategory[] | undefined {
@@ -53,24 +82,6 @@ function parseCategoriesParam(raw: string | undefined): UserDataSyncCategory[] |
     }
   }
   return valid.length > 0 ? valid : undefined;
-}
-
-function normalizeRemoteBaseUrl(raw: string): string | null {
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  let parsed: URL;
-  try {
-    parsed = new URL(trimmed);
-  } catch {
-    return null;
-  }
-  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-    return null;
-  }
-  if (!parsed.hostname) return null;
-  // Strip trailing slashes and any accidental /api suffix
-  const cleanPath = parsed.pathname.replace(/\/+$/, '').replace(/\/api$/i, '');
-  return `${parsed.origin}${cleanPath}`;
 }
 
 async function readJsonSafe(res: Response): Promise<unknown> {
@@ -135,7 +146,7 @@ const remoteSyncRoute = createRoute({
   method: 'post',
   path: '/remote-sync',
   tags: ['User Data Sync'],
-  summary: 'Directly pull from or push user-specific metadata to another Audiobook Server instance',
+  summary: 'Directly pull, push, or bi-directionally sync user metadata with another server',
   security: [{ BearerAuth: [] }],
   request: {
     body: {
@@ -160,9 +171,124 @@ const remoteSyncRoute = createRoute({
   },
 });
 
+const getAutoSyncRoute = createRoute({
+  method: 'get',
+  path: '/auto-sync',
+  tags: ['User Data Sync'],
+  summary: 'Get saved remote sync connection & auto-sync settings for the current user',
+  security: [{ BearerAuth: [] }],
+  responses: {
+    200: { description: 'Saved auto-sync settings' },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+const connectAutoSyncRoute = createRoute({
+  method: 'post',
+  path: '/auto-sync/connect',
+  tags: ['User Data Sync'],
+  summary: 'Connect and save an encrypted revocable session for auto-sync',
+  security: [{ BearerAuth: [] }],
+  request: {
+    body: {
+      required: true,
+      content: { 'application/json': { schema: ConnectAutoSyncBodySchema } },
+    },
+  },
+  responses: {
+    200: { description: 'Connected and saved auto-sync settings' },
+    400: {
+      description: 'Invalid URL or parameters',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    401: {
+      description: 'Authentication failed',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    502: {
+      description: 'Remote server unreachable',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+const updateAutoSyncRoute = createRoute({
+  method: 'patch',
+  path: '/auto-sync',
+  tags: ['User Data Sync'],
+  summary: 'Update saved auto-sync schedule, direction, or categories',
+  security: [{ BearerAuth: [] }],
+  request: {
+    body: {
+      required: true,
+      content: { 'application/json': { schema: UpdateAutoSyncBodySchema } },
+    },
+  },
+  responses: {
+    200: { description: 'Updated auto-sync settings' },
+    404: {
+      description: 'No saved connection found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+const runAutoSyncRoute = createRoute({
+  method: 'post',
+  path: '/auto-sync/run',
+  tags: ['User Data Sync'],
+  summary: 'Trigger a 1-click Smart Merge sync (or dry-run preview) using the saved connection',
+  security: [{ BearerAuth: [] }],
+  request: {
+    body: {
+      required: false,
+      content: { 'application/json': { schema: RunAutoSyncBodySchema } },
+    },
+  },
+  responses: {
+    200: { description: 'Sync or dry-run preview result with updated settings' },
+    401: {
+      description: 'Remote session expired or revoked',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    404: {
+      description: 'No saved connection found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    409: {
+      description: 'Sync already in progress',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    502: {
+      description: 'Remote server error',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+const disconnectAutoSyncRoute = createRoute({
+  method: 'delete',
+  path: '/auto-sync',
+  tags: ['User Data Sync'],
+  summary: 'Revoke remote sync session and delete saved auto-sync connection',
+  security: [{ BearerAuth: [] }],
+  responses: {
+    200: { description: 'Disconnected auto-sync settings' },
+  },
+});
+
 export function createUserDataSyncRoutes(deps: AppDependencies) {
   const router = new OpenAPIHono<HonoEnv>();
   const requireAuth = createAuthMiddleware(deps);
+  const getRemoteSyncService = () => {
+    if (!deps.userRemoteSync) {
+      deps.userRemoteSync = new UserRemoteSyncService(deps);
+    }
+    return deps.userRemoteSync;
+  };
 
   router.use('*', requireAuth);
 
@@ -252,137 +378,52 @@ export function createUserDataSyncRoutes(deps: AppDependencies) {
     const remoteUsername = loginParsed.data.user?.username ?? body.username.trim();
 
     try {
-      if (body.direction === 'pull') {
-        const params = new URLSearchParams();
-        params.set('categories', categories.join(','));
-        let exportRes: Response;
-        try {
-          exportRes = await fetchImpl(`${baseUrl}/api/user-data/export?${params.toString()}`, {
-            method: 'GET',
-            headers: {
-              Authorization: `Bearer ${accessToken}`,
-              Accept: 'application/json',
-            },
-            signal: AbortSignal.timeout(60_000),
-          });
-        } catch (err) {
-          const detail = err instanceof Error ? err.message : 'Request failed';
-          return c.json({ error: `Failed to download data from remote server: ${detail}` }, 502);
-        }
+      const effectiveMode = body.direction === 'bidirectional' ? 'merge' : body.mode;
+      const syncOut = await executeRemoteSyncWithToken(deps, auth.userId, {
+        baseUrl,
+        accessToken,
+        remoteUsername,
+        direction: body.direction,
+        mode: effectiveMode,
+        categories,
+        dryRun: body.dryRun,
+        sessionId: auth.sessionId,
+        actorUsername: auth.username,
+      });
 
-        const exportJson = await readJsonSafe(exportRes);
-        if (!exportRes.ok) {
-          const msg = extractRemoteError(
-            exportJson,
-            exportRes.status === 404
-              ? 'Remote server does not support User Data Sync yet (update remote server first).'
-              : `Remote export failed with HTTP ${exportRes.status}`
-          );
-          return c.json({ error: msg }, 502);
-        }
-
-        const parsedSnapshot = UserDataExportV1Schema.safeParse(exportJson);
-        if (!parsedSnapshot.success) {
-          return c.json(
-            { error: 'Remote server returned an invalid user data export snapshot.' },
-            502
-          );
-        }
-
-        const result = importUserData(deps, auth.userId, parsedSnapshot.data, {
-          mode: body.mode,
-          categories,
-          dryRun: body.dryRun,
-          sessionId: auth.sessionId,
-          actorUsername: auth.username,
-          sourceLabel: `${baseUrl} (@${remoteUsername})`,
-        });
-
-        return c.json(
-          {
-            direction: 'pull' as const,
-            remoteUrl: baseUrl,
-            remoteUser: { username: remoteUsername },
-            result,
-          },
-          200
-        );
-      }
-
-      // Push: export locally, import into remote server
-      const localSnapshot = exportUserData(deps, auth.userId, { categories });
-      let importRes: Response;
-      try {
-        importRes = await fetchImpl(`${baseUrl}/api/user-data/import`, {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${accessToken}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            snapshot: localSnapshot,
-            mode: body.mode,
-            categories,
-            dryRun: body.dryRun,
-          }),
-          signal: AbortSignal.timeout(60_000),
-        });
-      } catch (err) {
-        const detail = err instanceof Error ? err.message : 'Request failed';
-        return c.json({ error: `Failed to push data to remote server: ${detail}` }, 502);
-      }
-
-      const importJson = await readJsonSafe(importRes);
-      if (!importRes.ok) {
-        const msg = extractRemoteError(
-          importJson,
-          importRes.status === 404
-            ? 'Remote server does not support User Data Sync yet (update remote server first).'
-            : `Remote import failed with HTTP ${importRes.status}`
-        );
-        return c.json({ error: msg }, 502);
-      }
-
-      const result = importJson as UserDataImportResult;
-      if (!body.dryRun) {
-        const totalChanged = Object.values(result.stats ?? {}).reduce(
+      if (!body.dryRun && (body.direction === 'push' || body.direction === 'bidirectional')) {
+        const pushChanges = Object.values(syncOut.pushResult?.stats ?? {}).reduce(
           (sum, s) => sum + (s?.created ?? 0) + (s?.updated ?? 0),
           0
         );
         recordActivity(deps.db, {
           category: 'user',
-          action: 'user_data_remote_push',
+          action:
+            body.direction === 'bidirectional'
+              ? 'user_data_remote_bidirectional'
+              : 'user_data_remote_push',
           status: 'completed',
-          summary: `Pushed user data to ${baseUrl} (@${remoteUsername}) (${body.mode}, ${totalChanged} changes)`,
+          summary: `${body.direction === 'bidirectional' ? 'Bi-directionally synced' : 'Pushed'} user data with ${baseUrl} (@${remoteUsername}) (${effectiveMode}, ${pushChanges} pushed)`,
           actorUserId: auth.userId,
           actorUsername: auth.username,
           details: {
             remoteUrl: baseUrl,
             remoteUsername,
-            mode: body.mode,
+            direction: body.direction,
+            mode: effectiveMode,
             categories,
-            bookMatching: result.bookMatching
-              ? {
-                  totalSourceBooks: result.bookMatching.totalSourceBooks,
-                  matchedBooks: result.bookMatching.matchedBooks,
-                  unmatchedBooks: result.bookMatching.unmatchedBooks,
-                }
-              : undefined,
           },
         });
       }
 
-      return c.json(
-        {
-          direction: 'push' as const,
-          remoteUrl: baseUrl,
-          remoteUser: { username: remoteUsername },
-          result,
-        },
-        200
-      );
+      return c.json(syncOut, 200);
+    } catch (err) {
+      if (err instanceof RemoteSyncError) {
+        const status = err.status === 401 ? 401 : err.status === 400 ? 400 : 502;
+        return c.json({ error: err.message }, status);
+      }
+      return c.json({ error: err instanceof Error ? err.message : 'Remote sync failed' }, 502);
     } finally {
-      // Best-effort cleanup of the temporary remote session
       if (refreshToken) {
         try {
           await fetchImpl(`${baseUrl}/api/auth/logout`, {
@@ -399,6 +440,83 @@ export function createUserDataSyncRoutes(deps: AppDependencies) {
         }
       }
     }
+  });
+
+  // --- Saved Connection & Auto-Sync Routes ---
+
+  router.openapi(getAutoSyncRoute, (c) => {
+    const auth = c.get('auth');
+    const settings = getRemoteSyncService().getSettings(auth.userId);
+    return c.json(settings, 200);
+  });
+
+  router.openapi(connectAutoSyncRoute, async (c) => {
+    const auth = c.get('auth');
+    const body = c.req.valid('json');
+    try {
+      const settings = await getRemoteSyncService().connect(auth.userId, body);
+      return c.json(settings, 200);
+    } catch (err) {
+      if (err instanceof RemoteSyncError) {
+        const status = err.status === 400 ? 400 : err.status === 401 ? 401 : 502;
+        return c.json({ error: err.message }, status);
+      }
+      return c.json({ error: err instanceof Error ? err.message : 'Failed to connect' }, 502);
+    }
+  });
+
+  router.openapi(updateAutoSyncRoute, (c) => {
+    const auth = c.get('auth');
+    const body = c.req.valid('json');
+    try {
+      const settings = getRemoteSyncService().updateSettings(auth.userId, body);
+      return c.json(settings, 200);
+    } catch (err) {
+      if (err instanceof RemoteSyncError && err.status === 404) {
+        return c.json({ error: err.message }, 404);
+      }
+      return c.json(
+        { error: err instanceof Error ? err.message : 'Failed to update auto-sync settings' },
+        404
+      );
+    }
+  });
+
+  router.openapi(runAutoSyncRoute, async (c) => {
+    const auth = c.get('auth');
+    let parsedBody: z.infer<typeof RunAutoSyncBodySchema> = { dryRun: false };
+    try {
+      const raw = await c.req.json();
+      const parsed = RunAutoSyncBodySchema.safeParse(raw);
+      if (parsed.success) parsedBody = parsed.data;
+    } catch {
+      // Optional empty body
+    }
+
+    try {
+      const result = await getRemoteSyncService().runSavedSync(auth.userId, {
+        dryRun: parsedBody.dryRun,
+        trigger: 'manual',
+        directionOverride: parsedBody.direction,
+        categoriesOverride: parsedBody.categories,
+        sessionId: auth.sessionId,
+        actorUsername: auth.username,
+      });
+      return c.json(result, 200);
+    } catch (err) {
+      if (err instanceof RemoteSyncError) {
+        const status =
+          err.status === 401 ? 401 : err.status === 404 ? 404 : err.status === 409 ? 409 : 502;
+        return c.json({ error: err.message }, status);
+      }
+      return c.json({ error: err instanceof Error ? err.message : 'Sync failed' }, 502);
+    }
+  });
+
+  router.openapi(disconnectAutoSyncRoute, async (c) => {
+    const auth = c.get('auth');
+    const settings = await getRemoteSyncService().disconnect(auth.userId);
+    return c.json(settings, 200);
   });
 
   return router;

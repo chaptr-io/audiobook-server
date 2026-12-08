@@ -444,6 +444,7 @@ export function AuthScreen() {
                     id="auth-device-name"
                     name="deviceName"
                     type="text"
+                    autoComplete="off"
                     value={deviceName}
                     onChange={(e) => setDeviceName(e.target.value)}
                     onClear={() => setDeviceName('')}

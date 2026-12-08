@@ -334,8 +334,8 @@ export function ChangelogPage({
                     {hasUpdate
                       ? `Update available: v${apkVersion}`
                       : apkVersion
-                        ? `Latest dev build: v${apkVersion}`
-                        : 'Latest dev build available'}
+                        ? `Latest Android build: v${apkVersion}`
+                        : 'Latest Android build available'}
                   </span>
                 </div>
                 {apkMeta && <p className="text-xs text-stone-400">{apkMeta}</p>}
