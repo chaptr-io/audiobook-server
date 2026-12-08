@@ -88,15 +88,16 @@ test.describe.serial('Audiobook Server E2E Smoke', () => {
     await expect(page.getByRole('button', { name: '1x' })).toBeVisible();
     await expect(page.getByText(/audio file could not be loaded/i)).toHaveCount(0);
 
-    // 6. Navigate to Admin → Backups, create a backup, and verify Back button closes ConfirmModal
+    // 6. Navigate to Admin → Backups, expand & unlock Create Backup, create a backup, and verify Back button closes ConfirmModal
     await page.goto('/admin?tab=backups');
+    await page.getByRole('button', { name: /^create backup/i }).click();
+    await page.getByRole('button', { name: /unlock create backup/i }).click();
     await expect(page.getByRole('button', { name: /back up now/i })).toBeVisible();
 
     await page.getByRole('button', { name: /back up now/i }).click();
-    await expect(page.getByText(/audiobook-backup-.*\.tar\.gz/).first()).toBeVisible();
     await expect(page.getByRole('button', { name: /back up now/i })).toBeEnabled();
 
-    // Clear or minimize any floating BatchJobToast stack so it doesn't overlap action buttons
+    // Clear or minimize any floating BatchJobToast stack so it doesn't overlap right-aligned panel controls
     const clearAllBtn = page.getByRole('button', { name: /clear all/i }).first();
     if (await clearAllBtn.isVisible().catch(() => false)) {
       await clearAllBtn.click();
@@ -106,6 +107,15 @@ test.describe.serial('Audiobook Server E2E Smoke', () => {
         await minimizeBtn.click();
       }
     }
+
+    const savedBackupsToggle = page.getByRole('button', { name: /^saved backups/i });
+    await savedBackupsToggle.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    await savedBackupsToggle.click();
+
+    const unlockSavedBackupsBtn = page.getByRole('button', { name: /unlock saved backups/i });
+    await unlockSavedBackupsBtn.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    await unlockSavedBackupsBtn.click();
+    await expect(page.getByText(/audiobook-backup-.*\.tar\.gz/).first()).toBeVisible();
 
     // Center the Delete backup button so the fixed bottom PlayerBar cannot intercept clicks
     const deleteBackupBtn = page.getByTitle('Delete backup').first();

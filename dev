@@ -165,8 +165,8 @@ cmd_e2e() {
     -v audiobook_e2e_node_modules:/e2e/node_modules \
     -w /e2e \
     -e E2E_BASE_URL=http://127.0.0.1:13001 \
-    mcr.microsoft.com/playwright:v1.52.0-noble \
-    sh -c 'if [ ! -d node_modules/@playwright/test ]; then npm install --no-audit --no-fund; fi && npx playwright test'
+    mcr.microsoft.com/playwright:v1.65.2-noble \
+    sh -c 'lock_hash=$(sha256sum package-lock.json | cut -d" " -f1); if [ ! -d node_modules/@playwright/test ] || [ "$(cat node_modules/.lock-hash 2>/dev/null)" != "$lock_hash" ]; then npm ci --no-audit --no-fund && printf "%s" "$lock_hash" > node_modules/.lock-hash; fi && npx playwright test'
 
   log_ok "Playwright E2E smoke tests passed!"
 }

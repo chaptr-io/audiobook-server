@@ -180,5 +180,5 @@ jobs:
             -w /e2e \
             -e CI=true \
             -e E2E_BASE_URL=http://127.0.0.1:13001 \
-            mcr.microsoft.com/playwright:v1.52.0-noble \
+            mcr.microsoft.com/playwright:v1.65.2-noble \
             sh -c 'npm install --no-audit --no-fund && npx playwright test'
