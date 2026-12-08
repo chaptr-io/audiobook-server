@@ -71,7 +71,7 @@ const ROMAN_NUMERALS: Record<string, string> = {
 };
 
 export const AUTHOR_ROLE_SUFFIX_PATTERN =
-  /\s*(?:-|—|,|\()\s*(?:translator|illustrator|editor|foreword|afterword|introduction|narrator|adapter|contributor)\)?\s*$/i;
+  /\s*(?:-|–|—|,|:|\()\s*(?:translators?|translated\s+by|trans\.|illustrators?|illustrated\s+by|editors?|edited\s+by|foreword(?:\s+by)?|afterword(?:\s+by)?|introduction(?:\s+by)?|narrators?|narrated\s+by|adapters?|adapted\s+by|compilers?|compiled\s+by|contributor)\)?\s*$/i;
 
 export const PLACEHOLDER_AUTHOR_PATTERN =
   /^(?:unknown(?:\s+(?:author|artist))?|various(?:\s+(?:authors|artists))?|none|n\/a|anonymous|tbd|audiobooks?)$/i;

@@ -4,9 +4,12 @@ import { buildDownloadToastSummary } from '../src/lib/download-toast';
 import {
   extractPersistedToastState,
   getPersistedToastsStorageKey,
+  getToastsDockedIdsStorageKey,
   getToastsDockedStorageKey,
+  loadDockedToastIds,
   loadPersistedToastState,
   loadToastsDockedState,
+  saveDockedToastIds,
   savePersistedToastState,
   saveToastsDockedState,
   type ToastStorageLike,
@@ -329,5 +332,23 @@ describe('toasts docked state persistence', () => {
     saveToastsDockedState('user-1', false, storage);
     expect(storage.store.has(getToastsDockedStorageKey('user-1'))).toBe(false);
     expect(loadToastsDockedState('user-1', storage)).toBe(false);
+  });
+
+  it('persists docked toast IDs per user and handles empty or corrupt values', () => {
+    const storage = createMemoryStorage();
+
+    expect(loadDockedToastIds(null, storage).size).toBe(0);
+    expect(loadDockedToastIds('user-1', storage).size).toBe(0);
+
+    saveDockedToastIds('user-1', new Set(['job:1', 'scan:2']), storage);
+    expect(Array.from(loadDockedToastIds('user-1', storage))).toEqual(['job:1', 'scan:2']);
+    expect(loadDockedToastIds('user-2', storage).size).toBe(0);
+
+    saveDockedToastIds('user-1', new Set(), storage);
+    expect(storage.store.has(getToastsDockedIdsStorageKey('user-1'))).toBe(false);
+    expect(loadDockedToastIds('user-1', storage).size).toBe(0);
+
+    storage.setItem(getToastsDockedIdsStorageKey('user-1'), '{not json');
+    expect(loadDockedToastIds('user-1', storage).size).toBe(0);
   });
 });

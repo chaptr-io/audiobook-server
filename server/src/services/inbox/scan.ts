@@ -26,6 +26,7 @@ import {
   probeAudioFile,
 } from '../../lib/ffprobe';
 import type { MatchMethod } from '../../lib/match-status';
+import { filterTranslatorAuthors, normalizeAuthorNames } from '../../lib/metadata-utils';
 import { compareTracks, naturalCompare } from '../../lib/natural-sort';
 import {
   isPlaceholderAuthorTag,
@@ -267,7 +268,9 @@ export function buildInitialGroupMetadata(
         ? splitNames(pathFallback.narrator)
         : [];
 
-  const authors = sidecar?.authors && sidecar.authors.length > 0 ? sidecar.authors : baseAuthors;
+  const authors = normalizeAuthorNames(
+    sidecar?.authors && sidecar.authors.length > 0 ? sidecar.authors : baseAuthors
+  );
   const narrators =
     sidecar?.narrators && sidecar.narrators.length > 0 ? sidecar.narrators : baseNarrators;
   const seriesList =
@@ -509,6 +512,7 @@ export async function scanInbox(
   const inboxPath = validation.normalizedPath;
   const region = options.region ?? inboxConfig.audibleRegion;
   const autoQuickMatch = options.autoQuickMatch ?? inboxConfig.autoQuickMatch;
+  const excludeTranslators = inboxConfig.excludeTranslators;
 
   onProgress?.({
     stage: 'Discovering inbox files',
@@ -653,7 +657,9 @@ export async function scanInbox(
 
       let title = localMeta.title;
       let subtitle = localMeta.subtitle;
-      let authors = localMeta.authors;
+      let authors = excludeTranslators
+        ? filterTranslatorAuthors(localMeta.authors)
+        : localMeta.authors;
       let narrators = localMeta.narrators;
       let series = localMeta.series;
       let seriesIndex = localMeta.seriesIndex;
@@ -749,7 +755,12 @@ export async function scanInbox(
             const m = quickRes.match;
             title = m.title || title;
             subtitle = m.subtitle ?? subtitle;
-            if (m.authors.length > 0) authors = m.authors;
+            if (m.authors.length > 0) {
+              const normalizedMatchAuthors = normalizeAuthorNames(m.authors);
+              authors = excludeTranslators
+                ? filterTranslatorAuthors(normalizedMatchAuthors)
+                : normalizedMatchAuthors;
+            }
             if (m.narrators.length > 0) narrators = m.narrators;
             if (m.seriesList.length > 0) {
               series = m.seriesList[0]!.name;

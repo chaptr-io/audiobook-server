@@ -31,6 +31,7 @@ import { formatMatchSourceLabel, isBookMatched } from '../../../lib/match-status
 import { searchExternalMetadataProvider } from '../../../lib/metadata-providers';
 import {
   filterTranslatorAuthors,
+  normalizeAuthorNames,
   normalizeStringList,
   parseStringListJson,
   serializeStringListJson,
@@ -344,9 +345,9 @@ export function startBatchQuickMatch(
 
         const nextTitle = canOverwrite('title') ? match.title || book.title : book.title;
         const nextSubtitle = pickText(book.subtitle, match.subtitle, canOverwrite('subtitle'));
-        const incomingAuthors = excludeTranslators
-          ? filterTranslatorAuthors(match.authors)
-          : match.authors;
+        const incomingAuthors = normalizeAuthorNames(
+          excludeTranslators ? filterTranslatorAuthors(match.authors) : match.authors
+        );
         const nextAuthors = canOverwrite('authors')
           ? incomingAuthors
           : existingAuthors.length > 0

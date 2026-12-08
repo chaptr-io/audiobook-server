@@ -425,3 +425,138 @@ export function formatItemRate(
   }
   return `<1 ${singular}/min`;
 }
+
+export function getBatchJobToastKey(jobId: string): string {
+  return `job:${jobId}`;
+}
+
+export function getScanToastKey(runId: string): string {
+  return `scan:${runId}`;
+}
+
+export function getEmbedToastKey(jobId: string): string {
+  return `embed:${jobId}`;
+}
+
+export function getDownloadToastKey(startedAtMs: number | null | undefined): string {
+  return `downloads:${startedAtMs ?? 0}`;
+}
+
+export function getUploadToastKey(startedAtMs: number): string {
+  return `uploads:${startedAtMs}`;
+}
+
+export interface ToastCollectionInput<
+  TDownload extends { startedAtMs: number | null } = { startedAtMs: number | null },
+  TUpload extends { startedAtMs: number } = { startedAtMs: number },
+> {
+  jobs: BatchJob[];
+  scans: ScanProgress[];
+  embeds: EmbedJob[];
+  downloadSummary: TDownload | null;
+  uploadSummary: TUpload | null;
+}
+
+export function getToastKeys<
+  TDownload extends { startedAtMs: number | null },
+  TUpload extends { startedAtMs: number },
+>(input: ToastCollectionInput<TDownload, TUpload>): string[] {
+  const keys: string[] = [];
+  if (input.uploadSummary) {
+    keys.push(getUploadToastKey(input.uploadSummary.startedAtMs));
+  }
+  if (input.downloadSummary) {
+    keys.push(getDownloadToastKey(input.downloadSummary.startedAtMs));
+  }
+  for (const embed of input.embeds) {
+    keys.push(getEmbedToastKey(embed.jobId));
+  }
+  for (const scan of input.scans) {
+    keys.push(getScanToastKey(scan.runId));
+  }
+  for (const job of input.jobs) {
+    keys.push(getBatchJobToastKey(job.jobId));
+  }
+  return keys;
+}
+
+export interface FloatingToastsResult<
+  TDownload extends { startedAtMs: number | null },
+  TUpload extends { startedAtMs: number },
+> {
+  jobs: BatchJob[];
+  scans: ScanProgress[];
+  embeds: EmbedJob[];
+  downloadSummary: TDownload | null;
+  uploadSummary: TUpload | null;
+  floatingKeys: string[];
+  hasFloating: boolean;
+  hasDocked: boolean;
+}
+
+export function filterFloatingToasts<
+  TDownload extends { startedAtMs: number | null },
+  TUpload extends { startedAtMs: number },
+>(
+  input: ToastCollectionInput<TDownload, TUpload>,
+  dockedIds: ReadonlySet<string>
+): FloatingToastsResult<TDownload, TUpload> {
+  const uploadKey = input.uploadSummary ? getUploadToastKey(input.uploadSummary.startedAtMs) : null;
+  const downloadKey = input.downloadSummary
+    ? getDownloadToastKey(input.downloadSummary.startedAtMs)
+    : null;
+
+  const uploadSummary =
+    input.uploadSummary && uploadKey && !dockedIds.has(uploadKey) ? input.uploadSummary : null;
+  const downloadSummary =
+    input.downloadSummary && downloadKey && !dockedIds.has(downloadKey)
+      ? input.downloadSummary
+      : null;
+  const embeds = input.embeds.filter((embed) => !dockedIds.has(getEmbedToastKey(embed.jobId)));
+  const scans = input.scans.filter((scan) => !dockedIds.has(getScanToastKey(scan.runId)));
+  const jobs = input.jobs.filter((job) => !dockedIds.has(getBatchJobToastKey(job.jobId)));
+
+  const floatingKeys = getToastKeys({
+    jobs,
+    scans,
+    embeds,
+    downloadSummary,
+    uploadSummary,
+  });
+
+  const totalCount =
+    input.jobs.length +
+    input.scans.length +
+    input.embeds.length +
+    (input.downloadSummary ? 1 : 0) +
+    (input.uploadSummary ? 1 : 0);
+
+  return {
+    jobs,
+    scans,
+    embeds,
+    downloadSummary,
+    uploadSummary,
+    floatingKeys,
+    hasFloating: floatingKeys.length > 0,
+    hasDocked: totalCount > floatingKeys.length,
+  };
+}
+
+export function pruneDockedToastIds(
+  dockedIds: ReadonlySet<string>,
+  activeKeys: readonly string[]
+): Set<string> | null {
+  if (dockedIds.size === 0) return null;
+  const activeSet = new Set(activeKeys);
+  let changed = false;
+  const next = new Set<string>();
+  for (const id of dockedIds) {
+    if (activeSet.has(id)) {
+      next.add(id);
+    } else {
+      changed = true;
+    }
+  }
+  return changed ? next : null;
+}

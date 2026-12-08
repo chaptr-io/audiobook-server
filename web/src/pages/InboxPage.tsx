@@ -35,6 +35,7 @@ import { ApiError, api } from '../lib/api';
 import { useAppRefresh } from '../lib/app-refresh';
 import { writeStoredAudibleRegion } from '../lib/external-links';
 import { sortInboxStagedItemsByDestination } from '../lib/inbox-helpers';
+import { filterTranslatorAuthors, normalizeAuthorNames } from '../lib/quick-match-fields';
 import { isBatchJobRunning } from '../lib/toast-stack';
 import { useModalBackHandler } from '../lib/useModalBackHandler';
 import type {
@@ -94,6 +95,7 @@ export function InboxPage({
   const [defaultLibraryIdInput, setDefaultLibraryIdInput] = useState('');
   const [regionInput, setRegionInput] = useState<AudibleRegion>('us');
   const [autoQuickMatchInput, setAutoQuickMatchInput] = useState(true);
+  const [excludeTranslatorsInput, setExcludeTranslatorsInput] = useState(true);
   const [writeSidecarInput, setWriteSidecarInput] = useState(true);
   const [analyzeLoudnessInput, setAnalyzeLoudnessInput] = useState(true);
   const [routingRulesInput, setRoutingRulesInput] = useState<InboxRoutingRule[]>([]);
@@ -208,6 +210,7 @@ export function InboxPage({
       setDefaultLibraryIdInput(res.defaultLibraryId ?? '');
       setRegionInput(res.audibleRegion);
       setAutoQuickMatchInput(res.autoQuickMatch);
+      setExcludeTranslatorsInput(res.excludeTranslators ?? true);
       setWriteSidecarInput(res.writeSidecar);
       setAnalyzeLoudnessInput(res.analyzeLoudness ?? true);
       setRoutingRulesInput(res.routingRules ?? []);
@@ -379,6 +382,7 @@ export function InboxPage({
         defaultLibraryId: defaultLibraryIdInput || null,
         audibleRegion: regionInput,
         autoQuickMatch: autoQuickMatchInput,
+        excludeTranslators: excludeTranslatorsInput,
         writeSidecar: writeSidecarInput,
         analyzeLoudness: analyzeLoudnessInput,
         routingRules: sanitizedRules,
@@ -388,6 +392,7 @@ export function InboxPage({
       setDefaultLibraryIdInput(updated.defaultLibraryId ?? '');
       setRegionInput(updated.audibleRegion);
       setAutoQuickMatchInput(updated.autoQuickMatch);
+      setExcludeTranslatorsInput(updated.excludeTranslators ?? true);
       setWriteSidecarInput(updated.writeSidecar);
       setAnalyzeLoudnessInput(updated.analyzeLoudness ?? true);
       setRoutingRulesInput(updated.routingRules ?? []);
@@ -554,7 +559,12 @@ export function InboxPage({
       ...item,
       title: match.title || item.title,
       subtitle: match.subtitle,
-      authors: match.authors.length > 0 ? match.authors : item.authors,
+      authors:
+        match.authors.length > 0
+          ? excludeTranslatorsInput
+            ? filterTranslatorAuthors(normalizeAuthorNames(match.authors))
+            : normalizeAuthorNames(match.authors)
+          : item.authors,
       narrators: match.narrators.length > 0 ? match.narrators : item.narrators,
       series: match.seriesList[0]?.name ?? null,
       seriesIndex: match.seriesList[0]?.sequence ?? null,
@@ -765,6 +775,7 @@ export function InboxPage({
           defaultLibraryIdInput={defaultLibraryIdInput}
           regionInput={regionInput}
           autoQuickMatchInput={autoQuickMatchInput}
+          excludeTranslatorsInput={excludeTranslatorsInput}
           writeSidecarInput={writeSidecarInput}
           analyzeLoudnessInput={analyzeLoudnessInput}
           routingRulesInput={routingRulesInput}
@@ -774,6 +785,7 @@ export function InboxPage({
           onDefaultLibraryIdChange={setDefaultLibraryIdInput}
           onRegionChange={setRegionInput}
           onAutoQuickMatchChange={setAutoQuickMatchInput}
+          onExcludeTranslatorsChange={setExcludeTranslatorsInput}
           onWriteSidecarChange={setWriteSidecarInput}
           onAnalyzeLoudnessChange={setAnalyzeLoudnessInput}
           onRoutingRulesChange={setRoutingRulesInput}

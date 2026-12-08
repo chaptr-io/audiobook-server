@@ -20,6 +20,7 @@ import {
   filterMissingAudibleSeriesBooks,
 } from '../lib/audible';
 import { generateId } from '../lib/crypto';
+import { normalizeAuthorNames, normalizeAuthorRole } from '../lib/metadata-utils';
 import { naturalCompare } from '../lib/natural-sort';
 import { type BookHistoryActor, recordBookDiff } from './book-history';
 
@@ -112,10 +113,11 @@ export interface SyncBookRelationsOptions {
 
 function upsertAuthor(
   db: AppDatabase,
-  name: string,
+  rawName: string,
   nowIso: string,
   updateCasing = false
 ): { id: string; name: string; renamed: boolean } {
+  const name = normalizeAuthorRole(rawName);
   const nameLower = name.toLowerCase();
   const existing = db
     .select({ id: authors.id, name: authors.name })
@@ -237,7 +239,7 @@ export function resolveCanonicalBookEntities(
   seriesSummary: string | null;
   seriesIndexSummary: string | null;
 } {
-  const cleanAuthors = splitNames(input.authors.join(','));
+  const cleanAuthors = normalizeAuthorNames(splitNames(input.authors.join(',')));
   const cleanNarrators = splitNames(input.narrators.join(','));
   const cleanSeries = dedupeSeriesEntries(input.series);
 
@@ -316,7 +318,7 @@ export function syncBookRelations(
     typeof options.updateEntityCasing === 'boolean'
       ? options.updateEntityCasing
       : (options.updateEntityCasing?.series ?? false);
-  const cleanAuthors = splitNames(input.authors.join(','));
+  const cleanAuthors = normalizeAuthorNames(splitNames(input.authors.join(',')));
   const cleanNarrators = splitNames(input.narrators.join(','));
   const cleanSeries = dedupeSeriesEntries(input.series);
 

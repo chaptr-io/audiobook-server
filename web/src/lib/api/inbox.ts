@@ -23,6 +23,7 @@ export const inboxApi = {
     defaultLibraryId?: string | null;
     audibleRegion?: AudibleRegion;
     autoQuickMatch?: boolean;
+    excludeTranslators?: boolean;
     writeSidecar?: boolean;
     analyzeLoudness?: boolean;
     routingRules?: InboxRoutingRule[];

@@ -9,17 +9,24 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.5.3',
+    date: '2026-12-08',
+    title: 'Modular Android Audio & Service Refactor',
+    changes: [
+      'Refactor MainActivity, AudiobookMediaService, and audio/sleep coordinators into modular helpers',
+    ],
+  },
+  {
     version: '1.5.2',
     date: '2026-12-08',
-    title: 'patch',
+    title: 'Remove Unused Compose Preview Dependency',
     changes: ['Remove unused Compose tooling-preview dependency'],
   },
   {
     version: '1.5.1',
     date: '2026-12-08',
-    title: 'patch',
+    title: 'Offline Download Hardening',
     changes: [
-      '--note',
       'Harden offline downloads (pre-flight storage check, permanent-error cleanup, 2-book concurrency cap) and migrate OfflineSyncWorker to CoroutineWorker',
     ],
   },

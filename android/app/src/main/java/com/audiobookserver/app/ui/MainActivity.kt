@@ -122,69 +122,70 @@ import kotlin.math.ceil
 
 class MainActivity : ComponentActivity() {
 
-    private lateinit var app: AudiobookApplication
-    private var controllerFuture: ListenableFuture<MediaController>? = null
-    private var mediaController: MediaController? = null
-    private var webView: WebView? = null
-    private lateinit var jsBridge: AudiobookJsBridge
+    internal lateinit var app: AudiobookApplication
+    internal var controllerFuture: ListenableFuture<MediaController>? = null
+    internal var mediaController: MediaController? = null
+    internal var webView: WebView? = null
+    internal lateinit var jsBridge: AudiobookJsBridge
+    internal fun isJsBridgeInitialized(): Boolean = ::jsBridge.isInitialized
 
-    private var savedServerUrl: String? = null
-    private var showServerSetup = false
-    private var webErrorMessage: String? = null
-    private var webContentReady = false
-    private var showOfflineLibrary = false
-    private var offlinePlayerExpanded = false
-    private var isReconnectingToServer = false
-    private var backgroundReconnectInFlight = false
-    private var offlineReconnectError: String? = null
-    private var reloadTrigger = 0
-    private var downloadsSnapshot = DownloadsSnapshotDto()
-    private var playerSnapshot = NativePlayerStateSnapshot()
-    private var activityNetworkCallback: ConnectivityManager.NetworkCallback? = null
-    private var reconnectProbeJob: Job? = null
+    internal var savedServerUrl: String? = null
+    internal var showServerSetup = false
+    internal var webErrorMessage: String? = null
+    internal var webContentReady = false
+    internal var showOfflineLibrary = false
+    internal var offlinePlayerExpanded = false
+    internal var isReconnectingToServer = false
+    internal var backgroundReconnectInFlight = false
+    internal var offlineReconnectError: String? = null
+    internal var reloadTrigger = 0
+    internal var downloadsSnapshot = DownloadsSnapshotDto()
+    internal var playerSnapshot = NativePlayerStateSnapshot()
+    internal var activityNetworkCallback: ConnectivityManager.NetworkCallback? = null
+    internal var reconnectProbeJob: Job? = null
 
-    private val mainHandler = Handler(Looper.getMainLooper())
-    private lateinit var rootLayout: FrameLayout
-    private lateinit var webViewHost: FrameLayout
-    private lateinit var bottomChromeComposeView: ComposeView
-    private lateinit var onlineOverlayComposeView: ComposeView
-    private lateinit var loadingScrimView: View
-    private var overlayComposeView: ComposeView? = null
-    private var overlayComposeState: OverlayComposeState? = null
-    private val nativeChromeState = NativeChromeState()
-    private val navJson = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
-    private var activeCoverLoadJob: Job? = null
-    private var activeCoverLoadedBookId: String? = null
-    private var snapshotOverlayView: ImageView? = null
-    private var capturedResumeBitmap: Bitmap? = null
-    private var shownResumeBitmap: Bitmap? = null
-    private var isActivityStopped = false
-    private var wasStoppedBeforeResume = false
-    private val reloadDiagnosticLock = Any()
-    private var pendingReloadDiagnostic: ReloadDiagnosticDto? = null
-    private var snapshotCaptureInFlight = false
-    private var pendingSnapshotToken = 0L
-    private var visualStateRequestId = 0L
-    private var dismissSnapshotRunnable: Runnable? = null
-    private var deferredStartupRunnable: Runnable? = null
-    private var pendingOfflineSwitchRunnable: Runnable? = null
-    private var webLoadTimeoutRunnable: Runnable? = null
-    private var hasStartedSessionWork = false
-    private var hasStartedDownloadCollection = false
-    private var forceRecreateWebView = false
-    private var returnToServerIdOnBack: String? = null
-    private val webShellCache by lazy { WebShellCache(cacheDir) }
-    private val webAssetCache by lazy { WebAssetCache(cacheDir) }
-    private val webCoverCache by lazy { WebCoverCache(cacheDir) }
+    internal val mainHandler = Handler(Looper.getMainLooper())
+    internal lateinit var rootLayout: FrameLayout
+    internal lateinit var webViewHost: FrameLayout
+    internal lateinit var bottomChromeComposeView: ComposeView
+    internal lateinit var onlineOverlayComposeView: ComposeView
+    internal lateinit var loadingScrimView: View
+    internal var overlayComposeView: ComposeView? = null
+    internal var overlayComposeState: OverlayComposeState? = null
+    internal val nativeChromeState = NativeChromeState()
+    internal val navJson = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+    internal var activeCoverLoadJob: Job? = null
+    internal var activeCoverLoadedBookId: String? = null
+    internal var snapshotOverlayView: ImageView? = null
+    internal var capturedResumeBitmap: Bitmap? = null
+    internal var shownResumeBitmap: Bitmap? = null
+    internal var isActivityStopped = false
+    internal var wasStoppedBeforeResume = false
+    internal val reloadDiagnosticLock = Any()
+    internal var pendingReloadDiagnostic: ReloadDiagnosticDto? = null
+    internal var snapshotCaptureInFlight = false
+    internal var pendingSnapshotToken = 0L
+    internal var visualStateRequestId = 0L
+    internal var dismissSnapshotRunnable: Runnable? = null
+    internal var deferredStartupRunnable: Runnable? = null
+    internal var pendingOfflineSwitchRunnable: Runnable? = null
+    internal var webLoadTimeoutRunnable: Runnable? = null
+    internal var hasStartedSessionWork = false
+    internal var hasStartedDownloadCollection = false
+    internal var forceRecreateWebView = false
+    internal var returnToServerIdOnBack: String? = null
+    internal val webShellCache by lazy { WebShellCache(cacheDir) }
+    internal val webAssetCache by lazy { WebAssetCache(cacheDir) }
+    internal val webCoverCache by lazy { WebCoverCache(cacheDir) }
     @Volatile
-    private var bypassShellCacheOnce = false
+    internal var bypassShellCacheOnce = false
     @Volatile
-    private var servedFromShellCacheThisLoad = false
-    private var mainFrameLoadFailed = false
-    private var shellRevalidateJob: Job? = null
-    private var preferencesFlushJob: Job? = null
+    internal var servedFromShellCacheThisLoad = false
+    internal var mainFrameLoadFailed = false
+    internal var shellRevalidateJob: Job? = null
+    internal var preferencesFlushJob: Job? = null
 
-    private class NativeChromeState {
+    internal class NativeChromeState {
         var navState by mutableStateOf(NativeNavStateDto())
         var playerSnapshot by mutableStateOf(NativePlayerStateSnapshot())
         var activeBook by mutableStateOf<BookDetailDto?>(null)
@@ -199,7 +200,7 @@ class MainActivity : ComponentActivity() {
         var isOnline by mutableStateOf(true)
     }
 
-    private class OverlayComposeState {
+    internal class OverlayComposeState {
         var savedServerUrl by mutableStateOf<String?>(null)
         var savedServers by mutableStateOf<List<SavedServer>>(emptyList())
         var activeServerId by mutableStateOf<String?>(null)
@@ -214,55 +215,55 @@ class MainActivity : ComponentActivity() {
         var playerPreferences by mutableStateOf(PlayerPreferencesDto())
     }
 
-    private var pendingWebViewState: Bundle? = null
-    private var pendingRestoreUrl: String? = null
-    private var lastWebUrl: String? = null
-    private var webViewLoadTracker = WebViewLoadTracker()
+    internal var pendingWebViewState: Bundle? = null
+    internal var pendingRestoreUrl: String? = null
+    internal var lastWebUrl: String? = null
+    internal var webViewLoadTracker = WebViewLoadTracker()
 
     @Volatile
-    private var insetTopPx = 0
+    internal var insetTopPx = 0
     @Volatile
-    private var insetBottomPx = 0
+    internal var insetBottomPx = 0
     @Volatile
-    private var bottomChromeHeightCssPx = 0
+    internal var bottomChromeHeightCssPx = 0
     @Volatile
-    private var imeVisible = false
-    private var imeBottomPx = 0
-    private var hasAppliedInsets = false
+    internal var imeVisible = false
+    internal var imeBottomPx = 0
+    internal var hasAppliedInsets = false
 
-    private val expandLock = Any()
-    private var webPageLoaded = false
-    private var pendingExpandPlayer = false
-    private var pendingExpandBookId: String? = null
-    private var pendingWebBackCheck = false
-    private var pendingWebForwardCheck = false
-    private var backPressedCallback: OnBackPressedCallback? = null
+    internal val expandLock = Any()
+    internal var webPageLoaded = false
+    internal var pendingExpandPlayer = false
+    internal var pendingExpandBookId: String? = null
+    internal var pendingWebBackCheck = false
+    internal var pendingWebForwardCheck = false
+    internal var backPressedCallback: OnBackPressedCallback? = null
 
-    private val notificationPermissionLauncher =
+    internal val notificationPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { _ -> }
 
-    private var pendingFilePathCallback: ValueCallback<Array<Uri>>? = null
+    internal var pendingFilePathCallback: ValueCallback<Array<Uri>>? = null
 
-    private val fileChooserLauncher =
+    internal val fileChooserLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             val callback = pendingFilePathCallback
             pendingFilePathCallback = null
             callback?.onReceiveValue(extractFileChooserUris(result.resultCode, result.data))
         }
 
-    private fun cancelPendingFileChooser() {
+    internal fun cancelPendingFileChooser() {
         pendingFilePathCallback?.onReceiveValue(null)
         pendingFilePathCallback = null
     }
 
-    private val apkDownloadTracker = ApkDownloadTracker()
-    private var pendingInstallApkPath: String? = null
-    private var pendingInstallApkUri: String? = null
-    private var awaitingUnknownSourcesResult = false
-    private var restoredPendingInstallAfterRestart = false
-    private var downloadCompleteReceiverRegistered = false
+    internal val apkDownloadTracker = ApkDownloadTracker()
+    internal var pendingInstallApkPath: String? = null
+    internal var pendingInstallApkUri: String? = null
+    internal var awaitingUnknownSourcesResult = false
+    internal var restoredPendingInstallAfterRestart = false
+    internal var downloadCompleteReceiverRegistered = false
 
-    private val unknownSourcesPermissionLauncher =
+    internal val unknownSourcesPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
             awaitingUnknownSourcesResult = false
             restoredPendingInstallAfterRestart = false
@@ -278,7 +279,7 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-    private val downloadCompleteReceiver = object : BroadcastReceiver() {
+    internal val downloadCompleteReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action != DownloadManager.ACTION_DOWNLOAD_COMPLETE) return
             val downloadId = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L)
@@ -288,14 +289,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun applySystemBarTheme(theme: AppVisualTheme) {
+    internal fun applySystemBarTheme(theme: AppVisualTheme) {
         val controller = WindowCompat.getInsetsController(window, window.decorView)
         controller.isAppearanceLightStatusBars = theme.isLight
         controller.isAppearanceLightNavigationBars = theme.isLight
     }
 
     @Composable
-    private fun AppThemeHost(content: @Composable () -> Unit) {
+    internal fun AppThemeHost(content: @Composable () -> Unit) {
         val themeId by app.serverConfigStore.visualThemeIdFlow.collectAsState()
         val customThemeJson by app.serverConfigStore.customVisualThemeJsonFlow.collectAsState()
         val themeStyleJson by app.serverConfigStore.visualThemeStyleJsonFlow.collectAsState()
@@ -868,7 +869,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun syncOnlineOverlayVisibility() {
+    internal fun syncOnlineOverlayVisibility() {
         val visible = shouldShowOnlineOverlay(
             needsComposeOverlay = needsComposeOverlay(),
             playerExpanded = nativeChromeState.playerExpanded,
@@ -878,7 +879,7 @@ class MainActivity : ComponentActivity() {
         onlineOverlayComposeView.visibility = if (visible) View.VISIBLE else View.GONE
     }
 
-    private fun loadActiveCoverBitmap(book: BookDetailDto?) {
+    internal fun loadActiveCoverBitmap(book: BookDetailDto?) {
         val bookId = book?.id
         if (bookId == null) {
             activeCoverLoadJob?.cancel()
@@ -907,185 +908,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun refreshNativeBookmarks(bookId: String) {
-        if (!nativeChromeState.isOnline) return
-        lifecycleScope.launch(Dispatchers.IO) {
-            runCatching {
-                app.apiClient.getBookmarks(bookId)
-            }.onSuccess { updated ->
-                withContext(Dispatchers.Main) {
-                    if (nativeChromeState.activeBook?.id == bookId) {
-                        nativeChromeState.bookmarks = updated
-                        nativeChromeState.bookmarksError = null
-                    }
-                }
-            }.onFailure { err ->
-                android.util.Log.w("MainActivity", "Failed to refresh bookmarks for $bookId: ${err.message}")
-            }
-        }
-    }
-
-    private fun refreshNativePlaybackHistory(bookId: String) {
-        val local = app.playbackHistoryStore.read(bookId)
-        nativeChromeState.playbackHistory = local
-        if (!nativeChromeState.isOnline) return
-        lifecycleScope.launch(Dispatchers.IO) {
-            runCatching {
-                app.apiClient.getPlaybackHistory(bookId)
-            }.onSuccess { serverItems ->
-                val merged = PlaybackHistoryStore.mergeEntries(
-                    serverItems = serverItems,
-                    localItems = app.playbackHistoryStore.read(bookId),
-                )
-                app.playbackHistoryStore.write(bookId, merged)
-                withContext(Dispatchers.Main) {
-                    if (nativeChromeState.activeBook?.id == bookId || playerSnapshot.bookId == bookId) {
-                        nativeChromeState.playbackHistory = merged
-                    }
-                }
-            }.onFailure { err ->
-                android.util.Log.w("MainActivity", "Failed to refresh playback history for $bookId: ${err.message}")
-            }
-        }
-    }
-
-    private fun jumpToNativeHistoryEntry(entry: PlaybackPositionHistoryEntryDto) {
-        jsBridge.jumpToHistoryEntry(entry.trackId, entry.positionSec)
-    }
-
-    private fun clearNativePlaybackHistory(bookId: String) {
-        app.playbackHistoryStore.clear(bookId)
-        nativeChromeState.playbackHistory = emptyList()
-        if (!nativeChromeState.isOnline) return
-        lifecycleScope.launch(Dispatchers.IO) {
-            runCatching {
-                app.apiClient.clearPlaybackHistory(bookId)
-            }.onFailure { err ->
-                android.util.Log.w("MainActivity", "Failed to clear playback history for $bookId: ${err.message}")
-            }
-        }
-    }
-
-    private fun createNativeBookmark(bookId: String, title: String?) {
-        val snap = nativeChromeState.playerSnapshot
-        val tracks = nativeChromeState.activeBook?.tracks.orEmpty()
-        val overallTimeSec = if (tracks.isNotEmpty()) {
-            com.audiobookserver.app.media.ChapterTimelineHelper.computeOverallPosition(
-                tracks = tracks,
-                trackIndex = snap.trackIndex,
-                positionSec = snap.currentTime,
-            )
-        } else {
-            snap.currentTime
-        }
-        val resolvedTrackId = snap.trackId?.takeIf { it.isNotBlank() }
-            ?: tracks.getOrNull(snap.trackIndex)?.id
-        nativeChromeState.bookmarksBusy = true
-        nativeChromeState.bookmarksError = null
-        lifecycleScope.launch(Dispatchers.IO) {
-            runCatching {
-                app.apiClient.createBookmark(
-                    bookId = bookId,
-                    trackId = resolvedTrackId,
-                    positionSec = snap.currentTime,
-                    title = title,
-                    timeSec = overallTimeSec,
-                )
-                app.apiClient.getBookmarks(bookId)
-            }.onSuccess { updated ->
-                withContext(Dispatchers.Main) {
-                    nativeChromeState.bookmarks = updated
-                    nativeChromeState.bookmarksBusy = false
-                    nativeChromeState.bookmarksError = null
-                }
-            }.onFailure { err ->
-                android.util.Log.w("MainActivity", "Failed to create bookmark for $bookId", err)
-                withContext(Dispatchers.Main) {
-                    nativeChromeState.bookmarksBusy = false
-                    nativeChromeState.bookmarksError = err.message ?: "Failed to create bookmark"
-                }
-            }
-        }
-    }
-
-    private fun updateNativeBookmark(bookId: String, bookmarkId: String, title: String) {
-        val trimmed = title.trim()
-        if (trimmed.isEmpty()) return
-        nativeChromeState.bookmarksBusy = true
-        nativeChromeState.bookmarksError = null
-        lifecycleScope.launch(Dispatchers.IO) {
-            runCatching {
-                app.apiClient.updateBookmark(bookId, bookmarkId, trimmed)
-                app.apiClient.getBookmarks(bookId)
-            }.onSuccess { updated ->
-                withContext(Dispatchers.Main) {
-                    nativeChromeState.bookmarks = updated
-                    nativeChromeState.bookmarksBusy = false
-                    nativeChromeState.bookmarksError = null
-                }
-            }.onFailure { err ->
-                android.util.Log.w("MainActivity", "Failed to update bookmark $bookmarkId for $bookId", err)
-                withContext(Dispatchers.Main) {
-                    nativeChromeState.bookmarksBusy = false
-                    nativeChromeState.bookmarksError = err.message ?: "Failed to update bookmark"
-                }
-            }
-        }
-    }
-
-    private fun deleteNativeBookmark(bookId: String, bookmarkId: String) {
-        nativeChromeState.bookmarksBusy = true
-        nativeChromeState.bookmarksError = null
-        lifecycleScope.launch(Dispatchers.IO) {
-            runCatching {
-                app.apiClient.deleteBookmark(bookId, bookmarkId)
-                app.apiClient.getBookmarks(bookId)
-            }.onSuccess { updated ->
-                withContext(Dispatchers.Main) {
-                    nativeChromeState.bookmarks = updated
-                    nativeChromeState.bookmarksBusy = false
-                    nativeChromeState.bookmarksError = null
-                }
-            }.onFailure { err ->
-                android.util.Log.w("MainActivity", "Failed to delete bookmark $bookmarkId for $bookId", err)
-                withContext(Dispatchers.Main) {
-                    nativeChromeState.bookmarksBusy = false
-                    nativeChromeState.bookmarksError = err.message ?: "Failed to delete bookmark"
-                }
-            }
-        }
-    }
-
-    private fun jumpToNativeBookmark(detail: BookDetailDto?, bm: BookmarkDto) {
-        val title = bm.title.orEmpty()
-        if (detail != null && !bm.trackId.isNullOrBlank()) {
-            val trackIdx = detail.tracks.indexOfFirst { it.id == bm.trackId }
-            if (trackIdx >= 0) {
-                jsBridge.jumpToBookmark(trackIdx, bm.positionSec, title, true)
-                return
-            }
-        }
-        val overallFallback = bm.timeSec.takeIf { it > 0.0 } ?: bm.positionSec
-        if (detail != null && detail.tracks.isNotEmpty()) {
-            var remaining = overallFallback.coerceAtLeast(0.0)
-            var resolvedIdx = 0
-            var resolvedPos = remaining
-            for ((idx, track) in detail.tracks.withIndex()) {
-                val dur = track.durationSec.coerceAtLeast(0.0)
-                if (remaining < dur || idx == detail.tracks.lastIndex) {
-                    resolvedIdx = idx
-                    resolvedPos = remaining.coerceIn(0.0, dur.takeIf { it > 0 } ?: remaining)
-                    break
-                }
-                remaining -= dur
-            }
-            jsBridge.jumpToBookmark(resolvedIdx, resolvedPos, title, true)
-            return
-        }
-        jsBridge.seek(overallFallback)
-    }
-
-    private fun startDownloadStateCollectionIfNeeded() {
+    internal fun startDownloadStateCollectionIfNeeded() {
         if (hasStartedDownloadCollection) return
         hasStartedDownloadCollection = true
         lifecycleScope.launch {
@@ -1099,10 +922,10 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun needsComposeOverlay(): Boolean =
+    internal fun needsComposeOverlay(): Boolean =
         showServerSetup || savedServerUrl.isNullOrBlank() || showOfflineLibrary || webErrorMessage != null
 
-    private fun syncOverlayComposeState(state: OverlayComposeState) {
+    internal fun syncOverlayComposeState(state: OverlayComposeState) {
         state.savedServerUrl = savedServerUrl
         state.savedServers = app.serverConfigStore.savedServers
         state.activeServerId = app.serverConfigStore.activeServerId
@@ -1117,10 +940,10 @@ class MainActivity : ComponentActivity() {
         state.playerPreferences = readCurrentPlayerPreferences()
     }
 
-    private fun readCurrentPlayerPreferences(): PlayerPreferencesDto =
+    internal fun readCurrentPlayerPreferences(): PlayerPreferencesDto =
         app.serverConfigStore.readPlayerPreferencesDto()
 
-    private fun syncAudioPreferencesToServer(transform: (PlayerPreferencesDto) -> PlayerPreferencesDto) {
+    internal fun syncAudioPreferencesToServer(transform: (PlayerPreferencesDto) -> PlayerPreferencesDto) {
         val next = transform(readCurrentPlayerPreferences())
         nativeChromeState.playerPreferences = next
         overlayComposeState?.playerPreferences = next
@@ -1132,7 +955,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun buildBasePlayerControlsCallbacks(): PlayerControlsCallbacks = PlayerControlsCallbacks(
+    internal fun buildBasePlayerControlsCallbacks(): PlayerControlsCallbacks = PlayerControlsCallbacks(
         onTogglePlay = { jsBridge.togglePlay() },
         onSkip = { delta -> jsBridge.skip(delta) },
         onSeekOverall = { sec -> jsBridge.seekOverall(sec) },
@@ -1198,7 +1021,7 @@ class MainActivity : ComponentActivity() {
         onDismissPlaybackError = { AudiobookMediaService.dismissPlaybackError() },
     )
 
-    private fun updateOfflinePlayerPreferences(prefs: PlayerPreferencesDto) {
+    internal fun updateOfflinePlayerPreferences(prefs: PlayerPreferencesDto) {
         // Persist synchronously so settings survive immediate app close or disconnected MediaController.
         app.serverConfigStore.writeSyncedPlayerPreferences(prefs)
         val persisted = readCurrentPlayerPreferences()
@@ -1212,7 +1035,7 @@ class MainActivity : ComponentActivity() {
         schedulePreferencesFlush()
     }
 
-    private fun schedulePreferencesFlush(immediate: Boolean = false) {
+    internal fun schedulePreferencesFlush(immediate: Boolean = false) {
         preferencesFlushJob?.cancel()
         if (!hasActiveNetwork()) {
             preferencesFlushJob = null
@@ -1226,7 +1049,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun ensureOverlayComposeView(): ComposeView {
+    internal fun ensureOverlayComposeView(): ComposeView {
         startDownloadStateCollectionIfNeeded()
         overlayComposeView?.let { existing ->
             overlayComposeState?.let { syncOverlayComposeState(it) }
@@ -1352,7 +1175,7 @@ class MainActivity : ComponentActivity() {
         return composeView
     }
 
-    private fun ensureWebViewAttached(serverUrl: String, forceRecreate: Boolean = false) {
+    internal fun ensureWebViewAttached(serverUrl: String, forceRecreate: Boolean = false) {
         val current = webView
         val shouldRecreate = forceRecreate || forceRecreateWebView || current == null
         if (shouldRecreate) {
@@ -1378,7 +1201,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private suspend fun prepareForServerSwitch() {
+    internal suspend fun prepareForServerSwitch() {
         val controller = mediaController
         if (controller != null) {
             runCatching {
@@ -1393,262 +1216,12 @@ class MainActivity : ComponentActivity() {
         app.downloadManager.cancelAllActiveDownloads()
     }
 
-    private fun syncOrClearCookiesForActiveServer(serverUrl: String) {
-        val accessToken = app.authTokenStore.accessToken?.takeIf { it.isNotBlank() }
-        val refreshToken = app.authTokenStore.refreshToken?.takeIf { it.isNotBlank() }
-        val syncer = WebViewCookieSyncer()
-        if (accessToken != null && refreshToken != null) {
-            syncer.syncCookies(serverUrl, accessToken, refreshToken)
-        } else {
-            syncer.clearCookies(serverUrl)
-        }
-    }
-
-    private fun activateServerAndReload(
-        targetUrl: String,
-        profileChanged: Boolean,
-        keepServerSetupOpen: Boolean = false,
-    ) {
-        clearResumeSnapshot()
-        syncOrClearCookiesForActiveServer(targetUrl)
-        if (profileChanged) {
-            forceRecreateWebView = true
-            webViewLoadTracker = WebViewLoadTracker()
-        }
-        savedServerUrl = targetUrl
-        webErrorMessage = null
-        offlineReconnectError = null
-        showOfflineLibrary = false
-        webContentReady = false
-        pendingRestoreUrl = null
-        lastWebUrl = null
-        showServerSetup = keepServerSetupOpen
-        bypassShellCacheOnce = true
-        reloadTrigger++
-        syncUiState()
-    }
-
-    private fun isEmptyProfile(serverId: String): Boolean =
-        !app.authTokenStore.hasTokensForServer(serverId) &&
-            app.downloadStore.listDownloadedBookCountForServer(serverId) == 0
-
-    private fun pruneAbandonedEmptyProfiles(keepServerId: String? = app.serverConfigStore.activeServerId) {
-        val toRemove = com.audiobookserver.app.data.ServerRegistryHelper.findAbandonedEmptyProfileIds(
-            servers = app.serverConfigStore.savedServers,
-            keepServerId = keepServerId,
-            isEmptyProfile = { isEmptyProfile(it.id) },
-        )
-        for (id in toRemove) {
-            app.authTokenStore.clearForServer(id)
-            app.offlineSyncStore.deleteForServer(id)
-            CoverContentProvider.clearCacheForServer(cacheDir, id)
-            app.serverConfigStore.removeServer(id)
-        }
-    }
-
-    private fun openServerSetupScreen() {
-        clearResumeSnapshot()
-        pruneAbandonedEmptyProfiles()
-        showServerSetup = true
-        syncUiState()
-    }
-
-    private fun switchToServer(target: SavedServer) {
-        returnToServerIdOnBack = null
-        lifecycleScope.launch {
-            val previousId = app.serverConfigStore.activeServerId
-            val previousUrl = savedServerUrl
-            val profileChanged = previousId != target.id || previousUrl != target.url
-            if (target.id != previousId) {
-                prepareForServerSwitch()
-                app.serverConfigStore.setActiveServer(target.id)
-                pruneAbandonedEmptyProfiles(keepServerId = target.id)
-                app.downloadManager.onActiveServerChanged()
-                WidgetUpdater.requestUpdate(this@MainActivity)
-                if (app.serverConfigStore.miniPlayerOpen && AudiobookMediaService.sharedStateFlow.value.bookId == null) {
-                    mediaController?.sendCustomCommand(
-                        SessionCommand(AudiobookMediaService.CMD_RESTORE_MINI_PLAYER, Bundle.EMPTY),
-                        Bundle.EMPTY,
-                    )
-                }
-            }
-            activateServerAndReload(
-                targetUrl = target.url,
-                profileChanged = profileChanged,
-                keepServerSetupOpen = false,
-            )
-        }
-    }
-
-    private fun addAndConnectServer(normalizedUrl: String, label: String) {
-        returnToServerIdOnBack = null
-        lifecycleScope.launch {
-            val previousId = app.serverConfigStore.activeServerId
-            if (previousId != null) {
-                prepareForServerSwitch()
-            }
-            val saved = app.serverConfigStore.addOrUpdateServer(
-                rawUrl = normalizedUrl,
-                label = label,
-                activate = true,
-                allowDuplicateUrl = true,
-            )
-            if (saved.id != previousId) {
-                app.downloadManager.onActiveServerChanged()
-                WidgetUpdater.requestUpdate(this@MainActivity)
-                if (app.serverConfigStore.miniPlayerOpen && AudiobookMediaService.sharedStateFlow.value.bookId == null) {
-                    mediaController?.sendCustomCommand(
-                        SessionCommand(AudiobookMediaService.CMD_RESTORE_MINI_PLAYER, Bundle.EMPTY),
-                        Bundle.EMPTY,
-                    )
-                }
-            }
-            activateServerAndReload(
-                targetUrl = saved.url,
-                profileChanged = true,
-                keepServerSetupOpen = false,
-            )
-        }
-    }
-
-    private fun addAccountOnServer(server: SavedServer) {
-        lifecycleScope.launch {
-            val previousId = app.serverConfigStore.activeServerId
-            val targetKey = com.audiobookserver.app.data.ServerRegistryHelper.canonicalUrlKey(server.url)
-            val existingEmpty = app.serverConfigStore.savedServers.firstOrNull {
-                com.audiobookserver.app.data.ServerRegistryHelper.canonicalUrlKey(it.url) == targetKey &&
-                    isEmptyProfile(it.id)
-            }
-            if (existingEmpty != null && existingEmpty.id == previousId) {
-                activateServerAndReload(
-                    targetUrl = existingEmpty.url,
-                    profileChanged = false,
-                    keepServerSetupOpen = false,
-                )
-                return@launch
-            }
-            if (previousId != null) {
-                prepareForServerSwitch()
-            }
-            val target = if (existingEmpty != null) {
-                app.serverConfigStore.setActiveServer(existingEmpty.id) ?: existingEmpty
-            } else {
-                app.serverConfigStore.addOrUpdateServer(
-                    rawUrl = server.url,
-                    label = server.label,
-                    activate = true,
-                    allowDuplicateUrl = true,
-                )
-            }
-            pruneAbandonedEmptyProfiles(keepServerId = target.id)
-            returnToServerIdOnBack = previousId?.takeIf {
-                it != target.id && app.authTokenStore.hasTokensForServer(it)
-            }
-            app.downloadManager.onActiveServerChanged()
-            WidgetUpdater.requestUpdate(this@MainActivity)
-            activateServerAndReload(
-                targetUrl = target.url,
-                profileChanged = true,
-                keepServerSetupOpen = false,
-            )
-        }
-    }
-
-    private fun buildCurrentServerAccounts(): List<NativeServerAccountDto> {
-        val active = app.serverConfigStore.activeServer ?: return emptyList()
-        val activeKey = com.audiobookserver.app.data.ServerRegistryHelper.canonicalUrlKey(active.url)
-        return app.serverConfigStore.savedServers
-            .asSequence()
-            .filter {
-                com.audiobookserver.app.data.ServerRegistryHelper.canonicalUrlKey(it.url) == activeKey
-            }
-            .sortedBy { it.addedAt }
-            .mapNotNull { server ->
-                val username = app.authTokenStore.usernameForServer(server.id)
-                    ?.trim()
-                    ?.takeIf { it.isNotEmpty() }
-                    ?: return@mapNotNull null
-                if (!app.authTokenStore.hasTokensForServer(server.id)) {
-                    return@mapNotNull null
-                }
-                NativeServerAccountDto(
-                    id = server.id,
-                    username = username,
-                    role = app.authTokenStore.roleForServer(server.id),
-                    isActive = server.id == active.id,
-                )
-            }
-            .toList()
-    }
-
-    private fun renameSavedServer(serverId: String, newLabel: String) {
-        app.serverConfigStore.renameServer(serverId, newLabel)
-        syncUiState()
-    }
-
-    private fun removeSavedServer(serverId: String) {
-        if (returnToServerIdOnBack == serverId) {
-            returnToServerIdOnBack = null
-        }
-        lifecycleScope.launch {
-            val target = app.serverConfigStore.savedServers.firstOrNull { it.id == serverId } ?: return@launch
-            val wasActive = app.serverConfigStore.activeServerId == serverId
-            if (wasActive) {
-                prepareForServerSwitch()
-            }
-            app.authTokenStore.clearForServer(serverId)
-            app.downloadStore.deleteAllForServer(serverId)
-            app.offlineSyncStore.deleteForServer(serverId)
-            CoverContentProvider.clearCacheForServer(cacheDir, serverId)
-
-            val nextActive = app.serverConfigStore.removeServer(serverId)
-            val targetKey = com.audiobookserver.app.data.ServerRegistryHelper.canonicalUrlKey(target.url)
-            val otherProfileSharesOrigin = app.serverConfigStore.savedServers.any {
-                com.audiobookserver.app.data.ServerRegistryHelper.canonicalUrlKey(it.url) == targetKey
-            }
-            if (!otherProfileSharesOrigin) {
-                webShellCache.clear(target.url)
-                webAssetCache.clear(target.url)
-                webCoverCache.clear(target.url)
-            }
-
-            app.downloadManager.onActiveServerChanged()
-            WidgetUpdater.requestUpdate(this@MainActivity)
-
-            if (wasActive) {
-                if (nextActive != null) {
-                    activateServerAndReload(
-                        targetUrl = nextActive.url,
-                        profileChanged = true,
-                        keepServerSetupOpen = true,
-                    )
-                } else {
-                    savedServerUrl = null
-                    webErrorMessage = null
-                    offlineReconnectError = null
-                    showOfflineLibrary = false
-                    webContentReady = false
-                    pendingRestoreUrl = null
-                    lastWebUrl = null
-                    webViewLoadTracker = WebViewLoadTracker()
-                    webViewHost.removeAllViews()
-                    webView?.destroy()
-                    webView = null
-                    showServerSetup = true
-                    syncUiState()
-                }
-            } else {
-                syncUiState()
-            }
-        }
-    }
-
-    private fun cancelWebLoadTimeout() {
+    internal fun cancelWebLoadTimeout() {
         webLoadTimeoutRunnable?.let { mainHandler.removeCallbacks(it) }
         webLoadTimeoutRunnable = null
     }
 
-    private fun scheduleWebLoadTimeoutIfNeeded() {
+    internal fun scheduleWebLoadTimeoutIfNeeded() {
         if (webLoadTimeoutRunnable != null) return
         val runnable = Runnable {
             webLoadTimeoutRunnable = null
@@ -1671,7 +1244,7 @@ class MainActivity : ComponentActivity() {
         mainHandler.postDelayed(runnable, INITIAL_WEB_LOAD_TIMEOUT_MS)
     }
 
-    private fun syncUiState() {
+    internal fun syncUiState() {
         val showOverlay = needsComposeOverlay()
         val showLoadingScrim = !showOverlay && !webContentReady
         loadingScrimView.visibility = if (showLoadingScrim) View.VISIBLE else View.GONE
@@ -1699,7 +1272,7 @@ class MainActivity : ComponentActivity() {
         handleLaunchIntent(intent)
     }
 
-    private fun launchSsoCustomTab(slug: String) {
+    internal fun launchSsoCustomTab(slug: String) {
         val base = savedServerUrl?.trimEnd('/') ?: app.serverConfigStore.serverUrl?.trimEnd('/') ?: return
         val deviceName = "${Build.MANUFACTURER} ${Build.MODEL}".trim()
         val url = "$base/api/auth/sso/${Uri.encode(slug)}/start?client=android&deviceName=${Uri.encode(deviceName)}"
@@ -1716,7 +1289,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun handleSsoCallbackUri(data: Uri) {
+    internal fun handleSsoCallbackUri(data: Uri) {
         val base = savedServerUrl?.trimEnd('/') ?: app.serverConfigStore.serverUrl?.trimEnd('/') ?: return
         val errorCode = data.getQueryParameter("error")?.takeIf { it.isNotBlank() }
         if (errorCode != null) {
@@ -1736,7 +1309,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun handleLaunchIntent(launchIntent: Intent?) {
+    internal fun handleLaunchIntent(launchIntent: Intent?) {
         if (launchIntent == null) return
         val intentData = launchIntent.data
         if (
@@ -1782,7 +1355,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun attemptReconnectToServer(userInitiated: Boolean) {
+    internal fun attemptReconnectToServer(userInitiated: Boolean) {
         val url = savedServerUrl?.takeIf { it.isNotBlank() } ?: return
         if (!userInitiated && (isReconnectingToServer || backgroundReconnectInFlight)) return
         reconnectProbeJob?.cancel()
@@ -1827,7 +1400,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun hasActiveNetwork(): Boolean {
+    internal fun hasActiveNetwork(): Boolean {
         val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return true
         val activeNetwork = cm.activeNetwork ?: return false
         val capabilities = cm.getNetworkCapabilities(activeNetwork) ?: return false
@@ -1835,7 +1408,7 @@ class MainActivity : ComponentActivity() {
             capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
     }
 
-    private fun registerActivityNetworkCallback() {
+    internal fun registerActivityNetworkCallback() {
         if (activityNetworkCallback != null) return
         val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
         val cb = object : ConnectivityManager.NetworkCallback() {
@@ -1898,19 +1471,19 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun unregisterActivityNetworkCallback() {
+    internal fun unregisterActivityNetworkCallback() {
         val cb = activityNetworkCallback ?: return
         activityNetworkCallback = null
         val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
         runCatching { cm.unregisterNetworkCallback(cb) }
     }
 
-    private fun clearDeferredStartup() {
+    internal fun clearDeferredStartup() {
         deferredStartupRunnable?.let { mainHandler.removeCallbacks(it) }
         deferredStartupRunnable = null
     }
 
-    private fun startMediaControllerAndSync() {
+    internal fun startMediaControllerAndSync() {
         if (hasStartedSessionWork || isActivityStopped || isFinishing || isDestroyed) return
         hasStartedSessionWork = true
         clearDeferredStartup()
@@ -2108,7 +1681,7 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    private fun handleWebForwardNavigation(): Boolean {
+    internal fun handleWebForwardNavigation(): Boolean {
         if (
             !canDelegateWebForward(
                 showServerSetup = showServerSetup,
@@ -2132,7 +1705,7 @@ class MainActivity : ComponentActivity() {
         return true
     }
 
-    private fun performDefaultBackPress(callback: OnBackPressedCallback) {
+    internal fun performDefaultBackPress(callback: OnBackPressedCallback) {
         callback.isEnabled = false
         try {
             onBackPressedDispatcher.onBackPressed()
@@ -2190,7 +1763,7 @@ class MainActivity : ComponentActivity() {
         return super.dispatchGenericMotionEvent(ev)
     }
 
-    private fun revalidateShellCacheInBackground(
+    internal fun revalidateShellCacheInBackground(
         serverUrl: String,
         targetUrl: String,
         reloadIfChanged: Boolean,
@@ -2249,436 +1822,8 @@ class MainActivity : ComponentActivity() {
     }
 
     @SuppressLint("SetJavaScriptEnabled")
-    private fun createConfiguredWebView(
-        ctx: Context,
-        serverUrl: String,
-        reloadKey: Int,
-    ): WebView {
-        return WebView(ctx).apply {
-            setBackgroundColor(APP_BACKGROUND_COLOR)
-            setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_BOUND, false)
-            layoutParams = ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT,
-            )
-            val wvInstance = this
-            CookieManager.getInstance().apply {
-                setAcceptCookie(true)
-                setAcceptThirdPartyCookies(wvInstance, true)
-            }
-            settings.apply {
-                javaScriptEnabled = true
-                domStorageEnabled = true
-                allowFileAccess = false
-                allowContentAccess = true
-                useWideViewPort = true
-                loadWithOverviewMode = true
-                mediaPlaybackRequiresUserGesture = false
-                mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-                offscreenPreRaster = true
-                userAgentString = "$userAgentString AudiobookServerAndroid/${BuildConfig.VERSION_NAME}"
-            }
-            addJavascriptInterface(jsBridge, "AudiobookNative")
-            setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
-                if (url.isNullOrBlank()) return@setDownloadListener
-                val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return@setDownloadListener
-                if (isSameOriginHttpDownload(url, serverUrl)) {
-                    val handled = runCatching {
-                        val filename = resolveDownloadFilename(
-                            url = url,
-                            contentDisposition = contentDisposition,
-                            mimeType = mimeType,
-                        )
-                        val apkDownload = isApkDownload(url, contentDisposition, mimeType)
-                        var targetApkFile: File? = null
-                        val request = DownloadManager.Request(uri).apply {
-                            val cookie = CookieManager.getInstance().getCookie(url)
-                            if (!cookie.isNullOrBlank()) {
-                                addRequestHeader("Cookie", cookie)
-                            }
-                            if (!userAgent.isNullOrBlank()) {
-                                addRequestHeader("User-Agent", userAgent)
-                            }
-                            if (!mimeType.isNullOrBlank()) {
-                                setMimeType(mimeType)
-                            } else if (apkDownload) {
-                                setMimeType(APK_MIME_TYPE)
-                            }
-                            setTitle(filename)
-                            setNotificationVisibility(
-                                DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED,
-                            )
-                            val apkDir = if (apkDownload) {
-                                this@MainActivity.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS)
-                            } else {
-                                null
-                            }
-                            if (apkDownload && apkDir != null) {
-                                pruneStaleApkFiles(apkDir)
-                                setDestinationInExternalFilesDir(
-                                    this@MainActivity,
-                                    Environment.DIRECTORY_DOWNLOADS,
-                                    filename,
-                                )
-                                targetApkFile = File(apkDir, filename)
-                            } else {
-                                setDestinationInExternalPublicDir(
-                                    Environment.DIRECTORY_DOWNLOADS,
-                                    filename,
-                                )
-                            }
-                        }
-                        val dm = this@MainActivity.getSystemService(DownloadManager::class.java)
-                            ?: return@runCatching false
-                        val downloadId = dm.enqueue(request)
-                        if (apkDownload) {
-                            apkDownloadTracker.track(downloadId, filename, targetApkFile)
-                        }
-                        Toast.makeText(
-                            this@MainActivity,
-                            "Downloading $filename...",
-                            Toast.LENGTH_SHORT,
-                        ).show()
-                        true
-                    }.getOrDefault(false)
-                    if (!handled) {
-                        openExternalUrl(uri)
-                    }
-                } else {
-                    openExternalUrl(uri)
-                }
-            }
-            webChromeClient = object : WebChromeClient() {
-                override fun onShowFileChooser(
-                    webView: WebView?,
-                    filePathCallback: ValueCallback<Array<Uri>>?,
-                    fileChooserParams: FileChooserParams?,
-                ): Boolean {
-                    if (filePathCallback == null) return false
-                    cancelPendingFileChooser()
-                    pendingFilePathCallback = filePathCallback
-                    return try {
-                        val chooserIntent = createFileChooserIntent(fileChooserParams)
-                        fileChooserLauncher.launch(chooserIntent)
-                        true
-                    } catch (_: ActivityNotFoundException) {
-                        cancelPendingFileChooser()
-                        true
-                    } catch (_: Exception) {
-                        cancelPendingFileChooser()
-                        true
-                    }
-                }
-            }
-            webViewClient = object : WebViewClient() {
-                override fun shouldInterceptRequest(
-                    view: WebView?,
-                    request: WebResourceRequest?,
-                ): WebResourceResponse? {
-                    if (request != null && request.method.equals("GET", ignoreCase = true)) {
-                        val reqUrl = request.url?.toString()
-                        if (request.isForMainFrame && WebShellCache.isSpaNavigationUrl(reqUrl, serverUrl)) {
-                            val isReload = WebShellCache.isReloadRequest(request.requestHeaders)
-                            if (bypassShellCacheOnce || isReload || !hasActiveNetwork()) {
-                                bypassShellCacheOnce = false
-                                servedFromShellCacheThisLoad = false
-                                return null
-                            }
-                            val cached = webShellCache.readCachedHtml(serverUrl)
-                            if (cached != null && webAssetCache.hasAllShellAssets(serverUrl, cached)) {
-                                servedFromShellCacheThisLoad = true
-                                revalidateShellCacheInBackground(
-                                    serverUrl = serverUrl,
-                                    targetUrl = reqUrl!!,
-                                    reloadIfChanged = true,
-                                )
-                                return WebResourceResponse(
-                                    "text/html",
-                                    "utf-8",
-                                    200,
-                                    "OK",
-                                    mapOf("Cache-Control" to "no-cache"),
-                                    ByteArrayInputStream(cached),
-                                )
-                            }
-                            servedFromShellCacheThisLoad = false
-                        } else if (!request.isForMainFrame && WebAssetCache.isCacheableAssetUrl(reqUrl, serverUrl)) {
-                            val cachedAsset = webAssetCache.readCachedAsset(serverUrl, reqUrl!!)
-                            if (cachedAsset != null) {
-                                return WebResourceResponse(
-                                    WebAssetCache.mimeTypeFor(reqUrl),
-                                    "utf-8",
-                                    200,
-                                    "OK",
-                                    mapOf("Cache-Control" to "public, max-age=31536000, immutable"),
-                                    ByteArrayInputStream(cachedAsset),
-                                )
-                            }
-                        } else if (!request.isForMainFrame) {
-                            val coverBookId = WebCoverCache.extractSameOriginCoverBookId(reqUrl, serverUrl)
-                            if (coverBookId != null && reqUrl != null) {
-                                val cacheable = WebCoverCache.isCacheableCoverUrl(reqUrl, serverUrl)
-                                if (cacheable) {
-                                    val cachedCover = webCoverCache.readCachedCover(serverUrl, reqUrl)
-                                    if (cachedCover != null) {
-                                        return WebResourceResponse(
-                                            WebCoverCache.detectImageMimeType(cachedCover),
-                                            null,
-                                            200,
-                                            "OK",
-                                            mapOf("Cache-Control" to "public, max-age=31536000, immutable"),
-                                            ByteArrayInputStream(cachedCover),
-                                        )
-                                    }
-                                }
-                                val localCoverBytes = runCatching {
-                                    app.downloadStore.getLocalCoverFile(coverBookId)?.readBytes()
-                                }.getOrNull()?.takeIf { it.isNotEmpty() }
-                                if (localCoverBytes != null) {
-                                    return WebResourceResponse(
-                                        WebCoverCache.detectImageMimeType(localCoverBytes),
-                                        null,
-                                        200,
-                                        "OK",
-                                        mapOf("Cache-Control" to "public, max-age=3600"),
-                                        ByteArrayInputStream(localCoverBytes),
-                                    )
-                                }
-                                if (hasActiveNetwork()) {
-                                    val cookie = runCatching { CookieManager.getInstance().getCookie(reqUrl) }.getOrNull()
-                                    val fetchedCover = app.apiClient.fetchImageBytesBlocking(reqUrl, cookie)
-                                    if (fetchedCover != null) {
-                                        if (cacheable) {
-                                            webCoverCache.writeCachedCover(serverUrl, reqUrl, fetchedCover)
-                                        }
-                                        return WebResourceResponse(
-                                            WebCoverCache.detectImageMimeType(fetchedCover),
-                                            null,
-                                            200,
-                                            "OK",
-                                            mapOf("Cache-Control" to "public, max-age=31536000, immutable"),
-                                            ByteArrayInputStream(fetchedCover),
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    return super.shouldInterceptRequest(view, request)
-                }
-
-                override fun shouldOverrideUrlLoading(
-                    view: WebView?,
-                    request: WebResourceRequest?,
-                ): Boolean {
-                    val uri = request?.url ?: return false
-                    val scheme = uri.scheme?.lowercase()
-                    if (scheme != "http" && scheme != "https") {
-                        return true
-                    }
-                    if (!request.isForMainFrame && !isTrustedServerOrigin(uri.toString(), serverUrl)) {
-                        return true
-                    }
-                    if (shouldOpenInExternalBrowser(uri.toString(), serverUrl, request.isForMainFrame)) {
-                        return openExternalUrl(uri)
-                    }
-                    return false
-                }
-
-                override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                    super.onPageStarted(view, url, favicon)
-                    mainFrameLoadFailed = false
-                    if (!url.isNullOrBlank()) {
-                        lastWebUrl = url
-                    }
-                    synchronized(expandLock) {
-                        webPageLoaded = false
-                    }
-                }
-
-                override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
-                    super.doUpdateVisitedHistory(view, url, isReload)
-                    if (!url.isNullOrBlank()) {
-                        lastWebUrl = url
-                    }
-                }
-
-                override fun onPageCommitVisible(view: WebView?, url: String?) {
-                    super.onPageCommitVisible(view, url)
-                    if (mainFrameLoadFailed) return
-                    webContentReady = true
-                    syncUiState()
-                    injectInsetsIntoWebView()
-                    startMediaControllerAndSync()
-                    if (shownResumeBitmap != null) {
-                        view?.postOnAnimation {
-                            view.postOnAnimation {
-                                clearResumeSnapshot()
-                            }
-                        } ?: clearResumeSnapshot()
-                    }
-                }
-
-                override fun onPageFinished(view: WebView?, url: String?) {
-                    super.onPageFinished(view, url)
-                    if (!shouldClearOfflineStateOnPageFinished(mainFrameLoadFailed)) {
-                        servedFromShellCacheThisLoad = false
-                        return
-                    }
-                    if (!url.isNullOrBlank()) {
-                        lastWebUrl = url
-                    }
-                    webErrorMessage = null
-                    webContentReady = true
-                    showOfflineLibrary = false
-                    syncUiState()
-                    injectInsetsIntoWebView()
-                    jsBridge.pushState(AudiobookMediaService.sharedStateFlow.value)
-                    jsBridge.pushDownloads(app.downloadManager.getSnapshot())
-                    consumePendingReloadDiagnostic()?.let { diagnostic ->
-                        jsBridge.pushReloadDiagnostic(diagnostic)
-                    }
-                    val (hasPending, pendingBookId) = synchronized(expandLock) {
-                        webPageLoaded = true
-                        pendingExpandPlayer to if (pendingExpandPlayer) pendingExpandBookId else null
-                    }
-                    if (hasPending) {
-                        jsBridge.pushOpenExpandedPlayer(pendingBookId)
-                    }
-                    if (!servedFromShellCacheThisLoad && WebShellCache.isSpaNavigationUrl(url, serverUrl)) {
-                        revalidateShellCacheInBackground(
-                            serverUrl = serverUrl,
-                            targetUrl = url!!,
-                            reloadIfChanged = false,
-                        )
-                    }
-                    servedFromShellCacheThisLoad = false
-                }
-
-                override fun onReceivedError(
-                    view: WebView?,
-                    request: WebResourceRequest?,
-                    error: WebResourceError?,
-                ) {
-                    if (request?.isForMainFrame == true) {
-                        mainFrameLoadFailed = true
-                        clearResumeSnapshot()
-                        webContentReady = true
-                        startMediaControllerAndSync()
-                        if (app.downloadManager.getSnapshot().items.any { it.status == "downloaded" }) {
-                            showOfflineLibrary = true
-                        }
-                        webErrorMessage = error?.description?.toString()
-                            ?: "Unable to reach $serverUrl"
-                        syncUiState()
-                    }
-                }
-
-                override fun onReceivedHttpError(
-                    view: WebView?,
-                    request: WebResourceRequest?,
-                    errorResponse: WebResourceResponse?,
-                ) {
-                    val statusCode = errorResponse?.statusCode ?: return
-                    if (shouldShowConnectionErrorForHttpStatus(request?.isForMainFrame == true, statusCode)) {
-                        mainFrameLoadFailed = true
-                        clearResumeSnapshot()
-                        webContentReady = true
-                        startMediaControllerAndSync()
-                        if (app.downloadManager.getSnapshot().items.any { it.status == "downloaded" }) {
-                            showOfflineLibrary = true
-                        }
-                        webErrorMessage = "Server returned HTTP $statusCode for $serverUrl"
-                        syncUiState()
-                    }
-                }
-
-                override fun onReceivedSslError(
-                    view: WebView?,
-                    handler: SslErrorHandler?,
-                    error: SslError?,
-                ) {
-                    handler?.cancel()
-                    val failedUrl = error?.url
-                    val isPrimaryFailure = !webContentReady ||
-                        failedUrl.isNullOrBlank() ||
-                        WebShellCache.isSpaNavigationUrl(failedUrl, serverUrl)
-                    if (isPrimaryFailure) {
-                        mainFrameLoadFailed = true
-                        clearResumeSnapshot()
-                        webContentReady = true
-                        startMediaControllerAndSync()
-                        if (app.downloadManager.getSnapshot().items.any { it.status == "downloaded" }) {
-                            showOfflineLibrary = true
-                        }
-                        webErrorMessage = "SSL certificate error for $serverUrl"
-                        syncUiState()
-                    }
-                }
-
-                override fun onRenderProcessGone(
-                    view: WebView?,
-                    detail: RenderProcessGoneDetail?,
-                ): Boolean {
-                    val didCrash = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        detail?.didCrash() == true
-                    } else {
-                        false
-                    }
-                    recordPendingReloadDiagnostic(
-                        cause = "WebView renderer killed by OS",
-                        detail = if (didCrash) {
-                            "Renderer process crashed (didCrash=true)"
-                        } else {
-                            "Killed by Android memory manager (OOM/LMK)"
-                        },
-                    )
-                    pendingRestoreUrl = lastWebUrl ?: view?.url ?: savedServerUrl
-                    if (webView === view) {
-                        webView = null
-                    }
-                    (view?.parent as? ViewGroup)?.removeView(view)
-                    view?.destroy()
-                    webContentReady = false
-                    hasAppliedInsets = false
-                    bypassShellCacheOnce = true
-                    webViewLoadTracker = WebViewLoadTracker()
-                    if (shouldStartInOfflineLibrary(showServerSetup, savedServerUrl, hasActiveNetwork())) {
-                        clearResumeSnapshot()
-                        showOfflineLibrary = true
-                        webContentReady = true
-                        startMediaControllerAndSync()
-                    } else {
-                        val url = savedServerUrl
-                        if (!needsComposeOverlay() && !url.isNullOrBlank()) {
-                            ensureWebViewAttached(url, forceRecreate = true)
-                        }
-                    }
-                    syncUiState()
-                    return true
-                }
-            }
-            webView = this
-            hasAppliedInsets = false
-            webViewLoadTracker = WebViewLoadTracker(
-                loadedServerUrl = serverUrl,
-                loadedReloadKey = reloadKey,
-            )
-            val stateBundle = pendingWebViewState
-            pendingWebViewState = null
-            val restored = stateBundle?.let { restoreState(it) }
-            if (restored == null || restored.size == 0) {
-                val restoreUrl = pendingRestoreUrl?.takeIf { it.isNotBlank() }
-                pendingRestoreUrl = null
-                loadUrl(restoreUrl ?: serverUrl)
-            } else {
-                pendingRestoreUrl = null
-            }
-        }
-    }
-
-    @androidx.compose.runtime.Composable
-    private fun ConnectionErrorOverlay(
+    @Composable
+    internal fun ConnectionErrorOverlay(
         errorMessage: String,
         hasDownloads: Boolean,
         onOpenOfflineDownloads: () -> Unit,
@@ -2722,176 +1867,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun showResumeSnapshotOverlay(bitmap: Bitmap) {
-        val overlay = snapshotOverlayView ?: return
-        shownResumeBitmap = bitmap
-        overlay.setImageBitmap(bitmap)
-        overlay.visibility = View.VISIBLE
-    }
-
-    private fun clearResumeSnapshot() {
-        dismissSnapshotRunnable?.let { mainHandler.removeCallbacks(it) }
-        dismissSnapshotRunnable = null
-        snapshotCaptureInFlight = false
-        capturedResumeBitmap = null
-        shownResumeBitmap = null
-        snapshotOverlayView?.apply {
-            visibility = View.GONE
-            setImageDrawable(null)
-        }
-    }
-
-    private fun cancelResumeSnapshotDismissal() {
-        dismissSnapshotRunnable?.let { mainHandler.removeCallbacks(it) }
-        dismissSnapshotRunnable = null
-    }
-
-    private fun scheduleResumeSnapshotDismissal(
-        timeoutMs: Long,
-        onTimeout: (() -> Unit)? = null,
-    ) {
-        cancelResumeSnapshotDismissal()
-        val runnable = Runnable {
-            clearResumeSnapshot()
-            onTimeout?.invoke()
-        }
-        dismissSnapshotRunnable = runnable
-        mainHandler.postDelayed(runnable, timeoutMs)
-    }
-
-    private fun recordPendingReloadDiagnostic(cause: String, detail: String? = null) {
-        synchronized(reloadDiagnosticLock) {
-            pendingReloadDiagnostic = ReloadDiagnosticDto(
-                cause = cause,
-                detail = detail,
-                source = "android",
-                timestampMs = System.currentTimeMillis(),
-            )
-        }
-    }
-
-    private fun consumePendingReloadDiagnostic(): ReloadDiagnosticDto? {
-        synchronized(reloadDiagnosticLock) {
-            val current = pendingReloadDiagnostic
-            pendingReloadDiagnostic = null
-            return current
-        }
-    }
-
-    private fun pushLiveReloadDiagnostic(cause: String, detail: String? = null) {
-        if (!::jsBridge.isInitialized) return
-        jsBridge.pushReloadDiagnostic(
-            ReloadDiagnosticDto(
-                cause = cause,
-                detail = detail,
-                source = "android",
-                timestampMs = System.currentTimeMillis(),
-            )
-        )
-    }
-
-    private fun captureResumeSnapshot(
-        showImmediately: Boolean = false,
-        onComplete: (() -> Unit)? = null,
-    ) {
-        var completed = false
-        var fallbackRunnable: Runnable? = null
-        fun finish() {
-            if (completed) return
-            completed = true
-            fallbackRunnable?.let { mainHandler.removeCallbacks(it) }
-            fallbackRunnable = null
-            onComplete?.invoke()
-        }
-
-        if (
-            !shouldCaptureResumeSnapshot(
-                showServerSetup = showServerSetup,
-                showOfflineLibrary = showOfflineLibrary,
-                hasWebError = webErrorMessage != null,
-                webContentReady = webContentReady,
-                playerExpanded = nativeChromeState.playerExpanded,
-                moreSheetOpen = nativeChromeState.moreSheetOpen,
-                hasCapturedSnapshot = capturedResumeBitmap != null,
-                captureInFlight = snapshotCaptureInFlight,
-            )
-        ) {
-            val existing = capturedResumeBitmap
-            if (
-                showImmediately &&
-                existing != null &&
-                shownResumeBitmap == null &&
-                !showServerSetup &&
-                !showOfflineLibrary &&
-                webErrorMessage == null &&
-                !nativeChromeState.playerExpanded &&
-                !nativeChromeState.moreSheetOpen
-            ) {
-                showResumeSnapshotOverlay(existing)
-            }
-            finish()
-            return
-        }
-        val wv = webView
-        if (wv == null || !wv.isAttachedToWindow || wv.width <= 0 || wv.height <= 0) {
-            finish()
-            return
-        }
-        val loc = IntArray(2)
-        wv.getLocationInWindow(loc)
-        val decor = window.decorView
-        val left = loc[0].coerceIn(0, decor.width)
-        val top = loc[1].coerceIn(0, decor.height)
-        val right = (loc[0] + wv.width).coerceIn(left, decor.width)
-        val bottom = (loc[1] + wv.height).coerceIn(top, decor.height)
-        val width = right - left
-        val height = bottom - top
-        if (width <= 0 || height <= 0) {
-            finish()
-            return
-        }
-        val bitmap = runCatching {
-            Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-        }.getOrNull()
-        if (bitmap == null) {
-            finish()
-            return
-        }
-        val token = ++pendingSnapshotToken
-        snapshotCaptureInFlight = true
-        if (onComplete != null) {
-            val runnable = Runnable { finish() }
-            fallbackRunnable = runnable
-            mainHandler.postDelayed(runnable, 100L)
-        }
-        runCatching {
-            PixelCopy.request(
-                window,
-                Rect(left, top, right, bottom),
-                bitmap,
-                { copyResult ->
-                    if (token == pendingSnapshotToken) {
-                        snapshotCaptureInFlight = false
-                        if (copyResult == PixelCopy.SUCCESS) {
-                            capturedResumeBitmap = bitmap
-                            if (showImmediately || isActivityStopped) {
-                                showResumeSnapshotOverlay(bitmap)
-                            }
-                        }
-                    }
-                    finish()
-                },
-                mainHandler,
-            )
-        }.onFailure {
-            if (token == pendingSnapshotToken) {
-                snapshotCaptureInFlight = false
-            }
-            finish()
-        }
-    }
-
-    private fun readSystemBarInsets(insets: WindowInsetsCompat): Pair<Int, Int> {
+    internal fun readSystemBarInsets(insets: WindowInsetsCompat): Pair<Int, Int> {
         val bars = insets.getInsets(
             WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout(),
         )
@@ -2901,159 +1877,55 @@ class MainActivity : ComponentActivity() {
         return topPx to bottomPx
     }
 
-    private val apkUpdateController by lazy {
+    internal val apkUpdateController by lazy {
         ApkUpdateController(this, unknownSourcesPermissionLauncher)
     }
 
-    private fun handleApkDownloadComplete(downloadId: Long, tracked: TrackedApkDownload) {
+    internal fun handleApkDownloadComplete(downloadId: Long, tracked: TrackedApkDownload) {
         apkUpdateController.handleApkDownloadComplete(downloadId, tracked.localFile, tracked.filename)
     }
 
-    private fun consumePendingApkTarget(): Pair<File?, Uri?> =
+    internal fun consumePendingApkTarget(): Pair<File?, Uri?> =
         apkUpdateController.consumePendingApkTarget()
 
-    private fun clearPendingApkInstall() {
+    internal fun clearPendingApkInstall() {
         apkUpdateController.clearPendingApkInstall()
     }
 
-    private fun requestApkInstall(apkFile: File?, fallbackUri: Uri?) {
+    internal fun requestApkInstall(apkFile: File?, fallbackUri: Uri?) {
         apkUpdateController.requestApkInstall(apkFile, fallbackUri)
     }
 
-    private fun launchApkInstaller(apkFile: File?, fallbackUri: Uri?) {
+    internal fun launchApkInstaller(apkFile: File?, fallbackUri: Uri?) {
         apkUpdateController.launchApkInstaller(apkFile, fallbackUri)
     }
 
-    private fun launchExternalIntent(uri: Uri): Boolean {
-        return try {
-            val intent = Intent(Intent.ACTION_VIEW, uri).apply {
-                addCategory(Intent.CATEGORY_BROWSABLE)
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            startActivity(intent)
-            true
-        } catch (_: ActivityNotFoundException) {
-            clearResumeSnapshot()
-            false
-        }
-    }
+    internal fun launchExternalIntent(uri: Uri): Boolean =
+        ExternalContentHelper.launchExternalIntent(this, uri, ::clearResumeSnapshot)
 
-    private fun openExternalUrl(uri: Uri): Boolean {
-        val wv = webView ?: return launchExternalIntent(uri)
-        if (!wv.isAttachedToWindow) {
-            return launchExternalIntent(uri)
-        }
-        wv.postOnAnimation {
-            wv.postOnAnimation {
-                captureResumeSnapshot(showImmediately = true) {
-                    launchExternalIntent(uri)
-                }
-            }
-        }
-        return true
-    }
+    internal fun openExternalUrl(uri: Uri): Boolean =
+        ExternalContentHelper.openExternalUrl(
+            activity = this,
+            webView = webView,
+            uri = uri,
+            captureResumeSnapshot = { show, onDone -> captureResumeSnapshot(show, onDone) },
+            clearResumeSnapshot = ::clearResumeSnapshot,
+        )
 
-    private fun openImageExternally(rawUrl: String, title: String?) {
-        val activeServerUrl = app.serverConfigStore.serverUrl
-        val targetUrl = resolveCoverUrl(rawUrl, activeServerUrl)
-        if (targetUrl == null) {
-            Toast.makeText(this, "Unable to open cover image", Toast.LENGTH_SHORT).show()
-            return
-        }
+    internal fun openImageExternally(rawUrl: String, title: String?) =
+        ExternalContentHelper.openImageExternally(
+            activity = this,
+            app = app,
+            webView = webView,
+            webCoverCache = webCoverCache,
+            rawUrl = rawUrl,
+            title = title,
+            hasActiveNetwork = ::hasActiveNetwork,
+            captureResumeSnapshot = { show, onDone -> captureResumeSnapshot(show, onDone) },
+            clearResumeSnapshot = ::clearResumeSnapshot,
+        )
 
-        if (!isTrustedServerOrigin(targetUrl, activeServerUrl)) {
-            val parsedUri = runCatching { Uri.parse(targetUrl) }.getOrNull()
-            if (parsedUri == null || !openExternalUrl(parsedUri)) {
-                Toast.makeText(this, "Unable to open cover image", Toast.LENGTH_SHORT).show()
-            }
-            return
-        }
-
-        val serverUrl = activeServerUrl ?: return
-        lifecycleScope.launch(Dispatchers.IO) {
-            var bytes = webCoverCache.readCachedCover(serverUrl, targetUrl)
-            if (bytes == null && hasActiveNetwork()) {
-                val cookie = runCatching { CookieManager.getInstance().getCookie(targetUrl) }.getOrNull()
-                val fetched = app.apiClient.fetchImageBytesBlocking(targetUrl, cookie)
-                if (fetched != null) {
-                    if (WebCoverCache.isCacheableCoverUrl(targetUrl, serverUrl)) {
-                        webCoverCache.writeCachedCover(serverUrl, targetUrl, fetched)
-                    }
-                    bytes = fetched
-                }
-            }
-            if (bytes == null) {
-                val bookId = WebCoverCache.extractSameOriginCoverBookId(targetUrl, serverUrl)
-                if (bookId != null) {
-                    bytes = runCatching {
-                        app.downloadStore.getLocalCoverFile(bookId)?.readBytes()
-                    }.getOrNull()?.takeIf { it.isNotEmpty() }
-                }
-            }
-
-            if (bytes == null) {
-                withContext(Dispatchers.Main) {
-                    Toast.makeText(this@MainActivity, "Unable to load cover image", Toast.LENGTH_SHORT).show()
-                }
-                return@launch
-            }
-
-            val written = runCatching { writeSharedCoverFile(cacheDir, bytes, title) }.getOrNull()
-            withContext(Dispatchers.Main) {
-                if (written == null || isFinishing || isDestroyed) {
-                    if (!isFinishing && !isDestroyed) {
-                        Toast.makeText(this@MainActivity, "Unable to open cover image", Toast.LENGTH_SHORT).show()
-                    }
-                    return@withContext
-                }
-                val (sharedFile, mimeType) = written
-                val contentUri = runCatching {
-                    FileProvider.getUriForFile(
-                        this@MainActivity,
-                        "${BuildConfig.APPLICATION_ID}.fileprovider",
-                        sharedFile,
-                    )
-                }.getOrNull()
-                if (contentUri == null) {
-                    Toast.makeText(this@MainActivity, "Unable to open cover image", Toast.LENGTH_SHORT).show()
-                    return@withContext
-                }
-
-                val viewIntent = Intent(Intent.ACTION_VIEW).apply {
-                    setDataAndType(contentUri, mimeType)
-                    clipData = ClipData.newRawUri("cover", contentUri)
-                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                val launchViewer = {
-                    try {
-                        startActivity(viewIntent)
-                    } catch (_: ActivityNotFoundException) {
-                        clearResumeSnapshot()
-                        Toast.makeText(
-                            this@MainActivity,
-                            "No app found to view this image",
-                            Toast.LENGTH_SHORT,
-                        ).show()
-                    }
-                }
-                val wv = webView
-                if (wv == null || !wv.isAttachedToWindow) {
-                    launchViewer()
-                } else {
-                    wv.postOnAnimation {
-                        wv.postOnAnimation {
-                            captureResumeSnapshot(showImmediately = true) {
-                                launchViewer()
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private fun updateBottomChromeHeightInset(view: View) {
+    internal fun updateBottomChromeHeightInset(view: View) {
         val next = computeNativeBottomChromeCssPx(
             heightPx = view.height,
             density = resources.displayMetrics.density,
@@ -3066,7 +1938,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun injectInsetsIntoWebView() {
+    internal fun injectInsetsIntoWebView() {
         val wv = webView ?: return
         if (insetTopPx == 0 && insetBottomPx == 0) {
             ViewCompat.getRootWindowInsets(window.decorView)?.let { rootInsets ->
@@ -3089,14 +1961,14 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
-        private const val APP_BACKGROUND_COLOR = 0xFF0C0A09.toInt()
-        private const val INITIAL_WEB_LOAD_TIMEOUT_MS = 6_000L
-        private const val STATE_WEBVIEW_BUNDLE = "webview_state_bundle"
-        private const val STATE_LAST_WEB_URL = "last_web_url"
-        private const val STATE_PENDING_INSTALL_APK_PATH = "pending_install_apk_path"
-        private const val STATE_PENDING_INSTALL_APK_URI = "pending_install_apk_uri"
-        private const val STATE_OFFLINE_PLAYER_EXPANDED = "offline_player_expanded"
-        private const val STATE_PLAYER_EXPANDED = "player_expanded"
+        internal const val APP_BACKGROUND_COLOR = 0xFF0C0A09.toInt()
+        internal const val INITIAL_WEB_LOAD_TIMEOUT_MS = 6_000L
+        internal const val STATE_WEBVIEW_BUNDLE = "webview_state_bundle"
+        internal const val STATE_LAST_WEB_URL = "last_web_url"
+        internal const val STATE_PENDING_INSTALL_APK_PATH = "pending_install_apk_path"
+        internal const val STATE_PENDING_INSTALL_APK_URI = "pending_install_apk_uri"
+        internal const val STATE_OFFLINE_PLAYER_EXPANDED = "offline_player_expanded"
+        internal const val STATE_PLAYER_EXPANDED = "player_expanded"
         const val ACTION_OPEN_EXPANDED_PLAYER = "com.audiobookserver.app.action.OPEN_EXPANDED_PLAYER"
         const val EXTRA_EXPAND_PLAYER = "com.audiobookserver.app.extra.EXPAND_PLAYER"
         const val EXTRA_BOOK_ID = "com.audiobookserver.app.extra.BOOK_ID"

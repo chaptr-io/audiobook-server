@@ -23,6 +23,7 @@ import {
 import { formatDurationLong, formatPublishedDate } from '../../lib/format';
 import {
   filterTranslatorAuthors,
+  normalizeAuthorNames,
   readStoredExcludeTranslators,
   writeStoredExcludeTranslators,
 } from '../../lib/quick-match-fields';
@@ -334,13 +335,12 @@ export function AudibleMatchPanel({
 
   const effectiveMatchAuthors = useMemo(() => {
     if (!selectedMatch) return [];
-    return excludeTranslators
-      ? filterTranslatorAuthors(selectedMatch.authors)
-      : selectedMatch.authors;
+    const normalized = normalizeAuthorNames(selectedMatch.authors);
+    return excludeTranslators ? filterTranslatorAuthors(normalized) : normalized;
   }, [selectedMatch, excludeTranslators]);
 
   const excludedTranslatorCount = selectedMatch
-    ? selectedMatch.authors.length - effectiveMatchAuthors.length
+    ? normalizeAuthorNames(selectedMatch.authors).length - effectiveMatchAuthors.length
     : 0;
 
   const handleApply = async () => {

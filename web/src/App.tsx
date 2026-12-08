@@ -57,8 +57,8 @@ import { canUserDownload } from './lib/permissions';
 import { clearCachedPlayerStandby } from './lib/player-standby-cache';
 import { createMemoizedLoader } from './lib/route-preload';
 import { summarizeSeriesDownloads } from './lib/series-downloads';
-import { loadToastsDockedState, saveToastsDockedState } from './lib/toast-persistence';
-import { getToastTraySummary } from './lib/toast-stack';
+import { loadDockedToastIds, saveDockedToastIds } from './lib/toast-persistence';
+import { filterFloatingToasts, getToastKeys, getToastTraySummary } from './lib/toast-stack';
 import { useBatchActions } from './lib/useBatchActions';
 import { useBookSelection } from './lib/useBookSelection';
 import { useElementHeightVar } from './lib/useElementHeightVar';
@@ -531,7 +531,9 @@ function LibraryWorkspace() {
     },
   };
 
-  const [toastsDocked, setToastsDocked] = useState(() => loadToastsDockedState(user?.id));
+  const [dockedToastIds, setDockedToastIds] = useState<Set<string>>(() =>
+    loadDockedToastIds(user?.id)
+  );
   const [tasksTrayOpen, setTasksTrayOpen] = useState(false);
   const dockedUserIdRef = useRef<string | null>(user?.id ?? null);
 
@@ -539,15 +541,15 @@ function LibraryWorkspace() {
     const nextUserId = user?.id ?? null;
     if (dockedUserIdRef.current !== nextUserId) {
       dockedUserIdRef.current = nextUserId;
-      setToastsDocked(loadToastsDockedState(nextUserId));
+      setDockedToastIds(loadDockedToastIds(nextUserId));
       setTasksTrayOpen(false);
     }
   }, [user?.id]);
 
   useEffect(() => {
     if (dockedUserIdRef.current !== (user?.id ?? null)) return;
-    saveToastsDockedState(user?.id, toastsDocked);
-  }, [user?.id, toastsDocked]);
+    saveDockedToastIds(user?.id, dockedToastIds);
+  }, [user?.id, dockedToastIds]);
 
   const toastTraySummary = useMemo(
     () =>
@@ -561,16 +563,68 @@ function LibraryWorkspace() {
     [batchJobs, scanProgressList, visibleStandaloneEmbeds, downloadToastSummary, uploadToastSummary]
   );
 
+  const activeToastKeys = useMemo(
+    () =>
+      getToastKeys({
+        jobs: batchJobs,
+        scans: scanProgressList,
+        embeds: visibleStandaloneEmbeds,
+        downloadSummary: downloadToastSummary,
+        uploadSummary: uploadToastSummary,
+      }),
+    [batchJobs, scanProgressList, visibleStandaloneEmbeds, downloadToastSummary, uploadToastSummary]
+  );
+
+  const floatingToasts = useMemo(
+    () =>
+      filterFloatingToasts(
+        {
+          jobs: batchJobs,
+          scans: scanProgressList,
+          embeds: visibleStandaloneEmbeds,
+          downloadSummary: downloadToastSummary,
+          uploadSummary: uploadToastSummary,
+        },
+        dockedToastIds
+      ),
+    [
+      batchJobs,
+      scanProgressList,
+      visibleStandaloneEmbeds,
+      downloadToastSummary,
+      uploadToastSummary,
+      dockedToastIds,
+    ]
+  );
+
   const prevHasAnyToastsRef = useRef(toastTraySummary.hasAny);
+  const prevToastKeysRef = useRef<string[]>(activeToastKeys);
   useEffect(() => {
     if (prevHasAnyToastsRef.current && !toastTraySummary.hasAny) {
-      setToastsDocked(false);
+      setDockedToastIds((prev) => (prev.size === 0 ? prev : new Set()));
+    } else if (prevToastKeysRef.current.length > 0) {
+      const activeSet = new Set(activeToastKeys);
+      const removedKeys = prevToastKeysRef.current.filter((key) => !activeSet.has(key));
+      if (removedKeys.length > 0) {
+        setDockedToastIds((prev) => {
+          if (prev.size === 0) return prev;
+          let changed = false;
+          const next = new Set(prev);
+          for (const key of removedKeys) {
+            if (next.delete(key)) {
+              changed = true;
+            }
+          }
+          return changed ? next : prev;
+        });
+      }
     }
     if (!toastTraySummary.hasAny) {
       setTasksTrayOpen(false);
     }
     prevHasAnyToastsRef.current = toastTraySummary.hasAny;
-  }, [toastTraySummary.hasAny]);
+    prevToastKeysRef.current = activeToastKeys;
+  }, [toastTraySummary.hasAny, activeToastKeys]);
 
   const prevTasksPathnameRef = useRef(location.pathname);
   useEffect(() => {
@@ -805,7 +859,7 @@ function LibraryWorkspace() {
               <HeaderTasksButton
                 summary={toastTraySummary}
                 open={tasksTrayOpen}
-                isDocked={toastsDocked}
+                isDocked={floatingToasts.hasDocked}
                 onToggle={() => setTasksTrayOpen((v) => !v)}
                 onClose={() => setTasksTrayOpen(false)}
               >
@@ -813,9 +867,9 @@ function LibraryWorkspace() {
                   <BatchJobToast
                     {...sharedBatchJobToastProps}
                     mode="tray"
-                    isDocked={toastsDocked}
+                    isDocked={floatingToasts.hasDocked}
                     onUndock={() => {
-                      setToastsDocked(false);
+                      setDockedToastIds(new Set());
                       setTasksTrayOpen(false);
                     }}
                     onCloseTray={() => setTasksTrayOpen(false)}
@@ -1036,12 +1090,26 @@ function LibraryWorkspace() {
       <ReloadDiagnosticToast />
 
       {/* Live Scan, Embed & Batch Job Progress Stack */}
-      {toastTraySummary.hasAny && !toastsDocked && !tasksTrayOpen && (
+      {floatingToasts.hasFloating && !tasksTrayOpen && (
         <Suspense fallback={null}>
           <BatchJobToast
             {...sharedBatchJobToastProps}
+            jobs={floatingToasts.jobs}
+            scans={floatingToasts.scans}
+            embeds={floatingToasts.embeds}
+            downloadSummary={floatingToasts.downloadSummary}
+            uploadSummary={floatingToasts.uploadSummary}
+            onDismissAll={floatingToasts.hasDocked ? undefined : handleDismissAllToasts}
             mode="floating"
-            onMinimize={() => setToastsDocked(true)}
+            onMinimize={() =>
+              setDockedToastIds((prev) => {
+                const next = new Set(prev);
+                for (const key of floatingToasts.floatingKeys) {
+                  next.add(key);
+                }
+                return next;
+              })
+            }
           />
         </Suspense>
       )}

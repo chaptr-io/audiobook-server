@@ -7,6 +7,7 @@ import {
   findDuplicateAuthorGroups,
   MergeDuplicateAuthorsModal,
 } from '../components/library/MergeDuplicateAuthorsModal';
+import { NormalizeAuthorRolesModal } from '../components/library/NormalizeAuthorRolesModal';
 import { CardSizeStepper } from '../components/ui/CardSizeStepper';
 import { FilterDropdown } from '../components/ui/FilterDropdown';
 import { SortDropdown, type SortDropdownOption } from '../components/ui/SortDropdown';
@@ -165,6 +166,7 @@ export function AuthorsPage({
   const downloads = useDownloads();
   const [showBatchMatch, setShowBatchMatch] = useState(false);
   const [showMergeDuplicates, setShowMergeDuplicates] = useState(false);
+  const [showNormalizeRoles, setShowNormalizeRoles] = useState(false);
   const [manageMenuOpen, setManageMenuOpen] = useState(false);
   const [startingMissingPhotos, setStartingMissingPhotos] = useState(false);
   const [startingAudibleCheck, setStartingAudibleCheck] = useState(false);
@@ -519,6 +521,39 @@ export function AuthorsPage({
                     </span>
                   </span>
                 </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={!downloads.isOnline}
+                  title={
+                    !downloads.isOnline
+                      ? 'Reconnect to normalize author roles'
+                      : 'Standardize author role suffixes like "- translated by" to "- translator"'
+                  }
+                  onClick={() => {
+                    setManageMenuOpen(false);
+                    setShowNormalizeRoles(true);
+                  }}
+                  className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
+                >
+                  <span
+                    aria-hidden="true"
+                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-stone-800/80 text-stone-300 ring-1 ring-stone-700/80"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200 group-disabled:text-stone-300">
+                      Normalize Author Roles
+                    </span>
+                    <span className="block truncate text-[11px] text-stone-400">
+                      {!downloads.isOnline
+                        ? 'Reconnect to normalize roles'
+                        : 'Clean up "- translated by", "- edited by", etc.'}
+                    </span>
+                  </span>
+                </button>
               </ToolbarMenu>
             )}
 
@@ -617,6 +652,16 @@ export function AuthorsPage({
             }
           }}
           onBatchJobUpdate={onBatchJobStarted}
+        />
+      )}
+
+      {/* Normalize Author Roles Modal */}
+      {showNormalizeRoles && (
+        <NormalizeAuthorRolesModal
+          onClose={() => setShowNormalizeRoles(false)}
+          onNormalized={() => {
+            onAuthorsChanged();
+          }}
         />
       )}
     </section>

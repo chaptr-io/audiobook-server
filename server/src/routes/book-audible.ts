@@ -28,6 +28,7 @@ import { inspectImageFile } from '../lib/image-info';
 import { getMatchKey, searchExternalMetadataProvider } from '../lib/metadata-providers';
 import {
   filterTranslatorAuthors,
+  normalizeAuthorNames,
   normalizeStringList,
   parsePublishedDateString,
   parseStringListJson,
@@ -754,9 +755,11 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
           : null;
     const nextAuthors =
       rawIncomingAuthors !== null
-        ? body.excludeTranslators === true
-          ? filterTranslatorAuthors(rawIncomingAuthors)
-          : rawIncomingAuthors
+        ? normalizeAuthorNames(
+            body.excludeTranslators === true
+              ? filterTranslatorAuthors(rawIncomingAuthors)
+              : rawIncomingAuthors
+          )
         : existingRel && existingRel.authors.length > 0
           ? existingRel.authors.map((a) => a.name)
           : splitNames(existing.author);

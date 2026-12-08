@@ -30,6 +30,7 @@ interface InboxConfigPanelProps {
   defaultLibraryIdInput: string;
   regionInput: AudibleRegion;
   autoQuickMatchInput: boolean;
+  excludeTranslatorsInput: boolean;
   writeSidecarInput: boolean;
   analyzeLoudnessInput: boolean;
   routingRulesInput: InboxRoutingRule[];
@@ -39,6 +40,7 @@ interface InboxConfigPanelProps {
   onDefaultLibraryIdChange: (val: string) => void;
   onRegionChange: (val: AudibleRegion) => void;
   onAutoQuickMatchChange: (val: boolean) => void;
+  onExcludeTranslatorsChange: (val: boolean) => void;
   onWriteSidecarChange: (val: boolean) => void;
   onAnalyzeLoudnessChange: (val: boolean) => void;
   onRoutingRulesChange: Dispatch<SetStateAction<InboxRoutingRule[]>>;
@@ -54,6 +56,7 @@ export function InboxConfigPanel({
   defaultLibraryIdInput,
   regionInput,
   autoQuickMatchInput,
+  excludeTranslatorsInput,
   writeSidecarInput,
   analyzeLoudnessInput,
   routingRulesInput,
@@ -63,6 +66,7 @@ export function InboxConfigPanel({
   onDefaultLibraryIdChange,
   onRegionChange,
   onAutoQuickMatchChange,
+  onExcludeTranslatorsChange,
   onWriteSidecarChange,
   onAnalyzeLoudnessChange,
   onRoutingRulesChange,
@@ -443,6 +447,17 @@ export function InboxConfigPanel({
               className="h-4 w-4 rounded border-stone-600 bg-stone-950 text-amber-500 focus:ring-amber-500"
             />
             Auto-run Audible Quick Match on scan
+          </label>
+          <label className="flex cursor-pointer items-center gap-2 text-sm text-stone-300">
+            <input
+              id="inbox-exclude-translators"
+              name="excludeTranslators"
+              type="checkbox"
+              checked={excludeTranslatorsInput}
+              onChange={(e) => onExcludeTranslatorsChange(e.target.checked)}
+              className="h-4 w-4 rounded border-stone-600 bg-stone-950 text-amber-500 focus:ring-amber-500"
+            />
+            Exclude translators from authors
           </label>
           <label className="flex cursor-pointer items-center gap-2 text-sm text-stone-300">
             <input

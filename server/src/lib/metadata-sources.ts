@@ -17,6 +17,7 @@ import {
   inspectImageBytes,
   inspectImageFile,
 } from './image-info';
+import { normalizeAuthorNames } from './metadata-utils';
 import { readSidecarMetadata, resolveSidecarMetadataPath } from './sidecar';
 
 export type { MetadataSnapshot };
@@ -147,10 +148,9 @@ export async function inspectBookMetadataSources(params: {
             error: 'metadata.json exists but could not be parsed as a JSON object.',
           };
         } else {
-          const scAuthors =
-            parsed.authors && parsed.authors.length > 0
-              ? parsed.authors
-              : splitNames(parsed.author);
+          const scAuthors = normalizeAuthorNames(
+            parsed.authors && parsed.authors.length > 0 ? parsed.authors : splitNames(parsed.author)
+          );
           const scNarrators =
             parsed.narrators && parsed.narrators.length > 0
               ? parsed.narrators

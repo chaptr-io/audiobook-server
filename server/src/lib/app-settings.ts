@@ -36,6 +36,7 @@ export interface InboxConfig {
   defaultLibraryId: string | null;
   audibleRegion: AudibleRegion;
   autoQuickMatch: boolean;
+  excludeTranslators: boolean;
   writeSidecar: boolean;
   analyzeLoudness: boolean;
   routingRules: InboxRoutingRule[];
@@ -79,6 +80,7 @@ function getDefaultInboxConfig(config: AppConfig): InboxConfig {
     defaultLibraryId: null,
     audibleRegion: 'us',
     autoQuickMatch: true,
+    excludeTranslators: true,
     writeSidecar: true,
     analyzeLoudness: true,
     routingRules: [],
@@ -169,6 +171,11 @@ export function getInboxConfig(db: AppDatabase, config: AppConfig): InboxConfig 
     const autoQuickMatch =
       typeof parsed.autoQuickMatch === 'boolean' ? parsed.autoQuickMatch : defaults.autoQuickMatch;
 
+    const excludeTranslators =
+      typeof parsed.excludeTranslators === 'boolean'
+        ? parsed.excludeTranslators
+        : defaults.excludeTranslators;
+
     const writeSidecar =
       typeof parsed.writeSidecar === 'boolean' ? parsed.writeSidecar : defaults.writeSidecar;
 
@@ -184,6 +191,7 @@ export function getInboxConfig(db: AppDatabase, config: AppConfig): InboxConfig 
       defaultLibraryId,
       audibleRegion,
       autoQuickMatch,
+      excludeTranslators,
       writeSidecar,
       analyzeLoudness,
       routingRules,
@@ -219,6 +227,10 @@ export function setInboxConfig(
         : current.audibleRegion,
     autoQuickMatch:
       patch.autoQuickMatch !== undefined ? patch.autoQuickMatch : current.autoQuickMatch,
+    excludeTranslators:
+      patch.excludeTranslators !== undefined
+        ? patch.excludeTranslators
+        : current.excludeTranslators,
     writeSidecar: patch.writeSidecar !== undefined ? patch.writeSidecar : current.writeSidecar,
     analyzeLoudness:
       patch.analyzeLoudness !== undefined ? patch.analyzeLoudness : current.analyzeLoudness,

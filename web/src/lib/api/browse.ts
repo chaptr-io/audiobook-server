@@ -127,6 +127,28 @@ export const browseApi = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(data),
     }),
+  normalizeAuthorRoles: (options?: { dryRun?: boolean; removeTranslators?: boolean }) =>
+    apiRequest<{
+      dryRun: boolean;
+      renamedCount: number;
+      mergedCount: number;
+      removedCount: number;
+      affectedBookCount: number;
+      changes: Array<{
+        id: string;
+        from: string;
+        to: string;
+        action: 'rename' | 'merge' | 'remove';
+        bookCount: number;
+      }>;
+    }>('/api/authors/normalize-roles', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        dryRun: options?.dryRun ?? false,
+        removeTranslators: options?.removeTranslators ?? false,
+      }),
+    }),
   mergeNarrators: (data: { targetNarratorId: string; sourceNarratorIds: string[] }) =>
     apiRequest<{
       targetNarratorId: string;

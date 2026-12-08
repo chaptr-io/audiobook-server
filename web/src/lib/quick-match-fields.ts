@@ -73,6 +73,81 @@ export function writeStoredQuickMatchOverwriteFields(
   }
 }
 
+const AUTHOR_ROLE_ALIASES: Record<string, string> = {
+  translator: 'translator',
+  translators: 'translator',
+  'translated by': 'translator',
+  'trans.': 'translator',
+  editor: 'editor',
+  editors: 'editor',
+  'edited by': 'editor',
+  illustrator: 'illustrator',
+  illustrators: 'illustrator',
+  'illustrated by': 'illustrator',
+  adapter: 'adapter',
+  adapters: 'adapter',
+  'adapted by': 'adapter',
+  narrator: 'narrator',
+  narrators: 'narrator',
+  'narrated by': 'narrator',
+  foreword: 'foreword',
+  'foreword by': 'foreword',
+  afterword: 'afterword',
+  'afterword by': 'afterword',
+  introduction: 'introduction',
+  'introduction by': 'introduction',
+  compiler: 'compiler',
+  compilers: 'compiler',
+  'compiled by': 'compiler',
+};
+
+const AUTHOR_ROLE_SUFFIX_NORMALIZE_PATTERN =
+  /^(.*?)(?:\s*[-–—,:]\s*|\s*\(\s*)(translators?|translated\s+by|trans\.|editors?|edited\s+by|illustrators?|illustrated\s+by|adapters?|adapted\s+by|narrators?|narrated\s+by|foreword(?:\s+by)?|afterword(?:\s+by)?|introduction(?:\s+by)?|compilers?|compiled\s+by)\s*\)?\s*$/i;
+
+const AUTHOR_ROLE_PREFIX_NORMALIZE_PATTERN =
+  /^(?:(translators?|editors?|illustrators?|adapters?|narrators?|compilers?)\s*[:\-–—]\s*|(translated\s+by|edited\s+by|illustrated\s+by|adapted\s+by|narrated\s+by|foreword\s+by|afterword\s+by|introduction\s+by|compiled\s+by)(?:\s*[:\-–—]\s*|\s+))(.+)$/i;
+
+export function normalizeAuthorRole(name: string): string {
+  const trimmed = name.trim();
+  if (!trimmed) return '';
+
+  const suffixMatch = AUTHOR_ROLE_SUFFIX_NORMALIZE_PATTERN.exec(trimmed);
+  if (suffixMatch) {
+    const base = (suffixMatch[1] ?? '').trim();
+    const rawRole = (suffixMatch[2] ?? '').toLowerCase().replace(/\s+/g, ' ');
+    const canonicalRole = AUTHOR_ROLE_ALIASES[rawRole];
+    if (base && canonicalRole) {
+      return `${base} - ${canonicalRole}`;
+    }
+  }
+
+  const prefixMatch = AUTHOR_ROLE_PREFIX_NORMALIZE_PATTERN.exec(trimmed);
+  if (prefixMatch) {
+    const rawRole = (prefixMatch[1] ?? prefixMatch[2] ?? '').toLowerCase().replace(/\s+/g, ' ');
+    const base = (prefixMatch[3] ?? '').trim();
+    const canonicalRole = AUTHOR_ROLE_ALIASES[rawRole];
+    if (base && canonicalRole) {
+      return `${base} - ${canonicalRole}`;
+    }
+  }
+
+  return trimmed;
+}
+
+export function normalizeAuthorNames(authors: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const author of authors) {
+    const normalized = normalizeAuthorRole(author);
+    if (!normalized) continue;
+    const key = normalized.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(normalized);
+  }
+  return result;
+}
+
 const TRANSLATOR_AUTHOR_SUFFIX_PATTERN =
   /(?:\s*[-–—,:]\s*|\s*\(\s*)(?:translators?|translated\s+by|trans\.)\s*\)?\s*$/i;
 const TRANSLATOR_AUTHOR_PREFIX_PATTERN =

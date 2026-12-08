@@ -5,17 +5,20 @@ import {
   isEmbedWaitingForFirstByte,
 } from '../src/components/batch/batch-toast-utils';
 import {
+  filterFloatingToasts,
   formatItemRate,
   getBatchJobItemHref,
   getBatchJobPrimaryTarget,
   getBatchJobResultHref,
   getDismissibleToastSummary,
+  getToastKeys,
   getToastTraySummary,
   isBatchJobRunning,
   isEmbedRunning,
   isScanRunning,
   isServerBackedBatchJob,
   mergeBatchJobUpdate,
+  pruneDockedToastIds,
 } from '../src/lib/toast-stack';
 import type { BatchJob, EmbedJob, ScanProgress } from '../src/types/api';
 
@@ -1036,5 +1039,67 @@ describe('getToastTraySummary', () => {
     });
 
     expect(summary.aggregatePercent).toBe(50);
+  });
+});
+
+describe('per-toast docking helpers', () => {
+  it('keeps previously minimized toasts docked while showing newly triggered toasts floating', () => {
+    const existingJob = makeBatchJob({ jobId: 'job-1' });
+    const existingScan = makeScan({ runId: 'scan-1' });
+    const existingEmbed = makeEmbed({ jobId: 'embed-1' });
+
+    const initialKeys = getToastKeys({
+      jobs: [existingJob],
+      scans: [existingScan],
+      embeds: [existingEmbed],
+      downloadSummary: { startedAtMs: 1000 },
+      uploadSummary: { startedAtMs: 2000 },
+    });
+    const dockedIds = new Set(initialKeys);
+
+    // All existing toasts are docked -> nothing floating
+    const allDocked = filterFloatingToasts(
+      {
+        jobs: [existingJob],
+        scans: [existingScan],
+        embeds: [existingEmbed],
+        downloadSummary: { startedAtMs: 1000 },
+        uploadSummary: { startedAtMs: 2000 },
+      },
+      dockedIds
+    );
+    expect(allDocked.hasFloating).toBe(false);
+    expect(allDocked.hasDocked).toBe(true);
+    expect(allDocked.floatingKeys).toEqual([]);
+
+    // A new batch job and a new download batch trigger -> only those float
+    const newJob = makeBatchJob({ jobId: 'job-2', status: 'running', finishedAt: null });
+    const withNewToasts = filterFloatingToasts(
+      {
+        jobs: [existingJob, newJob],
+        scans: [existingScan],
+        embeds: [existingEmbed],
+        downloadSummary: { startedAtMs: 3000 },
+        uploadSummary: { startedAtMs: 2000 },
+      },
+      dockedIds
+    );
+    expect(withNewToasts.hasFloating).toBe(true);
+    expect(withNewToasts.hasDocked).toBe(true);
+    expect(withNewToasts.jobs.map((j) => j.jobId)).toEqual(['job-2']);
+    expect(withNewToasts.scans).toEqual([]);
+    expect(withNewToasts.embeds).toEqual([]);
+    expect(withNewToasts.downloadSummary).toEqual({ startedAtMs: 3000 });
+    expect(withNewToasts.uploadSummary).toBeNull();
+    expect(withNewToasts.floatingKeys).toEqual(['downloads:3000', 'job:job-2']);
+  });
+
+  it('prunes docked toast IDs that are no longer active', () => {
+    const docked = new Set(['job:1', 'scan:2', 'embed:3']);
+    expect(pruneDockedToastIds(docked, ['job:1', 'scan:2', 'embed:3'])).toBeNull();
+
+    const pruned = pruneDockedToastIds(docked, ['job:1', 'job:4']);
+    expect(pruned).not.toBeNull();
+    expect(Array.from(pruned!)).toEqual(['job:1']);
   });
 });

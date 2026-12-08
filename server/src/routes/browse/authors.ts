@@ -2,6 +2,7 @@ import { rmSync } from 'node:fs';
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 import { and, asc, eq, inArray, isNull, ne } from 'drizzle-orm';
 import { authors, type Book, bookAuthors, bookSeries, books, series } from '../../db/schema';
+import { isTranslatorAuthor, normalizeAuthorRole } from '../../lib/metadata-utils';
 import { naturalCompare } from '../../lib/natural-sort';
 import { buildAccessibleBooksConditions, isContentRestricted } from '../../lib/permissions';
 import { computeProgressTrackOffsets } from '../../lib/progress-offset';
@@ -111,6 +112,57 @@ const updateAuthorRoute = createRoute({
     },
     409: {
       description: 'Author name already exists',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+const normalizeAuthorRolesRoute = createRoute({
+  method: 'post',
+  path: '/authors/normalize-roles',
+  tags: ['Browse'],
+  summary: 'Normalize author role suffixes (e.g. "- translated by" to "- translator") (admin only)',
+  security: [{ BearerAuth: [] }],
+  request: {
+    body: {
+      required: false,
+      content: {
+        'application/json': {
+          schema: z.object({
+            dryRun: z.boolean().optional().default(false),
+            removeTranslators: z.boolean().optional().default(false),
+          }),
+        },
+      },
+    },
+  },
+  responses: {
+    200: {
+      description: 'Author role normalization result or dry-run preview',
+      content: {
+        'application/json': {
+          schema: z.object({
+            dryRun: z.boolean(),
+            renamedCount: z.number().int().nonnegative(),
+            mergedCount: z.number().int().nonnegative(),
+            removedCount: z.number().int().nonnegative(),
+            affectedBookCount: z.number().int().nonnegative(),
+            changes: z.array(
+              z.object({
+                id: z.string().uuid(),
+                from: z.string(),
+                to: z.string(),
+                action: z.enum(['rename', 'merge', 'remove']),
+                bookCount: z.number().int().nonnegative(),
+              })
+            ),
+          }),
+        },
+      },
+    },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
       content: { 'application/json': { schema: ErrorSchema } },
     },
   },
@@ -518,6 +570,310 @@ export function registerAuthorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
         targetAuthorId: target.id,
         mergedAuthorIds: sourceIds,
         affectedBookCount: affectedBookIds.length,
+      },
+      200
+    );
+  });
+
+  router.openapi(normalizeAuthorRolesRoute, async (c) => {
+    const auth = c.get('auth');
+    if (auth.role !== 'admin') {
+      return c.json({ error: 'Admin privileges required' }, 403);
+    }
+
+    const rawBody = await c.req.json().catch(() => ({}));
+    const dryRun = Boolean(
+      rawBody && typeof rawBody === 'object' && (rawBody as { dryRun?: unknown }).dryRun === true
+    );
+    const removeTranslators = Boolean(
+      rawBody &&
+        typeof rawBody === 'object' &&
+        (rawBody as { removeTranslators?: unknown }).removeTranslators === true
+    );
+
+    const allAuthors = deps.db
+      .select({
+        id: authors.id,
+        name: authors.name,
+        nameLower: authors.nameLower,
+        bio: authors.bio,
+        imagePath: authors.imagePath,
+      })
+      .from(authors)
+      .all();
+
+    const allLinks = deps.db
+      .select({ bookId: bookAuthors.bookId, authorId: bookAuthors.authorId })
+      .from(bookAuthors)
+      .all();
+
+    const bookCountByAuthorId = new Map<string, number>();
+    const authorIdsByBookId = new Map<string, string[]>();
+    for (const row of allLinks) {
+      bookCountByAuthorId.set(row.authorId, (bookCountByAuthorId.get(row.authorId) ?? 0) + 1);
+      const list = authorIdsByBookId.get(row.bookId) ?? [];
+      list.push(row.authorId);
+      authorIdsByBookId.set(row.bookId, list);
+    }
+
+    const authorById = new Map(allAuthors.map((a) => [a.id, a]));
+    const translatorAuthorIds = new Set(
+      allAuthors.filter((a) => isTranslatorAuthor(a.name)).map((a) => a.id)
+    );
+
+    const removableBookIdsByAuthorId = new Map<string, string[]>();
+    if (removeTranslators) {
+      for (const link of allLinks) {
+        if (!translatorAuthorIds.has(link.authorId)) continue;
+        const bookAuthorIds = authorIdsByBookId.get(link.bookId) ?? [];
+        const hasNonTranslator = bookAuthorIds.some(
+          (aid) => aid !== link.authorId && !translatorAuthorIds.has(aid) && authorById.has(aid)
+        );
+        if (hasNonTranslator) {
+          const list = removableBookIdsByAuthorId.get(link.authorId) ?? [];
+          list.push(link.bookId);
+          removableBookIdsByAuthorId.set(link.authorId, list);
+        }
+      }
+    }
+
+    const existingByLower = new Map<string, string>();
+    for (const a of allAuthors) {
+      existingByLower.set(a.nameLower, a.id);
+    }
+
+    const plannedTargets = new Set<string>();
+    const candidates: Array<{
+      author: (typeof allAuthors)[number];
+      to: string;
+      action: 'rename' | 'merge' | 'remove';
+      bookCount: number;
+      removableBookIds?: string[];
+    }> = [];
+
+    for (const author of allAuthors) {
+      if (removeTranslators && translatorAuthorIds.has(author.id)) {
+        const removableBookIds = removableBookIdsByAuthorId.get(author.id) ?? [];
+        const totalBooks = bookCountByAuthorId.get(author.id) ?? 0;
+        if (removableBookIds.length > 0 || totalBooks === 0) {
+          candidates.push({
+            author,
+            to: '',
+            action: 'remove',
+            bookCount: removableBookIds.length,
+            removableBookIds,
+          });
+          if (removableBookIds.length === totalBooks) {
+            continue;
+          }
+        }
+      }
+
+      const normalized = normalizeAuthorRole(author.name);
+      if (!normalized || normalized === author.name) continue;
+      const targetLower = normalized.toLowerCase();
+      const existingId = existingByLower.get(targetLower);
+      const willMerge =
+        (existingId !== undefined && existingId !== author.id) || plannedTargets.has(targetLower);
+      plannedTargets.add(targetLower);
+      candidates.push({
+        author,
+        to: normalized,
+        action: willMerge ? 'merge' : 'rename',
+        bookCount: bookCountByAuthorId.get(author.id) ?? 0,
+      });
+    }
+
+    const changes = candidates.map((item) => ({
+      id: item.author.id,
+      from: item.author.name,
+      to: item.to,
+      action: item.action,
+      bookCount: item.bookCount,
+    }));
+
+    const renamedCount = changes.filter((ch) => ch.action === 'rename').length;
+    const mergedCount = changes.filter((ch) => ch.action === 'merge').length;
+    const removedCount = changes.filter((ch) => ch.action === 'remove').length;
+
+    if (dryRun || candidates.length === 0) {
+      return c.json(
+        {
+          dryRun,
+          renamedCount,
+          mergedCount,
+          removedCount,
+          affectedBookCount: 0,
+          changes,
+        },
+        200
+      );
+    }
+
+    const nowIso = new Date().toISOString();
+    const affectedBookSet = new Set<string>();
+    const unusedImagePaths: string[] = [];
+
+    const tx = deps.sqlite.transaction(() => {
+      for (const item of candidates) {
+        const current = deps.db
+          .select({
+            id: authors.id,
+            name: authors.name,
+            nameLower: authors.nameLower,
+            bio: authors.bio,
+            imagePath: authors.imagePath,
+          })
+          .from(authors)
+          .where(eq(authors.id, item.author.id))
+          .get();
+        if (!current) continue;
+
+        if (item.action === 'remove') {
+          const removableBookIds = item.removableBookIds ?? [];
+          if (removableBookIds.length > 0) {
+            deps.db
+              .delete(bookAuthors)
+              .where(
+                and(
+                  eq(bookAuthors.authorId, current.id),
+                  inArray(bookAuthors.bookId, removableBookIds)
+                )
+              )
+              .run();
+            for (const bookId of removableBookIds) {
+              affectedBookSet.add(bookId);
+            }
+          }
+          const remaining = deps.db
+            .select({ bookId: bookAuthors.bookId })
+            .from(bookAuthors)
+            .where(eq(bookAuthors.authorId, current.id))
+            .get();
+          if (!remaining) {
+            deps.db.delete(authors).where(eq(authors.id, current.id)).run();
+            if (current.imagePath) {
+              unusedImagePaths.push(current.imagePath);
+            }
+          }
+          continue;
+        }
+
+        const targetLower = item.to.toLowerCase();
+        const existingTarget = deps.db
+          .select({
+            id: authors.id,
+            name: authors.name,
+            bio: authors.bio,
+            imagePath: authors.imagePath,
+          })
+          .from(authors)
+          .where(eq(authors.nameLower, targetLower))
+          .get();
+
+        const currentLinks = deps.db
+          .select({
+            bookId: bookAuthors.bookId,
+            position: bookAuthors.position,
+          })
+          .from(bookAuthors)
+          .where(eq(bookAuthors.authorId, current.id))
+          .all();
+
+        for (const link of currentLinks) {
+          affectedBookSet.add(link.bookId);
+        }
+
+        if (existingTarget && existingTarget.id !== current.id) {
+          const targetBookIds = new Set(
+            deps.db
+              .select({ bookId: bookAuthors.bookId })
+              .from(bookAuthors)
+              .where(eq(bookAuthors.authorId, existingTarget.id))
+              .all()
+              .map((r) => r.bookId)
+          );
+
+          for (const link of currentLinks) {
+            if (!targetBookIds.has(link.bookId)) {
+              deps.db
+                .insert(bookAuthors)
+                .values({
+                  bookId: link.bookId,
+                  authorId: existingTarget.id,
+                  position: link.position,
+                })
+                .onConflictDoNothing()
+                .run();
+              targetBookIds.add(link.bookId);
+            }
+          }
+
+          deps.db.delete(bookAuthors).where(eq(bookAuthors.authorId, current.id)).run();
+          deps.db.delete(authors).where(eq(authors.id, current.id)).run();
+
+          const nextBio = existingTarget.bio?.trim() ? existingTarget.bio : current.bio;
+          let nextImagePath = existingTarget.imagePath;
+          if (!nextImagePath && current.imagePath) {
+            nextImagePath = current.imagePath;
+          } else if (current.imagePath && current.imagePath !== nextImagePath) {
+            unusedImagePaths.push(current.imagePath);
+          }
+
+          if (nextBio !== existingTarget.bio || nextImagePath !== existingTarget.imagePath) {
+            deps.db
+              .update(authors)
+              .set({
+                bio: nextBio,
+                imagePath: nextImagePath,
+                updatedAt: nowIso,
+              })
+              .where(eq(authors.id, existingTarget.id))
+              .run();
+          }
+        } else {
+          deps.db
+            .update(authors)
+            .set({
+              name: item.to,
+              nameLower: targetLower,
+              updatedAt: nowIso,
+            })
+            .where(eq(authors.id, current.id))
+            .run();
+        }
+      }
+
+      const affectedBookIds = Array.from(affectedBookSet);
+      if (affectedBookIds.length > 0) {
+        refreshBookSummaries(deps.db, affectedBookIds, nowIso, {
+          actor: { userId: auth.userId, username: auth.username },
+          summary: 'Normalized author role suffixes',
+        });
+      }
+    });
+    tx();
+
+    const affectedBookIds = Array.from(affectedBookSet);
+    syncBookSidecars(deps, affectedBookIds);
+
+    for (const imgPath of unusedImagePaths) {
+      try {
+        rmSync(imgPath, { force: true });
+      } catch {
+        // ignore cleanup errors
+      }
+    }
+
+    deps.events.emitLibraryUpdated('entity_updated');
+    return c.json(
+      {
+        dryRun: false,
+        renamedCount,
+        mergedCount,
+        removedCount,
+        affectedBookCount: affectedBookIds.length,
+        changes,
       },
       200
     );
