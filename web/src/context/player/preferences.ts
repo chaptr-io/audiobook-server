@@ -25,7 +25,9 @@ import {
 import {
   clampOptionalToneLoudness,
   clampShakeWindowSec,
+  clampToneDuckPercent,
   clampWarningLeadSec,
+  DEFAULT_TONE_DUCK_PERCENT,
   normalizeSingleTonePreset,
   normalizeTonePreset,
 } from '../../lib/tones';
@@ -79,13 +81,16 @@ export interface StoredPlayerPreferences {
   sleepTimerResetToneEnabled: boolean;
   sleepTimerResetTonePreset: TonePreset;
   sleepTimerResetToneLoudness: number | null;
+  sleepTimerResetToneDuckPercent: number;
   sleepTimerWarningToneEnabled: boolean;
   sleepTimerWarningLeadSec: number;
   sleepTimerWarningTonePreset: TonePreset;
   sleepTimerWarningToneLoudness: number | null;
+  sleepTimerWarningToneDuckPercent: number;
   headsetRewindToneEnabled: boolean;
   headsetRewindTonePreset: SingleTonePreset;
   headsetRewindToneLoudness: number | null;
+  headsetRewindToneDuckPercent: number;
   pageTransitionMs: number;
   theme: VisualThemeId;
   customThemes: SavedCustomVisualTheme[];
@@ -114,13 +119,16 @@ export const DEFAULT_PREFS: StoredPlayerPreferences = {
   sleepTimerResetToneEnabled: true,
   sleepTimerResetTonePreset: 'soft_chime',
   sleepTimerResetToneLoudness: null,
+  sleepTimerResetToneDuckPercent: DEFAULT_TONE_DUCK_PERCENT,
   sleepTimerWarningToneEnabled: false,
   sleepTimerWarningLeadSec: 30,
   sleepTimerWarningTonePreset: 'soft_chime',
   sleepTimerWarningToneLoudness: null,
+  sleepTimerWarningToneDuckPercent: DEFAULT_TONE_DUCK_PERCENT,
   headsetRewindToneEnabled: false,
   headsetRewindTonePreset: 'soft_ping',
   headsetRewindToneLoudness: null,
+  headsetRewindToneDuckPercent: DEFAULT_TONE_DUCK_PERCENT,
   pageTransitionMs: 0,
   theme: DEFAULT_VISUAL_THEME,
   customThemes: [],
@@ -220,6 +228,10 @@ export function normalizePreferences(
         : Boolean(raw.sleepTimerResetToneEnabled),
     sleepTimerResetTonePreset: normalizeTonePreset(raw.sleepTimerResetTonePreset),
     sleepTimerResetToneLoudness: clampOptionalToneLoudness(raw.sleepTimerResetToneLoudness),
+    sleepTimerResetToneDuckPercent: clampToneDuckPercent(
+      raw.sleepTimerResetToneDuckPercent,
+      DEFAULT_PREFS.sleepTimerResetToneDuckPercent
+    ),
     sleepTimerWarningToneEnabled: Boolean(raw.sleepTimerWarningToneEnabled),
     sleepTimerWarningLeadSec: clampWarningLeadSec(
       raw.sleepTimerWarningLeadSec,
@@ -227,9 +239,17 @@ export function normalizePreferences(
     ),
     sleepTimerWarningTonePreset: normalizeTonePreset(raw.sleepTimerWarningTonePreset),
     sleepTimerWarningToneLoudness: clampOptionalToneLoudness(raw.sleepTimerWarningToneLoudness),
+    sleepTimerWarningToneDuckPercent: clampToneDuckPercent(
+      raw.sleepTimerWarningToneDuckPercent,
+      DEFAULT_PREFS.sleepTimerWarningToneDuckPercent
+    ),
     headsetRewindToneEnabled: Boolean(raw.headsetRewindToneEnabled),
     headsetRewindTonePreset: normalizeSingleTonePreset(raw.headsetRewindTonePreset),
     headsetRewindToneLoudness: clampOptionalToneLoudness(raw.headsetRewindToneLoudness),
+    headsetRewindToneDuckPercent: clampToneDuckPercent(
+      raw.headsetRewindToneDuckPercent,
+      DEFAULT_PREFS.headsetRewindToneDuckPercent
+    ),
     pageTransitionMs: clampPageTransitionMs(raw.pageTransitionMs, DEFAULT_PREFS.pageTransitionMs),
     theme: normalizeVisualTheme(raw.theme, readStoredVisualTheme()),
     customThemes:

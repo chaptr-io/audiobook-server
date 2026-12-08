@@ -160,6 +160,47 @@ internal fun ToneLoudnessSliderRow(
     )
 }
 
+@Composable
+internal fun ToneDuckingSliderRow(
+    duckPercent: Int,
+    onDuckPercentChange: (Int) -> Unit,
+) {
+    val theme = LocalVisualTheme.current
+    val clamped = duckPercent.coerceIn(0, 100)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("Playback ducking", color = theme.muted, style = MaterialTheme.typography.labelMedium)
+        Text(
+            text = when {
+                clamped <= 0 -> "Off"
+                clamped >= 100 -> "Mute"
+                else -> "-$clamped%"
+            },
+            color = theme.accent,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+        )
+    }
+    PlayerSlider(
+        value = clamped.toFloat(),
+        onValueChange = { v -> onDuckPercentChange(v.toInt().coerceIn(0, 100)) },
+        valueRange = 0f..100f,
+        colors = SliderDefaults.colors(
+            thumbColor = theme.accent,
+            activeTrackColor = theme.accent,
+            inactiveTrackColor = theme.border,
+        ),
+    )
+    Text(
+        text = "Lowers audiobook volume while the tone plays (0% = off, 100% = mute).",
+        color = theme.muted,
+        style = MaterialTheme.typography.bodySmall,
+    )
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun DurationPresetWithCustomSection(

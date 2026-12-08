@@ -213,6 +213,23 @@ export function formatToneDuration(seconds: number, zeroLabel?: string): string 
 }
 
 export const DEFAULT_TONE_LOUDNESS = 80;
+export const DEFAULT_TONE_DUCK_PERCENT = 0;
+
+export function clampToneDuckPercent(value: unknown, fallback = DEFAULT_TONE_DUCK_PERCENT): number {
+  if (value === null || value === undefined || value === '') return fallback;
+  const num = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.max(0, Math.min(100, Math.round(num)));
+}
+
+/**
+ * Converts a 0-100 ducking reduction percentage into a playback volume multiplier (0..1).
+ * 0% reduction -> 1.0 (no ducking), 75% reduction -> 0.25, 100% reduction -> 0.0 (mute).
+ */
+export function duckPercentToVolumeRatio(duckPercent: number): number {
+  const clamped = clampToneDuckPercent(duckPercent);
+  return Math.max(0, Math.min(1, (100 - clamped) / 100));
+}
 
 /**
  * Resolves the effective 0-100 loudness percentage for a tone, defaulting to 80% when unset.
@@ -601,12 +618,17 @@ function getWebAudioContext(): AudioContext | null {
 /**
  * Plays a synthesized notification tone on Web (Web Audio API) or delegates to native Android.
  */
-export function playTone(event: ToneEvent, preset: AnyTonePreset, loudnessPercent: number): void {
+export function playTone(
+  event: ToneEvent,
+  preset: AnyTonePreset,
+  loudnessPercent: number,
+  duckPercent = DEFAULT_TONE_DUCK_PERCENT
+): void {
   const clamped = Math.max(0, Math.min(100, Math.round(loudnessPercent)));
   if (clamped <= 0) return;
 
   if (isNativeAndroid()) {
-    nativePlayTonePreview(event, preset, clamped);
+    nativePlayTonePreview(event, preset, clamped, clampToneDuckPercent(duckPercent));
     return;
   }
 
@@ -705,6 +727,7 @@ export function duckAudioElement(
   if (!audio || audio.paused || durationMs <= 0) return;
 
   const duckRatio = options?.duckRatio ?? 0.25;
+  if (duckRatio >= 1) return;
   const existing = activeDuckStates.get(audio);
   const baseVolume = existing ? existing.baseVolume : audio.volume;
   if (baseVolume <= 0) return;

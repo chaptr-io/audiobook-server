@@ -15,6 +15,7 @@ export type ActivityCategory =
   | 'admin'
   | 'auth'
   | 'user'
+  | 'sync'
   | 'playback';
 
 export type ActivityStatus = 'completed' | 'failed' | 'cancelled' | 'info';

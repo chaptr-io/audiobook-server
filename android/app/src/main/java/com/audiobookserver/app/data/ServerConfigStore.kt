@@ -240,13 +240,16 @@ class ServerConfigStore(context: Context) {
     var sleepTimerResetToneEnabled: Boolean by playerPrefs::sleepTimerResetToneEnabled
     var sleepTimerResetTonePreset: String by playerPrefs::sleepTimerResetTonePreset
     var sleepTimerResetToneLoudness: Int? by playerPrefs::sleepTimerResetToneLoudness
+    var sleepTimerResetToneDuckPercent: Int by playerPrefs::sleepTimerResetToneDuckPercent
     var sleepTimerWarningToneEnabled: Boolean by playerPrefs::sleepTimerWarningToneEnabled
     var sleepTimerWarningLeadSec: Int by playerPrefs::sleepTimerWarningLeadSec
     var sleepTimerWarningTonePreset: String by playerPrefs::sleepTimerWarningTonePreset
     var sleepTimerWarningToneLoudness: Int? by playerPrefs::sleepTimerWarningToneLoudness
+    var sleepTimerWarningToneDuckPercent: Int by playerPrefs::sleepTimerWarningToneDuckPercent
     var headsetRewindToneEnabled: Boolean by playerPrefs::headsetRewindToneEnabled
     var headsetRewindTonePreset: String by playerPrefs::headsetRewindTonePreset
     var headsetRewindToneLoudness: Int? by playerPrefs::headsetRewindToneLoudness
+    var headsetRewindToneDuckPercent: Int by playerPrefs::headsetRewindToneDuckPercent
     var playbackRate: Float by playerPrefs::playbackRate
     var defaultPlaybackRate: Float by playerPrefs::defaultPlaybackRate
     var volumeBoostDb: Int by playerPrefs::volumeBoostDb

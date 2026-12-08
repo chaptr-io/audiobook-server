@@ -117,6 +117,12 @@ export interface AudiobookNativeBridge {
   setSleepEndOfChapter(): void;
   updatePreferences(json: string): void;
   playTonePreview?: (event: string, preset: string, loudnessPercent: number) => void;
+  playTonePreviewWithDucking?: (
+    event: string,
+    preset: string,
+    loudnessPercent: number,
+    duckPercent: number
+  ) => void;
   closePlayer(): void;
   dismissBooksWithoutSync?: (bookIdsJson: string) => void;
   requestStateSync(): void;
@@ -821,10 +827,16 @@ export function nativeDismissBooksWithoutSync(
 export function nativePlayTonePreview(
   event: string,
   preset: string,
-  loudnessPercent: number
+  loudnessPercent: number,
+  duckPercent = 0
 ): boolean {
   const bridge = getNativeBridge();
-  if (!bridge || typeof bridge.playTonePreview !== 'function') return false;
+  if (!bridge) return false;
+  if (typeof bridge.playTonePreviewWithDucking === 'function') {
+    bridge.playTonePreviewWithDucking(event, preset, loudnessPercent, duckPercent);
+    return true;
+  }
+  if (typeof bridge.playTonePreview !== 'function') return false;
   bridge.playTonePreview(event, preset, loudnessPercent);
   return true;
 }

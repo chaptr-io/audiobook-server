@@ -23,7 +23,7 @@ import kotlin.math.roundToInt
 internal fun PlaybackSettingsTab(
     prefs: PlayerPreferencesDto,
     onUpdate: ((PlayerPreferencesDto) -> PlayerPreferencesDto) -> Unit,
-    onPlayTonePreview: (event: String, preset: String, loudnessPercent: Int) -> Unit,
+    onPlayTonePreview: (event: String, preset: String, loudnessPercent: Int, duckPercent: Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val theme = LocalVisualTheme.current
@@ -111,6 +111,7 @@ internal fun PlaybackSettingsTab(
                             "headset_rewind",
                             prefs.headsetRewindTonePreset,
                             effectiveHeadsetLoudness,
+                            prefs.headsetRewindToneDuckPercent,
                         )
                     },
                 )
@@ -118,6 +119,12 @@ internal fun PlaybackSettingsTab(
                     loudness = effectiveHeadsetLoudness,
                     onLoudnessChange = { value ->
                         onUpdate { it.copy(headsetRewindToneLoudness = value) }
+                    },
+                )
+                ToneDuckingSliderRow(
+                    duckPercent = prefs.headsetRewindToneDuckPercent,
+                    onDuckPercentChange = { value ->
+                        onUpdate { it.copy(headsetRewindToneDuckPercent = value) }
                     },
                 )
             }
@@ -129,7 +136,7 @@ internal fun PlaybackSettingsTab(
 internal fun SleepTimerSettingsTab(
     prefs: PlayerPreferencesDto,
     onUpdate: ((PlayerPreferencesDto) -> PlayerPreferencesDto) -> Unit,
-    onPlayTonePreview: (event: String, preset: String, loudnessPercent: Int) -> Unit,
+    onPlayTonePreview: (event: String, preset: String, loudnessPercent: Int, duckPercent: Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val theme = LocalVisualTheme.current
@@ -228,6 +235,7 @@ internal fun SleepTimerSettingsTab(
                                 "sleep_timer_reset",
                                 prefs.sleepTimerResetTonePreset,
                                 effectiveResetLoudness,
+                                prefs.sleepTimerResetToneDuckPercent,
                             )
                         },
                     )
@@ -235,6 +243,12 @@ internal fun SleepTimerSettingsTab(
                         loudness = effectiveResetLoudness,
                         onLoudnessChange = { value ->
                             onUpdate { it.copy(sleepTimerResetToneLoudness = value) }
+                        },
+                    )
+                    ToneDuckingSliderRow(
+                        duckPercent = prefs.sleepTimerResetToneDuckPercent,
+                        onDuckPercentChange = { value ->
+                            onUpdate { it.copy(sleepTimerResetToneDuckPercent = value) }
                         },
                     )
                 }
@@ -277,6 +291,7 @@ internal fun SleepTimerSettingsTab(
                             "sleep_timer_warning",
                             prefs.sleepTimerWarningTonePreset,
                             effectiveWarningLoudness,
+                            prefs.sleepTimerWarningToneDuckPercent,
                         )
                     },
                 )
@@ -285,6 +300,12 @@ internal fun SleepTimerSettingsTab(
                     loudness = effectiveWarningLoudness,
                     onLoudnessChange = { value ->
                         onUpdate { it.copy(sleepTimerWarningToneLoudness = value) }
+                    },
+                )
+                ToneDuckingSliderRow(
+                    duckPercent = prefs.sleepTimerWarningToneDuckPercent,
+                    onDuckPercentChange = { value ->
+                        onUpdate { it.copy(sleepTimerWarningToneDuckPercent = value) }
                     },
                 )
             }

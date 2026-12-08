@@ -19,6 +19,7 @@ import {
   type LibraryOrganizationConfig,
   parseLibraryOrganizationConfig,
 } from '../lib/organizer-template';
+import { archiveBooksUserData } from './progress-archive';
 import { cleanupOrphanedEntities } from './relations';
 
 export const LIBRARY_ICONS = [
@@ -432,6 +433,10 @@ export function deleteLibraryWithCleanup(
     .all();
 
   const tx = sqlite.transaction(() => {
+    archiveBooksUserData(
+      db,
+      libBooks.map((b) => b.id)
+    );
     db.delete(libraries).where(eq(libraries.id, libraryId)).run();
     cleanupOrphanedEntities(db);
   });
@@ -464,6 +469,10 @@ export function deleteLibraryFolderWithCleanup(
     .all();
 
   const tx = sqlite.transaction(() => {
+    archiveBooksUserData(
+      db,
+      folderBooks.map((b) => b.id)
+    );
     db.delete(libraryFolders).where(eq(libraryFolders.id, folderId)).run();
     cleanupOrphanedEntities(db);
   });

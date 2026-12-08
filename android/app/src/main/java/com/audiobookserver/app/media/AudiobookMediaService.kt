@@ -1034,6 +1034,7 @@ class AudiobookMediaService : MediaLibraryService() {
                     event = ToneEvent.SLEEP_TIMER_RESET,
                     preset = TonePreset.fromKey(store.sleepTimerResetTonePreset),
                     loudnessPercent = loudness,
+                    duckPercent = store.sleepTimerResetToneDuckPercent,
                 )
             }
             emitSnapshot()
@@ -1044,11 +1045,13 @@ class AudiobookMediaService : MediaLibraryService() {
         event: ToneEvent,
         preset: TonePreset,
         loudnessPercent: Int,
+        duckPercent: Int = 0,
     ) {
         playToneWithDucking(
             event = event,
             presetKey = preset.key,
             loudnessPercent = loudnessPercent,
+            duckPercent = duckPercent,
         )
     }
 
@@ -1056,23 +1059,26 @@ class AudiobookMediaService : MediaLibraryService() {
         event: ToneEvent,
         presetKey: String?,
         loudnessPercent: Int,
+        duckPercent: Int = 0,
     ) {
+        val clampedDuck = duckPercent.coerceIn(0, 100)
+        val shouldDuck = clampedDuck > 0
+        val targetVol = ((100 - clampedDuck) / 100f).coerceIn(0f, 1f)
         tonePlayer.playWithKey(
             scope = serviceScope,
             event = event,
             presetKey = presetKey,
             loudnessPercent = loudnessPercent,
-            onBeforePlay = { beginToneDuck() },
-            onAfterPlay = { endToneDuck() },
+            onBeforePlay = { if (shouldDuck) beginToneDuck(targetVol) },
+            onAfterPlay = { if (shouldDuck) endToneDuck() },
         )
     }
 
-    private suspend fun beginToneDuck() {
+    private suspend fun beginToneDuck(targetVol: Float = TONE_DUCK_VOLUME) {
         withContext(Dispatchers.Main) {
             toneDuckCount += 1
             if (toneDuckCount != 1) return@withContext
             val startVol = player.volume
-            val targetVol = TONE_DUCK_VOLUME
             if (startVol <= targetVol) {
                 player.volume = targetVol
                 return@withContext
@@ -1186,6 +1192,7 @@ class AudiobookMediaService : MediaLibraryService() {
                                 event = ToneEvent.SLEEP_TIMER_WARNING,
                                 preset = TonePreset.fromKey(store.sleepTimerWarningTonePreset),
                                 loudnessPercent = loudness,
+                                duckPercent = store.sleepTimerWarningToneDuckPercent,
                             )
                         }
                     }
@@ -2212,6 +2219,7 @@ class AudiobookMediaService : MediaLibraryService() {
                                 event = ToneEvent.HEADSET_REWIND,
                                 presetKey = store.headsetRewindTonePreset,
                                 loudnessPercent = loudness,
+                                duckPercent = store.headsetRewindToneDuckPercent,
                             )
                         }
                     }
@@ -2421,10 +2429,12 @@ class AudiobookMediaService : MediaLibraryService() {
                     val event = ToneEvent.fromKey(args.getString(ARG_TONE_EVENT))
                     val presetKey = args.getString(ARG_TONE_PRESET)
                     val loudness = args.getInt(ARG_TONE_PREVIEW_LOUDNESS, 80)
+                    val duckPercent = args.getInt(ARG_TONE_PREVIEW_DUCK_PERCENT, 0)
                     playToneWithDucking(
                         event = event,
                         presetKey = presetKey,
                         loudnessPercent = loudness,
+                        duckPercent = duckPercent,
                     )
                 }
                 CMD_CLOSE_PLAYER -> {
@@ -2762,6 +2772,7 @@ class AudiobookMediaService : MediaLibraryService() {
         const val ARG_TONE_EVENT = "toneEvent"
         const val ARG_TONE_PRESET = "tonePreset"
         const val ARG_TONE_PREVIEW_LOUDNESS = "tonePreviewLoudness"
+        const val ARG_TONE_PREVIEW_DUCK_PERCENT = "tonePreviewDuckPercent"
         const val ARG_KEY_EVENT = "keyEvent"
 
         private const val PASSIVE_SYNC_DEBOUNCE_MS = 1_000L

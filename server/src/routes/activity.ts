@@ -19,6 +19,7 @@ const ActivityCategoryEnum = z.enum([
   'admin',
   'auth',
   'user',
+  'sync',
   'playback',
 ]);
 

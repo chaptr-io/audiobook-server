@@ -1189,7 +1189,9 @@ class MainActivity : ComponentActivity() {
         onSetSleepSeconds = { secs -> jsBridge.setSleepSeconds(secs) },
         onSetSleepEndOfChapter = { jsBridge.setSleepEndOfChapter() },
         onUpdatePreferences = { prefs -> updateOfflinePlayerPreferences(prefs) },
-        onPlayTonePreview = { event, preset, loudness -> jsBridge.playTonePreview(event, preset, loudness) },
+        onPlayTonePreview = { event, preset, loudness, duckPercent ->
+            jsBridge.playTonePreviewWithDucking(event, preset, loudness, duckPercent)
+        },
         onReturnFromBookmark = { jsBridge.returnFromBookmark() },
         onStayAtBookmarkPosition = { jsBridge.stayAtBookmarkPosition() },
         onJumpToHistoryEntry = { entry -> jumpToNativeHistoryEntry(entry) },

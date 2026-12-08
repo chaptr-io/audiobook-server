@@ -185,12 +185,22 @@ export interface BookMatchSummary {
   }>;
 }
 
+export interface UserDataSyncChangeItem {
+  category: UserDataSyncCategory;
+  action: 'created' | 'updated';
+  label: string;
+  detail?: string;
+  bookId?: string;
+}
+
 export interface UserDataImportResult {
   dryRun: boolean;
   mode: UserDataSyncMode;
   categories: UserDataSyncCategory[];
   bookMatching: BookMatchSummary;
   stats: Record<UserDataSyncCategory, CategorySyncStats>;
+  changes?: UserDataSyncChangeItem[];
+  totalChangeItems?: number;
 }
 
 interface TargetBookLite {
@@ -751,10 +761,35 @@ function emptyStats(): CategorySyncStats {
   return { created: 0, updated: 0, skipped: 0, unmatched: 0 };
 }
 
+const MAX_INLINE_CHANGE_ITEMS = 50;
+
+function formatPosBrief(sec: number): string {
+  const total = Math.max(0, Math.round(sec));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+function diffPreferenceKeys(
+  prev: Record<string, unknown>,
+  next: Record<string, unknown>
+): string[] {
+  const ignore = new Set(['userId', 'updatedAt']);
+  const changed: string[] = [];
+  for (const key of Object.keys(next)) {
+    if (ignore.has(key)) continue;
+    if (prev[key] !== next[key]) changed.push(key);
+  }
+  return changed;
+}
+
 export interface ImportUserDataOptions {
   mode: UserDataSyncMode;
   categories?: UserDataSyncCategory[];
   dryRun?: boolean;
+  skipActivityLog?: boolean;
   sessionId?: string | null;
   actorUsername?: string | null;
   sourceLabel?: string;
@@ -766,6 +801,7 @@ export function importUserData(
   snapshot: UserDataExportV1,
   options: ImportUserDataOptions
 ): UserDataImportResult {
+  const startedAtMs = Date.now();
   const mode = options.mode;
   const dryRun = Boolean(options.dryRun);
   const categories =
@@ -782,6 +818,15 @@ export function importUserData(
     playbackHistory: emptyStats(),
     collections: emptyStats(),
     notes: emptyStats(),
+  };
+
+  const changeItems: UserDataSyncChangeItem[] = [];
+  let totalChangeItems = 0;
+  const pushChange = (item: UserDataSyncChangeItem) => {
+    totalChangeItems++;
+    if (changeItems.length < MAX_INLINE_CHANGE_ITEMS) {
+      changeItems.push(item);
+    }
   };
 
   // Load all target books & tracks once (no N+1)
@@ -812,6 +857,8 @@ export function importUserData(
     })
     .from(tracks)
     .all();
+
+  const targetBookTitleById = new Map(targetBooks.map((b) => [b.id, b.title]));
 
   const {
     bookMap,
@@ -896,6 +943,12 @@ export function importUserData(
           if (srcCol.id) collectionIdRemap.set(srcCol.id, newId);
           validTargetCollectionIds.add(newId);
           stats.collections.created++;
+          pushChange({
+            category: 'collections',
+            action: 'created',
+            label: srcCol.name.trim(),
+            detail: `${matchedBooksForCol.length} book${matchedBooksForCol.length === 1 ? '' : 's'}`,
+          });
 
           if (!dryRun) {
             deps.db
@@ -929,6 +982,12 @@ export function importUserData(
 
           if (mode === 'overwrite') {
             stats.collections.updated++;
+            pushChange({
+              category: 'collections',
+              action: 'updated',
+              label: srcCol.name.trim(),
+              detail: `Replaced (${matchedBooksForCol.length} book${matchedBooksForCol.length === 1 ? '' : 's'})`,
+            });
             if (!dryRun) {
               deps.db
                 .update(collections)
@@ -962,6 +1021,12 @@ export function importUserData(
             const toAdd = matchedBooksForCol.filter((mb) => !existingSet.has(mb.bookId));
             if (toAdd.length > 0) {
               stats.collections.updated++;
+              pushChange({
+                category: 'collections',
+                action: 'updated',
+                label: srcCol.name.trim(),
+                detail: `+${toAdd.length} book${toAdd.length === 1 ? '' : 's'}`,
+              });
               if (!dryRun) {
                 let nextOrder = (maxSortOrderByCol.get(existing.id) ?? -1) + 1;
                 for (const mb of toAdd) {
@@ -1043,6 +1108,20 @@ export function importUserData(
 
         if (existingPref) {
           stats.preferences.updated++;
+          const changedKeys = diffPreferenceKeys(
+            existingPref as unknown as Record<string, unknown>,
+            nextRow as unknown as Record<string, unknown>
+          );
+          pushChange({
+            category: 'preferences',
+            action: 'updated',
+            label: 'Settings & Themes',
+            detail:
+              changedKeys.length > 0
+                ? changedKeys.slice(0, 5).join(', ') +
+                  (changedKeys.length > 5 ? ` (+${changedKeys.length - 5} more)` : '')
+                : 'Updated settings',
+          });
           if (!dryRun) {
             deps.db
               .update(userPreferences)
@@ -1059,13 +1138,16 @@ export function importUserData(
                 sleepTimerResetToneEnabled: nextRow.sleepTimerResetToneEnabled,
                 sleepTimerResetTonePreset: nextRow.sleepTimerResetTonePreset,
                 sleepTimerResetToneLoudness: nextRow.sleepTimerResetToneLoudness,
+                sleepTimerResetToneDuckPercent: nextRow.sleepTimerResetToneDuckPercent,
                 sleepTimerWarningToneEnabled: nextRow.sleepTimerWarningToneEnabled,
                 sleepTimerWarningLeadSec: nextRow.sleepTimerWarningLeadSec,
                 sleepTimerWarningTonePreset: nextRow.sleepTimerWarningTonePreset,
                 sleepTimerWarningToneLoudness: nextRow.sleepTimerWarningToneLoudness,
+                sleepTimerWarningToneDuckPercent: nextRow.sleepTimerWarningToneDuckPercent,
                 headsetRewindToneEnabled: nextRow.headsetRewindToneEnabled,
                 headsetRewindTonePreset: nextRow.headsetRewindTonePreset,
                 headsetRewindToneLoudness: nextRow.headsetRewindToneLoudness,
+                headsetRewindToneDuckPercent: nextRow.headsetRewindToneDuckPercent,
                 pageTransitionMs: nextRow.pageTransitionMs,
                 theme: nextRow.theme,
                 customThemes: nextRow.customThemes,
@@ -1091,6 +1173,12 @@ export function importUserData(
           }
         } else {
           stats.preferences.created++;
+          pushChange({
+            category: 'preferences',
+            action: 'created',
+            label: 'Settings & Themes',
+            detail: `Theme: ${nextRow.theme}`,
+          });
           if (!dryRun) {
             deps.db.insert(userPreferences).values(nextRow).run();
             updatedPreferencesPayload = serializePreferences(nextRow);
@@ -1119,8 +1207,18 @@ export function importUserData(
         const targetTrackId = resolveTrackId(entry.bookKey, entry.trackKey);
         const existing = existingByBookId.get(matched.bookId);
 
+        const bookLabel =
+          targetBookTitleById.get(matched.bookId) ?? snapshot.books[entry.bookKey]?.title ?? 'Book';
+
         if (!existing) {
           stats.progress.created++;
+          pushChange({
+            category: 'progress',
+            action: 'created',
+            label: bookLabel,
+            bookId: matched.bookId,
+            detail: entry.isFinished ? 'Finished' : `At ${formatPosBrief(entry.positionSec)}`,
+          });
           if (!dryRun) {
             const newRow = {
               userId,
@@ -1158,6 +1256,27 @@ export function importUserData(
 
           if (shouldUpdate) {
             stats.progress.updated++;
+            const detailParts: string[] = [];
+            if (Math.round(existing.positionSec) !== Math.round(entry.positionSec)) {
+              detailParts.push(
+                `${formatPosBrief(existing.positionSec)} → ${formatPosBrief(entry.positionSec)}`
+              );
+            }
+            if (entry.isFinished && !existing.isFinished) {
+              detailParts.push('Marked finished');
+            } else if (!entry.isFinished && existing.isFinished) {
+              detailParts.push('Marked in progress');
+            }
+            pushChange({
+              category: 'progress',
+              action: 'updated',
+              label: bookLabel,
+              bookId: matched.bookId,
+              detail:
+                detailParts.length > 0
+                  ? detailParts.join(' · ')
+                  : `At ${formatPosBrief(entry.positionSec)}`,
+            });
             if (!dryRun) {
               deps.db
                 .update(progress)
@@ -1202,6 +1321,10 @@ export function importUserData(
       }) =>
         `${s.startedAt}|${s.endedAt}|${Math.round(s.timeListeningSec)}|${s.bookTitle.trim().toLowerCase()}`;
       const existingByKey = new Map(existingSessions.map((s) => [sessionDedupeKey(s), s]));
+      const sessionAggByBook = new Map<
+        string,
+        { label: string; bookId?: string; count: number; sec: number }
+      >();
 
       for (const entry of snapshot.listeningSessions) {
         const matched = entry.bookKey ? bookMap.get(entry.bookKey) : undefined;
@@ -1240,6 +1363,20 @@ export function importUserData(
         if (entry.bookKey && !matched) {
           stats.listeningSessions.unmatched++;
         }
+        const aggKey = matched?.bookId ?? `title:${entry.bookTitle}`;
+        const curAgg = sessionAggByBook.get(aggKey);
+        if (curAgg) {
+          curAgg.count++;
+          curAgg.sec += entry.timeListeningSec;
+        } else {
+          sessionAggByBook.set(aggKey, {
+            label:
+              (matched ? targetBookTitleById.get(matched.bookId) : undefined) ?? entry.bookTitle,
+            bookId: matched?.bookId,
+            count: 1,
+            sec: entry.timeListeningSec,
+          });
+        }
         const newId = entry.id && !existingIds.has(entry.id) ? entry.id : generateId();
         existingIds.add(newId);
         if (!dryRun) {
@@ -1263,6 +1400,17 @@ export function importUserData(
           deps.db.insert(listeningSessions).values(inserted).onConflictDoNothing().run();
           existingByKey.set(key, inserted);
         }
+      }
+
+      for (const agg of sessionAggByBook.values()) {
+        const mins = Math.max(1, Math.round(agg.sec / 60));
+        pushChange({
+          category: 'listeningSessions',
+          action: 'created',
+          label: agg.label,
+          bookId: agg.bookId,
+          detail: `+${agg.count} session${agg.count === 1 ? '' : 's'} (${mins}m)`,
+        });
       }
     }
 
@@ -1314,6 +1462,16 @@ export function importUserData(
         }
 
         stats.bookmarks.created++;
+        pushChange({
+          category: 'bookmarks',
+          action: 'created',
+          label:
+            targetBookTitleById.get(matched.bookId) ??
+            snapshot.books[entry.bookKey]?.title ??
+            'Book',
+          bookId: matched.bookId,
+          detail: `"${entry.title}" at ${formatPosBrief(entry.timeSec)}`,
+        });
         const newId = entry.id && !existingById.has(entry.id) ? entry.id : generateId();
         if (!dryRun) {
           const inserted = {
@@ -1403,6 +1561,12 @@ export function importUserData(
       if (shouldApply) {
         if (existingNote) {
           stats.notes.updated++;
+          pushChange({
+            category: 'notes',
+            action: 'updated',
+            label: 'Personal Notes',
+            detail: `${snapshot.notes.content.length} chars`,
+          });
           if (!dryRun) {
             deps.db
               .update(userNotes)
@@ -1415,6 +1579,12 @@ export function importUserData(
           }
         } else {
           stats.notes.created++;
+          pushChange({
+            category: 'notes',
+            action: 'created',
+            label: 'Personal Notes',
+            detail: `${snapshot.notes.content.length} chars`,
+          });
           if (!dryRun) {
             deps.db
               .insert(userNotes)
@@ -1445,25 +1615,29 @@ export function importUserData(
       );
     }
 
-    const totalChanged = Object.values(stats).reduce((sum, s) => sum + s.created + s.updated, 0);
-    recordActivity(deps.db, {
-      category: 'user',
-      action: 'user_data_import',
-      status: 'completed',
-      summary: `Imported user data (${mode}, ${totalChanged} changes, ${bookMatching.matchedBooks}/${bookMatching.totalSourceBooks} books matched)${options.sourceLabel ? ` from ${options.sourceLabel}` : ''}`,
-      actorUserId: userId,
-      actorUsername: options.actorUsername ?? null,
-      details: {
-        mode,
-        categories,
-        bookMatching: {
-          totalSourceBooks: bookMatching.totalSourceBooks,
-          matchedBooks: bookMatching.matchedBooks,
-          unmatchedBooks: bookMatching.unmatchedBooks,
+    if (!options.skipActivityLog) {
+      const durationMs = Date.now() - startedAtMs;
+      const totalChanged = Object.values(stats).reduce((sum, s) => sum + s.created + s.updated, 0);
+      recordActivity(deps.db, {
+        category: 'sync',
+        action: 'user_data_import',
+        status: totalChanged > 0 ? 'completed' : 'info',
+        summary: `Imported user data (${mode}, ${totalChanged} change${totalChanged === 1 ? '' : 's'}, ${bookMatching.matchedBooks}/${bookMatching.totalSourceBooks} books matched)${options.sourceLabel ? ` from ${options.sourceLabel}` : ''}`,
+        actorUserId: userId,
+        actorUsername: options.actorUsername ?? null,
+        details: {
+          trigger: 'json_import',
+          mode,
+          categories,
+          sourceLabel: options.sourceLabel ?? null,
+          durationMs,
+          bookMatching,
+          stats,
+          changes: changeItems,
+          totalChangeItems,
         },
-        stats,
-      },
-    });
+      });
+    }
   }
 
   return {
@@ -1472,5 +1646,7 @@ export function importUserData(
     categories,
     bookMatching,
     stats,
+    changes: changeItems,
+    totalChangeItems,
   };
 }

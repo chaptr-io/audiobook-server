@@ -7,6 +7,33 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.27.0',
+    date: '2026-12-08',
+    title: 'Configurable Per-Tone Audio Ducking',
+    changes: [
+      'Added per-tone playback ducking sliders (0% off to 100% mute, default off) for Shake-to-Reset confirmation, Ending Warning, and Headset double-tap rewind tones',
+      'Applied configured ducking during both live tone triggers and Preview playback',
+    ],
+  },
+  {
+    version: '1.26.1',
+    date: '2026-12-08',
+    title: 'Rich Sync History Details',
+    changes: [
+      'Added detailed, expandable User Data Sync records to the History page showing Pull & Push per-category stats, book matching breakdown, unmatched books, duration, and exact changed books/settings with direct links.',
+      'Consolidated remote and scheduled auto-sync runs into a single unified History entry.',
+    ],
+  },
+  {
+    version: '1.26.0',
+    date: '2026-12-08',
+    title: 'Preserve & Auto-Restore Progress on Deletion',
+    changes: [
+      'Archive per-user playback progress, finished status, audio overrides, and bookmarks whenever a library, library folder, or individual book is deleted',
+      'Automatically restore archived progress and bookmarks when matching books are scanned again later (by ASIN, ISBN, path, or title/author/duration)',
+    ],
+  },
+  {
     version: '1.25.3',
     date: '2026-12-08',
     title: 'Sync Recycle Bin Fix',

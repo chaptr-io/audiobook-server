@@ -34,7 +34,7 @@ data class PlayerControlsCallbacks(
     val onSetSleepSeconds: (Int) -> Unit = { secs -> onSetSleepMinutes(((secs + 30) / 60).coerceAtLeast(1)) },
     val onSetSleepEndOfChapter: () -> Unit = {},
     val onUpdatePreferences: (PlayerPreferencesDto) -> Unit = {},
-    val onPlayTonePreview: (event: String, preset: String, loudnessPercent: Int) -> Unit = { _, _, _ -> },
+    val onPlayTonePreview: (event: String, preset: String, loudnessPercent: Int, duckPercent: Int) -> Unit = { _, _, _, _ -> },
     val onCreateBookmark: (String?) -> Unit = {},
     val onUpdateBookmark: (String, String) -> Unit = { _, _ -> },
     val onDeleteBookmark: (String) -> Unit = {},

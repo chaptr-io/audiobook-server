@@ -7,6 +7,8 @@ import {
 } from '../../context/player/preferences';
 import { isNativeAndroid } from '../../lib/native-bridge';
 import {
+  type AnyTonePreset,
+  DEFAULT_TONE_DUCK_PERCENT,
   DEFAULT_TONE_LOUDNESS,
   formatToneDuration,
   parseShakeWindowMinutesSeconds,
@@ -43,11 +45,19 @@ export interface ToneSettingsSectionProps {
   sleepTimerResetToneEnabled: boolean;
   sleepTimerResetTonePreset: TonePreset;
   sleepTimerResetToneLoudness: number | null;
+  sleepTimerResetToneDuckPercent?: number;
   sleepTimerWarningToneEnabled: boolean;
   sleepTimerWarningLeadSec: number;
   sleepTimerWarningTonePreset: TonePreset;
   sleepTimerWarningToneLoudness: number | null;
+  sleepTimerWarningToneDuckPercent?: number;
   onUpdatePreferences: (patch: PlayerPreferencesPatch) => void;
+  onPreviewTone?: (
+    event: ToneEvent,
+    preset: AnyTonePreset,
+    loudnessPercent: number,
+    duckPercent: number
+  ) => void;
   defaultPanelsOpen?: boolean;
 }
 
@@ -83,10 +93,20 @@ interface ToneSoundControlsProps {
   presetName: string;
   loudness: number;
   loudnessName: string;
+  duckPercent: number;
+  duckPercentName: string;
   volumeLabel: string;
   previewEvent: ToneEvent;
   onPresetChange: (preset: TonePreset) => void;
   onLoudnessChange: (value: number) => void;
+  onDuckPercentChange: (value: number) => void;
+  onPreview: () => void;
+}
+
+function formatDuckPercentLabel(duckPercent: number): string {
+  if (duckPercent <= 0) return 'Off';
+  if (duckPercent >= 100) return 'Mute';
+  return `-${duckPercent}%`;
 }
 
 function ToneSoundControls({
@@ -94,13 +114,17 @@ function ToneSoundControls({
   presetName,
   loudness,
   loudnessName,
+  duckPercent,
+  duckPercentName,
   volumeLabel,
-  previewEvent,
   onPresetChange,
   onLoudnessChange,
+  onDuckPercentChange,
+  onPreview,
 }: ToneSoundControlsProps) {
   const selectId = useId();
   const sliderId = useId();
+  const duckSliderId = useId();
   const [lastNonZero, setLastNonZero] = useState(() =>
     loudness > 0 ? loudness : DEFAULT_TONE_LOUDNESS
   );
@@ -138,7 +162,7 @@ function ToneSoundControls({
           <button
             type="button"
             disabled={isMuted}
-            onClick={() => playTone(previewEvent, preset, loudness)}
+            onClick={onPreview}
             title={isMuted ? 'Increase volume above 0% to preview' : 'Preview tone'}
             className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 text-xs font-medium text-stone-200 transition hover:border-amber-500/50 hover:text-amber-300 disabled:cursor-not-allowed disabled:opacity-45"
           >
@@ -193,6 +217,32 @@ function ToneSoundControls({
           value={loudness}
           onChange={(e) => onLoudnessChange(Number(e.target.value))}
         />
+      </div>
+
+      {/* Playback ducking */}
+      <div className="space-y-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <label htmlFor={duckSliderId} className="text-xs font-medium text-stone-200">
+            Playback ducking
+          </label>
+          <span className="rounded-full bg-amber-500/15 px-2 py-0.5 font-mono text-[11px] font-semibold text-amber-300">
+            {formatDuckPercentLabel(duckPercent)}
+          </span>
+        </div>
+
+        <LockableSlider
+          id={duckSliderId}
+          name={duckPercentName}
+          lockLabel="playback ducking"
+          min={0}
+          max={100}
+          step={1}
+          value={duckPercent}
+          onChange={(e) => onDuckPercentChange(Number(e.target.value))}
+        />
+        <p className="text-[11px] text-stone-400">
+          Temporarily lowers audiobook volume while the tone plays (0% = off, 100% = mute).
+        </p>
       </div>
     </div>
   );
@@ -390,17 +440,32 @@ export function ToneSettingsSection({
   sleepTimerResetToneEnabled,
   sleepTimerResetTonePreset,
   sleepTimerResetToneLoudness,
+  sleepTimerResetToneDuckPercent = DEFAULT_TONE_DUCK_PERCENT,
   sleepTimerWarningToneEnabled,
   sleepTimerWarningLeadSec,
   sleepTimerWarningTonePreset,
   sleepTimerWarningToneLoudness,
+  sleepTimerWarningToneDuckPercent = DEFAULT_TONE_DUCK_PERCENT,
   onUpdatePreferences,
+  onPreviewTone,
   defaultPanelsOpen = false,
 }: ToneSettingsSectionProps) {
   const shakeIntensitySliderId = useId();
   const resetEffectiveLoudness = resolveToneLoudness(sleepTimerResetToneLoudness);
   const warningEffectiveLoudness = resolveToneLoudness(sleepTimerWarningToneLoudness);
   const onAndroid = isNativeAndroid();
+  const triggerPreview = (
+    event: ToneEvent,
+    preset: AnyTonePreset,
+    loudness: number,
+    duckPercent: number
+  ) => {
+    if (onPreviewTone) {
+      onPreviewTone(event, preset, loudness, duckPercent);
+    } else {
+      playTone(event, preset, loudness, duckPercent);
+    }
+  };
 
   return (
     <div className="space-y-4">
@@ -532,6 +597,8 @@ export function ToneSettingsSection({
                       presetName="sleepTimerResetTonePreset"
                       loudness={resetEffectiveLoudness}
                       loudnessName="sleepTimerResetToneLoudness"
+                      duckPercent={sleepTimerResetToneDuckPercent}
+                      duckPercentName="sleepTimerResetToneDuckPercent"
                       volumeLabel="Tone volume"
                       previewEvent="sleep_timer_reset"
                       onPresetChange={(preset) =>
@@ -539,6 +606,17 @@ export function ToneSettingsSection({
                       }
                       onLoudnessChange={(val) =>
                         onUpdatePreferences({ sleepTimerResetToneLoudness: val })
+                      }
+                      onDuckPercentChange={(val) =>
+                        onUpdatePreferences({ sleepTimerResetToneDuckPercent: val })
+                      }
+                      onPreview={() =>
+                        triggerPreview(
+                          'sleep_timer_reset',
+                          sleepTimerResetTonePreset,
+                          resetEffectiveLoudness,
+                          sleepTimerResetToneDuckPercent
+                        )
                       }
                     />
                   </div>
@@ -602,6 +680,8 @@ export function ToneSettingsSection({
                 presetName="sleepTimerWarningTonePreset"
                 loudness={warningEffectiveLoudness}
                 loudnessName="sleepTimerWarningToneLoudness"
+                duckPercent={sleepTimerWarningToneDuckPercent}
+                duckPercentName="sleepTimerWarningToneDuckPercent"
                 volumeLabel="Tone volume"
                 previewEvent="sleep_timer_warning"
                 onPresetChange={(preset) =>
@@ -609,6 +689,17 @@ export function ToneSettingsSection({
                 }
                 onLoudnessChange={(val) =>
                   onUpdatePreferences({ sleepTimerWarningToneLoudness: val })
+                }
+                onDuckPercentChange={(val) =>
+                  onUpdatePreferences({ sleepTimerWarningToneDuckPercent: val })
+                }
+                onPreview={() =>
+                  triggerPreview(
+                    'sleep_timer_warning',
+                    sleepTimerWarningTonePreset,
+                    warningEffectiveLoudness,
+                    sleepTimerWarningToneDuckPercent
+                  )
                 }
               />
             </div>
@@ -634,11 +725,14 @@ export function ConnectedToneSettingsSection() {
       sleepTimerResetToneEnabled={player.sleepTimerResetToneEnabled}
       sleepTimerResetTonePreset={player.sleepTimerResetTonePreset}
       sleepTimerResetToneLoudness={player.sleepTimerResetToneLoudness}
+      sleepTimerResetToneDuckPercent={player.sleepTimerResetToneDuckPercent}
       sleepTimerWarningToneEnabled={player.sleepTimerWarningToneEnabled}
       sleepTimerWarningLeadSec={player.sleepTimerWarningLeadSec}
       sleepTimerWarningTonePreset={player.sleepTimerWarningTonePreset}
       sleepTimerWarningToneLoudness={player.sleepTimerWarningToneLoudness}
+      sleepTimerWarningToneDuckPercent={player.sleepTimerWarningToneDuckPercent}
       onUpdatePreferences={player.updatePreferences}
+      onPreviewTone={player.previewTone}
     />
   );
 }

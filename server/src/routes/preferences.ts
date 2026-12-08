@@ -108,13 +108,16 @@ const DEFAULT_PLAYER_PREFERENCES = {
   sleepTimerResetToneEnabled: true,
   sleepTimerResetTonePreset: 'soft_chime' as TonePreset,
   sleepTimerResetToneLoudness: null as number | null,
+  sleepTimerResetToneDuckPercent: 0,
   sleepTimerWarningToneEnabled: false,
   sleepTimerWarningLeadSec: 30,
   sleepTimerWarningTonePreset: 'soft_chime' as TonePreset,
   sleepTimerWarningToneLoudness: null as number | null,
+  sleepTimerWarningToneDuckPercent: 0,
   headsetRewindToneEnabled: false,
   headsetRewindTonePreset: 'soft_ping' as SingleTonePreset,
   headsetRewindToneLoudness: null as number | null,
+  headsetRewindToneDuckPercent: 0,
   pageTransitionMs: 0,
   theme: 'oled-black' as VisualTheme,
   customThemes: [...DEFAULT_CUSTOM_THEMES],
@@ -158,6 +161,13 @@ function normalizeSingleTonePreset(raw: unknown): SingleTonePreset {
 function normalizeOptionalToneLoudness(raw: unknown): number | null {
   if (raw === null || raw === undefined) return null;
   if (typeof raw !== 'number' || !Number.isFinite(raw)) return null;
+  return Math.max(0, Math.min(100, Math.round(raw)));
+}
+
+function normalizeToneDuckPercent(raw: unknown): number {
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) {
+    return 0;
+  }
   return Math.max(0, Math.min(100, Math.round(raw)));
 }
 
@@ -394,13 +404,16 @@ export function serializePreferences(row: UserPreference | undefined) {
       sleepTimerResetToneEnabled: DEFAULT_PLAYER_PREFERENCES.sleepTimerResetToneEnabled,
       sleepTimerResetTonePreset: DEFAULT_PLAYER_PREFERENCES.sleepTimerResetTonePreset,
       sleepTimerResetToneLoudness: DEFAULT_PLAYER_PREFERENCES.sleepTimerResetToneLoudness,
+      sleepTimerResetToneDuckPercent: DEFAULT_PLAYER_PREFERENCES.sleepTimerResetToneDuckPercent,
       sleepTimerWarningToneEnabled: DEFAULT_PLAYER_PREFERENCES.sleepTimerWarningToneEnabled,
       sleepTimerWarningLeadSec: DEFAULT_PLAYER_PREFERENCES.sleepTimerWarningLeadSec,
       sleepTimerWarningTonePreset: DEFAULT_PLAYER_PREFERENCES.sleepTimerWarningTonePreset,
       sleepTimerWarningToneLoudness: DEFAULT_PLAYER_PREFERENCES.sleepTimerWarningToneLoudness,
+      sleepTimerWarningToneDuckPercent: DEFAULT_PLAYER_PREFERENCES.sleepTimerWarningToneDuckPercent,
       headsetRewindToneEnabled: DEFAULT_PLAYER_PREFERENCES.headsetRewindToneEnabled,
       headsetRewindTonePreset: DEFAULT_PLAYER_PREFERENCES.headsetRewindTonePreset,
       headsetRewindToneLoudness: DEFAULT_PLAYER_PREFERENCES.headsetRewindToneLoudness,
+      headsetRewindToneDuckPercent: DEFAULT_PLAYER_PREFERENCES.headsetRewindToneDuckPercent,
       pageTransitionMs: DEFAULT_PLAYER_PREFERENCES.pageTransitionMs,
       theme: DEFAULT_PLAYER_PREFERENCES.theme,
       customThemes: [...DEFAULT_CUSTOM_THEMES],
@@ -439,13 +452,18 @@ export function serializePreferences(row: UserPreference | undefined) {
         : Boolean(row.sleepTimerResetToneEnabled),
     sleepTimerResetTonePreset: normalizeTonePreset(row.sleepTimerResetTonePreset),
     sleepTimerResetToneLoudness: normalizeOptionalToneLoudness(row.sleepTimerResetToneLoudness),
+    sleepTimerResetToneDuckPercent: normalizeToneDuckPercent(row.sleepTimerResetToneDuckPercent),
     sleepTimerWarningToneEnabled: Boolean(row.sleepTimerWarningToneEnabled),
     sleepTimerWarningLeadSec: normalizeWarningLeadSec(row.sleepTimerWarningLeadSec),
     sleepTimerWarningTonePreset: normalizeTonePreset(row.sleepTimerWarningTonePreset),
     sleepTimerWarningToneLoudness: normalizeOptionalToneLoudness(row.sleepTimerWarningToneLoudness),
+    sleepTimerWarningToneDuckPercent: normalizeToneDuckPercent(
+      row.sleepTimerWarningToneDuckPercent
+    ),
     headsetRewindToneEnabled: Boolean(row.headsetRewindToneEnabled),
     headsetRewindTonePreset: normalizeSingleTonePreset(row.headsetRewindTonePreset),
     headsetRewindToneLoudness: normalizeOptionalToneLoudness(row.headsetRewindToneLoudness),
+    headsetRewindToneDuckPercent: normalizeToneDuckPercent(row.headsetRewindToneDuckPercent),
     pageTransitionMs: normalizePageTransitionMs(row.pageTransitionMs),
     theme: normalizedTheme,
     customThemes: normalizedCustomThemes,
@@ -499,13 +517,16 @@ export const UpdatePreferencesBodySchema = z
     sleepTimerResetToneEnabled: z.boolean().optional(),
     sleepTimerResetTonePreset: TonePresetSchema.optional(),
     sleepTimerResetToneLoudness: z.number().int().min(0).max(100).nullable().optional(),
+    sleepTimerResetToneDuckPercent: z.number().int().min(0).max(100).optional(),
     sleepTimerWarningToneEnabled: z.boolean().optional(),
     sleepTimerWarningLeadSec: z.number().int().min(5).max(3600).optional(),
     sleepTimerWarningTonePreset: TonePresetSchema.optional(),
     sleepTimerWarningToneLoudness: z.number().int().min(0).max(100).nullable().optional(),
+    sleepTimerWarningToneDuckPercent: z.number().int().min(0).max(100).optional(),
     headsetRewindToneEnabled: z.boolean().optional(),
     headsetRewindTonePreset: SingleTonePresetSchema.optional(),
     headsetRewindToneLoudness: z.number().int().min(0).max(100).nullable().optional(),
+    headsetRewindToneDuckPercent: z.number().int().min(0).max(100).optional(),
     pageTransitionMs: z.number().int().min(0).max(2000).optional(),
     theme: VisualThemeSchema.optional(),
     customThemes: z.array(SavedCustomVisualThemeSchema).max(MAX_CUSTOM_THEMES).optional(),
@@ -631,6 +652,12 @@ export function buildPreferencesRow(
         : existing
           ? normalizeOptionalToneLoudness(existing.sleepTimerResetToneLoudness)
           : null,
+    sleepTimerResetToneDuckPercent:
+      body.sleepTimerResetToneDuckPercent !== undefined
+        ? normalizeToneDuckPercent(body.sleepTimerResetToneDuckPercent)
+        : existing
+          ? normalizeToneDuckPercent(existing.sleepTimerResetToneDuckPercent)
+          : DEFAULT_PLAYER_PREFERENCES.sleepTimerResetToneDuckPercent,
     sleepTimerWarningToneEnabled:
       body.sleepTimerWarningToneEnabled ??
       existing?.sleepTimerWarningToneEnabled ??
@@ -651,6 +678,12 @@ export function buildPreferencesRow(
         : existing
           ? normalizeOptionalToneLoudness(existing.sleepTimerWarningToneLoudness)
           : null,
+    sleepTimerWarningToneDuckPercent:
+      body.sleepTimerWarningToneDuckPercent !== undefined
+        ? normalizeToneDuckPercent(body.sleepTimerWarningToneDuckPercent)
+        : existing
+          ? normalizeToneDuckPercent(existing.sleepTimerWarningToneDuckPercent)
+          : DEFAULT_PLAYER_PREFERENCES.sleepTimerWarningToneDuckPercent,
     headsetRewindToneEnabled:
       body.headsetRewindToneEnabled ??
       existing?.headsetRewindToneEnabled ??
@@ -666,6 +699,12 @@ export function buildPreferencesRow(
         : existing
           ? normalizeOptionalToneLoudness(existing.headsetRewindToneLoudness)
           : null,
+    headsetRewindToneDuckPercent:
+      body.headsetRewindToneDuckPercent !== undefined
+        ? normalizeToneDuckPercent(body.headsetRewindToneDuckPercent)
+        : existing
+          ? normalizeToneDuckPercent(existing.headsetRewindToneDuckPercent)
+          : DEFAULT_PLAYER_PREFERENCES.headsetRewindToneDuckPercent,
     pageTransitionMs:
       body.pageTransitionMs ??
       (existing
@@ -834,13 +873,16 @@ export function createPreferenceRoutes(deps: AppDependencies) {
           sleepTimerResetToneEnabled: nextRow.sleepTimerResetToneEnabled,
           sleepTimerResetTonePreset: nextRow.sleepTimerResetTonePreset,
           sleepTimerResetToneLoudness: nextRow.sleepTimerResetToneLoudness,
+          sleepTimerResetToneDuckPercent: nextRow.sleepTimerResetToneDuckPercent,
           sleepTimerWarningToneEnabled: nextRow.sleepTimerWarningToneEnabled,
           sleepTimerWarningLeadSec: nextRow.sleepTimerWarningLeadSec,
           sleepTimerWarningTonePreset: nextRow.sleepTimerWarningTonePreset,
           sleepTimerWarningToneLoudness: nextRow.sleepTimerWarningToneLoudness,
+          sleepTimerWarningToneDuckPercent: nextRow.sleepTimerWarningToneDuckPercent,
           headsetRewindToneEnabled: nextRow.headsetRewindToneEnabled,
           headsetRewindTonePreset: nextRow.headsetRewindTonePreset,
           headsetRewindToneLoudness: nextRow.headsetRewindToneLoudness,
+          headsetRewindToneDuckPercent: nextRow.headsetRewindToneDuckPercent,
           pageTransitionMs: nextRow.pageTransitionMs,
           theme: nextRow.theme,
           customThemes: nextRow.customThemes,

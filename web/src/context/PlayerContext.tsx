@@ -87,16 +87,20 @@ import {
   normalizeVisualTheme,
 } from '../lib/themes';
 import {
+  type AnyTonePreset,
   clampOptionalToneLoudness,
   clampShakeWindowSec,
+  clampToneDuckPercent,
   clampWarningLeadSec,
   duckAudioElement,
+  duckPercentToVolumeRatio,
   getToneDurationMs,
   normalizeSingleTonePreset,
   normalizeTonePreset,
   playTone,
   resolveToneLoudness,
   shouldTriggerSleepWarning,
+  type ToneEvent,
 } from '../lib/tones';
 import { clampVolumeBoostDb, MAX_VOLUME_BOOST_DB, MIN_VOLUME_BOOST_DB } from '../lib/volume-boost';
 import {
@@ -1936,6 +1940,12 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         patch.sleepTimerResetToneLoudness
       );
     }
+    if (patch.sleepTimerResetToneDuckPercent !== undefined) {
+      sanitizedPatch.sleepTimerResetToneDuckPercent = clampToneDuckPercent(
+        patch.sleepTimerResetToneDuckPercent,
+        prefsRef.current.sleepTimerResetToneDuckPercent
+      );
+    }
     if (patch.sleepTimerWarningToneEnabled !== undefined) {
       sanitizedPatch.sleepTimerWarningToneEnabled = Boolean(patch.sleepTimerWarningToneEnabled);
       sleepWarningFiredKeyRef.current = null;
@@ -1957,6 +1967,12 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         patch.sleepTimerWarningToneLoudness
       );
     }
+    if (patch.sleepTimerWarningToneDuckPercent !== undefined) {
+      sanitizedPatch.sleepTimerWarningToneDuckPercent = clampToneDuckPercent(
+        patch.sleepTimerWarningToneDuckPercent,
+        prefsRef.current.sleepTimerWarningToneDuckPercent
+      );
+    }
     if (patch.headsetRewindToneEnabled !== undefined) {
       sanitizedPatch.headsetRewindToneEnabled = Boolean(patch.headsetRewindToneEnabled);
     }
@@ -1968,6 +1984,12 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     if (patch.headsetRewindToneLoudness !== undefined) {
       sanitizedPatch.headsetRewindToneLoudness = clampOptionalToneLoudness(
         patch.headsetRewindToneLoudness
+      );
+    }
+    if (patch.headsetRewindToneDuckPercent !== undefined) {
+      sanitizedPatch.headsetRewindToneDuckPercent = clampToneDuckPercent(
+        patch.headsetRewindToneDuckPercent,
+        prefsRef.current.headsetRewindToneDuckPercent
       );
     }
     if (patch.pageTransitionMs !== undefined) {
@@ -3087,13 +3109,23 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
             ) {
               sleepWarningFiredKeyRef.current = chapterKey;
               const loudness = resolveToneLoudness(currentPrefs.sleepTimerWarningToneLoudness);
-              if (loudness > 0) {
+              const duckPercent = currentPrefs.sleepTimerWarningToneDuckPercent;
+              if (loudness > 0 && duckPercent > 0) {
                 duckAudioElement(
                   audio,
-                  getToneDurationMs('sleep_timer_warning', currentPrefs.sleepTimerWarningTonePreset)
+                  getToneDurationMs(
+                    'sleep_timer_warning',
+                    currentPrefs.sleepTimerWarningTonePreset
+                  ),
+                  { duckRatio: duckPercentToVolumeRatio(duckPercent) }
                 );
               }
-              playTone('sleep_timer_warning', currentPrefs.sleepTimerWarningTonePreset, loudness);
+              playTone(
+                'sleep_timer_warning',
+                currentPrefs.sleepTimerWarningTonePreset,
+                loudness,
+                duckPercent
+              );
             }
           }
         }
@@ -3910,6 +3942,21 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     [isPlaying, recordPositionHistory, seek, selectTrack]
   );
 
+  const previewTone = useCallback(
+    (event: ToneEvent, preset: AnyTonePreset, loudnessPercent: number, duckPercent: number) => {
+      const clampedLoudness = Math.max(0, Math.min(100, Math.round(loudnessPercent)));
+      if (clampedLoudness <= 0) return;
+      const clampedDuck = clampToneDuckPercent(duckPercent);
+      if (!isNativeAndroid() && clampedDuck > 0) {
+        duckAudioElement(audioRef.current, getToneDurationMs(event, preset), {
+          duckRatio: duckPercentToVolumeRatio(clampedDuck),
+        });
+      }
+      playTone(event, preset, clampedLoudness, clampedDuck);
+    },
+    []
+  );
+
   const stateValue = useMemo<PlayerStateContextValue>(
     () => ({
       book,
@@ -3956,13 +4003,16 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       sleepTimerResetToneEnabled: prefs.sleepTimerResetToneEnabled,
       sleepTimerResetTonePreset: prefs.sleepTimerResetTonePreset,
       sleepTimerResetToneLoudness: prefs.sleepTimerResetToneLoudness,
+      sleepTimerResetToneDuckPercent: prefs.sleepTimerResetToneDuckPercent,
       sleepTimerWarningToneEnabled: prefs.sleepTimerWarningToneEnabled,
       sleepTimerWarningLeadSec: prefs.sleepTimerWarningLeadSec,
       sleepTimerWarningTonePreset: prefs.sleepTimerWarningTonePreset,
       sleepTimerWarningToneLoudness: prefs.sleepTimerWarningToneLoudness,
+      sleepTimerWarningToneDuckPercent: prefs.sleepTimerWarningToneDuckPercent,
       headsetRewindToneEnabled: prefs.headsetRewindToneEnabled,
       headsetRewindTonePreset: prefs.headsetRewindTonePreset,
       headsetRewindToneLoudness: prefs.headsetRewindToneLoudness,
+      headsetRewindToneDuckPercent: prefs.headsetRewindToneDuckPercent,
       pageTransitionMs: prefs.pageTransitionMs,
       theme: prefs.theme,
       customThemes: prefs.customThemes,
@@ -4020,6 +4070,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       setRewindSec,
       setForwardSec,
       updatePreferences,
+      previewTone,
       applyRemotePreferences,
       createBookmark,
       updateBookmark,
@@ -4097,17 +4148,21 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       prefs.showChapterSkipButtons,
       prefs.sleepTimerResetToneEnabled,
       prefs.sleepTimerResetToneLoudness,
+      prefs.sleepTimerResetToneDuckPercent,
       prefs.sleepTimerResetTonePreset,
       prefs.sleepTimerWarningLeadSec,
       prefs.sleepTimerWarningToneEnabled,
       prefs.sleepTimerWarningToneLoudness,
+      prefs.sleepTimerWarningToneDuckPercent,
       prefs.sleepTimerWarningTonePreset,
       prefs.headsetRewindToneEnabled,
       prefs.headsetRewindTonePreset,
       prefs.headsetRewindToneLoudness,
+      prefs.headsetRewindToneDuckPercent,
       prefs.useChapterTrack,
       prevChapter,
       prevTrack,
+      previewTone,
       refreshActiveBookMetadata,
       seek,
       seekOverall,
@@ -4141,6 +4196,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       updateActiveBookMetadata,
       updateBookmark,
       updatePreferences,
+      previewTone,
       volume,
       volumeBoostDb,
       defaultPlaybackRate,

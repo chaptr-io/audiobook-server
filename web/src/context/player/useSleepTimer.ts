@@ -9,6 +9,7 @@ import {
 } from '../../lib/sleep-timer';
 import {
   duckAudioElement,
+  duckPercentToVolumeRatio,
   getToneDurationMs,
   playTone,
   resolveToneLoudness,
@@ -220,13 +221,20 @@ export function useSleepTimer({
       ) {
         sleepWarningFiredKeyRef.current = sessionKey;
         const loudness = resolveToneLoudness(currentPrefs.sleepTimerWarningToneLoudness);
-        if (loudness > 0) {
+        const duckPercent = currentPrefs.sleepTimerWarningToneDuckPercent;
+        if (loudness > 0 && duckPercent > 0) {
           duckAudioElement(
             audioRef.current,
-            getToneDurationMs('sleep_timer_warning', currentPrefs.sleepTimerWarningTonePreset)
+            getToneDurationMs('sleep_timer_warning', currentPrefs.sleepTimerWarningTonePreset),
+            { duckRatio: duckPercentToVolumeRatio(duckPercent) }
           );
         }
-        playTone('sleep_timer_warning', currentPrefs.sleepTimerWarningTonePreset, loudness);
+        playTone(
+          'sleep_timer_warning',
+          currentPrefs.sleepTimerWarningTonePreset,
+          loudness,
+          duckPercent
+        );
       }
       if (rem <= 0) {
         sleepWarningFiredKeyRef.current = null;

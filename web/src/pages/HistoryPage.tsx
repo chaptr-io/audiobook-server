@@ -1,5 +1,6 @@
 import {
   Activity,
+  ArrowLeftRight,
   BookOpen,
   CheckCircle2,
   ChevronDown,
@@ -58,6 +59,7 @@ const CATEGORY_META: Array<{
   { key: 'admin', label: 'Admin', icon: Shield },
   { key: 'auth', label: 'Auth', icon: KeyRound },
   { key: 'user', label: 'User', icon: UserIcon },
+  { key: 'sync', label: 'Sync', icon: ArrowLeftRight },
   { key: 'playback', label: 'Listening', icon: PlayCircle },
 ];
 

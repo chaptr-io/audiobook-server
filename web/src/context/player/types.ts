@@ -5,6 +5,7 @@ import type { PlayerPreferencesPatch } from '../../lib/player-preferences';
 import type { SleepTimerMode } from '../../lib/player-time-gate';
 import type { ThemeStyleSettings } from '../../lib/theme-style';
 import type { SavedCustomVisualTheme, VisualThemeId } from '../../lib/themes';
+import type { AnyTonePreset, ToneEvent } from '../../lib/tones';
 import type {
   BookDetail,
   Bookmark,
@@ -74,13 +75,16 @@ export interface PlayerStateContextValue {
   sleepTimerResetToneEnabled: boolean;
   sleepTimerResetTonePreset: TonePreset;
   sleepTimerResetToneLoudness: number | null;
+  sleepTimerResetToneDuckPercent: number;
   sleepTimerWarningToneEnabled: boolean;
   sleepTimerWarningLeadSec: number;
   sleepTimerWarningTonePreset: TonePreset;
   sleepTimerWarningToneLoudness: number | null;
+  sleepTimerWarningToneDuckPercent: number;
   headsetRewindToneEnabled: boolean;
   headsetRewindTonePreset: SingleTonePreset;
   headsetRewindToneLoudness: number | null;
+  headsetRewindToneDuckPercent: number;
   pageTransitionMs: number;
   theme: VisualThemeId;
   customThemes: SavedCustomVisualTheme[];
@@ -138,6 +142,12 @@ export interface PlayerStateContextValue {
   setRewindSec: (seconds: number) => void;
   setForwardSec: (seconds: number) => void;
   updatePreferences: (patch: PlayerPreferencesPatch) => void;
+  previewTone: (
+    event: ToneEvent,
+    preset: AnyTonePreset,
+    loudnessPercent: number,
+    duckPercent: number
+  ) => void;
   applyRemotePreferences: (remote: PlayerPreferences) => void;
   createBookmark: (title?: string) => Promise<Bookmark | null>;
   updateBookmark: (bookmarkId: string, title: string) => Promise<Bookmark | null>;

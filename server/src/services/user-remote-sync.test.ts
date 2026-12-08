@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from 'bun:test';
 import { eq } from 'drizzle-orm';
 import { createTestContext, registerUser, type TestContext } from '../../tests/helpers/test-app';
 import {
+  activityLog,
   books,
   libraries,
   libraryFolders,
@@ -269,6 +270,37 @@ describe('UserRemoteSyncService — Bi-directional Smart Merge Auto-Sync', () =>
       .all();
     expect(prodProg.find((p) => p.bookId === 'prod-book-a')?.positionSec).toBe(1500);
     expect(prodProg.find((p) => p.bookId === 'prod-book-b')?.positionSec).toBe(2400);
+
+    // Verify a single unified rich activity_log entry was recorded under category 'sync'
+    const devSyncLogs = devCtx.deps.db
+      .select()
+      .from(activityLog)
+      .where(eq(activityLog.category, 'sync'))
+      .all()
+      .filter((row) => row.action.startsWith('user_data_'));
+    expect(devSyncLogs).toHaveLength(1);
+    expect(devSyncLogs[0]?.action).toBe('user_data_saved_sync');
+    const logDetails = JSON.parse(devSyncLogs[0]!.detailsJson) as {
+      durationMs: number;
+      pull: {
+        bookMatching: { matchedBooks: number };
+        changes: Array<{ category: string; label: string; bookId?: string; detail?: string }>;
+      };
+      push: {
+        bookMatching: { matchedBooks: number };
+        changes: Array<{ category: string; label: string; detail?: string }>;
+      };
+    };
+    expect(logDetails.durationMs).toBeGreaterThanOrEqual(0);
+    expect(logDetails.pull.bookMatching.matchedBooks).toBe(2);
+    expect(logDetails.pull.changes).toHaveLength(1);
+    expect(logDetails.pull.changes[0]?.label).toBe('Book B');
+    expect(logDetails.pull.changes[0]?.bookId).toBe('dev-book-b');
+    expect(logDetails.pull.changes[0]?.detail).toContain('1:40 → 40:00');
+    expect(logDetails.push.bookMatching.matchedBooks).toBe(2);
+    expect(logDetails.push.changes).toHaveLength(1);
+    expect(logDetails.push.changes[0]?.label).toBe('Book A');
+    expect(logDetails.push.changes[0]?.detail).toContain('3:20 → 25:00');
 
     // 4. Re-running immediately is 100% idempotent ("Already up to date")
     const secondRun = await devCtx.app.request('/api/user-data/auto-sync/run', {

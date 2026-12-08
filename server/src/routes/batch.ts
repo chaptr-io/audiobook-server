@@ -25,6 +25,7 @@ import { QUICK_MATCH_OVERWRITE_FIELDS } from '../services/batch-jobs';
 import { recordBookDiff } from '../services/book-history';
 import { getBookRootDir, getTrackRootDir } from '../services/libraries';
 import { evaluateBooksOrganizationStatus } from '../services/organizer';
+import { archiveBooksUserData } from '../services/progress-archive';
 import { moveBooksToRecycleBin } from '../services/recycle-bin';
 import {
   cleanupOrphanedEntities,
@@ -1053,6 +1054,7 @@ export function createBatchRoutes(deps: AppDependencies) {
 
     const targetIds = targetBooks.map((b) => b.id);
     const tx = deps.sqlite.transaction(() => {
+      archiveBooksUserData(deps.db, targetIds);
       deps.db.delete(books).where(inArray(books.id, targetIds)).run();
       cleanupOrphanedEntities(deps.db);
     });

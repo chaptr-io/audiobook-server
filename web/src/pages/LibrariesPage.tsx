@@ -894,8 +894,9 @@ export function LibrariesPage({
                 <span className="font-semibold text-stone-200">
                   {confirmDelete.bookCount} {confirmDelete.bookCount === 1 ? 'book' : 'books'}
                 </span>{' '}
-                and their associated listening progress and cached covers from the database. Your
-                audio files on disk will not be affected.
+                and their cached covers from the database. Your listening history, progress,
+                finished status, and bookmarks will be archived and automatically restored if the
+                books are scanned again later. Your audio files on disk will not be affected.
               </p>
             </div>
 

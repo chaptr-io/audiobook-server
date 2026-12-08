@@ -61,13 +61,16 @@ private data class PreferencesPayload(
     val sleepTimerResetToneEnabled: Boolean? = null,
     val sleepTimerResetTonePreset: String? = null,
     val sleepTimerResetToneLoudness: Int? = null,
+    val sleepTimerResetToneDuckPercent: Int? = null,
     val sleepTimerWarningToneEnabled: Boolean? = null,
     val sleepTimerWarningLeadSec: Int? = null,
     val sleepTimerWarningTonePreset: String? = null,
     val sleepTimerWarningToneLoudness: Int? = null,
+    val sleepTimerWarningToneDuckPercent: Int? = null,
     val headsetRewindToneEnabled: Boolean? = null,
     val headsetRewindTonePreset: String? = null,
     val headsetRewindToneLoudness: Int? = null,
+    val headsetRewindToneDuckPercent: Int? = null,
     val eqPreset: String? = null,
     val eqBands: List<Float>? = null,
     val autoNormalizeEnabled: Boolean? = null,
@@ -494,6 +497,7 @@ class AudiobookJsBridge(
                 } else {
                     prefs.sleepTimerResetToneLoudness?.let { store.sleepTimerResetToneLoudness = it }
                 }
+                prefs.sleepTimerResetToneDuckPercent?.let { store.sleepTimerResetToneDuckPercent = it }
                 prefs.sleepTimerWarningToneEnabled?.let { store.sleepTimerWarningToneEnabled = it }
                 prefs.sleepTimerWarningLeadSec?.let { store.sleepTimerWarningLeadSec = it }
                 prefs.sleepTimerWarningTonePreset?.let { store.sleepTimerWarningTonePreset = it }
@@ -503,6 +507,7 @@ class AudiobookJsBridge(
                 } else {
                     prefs.sleepTimerWarningToneLoudness?.let { store.sleepTimerWarningToneLoudness = it }
                 }
+                prefs.sleepTimerWarningToneDuckPercent?.let { store.sleepTimerWarningToneDuckPercent = it }
                 prefs.headsetRewindToneEnabled?.let { store.headsetRewindToneEnabled = it }
                 prefs.headsetRewindTonePreset?.let { store.headsetRewindTonePreset = it }
                 if (rawObj != null && rawObj.containsKey("headsetRewindToneLoudness")) {
@@ -511,6 +516,7 @@ class AudiobookJsBridge(
                 } else {
                     prefs.headsetRewindToneLoudness?.let { store.headsetRewindToneLoudness = it }
                 }
+                prefs.headsetRewindToneDuckPercent?.let { store.headsetRewindToneDuckPercent = it }
             }
             sendCommand(AudiobookMediaService.CMD_UPDATE_PREFS, Bundle.EMPTY)
             onPreferencesUpdated()
@@ -519,12 +525,18 @@ class AudiobookJsBridge(
 
     @JavascriptInterface
     fun playTonePreview(event: String, preset: String, loudnessPercent: Int) {
+        playTonePreviewWithDucking(event, preset, loudnessPercent, 0)
+    }
+
+    @JavascriptInterface
+    fun playTonePreviewWithDucking(event: String, preset: String, loudnessPercent: Int, duckPercent: Int) {
         sendCommand(
             AudiobookMediaService.CMD_PLAY_TONE_PREVIEW,
             Bundle().apply {
                 putString(AudiobookMediaService.ARG_TONE_EVENT, event)
                 putString(AudiobookMediaService.ARG_TONE_PRESET, preset)
                 putInt(AudiobookMediaService.ARG_TONE_PREVIEW_LOUDNESS, loudnessPercent)
+                putInt(AudiobookMediaService.ARG_TONE_PREVIEW_DUCK_PERCENT, duckPercent.coerceIn(0, 100))
             },
         )
     }

@@ -35,6 +35,7 @@ import type { AppDependencies } from '../types';
 import { type BookHistoryActor, recordBookDiff } from './book-history';
 import { validateInboxPath } from './inbox';
 import { getBookRootDir, getTrackRootDir } from './libraries';
+import { archiveBooksUserData } from './progress-archive';
 import { cleanupOrphanedEntities } from './relations';
 
 export const RECYCLE_BIN_DIR_NAME = '.recycle-bin';
@@ -679,6 +680,7 @@ function purgeBookRowsAndFiles(
 
   const targetIds = targetBooks.map((b) => b.id);
   const tx = deps.sqlite.transaction(() => {
+    archiveBooksUserData(deps.db, targetIds);
     deps.db.delete(books).where(inArray(books.id, targetIds)).run();
     cleanupOrphanedEntities(deps.db);
   });

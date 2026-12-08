@@ -473,6 +473,73 @@ export const bookmarks = sqliteTable(
   ]
 );
 
+export const archivedBookProgress = sqliteTable(
+  'archived_book_progress',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    asin: text('asin'),
+    isbn: text('isbn'),
+    normalizedTitle: text('normalized_title').notNull(),
+    normalizedAuthor: text('normalized_author'),
+    relativePath: text('relative_path').notNull(),
+    durationSec: real('duration_sec').notNull().default(0),
+    trackIndex: integer('track_index'),
+    positionSec: real('position_sec').notNull().default(0),
+    isFinished: integer('is_finished', { mode: 'boolean' }).notNull().default(false),
+    finishedAt: text('finished_at'),
+    creditDuration: integer('credit_duration', { mode: 'boolean' }).notNull().default(true),
+    playbackRate: real('playback_rate'),
+    volumeBoostDb: integer('volume_boost_db'),
+    autoNormalizeEnabled: integer('auto_normalize_enabled', { mode: 'boolean' }),
+    drcEnabled: integer('drc_enabled', { mode: 'boolean' }),
+    eqPreset: text('eq_preset'),
+    eqBands: text('eq_bands'),
+    clientUpdatedAt: text('client_updated_at').notNull(),
+    serverUpdatedAt: text('server_updated_at').notNull(),
+    archivedAt: text('archived_at').notNull(),
+  },
+  (table) => [
+    index('idx_archived_progress_user_id').on(table.userId),
+    index('idx_archived_progress_asin').on(table.asin),
+    index('idx_archived_progress_isbn').on(table.isbn),
+    index('idx_archived_progress_rel_path').on(table.relativePath),
+    index('idx_archived_progress_title_author').on(table.normalizedTitle, table.normalizedAuthor),
+  ]
+);
+
+export const archivedBookBookmarks = sqliteTable(
+  'archived_book_bookmarks',
+  {
+    id: text('id').primaryKey(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    asin: text('asin'),
+    isbn: text('isbn'),
+    normalizedTitle: text('normalized_title').notNull(),
+    normalizedAuthor: text('normalized_author'),
+    relativePath: text('relative_path').notNull(),
+    durationSec: real('duration_sec').notNull().default(0),
+    trackIndex: integer('track_index'),
+    positionSec: real('position_sec').notNull().default(0),
+    timeSec: real('time_sec').notNull().default(0),
+    title: text('title').notNull(),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+    archivedAt: text('archived_at').notNull(),
+  },
+  (table) => [
+    index('idx_archived_bookmarks_user_id').on(table.userId),
+    index('idx_archived_bookmarks_asin').on(table.asin),
+    index('idx_archived_bookmarks_isbn').on(table.isbn),
+    index('idx_archived_bookmarks_rel_path').on(table.relativePath),
+    index('idx_archived_bookmarks_title_author').on(table.normalizedTitle, table.normalizedAuthor),
+  ]
+);
+
 export const userPreferences = sqliteTable('user_preferences', {
   userId: text('user_id')
     .primaryKey()
@@ -495,6 +562,9 @@ export const userPreferences = sqliteTable('user_preferences', {
     .default(true),
   sleepTimerResetTonePreset: text('sleep_timer_reset_tone_preset').notNull().default('soft_chime'),
   sleepTimerResetToneLoudness: integer('sleep_timer_reset_tone_loudness'),
+  sleepTimerResetToneDuckPercent: integer('sleep_timer_reset_tone_duck_percent')
+    .notNull()
+    .default(0),
   sleepTimerWarningToneEnabled: integer('sleep_timer_warning_tone_enabled', { mode: 'boolean' })
     .notNull()
     .default(false),
@@ -503,11 +573,15 @@ export const userPreferences = sqliteTable('user_preferences', {
     .notNull()
     .default('soft_chime'),
   sleepTimerWarningToneLoudness: integer('sleep_timer_warning_tone_loudness'),
+  sleepTimerWarningToneDuckPercent: integer('sleep_timer_warning_tone_duck_percent')
+    .notNull()
+    .default(0),
   headsetRewindToneEnabled: integer('headset_rewind_tone_enabled', { mode: 'boolean' })
     .notNull()
     .default(false),
   headsetRewindTonePreset: text('headset_rewind_tone_preset').notNull().default('soft_ping'),
   headsetRewindToneLoudness: integer('headset_rewind_tone_loudness'),
+  headsetRewindToneDuckPercent: integer('headset_rewind_tone_duck_percent').notNull().default(0),
   pageTransitionMs: integer('page_transition_ms').notNull().default(0),
   theme: text('theme').notNull().default('oled-black'),
   customThemes: text('custom_themes').notNull().default('[]'),
@@ -889,6 +963,8 @@ export type Chapter = typeof chapters.$inferSelect;
 export type Progress = typeof progress.$inferSelect;
 export type PlaybackPositionHistoryRow = typeof playbackPositionHistory.$inferSelect;
 export type Bookmark = typeof bookmarks.$inferSelect;
+export type ArchivedBookProgress = typeof archivedBookProgress.$inferSelect;
+export type ArchivedBookBookmark = typeof archivedBookBookmarks.$inferSelect;
 export type UserPreference = typeof userPreferences.$inferSelect;
 export type AppSetting = typeof appSettings.$inferSelect;
 export type ListeningSession = typeof listeningSessions.$inferSelect;

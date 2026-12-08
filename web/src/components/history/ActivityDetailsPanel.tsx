@@ -23,6 +23,7 @@ import {
 import type { BookHistoryChange } from '../../types/api';
 import { ClearableInput } from '../ui/ClearableInput';
 import { ScanActivityDetails } from './ScanActivityDetails';
+import { isUserDataSyncActivity, UserSyncActivityDetails } from './UserSyncActivityDetails';
 
 function readNum(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
@@ -349,6 +350,9 @@ function JobResultsList({
 export function ActivityDetailsPanel({ entry }: { entry: ActivityLogEntry }) {
   if (entry.category === 'scan') {
     return <ScanActivityDetails entry={entry} />;
+  }
+  if (isUserDataSyncActivity(entry)) {
+    return <UserSyncActivityDetails entry={entry} />;
   }
 
   const details = entry.details ?? {};

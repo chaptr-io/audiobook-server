@@ -59,13 +59,16 @@ export interface PlayerPreferencesPatch {
   sleepTimerResetToneEnabled?: boolean;
   sleepTimerResetTonePreset?: TonePreset;
   sleepTimerResetToneLoudness?: number | null;
+  sleepTimerResetToneDuckPercent?: number;
   sleepTimerWarningToneEnabled?: boolean;
   sleepTimerWarningLeadSec?: number;
   sleepTimerWarningTonePreset?: TonePreset;
   sleepTimerWarningToneLoudness?: number | null;
+  sleepTimerWarningToneDuckPercent?: number;
   headsetRewindToneEnabled?: boolean;
   headsetRewindTonePreset?: SingleTonePreset;
   headsetRewindToneLoudness?: number | null;
+  headsetRewindToneDuckPercent?: number;
   pageTransitionMs?: number;
   theme?: VisualThemeId;
   customThemes?: SavedCustomVisualTheme[];

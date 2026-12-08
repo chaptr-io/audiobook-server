@@ -36,7 +36,7 @@ import com.audiobookserver.app.data.PlayerPreferencesDto
 internal fun OfflinePlayerSettingsDialog(
     initialPreferences: PlayerPreferencesDto,
     onApply: (PlayerPreferencesDto) -> Unit,
-    onPlayTonePreview: (event: String, preset: String, loudnessPercent: Int) -> Unit,
+    onPlayTonePreview: (event: String, preset: String, loudnessPercent: Int, duckPercent: Int) -> Unit,
     onOpenWebSettings: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {

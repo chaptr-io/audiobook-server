@@ -9,6 +9,15 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.5.0',
+    date: '2026-12-08',
+    title: 'Configurable Per-Tone Audio Ducking',
+    changes: [
+      'Added per-tone playback ducking sliders (0% off to 100% mute, default off) for Shake-to-Reset confirmation, Ending Warning, and Headset double-tap rewind tones',
+      'Applied configured ducking during both live tone triggers and Preview playback',
+    ],
+  },
+  {
     version: '1.4.14',
     date: '2026-12-07',
     title: 'Right-Side Slider Locks',

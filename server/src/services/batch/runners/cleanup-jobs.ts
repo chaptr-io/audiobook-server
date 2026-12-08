@@ -13,6 +13,7 @@ import { resolveSidecarCoverPath, resolveSidecarMetadataPath } from '../../../li
 import type { BatchJobItemResult, BatchJobState } from '../../events';
 import { deleteInboxItems, type InboxDeleteItemInput } from '../../inbox';
 import { getBookRootDir, getTrackRootDir } from '../../libraries';
+import { archiveBooksUserData } from '../../progress-archive';
 import {
   emptyRecycleBin,
   listRecycledBooks,
@@ -157,6 +158,7 @@ export function startBatchDeleteJob(
             }
 
             const tx = host.sqlite.transaction(() => {
+              archiveBooksUserData(host.db, [book.id]);
               host.db.delete(books).where(eq(books.id, book.id)).run();
               cleanupOrphanedEntities(host.db);
             });

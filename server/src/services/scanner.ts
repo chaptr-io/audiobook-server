@@ -75,6 +75,7 @@ import type {
 } from './events';
 import { getBookRootDir, getTrackRootDir } from './libraries';
 import { evaluateBooksOrganizationStatus } from './organizer';
+import { archiveBooksUserData, restoreArchivedUserDataForBook } from './progress-archive';
 import {
   cleanupOrphanedEntities,
   loadBookRelationsMap,
@@ -2169,6 +2170,22 @@ export class LibraryScanner {
             }
           }
 
+          if (isNewBook) {
+            restoreArchivedUserDataForBook(
+              this.db,
+              {
+                id: bookId,
+                asin: finalAsin,
+                isbn: finalIsbn,
+                title: finalTitle,
+                author: finalAuthor,
+                relativePath: group.bookRelPath,
+                durationSec: totalDurationSec,
+              },
+              trackPayloads.map((tp, idx) => ({ id: tp.id, trackIndex: idx }))
+            );
+          }
+
           // Clean up empty standalone book records whose tracks were absorbed into this folder book
           for (const absorbed of mergedStandaloneCandidates) {
             const remainingTrack = this.db
@@ -2571,6 +2588,7 @@ export class LibraryScanner {
         this.db.delete(tracks).where(inArray(tracks.id, missingTrackIds)).run();
       }
       if (missingBookIds.length > 0) {
+        archiveBooksUserData(this.db, missingBookIds);
         this.db.delete(books).where(inArray(books.id, missingBookIds)).run();
       }
       cleanupOrphanedEntities(this.db);
@@ -2639,6 +2657,7 @@ export class LibraryScanner {
       .all();
 
     const tx = this.sqlite.transaction(() => {
+      archiveBooksUserData(this.db, [bookId]);
       this.db.delete(books).where(eq(books.id, bookId)).run();
       cleanupOrphanedEntities(this.db);
     });
@@ -3783,6 +3802,20 @@ export class LibraryScanner {
             .run();
         }
       }
+
+      restoreArchivedUserDataForBook(
+        this.db,
+        {
+          id: bookId,
+          asin: resolvedMeta.finalAsin,
+          isbn: resolvedMeta.finalIsbn,
+          title: resolvedMeta.finalTitle,
+          author: canonicalEntities.authorSummary,
+          relativePath: group.bookRelPath,
+          durationSec: totalDurationSec,
+        },
+        trackPayloads.map((tp, idx) => ({ id: tp.id, trackIndex: idx }))
+      );
     });
     writeTx();
 

@@ -177,6 +177,7 @@ export async function executeRemoteSyncWithToken(
       mode,
       categories,
       dryRun,
+      skipActivityLog: true,
       sessionId: params.sessionId,
       actorUsername: params.actorUsername,
       sourceLabel: `${baseUrl} (@${remoteUsername})`,
@@ -585,6 +586,7 @@ export class UserRemoteSyncService {
         : parseCategoriesJson(row.categoriesJson);
 
     this.inFlightUsers.add(userId);
+    const startedAtMs = Date.now();
     const fetchImpl = this.deps.fetchFn ?? fetch;
 
     try {
@@ -723,8 +725,9 @@ export class UserRemoteSyncService {
           .where(eq(userRemoteSyncSettings.userId, userId))
           .run();
 
+        const durationMs = Date.now() - startedAtMs;
         recordActivity(this.deps.db, {
-          category: 'user',
+          category: 'sync',
           action: trigger === 'scheduled' ? 'user_data_auto_sync' : 'user_data_saved_sync',
           status: totalChanges > 0 ? 'completed' : 'info',
           summary: `${trigger === 'scheduled' ? 'Auto-sync' : 'Remote sync'} (${direction}) with ${row.remoteUrl}: ${summary}`,
@@ -733,10 +736,33 @@ export class UserRemoteSyncService {
           details: {
             trigger,
             direction,
+            mode: 'merge',
+            categories,
             remoteUrl: row.remoteUrl,
             remoteUsername: row.remoteUsername,
+            durationMs,
             pulledChanges,
             pushedChanges,
+            ...(syncOutput.pullResult
+              ? {
+                  pull: {
+                    bookMatching: syncOutput.pullResult.bookMatching,
+                    stats: syncOutput.pullResult.stats,
+                    changes: syncOutput.pullResult.changes ?? [],
+                    totalChangeItems: syncOutput.pullResult.totalChangeItems ?? 0,
+                  },
+                }
+              : {}),
+            ...(syncOutput.pushResult
+              ? {
+                  push: {
+                    bookMatching: syncOutput.pushResult.bookMatching,
+                    stats: syncOutput.pushResult.stats,
+                    changes: syncOutput.pushResult.changes ?? [],
+                    totalChangeItems: syncOutput.pushResult.totalChangeItems ?? 0,
+                  },
+                }
+              : {}),
           },
         });
       }
@@ -770,12 +796,16 @@ export class UserRemoteSyncService {
       .run();
 
     recordActivity(this.deps.db, {
-      category: 'user',
+      category: 'sync',
       action: trigger === 'scheduled' ? 'user_data_auto_sync' : 'user_data_saved_sync',
       status: 'failed',
       summary: `Remote sync paused: ${message}`,
       actorUserId: userId,
       actorUsername,
+      details: {
+        trigger,
+        error: message,
+      },
     });
   }
 
@@ -802,12 +832,19 @@ export class UserRemoteSyncService {
       .run();
 
     recordActivity(this.deps.db, {
-      category: 'user',
+      category: 'sync',
       action: trigger === 'scheduled' ? 'user_data_auto_sync' : 'user_data_saved_sync',
       status: 'failed',
       summary: `${trigger === 'scheduled' ? 'Auto-sync' : 'Remote sync'} with ${row.remoteUrl} failed: ${message}`,
       actorUserId: row.userId,
       actorUsername,
+      details: {
+        trigger,
+        direction: row.direction,
+        remoteUrl: row.remoteUrl,
+        remoteUsername: row.remoteUsername,
+        error: message,
+      },
     });
   }
 

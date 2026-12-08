@@ -177,6 +177,24 @@ class PlayerPreferencesStore(
             }
         }
 
+    var sleepTimerResetToneDuckPercent: Int
+        get() = prefs.getInt(KEY_SLEEP_TIMER_RESET_TONE_DUCK_PERCENT, 0).coerceIn(0, 100)
+        set(value) = prefs.edit()
+            .putInt(KEY_SLEEP_TIMER_RESET_TONE_DUCK_PERCENT, value.coerceIn(0, 100))
+            .apply()
+
+    var sleepTimerWarningToneDuckPercent: Int
+        get() = prefs.getInt(KEY_SLEEP_TIMER_WARNING_TONE_DUCK_PERCENT, 0).coerceIn(0, 100)
+        set(value) = prefs.edit()
+            .putInt(KEY_SLEEP_TIMER_WARNING_TONE_DUCK_PERCENT, value.coerceIn(0, 100))
+            .apply()
+
+    var headsetRewindToneDuckPercent: Int
+        get() = prefs.getInt(KEY_HEADSET_REWIND_TONE_DUCK_PERCENT, 0).coerceIn(0, 100)
+        set(value) = prefs.edit()
+            .putInt(KEY_HEADSET_REWIND_TONE_DUCK_PERCENT, value.coerceIn(0, 100))
+            .apply()
+
     private fun normalizeTonePreset(raw: String?): String = when (raw) {
         "warm_bell",
         "gentle_pulse",
@@ -262,13 +280,16 @@ class PlayerPreferencesStore(
         sleepTimerResetToneEnabled = prefsDto.sleepTimerResetToneEnabled
         sleepTimerResetTonePreset = prefsDto.sleepTimerResetTonePreset
         sleepTimerResetToneLoudness = prefsDto.sleepTimerResetToneLoudness
+        sleepTimerResetToneDuckPercent = prefsDto.sleepTimerResetToneDuckPercent
         sleepTimerWarningToneEnabled = prefsDto.sleepTimerWarningToneEnabled
         sleepTimerWarningLeadSec = prefsDto.sleepTimerWarningLeadSec
         sleepTimerWarningTonePreset = prefsDto.sleepTimerWarningTonePreset
         sleepTimerWarningToneLoudness = prefsDto.sleepTimerWarningToneLoudness
+        sleepTimerWarningToneDuckPercent = prefsDto.sleepTimerWarningToneDuckPercent
         headsetRewindToneEnabled = prefsDto.headsetRewindToneEnabled
         headsetRewindTonePreset = prefsDto.headsetRewindTonePreset
         headsetRewindToneLoudness = prefsDto.headsetRewindToneLoudness
+        headsetRewindToneDuckPercent = prefsDto.headsetRewindToneDuckPercent
         defaultAutoNormalizeEnabled = prefsDto.autoNormalizeEnabled
         defaultDrcEnabled = prefsDto.drcEnabled
         defaultEqPreset = prefsDto.eqPreset
@@ -296,13 +317,16 @@ class PlayerPreferencesStore(
         sleepTimerResetToneEnabled = sleepTimerResetToneEnabled,
         sleepTimerResetTonePreset = sleepTimerResetTonePreset,
         sleepTimerResetToneLoudness = sleepTimerResetToneLoudness,
+        sleepTimerResetToneDuckPercent = sleepTimerResetToneDuckPercent,
         sleepTimerWarningToneEnabled = sleepTimerWarningToneEnabled,
         sleepTimerWarningLeadSec = sleepTimerWarningLeadSec,
         sleepTimerWarningTonePreset = sleepTimerWarningTonePreset,
         sleepTimerWarningToneLoudness = sleepTimerWarningToneLoudness,
+        sleepTimerWarningToneDuckPercent = sleepTimerWarningToneDuckPercent,
         headsetRewindToneEnabled = headsetRewindToneEnabled,
         headsetRewindTonePreset = headsetRewindTonePreset,
         headsetRewindToneLoudness = headsetRewindToneLoudness,
+        headsetRewindToneDuckPercent = headsetRewindToneDuckPercent,
         eqPreset = defaultEqPreset,
         eqBands = parseEqBands(defaultEqBandsJson),
         defaultPlaybackRate = defaultPlaybackRate,
@@ -344,5 +368,8 @@ class PlayerPreferencesStore(
         private const val KEY_EQ_BANDS_JSON = "eq_bands_json"
         private const val KEY_DEFAULT_EQ_PRESET = "default_eq_preset"
         private const val KEY_DEFAULT_EQ_BANDS_JSON = "default_eq_bands_json"
+        private const val KEY_SLEEP_TIMER_RESET_TONE_DUCK_PERCENT = "sleep_timer_reset_tone_duck_percent"
+        private const val KEY_SLEEP_TIMER_WARNING_TONE_DUCK_PERCENT = "sleep_timer_warning_tone_duck_percent"
+        private const val KEY_HEADSET_REWIND_TONE_DUCK_PERCENT = "headset_rewind_tone_duck_percent"
     }
 }

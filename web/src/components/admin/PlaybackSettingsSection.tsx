@@ -8,10 +8,13 @@ import {
   useNativeBottomChrome,
 } from '../../lib/native-bridge';
 import {
+  type AnyTonePreset,
+  DEFAULT_TONE_DUCK_PERCENT,
   DEFAULT_TONE_LOUDNESS,
   playTone,
   resolveToneLoudness,
   SINGLE_TONE_PRESET_OPTIONS,
+  type ToneEvent,
 } from '../../lib/tones';
 import type { SingleTonePreset } from '../../types/api';
 import { LockableSlider } from '../settings/LockableSlider';
@@ -35,7 +38,14 @@ export interface PlaybackSettingsSectionProps {
   headsetRewindToneEnabled: boolean;
   headsetRewindTonePreset: SingleTonePreset;
   headsetRewindToneLoudness: number | null;
+  headsetRewindToneDuckPercent?: number;
   onUpdatePreferences: (patch: PlayerPreferencesPatch) => void;
+  onPreviewTone?: (
+    event: ToneEvent,
+    preset: AnyTonePreset,
+    loudnessPercent: number,
+    duckPercent: number
+  ) => void;
   defaultPlaybackRate?: number;
   onChangeDefaultPlaybackRate?: (rate: number) => void;
   compact?: boolean;
@@ -78,7 +88,9 @@ export function PlaybackSettingsSection({
   headsetRewindToneEnabled,
   headsetRewindTonePreset,
   headsetRewindToneLoudness,
+  headsetRewindToneDuckPercent = DEFAULT_TONE_DUCK_PERCENT,
   onUpdatePreferences,
+  onPreviewTone,
   defaultPlaybackRate,
   onChangeDefaultPlaybackRate,
   compact = false,
@@ -88,6 +100,7 @@ export function PlaybackSettingsSection({
   const smartRewindInputId = useId();
   const headsetTonePresetId = useId();
   const headsetToneLoudnessId = useId();
+  const headsetToneDuckId = useId();
 
   const headsetToneEffectiveLoudness = resolveToneLoudness(headsetRewindToneLoudness);
   const [lastNonZeroHeadsetLoudness, setLastNonZeroHeadsetLoudness] = useState(() =>
@@ -580,13 +593,23 @@ export function PlaybackSettingsSection({
                 <button
                   type="button"
                   disabled={isHeadsetToneMuted}
-                  onClick={() =>
-                    playTone(
-                      'headset_rewind',
-                      headsetRewindTonePreset,
-                      headsetToneEffectiveLoudness
-                    )
-                  }
+                  onClick={() => {
+                    if (onPreviewTone) {
+                      onPreviewTone(
+                        'headset_rewind',
+                        headsetRewindTonePreset,
+                        headsetToneEffectiveLoudness,
+                        headsetRewindToneDuckPercent
+                      );
+                    } else {
+                      playTone(
+                        'headset_rewind',
+                        headsetRewindTonePreset,
+                        headsetToneEffectiveLoudness,
+                        headsetRewindToneDuckPercent
+                      );
+                    }
+                  }}
                   title={
                     isHeadsetToneMuted ? 'Increase volume above 0% to preview' : 'Preview tone'
                   }
@@ -655,6 +678,37 @@ export function PlaybackSettingsSection({
                   onUpdatePreferences({ headsetRewindToneLoudness: Number(e.target.value) })
                 }
               />
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label htmlFor={headsetToneDuckId} className="text-xs font-medium text-stone-200">
+                  Playback ducking
+                </label>
+                <span className="rounded-full bg-amber-500/15 px-2 py-0.5 font-mono text-[11px] font-semibold text-amber-300">
+                  {headsetRewindToneDuckPercent <= 0
+                    ? 'Off'
+                    : headsetRewindToneDuckPercent >= 100
+                      ? 'Mute'
+                      : `-${headsetRewindToneDuckPercent}%`}
+                </span>
+              </div>
+
+              <LockableSlider
+                id={headsetToneDuckId}
+                name="headsetRewindToneDuckPercent"
+                lockLabel="rewind tone playback ducking"
+                min={0}
+                max={100}
+                step={1}
+                value={headsetRewindToneDuckPercent}
+                onChange={(e) =>
+                  onUpdatePreferences({ headsetRewindToneDuckPercent: Number(e.target.value) })
+                }
+              />
+              <p className="text-[11px] text-stone-400">
+                Temporarily lowers audiobook volume while the tone plays (0% = off, 100% = mute).
+              </p>
             </div>
           </div>
         )}
@@ -740,7 +794,9 @@ export function ConnectedPlaybackSettingsSection({ compact = false }: { compact?
       headsetRewindToneEnabled={player.headsetRewindToneEnabled}
       headsetRewindTonePreset={player.headsetRewindTonePreset}
       headsetRewindToneLoudness={player.headsetRewindToneLoudness}
+      headsetRewindToneDuckPercent={player.headsetRewindToneDuckPercent}
       onUpdatePreferences={player.updatePreferences}
+      onPreviewTone={player.previewTone}
       defaultPlaybackRate={player.defaultPlaybackRate}
       onChangeDefaultPlaybackRate={player.setDefaultPlaybackRate}
       compact={compact}

@@ -377,6 +377,7 @@ export function createUserDataSyncRoutes(deps: AppDependencies) {
     const { accessToken, refreshToken } = loginParsed.data;
     const remoteUsername = loginParsed.data.user?.username ?? body.username.trim();
 
+    const startedAtMs = Date.now();
     try {
       const effectiveMode = body.direction === 'bidirectional' ? 'merge' : body.mode;
       const syncOut = await executeRemoteSyncWithToken(deps, auth.userId, {
@@ -391,27 +392,67 @@ export function createUserDataSyncRoutes(deps: AppDependencies) {
         actorUsername: auth.username,
       });
 
-      if (!body.dryRun && (body.direction === 'push' || body.direction === 'bidirectional')) {
-        const pushChanges = Object.values(syncOut.pushResult?.stats ?? {}).reduce(
+      if (!body.dryRun) {
+        const pulledChanges = Object.values(syncOut.pullResult?.stats ?? {}).reduce(
           (sum, s) => sum + (s?.created ?? 0) + (s?.updated ?? 0),
           0
         );
+        const pushedChanges = Object.values(syncOut.pushResult?.stats ?? {}).reduce(
+          (sum, s) => sum + (s?.created ?? 0) + (s?.updated ?? 0),
+          0
+        );
+        const totalChanges = pulledChanges + pushedChanges;
+        const durationMs = Date.now() - startedAtMs;
+        const action =
+          body.direction === 'bidirectional'
+            ? 'user_data_remote_bidirectional'
+            : body.direction === 'pull'
+              ? 'user_data_remote_pull'
+              : 'user_data_remote_push';
+        const summaryVerb =
+          body.direction === 'bidirectional'
+            ? `Bi-directionally synced user data with ${baseUrl} (@${remoteUsername}) (${pulledChanges} pulled, ${pushedChanges} pushed)`
+            : body.direction === 'pull'
+              ? `Pulled user data from ${baseUrl} (@${remoteUsername}) (${effectiveMode}, ${pulledChanges} changes)`
+              : `Pushed user data to ${baseUrl} (@${remoteUsername}) (${effectiveMode}, ${pushedChanges} changes)`;
+
         recordActivity(deps.db, {
-          category: 'user',
-          action:
-            body.direction === 'bidirectional'
-              ? 'user_data_remote_bidirectional'
-              : 'user_data_remote_push',
-          status: 'completed',
-          summary: `${body.direction === 'bidirectional' ? 'Bi-directionally synced' : 'Pushed'} user data with ${baseUrl} (@${remoteUsername}) (${effectiveMode}, ${pushChanges} pushed)`,
+          category: 'sync',
+          action,
+          status: totalChanges > 0 ? 'completed' : 'info',
+          summary: summaryVerb,
           actorUserId: auth.userId,
           actorUsername: auth.username,
           details: {
+            trigger: 'manual',
             remoteUrl: baseUrl,
             remoteUsername,
             direction: body.direction,
             mode: effectiveMode,
             categories,
+            durationMs,
+            pulledChanges,
+            pushedChanges,
+            ...(syncOut.pullResult
+              ? {
+                  pull: {
+                    bookMatching: syncOut.pullResult.bookMatching,
+                    stats: syncOut.pullResult.stats,
+                    changes: syncOut.pullResult.changes ?? [],
+                    totalChangeItems: syncOut.pullResult.totalChangeItems ?? 0,
+                  },
+                }
+              : {}),
+            ...(syncOut.pushResult
+              ? {
+                  push: {
+                    bookMatching: syncOut.pushResult.bookMatching,
+                    stats: syncOut.pushResult.stats,
+                    changes: syncOut.pushResult.changes ?? [],
+                    totalChangeItems: syncOut.pushResult.totalChangeItems ?? 0,
+                  },
+                }
+              : {}),
           },
         });
       }
