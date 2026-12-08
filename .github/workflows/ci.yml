@@ -30,6 +30,7 @@ jobs:
   version-sync:
     name: Version & Changelog Sync
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v7
       - name: Verify web & android versions match changelogs
@@ -38,15 +39,18 @@ jobs:
   server:
     name: Server (Typecheck & Tests)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: latest
       - name: Install ffmpeg & mutagen
+        env:
+          DEBIAN_FRONTEND: noninteractive
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends ffmpeg python3 python3-mutagen
+          sudo -E apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 update
+          sudo -E apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 install -y --no-install-recommends ffmpeg python3 python3-mutagen
       - name: Install server dependencies
         working-directory: server
         run: bun install --frozen-lockfile || bun install
@@ -63,6 +67,7 @@ jobs:
   web:
     name: Web (Tests & Build)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
@@ -84,6 +89,7 @@ jobs:
   android:
     name: Android (Unit Tests & Debug Build)
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-java@v6
@@ -103,6 +109,7 @@ jobs:
   docker-prod:
     name: Docker (Production Image)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v4
@@ -136,6 +143,7 @@ jobs:
   e2e:
     name: E2E (Playwright Smoke)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
       - uses: docker/setup-buildx-action@v4
