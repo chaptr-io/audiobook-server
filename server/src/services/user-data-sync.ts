@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   bookmarks,
@@ -501,6 +501,14 @@ export function exportUserData(
 
   const referencedBookIds = new Set<string>();
   const referencedTrackIds = new Set<string>();
+  const trashedBookIds = new Set(
+    deps.db
+      .select({ id: books.id })
+      .from(books)
+      .where(isNotNull(books.trashedAt))
+      .all()
+      .map((b) => b.id)
+  );
 
   const exported: UserDataExportV1 = {
     format: USER_DATA_EXPORT_FORMAT,
@@ -520,7 +528,12 @@ export function exportUserData(
   }
 
   if (categorySet.has('progress')) {
-    const rows = deps.db.select().from(progress).where(eq(progress.userId, userId)).all();
+    const rows = deps.db
+      .select()
+      .from(progress)
+      .where(eq(progress.userId, userId))
+      .all()
+      .filter((row) => !trashedBookIds.has(row.bookId));
     exported.progress = rows.map((row) => {
       referencedBookIds.add(row.bookId);
       if (row.trackId) referencedTrackIds.add(row.trackId);
@@ -555,10 +568,11 @@ export function exportUserData(
       .orderBy(asc(listeningSessions.startedAt))
       .all();
     exported.listeningSessions = rows.map((row) => {
-      if (row.bookId) referencedBookIds.add(row.bookId);
+      const effectiveBookId = row.bookId && !trashedBookIds.has(row.bookId) ? row.bookId : null;
+      if (effectiveBookId) referencedBookIds.add(effectiveBookId);
       return {
         id: row.id,
-        bookKey: row.bookId ?? null,
+        bookKey: effectiveBookId,
         bookTitle: row.bookTitle,
         bookAuthor: row.bookAuthor ?? null,
         startedAt: row.startedAt,
@@ -579,7 +593,8 @@ export function exportUserData(
       .from(bookmarks)
       .where(eq(bookmarks.userId, userId))
       .orderBy(asc(bookmarks.createdAt))
-      .all();
+      .all()
+      .filter((row) => !trashedBookIds.has(row.bookId));
     exported.bookmarks = rows.map((row) => {
       referencedBookIds.add(row.bookId);
       if (row.trackId) referencedTrackIds.add(row.trackId);
@@ -602,7 +617,8 @@ export function exportUserData(
       .from(playbackPositionHistory)
       .where(eq(playbackPositionHistory.userId, userId))
       .orderBy(asc(playbackPositionHistory.createdAt))
-      .all();
+      .all()
+      .filter((row) => !trashedBookIds.has(row.bookId));
     exported.playbackHistory = rows.map((row) => {
       referencedBookIds.add(row.bookId);
       if (row.trackId) referencedTrackIds.add(row.trackId);
@@ -637,6 +653,7 @@ export function exportUserData(
         : [];
     const booksByCol = new Map<string, typeof colBooks>();
     for (const cb of colBooks) {
+      if (trashedBookIds.has(cb.bookId)) continue;
       referencedBookIds.add(cb.bookId);
       const list = booksByCol.get(cb.collectionId);
       if (list) list.push(cb);

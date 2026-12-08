@@ -25,7 +25,7 @@ import type {
 import { ClearableInput } from '../ui/ClearableInput';
 import { ConfirmModal } from '../ui/ConfirmModal';
 import { SettingsPanel } from './SettingsPanel';
-import { SyncSummaryCard } from './SyncSummaryCard';
+import { getSyncDirectionLabels, SyncSummaryCard } from './SyncSummaryCard';
 
 const INTERVAL_OPTIONS = [
   { value: 15, label: 'Every 15 minutes' },
@@ -557,10 +557,16 @@ export function AutoSyncPanel({ selectedCategories, onConnectedChange }: AutoSyn
             >
               {running === 'apply' ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
+              ) : settings.direction === 'bidirectional' ? (
                 <ArrowLeftRight className="h-3.5 w-3.5" />
+              ) : settings.direction === 'push' ? (
+                <ArrowUpFromLine className="h-3.5 w-3.5" />
+              ) : (
+                <ArrowDownToLine className="h-3.5 w-3.5" />
               )}
-              {running === 'apply' ? 'Syncing...' : 'Sync Now'}
+              {running === 'apply'
+                ? 'Syncing...'
+                : getSyncDirectionLabels(settings.direction).runLabel}
             </button>
           </div>
 
@@ -576,7 +582,7 @@ export function AutoSyncPanel({ selectedCategories, onConnectedChange }: AutoSyn
                       : undefined
                   }
                   applying={running === 'apply'}
-                  applyLabel="Apply Sync Now"
+                  applyLabel={getSyncDirectionLabels('pull').applyLabel}
                 />
               )}
               {runResult.pushResult && (
@@ -585,7 +591,10 @@ export function AutoSyncPanel({ selectedCategories, onConnectedChange }: AutoSyn
                   result={runResult.pushResult}
                   onApply={runResult.pushResult.dryRun ? () => void handleRun(false) : undefined}
                   applying={running === 'apply'}
-                  applyLabel={runResult.pullResult ? 'Apply Bi-directional Sync' : 'Apply Push Now'}
+                  applyLabel={
+                    getSyncDirectionLabels(runResult.pullResult ? 'bidirectional' : 'push')
+                      .applyLabel
+                  }
                 />
               )}
             </div>

@@ -7,6 +7,22 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.25.3',
+    date: '2026-12-08',
+    title: 'Sync Recycle Bin Fix',
+    changes: [
+      'Exclude books in the Recycle Bin from user-data sync exports so deleted books no longer appear as unmatched while preserving listening session history.',
+    ],
+  },
+  {
+    version: '1.25.2',
+    date: '2026-12-08',
+    title: 'Consistent Direction-Aware Sync Labels',
+    changes: [
+      'Aligned Auto-Sync and One-Time Remote Sync action buttons and preview apply buttons to use consistent direction-aware labels (Bi-directional Sync / Push Now / Pull Now and Apply Bi-directional Sync / Apply Push / Apply Pull) and matching direction icons.',
+    ],
+  },
+  {
     version: '1.25.1',
     date: '2026-12-08',
     title: 'Production Android APK Sideloading',

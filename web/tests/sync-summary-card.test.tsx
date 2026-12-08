@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { SYNC_CATEGORIES, SyncSummaryCard } from '../src/components/settings/SyncSummaryCard';
+import {
+  getSyncDirectionLabels,
+  SYNC_CATEGORIES,
+  SyncSummaryCard,
+} from '../src/components/settings/SyncSummaryCard';
 import type { UserDataImportResult } from '../src/types/api';
 
 function makeResult(overrides: Partial<UserDataImportResult> = {}): UserDataImportResult {
@@ -95,5 +99,20 @@ describe('SyncSummaryCard', () => {
     expect(html).toContain('Completed');
     expect(html).not.toContain('Preview (No Changes Yet)');
     expect(html).not.toContain('Apply Push to Remote');
+  });
+
+  it('returns consistent direction-aware run and apply labels', () => {
+    expect(getSyncDirectionLabels('bidirectional')).toEqual({
+      runLabel: 'Bi-directional Sync',
+      applyLabel: 'Apply Bi-directional Sync',
+    });
+    expect(getSyncDirectionLabels('push')).toEqual({
+      runLabel: 'Push Now',
+      applyLabel: 'Apply Push',
+    });
+    expect(getSyncDirectionLabels('pull')).toEqual({
+      runLabel: 'Pull Now',
+      applyLabel: 'Apply Pull',
+    });
   });
 });

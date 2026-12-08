@@ -1,6 +1,34 @@
 import { CheckCircle2, ChevronDown, ChevronUp, Loader2, RefreshCw } from 'lucide-react';
 import { useState } from 'react';
-import type { UserDataImportResult, UserDataSyncCategory } from '../../types/api';
+import type {
+  UserDataImportResult,
+  UserDataRemoteDirection,
+  UserDataSyncCategory,
+} from '../../types/api';
+
+export interface SyncDirectionLabels {
+  runLabel: string;
+  applyLabel: string;
+}
+
+const SYNC_DIRECTION_LABELS: Record<UserDataRemoteDirection, SyncDirectionLabels> = {
+  bidirectional: {
+    runLabel: 'Bi-directional Sync',
+    applyLabel: 'Apply Bi-directional Sync',
+  },
+  push: {
+    runLabel: 'Push Now',
+    applyLabel: 'Apply Push',
+  },
+  pull: {
+    runLabel: 'Pull Now',
+    applyLabel: 'Apply Pull',
+  },
+};
+
+export function getSyncDirectionLabels(direction: UserDataRemoteDirection): SyncDirectionLabels {
+  return SYNC_DIRECTION_LABELS[direction];
+}
 
 export const USER_DATA_SYNC_CATEGORY_OPTIONS: Array<{
   id: UserDataSyncCategory;

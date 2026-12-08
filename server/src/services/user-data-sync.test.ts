@@ -724,4 +724,221 @@ describe('user-data-sync service & routes', () => {
       .get();
     expect(syncedProdProgress?.positionSec).toBe(777);
   });
+
+  it('excludes trashed (recycle-bin) books from export while keeping detached listening sessions', async () => {
+    const sourceCtx = makeCtx();
+    const targetCtx = makeCtx();
+
+    const srcUser = await registerUser(sourceCtx.app, 'alice', 'Password123!');
+    const dstUser = await registerUser(targetCtx.app, 'alice', 'Password123!');
+    const now = '2026-04-01T12:00:00.000Z';
+
+    seedBook(sourceCtx, {
+      id: 'active-b1',
+      trackId: 'active-t1',
+      title: 'Old Mans War',
+      author: 'John Scalzi',
+      relativePath: 'John Scalzi/Old Mans War',
+      fingerprint: 'fp-active-1',
+    });
+    seedBook(sourceCtx, {
+      id: 'trashed-b1',
+      trackId: 'trashed-t1',
+      title: 'Fuzzy Nation',
+      author: 'John Scalzi',
+      relativePath: '.recycle-bin/trashed-b1/John Scalzi-Fuzzy Nation',
+      fingerprint: 'fp-trashed-1',
+    });
+    sourceCtx.deps.db
+      .update(books)
+      .set({ trashedAt: now, missingAt: now })
+      .where(eq(books.id, 'trashed-b1'))
+      .run();
+
+    // Target server only has the active book
+    seedBook(targetCtx, {
+      id: 'target-b1',
+      trackId: 'target-t1',
+      title: 'Old Mans War',
+      author: 'John Scalzi',
+      relativePath: 'John Scalzi/Old Mans War',
+      fingerprint: 'fp-active-1',
+    });
+
+    // Seed user data for both active and trashed books
+    sourceCtx.deps.db
+      .insert(progress)
+      .values([
+        {
+          userId: srcUser.body.user.id,
+          bookId: 'active-b1',
+          trackId: 'active-t1',
+          positionSec: 120,
+          isFinished: false,
+          creditDuration: true,
+          clientUpdatedAt: now,
+          serverUpdatedAt: now,
+        },
+        {
+          userId: srcUser.body.user.id,
+          bookId: 'trashed-b1',
+          trackId: 'trashed-t1',
+          positionSec: 450,
+          isFinished: false,
+          creditDuration: true,
+          clientUpdatedAt: now,
+          serverUpdatedAt: now,
+        },
+      ])
+      .run();
+
+    sourceCtx.deps.db
+      .insert(bookmarks)
+      .values([
+        {
+          id: 'bm-active',
+          userId: srcUser.body.user.id,
+          bookId: 'active-b1',
+          trackId: 'active-t1',
+          positionSec: 60,
+          timeSec: 60,
+          title: 'Active bookmark',
+          createdAt: now,
+          updatedAt: now,
+        },
+        {
+          id: 'bm-trashed',
+          userId: srcUser.body.user.id,
+          bookId: 'trashed-b1',
+          trackId: 'trashed-t1',
+          positionSec: 90,
+          timeSec: 90,
+          title: 'Trashed bookmark',
+          createdAt: now,
+          updatedAt: now,
+        },
+      ])
+      .run();
+
+    sourceCtx.deps.db
+      .insert(playbackPositionHistory)
+      .values([
+        {
+          id: 'ph-active',
+          userId: srcUser.body.user.id,
+          bookId: 'active-b1',
+          trackId: 'active-t1',
+          positionSec: 120,
+          chapterTitle: 'Chapter 1',
+          reason: 'pause',
+          createdAt: now,
+        },
+        {
+          id: 'ph-trashed',
+          userId: srcUser.body.user.id,
+          bookId: 'trashed-b1',
+          trackId: 'trashed-t1',
+          positionSec: 450,
+          chapterTitle: 'Chapter 3',
+          reason: 'pause',
+          createdAt: now,
+        },
+      ])
+      .run();
+
+    sourceCtx.deps.db
+      .insert(collections)
+      .values({
+        id: 'col-1',
+        userId: srcUser.body.user.id,
+        name: 'Sci-Fi',
+        description: null,
+        isShared: false,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+    sourceCtx.deps.db
+      .insert(collectionBooks)
+      .values([
+        { collectionId: 'col-1', bookId: 'active-b1', sortOrder: 0, addedAt: now },
+        { collectionId: 'col-1', bookId: 'trashed-b1', sortOrder: 1, addedAt: now },
+      ])
+      .run();
+
+    sourceCtx.deps.db
+      .insert(listeningSessions)
+      .values([
+        {
+          id: 'ls-active',
+          userId: srcUser.body.user.id,
+          bookId: 'active-b1',
+          bookTitle: 'Old Mans War',
+          bookAuthor: 'John Scalzi',
+          startedAt: '2026-04-01T10:00:00.000Z',
+          endedAt: '2026-04-01T10:30:00.000Z',
+          timeListeningSec: 1800,
+          startPositionSec: 0,
+          endPositionSec: 1800,
+          playbackRate: 1,
+          createdAt: now,
+          updatedAt: now,
+        },
+        {
+          id: 'ls-trashed',
+          userId: srcUser.body.user.id,
+          bookId: 'trashed-b1',
+          bookTitle: 'Fuzzy Nation',
+          bookAuthor: 'John Scalzi',
+          startedAt: '2026-04-01T11:00:00.000Z',
+          endedAt: '2026-04-01T11:20:00.000Z',
+          timeListeningSec: 1200,
+          startPositionSec: 0,
+          endPositionSec: 1200,
+          playbackRate: 1,
+          createdAt: now,
+          updatedAt: now,
+        },
+      ])
+      .run();
+
+    const snapshot = exportUserData(sourceCtx.deps, srcUser.body.user.id);
+
+    expect(Object.keys(snapshot.books)).toEqual(['active-b1']);
+    expect(snapshot.progress?.map((p) => p.bookKey)).toEqual(['active-b1']);
+    expect(snapshot.bookmarks?.map((b) => b.bookKey)).toEqual(['active-b1']);
+    expect(snapshot.playbackHistory?.map((h) => h.bookKey)).toEqual(['active-b1']);
+    expect(snapshot.collections?.[0]?.books.map((cb) => cb.bookKey)).toEqual(['active-b1']);
+    expect(snapshot.listeningSessions).toHaveLength(2);
+    expect(snapshot.listeningSessions?.find((s) => s.id === 'ls-active')?.bookKey).toBe(
+      'active-b1'
+    );
+    expect(snapshot.listeningSessions?.find((s) => s.id === 'ls-trashed')?.bookKey).toBeNull();
+    expect(snapshot.listeningSessions?.find((s) => s.id === 'ls-trashed')?.bookTitle).toBe(
+      'Fuzzy Nation'
+    );
+
+    const result = importUserData(targetCtx.deps, dstUser.body.user.id, snapshot, {
+      mode: 'merge',
+      dryRun: false,
+    });
+
+    expect(result.bookMatching.totalSourceBooks).toBe(1);
+    expect(result.bookMatching.matchedBooks).toBe(1);
+    expect(result.bookMatching.unmatchedBooks).toBe(0);
+    expect(result.stats.progress).toEqual({ created: 1, updated: 0, skipped: 0, unmatched: 0 });
+    expect(result.stats.bookmarks).toEqual({ created: 1, updated: 0, skipped: 0, unmatched: 0 });
+    expect(result.stats.playbackHistory).toEqual({
+      created: 1,
+      updated: 0,
+      skipped: 0,
+      unmatched: 0,
+    });
+    expect(result.stats.listeningSessions).toEqual({
+      created: 2,
+      updated: 0,
+      skipped: 0,
+      unmatched: 0,
+    });
+  });
 });

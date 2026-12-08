@@ -27,7 +27,11 @@ import { ClearableInput } from '../ui/ClearableInput';
 import { ConfirmModal } from '../ui/ConfirmModal';
 import { AutoSyncPanel } from './AutoSyncPanel';
 import { SettingsPanel } from './SettingsPanel';
-import { SyncSummaryCard, USER_DATA_SYNC_CATEGORY_OPTIONS } from './SyncSummaryCard';
+import {
+  getSyncDirectionLabels,
+  SyncSummaryCard,
+  USER_DATA_SYNC_CATEGORY_OPTIONS,
+} from './SyncSummaryCard';
 
 const LAST_REMOTE_URL_KEY = 'audiobook_sync_remote_url';
 
@@ -572,13 +576,7 @@ export function DataSyncSettingsTab() {
               ) : (
                 <ArrowDownToLine className="h-3.5 w-3.5" />
               )}
-              {remoteBusy === 'apply'
-                ? 'Syncing...'
-                : direction === 'bidirectional'
-                  ? 'Sync Both Ways'
-                  : direction === 'push'
-                    ? 'Push Now'
-                    : 'Pull Now'}
+              {remoteBusy === 'apply' ? 'Syncing...' : getSyncDirectionLabels(direction).runLabel}
             </button>
           </div>
 
@@ -594,7 +592,7 @@ export function DataSyncSettingsTab() {
                       : undefined
                   }
                   applying={remoteBusy === 'apply'}
-                  applyLabel="Apply Pull to This Server"
+                  applyLabel={getSyncDirectionLabels('pull').applyLabel}
                 />
               )}
               {remoteResponse.pushResult && (
@@ -604,7 +602,8 @@ export function DataSyncSettingsTab() {
                   onApply={remoteResponse.pushResult.dryRun ? requestApplyRemote : undefined}
                   applying={remoteBusy === 'apply'}
                   applyLabel={
-                    remoteResponse.pullResult ? 'Apply Bi-directional Sync' : 'Apply Push to Remote'
+                    getSyncDirectionLabels(remoteResponse.pullResult ? 'bidirectional' : 'push')
+                      .applyLabel
                   }
                 />
               )}
