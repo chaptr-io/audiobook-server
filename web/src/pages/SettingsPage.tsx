@@ -10,6 +10,7 @@ import {
   Laptop,
   Loader2,
   Palette,
+  RefreshCw,
   Search,
   Settings,
   SlidersHorizontal,
@@ -24,6 +25,7 @@ import { CustomSearchLinksSection } from '../components/admin/CustomSearchLinksS
 import { ConnectedPlaybackSettingsSection } from '../components/admin/PlaybackSettingsSection';
 import { ConnectedToneSettingsSection } from '../components/admin/ToneSettingsSection';
 import { PageHeader } from '../components/layout/PageHeader';
+import { DataSyncSettingsTab } from '../components/settings/DataSyncSettingsTab';
 import { HardcoverSettingsTab } from '../components/settings/HardcoverSettingsTab';
 import { SettingsPanel } from '../components/settings/SettingsPanel';
 import { SegmentedTabs } from '../components/ui/SegmentedTabs';
@@ -51,6 +53,7 @@ export type SettingsTab =
   | 'display'
   | 'search-links'
   | 'hardcover'
+  | 'data-sync'
   | 'devices'
   | 'password';
 
@@ -62,6 +65,7 @@ function parseSettingsTab(raw: string | null): SettingsTab {
     raw === 'display' ||
     raw === 'search-links' ||
     raw === 'hardcover' ||
+    raw === 'data-sync' ||
     raw === 'devices' ||
     raw === 'password'
   ) {
@@ -319,7 +323,7 @@ export function SettingsPage({
         ariaLabel="Settings sections"
         activeTab={activeTab}
         onChange={setActiveTab}
-        listClassName="grid-cols-3 sm:grid-cols-4 xl:grid-cols-8"
+        listClassName="grid-cols-3 sm:grid-cols-5 xl:grid-cols-9"
         tabs={[
           {
             id: 'playback',
@@ -352,6 +356,11 @@ export function SettingsPage({
             icon: <BookOpen className="h-3.5 w-3.5 shrink-0 text-amber-400" />,
           },
           {
+            id: 'data-sync',
+            label: 'Data Sync',
+            icon: <RefreshCw className="h-3.5 w-3.5 shrink-0 text-amber-400" />,
+          },
+          {
             id: 'devices',
             label: 'Devices',
             icon: <Laptop className="h-3.5 w-3.5 shrink-0 text-amber-400" />,
@@ -378,6 +387,8 @@ export function SettingsPage({
         />
       ) : activeTab === 'hardcover' ? (
         <HardcoverSettingsTab />
+      ) : activeTab === 'data-sync' ? (
+        <DataSyncSettingsTab />
       ) : activeTab === 'display' ? (
         <div className="space-y-4">
           <SettingsPanel

@@ -6,3 +6,4 @@ export * from './api/jobs-and-stats';
 export * from './api/library';
 export * from './api/player';
 export * from './api/schedules';
+export * from './api/user-data-sync';

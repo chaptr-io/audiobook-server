@@ -7,6 +7,16 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.24.0',
+    date: '2026-12-07',
+    title: 'User Data Sync (Dev ↔ Prod)',
+    changes: [
+      'Added Settings → Data Sync to sync personal metadata (progress, listens, settings, themes, bookmarks, history, collections, notes) between Audiobook Server instances.',
+      'Added Direct Server-to-Server Push/Pull sync and Portable JSON Export/Import with dry-run previews, category toggles, and Smart Merge vs. Overwrite modes.',
+      'Added cross-instance book matching by audio fingerprint, relative path, ASIN/ISBN, and title/author.',
+    ],
+  },
+  {
     version: '1.23.3',
     date: '2026-12-07',
     title: 'Fix downloaded book playback timeout when switching books',

@@ -1,0 +1,1459 @@
+import { and, asc, eq, inArray } from 'drizzle-orm';
+import { z } from 'zod';
+import {
+  bookmarks,
+  books,
+  collectionBooks,
+  collections,
+  listeningSessions,
+  playbackPositionHistory,
+  progress,
+  tracks,
+  userNotes,
+  userPreferences,
+  users,
+} from '../db/schema';
+import { generateId } from '../lib/crypto';
+import {
+  buildPreferencesRow,
+  serializePreferences,
+  type UpdatePreferencesBody,
+  UpdatePreferencesBodySchema,
+} from '../routes/preferences';
+import type { AppDependencies } from '../types';
+import { recordActivity } from './activity-log';
+
+export const USER_DATA_EXPORT_FORMAT = 'audiobook-server-user-data' as const;
+export const USER_DATA_EXPORT_VERSION = 1 as const;
+
+export const USER_DATA_SYNC_CATEGORIES = [
+  'preferences',
+  'progress',
+  'listeningSessions',
+  'bookmarks',
+  'playbackHistory',
+  'collections',
+  'notes',
+] as const;
+
+export type UserDataSyncCategory = (typeof USER_DATA_SYNC_CATEGORIES)[number];
+export type UserDataSyncMode = 'merge' | 'overwrite';
+export type BookMatchMethod = 'fingerprint' | 'path' | 'asin' | 'isbn' | 'titleAuthor';
+
+export const UserDataSyncCategorySchema = z.enum(USER_DATA_SYNC_CATEGORIES);
+export const UserDataSyncModeSchema = z.enum(['merge', 'overwrite']);
+
+export const PortableTrackRefSchema = z.object({
+  fingerprint: z.string(),
+  relativePath: z.string(),
+  filename: z.string(),
+  trackIndex: z.number().int().min(0),
+});
+export type PortableTrackRef = z.infer<typeof PortableTrackRefSchema>;
+
+export const PortableBookRefSchema = z.object({
+  relativePath: z.string(),
+  asin: z.string().nullable().optional().default(null),
+  isbn: z.string().nullable().optional().default(null),
+  title: z.string(),
+  author: z.string().nullable().optional().default(null),
+  durationSec: z.number().finite().min(0).default(0),
+  trackFingerprints: z.array(z.string()).default([]),
+  tracks: z.record(z.string(), PortableTrackRefSchema).optional(),
+});
+export type PortableBookRef = z.infer<typeof PortableBookRefSchema>;
+
+export const PortablePreferencesSchema = UpdatePreferencesBodySchema.extend({
+  updatedAt: z.string().nullable().optional(),
+});
+export type PortablePreferences = z.infer<typeof PortablePreferencesSchema>;
+
+export const PortableProgressEntrySchema = z.object({
+  bookKey: z.string().min(1),
+  trackKey: z.string().nullable().optional().default(null),
+  positionSec: z.number().finite().min(0),
+  isFinished: z.boolean(),
+  finishedAt: z.string().nullable().optional().default(null),
+  creditDuration: z.boolean().optional().default(true),
+  playbackRate: z.number().finite().min(0.5).max(3).nullable().optional().default(null),
+  volumeBoostDb: z.number().int().min(0).max(12).nullable().optional().default(null),
+  autoNormalizeEnabled: z.boolean().nullable().optional().default(null),
+  drcEnabled: z.boolean().nullable().optional().default(null),
+  eqPreset: z.string().nullable().optional().default(null),
+  eqBands: z.string().nullable().optional().default(null),
+  clientUpdatedAt: z.string().min(1),
+  serverUpdatedAt: z.string().min(1),
+});
+export type PortableProgressEntry = z.infer<typeof PortableProgressEntrySchema>;
+
+export const PortableListeningSessionSchema = z.object({
+  id: z.string().min(1).optional(),
+  bookKey: z.string().nullable().optional().default(null),
+  bookTitle: z.string().min(1),
+  bookAuthor: z.string().nullable().optional().default(null),
+  startedAt: z.string().min(1),
+  endedAt: z.string().min(1),
+  timeListeningSec: z.number().finite().min(0),
+  startPositionSec: z.number().finite().min(0),
+  endPositionSec: z.number().finite().min(0),
+  playbackRate: z.number().finite().min(0.1).max(5).default(1),
+  createdAt: z.string().min(1),
+  updatedAt: z.string().min(1),
+});
+export type PortableListeningSession = z.infer<typeof PortableListeningSessionSchema>;
+
+export const PortableBookmarkSchema = z.object({
+  id: z.string().min(1).optional(),
+  bookKey: z.string().min(1),
+  trackKey: z.string().nullable().optional().default(null),
+  positionSec: z.number().finite().min(0),
+  timeSec: z.number().finite().min(0),
+  title: z.string(),
+  createdAt: z.string().min(1),
+  updatedAt: z.string().min(1),
+});
+export type PortableBookmark = z.infer<typeof PortableBookmarkSchema>;
+
+export const PortablePlaybackHistorySchema = z.object({
+  id: z.string().min(1).optional(),
+  bookKey: z.string().min(1),
+  trackKey: z.string().nullable().optional().default(null),
+  positionSec: z.number().finite().min(0),
+  chapterTitle: z.string().nullable().optional().default(null),
+  reason: z.string().default('seek'),
+  createdAt: z.string().min(1),
+});
+export type PortablePlaybackHistory = z.infer<typeof PortablePlaybackHistorySchema>;
+
+export const PortableCollectionBookSchema = z.object({
+  bookKey: z.string().min(1),
+  sortOrder: z.number().int().min(0),
+  addedAt: z.string().min(1),
+});
+
+export const PortableCollectionSchema = z.object({
+  id: z.string().min(1).optional(),
+  name: z.string().min(1),
+  description: z.string().nullable().optional().default(null),
+  isShared: z.boolean().default(false),
+  createdAt: z.string().min(1),
+  updatedAt: z.string().min(1),
+  books: z.array(PortableCollectionBookSchema).default([]),
+});
+export type PortableCollection = z.infer<typeof PortableCollectionSchema>;
+
+export const PortableNotesSchema = z.object({
+  content: z.string(),
+  updatedAt: z.string().min(1),
+});
+export type PortableNotes = z.infer<typeof PortableNotesSchema>;
+
+export const UserDataExportV1Schema = z.object({
+  format: z.literal(USER_DATA_EXPORT_FORMAT),
+  version: z.literal(USER_DATA_EXPORT_VERSION),
+  exportedAt: z.string().min(1),
+  source: z.object({
+    username: z.string().min(1),
+  }),
+  books: z.record(z.string(), PortableBookRefSchema).default({}),
+  preferences: PortablePreferencesSchema.nullable().optional(),
+  progress: z.array(PortableProgressEntrySchema).optional(),
+  listeningSessions: z.array(PortableListeningSessionSchema).optional(),
+  bookmarks: z.array(PortableBookmarkSchema).optional(),
+  playbackHistory: z.array(PortablePlaybackHistorySchema).optional(),
+  collections: z.array(PortableCollectionSchema).optional(),
+  notes: PortableNotesSchema.nullable().optional(),
+});
+export type UserDataExportV1 = z.infer<typeof UserDataExportV1Schema>;
+
+export interface CategorySyncStats {
+  created: number;
+  updated: number;
+  skipped: number;
+  unmatched: number;
+}
+
+export interface BookMatchSummary {
+  totalSourceBooks: number;
+  matchedBooks: number;
+  unmatchedBooks: number;
+  matchBreakdown: Record<BookMatchMethod, number>;
+  unmatchedSamples: Array<{
+    title: string;
+    author: string | null;
+    relativePath: string;
+  }>;
+}
+
+export interface UserDataImportResult {
+  dryRun: boolean;
+  mode: UserDataSyncMode;
+  categories: UserDataSyncCategory[];
+  bookMatching: BookMatchSummary;
+  stats: Record<UserDataSyncCategory, CategorySyncStats>;
+}
+
+interface TargetBookLite {
+  id: string;
+  libraryId: string | null;
+  relativePath: string;
+  asin: string | null;
+  isbn: string | null;
+  title: string;
+  author: string | null;
+  durationSec: number;
+  missingAt: string | null;
+  trashedAt: string | null;
+}
+
+interface TargetTrackLite {
+  id: string;
+  bookId: string;
+  fingerprint: string;
+  relativePath: string;
+  filename: string;
+  trackIndex: number;
+}
+
+function normalizeRelPath(raw: string): string {
+  return raw.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+}
+
+function normalizeText(raw: string | null | undefined): string {
+  return (raw ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+function normalizeAsin(raw: string | null | undefined): string | null {
+  const cleaned = (raw ?? '').trim().toUpperCase();
+  return cleaned.length > 0 ? cleaned : null;
+}
+
+function normalizeIsbn(raw: string | null | undefined): string | null {
+  const cleaned = (raw ?? '').replace(/[^0-9Xx]/g, '').toUpperCase();
+  return cleaned.length >= 10 ? cleaned : null;
+}
+
+function parseIsoMs(iso: string | null | undefined): number {
+  if (!iso) return 0;
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+function isTargetBookActive(book: TargetBookLite): boolean {
+  return !book.trashedAt && !book.missingAt;
+}
+
+function pickBestCandidate(
+  candidates: TargetBookLite[],
+  sourceDurationSec: number
+): TargetBookLite | null {
+  if (candidates.length === 0) return null;
+  if (candidates.length === 1) return candidates[0] ?? null;
+
+  const active = candidates.filter(isTargetBookActive);
+  const pool = active.length > 0 ? active : candidates;
+  if (pool.length === 1) return pool[0] ?? null;
+
+  // Prefer closest duration when multiple editions exist
+  let best = pool[0]!;
+  let bestDiff = Math.abs(best.durationSec - sourceDurationSec);
+  for (let i = 1; i < pool.length; i++) {
+    const candidate = pool[i]!;
+    const diff = Math.abs(candidate.durationSec - sourceDurationSec);
+    if (diff < bestDiff) {
+      best = candidate;
+      bestDiff = diff;
+    }
+  }
+  return best;
+}
+
+export interface BookMatchingResult {
+  bookMap: Map<string, { bookId: string; libraryId: string | null; method: BookMatchMethod }>;
+  trackMap: Map<string, string>;
+  summary: BookMatchSummary;
+}
+
+export function matchPortableBooks(
+  targetBooks: TargetBookLite[],
+  targetTracks: TargetTrackLite[],
+  sourceBooks: Record<string, PortableBookRef>
+): BookMatchingResult {
+  const targetById = new Map<string, TargetBookLite>();
+  const exactPathToBooks = new Map<string, TargetBookLite[]>();
+  const lowerPathToBooks = new Map<string, TargetBookLite[]>();
+  const asinToBooks = new Map<string, TargetBookLite[]>();
+  const isbnToBooks = new Map<string, TargetBookLite[]>();
+  const titleAuthorToBooks = new Map<string, TargetBookLite[]>();
+
+  const pushMap = <K, V>(map: Map<K, V[]>, key: K, val: V) => {
+    const list = map.get(key);
+    if (list) list.push(val);
+    else map.set(key, [val]);
+  };
+
+  for (const book of targetBooks) {
+    targetById.set(book.id, book);
+    const normPath = normalizeRelPath(book.relativePath);
+    if (normPath) {
+      pushMap(exactPathToBooks, normPath, book);
+      pushMap(lowerPathToBooks, normPath.toLowerCase(), book);
+    }
+    const asin = normalizeAsin(book.asin);
+    if (asin) pushMap(asinToBooks, asin, book);
+    const isbn = normalizeIsbn(book.isbn);
+    if (isbn) pushMap(isbnToBooks, isbn, book);
+    const normTitle = normalizeText(book.title);
+    if (normTitle) {
+      const key = `${normTitle}::${normalizeText(book.author)}`;
+      pushMap(titleAuthorToBooks, key, book);
+    }
+  }
+
+  const fingerprintToBookIds = new Map<string, Set<string>>();
+  const tracksByBookId = new Map<string, TargetTrackLite[]>();
+  for (const track of targetTracks) {
+    if (track.fingerprint) {
+      let set = fingerprintToBookIds.get(track.fingerprint);
+      if (!set) {
+        set = new Set<string>();
+        fingerprintToBookIds.set(track.fingerprint, set);
+      }
+      set.add(track.bookId);
+    }
+    pushMap(tracksByBookId, track.bookId, track);
+  }
+
+  const bookMap = new Map<
+    string,
+    { bookId: string; libraryId: string | null; method: BookMatchMethod }
+  >();
+  const trackMap = new Map<string, string>();
+  const matchBreakdown: Record<BookMatchMethod, number> = {
+    fingerprint: 0,
+    path: 0,
+    asin: 0,
+    isbn: 0,
+    titleAuthor: 0,
+  };
+  const unmatchedSamples: BookMatchSummary['unmatchedSamples'] = [];
+  let matchedBooks = 0;
+  let unmatchedBooks = 0;
+
+  const entries = Object.entries(sourceBooks);
+  for (const [sourceBookKey, ref] of entries) {
+    let matched: TargetBookLite | null = null;
+    let method: BookMatchMethod | null = null;
+
+    // 1. Track fingerprint overlap
+    if (ref.trackFingerprints.length > 0) {
+      const counts = new Map<string, number>();
+      for (const fp of ref.trackFingerprints) {
+        const bookIds = fingerprintToBookIds.get(fp);
+        if (!bookIds) continue;
+        for (const bid of bookIds) {
+          counts.set(bid, (counts.get(bid) ?? 0) + 1);
+        }
+      }
+      if (counts.size > 0) {
+        let maxCount = 0;
+        for (const c of counts.values()) {
+          if (c > maxCount) maxCount = c;
+        }
+        const topCandidates: TargetBookLite[] = [];
+        for (const [bid, c] of counts.entries()) {
+          if (c === maxCount) {
+            const b = targetById.get(bid);
+            if (b) topCandidates.push(b);
+          }
+        }
+        matched = pickBestCandidate(topCandidates, ref.durationSec);
+        if (matched) method = 'fingerprint';
+      }
+    }
+
+    // 2. Normalized relativePath (exact, then case-insensitive)
+    if (!matched && ref.relativePath) {
+      const normPath = normalizeRelPath(ref.relativePath);
+      const exact = exactPathToBooks.get(normPath);
+      if (exact && exact.length > 0) {
+        matched = pickBestCandidate(exact, ref.durationSec);
+      } else {
+        const lower = lowerPathToBooks.get(normPath.toLowerCase());
+        if (lower && lower.length > 0) {
+          matched = pickBestCandidate(lower, ref.durationSec);
+        }
+      }
+      if (matched) method = 'path';
+    }
+
+    // 3. ASIN
+    if (!matched) {
+      const asin = normalizeAsin(ref.asin);
+      if (asin) {
+        const candidates = asinToBooks.get(asin);
+        if (candidates && candidates.length > 0) {
+          matched = pickBestCandidate(candidates, ref.durationSec);
+          if (matched) method = 'asin';
+        }
+      }
+    }
+
+    // 4. ISBN
+    if (!matched) {
+      const isbn = normalizeIsbn(ref.isbn);
+      if (isbn) {
+        const candidates = isbnToBooks.get(isbn);
+        if (candidates && candidates.length > 0) {
+          matched = pickBestCandidate(candidates, ref.durationSec);
+          if (matched) method = 'isbn';
+        }
+      }
+    }
+
+    // 5. Normalized title + author
+    if (!matched) {
+      const normTitle = normalizeText(ref.title);
+      if (normTitle) {
+        const key = `${normTitle}::${normalizeText(ref.author)}`;
+        const candidates = titleAuthorToBooks.get(key);
+        if (candidates && candidates.length > 0) {
+          matched = pickBestCandidate(candidates, ref.durationSec);
+          if (matched) method = 'titleAuthor';
+        }
+      }
+    }
+
+    if (matched && method) {
+      matchedBooks++;
+      matchBreakdown[method]++;
+      bookMap.set(sourceBookKey, {
+        bookId: matched.id,
+        libraryId: matched.libraryId,
+        method,
+      });
+
+      // Match referenced tracks within this book
+      if (ref.tracks) {
+        const candidateTracks = tracksByBookId.get(matched.id) ?? [];
+        for (const [sourceTrackKey, trackRef] of Object.entries(ref.tracks)) {
+          const normTrackPath = normalizeRelPath(trackRef.relativePath).toLowerCase();
+          const lowerFilename = trackRef.filename.toLowerCase();
+          const matchedTrack =
+            candidateTracks.find(
+              (t) => trackRef.fingerprint && t.fingerprint === trackRef.fingerprint
+            ) ??
+            candidateTracks.find(
+              (t) => normalizeRelPath(t.relativePath).toLowerCase() === normTrackPath
+            ) ??
+            candidateTracks.find((t) => t.filename.toLowerCase() === lowerFilename) ??
+            candidateTracks.find((t) => t.trackIndex === trackRef.trackIndex);
+
+          if (matchedTrack) {
+            trackMap.set(`${sourceBookKey}:${sourceTrackKey}`, matchedTrack.id);
+          }
+        }
+      }
+    } else {
+      unmatchedBooks++;
+      if (unmatchedSamples.length < 50) {
+        unmatchedSamples.push({
+          title: ref.title,
+          author: ref.author ?? null,
+          relativePath: ref.relativePath,
+        });
+      }
+    }
+  }
+
+  return {
+    bookMap,
+    trackMap,
+    summary: {
+      totalSourceBooks: entries.length,
+      matchedBooks,
+      unmatchedBooks,
+      matchBreakdown,
+      unmatchedSamples,
+    },
+  };
+}
+
+export function exportUserData(
+  deps: AppDependencies,
+  userId: string,
+  options?: { categories?: UserDataSyncCategory[] }
+): UserDataExportV1 {
+  const userRow = deps.db
+    .select({ username: users.username })
+    .from(users)
+    .where(eq(users.id, userId))
+    .get();
+  if (!userRow) {
+    throw new Error('User not found');
+  }
+
+  const categorySet = new Set<UserDataSyncCategory>(
+    options?.categories && options.categories.length > 0
+      ? options.categories
+      : USER_DATA_SYNC_CATEGORIES
+  );
+
+  const referencedBookIds = new Set<string>();
+  const referencedTrackIds = new Set<string>();
+
+  const exported: UserDataExportV1 = {
+    format: USER_DATA_EXPORT_FORMAT,
+    version: USER_DATA_EXPORT_VERSION,
+    exportedAt: new Date().toISOString(),
+    source: { username: userRow.username },
+    books: {},
+  };
+
+  if (categorySet.has('preferences')) {
+    const prefRow = deps.db
+      .select()
+      .from(userPreferences)
+      .where(eq(userPreferences.userId, userId))
+      .get();
+    exported.preferences = prefRow ? serializePreferences(prefRow) : null;
+  }
+
+  if (categorySet.has('progress')) {
+    const rows = deps.db.select().from(progress).where(eq(progress.userId, userId)).all();
+    exported.progress = rows.map((row) => {
+      referencedBookIds.add(row.bookId);
+      if (row.trackId) referencedTrackIds.add(row.trackId);
+      return {
+        bookKey: row.bookId,
+        trackKey: row.trackId ?? null,
+        positionSec: row.positionSec,
+        isFinished: Boolean(row.isFinished),
+        finishedAt: row.finishedAt ?? null,
+        creditDuration: Boolean(row.creditDuration),
+        playbackRate: row.playbackRate ?? null,
+        volumeBoostDb: row.volumeBoostDb ?? null,
+        autoNormalizeEnabled:
+          row.autoNormalizeEnabled === null || row.autoNormalizeEnabled === undefined
+            ? null
+            : Boolean(row.autoNormalizeEnabled),
+        drcEnabled:
+          row.drcEnabled === null || row.drcEnabled === undefined ? null : Boolean(row.drcEnabled),
+        eqPreset: row.eqPreset ?? null,
+        eqBands: row.eqBands ?? null,
+        clientUpdatedAt: row.clientUpdatedAt,
+        serverUpdatedAt: row.serverUpdatedAt,
+      };
+    });
+  }
+
+  if (categorySet.has('listeningSessions')) {
+    const rows = deps.db
+      .select()
+      .from(listeningSessions)
+      .where(eq(listeningSessions.userId, userId))
+      .orderBy(asc(listeningSessions.startedAt))
+      .all();
+    exported.listeningSessions = rows.map((row) => {
+      if (row.bookId) referencedBookIds.add(row.bookId);
+      return {
+        id: row.id,
+        bookKey: row.bookId ?? null,
+        bookTitle: row.bookTitle,
+        bookAuthor: row.bookAuthor ?? null,
+        startedAt: row.startedAt,
+        endedAt: row.endedAt,
+        timeListeningSec: row.timeListeningSec,
+        startPositionSec: row.startPositionSec,
+        endPositionSec: row.endPositionSec,
+        playbackRate: row.playbackRate,
+        createdAt: row.createdAt,
+        updatedAt: row.updatedAt,
+      };
+    });
+  }
+
+  if (categorySet.has('bookmarks')) {
+    const rows = deps.db
+      .select()
+      .from(bookmarks)
+      .where(eq(bookmarks.userId, userId))
+      .orderBy(asc(bookmarks.createdAt))
+      .all();
+    exported.bookmarks = rows.map((row) => {
+      referencedBookIds.add(row.bookId);
+      if (row.trackId) referencedTrackIds.add(row.trackId);
+      return {
+        id: row.id,
+        bookKey: row.bookId,
+        trackKey: row.trackId ?? null,
+        positionSec: row.positionSec,
+        timeSec: row.timeSec,
+        title: row.title,
+        createdAt: row.createdAt,
+        updatedAt: row.updatedAt,
+      };
+    });
+  }
+
+  if (categorySet.has('playbackHistory')) {
+    const rows = deps.db
+      .select()
+      .from(playbackPositionHistory)
+      .where(eq(playbackPositionHistory.userId, userId))
+      .orderBy(asc(playbackPositionHistory.createdAt))
+      .all();
+    exported.playbackHistory = rows.map((row) => {
+      referencedBookIds.add(row.bookId);
+      if (row.trackId) referencedTrackIds.add(row.trackId);
+      return {
+        id: row.id,
+        bookKey: row.bookId,
+        trackKey: row.trackId ?? null,
+        positionSec: row.positionSec,
+        chapterTitle: row.chapterTitle ?? null,
+        reason: row.reason,
+        createdAt: row.createdAt,
+      };
+    });
+  }
+
+  if (categorySet.has('collections')) {
+    const userCols = deps.db
+      .select()
+      .from(collections)
+      .where(eq(collections.userId, userId))
+      .orderBy(asc(collections.createdAt))
+      .all();
+    const colIds = userCols.map((c) => c.id);
+    const colBooks =
+      colIds.length > 0
+        ? deps.db
+            .select()
+            .from(collectionBooks)
+            .where(inArray(collectionBooks.collectionId, colIds))
+            .orderBy(asc(collectionBooks.sortOrder))
+            .all()
+        : [];
+    const booksByCol = new Map<string, typeof colBooks>();
+    for (const cb of colBooks) {
+      referencedBookIds.add(cb.bookId);
+      const list = booksByCol.get(cb.collectionId);
+      if (list) list.push(cb);
+      else booksByCol.set(cb.collectionId, [cb]);
+    }
+    exported.collections = userCols.map((col) => ({
+      id: col.id,
+      name: col.name,
+      description: col.description ?? null,
+      isShared: Boolean(col.isShared),
+      createdAt: col.createdAt,
+      updatedAt: col.updatedAt,
+      books: (booksByCol.get(col.id) ?? []).map((cb) => ({
+        bookKey: cb.bookId,
+        sortOrder: cb.sortOrder,
+        addedAt: cb.addedAt,
+      })),
+    }));
+  }
+
+  if (categorySet.has('notes')) {
+    const noteRow = deps.db.select().from(userNotes).where(eq(userNotes.userId, userId)).get();
+    exported.notes = noteRow ? { content: noteRow.content, updatedAt: noteRow.updatedAt } : null;
+  }
+
+  // Batch-load referenced books and their tracks
+  const bookIdList = Array.from(referencedBookIds);
+  if (bookIdList.length > 0) {
+    const bookRows = deps.db
+      .select({
+        id: books.id,
+        relativePath: books.relativePath,
+        asin: books.asin,
+        isbn: books.isbn,
+        title: books.title,
+        author: books.author,
+        durationSec: books.durationSec,
+      })
+      .from(books)
+      .where(inArray(books.id, bookIdList))
+      .all();
+
+    const trackRows = deps.db
+      .select({
+        id: tracks.id,
+        bookId: tracks.bookId,
+        fingerprint: tracks.fingerprint,
+        relativePath: tracks.relativePath,
+        filename: tracks.filename,
+        trackIndex: tracks.trackIndex,
+      })
+      .from(tracks)
+      .where(inArray(tracks.bookId, bookIdList))
+      .all();
+
+    const tracksByBook = new Map<string, typeof trackRows>();
+    for (const t of trackRows) {
+      const list = tracksByBook.get(t.bookId);
+      if (list) list.push(t);
+      else tracksByBook.set(t.bookId, [t]);
+    }
+
+    for (const b of bookRows) {
+      const bTracks = tracksByBook.get(b.id) ?? [];
+      const fpSet = new Set<string>();
+      const refTracks: Record<string, PortableTrackRef> = {};
+      for (const t of bTracks) {
+        if (t.fingerprint) fpSet.add(t.fingerprint);
+        if (referencedTrackIds.has(t.id)) {
+          refTracks[t.id] = {
+            fingerprint: t.fingerprint,
+            relativePath: normalizeRelPath(t.relativePath),
+            filename: t.filename,
+            trackIndex: t.trackIndex,
+          };
+        }
+      }
+      exported.books[b.id] = {
+        relativePath: normalizeRelPath(b.relativePath),
+        asin: b.asin ?? null,
+        isbn: b.isbn ?? null,
+        title: b.title,
+        author: b.author ?? null,
+        durationSec: b.durationSec,
+        trackFingerprints: Array.from(fpSet).sort(),
+        ...(Object.keys(refTracks).length > 0 ? { tracks: refTracks } : {}),
+      };
+    }
+  }
+
+  return exported;
+}
+
+function emptyStats(): CategorySyncStats {
+  return { created: 0, updated: 0, skipped: 0, unmatched: 0 };
+}
+
+export interface ImportUserDataOptions {
+  mode: UserDataSyncMode;
+  categories?: UserDataSyncCategory[];
+  dryRun?: boolean;
+  sessionId?: string | null;
+  actorUsername?: string | null;
+  sourceLabel?: string;
+}
+
+export function importUserData(
+  deps: AppDependencies,
+  userId: string,
+  snapshot: UserDataExportV1,
+  options: ImportUserDataOptions
+): UserDataImportResult {
+  const mode = options.mode;
+  const dryRun = Boolean(options.dryRun);
+  const categories =
+    options.categories && options.categories.length > 0
+      ? Array.from(new Set(options.categories))
+      : [...USER_DATA_SYNC_CATEGORIES];
+  const categorySet = new Set<UserDataSyncCategory>(categories);
+
+  const stats: Record<UserDataSyncCategory, CategorySyncStats> = {
+    preferences: emptyStats(),
+    progress: emptyStats(),
+    listeningSessions: emptyStats(),
+    bookmarks: emptyStats(),
+    playbackHistory: emptyStats(),
+    collections: emptyStats(),
+    notes: emptyStats(),
+  };
+
+  // Load all target books & tracks once (no N+1)
+  const targetBooks = deps.db
+    .select({
+      id: books.id,
+      libraryId: books.libraryId,
+      relativePath: books.relativePath,
+      asin: books.asin,
+      isbn: books.isbn,
+      title: books.title,
+      author: books.author,
+      durationSec: books.durationSec,
+      missingAt: books.missingAt,
+      trashedAt: books.trashedAt,
+    })
+    .from(books)
+    .all();
+
+  const targetTracks = deps.db
+    .select({
+      id: tracks.id,
+      bookId: tracks.bookId,
+      fingerprint: tracks.fingerprint,
+      relativePath: tracks.relativePath,
+      filename: tracks.filename,
+      trackIndex: tracks.trackIndex,
+    })
+    .from(tracks)
+    .all();
+
+  const {
+    bookMap,
+    trackMap,
+    summary: bookMatching,
+  } = matchPortableBooks(targetBooks, targetTracks, snapshot.books);
+
+  const resolveTrackId = (
+    bookKey: string | null | undefined,
+    trackKey: string | null | undefined
+  ): string | null => {
+    if (!bookKey || !trackKey) return null;
+    return trackMap.get(`${bookKey}:${trackKey}`) ?? null;
+  };
+
+  let updatedPreferencesPayload: ReturnType<typeof serializePreferences> | null = null;
+
+  const execute = () => {
+    const nowIso = new Date().toISOString();
+    const collectionIdRemap = new Map<string, string>();
+
+    // 1. Collections first (so preferences.homeLayout can remap collection:<id>)
+    const existingCols = deps.db
+      .select()
+      .from(collections)
+      .where(eq(collections.userId, userId))
+      .all();
+    const existingColById = new Map(existingCols.map((c) => [c.id, c]));
+    const existingColByName = new Map(existingCols.map((c) => [c.name.trim().toLowerCase(), c]));
+    const validTargetCollectionIds = new Set(existingCols.map((c) => c.id));
+
+    if (categorySet.has('collections') && snapshot.collections) {
+      const existingColIds = existingCols.map((c) => c.id);
+      const existingColBooks =
+        existingColIds.length > 0
+          ? deps.db
+              .select()
+              .from(collectionBooks)
+              .where(inArray(collectionBooks.collectionId, existingColIds))
+              .all()
+          : [];
+      const existingBookSetByCol = new Map<string, Set<string>>();
+      const maxSortOrderByCol = new Map<string, number>();
+      for (const cb of existingColBooks) {
+        let set = existingBookSetByCol.get(cb.collectionId);
+        if (!set) {
+          set = new Set<string>();
+          existingBookSetByCol.set(cb.collectionId, set);
+        }
+        set.add(cb.bookId);
+        const curMax = maxSortOrderByCol.get(cb.collectionId) ?? -1;
+        if (cb.sortOrder > curMax) maxSortOrderByCol.set(cb.collectionId, cb.sortOrder);
+      }
+
+      for (const srcCol of snapshot.collections) {
+        const normName = srcCol.name.trim().toLowerCase();
+        if (!normName) {
+          stats.collections.skipped++;
+          continue;
+        }
+        const existing =
+          (srcCol.id ? existingColById.get(srcCol.id) : undefined) ??
+          existingColByName.get(normName);
+
+        const matchedBooksForCol: Array<{ bookId: string; sortOrder: number; addedAt: string }> =
+          [];
+        const seenMatchedIds = new Set<string>();
+        for (const cb of srcCol.books) {
+          const matchedBook = bookMap.get(cb.bookKey);
+          if (!matchedBook) continue;
+          if (seenMatchedIds.has(matchedBook.bookId)) continue;
+          seenMatchedIds.add(matchedBook.bookId);
+          matchedBooksForCol.push({
+            bookId: matchedBook.bookId,
+            sortOrder: cb.sortOrder,
+            addedAt: cb.addedAt,
+          });
+        }
+
+        if (!existing) {
+          const newId = generateId();
+          if (srcCol.id) collectionIdRemap.set(srcCol.id, newId);
+          validTargetCollectionIds.add(newId);
+          stats.collections.created++;
+
+          if (!dryRun) {
+            deps.db
+              .insert(collections)
+              .values({
+                id: newId,
+                userId,
+                name: srcCol.name.trim(),
+                description: srcCol.description ?? null,
+                isShared: Boolean(srcCol.isShared),
+                createdAt: srcCol.createdAt,
+                updatedAt: srcCol.updatedAt,
+              })
+              .run();
+            for (const mb of matchedBooksForCol) {
+              deps.db
+                .insert(collectionBooks)
+                .values({
+                  collectionId: newId,
+                  bookId: mb.bookId,
+                  sortOrder: mb.sortOrder,
+                  addedAt: mb.addedAt,
+                })
+                .onConflictDoNothing()
+                .run();
+            }
+          }
+        } else {
+          if (srcCol.id) collectionIdRemap.set(srcCol.id, existing.id);
+          const existingSet = existingBookSetByCol.get(existing.id) ?? new Set<string>();
+
+          if (mode === 'overwrite') {
+            stats.collections.updated++;
+            if (!dryRun) {
+              deps.db
+                .update(collections)
+                .set({
+                  name: srcCol.name.trim(),
+                  description: srcCol.description ?? null,
+                  isShared: Boolean(srcCol.isShared),
+                  updatedAt: nowIso,
+                })
+                .where(eq(collections.id, existing.id))
+                .run();
+              deps.db
+                .delete(collectionBooks)
+                .where(eq(collectionBooks.collectionId, existing.id))
+                .run();
+              for (const mb of matchedBooksForCol) {
+                deps.db
+                  .insert(collectionBooks)
+                  .values({
+                    collectionId: existing.id,
+                    bookId: mb.bookId,
+                    sortOrder: mb.sortOrder,
+                    addedAt: mb.addedAt,
+                  })
+                  .onConflictDoNothing()
+                  .run();
+              }
+            }
+          } else {
+            // Merge: add missing matched books to existing collection
+            const toAdd = matchedBooksForCol.filter((mb) => !existingSet.has(mb.bookId));
+            if (toAdd.length > 0) {
+              stats.collections.updated++;
+              if (!dryRun) {
+                let nextOrder = (maxSortOrderByCol.get(existing.id) ?? -1) + 1;
+                for (const mb of toAdd) {
+                  deps.db
+                    .insert(collectionBooks)
+                    .values({
+                      collectionId: existing.id,
+                      bookId: mb.bookId,
+                      sortOrder: nextOrder++,
+                      addedAt: mb.addedAt,
+                    })
+                    .onConflictDoNothing()
+                    .run();
+                  existingSet.add(mb.bookId);
+                }
+                maxSortOrderByCol.set(existing.id, nextOrder - 1);
+                deps.db
+                  .update(collections)
+                  .set({ updatedAt: nowIso })
+                  .where(eq(collections.id, existing.id))
+                  .run();
+              }
+            } else {
+              stats.collections.skipped++;
+            }
+          }
+        }
+      }
+    }
+
+    // 2. Preferences
+    if (categorySet.has('preferences') && snapshot.preferences) {
+      const existingPref = deps.db
+        .select()
+        .from(userPreferences)
+        .where(eq(userPreferences.userId, userId))
+        .get();
+      const srcUpdatedMs = parseIsoMs(snapshot.preferences.updatedAt);
+      const dstUpdatedMs = parseIsoMs(existingPref?.updatedAt);
+      const shouldApply =
+        !existingPref || mode === 'overwrite' || (srcUpdatedMs > 0 && srcUpdatedMs > dstUpdatedMs);
+
+      if (shouldApply) {
+        const { updatedAt: _ignoredUpdatedAt, ...prefPatchRaw } = snapshot.preferences;
+        const prefPatch: UpdatePreferencesBody = { ...prefPatchRaw };
+
+        // Remap collection:<id> entries in homeLayout
+        if (Array.isArray(prefPatch.homeLayout)) {
+          const remapped = [];
+          const seen = new Set<string>();
+          for (const item of prefPatch.homeLayout) {
+            let nextId = item.id;
+            if (nextId.startsWith('collection:')) {
+              const oldColId = nextId.slice('collection:'.length);
+              const mappedColId = collectionIdRemap.get(oldColId);
+              if (mappedColId) {
+                nextId = `collection:${mappedColId}`;
+              } else if (!validTargetCollectionIds.has(oldColId)) {
+                continue; // Drop dangling collection reference
+              }
+            }
+            if (seen.has(nextId)) continue;
+            seen.add(nextId);
+            remapped.push({ id: nextId, visible: item.visible });
+          }
+          prefPatch.homeLayout = remapped.length > 0 ? remapped : null;
+        }
+
+        const nextUpdatedAt =
+          snapshot.preferences.updatedAt && mode === 'merge'
+            ? snapshot.preferences.updatedAt
+            : nowIso;
+        const nextRow = buildPreferencesRow(
+          userId,
+          mode === 'overwrite' ? undefined : existingPref,
+          prefPatch,
+          nextUpdatedAt
+        );
+
+        if (existingPref) {
+          stats.preferences.updated++;
+          if (!dryRun) {
+            deps.db
+              .update(userPreferences)
+              .set({
+                useChapterTrack: nextRow.useChapterTrack,
+                showChapterSkipButtons: nextRow.showChapterSkipButtons,
+                rewindSec: nextRow.rewindSec,
+                forwardSec: nextRow.forwardSec,
+                smartRewindEnabled: nextRow.smartRewindEnabled,
+                smartRewindMaxSec: nextRow.smartRewindMaxSec,
+                shakeToResetSleepTimer: nextRow.shakeToResetSleepTimer,
+                shakeToResetIntensity: nextRow.shakeToResetIntensity,
+                shakeToResetWindowSec: nextRow.shakeToResetWindowSec,
+                sleepTimerResetToneEnabled: nextRow.sleepTimerResetToneEnabled,
+                sleepTimerResetTonePreset: nextRow.sleepTimerResetTonePreset,
+                sleepTimerResetToneLoudness: nextRow.sleepTimerResetToneLoudness,
+                sleepTimerWarningToneEnabled: nextRow.sleepTimerWarningToneEnabled,
+                sleepTimerWarningLeadSec: nextRow.sleepTimerWarningLeadSec,
+                sleepTimerWarningTonePreset: nextRow.sleepTimerWarningTonePreset,
+                sleepTimerWarningToneLoudness: nextRow.sleepTimerWarningToneLoudness,
+                headsetRewindToneEnabled: nextRow.headsetRewindToneEnabled,
+                headsetRewindTonePreset: nextRow.headsetRewindTonePreset,
+                headsetRewindToneLoudness: nextRow.headsetRewindToneLoudness,
+                pageTransitionMs: nextRow.pageTransitionMs,
+                theme: nextRow.theme,
+                customThemes: nextRow.customThemes,
+                themeStyle: nextRow.themeStyle,
+                androidTheme: nextRow.androidTheme,
+                androidThemeStyle: nextRow.androidThemeStyle,
+                eqPreset: nextRow.eqPreset,
+                eqBands: nextRow.eqBands,
+                defaultPlaybackRate: nextRow.defaultPlaybackRate,
+                defaultVolumeBoostDb: nextRow.defaultVolumeBoostDb,
+                autoNormalizeEnabled: nextRow.autoNormalizeEnabled,
+                drcEnabled: nextRow.drcEnabled,
+                customSearchLinks: nextRow.customSearchLinks,
+                searchAllLibraries: nextRow.searchAllLibraries,
+                dailyGoalMinutes: nextRow.dailyGoalMinutes,
+                annualBooksGoal: nextRow.annualBooksGoal,
+                homeLayout: nextRow.homeLayout,
+                updatedAt: nextRow.updatedAt,
+              })
+              .where(eq(userPreferences.userId, userId))
+              .run();
+            updatedPreferencesPayload = serializePreferences(nextRow);
+          }
+        } else {
+          stats.preferences.created++;
+          if (!dryRun) {
+            deps.db.insert(userPreferences).values(nextRow).run();
+            updatedPreferencesPayload = serializePreferences(nextRow);
+          }
+        }
+      } else {
+        stats.preferences.skipped++;
+      }
+    }
+
+    // 3. Book Progress
+    if (categorySet.has('progress') && snapshot.progress) {
+      const existingProgressRows = deps.db
+        .select()
+        .from(progress)
+        .where(eq(progress.userId, userId))
+        .all();
+      const existingByBookId = new Map(existingProgressRows.map((r) => [r.bookId, r]));
+
+      for (const entry of snapshot.progress) {
+        const matched = bookMap.get(entry.bookKey);
+        if (!matched) {
+          stats.progress.unmatched++;
+          continue;
+        }
+        const targetTrackId = resolveTrackId(entry.bookKey, entry.trackKey);
+        const existing = existingByBookId.get(matched.bookId);
+
+        if (!existing) {
+          stats.progress.created++;
+          if (!dryRun) {
+            const newRow = {
+              userId,
+              bookId: matched.bookId,
+              trackId: targetTrackId,
+              positionSec: entry.positionSec,
+              isFinished: entry.isFinished,
+              finishedAt: entry.finishedAt ?? null,
+              creditDuration: entry.creditDuration,
+              playbackRate: entry.playbackRate ?? null,
+              volumeBoostDb: entry.volumeBoostDb ?? null,
+              autoNormalizeEnabled: entry.autoNormalizeEnabled ?? null,
+              drcEnabled: entry.drcEnabled ?? null,
+              eqPreset: entry.eqPreset ?? null,
+              eqBands: entry.eqBands ?? null,
+              clientUpdatedAt: entry.clientUpdatedAt,
+              serverUpdatedAt: entry.serverUpdatedAt,
+            };
+            deps.db.insert(progress).values(newRow).run();
+            existingByBookId.set(matched.bookId, newRow);
+          }
+        } else {
+          const srcTs = Math.max(
+            parseIsoMs(entry.clientUpdatedAt),
+            parseIsoMs(entry.serverUpdatedAt)
+          );
+          const dstTs = Math.max(
+            parseIsoMs(existing.clientUpdatedAt),
+            parseIsoMs(existing.serverUpdatedAt)
+          );
+          const shouldUpdate =
+            mode === 'overwrite' ||
+            srcTs > dstTs ||
+            (srcTs === dstTs && entry.isFinished && !existing.isFinished);
+
+          if (shouldUpdate) {
+            stats.progress.updated++;
+            if (!dryRun) {
+              deps.db
+                .update(progress)
+                .set({
+                  trackId: targetTrackId,
+                  positionSec: entry.positionSec,
+                  isFinished: entry.isFinished,
+                  finishedAt: entry.finishedAt ?? null,
+                  creditDuration: entry.creditDuration,
+                  playbackRate: entry.playbackRate ?? null,
+                  volumeBoostDb: entry.volumeBoostDb ?? null,
+                  autoNormalizeEnabled: entry.autoNormalizeEnabled ?? null,
+                  drcEnabled: entry.drcEnabled ?? null,
+                  eqPreset: entry.eqPreset ?? null,
+                  eqBands: entry.eqBands ?? null,
+                  clientUpdatedAt: entry.clientUpdatedAt,
+                  serverUpdatedAt: entry.serverUpdatedAt,
+                })
+                .where(and(eq(progress.userId, userId), eq(progress.bookId, matched.bookId)))
+                .run();
+            }
+          } else {
+            stats.progress.skipped++;
+          }
+        }
+      }
+    }
+
+    // 4. Listening Sessions
+    if (categorySet.has('listeningSessions') && snapshot.listeningSessions) {
+      const existingSessions = deps.db
+        .select()
+        .from(listeningSessions)
+        .where(eq(listeningSessions.userId, userId))
+        .all();
+      const existingIds = new Set(existingSessions.map((s) => s.id));
+      const sessionDedupeKey = (s: {
+        startedAt: string;
+        endedAt: string;
+        timeListeningSec: number;
+        bookTitle: string;
+      }) =>
+        `${s.startedAt}|${s.endedAt}|${Math.round(s.timeListeningSec)}|${s.bookTitle.trim().toLowerCase()}`;
+      const existingByKey = new Map(existingSessions.map((s) => [sessionDedupeKey(s), s]));
+
+      for (const entry of snapshot.listeningSessions) {
+        const matched = entry.bookKey ? bookMap.get(entry.bookKey) : undefined;
+        const key = sessionDedupeKey(entry);
+        const existingMatch = existingByKey.get(key);
+        const idExists = entry.id ? existingIds.has(entry.id) : false;
+
+        if (idExists || existingMatch) {
+          if (mode === 'overwrite' && existingMatch) {
+            stats.listeningSessions.updated++;
+            if (!dryRun) {
+              deps.db
+                .update(listeningSessions)
+                .set({
+                  bookId: matched?.bookId ?? existingMatch.bookId,
+                  libraryId: matched?.libraryId ?? existingMatch.libraryId,
+                  bookTitle: entry.bookTitle,
+                  bookAuthor: entry.bookAuthor ?? null,
+                  timeListeningSec: entry.timeListeningSec,
+                  startPositionSec: entry.startPositionSec,
+                  endPositionSec: entry.endPositionSec,
+                  playbackRate: entry.playbackRate,
+                  updatedAt: nowIso,
+                })
+                .where(eq(listeningSessions.id, existingMatch.id))
+                .run();
+            }
+          } else {
+            stats.listeningSessions.skipped++;
+          }
+          continue;
+        }
+
+        // Preserve historical listening sessions even when book is unmatched (bookId = null)
+        stats.listeningSessions.created++;
+        if (entry.bookKey && !matched) {
+          stats.listeningSessions.unmatched++;
+        }
+        const newId = entry.id && !existingIds.has(entry.id) ? entry.id : generateId();
+        existingIds.add(newId);
+        if (!dryRun) {
+          const inserted = {
+            id: newId,
+            userId,
+            bookId: matched?.bookId ?? null,
+            libraryId: matched?.libraryId ?? null,
+            deviceSessionId: null,
+            bookTitle: entry.bookTitle,
+            bookAuthor: entry.bookAuthor ?? null,
+            startedAt: entry.startedAt,
+            endedAt: entry.endedAt,
+            timeListeningSec: entry.timeListeningSec,
+            startPositionSec: entry.startPositionSec,
+            endPositionSec: entry.endPositionSec,
+            playbackRate: entry.playbackRate,
+            createdAt: entry.createdAt,
+            updatedAt: entry.updatedAt,
+          };
+          deps.db.insert(listeningSessions).values(inserted).onConflictDoNothing().run();
+          existingByKey.set(key, inserted);
+        }
+      }
+    }
+
+    // 5. Bookmarks
+    if (categorySet.has('bookmarks') && snapshot.bookmarks) {
+      const existingBookmarks = deps.db
+        .select()
+        .from(bookmarks)
+        .where(eq(bookmarks.userId, userId))
+        .all();
+      const existingById = new Map(existingBookmarks.map((b) => [b.id, b]));
+      const bookmarkDedupeKey = (bookId: string, timeSec: number, title: string) =>
+        `${bookId}|${Math.round(timeSec * 10)}|${title.trim().toLowerCase()}`;
+      const existingByKey = new Map(
+        existingBookmarks.map((b) => [bookmarkDedupeKey(b.bookId, b.timeSec, b.title), b])
+      );
+
+      for (const entry of snapshot.bookmarks) {
+        const matched = bookMap.get(entry.bookKey);
+        if (!matched) {
+          stats.bookmarks.unmatched++;
+          continue;
+        }
+        const targetTrackId = resolveTrackId(entry.bookKey, entry.trackKey);
+        const key = bookmarkDedupeKey(matched.bookId, entry.timeSec, entry.title);
+        const existing =
+          (entry.id ? existingById.get(entry.id) : undefined) ?? existingByKey.get(key);
+
+        if (existing) {
+          if (mode === 'overwrite') {
+            stats.bookmarks.updated++;
+            if (!dryRun) {
+              deps.db
+                .update(bookmarks)
+                .set({
+                  trackId: targetTrackId,
+                  positionSec: entry.positionSec,
+                  timeSec: entry.timeSec,
+                  title: entry.title,
+                  updatedAt: nowIso,
+                })
+                .where(eq(bookmarks.id, existing.id))
+                .run();
+            }
+          } else {
+            stats.bookmarks.skipped++;
+          }
+          continue;
+        }
+
+        stats.bookmarks.created++;
+        const newId = entry.id && !existingById.has(entry.id) ? entry.id : generateId();
+        if (!dryRun) {
+          const inserted = {
+            id: newId,
+            userId,
+            bookId: matched.bookId,
+            trackId: targetTrackId,
+            positionSec: entry.positionSec,
+            timeSec: entry.timeSec,
+            title: entry.title,
+            createdAt: entry.createdAt,
+            updatedAt: entry.updatedAt,
+          };
+          deps.db.insert(bookmarks).values(inserted).onConflictDoNothing().run();
+          existingById.set(newId, inserted);
+          existingByKey.set(key, inserted);
+        }
+      }
+    }
+
+    // 6. Playback Position History
+    if (categorySet.has('playbackHistory') && snapshot.playbackHistory) {
+      const existingHistory = deps.db
+        .select()
+        .from(playbackPositionHistory)
+        .where(eq(playbackPositionHistory.userId, userId))
+        .all();
+      const existingIds = new Set(existingHistory.map((h) => h.id));
+      const historyDedupeKey = (bookId: string, createdAt: string, positionSec: number) =>
+        `${bookId}|${createdAt}|${Math.round(positionSec * 10)}`;
+      const existingKeys = new Set(
+        existingHistory.map((h) => historyDedupeKey(h.bookId, h.createdAt, h.positionSec))
+      );
+
+      for (const entry of snapshot.playbackHistory) {
+        const matched = bookMap.get(entry.bookKey);
+        if (!matched) {
+          stats.playbackHistory.unmatched++;
+          continue;
+        }
+        const key = historyDedupeKey(matched.bookId, entry.createdAt, entry.positionSec);
+        if ((entry.id && existingIds.has(entry.id)) || existingKeys.has(key)) {
+          stats.playbackHistory.skipped++;
+          continue;
+        }
+
+        const targetTrackId = resolveTrackId(entry.bookKey, entry.trackKey);
+        stats.playbackHistory.created++;
+        const newId = entry.id && !existingIds.has(entry.id) ? entry.id : generateId();
+        existingIds.add(newId);
+        existingKeys.add(key);
+
+        if (!dryRun) {
+          deps.db
+            .insert(playbackPositionHistory)
+            .values({
+              id: newId,
+              userId,
+              bookId: matched.bookId,
+              trackId: targetTrackId,
+              positionSec: entry.positionSec,
+              chapterTitle: entry.chapterTitle ?? null,
+              reason: entry.reason,
+              createdAt: entry.createdAt,
+            })
+            .onConflictDoNothing()
+            .run();
+        }
+      }
+    }
+
+    // 7. Personal Notes
+    if (categorySet.has('notes') && snapshot.notes) {
+      const existingNote = deps.db
+        .select()
+        .from(userNotes)
+        .where(eq(userNotes.userId, userId))
+        .get();
+      const srcMs = parseIsoMs(snapshot.notes.updatedAt);
+      const dstMs = parseIsoMs(existingNote?.updatedAt);
+      const shouldApply =
+        !existingNote ||
+        mode === 'overwrite' ||
+        existingNote.content.trim().length === 0 ||
+        (srcMs > 0 && srcMs > dstMs);
+
+      if (shouldApply) {
+        if (existingNote) {
+          stats.notes.updated++;
+          if (!dryRun) {
+            deps.db
+              .update(userNotes)
+              .set({
+                content: snapshot.notes.content,
+                updatedAt: snapshot.notes.updatedAt,
+              })
+              .where(eq(userNotes.userId, userId))
+              .run();
+          }
+        } else {
+          stats.notes.created++;
+          if (!dryRun) {
+            deps.db
+              .insert(userNotes)
+              .values({
+                userId,
+                content: snapshot.notes.content,
+                updatedAt: snapshot.notes.updatedAt,
+              })
+              .run();
+          }
+        }
+      } else {
+        stats.notes.skipped++;
+      }
+    }
+  };
+
+  if (dryRun) {
+    execute();
+  } else {
+    deps.sqlite.transaction(execute)();
+
+    if (updatedPreferencesPayload) {
+      deps.events.emitPreferencesUpdated(
+        userId,
+        options.sessionId ?? '',
+        updatedPreferencesPayload
+      );
+    }
+
+    const totalChanged = Object.values(stats).reduce((sum, s) => sum + s.created + s.updated, 0);
+    recordActivity(deps.db, {
+      category: 'user',
+      action: 'user_data_import',
+      status: 'completed',
+      summary: `Imported user data (${mode}, ${totalChanged} changes, ${bookMatching.matchedBooks}/${bookMatching.totalSourceBooks} books matched)${options.sourceLabel ? ` from ${options.sourceLabel}` : ''}`,
+      actorUserId: userId,
+      actorUsername: options.actorUsername ?? null,
+      details: {
+        mode,
+        categories,
+        bookMatching: {
+          totalSourceBooks: bookMatching.totalSourceBooks,
+          matchedBooks: bookMatching.matchedBooks,
+          unmatchedBooks: bookMatching.unmatchedBooks,
+        },
+        stats,
+      },
+    });
+  }
+
+  return {
+    dryRun,
+    mode,
+    categories,
+    bookMatching,
+    stats,
+  };
+}

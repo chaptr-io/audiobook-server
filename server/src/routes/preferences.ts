@@ -379,7 +379,7 @@ function normalizeCustomSearchLinks(raw: unknown): CustomSearchLink[] {
   return result;
 }
 
-function serializePreferences(row: UserPreference | undefined) {
+export function serializePreferences(row: UserPreference | undefined) {
   if (!row) {
     return {
       useChapterTrack: DEFAULT_PLAYER_PREFERENCES.useChapterTrack,
@@ -485,7 +485,7 @@ function serializePreferences(row: UserPreference | undefined) {
   };
 }
 
-const UpdatePreferencesBodySchema = z
+export const UpdatePreferencesBodySchema = z
   .object({
     useChapterTrack: z.boolean().optional(),
     showChapterSkipButtons: z.boolean().optional(),
@@ -572,6 +572,222 @@ const patchPreferencesRoute = createRoute({
   },
 });
 
+export type UpdatePreferencesBody = z.infer<typeof UpdatePreferencesBodySchema>;
+
+export function buildPreferencesRow(
+  userId: string,
+  existing: UserPreference | undefined,
+  body: UpdatePreferencesBody,
+  nowIso: string
+): UserPreference {
+  return {
+    userId,
+    useChapterTrack:
+      body.useChapterTrack ??
+      existing?.useChapterTrack ??
+      DEFAULT_PLAYER_PREFERENCES.useChapterTrack,
+    showChapterSkipButtons:
+      body.showChapterSkipButtons ??
+      existing?.showChapterSkipButtons ??
+      DEFAULT_PLAYER_PREFERENCES.showChapterSkipButtons,
+    rewindSec: body.rewindSec ?? existing?.rewindSec ?? DEFAULT_PLAYER_PREFERENCES.rewindSec,
+    forwardSec: body.forwardSec ?? existing?.forwardSec ?? DEFAULT_PLAYER_PREFERENCES.forwardSec,
+    smartRewindEnabled:
+      body.smartRewindEnabled ??
+      existing?.smartRewindEnabled ??
+      DEFAULT_PLAYER_PREFERENCES.smartRewindEnabled,
+    smartRewindMaxSec:
+      body.smartRewindMaxSec ??
+      (existing
+        ? normalizeSmartRewindMaxSec(existing.smartRewindMaxSec)
+        : DEFAULT_PLAYER_PREFERENCES.smartRewindMaxSec),
+    shakeToResetSleepTimer:
+      body.shakeToResetSleepTimer ??
+      existing?.shakeToResetSleepTimer ??
+      DEFAULT_PLAYER_PREFERENCES.shakeToResetSleepTimer,
+    shakeToResetIntensity:
+      body.shakeToResetIntensity !== undefined
+        ? normalizeShakeIntensity(body.shakeToResetIntensity)
+        : existing
+          ? normalizeShakeIntensity(existing.shakeToResetIntensity)
+          : DEFAULT_PLAYER_PREFERENCES.shakeToResetIntensity,
+    shakeToResetWindowSec:
+      body.shakeToResetWindowSec ??
+      (existing
+        ? normalizeShakeWindowSec(existing.shakeToResetWindowSec)
+        : DEFAULT_PLAYER_PREFERENCES.shakeToResetWindowSec),
+    sleepTimerResetToneEnabled:
+      body.sleepTimerResetToneEnabled ??
+      existing?.sleepTimerResetToneEnabled ??
+      DEFAULT_PLAYER_PREFERENCES.sleepTimerResetToneEnabled,
+    sleepTimerResetTonePreset:
+      body.sleepTimerResetTonePreset ??
+      (existing
+        ? normalizeTonePreset(existing.sleepTimerResetTonePreset)
+        : DEFAULT_PLAYER_PREFERENCES.sleepTimerResetTonePreset),
+    sleepTimerResetToneLoudness:
+      body.sleepTimerResetToneLoudness !== undefined
+        ? normalizeOptionalToneLoudness(body.sleepTimerResetToneLoudness)
+        : existing
+          ? normalizeOptionalToneLoudness(existing.sleepTimerResetToneLoudness)
+          : null,
+    sleepTimerWarningToneEnabled:
+      body.sleepTimerWarningToneEnabled ??
+      existing?.sleepTimerWarningToneEnabled ??
+      DEFAULT_PLAYER_PREFERENCES.sleepTimerWarningToneEnabled,
+    sleepTimerWarningLeadSec:
+      body.sleepTimerWarningLeadSec ??
+      (existing
+        ? normalizeWarningLeadSec(existing.sleepTimerWarningLeadSec)
+        : DEFAULT_PLAYER_PREFERENCES.sleepTimerWarningLeadSec),
+    sleepTimerWarningTonePreset:
+      body.sleepTimerWarningTonePreset ??
+      (existing
+        ? normalizeTonePreset(existing.sleepTimerWarningTonePreset)
+        : DEFAULT_PLAYER_PREFERENCES.sleepTimerWarningTonePreset),
+    sleepTimerWarningToneLoudness:
+      body.sleepTimerWarningToneLoudness !== undefined
+        ? normalizeOptionalToneLoudness(body.sleepTimerWarningToneLoudness)
+        : existing
+          ? normalizeOptionalToneLoudness(existing.sleepTimerWarningToneLoudness)
+          : null,
+    headsetRewindToneEnabled:
+      body.headsetRewindToneEnabled ??
+      existing?.headsetRewindToneEnabled ??
+      DEFAULT_PLAYER_PREFERENCES.headsetRewindToneEnabled,
+    headsetRewindTonePreset:
+      body.headsetRewindTonePreset ??
+      (existing
+        ? normalizeSingleTonePreset(existing.headsetRewindTonePreset)
+        : DEFAULT_PLAYER_PREFERENCES.headsetRewindTonePreset),
+    headsetRewindToneLoudness:
+      body.headsetRewindToneLoudness !== undefined
+        ? normalizeOptionalToneLoudness(body.headsetRewindToneLoudness)
+        : existing
+          ? normalizeOptionalToneLoudness(existing.headsetRewindToneLoudness)
+          : null,
+    pageTransitionMs:
+      body.pageTransitionMs ??
+      (existing
+        ? normalizePageTransitionMs(existing.pageTransitionMs)
+        : DEFAULT_PLAYER_PREFERENCES.pageTransitionMs),
+    theme:
+      body.theme ?? (existing ? normalizeTheme(existing.theme) : DEFAULT_PLAYER_PREFERENCES.theme),
+    customThemes: JSON.stringify(
+      body.customThemes !== undefined
+        ? normalizeCustomThemes(body.customThemes)
+        : existing
+          ? normalizeCustomThemes(existing.customThemes)
+          : []
+    ),
+    themeStyle: JSON.stringify(
+      body.themeStyle !== undefined
+        ? normalizeThemeStyle({
+            ...(existing ? normalizeThemeStyle(existing.themeStyle) : DEFAULT_THEME_STYLE),
+            ...body.themeStyle,
+          })
+        : existing
+          ? normalizeThemeStyle(existing.themeStyle)
+          : DEFAULT_THEME_STYLE
+    ),
+    androidTheme:
+      body.androidTheme !== undefined
+        ? body.androidTheme === null
+          ? null
+          : normalizeTheme(body.androidTheme)
+        : existing?.androidTheme
+          ? normalizeTheme(existing.androidTheme)
+          : null,
+    androidThemeStyle:
+      body.androidThemeStyle !== undefined
+        ? body.androidThemeStyle === null
+          ? null
+          : JSON.stringify(
+              normalizeThemeStyle({
+                ...(existing?.androidThemeStyle
+                  ? normalizeThemeStyle(existing.androidThemeStyle)
+                  : existing
+                    ? normalizeThemeStyle(existing.themeStyle)
+                    : DEFAULT_THEME_STYLE),
+                ...body.androidThemeStyle,
+              })
+            )
+        : (existing?.androidThemeStyle ?? null),
+    eqPreset:
+      body.eqPreset ??
+      (existing ? normalizeEqPreset(existing.eqPreset) : DEFAULT_PLAYER_PREFERENCES.eqPreset),
+    eqBands: JSON.stringify(
+      body.eqBands !== undefined
+        ? normalizeEqBands(body.eqBands)
+        : existing
+          ? normalizeEqBands(existing.eqBands)
+          : DEFAULT_EQ_BANDS
+    ),
+    defaultPlaybackRate:
+      body.defaultPlaybackRate !== undefined
+        ? Math.max(0.5, Math.min(3, Math.round(body.defaultPlaybackRate * 40) / 40))
+        : existing &&
+            typeof existing.defaultPlaybackRate === 'number' &&
+            Number.isFinite(existing.defaultPlaybackRate)
+          ? Math.max(0.5, Math.min(3, Math.round(existing.defaultPlaybackRate * 40) / 40))
+          : DEFAULT_PLAYER_PREFERENCES.defaultPlaybackRate,
+    defaultVolumeBoostDb:
+      body.defaultVolumeBoostDb !== undefined
+        ? Math.max(0, Math.min(12, Math.round(body.defaultVolumeBoostDb)))
+        : existing &&
+            typeof existing.defaultVolumeBoostDb === 'number' &&
+            Number.isFinite(existing.defaultVolumeBoostDb)
+          ? Math.max(0, Math.min(12, Math.round(existing.defaultVolumeBoostDb)))
+          : DEFAULT_PLAYER_PREFERENCES.defaultVolumeBoostDb,
+    autoNormalizeEnabled:
+      body.autoNormalizeEnabled ??
+      (existing
+        ? Boolean(existing.autoNormalizeEnabled)
+        : DEFAULT_PLAYER_PREFERENCES.autoNormalizeEnabled),
+    drcEnabled:
+      body.drcEnabled ??
+      (existing ? Boolean(existing.drcEnabled) : DEFAULT_PLAYER_PREFERENCES.drcEnabled),
+    customSearchLinks: JSON.stringify(
+      body.customSearchLinks !== undefined
+        ? normalizeCustomSearchLinks(body.customSearchLinks)
+        : existing
+          ? normalizeCustomSearchLinks(existing.customSearchLinks)
+          : DEFAULT_CUSTOM_SEARCH_LINKS
+    ),
+    searchAllLibraries:
+      body.searchAllLibraries ??
+      (existing
+        ? Boolean(existing.searchAllLibraries)
+        : DEFAULT_PLAYER_PREFERENCES.searchAllLibraries),
+    dailyGoalMinutes:
+      body.dailyGoalMinutes !== undefined
+        ? Math.max(0, Math.min(600, Math.round(body.dailyGoalMinutes)))
+        : existing &&
+            typeof existing.dailyGoalMinutes === 'number' &&
+            Number.isFinite(existing.dailyGoalMinutes)
+          ? Math.max(0, Math.min(600, Math.round(existing.dailyGoalMinutes)))
+          : DEFAULT_PLAYER_PREFERENCES.dailyGoalMinutes,
+    annualBooksGoal:
+      body.annualBooksGoal !== undefined
+        ? Math.max(0, Math.min(500, Math.round(body.annualBooksGoal)))
+        : existing &&
+            typeof existing.annualBooksGoal === 'number' &&
+            Number.isFinite(existing.annualBooksGoal)
+          ? Math.max(0, Math.min(500, Math.round(existing.annualBooksGoal)))
+          : DEFAULT_PLAYER_PREFERENCES.annualBooksGoal,
+    homeLayout: (() => {
+      const normalized =
+        body.homeLayout !== undefined
+          ? normalizeHomeLayout(body.homeLayout)
+          : existing
+            ? normalizeHomeLayout(existing.homeLayout)
+            : null;
+      return normalized ? JSON.stringify(normalized) : null;
+    })(),
+    updatedAt: nowIso,
+  };
+}
+
 export function createPreferenceRoutes(deps: AppDependencies) {
   const router = new OpenAPIHono<HonoEnv>();
   const requireAuth = createAuthMiddleware(deps);
@@ -600,214 +816,7 @@ export function createPreferenceRoutes(deps: AppDependencies) {
       .get();
 
     const nowIso = new Date().toISOString();
-
-    const nextRow: UserPreference = {
-      userId: auth.userId,
-      useChapterTrack:
-        body.useChapterTrack ??
-        existing?.useChapterTrack ??
-        DEFAULT_PLAYER_PREFERENCES.useChapterTrack,
-      showChapterSkipButtons:
-        body.showChapterSkipButtons ??
-        existing?.showChapterSkipButtons ??
-        DEFAULT_PLAYER_PREFERENCES.showChapterSkipButtons,
-      rewindSec: body.rewindSec ?? existing?.rewindSec ?? DEFAULT_PLAYER_PREFERENCES.rewindSec,
-      forwardSec: body.forwardSec ?? existing?.forwardSec ?? DEFAULT_PLAYER_PREFERENCES.forwardSec,
-      smartRewindEnabled:
-        body.smartRewindEnabled ??
-        existing?.smartRewindEnabled ??
-        DEFAULT_PLAYER_PREFERENCES.smartRewindEnabled,
-      smartRewindMaxSec:
-        body.smartRewindMaxSec ??
-        (existing
-          ? normalizeSmartRewindMaxSec(existing.smartRewindMaxSec)
-          : DEFAULT_PLAYER_PREFERENCES.smartRewindMaxSec),
-      shakeToResetSleepTimer:
-        body.shakeToResetSleepTimer ??
-        existing?.shakeToResetSleepTimer ??
-        DEFAULT_PLAYER_PREFERENCES.shakeToResetSleepTimer,
-      shakeToResetIntensity:
-        body.shakeToResetIntensity !== undefined
-          ? normalizeShakeIntensity(body.shakeToResetIntensity)
-          : existing
-            ? normalizeShakeIntensity(existing.shakeToResetIntensity)
-            : DEFAULT_PLAYER_PREFERENCES.shakeToResetIntensity,
-      shakeToResetWindowSec:
-        body.shakeToResetWindowSec ??
-        (existing
-          ? normalizeShakeWindowSec(existing.shakeToResetWindowSec)
-          : DEFAULT_PLAYER_PREFERENCES.shakeToResetWindowSec),
-      sleepTimerResetToneEnabled:
-        body.sleepTimerResetToneEnabled ??
-        existing?.sleepTimerResetToneEnabled ??
-        DEFAULT_PLAYER_PREFERENCES.sleepTimerResetToneEnabled,
-      sleepTimerResetTonePreset:
-        body.sleepTimerResetTonePreset ??
-        (existing
-          ? normalizeTonePreset(existing.sleepTimerResetTonePreset)
-          : DEFAULT_PLAYER_PREFERENCES.sleepTimerResetTonePreset),
-      sleepTimerResetToneLoudness:
-        body.sleepTimerResetToneLoudness !== undefined
-          ? normalizeOptionalToneLoudness(body.sleepTimerResetToneLoudness)
-          : existing
-            ? normalizeOptionalToneLoudness(existing.sleepTimerResetToneLoudness)
-            : null,
-      sleepTimerWarningToneEnabled:
-        body.sleepTimerWarningToneEnabled ??
-        existing?.sleepTimerWarningToneEnabled ??
-        DEFAULT_PLAYER_PREFERENCES.sleepTimerWarningToneEnabled,
-      sleepTimerWarningLeadSec:
-        body.sleepTimerWarningLeadSec ??
-        (existing
-          ? normalizeWarningLeadSec(existing.sleepTimerWarningLeadSec)
-          : DEFAULT_PLAYER_PREFERENCES.sleepTimerWarningLeadSec),
-      sleepTimerWarningTonePreset:
-        body.sleepTimerWarningTonePreset ??
-        (existing
-          ? normalizeTonePreset(existing.sleepTimerWarningTonePreset)
-          : DEFAULT_PLAYER_PREFERENCES.sleepTimerWarningTonePreset),
-      sleepTimerWarningToneLoudness:
-        body.sleepTimerWarningToneLoudness !== undefined
-          ? normalizeOptionalToneLoudness(body.sleepTimerWarningToneLoudness)
-          : existing
-            ? normalizeOptionalToneLoudness(existing.sleepTimerWarningToneLoudness)
-            : null,
-      headsetRewindToneEnabled:
-        body.headsetRewindToneEnabled ??
-        existing?.headsetRewindToneEnabled ??
-        DEFAULT_PLAYER_PREFERENCES.headsetRewindToneEnabled,
-      headsetRewindTonePreset:
-        body.headsetRewindTonePreset ??
-        (existing
-          ? normalizeSingleTonePreset(existing.headsetRewindTonePreset)
-          : DEFAULT_PLAYER_PREFERENCES.headsetRewindTonePreset),
-      headsetRewindToneLoudness:
-        body.headsetRewindToneLoudness !== undefined
-          ? normalizeOptionalToneLoudness(body.headsetRewindToneLoudness)
-          : existing
-            ? normalizeOptionalToneLoudness(existing.headsetRewindToneLoudness)
-            : null,
-      pageTransitionMs:
-        body.pageTransitionMs ??
-        (existing
-          ? normalizePageTransitionMs(existing.pageTransitionMs)
-          : DEFAULT_PLAYER_PREFERENCES.pageTransitionMs),
-      theme:
-        body.theme ??
-        (existing ? normalizeTheme(existing.theme) : DEFAULT_PLAYER_PREFERENCES.theme),
-      customThemes: JSON.stringify(
-        body.customThemes !== undefined
-          ? normalizeCustomThemes(body.customThemes)
-          : existing
-            ? normalizeCustomThemes(existing.customThemes)
-            : []
-      ),
-      themeStyle: JSON.stringify(
-        body.themeStyle !== undefined
-          ? normalizeThemeStyle({
-              ...(existing ? normalizeThemeStyle(existing.themeStyle) : DEFAULT_THEME_STYLE),
-              ...body.themeStyle,
-            })
-          : existing
-            ? normalizeThemeStyle(existing.themeStyle)
-            : DEFAULT_THEME_STYLE
-      ),
-      androidTheme:
-        body.androidTheme !== undefined
-          ? body.androidTheme === null
-            ? null
-            : normalizeTheme(body.androidTheme)
-          : existing?.androidTheme
-            ? normalizeTheme(existing.androidTheme)
-            : null,
-      androidThemeStyle:
-        body.androidThemeStyle !== undefined
-          ? body.androidThemeStyle === null
-            ? null
-            : JSON.stringify(
-                normalizeThemeStyle({
-                  ...(existing?.androidThemeStyle
-                    ? normalizeThemeStyle(existing.androidThemeStyle)
-                    : existing
-                      ? normalizeThemeStyle(existing.themeStyle)
-                      : DEFAULT_THEME_STYLE),
-                  ...body.androidThemeStyle,
-                })
-              )
-          : (existing?.androidThemeStyle ?? null),
-      eqPreset:
-        body.eqPreset ??
-        (existing ? normalizeEqPreset(existing.eqPreset) : DEFAULT_PLAYER_PREFERENCES.eqPreset),
-      eqBands: JSON.stringify(
-        body.eqBands !== undefined
-          ? normalizeEqBands(body.eqBands)
-          : existing
-            ? normalizeEqBands(existing.eqBands)
-            : DEFAULT_EQ_BANDS
-      ),
-      defaultPlaybackRate:
-        body.defaultPlaybackRate !== undefined
-          ? Math.max(0.5, Math.min(3, Math.round(body.defaultPlaybackRate * 40) / 40))
-          : existing &&
-              typeof existing.defaultPlaybackRate === 'number' &&
-              Number.isFinite(existing.defaultPlaybackRate)
-            ? Math.max(0.5, Math.min(3, Math.round(existing.defaultPlaybackRate * 40) / 40))
-            : DEFAULT_PLAYER_PREFERENCES.defaultPlaybackRate,
-      defaultVolumeBoostDb:
-        body.defaultVolumeBoostDb !== undefined
-          ? Math.max(0, Math.min(12, Math.round(body.defaultVolumeBoostDb)))
-          : existing &&
-              typeof existing.defaultVolumeBoostDb === 'number' &&
-              Number.isFinite(existing.defaultVolumeBoostDb)
-            ? Math.max(0, Math.min(12, Math.round(existing.defaultVolumeBoostDb)))
-            : DEFAULT_PLAYER_PREFERENCES.defaultVolumeBoostDb,
-      autoNormalizeEnabled:
-        body.autoNormalizeEnabled ??
-        (existing
-          ? Boolean(existing.autoNormalizeEnabled)
-          : DEFAULT_PLAYER_PREFERENCES.autoNormalizeEnabled),
-      drcEnabled:
-        body.drcEnabled ??
-        (existing ? Boolean(existing.drcEnabled) : DEFAULT_PLAYER_PREFERENCES.drcEnabled),
-      customSearchLinks: JSON.stringify(
-        body.customSearchLinks !== undefined
-          ? normalizeCustomSearchLinks(body.customSearchLinks)
-          : existing
-            ? normalizeCustomSearchLinks(existing.customSearchLinks)
-            : DEFAULT_CUSTOM_SEARCH_LINKS
-      ),
-      searchAllLibraries:
-        body.searchAllLibraries ??
-        (existing
-          ? Boolean(existing.searchAllLibraries)
-          : DEFAULT_PLAYER_PREFERENCES.searchAllLibraries),
-      dailyGoalMinutes:
-        body.dailyGoalMinutes !== undefined
-          ? Math.max(0, Math.min(600, Math.round(body.dailyGoalMinutes)))
-          : existing &&
-              typeof existing.dailyGoalMinutes === 'number' &&
-              Number.isFinite(existing.dailyGoalMinutes)
-            ? Math.max(0, Math.min(600, Math.round(existing.dailyGoalMinutes)))
-            : DEFAULT_PLAYER_PREFERENCES.dailyGoalMinutes,
-      annualBooksGoal:
-        body.annualBooksGoal !== undefined
-          ? Math.max(0, Math.min(500, Math.round(body.annualBooksGoal)))
-          : existing &&
-              typeof existing.annualBooksGoal === 'number' &&
-              Number.isFinite(existing.annualBooksGoal)
-            ? Math.max(0, Math.min(500, Math.round(existing.annualBooksGoal)))
-            : DEFAULT_PLAYER_PREFERENCES.annualBooksGoal,
-      homeLayout: (() => {
-        const normalized =
-          body.homeLayout !== undefined
-            ? normalizeHomeLayout(body.homeLayout)
-            : existing
-              ? normalizeHomeLayout(existing.homeLayout)
-              : null;
-        return normalized ? JSON.stringify(normalized) : null;
-      })(),
-      updatedAt: nowIso,
-    };
+    const nextRow = buildPreferencesRow(auth.userId, existing, body, nowIso);
 
     if (existing) {
       deps.db

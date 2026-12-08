@@ -32,6 +32,7 @@ import { createSearchRoutes } from './routes/search';
 import { createSsoRoutes } from './routes/sso';
 import { createStatsRoutes } from './routes/stats';
 import { createStreamRoutes } from './routes/stream';
+import { createUserDataSyncRoutes } from './routes/user-data-sync';
 import {
   attachActivityEventRecorder,
   createActivityAuditMiddleware,
@@ -172,6 +173,7 @@ export function createApp(deps: AppDependencies) {
   app.route('/api', createPlaybackHistoryRoutes(deps));
   app.route('/api', createBookmarkRoutes(deps));
   app.route('/api/preferences', createPreferenceRoutes(deps));
+  app.route('/api/user-data', createUserDataSyncRoutes(deps));
   app.route('/api/hardcover', createHardcoverRoutes(deps));
   app.route('/api/notes', createNoteRoutes(deps));
   app.route('/api/collections', createCollectionRoutes(deps));

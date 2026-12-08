@@ -1,0 +1,727 @@
+import { afterEach, describe, expect, it } from 'bun:test';
+import { eq } from 'drizzle-orm';
+import { createTestContext, registerUser, type TestContext } from '../../tests/helpers/test-app';
+import {
+  bookmarks,
+  books,
+  collectionBooks,
+  collections,
+  libraries,
+  libraryFolders,
+  listeningSessions,
+  playbackPositionHistory,
+  progress,
+  tracks,
+  userNotes,
+  userPreferences,
+} from '../db/schema';
+import {
+  exportUserData,
+  importUserData,
+  matchPortableBooks,
+  type UserDataImportResult,
+} from './user-data-sync';
+
+function seedBook(
+  ctx: TestContext,
+  opts: {
+    id: string;
+    trackId: string;
+    title: string;
+    author?: string | null;
+    relativePath: string;
+    asin?: string | null;
+    isbn?: string | null;
+    fingerprint: string;
+    filename?: string;
+    durationSec?: number;
+  }
+) {
+  const lib = ctx.deps.db.select().from(libraries).limit(1).get()!;
+  const folder = ctx.deps.db.select().from(libraryFolders).limit(1).get()!;
+  const now = new Date().toISOString();
+
+  ctx.deps.db
+    .insert(books)
+    .values({
+      id: opts.id,
+      libraryId: lib.id,
+      folderId: folder.id,
+      title: opts.title,
+      author: opts.author ?? null,
+      relativePath: opts.relativePath,
+      asin: opts.asin ?? null,
+      isbn: opts.isbn ?? null,
+      durationSec: opts.durationSec ?? 3600,
+      createdAt: now,
+      updatedAt: now,
+    })
+    .run();
+
+  const filename = opts.filename ?? 'part1.m4b';
+  ctx.deps.db
+    .insert(tracks)
+    .values({
+      id: opts.trackId,
+      bookId: opts.id,
+      folderId: folder.id,
+      relativePath: `${opts.relativePath}/${filename}`,
+      filename,
+      title: 'Part 1',
+      trackIndex: 0,
+      durationSec: opts.durationSec ?? 3600,
+      sizeBytes: 1024,
+      mtimeMs: Date.now(),
+      fingerprint: opts.fingerprint,
+      mimeType: 'audio/mp4',
+      createdAt: now,
+      updatedAt: now,
+    })
+    .run();
+}
+
+describe('user-data-sync service & routes', () => {
+  const contexts: TestContext[] = [];
+
+  function makeCtx(overrides?: Parameters<typeof createTestContext>[0]): TestContext {
+    const ctx = createTestContext(overrides);
+    contexts.push(ctx);
+    return ctx;
+  }
+
+  afterEach(() => {
+    while (contexts.length > 0) {
+      contexts.pop()?.cleanup();
+    }
+  });
+
+  it('matches books across instances by fingerprint, relativePath, ASIN, ISBN, and title+author', () => {
+    const targetBooks = [
+      {
+        id: 't-fp',
+        libraryId: 'lib1',
+        relativePath: 'Reorganized/Dune',
+        asin: null,
+        isbn: null,
+        title: 'Dune',
+        author: 'Frank Herbert',
+        durationSec: 72000,
+        missingAt: null,
+        trashedAt: null,
+      },
+      {
+        id: 't-path',
+        libraryId: 'lib1',
+        relativePath: 'Brandon Sanderson/Mistborn',
+        asin: null,
+        isbn: null,
+        title: 'Mistborn',
+        author: 'Brandon Sanderson',
+        durationSec: 80000,
+        missingAt: null,
+        trashedAt: null,
+      },
+      {
+        id: 't-asin',
+        libraryId: 'lib1',
+        relativePath: 'Other/Project Hail Mary',
+        asin: 'B08G9PRS1K',
+        isbn: null,
+        title: 'Project Hail Mary (Unabridged)',
+        author: 'Andy Weir',
+        durationSec: 58000,
+        missingAt: null,
+        trashedAt: null,
+      },
+      {
+        id: 't-isbn',
+        libraryId: 'lib1',
+        relativePath: 'SciFi/Foundation',
+        asin: null,
+        isbn: '978-0-553-29335-7',
+        title: 'Foundation',
+        author: 'Isaac Asimov',
+        durationSec: 30000,
+        missingAt: null,
+        trashedAt: null,
+      },
+      {
+        id: 't-title',
+        libraryId: 'lib1',
+        relativePath: 'Misc/The Hobbit',
+        asin: null,
+        isbn: null,
+        title: 'The Hobbit',
+        author: 'J.R.R. Tolkien',
+        durationSec: 40000,
+        missingAt: null,
+        trashedAt: null,
+      },
+    ];
+
+    const targetTracks = [
+      {
+        id: 'tr-fp',
+        bookId: 't-fp',
+        fingerprint: 'sha256-dune-track-1',
+        relativePath: 'Reorganized/Dune/dune.m4b',
+        filename: 'dune.m4b',
+        trackIndex: 0,
+      },
+    ];
+
+    const res = matchPortableBooks(targetBooks, targetTracks, {
+      'src-1': {
+        relativePath: 'OldPath/Dune',
+        asin: null,
+        isbn: null,
+        title: 'Dune',
+        author: 'Frank Herbert',
+        durationSec: 72000,
+        trackFingerprints: ['sha256-dune-track-1'],
+        tracks: {
+          'src-tr-1': {
+            fingerprint: 'sha256-dune-track-1',
+            relativePath: 'OldPath/Dune/dune.m4b',
+            filename: 'dune.m4b',
+            trackIndex: 0,
+          },
+        },
+      },
+      'src-2': {
+        relativePath: 'brandon sanderson/mistborn',
+        asin: null,
+        isbn: null,
+        title: 'Mistborn: The Final Empire',
+        author: 'Brandon Sanderson',
+        durationSec: 80000,
+        trackFingerprints: ['different-fp'],
+      },
+      'src-3': {
+        relativePath: 'CompletelyDifferent/PHM',
+        asin: 'b08g9prs1k',
+        isbn: null,
+        title: 'PHM',
+        author: 'A. Weir',
+        durationSec: 58000,
+        trackFingerprints: [],
+      },
+      'src-4': {
+        relativePath: 'Different/Foundation',
+        asin: null,
+        isbn: '9780553293357',
+        title: 'Foundation (Classic)',
+        author: 'Asimov',
+        durationSec: 30000,
+        trackFingerprints: [],
+      },
+      'src-5': {
+        relativePath: 'AnotherFolder/Hobbit',
+        asin: null,
+        isbn: null,
+        title: '  the   hobbit ',
+        author: 'j.r.r. tolkien',
+        durationSec: 40000,
+        trackFingerprints: [],
+      },
+      'src-missing': {
+        relativePath: 'DoesNotExist/Book',
+        asin: null,
+        isbn: null,
+        title: 'Missing Book',
+        author: 'Unknown',
+        durationSec: 1200,
+        trackFingerprints: [],
+      },
+    });
+
+    expect(res.summary.totalSourceBooks).toBe(6);
+    expect(res.summary.matchedBooks).toBe(5);
+    expect(res.summary.unmatchedBooks).toBe(1);
+    expect(res.summary.matchBreakdown).toEqual({
+      fingerprint: 1,
+      path: 1,
+      asin: 1,
+      isbn: 1,
+      titleAuthor: 1,
+    });
+    expect(res.bookMap.get('src-1')?.bookId).toBe('t-fp');
+    expect(res.trackMap.get('src-1:src-tr-1')).toBe('tr-fp');
+    expect(res.bookMap.get('src-2')?.bookId).toBe('t-path');
+    expect(res.bookMap.get('src-3')?.bookId).toBe('t-asin');
+    expect(res.bookMap.get('src-4')?.bookId).toBe('t-isbn');
+    expect(res.bookMap.get('src-5')?.bookId).toBe('t-title');
+    expect(res.summary.unmatchedSamples).toHaveLength(1);
+    expect(res.summary.unmatchedSamples[0]?.title).toBe('Missing Book');
+  });
+
+  it('exports from dev and imports into prod across different UUIDs with dry-run, merge, idempotency, and homeLayout remapping', async () => {
+    const devCtx = makeCtx();
+    const prodCtx = makeCtx();
+
+    const devUser = await registerUser(devCtx.app, 'alice');
+    const prodUser = await registerUser(prodCtx.app, 'alice');
+    const devUserId = devUser.body.user.id;
+    const prodUserId = prodUser.body.user.id;
+
+    // Seed matching book (different UUIDs, different path, same fingerprint) + dev-only book
+    seedBook(devCtx, {
+      id: 'dev-book-1',
+      trackId: 'dev-track-1',
+      title: 'Dune',
+      author: 'Frank Herbert',
+      relativePath: 'SciFi/Dune',
+      fingerprint: 'fp-dune-shared',
+    });
+    seedBook(devCtx, {
+      id: 'dev-book-only',
+      trackId: 'dev-track-only',
+      title: 'Dev Only Book',
+      author: 'Test Author',
+      relativePath: 'DevOnly/Book',
+      fingerprint: 'fp-dev-only',
+    });
+    seedBook(prodCtx, {
+      id: 'prod-book-1',
+      trackId: 'prod-track-1',
+      title: 'Dune',
+      author: 'Frank Herbert',
+      relativePath: 'Library/Frank Herbert/Dune',
+      fingerprint: 'fp-dune-shared',
+    });
+
+    // Seed dev user data across all 7 categories
+    const devColId = 'dev-col-favorites';
+    devCtx.deps.db
+      .insert(collections)
+      .values({
+        id: devColId,
+        userId: devUserId,
+        name: 'Favorites',
+        description: 'Top sci-fi listens',
+        isShared: true,
+        createdAt: '2026-01-01T00:00:00.000Z',
+        updatedAt: '2026-01-02T00:00:00.000Z',
+      })
+      .run();
+    devCtx.deps.db
+      .insert(collectionBooks)
+      .values({
+        collectionId: devColId,
+        bookId: 'dev-book-1',
+        sortOrder: 0,
+        addedAt: '2026-01-02T00:00:00.000Z',
+      })
+      .run();
+
+    devCtx.deps.db
+      .insert(userPreferences)
+      .values({
+        userId: devUserId,
+        useChapterTrack: false,
+        showChapterSkipButtons: true,
+        rewindSec: 20,
+        forwardSec: 45,
+        smartRewindEnabled: true,
+        smartRewindMaxSec: 45,
+        shakeToResetSleepTimer: false,
+        shakeToResetIntensity: 60,
+        shakeToResetWindowSec: 30,
+        sleepTimerResetToneEnabled: true,
+        sleepTimerResetTonePreset: 'soft_chime',
+        sleepTimerResetToneLoudness: 75,
+        sleepTimerWarningToneEnabled: false,
+        sleepTimerWarningLeadSec: 30,
+        sleepTimerWarningTonePreset: 'soft_chime',
+        sleepTimerWarningToneLoudness: null,
+        headsetRewindToneEnabled: false,
+        headsetRewindTonePreset: 'soft_ping',
+        headsetRewindToneLoudness: null,
+        pageTransitionMs: 150,
+        theme: 'warm-stone',
+        customThemes: '[]',
+        themeStyle: null,
+        androidTheme: 'oled-black',
+        androidThemeStyle: null,
+        eqPreset: 'voice_boost',
+        eqBands: '[0,2,3,2,0]',
+        defaultPlaybackRate: 1.5,
+        defaultVolumeBoostDb: 3,
+        autoNormalizeEnabled: true,
+        drcEnabled: true,
+        customSearchLinks: '[]',
+        searchAllLibraries: true,
+        dailyGoalMinutes: 45,
+        annualBooksGoal: 24,
+        homeLayout: JSON.stringify([
+          { id: 'hero', visible: true },
+          { id: `collection:${devColId}`, visible: true },
+        ]),
+        updatedAt: '2026-02-01T12:00:00.000Z',
+      })
+      .run();
+
+    devCtx.deps.db
+      .insert(progress)
+      .values([
+        {
+          userId: devUserId,
+          bookId: 'dev-book-1',
+          trackId: 'dev-track-1',
+          positionSec: 1234.5,
+          isFinished: false,
+          finishedAt: null,
+          creditDuration: true,
+          playbackRate: 1.35,
+          volumeBoostDb: 2,
+          autoNormalizeEnabled: true,
+          drcEnabled: false,
+          eqPreset: 'voice_boost',
+          eqBands: '[0,1,2,1,0]',
+          clientUpdatedAt: '2026-02-02T10:00:00.000Z',
+          serverUpdatedAt: '2026-02-02T10:00:05.000Z',
+        },
+        {
+          userId: devUserId,
+          bookId: 'dev-book-only',
+          trackId: 'dev-track-only',
+          positionSec: 500,
+          isFinished: true,
+          finishedAt: '2026-01-15T00:00:00.000Z',
+          creditDuration: true,
+          clientUpdatedAt: '2026-01-15T00:00:00.000Z',
+          serverUpdatedAt: '2026-01-15T00:00:00.000Z',
+        },
+      ])
+      .run();
+
+    devCtx.deps.db
+      .insert(listeningSessions)
+      .values([
+        {
+          id: 'sess-matched',
+          userId: devUserId,
+          bookId: 'dev-book-1',
+          bookTitle: 'Dune',
+          bookAuthor: 'Frank Herbert',
+          startedAt: '2026-02-02T09:00:00.000Z',
+          endedAt: '2026-02-02T09:30:00.000Z',
+          timeListeningSec: 1800,
+          startPositionSec: 0,
+          endPositionSec: 1234.5,
+          playbackRate: 1.35,
+          createdAt: '2026-02-02T09:30:00.000Z',
+          updatedAt: '2026-02-02T09:30:00.000Z',
+        },
+        {
+          id: 'sess-unmatched',
+          userId: devUserId,
+          bookId: 'dev-book-only',
+          bookTitle: 'Dev Only Book',
+          bookAuthor: 'Test Author',
+          startedAt: '2026-01-15T08:00:00.000Z',
+          endedAt: '2026-01-15T08:20:00.000Z',
+          timeListeningSec: 1200,
+          startPositionSec: 0,
+          endPositionSec: 500,
+          playbackRate: 1,
+          createdAt: '2026-01-15T08:20:00.000Z',
+          updatedAt: '2026-01-15T08:20:00.000Z',
+        },
+      ])
+      .run();
+
+    devCtx.deps.db
+      .insert(bookmarks)
+      .values({
+        id: 'bm-1',
+        userId: devUserId,
+        bookId: 'dev-book-1',
+        trackId: 'dev-track-1',
+        positionSec: 600,
+        timeSec: 600,
+        title: 'Fear is the mind-killer',
+        createdAt: '2026-02-02T09:10:00.000Z',
+        updatedAt: '2026-02-02T09:10:00.000Z',
+      })
+      .run();
+
+    devCtx.deps.db
+      .insert(playbackPositionHistory)
+      .values({
+        id: 'hist-1',
+        userId: devUserId,
+        bookId: 'dev-book-1',
+        trackId: 'dev-track-1',
+        positionSec: 600,
+        chapterTitle: 'Chapter 3',
+        reason: 'pause',
+        createdAt: '2026-02-02T09:10:00.000Z',
+      })
+      .run();
+
+    devCtx.deps.db
+      .insert(userNotes)
+      .values({
+        userId: devUserId,
+        content: 'Remember to finish Dune Messiah next.',
+        updatedAt: '2026-02-02T11:00:00.000Z',
+      })
+      .run();
+
+    // Export from dev
+    const snapshot = exportUserData(devCtx.deps, devUserId);
+    expect(snapshot.format).toBe('audiobook-server-user-data');
+    expect(snapshot.version).toBe(1);
+    expect(Object.keys(snapshot.books)).toHaveLength(2);
+
+    // 1. Dry-run import into prod leaves prod DB untouched
+    const dryRunRes = importUserData(prodCtx.deps, prodUserId, snapshot, {
+      mode: 'merge',
+      dryRun: true,
+    });
+    expect(dryRunRes.dryRun).toBe(true);
+    expect(dryRunRes.bookMatching.matchedBooks).toBe(1);
+    expect(dryRunRes.bookMatching.unmatchedBooks).toBe(1);
+    expect(dryRunRes.stats.progress.created).toBe(1);
+    expect(dryRunRes.stats.progress.unmatched).toBe(1);
+    expect(dryRunRes.stats.listeningSessions.created).toBe(2);
+    expect(dryRunRes.stats.preferences.created).toBe(1);
+    expect(dryRunRes.stats.collections.created).toBe(1);
+    expect(dryRunRes.stats.notes.created).toBe(1);
+
+    expect(
+      prodCtx.deps.db.select().from(progress).where(eq(progress.userId, prodUserId)).all()
+    ).toHaveLength(0);
+
+    // 2. Real import into prod
+    const applyRes = importUserData(prodCtx.deps, prodUserId, snapshot, {
+      mode: 'merge',
+      dryRun: false,
+    });
+    expect(applyRes.dryRun).toBe(false);
+    expect(applyRes.stats.progress.created).toBe(1);
+    expect(applyRes.stats.listeningSessions.created).toBe(2);
+    expect(applyRes.stats.bookmarks.created).toBe(1);
+    expect(applyRes.stats.playbackHistory.created).toBe(1);
+
+    // Verify remapped prod data
+    const prodProg = prodCtx.deps.db
+      .select()
+      .from(progress)
+      .where(eq(progress.userId, prodUserId))
+      .all();
+    expect(prodProg).toHaveLength(1);
+    expect(prodProg[0]?.bookId).toBe('prod-book-1');
+    expect(prodProg[0]?.trackId).toBe('prod-track-1');
+    expect(prodProg[0]?.positionSec).toBe(1234.5);
+    expect(prodProg[0]?.playbackRate).toBe(1.35);
+
+    const prodSessions = prodCtx.deps.db
+      .select()
+      .from(listeningSessions)
+      .where(eq(listeningSessions.userId, prodUserId))
+      .all();
+    expect(prodSessions).toHaveLength(2);
+    const matchedSess = prodSessions.find((s) => s.bookTitle === 'Dune');
+    const unmatchedSess = prodSessions.find((s) => s.bookTitle === 'Dev Only Book');
+    expect(matchedSess?.bookId).toBe('prod-book-1');
+    expect(unmatchedSess?.bookId).toBeNull();
+
+    // Verify homeLayout collection ID was remapped to prod's new collection ID
+    const prodCol = prodCtx.deps.db
+      .select()
+      .from(collections)
+      .where(eq(collections.userId, prodUserId))
+      .get();
+    expect(prodCol?.name).toBe('Favorites');
+    expect(prodCol?.id).not.toBe(devColId);
+    const prodPrefs = prodCtx.deps.db
+      .select()
+      .from(userPreferences)
+      .where(eq(userPreferences.userId, prodUserId))
+      .get();
+    expect(prodPrefs?.theme).toBe('warm-stone');
+    expect(prodPrefs?.rewindSec).toBe(20);
+    expect(prodPrefs?.homeLayout).toContain(`collection:${prodCol!.id}`);
+
+    // 3. Re-importing in merge mode is 100% idempotent (0 created/updated)
+    const secondRun = importUserData(prodCtx.deps, prodUserId, snapshot, {
+      mode: 'merge',
+      dryRun: false,
+    });
+    expect(secondRun.stats.preferences.skipped).toBe(1);
+    expect(secondRun.stats.progress.skipped).toBe(1);
+    expect(secondRun.stats.listeningSessions.skipped).toBe(2);
+    expect(secondRun.stats.bookmarks.skipped).toBe(1);
+    expect(secondRun.stats.playbackHistory.skipped).toBe(1);
+    expect(secondRun.stats.collections.skipped).toBe(1);
+    expect(secondRun.stats.notes.skipped).toBe(1);
+  });
+
+  it('respects merge (newer wins) vs overwrite (source wins) on progress conflicts', async () => {
+    const devCtx = makeCtx();
+    const prodCtx = makeCtx();
+    const devUser = await registerUser(devCtx.app, 'bob');
+    const prodUser = await registerUser(prodCtx.app, 'bob');
+
+    seedBook(devCtx, {
+      id: 'd1',
+      trackId: 'dt1',
+      title: 'Shared Book',
+      relativePath: 'Shared/Book',
+      fingerprint: 'fp-shared',
+    });
+    seedBook(prodCtx, {
+      id: 'p1',
+      trackId: 'pt1',
+      title: 'Shared Book',
+      relativePath: 'Shared/Book',
+      fingerprint: 'fp-shared',
+    });
+
+    // Dev has OLDER progress (position 100), Prod has NEWER progress (position 900)
+    devCtx.deps.db
+      .insert(progress)
+      .values({
+        userId: devUser.body.user.id,
+        bookId: 'd1',
+        trackId: 'dt1',
+        positionSec: 100,
+        isFinished: false,
+        creditDuration: true,
+        clientUpdatedAt: '2026-01-01T10:00:00.000Z',
+        serverUpdatedAt: '2026-01-01T10:00:00.000Z',
+      })
+      .run();
+    prodCtx.deps.db
+      .insert(progress)
+      .values({
+        userId: prodUser.body.user.id,
+        bookId: 'p1',
+        trackId: 'pt1',
+        positionSec: 900,
+        isFinished: false,
+        creditDuration: true,
+        clientUpdatedAt: '2026-02-01T10:00:00.000Z',
+        serverUpdatedAt: '2026-02-01T10:00:00.000Z',
+      })
+      .run();
+
+    const snapshot = exportUserData(devCtx.deps, devUser.body.user.id, {
+      categories: ['progress'],
+    });
+
+    // Merge keeps prod's newer progress
+    const mergeRes = importUserData(prodCtx.deps, prodUser.body.user.id, snapshot, {
+      mode: 'merge',
+      categories: ['progress'],
+    });
+    expect(mergeRes.stats.progress.skipped).toBe(1);
+    const afterMerge = prodCtx.deps.db
+      .select()
+      .from(progress)
+      .where(eq(progress.userId, prodUser.body.user.id))
+      .get();
+    expect(afterMerge?.positionSec).toBe(900);
+
+    // Overwrite replaces prod's progress with dev's
+    const overwriteRes = importUserData(prodCtx.deps, prodUser.body.user.id, snapshot, {
+      mode: 'overwrite',
+      categories: ['progress'],
+    });
+    expect(overwriteRes.stats.progress.updated).toBe(1);
+    const afterOverwrite = prodCtx.deps.db
+      .select()
+      .from(progress)
+      .where(eq(progress.userId, prodUser.body.user.id))
+      .get();
+    expect(afterOverwrite?.positionSec).toBe(100);
+  });
+
+  it('supports direct server-to-server pull and push via /api/user-data/remote-sync and cleans up remote session', async () => {
+    const devCtx = makeCtx();
+    const devUser = await registerUser(devCtx.app, 'syncuser', 'SyncPass123!');
+    seedBook(devCtx, {
+      id: 'dev-b1',
+      trackId: 'dev-t1',
+      title: 'Sync Book',
+      author: 'Author',
+      relativePath: 'Author/Sync Book',
+      fingerprint: 'fp-sync-book',
+    });
+    devCtx.deps.db
+      .insert(progress)
+      .values({
+        userId: devUser.body.user.id,
+        bookId: 'dev-b1',
+        trackId: 'dev-t1',
+        positionSec: 777,
+        isFinished: false,
+        creditDuration: true,
+        clientUpdatedAt: '2026-03-01T00:00:00.000Z',
+        serverUpdatedAt: '2026-03-01T00:00:00.000Z',
+      })
+      .run();
+
+    let logoutCalled = false;
+    const prodCtx = makeCtx();
+    prodCtx.deps.fetchFn = (async (input: string | URL | Request, init?: RequestInit) => {
+      const url = new URL(
+        typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+      );
+      if (url.pathname === '/api/auth/logout') {
+        logoutCalled = true;
+      }
+      return devCtx.app.request(`${url.pathname}${url.search}`, {
+        method: init?.method ?? 'GET',
+        headers: init?.headers,
+        body: init?.body,
+      });
+    }) as typeof fetch;
+
+    const prodUser = await registerUser(prodCtx.app, 'syncuser', 'SyncPass123!');
+    seedBook(prodCtx, {
+      id: 'prod-b1',
+      trackId: 'prod-t1',
+      title: 'Sync Book',
+      author: 'Author',
+      relativePath: 'Author/Sync Book',
+      fingerprint: 'fp-sync-book',
+    });
+
+    const res = await prodCtx.app.request('/api/user-data/remote-sync', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${prodUser.body.accessToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        remoteUrl: 'http://dev-server.local:3000',
+        username: 'syncuser',
+        password: 'SyncPass123!',
+        direction: 'pull',
+        mode: 'merge',
+        dryRun: false,
+      }),
+    });
+
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      direction: 'pull';
+      remoteUser: { username: string };
+      result: UserDataImportResult;
+    };
+    expect(body.direction).toBe('pull');
+    expect(body.remoteUser.username).toBe('syncuser');
+    expect(body.result.stats.progress.created).toBe(1);
+    expect(logoutCalled).toBe(true);
+
+    const syncedProdProgress = prodCtx.deps.db
+      .select()
+      .from(progress)
+      .where(eq(progress.userId, prodUser.body.user.id))
+      .get();
+    expect(syncedProdProgress?.positionSec).toBe(777);
+  });
+});

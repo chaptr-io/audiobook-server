@@ -24,6 +24,7 @@ import { librariesApi } from './api/libraries';
 import { playerApi } from './api/player';
 import { schedulesApi } from './api/schedules';
 import { searchApi } from './api/search';
+import { userDataSyncApi } from './api/user-data-sync';
 
 export {
   ApiError,
@@ -53,4 +54,5 @@ export const api = {
   ...backupsApi,
   ...hardcoverApi,
   ...collectionsApi,
+  ...userDataSyncApi,
 };
