@@ -1,6 +1,6 @@
 import type { SleepTimerMode } from './player-time-gate';
 
-export const SLEEP_TIMER_PRESETS = [15, 30, 45, 60] as const;
+export const SLEEP_TIMER_PRESETS = [5, 10, 15, 30, 45, 60] as const;
 export const SLEEP_TIMER_MIN_MINUTES = 1;
 export const SLEEP_TIMER_MAX_MINUTES = 720;
 export const SLEEP_TIMER_MIN_SECONDS = 1;

@@ -9,6 +9,16 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.4.12',
+    date: '2026-12-07',
+    title: 'Player parity: error banner, speed/sound overrides, sleep timer & chapter ticks',
+    changes: [
+      'Surface dismissible playback error banner in Now Playing and align Sound button active highlight with Web',
+      'Add continuous speed slider and Book override / Reset / Set as default controls to Speed and Sound dialogs',
+      'Highlight active sleep timer preset, show pause-reset hint & inline Shake-to-reset controls, and draw chapter boundary ticks on book scrubber',
+    ],
+  },
+  {
     version: '1.4.11',
     date: '2026-12-07',
     title: 'Sync Bottom Chrome Insets on Hard Refresh',

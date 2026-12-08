@@ -71,7 +71,9 @@ internal fun PlayerSheetPanelHost(
         OfflineSheetPanel.SPEED -> {
             OfflineSpeedDialog(
                 currentRate = playerState.playbackRate,
+                defaultRate = playerState.defaultPlaybackRate,
                 onSetRate = controls.onSetPlaybackRate,
+                onSetDefaultRate = controls.onSetDefaultPlaybackRate,
                 onDismiss = { onPanelChange(null) },
             )
         }
@@ -95,17 +97,24 @@ internal fun PlayerSheetPanelHost(
         OfflineSheetPanel.BOOST -> {
             OfflineVolumeBoostDialog(
                 autoNormalizeEnabled = playerState.autoNormalizeEnabled,
+                defaultAutoNormalizeEnabled = playerState.defaultAutoNormalizeEnabled,
                 drcEnabled = playerState.drcEnabled,
+                defaultDrcEnabled = playerState.defaultDrcEnabled,
                 bookLoudnessLufs = playerState.bookLoudnessLufs,
                 currentBoostDb = playerState.volumeBoostDb,
+                defaultBoostDb = playerState.defaultVolumeBoostDb,
                 currentEqPreset = playerState.eqPreset,
                 currentEqBands = playerState.eqBands,
                 defaultEqPreset = playerState.defaultEqPreset,
                 defaultEqBands = playerState.defaultEqBands,
                 onSetAudioLeveling = controls.onSetAudioLeveling,
+                onSetDefaultAutoNormalize = controls.onSetDefaultAutoNormalize,
                 onSetDrcEnabled = controls.onSetDrcEnabled,
+                onSetDefaultDrcEnabled = controls.onSetDefaultDrcEnabled,
                 onSetBoostDb = controls.onSetVolumeBoostDb,
+                onSetDefaultBoostDb = controls.onSetDefaultVolumeBoostDb,
                 onSetAudioEq = controls.onSetAudioEq,
+                onSetDefaultAudioEq = controls.onSetDefaultAudioEq,
                 onDismiss = { onPanelChange(null) },
             )
         }
@@ -114,6 +123,17 @@ internal fun PlayerSheetPanelHost(
             OfflineSleepTimerDialog(
                 sleepTimerKind = playerState.sleepTimerKind,
                 sleepRemainingSec = playerState.sleepRemainingSec,
+                sleepDurationSec = playerState.sleepDurationSec,
+                shakeToResetEnabled = preferences.shakeToResetSleepTimer,
+                shakeToResetIntensity = preferences.shakeToResetIntensity,
+                onUpdateShakeSettings = { enabled, intensity ->
+                    controls.onUpdatePreferences(
+                        preferences.copy(
+                            shakeToResetSleepTimer = enabled,
+                            shakeToResetIntensity = intensity,
+                        ),
+                    )
+                },
                 onSetMinutes = { mins ->
                     controls.onSetSleepMinutes(mins)
                     onPanelChange(null)

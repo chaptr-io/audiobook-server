@@ -1143,7 +1143,19 @@ class MainActivity : ComponentActivity() {
         onSelectChapter = { chId -> jsBridge.selectChapter(chId, true) },
         onSelectTrack = { idx -> jsBridge.selectTrack(idx, 0.0, true) },
         onSetPlaybackRate = { rate -> jsBridge.setPlaybackRate(rate) },
+        onSetDefaultPlaybackRate = { rate ->
+            app.serverConfigStore.defaultPlaybackRate = rate.coerceIn(0.5f, 3.0f)
+            AudiobookMediaService.syncDefaultAudioSnapshot(
+                defaultPlaybackRate = app.serverConfigStore.defaultPlaybackRate,
+            )
+        },
         onSetVolumeBoostDb = { db -> jsBridge.setVolumeBoost(db) },
+        onSetDefaultVolumeBoostDb = { db ->
+            app.serverConfigStore.defaultVolumeBoostDb = db.coerceIn(0, 18)
+            AudiobookMediaService.syncDefaultAudioSnapshot(
+                defaultVolumeBoostDb = app.serverConfigStore.defaultVolumeBoostDb,
+            )
+        },
         onSetAudioLeveling = { autoNorm ->
             jsBridge.setAudioLeveling(
                 autoNormalizeEnabled = autoNorm,
@@ -1151,8 +1163,28 @@ class MainActivity : ComponentActivity() {
                 bookTruePeakDb = Double.NaN,
             )
         },
+        onSetDefaultAutoNormalize = { enabled ->
+            app.serverConfigStore.defaultAutoNormalizeEnabled = enabled
+            AudiobookMediaService.syncDefaultAudioSnapshot(
+                defaultAutoNormalizeEnabled = enabled,
+            )
+        },
         onSetDrcEnabled = { enabled -> jsBridge.setDrcEnabled(enabled) },
+        onSetDefaultDrcEnabled = { enabled ->
+            app.serverConfigStore.defaultDrcEnabled = enabled
+            AudiobookMediaService.syncDefaultAudioSnapshot(
+                defaultDrcEnabled = enabled,
+            )
+        },
         onSetAudioEq = { preset, bandsJson -> jsBridge.setAudioEq(preset, bandsJson) },
+        onSetDefaultAudioEq = { preset, bandsJson ->
+            app.serverConfigStore.defaultEqPreset = preset
+            app.serverConfigStore.defaultEqBandsJson = bandsJson
+            AudiobookMediaService.syncDefaultAudioSnapshot(
+                defaultEqPreset = preset,
+                defaultEqBands = com.audiobookserver.app.media.parseEqBands(bandsJson),
+            )
+        },
         onSetSleepMinutes = { mins -> jsBridge.setSleepMinutes(mins) },
         onSetSleepSeconds = { secs -> jsBridge.setSleepSeconds(secs) },
         onSetSleepEndOfChapter = { jsBridge.setSleepEndOfChapter() },
@@ -1161,6 +1193,7 @@ class MainActivity : ComponentActivity() {
         onReturnFromBookmark = { jsBridge.returnFromBookmark() },
         onStayAtBookmarkPosition = { jsBridge.stayAtBookmarkPosition() },
         onJumpToHistoryEntry = { entry -> jumpToNativeHistoryEntry(entry) },
+        onDismissPlaybackError = { AudiobookMediaService.dismissPlaybackError() },
     )
 
     private fun updateOfflinePlayerPreferences(prefs: PlayerPreferencesDto) {

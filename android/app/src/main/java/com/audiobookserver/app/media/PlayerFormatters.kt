@@ -1,6 +1,30 @@
 package com.audiobookserver.app.media
 
 import java.util.Locale
+import kotlin.math.abs
+
+internal fun isEqEffectActive(eqPreset: String, eqBands: List<Float>): Boolean {
+    if (eqPreset == "off") return false
+    if (eqPreset == "custom") {
+        return eqBands.any { abs(it) >= 0.05f }
+    }
+    return true
+}
+
+internal fun isSoundEffectActive(
+    volumeBoostDb: Int,
+    autoNormalizeEnabled: Boolean,
+    bookLoudnessLufs: Double?,
+    drcEnabled: Boolean,
+    eqPreset: String,
+    eqBands: List<Float>,
+): Boolean {
+    val hasNormalizeGain = autoNormalizeEnabled &&
+        bookLoudnessLufs != null &&
+        bookLoudnessLufs.isFinite() &&
+        abs(-16.0 - bookLoudnessLufs) >= 0.25
+    return volumeBoostDb > 0 || hasNormalizeGain || drcEnabled || isEqEffectActive(eqPreset, eqBands)
+}
 
 internal fun parseEqBands(bandsJson: String): List<Float> = runCatching {
     val trimmed = bandsJson.trim().removePrefix("[").removeSuffix("]")

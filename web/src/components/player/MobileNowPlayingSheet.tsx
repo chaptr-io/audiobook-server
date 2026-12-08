@@ -245,7 +245,11 @@ function MobileNowPlayingSheetImpl({
   };
 
   const { isCompact, coverMaxWidthPx } = computeMobilePlayerLayout(viewportH);
-  const soundActive = player.volumeBoostDb > 0 || isEqActive(player.eqPreset, player.eqBands);
+  const soundActive =
+    player.volumeBoostDb > 0 ||
+    (player.autoNormalizeEnabled && player.autoNormalizeGainDb !== 0) ||
+    player.drcEnabled ||
+    isEqActive(player.eqPreset, player.eqBands);
 
   return (
     <>

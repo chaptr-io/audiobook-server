@@ -7,6 +7,14 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.18.24',
+    date: '2026-12-07',
+    title: 'Cross-platform player parity across Desktop Web, Mobile Web & Android',
+    changes: [
+      'Add Player Settings button to Desktop PlayerBar, show active sleep timer on Mobile Mini-Player, align sleep timer presets (5–60m), and fix Mobile Sound active highlight',
+    ],
+  },
+  {
     version: '1.18.23',
     date: '2026-12-07',
     title: 'Web UI polish: history, full-row click targets, toolbars & view modes',

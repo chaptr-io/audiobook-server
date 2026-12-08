@@ -433,9 +433,13 @@ data class NativePlayerStateSnapshot(
     val isPlaying: Boolean = false,
     val isBuffering: Boolean = false,
     val playbackRate: Float = 1.0f,
+    val defaultPlaybackRate: Float = 1.0f,
     val volumeBoostDb: Int = 0,
+    val defaultVolumeBoostDb: Int = 0,
     val autoNormalizeEnabled: Boolean = true,
+    val defaultAutoNormalizeEnabled: Boolean = true,
     val drcEnabled: Boolean = false,
+    val defaultDrcEnabled: Boolean = false,
     val bookLoudnessLufs: Double? = null,
     val eqPreset: String = "off",
     val eqBands: List<Float> = listOf(0f, 0f, 0f, 0f, 0f),
@@ -451,6 +455,7 @@ data class NativePlayerStateSnapshot(
     val isPlayingLocal: Boolean = false,
     val bookmarkReturnOverallSec: Double? = null,
     val bookmarkReturnTitle: String? = null,
+    val playbackError: String? = null,
 )
 
 @Serializable

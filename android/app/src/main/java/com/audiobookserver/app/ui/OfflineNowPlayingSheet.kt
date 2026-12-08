@@ -32,6 +32,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -457,6 +458,46 @@ fun OfflineNowPlayingSheet(
                 Spacer(modifier = Modifier.height(12.dp))
                 Spacer(modifier = Modifier.weight(0.55f, fill = true))
 
+                val playbackErrorMsg = playerState.playbackError
+                if (!playbackErrorMsg.isNullOrBlank()) {
+                    Surface(
+                        color = Color(0xFF7F1D1D).copy(alpha = 0.85f),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, Color(0xFFEF4444).copy(alpha = 0.45f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 10.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = playbackErrorMsg,
+                                color = Color(0xFFFEE2E2),
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            IconButton(
+                                onClick = controls.onDismissPlaybackError,
+                                modifier = Modifier.size(24.dp),
+                            ) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_lucide_x),
+                                    contentDescription = "Dismiss playback error",
+                                    tint = Color(0xFFFCA5A5),
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+
                 PlayerScrubberSection(
                     scrubber = scrubber,
                     displayedSec = displayedSec,
@@ -516,7 +557,11 @@ fun OfflineNowPlayingSheet(
                 PlayerUtilityBar(
                     playbackRate = playerState.playbackRate,
                     volumeBoostDb = playerState.volumeBoostDb,
+                    autoNormalizeEnabled = playerState.autoNormalizeEnabled,
+                    bookLoudnessLufs = playerState.bookLoudnessLufs,
+                    drcEnabled = playerState.drcEnabled,
                     eqPreset = playerState.eqPreset,
+                    eqBands = playerState.eqBands,
                     sleepLabel = sleepLabel,
                     bookmarkCount = bookmarks.size,
                     hasChapters = hasChapters,

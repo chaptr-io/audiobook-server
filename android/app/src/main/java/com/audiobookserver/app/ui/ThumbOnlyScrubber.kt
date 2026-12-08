@@ -86,6 +86,7 @@ fun ThumbOnlyScrubber(
     onPreviewChange: (Float?) -> Unit,
     onCommit: (Float) -> Unit,
     modifier: Modifier = Modifier,
+    chapterTickFractions: List<Float> = emptyList(),
 ) {
     val safeMax = if (max.isFinite() && max > 0f) max else 1f
     val clampedLive = value.coerceIn(0f, safeMax)
@@ -208,6 +209,21 @@ fun ThumbOnlyScrubber(
                     size = Size(fillWidth, trackHeightPx),
                     cornerRadius = corner,
                 )
+            }
+
+            // Chapter boundary ticks in book mode
+            if (chapterTickFractions.isNotEmpty() && size.width > 0f) {
+                val tickWidthPx = 1.5.dp.toPx()
+                val tickTop = centerY - trackHeightPx / 2f
+                for (tickFrac in chapterTickFractions) {
+                    val tickX = (size.width * tickFrac.coerceIn(0f, 1f)) - tickWidthPx / 2f
+                    val isBeforeThumb = tickX <= fillWidth
+                    drawRect(
+                        color = if (isBeforeThumb) thumbRingColor.copy(alpha = 0.55f) else thumbRingColor.copy(alpha = 0.35f),
+                        topLeft = Offset(tickX, tickTop),
+                        size = Size(tickWidthPx, trackHeightPx),
+                    )
+                }
             }
 
             // Thumb

@@ -1,4 +1,4 @@
-import { Loader2, Pause, Play, RotateCcw } from 'lucide-react';
+import { Loader2, Moon, Pause, Play, RotateCcw } from 'lucide-react';
 import type { MutableRefObject, RefObject } from 'react';
 import type { computeScrubberState } from '../../lib/chapters';
 import { formatClock } from '../../lib/format';
@@ -20,6 +20,7 @@ export interface MobileMiniPlayerProps {
   rewindSec: number;
   isPlaying: boolean;
   isBuffering: boolean;
+  sleepLabel?: string | null;
   rewindLongPress: ReturnType<typeof useLongPress>;
   onExpand: () => void;
   onRewind: () => void;
@@ -41,6 +42,7 @@ export function MobileMiniPlayer({
   rewindSec,
   isPlaying,
   isBuffering,
+  sleepLabel,
   rewindLongPress,
   onExpand,
   onRewind,
@@ -93,6 +95,15 @@ export function MobileMiniPlayer({
                 /
               </span>
               <span className="text-stone-500">-{formatClock(scrubber.remaining)}</span>
+              {sleepLabel && (
+                <span className="inline-flex items-center gap-0.5 text-amber-400">
+                  <span aria-hidden="true" className="text-stone-600">
+                    •
+                  </span>
+                  <Moon className="h-2.5 w-2.5 shrink-0" />
+                  <span>{sleepLabel}</span>
+                </span>
+              )}
             </div>
           </div>
         </button>

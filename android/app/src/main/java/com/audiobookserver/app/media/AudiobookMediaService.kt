@@ -129,6 +129,7 @@ class AudiobookMediaService : MediaLibraryService() {
     private var toneDuckCount: Int = 0
     private val speechAudioProcessor = SpeechAudioProcessor()
     private var activeBookLoudnessLufs: Double? = null
+    @Volatile private var playbackError: String? = null
     private var loudnessEnhancer: LoudnessEnhancer? = null
     private var loudnessEnhancerSessionId: Int = C.AUDIO_SESSION_ID_UNSET
     private var audioEqualizer: Equalizer? = null
@@ -1290,6 +1291,7 @@ class AudiobookMediaService : MediaLibraryService() {
                 recordPositionHistory("pause")
             }
             activeBook = book
+            playbackError = null
             activeBookLoudnessLufs = book.loudness?.integratedLufs?.takeIf { it.isFinite() }
             applyResolvedBookAudioSettings(book.id)
             timeline = ChapterTimelineHelper.buildBookTimeline(book)
@@ -2001,9 +2003,13 @@ class AudiobookMediaService : MediaLibraryService() {
             isPlaying = effectiveIsPlaying,
             isBuffering = isResuming || player.playbackState == Player.STATE_BUFFERING,
             playbackRate = player.playbackParameters.speed,
+            defaultPlaybackRate = app.serverConfigStore.defaultPlaybackRate,
             volumeBoostDb = app.serverConfigStore.volumeBoostDb,
+            defaultVolumeBoostDb = app.serverConfigStore.defaultVolumeBoostDb,
             autoNormalizeEnabled = app.serverConfigStore.autoNormalizeEnabled,
+            defaultAutoNormalizeEnabled = app.serverConfigStore.defaultAutoNormalizeEnabled,
             drcEnabled = app.serverConfigStore.drcEnabled,
+            defaultDrcEnabled = app.serverConfigStore.defaultDrcEnabled,
             bookLoudnessLufs = activeBookLoudnessLufs,
             eqPreset = app.serverConfigStore.eqPreset,
             eqBands = parseEqBands(app.serverConfigStore.eqBandsJson),
@@ -2019,6 +2025,7 @@ class AudiobookMediaService : MediaLibraryService() {
             isPlayingLocal = player.currentMediaItem?.localConfiguration?.uri?.scheme == "file",
             bookmarkReturnOverallSec = bookmarkReturnState?.takeIf { it.bookId == book?.id }?.overallTimeSec,
             bookmarkReturnTitle = bookmarkReturnState?.takeIf { it.bookId == book?.id }?.bookmarkTitle,
+            playbackError = playbackError,
         )
         _sharedStateFlow.value = snap
 
@@ -2109,6 +2116,8 @@ class AudiobookMediaService : MediaLibraryService() {
 
         override fun onPlayerError(error: PlaybackException) {
             Log.w(TAG, "Player error code=${error.errorCodeName} (${error.errorCode}): ${error.message}", error)
+            playbackError = error.localizedMessage?.takeIf { it.isNotBlank() }
+                ?: "Playback error (${error.errorCodeName})"
             val trackIdx = player.currentMediaItemIndex.coerceAtLeast(0)
             val posMs = player.currentPosition.coerceAtLeast(0L)
             val shouldPlay = player.playWhenReady
@@ -2141,6 +2150,7 @@ class AudiobookMediaService : MediaLibraryService() {
         override fun onPlaybackStateChanged(playbackState: Int) {
             Log.i(TAG, "onPlaybackStateChanged state=$playbackState")
             if (playbackState == Player.STATE_READY) {
+                playbackError = null
                 cancelRecovery()
             }
             if (playbackState == Player.STATE_ENDED && activeBook != null) {
@@ -2660,6 +2670,32 @@ class AudiobookMediaService : MediaLibraryService() {
         val sharedStateFlow: StateFlow<NativePlayerStateSnapshot> = _sharedStateFlow.asStateFlow()
         private val _sharedActiveBookFlow = MutableStateFlow<BookDetailDto?>(null)
         val sharedActiveBookFlow: StateFlow<BookDetailDto?> = _sharedActiveBookFlow.asStateFlow()
+
+        fun dismissPlaybackError() {
+            val cur = _sharedStateFlow.value
+            if (cur.playbackError != null) {
+                _sharedStateFlow.value = cur.copy(playbackError = null)
+            }
+        }
+
+        fun syncDefaultAudioSnapshot(
+            defaultPlaybackRate: Float? = null,
+            defaultVolumeBoostDb: Int? = null,
+            defaultAutoNormalizeEnabled: Boolean? = null,
+            defaultDrcEnabled: Boolean? = null,
+            defaultEqPreset: String? = null,
+            defaultEqBands: List<Float>? = null,
+        ) {
+            val cur = _sharedStateFlow.value
+            _sharedStateFlow.value = cur.copy(
+                defaultPlaybackRate = defaultPlaybackRate ?: cur.defaultPlaybackRate,
+                defaultVolumeBoostDb = defaultVolumeBoostDb ?: cur.defaultVolumeBoostDb,
+                defaultAutoNormalizeEnabled = defaultAutoNormalizeEnabled ?: cur.defaultAutoNormalizeEnabled,
+                defaultDrcEnabled = defaultDrcEnabled ?: cur.defaultDrcEnabled,
+                defaultEqPreset = defaultEqPreset ?: cur.defaultEqPreset,
+                defaultEqBands = defaultEqBands ?: cur.defaultEqBands,
+            )
+        }
         private val _widgetPlaybackStateFlow = MutableStateFlow(WidgetPlaybackState())
         val widgetPlaybackStateFlow: StateFlow<WidgetPlaybackState> = _widgetPlaybackStateFlow.asStateFlow()
         private val _playerClearedEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)

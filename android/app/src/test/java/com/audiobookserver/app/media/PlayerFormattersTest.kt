@@ -68,4 +68,24 @@ class PlayerFormattersTest {
         assertNull(tooLong)
         assertNotNull(longErr)
     }
+
+    @Test
+    fun isEqEffectActive_handlesOffCustomAndNamedPresets() {
+        assertEquals(false, isEqEffectActive("off", listOf(3f, 0f, 0f, 0f, 0f)))
+        assertEquals(false, isEqEffectActive("custom", listOf(0f, 0f, 0f, 0f, 0f)))
+        assertEquals(true, isEqEffectActive("custom", listOf(0f, 2f, 0f, 0f, 0f)))
+        assertEquals(true, isEqEffectActive("vocal_clarity", listOf(0f, 0f, 0f, 0f, 0f)))
+    }
+
+    @Test
+    fun isSoundEffectActive_matchesWebAcrossBoostNormalizeDrcAndEq() {
+        val flat = listOf(0f, 0f, 0f, 0f, 0f)
+        assertEquals(false, isSoundEffectActive(0, false, -20.0, false, "off", flat))
+        assertEquals(true, isSoundEffectActive(3, false, null, false, "off", flat))
+        assertEquals(true, isSoundEffectActive(0, true, -20.0, false, "off", flat))
+        assertEquals(false, isSoundEffectActive(0, true, -16.0, false, "off", flat))
+        assertEquals(true, isSoundEffectActive(0, false, null, true, "off", flat))
+        assertEquals(false, isSoundEffectActive(0, false, null, false, "custom", flat))
+        assertEquals(true, isSoundEffectActive(0, false, null, false, "custom", listOf(0f, 1.5f, 0f, 0f, 0f)))
+    }
 }

@@ -8,6 +8,7 @@ import {
   Play,
   RotateCcw,
   RotateCw,
+  Settings,
   SkipBack,
   SkipForward,
   Sliders,
@@ -420,6 +421,13 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
           rewindSec={player.rewindSec}
           isPlaying={player.isPlaying}
           isBuffering={player.isBuffering}
+          sleepLabel={
+            player.sleepTimer.kind === 'end_of_chapter'
+              ? 'EoC'
+              : player.sleepTimer.kind === 'minutes' && player.sleepRemainingSec !== null
+                ? formatClock(player.sleepRemainingSec)
+                : null
+          }
           rewindLongPress={rewindLongPress}
           onExpand={expandMobilePlayer}
           onRewind={() => player.skip(-player.rewindSec)}
@@ -730,6 +738,21 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                     <List className="h-3.5 w-3.5" />
                   </button>
                 )}
+
+                {/* Player settings button (desktop) */}
+                <button
+                  type="button"
+                  onClick={() => openModal('settings')}
+                  title="Player settings"
+                  aria-label="Open player settings"
+                  className={`flex h-8 items-center gap-1 rounded-lg border px-2 text-xs font-medium transition ${
+                    activeModal === 'settings'
+                      ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
+                      : 'border-stone-800 bg-stone-900 text-stone-400 hover:border-stone-700 hover:text-stone-200'
+                  }`}
+                >
+                  <Settings className="h-3.5 w-3.5" />
+                </button>
 
                 {/* Volume (desktop) */}
                 <div className="hidden items-center gap-1.5 lg:flex">

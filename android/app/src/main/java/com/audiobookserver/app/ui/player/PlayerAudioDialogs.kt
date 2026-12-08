@@ -63,6 +63,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Slider
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -119,17 +120,44 @@ import kotlin.math.roundToInt
 @Composable
 internal fun OfflineSpeedDialog(
     currentRate: Float,
+    defaultRate: Float,
     onSetRate: (Double) -> Unit,
+    onSetDefaultRate: (Float) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val theme = LocalVisualTheme.current
+    val hasBookOverride = kotlin.math.abs(currentRate - defaultRate) >= 0.005f
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = theme.surface,
         titleContentColor = theme.text,
-        title = { Text("Playback Speed") },
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text("Playback Speed")
+                if (hasBookOverride) {
+                    Surface(
+                        color = theme.surfaceElevated,
+                        shape = RoundedCornerShape(999.dp),
+                        border = BorderStroke(1.dp, theme.border),
+                    ) {
+                        Text(
+                            text = "Book override",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = theme.textSecondary,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                        )
+                    }
+                }
+            }
+        },
         text = {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -161,6 +189,51 @@ internal fun OfflineSpeedDialog(
                         Text("+0.025x", color = theme.text)
                     }
                 }
+                Slider(
+                    value = currentRate.coerceIn(0.5f, 3.0f),
+                    onValueChange = { raw ->
+                        val snapped = (raw.coerceIn(0.5f, 3.0f) * 40f).roundToInt() / 40.0
+                        onSetRate(snapped)
+                    },
+                    valueRange = 0.5f..3.0f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = theme.accent,
+                        activeTrackColor = theme.accent,
+                        inactiveTrackColor = theme.border,
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text("0.5x", style = MaterialTheme.typography.labelSmall, color = theme.muted)
+                    Text(
+                        "Default: ${OfflineChapterTimeline.formatPlaybackRate(defaultRate)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = theme.muted,
+                    )
+                    Text("3.0x", style = MaterialTheme.typography.labelSmall, color = theme.muted)
+                }
+                if (hasBookOverride) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        TextButton(
+                            onClick = { onSetRate(defaultRate.toDouble()) },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        ) {
+                            Text("Reset to default", color = theme.textSecondary)
+                        }
+                        TextButton(
+                            onClick = { onSetDefaultRate(currentRate) },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        ) {
+                            Text("Set as default", color = theme.accent)
+                        }
+                    }
+                }
             }
         },
         confirmButton = {
@@ -175,17 +248,24 @@ internal fun OfflineSpeedDialog(
 @Composable
 internal fun OfflineVolumeBoostDialog(
     autoNormalizeEnabled: Boolean,
+    defaultAutoNormalizeEnabled: Boolean,
     drcEnabled: Boolean,
+    defaultDrcEnabled: Boolean,
     bookLoudnessLufs: Double?,
     currentBoostDb: Int,
+    defaultBoostDb: Int,
     currentEqPreset: String,
     currentEqBands: List<Float>,
     defaultEqPreset: String,
     defaultEqBands: List<Float>,
     onSetAudioLeveling: (Boolean) -> Unit,
+    onSetDefaultAutoNormalize: (Boolean) -> Unit,
     onSetDrcEnabled: (Boolean) -> Unit,
+    onSetDefaultDrcEnabled: (Boolean) -> Unit,
     onSetBoostDb: (Int) -> Unit,
+    onSetDefaultBoostDb: (Int) -> Unit,
     onSetAudioEq: (String, String) -> Unit,
+    onSetDefaultAudioEq: (String, String) -> Unit,
     onDismiss: () -> Unit,
 ) {
     val theme = LocalVisualTheme.current
@@ -362,16 +442,100 @@ internal fun OfflineVolumeBoostDialog(
                             ),
                         )
                     }
+                    val hasLevelingOverride =
+                        autoNormalizeEnabled != defaultAutoNormalizeEnabled || drcEnabled != defaultDrcEnabled
+                    if (hasLevelingOverride) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Surface(
+                                color = theme.surfaceElevated,
+                                shape = RoundedCornerShape(999.dp),
+                                border = BorderStroke(1.dp, theme.border),
+                            ) {
+                                Text(
+                                    text = "Book override",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = theme.textSecondary,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                TextButton(
+                                    onClick = {
+                                        onSetAudioLeveling(defaultAutoNormalizeEnabled)
+                                        onSetDrcEnabled(defaultDrcEnabled)
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                ) {
+                                    Text("Reset", style = MaterialTheme.typography.labelMedium, color = theme.textSecondary)
+                                }
+                                TextButton(
+                                    onClick = {
+                                        onSetDefaultAutoNormalize(autoNormalizeEnabled)
+                                        onSetDefaultDrcEnabled(drcEnabled)
+                                    },
+                                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                ) {
+                                    Text("Set as default", style = MaterialTheme.typography.labelMedium, color = theme.accent)
+                                }
+                            }
+                        }
+                    }
                 }
 
                 HorizontalDivider(color = theme.border)
 
-                Text(
-                    text = "Volume boost: ${if (currentBoostDb > 0) "+$currentBoostDb dB" else "Off"}",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = theme.accent,
-                    fontWeight = FontWeight.SemiBold,
-                )
+                val hasBoostOverride = currentBoostDb != defaultBoostDb
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = "Volume boost: ${if (currentBoostDb > 0) "+$currentBoostDb dB" else "Off"}",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = theme.accent,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        if (hasBoostOverride) {
+                            Surface(
+                                color = theme.surfaceElevated,
+                                shape = RoundedCornerShape(999.dp),
+                                border = BorderStroke(1.dp, theme.border),
+                            ) {
+                                Text(
+                                    text = "Book override",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = theme.textSecondary,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                                )
+                            }
+                        }
+                    }
+                    if (hasBoostOverride) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            TextButton(
+                                onClick = { onSetBoostDb(defaultBoostDb) },
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                            ) {
+                                Text("Reset", style = MaterialTheme.typography.labelMedium, color = theme.textSecondary)
+                            }
+                            TextButton(
+                                onClick = { onSetDefaultBoostDb(currentBoostDb) },
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                            ) {
+                                Text("Set default", style = MaterialTheme.typography.labelMedium, color = theme.accent)
+                            }
+                        }
+                    }
+                }
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -430,15 +594,27 @@ internal fun OfflineVolumeBoostDialog(
                         }
                     }
                     if (hasBookEqOverride) {
-                        TextButton(
-                            onClick = { onSetAudioEq(defaultEqPreset, encodeBands(resolvedDefaultBands)) },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
-                        ) {
-                            Text(
-                                text = "Reset to default",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = theme.accent,
-                            )
+                        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                            TextButton(
+                                onClick = { onSetAudioEq(defaultEqPreset, encodeBands(resolvedDefaultBands)) },
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                            ) {
+                                Text(
+                                    text = "Reset",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = theme.textSecondary,
+                                )
+                            }
+                            TextButton(
+                                onClick = { onSetDefaultAudioEq(currentEqPreset, encodeBands(currentEqBands)) },
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 0.dp),
+                            ) {
+                                Text(
+                                    text = "Set default",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = theme.accent,
+                                )
+                            }
                         }
                     }
                 }

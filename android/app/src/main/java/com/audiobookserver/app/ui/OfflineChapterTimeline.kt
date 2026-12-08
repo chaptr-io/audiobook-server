@@ -19,6 +19,7 @@ internal data class OfflineScrubberState(
     val activeChapterIndex: Int,
     val chapterCount: Int,
     val chapterHeading: String?,
+    val chapterTickFractions: List<Float> = emptyList(),
 ) {
     enum class Mode {
         CHAPTER,
@@ -133,6 +134,15 @@ internal object OfflineChapterTimeline {
             )
         }
 
+        val chapterTickFractions = if (overallDuration > 0.0 && timeline.chapters.size > 1) {
+            timeline.chapters.mapNotNull { ch ->
+                val frac = (ch.bookStartSec / overallDuration).toFloat()
+                if (frac > 0.005f && frac < 0.995f) frac else null
+            }
+        } else {
+            emptyList()
+        }
+
         return OfflineScrubberState(
             mode = OfflineScrubberState.Mode.BOOK,
             currentSec = overallPos.coerceIn(0.0, overallDuration),
@@ -144,6 +154,7 @@ internal object OfflineChapterTimeline {
             activeChapterIndex = activeIdx,
             chapterCount = timeline.chapters.size,
             chapterHeading = heading,
+            chapterTickFractions = chapterTickFractions,
         )
     }
 

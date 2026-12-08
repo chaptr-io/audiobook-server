@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.audiobookserver.app.R
 import com.audiobookserver.app.data.NativePlayerStateSnapshot
+import com.audiobookserver.app.media.isSoundEffectActive
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -209,7 +210,11 @@ private fun TransportSkipButton(
 internal fun PlayerUtilityBar(
     playbackRate: Float,
     volumeBoostDb: Int,
+    autoNormalizeEnabled: Boolean,
+    bookLoudnessLufs: Double?,
+    drcEnabled: Boolean,
     eqPreset: String,
+    eqBands: List<Float>,
     sleepLabel: String?,
     bookmarkCount: Int,
     hasChapters: Boolean,
@@ -246,7 +251,14 @@ internal fun PlayerUtilityBar(
                 label = null,
                 iconRes = R.drawable.ic_lucide_volume,
                 sublabel = "Sound",
-                highlighted = volumeBoostDb > 0 || eqPreset != "off",
+                highlighted = isSoundEffectActive(
+                    volumeBoostDb = volumeBoostDb,
+                    autoNormalizeEnabled = autoNormalizeEnabled,
+                    bookLoudnessLufs = bookLoudnessLufs,
+                    drcEnabled = drcEnabled,
+                    eqPreset = eqPreset,
+                    eqBands = eqBands,
+                ),
                 onClick = { onOpenPanel(OfflineSheetPanel.BOOST) },
             )
             UtilityButton(

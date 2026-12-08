@@ -110,6 +110,7 @@ internal fun PlayerScrubberSection(
             thumbRingColor = theme.surface,
             onPreviewChange = onPreviewChange,
             onCommit = onCommitSeek,
+            chapterTickFractions = scrubber.chapterTickFractions,
             modifier = Modifier.weight(1f),
         )
         IconButton(
