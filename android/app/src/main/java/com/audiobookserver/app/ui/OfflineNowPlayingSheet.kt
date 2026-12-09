@@ -95,7 +95,6 @@ fun OfflineNowPlayingSheet(
     onClosePlayer: () -> Unit,
     controls: PlayerControlsCallbacks,
     onOpenBookDetail: (() -> Unit)? = null,
-    onOpenWebSettings: (() -> Unit)? = null,
     onStartDownload: (() -> Unit)? = null,
     onCancelDownload: (() -> Unit)? = null,
     onRemoveDownload: (() -> Unit)? = null,
@@ -559,10 +558,9 @@ fun OfflineNowPlayingSheet(
                     eqBands = playerState.eqBands,
                     sleepLabel = sleepLabel,
                     bookmarkCount = bookmarks.size,
-                    hasChapters = hasChapters,
-                    hasChaptersOrTracks = hasChaptersOrTracks,
                     onOpenPanel = { activePanel = it },
                     onRefreshBookmarks = controls.onRefreshBookmarks,
+                    onRefreshPlaybackHistory = controls.onRefreshPlaybackHistory,
                 )
             }
 
@@ -586,10 +584,7 @@ fun OfflineNowPlayingSheet(
         bookmarksBusy = bookmarksBusy,
         playbackHistory = playbackHistory,
         isOnline = isOnline,
-        hasChapters = hasChapters,
-        hasChaptersOrTracks = hasChaptersOrTracks,
         controls = controls,
-        onOpenWebSettings = onOpenWebSettings,
         onCancelDownload = onCancelDownload,
         onRemoveDownload = onRemoveDownload,
         onPanelChange = { activePanel = it },

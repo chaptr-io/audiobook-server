@@ -249,7 +249,6 @@ function LibraryWorkspace() {
     handleDismissBatchJob,
     handleDismissScan,
     handleDismissDownloads,
-    handleScanCompleted,
     handleScanProgressEvent,
     handleBatchProgressEvent,
   } = useJobToastTracker({
@@ -973,9 +972,6 @@ function LibraryWorkspace() {
                     quickScanning={quickScanning}
                     scanningLibraryIds={scanningLibraryIds}
                     cancellingLibraryIds={cancellingLibraryIds}
-                    activeScanProgress={activeScanProgress}
-                    cancellingScanRunIds={cancellingScanRunIds}
-                    liveConnected={liveConnected}
                     nativeAppVersion={nativeAppVersion}
                     androidApk={androidApk}
                     lookupBookSummary={lookupBookSummary}
@@ -1065,8 +1061,6 @@ function LibraryWorkspace() {
                     }}
                     onScanLibrary={(lib) => setScanModalLibrary(lib)}
                     onCancelScanLibrary={(lib) => void handleCancelLibraryScan(lib)}
-                    onCancelScan={(runId) => void handleCancelScan(runId)}
-                    onScanCompleted={handleScanCompleted}
                     onSetImportFileMetadataTarget={setImportFileMetadataTarget}
                     onLibrariesReordered={(ordered) => {
                       invalidatePendingLibrariesLoad();

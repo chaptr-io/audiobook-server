@@ -133,12 +133,7 @@ export function SystemMemoryCard() {
       : 'Unavailable';
 
   return (
-    <SettingsPanel
-      title="System & Memory"
-      summary={memorySummary}
-      lockable={false}
-      bodyClassName="p-4"
-    >
+    <SettingsPanel title="System & Memory" summary={memorySummary} bodyClassName="p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-start gap-2 min-w-0">
           <div className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-amber-400">

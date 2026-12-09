@@ -27,14 +27,14 @@ describe('ThemesPage', () => {
     expect(html).toContain('Surface &amp; Style');
     expect(html).toContain('Color Theme');
     expect(html).toContain(
-      'True pitch-black canvas with crisp contrast. Synced per device type (web browsers sync together; Android devices sync together).'
+      'Cozy charcoal stone with warm amber accents. Synced per device type (web browsers sync together; Android devices sync together).'
     );
     expect(html).not.toContain('Subtle borders');
     expect(html).not.toContain('Dramatic shadows');
     expect(html).not.toContain('Sharp corners');
-    expect(html).toContain('OLED Black');
-    expect(html).toContain('aria-label="Unlock Surface &amp; Style"');
-    expect(html).toContain('aria-label="Unlock Color Theme"');
+    expect(html).toContain('Warm Stone');
+    expect(html).not.toContain('aria-label="Unlock Surface &amp; Style"');
+    expect(html).not.toContain('aria-label="Unlock Color Theme"');
     expect(html).toContain('aria-expanded="false"');
   });
 });

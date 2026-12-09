@@ -85,13 +85,29 @@ export const VISUAL_THEME_IDS = [
   'oled-pitch',
   'high-contrast-dark',
   'high-contrast-light',
+  'cupertino-light',
+  'cupertino-dark',
+  'space-black',
+  'mac-aqua',
+  'ipod-classic',
+  'mac-classic',
   'custom',
 ] as const;
 
 export type BuiltinVisualThemeId = (typeof VISUAL_THEME_IDS)[number];
 export type VisualThemeId = BuiltinVisualThemeId | `custom:${string}`;
 
-export const DEFAULT_VISUAL_THEME: VisualThemeId = 'oled-black';
+export const DEFAULT_VISUAL_THEME: VisualThemeId = 'warm-stone';
+export const DEFAULT_LIGHT_VISUAL_THEME: VisualThemeId = 'teenage-op1';
+
+export function getSystemDefaultVisualTheme(): VisualThemeId {
+  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+    if (window.matchMedia('(prefers-color-scheme: light)').matches) {
+      return DEFAULT_LIGHT_VISUAL_THEME;
+    }
+  }
+  return DEFAULT_VISUAL_THEME;
+}
 export const VISUAL_THEME_STORAGE_KEY = 'audiobook_visual_theme';
 export const CUSTOM_VISUAL_THEME_STORAGE_KEY = 'audiobook_custom_visual_theme';
 export const CUSTOM_VISUAL_THEMES_STORAGE_KEY = 'audiobook_custom_visual_themes';
@@ -1313,6 +1329,109 @@ export const VISUAL_THEMES: readonly VisualThemeDefinition[] = [
       accent: '#0044cc',
     },
   },
+  // Apple-Inspired
+  {
+    id: 'cupertino-light',
+    name: 'Cupertino Light',
+    description: 'Crisp modern macOS & iOS light surfaces with Apple System Blue',
+    mode: 'light',
+    group: 'classic',
+    themeColor: '#f5f5f7',
+    swatch: {
+      bg: '#f5f5f7',
+      surface: '#ffffff',
+      border: '#d2d2d7',
+      text: '#1d1d1f',
+      muted: '#6e6e73',
+      accent: '#007aff',
+      accentSecondary: '#00838f',
+    },
+  },
+  {
+    id: 'cupertino-dark',
+    name: 'Cupertino Dark',
+    description: 'Layered macOS & iOS dark grays with Apple System Blue',
+    mode: 'dark',
+    group: 'classic',
+    themeColor: '#1c1c1e',
+    swatch: {
+      bg: '#1c1c1e',
+      surface: '#2c2c2e',
+      border: '#3a3a3c',
+      text: '#f5f5f7',
+      muted: '#98989d',
+      accent: '#0a84ff',
+      accentSecondary: '#64d2ff',
+    },
+  },
+  {
+    id: 'space-black',
+    name: 'Space Black',
+    description: 'Anodized matte Pro black with Apple Watch Ultra action orange',
+    mode: 'dark',
+    group: 'hardware',
+    themeColor: '#0d0d0f',
+    swatch: {
+      bg: '#0d0d0f',
+      surface: '#18181c',
+      border: '#2a2a30',
+      text: '#f5f5f7',
+      muted: '#8e8e93',
+      accent: '#ff6b00',
+      accentSecondary: '#5ac8fa',
+    },
+  },
+  {
+    id: 'mac-aqua',
+    name: 'Aqua',
+    description: '2001 Mac OS X cool pinstripe surfaces with classic Aqua Blue',
+    mode: 'light',
+    group: 'retro',
+    themeColor: '#eef3f8',
+    swatch: {
+      bg: '#eef3f8',
+      surface: '#ffffff',
+      border: '#c5d2e0',
+      text: '#1a2330',
+      muted: '#5c6b7a',
+      accent: '#0077ed',
+      accentSecondary: '#008b8b',
+    },
+  },
+  {
+    id: 'ipod-classic',
+    name: 'iPod Classic',
+    description: 'Click-wheel glossy white & brushed silver with LCD backlight blue',
+    mode: 'light',
+    group: 'hardware',
+    themeColor: '#f4f5f7',
+    swatch: {
+      bg: '#f4f5f7',
+      surface: '#e6e8ec',
+      border: '#c9cdd4',
+      text: '#1b1f24',
+      muted: '#5f6670',
+      accent: '#2563eb',
+      accentSecondary: '#0f766e',
+    },
+  },
+  {
+    id: 'mac-classic',
+    name: 'Macintosh Classic',
+    description: '1984 System platinum gray with crisp borders and Finder blue',
+    mode: 'light',
+    group: 'retro',
+    themeColor: '#e6e5df',
+    swatch: {
+      bg: '#e6e5df',
+      surface: '#f4f3ee',
+      border: '#8c8b85',
+      text: '#141413',
+      muted: '#55544e',
+      accent: '#1d4ed8',
+      accentSecondary: '#b45309',
+    },
+  },
 ] as const;
 
 const THEME_BY_ID = new Map<VisualThemeId, VisualThemeDefinition>(
@@ -1486,12 +1605,13 @@ export function readStoredVisualTheme(
     ? window.localStorage
     : null
 ): VisualThemeId {
-  if (!storage) return DEFAULT_VISUAL_THEME;
+  const fallback = getSystemDefaultVisualTheme();
+  if (!storage) return fallback;
   try {
     const raw = storage.getItem(VISUAL_THEME_STORAGE_KEY);
-    return normalizeVisualTheme(raw, DEFAULT_VISUAL_THEME);
+    return normalizeVisualTheme(raw, fallback);
   } catch {
-    return DEFAULT_VISUAL_THEME;
+    return fallback;
   }
 }
 
@@ -1766,6 +1886,12 @@ const DUOTONE_SECONDARY_ACCENTS: Readonly<Record<string, string>> = {
   'gruvbox-dark': '#8ec07c',
   nord: '#a3be8c',
   'monokai-pro': '#78dce8',
+  'cupertino-light': '#00838f',
+  'cupertino-dark': '#64d2ff',
+  'space-black': '#5ac8fa',
+  'mac-aqua': '#008b8b',
+  'ipod-classic': '#0f766e',
+  'mac-classic': '#b45309',
 };
 
 export const DUOTONE_THEME_IDS: ReadonlySet<string> = new Set(

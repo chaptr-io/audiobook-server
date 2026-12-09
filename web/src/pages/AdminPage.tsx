@@ -1,28 +1,26 @@
-import { DatabaseBackup, FolderKanban, RefreshCw, Terminal, Trash2, Users } from 'lucide-react';
+import { CalendarClock, DatabaseBackup, FolderKanban, Terminal, Trash2, Users } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { AdminLibrariesTab } from '../components/admin/AdminLibrariesTab';
-import { AdminScansTab } from '../components/admin/AdminScansTab';
 import { AdminUsersTab } from '../components/admin/AdminUsersTab';
 import { BackupsTab } from '../components/admin/BackupsTab';
 import { RecycleBinSection } from '../components/admin/RecycleBinSection';
-import { ScanModeModal } from '../components/admin/ScanModeModal';
+import { SchedulesTab } from '../components/admin/SchedulesTab';
 import { ServerLogViewer } from '../components/admin/ServerLogViewer';
 import { SystemMemoryCard } from '../components/admin/SystemMemoryCard';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { SegmentedTabs } from '../components/ui/SegmentedTabs';
 import { StickyToolbar } from '../components/ui/StickyToolbar';
 import { ApiError, api } from '../lib/api';
-import type { BatchJob, LibrarySummary, ScanProgress, ScanRun, User } from '../types/api';
+import type { BatchJob, LibrarySummary, User } from '../types/api';
 
-export type AdminTab = 'libraries' | 'scans' | 'backups' | 'users' | 'recycle-bin' | 'system';
+export type AdminTab = 'libraries' | 'schedules' | 'backups' | 'users' | 'recycle-bin' | 'system';
 
 export function parseAdminTab(raw: string | null): AdminTab {
   if (raw === 'helpers') return 'libraries';
-  if (raw === 'schedules') return 'scans';
   if (raw === 'logs') return 'system';
   if (
-    raw === 'scans' ||
+    raw === 'schedules' ||
     raw === 'backups' ||
     raw === 'users' ||
     raw === 'recycle-bin' ||
@@ -35,22 +33,16 @@ export function parseAdminTab(raw: string | null): AdminTab {
 
 export interface AdminPageProps {
   libraries: LibrarySummary[];
-  activeLibrary: LibrarySummary | null;
   activeLibraryId: string | null;
   currentUserId?: string | null;
   scanningLibraryIds: Set<string>;
   cancellingLibraryIds?: Set<string>;
-  activeScanProgress?: ScanProgress | null;
-  cancellingScanRunIds?: Set<string>;
-  liveConnected?: boolean;
   onSelectLibrary: (libraryId: string) => void;
   onAddLibrary: () => void;
   onEditLibrary: (library: LibrarySummary) => void;
   onLibrariesUpdated: (updated: LibrarySummary[]) => void;
   onScanLibrary: (library: LibrarySummary) => void;
   onCancelScanLibrary?: (library: LibrarySummary) => void;
-  onCancelScan?: (runId: string) => void;
-  onScanCompleted?: (progress: ScanProgress) => void;
   onImportLibraryFileMetadata: (library: LibrarySummary) => void;
   onCheckLibraryFileMetadata: (library: LibrarySummary) => void;
   onSyncLibrarySidecars: (
@@ -67,22 +59,16 @@ export interface AdminPageProps {
 
 export function AdminPage({
   libraries,
-  activeLibrary,
   activeLibraryId,
   currentUserId = null,
   scanningLibraryIds,
   cancellingLibraryIds,
-  activeScanProgress = null,
-  cancellingScanRunIds,
-  liveConnected = false,
   onSelectLibrary,
   onAddLibrary,
   onEditLibrary,
   onLibrariesUpdated,
   onScanLibrary,
   onCancelScanLibrary,
-  onCancelScan,
-  onScanCompleted,
   onImportLibraryFileMetadata,
   onCheckLibraryFileMetadata,
   onSyncLibrarySidecars,
@@ -97,7 +83,6 @@ export function AdminPage({
   const rawTab = searchParams.get('tab');
   const activeTab = parseAdminTab(rawTab);
   const defaultOpenHelper = rawTab === 'helpers';
-  const defaultOpenSchedules = rawTab === 'schedules';
 
   const setActiveTab = (tab: AdminTab) => {
     if (tab === activeTab) return;
@@ -112,7 +97,6 @@ export function AdminPage({
     });
   };
 
-  const [latestRun, setLatestRun] = useState<ScanRun | null>(null);
   const [users, setUsers] = useState<User[]>([]);
   const [allowRegistration, setAllowRegistration] = useState<boolean>(false);
   const [savingRegistration, setSavingRegistration] = useState(false);
@@ -126,24 +110,16 @@ export function AdminPage({
   const [savingBookHistory, setSavingBookHistory] = useState(false);
   const [clearingBookHistory, setClearingBookHistory] = useState(false);
   const [loadingAdminData, setLoadingAdminData] = useState(true);
-  const [scanning, setScanning] = useState(false);
-  const [cancelling, setCancelling] = useState(false);
-  const [pruning, setPruning] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [watchedRunId, setWatchedRunId] = useState<string | null>(null);
   const [confirmClearBookHistoryOpen, setConfirmClearBookHistoryOpen] = useState(false);
-  const [scanModalTarget, setScanModalTarget] = useState<{ scanAll: boolean } | null>(null);
-  const [confirmPruneOpen, setConfirmPruneOpen] = useState(false);
 
   useEffect(() => {
     let active = true;
     setLoadingAdminData(true);
-    Promise.all([api.getScanStatus(activeLibrary?.id), api.listUsers(), api.getAdminSettings()])
-      .then(([scanRes, usersRes, settingsRes]) => {
+    Promise.all([api.listUsers(), api.getAdminSettings()])
+      .then(([usersRes, settingsRes]) => {
         if (!active) return;
-        setLatestRun(scanRes.latestRun);
-        setScanning(scanRes.isRunning);
         setUsers(usersRes.users);
         setAllowRegistration(settingsRes.allowRegistration);
         setDisableLocalLogin(settingsRes.disableLocalLogin ?? false);
@@ -159,53 +135,7 @@ export function AdminPage({
     return () => {
       active = false;
     };
-  }, [activeLibrary?.id]);
-
-  // Sync live SSE scan progress into the scanner counters & completion state
-  useEffect(() => {
-    if (!activeScanProgress) return;
-    const runStatus: ScanRun['status'] =
-      activeScanProgress.phase === 'completed' ||
-      activeScanProgress.phase === 'cancelled' ||
-      activeScanProgress.phase === 'failed' ||
-      activeScanProgress.phase === 'aborted'
-        ? activeScanProgress.phase
-        : 'running';
-    const isRunningPhase = runStatus === 'running';
-
-    const matchesScope =
-      watchedRunId === activeScanProgress.runId ||
-      activeScanProgress.libraryId === null ||
-      activeScanProgress.libraryId === activeLibrary?.id;
-    if (!matchesScope) return;
-
-    setScanning(isRunningPhase);
-    if (!isRunningPhase) {
-      setCancelling(false);
-    }
-    setLatestRun((prev) => ({
-      id: activeScanProgress.runId,
-      libraryId: activeScanProgress.libraryId,
-      status: runStatus,
-      triggeredBy: prev?.triggeredBy ?? null,
-      startedAt: activeScanProgress.startedAt,
-      finishedAt: activeScanProgress.finishedAt,
-      booksAdded: activeScanProgress.booksAdded,
-      booksUpdated: activeScanProgress.booksUpdated,
-      booksMissing: activeScanProgress.booksMissing,
-      tracksScanned: activeScanProgress.tracksScanned,
-      tracksSkipped: activeScanProgress.tracksSkipped,
-      tracksMoved: activeScanProgress.tracksMoved,
-      error: activeScanProgress.error,
-    }));
-
-    if (!isRunningPhase && watchedRunId === activeScanProgress.runId) {
-      setWatchedRunId(null);
-      if (activeScanProgress.phase !== 'completed' && activeScanProgress.phase !== 'cancelled') {
-        setError(activeScanProgress.error ?? 'Scan did not complete');
-      }
-    }
-  }, [activeLibrary?.id, activeScanProgress, watchedRunId]);
+  }, []);
 
   const handleToggleRegistration = async () => {
     const nextValue = !allowRegistration;
@@ -284,146 +214,6 @@ export function AdminPage({
     }
   };
 
-  const handleScan = async (force = false, scanAll = false) => {
-    setScanning(true);
-    setError(null);
-    setMessage(null);
-    try {
-      const targetLibraryId = scanAll ? undefined : activeLibrary?.id;
-      const useAsync = liveConnected;
-      const run = await api.triggerScan(force, targetLibraryId, useAsync);
-      setLatestRun(run);
-      if (useAsync && run.status === 'running') {
-        setWatchedRunId(run.id);
-        return;
-      }
-      onScanCompleted?.({
-        runId: run.id,
-        libraryId: run.libraryId ?? (scanAll ? null : (activeLibrary?.id ?? null)),
-        libraryName: scanAll ? 'All Libraries' : (activeLibrary?.name ?? null),
-        phase:
-          run.status === 'completed'
-            ? 'completed'
-            : run.status === 'cancelled'
-              ? 'cancelled'
-              : run.status === 'aborted'
-                ? 'aborted'
-                : 'failed',
-        processedBooks: 0,
-        totalBooks: 0,
-        booksAdded: run.booksAdded,
-        booksUpdated: run.booksUpdated,
-        booksMissing: run.booksMissing,
-        tracksScanned: run.tracksScanned,
-        tracksSkipped: run.tracksSkipped,
-        tracksMoved: run.tracksMoved,
-        currentBookTitle: null,
-        percent: 100,
-        startedAt: run.startedAt,
-        finishedAt: run.finishedAt,
-        error: run.error,
-        changedBooksTruncated: false,
-      });
-      onLibraryChanged();
-      setScanning(false);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Scan failed');
-      setScanning(false);
-    }
-  };
-
-  const activeRunningScanId =
-    activeScanProgress &&
-    (activeScanProgress.phase === 'discovering' ||
-      activeScanProgress.phase === 'scanning' ||
-      activeScanProgress.phase === 'finalizing' ||
-      activeScanProgress.phase === 'cancelling')
-      ? activeScanProgress.runId
-      : scanning && watchedRunId
-        ? watchedRunId
-        : latestRun?.status === 'running'
-          ? latestRun.id
-          : null;
-
-  const isScanCancelling =
-    cancelling ||
-    activeScanProgress?.phase === 'cancelling' ||
-    (activeRunningScanId !== null && Boolean(cancellingScanRunIds?.has(activeRunningScanId)));
-
-  const handleCancelActiveScan = async () => {
-    if (!activeRunningScanId || isScanCancelling) return;
-    setError(null);
-    if (onCancelScan) {
-      onCancelScan(activeRunningScanId);
-      return;
-    }
-    setCancelling(true);
-    try {
-      const run = await api.cancelScan(activeRunningScanId);
-      setLatestRun(run);
-      if (run.status !== 'running') {
-        setScanning(false);
-        setWatchedRunId(null);
-        onScanCompleted?.({
-          runId: run.id,
-          libraryId: run.libraryId ?? null,
-          libraryName:
-            run.libraryId === null
-              ? 'All Libraries'
-              : (libraries.find((l) => l.id === run.libraryId)?.name ??
-                activeLibrary?.name ??
-                null),
-          phase:
-            run.status === 'completed'
-              ? 'completed'
-              : run.status === 'cancelled'
-                ? 'cancelled'
-                : run.status === 'aborted'
-                  ? 'aborted'
-                  : 'failed',
-          processedBooks: 0,
-          totalBooks: 0,
-          booksAdded: run.booksAdded,
-          booksUpdated: run.booksUpdated,
-          booksMissing: run.booksMissing,
-          tracksScanned: run.tracksScanned,
-          tracksSkipped: run.tracksSkipped,
-          tracksMoved: run.tracksMoved,
-          currentBookTitle: null,
-          percent: 100,
-          startedAt: run.startedAt,
-          finishedAt: run.finishedAt,
-          error: run.error,
-          changedBooksTruncated: false,
-        });
-        onLibraryChanged();
-      }
-    } catch (err) {
-      if (!(err instanceof ApiError && err.status === 409)) {
-        setError(err instanceof ApiError ? err.message : 'Failed to cancel scan');
-      }
-    } finally {
-      setCancelling(false);
-    }
-  };
-
-  const confirmPrune = async () => {
-    setPruning(true);
-    setError(null);
-    setMessage(null);
-    try {
-      const res = await api.pruneMissing(activeLibrary?.id);
-      setMessage(`Pruned ${res.booksPruned} book(s) and ${res.tracksPruned} track(s).`);
-      onLibraryChanged();
-      setConfirmPruneOpen(false);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Prune failed');
-      setConfirmPruneOpen(false);
-    } finally {
-      setPruning(false);
-    }
-  };
-
   return (
     <div className="space-y-5">
       <StickyToolbar
@@ -450,14 +240,10 @@ export function AdminPage({
               ),
             },
             {
-              id: 'scans',
-              label: 'Scans',
+              id: 'schedules',
+              label: 'Schedules',
               className: 'sm:px-2 md:px-3',
-              icon: (
-                <RefreshCw
-                  className={`h-3.5 w-3.5 shrink-0 text-amber-400 ${scanning ? 'animate-spin' : ''}`}
-                />
-              ),
+              icon: <CalendarClock className="h-3.5 w-3.5 shrink-0 text-amber-400" />,
             },
             {
               id: 'backups',
@@ -531,23 +317,8 @@ export function AdminPage({
           />
         )}
 
-        {activeTab === 'scans' && (
-          <AdminScansTab
-            libraries={libraries}
-            activeLibrary={activeLibrary}
-            loadingAdminData={loadingAdminData}
-            scanning={scanning}
-            isScanCancelling={isScanCancelling}
-            activeRunningScanId={activeRunningScanId}
-            pruning={pruning}
-            latestRun={latestRun}
-            activeScanProgress={activeScanProgress}
-            defaultOpenSchedules={defaultOpenSchedules}
-            onOpenScanModal={(scanAll) => setScanModalTarget({ scanAll })}
-            onCancelActiveScan={() => void handleCancelActiveScan()}
-            onRequestPrune={() => setConfirmPruneOpen(true)}
-            onBatchJobStarted={onBatchJobStarted}
-          />
+        {activeTab === 'schedules' && (
+          <SchedulesTab libraries={libraries} defaultOpen onBatchJobStarted={onBatchJobStarted} />
         )}
 
         {activeTab === 'users' && (
@@ -597,51 +368,6 @@ export function AdminPage({
             busy={clearingBookHistory}
             onConfirm={confirmClearAllBookHistory}
             onClose={() => setConfirmClearBookHistoryOpen(false)}
-          />
-        )}
-
-        <ScanModeModal
-          isOpen={scanModalTarget !== null}
-          scopeLabel={
-            scanModalTarget?.scanAll
-              ? 'All Libraries'
-              : activeLibrary
-                ? `"${activeLibrary.name}"`
-                : 'Library'
-          }
-          isBusy={scanning}
-          onClose={() => setScanModalTarget(null)}
-          onConfirm={() => {
-            const target = scanModalTarget;
-            setScanModalTarget(null);
-            if (target) {
-              void handleScan(false, target.scanAll);
-            }
-          }}
-        />
-
-        {confirmPruneOpen && (
-          <ConfirmModal
-            title="Prune Missing Books?"
-            message={
-              <>
-                Permanently delete all missing (soft-deleted) books and tracks{' '}
-                {activeLibrary ? (
-                  <>
-                    in <span className="font-semibold text-stone-100">{activeLibrary.name}</span>
-                  </>
-                ) : (
-                  'across all libraries'
-                )}
-                ? This cannot be undone.
-              </>
-            }
-            confirmLabel="Prune"
-            confirmingLabel="Pruning…"
-            tone="danger"
-            busy={pruning}
-            onConfirm={confirmPrune}
-            onClose={() => setConfirmPruneOpen(false)}
           />
         )}
       </div>

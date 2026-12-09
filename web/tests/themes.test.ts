@@ -26,8 +26,8 @@ function createMemoryStorage() {
 
 describe('themes', () => {
   it('validates and normalizes visual theme IDs', () => {
-    expect(VISUAL_THEMES.length).toBe(72);
-    expect(DEFAULT_VISUAL_THEME).toBe('oled-black');
+    expect(VISUAL_THEMES.length).toBe(78);
+    expect(DEFAULT_VISUAL_THEME).toBe('warm-stone');
     expect(isValidVisualTheme('oled-black')).toBe(true);
     expect(isValidVisualTheme('warm-stone')).toBe(true);
     expect(isValidVisualTheme('graphite')).toBe(true);
@@ -99,6 +99,12 @@ describe('themes', () => {
       'oled-pitch',
       'high-contrast-dark',
       'high-contrast-light',
+      'cupertino-light',
+      'cupertino-dark',
+      'space-black',
+      'mac-aqua',
+      'ipod-classic',
+      'mac-classic',
     ]) {
       expect(isValidVisualTheme(devId)).toBe(true);
     }

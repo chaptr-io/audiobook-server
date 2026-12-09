@@ -107,7 +107,6 @@ export function BackupBreakdownCard({ breakdown, includeCovers }: BackupBreakdow
     <SettingsPanel
       title="Storage Breakdown"
       summary={formatBytes(activeTotalBytes)}
-      lockable={false}
       bodyClassName="p-4"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">

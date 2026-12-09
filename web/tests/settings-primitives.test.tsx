@@ -5,25 +5,21 @@ import { LockableSlider } from '../src/components/settings/LockableSlider';
 import { SettingsPanel } from '../src/components/settings/SettingsPanel';
 
 describe('SettingsPanel', () => {
-  it('renders collapsed and locked by default with lock toggle on the right of the header', () => {
+  it('renders collapsed by default without a lock toggle', () => {
     const html = renderToStaticMarkup(
       <SettingsPanel title="Shake to Reset" summary="On">
         <div>Panel body content</div>
       </SettingsPanel>
     );
 
-    const titleIdx = html.indexOf('Shake to Reset');
-    const lockIdx = html.indexOf('aria-label="Unlock Shake to Reset"');
-
-    expect(titleIdx).toBeGreaterThan(-1);
-    expect(lockIdx).toBeGreaterThan(titleIdx);
+    expect(html).toContain('Shake to Reset');
     expect(html).toContain('On');
     expect(html).toContain('aria-expanded="false"');
-    expect(html).toContain('aria-pressed="false"');
+    expect(html).not.toContain('aria-label="Unlock Shake to Reset"');
     expect(html).not.toContain('Panel body content');
   });
 
-  it('renders a disabled fieldset around body content when expanded while locked', () => {
+  it('renders body content directly without a disabled fieldset when expanded', () => {
     const html = renderToStaticMarkup(
       <SettingsPanel title="Shake to Reset" defaultOpen>
         <div>Panel body content</div>
@@ -31,23 +27,8 @@ describe('SettingsPanel', () => {
     );
 
     expect(html).toContain('aria-expanded="true"');
-    expect(html).toContain('<fieldset disabled=""');
-    expect(html).toContain('Panel body content');
-  });
-
-  it('omits lock toggle and disabled fieldset when lockable is false', () => {
-    const html = renderToStaticMarkup(
-      <SettingsPanel title="Server Logs" summary="42 buffered" lockable={false} defaultOpen>
-        <div>Log output</div>
-      </SettingsPanel>
-    );
-
-    expect(html).toContain('Server Logs');
-    expect(html).toContain('42 buffered');
-    expect(html).toContain('aria-expanded="true"');
-    expect(html).toContain('Log output');
-    expect(html).not.toContain('aria-label="Unlock Server Logs"');
     expect(html).not.toContain('<fieldset');
+    expect(html).toContain('Panel body content');
   });
 
   it('expands immediately when autoOpen is true', () => {

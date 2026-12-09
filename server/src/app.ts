@@ -4,6 +4,7 @@ import { OpenAPIHono } from '@hono/zod-openapi';
 import { Scalar } from '@scalar/hono-api-reference';
 import { cors } from 'hono/cors';
 import { logger } from 'hono/logger';
+import { buildWebManifest, isValidAppIcon, normalizeAppIcon } from './lib/app-icons';
 import { resolvePathInsideRoot } from './lib/path-safety';
 import { createSecurityHeadersMiddleware } from './middleware/security-headers';
 import { createActivityRoutes } from './routes/activity';
@@ -201,6 +202,19 @@ export function createApp(deps: AppDependencies) {
       })
     );
   }
+
+  // Dynamic PWA manifest supporting per-user/selected app icon (?icon=<id>)
+  app.get('/manifest.webmanifest', (c) => {
+    const requestedIcon = c.req.query('icon');
+    const iconId = isValidAppIcon(requestedIcon) ? requestedIcon : normalizeAppIcon(undefined);
+    return new Response(JSON.stringify(buildWebManifest(iconId), null, 2), {
+      status: 200,
+      headers: {
+        'Content-Type': 'application/manifest+json; charset=utf-8',
+        'Cache-Control': 'no-cache',
+      },
+    });
+  });
 
   // Serve built React SPA static files in production when WEB_DIST_DIR is present
   const webDistDir = deps.config.WEB_DIST_DIR ? resolve(deps.config.WEB_DIST_DIR) : null;

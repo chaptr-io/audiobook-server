@@ -18,7 +18,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -37,7 +36,6 @@ internal fun OfflinePlayerSettingsDialog(
     initialPreferences: PlayerPreferencesDto,
     onApply: (PlayerPreferencesDto) -> Unit,
     onPlayTonePreview: (event: String, preset: String, loudnessPercent: Int, duckPercent: Int) -> Unit,
-    onOpenWebSettings: (() -> Unit)? = null,
     onDismiss: () -> Unit,
 ) {
     val theme = LocalVisualTheme.current
@@ -150,22 +148,6 @@ internal fun OfflinePlayerSettingsDialog(
                         onPlayTonePreview = onPlayTonePreview,
                         modifier = Modifier.weight(1f),
                     )
-                }
-
-                if (onOpenWebSettings != null) {
-                    HorizontalDivider(color = theme.border)
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End,
-                    ) {
-                        TextButton(onClick = onOpenWebSettings) {
-                            Text(
-                                text = "All Settings…",
-                                color = theme.accent,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                        }
-                    }
                 }
             }
         }

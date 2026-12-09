@@ -287,7 +287,6 @@ export function DataSyncSettingsTab() {
         title="Sync Categories & Manual Conflict Mode"
         summary={`${selectedCategories.length}/${USER_DATA_SYNC_CATEGORY_OPTIONS.length} · ${mode === 'merge' ? 'Smart Merge' : 'Overwrite'}`}
         defaultOpen={!autoSyncConnected}
-        lockable={false}
         bodyClassName="space-y-4 p-4"
       >
         <p className="text-xs leading-relaxed text-stone-400">
@@ -402,7 +401,6 @@ export function DataSyncSettingsTab() {
               : 'Pull ← Remote'
         }
         defaultOpen={false}
-        lockable={false}
         bodyClassName="space-y-4 p-4"
       >
         <p className="text-xs leading-relaxed text-stone-400">
@@ -621,7 +619,6 @@ export function DataSyncSettingsTab() {
           </span>
         }
         defaultOpen={!autoSyncConnected}
-        lockable={false}
         bodyClassName="space-y-4 p-4"
       >
         <p className="text-xs leading-relaxed text-stone-400">

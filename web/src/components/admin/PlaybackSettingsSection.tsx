@@ -743,6 +743,9 @@ export function PlaybackSettingsSection({
             {longForwardError && <p className="text-xs text-rose-300">{longForwardError}</p>}
           </div>
         </div>
+        <p className="border-t border-stone-800/70 px-4 py-2.5 text-[11px] leading-relaxed text-stone-500">
+          Skip lengths also apply to Left/Right arrow keys and OS media controls.
+        </p>
       </SettingsPanel>
 
       {/* Smart Rewind */}
@@ -1128,10 +1131,6 @@ export function PlaybackSettingsSection({
           </div>
         </SettingsPanel>
       )}
-
-      <p className="pt-1 text-[11px] leading-relaxed text-stone-500">
-        Skip lengths also apply to Left/Right arrow keys and OS media controls.
-      </p>
     </div>
   );
 }

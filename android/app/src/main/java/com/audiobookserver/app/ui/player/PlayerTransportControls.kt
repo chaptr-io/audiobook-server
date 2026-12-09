@@ -219,10 +219,9 @@ internal fun PlayerUtilityBar(
     eqBands: List<Float>,
     sleepLabel: String?,
     bookmarkCount: Int,
-    hasChapters: Boolean,
-    hasChaptersOrTracks: Boolean,
     onOpenPanel: (OfflineSheetPanel) -> Unit,
     onRefreshBookmarks: () -> Unit,
+    onRefreshPlaybackHistory: () -> Unit,
 ) {
     val theme = LocalVisualTheme.current
     Surface(
@@ -286,11 +285,13 @@ internal fun PlayerUtilityBar(
             UtilityButton(
                 modifier = Modifier.weight(1f),
                 label = null,
-                iconRes = R.drawable.ic_lucide_list,
-                sublabel = if (hasChapters) "Chapters" else "Tracks",
+                iconRes = R.drawable.ic_lucide_history,
+                sublabel = "History",
                 highlighted = false,
-                enabled = hasChaptersOrTracks,
-                onClick = { onOpenPanel(OfflineSheetPanel.CHAPTERS) },
+                onClick = {
+                    onRefreshPlaybackHistory()
+                    onOpenPanel(OfflineSheetPanel.HISTORY)
+                },
             )
         }
     }
@@ -354,7 +355,7 @@ private fun UtilityButton(
             text = sublabel,
             color = when {
                 !enabled -> theme.muted.copy(alpha = 0.45f)
-                highlighted -> theme.accent.copy(alpha = 0.9f)
+                highlighted -> highlightColor.copy(alpha = 0.9f)
                 else -> theme.muted
             },
             style = MaterialTheme.typography.labelSmall,

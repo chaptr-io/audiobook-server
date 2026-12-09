@@ -288,8 +288,6 @@ internal fun OfflineChaptersDialog(
     bookDetail: BookDetailDto?,
     activeChapterId: String?,
     activeTrackIndex: Int,
-    chaptersLabel: String = "Chapters",
-    onSwitchTab: ((OfflineSheetPanel) -> Unit)? = null,
     onSelectChapter: (String) -> Unit,
     onSelectTrack: (Int) -> Unit,
     onDismiss: () -> Unit,
@@ -304,17 +302,7 @@ internal fun OfflineChaptersDialog(
         containerColor = theme.surface,
         titleContentColor = theme.text,
         title = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(if (showChapters) "Chapters (${chapters.size})" else "Tracks (${tracks.size})")
-                if (onSwitchTab != null) {
-                    PlayerSheetTabRow(
-                        activeTab = OfflineSheetPanel.CHAPTERS,
-                        chaptersLabel = chaptersLabel,
-                        showChaptersTab = true,
-                        onSelectTab = onSwitchTab,
-                    )
-                }
-            }
+            Text(if (showChapters) "Chapters (${chapters.size})" else "Tracks (${tracks.size})")
         },
         text = {
             LazyColumn(

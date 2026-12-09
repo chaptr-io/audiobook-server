@@ -68,7 +68,7 @@ class VisualThemeTest {
 
     @Test
     fun resolvesMidToneAndAdditionalLightThemes() {
-        assertEquals(72, VisualThemes.ALL.size)
+        assertEquals(78, VisualThemes.ALL.size)
 
         val slateDusk = VisualThemes.resolve("slate-dusk", null)
         assertEquals("slate-dusk", slateDusk.id)
@@ -124,6 +124,8 @@ class VisualThemeTest {
             "arrakis",
             "oled-pitch",
             "high-contrast-dark",
+            "cupertino-dark",
+            "space-black",
         )
         for (id in darkDeveloperIds) {
             val resolved = VisualThemes.resolve(id, null)
@@ -143,6 +145,10 @@ class VisualThemeTest {
             "desert-mirage",
             "everforest-light",
             "flexoki-light",
+            "cupertino-light",
+            "mac-aqua",
+            "ipod-classic",
+            "mac-classic",
         )
         for (id in lightDeveloperIds) {
             val resolved = VisualThemes.resolve(id, null)
@@ -246,7 +252,7 @@ class VisualThemeTest {
 
     @Test
     fun resolvesDuotoneAndDerivedSecondaryAccentsAndMaterialScheme() {
-        assertEquals(20, VisualThemes.DUOTONE_SECONDARY_ACCENTS.size)
+        assertEquals(26, VisualThemes.DUOTONE_SECONDARY_ACCENTS.size)
         assertEquals(Color(0xFF0E7490), VisualThemes.Vaporwave.accentSecondary)
         assertEquals(Color(0xFF9A6B16), VisualThemes.Manuscript.accentSecondary)
         assertEquals(Color(0xFF0284C7), VisualThemes.TeenageOp1.accentSecondary)

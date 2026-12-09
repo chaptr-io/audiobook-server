@@ -6,7 +6,6 @@ import { SettingsPanel } from '../components/settings/SettingsPanel';
 import { ThemeStyleControls } from '../components/settings/ThemeStyleControls';
 import {
   DARK_VISUAL_THEMES,
-  DUOTONE_VISUAL_THEMES,
   getGroupedThemesForTab,
   getThemesForTab,
   getThemeTabForSelection,
@@ -18,6 +17,7 @@ import { ClearableInput } from '../components/ui/ClearableInput';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { StickyToolbar } from '../components/ui/StickyToolbar';
 import type { PlayerPreferencesPatch } from '../context/PlayerContext';
+import { APP_ICON_CATEGORIES, type AppIconId, DEFAULT_APP_ICON } from '../lib/app-icons';
 import {
   DEFAULT_THEME_STYLE,
   resolveEffectiveThemeStyle,
@@ -58,6 +58,7 @@ export interface ThemesPageProps {
   theme: VisualThemeId;
   customThemes: SavedCustomVisualTheme[];
   themeStyle: ThemeStyleSettings;
+  appIcon?: AppIconId;
   onUpdatePreferences: (patch: PlayerPreferencesPatch) => void;
 }
 
@@ -65,6 +66,7 @@ export function ThemesPage({
   theme,
   customThemes,
   themeStyle,
+  appIcon = DEFAULT_APP_ICON,
   onUpdatePreferences,
 }: ThemesPageProps) {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -433,14 +435,12 @@ export function ThemesPage({
           <div
             role="tablist"
             aria-label="Theme categories"
-            className="grid grid-cols-3 gap-1 rounded-xl border border-stone-800 bg-stone-950/70 p-1 sm:grid-cols-5"
+            className="grid grid-cols-3 gap-1 rounded-xl border border-stone-800 bg-stone-950/70 p-1"
           >
             {(
               [
-                { id: 'all', label: 'All', count: VISUAL_THEMES.length },
                 { id: 'dark', label: 'Dark', count: DARK_VISUAL_THEMES.length },
                 { id: 'light', label: 'Light', count: LIGHT_VISUAL_THEMES.length },
-                { id: 'duotone', label: 'Duotone', count: DUOTONE_VISUAL_THEMES.length },
                 { id: 'custom', label: 'Custom', count: effectiveCustomThemes.length },
               ] as const
             ).map((tab) => {
@@ -481,15 +481,7 @@ export function ThemesPage({
           {activeThemeTab !== 'custom' ? (
             <div
               role="radiogroup"
-              aria-label={`${
-                activeThemeTab === 'all'
-                  ? 'All'
-                  : activeThemeTab === 'duotone'
-                    ? 'Duotone'
-                    : activeThemeTab === 'dark'
-                      ? 'Dark'
-                      : 'Light'
-              } visual themes`}
+              aria-label={`${activeThemeTab === 'dark' ? 'Dark' : 'Light'} visual themes`}
               className="space-y-4"
             >
               {(() => {
@@ -1023,6 +1015,120 @@ export function ThemesPage({
               </div>
             </div>
           )}
+        </SettingsPanel>
+
+        <SettingsPanel title="App Icon">
+          <div className="p-4 sm:p-5">
+            <p className="mb-4 text-xs text-stone-400">
+              Synced to your account for browser tabs, pinned web apps, and the Android launcher.
+            </p>
+            {(() => {
+              const activeCategory =
+                APP_ICON_CATEGORIES.find((cat) => cat.icons.some((icon) => icon.id === appIcon)) ??
+                APP_ICON_CATEGORIES[0]!;
+              const activeColorIndex = Math.max(
+                0,
+                activeCategory.icons.findIndex((icon) => icon.id === appIcon)
+              );
+              return (
+                <div className="space-y-4">
+                  <div>
+                    <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-stone-400">
+                      Design
+                    </div>
+                    <div
+                      className="grid grid-cols-2 gap-2 sm:grid-cols-4"
+                      role="radiogroup"
+                      aria-label="App icon design"
+                    >
+                      {APP_ICON_CATEGORIES.map((category) => {
+                        const isSelected = category.id === activeCategory.id;
+                        const targetIcon = category.icons[activeColorIndex] ?? category.icons[0]!;
+                        return (
+                          <button
+                            key={category.id}
+                            type="button"
+                            role="radio"
+                            aria-checked={isSelected}
+                            onClick={() => onUpdatePreferences({ appIcon: targetIcon.id })}
+                            className={`group flex cursor-pointer items-center gap-2.5 rounded-lg border px-2.5 py-2 text-left transition ${
+                              isSelected
+                                ? 'border-amber-500 bg-amber-500/10 ring-1 ring-amber-500/30'
+                                : 'border-stone-800 bg-stone-950/60 hover:border-stone-700 hover:bg-stone-900/80'
+                            }`}
+                          >
+                            <img
+                              src={targetIcon.previewUrl}
+                              alt=""
+                              className="h-7 w-7 shrink-0 rounded-md shadow-xs transition group-hover:scale-105"
+                            />
+                            <span className="min-w-0 flex-1 truncate text-xs font-medium text-stone-100">
+                              {category.name}
+                            </span>
+                            {isSelected && (
+                              <CheckCircle2
+                                className="h-3.5 w-3.5 shrink-0 text-amber-400"
+                                aria-hidden="true"
+                              />
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div>
+                    <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-stone-400">
+                      Color
+                    </div>
+                    <div
+                      className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6"
+                      role="radiogroup"
+                      aria-label="App icon color"
+                    >
+                      {activeCategory.icons.map((option) => {
+                        const isSelected = appIcon === option.id;
+                        return (
+                          <button
+                            key={option.id}
+                            type="button"
+                            role="radio"
+                            aria-checked={isSelected}
+                            aria-label={`${activeCategory.name} — ${option.colorName}`}
+                            onClick={() => onUpdatePreferences({ appIcon: option.id })}
+                            className={`group flex cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-2 text-left transition ${
+                              isSelected
+                                ? 'border-amber-500 bg-amber-500/10 ring-1 ring-amber-500/30'
+                                : 'border-stone-800 bg-stone-950/60 hover:border-stone-700 hover:bg-stone-900/80'
+                            }`}
+                          >
+                            <img
+                              src={option.previewUrl}
+                              alt=""
+                              className="h-7 w-7 shrink-0 rounded-md shadow-xs transition group-hover:scale-105"
+                            />
+                            <span className="min-w-0 flex-1 truncate text-xs font-medium text-stone-100">
+                              {option.colorName}
+                            </span>
+                            {isSelected && (
+                              <CheckCircle2
+                                className="h-3.5 w-3.5 shrink-0 text-amber-400"
+                                aria-hidden="true"
+                              />
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
+            <p className="mt-4 text-[11px] text-stone-400">
+              On Android, the launcher icon updates when you leave the app. Already-pinned browser
+              shortcuts may need to be re-pinned to show the new icon.
+            </p>
+          </div>
         </SettingsPanel>
 
         {confirmDeleteCustomThemeOpen && activeCustomTheme && (

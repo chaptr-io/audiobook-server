@@ -32,7 +32,6 @@ import type {
   MissingBookSummary,
   NarratorSummary,
   Progress,
-  ScanProgress,
   SeriesSummary,
   User,
 } from '../../types/api';
@@ -117,9 +116,6 @@ export interface WorkspaceRoutesProps {
   quickScanning: boolean;
   scanningLibraryIds: Set<string>;
   cancellingLibraryIds: Set<string>;
-  activeScanProgress: ScanProgress | null;
-  cancellingScanRunIds: Set<string>;
-  liveConnected: boolean;
   nativeAppVersion: string | null;
   androidApk: AndroidApkInfo | null;
   lookupBookSummary: (bookId: string) => BookSummary | null;
@@ -163,8 +159,6 @@ export interface WorkspaceRoutesProps {
   onLibrariesUpdated: (updatedLibs: LibrarySummary[]) => void;
   onScanLibrary: (lib: LibrarySummary) => void;
   onCancelScanLibrary: (lib: LibrarySummary) => void;
-  onCancelScan: (runId: string) => void;
-  onScanCompleted?: (progress: ScanProgress) => void;
   onSetImportFileMetadataTarget: (target: ImportFileMetadataTarget | null) => void;
   onLibrariesReordered: (ordered: LibrarySummary[]) => void;
   onLibraryDeleted: (deletedId: string) => void;
@@ -203,9 +197,6 @@ export function WorkspaceRoutes({
   quickScanning,
   scanningLibraryIds,
   cancellingLibraryIds,
-  activeScanProgress,
-  cancellingScanRunIds,
-  liveConnected,
   nativeAppVersion,
   androidApk,
   lookupBookSummary,
@@ -243,8 +234,6 @@ export function WorkspaceRoutes({
   onLibrariesUpdated,
   onScanLibrary,
   onCancelScanLibrary,
-  onCancelScan,
-  onScanCompleted,
   onSetImportFileMetadataTarget,
   onLibrariesReordered,
   onLibraryDeleted,
@@ -590,6 +579,7 @@ export function WorkspaceRoutes({
             theme={player.theme}
             customThemes={player.customThemes}
             themeStyle={player.themeStyle}
+            appIcon={player.appIcon}
             onUpdatePreferences={player.updatePreferences}
           />
         }
@@ -619,22 +609,16 @@ export function WorkspaceRoutes({
           isAdmin ? (
             <AdminPage
               libraries={libraries}
-              activeLibrary={activeLibrary}
               activeLibraryId={activeLibraryId}
               currentUserId={user?.id ?? null}
               scanningLibraryIds={scanningLibraryIds}
               cancellingLibraryIds={cancellingLibraryIds}
-              activeScanProgress={activeScanProgress}
-              cancellingScanRunIds={cancellingScanRunIds}
-              liveConnected={liveConnected}
               onSelectLibrary={onSelectLibrary}
               onAddLibrary={() => onSetLibraryFormState({ open: true, library: null })}
               onEditLibrary={(lib) => onSetLibraryFormState({ open: true, library: lib })}
               onLibrariesUpdated={onLibrariesUpdated}
               onScanLibrary={onScanLibrary}
               onCancelScanLibrary={onCancelScanLibrary}
-              onCancelScan={onCancelScan}
-              onScanCompleted={onScanCompleted}
               onImportLibraryFileMetadata={(lib) =>
                 onSetImportFileMetadataTarget({ mode: 'library', library: lib })
               }

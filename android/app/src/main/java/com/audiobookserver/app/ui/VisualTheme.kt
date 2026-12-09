@@ -111,7 +111,8 @@ data class AppVisualTheme(
 }
 
 object VisualThemes {
-    const val DEFAULT_ID = "oled-black"
+    const val DEFAULT_ID = "warm-stone"
+    const val DEFAULT_LIGHT_ID = "teenage-op1"
 
     val DUOTONE_SECONDARY_ACCENTS: Map<String, Color> = mapOf(
         "synthwave-84" to Color(0xFF36F9F6),
@@ -134,6 +135,12 @@ object VisualThemes {
         "gruvbox-dark" to Color(0xFF8EC07C),
         "nord" to Color(0xFFA3BE8C),
         "monokai-pro" to Color(0xFF78DCE8),
+        "cupertino-light" to Color(0xFF00838F),
+        "cupertino-dark" to Color(0xFF64D2FF),
+        "space-black" to Color(0xFF5AC8FA),
+        "mac-aqua" to Color(0xFF008B8B),
+        "ipod-classic" to Color(0xFF0F766E),
+        "mac-classic" to Color(0xFFB45309),
     )
 
     fun deriveSecondaryAccent(accent: Color, isLight: Boolean): Color {
@@ -1260,6 +1267,96 @@ object VisualThemes {
         danger = Color(0xFFB91C1C),
     )
 
+    val CupertinoLight = AppVisualTheme(
+        id = "cupertino-light",
+        isLight = true,
+        bg = Color(0xFFF5F5F7),
+        surface = Color(0xFFFFFFFF),
+        surfaceElevated = Color(0xFFECECF0),
+        border = Color(0xFFD2D2D7),
+        text = Color(0xFF1D1D1F),
+        textSecondary = Color(0xFF424245),
+        muted = Color(0xFF6E6E73),
+        accent = Color(0xFF007AFF),
+        onAccent = Color(0xFFFFFFFF),
+        danger = Color(0xFFDC2626),
+    )
+
+    val CupertinoDark = AppVisualTheme(
+        id = "cupertino-dark",
+        isLight = false,
+        bg = Color(0xFF1C1C1E),
+        surface = Color(0xFF2C2C2E),
+        surfaceElevated = Color(0xFF363638),
+        border = Color(0xFF3A3A3C),
+        text = Color(0xFFF5F5F7),
+        textSecondary = Color(0xFFCBCBD0),
+        muted = Color(0xFF98989D),
+        accent = Color(0xFF0A84FF),
+        onAccent = Color(0xFFFFFFFF),
+        danger = Color(0xFFF87171),
+    )
+
+    val SpaceBlack = AppVisualTheme(
+        id = "space-black",
+        isLight = false,
+        bg = Color(0xFF0D0D0F),
+        surface = Color(0xFF18181C),
+        surfaceElevated = Color(0xFF232329),
+        border = Color(0xFF2A2A30),
+        text = Color(0xFFF5F5F7),
+        textSecondary = Color(0xFFC7C7CC),
+        muted = Color(0xFF8E8E93),
+        accent = Color(0xFFFF6B00),
+        onAccent = Color(0xFF0D0D0F),
+        danger = Color(0xFFF87171),
+    )
+
+    val MacAqua = AppVisualTheme(
+        id = "mac-aqua",
+        isLight = true,
+        bg = Color(0xFFEEF3F8),
+        surface = Color(0xFFFFFFFF),
+        surfaceElevated = Color(0xFFE5EDF5),
+        border = Color(0xFFC5D2E0),
+        text = Color(0xFF1A2330),
+        textSecondary = Color(0xFF3B4755),
+        muted = Color(0xFF5C6B7A),
+        accent = Color(0xFF0077ED),
+        onAccent = Color(0xFFFFFFFF),
+        danger = Color(0xFFDC2626),
+    )
+
+    val IpodClassic = AppVisualTheme(
+        id = "ipod-classic",
+        isLight = true,
+        bg = Color(0xFFF4F5F7),
+        surface = Color(0xFFE6E8EC),
+        surfaceElevated = Color(0xFFDADDE3),
+        border = Color(0xFFC9CDD4),
+        text = Color(0xFF1B1F24),
+        textSecondary = Color(0xFF3D434A),
+        muted = Color(0xFF5F6670),
+        accent = Color(0xFF2563EB),
+        onAccent = Color(0xFFFFFFFF),
+        danger = Color(0xFFDC2626),
+    )
+
+    val MacClassic = AppVisualTheme(
+        id = "mac-classic",
+        isLight = true,
+        bg = Color(0xFFE6E5DF),
+        surface = Color(0xFFF4F3EE),
+        surfaceElevated = Color(0xFFD8D7D0),
+        border = Color(0xFF8C8B85),
+        text = Color(0xFF141413),
+        textSecondary = Color(0xFF353430),
+        muted = Color(0xFF55544E),
+        accent = Color(0xFF1D4ED8),
+        onAccent = Color(0xFFFFFFFF),
+        danger = Color(0xFFDC2626),
+    )
+
     val ALL: List<AppVisualTheme> = listOf(
         OledBlack,
         WarmStone,
@@ -1333,6 +1430,12 @@ object VisualThemes {
         OledPitch,
         HighContrastDark,
         HighContrastLight,
+        CupertinoLight,
+        CupertinoDark,
+        SpaceBlack,
+        MacAqua,
+        IpodClassic,
+        MacClassic,
     )
 
     private val byId: Map<String, AppVisualTheme> = ALL.associateBy { it.id }

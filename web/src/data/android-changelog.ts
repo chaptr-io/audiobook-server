@@ -9,6 +9,29 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.10.3',
+    date: '2026-12-08',
+    title: 'Player History Dock Button & Standalone Modals',
+    changes: [
+      'Replaced Chapters with History in the Android player utility bar (chapters remain accessible via the chapter pill).',
+      'Made Chapters, Bookmarks, and Playback Position History individual modals without tabs.',
+    ],
+  },
+  {
+    version: '1.10.2',
+    date: '2026-12-08',
+    title: 'Player Utility Bar Fix',
+    changes: ['Fix active Sleep button sublabel color to match its secondary accent highlight.'],
+  },
+  {
+    version: '1.10.1',
+    date: '2026-12-08',
+    title: 'Remove All Settings link from player settings',
+    changes: [
+      'Removed the All Settings button and divider from the Android player settings dialog.',
+    ],
+  },
+  {
     version: '1.10.0',
     date: '2026-12-08',
     title: 'Collapsible Settings Panels & Long-Press Skip',

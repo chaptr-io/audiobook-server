@@ -2569,6 +2569,162 @@ html[data-theme="high-contrast-light"] {
   --theme-accent: #0044cc;
 }
 
+html[data-theme="cupertino-light"] {
+  --color-stone-50: #1d1d1f;
+  --color-stone-100: #2c2c2e;
+  --color-stone-200: #3a3a3c;
+  --color-stone-300: #545458;
+  --color-stone-400: #6e6e73;
+  --color-stone-500: #86868b;
+  --color-stone-600: #9d9da3;
+  --color-stone-700: #bdbdc4;
+  --color-stone-800: #d2d2d7;
+  --color-stone-900: #ffffff;
+  --color-stone-950: #f5f5f7;
+  --color-amber-50: #002b59;
+  --color-amber-100: #00438c;
+  --color-amber-200: #005cbf;
+  --color-amber-300: #006ce0;
+  --color-amber-400: #007aff;
+  --color-amber-500: #007aff;
+  --color-amber-600: #3897ff;
+  --color-amber-700: #70b5ff;
+  --color-amber-800: #a6d1ff;
+  --color-amber-900: #cce4ff;
+  --color-amber-950: #e6f2ff;
+  --theme-accent: #007aff;
+}
+
+html[data-theme="cupertino-dark"] {
+  --color-stone-50: #f5f5f7;
+  --color-stone-100: #e5e5ea;
+  --color-stone-200: #d1d1d6;
+  --color-stone-300: #aeaeb2;
+  --color-stone-400: #98989d;
+  --color-stone-500: #7c7c80;
+  --color-stone-600: #636366;
+  --color-stone-700: #48484a;
+  --color-stone-800: #3a3a3c;
+  --color-stone-900: #2c2c2e;
+  --color-stone-950: #1c1c1e;
+  --color-amber-50: #e3f1ff;
+  --color-amber-100: #c2e0ff;
+  --color-amber-200: #8ec6ff;
+  --color-amber-300: #57abff;
+  --color-amber-400: #2f97ff;
+  --color-amber-500: #0a84ff;
+  --color-amber-600: #086fd6;
+  --color-amber-700: #075aad;
+  --color-amber-800: #054585;
+  --color-amber-900: #04305c;
+  --color-amber-950: #021a33;
+  --theme-accent: #0a84ff;
+}
+
+html[data-theme="space-black"] {
+  --color-stone-50: #f5f5f7;
+  --color-stone-100: #e5e5ea;
+  --color-stone-200: #d1d1d6;
+  --color-stone-300: #aeaeb2;
+  --color-stone-400: #8e8e93;
+  --color-stone-500: #6e6e73;
+  --color-stone-600: #54545a;
+  --color-stone-700: #3c3c44;
+  --color-stone-800: #2a2a30;
+  --color-stone-900: #18181c;
+  --color-stone-950: #0d0d0f;
+  --color-amber-50: #fff0e5;
+  --color-amber-100: #ffdcc2;
+  --color-amber-200: #ffbd8c;
+  --color-amber-300: #ff9c52;
+  --color-amber-400: #ff8224;
+  --color-amber-500: #ff6b00;
+  --color-amber-600: #d65a00;
+  --color-amber-700: #ad4900;
+  --color-amber-800: #853800;
+  --color-amber-900: #5c2700;
+  --color-amber-950: #331500;
+  --theme-accent: #ff6b00;
+}
+
+html[data-theme="mac-aqua"] {
+  --color-stone-50: #1a2330;
+  --color-stone-100: #283445;
+  --color-stone-200: #384659;
+  --color-stone-300: #4c5c70;
+  --color-stone-400: #5c6b7a;
+  --color-stone-500: #778799;
+  --color-stone-600: #90a1b5;
+  --color-stone-700: #b0c0d1;
+  --color-stone-800: #c5d2e0;
+  --color-stone-900: #ffffff;
+  --color-stone-950: #eef3f8;
+  --color-amber-50: #002952;
+  --color-amber-100: #004182;
+  --color-amber-200: #0059b2;
+  --color-amber-300: #0068d1;
+  --color-amber-400: #0077ed;
+  --color-amber-500: #0077ed;
+  --color-amber-600: #3895f1;
+  --color-amber-700: #70b3f5;
+  --color-amber-800: #a6d0f9;
+  --color-amber-900: #cce3fc;
+  --color-amber-950: #e6f1fe;
+  --theme-accent: #0077ed;
+}
+
+html[data-theme="ipod-classic"] {
+  --color-stone-50: #1b1f24;
+  --color-stone-100: #2a3037;
+  --color-stone-200: #3c434d;
+  --color-stone-300: #4e5661;
+  --color-stone-400: #5f6670;
+  --color-stone-500: #7a818c;
+  --color-stone-600: #949ba6;
+  --color-stone-700: #b2b8c2;
+  --color-stone-800: #c9cdd4;
+  --color-stone-900: #e6e8ec;
+  --color-stone-950: #f4f5f7;
+  --color-amber-50: #0d2252;
+  --color-amber-100: #143681;
+  --color-amber-200: #1c4ab0;
+  --color-amber-300: #2157ce;
+  --color-amber-400: #2563eb;
+  --color-amber-500: #2563eb;
+  --color-amber-600: #5585ef;
+  --color-amber-700: #85a8f4;
+  --color-amber-800: #b3c9f8;
+  --color-amber-900: #d3e0fb;
+  --color-amber-950: #e9effd;
+  --theme-accent: #2563eb;
+}
+
+html[data-theme="mac-classic"] {
+  --color-stone-50: #141413;
+  --color-stone-100: #262624;
+  --color-stone-200: #383835;
+  --color-stone-300: #494844;
+  --color-stone-400: #55544e;
+  --color-stone-500: #696861;
+  --color-stone-600: #75746e;
+  --color-stone-700: #7f7e78;
+  --color-stone-800: #8c8b85;
+  --color-stone-900: #f4f3ee;
+  --color-stone-950: #e6e5df;
+  --color-amber-50: #0a1b4b;
+  --color-amber-100: #102b77;
+  --color-amber-200: #163ba2;
+  --color-amber-300: #1a45bd;
+  --color-amber-400: #1d4ed8;
+  --color-amber-500: #1d4ed8;
+  --color-amber-600: #4f75e1;
+  --color-amber-700: #819ce9;
+  --color-amber-800: #b0c1f2;
+  --color-amber-900: #d2dcf7;
+  --color-amber-950: #e8edfb;
+  --theme-accent: #1d4ed8;
+}
+
 html.light {
   /* Semantic palettes tuned for light backgrounds while preserving solid 500/600 button contrast */
   --color-emerald-50: #022c22;

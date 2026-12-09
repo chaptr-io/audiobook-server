@@ -186,12 +186,7 @@ export function ServerLogViewer() {
 
   return (
     <>
-      <SettingsPanel
-        title="Server Logs"
-        summary={logsSummary}
-        lockable={false}
-        bodyClassName="space-y-3 p-4"
-      >
+      <SettingsPanel title="Server Logs" summary={logsSummary} bodyClassName="space-y-3 p-4">
         {/* Toolbar */}
         <div className="flex flex-col gap-2.5 rounded-xl border border-stone-800/90 bg-stone-950/60 p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">

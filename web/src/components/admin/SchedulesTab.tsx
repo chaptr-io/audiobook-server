@@ -108,7 +108,7 @@ function formatDuration(startedAt: string, finishedAt: string | null): string {
 
 export function SchedulesTab({
   libraries,
-  defaultOpen = false,
+  defaultOpen = true,
   onBatchJobStarted,
 }: SchedulesTabProps) {
   const [tasks, setTasks] = useState<ScheduledTask[]>([]);
@@ -376,7 +376,7 @@ export function SchedulesTab({
       <SettingsPanel
         title="Scheduled Tasks"
         summary={loading ? '…' : `${enabledCount}/${tasks.length} active`}
-        autoOpen={defaultOpen}
+        defaultOpen={defaultOpen}
         bodyClassName="space-y-4 p-4"
       >
         <div className="flex flex-wrap items-center justify-between gap-3">

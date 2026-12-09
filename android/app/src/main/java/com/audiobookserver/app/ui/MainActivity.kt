@@ -686,13 +686,6 @@ class MainActivity : ComponentActivity() {
                                     jsBridge.pushNavigate("/books/$activeBookId")
                                 }
                             } else null,
-                            onOpenWebSettings = if (nativeChromeState.isOnline) {
-                                {
-                                    nativeChromeState.playerExpanded = false
-                                    syncOnlineOverlayVisibility()
-                                    jsBridge.pushNavigate("/settings")
-                                }
-                            } else null,
                             onStartDownload = { app.downloadManager.enqueueDownload(activeBookId) },
                             onCancelDownload = { app.downloadManager.cancelDownload(activeBookId) },
                             onRemoveDownload = { app.downloadManager.deleteDownload(activeBookId) },
@@ -1702,6 +1695,7 @@ class MainActivity : ComponentActivity() {
         controllerFuture?.let { MediaController.releaseFuture(it) }
         controllerFuture = null
         mediaController = null
+        runCatching { AppIconManager.applyLauncherIcon(applicationContext, app.serverConfigStore.appIconId) }
         super.onStop()
     }
 

@@ -385,7 +385,9 @@ export function StatsPage({ libraries }: StatsPageProps) {
             </button>
           </>
         }
-      >
+      />
+
+      <div className="mx-auto max-w-6xl space-y-5">
         {/* Navigation Tabs + Global Timeframe Switcher */}
         <div className="flex flex-wrap items-center justify-between gap-2.5">
           <div className="max-w-full overflow-x-auto pb-0.5">
@@ -421,9 +423,7 @@ export function StatsPage({ libraries }: StatsPageProps) {
             </div>
           )}
         </div>
-      </StickyToolbar>
 
-      <div className="mx-auto max-w-6xl space-y-5">
         {/* Active Tab Content */}
         {activeTab === 'overview' && (
           <>

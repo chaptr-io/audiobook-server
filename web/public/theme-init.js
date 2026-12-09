@@ -72,11 +72,21 @@
     'oled-pitch': { mode: 'dark', bg: '#000000', fg: '#fafafa' },
     'high-contrast-dark': { mode: 'dark', bg: '#000000', fg: '#ffffff' },
     'high-contrast-light': { mode: 'light', bg: '#ffffff', fg: '#000000' },
+    'cupertino-light': { mode: 'light', bg: '#f5f5f7', fg: '#1d1d1f' },
+    'cupertino-dark': { mode: 'dark', bg: '#1c1c1e', fg: '#f5f5f7' },
+    'space-black': { mode: 'dark', bg: '#0d0d0f', fg: '#f5f5f7' },
+    'mac-aqua': { mode: 'light', bg: '#eef3f8', fg: '#1a2330' },
+    'ipod-classic': { mode: 'light', bg: '#f4f5f7', fg: '#1b1f24' },
+    'mac-classic': { mode: 'light', bg: '#e6e5df', fg: '#141413' },
   };
   try {
     var saved = window.localStorage.getItem('audiobook_visual_theme');
     var isCustom = saved === 'custom' || (saved && saved.indexOf('custom:') === 0);
-    var id = isCustom ? 'custom' : (saved && themes[saved] ? saved : 'oled-black');
+    var defaultId =
+      window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches
+        ? 'teenage-op1'
+        : 'warm-stone';
+    var id = isCustom ? 'custom' : (saved && themes[saved] ? saved : defaultId);
     var t = themes[id];
     if (isCustom) {
       var rawCustom = window.localStorage.getItem('audiobook_custom_visual_theme');
@@ -183,6 +193,74 @@
         window.localStorage.getItem('audiobook_use_native_android_player') !== 'false'
       ) {
         root.style.setProperty('--app-bottom-nav-height', 'var(--native-bottom-chrome-height, 0px)');
+      }
+    }
+    var savedIcon = window.localStorage.getItem('audiobook_app_icon');
+    var validIcons = {
+      default: 1,
+      midnight: 1,
+      emerald: 1,
+      crimson: 1,
+      violet: 1,
+      paper: 1,
+      book: 1,
+      'book-midnight': 1,
+      'book-emerald': 1,
+      'book-crimson': 1,
+      'book-violet': 1,
+      'book-paper': 1,
+      'wave-amber': 1,
+      'wave-midnight': 1,
+      'wave-emerald': 1,
+      'wave-crimson': 1,
+      'wave-violet': 1,
+      'wave-paper': 1,
+      'bookmark-amber': 1,
+      'bookmark-midnight': 1,
+      'bookmark-emerald': 1,
+      'bookmark-crimson': 1,
+      'bookmark-violet': 1,
+      'bookmark-paper': 1,
+      'vinyl-amber': 1,
+      'vinyl-midnight': 1,
+      'vinyl-emerald': 1,
+      'vinyl-crimson': 1,
+      'vinyl-violet': 1,
+      'vinyl-paper': 1,
+      'play-amber': 1,
+      'play-midnight': 1,
+      'play-emerald': 1,
+      'play-crimson': 1,
+      'play-violet': 1,
+      'play-paper': 1,
+      'mic-amber': 1,
+      'mic-midnight': 1,
+      'mic-emerald': 1,
+      'mic-crimson': 1,
+      'mic-violet': 1,
+      'mic-paper': 1,
+      'cassette-amber': 1,
+      'cassette-midnight': 1,
+      'cassette-emerald': 1,
+      'cassette-crimson': 1,
+      'cassette-violet': 1,
+      'cassette-paper': 1,
+    };
+    if (savedIcon && validIcons[savedIcon] && savedIcon !== 'default') {
+      var applySavedIcon = function () {
+        var svgLink = document.querySelector('link[rel="icon"][type="image/svg+xml"]');
+        if (svgLink) svgLink.setAttribute('href', '/icons/' + savedIcon + '/icon.svg');
+        var fallbackLink = document.querySelector('link[rel="icon"]:not([type="image/svg+xml"])');
+        if (fallbackLink) fallbackLink.setAttribute('href', '/icons/' + savedIcon + '/icon-192.png');
+        var appleLink = document.querySelector('link[rel="apple-touch-icon"]');
+        if (appleLink) appleLink.setAttribute('href', '/icons/' + savedIcon + '/apple-touch-icon.png');
+        var manifestLink = document.querySelector('link[rel="manifest"]');
+        if (manifestLink) manifestLink.setAttribute('href', '/manifest.webmanifest?icon=' + encodeURIComponent(savedIcon));
+      };
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', applySavedIcon, { once: true });
+      } else {
+        applySavedIcon();
       }
     }
   } catch (e) {}

@@ -3,15 +3,15 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { BackupsTab } from '../src/components/admin/BackupsTab';
 
 describe('BackupsTab', () => {
-  it('renders collapsed lockable panels by default', () => {
+  it('renders collapsed panels by default without lock toggles', () => {
     const html = renderToStaticMarkup(<BackupsTab />);
 
     expect(html).toContain('Create Backup');
     expect(html).toContain('Upload &amp; Restore');
     expect(html).toContain('Saved Backups');
-    expect(html).toContain('aria-label="Unlock Create Backup"');
-    expect(html).toContain('aria-label="Unlock Upload &amp; Restore"');
-    expect(html).toContain('aria-label="Unlock Saved Backups"');
+    expect(html).not.toContain('aria-label="Unlock Create Backup"');
+    expect(html).not.toContain('aria-label="Unlock Upload &amp; Restore"');
+    expect(html).not.toContain('aria-label="Unlock Saved Backups"');
   });
 
   it('renders the "Include cover art" checkbox unchecked by default when Create Backup is open', () => {

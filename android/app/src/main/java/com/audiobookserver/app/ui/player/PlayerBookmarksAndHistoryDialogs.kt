@@ -122,9 +122,6 @@ internal fun NativeBookmarksDialog(
     isOnline: Boolean,
     isBusy: Boolean = false,
     errorMessage: String? = null,
-    chaptersLabel: String = "Chapters",
-    showChaptersTab: Boolean = true,
-    onSwitchTab: ((OfflineSheetPanel) -> Unit)? = null,
     onCreate: (String?) -> Unit,
     onUpdate: (String, String) -> Unit,
     onDelete: (String) -> Unit,
@@ -150,19 +147,7 @@ internal fun NativeBookmarksDialog(
         containerColor = theme.surface,
         titleContentColor = theme.text,
         textContentColor = theme.textSecondary,
-        title = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Bookmarks")
-                if (onSwitchTab != null) {
-                    PlayerSheetTabRow(
-                        activeTab = OfflineSheetPanel.BOOKMARKS,
-                        chaptersLabel = chaptersLabel,
-                        showChaptersTab = showChaptersTab,
-                        onSelectTab = onSwitchTab,
-                    )
-                }
-            }
-        },
+        title = { Text("Bookmarks") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (isOnline) {
@@ -325,9 +310,6 @@ internal fun NativeBookmarksDialog(
 internal fun NativePlaybackHistoryDialog(
     bookTitle: String,
     entries: List<PlaybackPositionHistoryEntryDto>,
-    chaptersLabel: String = "Chapters",
-    showChaptersTab: Boolean = true,
-    onSwitchTab: ((OfflineSheetPanel) -> Unit)? = null,
     onJump: (PlaybackPositionHistoryEntryDto) -> Unit,
     onClear: () -> Unit,
     onDismiss: () -> Unit,
@@ -339,7 +321,6 @@ internal fun NativePlaybackHistoryDialog(
         titleContentColor = theme.text,
         textContentColor = theme.textSecondary,
         title = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -385,15 +366,6 @@ internal fun NativePlaybackHistoryDialog(
                         )
                     }
                 }
-            }
-            if (onSwitchTab != null) {
-                PlayerSheetTabRow(
-                    activeTab = OfflineSheetPanel.HISTORY,
-                    chaptersLabel = chaptersLabel,
-                    showChaptersTab = showChaptersTab,
-                    onSelectTab = onSwitchTab,
-                )
-            }
             }
         },
         text = {
