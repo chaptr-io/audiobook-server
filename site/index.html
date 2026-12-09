@@ -103,17 +103,15 @@
         <div class="hero-copy">
           <div class="badge">
             <span class="badge-dot" aria-hidden="true"></span>
-            Self-Hosted &middot; 100% Dockerized &middot; Offline-First
+            Self-Hosted &middot; Docker &middot; Web &amp; Android
           </div>
-          <h1>Your personal audiobook library, streamed anywhere.</h1>
+          <h1>Self-hosted audiobook server.</h1>
           <p class="hero-lead">
-            <strong>Audiobook Server</strong> is an API-first self-hosted audiobook platform with a
-            fast Bun + SQLite backend, a responsive React PWA web player, and a native Android app
-            with Android Auto and offline playback.
+            Stream and sync your audiobook library across web and Android with a single Docker container.
           </p>
           <div class="hero-cta">
             <a class="btn btn-primary" href="#quickstart">
-              Deploy with Docker
+              Quick Start
               <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M5 12h14M13 5l7 7-7 7" />
               </svg>
@@ -124,13 +122,13 @@
               target="_blank"
               rel="noopener noreferrer"
             >
-              Latest Releases
+              Releases
             </a>
           </div>
           <ul class="hero-highlights">
-            <li>Zero manual secrets — auto-generated JWT &amp; smart cookies</li>
-            <li>Native <code>.m4b</code>, <code>.m4a</code>, and multi-file <code>.mp3</code> support</li>
-            <li>Conflict-safe progress sync across web &amp; Android</li>
+            <li>Multi-user with per-device sessions</li>
+            <li><code>.m4b</code>, <code>.m4a</code>, and <code>.mp3</code> libraries</li>
+            <li>Offline playback &amp; cross-device sync</li>
           </ul>
         </div>
 
@@ -204,12 +202,8 @@
     <section class="section" id="features">
       <div class="container">
         <div class="section-head">
-          <span class="section-eyebrow">Everything You Need</span>
-          <h2>Built for serious audiobook listeners and self-hosters</h2>
-          <p>
-            From automated library organization and metadata embedding to offline mobile playback,
-            every piece is engineered to work cleanly out of the box.
-          </p>
+          <span class="section-eyebrow">Features</span>
+          <h2>Key capabilities</h2>
         </div>
 
         <div class="features-grid">
@@ -219,11 +213,9 @@
                 <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
               </svg>
             </div>
-            <h3>Multi-User &amp; Multi-Device Auth</h3>
+            <h3>Multi-User Auth</h3>
             <p>
-              Role-based access (<code>admin</code> / <code>user</code>), per-device sessions, Argon2id password
-              hashing, dual Bearer + <code>HttpOnly</code> cookie auth, and refresh token rotation with a grace
-              window for flaky mobile networks.
+              Admin and user roles, per-device sessions, and optional SSO.
             </p>
           </article>
 
@@ -233,11 +225,9 @@
                 <path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20" />
               </svg>
             </div>
-            <h3>Smart Library &amp; Organization</h3>
+            <h3>Library Management</h3>
             <p>
-              Handles <code>.m4b</code>, <code>.m4a</code>, and single or multi-file <code>.mp3</code> folders,
-              embedded chapters &amp; cover art, sidecar <code>metadata.json</code> sync, fingerprint move recovery,
-              an Inbox import workflow, templated organizer, and soft-delete Recycle Bin.
+              Scans <code>.m4b</code>, <code>.m4a</code>, and <code>.mp3</code> folders with inbox imports, file organization, and a recycle bin.
             </p>
           </article>
 
@@ -247,11 +237,9 @@
                 <path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z" />
               </svg>
             </div>
-            <h3>Metadata &amp; Tag Embedding</h3>
+            <h3>Metadata &amp; Tagging</h3>
             <p>
-              Match books against Audible, Audnexus, and external providers with series and missing-book
-              tracking, author/narrator merging, and background <code>FFmpeg</code> / <code>Mutagen</code>
-              embedding with live SSE progress.
+              Match books and series from external providers and embed tags and cover art into audio files.
             </p>
           </article>
 
@@ -264,11 +252,9 @@
                 <path d="M16 16h5v5" />
               </svg>
             </div>
-            <h3>Cross-Device &amp; Offline Sync</h3>
+            <h3>Playback &amp; Sync</h3>
             <p>
-              Authenticated HTTP <code>206</code> Range streaming, conflict-safe progress &amp; delta sync,
-              bookmarks, notes, playback history, loudness analysis, sleep timer, smart rewind, and
-              offline downloads on both Web PWA and Android.
+              Cross-device progress sync, bookmarks, sleep timer, loudness normalization, and offline downloads.
             </p>
           </article>
 
@@ -279,11 +265,9 @@
                 <line x1="12" y1="18" x2="12.01" y2="18" />
               </svg>
             </div>
-            <h3>Native Android App</h3>
+            <h3>Android App</h3>
             <p>
-              Built with Kotlin, Jetpack Compose, and ExoPlayer/Media3. Includes a full Android Auto
-              browse tree, home-screen widgets, local offline library, and seamless in-app WebView
-              integration.
+              Native Media3 playback, Android Auto support, home-screen widgets, and offline library.
             </p>
           </article>
 
@@ -294,10 +278,9 @@
                 <path d="m19 9-5 5-4-4-3 3" />
               </svg>
             </div>
-            <h3>Admin &amp; Observability</h3>
+            <h3>Admin &amp; API</h3>
             <p>
-              Listening statistics, scheduled background tasks, activity history, structured JSON or
-              text logs, health endpoints, and interactive OpenAPI 3.1 / Scalar API documentation.
+              Listening stats, scheduled tasks, automated backups, and interactive OpenAPI docs.
             </p>
           </article>
         </div>
@@ -308,53 +291,38 @@
     <section class="section section-alt" id="platforms">
       <div class="container">
         <div class="section-head">
-          <span class="section-eyebrow">Architecture</span>
-          <h2>Three focused layers, one unified experience</h2>
-          <p>
-            Lightweight to host on a home server, NAS, or VPS — with modern native performance on every screen.
-          </p>
+          <span class="section-eyebrow">Platforms</span>
+          <h2>Stack overview</h2>
         </div>
 
         <div class="stack-grid">
           <div class="stack-card">
-            <span class="stack-tag">Backend</span>
+            <span class="stack-tag">Server</span>
             <h3>Bun + Hono + SQLite</h3>
-            <p>
-              Fast, low-footprint REST API with Drizzle ORM migrations, Range audio streaming,
-              parallel library scanning, and background job queues.
-            </p>
             <ul>
-              <li>OpenAPI 3.1 spec &amp; Scalar UI</li>
-              <li>Read-only container root filesystem</li>
-              <li>Zero external database required</li>
+              <li>Single Docker container, no external DB</li>
+              <li>REST API with OpenAPI docs</li>
+              <li>Background scanning &amp; jobs</li>
             </ul>
           </div>
 
           <div class="stack-card">
-            <span class="stack-tag">Web Client</span>
-            <h3>React 19 + Vite + Tailwind</h3>
-            <p>
-              Installable Progressive Web App with a persistent audio player, offline storage,
-              rich library filters, and dark/light visual themes.
-            </p>
+            <span class="stack-tag">Web</span>
+            <h3>React + Vite + Tailwind</h3>
             <ul>
-              <li>Desktop &amp; mobile responsive UI</li>
+              <li>Installable PWA for desktop &amp; mobile</li>
               <li>Offline downloads &amp; cached covers</li>
-              <li>Live SSE job &amp; scan progress</li>
+              <li>Dark &amp; light themes</li>
             </ul>
           </div>
 
           <div class="stack-card">
             <span class="stack-tag">Mobile</span>
             <h3>Kotlin + Compose + Media3</h3>
-            <p>
-              Native Android client with hardware-backed Media3 playback, background audio controls,
-              and queued offline progress sync.
-            </p>
             <ul>
-              <li>Android Auto browse &amp; playback</li>
-              <li>Home-screen player widgets</li>
-              <li>Direct APK downloads from Releases</li>
+              <li>Android Auto &amp; home-screen widgets</li>
+              <li>Offline playback &amp; queued sync</li>
+              <li>APK available in Releases</li>
             </ul>
           </div>
         </div>
@@ -366,10 +334,9 @@
       <div class="container">
         <div class="section-head">
           <span class="section-eyebrow">Quick Start</span>
-          <h2>Up and running in under two minutes</h2>
+          <h2>Deploy with Docker Compose</h2>
           <p>
-            No <code>.env</code> file or manual secrets required. <code>JWT_SECRET</code> is auto-generated
-            in <code>/data/.jwt-secret</code>, and <code>COOKIE_SECURE=auto</code> works over both HTTP and HTTPS.
+            No <code>.env</code> file or manual secrets required.
           </p>
         </div>
 
