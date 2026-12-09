@@ -49,6 +49,23 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        getByName("debug") {
+            val customKeystorePath = providers.gradleProperty("debugKeystorePath").orNull
+                ?: System.getenv("ANDROID_DEBUG_KEYSTORE_PATH")
+            if (!customKeystorePath.isNullOrBlank()) {
+                val keystoreFile = file(customKeystorePath)
+                require(keystoreFile.isFile) {
+                    "Configured debug keystore not found: ${keystoreFile.absolutePath}"
+                }
+                storeFile = keystoreFile
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = true
