@@ -602,7 +602,10 @@ export function startBatchCheckSeriesAudible(
               },
             })
             .from(bookSeries)
-            .innerJoin(books, and(eq(bookSeries.bookId, books.id), isNull(books.missingAt)))
+            .innerJoin(
+              books,
+              and(eq(bookSeries.bookId, books.id), isNull(books.missingAt), isNull(books.trashedAt))
+            )
             .where(eq(bookSeries.seriesId, seriesId))
             .all();
 

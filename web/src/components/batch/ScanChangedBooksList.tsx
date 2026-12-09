@@ -1,4 +1,4 @@
-import { AlertCircle, Loader2, PlusCircle, RefreshCw } from 'lucide-react';
+import { AlertCircle, ChevronRight, Loader2, PlusCircle, RefreshCw } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import type { ScanBookAction, ScanChangedBook } from '../../types/api';
 
@@ -50,7 +50,6 @@ export function ScanChangedBooksList({
   const scrollClass = isPanel
     ? 'max-h-80 overflow-y-auto px-3.5 pt-2.5 pb-4'
     : 'max-h-56 overflow-y-auto px-3.5 pt-2.5 pb-5';
-  const iconClass = isPanel ? 'mt-0.5 h-3.5 w-3.5 shrink-0' : 'mt-0.5 h-3 w-3 shrink-0';
   const subTextClass = isPanel ? 'text-[11px]' : 'text-[10px]';
 
   const showLoadingState = isPanel ? isLoading : isLoading && filteredItems.length === 0;
@@ -144,61 +143,89 @@ export function ScanChangedBooksList({
             {items.length === 0 ? emptyWhenNoItemsText : 'No books in this category.'}
           </p>
         ) : (
-          <ul className={`space-y-2 ${isPanel ? 'text-xs' : 'text-[11px]'}`}>
-            {filteredItems.map((item, idx) => (
-              <li
-                key={`${item.action}-${item.bookId ?? item.title}-${idx}`}
-                className="flex items-start gap-2"
-              >
-                {item.action === 'updated' ? (
-                  <RefreshCw className={`${iconClass} text-amber-400`} />
-                ) : item.action === 'added' ? (
-                  <PlusCircle className={`${iconClass} theme-accent-2-text`} />
-                ) : (
-                  <AlertCircle className={`${iconClass} text-rose-400`} />
-                )}
-                <div className="min-w-0 flex-1">
-                  <div className="flex items-baseline gap-1.5">
-                    {item.bookId ? (
-                      <Link
-                        to={`/books/${item.bookId}`}
-                        title={item.author ? `${item.title} — ${item.author}` : item.title}
-                        className="truncate font-medium text-stone-200 transition hover:text-amber-300"
-                      >
-                        {item.title}
-                      </Link>
+          <ul className={`${isPanel ? 'space-y-2 text-xs' : 'space-y-1'}`}>
+            {filteredItems.map((item, idx) => {
+              const badgeClass =
+                item.action === 'updated'
+                  ? 'bg-amber-500/15 text-amber-400'
+                  : item.action === 'added'
+                    ? 'theme-accent-2-pill'
+                    : 'bg-rose-500/15 text-rose-400';
+
+              const rowBody = (
+                <>
+                  <span
+                    className={`mt-0.5 flex shrink-0 items-center justify-center ${
+                      isPanel ? 'h-7 w-7 rounded-lg' : 'h-5 w-5 rounded-md'
+                    } ${badgeClass}`}
+                  >
+                    {item.action === 'updated' ? (
+                      <RefreshCw className={isPanel ? 'h-3.5 w-3.5' : 'h-3 w-3'} />
+                    ) : item.action === 'added' ? (
+                      <PlusCircle className={isPanel ? 'h-3.5 w-3.5' : 'h-3 w-3'} />
                     ) : (
+                      <AlertCircle className={isPanel ? 'h-3.5 w-3.5' : 'h-3 w-3'} />
+                    )}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
                       <span
                         title={item.author ? `${item.title} — ${item.author}` : item.title}
-                        className="truncate font-medium text-stone-300"
+                        className="truncate text-xs font-medium text-stone-100 group-hover:text-amber-300"
                       >
                         {item.title}
                       </span>
-                    )}
-                    {activeFilter === 'all' && hasMultipleCategories && (
-                      <span
-                        className={`shrink-0 text-[10px] font-medium ${
-                          item.action === 'updated'
-                            ? 'text-amber-400/90'
-                            : item.action === 'added'
-                              ? 'theme-accent-2-text'
-                              : 'text-rose-400/90'
-                        }`}
-                      >
-                        {item.action}
-                      </span>
-                    )}
-                  </div>
-                  {item.reasons.length > 0 ? (
-                    <div className={`${subTextClass} leading-snug text-stone-400`}>
-                      {item.reasons.join(' · ')}
+                      {activeFilter === 'all' && hasMultipleCategories && (
+                        <span
+                          className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium capitalize ${badgeClass}`}
+                        >
+                          {item.action}
+                        </span>
+                      )}
                     </div>
-                  ) : item.author ? (
-                    <div className={`truncate ${subTextClass} text-stone-500`}>{item.author}</div>
-                  ) : null}
-                </div>
-              </li>
-            ))}
+                    {item.reasons.length > 0 ? (
+                      <div className={`mt-0.5 ${subTextClass} leading-snug text-stone-400`}>
+                        {item.reasons.join(' · ')}
+                      </div>
+                    ) : item.author ? (
+                      <div className={`mt-0.5 truncate ${subTextClass} text-stone-400`}>
+                        {item.author}
+                      </div>
+                    ) : null}
+                  </div>
+                  {item.bookId && (
+                    <ChevronRight className="h-4 w-4 shrink-0 self-center text-stone-500 transition group-hover:translate-x-0.5 group-hover:text-amber-300" />
+                  )}
+                </>
+              );
+
+              return (
+                <li key={`${item.action}-${item.bookId ?? item.title}-${idx}`}>
+                  {item.bookId ? (
+                    <Link
+                      to={`/books/${encodeURIComponent(item.bookId)}`}
+                      className={`group flex items-start border border-stone-800/80 bg-stone-900/60 transition hover:border-amber-500/40 hover:bg-stone-800/70 active:bg-stone-800 ${
+                        isPanel
+                          ? 'min-h-[44px] gap-2.5 rounded-xl px-3 py-2.5'
+                          : 'gap-2 rounded-lg px-2.5 py-1.5'
+                      }`}
+                    >
+                      {rowBody}
+                    </Link>
+                  ) : (
+                    <div
+                      className={`flex items-start border border-stone-800/70 bg-stone-900/40 ${
+                        isPanel
+                          ? 'min-h-[44px] gap-2.5 rounded-xl px-3 py-2.5'
+                          : 'gap-2 rounded-lg px-2.5 py-1.5'
+                      }`}
+                    >
+                      {rowBody}
+                    </div>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         )}
 

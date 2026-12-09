@@ -1,8 +1,20 @@
 import { CloudOff } from 'lucide-react';
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  createContext,
+  lazy,
+  type ReactNode,
+  Suspense,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { AppErrorBoundary } from './components/AppErrorBoundary';
 import { ScanModeModal } from './components/admin/ScanModeModal';
+import { BatchJobToast } from './components/batch/BatchJobToast';
 import type { OrganizeTarget } from './components/batch/OrganizeFilesModal';
 import type { SelectionBatchActions } from './components/batch/SelectionManageMenu';
 import { AppHeader } from './components/layout/AppHeader';
@@ -67,10 +79,8 @@ import { HomePage } from './pages/HomePage';
 import type { BookSummary, LibrarySummary } from './types/api';
 
 const loadAuthScreen = createMemoizedLoader(() => import('./components/auth/AuthScreen'));
-const loadBatchJobToast = createMemoizedLoader(() => import('./components/batch/BatchJobToast'));
 
 const AuthScreen = lazy(() => loadAuthScreen().then((m) => ({ default: m.AuthScreen })));
-const BatchJobToast = lazy(() => loadBatchJobToast().then((m) => ({ default: m.BatchJobToast })));
 
 const SIDEBAR_COLLAPSED_STORAGE_KEY = 'audiobook_sidebar_collapsed';
 
@@ -87,6 +97,58 @@ const NOOP_WORKSPACE_BRIDGE: WorkspaceExternalBridge = {
   refreshWebVersion: () => {},
   refreshInboxCount: () => {},
 };
+
+const TasksTrayOpenContext = createContext(false);
+const TasksTrayActionsContext = createContext<{ toggle: () => void; close: () => void }>({
+  toggle: () => {},
+  close: () => {},
+});
+
+function TasksTrayProvider({ children }: { children: ReactNode }) {
+  const [open, setOpen] = useState(false);
+  const actions = useMemo(
+    () => ({
+      toggle: () => setOpen((v) => !v),
+      close: () => setOpen(false),
+    }),
+    []
+  );
+  return (
+    <TasksTrayActionsContext.Provider value={actions}>
+      <TasksTrayOpenContext.Provider value={open}>{children}</TasksTrayOpenContext.Provider>
+    </TasksTrayActionsContext.Provider>
+  );
+}
+
+function ConnectedHeaderTasksButton({
+  summary,
+  isDocked,
+  children,
+}: {
+  summary: ReturnType<typeof getToastTraySummary>;
+  isDocked: boolean;
+  children: ReactNode;
+}) {
+  const open = useContext(TasksTrayOpenContext);
+  const { toggle, close } = useContext(TasksTrayActionsContext);
+  return (
+    <HeaderTasksButton
+      summary={summary}
+      open={open}
+      isDocked={isDocked}
+      onToggle={toggle}
+      onClose={close}
+    >
+      {children}
+    </HeaderTasksButton>
+  );
+}
+
+function FloatingTasksGate({ children }: { children: ReactNode }) {
+  const open = useContext(TasksTrayOpenContext);
+  if (open) return null;
+  return <>{children}</>;
+}
 
 function OfflineBanner() {
   const { isOnline, pendingSyncCount } = useDownloads();
@@ -533,7 +595,7 @@ function LibraryWorkspace() {
   const [dockedToastIds, setDockedToastIds] = useState<Set<string>>(() =>
     loadDockedToastIds(user?.id)
   );
-  const [tasksTrayOpen, setTasksTrayOpen] = useState(false);
+  const { close: closeTasksTray } = useContext(TasksTrayActionsContext);
   const dockedUserIdRef = useRef<string | null>(user?.id ?? null);
 
   useEffect(() => {
@@ -541,9 +603,9 @@ function LibraryWorkspace() {
     if (dockedUserIdRef.current !== nextUserId) {
       dockedUserIdRef.current = nextUserId;
       setDockedToastIds(loadDockedToastIds(nextUserId));
-      setTasksTrayOpen(false);
+      closeTasksTray();
     }
-  }, [user?.id]);
+  }, [user?.id, closeTasksTray]);
 
   useEffect(() => {
     if (dockedUserIdRef.current !== (user?.id ?? null)) return;
@@ -619,25 +681,25 @@ function LibraryWorkspace() {
       }
     }
     if (!toastTraySummary.hasAny) {
-      setTasksTrayOpen(false);
+      closeTasksTray();
     }
     prevHasAnyToastsRef.current = toastTraySummary.hasAny;
     prevToastKeysRef.current = activeToastKeys;
-  }, [toastTraySummary.hasAny, activeToastKeys]);
+  }, [toastTraySummary.hasAny, activeToastKeys, closeTasksTray]);
 
   useEffect(() => {
     if (!floatingToasts.hasDocked) {
-      setTasksTrayOpen(false);
+      closeTasksTray();
     }
-  }, [floatingToasts.hasDocked]);
+  }, [floatingToasts.hasDocked, closeTasksTray]);
 
   const prevTasksPathnameRef = useRef(location.pathname);
   useEffect(() => {
     if (prevTasksPathnameRef.current !== location.pathname) {
       prevTasksPathnameRef.current = location.pathname;
-      setTasksTrayOpen(false);
+      closeTasksTray();
     }
-  }, [location.pathname]);
+  }, [location.pathname, closeTasksTray]);
 
   const sharedBatchJobToastProps = {
     jobs: batchJobs,
@@ -861,26 +923,21 @@ function LibraryWorkspace() {
           onLogout={() => setShowSignOutConfirm(true)}
           tasksSlot={
             floatingToasts.hasDocked ? (
-              <HeaderTasksButton
+              <ConnectedHeaderTasksButton
                 summary={toastTraySummary}
-                open={tasksTrayOpen}
                 isDocked={floatingToasts.hasDocked}
-                onToggle={() => setTasksTrayOpen((v) => !v)}
-                onClose={() => setTasksTrayOpen(false)}
               >
-                <Suspense fallback={null}>
-                  <BatchJobToast
-                    {...sharedBatchJobToastProps}
-                    mode="tray"
-                    isDocked={floatingToasts.hasDocked}
-                    onUndock={() => {
-                      setDockedToastIds(new Set());
-                      setTasksTrayOpen(false);
-                    }}
-                    onCloseTray={() => setTasksTrayOpen(false)}
-                  />
-                </Suspense>
-              </HeaderTasksButton>
+                <BatchJobToast
+                  {...sharedBatchJobToastProps}
+                  mode="tray"
+                  isDocked={floatingToasts.hasDocked}
+                  onUndock={() => {
+                    setDockedToastIds(new Set());
+                    closeTasksTray();
+                  }}
+                  onCloseTray={closeTasksTray}
+                />
+              </ConnectedHeaderTasksButton>
             ) : undefined
           }
         />
@@ -1090,8 +1147,8 @@ function LibraryWorkspace() {
       <ReloadDiagnosticToast />
 
       {/* Live Scan, Embed & Batch Job Progress Stack */}
-      {floatingToasts.hasFloating && !tasksTrayOpen && (
-        <Suspense fallback={null}>
+      {floatingToasts.hasFloating && (
+        <FloatingTasksGate>
           <BatchJobToast
             {...sharedBatchJobToastProps}
             jobs={floatingToasts.jobs}
@@ -1111,7 +1168,7 @@ function LibraryWorkspace() {
               })
             }
           />
-        </Suspense>
+        </FloatingTasksGate>
       )}
 
       {showSelectionDownloadModal && selectedBooks.length > 0 && (
@@ -1361,7 +1418,9 @@ function RootRouter() {
   return (
     <DownloadsProvider>
       <PlayerProvider>
-        <LibraryWorkspace />
+        <TasksTrayProvider>
+          <LibraryWorkspace />
+        </TasksTrayProvider>
       </PlayerProvider>
     </DownloadsProvider>
   );

@@ -2,6 +2,14 @@ import { Activity, Clock } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { formatClock } from '../../../lib/format';
 
+export type ToastCardMode = 'floating' | 'tray';
+
+export function getToastCardClassName(mode: ToastCardMode = 'floating'): string {
+  return mode === 'tray'
+    ? 'overflow-hidden rounded-xl border border-stone-700/80 bg-stone-900/95'
+    : 'overflow-hidden rounded-xl border border-stone-700/80 bg-stone-900/95 theme-popover-shadow backdrop-blur-xl';
+}
+
 export function formatDurationMs(ms: number): string {
   if (!Number.isFinite(ms) || ms < 0) return '0ms';
   if (ms < 1000) return `${Math.round(ms)}ms`;
@@ -142,13 +150,15 @@ interface DiagnosticsMetricCardProps {
 
 export function DiagnosticsMetricCard({ label, value, detail }: DiagnosticsMetricCardProps) {
   return (
-    <div className="min-w-0 rounded-lg border border-stone-800/80 bg-stone-900/60 px-2 py-1.5">
-      <div className="text-[10px] uppercase tracking-wider text-stone-500">{label}</div>
-      <div className="mt-0.5 truncate font-mono text-[11px] tabular-nums text-stone-200">
-        {value}
+    <div className="min-w-0 rounded-md border border-stone-800/80 bg-stone-900/60 px-2 py-1">
+      <div className="flex items-baseline justify-between gap-2">
+        <span className="shrink-0 text-[10px] uppercase tracking-wider text-stone-500">
+          {label}
+        </span>
+        <span className="truncate font-mono text-[11px] tabular-nums text-stone-200">{value}</span>
       </div>
       {detail && (
-        <div className="mt-0.5 truncate text-[10px] text-stone-400" title={detail}>
+        <div className="truncate text-[10px] leading-tight text-stone-400" title={detail}>
           {detail}
         </div>
       )}

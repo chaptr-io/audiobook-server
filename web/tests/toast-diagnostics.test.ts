@@ -4,6 +4,7 @@ import {
   computeItemEtaSec,
   formatDurationMs,
   formatToastStartedAt,
+  getToastCardClassName,
 } from '../src/components/batch/toasts/ToastDiagnosticsPrimitives';
 
 describe('ToastDiagnosticsPrimitives helpers', () => {
@@ -55,5 +56,15 @@ describe('ToastDiagnosticsPrimitives helpers', () => {
     expect(prevYearFormatted).not.toBeNull();
     expect(prevYearFormatted!.label).toContain('2025');
     expect(prevYearFormatted!.full).toBe(`Started ${prevYearDate.toLocaleString()}`);
+  });
+
+  it('omits nested backdrop-blur and popover shadow in tray mode', () => {
+    const floatingClass = getToastCardClassName('floating');
+    const trayClass = getToastCardClassName('tray');
+
+    expect(floatingClass).toContain('backdrop-blur-xl');
+    expect(floatingClass).toContain('theme-popover-shadow');
+    expect(trayClass).not.toContain('backdrop-blur-xl');
+    expect(trayClass).not.toContain('theme-popover-shadow');
   });
 });

@@ -152,9 +152,20 @@ export function usePopoverPosition({
       return;
     }
 
-    const measureScrollMask = (panelEl: HTMLElement): string | undefined => {
-      const overflowY = getComputedStyle(panelEl).overflowY;
-      if (overflowY !== 'auto' && overflowY !== 'scroll') return undefined;
+    let isScrollable = false;
+    let isRecomputing = false;
+    let recomputeRafId: number | null = null;
+    let scrollMaskRafId: number | null = null;
+
+    const measureScrollMask = (
+      panelEl: HTMLElement,
+      refreshOverflow: boolean
+    ): string | undefined => {
+      if (refreshOverflow) {
+        const overflowY = getComputedStyle(panelEl).overflowY;
+        isScrollable = overflowY === 'auto' || overflowY === 'scroll';
+      }
+      if (!isScrollable) return undefined;
       return computePopoverScrollMask(
         panelEl.scrollTop,
         panelEl.clientHeight,
@@ -164,8 +175,8 @@ export function usePopoverPosition({
 
     const updateScrollMask = () => {
       const panelEl = panelRef.current;
-      if (!panelEl) return;
-      const mask = measureScrollMask(panelEl);
+      if (!panelEl || !isScrollable) return;
+      const mask = measureScrollMask(panelEl, false);
       setStyle((prev) =>
         !prev || (prev.maskImage === mask && prev.WebkitMaskImage === mask)
           ? prev
@@ -173,103 +184,124 @@ export function usePopoverPosition({
       );
     };
 
+    const scheduleScrollMask = () => {
+      if (!isScrollable || scrollMaskRafId !== null) return;
+      scrollMaskRafId = window.requestAnimationFrame(() => {
+        scrollMaskRafId = null;
+        updateScrollMask();
+      });
+    };
+
     const recompute = () => {
       const anchorEl = anchorRef.current;
       const panelEl = panelRef.current;
       if (!anchorEl || !panelEl) return;
 
-      const vpWidth = document.documentElement.clientWidth || window.innerWidth;
-      const vpHeight = window.innerHeight || document.documentElement.clientHeight;
-      const maxWidth = Math.max(120, vpWidth - viewportMargin * 2);
+      isRecomputing = true;
+      try {
+        const vpWidth = document.documentElement.clientWidth || window.innerWidth;
+        const vpHeight = window.innerHeight || document.documentElement.clientHeight;
+        const maxWidth = Math.max(120, vpWidth - viewportMargin * 2);
 
-      // Measure unconstrained natural dimensions (respecting viewport maxWidth)
-      const prevScrollTop = panelEl.scrollTop;
-      panelEl.style.maxWidth = `${maxWidth}px`;
-      panelEl.style.maxHeight = 'none';
+        // Measure unconstrained natural dimensions (respecting viewport maxWidth)
+        const prevScrollTop = panelEl.scrollTop;
+        panelEl.style.maxWidth = `${maxWidth}px`;
+        panelEl.style.maxHeight = 'none';
 
-      const anchorRect = anchorEl.getBoundingClientRect();
-      const panelWidth = Math.min(panelEl.offsetWidth, maxWidth);
-      const naturalHeight = panelEl.offsetHeight;
+        const anchorRect = anchorEl.getBoundingClientRect();
+        const panelWidth = Math.min(panelEl.offsetWidth, maxWidth);
+        const naturalHeight = panelEl.offsetHeight;
 
-      // Horizontal positioning: prefer align -> flip to opposite -> center & clamp
-      const leftAlignX = anchorRect.left;
-      const rightAlignX = anchorRect.right - panelWidth;
-      const preferredX = align === 'left' ? leftAlignX : rightAlignX;
-      const oppositeX = align === 'left' ? rightAlignX : leftAlignX;
+        // Horizontal positioning: prefer align -> flip to opposite -> center & clamp
+        const leftAlignX = anchorRect.left;
+        const rightAlignX = anchorRect.right - panelWidth;
+        const preferredX = align === 'left' ? leftAlignX : rightAlignX;
+        const oppositeX = align === 'left' ? rightAlignX : leftAlignX;
 
-      const fitsHorizontally = (x: number) =>
-        x >= viewportMargin && x + panelWidth <= vpWidth - viewportMargin;
+        const fitsHorizontally = (x: number) =>
+          x >= viewportMargin && x + panelWidth <= vpWidth - viewportMargin;
 
-      let targetLeft: number;
-      let anchorRightEdge = false;
-      if (fitsHorizontally(preferredX)) {
-        targetLeft = preferredX;
-        anchorRightEdge = align === 'right';
-      } else if (fitsHorizontally(oppositeX)) {
-        targetLeft = oppositeX;
-        anchorRightEdge = align === 'left';
-      } else {
-        const centeredX = anchorRect.left + anchorRect.width / 2 - panelWidth / 2;
-        const maxLeft = Math.max(viewportMargin, vpWidth - panelWidth - viewportMargin);
-        targetLeft = Math.min(maxLeft, Math.max(viewportMargin, centeredX));
+        let targetLeft: number;
+        let anchorRightEdge = false;
+        if (fitsHorizontally(preferredX)) {
+          targetLeft = preferredX;
+          anchorRightEdge = align === 'right';
+        } else if (fitsHorizontally(oppositeX)) {
+          targetLeft = oppositeX;
+          anchorRightEdge = align === 'left';
+        } else {
+          const centeredX = anchorRect.left + anchorRect.width / 2 - panelWidth / 2;
+          const maxLeft = Math.max(viewportMargin, vpWidth - panelWidth - viewportMargin);
+          targetLeft = Math.min(maxLeft, Math.max(viewportMargin, centeredX));
+        }
+
+        const originX = anchorRect.left + anchorEl.clientLeft;
+        const cssLeft = Math.round(targetLeft - originX);
+        const originRight = originX + anchorEl.clientWidth;
+        const cssRight = Math.round(originRight - anchorRect.right);
+
+        // Vertical positioning: respect fixed chrome (header, mobile/bottom nav, audio player)
+        const rootStyles = getComputedStyle(document.documentElement);
+        const { chosenSide, maxHeight } = computePopoverVerticalLayout({
+          viewportHeight: vpHeight,
+          anchorTop: anchorRect.top,
+          anchorBottom: anchorRect.bottom,
+          naturalHeight,
+          side,
+          offset,
+          viewportMargin,
+          insets: {
+            safeTop: readCssPx(rootStyles, '--native-inset-top'),
+            safeBottom: readCssPx(rootStyles, '--native-inset-bottom'),
+            headerHeight: readCssPx(rootStyles, '--app-header-height'),
+            mobileNavHeight: readCssPx(rootStyles, '--app-mobile-nav-height'),
+            bottomNavHeight: Math.max(
+              readCssPx(rootStyles, '--app-bottom-nav-height'),
+              readCssPx(rootStyles, '--native-bottom-chrome-height')
+            ),
+            playerHeight: readCssPx(rootStyles, '--app-player-height'),
+          },
+        });
+
+        panelEl.style.maxHeight = `${maxHeight}px`;
+        panelEl.scrollTop = prevScrollTop;
+        const scrollMask = measureScrollMask(panelEl, true);
+
+        const nextStyle: CSSProperties = {
+          ...(anchorRightEdge
+            ? { right: `${cssRight}px`, left: 'auto' }
+            : { left: `${cssLeft}px`, right: 'auto' }),
+          maxWidth: `${maxWidth}px`,
+          maxHeight: `${maxHeight}px`,
+          maskImage: scrollMask,
+          WebkitMaskImage: scrollMask,
+          ...(chosenSide === 'top'
+            ? {
+                bottom: '100%',
+                top: 'auto',
+                marginBottom: `${offset}px`,
+                marginTop: 0,
+              }
+            : {
+                top: '100%',
+                bottom: 'auto',
+                marginTop: `${offset}px`,
+                marginBottom: 0,
+              }),
+        };
+
+        setStyle((prev) => (stylesEqual(prev, nextStyle) ? prev : nextStyle));
+      } finally {
+        isRecomputing = false;
       }
+    };
 
-      const originX = anchorRect.left + anchorEl.clientLeft;
-      const cssLeft = Math.round(targetLeft - originX);
-      const originRight = originX + anchorEl.clientWidth;
-      const cssRight = Math.round(originRight - anchorRect.right);
-
-      // Vertical positioning: respect fixed chrome (header, mobile/bottom nav, audio player)
-      const rootStyles = getComputedStyle(document.documentElement);
-      const { chosenSide, maxHeight } = computePopoverVerticalLayout({
-        viewportHeight: vpHeight,
-        anchorTop: anchorRect.top,
-        anchorBottom: anchorRect.bottom,
-        naturalHeight,
-        side,
-        offset,
-        viewportMargin,
-        insets: {
-          safeTop: readCssPx(rootStyles, '--native-inset-top'),
-          safeBottom: readCssPx(rootStyles, '--native-inset-bottom'),
-          headerHeight: readCssPx(rootStyles, '--app-header-height'),
-          mobileNavHeight: readCssPx(rootStyles, '--app-mobile-nav-height'),
-          bottomNavHeight: Math.max(
-            readCssPx(rootStyles, '--app-bottom-nav-height'),
-            readCssPx(rootStyles, '--native-bottom-chrome-height')
-          ),
-          playerHeight: readCssPx(rootStyles, '--app-player-height'),
-        },
+    const scheduleRecompute = () => {
+      if (isRecomputing || recomputeRafId !== null) return;
+      recomputeRafId = window.requestAnimationFrame(() => {
+        recomputeRafId = null;
+        recompute();
       });
-
-      panelEl.style.maxHeight = `${maxHeight}px`;
-      panelEl.scrollTop = prevScrollTop;
-      const scrollMask = measureScrollMask(panelEl);
-
-      const nextStyle: CSSProperties = {
-        ...(anchorRightEdge
-          ? { right: `${cssRight}px`, left: 'auto' }
-          : { left: `${cssLeft}px`, right: 'auto' }),
-        maxWidth: `${maxWidth}px`,
-        maxHeight: `${maxHeight}px`,
-        maskImage: scrollMask,
-        WebkitMaskImage: scrollMask,
-        ...(chosenSide === 'top'
-          ? {
-              bottom: '100%',
-              top: 'auto',
-              marginBottom: `${offset}px`,
-              marginTop: 0,
-            }
-          : {
-              top: '100%',
-              bottom: 'auto',
-              marginTop: `${offset}px`,
-              marginBottom: 0,
-            }),
-      };
-
-      setStyle((prev) => (stylesEqual(prev, nextStyle) ? prev : nextStyle));
     };
 
     recompute();
@@ -281,24 +313,26 @@ export function usePopoverPosition({
         event.target instanceof Node &&
         (event.target === panelEl || panelEl.contains(event.target))
       ) {
-        updateScrollMask();
+        scheduleScrollMask();
         return;
       }
-      recompute();
+      scheduleRecompute();
     };
 
-    window.addEventListener('resize', recompute);
+    window.addEventListener('resize', scheduleRecompute);
     window.addEventListener('scroll', handleScroll, true);
 
     let observer: ResizeObserver | null = null;
     if (typeof ResizeObserver !== 'undefined') {
-      observer = new ResizeObserver(recompute);
+      observer = new ResizeObserver(scheduleRecompute);
       if (anchorRef.current) observer.observe(anchorRef.current);
       if (panelRef.current) observer.observe(panelRef.current);
     }
 
     return () => {
-      window.removeEventListener('resize', recompute);
+      if (recomputeRafId !== null) window.cancelAnimationFrame(recomputeRafId);
+      if (scrollMaskRafId !== null) window.cancelAnimationFrame(scrollMaskRafId);
+      window.removeEventListener('resize', scheduleRecompute);
       window.removeEventListener('scroll', handleScroll, true);
       observer?.disconnect();
     };

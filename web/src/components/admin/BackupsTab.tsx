@@ -594,18 +594,18 @@ export function BackupsTab({
                       </div>
                     </div>
 
-                    <div className="flex shrink-0 flex-wrap items-center gap-2">
+                    <div className="flex shrink-0 flex-nowrap items-center gap-1.5 sm:gap-2">
                       {item.breakdown && (
                         <button
                           type="button"
                           onClick={toggleExpanded}
                           aria-expanded={isExpanded}
-                          className="inline-flex items-center gap-1 rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1.5 text-xs font-medium text-stone-300 transition hover:bg-stone-800 hover:text-stone-100"
+                          className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-stone-700 bg-stone-900 px-2 py-1.5 text-[11px] font-medium text-stone-300 transition hover:bg-stone-800 hover:text-stone-100 sm:px-2.5 sm:text-xs"
                         >
                           {isExpanded ? (
-                            <ChevronDown className="h-3.5 w-3.5" />
+                            <ChevronDown className="h-3 w-3 shrink-0 sm:h-3.5 sm:w-3.5" />
                           ) : (
-                            <ChevronRight className="h-3.5 w-3.5" />
+                            <ChevronRight className="h-3 w-3 shrink-0 sm:h-3.5 sm:w-3.5" />
                           )}
                           Breakdown
                         </button>
@@ -613,28 +613,28 @@ export function BackupsTab({
                       <a
                         href={api.getBackupDownloadUrl(item.filename)}
                         download={item.filename}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1.5 text-xs font-medium text-stone-200 transition hover:bg-stone-800"
+                        className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-stone-700 bg-stone-900 px-2 py-1.5 text-[11px] font-medium text-stone-200 transition hover:bg-stone-800 sm:gap-1.5 sm:px-2.5 sm:text-xs"
                       >
-                        <Download className="h-3.5 w-3.5" />
+                        <Download className="h-3 w-3 shrink-0 sm:h-3.5 sm:w-3.5" />
                         Download
                       </a>
                       <button
                         type="button"
                         onClick={() => setRestoreTarget(item)}
                         disabled={restoring}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-xs font-medium text-amber-200 transition hover:bg-amber-500/20 disabled:opacity-50"
+                        className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-amber-500/40 bg-amber-500/10 px-2 py-1.5 text-[11px] font-medium text-amber-200 transition hover:bg-amber-500/20 disabled:opacity-50 sm:gap-1.5 sm:px-2.5 sm:text-xs"
                       >
-                        <RotateCcw className="h-3.5 w-3.5" />
+                        <RotateCcw className="h-3 w-3 shrink-0 sm:h-3.5 sm:w-3.5" />
                         Restore
                       </button>
                       <button
                         type="button"
                         onClick={() => setDeleteTarget(item)}
                         disabled={deleting || restoring}
-                        className="inline-flex items-center gap-1.5 rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1.5 text-xs font-medium text-stone-300 transition hover:border-red-500/50 hover:bg-red-500/10 hover:text-red-300 disabled:opacity-50"
+                        className="inline-flex shrink-0 items-center justify-center rounded-lg border border-stone-700 bg-stone-900 px-2 py-1.5 text-[11px] font-medium text-stone-300 transition hover:border-red-500/50 hover:bg-red-500/10 hover:text-red-300 disabled:opacity-50 sm:px-2.5 sm:text-xs"
                         title="Delete backup"
                       >
-                        <Trash2 className="h-3.5 w-3.5" />
+                        <Trash2 className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
                       </button>
                     </div>
                   </div>

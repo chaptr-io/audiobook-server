@@ -5,6 +5,7 @@ import type {
   EmbedJob,
   ScanProgress,
 } from '../types/api';
+import { libraryPaths } from './library-routes';
 
 export function isBatchJobRunning(status: BatchJob['status']): boolean {
   return status === 'running' || status === 'cancelling';
@@ -337,41 +338,60 @@ export function getToastTraySummary(params: {
   };
 }
 
+const NON_NAVIGABLE_BATCH_JOB_KINDS: ReadonlySet<BatchJobKind> = new Set([
+  'import',
+  'inbox_scan',
+  'inbox_delete',
+  'backup',
+  'recycle_delete',
+  'batch_delete',
+  'prune_missing',
+  'scheduled_task',
+]);
+
+export function getBatchJobEntityLabel(kind: BatchJobKind): string | null {
+  if (kind === 'check_series_audible') return 'Series';
+  if (kind === 'match_authors' || kind === 'check_authors_audible' || kind === 'merge_authors') {
+    return 'Author';
+  }
+  if (kind === 'merge_narrators') return 'Narrator';
+  if (kind === 'inbox_scan' || kind === 'backup' || kind === 'scheduled_task') return null;
+  return 'Book';
+}
+
 export function getBatchJobItemHref(
   kind: BatchJobKind,
-  itemId: string | null | undefined
+  itemId: string | null | undefined,
+  libraryId?: string | null
 ): string | null {
   if (!itemId) return null;
-  if (
-    kind === 'import' ||
-    kind === 'inbox_scan' ||
-    kind === 'backup' ||
-    kind === 'recycle_delete'
-  ) {
+  if (NON_NAVIGABLE_BATCH_JOB_KINDS.has(kind)) {
     return null;
   }
   const encodedId = encodeURIComponent(itemId);
+  const paths = libraryPaths(libraryId);
   if (kind === 'match_authors' || kind === 'check_authors_audible' || kind === 'merge_authors') {
-    return `/authors/${encodedId}`;
+    return paths.authorDetail(encodedId);
   }
   if (kind === 'merge_narrators') {
-    return `/narrators/${encodedId}`;
+    return paths.narratorDetail(encodedId);
   }
   if (kind === 'check_series_audible') {
-    return `/series/${encodedId}`;
+    return paths.seriesDetail(encodedId);
   }
   return `/books/${encodedId}`;
 }
 
 export function getBatchJobResultHref(
   kind: BatchJobKind,
-  item: Pick<BatchJobItemResult, 'bookId' | 'importedBookId' | 'status'>
+  item: Pick<BatchJobItemResult, 'bookId' | 'importedBookId' | 'status'>,
+  libraryId?: string | null
 ): string | null {
   if (kind === 'import') {
     if (item.status !== 'succeeded' || !item.importedBookId) return null;
     return `/books/${encodeURIComponent(item.importedBookId)}`;
   }
-  return getBatchJobItemHref(kind, item.bookId);
+  return getBatchJobItemHref(kind, item.bookId, libraryId);
 }
 
 export interface BatchJobPrimaryTarget {
@@ -379,7 +399,10 @@ export interface BatchJobPrimaryTarget {
   title: string;
 }
 
-export function getBatchJobPrimaryTarget(job: BatchJob): BatchJobPrimaryTarget | null {
+export function getBatchJobPrimaryTarget(
+  job: BatchJob,
+  libraryId?: string | null
+): BatchJobPrimaryTarget | null {
   if (
     job.status !== 'completed' ||
     job.failedCount > 0 ||
@@ -394,7 +417,7 @@ export function getBatchJobPrimaryTarget(job: BatchJob): BatchJobPrimaryTarget |
   const succeeded = job.results.filter((item) => item.status === 'succeeded');
   if (succeeded.length !== 1) return null;
   const target = succeeded[0]!;
-  const href = getBatchJobResultHref(job.kind, target);
+  const href = getBatchJobResultHref(job.kind, target, libraryId);
   if (!href) return null;
   return { href, title: target.title };
 }

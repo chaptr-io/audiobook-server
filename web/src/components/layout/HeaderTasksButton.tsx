@@ -27,6 +27,8 @@ export function HeaderTasksButton({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   const panelId = useId();
 
   useModalBackHandler(onClose, { enabled: open });
@@ -46,13 +48,13 @@ export function HeaderTasksButton({
 
     const handlePointerDown = (e: PointerEvent) => {
       if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        onClose();
+        onCloseRef.current();
       }
     };
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        onClose();
+        onCloseRef.current();
         triggerRef.current?.focus();
       }
     };
@@ -63,7 +65,7 @@ export function HeaderTasksButton({
       document.removeEventListener('pointerdown', handlePointerDown);
       document.removeEventListener('keydown', handleKeyDown);
     };
-  }, [open, onClose]);
+  }, [open]);
 
   const isRunning = summary.runningCount > 0;
   const hasErrors = summary.errorCount > 0;
@@ -181,7 +183,7 @@ export function HeaderTasksButton({
           role="region"
           aria-label="Background tasks"
           style={popoverStyle}
-          className="animate-popover-in absolute z-40 w-[min(24rem,calc(100vw-1rem))] overflow-hidden rounded-2xl border border-stone-800/90 bg-stone-950/95 theme-popover-shadow backdrop-blur-xl"
+          className={`${popoverStyle.visibility === 'hidden' ? '' : 'animate-popover-in '}absolute z-40 flex w-[min(24rem,calc(100vw-1rem))] flex-col overflow-y-auto overscroll-contain rounded-2xl border border-stone-800/90 bg-stone-950/95 theme-popover-shadow backdrop-blur-md`}
         >
           {children}
         </div>

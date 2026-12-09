@@ -1,5 +1,5 @@
 import { lazy, type ReactNode } from 'react';
-import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import type { usePlayerState } from '../../context/PlayerContext';
 import { WEB_APP_VERSION } from '../../lib/app-version';
 import { libraryPaths } from '../../lib/library-routes';
@@ -637,8 +637,59 @@ export function WorkspaceRoutes({
         }
       />
 
+      {/* Legacy / unprefixed entity detail redirects (from toasts, history, or bookmarks) */}
+      <Route
+        path="/series/:id"
+        element={
+          <LibraryScopedEntityRedirect
+            section="series"
+            libraryId={activeLibraryId}
+            fallback={paths.home}
+          />
+        }
+      />
+      <Route
+        path="/authors/:id"
+        element={
+          <LibraryScopedEntityRedirect
+            section="authors"
+            libraryId={activeLibraryId}
+            fallback={paths.home}
+          />
+        }
+      />
+      <Route
+        path="/narrators/:id"
+        element={
+          <LibraryScopedEntityRedirect
+            section="narrators"
+            libraryId={activeLibraryId}
+            fallback={paths.home}
+          />
+        }
+      />
+
       {/* Fallback */}
       <Route path="*" element={<Navigate to={paths.home} replace />} />
     </Routes>
+  );
+}
+
+function LibraryScopedEntityRedirect({
+  section,
+  libraryId,
+  fallback,
+}: {
+  section: 'series' | 'authors' | 'narrators';
+  libraryId: string | null;
+  fallback: string;
+}) {
+  const { id } = useParams<{ id: string }>();
+  if (!id || !libraryId) {
+    return <Navigate to={fallback} replace />;
+  }
+  const encodedId = encodeURIComponent(id);
+  return (
+    <Navigate to={`/library/${encodeURIComponent(libraryId)}/${section}/${encodedId}`} replace />
   );
 }

@@ -1,5 +1,5 @@
 import { AlertCircle, Ban, ChevronDown, ChevronUp, Loader2, Square, Upload, X } from 'lucide-react';
-import { useState } from 'react';
+import { memo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { formatByteProgress, formatTransferRate } from '../../../lib/format';
 import type { InboxUploadToastSummary } from '../../../lib/upload-toast';
@@ -7,6 +7,8 @@ import {
   computeByteEtaSec,
   DiagnosticsHeaderRow,
   DiagnosticsMetricCard,
+  getToastCardClassName,
+  type ToastCardMode,
   ToastStartedAt,
 } from './ToastDiagnosticsPrimitives';
 
@@ -14,14 +16,16 @@ type UploadItemFilter = 'all' | 'active' | 'uploaded' | 'failed' | 'cancelled';
 
 interface UploadQueueToastCardProps {
   uploadSummary: InboxUploadToastSummary;
+  mode?: ToastCardMode;
   isExpanded: boolean;
   onToggleExpand: () => void;
   onCancelUpload?: () => void;
   onDismissUpload?: () => void;
 }
 
-export function UploadQueueToastCard({
+export const UploadQueueToastCard = memo(function UploadQueueToastCard({
   uploadSummary,
+  mode = 'floating',
   isExpanded,
   onToggleExpand,
   onCancelUpload,
@@ -75,9 +79,9 @@ export function UploadQueueToastCard({
         : 'Upload complete';
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-stone-700/80 bg-stone-900/95 theme-popover-shadow backdrop-blur-xl">
+    <div className={getToastCardClassName(mode)}>
       <div
-        className="cursor-pointer p-3.5 transition hover:bg-stone-800/30"
+        className="cursor-pointer p-2.5 transition hover:bg-stone-800/30"
         onClick={(e) => {
           if ((e.target as HTMLElement).closest('button, a')) return;
           onToggleExpand();
@@ -151,7 +155,7 @@ export function UploadQueueToastCard({
           </div>
         </div>
 
-        <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-stone-800">
+        <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-stone-800">
           <div
             className={`h-full transition-all duration-300 ${
               uploadSummary.isCancelled
@@ -168,7 +172,7 @@ export function UploadQueueToastCard({
           />
         </div>
 
-        <div className="mt-2 flex items-center justify-between gap-2 text-[11px]">
+        <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px]">
           <span className="truncate tabular-nums text-stone-400">
             {`${uploadSummary.completedCount}/${uploadSummary.totalCount} uploaded`}
             {upSpeedText ? ` · ${upSpeedText}` : ''}
@@ -220,7 +224,7 @@ export function UploadQueueToastCard({
 
           return (
             <div className="border-t border-stone-800 bg-stone-950/70">
-              <div className="space-y-2 border-b border-stone-800/80 px-3.5 py-2.5 text-[11px]">
+              <div className="space-y-1.5 border-b border-stone-800/80 px-2.5 py-2 text-[11px]">
                 <DiagnosticsHeaderRow label={upStageLabel} etaSec={upEtaSec} />
                 <div className="grid grid-cols-2 gap-1.5">
                   <DiagnosticsMetricCard
@@ -253,7 +257,7 @@ export function UploadQueueToastCard({
                 )}
               </div>
               {hasMultipleUpCategories && (
-                <div className="flex flex-wrap items-center gap-1 border-b border-stone-800/80 px-3 py-2">
+                <div className="flex flex-wrap items-center gap-1 border-b border-stone-800/80 px-2.5 py-1.5">
                   <button
                     type="button"
                     onClick={() => setUploadFilter('all')}
@@ -371,4 +375,4 @@ export function UploadQueueToastCard({
         })()}
     </div>
   );
-}
+});

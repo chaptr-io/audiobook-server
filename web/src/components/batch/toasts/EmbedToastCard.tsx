@@ -1,13 +1,16 @@
 import {
   AlertCircle,
   Ban,
+  CheckCircle2,
   ChevronDown,
+  ChevronRight,
   ChevronUp,
   FileAudio,
   Loader2,
   Square,
   X,
 } from 'lucide-react';
+import { memo } from 'react';
 import { Link } from 'react-router-dom';
 import { formatByteProgress, formatClock, formatTransferRate } from '../../../lib/format';
 import { isEmbedRunning } from '../../../lib/toast-stack';
@@ -22,29 +25,35 @@ import {
   computeByteEtaSec,
   DiagnosticsHeaderRow,
   DiagnosticsMetricCard,
+  getToastCardClassName,
+  type ToastCardMode,
   ToastStartedAt,
 } from './ToastDiagnosticsPrimitives';
 
 interface EmbedToastCardProps {
   embed: EmbedJob;
   nowMs: number;
+  mode?: ToastCardMode;
   isAdmin: boolean;
   isExpanded: boolean;
   isCancelling: boolean;
   onToggleExpand: () => void;
   onCancelEmbed?: (bookId: string) => void;
   onDismissEmbed?: (jobId: string) => void;
+  onNavigate?: () => void;
 }
 
-export function EmbedToastCard({
+export const EmbedToastCard = memo(function EmbedToastCard({
   embed,
   nowMs,
+  mode = 'floating',
   isAdmin,
   isExpanded,
   isCancelling,
   onToggleExpand,
   onCancelEmbed,
   onDismissEmbed,
+  onNavigate,
 }: EmbedToastCardProps) {
   const isRunning = isEmbedRunning(embed.status);
   const isCancelled = embed.status === 'cancelled';
@@ -80,9 +89,9 @@ export function EmbedToastCard({
         }`;
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-stone-700/80 bg-stone-900/95 theme-popover-shadow backdrop-blur-xl">
+    <div className={getToastCardClassName(mode)}>
       <div
-        className="cursor-pointer p-3.5 transition hover:bg-stone-800/30"
+        className="cursor-pointer p-2.5 transition hover:bg-stone-800/30"
         onClick={(e) => {
           if ((e.target as HTMLElement).closest('button, a')) return;
           onToggleExpand();
@@ -111,13 +120,12 @@ export function EmbedToastCard({
                       ? 'Embed Failed'
                       : 'Metadata Embedded'}
               </div>
-              <Link
-                to={`/books/${embed.bookId}`}
-                className="block truncate text-[11px] font-medium text-stone-300 transition hover:text-amber-300"
+              <div
+                className="truncate text-[11px] font-medium text-stone-300"
                 title={embed.bookTitle}
               >
                 {embed.bookTitle}
-              </Link>
+              </div>
             </div>
           </div>
 
@@ -176,7 +184,7 @@ export function EmbedToastCard({
           {subtitle}
         </div>
 
-        <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-stone-800">
+        <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-stone-800">
           {isRunning && !isCancelling && isEmbedWaitingForFirstByte(embed) ? (
             <div className="indeterminate-bar h-full rounded-full bg-amber-400" />
           ) : (
@@ -195,13 +203,15 @@ export function EmbedToastCard({
           )}
         </div>
 
-        <ToastStartedAt startedAt={embed.startedAt} className="mt-1.5" />
+        <ToastStartedAt startedAt={embed.startedAt} className="mt-1" />
 
-        {isFailed && embed.error && <p className="mt-2 text-[11px] text-rose-300">{embed.error}</p>}
+        {isFailed && embed.error && (
+          <p className="mt-1.5 text-[11px] text-rose-300">{embed.error}</p>
+        )}
       </div>
 
       {isExpanded && (
-        <div className="space-y-2 border-t border-stone-800 bg-stone-950/70 px-3.5 py-2.5 text-[11px]">
+        <div className="space-y-1.5 border-t border-stone-800 bg-stone-950/70 px-2.5 py-2 text-[11px]">
           <DiagnosticsHeaderRow
             label={stageLabel}
             etaSec={etaSec}
@@ -228,19 +238,70 @@ export function EmbedToastCard({
             />
           </div>
 
-          {embed.trackFilename && (
-            <div className="rounded-lg border border-stone-800/70 bg-stone-900/70 px-2 py-1.5">
-              <div className="text-[10px] uppercase tracking-wider text-stone-500">Active file</div>
-              <div
-                className="mt-0.5 truncate font-mono text-[10px] text-stone-300"
-                title={embed.trackFilename}
-              >
-                {embed.trackFilename}
+          <Link
+            to={`/books/${encodeURIComponent(embed.bookId)}`}
+            onClick={() => onNavigate?.()}
+            className="group flex items-start gap-2 rounded-lg border border-stone-800/80 bg-stone-900/60 px-2.5 py-1.5 transition hover:border-amber-500/40 hover:bg-stone-800/70 active:bg-stone-800"
+          >
+            <span
+              className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md ${
+                isRunning
+                  ? 'bg-amber-500/15 text-amber-400'
+                  : isFailed
+                    ? 'bg-rose-500/15 text-rose-400'
+                    : isCancelled
+                      ? 'bg-stone-800 text-stone-400'
+                      : 'theme-accent-2-pill'
+              }`}
+            >
+              {isRunning ? (
+                <Loader2 className="h-3 w-3 animate-spin" />
+              ) : isFailed ? (
+                <AlertCircle className="h-3 w-3" />
+              ) : isCancelled ? (
+                <Ban className="h-3 w-3" />
+              ) : (
+                <CheckCircle2 className="h-3 w-3" />
+              )}
+            </span>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5">
+                <span className="truncate text-xs font-medium text-stone-100 group-hover:text-amber-300">
+                  {embed.bookTitle}
+                </span>
+                <span className="shrink-0 rounded bg-stone-800/90 px-1 py-px text-[9px] font-medium text-stone-400">
+                  Book
+                </span>
+                <span
+                  className={`shrink-0 rounded px-1 py-px text-[9px] font-medium ${
+                    isRunning
+                      ? 'bg-amber-500/15 text-amber-300'
+                      : isFailed
+                        ? 'bg-rose-500/15 text-rose-300'
+                        : isCancelled
+                          ? 'bg-stone-800 text-stone-400'
+                          : 'theme-accent-2-pill'
+                  }`}
+                >
+                  {isRunning
+                    ? isCancelling
+                      ? 'Stopping'
+                      : 'Embedding'
+                    : isFailed
+                      ? 'Failed'
+                      : isCancelled
+                        ? 'Cancelled'
+                        : 'Embedded'}
+                </span>
               </div>
+              <p className="mt-0.5 truncate text-[11px] leading-tight text-stone-400">
+                {isFailed && embed.error ? embed.error : subtitle}
+              </p>
             </div>
-          )}
+            <ChevronRight className="h-3.5 w-3.5 shrink-0 self-center text-stone-500 transition group-hover:translate-x-0.5 group-hover:text-amber-300" />
+          </Link>
         </div>
       )}
     </div>
   );
-}
+});

@@ -1,5 +1,6 @@
 import { ArrowDownRight, Minus, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { matchPath, useLocation } from 'react-router-dom';
 import type { DownloadToastSummary } from '../../lib/download-toast';
 import {
   getDismissibleToastSummary,
@@ -16,6 +17,28 @@ import { EmbedToastCard } from './toasts/EmbedToastCard';
 import { ScanToastCard } from './toasts/ScanToastCard';
 import { ServerBatchJobToastCard } from './toasts/ServerBatchJobToastCard';
 import { UploadQueueToastCard } from './toasts/UploadQueueToastCard';
+
+const EXPANDED_TOAST_STORAGE_KEY = 'audiobook-toast-expanded-id';
+
+function readStoredExpandedId(): string | null {
+  try {
+    return window.localStorage.getItem(EXPANDED_TOAST_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredExpandedId(id: string | null): void {
+  try {
+    if (id) {
+      window.localStorage.setItem(EXPANDED_TOAST_STORAGE_KEY, id);
+    } else {
+      window.localStorage.removeItem(EXPANDED_TOAST_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage failures (e.g. private browsing / quota).
+  }
+}
 
 export interface BatchJobToastProps {
   jobs: BatchJob[];
@@ -82,7 +105,30 @@ export function BatchJobToast({
   onCloseTray,
   onLoadScanItems,
 }: BatchJobToastProps) {
-  const [expandedId, setExpandedId] = useState<string | null>(null);
+  const location = useLocation();
+  const activeLibraryId =
+    matchPath('/library/:libraryId/*', location.pathname)?.params.libraryId ?? null;
+  const handleNavigate = mode === 'tray' ? onCloseTray : onMinimize;
+  const [expandedId, setExpandedIdState] = useState<string | null>(() => readStoredExpandedId());
+  const setExpandedId = useCallback(
+    (next: string | null | ((prev: string | null) => string | null)) => {
+      setExpandedIdState((prev) => {
+        const resolved = typeof next === 'function' ? next(prev) : next;
+        writeStoredExpandedId(resolved);
+        return resolved;
+      });
+    },
+    []
+  );
+  const handleToggleUploadsExpand = useCallback(() => {
+    setExpandedId((prev) => (prev === 'uploads' ? null : 'uploads'));
+  }, [setExpandedId]);
+  const handleToggleDownloadsExpand = useCallback(() => {
+    setExpandedId((prev) => (prev === 'downloads' ? null : 'downloads'));
+  }, [setExpandedId]);
+  const handleCollapseExpanded = useCallback(() => {
+    setExpandedId(null);
+  }, [setExpandedId]);
   const [scanFilterByRunId, setScanFilterByRunId] = useState<Record<string, ScanActionFilter>>({});
   const [loadingScanRunId, setLoadingScanRunId] = useState<string | null>(null);
   const [scanLoadErrorByRunId, setScanLoadErrorByRunId] = useState<Record<string, string>>({});
@@ -161,6 +207,46 @@ export function BatchJobToast({
     }
   };
 
+  const dismissibleSummary = useMemo(
+    () =>
+      getDismissibleToastSummary({
+        jobs,
+        scans,
+        embeds,
+        canDismissScan: Boolean(onDismissScan),
+        canDismissEmbed: Boolean(onDismissEmbed),
+        hasDownloadToast: Boolean(downloadSummary),
+        isDownloadRunning: Boolean(downloadSummary?.isRunning),
+        canDismissDownload: Boolean(onDismissDownloads),
+        hasUploadToast: Boolean(uploadSummary),
+        isUploadRunning: Boolean(uploadSummary?.isRunning),
+        canDismissUpload: Boolean(onDismissUpload),
+      }),
+    [
+      jobs,
+      scans,
+      embeds,
+      onDismissScan,
+      onDismissEmbed,
+      downloadSummary,
+      onDismissDownloads,
+      uploadSummary,
+      onDismissUpload,
+    ]
+  );
+
+  const traySummary = useMemo(
+    () =>
+      getToastTraySummary({
+        jobs,
+        scans,
+        embeds,
+        downloadSummary,
+        uploadSummary,
+      }),
+    [jobs, scans, embeds, downloadSummary, uploadSummary]
+  );
+
   if (
     jobs.length === 0 &&
     scans.length === 0 &&
@@ -170,20 +256,6 @@ export function BatchJobToast({
   ) {
     return null;
   }
-
-  const dismissibleSummary = getDismissibleToastSummary({
-    jobs,
-    scans,
-    embeds,
-    canDismissScan: Boolean(onDismissScan),
-    canDismissEmbed: Boolean(onDismissEmbed),
-    hasDownloadToast: Boolean(downloadSummary),
-    isDownloadRunning: Boolean(downloadSummary?.isRunning),
-    canDismissDownload: Boolean(onDismissDownloads),
-    hasUploadToast: Boolean(uploadSummary),
-    isUploadRunning: Boolean(uploadSummary?.isRunning),
-    canDismissUpload: Boolean(onDismissUpload),
-  });
 
   const handleClearAll = () => {
     if (expandedId) {
@@ -226,22 +298,15 @@ export function BatchJobToast({
     }
   };
 
-  const traySummary = getToastTraySummary({
-    jobs,
-    scans,
-    embeds,
-    downloadSummary,
-    uploadSummary,
-  });
-
   const cards = (
     <>
       {uploadSummary && (
         <UploadQueueToastCard
           key="inbox-uploads"
           uploadSummary={uploadSummary}
+          mode={mode}
           isExpanded={expandedId === 'uploads'}
-          onToggleExpand={() => setExpandedId(expandedId === 'uploads' ? null : 'uploads')}
+          onToggleExpand={handleToggleUploadsExpand}
           onCancelUpload={onCancelUpload}
           onDismissUpload={onDismissUpload}
         />
@@ -251,31 +316,34 @@ export function BatchJobToast({
         <DownloadQueueToastCard
           key="offline-downloads"
           downloadSummary={downloadSummary}
+          mode={mode}
           isExpanded={expandedId === 'downloads'}
-          onToggleExpand={() => setExpandedId(expandedId === 'downloads' ? null : 'downloads')}
-          onCollapse={() => setExpandedId(null)}
+          onToggleExpand={handleToggleDownloadsExpand}
+          onCollapse={handleCollapseExpanded}
           onCancelAllDownloads={onCancelAllDownloads}
           onCancelDownload={onCancelDownload}
           onRetryDownload={onRetryDownload}
           onDismissDownloads={onDismissDownloads}
+          onNavigate={handleNavigate}
         />
       )}
 
       {embeds.map((embed) => {
         const embedKey = `embed:${embed.jobId}`;
+        const embedRunning = isEmbedRunning(embed.status);
         return (
           <EmbedToastCard
             key={`embed-${embed.jobId}`}
             embed={embed}
-            nowMs={nowMs}
+            nowMs={embedRunning ? nowMs : 0}
+            mode={mode}
             isAdmin={isAdmin}
             isExpanded={expandedId === embedKey}
-            isCancelling={
-              isEmbedRunning(embed.status) && Boolean(cancellingEmbedBookIds?.has(embed.bookId))
-            }
+            isCancelling={embedRunning && Boolean(cancellingEmbedBookIds?.has(embed.bookId))}
             onToggleExpand={() => setExpandedId(expandedId === embedKey ? null : embedKey)}
             onCancelEmbed={onCancelEmbed}
             onDismissEmbed={onDismissEmbed}
+            onNavigate={handleNavigate}
           />
         );
       })}
@@ -284,7 +352,8 @@ export function BatchJobToast({
         <ScanToastCard
           key={`scan-${scan.runId}`}
           scan={scan}
-          nowMs={nowMs}
+          nowMs={isScanRunning(scan.phase) ? nowMs : 0}
+          mode={mode}
           isAdmin={isAdmin}
           isExpanded={expandedId === `scan:${scan.runId}`}
           isCancelling={
@@ -308,16 +377,19 @@ export function BatchJobToast({
           <ServerBatchJobToastCard
             key={job.jobId}
             job={job}
-            nowMs={nowMs}
+            nowMs={isBatchJobRunning(job.status) ? nowMs : 0}
+            mode={mode}
             isAdmin={isAdmin}
             isExpanded={expandedId === jobKey}
             isCancelling={
               job.status === 'cancelling' || Boolean(cancellingBatchJobIds?.has(job.jobId))
             }
+            libraryId={activeLibraryId}
             embedsByBookId={embedsByBookId}
             onToggleExpand={() => setExpandedId(expandedId === jobKey ? null : jobKey)}
             onCancelJob={onCancelJob}
             onDismiss={onDismiss}
+            onNavigate={handleNavigate}
           />
         );
       })}
@@ -335,11 +407,11 @@ export function BatchJobToast({
 
     return (
       <div className="flex flex-col">
-        <div className="flex items-center justify-between gap-2 border-b border-stone-800/80 px-3.5 py-2.5">
-          <div className="min-w-0">
+        <div className="sticky top-0 z-10 flex shrink-0 items-center justify-between gap-2 border-b border-stone-800/80 bg-stone-950/95 px-3 py-1.5">
+          <div className="flex min-w-0 items-baseline gap-1.5">
             <h2 className="text-xs font-semibold text-stone-100">Tasks</h2>
             {statusParts.length > 0 && (
-              <p className="text-[11px] text-stone-400">{statusParts.join(' · ')}</p>
+              <p className="truncate text-[11px] text-stone-400">· {statusParts.join(' · ')}</p>
             )}
           </div>
           <div className="flex shrink-0 items-center gap-1">
@@ -352,7 +424,7 @@ export function BatchJobToast({
                     ? 'Dismiss all finished notifications'
                     : 'Dismiss all notifications'
                 }
-                className="inline-flex h-7 items-center gap-1 rounded-lg border border-stone-800 bg-stone-900/90 px-2 text-[11px] font-medium text-stone-300 transition hover:border-stone-700 hover:bg-stone-800 hover:text-stone-100"
+                className="inline-flex h-6 items-center gap-1 rounded-md border border-stone-800 bg-stone-900/90 px-2 text-[11px] font-medium text-stone-300 transition hover:border-stone-700 hover:bg-stone-800 hover:text-stone-100"
               >
                 <X className="h-3 w-3" />
                 <span>
@@ -368,9 +440,9 @@ export function BatchJobToast({
                 onClick={onUndock}
                 title="Show as floating toasts"
                 aria-label="Show as floating toasts"
-                className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-stone-800 bg-stone-900/90 text-stone-300 transition hover:border-amber-500/40 hover:bg-stone-800 hover:text-amber-300"
+                className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-stone-800 bg-stone-900/90 text-stone-300 transition hover:border-amber-500/40 hover:bg-stone-800 hover:text-amber-300"
               >
-                <ArrowDownRight className="h-3.5 w-3.5" />
+                <ArrowDownRight className="h-3 w-3" />
               </button>
             )}
             {onCloseTray && (
@@ -379,23 +451,21 @@ export function BatchJobToast({
                 onClick={onCloseTray}
                 title="Close tasks panel"
                 aria-label="Close tasks panel"
-                className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-stone-800 bg-stone-900/90 text-stone-400 transition hover:border-stone-700 hover:bg-stone-800 hover:text-stone-100"
+                className="inline-flex h-6 w-6 items-center justify-center rounded-md border border-stone-800 bg-stone-900/90 text-stone-400 transition hover:border-stone-700 hover:bg-stone-800 hover:text-stone-100"
               >
-                <X className="h-3.5 w-3.5" />
+                <X className="h-3 w-3" />
               </button>
             )}
           </div>
         </div>
-        <div className="max-h-[min(70vh,28rem)] overflow-y-auto">
-          <div className="flex flex-col gap-2 px-2.5 pt-2.5 pb-5">{cards}</div>
-        </div>
+        <div className="flex flex-col gap-1.5 px-2 pt-2 pb-3">{cards}</div>
       </div>
     );
   }
 
   return (
     <div
-      className="fixed right-4 z-[42] flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-2 sm:w-96"
+      className="fixed right-3 z-[42] flex w-80 max-w-[calc(100vw-1.5rem)] flex-col gap-1.5 sm:right-4 sm:w-96"
       style={{
         bottom: hasPlayerBar
           ? 'calc(var(--app-bottom-nav-height, 0px) + var(--app-player-height, 112px) + 1rem)'
@@ -413,7 +483,7 @@ export function BatchJobToast({
                   ? 'Dismiss all finished notifications'
                   : 'Dismiss all notifications'
               }
-              className="inline-flex items-center gap-1.5 rounded-full border border-stone-700/80 bg-stone-900/95 px-3 py-1 text-[11px] font-medium text-stone-300 theme-popover-shadow backdrop-blur-xl transition hover:border-stone-600 hover:bg-stone-800 hover:text-stone-100"
+              className="inline-flex items-center gap-1 rounded-full border border-stone-700/80 bg-stone-900/95 px-2.5 py-0.5 text-[11px] font-medium text-stone-300 theme-popover-shadow backdrop-blur-xl transition hover:border-stone-600 hover:bg-stone-800 hover:text-stone-100"
             >
               <X className="h-3 w-3" />
               <span>
@@ -429,7 +499,7 @@ export function BatchJobToast({
               onClick={onMinimize}
               title="Minimize to header"
               aria-label="Minimize notifications to header"
-              className="inline-flex items-center gap-1 rounded-full border border-stone-700/80 bg-stone-900/95 px-3 py-1 text-[11px] font-medium text-stone-300 theme-popover-shadow backdrop-blur-xl transition hover:border-amber-500/40 hover:bg-stone-800 hover:text-amber-300"
+              className="inline-flex items-center gap-1 rounded-full border border-stone-700/80 bg-stone-900/95 px-2.5 py-0.5 text-[11px] font-medium text-stone-300 theme-popover-shadow backdrop-blur-xl transition hover:border-amber-500/40 hover:bg-stone-800 hover:text-amber-300"
             >
               <Minus className="h-3 w-3" />
               <span>Minimize</span>

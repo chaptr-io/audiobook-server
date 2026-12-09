@@ -865,28 +865,21 @@ export class TaskScheduler {
     const skipDays = Math.max(0, Math.floor(options.skipCheckedWithinDays ?? 0));
     const cutoffMs = skipDays > 0 ? Date.now() - skipDays * 24 * 60 * 60 * 1000 : null;
 
-    let rows: Array<{ id: string; audibleCheckedAt: string | null }>;
-    if (libraryId) {
-      rows = this.deps.db
-        .selectDistinct({ id: series.id, audibleCheckedAt: series.audibleCheckedAt })
-        .from(series)
-        .innerJoin(bookSeries, eq(bookSeries.seriesId, series.id))
-        .innerJoin(
-          books,
-          and(
-            eq(bookSeries.bookId, books.id),
-            eq(books.libraryId, libraryId),
-            isNull(books.missingAt),
-            isNull(books.trashedAt)
-          )
+    const bookJoinCond = libraryId
+      ? and(
+          eq(bookSeries.bookId, books.id),
+          eq(books.libraryId, libraryId),
+          isNull(books.missingAt),
+          isNull(books.trashedAt)
         )
-        .all();
-    } else {
-      rows = this.deps.db
-        .select({ id: series.id, audibleCheckedAt: series.audibleCheckedAt })
-        .from(series)
-        .all();
-    }
+      : and(eq(bookSeries.bookId, books.id), isNull(books.missingAt), isNull(books.trashedAt));
+
+    const rows = this.deps.db
+      .selectDistinct({ id: series.id, audibleCheckedAt: series.audibleCheckedAt })
+      .from(series)
+      .innerJoin(bookSeries, eq(bookSeries.seriesId, series.id))
+      .innerJoin(books, bookJoinCond)
+      .all();
 
     if (cutoffMs === null) {
       return rows.map((r) => r.id);

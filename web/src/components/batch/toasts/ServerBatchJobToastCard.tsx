@@ -8,11 +8,12 @@ import {
   Square,
   X,
 } from 'lucide-react';
-import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { memo, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { formatByteProgress, formatClock, formatTransferRate } from '../../../lib/format';
 import {
   formatItemRate,
+  getBatchJobEntityLabel,
   getBatchJobItemHref,
   getBatchJobPrimaryTarget,
   getBatchJobResultHref,
@@ -32,6 +33,8 @@ import {
   computeItemEtaSec,
   DiagnosticsHeaderRow,
   DiagnosticsMetricCard,
+  getToastCardClassName,
+  type ToastCardMode,
   ToastStartedAt,
 } from './ToastDiagnosticsPrimitives';
 
@@ -40,34 +43,40 @@ type BatchJobResultFilter = 'all' | 'succeeded' | 'skipped' | 'failed';
 interface ServerBatchJobToastCardProps {
   job: BatchJob;
   nowMs: number;
+  mode?: ToastCardMode;
   isAdmin: boolean;
   isExpanded: boolean;
   isCancelling: boolean;
+  libraryId?: string | null;
   embedsByBookId?: Record<string, EmbedJob>;
   onToggleExpand: () => void;
   onCancelJob?: (jobId: string) => void;
   onDismiss: (jobId: string) => void;
+  onNavigate?: () => void;
 }
 
-export function ServerBatchJobToastCard({
+export const ServerBatchJobToastCard = memo(function ServerBatchJobToastCard({
   job,
   nowMs,
+  mode = 'floating',
   isAdmin,
   isExpanded,
   isCancelling,
+  libraryId = null,
   embedsByBookId,
   onToggleExpand,
   onCancelJob,
   onDismiss,
+  onNavigate,
 }: ServerBatchJobToastCardProps) {
-  const navigate = useNavigate();
   const [selectedFilter, setSelectedFilter] = useState<BatchJobResultFilter>('all');
 
   const isRunning = isBatchJobRunning(job.status);
   const isCancelled = job.status === 'cancelled';
   const isDone = !isRunning;
-  const currentItemHref = getBatchJobItemHref(job.kind, job.currentBookId);
-  const primaryTarget = getBatchJobPrimaryTarget(job);
+  const entityLabel = getBatchJobEntityLabel(job.kind);
+  const currentItemHref = getBatchJobItemHref(job.kind, job.currentBookId, libraryId);
+  const primaryTarget = getBatchJobPrimaryTarget(job, libraryId);
   const activeBatchBookEmbed =
     job.kind === 'embed' && isRunning && job.currentBookId
       ? embedsByBookId?.[job.currentBookId]
@@ -242,70 +251,37 @@ export function ServerBatchJobToastCard({
     (activeBytesPerSec ?? 0) > 0;
 
   return (
-    <div
-      className={`overflow-hidden rounded-2xl border border-stone-700/80 bg-stone-900/95 theme-popover-shadow backdrop-blur-xl ${
-        primaryTarget ? 'transition hover:border-amber-500/40' : ''
-      }`}
-    >
+    <div className={getToastCardClassName(mode)}>
       <div
-        className={`p-3.5 ${
-          primaryTarget || canExpand ? 'cursor-pointer transition hover:bg-stone-800/30' : ''
-        }`}
+        className={`p-2.5 ${canExpand ? 'cursor-pointer transition hover:bg-stone-800/30' : ''}`}
         onClick={
-          primaryTarget
+          canExpand
             ? (e) => {
                 if ((e.target as HTMLElement).closest('button, a')) return;
-                navigate(primaryTarget.href);
+                onToggleExpand();
               }
-            : canExpand
-              ? (e) => {
-                  if ((e.target as HTMLElement).closest('button, a')) return;
-                  onToggleExpand();
-                }
-              : undefined
+            : undefined
         }
       >
         <div className="flex items-start justify-between gap-2">
-          {primaryTarget ? (
-            <Link
-              to={primaryTarget.href}
-              title={`Open ${primaryTarget.title}`}
-              className="group flex min-w-0 flex-1 items-center gap-2"
-            >
-              <JobIcon kind={job.kind} status={job.status} />
-              <div className="min-w-0">
-                <div className="truncate text-xs font-semibold text-stone-100">{titleText}</div>
-                <div className="flex items-center gap-1 text-[11px] font-medium text-stone-300 transition group-hover:text-amber-300">
-                  <span className="truncate">{primaryTarget.title}</span>
-                  <ChevronRight className="h-3 w-3 shrink-0 text-stone-500 transition group-hover:translate-x-0.5 group-hover:text-amber-300" />
+          <div className="flex min-w-0 items-center gap-2">
+            <JobIcon kind={job.kind} status={job.status} />
+            <div className="min-w-0">
+              <div className="truncate text-xs font-semibold text-stone-100">{titleText}</div>
+              {primaryTarget ? (
+                <div
+                  className="truncate text-[11px] font-medium text-stone-300"
+                  title={primaryTarget.title}
+                >
+                  {primaryTarget.title}
                 </div>
-              </div>
-            </Link>
-          ) : (
-            <div className="flex min-w-0 items-center gap-2">
-              <JobIcon kind={job.kind} status={job.status} />
-              <div className="min-w-0">
-                <div className="truncate text-xs font-semibold text-stone-100">{titleText}</div>
-                {isRunning && !isCancelling && job.currentBookTitle && currentItemHref ? (
-                  <div
-                    className="flex min-w-0 items-center gap-1 text-[11px] text-stone-400"
-                    title={subtitleText}
-                  >
-                    <span className="shrink-0">
-                      {job.completedBooks}/{job.totalBooks} •
-                    </span>
-                    <Link to={currentItemHref} className="truncate transition hover:text-amber-300">
-                      {job.currentBookTitle}
-                    </Link>
-                  </div>
-                ) : (
-                  <div className="truncate text-[11px] text-stone-400" title={subtitleText}>
-                    {subtitleText}
-                  </div>
-                )}
-              </div>
+              ) : (
+                <div className="truncate text-[11px] text-stone-400" title={subtitleText}>
+                  {subtitleText}
+                </div>
+              )}
             </div>
-          )}
+          </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
             {isRunning && (
@@ -423,7 +399,7 @@ export function ServerBatchJobToastCard({
           })()}
 
         {/* Progress bar */}
-        <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-stone-800">
+        <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-stone-800">
           {isWaitingForInitialProgress ? (
             <div className="indeterminate-bar h-full rounded-full bg-amber-400" />
           ) : (
@@ -452,9 +428,9 @@ export function ServerBatchJobToastCard({
           )}
         </div>
 
-        <ToastStartedAt startedAt={job.startedAt} className="mt-1.5" />
+        <ToastStartedAt startedAt={job.startedAt} className="mt-1" />
 
-        {job.error && <p className="mt-2 text-[11px] text-rose-300">{job.error}</p>}
+        {job.error && <p className="mt-1.5 text-[11px] text-rose-300">{job.error}</p>}
       </div>
 
       {isExpanded &&
@@ -497,7 +473,7 @@ export function ServerBatchJobToastCard({
           return (
             <div className="border-t border-stone-800 bg-stone-950/70">
               {/* Live diagnostics summary */}
-              <div className="space-y-2 border-b border-stone-800/80 px-3.5 py-2.5 text-[11px]">
+              <div className="space-y-1.5 border-b border-stone-800/80 px-2.5 py-2 text-[11px]">
                 <DiagnosticsHeaderRow
                   label={activeStageDisplay}
                   etaSec={liveEtaSec}
@@ -546,6 +522,7 @@ export function ServerBatchJobToastCard({
                         {job.currentBookTitle && currentItemHref ? (
                           <Link
                             to={currentItemHref}
+                            onClick={() => onNavigate?.()}
                             className="truncate font-medium transition hover:text-amber-300"
                             title={job.currentBookTitle}
                           >
@@ -581,11 +558,11 @@ export function ServerBatchJobToastCard({
               {job.results.length > 0 && (
                 <>
                   {hasMultipleResultCategories && (
-                    <div className="flex flex-wrap items-center gap-1 border-b border-stone-800/80 px-3 py-2">
+                    <div className="flex flex-wrap items-center gap-1 border-b border-stone-800/80 px-2.5 py-1.5">
                       <button
                         type="button"
                         onClick={() => setSelectedFilter('all')}
-                        className={`rounded-md px-2 py-0.5 text-[10px] font-medium transition ${
+                        className={`rounded-md px-2 py-0.5 text-[11px] font-medium transition ${
                           activeJobFilter === 'all'
                             ? 'bg-stone-800 text-stone-100'
                             : 'text-stone-400 hover:bg-stone-800/60 hover:text-stone-200'
@@ -597,7 +574,7 @@ export function ServerBatchJobToastCard({
                         <button
                           type="button"
                           onClick={() => setSelectedFilter('succeeded')}
-                          className={`rounded-md px-2 py-0.5 text-[10px] font-medium transition ${
+                          className={`rounded-md px-2 py-0.5 text-[11px] font-medium transition ${
                             activeJobFilter === 'succeeded'
                               ? 'theme-accent-2-pill'
                               : 'text-stone-400 hover:bg-stone-800/60 hover:text-stone-200'
@@ -610,7 +587,7 @@ export function ServerBatchJobToastCard({
                         <button
                           type="button"
                           onClick={() => setSelectedFilter('skipped')}
-                          className={`rounded-md px-2 py-0.5 text-[10px] font-medium transition ${
+                          className={`rounded-md px-2 py-0.5 text-[11px] font-medium transition ${
                             activeJobFilter === 'skipped'
                               ? 'bg-stone-700/70 text-stone-200'
                               : 'text-stone-400 hover:bg-stone-800/60 hover:text-stone-200'
@@ -623,7 +600,7 @@ export function ServerBatchJobToastCard({
                         <button
                           type="button"
                           onClick={() => setSelectedFilter('failed')}
-                          className={`rounded-md px-2 py-0.5 text-[10px] font-medium transition ${
+                          className={`rounded-md px-2 py-0.5 text-[11px] font-medium transition ${
                             activeJobFilter === 'failed'
                               ? 'bg-rose-500/20 text-rose-300'
                               : 'text-stone-400 hover:bg-stone-800/60 hover:text-rose-300'
@@ -634,34 +611,88 @@ export function ServerBatchJobToastCard({
                       )}
                     </div>
                   )}
-                  <div className="max-h-48 overflow-y-auto px-3.5 pt-2.5 pb-5">
-                    <ul className="space-y-1.5 text-[11px]">
+                  <div className="max-h-60 overflow-y-auto px-2 pt-1.5 pb-2.5">
+                    <ul className="space-y-1">
                       {filteredResults.map((item) => {
-                        const itemHref = getBatchJobResultHref(job.kind, item);
-                        return (
-                          <li key={item.bookId} className="flex items-start gap-1.5">
-                            {item.status === 'succeeded' ? (
-                              <CheckCircle2 className="mt-0.5 h-3 w-3 shrink-0 theme-accent-2-text" />
-                            ) : item.status === 'failed' ? (
-                              <AlertCircle className="mt-0.5 h-3 w-3 shrink-0 text-rose-400" />
-                            ) : (
-                              <span className="mt-1 inline-block h-2 w-2 shrink-0 rounded-full bg-stone-500" />
-                            )}
-                            <div className="min-w-0">
-                              {itemHref ? (
-                                <Link
-                                  to={itemHref}
-                                  className="font-medium text-stone-200 transition hover:text-amber-300"
-                                >
-                                  {item.title}
-                                </Link>
+                        const itemHref = getBatchJobResultHref(job.kind, item, libraryId);
+                        const statusLabel =
+                          item.status === 'succeeded'
+                            ? 'Succeeded'
+                            : item.status === 'failed'
+                              ? 'Failed'
+                              : 'Skipped';
+                        const statusBadgeClass =
+                          item.status === 'succeeded'
+                            ? 'theme-accent-2-pill'
+                            : item.status === 'failed'
+                              ? 'bg-rose-500/15 text-rose-300'
+                              : 'bg-stone-800 text-stone-400';
+                        const iconBadgeClass =
+                          item.status === 'succeeded'
+                            ? 'theme-accent-2-pill'
+                            : item.status === 'failed'
+                              ? 'bg-rose-500/15 text-rose-400'
+                              : 'bg-stone-800 text-stone-400';
+
+                        const rowContent = (
+                          <>
+                            <span
+                              className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md ${iconBadgeClass}`}
+                            >
+                              {item.status === 'succeeded' ? (
+                                <CheckCircle2 className="h-3 w-3" />
+                              ) : item.status === 'failed' ? (
+                                <AlertCircle className="h-3 w-3" />
                               ) : (
-                                <span className="font-medium text-stone-200">{item.title}</span>
+                                <span className="h-1.5 w-1.5 rounded-full bg-current" />
                               )}
+                            </span>
+                            <div className="min-w-0 flex-1">
+                              <div className="flex items-center gap-1.5">
+                                <span className="truncate text-xs font-medium text-stone-100 group-hover:text-amber-300">
+                                  {item.title}
+                                </span>
+                                {entityLabel && (
+                                  <span className="shrink-0 rounded bg-stone-800/90 px-1 py-px text-[9px] font-medium text-stone-400">
+                                    {entityLabel}
+                                  </span>
+                                )}
+                                <span
+                                  className={`shrink-0 rounded px-1 py-px text-[9px] font-medium ${statusBadgeClass}`}
+                                >
+                                  {statusLabel}
+                                </span>
+                              </div>
                               {item.message && (
-                                <span className="ml-1 text-stone-400">— {item.message}</span>
+                                <p
+                                  className="mt-0.5 truncate text-[11px] leading-tight text-stone-400"
+                                  title={item.message}
+                                >
+                                  {item.message}
+                                </p>
                               )}
                             </div>
+                            {itemHref && (
+                              <ChevronRight className="h-3.5 w-3.5 shrink-0 self-center text-stone-500 transition group-hover:translate-x-0.5 group-hover:text-amber-300" />
+                            )}
+                          </>
+                        );
+
+                        return (
+                          <li key={item.bookId}>
+                            {itemHref ? (
+                              <Link
+                                to={itemHref}
+                                onClick={() => onNavigate?.()}
+                                className="group flex items-start gap-2 rounded-lg border border-stone-800/80 bg-stone-900/60 px-2.5 py-1.5 transition hover:border-amber-500/40 hover:bg-stone-800/70 active:bg-stone-800"
+                              >
+                                {rowContent}
+                              </Link>
+                            ) : (
+                              <div className="flex items-start gap-2 rounded-lg border border-stone-800/70 bg-stone-900/40 px-2.5 py-1.5">
+                                {rowContent}
+                              </div>
+                            )}
                           </li>
                         );
                       })}
@@ -674,4 +705,4 @@ export function ServerBatchJobToastCard({
         })()}
     </div>
   );
-}
+});

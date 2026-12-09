@@ -2,6 +2,7 @@ import {
   AlertCircle,
   CheckCircle2,
   ChevronDown,
+  ChevronRight,
   ChevronUp,
   Clock,
   Download,
@@ -10,7 +11,7 @@ import {
   Square,
   X,
 } from 'lucide-react';
-import { useState } from 'react';
+import { memo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { DownloadToastSummary } from '../../../lib/download-toast';
 import { formatByteProgress, formatTransferRate } from '../../../lib/format';
@@ -18,6 +19,8 @@ import {
   computeByteEtaSec,
   DiagnosticsHeaderRow,
   DiagnosticsMetricCard,
+  getToastCardClassName,
+  type ToastCardMode,
   ToastStartedAt,
 } from './ToastDiagnosticsPrimitives';
 
@@ -25,6 +28,7 @@ type DownloadItemFilter = 'all' | 'active' | 'downloaded' | 'failed';
 
 interface DownloadQueueToastCardProps {
   downloadSummary: DownloadToastSummary;
+  mode?: ToastCardMode;
   isExpanded: boolean;
   onToggleExpand: () => void;
   onCollapse: () => void;
@@ -32,10 +36,12 @@ interface DownloadQueueToastCardProps {
   onCancelDownload?: (bookId: string) => void;
   onRetryDownload?: (bookId: string) => void;
   onDismissDownloads?: () => void;
+  onNavigate?: () => void;
 }
 
-export function DownloadQueueToastCard({
+export const DownloadQueueToastCard = memo(function DownloadQueueToastCard({
   downloadSummary,
+  mode = 'floating',
   isExpanded,
   onToggleExpand,
   onCollapse,
@@ -43,6 +49,7 @@ export function DownloadQueueToastCard({
   onCancelDownload,
   onRetryDownload,
   onDismissDownloads,
+  onNavigate,
 }: DownloadQueueToastCardProps) {
   const [downloadFilter, setDownloadFilter] = useState<DownloadItemFilter>('all');
 
@@ -100,9 +107,9 @@ export function DownloadQueueToastCard({
       : 'Ready for offline playback';
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-stone-700/80 bg-stone-900/95 theme-popover-shadow backdrop-blur-xl">
+    <div className={getToastCardClassName(mode)}>
       <div
-        className="cursor-pointer p-3.5 transition hover:bg-stone-800/30"
+        className="cursor-pointer p-2.5 transition hover:bg-stone-800/30"
         onClick={(e) => {
           if ((e.target as HTMLElement).closest('button, a')) return;
           onToggleExpand();
@@ -178,7 +185,7 @@ export function DownloadQueueToastCard({
           </div>
         </div>
 
-        <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-stone-800">
+        <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-stone-800">
           <div
             className={`h-full transition-all duration-300 ${
               downloadSummary.hasFailures
@@ -193,7 +200,7 @@ export function DownloadQueueToastCard({
           />
         </div>
 
-        <div className="mt-2 flex items-center justify-between gap-2 text-[11px]">
+        <div className="mt-1.5 flex items-center justify-between gap-2 text-[11px]">
           <span className="truncate tabular-nums text-stone-400">
             {isDlRunning && queuedCount > 0
               ? `${queuedCount} queued`
@@ -241,7 +248,7 @@ export function DownloadQueueToastCard({
 
           return (
             <div className="border-t border-stone-800 bg-stone-950/70">
-              <div className="space-y-2 border-b border-stone-800/80 px-3.5 py-2.5 text-[11px]">
+              <div className="space-y-1.5 border-b border-stone-800/80 px-2.5 py-2 text-[11px]">
                 <DiagnosticsHeaderRow label={dlStageLabel} etaSec={dlEtaSec} />
                 <div className="grid grid-cols-2 gap-1.5">
                   <DiagnosticsMetricCard
@@ -274,7 +281,7 @@ export function DownloadQueueToastCard({
                 </div>
               </div>
               {hasMultipleDlCategories && (
-                <div className="flex flex-wrap items-center gap-1 border-b border-stone-800/80 px-3 py-2">
+                <div className="flex flex-wrap items-center gap-1 border-b border-stone-800/80 px-2.5 py-1.5">
                   <button
                     type="button"
                     onClick={() => setDownloadFilter('all')}
@@ -327,8 +334,8 @@ export function DownloadQueueToastCard({
                   )}
                 </div>
               )}
-              <div className="max-h-52 overflow-y-auto px-3.5 pt-2.5 pb-5">
-                <ul className="space-y-2 text-[11px]">
+              <div className="max-h-60 overflow-y-auto px-3 pt-2.5 pb-4">
+                <ul className="space-y-2">
                   {filteredDlItems.map((item) => {
                     const isItemActive =
                       item.status === 'downloading' ||
@@ -341,28 +348,44 @@ export function DownloadQueueToastCard({
                     const itemBytesText = formatByteProgress(item.bytesDownloaded, item.totalBytes);
                     const itemSpeedText =
                       item.status === 'downloading' ? formatTransferRate(item.bytesPerSec) : null;
+                    const iconBadgeClass =
+                      item.status === 'downloading' || item.status === 'saving'
+                        ? 'bg-amber-500/15 text-amber-400'
+                        : item.status === 'downloaded'
+                          ? 'theme-accent-2-pill'
+                          : item.status === 'failed'
+                            ? 'bg-rose-500/15 text-rose-400'
+                            : 'bg-stone-800 text-stone-400';
 
                     return (
-                      <li key={item.bookId} className="flex items-start justify-between gap-2">
-                        <div className="flex min-w-0 items-start gap-1.5">
-                          {item.status === 'downloading' || item.status === 'saving' ? (
-                            <Loader2 className="mt-0.5 h-3 w-3 shrink-0 animate-spin text-amber-400" />
-                          ) : item.status === 'queued' ? (
-                            <Clock className="mt-0.5 h-3 w-3 shrink-0 text-stone-400" />
-                          ) : item.status === 'downloaded' ? (
-                            <CheckCircle2 className="mt-0.5 h-3 w-3 shrink-0 theme-accent-2-text" />
-                          ) : (
-                            <AlertCircle className="mt-0.5 h-3 w-3 shrink-0 text-rose-400" />
-                          )}
-                          <div className="min-w-0">
-                            <Link
-                              to={`/books/${encodeURIComponent(item.bookId)}`}
-                              className="block truncate font-medium text-stone-200 transition hover:text-amber-300"
-                              title={item.title}
-                            >
+                      <li
+                        key={item.bookId}
+                        className="flex min-h-[44px] items-center gap-1 rounded-xl border border-stone-800/80 bg-stone-900/60 pr-1.5 transition hover:border-amber-500/40 hover:bg-stone-800/70"
+                      >
+                        <Link
+                          to={`/books/${encodeURIComponent(item.bookId)}`}
+                          onClick={() => onNavigate?.()}
+                          className="group flex min-w-0 flex-1 items-start gap-2.5 px-3 py-2.5"
+                          title={item.title}
+                        >
+                          <span
+                            className={`mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ${iconBadgeClass}`}
+                          >
+                            {item.status === 'downloading' || item.status === 'saving' ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : item.status === 'queued' ? (
+                              <Clock className="h-3.5 w-3.5" />
+                            ) : item.status === 'downloaded' ? (
+                              <CheckCircle2 className="h-3.5 w-3.5" />
+                            ) : (
+                              <AlertCircle className="h-3.5 w-3.5" />
+                            )}
+                          </span>
+                          <div className="min-w-0 flex-1">
+                            <span className="block truncate text-xs font-medium text-stone-100 group-hover:text-amber-300">
                               {item.title}
-                            </Link>
-                            <div className="truncate tabular-nums text-[10px] text-stone-400">
+                            </span>
+                            <div className="mt-0.5 truncate tabular-nums text-[11px] text-stone-400">
                               {item.status === 'downloading'
                                 ? `${itemPct}%${itemBytesText ? ` · ${itemBytesText}` : ''}${itemSpeedText ? ` · ${itemSpeedText}` : ''}`
                                 : item.status === 'saving'
@@ -374,7 +397,8 @@ export function DownloadQueueToastCard({
                                       : (item.error ?? 'Download failed')}
                             </div>
                           </div>
-                        </div>
+                          <ChevronRight className="h-4 w-4 shrink-0 self-center text-stone-500 transition group-hover:translate-x-0.5 group-hover:text-amber-300" />
+                        </Link>
 
                         <div className="flex shrink-0 items-center gap-1">
                           {isItemActive && onCancelDownload && (
@@ -383,9 +407,9 @@ export function DownloadQueueToastCard({
                               onClick={() => onCancelDownload(item.bookId)}
                               title="Cancel download"
                               aria-label={`Cancel ${item.title}`}
-                              className="rounded p-1 text-stone-400 transition hover:bg-stone-800 hover:text-rose-300"
+                              className="flex h-8 w-8 items-center justify-center rounded-lg text-stone-400 transition hover:bg-stone-800 hover:text-rose-300"
                             >
-                              <X className="h-3 w-3" />
+                              <X className="h-3.5 w-3.5" />
                             </button>
                           )}
                           {item.status === 'failed' && onRetryDownload && (
@@ -394,9 +418,9 @@ export function DownloadQueueToastCard({
                               onClick={() => onRetryDownload(item.bookId)}
                               title="Retry download"
                               aria-label={`Retry ${item.title}`}
-                              className="rounded p-1 text-amber-300 transition hover:bg-stone-800 hover:text-amber-200"
+                              className="flex h-8 w-8 items-center justify-center rounded-lg text-amber-300 transition hover:bg-stone-800 hover:text-amber-200"
                             >
-                              <RotateCcw className="h-3 w-3" />
+                              <RotateCcw className="h-3.5 w-3.5" />
                             </button>
                           )}
                         </div>
@@ -410,4 +434,4 @@ export function DownloadQueueToastCard({
         })()}
     </div>
   );
-}
+});

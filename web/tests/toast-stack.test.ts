@@ -7,6 +7,7 @@ import {
 import {
   filterFloatingToasts,
   formatItemRate,
+  getBatchJobEntityLabel,
   getBatchJobItemHref,
   getBatchJobPrimaryTarget,
   getBatchJobResultHref,
@@ -554,11 +555,42 @@ describe('getBatchJobItemHref', () => {
     expect(getBatchJobItemHref('match_authors', undefined)).toBeNull();
   });
 
+  it('returns library-scoped paths for series, authors, and narrators when libraryId is provided', () => {
+    expect(getBatchJobItemHref('check_series_audible', 'series-1', 'lib-scifi')).toBe(
+      '/library/lib-scifi/series/series-1'
+    );
+    expect(getBatchJobItemHref('check_authors_audible', 'author-2', 'lib-scifi')).toBe(
+      '/library/lib-scifi/authors/author-2'
+    );
+    expect(getBatchJobItemHref('merge_narrators', 'narrator-3', 'lib-scifi')).toBe(
+      '/library/lib-scifi/narrators/narrator-3'
+    );
+    expect(getBatchJobItemHref('check_series_audible', 'series-1')).toBe('/series/series-1');
+  });
+
+  it('returns null for non-navigable job kinds', () => {
+    expect(getBatchJobItemHref('batch_delete', 'book-1')).toBeNull();
+    expect(getBatchJobItemHref('inbox_delete', 'staged-1')).toBeNull();
+    expect(getBatchJobItemHref('prune_missing', 'book-2')).toBeNull();
+    expect(getBatchJobItemHref('scheduled_task', 'task-1')).toBeNull();
+  });
+
   it('URL-encodes special characters in item IDs', () => {
     expect(getBatchJobItemHref('embed', 'book/with spaces?1')).toBe(
       '/books/book%2Fwith%20spaces%3F1'
     );
     expect(getBatchJobItemHref('match_authors', 'author/a b')).toBe('/authors/author%2Fa%20b');
+  });
+});
+
+describe('getBatchJobEntityLabel', () => {
+  it('returns human-readable entity labels for job kinds', () => {
+    expect(getBatchJobEntityLabel('check_series_audible')).toBe('Series');
+    expect(getBatchJobEntityLabel('check_authors_audible')).toBe('Author');
+    expect(getBatchJobEntityLabel('match_authors')).toBe('Author');
+    expect(getBatchJobEntityLabel('merge_narrators')).toBe('Narrator');
+    expect(getBatchJobEntityLabel('quick_match')).toBe('Book');
+    expect(getBatchJobEntityLabel('backup')).toBeNull();
   });
 });
 

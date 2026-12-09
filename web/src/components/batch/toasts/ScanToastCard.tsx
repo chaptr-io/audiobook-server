@@ -8,18 +8,23 @@ import {
   Square,
   X,
 } from 'lucide-react';
-import { Fragment } from 'react';
+import { Fragment, memo } from 'react';
 import { formatClock } from '../../../lib/format';
 import { formatItemRate, isScanRunning } from '../../../lib/toast-stack';
 import type { ScanBookAction, ScanProgress } from '../../../types/api';
 import { formatScanCompletedSummary } from '../batch-toast-utils';
 import { type ScanActionFilter, ScanChangedBooksList } from '../ScanChangedBooksList';
 import { ScanDiagnosticsPanel } from './ScanDiagnosticsPanel';
-import { ToastStartedAt } from './ToastDiagnosticsPrimitives';
+import {
+  getToastCardClassName,
+  type ToastCardMode,
+  ToastStartedAt,
+} from './ToastDiagnosticsPrimitives';
 
 interface ScanToastCardProps {
   scan: ScanProgress;
   nowMs: number;
+  mode?: ToastCardMode;
   isAdmin: boolean;
   isExpanded: boolean;
   isCancelling: boolean;
@@ -34,9 +39,10 @@ interface ScanToastCardProps {
   onDismissScan?: (runId: string) => void;
 }
 
-export function ScanToastCard({
+export const ScanToastCard = memo(function ScanToastCard({
   scan,
   nowMs,
+  mode = 'floating',
   isAdmin,
   isExpanded,
   isCancelling,
@@ -150,9 +156,9 @@ export function ScanToastCard({
     (scan.phase === 'completed' || isCancelled) && canExpandChanges && categoryButtons.length > 0;
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-stone-700/80 bg-stone-900/95 theme-popover-shadow backdrop-blur-xl">
+    <div className={getToastCardClassName(mode)}>
       <div
-        className={`p-3.5 ${canExpand ? 'cursor-pointer transition hover:bg-stone-800/30' : ''}`}
+        className={`p-2.5 ${canExpand ? 'cursor-pointer transition hover:bg-stone-800/30' : ''}`}
         onClick={canExpand ? () => onToggleDetails(scan, 'all') : undefined}
       >
         <div className="flex items-start justify-between gap-2">
@@ -303,7 +309,7 @@ export function ScanToastCard({
           )}
         </div>
 
-        <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-stone-800">
+        <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-stone-800">
           {scan.phase === 'discovering' && !isCancelling ? (
             <div className="indeterminate-bar h-full rounded-full bg-amber-400" />
           ) : (
@@ -324,9 +330,9 @@ export function ScanToastCard({
           )}
         </div>
 
-        <ToastStartedAt startedAt={scan.startedAt} className="mt-1.5" />
+        <ToastStartedAt startedAt={scan.startedAt} className="mt-1" />
 
-        {isError && scan.error && <p className="mt-2 text-[11px] text-rose-300">{scan.error}</p>}
+        {isError && scan.error && <p className="mt-1.5 text-[11px] text-rose-300">{scan.error}</p>}
       </div>
 
       {showExpanded &&
@@ -350,4 +356,4 @@ export function ScanToastCard({
         ))}
     </div>
   );
-}
+});

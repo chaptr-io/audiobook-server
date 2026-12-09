@@ -244,7 +244,7 @@ export function OrganizePlanItemRow({
                     </button>
                   )}
 
-                  {item.isPathPinned ? (
+                  {item.isPathPinned && (
                     <button
                       type="button"
                       disabled={loading || starting || isPinning}
@@ -259,23 +259,6 @@ export function OrganizePlanItemRow({
                       )}
                       Unpin
                     </button>
-                  ) : (
-                    !item.hasManualOverride && (
-                      <button
-                        type="button"
-                        disabled={loading || starting || isPinning}
-                        onClick={() => onTogglePin(item, true)}
-                        title="Pin current path on disk — skip this book in future Organize runs"
-                        className="inline-flex items-center gap-1 rounded-md border border-stone-800 bg-stone-900/70 px-1.5 py-0.5 text-[10px] font-medium text-stone-400 transition hover:border-amber-500/40 hover:text-amber-300 disabled:opacity-50"
-                      >
-                        {isPinning ? (
-                          <Loader2 className="h-2.5 w-2.5 animate-spin" />
-                        ) : (
-                          <Pin className="h-2.5 w-2.5" />
-                        )}
-                        Pin
-                      </button>
-                    )
                   )}
                 </div>
               )}

@@ -6,6 +6,7 @@ on:
     paths-ignore:
       - '**.md'
       - 'docs/**'
+      - 'site/**'
       - '.agents/**'
       - 'compose.release.yml'
       - 'docker-compose.prod.yml'
@@ -16,6 +17,7 @@ on:
     paths-ignore:
       - '**.md'
       - 'docs/**'
+      - 'site/**'
       - '.agents/**'
       - 'compose.release.yml'
       - 'docker-compose.prod.yml'

@@ -64,6 +64,26 @@ interface UseLibraryWorkspaceDataOptions {
   bridgeRef: MutableRefObject<WorkspaceExternalBridge>;
 }
 
+export function preserveBookOrgStatus(prev: BookSummary[], next: BookSummary[]): BookSummary[] {
+  if (prev.length === 0 || next.length === 0) return next;
+  const prevOrgStatus = new Map<string, boolean>();
+  for (const book of prev) {
+    if (typeof book.isOrganized === 'boolean') {
+      prevOrgStatus.set(book.id, book.isOrganized);
+    }
+  }
+  if (prevOrgStatus.size === 0) return next;
+  let changed = false;
+  const merged = next.map((book) => {
+    if (book.isOrganized !== null) return book;
+    const prevStatus = prevOrgStatus.get(book.id);
+    if (prevStatus === undefined) return book;
+    changed = true;
+    return { ...book, isOrganized: prevStatus };
+  });
+  return changed ? merged : next;
+}
+
 export function useLibraryWorkspaceData({
   isAdmin,
   sessionId,
@@ -139,6 +159,7 @@ export function useLibraryWorkspaceData({
   const [error, setError] = useState<string | null>(null);
   const [liveConnected, setLiveConnected] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
+  const [booksLoadRevision, setBooksLoadRevision] = useState(0);
   const [coverVersions, setCoverVersions] = useState<Record<string, number>>({});
 
   const loadedLibraryIdRef = useRef<string | null>(initialHomeSnapshot?.libraryId ?? null);
@@ -378,7 +399,11 @@ export function useLibraryWorkspaceData({
             if (requestId !== loadAllRequestIdRef.current || controller.signal.aborted) {
               return;
             }
-            setBooks(firstPage.items);
+            setBooks((prev) =>
+              loadedLibraryIdRef.current === targetLibraryId
+                ? preserveBookOrgStatus(prev, firstPage.items)
+                : firstPage.items
+            );
             setLoading(false);
             setStartupReady(true);
           }
@@ -389,7 +414,11 @@ export function useLibraryWorkspaceData({
         return;
       }
       hasOrgStatusRef.current = !isAdmin;
-      setBooks(booksRes.items);
+      const isSameLibraryReload = loadedLibraryIdRef.current === targetLibraryId;
+      setBooks((prev) =>
+        isSameLibraryReload ? preserveBookOrgStatus(prev, booksRes.items) : booksRes.items
+      );
+      setBooksLoadRevision((r) => r + 1);
       const activeBookId = sseCallbacksRef.current.activePlayerBookId;
       if (activeBookId) {
         const activeSummary = booksRes.items.find((b) => b.id === activeBookId);
@@ -507,7 +536,7 @@ export function useLibraryWorkspaceData({
     return () => {
       controller.abort();
     };
-  }, [activeLibraryId, isAdmin, isHomeRoute, loadedLibraryId, startupReady]);
+  }, [activeLibraryId, booksLoadRevision, isAdmin, isHomeRoute, loadedLibraryId, startupReady]);
 
   const applyProgressUpdate = useCallback((updated: Progress) => {
     setBooks((prev) =>
