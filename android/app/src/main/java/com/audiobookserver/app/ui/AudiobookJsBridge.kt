@@ -1,7 +1,8 @@
 package com.audiobookserver.app.ui
 
+import android.util.Log
+
 import com.audiobookserver.app.media.ShakeIntensity
-import kotlinx.serialization.json.JsonPrimitive
 
 import android.os.Build
 import android.os.Bundle
@@ -152,6 +153,8 @@ class AudiobookJsBridge(
             scope.launch(Dispatchers.Main) {
                 onAuthTokensSaved()
             }
+        }.onFailure { err ->
+            Log.w("AudiobookJsBridge", "Failed to parse/save auth tokens from WebView", err)
         }
     }
 
@@ -456,6 +459,8 @@ class AudiobookJsBridge(
             }
             sendCommand(AudiobookMediaService.CMD_UPDATE_PREFS, Bundle.EMPTY)
             onPreferencesUpdated()
+        }.onFailure { err ->
+            Log.w("AudiobookJsBridge", "Failed to parse/apply preferences from WebView", err)
         }
     }
 

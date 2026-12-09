@@ -242,8 +242,8 @@ fun OfflineLibraryScreen(
         }
 
         // Bottom mini-player when a book is active (reuses online NativeMiniPlayer for exact parity)
-        if (activeBookId != null) {
-            val currentBookId = activeBookId!!
+        val currentBookId = activeBookId
+        if (currentBookId != null) {
             val activeBookDetail = remember(currentBookId) { bookDetailProvider(currentBookId) }
             val miniCoverSizePx = with(LocalDensity.current) { 40.dp.roundToPx() }
             val activeCoverBitmap = rememberOfflineCoverBitmap(

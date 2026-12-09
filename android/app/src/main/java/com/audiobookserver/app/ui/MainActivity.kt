@@ -1,5 +1,7 @@
 package com.audiobookserver.app.ui
 
+import com.audiobookserver.app.data.suspendRunCatching
+
 import com.audiobookserver.app.media.parseEqBands
 
 import android.Manifest
@@ -623,8 +625,8 @@ class MainActivity : ComponentActivity() {
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
             setContent {
                 AppThemeHost {
-                    if (nativeChromeState.playerExpanded && nativeChromeState.playerSnapshot.bookId != null) {
-                        val activeBookId = nativeChromeState.playerSnapshot.bookId!!
+                    val activeBookId = nativeChromeState.playerSnapshot.bookId
+                    if (nativeChromeState.playerExpanded && activeBookId != null) {
                         val downloadedDetail by produceState<BookDetailDto?>(
                             initialValue = null,
                             key1 = activeBookId,
@@ -947,8 +949,8 @@ class MainActivity : ComponentActivity() {
             val localBitmap = localFile?.let { f ->
                 runCatching { android.graphics.BitmapFactory.decodeFile(f.absolutePath) }.getOrNull()
             }
-            val bitmap = localBitmap ?: runCatching {
-                val bytes = app.apiClient.fetchCoverBytes(bookId, 512) ?: return@runCatching null
+            val bitmap = localBitmap ?: suspendRunCatching {
+                val bytes = app.apiClient.fetchCoverBytes(bookId, 512) ?: return@suspendRunCatching null
                 android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
             }.getOrNull()
             if (bitmap != null) {
@@ -1003,7 +1005,7 @@ class MainActivity : ComponentActivity() {
         app.offlineSyncStore.recordPreferences(next)
         if (hasActiveNetwork()) {
             lifecycleScope.launch(Dispatchers.IO) {
-                runCatching { app.offlineSyncStore.flushAll(app.apiClient, app.downloadStore) }
+                suspendRunCatching { app.offlineSyncStore.flushAll(app.apiClient, app.downloadStore) }
             }
         }
     }
@@ -1098,7 +1100,7 @@ class MainActivity : ComponentActivity() {
             if (!immediate) {
                 delay(350L)
             }
-            runCatching { app.offlineSyncStore.flushAll(app.apiClient, app.downloadStore) }
+            suspendRunCatching { app.offlineSyncStore.flushAll(app.apiClient, app.downloadStore) }
         }
     }
 

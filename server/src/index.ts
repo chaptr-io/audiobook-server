@@ -58,7 +58,12 @@ const deps: AppDependencies = {
   refreshGraceCache: new Map(),
   isShuttingDown: () => shuttingDown,
   onRequestRestart: () => {
-    setTimeout(() => void shutdown('RESTORE'), 300);
+    setTimeout(() => {
+      void shutdown('RESTORE').catch((err) => {
+        console.error('[server] Shutdown failed after RESTORE:', err);
+        process.exit(1);
+      });
+    }, 300);
   },
 };
 deps.scheduler = new TaskScheduler(deps);
@@ -189,5 +194,15 @@ const shutdown = async (signal: string) => {
   process.exit(0);
 };
 
-process.on('SIGINT', () => void shutdown('SIGINT'));
-process.on('SIGTERM', () => void shutdown('SIGTERM'));
+process.on('SIGINT', () => {
+  void shutdown('SIGINT').catch((err) => {
+    console.error('[server] Shutdown failed on SIGINT:', err);
+    process.exit(1);
+  });
+});
+process.on('SIGTERM', () => {
+  void shutdown('SIGTERM').catch((err) => {
+    console.error('[server] Shutdown failed on SIGTERM:', err);
+    process.exit(1);
+  });
+});

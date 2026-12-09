@@ -176,8 +176,8 @@ export function SchedulesTab({
     try {
       const res = await api.getScheduleRuns(taskId, 20);
       setRunsByTask((prev) => ({ ...prev, [taskId]: res.runs }));
-    } catch {
-      // ignore run fetch errors
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load schedule run history');
     } finally {
       setLoadingRunsId((prev) => (prev === taskId ? null : prev));
     }

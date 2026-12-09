@@ -79,7 +79,7 @@ export function ScanToastCard({
       action: 'added',
       label: `+${scan.booksAdded} added`,
       count: scan.booksAdded,
-      hoverClass: 'hover:text-emerald-300',
+      hoverClass: 'hover:text-stone-200',
     });
   }
   if (scan.booksUpdated > 0) {
@@ -164,7 +164,7 @@ export function ScanToastCard({
             ) : isError ? (
               <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
             ) : (
-              <RefreshCw className="h-4 w-4 shrink-0 text-emerald-400" />
+              <RefreshCw className="h-4 w-4 shrink-0 theme-accent-2-text" />
             )}
             <div className="min-w-0">
               <div className="truncate text-xs font-semibold text-stone-100">
@@ -314,7 +314,7 @@ export function ScanToastCard({
                   : isCancelled
                     ? 'bg-stone-500'
                     : scan.phase === 'completed'
-                      ? 'bg-emerald-500'
+                      ? 'theme-accent-2-bar'
                       : 'bg-amber-400'
               }`}
               style={{

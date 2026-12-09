@@ -173,13 +173,15 @@ cmd_e2e() {
   fi
 
   log_step "Running Playwright E2E smoke tests"
+  local pw_version
+  pw_version="$(node -e "console.log(require('${ROOT_DIR}/e2e/package.json').devDependencies['@playwright/test'].replace(/^[^0-9]*/, ''))" 2>/dev/null || echo "1.65.2")"
   docker run --rm --network host --ipc=host \
     -v "${ROOT_DIR}/e2e:/e2e" \
     -v audiobook_e2e_node_modules:/e2e/node_modules \
     -w /e2e \
     -e CI="${CI:-}" \
     -e E2E_BASE_URL=http://127.0.0.1:13001 \
-    mcr.microsoft.com/playwright:v1.65.2-noble \
+    "mcr.microsoft.com/playwright:v${pw_version}-noble" \
     sh -c 'lock_hash=$(sha256sum package-lock.json | cut -d" " -f1); if [ ! -d node_modules/@playwright/test ] || [ "$(cat node_modules/.lock-hash 2>/dev/null)" != "$lock_hash" ]; then npm ci --no-audit --no-fund && printf "%s" "$lock_hash" > node_modules/.lock-hash; fi && npx playwright test'
 
   log_ok "Playwright E2E smoke tests passed!"
@@ -526,7 +528,14 @@ cmd_check() {
     case "$1" in
       --all) run_all=1; shift ;;
       --build) run_build=1; shift ;;
-      --base) base_ref="${2:-}"; shift 2 ;;
+      --base)
+        if [[ $# -lt 2 || -z "${2:-}" ]]; then
+          log_err "--base requires a git ref argument"
+          exit 1
+        fi
+        base_ref="$2"
+        shift 2
+        ;;
       *) log_err "Unknown option for check: $1"; exit 1 ;;
     esac
   done

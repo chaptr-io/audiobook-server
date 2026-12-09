@@ -101,15 +101,22 @@ export function configurePeakLimiter(limiter: DynamicsCompressorNode): void {
   limiter.release.value = LIMITER_RELEASE_SEC;
 }
 
+export function getAudioContextConstructor(): typeof AudioContext | null {
+  if (typeof window === 'undefined') return null;
+  return (
+    window.AudioContext ??
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext ??
+    null
+  );
+}
+
 /**
  * Creates an AudioContext configured for media playback (`latencyHint: 'playback'`)
  * so mobile browsers (especially Android Chrome) route audio through the media
  * playback path instead of the low-latency 'interactive' path.
  */
 export function createPlaybackAudioContext(): AudioContext | null {
-  const AudioCtx =
-    window.AudioContext ??
-    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  const AudioCtx = getAudioContextConstructor();
   if (!AudioCtx) return null;
 
   try {

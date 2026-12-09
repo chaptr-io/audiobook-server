@@ -1,5 +1,7 @@
 package com.audiobookserver.app.media
 
+import com.audiobookserver.app.data.suspendRunCatching
+
 import android.app.PendingIntent
 import android.media.audiofx.Equalizer
 import android.media.audiofx.LoudnessEnhancer
@@ -230,7 +232,7 @@ internal fun AudiobookMediaService.refreshBookMetadata(bookId: String, coverChan
             withContext(Dispatchers.IO) {
                 CoverContentProvider.invalidateCacheForBook(cacheDir, bookId)
                 if (app.downloadStore.getLocalCoverFile(bookId) != null) {
-                    val bytes = runCatching { app.apiClient.fetchCoverBytes(bookId, 512) }.getOrNull()
+                    val bytes = suspendRunCatching { app.apiClient.fetchCoverBytes(bookId, 512) }.getOrNull()
                     if (bytes != null && bytes.isNotEmpty()) {
                         runCatching {
                             val coverFile = app.downloadStore.coverFileFor(bookId)
@@ -244,7 +246,7 @@ internal fun AudiobookMediaService.refreshBookMetadata(bookId: String, coverChan
             }
         }
 
-        val fresh = runCatching { app.apiClient.getBook(bookId) }.getOrNull() ?: return@launch
+        val fresh = suspendRunCatching { app.apiClient.getBook(bookId) }.getOrNull() ?: return@launch
 
         val updatedLocal = withContext(Dispatchers.IO) {
             app.downloadStore.updateLocalBookMetadata(bookId, fresh)

@@ -64,6 +64,7 @@ export function createBackupRoutes(deps: AppDependencies) {
     },
     responses: {
       202: { description: 'Backup job started' },
+      400: { description: 'Invalid request body' },
       409: { description: 'A backup is already running' },
       500: { description: 'Backup creation failed' },
     },
@@ -72,14 +73,19 @@ export function createBackupRoutes(deps: AppDependencies) {
   app.openapi(createBackupRoute, async (c) => {
     const auth = c.get('auth');
     let includeCovers = true;
-    try {
-      const raw = await c.req.json();
-      const parsed = CreateBackupBodySchema.safeParse(raw);
-      if (parsed.success) {
-        includeCovers = parsed.data.includeCovers;
+    const rawText = await c.req.text();
+    if (rawText.trim().length > 0) {
+      let rawJson: unknown;
+      try {
+        rawJson = JSON.parse(rawText);
+      } catch {
+        return c.json({ error: 'Invalid JSON request body' }, 400);
       }
-    } catch {
-      // Empty body defaults to includeCovers: true
+      const parsed = CreateBackupBodySchema.safeParse(rawJson);
+      if (!parsed.success) {
+        return c.json({ error: 'Invalid backup request parameters' }, 400);
+      }
+      includeCovers = parsed.data.includeCovers;
     }
 
     try {

@@ -12,8 +12,10 @@ import {
 } from '../services/user-data-sync';
 import {
   executeRemoteSyncWithToken,
+  extractRemoteError,
   normalizeRemoteBaseUrl,
   RemoteSyncError,
+  readJsonSafe,
   UserDataRemoteDirectionSchema,
   UserRemoteSyncService,
 } from '../services/user-remote-sync';
@@ -82,21 +84,6 @@ function parseCategoriesParam(raw: string | undefined): UserDataSyncCategory[] |
     }
   }
   return valid.length > 0 ? valid : undefined;
-}
-
-async function readJsonSafe(res: Response): Promise<unknown> {
-  try {
-    return await res.json();
-  } catch {
-    return null;
-  }
-}
-
-function extractRemoteError(body: unknown, fallback: string): string {
-  if (body && typeof body === 'object' && 'error' in body && typeof body.error === 'string') {
-    return body.error;
-  }
-  return fallback;
 }
 
 const exportRoute = createRoute({

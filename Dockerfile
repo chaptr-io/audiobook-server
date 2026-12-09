@@ -1,6 +1,6 @@
 FROM mwader/static-ffmpeg:8.1 AS ffmpeg
 
-FROM oven/bun:1-slim AS base
+FROM oven/bun:1.4.5-slim AS base
 WORKDIR /app/server
 RUN apt-get update && \
     apt-get install -y --no-install-recommends python3 python3-mutagen && \
@@ -15,7 +15,7 @@ USER bun
 EXPOSE 3000
 CMD ["sh", "-c", "bun install --no-save >/dev/null 2>&1 || bun install; exec bun --watch src/index.ts"]
 
-FROM oven/bun:1-slim AS web-dev
+FROM oven/bun:1.4.5-slim AS web-dev
 WORKDIR /app/web
 COPY web/package.json ./
 RUN bun install && chown -R bun:bun /app
@@ -23,16 +23,16 @@ USER bun
 EXPOSE 5173
 CMD ["sh", "-c", "bun install --no-save >/dev/null 2>&1 || bun install; exec bun run dev"]
 
-FROM --platform=$BUILDPLATFORM oven/bun:1-slim AS web-build
+FROM --platform=$BUILDPLATFORM oven/bun:1.4.5-slim AS web-build
 WORKDIR /app/web
 COPY web/package.json web/bun.lock* ./
-RUN bun install
+RUN bun install --frozen-lockfile
 COPY web/ ./
 RUN bun run build
 
 FROM base AS prod-deps
 COPY server/package.json server/bun.lock* ./
-RUN bun install --production
+RUN bun install --production --frozen-lockfile
 
 FROM base AS prod
 LABEL org.opencontainers.image.licenses="PolyForm-Noncommercial-1.0.0"

@@ -1,5 +1,7 @@
 package com.audiobookserver.app.data
 
+import android.util.Log
+
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -256,16 +258,16 @@ class OfflineSyncStore(
                         }
                     } catch (e: CancellationException) {
                         throw e
-                    } catch (_: Throwable) {
-                        // Keep queued for transient retry
+                    } catch (e: Throwable) {
+                        Log.w("OfflineSyncStore", "Transient error retrying progress sync for $bookId", e)
                     }
                 } else if (isPermanentHttpStatus(e.statusCode)) {
                     removePendingProgressIfUnchanged(bookId, entry.request.updatedAt)
                 }
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Throwable) {
-                // Keep queued for transient retry
+            } catch (e: Throwable) {
+                Log.w("OfflineSyncStore", "Transient error flushing progress for $bookId", e)
             }
         }
 
@@ -288,8 +290,8 @@ class OfflineSyncStore(
                 }
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Throwable) {
-                // Keep queued for transient retry
+            } catch (e: Throwable) {
+                Log.w("OfflineSyncStore", "Transient error flushing listening session", e)
             }
         }
 
@@ -313,8 +315,8 @@ class OfflineSyncStore(
                 }
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Throwable) {
-                // Keep queued for transient retry
+            } catch (e: Throwable) {
+                Log.w("OfflineSyncStore", "Transient error flushing preferences", e)
             }
         }
 

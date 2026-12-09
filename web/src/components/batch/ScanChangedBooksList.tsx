@@ -92,8 +92,8 @@ export function ScanChangedBooksList({
               onClick={() => onSelectFilter('added')}
               className={`rounded-md px-2 py-0.5 ${pillTextClass} font-medium transition ${
                 activeFilter === 'added'
-                  ? 'bg-emerald-500/20 text-emerald-300'
-                  : 'text-stone-400 hover:bg-stone-800/60 hover:text-emerald-300'
+                  ? 'theme-accent-2-pill'
+                  : 'text-stone-400 hover:bg-stone-800/60 hover:text-stone-200'
               }`}
             >
               Added ({booksAdded})
@@ -153,7 +153,7 @@ export function ScanChangedBooksList({
                 {item.action === 'updated' ? (
                   <RefreshCw className={`${iconClass} text-amber-400`} />
                 ) : item.action === 'added' ? (
-                  <PlusCircle className={`${iconClass} text-emerald-400`} />
+                  <PlusCircle className={`${iconClass} theme-accent-2-text`} />
                 ) : (
                   <AlertCircle className={`${iconClass} text-rose-400`} />
                 )}
@@ -181,7 +181,7 @@ export function ScanChangedBooksList({
                           item.action === 'updated'
                             ? 'text-amber-400/90'
                             : item.action === 'added'
-                              ? 'text-emerald-400/90'
+                              ? 'theme-accent-2-text'
                               : 'text-rose-400/90'
                         }`}
                       >

@@ -61,7 +61,7 @@ export function normalizeRemoteBaseUrl(raw: string): string | null {
   return `${parsed.origin}${cleanPath}`;
 }
 
-async function readJsonSafe(res: Response): Promise<unknown> {
+export async function readJsonSafe(res: Response): Promise<unknown> {
   try {
     return await res.json();
   } catch {
@@ -69,7 +69,7 @@ async function readJsonSafe(res: Response): Promise<unknown> {
   }
 }
 
-function extractRemoteError(body: unknown, fallback: string): string {
+export function extractRemoteError(body: unknown, fallback: string): string {
   if (body && typeof body === 'object' && 'error' in body && typeof body.error === 'string') {
     return body.error;
   }
@@ -278,7 +278,9 @@ export class UserRemoteSyncService {
   start(): void {
     if (this.timer) return;
     this.timer = setInterval(() => {
-      void this.runDueAutoSyncs();
+      void this.runDueAutoSyncs().catch((err) => {
+        console.error('[user-remote-sync] Unhandled error in auto-sync tick:', err);
+      });
     }, SCHEDULER_TICK_MS);
     this.timer.unref?.();
   }

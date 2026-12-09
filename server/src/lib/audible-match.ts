@@ -15,6 +15,7 @@ import {
   type PathMetadataCues,
   PLACEHOLDER_AUTHOR_PATTERN,
   parseSeriesCodePrefixedStem,
+  stripAudioExtension,
 } from './path-metadata';
 
 export {
@@ -177,11 +178,6 @@ function extractLeadingPathNumber(stem: string): string | null {
     if (Number.isFinite(num) && num > 0 && num <= 200) return String(num);
   }
   return null;
-}
-
-function stripAudioExtension(filename: string): string {
-  const ext = extname(filename).toLowerCase();
-  return PATH_AUDIO_EXTENSIONS.has(ext) ? basename(filename, ext) : filename;
 }
 
 /**

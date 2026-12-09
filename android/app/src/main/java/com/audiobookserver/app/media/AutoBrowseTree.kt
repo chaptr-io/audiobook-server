@@ -1,5 +1,7 @@
 package com.audiobookserver.app.media
 
+import com.audiobookserver.app.data.suspendRunCatching
+
 import android.os.Bundle
 import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
@@ -45,7 +47,7 @@ class AutoBrowseTree(
         return when {
             parentId == ROOT_ID -> rootTabs()
             parentId == TAB_CONTINUE -> {
-                val books = runCatching { apiClient.listBooks(sort = "recent", limit = 100).items }
+                val books = suspendRunCatching { apiClient.listBooks(sort = "recent", limit = 100).items }
                     .getOrElse {
                         downloadStore?.listDownloadedBooks()?.map { rec ->
                             BookSummaryDto(

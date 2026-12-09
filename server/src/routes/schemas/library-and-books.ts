@@ -202,6 +202,19 @@ export const PreviewBookSchema = z
   })
   .openapi('PreviewBook');
 
+export const AudibleMissingBookSchema = z
+  .object({
+    asin: z.string(),
+    title: z.string(),
+    subtitle: z.string().nullable().optional(),
+    sequence: z.string().nullable().optional(),
+    releaseDate: z.string().nullable().optional(),
+    coverUrl: z.string().nullable().optional(),
+    ignored: z.boolean().optional(),
+  })
+  .passthrough()
+  .openapi('AudibleMissingBook');
+
 export const SeriesSummarySchema = z
   .object({
     id: z.string().uuid(),
@@ -212,7 +225,7 @@ export const SeriesSummarySchema = z
     audibleMissingCount: z.number().int().nullable(),
     audibleCheckedAt: z.string().nullable(),
     audibleCheckedRegion: z.string().nullable(),
-    audibleMissingBooks: z.array(z.any()).nullable(),
+    audibleMissingBooks: z.array(AudibleMissingBookSchema).nullable(),
     ignoreMissingReleased: z.boolean(),
     hasSplitFolders: z.boolean().optional(),
     createdAt: z.string().datetime(),
@@ -234,7 +247,7 @@ export const SeriesDetailSchema = z
     audibleMissingCount: z.number().int().nullable(),
     audibleCheckedAt: z.string().nullable(),
     audibleCheckedRegion: z.string().nullable(),
-    audibleMissingBooks: z.array(z.any()).nullable(),
+    audibleMissingBooks: z.array(AudibleMissingBookSchema).nullable(),
     ignoreMissingReleased: z.boolean(),
     bookCount: z.number().int(),
     completedCount: z.number().int(),
@@ -261,7 +274,7 @@ export const AuthorSummarySchema = z
     bookCount: z.number().int(),
     completedCount: z.number().int(),
     totalDurationSec: z.number().nonnegative(),
-    audibleMissingBooks: z.array(z.any()).nullable().optional(),
+    audibleMissingBooks: z.array(AudibleMissingBookSchema).nullable().optional(),
     previewBooks: z.array(PreviewBookSchema),
   })
   .openapi('AuthorSummary');
@@ -294,7 +307,7 @@ export const AuthorDetailSchema = z
     audibleMissingCount: z.number().int().nullable(),
     audibleCheckedAt: z.string().nullable(),
     audibleCheckedRegion: z.string().nullable(),
-    audibleMissingBooks: z.array(z.any()).nullable(),
+    audibleMissingBooks: z.array(AudibleMissingBookSchema).nullable(),
     books: z.array(BookSummarySchema),
     series: z.array(AuthorSeriesSchema),
   })

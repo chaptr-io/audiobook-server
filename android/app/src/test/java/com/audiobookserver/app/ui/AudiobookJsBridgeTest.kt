@@ -1,0 +1,122 @@
+package com.audiobookserver.app.ui
+
+import com.audiobookserver.app.data.ApiClient
+import com.audiobookserver.app.data.AuthTokenStore
+import com.audiobookserver.app.data.BookDownloadManager
+import com.audiobookserver.app.data.DownloadStore
+import com.audiobookserver.app.data.OfflineSyncStore
+import com.audiobookserver.app.data.ServerConfigStore
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verify
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AudiobookJsBridgeTest {
+
+    private fun createBridge(
+        authTokenStore: AuthTokenStore = mockk(relaxed = true),
+        offlineSyncStore: OfflineSyncStore = mockk(relaxed = true),
+        serverConfigStore: ServerConfigStore? = null,
+        onPreferencesUpdated: () -> Unit = {},
+    ): AudiobookJsBridge {
+        val apiClient = mockk<ApiClient>(relaxed = true)
+        val downloadManager = mockk<BookDownloadManager>(relaxed = true)
+        val downloadStore = mockk<DownloadStore>(relaxed = true)
+        return AudiobookJsBridge(
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
+            webViewProvider = { null },
+            controllerProvider = { null },
+            authTokenStoreProvider = { authTokenStore },
+            apiClientProvider = { apiClient },
+            downloadManagerProvider = { downloadManager },
+            downloadStoreProvider = { downloadStore },
+            offlineSyncStoreProvider = { offlineSyncStore },
+            onOpenServerSettings = {},
+            onRequestStateSync = {},
+            onConsumePendingExpandPlayer = { null },
+            activeServerIdProvider = { "server-1" },
+            onPreferencesUpdated = onPreferencesUpdated,
+            serverConfigStoreProvider = serverConfigStore?.let { { it } },
+        )
+    }
+
+    @Test
+    fun `isAndroid returns true and activeServerId delegates to provider`() {
+        val bridge = createBridge()
+        assertTrue(bridge.isAndroid())
+        assertEquals("server-1", bridge.getActiveServerId())
+    }
+
+    @Test
+    fun `setAuthTokens persists valid payload and ignores malformed JSON`() {
+        val authStore = mockk<AuthTokenStore>(relaxed = true)
+        val bridge = createBridge(authTokenStore = authStore)
+
+        bridge.setAuthTokens(
+            """{"accessToken":"acc-1","refreshToken":"ref-1","sessionId":"sess-1","username":"alice","role":"admin"}"""
+        )
+
+        verify(exactly = 1) {
+            authStore.saveTokens(
+                accessToken = "acc-1",
+                refreshToken = "ref-1",
+                sessionId = "sess-1",
+                username = "alice",
+                role = "admin",
+            )
+        }
+
+        // Malformed JSON should not throw or invoke saveTokens again
+        bridge.setAuthTokens("{not-valid-json")
+        verify(exactly = 1) {
+            authStore.saveTokens(any(), any(), any(), any(), any())
+        }
+    }
+
+    @Test
+    fun `clearAuth clears authTokenStore`() {
+        val authStore = mockk<AuthTokenStore>(relaxed = true)
+        val bridge = createBridge(authTokenStore = authStore)
+
+        bridge.clearAuth()
+
+        verify(exactly = 1) { authStore.clear() }
+    }
+
+    @Test
+    fun `updatePreferences skips stale WebView payload when pending native preferences exist`() {
+        val offlineSyncStore = mockk<OfflineSyncStore>(relaxed = true)
+        every { offlineSyncStore.getPendingPreferences() } returns mockk(relaxed = true)
+        val serverConfigStore = mockk<ServerConfigStore>(relaxed = true)
+        var updatedCount = 0
+        val bridge = createBridge(
+            offlineSyncStore = offlineSyncStore,
+            serverConfigStore = serverConfigStore,
+            onPreferencesUpdated = { updatedCount++ },
+        )
+
+        bridge.updatePreferences("""{"defaultPlaybackRate":1.0}""")
+
+        assertEquals(0, updatedCount)
+        verify(exactly = 0) { serverConfigStore.defaultPlaybackRate = any() }
+    }
+
+    @Test
+    fun `updatePreferences ignores malformed JSON without throwing`() {
+        val offlineSyncStore = mockk<OfflineSyncStore>(relaxed = true)
+        every { offlineSyncStore.getPendingPreferences() } returns null
+        var updatedCount = 0
+        val bridge = createBridge(
+            offlineSyncStore = offlineSyncStore,
+            onPreferencesUpdated = { updatedCount++ },
+        )
+
+        bridge.updatePreferences("{bad-json")
+        assertEquals(0, updatedCount)
+    }
+}

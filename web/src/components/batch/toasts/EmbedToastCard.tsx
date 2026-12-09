@@ -97,7 +97,7 @@ export function EmbedToastCard({
             ) : isFailed ? (
               <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
             ) : (
-              <FileAudio className="h-4 w-4 shrink-0 text-emerald-400" />
+              <FileAudio className="h-4 w-4 shrink-0 theme-accent-2-text" />
             )}
             <div className="min-w-0">
               <div className="truncate text-xs font-semibold text-stone-100">
@@ -187,7 +187,7 @@ export function EmbedToastCard({
                   : isCancelled
                     ? 'bg-stone-500'
                     : embed.status === 'completed'
-                      ? 'bg-emerald-500'
+                      ? 'theme-accent-2-bar'
                       : 'bg-amber-400'
               }`}
               style={{ width: `${Math.max(4, embed.percent)}%` }}

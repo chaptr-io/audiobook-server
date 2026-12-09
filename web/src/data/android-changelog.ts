@@ -9,6 +9,15 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.10.4',
+    date: '2026-12-09',
+    title: 'Coroutine safety and error logging',
+    changes: [
+      'Preserve structured concurrency by adopting suspendRunCatching across media, sync, and UI coroutines',
+      'Add warning logs for WebView bridge and offline sync storage failures',
+    ],
+  },
+  {
     version: '1.10.3',
     date: '2026-12-08',
     title: 'Player History Dock Button & Standalone Modals',

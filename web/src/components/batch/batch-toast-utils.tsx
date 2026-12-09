@@ -63,7 +63,7 @@ export function JobIcon({ kind, status }: { kind: BatchJobKind; status: BatchJob
     kind === 'check_series_audible' ||
     kind === 'check_authors_audible'
   ) {
-    return <Sparkles className="h-4 w-4 shrink-0 text-emerald-400" />;
+    return <Sparkles className="h-4 w-4 shrink-0 theme-accent-2-text" />;
   }
   if (
     kind === 'embed' ||
@@ -72,28 +72,28 @@ export function JobIcon({ kind, status }: { kind: BatchJobKind; status: BatchJob
     kind === 'analyze_loudness' ||
     kind === 'detect_silence'
   ) {
-    return <FileAudio className="h-4 w-4 shrink-0 text-emerald-400" />;
+    return <FileAudio className="h-4 w-4 shrink-0 theme-accent-2-text" />;
   }
   if (kind === 'sync_sidecars') {
-    return <FileText className="h-4 w-4 shrink-0 text-emerald-400" />;
+    return <FileText className="h-4 w-4 shrink-0 theme-accent-2-text" />;
   }
   if (kind === 'organize') {
-    return <FolderSync className="h-4 w-4 shrink-0 text-emerald-400" />;
+    return <FolderSync className="h-4 w-4 shrink-0 theme-accent-2-text" />;
   }
   if (kind === 'import' || kind === 'move_library') {
-    return <FolderInput className="h-4 w-4 shrink-0 text-emerald-400" />;
+    return <FolderInput className="h-4 w-4 shrink-0 theme-accent-2-text" />;
   }
   if (kind === 'merge_authors' || kind === 'merge_narrators') {
-    return <GitMerge className="h-4 w-4 shrink-0 text-emerald-400" />;
+    return <GitMerge className="h-4 w-4 shrink-0 theme-accent-2-text" />;
   }
   if (kind === 'inbox_scan') {
-    return <Inbox className="h-4 w-4 shrink-0 text-emerald-400" />;
+    return <Inbox className="h-4 w-4 shrink-0 theme-accent-2-text" />;
   }
   if (kind === 'backup' || kind === 'backup_restore') {
-    return <DatabaseBackup className="h-4 w-4 shrink-0 text-emerald-400" />;
+    return <DatabaseBackup className="h-4 w-4 shrink-0 theme-accent-2-text" />;
   }
   if (kind === 'recycle_restore') {
-    return <ArchiveRestore className="h-4 w-4 shrink-0 text-emerald-400" />;
+    return <ArchiveRestore className="h-4 w-4 shrink-0 theme-accent-2-text" />;
   }
   if (
     kind === 'recycle_delete' ||
@@ -101,9 +101,9 @@ export function JobIcon({ kind, status }: { kind: BatchJobKind; status: BatchJob
     kind === 'inbox_delete' ||
     kind === 'prune_missing'
   ) {
-    return <Trash2 className="h-4 w-4 shrink-0 text-emerald-400" />;
+    return <Trash2 className="h-4 w-4 shrink-0 theme-accent-2-text" />;
   }
-  return <RefreshCw className="h-4 w-4 shrink-0 text-emerald-400" />;
+  return <RefreshCw className="h-4 w-4 shrink-0 theme-accent-2-text" />;
 }
 
 export function formatScanCompletedSummary(scan: ScanProgress): string {

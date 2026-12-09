@@ -43,8 +43,7 @@ export function buildBookCoverUrl(
   return token ? `${base}?v=${encodeURIComponent(token)}` : base;
 }
 
-export function serializeProgress(p: Progress | null | undefined, trackOffsetSec = 0) {
-  if (!p) return null;
+export function serializeProgressRecord(p: Progress, trackOffsetSec = 0) {
   return {
     bookId: p.bookId,
     trackId: p.trackId,
@@ -55,6 +54,11 @@ export function serializeProgress(p: Progress | null | undefined, trackOffsetSec
     clientUpdatedAt: p.clientUpdatedAt,
     serverUpdatedAt: p.serverUpdatedAt,
   };
+}
+
+export function serializeProgress(p: Progress | null | undefined, trackOffsetSec = 0) {
+  if (!p) return null;
+  return serializeProgressRecord(p, trackOffsetSec);
 }
 
 export function serializeBookSummary(

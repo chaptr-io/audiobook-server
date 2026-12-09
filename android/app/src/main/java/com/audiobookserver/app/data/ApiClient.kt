@@ -1,5 +1,8 @@
 package com.audiobookserver.app.data
 
+import android.util.Log
+import kotlinx.coroutines.CancellationException
+
 import android.webkit.CookieManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
@@ -170,7 +173,10 @@ class ApiClient(
                         }
                     }
                 }
-            } catch (_: Throwable) {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                Log.w("ApiClient", "Token refresh failed with transient error", e)
                 TokenRefreshResult.TRANSIENT_ERROR to null
             }
 

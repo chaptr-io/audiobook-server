@@ -1,5 +1,7 @@
 package com.audiobookserver.app.media
 
+import com.audiobookserver.app.data.suspendRunCatching
+
 import android.app.PendingIntent
 import android.media.audiofx.Equalizer
 import android.media.audiofx.LoudnessEnhancer
@@ -479,7 +481,7 @@ internal fun AudiobookMediaService.createSessionCallback(): MediaLibrarySession.
         params: LibraryParams?,
     ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
         return serviceScope.future {
-            val items = runCatching { browseTree.getChildren(parentId) }.getOrDefault(emptyList())
+            val items = suspendRunCatching { browseTree.getChildren(parentId) }.getOrDefault(emptyList())
             LibraryResult.ofItemList(ImmutableList.copyOf(items), params)
         }
     }
@@ -491,7 +493,7 @@ internal fun AudiobookMediaService.createSessionCallback(): MediaLibrarySession.
         params: LibraryParams?,
     ): ListenableFuture<LibraryResult<Void>> {
         return serviceScope.future {
-            val results = runCatching { browseTree.search(query) }.getOrDefault(emptyList())
+            val results = suspendRunCatching { browseTree.search(query) }.getOrDefault(emptyList())
             searchCache[query] = results
             session.notifySearchResultChanged(browser, query, results.size, params)
             LibraryResult.ofVoid()
@@ -511,7 +513,7 @@ internal fun AudiobookMediaService.createSessionCallback(): MediaLibrarySession.
             return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.copyOf(cached), params))
         }
         return serviceScope.future {
-            val results = runCatching { browseTree.search(query) }.getOrDefault(emptyList())
+            val results = suspendRunCatching { browseTree.search(query) }.getOrDefault(emptyList())
             LibraryResult.ofItemList(ImmutableList.copyOf(results), params)
         }
     }

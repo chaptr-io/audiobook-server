@@ -306,13 +306,6 @@ export function resetNativeNavSyncCacheForTests(): void {
   lastSyncedNavPayload = null;
 }
 
-export function openNativePlayer(): boolean {
-  const bridge = getNativeBridge();
-  if (!bridge || typeof bridge.openNativePlayer !== 'function') return false;
-  bridge.openNativePlayer();
-  return true;
-}
-
 const pendingRefreshResolvers = new Map<string, (result: NativeAuthRefreshResult) => void>();
 let refreshCounter = 0;
 let pendingExpandPlayerRequest: NativeExpandPlayerRequest | null = null;
@@ -869,10 +862,6 @@ export function nativeRefreshAuthDetailed(timeoutMs = 15_000): Promise<NativeAut
       resolve('transient_error');
     }
   });
-}
-
-export async function nativeRefreshAuth(timeoutMs = 15_000): Promise<boolean> {
-  return (await nativeRefreshAuthDetailed(timeoutMs)) === 'ok';
 }
 
 export function startNativeSsoLogin(slug: string): boolean {

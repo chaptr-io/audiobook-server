@@ -92,7 +92,7 @@ export function UploadQueueToastCard({
             ) : uploadSummary.hasFailures ? (
               <AlertCircle className="h-4 w-4 shrink-0 text-rose-400" />
             ) : (
-              <Upload className="h-4 w-4 shrink-0 text-emerald-400" />
+              <Upload className="h-4 w-4 shrink-0 theme-accent-2-text" />
             )}
             <div className="min-w-0">
               <div className="truncate text-xs font-semibold text-stone-100">{upTitle}</div>
@@ -162,7 +162,7 @@ export function UploadQueueToastCard({
                     : 'bg-rose-500'
                   : isUpRunning
                     ? 'bg-amber-400'
-                    : 'bg-emerald-500'
+                    : 'theme-accent-2-bar'
             }`}
             style={{ width: `${Math.min(100, Math.max(4, uploadSummary.percent))}%` }}
           />
@@ -284,8 +284,8 @@ export function UploadQueueToastCard({
                       onClick={() => setUploadFilter('uploaded')}
                       className={`rounded-md px-2 py-0.5 text-[10px] font-medium transition ${
                         activeUpFilter === 'uploaded'
-                          ? 'bg-emerald-500/20 text-emerald-300'
-                          : 'text-stone-400 hover:bg-stone-800/60 hover:text-emerald-300'
+                          ? 'theme-accent-2-pill'
+                          : 'text-stone-400 hover:bg-stone-800/60 hover:text-stone-200'
                       }`}
                     >
                       Done ({upDoneCount})
@@ -343,7 +343,7 @@ export function UploadQueueToastCard({
                         <span
                           className={`shrink-0 font-mono text-[10px] ${
                             item.status === 'uploaded'
-                              ? 'text-emerald-400'
+                              ? 'theme-accent-2-text'
                               : item.status === 'failed'
                                 ? 'text-rose-400'
                                 : item.status === 'cancelled'

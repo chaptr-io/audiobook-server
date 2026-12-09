@@ -436,7 +436,7 @@ export function ServerBatchJobToastCard({
                     : job.status === 'completed'
                       ? job.failedCount > 0
                         ? 'bg-amber-400'
-                        : 'bg-emerald-500'
+                        : 'theme-accent-2-bar'
                       : 'bg-amber-400'
               }`}
               style={{
@@ -599,8 +599,8 @@ export function ServerBatchJobToastCard({
                           onClick={() => setSelectedFilter('succeeded')}
                           className={`rounded-md px-2 py-0.5 text-[10px] font-medium transition ${
                             activeJobFilter === 'succeeded'
-                              ? 'bg-emerald-500/20 text-emerald-300'
-                              : 'text-stone-400 hover:bg-stone-800/60 hover:text-emerald-300'
+                              ? 'theme-accent-2-pill'
+                              : 'text-stone-400 hover:bg-stone-800/60 hover:text-stone-200'
                           }`}
                         >
                           Succeeded ({succeededResultsCount})
@@ -641,7 +641,7 @@ export function ServerBatchJobToastCard({
                         return (
                           <li key={item.bookId} className="flex items-start gap-1.5">
                             {item.status === 'succeeded' ? (
-                              <CheckCircle2 className="mt-0.5 h-3 w-3 shrink-0 text-emerald-400" />
+                              <CheckCircle2 className="mt-0.5 h-3 w-3 shrink-0 theme-accent-2-text" />
                             ) : item.status === 'failed' ? (
                               <AlertCircle className="mt-0.5 h-3 w-3 shrink-0 text-rose-400" />
                             ) : (

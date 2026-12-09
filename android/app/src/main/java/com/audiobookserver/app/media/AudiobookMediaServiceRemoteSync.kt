@@ -116,6 +116,8 @@ internal suspend fun AudiobookMediaService.fetchAndReconcileServerProgress(book:
         } catch (_: IOException) {
             lastServerUnreachableMs = SystemClock.elapsedRealtime()
             return@withContext null
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Throwable) {
             return@withContext null
         }

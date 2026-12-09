@@ -430,8 +430,8 @@ export function InboxPage({
     try {
       const res = await api.previewInbox(nextItems);
       setItems(res.items);
-    } catch {
-      // Handled by UI state
+    } catch (err) {
+      setScanError(err instanceof ApiError ? err.message : 'Failed to preview inbox items');
     } finally {
       setPreviewing(false);
     }

@@ -528,7 +528,9 @@ export class TaskScheduler {
     this.deps.events.emitScheduledTaskUpdated(taskId);
 
     // Run asynchronously so HTTP /run returns immediately while the task executes
-    void this.executeTaskRun(task, runId, trigger, Date.now(), actor);
+    void this.executeTaskRun(task, runId, trigger, Date.now(), actor).catch((err) => {
+      console.error(`[scheduler] Unhandled error executing task ${task.id} (run ${runId}):`, err);
+    });
 
     return { started: true, skipped: false, run: runRow, message: 'Scheduled task started' };
   }

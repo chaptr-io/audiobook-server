@@ -1,5 +1,7 @@
 package com.audiobookserver.app.media
 
+import com.audiobookserver.app.data.suspendRunCatching
+
 import android.app.PendingIntent
 import android.media.audiofx.Equalizer
 import android.media.audiofx.LoudnessEnhancer
@@ -726,7 +728,7 @@ class AudiobookMediaService : MediaLibraryService() {
             occurredAt = occurredAt,
         )
         serviceScope.launch {
-            runCatching { app.apiClient.reportPlaybackEvent(req) }
+            suspendRunCatching { app.apiClient.reportPlaybackEvent(req) }
         }
     }
 
@@ -837,12 +839,12 @@ class AudiobookMediaService : MediaLibraryService() {
     internal fun refreshPreferencesFromServer() {
         serviceScope.launch {
             if (app.offlineSyncStore.getPendingPreferences() != null) {
-                runCatching { app.offlineSyncStore.flushAll(app.apiClient, app.downloadStore) }
+                suspendRunCatching { app.offlineSyncStore.flushAll(app.apiClient, app.downloadStore) }
                 if (app.offlineSyncStore.getPendingPreferences() != null) {
                     return@launch
                 }
             }
-            runCatching { app.apiClient.getPreferences() }.onSuccess { prefs ->
+            suspendRunCatching { app.apiClient.getPreferences() }.onSuccess { prefs ->
                 if (app.offlineSyncStore.getPendingPreferences() != null) {
                     return@onSuccess
                 }
@@ -955,12 +957,12 @@ class AudiobookMediaService : MediaLibraryService() {
         val fetchedBook = if (hasLocalTracks) {
             // Start playback immediately from local metadata; refresh metadata/cover in background.
             serviceScope.launch(Dispatchers.IO) {
-                val fresh = runCatching { app.apiClient.getBook(bookId) }.getOrNull() ?: return@launch
+                val fresh = suspendRunCatching { app.apiClient.getBook(bookId) }.getOrNull() ?: return@launch
                 val (_, freshOfflineTimeline) = DownloadSyncHelper.resolvePlaybackBook(fresh, localRecord.book)
                 if (!freshOfflineTimeline) {
                     if (fresh.coverUrl != localRecord.book.coverUrl && fresh.coverUrl != null) {
                         CoverContentProvider.invalidateCacheForBook(cacheDir, bookId)
-                        runCatching {
+                        suspendRunCatching {
                             val bytes = app.apiClient.fetchCoverBytes(bookId, 512)
                             if (bytes != null && bytes.isNotEmpty()) {
                                 val coverFile = app.downloadStore.coverFileFor(bookId)
@@ -981,7 +983,7 @@ class AudiobookMediaService : MediaLibraryService() {
             }
             null
         } else {
-            runCatching { app.apiClient.getBook(bookId) }.getOrNull()
+            suspendRunCatching { app.apiClient.getBook(bookId) }.getOrNull()
         }
         val (rawBook, usingOfflineTimeline) = DownloadSyncHelper.resolvePlaybackBook(
             fetchedBook,
@@ -1190,8 +1192,9 @@ class AudiobookMediaService : MediaLibraryService() {
                 playbackError = null
                 cancelRecovery()
             }
-            if (playbackState == Player.STATE_ENDED && activeBook != null) {
-                val book = activeBook!!
+            val endedBook = activeBook
+            if (playbackState == Player.STATE_ENDED && endedBook != null) {
+                val book = endedBook
                 val lastIdx = book.tracks.lastIndex
                 val lastTrack = book.tracks.getOrNull(lastIdx)
                 if (lastTrack != null) {

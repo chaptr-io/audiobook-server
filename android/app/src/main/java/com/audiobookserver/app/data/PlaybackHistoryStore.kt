@@ -1,5 +1,7 @@
 package com.audiobookserver.app.data
 
+import android.util.Log
+
 import android.content.Context
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -31,7 +33,8 @@ class PlaybackHistoryStore(context: Context) {
         return try {
             json.decodeFromString<List<PlaybackPositionHistoryEntryDto>>(raw)
                 .take(MAX_ENTRIES)
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.w("PlaybackHistoryStore", "Failed to read playback history for $bookId", e)
             emptyList()
         }
     }
@@ -43,8 +46,8 @@ class PlaybackHistoryStore(context: Context) {
             prefs.edit()
                 .putString(keyFor(bookId), json.encodeToString(trimmed))
                 .apply()
-        } catch (_: Exception) {
-            // ignore storage errors
+        } catch (e: Exception) {
+            Log.w("PlaybackHistoryStore", "Failed to write playback history for $bookId", e)
         }
     }
 

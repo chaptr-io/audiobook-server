@@ -175,7 +175,7 @@ export function ScanDiagnosticsPanel({ scan, nowMs }: ScanDiagnosticsPanelProps)
                     : 'text-stone-400';
               const actionColor =
                 book.action === 'added'
-                  ? 'text-emerald-400'
+                  ? 'theme-accent-2-text'
                   : book.action === 'updated'
                     ? 'text-amber-400'
                     : 'text-stone-500';

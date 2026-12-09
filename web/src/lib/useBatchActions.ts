@@ -36,6 +36,7 @@ export function useBatchActions({
 }: UseBatchActionsOptions) {
   const player = usePlayerState();
   const [batchBusyAction, setBatchBusyAction] = useState<string | null>(null);
+  const [batchError, setBatchError] = useState<string | null>(null);
 
   const activeQuickMatchJobsById = useMemo(() => {
     const map = new Map<string, BatchJob>();
@@ -116,6 +117,7 @@ export function useBatchActions({
     const ids = markFinished ? selectionProgress.unfinishedIds : selectionProgress.resettableIds;
     if (ids.length === 0) return;
     setBatchBusyAction(markFinished ? 'mark-finished' : 'reset-progress');
+    setBatchError(null);
     try {
       const res = await api.batchProgress(ids, markFinished);
       dismissBooksWithoutSync(ids);
@@ -124,8 +126,10 @@ export function useBatchActions({
       }
       bumpRefreshKey();
       clearSelection();
-    } catch {
-      // Handled by UI state
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to update batch progress';
+      console.error('[batch] progress update failed:', err);
+      setBatchError(msg);
     } finally {
       setBatchBusyAction(null);
     }
@@ -134,14 +138,17 @@ export function useBatchActions({
   const handleBatchQuickEmbed = async () => {
     if (selectedBooks.length === 0) return;
     setBatchBusyAction('embed');
+    setBatchError(null);
     try {
       const targetBookIds = selectedBooks.map((b) => b.id);
       await releasePlayerIfTargetingBooks(player, targetBookIds);
       const job = await api.batchEmbed(targetBookIds, true);
       upsertBatchJob(job);
       clearSelection();
-    } catch {
-      // Handled by UI state
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to start batch embed';
+      console.error('[batch] quick embed failed:', err);
+      setBatchError(msg);
     } finally {
       setBatchBusyAction(null);
     }
@@ -159,14 +166,17 @@ export function useBatchActions({
 
   const handleCheckLibraryFileMetadata = useCallback(
     async (targetLibraryId: string, onlyUnchecked: boolean) => {
+      setBatchError(null);
       try {
         const job = await api.batchCheckFileMetadata({
           libraryId: targetLibraryId,
           onlyUnchecked,
         });
         upsertBatchJob(job);
-      } catch {
-        // Handled by UI state
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'Failed to check library file metadata';
+        console.error('[batch] check file metadata failed:', err);
+        setBatchError(msg);
       }
     },
     [upsertBatchJob]
@@ -190,6 +200,7 @@ export function useBatchActions({
   const handleBatchRescan = async () => {
     if (selectedBooks.length === 0) return;
     setBatchBusyAction('rescan');
+    setBatchError(null);
     try {
       const job = await api.batchRescan(
         selectedBooks.map((b) => b.id),
@@ -197,8 +208,10 @@ export function useBatchActions({
       );
       upsertBatchJob(job);
       clearSelection();
-    } catch {
-      // Handled by UI state
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to start batch rescan';
+      console.error('[batch] rescan failed:', err);
+      setBatchError(msg);
     } finally {
       setBatchBusyAction(null);
     }
@@ -207,10 +220,13 @@ export function useBatchActions({
   const handleBatchDownload = async () => {
     if (selectedBooks.length === 0) return;
     setBatchBusyAction('download');
+    setBatchError(null);
     try {
       await api.downloadBatchZip(selectedBooks.map((b) => b.id));
-    } catch {
-      // Handled by UI state
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Failed to download batch archive';
+      console.error('[batch] download failed:', err);
+      setBatchError(msg);
     } finally {
       setBatchBusyAction(null);
     }
@@ -218,6 +234,8 @@ export function useBatchActions({
 
   return {
     batchBusyAction,
+    batchError,
+    clearBatchError: () => setBatchError(null),
     isCheckingFileMetadata,
     runningQuickMatchSeriesIds,
     cancellingQuickMatchSeriesIds,

@@ -868,25 +868,6 @@ export async function searchAudibleBooksWithMeta(
   };
 }
 
-/**
- * Searches Audible + Audnexus by ASIN or title/author.
- * Enriches Audible search hits via Audnexus (with automatic fallback to Audible's payload).
- */
-export async function searchAudibleBooks(
-  params: {
-    title?: string;
-    author?: string;
-    asin?: string;
-    region?: AudibleRegion;
-    numResults?: number;
-  },
-  fetchFn: FetchLike = fetch,
-  signal?: AbortSignal
-): Promise<AudibleBookMatch[]> {
-  const result = await searchAudibleBooksWithMeta(params, fetchFn, signal);
-  return result.items;
-}
-
 interface RawAudnexusAuthorSummary {
   asin?: string;
   name?: string;

@@ -388,7 +388,7 @@ function extractTrailingBookNumber(raw: string | null | undefined): string | nul
   return String(num);
 }
 
-function stripAudioExtension(filename: string): string {
+export function stripAudioExtension(filename: string): string {
   let current = filename;
   // Strip stacked audio extensions (e.g. "Book.m4b.mp4" -> "Book")
   for (let i = 0; i < 2; i++) {

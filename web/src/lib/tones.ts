@@ -1,5 +1,6 @@
 import type { SingleTonePreset, TonePreset } from '../types/api';
 import { isNativeAndroid, nativePlayTonePreview } from './native-bridge';
+import { getAudioContextConstructor } from './web-audio-graph';
 
 export type ToneEvent = 'sleep_timer_reset' | 'sleep_timer_warning' | 'headset_rewind';
 export type AnyTonePreset = TonePreset | SingleTonePreset;
@@ -604,10 +605,7 @@ function getToneNotes(event: ToneEvent, preset: AnyTonePreset): ToneNoteSpec[] {
 let sharedAudioCtx: AudioContext | null = null;
 
 function getWebAudioContext(): AudioContext | null {
-  if (typeof window === 'undefined') return null;
-  const Ctor =
-    window.AudioContext ||
-    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  const Ctor = getAudioContextConstructor();
   if (!Ctor) return null;
   if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
     sharedAudioCtx = new Ctor();

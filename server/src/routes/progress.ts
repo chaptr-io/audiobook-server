@@ -6,6 +6,7 @@ import {
   computeProgressTrackOffsets,
   computeSingleProgressTrackOffset,
 } from '../lib/progress-offset';
+import { serializeProgressRecord } from '../lib/serializers';
 import { createAuthMiddleware } from '../middleware/auth';
 import { recordActivity } from '../services/activity-log';
 import type { AppDependencies, HonoEnv } from '../types';
@@ -25,22 +26,16 @@ function parseOptionalEqBands(raw: string | null | undefined): number[] | null {
 }
 
 function serializeProgress(p: Progress, trackOffsetSec = 0) {
+  const base = serializeProgressRecord(p, trackOffsetSec);
   const parsedPreset = p.eqPreset ? EqPresetSchema.safeParse(p.eqPreset) : null;
   return {
-    bookId: p.bookId,
-    trackId: p.trackId,
-    positionSec: p.positionSec,
-    overallPositionSec: Math.max(0, trackOffsetSec + p.positionSec),
-    isFinished: p.isFinished,
-    finishedAt: p.finishedAt,
+    ...base,
     playbackRate: p.playbackRate ?? null,
     volumeBoostDb: p.volumeBoostDb ?? null,
     autoNormalizeEnabled: p.autoNormalizeEnabled ?? null,
     drcEnabled: p.drcEnabled ?? null,
     eqPreset: parsedPreset?.success ? parsedPreset.data : null,
     eqBands: parseOptionalEqBands(p.eqBands),
-    clientUpdatedAt: p.clientUpdatedAt,
-    serverUpdatedAt: p.serverUpdatedAt,
   };
 }
 
