@@ -828,7 +828,7 @@ export function LibraryPage({
                         className={
                           isShowingUpcomingBooks
                             ? `whitespace-nowrap px-3 py-2.5 text-xs tabular-nums ${
-                                releaseDateLabel ? 'text-sky-300/90' : 'text-stone-500'
+                                releaseDateLabel ? 'theme-accent-2-text' : 'text-stone-500'
                               }`
                             : 'hidden whitespace-nowrap px-3 py-2.5 text-xs text-stone-400 md:table-cell'
                         }

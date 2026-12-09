@@ -2,8 +2,17 @@ export type BorderStylePreset = 'default' | 'subtle' | 'minimal' | 'none';
 export type ShadowStylePreset = 'none' | 'subtle' | 'default' | 'dramatic';
 export type RadiusStylePreset = 'sharp' | 'default' | 'rounded';
 export type ShadowTintMode = 'default' | 'accent' | `#${string}`;
-export type SurfaceEffectPreset = 'auto' | 'none' | 'scanlines' | 'paper-grain' | 'neon-glow';
+export type SurfaceEffectPreset =
+  | 'auto'
+  | 'none'
+  | 'scanlines'
+  | 'paper-grain'
+  | 'neon-glow'
+  | 'dot-matrix'
+  | 'blueprint-grid'
+  | 'film-grain';
 export type ResolvedSurfaceEffect = Exclude<SurfaceEffectPreset, 'auto'>;
+export type ChameleonMode = 'off' | 'accent' | 'full';
 
 export interface ThemeStyleSettings {
   borders: BorderStylePreset;
@@ -15,6 +24,12 @@ export interface ThemeStyleSettings {
   ambientGlow: number;
   surfaceEffect: SurfaceEffectPreset;
   surfaceEffectStrength: number;
+  chameleonMode: ChameleonMode;
+  circadianEnabled: boolean;
+  circadianDayTheme: string;
+  circadianNightTheme: string;
+  circadianDayStartHour: number;
+  circadianNightStartHour: number;
 }
 
 export type ThemeStyleOverride = Partial<ThemeStyleSettings>;
@@ -31,6 +46,12 @@ export const DEFAULT_THEME_STYLE: ThemeStyleSettings = {
   ambientGlow: 100,
   surfaceEffect: 'auto',
   surfaceEffectStrength: 100,
+  chameleonMode: 'off',
+  circadianEnabled: false,
+  circadianDayTheme: 'matcha',
+  circadianNightTheme: 'espresso',
+  circadianDayStartHour: 7,
+  circadianNightStartHour: 19,
 };
 
 export const BORDER_PRESET_STRENGTH: Record<BorderStylePreset, number> = {
@@ -67,8 +88,15 @@ export function isValidSurfaceEffectPreset(value: unknown): value is SurfaceEffe
     value === 'none' ||
     value === 'scanlines' ||
     value === 'paper-grain' ||
-    value === 'neon-glow'
+    value === 'neon-glow' ||
+    value === 'dot-matrix' ||
+    value === 'blueprint-grid' ||
+    value === 'film-grain'
   );
+}
+
+export function isValidChameleonMode(value: unknown): value is ChameleonMode {
+  return value === 'off' || value === 'accent' || value === 'full';
 }
 
 export function normalizeShadowTint(value: unknown): ShadowTintMode | undefined {
@@ -123,6 +151,30 @@ export function normalizeThemeStyleOverride(raw: unknown): ThemeStyleOverride | 
   if (typeof obj.surfaceEffectStrength === 'number' && Number.isFinite(obj.surfaceEffectStrength)) {
     out.surfaceEffectStrength = Math.max(0, Math.min(150, Math.round(obj.surfaceEffectStrength)));
   }
+  if (isValidChameleonMode(obj.chameleonMode)) {
+    out.chameleonMode = obj.chameleonMode;
+  }
+  if (typeof obj.circadianEnabled === 'boolean') {
+    out.circadianEnabled = obj.circadianEnabled;
+  }
+  if (typeof obj.circadianDayTheme === 'string' && obj.circadianDayTheme.trim().length > 0) {
+    out.circadianDayTheme = obj.circadianDayTheme.trim();
+  }
+  if (typeof obj.circadianNightTheme === 'string' && obj.circadianNightTheme.trim().length > 0) {
+    out.circadianNightTheme = obj.circadianNightTheme.trim();
+  }
+  if (typeof obj.circadianDayStartHour === 'number' && Number.isFinite(obj.circadianDayStartHour)) {
+    out.circadianDayStartHour = Math.max(0, Math.min(23, Math.round(obj.circadianDayStartHour)));
+  }
+  if (
+    typeof obj.circadianNightStartHour === 'number' &&
+    Number.isFinite(obj.circadianNightStartHour)
+  ) {
+    out.circadianNightStartHour = Math.max(
+      0,
+      Math.min(23, Math.round(obj.circadianNightStartHour))
+    );
+  }
 
   return Object.keys(out).length > 0 ? out : undefined;
 }
@@ -162,7 +214,13 @@ export function isDefaultThemeStyle(style: ThemeStyleSettings): boolean {
     style.radius === DEFAULT_THEME_STYLE.radius &&
     style.ambientGlow === DEFAULT_THEME_STYLE.ambientGlow &&
     style.surfaceEffect === DEFAULT_THEME_STYLE.surfaceEffect &&
-    style.surfaceEffectStrength === DEFAULT_THEME_STYLE.surfaceEffectStrength
+    style.surfaceEffectStrength === DEFAULT_THEME_STYLE.surfaceEffectStrength &&
+    style.chameleonMode === DEFAULT_THEME_STYLE.chameleonMode &&
+    style.circadianEnabled === DEFAULT_THEME_STYLE.circadianEnabled &&
+    style.circadianDayTheme === DEFAULT_THEME_STYLE.circadianDayTheme &&
+    style.circadianNightTheme === DEFAULT_THEME_STYLE.circadianNightTheme &&
+    style.circadianDayStartHour === DEFAULT_THEME_STYLE.circadianDayStartHour &&
+    style.circadianNightStartHour === DEFAULT_THEME_STYLE.circadianNightStartHour
   );
 }
 
@@ -395,18 +453,25 @@ export function getThemeStyleSummaryParts(style: ThemeStyleSettings): string[] {
   }
 
   if (style.surfaceEffect !== 'auto') {
-    parts.push(
-      style.surfaceEffect === 'none'
-        ? 'No effect'
-        : style.surfaceEffect === 'scanlines'
-          ? 'Scanlines'
-          : style.surfaceEffect === 'paper-grain'
-            ? 'Paper grain'
-            : 'Neon glow'
-    );
+    const effectLabels: Record<Exclude<SurfaceEffectPreset, 'auto'>, string> = {
+      none: 'No effect',
+      scanlines: 'Scanlines',
+      'paper-grain': 'Paper grain',
+      'neon-glow': 'Neon glow',
+      'dot-matrix': 'Dot matrix',
+      'blueprint-grid': 'Blueprint grid',
+      'film-grain': 'Film grain',
+    };
+    parts.push(effectLabels[style.surfaceEffect]);
   }
   if (style.surfaceEffectStrength !== 100 && style.surfaceEffect !== 'none') {
     parts.push(`Effect ${style.surfaceEffectStrength}%`);
+  }
+  if (style.chameleonMode !== 'off') {
+    parts.push(style.chameleonMode === 'full' ? 'Chameleon full' : 'Chameleon accent');
+  }
+  if (style.circadianEnabled) {
+    parts.push('Circadian');
   }
 
   return parts;

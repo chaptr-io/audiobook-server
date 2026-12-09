@@ -115,7 +115,7 @@ export function OverviewTab({
                 <button
                   type="button"
                   onClick={onOpenGoals}
-                  className="inline-flex items-center gap-1 text-xs font-medium text-emerald-400 hover:text-emerald-300"
+                  className="theme-accent-2-text inline-flex items-center gap-1 text-xs font-medium hover:opacity-90"
                 >
                   <SlidersHorizontal className="h-3 w-3" />
                   <span>Set a daily goal</span>
@@ -125,7 +125,7 @@ export function OverviewTab({
           </div>
           <ProgressRing
             percent={dailyGoalMinutes > 0 ? dailyGoalPct : todayMinutes > 0 ? 100 : 0}
-            colorClassName={dailyGoalMinutes > 0 ? 'text-emerald-400' : 'text-stone-600'}
+            colorClassName={dailyGoalMinutes > 0 ? 'theme-accent-2-text' : 'text-stone-600'}
             centerLabel={dailyGoalMinutes > 0 ? `${dailyGoalPct}%` : `${todayMinutes}m`}
             ariaLabel={`Today's listening goal progress: ${dailyGoalPct}%`}
           />
@@ -233,7 +233,7 @@ export function OverviewTab({
 
         <div className="rounded-2xl border border-stone-800/80 bg-stone-900/40 p-4">
           <div className="inline-flex items-center gap-1.5 text-xs font-medium text-stone-400">
-            <BookOpen className="h-3.5 w-3.5 text-emerald-400" />
+            <BookOpen className="theme-accent-2-text h-3.5 w-3.5" />
             Books Finished
           </div>
           <p className="mt-2 text-2xl font-extrabold tracking-tight text-stone-50">

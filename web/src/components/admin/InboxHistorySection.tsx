@@ -7,7 +7,7 @@ import { ConfirmModal } from '../ui/ConfirmModal';
 
 const ACTION_BADGES: Record<string, string> = {
   imported: 'bg-emerald-500/15 text-emerald-300 ring-emerald-500/25',
-  uploaded: 'bg-sky-500/15 text-sky-300 ring-sky-500/25',
+  uploaded: 'theme-accent-2-pill',
   failed: 'bg-red-500/15 text-red-300 ring-red-500/25',
 };
 

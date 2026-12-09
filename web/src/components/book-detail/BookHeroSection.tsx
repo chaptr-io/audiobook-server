@@ -207,7 +207,7 @@ export function BookHeroSection({
                   }
                   className={`inline-flex h-full w-9 items-center justify-center transition disabled:cursor-not-allowed disabled:opacity-50 ${
                     isFinished
-                      ? 'bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/20'
+                      ? 'theme-accent-2-button border-0'
                       : 'text-stone-300 hover:bg-stone-800 hover:text-stone-100'
                   }`}
                 >
@@ -243,7 +243,7 @@ export function BookHeroSection({
                 title={isFinished ? 'Mark as not finished and reset progress' : 'Mark as finished'}
                 className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border transition disabled:cursor-not-allowed disabled:opacity-50 ${
                   isFinished
-                    ? 'border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/20'
+                    ? 'theme-accent-2-button'
                     : 'border-stone-800 bg-stone-900 text-stone-300 hover:border-stone-700 hover:bg-stone-800 hover:text-stone-100'
                 }`}
               >
@@ -322,7 +322,7 @@ export function BookHeroSection({
                     onClick={() => setConfirmDeleteDownload(true)}
                     title="Downloaded on this device — click to delete and switch back to streaming"
                     aria-label="Downloaded on this device — click to delete and switch back to streaming"
-                    className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-emerald-500/40 bg-emerald-500/15 text-emerald-300 transition hover:border-rose-500/40 hover:bg-rose-950/40 hover:text-rose-200"
+                    className="theme-accent-2-button inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border transition hover:border-rose-500/40 hover:bg-rose-950/40 hover:text-rose-200"
                   >
                     <Download className="h-4 w-4 shrink-0" />
                   </button>

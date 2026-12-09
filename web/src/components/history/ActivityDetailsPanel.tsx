@@ -796,7 +796,7 @@ export function ActivityDetailsPanel({ entry }: { entry: ActivityLogEntry }) {
             )}
             {sleepTimerLabel && (
               <span>
-                Sleep Timer: <span className="text-sky-300">{sleepTimerLabel}</span>
+                Sleep Timer: <span className="theme-accent-2-text">{sleepTimerLabel}</span>
               </span>
             )}
             {remainingSecBeforeReset !== null && (
@@ -826,7 +826,7 @@ export function ActivityDetailsPanel({ entry }: { entry: ActivityLogEntry }) {
             {sourcePath ? (
               <FolderInput className="h-3 w-3 text-amber-400" />
             ) : (
-              <HardDrive className="h-3 w-3 text-sky-400" />
+              <HardDrive className="h-3 w-3 theme-accent-2-text" />
             )}
             {sourcePath ? 'Import / Upload Details' : 'Transfer Details'}
           </div>

@@ -1,6 +1,6 @@
 import { BookOpen, Loader2, Target, X } from 'lucide-react';
-import { useEffect, useState } from 'react';
-import { useModalBackHandler } from '../../lib/useModalBackHandler';
+import { useState } from 'react';
+import { Modal } from '../ui/Modal';
 
 interface GoalsModalProps {
   dailyGoalMinutes: number;
@@ -23,16 +23,6 @@ export function GoalsModal({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useModalBackHandler(onClose, { canClose: () => !saving });
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !saving) onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose, saving]);
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setSaving(true);
@@ -51,22 +41,16 @@ export function GoalsModal({
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="stats-goals-modal-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
-      onClick={() => {
-        if (!saving) onClose();
-      }}
+    <Modal
+      onClose={onClose}
+      disableClose={saving}
+      ariaLabelledBy="stats-goals-modal-title"
+      panelClassName="max-w-md rounded-2xl border border-stone-800 bg-stone-950 shadow-2xl"
     >
-      <div
-        className="w-full max-w-md rounded-2xl border border-stone-800 bg-stone-950 p-5 shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
+      <div className="overflow-y-auto p-5">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Target className="h-5 w-5 text-emerald-400" />
+            <Target className="h-5 w-5 theme-accent-2-text" />
             <h2 id="stats-goals-modal-title" className="text-base font-bold text-stone-100">
               Listening Goals
             </h2>
@@ -100,10 +84,10 @@ export function GoalsModal({
                 htmlFor="stats-daily-goal-input"
                 className="flex items-center gap-1.5 text-xs font-semibold text-stone-200"
               >
-                <Target className="h-3.5 w-3.5 text-emerald-400" />
+                <Target className="h-3.5 w-3.5 theme-accent-2-text" />
                 <span>Daily Listening Goal (minutes)</span>
               </label>
-              <span className="text-xs font-medium text-emerald-300">
+              <span className="text-xs font-medium theme-accent-2-text">
                 {daily > 0 ? `${daily} min/day` : 'Off'}
               </span>
             </div>
@@ -215,6 +199,6 @@ export function GoalsModal({
           </div>
         </form>
       </div>
-    </div>
+    </Modal>
   );
 }

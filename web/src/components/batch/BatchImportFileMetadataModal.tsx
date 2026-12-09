@@ -1,8 +1,8 @@
 import { AlertTriangle, FileAudio, Loader2, X } from 'lucide-react';
-import { type FormEvent, useEffect, useState } from 'react';
+import { type FormEvent, useState } from 'react';
 import { ApiError, api } from '../../lib/api';
-import { useModalBackHandler } from '../../lib/useModalBackHandler';
 import type { BatchJob, BookSummary, LibrarySummary } from '../../types/api';
+import { Modal } from '../ui/Modal';
 
 interface BatchImportFileMetadataModalProps {
   books?: BookSummary[];
@@ -22,23 +22,6 @@ export function BatchImportFileMetadataModal({
   const [confirming, setConfirming] = useState(false);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useModalBackHandler(onClose, { canClose: () => !starting && !confirming });
-  useModalBackHandler(() => setConfirming(false), {
-    enabled: confirming,
-    canClose: () => !starting,
-  });
-
-  useEffect(() => {
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !starting) {
-        if (confirming) setConfirming(false);
-        else onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
-  }, [onClose, starting, confirming]);
 
   const targetCount = library ? library.bookCount : (books?.length ?? 0);
   const scopeLabel = library
@@ -71,19 +54,14 @@ export function BatchImportFileMetadataModal({
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
-      onClick={() => {
-        if (!starting) onClose();
-      }}
-    >
-      <div
-        className="w-full max-w-md overflow-hidden rounded-2xl border border-stone-800 bg-stone-900 shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
+    <>
+      <Modal
+        onClose={onClose}
+        disableClose={starting || confirming}
+        ariaLabel="Import from File Metadata"
+        panelClassName="max-w-md rounded-2xl border border-stone-800 bg-stone-900 shadow-2xl"
       >
-        <div className="flex items-center justify-between border-b border-stone-800 px-5 py-4">
+        <div className="flex shrink-0 items-center justify-between border-b border-stone-800 px-5 py-4">
           <div className="flex items-center gap-2.5">
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400">
               <FileAudio className="h-4 w-4" />
@@ -103,8 +81,8 @@ export function BatchImportFileMetadataModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit}>
-          <div className="space-y-4 px-5 py-4">
+        <form onSubmit={handleSubmit} className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
             {error && (
               <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-xs text-rose-300">
                 {error}
@@ -190,7 +168,7 @@ export function BatchImportFileMetadataModal({
             </div>
           </div>
 
-          <div className="flex items-center justify-end gap-2 border-t border-stone-800 bg-stone-950/60 px-5 py-3.5">
+          <div className="flex shrink-0 items-center justify-end gap-2 border-t border-stone-800 bg-stone-950/60 px-5 py-3.5">
             <button
               type="button"
               disabled={starting}
@@ -209,93 +187,86 @@ export function BatchImportFileMetadataModal({
             </button>
           </div>
         </form>
-      </div>
+      </Modal>
 
       {confirming && (
-        <div
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
-          onClick={() => {
-            if (!starting) setConfirming(false);
-          }}
+        <Modal
+          onClose={() => setConfirming(false)}
+          disableClose={starting}
+          elevated
+          ariaLabelledBy="confirm-import-file-metadata-title"
+          panelClassName="max-w-sm rounded-2xl border border-amber-500/35 bg-stone-950 shadow-2xl"
         >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="confirm-import-file-metadata-title"
-            className="w-full max-w-sm overflow-hidden rounded-2xl border border-amber-500/35 bg-stone-950 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b border-stone-800 px-5 py-4">
-              <div className="flex items-center gap-2">
-                <AlertTriangle className="h-4 w-4 text-amber-400" />
-                <h3
-                  id="confirm-import-file-metadata-title"
-                  className="text-sm font-semibold text-stone-100"
-                >
-                  Confirm File Metadata Import
-                </h3>
-              </div>
-              <button
-                type="button"
-                disabled={starting}
-                onClick={() => setConfirming(false)}
-                aria-label="Close confirmation"
-                className="rounded-lg p-1 text-stone-400 hover:bg-stone-800 hover:text-stone-100 disabled:opacity-50"
+          <div className="flex shrink-0 items-center justify-between border-b border-stone-800 px-5 py-4">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="h-4 w-4 text-amber-400" />
+              <h3
+                id="confirm-import-file-metadata-title"
+                className="text-sm font-semibold text-stone-100"
               >
-                <X className="h-4 w-4" />
-              </button>
+                Confirm File Metadata Import
+              </h3>
             </div>
-
-            <div className="space-y-3 px-5 py-4 text-xs leading-relaxed text-stone-300">
-              <p>
-                Are you sure you want to import embedded file metadata for{' '}
-                <strong className="font-semibold text-stone-100">{scopeLabel}</strong>?
-              </p>
-              <ul className="list-disc space-y-1 pl-4 text-stone-400">
-                <li>
-                  Overwrites existing <strong className="text-stone-200">database metadata</strong>{' '}
-                  for populated audio tags
-                </li>
-                {writeSidecar && (
-                  <li>
-                    Overwrites <code className="text-amber-300">metadata.json</code> sidecar files
-                  </li>
-                )}
-                {importCover && (
-                  <li>
-                    Replaces <strong className="text-stone-200">existing cover art</strong>
-                    {writeSidecar ? ' (cached & sidecar)' : ' (cached)'}
-                  </li>
-                )}
-              </ul>
-            </div>
-
-            <div className="flex items-center justify-end gap-2 border-t border-stone-800 bg-stone-950/80 px-5 py-3.5">
-              <button
-                type="button"
-                disabled={starting}
-                onClick={() => setConfirming(false)}
-                className="rounded-xl border border-stone-700 bg-stone-900 px-3.5 py-1.5 text-xs font-medium text-stone-300 transition hover:bg-stone-800 disabled:opacity-50"
-              >
-                Go Back
-              </button>
-              <button
-                type="button"
-                disabled={starting}
-                onClick={() => void handleConfirmImport()}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-1.5 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:opacity-50"
-              >
-                {starting ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <FileAudio className="h-3.5 w-3.5" />
-                )}
-                Yes, Start Import
-              </button>
-            </div>
+            <button
+              type="button"
+              disabled={starting}
+              onClick={() => setConfirming(false)}
+              aria-label="Close confirmation"
+              className="rounded-lg p-1 text-stone-400 hover:bg-stone-800 hover:text-stone-100 disabled:opacity-50"
+            >
+              <X className="h-4 w-4" />
+            </button>
           </div>
-        </div>
+
+          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-5 py-4 text-xs leading-relaxed text-stone-300">
+            <p>
+              Are you sure you want to import embedded file metadata for{' '}
+              <strong className="font-semibold text-stone-100">{scopeLabel}</strong>?
+            </p>
+            <ul className="list-disc space-y-1 pl-4 text-stone-400">
+              <li>
+                Overwrites existing <strong className="text-stone-200">database metadata</strong>{' '}
+                for populated audio tags
+              </li>
+              {writeSidecar && (
+                <li>
+                  Overwrites <code className="text-amber-300">metadata.json</code> sidecar files
+                </li>
+              )}
+              {importCover && (
+                <li>
+                  Replaces <strong className="text-stone-200">existing cover art</strong>
+                  {writeSidecar ? ' (cached & sidecar)' : ' (cached)'}
+                </li>
+              )}
+            </ul>
+          </div>
+
+          <div className="flex shrink-0 items-center justify-end gap-2 border-t border-stone-800 bg-stone-950/80 px-5 py-3.5">
+            <button
+              type="button"
+              disabled={starting}
+              onClick={() => setConfirming(false)}
+              className="rounded-xl border border-stone-700 bg-stone-900 px-3.5 py-1.5 text-xs font-medium text-stone-300 transition hover:bg-stone-800 disabled:opacity-50"
+            >
+              Go Back
+            </button>
+            <button
+              type="button"
+              disabled={starting}
+              onClick={() => void handleConfirmImport()}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-1.5 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:opacity-50"
+            >
+              {starting ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <FileAudio className="h-3.5 w-3.5" />
+              )}
+              Yes, Start Import
+            </button>
+          </div>
+        </Modal>
       )}
-    </div>
+    </>
   );
 }

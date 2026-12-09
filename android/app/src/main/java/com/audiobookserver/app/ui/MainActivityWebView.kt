@@ -127,7 +127,7 @@ internal fun MainActivity.createConfiguredWebView(
 ): WebView {
     val activity = this
     return WebView(ctx).apply {
-        setBackgroundColor(MainActivity.APP_BACKGROUND_COLOR)
+        setBackgroundColor(activity.currentThemeBackgroundColor())
         setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_BOUND, false)
         layoutParams = ViewGroup.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,

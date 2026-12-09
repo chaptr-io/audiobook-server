@@ -3,6 +3,7 @@ import { type CSSProperties, useEffect, useState } from 'react';
 import {
   BORDER_PRESET_STRENGTH,
   type BorderStylePreset,
+  type ChameleonMode,
   DEFAULT_THEME_STYLE,
   isDefaultThemeStyle,
   type RadiusStylePreset,
@@ -12,7 +13,7 @@ import {
   type SurfaceEffectPreset,
   type ThemeStyleSettings,
 } from '../../lib/theme-style';
-import { isValidHexColor } from '../../lib/themes';
+import { isValidHexColor, VISUAL_THEMES } from '../../lib/themes';
 import { ClearableInput } from '../ui/ClearableInput';
 import { LockableSlider } from './LockableSlider';
 
@@ -56,7 +57,20 @@ const SURFACE_EFFECT_OPTIONS: ReadonlyArray<{
   { id: 'scanlines', label: 'Scanlines', hint: 'Subtle retro CRT scanline overlay' },
   { id: 'paper-grain', label: 'Paper', hint: 'Fine tactile paper grain texture' },
   { id: 'neon-glow', label: 'Neon', hint: 'Subtle accent-tinted neon edge glow' },
+  { id: 'dot-matrix', label: 'Dot matrix', hint: 'Subtle print & halftone dot pattern' },
+  { id: 'blueprint-grid', label: 'Blueprint', hint: 'Faint technical graph-paper grid lines' },
+  { id: 'film-grain', label: 'Film grain', hint: 'Soft cinema vignette & fine grain' },
 ];
+
+const CHAMELEON_OPTIONS: ReadonlyArray<{ id: ChameleonMode; label: string; hint: string }> = [
+  { id: 'off', label: 'Off', hint: 'Use the selected theme palette as-is' },
+  { id: 'accent', label: 'Accent', hint: 'Tint the accent color from the playing book cover' },
+  { id: 'full', label: 'Full', hint: 'Tint surfaces and accent from the playing book cover' },
+];
+
+const HOURS = Array.from({ length: 24 }, (_, h) => h);
+const LIGHT_THEME_OPTIONS = VISUAL_THEMES.filter((t) => t.mode === 'light');
+const DARK_THEME_OPTIONS = VISUAL_THEMES.filter((t) => t.mode === 'dark');
 
 function buildRangeTrackStyle(value: number, min: number, max: number): CSSProperties {
   const span = max - min;
@@ -401,7 +415,7 @@ export function ThemeStyleControls({
         <div
           role="radiogroup"
           aria-label="Surface effect preset"
-          className="grid grid-cols-5 gap-1 rounded-lg border border-stone-800 bg-stone-900/70 p-1"
+          className="grid grid-cols-4 gap-1 rounded-lg border border-stone-800 bg-stone-900/70 p-1"
         >
           {SURFACE_EFFECT_OPTIONS.map((opt) => {
             const active = value.surfaceEffect === opt.id;
@@ -439,6 +453,176 @@ export function ThemeStyleControls({
             className="audio-range block w-full"
             style={buildRangeTrackStyle(value.surfaceEffectStrength, 0, 150)}
           />
+        )}
+      </div>
+
+      {/* 6. Cover-Art Adaptive (Chameleon) */}
+      <div className="space-y-2">
+        <div className="flex items-center justify-between gap-2">
+          <div>
+            <p className="text-xs font-semibold text-stone-100">Cover-art adaptive</p>
+            <p className="text-[11px] text-stone-400">
+              {CHAMELEON_OPTIONS.find((opt) => opt.id === value.chameleonMode)?.hint}
+            </p>
+          </div>
+          <span className="font-mono text-[11px] text-stone-400">
+            {CHAMELEON_OPTIONS.find((opt) => opt.id === value.chameleonMode)?.label ?? 'Off'}
+          </span>
+        </div>
+        <div
+          role="radiogroup"
+          aria-label="Cover-art adaptive mode"
+          className="grid grid-cols-3 gap-1 rounded-lg border border-stone-800 bg-stone-900/70 p-1"
+        >
+          {CHAMELEON_OPTIONS.map((opt) => {
+            const active = value.chameleonMode === opt.id;
+            return (
+              <button
+                key={opt.id}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                onClick={() => onChange({ ...value, chameleonMode: opt.id }, true)}
+                className={`cursor-pointer rounded-md px-2 py-1.5 text-center text-xs font-medium transition ${
+                  active
+                    ? 'bg-amber-500/20 text-amber-300'
+                    : 'text-stone-400 hover:bg-stone-800/70 hover:text-stone-200'
+                }`}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* 7. Circadian / Time-of-Day */}
+      <div className="space-y-2.5 rounded-xl border border-stone-800/80 bg-stone-950/35 p-3">
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <p className="text-xs font-semibold text-stone-100">Circadian auto-switch</p>
+            <p className="text-[11px] text-stone-400">
+              Automatically switch between daytime and nighttime themes by local time.
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={value.circadianEnabled}
+            aria-label="Enable circadian auto-switch"
+            onClick={() => onChange({ ...value, circadianEnabled: !value.circadianEnabled }, true)}
+            className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition ${
+              value.circadianEnabled
+                ? 'border-amber-500/60 bg-amber-500/30'
+                : 'border-stone-700 bg-stone-900'
+            }`}
+          >
+            <span
+              className={`inline-block h-4 w-4 transform rounded-full transition ${
+                value.circadianEnabled ? 'translate-x-5 bg-amber-400' : 'translate-x-1 bg-stone-400'
+              }`}
+            />
+          </button>
+        </div>
+
+        {value.circadianEnabled && (
+          <div className="grid grid-cols-1 gap-2.5 pt-1 sm:grid-cols-2">
+            <label className="space-y-1 text-[11px] text-stone-400">
+              <span>
+                Day theme (from {String(value.circadianDayStartHour).padStart(2, '0')}:00)
+              </span>
+              <div className="flex gap-1.5">
+                <select
+                  id={`${idPrefix}-circadian-day-theme`}
+                  name={`${idPrefix}CircadianDayTheme`}
+                  aria-label="Circadian day theme"
+                  value={value.circadianDayTheme}
+                  onChange={(e) => onChange({ ...value, circadianDayTheme: e.target.value }, true)}
+                  className="min-w-0 flex-1 rounded-lg border border-stone-800 bg-stone-950 px-2 py-1.5 text-xs text-stone-100"
+                >
+                  <optgroup label="Light themes">
+                    {LIGHT_THEME_OPTIONS.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                  <optgroup label="Dark themes">
+                    {DARK_THEME_OPTIONS.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                </select>
+                <select
+                  id={`${idPrefix}-circadian-day-hour`}
+                  name={`${idPrefix}CircadianDayStartHour`}
+                  aria-label="Circadian day start hour"
+                  value={value.circadianDayStartHour}
+                  onChange={(e) =>
+                    onChange({ ...value, circadianDayStartHour: Number(e.target.value) }, true)
+                  }
+                  className="w-20 rounded-lg border border-stone-800 bg-stone-950 px-2 py-1.5 text-xs text-stone-100"
+                >
+                  {HOURS.map((h) => (
+                    <option key={h} value={h}>
+                      {String(h).padStart(2, '0')}:00
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </label>
+
+            <label className="space-y-1 text-[11px] text-stone-400">
+              <span>
+                Night theme (from {String(value.circadianNightStartHour).padStart(2, '0')}:00)
+              </span>
+              <div className="flex gap-1.5">
+                <select
+                  id={`${idPrefix}-circadian-night-theme`}
+                  name={`${idPrefix}CircadianNightTheme`}
+                  aria-label="Circadian night theme"
+                  value={value.circadianNightTheme}
+                  onChange={(e) =>
+                    onChange({ ...value, circadianNightTheme: e.target.value }, true)
+                  }
+                  className="min-w-0 flex-1 rounded-lg border border-stone-800 bg-stone-950 px-2 py-1.5 text-xs text-stone-100"
+                >
+                  <optgroup label="Dark themes">
+                    {DARK_THEME_OPTIONS.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                  <optgroup label="Light themes">
+                    {LIGHT_THEME_OPTIONS.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name}
+                      </option>
+                    ))}
+                  </optgroup>
+                </select>
+                <select
+                  id={`${idPrefix}-circadian-night-hour`}
+                  name={`${idPrefix}CircadianNightStartHour`}
+                  aria-label="Circadian night start hour"
+                  value={value.circadianNightStartHour}
+                  onChange={(e) =>
+                    onChange({ ...value, circadianNightStartHour: Number(e.target.value) }, true)
+                  }
+                  className="w-20 rounded-lg border border-stone-800 bg-stone-950 px-2 py-1.5 text-xs text-stone-100"
+                >
+                  {HOURS.map((h) => (
+                    <option key={h} value={h}>
+                      {String(h).padStart(2, '0')}:00
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </label>
+          </div>
         )}
       </div>
 

@@ -7,9 +7,9 @@ import {
   getHistoryFieldLabel,
   getHistorySourceBadge,
 } from '../../lib/book-history-format';
-import { useModalBackHandler } from '../../lib/useModalBackHandler';
 import type { BookHistoryChange, BookHistoryEntry } from '../../types/api';
 import { ConfirmModal } from '../ui/ConfirmModal';
+import { Modal } from '../ui/Modal';
 
 interface BookHistoryModalProps {
   bookId: string;
@@ -239,7 +239,7 @@ function BookHistoryBody({
                         {ACTION_LABELS[entry.action] ?? entry.action}
                       </span>
                       {sourceBadge && (
-                        <span className="inline-flex items-center rounded-md bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-medium text-sky-300 ring-1 ring-sky-500/25">
+                        <span className="inline-flex items-center rounded-md theme-accent-2-pill px-1.5 py-0.5 text-[10px] font-medium">
                           {sourceBadge}
                         </span>
                       )}
@@ -367,16 +367,6 @@ function ClearBookHistoryConfirmModal({
   onClose,
   onConfirm,
 }: ClearBookHistoryConfirmModalProps) {
-  useModalBackHandler(onClose, { canClose: () => !clearing });
-
-  useEffect(() => {
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !clearing) onClose();
-    };
-    window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
-  }, [clearing, onClose]);
-
   const handleConfirm = async () => {
     await onConfirm();
     onClose();
@@ -388,77 +378,70 @@ function ClearBookHistoryConfirmModal({
       : 'all recorded change history';
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="clear-book-history-dialog-title"
-      onClick={() => {
-        if (!clearing) onClose();
-      }}
-      className="fixed inset-0 z-[60] flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+    <Modal
+      onClose={onClose}
+      disableClose={clearing}
+      elevated
+      ariaLabelledBy="clear-book-history-dialog-title"
+      panelClassName="max-w-sm rounded-2xl border border-stone-800 bg-stone-900 shadow-2xl"
     >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-sm overflow-hidden rounded-2xl border border-stone-800 bg-stone-900 shadow-2xl"
-      >
-        <div className="flex items-center justify-between border-b border-stone-800 px-5 py-4">
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-rose-500/15 text-rose-400">
-              <Trash2 className="h-4 w-4" />
-            </div>
-            <h2
-              id="clear-book-history-dialog-title"
-              className="text-base font-semibold text-stone-100"
-            >
-              Clear Change History?
-            </h2>
+      <div className="flex shrink-0 items-center justify-between border-b border-stone-800 px-5 py-4">
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-rose-500/15 text-rose-400">
+            <Trash2 className="h-4 w-4" />
           </div>
-          <button
-            type="button"
-            disabled={clearing}
-            onClick={onClose}
-            aria-label="Close clear history confirmation"
-            className="rounded-lg p-1.5 text-stone-400 transition hover:bg-stone-800 hover:text-stone-100 disabled:opacity-50"
+          <h2
+            id="clear-book-history-dialog-title"
+            className="text-base font-semibold text-stone-100"
           >
-            <X className="h-5 w-5" />
-          </button>
+            Clear Change History?
+          </h2>
         </div>
-
-        <div className="space-y-2 px-5 py-4 text-xs leading-relaxed text-stone-300">
-          <p>
-            Permanently remove {countLabel} for{' '}
-            <span className="font-semibold text-stone-100">{bookTitle}</span>?
-          </p>
-          <p className="text-stone-400">
-            This cannot be undone, but it will not alter the book&apos;s current metadata or files.
-          </p>
-        </div>
-
-        <div className="flex items-center justify-end gap-2 border-t border-stone-800 bg-stone-950/60 px-5 py-3.5">
-          <button
-            type="button"
-            disabled={clearing}
-            onClick={onClose}
-            className="rounded-xl border border-stone-700 bg-stone-900 px-4 py-2 text-xs font-medium text-stone-300 transition hover:bg-stone-800 disabled:opacity-50"
-          >
-            Cancel
-          </button>
-          <button
-            type="button"
-            disabled={clearing}
-            onClick={() => void handleConfirm()}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-rose-500 disabled:opacity-50"
-          >
-            {clearing ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <Trash2 className="h-3.5 w-3.5" />
-            )}
-            {clearing ? 'Clearing…' : 'Clear History'}
-          </button>
-        </div>
+        <button
+          type="button"
+          disabled={clearing}
+          onClick={onClose}
+          aria-label="Close clear history confirmation"
+          className="rounded-lg p-1.5 text-stone-400 transition hover:bg-stone-800 hover:text-stone-100 disabled:opacity-50"
+        >
+          <X className="h-5 w-5" />
+        </button>
       </div>
-    </div>
+
+      <div className="min-h-0 flex-1 space-y-2 overflow-y-auto px-5 py-4 text-xs leading-relaxed text-stone-300">
+        <p>
+          Permanently remove {countLabel} for{' '}
+          <span className="font-semibold text-stone-100">{bookTitle}</span>?
+        </p>
+        <p className="text-stone-400">
+          This cannot be undone, but it will not alter the book&apos;s current metadata or files.
+        </p>
+      </div>
+
+      <div className="flex shrink-0 items-center justify-end gap-2 border-t border-stone-800 bg-stone-950/60 px-5 py-3.5">
+        <button
+          type="button"
+          disabled={clearing}
+          onClick={onClose}
+          className="rounded-xl border border-stone-700 bg-stone-900 px-4 py-2 text-xs font-medium text-stone-300 transition hover:bg-stone-800 disabled:opacity-50"
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          disabled={clearing}
+          onClick={() => void handleConfirm()}
+          className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-rose-500 disabled:opacity-50"
+        >
+          {clearing ? (
+            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          ) : (
+            <Trash2 className="h-3.5 w-3.5" />
+          )}
+          {clearing ? 'Clearing…' : 'Clear History'}
+        </button>
+      </div>
+    </Modal>
   );
 }
 
@@ -618,30 +601,20 @@ export function BookHistoryModal({
     onReverted,
   });
 
-  useModalBackHandler(onClose, {
-    enabled: isOpen,
-    canClose: () => !isBusy,
-  });
-
   if (!isOpen) return null;
 
   const resolvedTotal = total ?? 0;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 p-0 backdrop-blur-sm sm:items-center sm:p-4"
-      onClick={() => {
-        if (!isBusy) onClose();
-      }}
-    >
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="book-history-modal-title"
-        className="flex max-h-[90dvh] w-full max-w-2xl flex-col overflow-hidden rounded-t-2xl border border-stone-800 bg-stone-900 shadow-2xl sm:rounded-2xl"
-        onClick={(e) => e.stopPropagation()}
+    <>
+      <Modal
+        variant="sheet"
+        onClose={onClose}
+        disableClose={isBusy}
+        ariaLabelledBy="book-history-modal-title"
+        panelClassName="max-w-2xl rounded-t-2xl border border-stone-800 bg-stone-900 shadow-2xl sm:rounded-2xl"
       >
-        <div className="flex items-center justify-between gap-3 border-b border-stone-800 px-4 py-3.5 sm:px-5">
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-stone-800 px-4 py-3.5 sm:px-5">
           <div className="flex min-w-0 items-center gap-2.5">
             <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/25">
               <History className="h-4 w-4" />
@@ -685,7 +658,7 @@ export function BookHistoryModal({
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-4 sm:p-5">
+        <div className="modal-sheet-safe-bottom min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
           <BookHistoryBody
             entries={entries}
             total={resolvedTotal}
@@ -700,7 +673,7 @@ export function BookHistoryModal({
             onLoadMore={() => loadHistory(entries.length, true)}
           />
         </div>
-      </div>
+      </Modal>
 
       {confirmClearOpen && (
         <ClearBookHistoryConfirmModal
@@ -730,6 +703,6 @@ export function BookHistoryModal({
           onClose={cancelRevert}
         />
       )}
-    </div>
+    </>
   );
 }

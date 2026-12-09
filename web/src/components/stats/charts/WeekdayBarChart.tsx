@@ -16,7 +16,7 @@ export function WeekdayBarChart({ buckets }: WeekdayBarChartProps) {
       <div className="flex min-h-[18px] items-center justify-between gap-2 text-xs">
         {active ? (
           <span className="text-stone-200">
-            <span className="font-semibold text-emerald-300">{active.label}</span>
+            <span className="theme-accent-2-text font-semibold">{active.label}</span>
             {' • '}
             {active.avgSeconds > 0
               ? `${formatDurationLong(active.avgSeconds)} avg (${formatDurationLong(active.totalSeconds)} total)`
@@ -53,8 +53,8 @@ export function WeekdayBarChart({ buckets }: WeekdayBarChartProps) {
                     day.avgSeconds === 0
                       ? 'h-1 bg-stone-800/70'
                       : isHovered
-                        ? 'bg-emerald-300'
-                        : 'bg-emerald-500/80'
+                        ? 'theme-accent-2-bar'
+                        : 'theme-accent-2-bar opacity-80'
                   }`}
                   style={day.avgSeconds > 0 ? { height: `${pct}%` } : undefined}
                 />

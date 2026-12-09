@@ -30,6 +30,7 @@ import {
   formatActivityPositionSec,
 } from '../components/history/ActivityDetailsPanel';
 import { ClearableInput } from '../components/ui/ClearableInput';
+import { Modal } from '../components/ui/Modal';
 import { SegmentedTabs } from '../components/ui/SegmentedTabs';
 import { StickyToolbar } from '../components/ui/StickyToolbar';
 import { usePlayerState } from '../context/PlayerContext';
@@ -43,7 +44,6 @@ import type {
 import { useAppRefresh } from '../lib/app-refresh';
 import { ACTIVITY_LOGGED_EVENT } from '../lib/events';
 import { getHistoryEntryTargetHref } from '../lib/history-links';
-import { useModalBackHandler } from '../lib/useModalBackHandler';
 
 const PAGE_SIZE = 50;
 
@@ -98,7 +98,7 @@ function StatusBadge({ status }: { status: ActivityStatus }) {
     );
   }
   return (
-    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-300 border border-emerald-500/30">
+    <span className="theme-accent-2-pill inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium">
       <CheckCircle2 className="h-3 w-3" />
       {status === 'info' ? 'Info' : 'Done'}
     </span>
@@ -140,11 +140,6 @@ export function HistoryPage() {
     }, 250);
     return () => window.clearTimeout(timer);
   }, [searchInput, qParam, searchParams, setSearchParams]);
-
-  useModalBackHandler(() => setShowPruneModal(false), {
-    enabled: showPruneModal,
-    canClose: () => !isPruning,
-  });
 
   const updateParam = useCallback(
     (key: string, value: string | null) => {
@@ -549,8 +544,14 @@ export function HistoryPage() {
 
             {/* Prune modal */}
             {showPruneModal && (
-              <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-                <div className="w-full max-w-sm rounded-2xl border border-stone-800 bg-stone-900 p-5 shadow-xl space-y-4">
+              <Modal
+                onClose={() => setShowPruneModal(false)}
+                disableClose={isPruning}
+                ariaLabel="Prune History"
+                backdropClassName="bg-black/70"
+                panelClassName="max-w-sm rounded-2xl border border-stone-800 bg-stone-900 shadow-xl"
+              >
+                <div className="space-y-4 overflow-y-auto p-5">
                   <div className="flex items-center justify-between">
                     <h2 className="text-base font-semibold text-stone-100">Prune History</h2>
                     <button
@@ -600,7 +601,7 @@ export function HistoryPage() {
                     </button>
                   </div>
                 </div>
-              </div>
+              </Modal>
             )}
           </>
         )}

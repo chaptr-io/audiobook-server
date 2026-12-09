@@ -208,4 +208,21 @@ class SleepTimerControllerTest {
         assertEquals(300, timer.configuredDurationSeconds())
         assertEquals(300, timer.remainingSeconds())
     }
+
+    @Test
+    fun `monotonic clock counts down accurately independent of wall-clock epoch`() {
+        var monotonicMs = 42_000L
+        val timer = SleepTimerController(nowMs = { monotonicMs })
+
+        timer.setSeconds(60, isCurrentlyPlaying = true)
+        assertEquals(60, timer.remainingSeconds())
+
+        monotonicMs += 25_000L
+        assertEquals(35, timer.remainingSeconds())
+        assertFalse(timer.tick(isPlaying = true, currentChapterId = null))
+
+        monotonicMs += 35_000L
+        assertTrue(timer.tick(isPlaying = true, currentChapterId = null))
+        assertEquals(60, timer.remainingSeconds())
+    }
 }

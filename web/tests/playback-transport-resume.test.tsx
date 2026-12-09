@@ -62,10 +62,17 @@ function TransportHarness({
   fakeAudio,
   book,
   onTransport,
+  syncProgressNow = async () => {},
 }: {
   fakeAudio: HTMLAudioElement;
   book: ReturnType<typeof createFakeBook>;
   onTransport: (value: ReturnType<typeof usePlaybackTransport>) => void;
+  syncProgressNow?: (opts?: {
+    overrideTrackId?: string;
+    overridePosition?: number;
+    overrideDuration?: number;
+    requireActiveOrDirty?: boolean;
+  }) => Promise<void>;
 }) {
   const transport = usePlaybackTransport({
     audioRef: { current: fakeAudio },
@@ -80,7 +87,7 @@ function TransportHarness({
         smartRewindMaxSec: 10,
       } as never,
     },
-    timeGateRef: { current: null },
+    timeGateRef: { current: { clearPendingTime: () => {} } as never },
     activeObjectUrlRef: { current: null },
     audioLoadGenRef: { current: 1 },
     isPreviewOnlyRef: { current: false },
@@ -113,7 +120,7 @@ function TransportHarness({
     loadTrackIntoAudio: async () => {},
     notifyProgressListeners: () => {},
     syncBookmarksForBook: () => {},
-    syncProgressNow: async () => {},
+    syncProgressNow,
     unlockAudioForGesture: () => {},
   });
   onTransport(transport);
@@ -185,5 +192,52 @@ describe('usePlaybackTransport togglePlay', () => {
     // Pausing works cleanly
     await transport!.togglePlay();
     expect(fakeAudio.paused).toBe(true);
+  });
+
+  it('debounces rapid seek() progress syncs and flushes immediately on pause', async () => {
+    const syncCalls: Array<{ overridePosition?: number }> = [];
+    const fakeAudio = {
+      paused: false,
+      readyState: 4,
+      error: null,
+      currentTime: 42,
+      duration: 600,
+      play: mock(() => Promise.resolve()),
+      pause: mock(() => {
+        fakeAudio.paused = true;
+      }),
+    } as unknown as HTMLAudioElement;
+
+    let transport: ReturnType<typeof usePlaybackTransport> | null = null;
+    const book = createFakeBook();
+
+    renderToStaticMarkup(
+      <TransportHarness
+        fakeAudio={fakeAudio}
+        book={book}
+        syncProgressNow={async (opts) => {
+          syncCalls.push({ overridePosition: opts?.overridePosition });
+        }}
+        onTransport={(value) => {
+          transport = value;
+        }}
+      />
+    );
+
+    transport!.seek(100);
+    transport!.seek(150);
+    transport!.seek(200);
+    // Not called synchronously during rapid seeks
+    expect(syncCalls).toEqual([]);
+
+    // Pausing immediately flushes the pending seek position
+    await transport!.togglePlay();
+    expect(syncCalls).toEqual([{ overridePosition: 200 }]);
+
+    // Subsequent seek without pause flushes after debounce window
+    transport!.seek(250);
+    expect(syncCalls).toHaveLength(1);
+    await new Promise((r) => setTimeout(r, 500));
+    expect(syncCalls).toEqual([{ overridePosition: 200 }, { overridePosition: 250 }]);
   });
 });

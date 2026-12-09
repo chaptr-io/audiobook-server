@@ -1,5 +1,5 @@
 import type { Database } from 'bun:sqlite';
-import { and, asc, desc, eq, inArray, isNull, ne, notInArray } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, ne, notInArray, type SQL, sql } from 'drizzle-orm';
 import type { AppConfig } from '../config';
 import type { AppDatabase } from '../db';
 import {
@@ -142,12 +142,15 @@ export class LibraryScanner {
   }
 
   getLatestRun(libraryId?: string): ScanRun | null {
-    const rows = (
-      libraryId
-        ? this.db.select().from(scanRuns).where(eq(scanRuns.libraryId, libraryId)).all()
-        : this.db.select().from(scanRuns).all()
-    ).sort((a, b) => b.startedAt.localeCompare(a.startedAt));
-    return rows[0] ?? null;
+    const query = this.db.select().from(scanRuns);
+    const row = libraryId
+      ? query
+          .where(eq(scanRuns.libraryId, libraryId))
+          .orderBy(desc(scanRuns.startedAt))
+          .limit(1)
+          .get()
+      : query.orderBy(desc(scanRuns.startedAt)).limit(1).get();
+    return row ?? null;
   }
 
   getScanHistory(
@@ -159,17 +162,35 @@ export class LibraryScanner {
     const limit = Math.min(Math.max(1, options.limit ?? 30), 200);
     const offset = Math.max(0, options.offset ?? 0);
 
-    let allRuns = this.db.select().from(scanRuns).all();
+    const conditions: SQL[] = [];
     if (options.libraryId) {
-      allRuns = allRuns.filter((r) => r.libraryId === options.libraryId);
+      conditions.push(eq(scanRuns.libraryId, options.libraryId));
     }
     if (options.status) {
-      allRuns = allRuns.filter((r) => r.status === options.status);
+      conditions.push(
+        eq(
+          scanRuns.status,
+          options.status as 'running' | 'completed' | 'failed' | 'aborted' | 'cancelled'
+        )
+      );
     }
-    allRuns.sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+    const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
 
-    const total = allRuns.length;
-    const page = allRuns.slice(offset, offset + limit);
+    const total =
+      this.db.select({ count: sql<number>`count(*)` }).from(scanRuns).where(whereClause).get()
+        ?.count ?? 0;
+
+    const page =
+      total === 0 || offset >= total
+        ? []
+        : this.db
+            .select()
+            .from(scanRuns)
+            .where(whereClause)
+            .orderBy(desc(scanRuns.startedAt))
+            .limit(limit)
+            .offset(offset)
+            .all();
 
     const allLibs = this.db
       .select({ id: libraries.id, name: libraries.name })

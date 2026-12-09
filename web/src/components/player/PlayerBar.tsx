@@ -653,8 +653,8 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                       showSleepMenu || player.sleepTimer.kind !== 'off'
                         ? player.sleepTimer.kind === 'minutes' &&
                           player.sleepTimer.endsAtMs === null
-                          ? 'border-amber-500/25 bg-amber-500/10 text-amber-300/75'
-                          : 'border-amber-500/40 bg-amber-500/15 text-amber-300'
+                          ? 'theme-accent-2-button opacity-80'
+                          : 'theme-accent-2-button'
                         : 'border-stone-800 bg-stone-900 text-stone-400 hover:border-stone-700 hover:text-stone-200'
                     }`}
                   >

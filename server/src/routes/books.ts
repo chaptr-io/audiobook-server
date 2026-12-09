@@ -7,6 +7,7 @@ import {
   eq,
   getTableColumns,
   inArray,
+  isNotNull,
   isNull,
   like,
   or,
@@ -28,7 +29,6 @@ import {
 } from '../db/schema';
 import { computeWeakEtag, isNotModified } from '../lib/etag';
 import { evaluateBookFileMetadataStatus } from '../lib/file-metadata-sync';
-import { isBookMatched } from '../lib/match-status';
 import {
   normalizeStringList,
   parsePublishedDateString,
@@ -425,6 +425,11 @@ export function createBookRoutes(deps: AppDependencies) {
     if (query.author) {
       conditions.push(like(books.author, `%${query.author}%`));
     }
+    if (query.matched !== undefined) {
+      conditions.push(
+        query.matched === 'true' ? isNotNull(books.matchedAt) : isNull(books.matchedAt)
+      );
+    }
 
     const effectiveSort = query.sort ?? (query.search ? 'relevance' : 'title');
     const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
@@ -439,14 +444,25 @@ export function createBookRoutes(deps: AppDependencies) {
               ? asc(books.author)
               : asc(books.title);
 
-    const selectCompactColumns = omitDescription && query.fileMetadataSync === undefined;
-    const { description: _omitDescriptionCol, ...compactBookColumns } = getTableColumns(books);
+    const includeFileMetadata = !omitDescription || query.fileMetadataSync !== undefined;
+    const includeDescription = !omitDescription || query.fileMetadataSync !== undefined;
+    const {
+      scanCacheJson: _omitScanCacheCol,
+      fileMetadataJson: fileMetadataJsonCol,
+      description: descriptionCol,
+      ...baseBookColumns
+    } = getTableColumns(books);
+    const listBookColumns = {
+      ...baseBookColumns,
+      scanCacheJson: sql<string | null>`null`,
+      fileMetadataJson: includeFileMetadata ? fileMetadataJsonCol : sql<string | null>`null`,
+      description: includeDescription ? descriptionCol : sql<string | null>`null`,
+    };
     const canPaginateInSql =
       effectiveSort !== 'relevance' &&
       effectiveSort !== 'series' &&
       !query.tag &&
       !query.genre &&
-      query.matched === undefined &&
       query.organized === undefined &&
       query.fileMetadataSync === undefined;
 
@@ -462,32 +478,21 @@ export function createBookRoutes(deps: AppDependencies) {
       if (total === 0 || query.offset >= total) {
         return c.json({ total, limit: query.limit, offset: query.offset, items: [] }, 200);
       }
-      paged = selectCompactColumns
-        ? deps.db
-            .select({ ...compactBookColumns, description: sql<string | null>`null` })
-            .from(books)
-            .where(whereClause)
-            .orderBy(orderBy, asc(books.title))
-            .limit(query.limit)
-            .offset(query.offset)
-            .all()
-        : deps.db
-            .select()
-            .from(books)
-            .where(whereClause)
-            .orderBy(orderBy, asc(books.title))
-            .limit(query.limit)
-            .offset(query.offset)
-            .all();
+      paged = deps.db
+        .select(listBookColumns)
+        .from(books)
+        .where(whereClause)
+        .orderBy(orderBy, asc(books.title))
+        .limit(query.limit)
+        .offset(query.offset)
+        .all();
     } else {
-      let allMatched = selectCompactColumns
-        ? deps.db
-            .select({ ...compactBookColumns, description: sql<string | null>`null` })
-            .from(books)
-            .where(whereClause)
-            .orderBy(orderBy, asc(books.title))
-            .all()
-        : deps.db.select().from(books).where(whereClause).orderBy(orderBy, asc(books.title)).all();
+      let allMatched = deps.db
+        .select(listBookColumns)
+        .from(books)
+        .where(whereClause)
+        .orderBy(orderBy, asc(books.title))
+        .all();
 
       if (effectiveSort === 'relevance' && ftsRankMap) {
         allMatched.sort(
@@ -521,10 +526,6 @@ export function createBookRoutes(deps: AppDependencies) {
         allMatched = allMatched.filter((b) =>
           parseStringListJson(b.genresJson).some((g) => g.toLowerCase() === targetGenre)
         );
-      }
-      if (query.matched !== undefined) {
-        const wantMatched = query.matched === 'true';
-        allMatched = allMatched.filter((b) => isBookMatched(b) === wantMatched);
       }
 
       if (query.organized !== undefined) {

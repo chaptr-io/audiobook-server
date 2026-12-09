@@ -349,9 +349,9 @@ export function StatsPage({ libraries }: StatsPageProps) {
               type="button"
               onClick={() => setGoalsModalOpen(true)}
               title="Configure daily and annual listening goals"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-stone-800 bg-stone-950 px-3 py-1.5 text-xs font-medium text-stone-200 transition hover:border-emerald-500/40 hover:bg-stone-900"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-stone-800 bg-stone-950 px-3 py-1.5 text-xs font-medium text-stone-200 transition hover:border-stone-700 hover:bg-stone-900"
             >
-              <Target className="h-3.5 w-3.5 text-emerald-400" />
+              <Target className="theme-accent-2-text h-3.5 w-3.5" />
               <span>{goalsBadgeText}</span>
             </button>
 

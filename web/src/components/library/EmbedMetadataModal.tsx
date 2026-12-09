@@ -4,8 +4,8 @@ import { usePlayer } from '../../context/PlayerContext';
 import { releasePlayerIfTargetingBooks } from '../../context/player/release-audio-handle';
 import { ApiError, api } from '../../lib/api';
 import { getDiffFields, type MetadataFieldDef } from '../../lib/metadata-diff';
-import { useModalBackHandler } from '../../lib/useModalBackHandler';
 import type { EmbedJob, MetadataSourcesResponse } from '../../types/api';
+import { Modal } from '../ui/Modal';
 
 export interface EmbedMetadataModalProps {
   open: boolean;
@@ -84,22 +84,6 @@ export function EmbedMetadataModal({
     };
   }, [open, bookId, isEmbedding]);
 
-  useModalBackHandler(onClose, {
-    enabled: open && !isEmbedding,
-    canClose: () => !startingEmbed,
-  });
-
-  useEffect(() => {
-    if (!open || isEmbedding) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !startingEmbed) {
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [open, isEmbedding, startingEmbed, onClose]);
-
   const diffFields = useMemo<MetadataFieldDef[] | null>(() => {
     if (!sources?.file.exists || !sources.file.metadata) return null;
     return getDiffFields(
@@ -135,19 +119,13 @@ export function EmbedMetadataModal({
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="embed-audio-dialog-title"
-      onClick={() => {
-        if (!startingEmbed) onClose();
-      }}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+    <Modal
+      onClose={onClose}
+      disableClose={startingEmbed}
+      ariaLabelledBy="embed-audio-dialog-title"
+      panelClassName="max-w-md rounded-2xl border border-stone-700/90 bg-stone-900 shadow-2xl"
     >
-      <div
-        onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md space-y-4 rounded-2xl border border-stone-700/90 bg-stone-900 p-5 shadow-2xl"
-      >
+      <div className="space-y-4 overflow-y-auto p-5">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-amber-400">
@@ -300,6 +278,6 @@ export function EmbedMetadataModal({
           </button>
         </div>
       </div>
-    </div>
+    </Modal>
   );
 }

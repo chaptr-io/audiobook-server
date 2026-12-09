@@ -89,7 +89,7 @@ export function LibraryStatsTab({ data }: LibraryStatsTabProps) {
             <Library className="h-4 w-4 text-amber-400" />
             <h2 className="text-sm font-bold text-stone-100">Collection Progress</h2>
           </div>
-          <span className="text-xs font-semibold text-emerald-300">
+          <span className="text-xs font-semibold theme-accent-2-text">
             {completedPct}% finished ({completion.totalBooks.toLocaleString()} books •{' '}
             {formatDurationLong(completion.totalDurationSec)})
           </span>
@@ -127,7 +127,7 @@ export function LibraryStatsTab({ data }: LibraryStatsTabProps) {
 
         <div className="grid grid-cols-1 gap-3 pt-1 sm:grid-cols-3">
           <div className="rounded-xl border border-stone-800/70 bg-stone-950/50 p-3.5">
-            <p className="text-xs font-medium text-emerald-400">Finished</p>
+            <p className="text-xs font-medium theme-accent-2-text">Finished</p>
             <p className="mt-1 text-xl font-extrabold text-stone-50">
               {completion.finishedCount.toLocaleString()}
             </p>
@@ -227,7 +227,7 @@ export function LibraryStatsTab({ data }: LibraryStatsTabProps) {
       <section className="space-y-4 rounded-2xl border border-stone-800/80 bg-stone-900/50 p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2">
-            <Layers className="h-4 w-4 text-emerald-400" />
+            <Layers className="h-4 w-4 theme-accent-2-text" />
             <h2 className="text-sm font-bold text-stone-100">Series Tracker</h2>
           </div>
           {seriesSummary.totalMissingAudibleBooks > 0 && (
@@ -249,7 +249,7 @@ export function LibraryStatsTab({ data }: LibraryStatsTabProps) {
             </p>
           </div>
           <div className="rounded-xl border border-stone-800/70 bg-stone-950/50 p-3">
-            <p className="text-[11px] font-medium text-emerald-400">Completed</p>
+            <p className="text-[11px] font-medium theme-accent-2-text">Completed</p>
             <p className="mt-1 text-xl font-extrabold text-stone-50">
               {seriesSummary.completedSeries.toLocaleString()}
             </p>
@@ -338,7 +338,7 @@ export function LibraryStatsTab({ data }: LibraryStatsTabProps) {
 
             <div className="rounded-xl border border-stone-800/70 bg-stone-950/60 p-3.5">
               <div className="flex items-center gap-1.5 text-xs font-medium text-stone-400">
-                <Volume2 className="h-3.5 w-3.5 text-emerald-400" />
+                <Volume2 className="h-3.5 w-3.5 theme-accent-2-text" />
                 <span>Avg Bitrate</span>
               </div>
               <p className="mt-1.5 text-xl font-extrabold text-stone-50">
@@ -383,8 +383,8 @@ export function LibraryStatsTab({ data }: LibraryStatsTabProps) {
               label="Metadata Matched"
               count={serverHealth.metadataMatchedCount}
               total={completion.totalBooks}
-              icon={<CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />}
-              barClassName="bg-emerald-400"
+              icon={<CheckCircle2 className="h-3.5 w-3.5 theme-accent-2-text" />}
+              barClassName="theme-accent-2-bar"
             />
             <CoverageBar
               label="Loudness Analyzed"

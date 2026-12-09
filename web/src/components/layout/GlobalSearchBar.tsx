@@ -594,7 +594,7 @@ export function GlobalSearchBar({
                 <div className="py-1.5">
                   <div className="flex items-center justify-between px-3 py-1">
                     <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-stone-400">
-                      <CalendarClock className="h-3 w-3 text-sky-400/80" aria-hidden="true" />
+                      <CalendarClock className="h-3 w-3 theme-accent-2-text" aria-hidden="true" />
                       Upcoming
                     </span>
                     <span className="text-[11px] text-stone-500">{results.totalUpcomingBooks}</span>
@@ -630,7 +630,7 @@ export function GlobalSearchBar({
                             : 'text-stone-200 hover:bg-stone-900'
                         }`}
                       >
-                        <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-dashed border-sky-500/40 bg-stone-900 text-sky-300/80">
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-dashed border-current/40 bg-stone-900 theme-accent-2-text">
                           {entry.item.coverUrl ? (
                             <img
                               src={entry.item.coverUrl}
@@ -646,7 +646,7 @@ export function GlobalSearchBar({
                             <p className="min-w-0 truncate text-sm font-medium text-stone-100">
                               {entry.item.title}
                             </p>
-                            <span className="shrink-0 rounded-full border border-sky-500/40 bg-sky-500/10 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-sky-300">
+                            <span className="shrink-0 rounded-full theme-accent-2-pill px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide">
                               Upcoming
                             </span>
                           </div>

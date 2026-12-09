@@ -128,7 +128,7 @@ export function SessionsTab({
         </div>
         <div className="rounded-2xl border border-stone-800/80 bg-stone-900/50 p-3.5">
           <div className="inline-flex items-center gap-1.5 text-xs font-medium text-stone-400">
-            <Clock className="h-3.5 w-3.5 text-emerald-400" />
+            <Clock className="h-3.5 w-3.5 theme-accent-2-text" />
             <span>Total Time</span>
           </div>
           <p className="mt-1 text-xl font-extrabold text-stone-50">

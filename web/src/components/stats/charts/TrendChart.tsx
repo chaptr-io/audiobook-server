@@ -128,8 +128,8 @@ export function TrendChart({
           </span>
         )}
         {showGoalLine && (
-          <span className="inline-flex items-center gap-1.5 text-[11px] text-emerald-400">
-            <span className="inline-block h-0.5 w-3 border-t border-dashed border-emerald-400" />
+          <span className="theme-accent-2-text inline-flex items-center gap-1.5 text-[11px]">
+            <span className="inline-block h-0.5 w-3 border-t border-dashed border-current" />
             Goal {dailyGoalMinutes}m
           </span>
         )}
@@ -182,7 +182,7 @@ export function TrendChart({
             y1={goalY}
             x2={CHART_WIDTH - PAD_RIGHT}
             y2={goalY}
-            stroke="var(--color-emerald-400, #34d399)"
+            stroke="var(--theme-accent-2, #34d399)"
             strokeWidth="1.25"
             strokeDasharray="4 4"
             strokeOpacity="0.75"
@@ -203,14 +203,10 @@ export function TrendChart({
                 width={barWidth}
                 height={h}
                 rx={Math.min(4, barWidth / 2)}
+                fill={hitGoal ? 'var(--theme-accent-2, #34d399)' : undefined}
+                fillOpacity={hitGoal ? (isHovered ? 1 : 0.85) : undefined}
                 className={`transition-opacity ${
-                  hitGoal
-                    ? isHovered
-                      ? 'fill-emerald-300'
-                      : 'fill-emerald-400/85'
-                    : isHovered
-                      ? 'fill-amber-300'
-                      : 'fill-amber-500/85'
+                  hitGoal ? '' : isHovered ? 'fill-amber-300' : 'fill-amber-500/85'
                 }`}
               />
             );

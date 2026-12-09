@@ -46,7 +46,7 @@ export function OfflineDownloadMenuItem({
       >
         <span
           aria-hidden="true"
-          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/30"
+          className="theme-accent-2-pill flex h-7 w-7 shrink-0 items-center justify-center rounded-lg"
         >
           <Loader2 className="h-3.5 w-3.5 animate-spin" />
         </span>
@@ -81,12 +81,12 @@ export function OfflineDownloadMenuItem({
       >
         <span
           aria-hidden="true"
-          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-400 ring-1 ring-emerald-500/30"
+          className="theme-accent-2-pill flex h-7 w-7 shrink-0 items-center justify-center rounded-lg"
         >
           <Download className="h-3.5 w-3.5" />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-xs font-medium text-emerald-300 transition group-hover:text-emerald-200">
+          <span className="theme-accent-2-text block truncate text-xs font-medium transition group-hover:opacity-90">
             Downloaded ({summary.downloadedBooks.length}/{summary.availableBooks.length})
           </span>
           <span className="block truncate text-[11px] text-stone-400">
@@ -183,7 +183,7 @@ export function DownloadZipMenuItem({
     >
       <span
         aria-hidden="true"
-        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-sky-500/15 text-sky-400 ring-1 ring-sky-500/25"
+        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg theme-accent-2-pill"
       >
         <FileArchive className="h-3.5 w-3.5" />
       </span>

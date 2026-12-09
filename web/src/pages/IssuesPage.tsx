@@ -8,16 +8,16 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { memo, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useDeferredValue, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { getBookSeriesSequence, SeriesSequenceBadge } from '../components/library/BookCard';
 import { BookCover } from '../components/library/BookCover';
+import { Modal } from '../components/ui/Modal';
 import { SortDropdown, type SortDropdownOption } from '../components/ui/SortDropdown';
 import { StickyToolbar } from '../components/ui/StickyToolbar';
 import { ApiError, api } from '../lib/api';
 import { formatRelativeTime } from '../lib/format';
 import type { SortDirection } from '../lib/sort';
-import { useModalBackHandler } from '../lib/useModalBackHandler';
 import {
   computeGridColumnCount,
   useContainerWidth,
@@ -145,20 +145,6 @@ export function IssuesPage({
   const [purging, setPurging] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  useEffect(() => {
-    if (!confirmTarget) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !purging) setConfirmTarget(null);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [confirmTarget, purging]);
-
-  useModalBackHandler(() => setConfirmTarget(null), {
-    enabled: confirmTarget !== null,
-    canClose: () => !purging,
-  });
-
   const deferredSearch = useDeferredValue(search);
 
   const filteredBooks = useMemo(() => {
@@ -251,7 +237,7 @@ export function IssuesPage({
               className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium ring-1 ${
                 hasAnyMissing
                   ? 'bg-rose-500/15 text-rose-300 ring-rose-500/30'
-                  : 'bg-emerald-500/15 text-emerald-300 ring-emerald-500/30'
+                  : 'theme-accent-2-pill'
               }`}
             >
               {hasAnyMissing ? 'Issues • Missing Files' : 'No Issues'}
@@ -344,7 +330,7 @@ export function IssuesPage({
         <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-stone-800 bg-stone-900/30 px-6 py-20 text-center">
           {orphanedTracksCount === 0 ? (
             <>
-              <CheckCircle2 className="mb-3 h-10 w-10 text-emerald-500/80" />
+              <CheckCircle2 className="mb-3 h-10 w-10 theme-accent-2-text opacity-80" />
               <h3 className="text-base font-semibold text-stone-200">No library issues</h3>
               <p className="mt-1 max-w-md text-sm text-stone-400">
                 All indexed audiobooks are present on disk. Deleted or unreachable books will appear
@@ -415,98 +401,92 @@ export function IssuesPage({
 
       {/* Confirmation modal */}
       {confirmTarget && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
-          onClick={() => !purging && setConfirmTarget(null)}
+        <Modal
+          onClose={() => setConfirmTarget(null)}
+          disableClose={purging}
+          ariaLabel={
+            confirmTarget.kind === 'all' ? 'Purge All Missing Items?' : 'Purge Missing Audiobook?'
+          }
+          panelClassName="max-w-md rounded-2xl border border-stone-800 bg-stone-950 shadow-2xl"
         >
-          <div
-            role="dialog"
-            aria-modal="true"
-            className="w-full max-w-md overflow-hidden rounded-2xl border border-stone-800 bg-stone-950 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b border-stone-800 px-5 py-4">
-              <div className="flex items-center gap-2">
-                <AlertTriangle className="h-4 w-4 text-rose-400" />
-                <h3 className="text-sm font-semibold text-stone-100">
-                  {confirmTarget.kind === 'all'
-                    ? 'Purge All Missing Items?'
-                    : 'Purge Missing Audiobook?'}
-                </h3>
-              </div>
-              <button
-                type="button"
-                disabled={purging}
-                onClick={() => setConfirmTarget(null)}
-                className="rounded-lg p-1 text-stone-400 hover:bg-stone-800 hover:text-stone-100 disabled:opacity-50"
-              >
-                <X className="h-4 w-4" />
-              </button>
+          <div className="flex shrink-0 items-center justify-between border-b border-stone-800 px-5 py-4">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="h-4 w-4 text-rose-400" />
+              <h3 className="text-sm font-semibold text-stone-100">
+                {confirmTarget.kind === 'all'
+                  ? 'Purge All Missing Items?'
+                  : 'Purge Missing Audiobook?'}
+              </h3>
             </div>
+            <button
+              type="button"
+              disabled={purging}
+              onClick={() => setConfirmTarget(null)}
+              className="rounded-lg p-1 text-stone-400 hover:bg-stone-800 hover:text-stone-100 disabled:opacity-50"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
 
-            <div className="space-y-3 px-5 py-4 text-sm text-stone-300">
-              {confirmTarget.kind === 'all' ? (
+          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-5 py-4 text-sm text-stone-300">
+            {confirmTarget.kind === 'all' ? (
+              <p>
+                This will permanently delete{' '}
+                <span className="font-semibold text-stone-100">
+                  {books.length} missing {books.length === 1 ? 'audiobook' : 'audiobooks'}
+                </span>
+                {orphanedTracksCount > 0 && (
+                  <>
+                    {' '}
+                    and{' '}
+                    <span className="font-semibold text-stone-100">
+                      {orphanedTracksCount} missing {orphanedTracksCount === 1 ? 'track' : 'tracks'}
+                    </span>
+                  </>
+                )}{' '}
+                from the database, along with their cached covers and listening progress.
+              </p>
+            ) : (
+              <>
                 <p>
                   This will permanently delete{' '}
-                  <span className="font-semibold text-stone-100">
-                    {books.length} missing {books.length === 1 ? 'audiobook' : 'audiobooks'}
-                  </span>
-                  {orphanedTracksCount > 0 && (
-                    <>
-                      {' '}
-                      and{' '}
-                      <span className="font-semibold text-stone-100">
-                        {orphanedTracksCount} missing{' '}
-                        {orphanedTracksCount === 1 ? 'track' : 'tracks'}
-                      </span>
-                    </>
-                  )}{' '}
-                  from the database, along with their cached covers and listening progress.
+                  <span className="font-semibold text-stone-100">"{confirmTarget.book.title}"</span>{' '}
+                  from the database, along with its cached cover and any listening progress.
                 </p>
-              ) : (
-                <>
-                  <p>
-                    This will permanently delete{' '}
-                    <span className="font-semibold text-stone-100">
-                      "{confirmTarget.book.title}"
-                    </span>{' '}
-                    from the database, along with its cached cover and any listening progress.
-                  </p>
-                  <p className="truncate rounded-lg border border-stone-800 bg-stone-900/70 px-3 py-2 font-mono text-xs text-stone-400">
-                    {confirmTarget.book.relativePath}
-                  </p>
-                </>
-              )}
-              <p className="text-xs text-stone-500">
-                This action cannot be undone. No files on disk are affected.
-              </p>
-            </div>
-
-            <div className="flex items-center justify-end gap-2 border-t border-stone-800 px-5 py-3.5">
-              <button
-                type="button"
-                disabled={purging}
-                onClick={() => setConfirmTarget(null)}
-                className="rounded-xl border border-stone-700 bg-stone-900 px-4 py-2 text-xs font-medium text-stone-300 transition hover:bg-stone-800 disabled:opacity-50"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={purging}
-                onClick={() => void handleConfirmPurge()}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-rose-500 disabled:opacity-50"
-              >
-                {purging ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Trash2 className="h-3.5 w-3.5" />
-                )}
-                {purging ? 'Purging…' : 'Purge Permanently'}
-              </button>
-            </div>
+                <p className="truncate rounded-lg border border-stone-800 bg-stone-900/70 px-3 py-2 font-mono text-xs text-stone-400">
+                  {confirmTarget.book.relativePath}
+                </p>
+              </>
+            )}
+            <p className="text-xs text-stone-500">
+              This action cannot be undone. No files on disk are affected.
+            </p>
           </div>
-        </div>
+
+          <div className="flex shrink-0 items-center justify-end gap-2 border-t border-stone-800 px-5 py-3.5">
+            <button
+              type="button"
+              disabled={purging}
+              onClick={() => setConfirmTarget(null)}
+              className="rounded-xl border border-stone-700 bg-stone-900 px-4 py-2 text-xs font-medium text-stone-300 transition hover:bg-stone-800 disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={purging}
+              onClick={() => void handleConfirmPurge()}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-rose-500 disabled:opacity-50"
+            >
+              {purging ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Trash2 className="h-3.5 w-3.5" />
+              )}
+              {purging ? 'Purging…' : 'Purge Permanently'}
+            </button>
+          </div>
+        </Modal>
       )}
     </section>
   );

@@ -119,9 +119,9 @@ describe('LibraryFormModal layout and backdrop behavior', () => {
     expect(source).toContain('max-w-3xl');
     expect(source).not.toContain('max-w-2xl');
 
-    // Outer dialog backdrop must not have an onClick handler that dismisses the modal
-    const dialogMatch = source.match(/<div\s+role="dialog"[\s\S]*?>/);
-    expect(dialogMatch).not.toBeNull();
-    expect(dialogMatch?.[0]).not.toContain('onClick');
+    // Outer dialog backdrop must not close on backdrop click
+    const modalMatch = source.match(/<Modal[\s\S]*?>/);
+    expect(modalMatch).not.toBeNull();
+    expect(modalMatch?.[0]).toContain('closeOnBackdropClick={false}');
   });
 });

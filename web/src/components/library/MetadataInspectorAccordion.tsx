@@ -23,7 +23,6 @@ import {
   isFieldDifferent,
   METADATA_FIELDS,
 } from '../../lib/metadata-diff';
-import { useModalBackHandler } from '../../lib/useModalBackHandler';
 import type {
   BookSummary,
   CoverImageInfo,
@@ -31,6 +30,7 @@ import type {
   MetadataSourcesResponse,
   Track,
 } from '../../types/api';
+import { Modal } from '../ui/Modal';
 import { RichText } from '../ui/RichText';
 
 type InspectorTab = 'database' | 'sidecar' | 'file' | 'compare';
@@ -87,11 +87,6 @@ export function MetadataInspectorAccordion({
   const [importing, setImporting] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
 
-  useModalBackHandler(() => setConfirmImportSource(null), {
-    enabled: Boolean(confirmImportSource && data),
-    canClose: () => !importing,
-  });
-
   // Reset to collapsed when navigating to a different book
   useEffect(() => {
     if (prevBookIdRef.current === bookId) return;
@@ -127,18 +122,6 @@ export function MetadataInspectorAccordion({
     if (!open) return;
     void fetchSources(selectedTrackId);
   }, [open, selectedTrackId, refreshTrigger, fetchSources]);
-
-  // Close confirmation popup on Escape
-  useEffect(() => {
-    if (!confirmImportSource) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !importing) {
-        setConfirmImportSource(null);
-      }
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [confirmImportSource, importing]);
 
   const handleConfirmImport = async () => {
     if (!confirmImportSource) return;
@@ -207,7 +190,7 @@ export function MetadataInspectorAccordion({
     }
     if (diffs === 0) {
       return (
-        <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-medium text-emerald-300">
+        <span className="rounded-full px-2 py-0.5 text-[10px] font-medium theme-accent-2-pill">
           In sync
         </span>
       );
@@ -275,7 +258,7 @@ export function MetadataInspectorAccordion({
             </div>
           )}
           {isByteIdentical && (
-            <div className="inline-flex items-center gap-1 pt-0.5 text-[11px] font-medium text-emerald-400">
+            <div className="inline-flex items-center gap-1 pt-0.5 text-[11px] font-medium theme-accent-2-text">
               <CheckCircle2 className="h-3 w-3" />
               Byte-for-byte identical
             </div>
@@ -430,7 +413,7 @@ export function MetadataInspectorAccordion({
                         Differs
                       </span>
                     ) : (
-                      <span className="inline-flex items-center gap-1 text-[11px] text-emerald-400/80">
+                      <span className="inline-flex items-center gap-1 text-[11px] theme-accent-2-text opacity-80">
                         <CheckCircle2 className="h-3 w-3" />
                         Match
                       </span>
@@ -469,7 +452,7 @@ export function MetadataInspectorAccordion({
               data.sidecar.metadata &&
               data.file.exists &&
               data.file.metadata ? (
-              <span className="rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-medium text-emerald-300">
+              <span className="rounded-full px-2.5 py-0.5 text-xs font-medium theme-accent-2-pill">
                 All In Sync
               </span>
             ) : totalDiffs > 0 ? (
@@ -477,12 +460,12 @@ export function MetadataInspectorAccordion({
                 {totalDiffs} {totalDiffs === 1 ? 'difference' : 'differences'}
               </span>
             ) : (
-              <span className="rounded-full bg-stone-800 px-2.5 py-0.5 text-xs font-medium text-stone-300">
+              <span className="rounded-full px-2.5 py-0.5 text-xs font-medium theme-accent-2-pill">
                 3 sources
               </span>
             )
           ) : (
-            <span className="rounded-full bg-stone-800 px-2.5 py-0.5 text-xs font-medium text-stone-300">
+            <span className="rounded-full px-2.5 py-0.5 text-xs font-medium theme-accent-2-pill">
               3 sources
             </span>
           )}
@@ -978,19 +961,14 @@ export function MetadataInspectorAccordion({
 
       {/* Overwrite Database Confirmation Popup Modal */}
       {confirmImportSource && data && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="overwrite-db-dialog-title"
-          onClick={() => {
-            if (!importing) setConfirmImportSource(null);
-          }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-stone-950/80 p-4 backdrop-blur-sm"
+        <Modal
+          onClose={() => setConfirmImportSource(null)}
+          disableClose={importing}
+          ariaLabelledBy="overwrite-db-dialog-title"
+          backdropClassName="bg-stone-950/80"
+          panelClassName="max-w-md rounded-2xl border border-stone-700/90 bg-stone-900 shadow-2xl"
         >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-md space-y-4 rounded-2xl border border-stone-700/90 bg-stone-900 p-5 shadow-2xl"
-          >
+          <div className="space-y-4 overflow-y-auto p-5">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-2.5">
                 <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-amber-400">
@@ -1135,7 +1113,7 @@ export function MetadataInspectorAccordion({
               </button>
             </div>
           </div>
-        </div>
+        </Modal>
       )}
     </div>
   );

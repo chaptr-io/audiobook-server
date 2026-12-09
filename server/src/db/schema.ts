@@ -321,7 +321,11 @@ export const scanRuns = sqliteTable(
     tracksMoved: integer('tracks_moved').notNull().default(0),
     error: text('error'),
   },
-  (table) => [index('idx_scan_runs_library_id').on(table.libraryId)]
+  (table) => [
+    index('idx_scan_runs_library_id').on(table.libraryId),
+    index('idx_scan_runs_started_at').on(table.startedAt),
+    index('idx_scan_runs_library_started_at').on(table.libraryId, table.startedAt),
+  ]
 );
 
 export const scanRunItems = sqliteTable(

@@ -85,4 +85,54 @@ class CoverContentProviderTest {
             tempDir.deleteRecursively()
         }
     }
+
+    @Test
+    fun `enforceCacheLimits evicts oldest files by lastModified to honor file count and byte caps`() {
+        val tempDir = createTempDirectory("cover-lru-cache-test").toFile()
+        try {
+            val f1 = CoverContentProvider.cacheFileFor(tempDir, "book-1", 512, "v1", serverId = "srv")
+            val f2 = CoverContentProvider.cacheFileFor(tempDir, "book-2", 512, "v1", serverId = "srv")
+            val f3 = CoverContentProvider.cacheFileFor(tempDir, "book-3", 512, "v1", serverId = "srv")
+            val f4 = CoverContentProvider.cacheFileFor(tempDir, "book-4", 512, "v1", serverId = "srv")
+
+            f1.parentFile?.mkdirs()
+            f1.writeBytes(ByteArray(100))
+            f2.writeBytes(ByteArray(100))
+            f3.writeBytes(ByteArray(100))
+            f4.writeBytes(ByteArray(100))
+
+            f1.setLastModified(1_000L)
+            f2.setLastModified(2_000L)
+            f3.setLastModified(3_000L)
+            f4.setLastModified(4_000L)
+
+            // Cap to 2 files -> evicts f1 and f2 (oldest)
+            CoverContentProvider.enforceCacheLimits(
+                cacheDir = tempDir,
+                serverId = "srv",
+                keepFileName = f4.name,
+                maxFiles = 2,
+                maxBytes = 10_000L,
+            )
+
+            assertFalse(f1.exists())
+            assertFalse(f2.exists())
+            assertTrue(f3.exists())
+            assertTrue(f4.exists())
+
+            // Cap to 150 bytes -> evicts f3, keeps f4
+            CoverContentProvider.enforceCacheLimits(
+                cacheDir = tempDir,
+                serverId = "srv",
+                keepFileName = f4.name,
+                maxFiles = 10,
+                maxBytes = 150L,
+            )
+
+            assertFalse(f3.exists())
+            assertTrue(f4.exists())
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
 }

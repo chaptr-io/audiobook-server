@@ -244,6 +244,21 @@ export const BuiltinVisualThemeSchema = z.enum([
   'catppuccin-macchiato',
   'everforest-light',
   'flexoki-light',
+  'walkman-sport',
+  'hifi-vinyl',
+  'teenage-op1',
+  'eink-paper',
+  'blueprint',
+  'risograph',
+  'chalkboard',
+  'manuscript',
+  'lcars',
+  'nostromo',
+  'arrakis',
+  'ghibli-meadow',
+  'oled-pitch',
+  'high-contrast-dark',
+  'high-contrast-light',
   'custom',
 ]);
 
@@ -271,8 +286,19 @@ export const ShadowTintSchema = z
   .openapi('ShadowTint');
 
 export const SurfaceEffectPresetSchema = z
-  .enum(['auto', 'none', 'scanlines', 'paper-grain', 'neon-glow'])
+  .enum([
+    'auto',
+    'none',
+    'scanlines',
+    'paper-grain',
+    'neon-glow',
+    'dot-matrix',
+    'blueprint-grid',
+    'film-grain',
+  ])
   .openapi('SurfaceEffectPreset');
+
+export const ChameleonModeSchema = z.enum(['off', 'accent', 'full']).openapi('ChameleonMode');
 
 export const ThemeStyleSchema = z
   .object({
@@ -285,6 +311,12 @@ export const ThemeStyleSchema = z
     ambientGlow: z.number().int().min(0).max(150),
     surfaceEffect: SurfaceEffectPresetSchema.optional(),
     surfaceEffectStrength: z.number().int().min(0).max(150).optional(),
+    chameleonMode: ChameleonModeSchema.optional(),
+    circadianEnabled: z.boolean().optional(),
+    circadianDayTheme: VisualThemeSchema.optional(),
+    circadianNightTheme: VisualThemeSchema.optional(),
+    circadianDayStartHour: z.number().int().min(0).max(23).optional(),
+    circadianNightStartHour: z.number().int().min(0).max(23).optional(),
   })
   .openapi('ThemeStyle');
 
@@ -299,6 +331,7 @@ export const CustomVisualThemeSchema = z
     text: HexColorSchema,
     muted: HexColorSchema,
     accent: HexColorSchema,
+    accentSecondary: HexColorSchema.optional(),
     style: ThemeStyleOverrideSchema.optional(),
   })
   .openapi('CustomVisualTheme');

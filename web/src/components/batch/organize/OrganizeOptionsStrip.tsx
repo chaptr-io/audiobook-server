@@ -197,7 +197,7 @@ export function OrganizeOptionsStrip({
                 onClick={() => onChangeFilter('pinned')}
                 className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-medium transition ${
                   filter === 'pinned'
-                    ? 'bg-sky-500/20 text-sky-200 ring-1 ring-sky-500/40'
+                    ? 'theme-accent-2-pill'
                     : 'bg-stone-900 text-stone-400 hover:text-stone-200'
                 }`}
               >

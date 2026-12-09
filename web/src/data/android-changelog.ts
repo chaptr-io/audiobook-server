@@ -9,6 +9,65 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.8.4',
+    date: '2026-12-08',
+    title: 'Keyboard & Login Field Visibility',
+    changes: [
+      'Prevent software keyboard from covering server setup and login input fields on Android.',
+    ],
+  },
+  {
+    version: '1.8.3',
+    date: '2026-12-08',
+    title: 'Native duotone secondary accent parity',
+    changes: [
+      'Wire 20 signature duotone secondary accents and auto-derived companion hues across all 72 Android visual themes',
+      'Use secondary accent for finished progress bars, sleep timer indicators, and notification/count badges in native Compose chrome',
+    ],
+  },
+  {
+    version: '1.8.2',
+    date: '2026-12-08',
+    title: 'Fix Play Button Blink on App Restore',
+    changes: [
+      'Prevent the mini and expanded player play button from briefly flashing a buffering spinner when restoring the app or syncing progress while paused.',
+    ],
+  },
+  {
+    version: '1.8.1',
+    date: '2026-12-08',
+    title: 'Fix light theme black bar flash on pull-to-refresh',
+    changes: [
+      'Sync Android WebView, root container, loading scrim, and window background colors to the active visual theme so pull-to-refresh no longer flashes dark on light themes.',
+    ],
+  },
+  {
+    version: '1.8.0',
+    date: '2026-12-08',
+    title: 'Secondary Accent Parity',
+    changes: [
+      'Add accentSecondary support to CustomVisualThemePayload, AppVisualTheme, and Chameleon cover tinting',
+    ],
+  },
+  {
+    version: '1.7.0',
+    date: '2026-12-08',
+    title: 'Theme Expansion Wave 2',
+    changes: [
+      'Add 15 new built-in theme palettes (72 total)',
+      'Add dot-matrix, blueprint-grid, and film-grain surface effect parity plus Chameleon & Circadian style support',
+    ],
+  },
+  {
+    version: '1.6.2',
+    date: '2026-12-08',
+    title: 'Compose & Playback Polish',
+    changes: [
+      'Move cover palette extraction off main thread, isolate 500ms player ticks, and gate hidden WebView JS pushes',
+      'Use monotonic clock for sleep timer and add timeout + LRU cache cap to CoverContentProvider',
+    ],
+  },
+  {
     version: '1.6.1',
     date: '2026-12-08',
     title: 'Performance & Reliability Fixes',

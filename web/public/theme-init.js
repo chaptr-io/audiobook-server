@@ -57,6 +57,21 @@
     'catppuccin-macchiato': { mode: 'dark', bg: '#24273a', fg: '#cad3f5' },
     'everforest-light': { mode: 'light', bg: '#fdf6e3', fg: '#5c6a72' },
     'flexoki-light': { mode: 'light', bg: '#fffcf0', fg: '#100f0f' },
+    'walkman-sport': { mode: 'light', bg: '#f7d94c', fg: '#1c1b18' },
+    'hifi-vinyl': { mode: 'dark', bg: '#16110d', fg: '#f4eadc' },
+    'teenage-op1': { mode: 'light', bg: '#f0f0ec', fg: '#1b1c1e' },
+    'eink-paper': { mode: 'light', bg: '#f4f3ef', fg: '#141414' },
+    'blueprint': { mode: 'dark', bg: '#0c2340', fg: '#eef6ff' },
+    'risograph': { mode: 'light', bg: '#faf6ef', fg: '#1d2754' },
+    'chalkboard': { mode: 'dark', bg: '#1b2b24', fg: '#f2f5f0' },
+    'manuscript': { mode: 'light', bg: '#f3ead8', fg: '#2e1a18' },
+    'lcars': { mode: 'dark', bg: '#050508', fg: '#f5f2eb' },
+    'nostromo': { mode: 'dark', bg: '#06110e', fg: '#d6f5ea' },
+    'arrakis': { mode: 'dark', bg: '#120d09', fg: '#f5eadb' },
+    'ghibli-meadow': { mode: 'light', bg: '#f3f7ee', fg: '#223026' },
+    'oled-pitch': { mode: 'dark', bg: '#000000', fg: '#fafafa' },
+    'high-contrast-dark': { mode: 'dark', bg: '#000000', fg: '#ffffff' },
+    'high-contrast-light': { mode: 'light', bg: '#ffffff', fg: '#000000' },
   };
   try {
     var saved = window.localStorage.getItem('audiobook_visual_theme');
@@ -84,6 +99,12 @@
     root.style.colorScheme = t.mode;
     root.style.backgroundColor = t.bg;
     root.style.color = t.fg;
+    root.style.setProperty('--theme-bg', t.bg);
+    root.style.setProperty('--theme-fg', t.fg);
+    var savedAccent2 = window.localStorage.getItem('audiobook_visual_theme_accent2');
+    if (savedAccent2 && /^#[0-9a-fA-F]{6}$/.test(savedAccent2)) {
+      root.style.setProperty('--theme-accent-2', savedAccent2);
+    }
     if (isCustom) {
       var appliedCustomVars = false;
       try {

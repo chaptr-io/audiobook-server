@@ -134,7 +134,13 @@ export function BookChaptersAccordion({
           className="flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 px-4 py-3.5 text-left"
         >
           <span className="text-sm font-semibold text-stone-100">Chapters</span>
-          <span className="rounded-full bg-stone-800 px-2.5 py-0.5 text-xs font-medium text-stone-300">
+          <span
+            className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
+              detail && detail.chapters.length > 0
+                ? 'theme-accent-2-pill'
+                : 'bg-stone-800 text-stone-300'
+            }`}
+          >
             {detail ? detail.chapters.length : '…'}
           </span>
         </button>

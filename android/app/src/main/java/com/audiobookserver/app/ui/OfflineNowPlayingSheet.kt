@@ -129,13 +129,8 @@ fun OfflineNowPlayingSheet(
             ?: playerState.bookId?.takeIf { it.isNotBlank() }
             ?: coverBitmap?.let { "bmp:${System.identityHashCode(it)}" }
     }
-    val initialAmbientPalette = remember(paletteCacheKey, coverBitmap) {
-        CoverPaletteExtractor.getCached(paletteCacheKey)
-            ?: if (coverBitmap != null) {
-                CoverPaletteExtractor.extractAndCache(paletteCacheKey, coverBitmap)
-            } else {
-                CoverAmbientPalette.Neutral
-            }
+    val initialAmbientPalette = remember(paletteCacheKey) {
+        CoverPaletteExtractor.getCached(paletteCacheKey) ?: CoverAmbientPalette.Neutral
     }
     val ambientPalette by produceState(
         initialValue = initialAmbientPalette,
@@ -430,14 +425,14 @@ fun OfflineNowPlayingSheet(
                                 if (scrubber.mode == OfflineScrubberState.Mode.CHAPTER) {
                                     Text(
                                         text = "Ch",
-                                        color = theme.accent,
+                                        color = theme.accentSecondary,
                                         style = MaterialTheme.typography.labelSmall.copy(
                                             fontSize = 10.sp,
                                             fontWeight = FontWeight.SemiBold,
                                         ),
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(4.dp))
-                                            .background(theme.accent.copy(alpha = 0.20f))
+                                            .background(theme.accentSecondary.copy(alpha = 0.20f))
                                             .padding(horizontal = 6.dp, vertical = 1.dp),
                                     )
                                 }

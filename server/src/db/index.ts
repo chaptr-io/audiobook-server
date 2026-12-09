@@ -87,10 +87,12 @@ export function runMigrations(
       CREATE INDEX IF NOT EXISTS idx_books_library_missing_trashed ON books (library_id, missing_at, trashed_at);
       CREATE INDEX IF NOT EXISTS idx_books_library_created ON books (library_id, created_at);
       CREATE INDEX IF NOT EXISTS idx_progress_book_id ON progress (book_id);
-      CREATE INDEX IF NOT EXISTS idx_progress_user_updated ON progress (user_id, updated_at);
+      CREATE INDEX IF NOT EXISTS idx_progress_user_updated ON progress (user_id, server_updated_at);
       CREATE INDEX IF NOT EXISTS idx_listening_sessions_book_id ON listening_sessions (book_id);
       CREATE INDEX IF NOT EXISTS idx_listening_sessions_device_session_id ON listening_sessions (device_session_id);
       CREATE INDEX IF NOT EXISTS idx_listening_sessions_user_started ON listening_sessions (user_id, started_at);
+      CREATE INDEX IF NOT EXISTS idx_scan_runs_started_at ON scan_runs (started_at);
+      CREATE INDEX IF NOT EXISTS idx_scan_runs_library_started_at ON scan_runs (library_id, started_at);
     `);
     ensureBooksFts(sqlite);
   }

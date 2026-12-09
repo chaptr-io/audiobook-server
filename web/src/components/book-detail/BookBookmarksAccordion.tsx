@@ -77,7 +77,7 @@ export function BookBookmarksAccordion({
           <span
             className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
               detail && detail.bookmarks.length > 0
-                ? 'bg-amber-500/15 text-amber-300'
+                ? 'theme-accent-2-pill'
                 : 'bg-stone-800 text-stone-300'
             }`}
           >

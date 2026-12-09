@@ -498,7 +498,7 @@ export function SeriesManageMenu({
                   >
                     <span
                       aria-hidden="true"
-                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-sky-500/15 text-sky-400 ring-1 ring-sky-500/25"
+                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg theme-accent-2-pill"
                     >
                       <FolderOpen className="h-3.5 w-3.5" />
                     </span>
@@ -539,7 +539,7 @@ export function SeriesManageMenu({
                 >
                   <span
                     aria-hidden="true"
-                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-sky-500/15 text-sky-400 ring-1 ring-sky-500/25"
+                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg theme-accent-2-pill"
                   >
                     {copiedFolderPath === commonFolder.clientPath ? (
                       <Check className="h-3.5 w-3.5 text-emerald-400" />
@@ -594,7 +594,7 @@ export function SeriesManageMenu({
                         }
                         className="flex min-w-0 flex-1 cursor-pointer items-start gap-2 py-1.5 pl-2 pr-1 text-left focus:outline-none"
                       >
-                        <FolderOpen className="mt-0.5 h-3.5 w-3.5 shrink-0 text-sky-400/80" />
+                        <FolderOpen className="mt-0.5 h-3.5 w-3.5 shrink-0 theme-accent-2-text" />
                         <div className="min-w-0 flex-1">
                           <p className="truncate font-mono text-[11px] text-stone-200">
                             {target.clientPath}

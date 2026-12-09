@@ -1,6 +1,8 @@
+import type { CoverAmbientPalette, CoverRgb } from './cover-palette';
 import { syncNativeVisualTheme } from './native-bridge';
 import {
   buildThemeStyleCssVars,
+  type ChameleonMode,
   normalizeThemeStyleOverride,
   type ResolvedSurfaceEffect,
   resolveEffectiveThemeStyle,
@@ -68,6 +70,21 @@ export const VISUAL_THEME_IDS = [
   'catppuccin-macchiato',
   'everforest-light',
   'flexoki-light',
+  'walkman-sport',
+  'hifi-vinyl',
+  'teenage-op1',
+  'eink-paper',
+  'blueprint',
+  'risograph',
+  'chalkboard',
+  'manuscript',
+  'lcars',
+  'nostromo',
+  'arrakis',
+  'ghibli-meadow',
+  'oled-pitch',
+  'high-contrast-dark',
+  'high-contrast-light',
   'custom',
 ] as const;
 
@@ -88,6 +105,7 @@ export interface CustomVisualTheme {
   text: string;
   muted: string;
   accent: string;
+  accentSecondary?: string;
   style?: ThemeStyleOverride;
 }
 
@@ -113,9 +131,16 @@ export interface VisualThemeSwatch {
   text: string;
   muted: string;
   accent: string;
+  accentSecondary?: string;
 }
 
-export type VisualThemeGroup = 'classic' | 'retro' | 'atmospheric' | 'developer';
+export type VisualThemeGroup =
+  | 'classic'
+  | 'hardware'
+  | 'editorial'
+  | 'retro'
+  | 'atmospheric'
+  | 'developer';
 
 export interface VisualThemeDefinition {
   id: VisualThemeId;
@@ -1032,6 +1057,262 @@ export const VISUAL_THEMES: readonly VisualThemeDefinition[] = [
       accent: '#205ea6',
     },
   },
+  // Hardware & Analog
+  {
+    id: 'walkman-sport',
+    name: 'Walkman Sport',
+    description: 'Iconic cassette-era yellow shell, charcoal trim & warm orange LED',
+    mode: 'light',
+    group: 'hardware',
+    defaultSurfaceEffect: 'dot-matrix',
+    themeColor: '#f7d94c',
+    swatch: {
+      bg: '#f7d94c',
+      surface: '#fff4bd',
+      border: '#d6b62f',
+      text: '#1c1b18',
+      muted: '#59533f',
+      accent: '#e85d1a',
+    },
+  },
+  {
+    id: 'hifi-vinyl',
+    name: 'Hi-Fi Vinyl',
+    description: 'Deep walnut cabinet, brushed champagne & warm VU-meter amber',
+    mode: 'dark',
+    group: 'hardware',
+    defaultSurfaceEffect: 'film-grain',
+    themeColor: '#16110d',
+    swatch: {
+      bg: '#16110d',
+      surface: '#241c16',
+      border: '#3d3025',
+      text: '#f4eadc',
+      muted: '#b5a38e',
+      accent: '#e5a93c',
+    },
+  },
+  {
+    id: 'teenage-op1',
+    name: 'Industrial OP-1',
+    description: 'Braun-inspired matte off-white, graphite dials & signal orange',
+    mode: 'light',
+    group: 'hardware',
+    defaultSurfaceEffect: 'dot-matrix',
+    themeColor: '#f0f0ec',
+    swatch: {
+      bg: '#f0f0ec',
+      surface: '#fafaf7',
+      border: '#d4d4ce',
+      text: '#1b1c1e',
+      muted: '#66686e',
+      accent: '#ff5500',
+    },
+  },
+  {
+    id: 'eink-paper',
+    name: 'E-Ink Paper',
+    description: 'Matte monochrome e-reader canvas with zero visual distraction',
+    mode: 'light',
+    group: 'hardware',
+    defaultSurfaceEffect: 'paper-grain',
+    themeColor: '#f4f3ef',
+    swatch: {
+      bg: '#f4f3ef',
+      surface: '#faf9f5',
+      border: '#cfcec8',
+      text: '#141414',
+      muted: '#575754',
+      accent: '#262626',
+    },
+  },
+  // Tactile & Editorial
+  {
+    id: 'blueprint',
+    name: 'Blueprint',
+    description: 'Deep Prussian architectural cyan with crisp technical white lines',
+    mode: 'dark',
+    group: 'editorial',
+    defaultSurfaceEffect: 'blueprint-grid',
+    themeColor: '#0c2340',
+    swatch: {
+      bg: '#0c2340',
+      surface: '#123157',
+      border: '#244f82',
+      text: '#eef6ff',
+      muted: '#8eb4db',
+      accent: '#56c2ff',
+    },
+  },
+  {
+    id: 'risograph',
+    name: 'Risograph',
+    description: 'Uncoated newsprint stock with fluorescent pink & cobalt ink',
+    mode: 'light',
+    group: 'editorial',
+    defaultSurfaceEffect: 'dot-matrix',
+    themeColor: '#faf6ef',
+    swatch: {
+      bg: '#faf6ef',
+      surface: '#fffdf9',
+      border: '#e2d9cb',
+      text: '#1d2754',
+      muted: '#5e6894',
+      accent: '#ff3b7f',
+    },
+  },
+  {
+    id: 'chalkboard',
+    name: 'Chalkboard',
+    description: 'Matte slate-green classroom board with dusty chalk & pastel gold',
+    mode: 'dark',
+    group: 'editorial',
+    defaultSurfaceEffect: 'paper-grain',
+    themeColor: '#1b2b24',
+    swatch: {
+      bg: '#1b2b24',
+      surface: '#24382f',
+      border: '#375246',
+      text: '#f2f5f0',
+      muted: '#a4b8ae',
+      accent: '#f5d76e',
+    },
+  },
+  {
+    id: 'manuscript',
+    name: 'Manuscript',
+    description: 'Illuminated vellum parchment, deep oxblood ink & antique gold leaf',
+    mode: 'light',
+    group: 'editorial',
+    defaultSurfaceEffect: 'paper-grain',
+    themeColor: '#f3ead8',
+    swatch: {
+      bg: '#f3ead8',
+      surface: '#faf4e8',
+      border: '#d9cbb0',
+      text: '#2e1a18',
+      muted: '#73574e',
+      accent: '#9e2a2b',
+    },
+  },
+  // Sci-Fi & Fantasy
+  {
+    id: 'lcars',
+    name: 'LCARS',
+    description: 'Starfleet obsidian console with warm tangerine & periwinkle accents',
+    mode: 'dark',
+    group: 'retro',
+    defaultSurfaceEffect: 'scanlines',
+    themeColor: '#050508',
+    swatch: {
+      bg: '#050508',
+      surface: '#12121c',
+      border: '#2a2840',
+      text: '#f5f2eb',
+      muted: '#9b96c4',
+      accent: '#ff9933',
+    },
+  },
+  {
+    id: 'nostromo',
+    name: 'Nostromo',
+    description: 'Cold phosphor green-teal ship terminal with amber alert accents',
+    mode: 'dark',
+    group: 'retro',
+    defaultSurfaceEffect: 'scanlines',
+    themeColor: '#06110e',
+    swatch: {
+      bg: '#06110e',
+      surface: '#0d1f1a',
+      border: '#1c3b32',
+      text: '#d6f5ea',
+      muted: '#6fa695',
+      accent: '#f59e0b',
+    },
+  },
+  {
+    id: 'arrakis',
+    name: 'Arrakis',
+    description: 'Deep desert obsidian night, spice-ochre & Fremen sapphire',
+    mode: 'dark',
+    group: 'atmospheric',
+    defaultSurfaceEffect: 'film-grain',
+    themeColor: '#120d09',
+    swatch: {
+      bg: '#120d09',
+      surface: '#1f1710',
+      border: '#3a2b1d',
+      text: '#f5eadb',
+      muted: '#b59c82',
+      accent: '#3b9eff',
+    },
+  },
+  {
+    id: 'ghibli-meadow',
+    name: 'Meadow',
+    description: 'Sunlit hillside cream, mossy sage & warm terracotta accents',
+    mode: 'light',
+    group: 'atmospheric',
+    defaultSurfaceEffect: 'paper-grain',
+    themeColor: '#f3f7ee',
+    swatch: {
+      bg: '#f3f7ee',
+      surface: '#fbfdf8',
+      border: '#d2dfc6',
+      text: '#223026',
+      muted: '#5c7061',
+      accent: '#d96b43',
+    },
+  },
+  // Minimal & Accessibility
+  {
+    id: 'oled-pitch',
+    name: 'OLED Pitch',
+    description: 'True #000000 AMOLED black for zero light bleed & battery savings',
+    mode: 'dark',
+    group: 'classic',
+    themeColor: '#000000',
+    swatch: {
+      bg: '#000000',
+      surface: '#0a0a0a',
+      border: '#1f1f1f',
+      text: '#fafafa',
+      muted: '#999999',
+      accent: '#38bdf8',
+    },
+  },
+  {
+    id: 'high-contrast-dark',
+    name: 'High Contrast Dark',
+    description: 'WCAG AAA maximum-legibility dark palette with crisp borders',
+    mode: 'dark',
+    group: 'classic',
+    themeColor: '#000000',
+    swatch: {
+      bg: '#000000',
+      surface: '#121212',
+      border: '#525252',
+      text: '#ffffff',
+      muted: '#d4d4d4',
+      accent: '#ffd60a',
+    },
+  },
+  {
+    id: 'high-contrast-light',
+    name: 'High Contrast Light',
+    description: 'WCAG AAA maximum-legibility light palette with bold ink contrast',
+    mode: 'light',
+    group: 'classic',
+    themeColor: '#ffffff',
+    swatch: {
+      bg: '#ffffff',
+      surface: '#f5f5f5',
+      border: '#525252',
+      text: '#000000',
+      muted: '#333333',
+      accent: '#0044cc',
+    },
+  },
 ] as const;
 
 const THEME_BY_ID = new Map<VisualThemeId, VisualThemeDefinition>(
@@ -1099,6 +1380,8 @@ export function normalizeCustomVisualTheme(
   }
   if (!isValidCustomVisualTheme(parsed)) return fallback;
   const normalizedStyle = normalizeThemeStyleOverride((parsed as { style?: unknown }).style);
+  const rawSecondary = (parsed as { accentSecondary?: unknown }).accentSecondary;
+  const accentSecondary = isValidHexColor(rawSecondary) ? rawSecondary.toLowerCase() : undefined;
   return {
     mode: parsed.mode,
     bg: parsed.bg.toLowerCase(),
@@ -1107,6 +1390,7 @@ export function normalizeCustomVisualTheme(
     text: parsed.text.toLowerCase(),
     muted: parsed.muted.toLowerCase(),
     accent: parsed.accent.toLowerCase(),
+    ...(accentSecondary ? { accentSecondary } : {}),
     ...(normalizedStyle ? { style: normalizedStyle } : {}),
   };
 }
@@ -1418,6 +1702,167 @@ export function writeStoredCustomVisualThemes(
 
 let pendingThemePreloadRaf: number | null = null;
 
+function coverRgbToHex(rgb: CoverRgb): string {
+  const clamp = (n: number) => Math.max(0, Math.min(255, Math.round(n)));
+  return `#${[clamp(rgb[0]), clamp(rgb[1]), clamp(rgb[2])]
+    .map((v) => v.toString(16).padStart(2, '0'))
+    .join('')}`;
+}
+
+function blendHex(baseHex: string, tintHex: string, ratio: number): string {
+  const parse = (hex: string): [number, number, number] => {
+    const clean = hex.replace('#', '');
+    if (clean.length !== 6) return [0, 0, 0];
+    return [
+      Number.parseInt(clean.slice(0, 2), 16),
+      Number.parseInt(clean.slice(2, 4), 16),
+      Number.parseInt(clean.slice(4, 6), 16),
+    ];
+  };
+  const [r1, g1, b1] = parse(baseHex);
+  const [r2, g2, b2] = parse(tintHex);
+  const t = Math.max(0, Math.min(1, ratio));
+  return coverRgbToHex([r1 + (r2 - r1) * t, g1 + (g2 - g1) * t, b1 + (b2 - b1) * t]);
+}
+
+export function resolveCircadianThemeId(
+  themeId: VisualThemeId,
+  themeStyle?: ThemeStyleSettings | null,
+  now: Date = new Date()
+): VisualThemeId {
+  if (!themeStyle?.circadianEnabled) {
+    return normalizeVisualTheme(themeId);
+  }
+  const hour = now.getHours();
+  const dayStart = Math.max(0, Math.min(23, Math.round(themeStyle.circadianDayStartHour)));
+  const nightStart = Math.max(0, Math.min(23, Math.round(themeStyle.circadianNightStartHour)));
+  const isDay =
+    dayStart < nightStart
+      ? hour >= dayStart && hour < nightStart
+      : hour >= dayStart || hour < nightStart;
+  return normalizeVisualTheme(
+    isDay ? themeStyle.circadianDayTheme : themeStyle.circadianNightTheme
+  );
+}
+
+const DUOTONE_SECONDARY_ACCENTS: Readonly<Record<string, string>> = {
+  'synthwave-84': '#36f9f6',
+  cyberpunk: '#00f0ff',
+  vaporwave: '#0e7490',
+  lcars: '#cc99ff',
+  nostromo: '#34d399',
+  risograph: '#2563eb',
+  blueprint: '#fbbf24',
+  arrakis: '#e08e45',
+  'teenage-op1': '#0284c7',
+  'walkman-sport': '#2563eb',
+  'hifi-vinyl': '#4ade80',
+  manuscript: '#9a6b16',
+  'ghibli-meadow': '#3b82f6',
+  'kyoto-dusk': '#f5b041',
+  dracula: '#8be9fd',
+  'tokyo-night': '#bb9af7',
+  'catppuccin-mocha': '#94e2d5',
+  'gruvbox-dark': '#8ec07c',
+  nord: '#a3be8c',
+  'monokai-pro': '#78dce8',
+};
+
+export const DUOTONE_THEME_IDS: ReadonlySet<string> = new Set(
+  Object.keys(DUOTONE_SECONDARY_ACCENTS)
+);
+
+export function isDuotoneTheme(id: string): boolean {
+  return DUOTONE_THEME_IDS.has(id);
+}
+
+export function deriveSecondaryAccent(accentHex: string, mode: 'dark' | 'light'): string {
+  const clean = accentHex.replace('#', '');
+  if (clean.length !== 6) return accentHex;
+  const r = Number.parseInt(clean.slice(0, 2), 16) / 255;
+  const g = Number.parseInt(clean.slice(2, 4), 16) / 255;
+  const b = Number.parseInt(clean.slice(4, 6), 16) / 255;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const d = max - min;
+  let h = 0;
+  const l = (max + min) / 2;
+  const s = d === 0 ? 0 : d / (1 - Math.abs(2 * l - 1));
+  if (d !== 0) {
+    if (max === r) h = ((g - b) / d + (g < b ? 6 : 0)) / 6;
+    else if (max === g) h = ((b - r) / d + 2) / 6;
+    else h = ((r - g) / d + 4) / 6;
+  }
+  const nextH = (h + 0.14) % 1; // +50deg harmonious companion hue
+  const nextS = s < 0.08 ? 0.12 : Math.max(0.35, Math.min(0.85, s));
+  const nextL =
+    mode === 'light' ? Math.max(0.32, Math.min(0.46, l)) : Math.max(0.56, Math.min(0.72, l));
+  const hue2rgb = (p: number, q: number, tRaw: number) => {
+    let t = tRaw;
+    if (t < 0) t += 1;
+    if (t > 1) t -= 1;
+    if (t < 1 / 6) return p + (q - p) * 6 * t;
+    if (t < 1 / 2) return q;
+    if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+    return p;
+  };
+  const q = nextL < 0.5 ? nextL * (1 + nextS) : nextL + nextS - nextL * nextS;
+  const p = 2 * nextL - q;
+  return coverRgbToHex([
+    hue2rgb(p, q, nextH + 1 / 3) * 255,
+    hue2rgb(p, q, nextH) * 255,
+    hue2rgb(p, q, nextH - 1 / 3) * 255,
+  ]);
+}
+
+export function resolveSecondaryAccent(
+  themeId: string,
+  accentHex: string,
+  mode: 'dark' | 'light',
+  explicitSecondary?: string
+): string {
+  if (explicitSecondary && isValidHexColor(explicitSecondary)) {
+    return explicitSecondary.toLowerCase();
+  }
+  const duotone = DUOTONE_SECONDARY_ACCENTS[themeId];
+  if (duotone) return duotone;
+  return deriveSecondaryAccent(accentHex, mode);
+}
+
+export function buildChameleonCustomTheme(
+  baseDef: VisualThemeDefinition,
+  palette: CoverAmbientPalette,
+  mode: Exclude<ChameleonMode, 'off'>
+): CustomVisualTheme {
+  const accentHex = coverRgbToHex(palette.accent);
+  const secondaryAccentHex = coverRgbToHex(palette.secondary);
+  if (mode === 'accent') {
+    return {
+      mode: baseDef.mode,
+      bg: baseDef.swatch.bg,
+      surface: baseDef.swatch.surface,
+      border: baseDef.swatch.border,
+      text: baseDef.swatch.text,
+      muted: baseDef.swatch.muted,
+      accent: accentHex,
+      accentSecondary: secondaryAccentHex,
+    };
+  }
+  const primaryHex = coverRgbToHex(palette.primary);
+  const secondaryHex = coverRgbToHex(palette.secondary);
+  const isLight = baseDef.mode === 'light';
+  return {
+    mode: baseDef.mode,
+    bg: blendHex(baseDef.swatch.bg, primaryHex, isLight ? 0.1 : 0.24),
+    surface: blendHex(baseDef.swatch.surface, secondaryHex, isLight ? 0.12 : 0.26),
+    border: blendHex(baseDef.swatch.border, primaryHex, isLight ? 0.16 : 0.3),
+    text: baseDef.swatch.text,
+    muted: baseDef.swatch.muted,
+    accent: accentHex,
+    accentSecondary: secondaryAccentHex,
+  };
+}
+
 export function applyVisualTheme(
   themeId: VisualThemeId,
   doc: Document | null = typeof document !== 'undefined' ? document : null,
@@ -1425,7 +1870,8 @@ export function applyVisualTheme(
     ? window.localStorage
     : null,
   customThemes?: readonly SavedCustomVisualTheme[] | null,
-  themeStyle?: ThemeStyleSettings | null
+  themeStyle?: ThemeStyleSettings | null,
+  chameleonPalette?: CoverAmbientPalette | null
 ): VisualThemeDefinition {
   const normalizedId = normalizeVisualTheme(themeId);
   const isCustom = isCustomThemeId(normalizedId);
@@ -1440,12 +1886,20 @@ export function applyVisualTheme(
           text: matchedSaved.text,
           muted: matchedSaved.muted,
           accent: matchedSaved.accent,
+          ...(matchedSaved.accentSecondary
+            ? { accentSecondary: matchedSaved.accentSecondary }
+            : {}),
           ...(matchedSaved.style ? { style: matchedSaved.style } : {}),
         }
       : DEFAULT_CUSTOM_VISUAL_THEME
     : null;
   const def = getVisualThemeDefinition(normalizedId, customThemes);
   const effectiveStyle = resolveEffectiveThemeStyle(themeStyle, resolvedCustom?.style);
+  const chameleonCustom =
+    effectiveStyle.chameleonMode !== 'off' && chameleonPalette
+      ? buildChameleonCustomTheme(def, chameleonPalette, effectiveStyle.chameleonMode)
+      : null;
+  const activeCustomPalette = chameleonCustom ?? resolvedCustom;
 
   writeStoredVisualTheme(def.id, storage);
   if (resolvedCustom) {
@@ -1458,8 +1912,8 @@ export function applyVisualTheme(
     writeStoredThemeStyle(themeStyle, storage);
   }
   syncNativeVisualTheme(
-    isCustom ? 'custom' : def.id,
-    resolvedCustom ? JSON.stringify(resolvedCustom) : undefined,
+    activeCustomPalette ? 'custom' : def.id,
+    activeCustomPalette ? JSON.stringify(activeCustomPalette) : undefined,
     JSON.stringify(effectiveStyle)
   );
 
@@ -1467,7 +1921,7 @@ export function applyVisualTheme(
 
   const root = doc.documentElement;
   const nextThemeAttr = isCustom ? 'custom' : def.id;
-  const themeChanged = root.dataset.theme !== nextThemeAttr || isCustom;
+  const themeChanged = root.dataset.theme !== nextThemeAttr || Boolean(activeCustomPalette);
   const hadPreload = root.classList.contains('app-preload');
   const shouldSuppressTransitions = themeChanged && !hadPreload;
   const win = doc.defaultView;
@@ -1484,18 +1938,20 @@ export function applyVisualTheme(
   root.classList.toggle('dark', def.mode === 'dark');
   root.classList.toggle('light', def.mode === 'light');
   root.style.colorScheme = def.mode;
-  root.style.backgroundColor = def.swatch.bg;
-  root.style.color = def.swatch.text;
+  root.style.backgroundColor = activeCustomPalette ? activeCustomPalette.bg : def.swatch.bg;
+  root.style.color = activeCustomPalette ? activeCustomPalette.text : def.swatch.text;
 
-  if (isCustom && resolvedCustom) {
-    const vars = buildCustomThemeCssVars(resolvedCustom);
+  if (activeCustomPalette) {
+    const vars = buildCustomThemeCssVars(activeCustomPalette);
     for (const [key, value] of Object.entries(vars)) {
       root.style.setProperty(key, value);
     }
-    try {
-      storage?.setItem('audiobook_custom_visual_theme_vars', JSON.stringify(vars));
-    } catch {
-      // Ignore storage quota or private-mode errors
+    if (isCustom) {
+      try {
+        storage?.setItem('audiobook_custom_visual_theme_vars', JSON.stringify(vars));
+      } catch {
+        // Ignore storage quota or private-mode errors
+      }
     }
   } else {
     for (const key of CUSTOM_THEME_CSS_VAR_KEYS) {
@@ -1555,7 +2011,24 @@ export function applyVisualTheme(
   for (const key of THEME_STYLE_CSS_VAR_KEYS) {
     root.style.removeProperty(key);
   }
-  const styleVars = buildThemeStyleCssVars(effectiveStyle, def.mode, def.swatch.accent);
+  const resolvedSecondaryAccent = resolveSecondaryAccent(
+    def.id,
+    activeCustomPalette ? activeCustomPalette.accent : def.swatch.accent,
+    def.mode,
+    activeCustomPalette?.accentSecondary ?? def.swatch.accentSecondary
+  );
+  root.style.setProperty('--theme-accent-2', resolvedSecondaryAccent);
+  try {
+    win?.localStorage?.setItem('audiobook_visual_theme_accent2', resolvedSecondaryAccent);
+  } catch {
+    // Ignore storage errors in restricted/private contexts
+  }
+
+  const styleVars = buildThemeStyleCssVars(
+    effectiveStyle,
+    def.mode,
+    activeCustomPalette ? activeCustomPalette.accent : def.swatch.accent
+  );
   for (const [key, value] of Object.entries(styleVars)) {
     root.style.setProperty(key, value);
   }

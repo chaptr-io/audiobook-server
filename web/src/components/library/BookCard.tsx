@@ -185,7 +185,7 @@ export const BookCard = memo(function BookCard({
         )}
 
         {isFinished && (
-          <div className="pointer-events-none absolute bottom-2.5 left-2 flex items-center gap-1 rounded-full bg-emerald-500/90 px-2 py-0.5 text-[10px] font-semibold text-stone-950 shadow">
+          <div className="theme-accent-2-solid pointer-events-none absolute bottom-2.5 left-2 flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold shadow">
             <CheckCircle2 className="h-3 w-3" />
             Finished
           </div>
@@ -194,7 +194,7 @@ export const BookCard = memo(function BookCard({
         {isDownloaded && (
           <div
             title="Downloaded on this device"
-            className={`pointer-events-none absolute left-2 flex items-center gap-1 rounded-full bg-stone-950/90 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-400 shadow ring-1 ring-emerald-500/30 ${
+            className={`theme-accent-2-text pointer-events-none absolute left-2 flex items-center gap-1 rounded-full bg-stone-950/90 px-1.5 py-0.5 text-[10px] font-semibold shadow ring-1 ring-current/30 ${
               isFinished ? 'bottom-8' : 'bottom-2.5'
             }`}
           >
@@ -207,7 +207,7 @@ export const BookCard = memo(function BookCard({
         {(hasStarted || isFinished) && (
           <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1 bg-stone-950/80">
             <div
-              className={`h-full transition-all ${isFinished ? 'bg-emerald-500' : 'bg-amber-400'}`}
+              className={`h-full transition-all ${isFinished ? 'theme-accent-2-bar' : 'bg-amber-400'}`}
               style={{ width: `${rawPct}%` }}
             />
           </div>

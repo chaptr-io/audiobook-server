@@ -1,6 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import { saveTrackAudioStream } from '../src/lib/offline-db';
-import { createProgressTrackingStream } from '../src/lib/web-downloads';
+import {
+  createProgressTrackingStream,
+  flushWebOfflineSyncQueueWithDeps,
+} from '../src/lib/web-downloads';
 
 describe('createProgressTrackingStream', () => {
   test('forwards all chunks unchanged and reports cumulative bytes', async () => {
@@ -117,5 +120,58 @@ describe('saveTrackAudioStream', () => {
     } finally {
       (globalThis as { window?: unknown }).window = originalWindow;
     }
+  });
+});
+
+describe('flushWebOfflineSyncQueueWithDeps', () => {
+  test('short-circuits remaining queue items on network error', async () => {
+    const putProgressCalls: string[] = [];
+    let sessionsListed = false;
+    let bookmarksListed = false;
+
+    const result = await flushWebOfflineSyncQueueWithDeps({
+      listPendingProgress: async () => [
+        {
+          bookId: 'book-1',
+          trackId: 'track-1',
+          positionSec: 100,
+          isFinished: false,
+          updatedAt: '2026-01-01T00:00:00Z',
+        },
+        {
+          bookId: 'book-2',
+          trackId: 'track-2',
+          positionSec: 200,
+          isFinished: false,
+          updatedAt: '2026-01-01T00:01:00Z',
+        },
+      ],
+      putProgress: async (bookId) => {
+        putProgressCalls.push(bookId);
+        throw new TypeError('Failed to fetch');
+      },
+      deletePendingProgressIfUnchanged: async () => true,
+      updateOfflineBookProgress: async () => {},
+      listPendingSessions: async () => {
+        sessionsListed = true;
+        return [];
+      },
+      upsertListeningSession: async () => ({ session: {} as never }),
+      deletePendingSession: async () => {},
+      listPendingBookmarkOps: async () => {
+        bookmarksListed = true;
+        return [];
+      },
+      createBookmark: async () => ({ bookmark: { id: 'bm-1' } as never }),
+      updateBookmark: async () => ({ bookmark: { id: 'bm-1' } as never }),
+      deleteBookmark: async () => {},
+      deletePendingBookmarkOp: async () => {},
+      countPendingSyncItems: async () => 2,
+    });
+
+    expect(putProgressCalls).toEqual(['book-1']);
+    expect(sessionsListed).toBe(false);
+    expect(bookmarksListed).toBe(false);
+    expect(result).toEqual({ syncedProgress: [], remainingCount: 2 });
   });
 });

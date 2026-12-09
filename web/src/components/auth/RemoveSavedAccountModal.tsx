@@ -1,5 +1,5 @@
 import { AlertTriangle, X } from 'lucide-react';
-import { useModalBackHandler } from '../../lib/useModalBackHandler';
+import { Modal } from '../ui/Modal';
 
 interface RemoveSavedAccountModalProps {
   username: string;
@@ -14,20 +14,13 @@ export function RemoveSavedAccountModal({
   onClose,
   onConfirm,
 }: RemoveSavedAccountModalProps) {
-  useModalBackHandler(onClose);
-
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="remove-account-title"
-      onClick={onClose}
+    <Modal
+      onClose={onClose}
+      ariaLabelledBy="remove-account-title"
+      panelClassName="max-w-sm rounded-2xl border border-stone-800 bg-stone-950 shadow-2xl"
     >
-      <div
-        className="w-full max-w-sm rounded-2xl border border-stone-800 bg-stone-950 p-5 shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
+      <div className="overflow-y-auto p-5">
         <div className="mb-3 flex items-start justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-rose-500/15 text-rose-400 ring-1 ring-rose-500/30">
@@ -70,6 +63,6 @@ export function RemoveSavedAccountModal({
           </button>
         </div>
       </div>
-    </div>
+    </Modal>
   );
 }

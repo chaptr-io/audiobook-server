@@ -76,7 +76,11 @@ export function ListeningPulseCard({ stats, statsLoading }: ListeningPulseCardPr
               <p className="text-[10px] font-medium uppercase tracking-wide text-stone-500">
                 Finished
               </p>
-              <p className="mt-0.5 text-sm font-bold tabular-nums text-stone-100">
+              <p
+                className={`mt-0.5 text-sm font-bold tabular-nums ${
+                  stats.itemsFinished > 0 ? 'theme-accent-2-text' : 'text-stone-100'
+                }`}
+              >
                 {stats.itemsFinished}
               </p>
             </div>

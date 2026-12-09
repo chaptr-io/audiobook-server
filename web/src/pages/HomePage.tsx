@@ -12,8 +12,10 @@ import {
 } from 'lucide-react';
 import {
   type CSSProperties,
+  lazy,
   type MouseEvent,
   type ReactNode,
+  Suspense,
   useCallback,
   useEffect,
   useMemo,
@@ -25,7 +27,6 @@ import {
   type SelectionBatchActions,
   SelectionManageMenu,
 } from '../components/batch/SelectionManageMenu';
-import { CustomizeHomeModal } from '../components/home/CustomizeHomeModal';
 import { HomeHeroSection } from '../components/home/HomeHeroSection';
 import { ListeningPulseCard } from '../components/home/ListeningPulseCard';
 import { type EnrichedHomeSeries, useHomeShelfData } from '../components/home/useHomeShelfData';
@@ -67,6 +68,10 @@ import type {
   SeriesSummary,
   UserStatsResponse,
 } from '../types/api';
+
+const CustomizeHomeModal = lazy(() =>
+  import('../components/home/CustomizeHomeModal').then((m) => ({ default: m.CustomizeHomeModal }))
+);
 
 interface HomePageProps {
   activeLibrary: LibrarySummary | null;
@@ -533,7 +538,7 @@ export function HomePage({
           title="Upcoming Releases"
           heading={
             <div className="flex items-center gap-2">
-              <CalendarClock className="h-4 w-4 text-sky-400" />
+              <CalendarClock className="h-4 w-4 theme-accent-2-text" />
               <h2 className="text-sm font-semibold uppercase tracking-wider text-stone-300">
                 Upcoming Releases
               </h2>
@@ -860,13 +865,17 @@ export function HomePage({
         </div>
       )}
 
-      <CustomizeHomeModal
-        isOpen={customizeOpen}
-        onClose={() => setCustomizeOpen(false)}
-        savedLayout={homeLayout}
-        collections={collections}
-        onSaveLayout={(nextLayout) => updatePreferences({ homeLayout: nextLayout })}
-      />
+      {customizeOpen && (
+        <Suspense fallback={null}>
+          <CustomizeHomeModal
+            isOpen={customizeOpen}
+            onClose={() => setCustomizeOpen(false)}
+            savedLayout={homeLayout}
+            collections={collections}
+            onSaveLayout={(nextLayout) => updatePreferences({ homeLayout: nextLayout })}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

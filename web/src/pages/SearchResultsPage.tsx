@@ -444,7 +444,7 @@ export function SearchResultsPage({
             <div className="space-y-3">
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <CalendarClock className="h-4 w-4 text-sky-400" aria-hidden="true" />
+                  <CalendarClock className="h-4 w-4 theme-accent-2-text" aria-hidden="true" />
                   <h2 className="text-sm font-semibold uppercase tracking-wider text-stone-300">
                     Upcoming ({results.totalUpcomingBooks})
                   </h2>

@@ -433,7 +433,7 @@ function MobileBottomNav({
                 role="dialog"
                 aria-modal="true"
                 aria-label="More navigation"
-                className="animate-sheet-up fixed inset-x-0 bottom-0 z-[51] rounded-t-2xl border-t border-stone-800 bg-stone-950/98 px-4 pt-2.5 theme-sheet-shadow"
+                className="animate-sheet-up fixed inset-x-0 bottom-0 z-[51] max-h-[85dvh] overflow-y-auto rounded-t-2xl border-t border-stone-800 bg-stone-950/98 px-4 pt-2.5 theme-sheet-shadow"
                 style={{ paddingBottom: 'calc(var(--safe-inset-bottom) + 1rem)' }}
               >
                 <div

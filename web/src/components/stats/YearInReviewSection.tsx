@@ -414,7 +414,7 @@ export function YearInReviewSection({
             <div className="rounded-2xl border border-stone-800/80 bg-stone-900/50 p-4">
               <div className="flex items-center justify-between gap-2 text-xs font-medium text-stone-400">
                 <span>Books Finished</span>
-                <BookCheck className="h-4 w-4 text-emerald-400" />
+                <BookCheck className="theme-accent-2-text h-4 w-4" />
               </div>
               <p className="mt-2 text-2xl font-extrabold tracking-tight text-stone-50">
                 {personalData.booksFinished.toLocaleString()}
@@ -570,10 +570,10 @@ export function YearInReviewSection({
             />
             <RankedListeningCard
               title="Top Genres"
-              icon={<Tag className="h-4 w-4 text-emerald-400" />}
+              icon={<Tag className="theme-accent-2-text h-4 w-4" />}
               items={personalData.topGenres}
               emptyLabel={`No genre listening recorded in ${periodShort}`}
-              accentClassName="bg-emerald-400/80"
+              accentClassName="theme-accent-2-bar opacity-85"
             />
           </div>
 
@@ -581,7 +581,7 @@ export function YearInReviewSection({
           <section className="rounded-2xl border border-stone-800/80 bg-stone-900/50 p-4 sm:p-5">
             <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2">
-                <BookOpen className="h-4 w-4 text-emerald-400" />
+                <BookOpen className="theme-accent-2-text h-4 w-4" />
                 <h3 className="text-sm font-bold text-stone-100">
                   Finished Books{' '}
                   <span className="font-normal text-stone-400">
@@ -696,7 +696,7 @@ export function YearInReviewSection({
             <div className="rounded-2xl border border-stone-800/80 bg-stone-900/50 p-4">
               <div className="flex items-center justify-between gap-2 text-xs font-medium text-stone-400">
                 <span>Collection Duration</span>
-                <Clock className="h-4 w-4 text-emerald-400" />
+                <Clock className="theme-accent-2-text h-4 w-4" />
               </div>
               <p className="mt-2 truncate text-2xl font-extrabold tracking-tight text-stone-50">
                 {formatDaysHoursMinutes(serverData.totalDurationSec)}
@@ -747,10 +747,10 @@ export function YearInReviewSection({
             />
             <RankedCatalogCard
               title="Top Catalog Genres"
-              icon={<Tag className="h-4 w-4 text-emerald-400" />}
+              icon={<Tag className="theme-accent-2-text h-4 w-4" />}
               items={serverData.topGenres}
               emptyLabel="No genres indexed for this period"
-              accentClassName="bg-emerald-400/80"
+              accentClassName="theme-accent-2-bar opacity-85"
             />
           </div>
 

@@ -261,6 +261,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     setDefaultEqBandsState,
     setEqPresetState,
     setEqBandsState,
+    activeCoverUrl: book?.coverUrl ?? null,
   });
   const [autoNormalizeEnabled, setAutoNormalizeEnabledState] = useState(
     () => prefs.autoNormalizeEnabled

@@ -20,9 +20,9 @@ import {
   parseCollectionSectionId,
   resolveHomeLayout,
 } from '../../lib/home-layout';
-import { useModalBackHandler } from '../../lib/useModalBackHandler';
 import type { CollectionSummary, HomeSectionItem } from '../../types/api';
 import { ConfirmModal } from '../ui/ConfirmModal';
+import { Modal } from '../ui/Modal';
 
 interface CustomizeHomeModalProps {
   isOpen: boolean;
@@ -42,7 +42,6 @@ export function CustomizeHomeModal({
   collections,
   onSaveLayout,
 }: CustomizeHomeModalProps) {
-  useModalBackHandler(onClose, { enabled: isOpen });
   const [unpinTarget, setUnpinTarget] = useState<{ id: string; label: string } | null>(null);
 
   const [dragIndex, setDragIndex] = useState<number | null>(null);
@@ -163,19 +162,15 @@ export function CustomizeHomeModal({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="customize-home-title"
-      onClick={onClose}
-    >
-      <div
-        className="flex max-h-[85vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-stone-800 bg-stone-900 shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
+    <>
+      <Modal
+        onClose={onClose}
+        disableClose={Boolean(unpinTarget)}
+        ariaLabelledBy="customize-home-title"
+        panelClassName="max-w-lg rounded-2xl border border-stone-800 bg-stone-900 shadow-2xl"
       >
         {/* Header */}
-        <div className="flex items-center justify-between gap-3 border-b border-stone-800 px-5 py-4">
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-stone-800 px-5 py-4">
           <div className="flex items-center gap-2.5 min-w-0">
             <SlidersHorizontal className="h-5 w-5 shrink-0 text-amber-400" />
             <div className="min-w-0">
@@ -201,7 +196,10 @@ export function CustomizeHomeModal({
         </div>
 
         {/* Body */}
-        <div ref={scrollContainerRef} className="flex-1 space-y-5 overflow-y-auto px-5 py-4">
+        <div
+          ref={scrollContainerRef}
+          className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-4"
+        >
           {/* Active Sections List */}
           <div>
             <div className="mb-2 flex items-center justify-between">
@@ -359,7 +357,7 @@ export function CustomizeHomeModal({
         </div>
 
         {/* Footer */}
-        <div className="flex items-center justify-between gap-3 border-t border-stone-800 px-5 py-3.5">
+        <div className="flex shrink-0 items-center justify-between gap-3 border-t border-stone-800 px-5 py-3.5">
           <button
             type="button"
             onClick={handleReset}
@@ -377,7 +375,7 @@ export function CustomizeHomeModal({
             Done
           </button>
         </div>
-      </div>
+      </Modal>
 
       {unpinTarget && (
         <ConfirmModal
@@ -397,6 +395,6 @@ export function CustomizeHomeModal({
           onClose={() => setUnpinTarget(null)}
         />
       )}
-    </div>
+    </>
   );
 }

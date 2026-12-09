@@ -60,7 +60,7 @@ export const MissingSeriesBookCard = memo(function MissingSeriesBookCard({
             <div
               className={`flex h-11 w-11 items-center justify-center rounded-2xl border border-dashed transition ${
                 isUpcoming
-                  ? 'border-sky-500/35 bg-sky-500/10 text-sky-300/80 group-hover:border-sky-400/60 group-hover:bg-sky-500/15 group-hover:text-sky-200'
+                  ? 'theme-accent-2-button'
                   : 'border-amber-500/35 bg-amber-500/10 text-amber-300/80 group-hover:border-amber-400/60 group-hover:bg-amber-500/15 group-hover:text-amber-200'
               }`}
             >
@@ -81,7 +81,7 @@ export const MissingSeriesBookCard = memo(function MissingSeriesBookCard({
             isUnmonitored
               ? 'border-stone-600/60 text-stone-300'
               : isUpcoming
-                ? 'border-sky-500/40 text-sky-300'
+                ? 'border-current/40 theme-accent-2-text'
                 : 'border-amber-500/40 text-amber-300'
           }`}
         >

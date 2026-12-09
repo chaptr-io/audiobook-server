@@ -8,6 +8,7 @@ import android.os.ParcelFileDescriptor
 import com.audiobookserver.app.AudiobookApplication
 import com.audiobookserver.app.BuildConfig
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 
 class CoverContentProvider : ContentProvider() {
@@ -29,7 +30,11 @@ class CoverContentProvider : ContentProvider() {
 
         val cacheFile = cacheFileFor(ctx.cacheDir, bookId, width, version, serverId = activeServerId)
         if (!cacheFile.exists() || cacheFile.length() == 0L) {
-            val bytes = runBlocking { app.apiClient.fetchCoverBytes(bookId, width) } ?: return null
+            val bytes = runBlocking {
+                withTimeoutOrNull(COVER_FETCH_TIMEOUT_MS) {
+                    app.apiClient.fetchCoverBytes(bookId, width)
+                }
+            } ?: return null
             cacheFile.parentFile?.mkdirs()
             val tmp = File(cacheFile.parentFile, "${cacheFile.name}.tmp")
             tmp.writeBytes(bytes)
@@ -41,6 +46,13 @@ class CoverContentProvider : ContentProvider() {
                 keepFileName = cacheFile.name,
                 serverId = activeServerId,
             )
+            enforceCacheLimits(
+                cacheDir = ctx.cacheDir,
+                serverId = activeServerId,
+                keepFileName = cacheFile.name,
+            )
+        } else {
+            cacheFile.setLastModified(System.currentTimeMillis())
         }
 
         return ParcelFileDescriptor.open(cacheFile, ParcelFileDescriptor.MODE_READ_ONLY)
@@ -65,6 +77,9 @@ class CoverContentProvider : ContentProvider() {
 
     companion object {
         val AUTHORITY: String get() = "${BuildConfig.APPLICATION_ID}.covers"
+        internal const val COVER_FETCH_TIMEOUT_MS = 10_000L
+        internal const val MAX_CACHE_FILES = 200
+        internal const val MAX_CACHE_BYTES = 50L * 1024L * 1024L
 
         private fun sanitizeBookId(bookId: String): String {
             val cleaned = bookId.replace(Regex("[^a-zA-Z0-9_-]"), "_")
@@ -160,6 +175,32 @@ class CoverContentProvider : ContentProvider() {
                     (file.name == exactUnversioned || file.name.startsWith(versionedPrefix))
                 ) {
                     file.delete()
+                }
+            }
+        }
+        internal fun enforceCacheLimits(
+            cacheDir: File,
+            serverId: String? = null,
+            keepFileName: String? = null,
+            maxFiles: Int = MAX_CACHE_FILES,
+            maxBytes: Long = MAX_CACHE_BYTES,
+        ) {
+            val coversDir = coversDirFor(cacheDir, serverId)
+            if (!coversDir.exists()) return
+            val files = coversDir.listFiles()?.filter { it.isFile && it.name.endsWith(".img") }.orEmpty()
+            var totalFiles = files.size
+            var totalBytes = files.sumOf { it.length() }
+            if (totalFiles <= maxFiles && totalBytes <= maxBytes) return
+
+            val evictable = files
+                .filter { it.name != keepFileName }
+                .sortedBy { it.lastModified() }
+            for (file in evictable) {
+                if (totalFiles <= maxFiles && totalBytes <= maxBytes) break
+                val size = file.length()
+                if (file.delete()) {
+                    totalFiles--
+                    totalBytes -= size
                 }
             }
         }

@@ -36,6 +36,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -73,7 +74,7 @@ import kotlin.math.roundToInt
 @Composable
 fun OfflineLibraryScreen(
     snapshot: DownloadsSnapshotDto,
-    playerState: NativePlayerStateSnapshot,
+    playerStateProvider: () -> NativePlayerStateSnapshot,
     preferences: PlayerPreferencesDto = PlayerPreferencesDto(),
     coverFileProvider: (String) -> File?,
     bookDetailProvider: (String) -> BookDetailDto? = { null },
@@ -94,13 +95,18 @@ fun OfflineLibraryScreen(
         snapshot.items.filter { it.status == "downloaded" }
     }
     var pendingDeleteBook by remember { mutableStateOf<BookDownloadStateDto?>(null) }
-    val activeItem = remember(downloaded, playerState.bookId) {
-        downloaded.firstOrNull { it.bookId == playerState.bookId }
+    val activeBookId by remember(playerStateProvider) {
+        derivedStateOf { playerStateProvider().bookId }
+    }
+    val isActivePlaying by remember(playerStateProvider) {
+        derivedStateOf { playerStateProvider().isPlaying }
+    }
+    val activeItem = remember(downloaded, activeBookId) {
+        downloaded.firstOrNull { it.bookId == activeBookId }
     }
 
     val theme = LocalVisualTheme.current
     val density = LocalDensity.current
-    val activeBookId = playerState.bookId
     var headerHeightPx by remember { mutableIntStateOf(0) }
     var miniPlayerHeightPx by remember { mutableIntStateOf(0) }
     val headerHeightDp = with(density) { headerHeightPx.toDp() }
@@ -153,8 +159,8 @@ fun OfflineLibraryScreen(
         } else {
             OfflineDownloadedBooksList(
                 downloaded = downloaded,
-                activeBookId = playerState.bookId,
-                isActivePlaying = playerState.isPlaying,
+                activeBookId = activeBookId,
+                isActivePlaying = isActivePlaying,
                 coverFileProvider = coverFileProvider,
                 onPlayBook = onPlayBook,
                 onTogglePlay = playerControls.onTogglePlay,
@@ -237,10 +243,11 @@ fun OfflineLibraryScreen(
 
         // Bottom mini-player when a book is active (reuses online NativeMiniPlayer for exact parity)
         if (activeBookId != null) {
-            val activeBookDetail = remember(activeBookId) { bookDetailProvider(activeBookId) }
+            val currentBookId = activeBookId!!
+            val activeBookDetail = remember(currentBookId) { bookDetailProvider(currentBookId) }
             val miniCoverSizePx = with(LocalDensity.current) { 40.dp.roundToPx() }
             val activeCoverBitmap = rememberOfflineCoverBitmap(
-                bookId = activeBookId,
+                bookId = currentBookId,
                 maxSizePx = miniCoverSizePx,
                 coverFileProvider = coverFileProvider,
             )
@@ -250,12 +257,11 @@ fun OfflineLibraryScreen(
                     .fillMaxWidth()
                     .onSizeChanged { miniPlayerHeightPx = it.height }
             ) {
-                NativeMiniPlayer(
+                OfflineMiniPlayerHost(
                     bookDetail = activeBookDetail,
                     fallbackTitle = activeItem?.title ?: activeBookDetail?.title ?: "Playing Offline",
-                    playerState = playerState,
+                    playerStateProvider = playerStateProvider,
                     coverBitmap = activeCoverBitmap,
-                    includeNavBarsPadding = true,
                     onExpand = { onPlayerExpandedChange(true) },
                     onTogglePlay = playerControls.onTogglePlay,
                     onSkip = playerControls.onSkip,
@@ -265,7 +271,7 @@ fun OfflineLibraryScreen(
         }
     }
 
-    val expandedBookId = playerState.bookId
+    val expandedBookId = activeBookId
     if (isPlayerExpanded && expandedBookId != null) {
         val activeBookDetail = remember(expandedBookId) { bookDetailProvider(expandedBookId) }
         val expandedCoverSizePx = with(LocalDensity.current) { 320.dp.roundToPx() }
@@ -274,20 +280,22 @@ fun OfflineLibraryScreen(
             maxSizePx = expandedCoverSizePx,
             coverFileProvider = coverFileProvider,
         )
-        OfflineNowPlayingSheet(
+        OfflineExpandedPlayerHost(
             title = activeItem?.title ?: activeBookDetail?.title ?: "Playing Offline",
             author = activeItem?.author ?: activeBookDetail?.author,
             coverBitmap = activeCoverBitmap,
             bookDetail = activeBookDetail,
-            playerState = playerState,
+            playerStateProvider = playerStateProvider,
             preferences = preferences,
             bookmarks = activeBookDetail?.bookmarks.orEmpty(),
             playbackHistory = playbackHistory,
             onCollapse = { onPlayerExpandedChange(false) },
             onClosePlayer = onClosePlayer,
-            controls = playerControls.copy(
-                onJumpToBookmark = { bm -> onJumpToBookmark(activeBookDetail, bm) },
-            ),
+            controls = remember(playerControls, activeBookDetail, onJumpToBookmark) {
+                playerControls.copy(
+                    onJumpToBookmark = { bm -> onJumpToBookmark(activeBookDetail, bm) },
+                )
+            },
         )
     }
 
@@ -323,6 +331,59 @@ fun OfflineLibraryScreen(
             },
         )
     }
+}
+
+@Composable
+private fun OfflineMiniPlayerHost(
+    bookDetail: BookDetailDto?,
+    fallbackTitle: String,
+    playerStateProvider: () -> NativePlayerStateSnapshot,
+    coverBitmap: Bitmap?,
+    onExpand: () -> Unit,
+    onTogglePlay: () -> Unit,
+    onSkip: (Double) -> Unit,
+    onClose: () -> Unit,
+) {
+    NativeMiniPlayer(
+        bookDetail = bookDetail,
+        fallbackTitle = fallbackTitle,
+        playerState = playerStateProvider(),
+        coverBitmap = coverBitmap,
+        includeNavBarsPadding = true,
+        onExpand = onExpand,
+        onTogglePlay = onTogglePlay,
+        onSkip = onSkip,
+        onClose = onClose,
+    )
+}
+
+@Composable
+private fun OfflineExpandedPlayerHost(
+    title: String,
+    author: String?,
+    coverBitmap: Bitmap?,
+    bookDetail: BookDetailDto?,
+    playerStateProvider: () -> NativePlayerStateSnapshot,
+    preferences: PlayerPreferencesDto,
+    bookmarks: List<BookmarkDto>,
+    playbackHistory: List<PlaybackPositionHistoryEntryDto>,
+    onCollapse: () -> Unit,
+    onClosePlayer: () -> Unit,
+    controls: PlayerControlsCallbacks,
+) {
+    OfflineNowPlayingSheet(
+        title = title,
+        author = author,
+        coverBitmap = coverBitmap,
+        bookDetail = bookDetail,
+        playerState = playerStateProvider(),
+        preferences = preferences,
+        bookmarks = bookmarks,
+        playbackHistory = playbackHistory,
+        onCollapse = onCollapse,
+        onClosePlayer = onClosePlayer,
+        controls = controls,
+    )
 }
 
 @Composable
@@ -444,8 +505,9 @@ private fun OfflineBookRow(
                     color = theme.muted,
                     style = MaterialTheme.typography.labelSmall,
                 )
+                val isFinished = item.progress?.isFinished == true
                 val pct = when {
-                    item.progress?.isFinished == true -> 1f
+                    isFinished -> 1f
                     item.durationSec > 0.0 && item.progress != null ->
                         (item.progress.positionSec / item.durationSec).toFloat().coerceIn(0f, 1f)
                     else -> 0f
@@ -458,7 +520,7 @@ private fun OfflineBookRow(
                             .fillMaxWidth()
                             .height(4.dp)
                             .clip(RoundedCornerShape(2.dp)),
-                        color = theme.accent,
+                        color = if (isFinished) theme.accentSecondary else theme.accent,
                         trackColor = theme.surfaceElevated,
                     )
                 }

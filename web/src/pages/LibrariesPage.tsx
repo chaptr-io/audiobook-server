@@ -20,10 +20,10 @@ import {
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { Modal } from '../components/ui/Modal';
 import { ApiError, api } from '../lib/api';
 import { getEffectiveFolderMappings, PROTOCOL_SCHEME } from '../lib/client-paths';
 import { LibraryIcon } from '../lib/library-icons';
-import { useModalBackHandler } from '../lib/useModalBackHandler';
 import { usePopoverPosition } from '../lib/usePopoverPosition';
 import type { LibrarySummary } from '../types/api';
 
@@ -84,22 +84,6 @@ export function LibrariesPage({
   const [syncSidecarsSkipUpToDate, setSyncSidecarsSkipUpToDate] = useState(true);
   const [startingSidecarSync, setStartingSidecarSync] = useState(false);
   const [syncSidecarsError, setSyncSidecarsError] = useState<string | null>(null);
-
-  useModalBackHandler(() => setPendingCheckLibrary(null), {
-    enabled: Boolean(pendingCheckLibrary),
-  });
-  useModalBackHandler(
-    () => {
-      if (!startingSidecarSync) {
-        setPendingSyncSidecarsLibrary(null);
-        setSyncSidecarsError(null);
-      }
-    },
-    {
-      enabled: Boolean(pendingSyncSidecarsLibrary),
-      canClose: () => !startingSidecarSync,
-    }
-  );
   const [deleting, setDeleting] = useState(false);
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
@@ -134,20 +118,6 @@ export function LibrariesPage({
       window.removeEventListener('keydown', handleKey);
     };
   }, [openMenuId]);
-
-  useEffect(() => {
-    if (!confirmDelete) return;
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !deleting) setConfirmDelete(null);
-    };
-    window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
-  }, [confirmDelete, deleting]);
-
-  useModalBackHandler(() => setConfirmDelete(null), {
-    enabled: confirmDelete !== null,
-    canClose: () => !deleting,
-  });
 
   const commitReorder = async (nextOrder: LibrarySummary[]) => {
     setReordering(true);
@@ -612,319 +582,297 @@ export function LibrariesPage({
 
       {/* Check File Metadata confirmation modal */}
       {pendingCheckLibrary && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
-          onClick={() => setPendingCheckLibrary(null)}
+        <Modal
+          onClose={() => setPendingCheckLibrary(null)}
+          ariaLabelledBy="check-file-metadata-modal-title"
+          panelClassName="max-w-md rounded-2xl border border-stone-800 bg-stone-950 shadow-2xl"
         >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="check-file-metadata-modal-title"
-            className="w-full max-w-md overflow-hidden rounded-2xl border border-stone-800 bg-stone-950 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b border-stone-800 px-5 py-4">
-              <div className="flex items-center gap-2">
-                <FileSearch className="h-4 w-4 text-amber-400" />
-                <h3
-                  id="check-file-metadata-modal-title"
-                  className="text-sm font-semibold text-stone-100"
-                >
-                  Check File Metadata
-                </h3>
-                <span className="rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300 ring-1 ring-emerald-500/25">
-                  Read-only
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setPendingCheckLibrary(null)}
-                aria-label="Close"
-                className="rounded-lg p-1 text-stone-400 hover:bg-stone-800 hover:text-stone-100"
+          <div className="flex shrink-0 items-center justify-between border-b border-stone-800 px-5 py-4">
+            <div className="flex items-center gap-2">
+              <FileSearch className="h-4 w-4 text-amber-400" />
+              <h3
+                id="check-file-metadata-modal-title"
+                className="text-sm font-semibold text-stone-100"
               >
-                <X className="h-4 w-4" />
-              </button>
+                Check File Metadata
+              </h3>
+              <span className="rounded-md px-1.5 py-0.5 text-[10px] font-medium theme-accent-2-pill">
+                Read-only
+              </span>
             </div>
+            <button
+              type="button"
+              onClick={() => setPendingCheckLibrary(null)}
+              aria-label="Close"
+              className="rounded-lg p-1 text-stone-400 hover:bg-stone-800 hover:text-stone-100"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
 
-            <div className="space-y-3 px-5 py-4 text-sm text-stone-300">
-              <p>
-                Check embedded audio tags for{' '}
-                <span className="font-semibold text-stone-100">"{pendingCheckLibrary.name}"</span> (
-                {pendingCheckLibrary.bookCount}{' '}
-                {pendingCheckLibrary.bookCount === 1 ? 'book' : 'books'})?
-              </p>
-              <p className="text-xs leading-relaxed text-stone-400">
-                This probes each book&apos;s primary audio file, compares its embedded tags and
-                cover against the server database, and updates the sync/diff status so you can see
-                which books are out of sync.
-              </p>
-              <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-200">
-                <strong>Read-only:</strong> No audio files will be modified and no book metadata
-                will be overwritten.
-              </div>
-            </div>
-
-            <div className="flex items-center justify-end gap-2 border-t border-stone-800 px-5 py-3.5">
-              <button
-                type="button"
-                onClick={() => setPendingCheckLibrary(null)}
-                className="rounded-xl border border-stone-700 bg-stone-900 px-3.5 py-1.5 text-xs font-medium text-stone-300 transition hover:bg-stone-800"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const target = pendingCheckLibrary;
-                  setPendingCheckLibrary(null);
-                  onCheckLibraryFileMetadata(target);
-                }}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-1.5 text-xs font-semibold text-stone-950 transition hover:bg-amber-400"
-              >
-                <FileSearch className="h-3.5 w-3.5" />
-                Start Check
-              </button>
+          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-5 py-4 text-sm text-stone-300">
+            <p>
+              Check embedded audio tags for{' '}
+              <span className="font-semibold text-stone-100">"{pendingCheckLibrary.name}"</span> (
+              {pendingCheckLibrary.bookCount}{' '}
+              {pendingCheckLibrary.bookCount === 1 ? 'book' : 'books'})?
+            </p>
+            <p className="text-xs leading-relaxed text-stone-400">
+              This probes each book&apos;s primary audio file, compares its embedded tags and cover
+              against the server database, and updates the sync/diff status so you can see which
+              books are out of sync.
+            </p>
+            <div className="rounded-xl px-3 py-2 text-xs theme-accent-2-pill">
+              <strong>Read-only:</strong> No audio files will be modified and no book metadata will
+              be overwritten.
             </div>
           </div>
-        </div>
+
+          <div className="flex shrink-0 items-center justify-end gap-2 border-t border-stone-800 px-5 py-3.5">
+            <button
+              type="button"
+              onClick={() => setPendingCheckLibrary(null)}
+              className="rounded-xl border border-stone-700 bg-stone-900 px-3.5 py-1.5 text-xs font-medium text-stone-300 transition hover:bg-stone-800"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                const target = pendingCheckLibrary;
+                setPendingCheckLibrary(null);
+                onCheckLibraryFileMetadata(target);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-1.5 text-xs font-semibold text-stone-950 transition hover:bg-amber-400"
+            >
+              <FileSearch className="h-3.5 w-3.5" />
+              Start Check
+            </button>
+          </div>
+        </Modal>
       )}
 
       {/* Sync Sidecars (metadata.json) confirmation modal */}
       {pendingSyncSidecarsLibrary && onSyncLibrarySidecars && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
-          onClick={() => {
-            if (!startingSidecarSync) {
-              setPendingSyncSidecarsLibrary(null);
-              setSyncSidecarsError(null);
-            }
+        <Modal
+          onClose={() => {
+            setPendingSyncSidecarsLibrary(null);
+            setSyncSidecarsError(null);
           }}
+          disableClose={startingSidecarSync}
+          ariaLabelledBy="sync-sidecars-modal-title"
+          panelClassName="max-w-md rounded-2xl border border-stone-800 bg-stone-950 shadow-2xl"
         >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="sync-sidecars-modal-title"
-            className="w-full max-w-md overflow-hidden rounded-2xl border border-stone-800 bg-stone-950 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b border-stone-800 px-5 py-4">
-              <div className="flex items-center gap-2">
-                <FileText className="h-4 w-4 text-amber-400" />
-                <h3 id="sync-sidecars-modal-title" className="text-sm font-semibold text-stone-100">
-                  Sync metadata.json Sidecars
-                </h3>
-              </div>
-              <button
-                type="button"
-                disabled={startingSidecarSync}
-                onClick={() => {
-                  setPendingSyncSidecarsLibrary(null);
-                  setSyncSidecarsError(null);
-                }}
-                aria-label="Close"
-                className="rounded-lg p-1 text-stone-400 hover:bg-stone-800 hover:text-stone-100 disabled:opacity-50"
-              >
-                <X className="h-4 w-4" />
-              </button>
+          <div className="flex shrink-0 items-center justify-between border-b border-stone-800 px-5 py-4">
+            <div className="flex items-center gap-2">
+              <FileText className="h-4 w-4 text-amber-400" />
+              <h3 id="sync-sidecars-modal-title" className="text-sm font-semibold text-stone-100">
+                Sync metadata.json Sidecars
+              </h3>
             </div>
-
-            <div className="space-y-3 px-5 py-4 text-sm text-stone-300">
-              <p>
-                Write{' '}
-                <code className="rounded bg-stone-900 px-1 py-0.5 text-xs text-amber-300">
-                  metadata.json
-                </code>{' '}
-                sidecars (including match status and loudness data) for{' '}
-                <span className="font-semibold text-stone-100">
-                  &ldquo;{pendingSyncSidecarsLibrary.name}&rdquo;
-                </span>
-                ?
-              </p>
-              <p className="text-xs leading-relaxed text-stone-400">
-                Writes current database metadata, match status (<code>matchedSource</code>,{' '}
-                <code>matchedMethod</code>, <code>matchedAt</code>), and loudness measurements (
-                <code>loudness</code>) alongside each audiobook so future scans preserve them
-                without re-running FFmpeg. Existing chapters and custom fields are preserved.
-              </p>
-
-              <div className="space-y-2.5 rounded-xl border border-stone-800 bg-stone-900/50 p-3">
-                <div className="space-y-1">
-                  <label
-                    htmlFor="sync-sidecars-scope"
-                    className="block text-xs font-medium text-stone-100"
-                  >
-                    Books to include
-                  </label>
-                  <select
-                    id="sync-sidecars-scope"
-                    name="syncSidecarsScope"
-                    value={syncSidecarsScope}
-                    disabled={startingSidecarSync}
-                    onChange={(e) =>
-                      setSyncSidecarsScope(
-                        e.target.value as 'matched_or_analyzed' | 'matched' | 'all'
-                      )
-                    }
-                    className="w-full rounded-lg border border-stone-700 bg-stone-950 px-2.5 py-1.5 text-xs text-stone-100 focus:border-amber-500/60 focus:outline-none focus:ring-1 focus:ring-amber-500/40 disabled:opacity-50"
-                  >
-                    <option value="matched_or_analyzed">
-                      Matched or loudness-analyzed books (Recommended)
-                    </option>
-                    <option value="matched">Only matched books</option>
-                    <option value="all">All books in library</option>
-                  </select>
-                </div>
-
-                <label
-                  htmlFor="sync-sidecars-skip-up-to-date"
-                  className="flex cursor-pointer items-start gap-2.5 text-xs text-stone-200"
-                >
-                  <input
-                    id="sync-sidecars-skip-up-to-date"
-                    name="skipUpToDate"
-                    type="checkbox"
-                    checked={syncSidecarsSkipUpToDate}
-                    disabled={startingSidecarSync}
-                    onChange={(e) => setSyncSidecarsSkipUpToDate(e.target.checked)}
-                    className="mt-0.5 h-3.5 w-3.5 rounded border-stone-700 bg-stone-950 text-amber-500 focus:ring-amber-500/40"
-                  />
-                  <span>
-                    <span className="font-medium text-stone-100">
-                      Skip books already up to date
-                    </span>
-                    <span className="block text-[11px] text-stone-400">
-                      Skip books whose metadata.json already has current match status and loudness
-                    </span>
-                  </span>
-                </label>
-              </div>
-
-              {syncSidecarsError && (
-                <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
-                  {syncSidecarsError}
-                </div>
-              )}
-            </div>
-
-            <div className="flex items-center justify-end gap-2 border-t border-stone-800 px-5 py-3.5">
-              <button
-                type="button"
-                disabled={startingSidecarSync}
-                onClick={() => {
-                  setPendingSyncSidecarsLibrary(null);
-                  setSyncSidecarsError(null);
-                }}
-                className="rounded-xl border border-stone-700 bg-stone-900 px-3.5 py-1.5 text-xs font-medium text-stone-300 transition hover:bg-stone-800 disabled:opacity-50"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={startingSidecarSync}
-                onClick={async () => {
-                  const target = pendingSyncSidecarsLibrary;
-                  setStartingSidecarSync(true);
-                  setSyncSidecarsError(null);
-                  try {
-                    await onSyncLibrarySidecars(target, {
-                      scope: syncSidecarsScope,
-                      skipUpToDate: syncSidecarsSkipUpToDate,
-                    });
-                    setPendingSyncSidecarsLibrary(null);
-                  } catch (err) {
-                    setSyncSidecarsError(
-                      err instanceof ApiError
-                        ? err.message
-                        : err instanceof Error
-                          ? err.message
-                          : 'Failed to start sidecar sync'
-                    );
-                  } finally {
-                    setStartingSidecarSync(false);
-                  }
-                }}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-1.5 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:opacity-50"
-              >
-                {startingSidecarSync ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <FileText className="h-3.5 w-3.5" />
-                )}
-                {startingSidecarSync ? 'Starting…' : 'Sync Sidecars'}
-              </button>
-            </div>
+            <button
+              type="button"
+              disabled={startingSidecarSync}
+              onClick={() => {
+                setPendingSyncSidecarsLibrary(null);
+                setSyncSidecarsError(null);
+              }}
+              aria-label="Close"
+              className="rounded-lg p-1 text-stone-400 hover:bg-stone-800 hover:text-stone-100 disabled:opacity-50"
+            >
+              <X className="h-4 w-4" />
+            </button>
           </div>
-        </div>
+
+          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-5 py-4 text-sm text-stone-300">
+            <p>
+              Write{' '}
+              <code className="rounded bg-stone-900 px-1 py-0.5 text-xs text-amber-300">
+                metadata.json
+              </code>{' '}
+              sidecars (including match status and loudness data) for{' '}
+              <span className="font-semibold text-stone-100">
+                &ldquo;{pendingSyncSidecarsLibrary.name}&rdquo;
+              </span>
+              ?
+            </p>
+            <p className="text-xs leading-relaxed text-stone-400">
+              Writes current database metadata, match status (<code>matchedSource</code>,{' '}
+              <code>matchedMethod</code>, <code>matchedAt</code>), and loudness measurements (
+              <code>loudness</code>) alongside each audiobook so future scans preserve them without
+              re-running FFmpeg. Existing chapters and custom fields are preserved.
+            </p>
+
+            <div className="space-y-2.5 rounded-xl border border-stone-800 bg-stone-900/50 p-3">
+              <div className="space-y-1">
+                <label
+                  htmlFor="sync-sidecars-scope"
+                  className="block text-xs font-medium text-stone-100"
+                >
+                  Books to include
+                </label>
+                <select
+                  id="sync-sidecars-scope"
+                  name="syncSidecarsScope"
+                  value={syncSidecarsScope}
+                  disabled={startingSidecarSync}
+                  onChange={(e) =>
+                    setSyncSidecarsScope(
+                      e.target.value as 'matched_or_analyzed' | 'matched' | 'all'
+                    )
+                  }
+                  className="w-full rounded-lg border border-stone-700 bg-stone-950 px-2.5 py-1.5 text-xs text-stone-100 focus:border-amber-500/60 focus:outline-none focus:ring-1 focus:ring-amber-500/40 disabled:opacity-50"
+                >
+                  <option value="matched_or_analyzed">
+                    Matched or loudness-analyzed books (Recommended)
+                  </option>
+                  <option value="matched">Only matched books</option>
+                  <option value="all">All books in library</option>
+                </select>
+              </div>
+
+              <label
+                htmlFor="sync-sidecars-skip-up-to-date"
+                className="flex cursor-pointer items-start gap-2.5 text-xs text-stone-200"
+              >
+                <input
+                  id="sync-sidecars-skip-up-to-date"
+                  name="skipUpToDate"
+                  type="checkbox"
+                  checked={syncSidecarsSkipUpToDate}
+                  disabled={startingSidecarSync}
+                  onChange={(e) => setSyncSidecarsSkipUpToDate(e.target.checked)}
+                  className="mt-0.5 h-3.5 w-3.5 rounded border-stone-700 bg-stone-950 text-amber-500 focus:ring-amber-500/40"
+                />
+                <span>
+                  <span className="font-medium text-stone-100">Skip books already up to date</span>
+                  <span className="block text-[11px] text-stone-400">
+                    Skip books whose metadata.json already has current match status and loudness
+                  </span>
+                </span>
+              </label>
+            </div>
+
+            {syncSidecarsError && (
+              <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
+                {syncSidecarsError}
+              </div>
+            )}
+          </div>
+
+          <div className="flex shrink-0 items-center justify-end gap-2 border-t border-stone-800 px-5 py-3.5">
+            <button
+              type="button"
+              disabled={startingSidecarSync}
+              onClick={() => {
+                setPendingSyncSidecarsLibrary(null);
+                setSyncSidecarsError(null);
+              }}
+              className="rounded-xl border border-stone-700 bg-stone-900 px-3.5 py-1.5 text-xs font-medium text-stone-300 transition hover:bg-stone-800 disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={startingSidecarSync}
+              onClick={async () => {
+                const target = pendingSyncSidecarsLibrary;
+                setStartingSidecarSync(true);
+                setSyncSidecarsError(null);
+                try {
+                  await onSyncLibrarySidecars(target, {
+                    scope: syncSidecarsScope,
+                    skipUpToDate: syncSidecarsSkipUpToDate,
+                  });
+                  setPendingSyncSidecarsLibrary(null);
+                } catch (err) {
+                  setSyncSidecarsError(
+                    err instanceof ApiError
+                      ? err.message
+                      : err instanceof Error
+                        ? err.message
+                        : 'Failed to start sidecar sync'
+                  );
+                } finally {
+                  setStartingSidecarSync(false);
+                }
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-3.5 py-1.5 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:opacity-50"
+            >
+              {startingSidecarSync ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <FileText className="h-3.5 w-3.5" />
+              )}
+              {startingSidecarSync ? 'Starting…' : 'Sync Sidecars'}
+            </button>
+          </div>
+        </Modal>
       )}
 
       {/* Delete confirmation modal */}
       {confirmDelete && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
-          onClick={() => !deleting && setConfirmDelete(null)}
+        <Modal
+          onClose={() => setConfirmDelete(null)}
+          disableClose={deleting}
+          ariaLabel="Delete Library?"
+          panelClassName="max-w-md rounded-2xl border border-stone-800 bg-stone-950 shadow-2xl"
         >
-          <div
-            role="dialog"
-            aria-modal="true"
-            className="w-full max-w-md overflow-hidden rounded-2xl border border-stone-800 bg-stone-950 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b border-stone-800 px-5 py-4">
-              <div className="flex items-center gap-2">
-                <AlertTriangle className="h-4 w-4 text-rose-400" />
-                <h3 className="text-sm font-semibold text-stone-100">Delete Library?</h3>
-              </div>
-              <button
-                type="button"
-                disabled={deleting}
-                onClick={() => setConfirmDelete(null)}
-                className="rounded-lg p-1 text-stone-400 hover:bg-stone-800 hover:text-stone-100 disabled:opacity-50"
-              >
-                <X className="h-4 w-4" />
-              </button>
+          <div className="flex shrink-0 items-center justify-between border-b border-stone-800 px-5 py-4">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="h-4 w-4 text-rose-400" />
+              <h3 className="text-sm font-semibold text-stone-100">Delete Library?</h3>
             </div>
-
-            <div className="space-y-3 px-5 py-4 text-sm text-stone-300">
-              <p>
-                Are you sure you want to delete{' '}
-                <span className="font-semibold text-stone-100">"{confirmDelete.name}"</span>?
-              </p>
-              <p className="text-xs text-stone-400">
-                This will remove{' '}
-                <span className="font-semibold text-stone-200">
-                  {confirmDelete.bookCount} {confirmDelete.bookCount === 1 ? 'book' : 'books'}
-                </span>{' '}
-                and their cached covers from the database. Your listening history, progress,
-                finished status, and bookmarks will be archived and automatically restored if the
-                books are scanned again later. Your audio files on disk will not be affected.
-              </p>
-            </div>
-
-            <div className="flex items-center justify-end gap-2 border-t border-stone-800 px-5 py-3.5">
-              <button
-                type="button"
-                disabled={deleting}
-                onClick={() => setConfirmDelete(null)}
-                className="rounded-xl border border-stone-700 bg-stone-900 px-4 py-2 text-xs font-medium text-stone-300 transition hover:bg-stone-800 disabled:opacity-50"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={deleting}
-                onClick={() => void handleConfirmDelete()}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-rose-500 disabled:opacity-50"
-              >
-                {deleting ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Trash2 className="h-3.5 w-3.5" />
-                )}
-                {deleting ? 'Deleting…' : 'Delete Library'}
-              </button>
-            </div>
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={() => setConfirmDelete(null)}
+              className="rounded-lg p-1 text-stone-400 hover:bg-stone-800 hover:text-stone-100 disabled:opacity-50"
+            >
+              <X className="h-4 w-4" />
+            </button>
           </div>
-        </div>
+
+          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-5 py-4 text-sm text-stone-300">
+            <p>
+              Are you sure you want to delete{' '}
+              <span className="font-semibold text-stone-100">"{confirmDelete.name}"</span>?
+            </p>
+            <p className="text-xs text-stone-400">
+              This will remove{' '}
+              <span className="font-semibold text-stone-200">
+                {confirmDelete.bookCount} {confirmDelete.bookCount === 1 ? 'book' : 'books'}
+              </span>{' '}
+              and their cached covers from the database. Your listening history, progress, finished
+              status, and bookmarks will be archived and automatically restored if the books are
+              scanned again later. Your audio files on disk will not be affected.
+            </p>
+          </div>
+
+          <div className="flex shrink-0 items-center justify-end gap-2 border-t border-stone-800 px-5 py-3.5">
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={() => setConfirmDelete(null)}
+              className="rounded-xl border border-stone-700 bg-stone-900 px-4 py-2 text-xs font-medium text-stone-300 transition hover:bg-stone-800 disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={() => void handleConfirmDelete()}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-rose-500 disabled:opacity-50"
+            >
+              {deleting ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Trash2 className="h-3.5 w-3.5" />
+              )}
+              {deleting ? 'Deleting…' : 'Delete Library'}
+            </button>
+          </div>
+        </Modal>
       )}
     </section>
   );

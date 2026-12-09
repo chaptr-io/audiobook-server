@@ -74,7 +74,7 @@ export function HeaderTasksButton({
       ? 'border-rose-500/40 bg-rose-500/10 text-rose-300 hover:border-rose-400/60 hover:text-rose-200'
       : isRunning
         ? 'border-amber-500/40 bg-amber-500/10 text-amber-300 hover:border-amber-400/60 hover:text-amber-200'
-        : 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300 hover:border-emerald-400/50 hover:text-emerald-200';
+        : 'theme-accent-2-button hover:brightness-110';
 
   const statusParts: string[] = [];
   if (isRunning) {
@@ -166,7 +166,7 @@ export function HeaderTasksButton({
 
         <span
           className={`absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-bold tabular-nums text-stone-950 sm:hidden ${
-            hasErrors ? 'bg-rose-400' : isRunning ? 'bg-amber-400' : 'bg-emerald-400'
+            hasErrors ? 'bg-rose-400' : isRunning ? 'bg-amber-400' : 'theme-accent-2-solid'
           }`}
           aria-hidden="true"
         >

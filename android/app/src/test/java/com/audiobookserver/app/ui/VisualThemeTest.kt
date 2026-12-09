@@ -68,7 +68,7 @@ class VisualThemeTest {
 
     @Test
     fun resolvesMidToneAndAdditionalLightThemes() {
-        assertEquals(57, VisualThemes.ALL.size)
+        assertEquals(72, VisualThemes.ALL.size)
 
         val slateDusk = VisualThemes.resolve("slate-dusk", null)
         assertEquals("slate-dusk", slateDusk.id)
@@ -116,6 +116,14 @@ class VisualThemeTest {
             "everforest-dark",
             "ayu-mirage",
             "catppuccin-macchiato",
+            "hifi-vinyl",
+            "blueprint",
+            "chalkboard",
+            "lcars",
+            "nostromo",
+            "arrakis",
+            "oled-pitch",
+            "high-contrast-dark",
         )
         for (id in darkDeveloperIds) {
             val resolved = VisualThemes.resolve(id, null)
@@ -220,5 +228,37 @@ class VisualThemeTest {
         val malformedResolved = VisualThemes.resolve("oled-black", null, "not-json")
         assertEquals(VisualThemes.OledBlack.border, malformedResolved.border)
         assertEquals("default", malformedResolved.style.borders)
+    }
+
+    @Test
+    fun mainActivityAndWebViewUseActiveThemeBackground() {
+        val mainActivitySource = resolveUiSourceFile("MainActivity.kt").readText()
+        assertTrue(mainActivitySource.contains("fun currentThemeBackgroundColor(): Int"))
+        assertTrue(mainActivitySource.contains("webView?.setBackgroundColor(bgColor)"))
+        assertTrue(mainActivitySource.contains("rootLayout.setBackgroundColor(bgColor)"))
+        assertTrue(mainActivitySource.contains("loadingScrimView.setBackgroundColor(bgColor)"))
+        assertFalse(mainActivitySource.contains("setBackgroundColor(APP_BACKGROUND_COLOR)"))
+
+        val webViewSource = resolveUiSourceFile("MainActivityWebView.kt").readText()
+        assertTrue(webViewSource.contains("setBackgroundColor(activity.currentThemeBackgroundColor())"))
+        assertFalse(webViewSource.contains("setBackgroundColor(MainActivity.APP_BACKGROUND_COLOR)"))
+    }
+
+    @Test
+    fun resolvesDuotoneAndDerivedSecondaryAccentsAndMaterialScheme() {
+        assertEquals(20, VisualThemes.DUOTONE_SECONDARY_ACCENTS.size)
+        assertEquals(Color(0xFF0E7490), VisualThemes.Vaporwave.accentSecondary)
+        assertEquals(Color(0xFF9A6B16), VisualThemes.Manuscript.accentSecondary)
+        assertEquals(Color(0xFF0284C7), VisualThemes.TeenageOp1.accentSecondary)
+        assertEquals(Color(0xFF36F9F6), VisualThemes.Synthwave84.accentSecondary)
+        assertEquals(Color(0xFF00F0FF), VisualThemes.Cyberpunk.accentSecondary)
+
+        for (theme in VisualThemes.ALL) {
+            val expected = VisualThemes.DUOTONE_SECONDARY_ACCENTS[theme.id]
+                ?: VisualThemes.deriveSecondaryAccent(theme.accent, theme.isLight)
+            assertEquals("Expected secondary accent for ${theme.id}", expected, theme.accentSecondary)
+            assertEquals(theme.accentSecondary, theme.toMaterialColorScheme().secondary)
+            assertFalse("Expected ${theme.id} secondary accent to differ from primary", theme.accentSecondary == theme.accent)
+        }
     }
 }

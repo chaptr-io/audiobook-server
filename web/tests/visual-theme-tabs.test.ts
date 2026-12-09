@@ -23,14 +23,23 @@ describe('visual-theme-tabs', () => {
     expect(getThemesForTab('light')).toBe(LIGHT_VISUAL_THEMES);
   });
 
-  it('groups dark and light presets into Classic, Retro & Neon, Atmospheric, and Terminal & IDE sections without loss', () => {
+  it('groups dark and light presets into Classic, Hardware & Analog, Tactile & Editorial, Retro & Neon, Atmospheric, and Terminal & IDE sections without loss', () => {
     const darkSections = getGroupedThemesForTab('dark');
-    expect(darkSections.map((s) => s.id)).toEqual(['classic', 'retro', 'atmospheric', 'developer']);
+    expect(darkSections.map((s) => s.id)).toEqual([
+      'classic',
+      'hardware',
+      'editorial',
+      'retro',
+      'atmospheric',
+      'developer',
+    ]);
     expect(darkSections.flatMap((s) => s.themes).length).toBe(DARK_VISUAL_THEMES.length);
 
     const lightSections = getGroupedThemesForTab('light');
     expect(lightSections.map((s) => s.id)).toEqual([
       'classic',
+      'hardware',
+      'editorial',
       'retro',
       'atmospheric',
       'developer',

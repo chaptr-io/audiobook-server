@@ -176,7 +176,7 @@ export function DownloadedBookIdentity({
           </div>
         )}
         <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-stone-500">
-          <span className="inline-flex items-center gap-1 text-emerald-400">
+          <span className="inline-flex items-center gap-1 theme-accent-2-text">
             <Download className="h-3 w-3" />
             Downloaded
           </span>
@@ -249,7 +249,7 @@ export function DownloadedSeriesIdentity({
           <span>{formatBytes(row.totalBytes)}</span>
           {row.totalDurationSec > 0 && <span>{formatDuration(row.totalDurationSec)}</span>}
           {row.finishedCount > 0 ? (
-            <span className="text-emerald-400/90">
+            <span className="theme-accent-2-text">
               {row.finishedCount}/{row.books.length} finished
             </span>
           ) : progressPct > 0 ? (

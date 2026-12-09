@@ -16,16 +16,16 @@ import { ApiError, api } from '../../lib/api';
 import { DownloadSpeedTracker } from '../../lib/download-speed';
 import { formatBytes, formatRelativeTime } from '../../lib/format';
 import { isBatchJobRunning } from '../../lib/toast-stack';
-import { useModalBackHandler } from '../../lib/useModalBackHandler';
 import type { BackupItem, BackupTrigger, BatchJob, LiveBackupBreakdown } from '../../types/api';
 import { SettingsPanel } from '../settings/SettingsPanel';
 import { ConfirmModal } from '../ui/ConfirmModal';
+import { Modal } from '../ui/Modal';
 import { BackupArchiveBreakdownPanel, BackupBreakdownCard } from './BackupBreakdownCard';
 
 const TRIGGER_BADGE: Record<BackupTrigger, { label: string; className: string }> = {
   manual: {
     label: 'Manual',
-    className: 'bg-sky-500/15 text-sky-300 ring-1 ring-sky-500/30',
+    className: 'theme-accent-2-pill',
   },
   scheduled: {
     label: 'Scheduled',
@@ -101,11 +101,6 @@ export function BackupsTab({
     safetyBackupFilename: string;
     phase: 'restarting' | 'reconnected';
   } | null>(null);
-
-  useModalBackHandler(() => {}, {
-    enabled: Boolean(restartingInfo),
-    canClose: () => false,
-  });
 
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -745,13 +740,14 @@ export function BackupsTab({
 
       {/* Server Restarting Overlay */}
       {restartingInfo && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Server restarting"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+        <Modal
+          onClose={() => {}}
+          disableClose
+          ariaLabel="Server restarting"
+          backdropClassName="bg-black/80"
+          panelClassName="max-w-md rounded-2xl border border-stone-800 bg-stone-900 shadow-2xl"
         >
-          <div className="w-full max-w-md rounded-2xl border border-stone-800 bg-stone-900 p-6 text-center shadow-2xl">
+          <div className="overflow-y-auto p-6 text-center">
             {restartingInfo.phase === 'restarting' ? (
               <>
                 <Loader2 className="mx-auto h-8 w-8 animate-spin text-amber-400" />
@@ -774,7 +770,7 @@ export function BackupsTab({
               </>
             )}
           </div>
-        </div>
+        </Modal>
       )}
     </div>
   );

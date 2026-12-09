@@ -4,17 +4,22 @@ import { type UserPreference, userPreferences } from '../db/schema';
 import { createAuthMiddleware } from '../middleware/auth';
 import type { AppDependencies, HonoEnv } from '../types';
 import {
+  BorderStylePresetSchema,
   BuiltinVisualThemeSchema,
+  ChameleonModeSchema,
   CustomSearchLinkSchema,
   EqBandsSchema,
   EqPresetSchema,
   ErrorSchema,
   HomeSectionItemSchema,
   PlayerPreferencesSchema,
+  RadiusStylePresetSchema,
   SavedCustomVisualThemeSchema,
+  ShadowStylePresetSchema,
   ShakeIntensitySchema,
   ShakeResetWindowSecSchema,
   SingleTonePresetSchema,
+  SurfaceEffectPresetSchema,
   ThemeStyleOverrideSchema,
   type ThemeStyleSchema,
   TonePresetSchema,
@@ -50,6 +55,12 @@ const DEFAULT_THEME_STYLE: ThemeStyle = {
   ambientGlow: 100,
   surfaceEffect: 'auto',
   surfaceEffectStrength: 100,
+  chameleonMode: 'off',
+  circadianEnabled: false,
+  circadianDayTheme: 'matcha',
+  circadianNightTheme: 'espresso',
+  circadianDayStartHour: 7,
+  circadianNightStartHour: 19,
 };
 const MAX_CUSTOM_SEARCH_LINKS = 10;
 const MAX_HOME_LAYOUT_ITEMS = 60;
@@ -229,24 +240,16 @@ function normalizeThemeStyleOverride(raw: unknown): ThemeStyleOverride | undefin
   if (!parsed || typeof parsed !== 'object') return undefined;
   const obj = parsed as Record<string, unknown>;
   const out: ThemeStyleOverride = {};
-  if (
-    obj.borders === 'default' ||
-    obj.borders === 'subtle' ||
-    obj.borders === 'minimal' ||
-    obj.borders === 'none'
-  ) {
-    out.borders = obj.borders;
+  const borders = BorderStylePresetSchema.safeParse(obj.borders);
+  if (borders.success) {
+    out.borders = borders.data;
   }
   if (typeof obj.borderStrength === 'number' && Number.isFinite(obj.borderStrength)) {
     out.borderStrength = Math.max(0, Math.min(150, Math.round(obj.borderStrength)));
   }
-  if (
-    obj.shadows === 'none' ||
-    obj.shadows === 'subtle' ||
-    obj.shadows === 'default' ||
-    obj.shadows === 'dramatic'
-  ) {
-    out.shadows = obj.shadows;
+  const shadows = ShadowStylePresetSchema.safeParse(obj.shadows);
+  if (shadows.success) {
+    out.shadows = shadows.data;
   }
   if (typeof obj.shadowStrength === 'number' && Number.isFinite(obj.shadowStrength)) {
     out.shadowStrength = Math.max(0, Math.min(200, Math.round(obj.shadowStrength)));
@@ -255,23 +258,44 @@ function normalizeThemeStyleOverride(raw: unknown): ThemeStyleOverride | undefin
   if (shadowTint !== undefined) {
     out.shadowTint = shadowTint;
   }
-  if (obj.radius === 'sharp' || obj.radius === 'default' || obj.radius === 'rounded') {
-    out.radius = obj.radius;
+  const radius = RadiusStylePresetSchema.safeParse(obj.radius);
+  if (radius.success) {
+    out.radius = radius.data;
   }
   if (typeof obj.ambientGlow === 'number' && Number.isFinite(obj.ambientGlow)) {
     out.ambientGlow = Math.max(0, Math.min(150, Math.round(obj.ambientGlow)));
   }
-  if (
-    obj.surfaceEffect === 'auto' ||
-    obj.surfaceEffect === 'none' ||
-    obj.surfaceEffect === 'scanlines' ||
-    obj.surfaceEffect === 'paper-grain' ||
-    obj.surfaceEffect === 'neon-glow'
-  ) {
-    out.surfaceEffect = obj.surfaceEffect;
+  const surfaceEffect = SurfaceEffectPresetSchema.safeParse(obj.surfaceEffect);
+  if (surfaceEffect.success) {
+    out.surfaceEffect = surfaceEffect.data;
   }
   if (typeof obj.surfaceEffectStrength === 'number' && Number.isFinite(obj.surfaceEffectStrength)) {
     out.surfaceEffectStrength = Math.max(0, Math.min(150, Math.round(obj.surfaceEffectStrength)));
+  }
+  const chameleonMode = ChameleonModeSchema.safeParse(obj.chameleonMode);
+  if (chameleonMode.success) {
+    out.chameleonMode = chameleonMode.data;
+  }
+  if (typeof obj.circadianEnabled === 'boolean') {
+    out.circadianEnabled = obj.circadianEnabled;
+  }
+  if (typeof obj.circadianDayTheme === 'string' && obj.circadianDayTheme.trim().length > 0) {
+    out.circadianDayTheme = obj.circadianDayTheme.trim();
+  }
+  if (typeof obj.circadianNightTheme === 'string' && obj.circadianNightTheme.trim().length > 0) {
+    out.circadianNightTheme = obj.circadianNightTheme.trim();
+  }
+  if (typeof obj.circadianDayStartHour === 'number' && Number.isFinite(obj.circadianDayStartHour)) {
+    out.circadianDayStartHour = Math.max(0, Math.min(23, Math.round(obj.circadianDayStartHour)));
+  }
+  if (
+    typeof obj.circadianNightStartHour === 'number' &&
+    Number.isFinite(obj.circadianNightStartHour)
+  ) {
+    out.circadianNightStartHour = Math.max(
+      0,
+      Math.min(23, Math.round(obj.circadianNightStartHour))
+    );
   }
   return Object.keys(out).length > 0 ? out : undefined;
 }
@@ -316,6 +340,7 @@ function normalizeCustomThemes(raw: unknown): SavedCustomVisualTheme[] {
       text: d.text.toLowerCase(),
       muted: d.muted.toLowerCase(),
       accent: d.accent.toLowerCase(),
+      ...(d.accentSecondary ? { accentSecondary: d.accentSecondary.toLowerCase() } : {}),
       ...(normalizedStyle ? { style: normalizedStyle } : {}),
     });
     if (result.length >= MAX_CUSTOM_THEMES) break;

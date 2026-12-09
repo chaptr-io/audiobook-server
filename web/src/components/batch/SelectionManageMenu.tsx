@@ -248,7 +248,7 @@ export function SelectionManageMenu({
                     title="All selected books downloaded on this device — manage or remove"
                     className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs font-medium text-emerald-300 transition hover:bg-stone-800 hover:text-emerald-200"
                   >
-                    <Download className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                    <Download className="theme-accent-2-text h-3.5 w-3.5 shrink-0" />
                     <span className="truncate">
                       Offline Downloaded ({offlineDownloadSummary.downloadedBooks.length}/
                       {offlineDownloadSummary.availableBooks.length})
@@ -269,7 +269,7 @@ export function SelectionManageMenu({
                     }
                     className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs font-medium text-stone-200 transition hover:bg-stone-800 hover:text-amber-300 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-stone-200"
                   >
-                    <Download className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                    <Download className="theme-accent-2-text h-3.5 w-3.5 shrink-0" />
                     <span className="truncate">
                       {offlineDownloadSummary.downloadedBooks.length > 0
                         ? `Download Offline (${offlineDownloadSummary.downloadedBooks.length}/${offlineDownloadSummary.availableBooks.length})`

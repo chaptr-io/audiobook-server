@@ -22,6 +22,12 @@ data class VisualThemeStylePayload(
     val ambientGlow: Int = 100,
     val surfaceEffect: String = "auto",
     val surfaceEffectStrength: Int = 100,
+    val chameleonMode: String = "off",
+    val circadianEnabled: Boolean = false,
+    val circadianDayTheme: String = "matcha",
+    val circadianNightTheme: String = "espresso",
+    val circadianDayStartHour: Int = 7,
+    val circadianNightStartHour: Int = 19,
 )
 
 @Immutable
@@ -35,6 +41,12 @@ data class VisualThemeStyle(
     val ambientGlow: Int = 100,
     val surfaceEffect: String = "auto",
     val surfaceEffectStrength: Int = 100,
+    val chameleonMode: String = "off",
+    val circadianEnabled: Boolean = false,
+    val circadianDayTheme: String = "matcha",
+    val circadianNightTheme: String = "espresso",
+    val circadianDayStartHour: Int = 7,
+    val circadianNightStartHour: Int = 19,
 )
 
 @Serializable
@@ -46,6 +58,7 @@ data class CustomVisualThemePayload(
     val text: String,
     val muted: String,
     val accent: String,
+    val accentSecondary: String? = null,
     val style: VisualThemeStylePayload? = null,
 )
 
@@ -63,12 +76,14 @@ data class AppVisualTheme(
     val accent: Color,
     val onAccent: Color,
     val danger: Color,
+    val accentSecondary: Color = VisualThemes.resolveSecondaryAccent(id, accent, isLight),
     val style: VisualThemeStyle = VisualThemeStyle(),
 ) {
     fun toMaterialColorScheme(): ColorScheme = if (isLight) {
         lightColorScheme(
             primary = accent,
             onPrimary = onAccent,
+            secondary = accentSecondary,
             background = bg,
             onBackground = text,
             surface = surface,
@@ -82,6 +97,7 @@ data class AppVisualTheme(
         darkColorScheme(
             primary = accent,
             onPrimary = onAccent,
+            secondary = accentSecondary,
             background = bg,
             onBackground = text,
             surface = surface,
@@ -96,6 +112,73 @@ data class AppVisualTheme(
 
 object VisualThemes {
     const val DEFAULT_ID = "oled-black"
+
+    val DUOTONE_SECONDARY_ACCENTS: Map<String, Color> = mapOf(
+        "synthwave-84" to Color(0xFF36F9F6),
+        "cyberpunk" to Color(0xFF00F0FF),
+        "vaporwave" to Color(0xFF0E7490),
+        "lcars" to Color(0xFFCC99FF),
+        "nostromo" to Color(0xFF34D399),
+        "risograph" to Color(0xFF2563EB),
+        "blueprint" to Color(0xFFFBBF24),
+        "arrakis" to Color(0xFFE08E45),
+        "teenage-op1" to Color(0xFF0284C7),
+        "walkman-sport" to Color(0xFF2563EB),
+        "hifi-vinyl" to Color(0xFF4ADE80),
+        "manuscript" to Color(0xFF9A6B16),
+        "ghibli-meadow" to Color(0xFF3B82F6),
+        "kyoto-dusk" to Color(0xFFF5B041),
+        "dracula" to Color(0xFF8BE9FD),
+        "tokyo-night" to Color(0xFFBB9AF7),
+        "catppuccin-mocha" to Color(0xFF94E2D5),
+        "gruvbox-dark" to Color(0xFF8EC07C),
+        "nord" to Color(0xFFA3BE8C),
+        "monokai-pro" to Color(0xFF78DCE8),
+    )
+
+    fun deriveSecondaryAccent(accent: Color, isLight: Boolean): Color {
+        val r = accent.red
+        val g = accent.green
+        val b = accent.blue
+        val max = maxOf(r, g, b)
+        val min = minOf(r, g, b)
+        val d = max - min
+        var h = 0f
+        val l = (max + min) / 2f
+        val s = if (d == 0f) 0f else d / (1f - kotlin.math.abs(2f * l - 1f))
+        if (d != 0f) {
+            h = when (max) {
+                r -> ((g - b) / d + if (g < b) 6f else 0f) / 6f
+                g -> ((b - r) / d + 2f) / 6f
+                else -> ((r - g) / d + 4f) / 6f
+            }
+        }
+        val nextH = (h + 0.14f) % 1f // +50deg harmonious companion hue
+        val nextS = if (s < 0.08f) 0.12f else s.coerceIn(0.35f, 0.85f)
+        val nextL = if (isLight) l.coerceIn(0.32f, 0.46f) else l.coerceIn(0.56f, 0.72f)
+        val q = if (nextL < 0.5f) nextL * (1f + nextS) else nextL + nextS - nextL * nextS
+        val p = 2f * nextL - q
+        fun hue2rgb(tRaw: Float): Float {
+            var t = tRaw
+            if (t < 0f) t += 1f
+            if (t > 1f) t -= 1f
+            return when {
+                t < 1f / 6f -> p + (q - p) * 6f * t
+                t < 1f / 2f -> q
+                t < 2f / 3f -> p + (q - p) * (2f / 3f - t) * 6f
+                else -> p
+            }
+        }
+        return Color(
+            red = hue2rgb(nextH + 1f / 3f).coerceIn(0f, 1f),
+            green = hue2rgb(nextH).coerceIn(0f, 1f),
+            blue = hue2rgb(nextH - 1f / 3f).coerceIn(0f, 1f),
+            alpha = 1f,
+        )
+    }
+
+    fun resolveSecondaryAccent(id: String, accent: Color, isLight: Boolean): Color =
+        DUOTONE_SECONDARY_ACCENTS[id] ?: deriveSecondaryAccent(accent, isLight)
 
     val OledBlack = AppVisualTheme(
         id = "oled-black",
@@ -952,6 +1035,231 @@ object VisualThemes {
         danger = Color(0xFFDC2626),
     )
 
+    val WalkmanSport = AppVisualTheme(
+        id = "walkman-sport",
+        isLight = true,
+        bg = Color(0xFFF7D94C),
+        surface = Color(0xFFFFF4BD),
+        surfaceElevated = Color(0xFFF2E29B),
+        border = Color(0xFFD6B62F),
+        text = Color(0xFF1C1B18),
+        textSecondary = Color(0xFF3A372B),
+        muted = Color(0xFF59533F),
+        accent = Color(0xFFE85D1A),
+        onAccent = Color(0xFFFFFFFF),
+        danger = Color(0xFFDC2626),
+    )
+
+    val HifiVinyl = AppVisualTheme(
+        id = "hifi-vinyl",
+        isLight = false,
+        bg = Color(0xFF16110D),
+        surface = Color(0xFF241C16),
+        surfaceElevated = Color(0xFF30261E),
+        border = Color(0xFF3D3025),
+        text = Color(0xFFF4EADC),
+        textSecondary = Color(0xFFD5C6B3),
+        muted = Color(0xFFB5A38E),
+        accent = Color(0xFFE5A93C),
+        onAccent = Color(0xFF16110D),
+        danger = Color(0xFFF87171),
+    )
+
+    val TeenageOp1 = AppVisualTheme(
+        id = "teenage-op1",
+        isLight = true,
+        bg = Color(0xFFF0F0EC),
+        surface = Color(0xFFFAFAF7),
+        surfaceElevated = Color(0xFFE8E8E2),
+        border = Color(0xFFD4D4CE),
+        text = Color(0xFF1B1C1E),
+        textSecondary = Color(0xFF414347),
+        muted = Color(0xFF66686E),
+        accent = Color(0xFFFF5500),
+        onAccent = Color(0xFFFFFFFF),
+        danger = Color(0xFFDC2626),
+    )
+
+    val EinkPaper = AppVisualTheme(
+        id = "eink-paper",
+        isLight = true,
+        bg = Color(0xFFF4F3EF),
+        surface = Color(0xFFFAF9F5),
+        surfaceElevated = Color(0xFFEAE9E4),
+        border = Color(0xFFCFCEC8),
+        text = Color(0xFF141414),
+        textSecondary = Color(0xFF363634),
+        muted = Color(0xFF575754),
+        accent = Color(0xFF262626),
+        onAccent = Color(0xFFFFFFFF),
+        danger = Color(0xFFDC2626),
+    )
+
+    val Blueprint = AppVisualTheme(
+        id = "blueprint",
+        isLight = false,
+        bg = Color(0xFF0C2340),
+        surface = Color(0xFF123157),
+        surfaceElevated = Color(0xFF1B406D),
+        border = Color(0xFF244F82),
+        text = Color(0xFFEEF6FF),
+        textSecondary = Color(0xFFBED5ED),
+        muted = Color(0xFF8EB4DB),
+        accent = Color(0xFF56C2FF),
+        onAccent = Color(0xFF0C2340),
+        danger = Color(0xFFF87171),
+    )
+
+    val Risograph = AppVisualTheme(
+        id = "risograph",
+        isLight = true,
+        bg = Color(0xFFFAF6EF),
+        surface = Color(0xFFFFFDF9),
+        surfaceElevated = Color(0xFFF2ECE1),
+        border = Color(0xFFE2D9CB),
+        text = Color(0xFF1D2754),
+        textSecondary = Color(0xFF3E4874),
+        muted = Color(0xFF5E6894),
+        accent = Color(0xFFFF3B7F),
+        onAccent = Color(0xFFFFFFFF),
+        danger = Color(0xFFDC2626),
+    )
+
+    val Chalkboard = AppVisualTheme(
+        id = "chalkboard",
+        isLight = false,
+        bg = Color(0xFF1B2B24),
+        surface = Color(0xFF24382F),
+        surfaceElevated = Color(0xFF2E453B),
+        border = Color(0xFF375246),
+        text = Color(0xFFF2F5F0),
+        textSecondary = Color(0xFFCBD7CF),
+        muted = Color(0xFFA4B8AE),
+        accent = Color(0xFFF5D76E),
+        onAccent = Color(0xFF1B2B24),
+        danger = Color(0xFFF87171),
+    )
+
+    val Manuscript = AppVisualTheme(
+        id = "manuscript",
+        isLight = true,
+        bg = Color(0xFFF3EAD8),
+        surface = Color(0xFFFAF4E8),
+        surfaceElevated = Color(0xFFECE0C8),
+        border = Color(0xFFD9CBB0),
+        text = Color(0xFF2E1A18),
+        textSecondary = Color(0xFF513833),
+        muted = Color(0xFF73574E),
+        accent = Color(0xFF9E2A2B),
+        onAccent = Color(0xFFFFFFFF),
+        danger = Color(0xFFDC2626),
+    )
+
+    val Lcars = AppVisualTheme(
+        id = "lcars",
+        isLight = false,
+        bg = Color(0xFF050508),
+        surface = Color(0xFF12121C),
+        surfaceElevated = Color(0xFF1E1D2E),
+        border = Color(0xFF2A2840),
+        text = Color(0xFFF5F2EB),
+        textSecondary = Color(0xFFC8C4D8),
+        muted = Color(0xFF9B96C4),
+        accent = Color(0xFFFF9933),
+        onAccent = Color(0xFF050508),
+        danger = Color(0xFFF87171),
+    )
+
+    val Nostromo = AppVisualTheme(
+        id = "nostromo",
+        isLight = false,
+        bg = Color(0xFF06110E),
+        surface = Color(0xFF0D1F1A),
+        surfaceElevated = Color(0xFF152D26),
+        border = Color(0xFF1C3B32),
+        text = Color(0xFFD6F5EA),
+        textSecondary = Color(0xFFA2CEC0),
+        muted = Color(0xFF6FA695),
+        accent = Color(0xFFF59E0B),
+        onAccent = Color(0xFF06110E),
+        danger = Color(0xFFF87171),
+    )
+
+    val Arrakis = AppVisualTheme(
+        id = "arrakis",
+        isLight = false,
+        bg = Color(0xFF120D09),
+        surface = Color(0xFF1F1710),
+        surfaceElevated = Color(0xFF2D2117),
+        border = Color(0xFF3A2B1D),
+        text = Color(0xFFF5EADB),
+        textSecondary = Color(0xFFD5C3AF),
+        muted = Color(0xFFB59C82),
+        accent = Color(0xFF3B9EFF),
+        onAccent = Color(0xFF120D09),
+        danger = Color(0xFFF87171),
+    )
+
+    val GhibliMeadow = AppVisualTheme(
+        id = "ghibli-meadow",
+        isLight = true,
+        bg = Color(0xFFF3F7EE),
+        surface = Color(0xFFFBFDF8),
+        surfaceElevated = Color(0xFFE7EFE0),
+        border = Color(0xFFD2DFC6),
+        text = Color(0xFF223026),
+        textSecondary = Color(0xFF3F5044),
+        muted = Color(0xFF5C7061),
+        accent = Color(0xFFD96B43),
+        onAccent = Color(0xFFFFFFFF),
+        danger = Color(0xFFDC2626),
+    )
+
+    val OledPitch = AppVisualTheme(
+        id = "oled-pitch",
+        isLight = false,
+        bg = Color(0xFF000000),
+        surface = Color(0xFF0A0A0A),
+        surfaceElevated = Color(0xFF141414),
+        border = Color(0xFF1F1F1F),
+        text = Color(0xFFFAFAFA),
+        textSecondary = Color(0xFFCCCCCC),
+        muted = Color(0xFF999999),
+        accent = Color(0xFF38BDF8),
+        onAccent = Color(0xFF000000),
+        danger = Color(0xFFF87171),
+    )
+
+    val HighContrastDark = AppVisualTheme(
+        id = "high-contrast-dark",
+        isLight = false,
+        bg = Color(0xFF000000),
+        surface = Color(0xFF121212),
+        surfaceElevated = Color(0xFF1F1F1F),
+        border = Color(0xFF525252),
+        text = Color(0xFFFFFFFF),
+        textSecondary = Color(0xFFEAEAEA),
+        muted = Color(0xFFD4D4D4),
+        accent = Color(0xFFFFD60A),
+        onAccent = Color(0xFF000000),
+        danger = Color(0xFFFF6B6B),
+    )
+
+    val HighContrastLight = AppVisualTheme(
+        id = "high-contrast-light",
+        isLight = true,
+        bg = Color(0xFFFFFFFF),
+        surface = Color(0xFFF5F5F5),
+        surfaceElevated = Color(0xFFE8E8E8),
+        border = Color(0xFF525252),
+        text = Color(0xFF000000),
+        textSecondary = Color(0xFF1A1A1A),
+        muted = Color(0xFF333333),
+        accent = Color(0xFF0044CC),
+        onAccent = Color(0xFFFFFFFF),
+        danger = Color(0xFFB91C1C),
+    )
+
     val ALL: List<AppVisualTheme> = listOf(
         OledBlack,
         WarmStone,
@@ -1010,6 +1318,21 @@ object VisualThemes {
         CatppuccinMacchiato,
         EverforestLight,
         FlexokiLight,
+        WalkmanSport,
+        HifiVinyl,
+        TeenageOp1,
+        EinkPaper,
+        Blueprint,
+        Risograph,
+        Chalkboard,
+        Manuscript,
+        Lcars,
+        Nostromo,
+        Arrakis,
+        GhibliMeadow,
+        OledPitch,
+        HighContrastDark,
+        HighContrastLight,
     )
 
     private val byId: Map<String, AppVisualTheme> = ALL.associateBy { it.id }
@@ -1039,6 +1362,8 @@ object VisualThemes {
         val text = parseHexColor(payload.text) ?: return null
         val muted = parseHexColor(payload.muted) ?: return null
         val accent = parseHexColor(payload.accent) ?: return null
+        val accentSecondary = payload.accentSecondary?.let { parseHexColor(it) }
+            ?: deriveSecondaryAccent(accent, isLight)
 
         val surfaceElevated = if (isLight) {
             lerp(surface, border, 0.35f)
@@ -1066,6 +1391,7 @@ object VisualThemes {
             accent = accent,
             onAccent = onAccent,
             danger = danger,
+            accentSecondary = accentSecondary,
         )
     }
 
@@ -1093,8 +1419,20 @@ object VisualThemes {
             else -> "default"
         }
         val surfaceEffect = when (payload.surfaceEffect.trim().lowercase()) {
-            "auto", "none", "scanlines", "paper-grain", "neon-glow" -> payload.surfaceEffect.trim().lowercase()
+            "auto",
+            "none",
+            "scanlines",
+            "paper-grain",
+            "neon-glow",
+            "dot-matrix",
+            "blueprint-grid",
+            "film-grain",
+            -> payload.surfaceEffect.trim().lowercase()
             else -> "auto"
+        }
+        val chameleonMode = when (payload.chameleonMode.trim().lowercase()) {
+            "off", "accent", "full" -> payload.chameleonMode.trim().lowercase()
+            else -> "off"
         }
         return VisualThemeStyle(
             borders = borders,
@@ -1106,6 +1444,56 @@ object VisualThemes {
             ambientGlow = payload.ambientGlow.coerceIn(0, 150),
             surfaceEffect = surfaceEffect,
             surfaceEffectStrength = payload.surfaceEffectStrength.coerceIn(0, 150),
+            chameleonMode = chameleonMode,
+            circadianEnabled = payload.circadianEnabled,
+            circadianDayTheme = payload.circadianDayTheme.trim().ifEmpty { "matcha" },
+            circadianNightTheme = payload.circadianNightTheme.trim().ifEmpty { "espresso" },
+            circadianDayStartHour = payload.circadianDayStartHour.coerceIn(0, 23),
+            circadianNightStartHour = payload.circadianNightStartHour.coerceIn(0, 23),
+        )
+    }
+
+    fun resolveCircadianThemeId(
+        baseId: String?,
+        style: VisualThemeStyle,
+        hourOfDay: Int,
+    ): String {
+        if (!style.circadianEnabled) return baseId?.trim()?.lowercase() ?: OledBlack.id
+        val hour = hourOfDay.coerceIn(0, 23)
+        val dayStart = style.circadianDayStartHour.coerceIn(0, 23)
+        val nightStart = style.circadianNightStartHour.coerceIn(0, 23)
+        val isDay = if (dayStart < nightStart) {
+            hour in dayStart until nightStart
+        } else {
+            hour >= dayStart || hour < nightStart
+        }
+        return (if (isDay) style.circadianDayTheme else style.circadianNightTheme).trim().lowercase()
+    }
+
+    fun applyChameleonTint(
+        base: AppVisualTheme,
+        palette: CoverAmbientPalette?,
+    ): AppVisualTheme {
+        if (palette == null || base.style.chameleonMode == "off") return base
+        val accent = palette.accent
+        val onAccent = if (accent.luminance() > 0.42f) Color(0xFF0C0A09) else Color(0xFFFFFFFF)
+        if (base.style.chameleonMode == "accent") {
+            return base.copy(
+                accent = accent,
+                onAccent = onAccent,
+                accentSecondary = palette.secondary,
+            )
+        }
+        val bgRatio = if (base.isLight) 0.1f else 0.24f
+        val surfaceRatio = if (base.isLight) 0.12f else 0.26f
+        val borderRatio = if (base.isLight) 0.16f else 0.3f
+        return base.copy(
+            bg = lerp(base.bg, palette.primary, bgRatio),
+            surface = lerp(base.surface, palette.secondary, surfaceRatio),
+            border = lerp(base.border, palette.primary, borderRatio),
+            accent = accent,
+            onAccent = onAccent,
+            accentSecondary = palette.secondary,
         )
     }
 

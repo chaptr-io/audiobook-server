@@ -397,7 +397,7 @@ export function BookMetadataGrid({
         {progressPct > 0 && (
           <span
             className={`ml-2.5 text-xs font-medium ${
-              isFinished ? 'text-emerald-400' : 'text-amber-300'
+              isFinished ? 'theme-accent-2-text' : 'text-amber-300'
             }`}
           >
             • {isFinished ? 'Completed' : `${progressPct}% listened`}
@@ -445,9 +445,9 @@ export function BookMetadataGrid({
                       ? `${revealedStatusDates.matched ? 'Hide' : 'Show'} match date • ${new Date(displayBook.matchedAt).toLocaleString()}`
                       : undefined
                   }
-                  className="group inline-flex flex-wrap items-center gap-1.5 rounded-md text-left text-emerald-300 transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/60"
+                  className="theme-accent-2-text group inline-flex flex-wrap items-center gap-1.5 rounded-md text-left transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
                 >
-                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
                   <span>{formatMatchSourceLabel(displayBook.matchedSource)}</span>
                   {formatMatchMethodLabel(displayBook.matchedMethod) && (
                     <span className="text-xs text-stone-400">
@@ -464,8 +464,8 @@ export function BookMetadataGrid({
                   )}
                 </button>
               ) : (
-                <span className="inline-flex flex-wrap items-center gap-1.5 text-emerald-300">
-                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                <span className="theme-accent-2-text inline-flex flex-wrap items-center gap-1.5">
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
                   <span>{formatMatchSourceLabel(displayBook.matchedSource)}</span>
                   {formatMatchMethodLabel(displayBook.matchedMethod) && (
                     <span className="text-xs text-stone-400">
@@ -494,8 +494,8 @@ export function BookMetadataGrid({
               >
                 {displayBook.isOrganized === true ? (
                   <>
-                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                    <span className="text-emerald-300 transition group-hover:text-emerald-200">
+                    <CheckCircle2 className="theme-accent-2-text h-3.5 w-3.5 shrink-0" />
+                    <span className="theme-accent-2-text transition group-hover:opacity-90">
                       {displayBook.organizePathPinned ? 'Pinned' : 'Organized'}
                     </span>
                   </>
@@ -554,9 +554,9 @@ export function BookMetadataGrid({
                   ]
                     .filter(Boolean)
                     .join(' • ')}
-                  className="group inline-flex flex-wrap items-center gap-1.5 rounded-md text-left text-emerald-300 transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400/60"
+                  className="theme-accent-2-text group inline-flex flex-wrap items-center gap-1.5 rounded-md text-left transition hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
                 >
-                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
                   <span>Analyzed</span>
                   <span className="text-xs text-stone-400">
                     ({displayBook.loudness.integratedLufs.toFixed(1)} LUFS)
@@ -573,9 +573,9 @@ export function BookMetadataGrid({
               ) : (
                 <span
                   title={`True peak: ${displayBook.loudness.truePeakDb.toFixed(1)} dBTP`}
-                  className="inline-flex flex-wrap items-center gap-1.5 text-emerald-300"
+                  className="theme-accent-2-text inline-flex flex-wrap items-center gap-1.5"
                 >
-                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
                   <span>Analyzed</span>
                   <span className="text-xs text-stone-400">
                     ({displayBook.loudness.integratedLufs.toFixed(1)} LUFS)
@@ -592,8 +592,8 @@ export function BookMetadataGrid({
           </dt>
           <dd className="min-w-0 text-stone-200">
             {displayBook.fileMetadataSynced === true ? (
-              <span className="inline-flex items-center gap-1.5 text-emerald-300">
-                <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+              <span className="theme-accent-2-text inline-flex items-center gap-1.5">
+                <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
                 <span>Synced</span>
               </span>
             ) : displayBook.fileMetadataSynced === false ? (
@@ -757,7 +757,7 @@ export function BookMetadataGrid({
                   {displayBook.organizePathPinned && (
                     <span
                       title="Custom path pinned — excluded from automatic library schema organization"
-                      className="inline-flex items-center gap-1 rounded-md border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-[11px] font-medium text-sky-300"
+                      className="inline-flex items-center gap-1 rounded-md theme-accent-2-pill px-2 py-0.5 text-[11px] font-medium"
                     >
                       <Pin className="h-3 w-3" />
                       <span>Pinned</span>
@@ -792,7 +792,7 @@ export function BookMetadataGrid({
                 {displayBook.organizePathPinned && (
                   <span
                     title="Custom path pinned — excluded from automatic library schema organization"
-                    className="inline-flex items-center gap-1 rounded-md border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-[11px] font-medium text-sky-300"
+                    className="inline-flex items-center gap-1 rounded-md theme-accent-2-pill px-2 py-0.5 text-[11px] font-medium"
                   >
                     <Pin className="h-3 w-3" />
                     Pinned path
@@ -836,8 +836,8 @@ export function BookMetadataGrid({
               </div>
             ) : (
               <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1.5 text-emerald-300">
-                  <Calendar className="h-3.5 w-3.5 text-emerald-400" />
+                <span className="theme-accent-2-text inline-flex items-center gap-1.5">
+                  <Calendar className="h-3.5 w-3.5" />
                   {displayBook.progress?.finishedAt
                     ? new Date(displayBook.progress.finishedAt).toLocaleDateString(undefined, {
                         year: 'numeric',

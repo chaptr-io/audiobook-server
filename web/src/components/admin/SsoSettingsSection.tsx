@@ -1,7 +1,6 @@
 import { Check, Copy, KeyRound, Loader2, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import { ApiError, api } from '../../lib/api';
-import { useModalBackHandler } from '../../lib/useModalBackHandler';
 import type {
   AdminSsoProvider,
   CreateSsoProviderPayload,
@@ -11,6 +10,7 @@ import type {
 import { SettingsPanel } from '../settings/SettingsPanel';
 import { ClearableInput } from '../ui/ClearableInput';
 import { ConfirmModal } from '../ui/ConfirmModal';
+import { Modal } from '../ui/Modal';
 
 interface SsoSettingsSectionProps {
   disableLocalLogin: boolean;
@@ -103,8 +103,6 @@ function SsoProviderModal({ editing, onClose, onSaved }: ProviderModalProps) {
   const [error, setError] = useState<string | null>(null);
   const [copiedCallback, setCopiedCallback] = useState(false);
 
-  useModalBackHandler(onClose, { canClose: () => !saving });
-
   const normalizedSlug = slug
     .trim()
     .toLowerCase()
@@ -195,380 +193,376 @@ function SsoProviderModal({ editing, onClose, onSaved }: ProviderModalProps) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm">
-      <div className="flex max-h-[90vh] w-full max-w-xl flex-col overflow-hidden rounded-2xl border border-stone-800 bg-stone-900 shadow-2xl">
-        <div className="flex items-center justify-between border-b border-stone-800 px-5 py-4">
-          <div className="flex items-center gap-2">
-            <KeyRound className="h-4 w-4 text-amber-400" />
-            <h3 className="text-sm font-semibold text-stone-100">
-              {editing ? `Edit SSO Provider: ${editing.displayName}` : 'Add OIDC SSO Provider'}
-            </h3>
-          </div>
-          <button
-            type="button"
-            disabled={saving}
-            onClick={onClose}
-            aria-label="Close SSO provider modal"
-            className="rounded-lg p-1 text-stone-400 transition hover:bg-stone-800 hover:text-stone-200 disabled:opacity-50"
-          >
-            <X className="h-4 w-4" />
-          </button>
+    <Modal
+      onClose={onClose}
+      disableClose={saving}
+      backdropClassName="bg-black/70"
+      panelClassName="max-w-xl rounded-2xl border border-stone-800 bg-stone-900 shadow-2xl"
+    >
+      <div className="flex shrink-0 items-center justify-between border-b border-stone-800 px-5 py-4">
+        <div className="flex items-center gap-2">
+          <KeyRound className="h-4 w-4 text-amber-400" />
+          <h3 className="text-sm font-semibold text-stone-100">
+            {editing ? `Edit SSO Provider: ${editing.displayName}` : 'Add OIDC SSO Provider'}
+          </h3>
         </div>
+        <button
+          type="button"
+          disabled={saving}
+          onClick={onClose}
+          aria-label="Close SSO provider modal"
+          className="rounded-lg p-1 text-stone-400 transition hover:bg-stone-800 hover:text-stone-200 disabled:opacity-50"
+        >
+          <X className="h-4 w-4" />
+        </button>
+      </div>
 
-        <form onSubmit={handleSubmit} className="flex-1 space-y-4 overflow-y-auto p-5 text-xs">
-          {error && (
-            <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-rose-300">
-              {error}
-            </div>
-          )}
-
-          {/* Preset selector */}
-          <div>
-            <div className="mb-1.5 font-medium text-stone-300">Provider Preset</div>
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              {(['google', 'pocket_id', 'authentik', 'generic'] as const).map((p) => (
-                <button
-                  key={p}
-                  type="button"
-                  onClick={() => applyPreset(p)}
-                  className={`rounded-xl border px-3 py-2 text-center font-medium transition ${
-                    preset === p
-                      ? 'border-amber-500/60 bg-amber-500/15 text-amber-300'
-                      : 'border-stone-800 bg-stone-950 text-stone-400 hover:border-stone-700 hover:text-stone-200'
-                  }`}
-                >
-                  {PRESET_DEFAULTS[p].label}
-                </button>
-              ))}
-            </div>
+      <form
+        onSubmit={handleSubmit}
+        className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5 text-xs"
+      >
+        {error && (
+          <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-3.5 py-2.5 text-rose-300">
+            {error}
           </div>
+        )}
 
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div>
-              <label htmlFor="sso-display-name" className="mb-1 block font-medium text-stone-300">
-                Display Name
-              </label>
-              <ClearableInput
-                id="sso-display-name"
-                name="displayName"
-                type="text"
-                required
-                value={displayName}
-                onChange={(e) => setDisplayName(e.target.value)}
-                onClear={() => setDisplayName('')}
-                clearLabel="Clear display name"
-                placeholder="Google"
-                className="w-full rounded-xl border border-stone-700/80 bg-stone-950 px-3 py-2 text-stone-100 placeholder-stone-500 outline-none focus:border-amber-500/70"
-              />
-            </div>
-
-            <div>
-              <label htmlFor="sso-slug" className="mb-1 block font-medium text-stone-300">
-                URL Slug
-              </label>
-              <ClearableInput
-                id="sso-slug"
-                name="slug"
-                type="text"
-                required
-                value={slug}
-                onChange={(e) => setSlug(e.target.value)}
-                onClear={() => setSlug('')}
-                clearLabel="Clear slug"
-                placeholder="google"
-                className="w-full rounded-xl border border-stone-700/80 bg-stone-950 px-3 py-2 font-mono text-stone-100 placeholder-stone-500 outline-none focus:border-amber-500/70"
-              />
-            </div>
-          </div>
-
-          {/* Copyable callback URL */}
-          <div className="rounded-xl border border-stone-800 bg-stone-950/70 p-3">
-            <div className="mb-1 flex items-center justify-between gap-2">
-              <span className="font-medium text-stone-300">Redirect / Callback URL</span>
+        {/* Preset selector */}
+        <div>
+          <div className="mb-1.5 font-medium text-stone-300">Provider Preset</div>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {(['google', 'pocket_id', 'authentik', 'generic'] as const).map((p) => (
               <button
+                key={p}
                 type="button"
-                onClick={() => void handleCopyCallback()}
-                className="inline-flex items-center gap-1 rounded-md border border-stone-700 bg-stone-900 px-2 py-0.5 text-[11px] text-stone-300 transition hover:border-stone-600 hover:text-stone-100"
-              >
-                {copiedCallback ? (
-                  <>
-                    <Check className="h-3 w-3 text-emerald-400" />
-                    Copied
-                  </>
-                ) : (
-                  <>
-                    <Copy className="h-3 w-3" />
-                    Copy
-                  </>
-                )}
-              </button>
-            </div>
-            <code className="block break-all text-[11px] text-amber-300/90">
-              {previewCallbackUrl}
-            </code>
-            <p className="mt-1 text-[11px] text-stone-500">
-              Add this exact Redirect URI in your OIDC provider. Android SSO also uses this same
-              callback URL.
-            </p>
-          </div>
-
-          {/* Issuer URL + Test Discovery */}
-          <div>
-            <div className="mb-1 flex items-center justify-between gap-2">
-              <label htmlFor="sso-issuer-url" className="font-medium text-stone-300">
-                Issuer URL
-              </label>
-              <button
-                type="button"
-                disabled={discovering || !issuerUrl.trim()}
-                onClick={() => void handleTestDiscovery()}
-                className="inline-flex items-center gap-1 rounded-md border border-stone-700 bg-stone-800 px-2 py-0.5 text-[11px] font-medium text-stone-200 transition hover:border-amber-500/50 hover:text-amber-300 disabled:opacity-50"
-              >
-                {discovering && <Loader2 className="h-3 w-3 animate-spin" />}
-                Test Discovery
-              </button>
-            </div>
-            <ClearableInput
-              id="sso-issuer-url"
-              name="issuerUrl"
-              type="url"
-              required
-              value={issuerUrl}
-              onChange={(e) => setIssuerUrl(e.target.value)}
-              onClear={() => setIssuerUrl('')}
-              clearLabel="Clear issuer URL"
-              placeholder="https://accounts.google.com"
-              className="w-full rounded-xl border border-stone-700/80 bg-stone-950 px-3 py-2 text-stone-100 placeholder-stone-500 outline-none focus:border-amber-500/70"
-            />
-            {discoveryResult && (
-              <div className="mt-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-[11px] text-emerald-300">
-                Discovery succeeded ({discoveryResult.issuer})
-              </div>
-            )}
-            {discoveryError && (
-              <div className="mt-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-[11px] text-rose-300">
-                {discoveryError}
-              </div>
-            )}
-          </div>
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div>
-              <label htmlFor="sso-client-id" className="mb-1 block font-medium text-stone-300">
-                Client ID
-              </label>
-              <ClearableInput
-                id="sso-client-id"
-                name="clientId"
-                type="text"
-                required
-                value={clientId}
-                onChange={(e) => setClientId(e.target.value)}
-                onClear={() => setClientId('')}
-                clearLabel="Clear client ID"
-                placeholder="your-client-id"
-                className="w-full rounded-xl border border-stone-700/80 bg-stone-950 px-3 py-2 text-stone-100 placeholder-stone-500 outline-none focus:border-amber-500/70"
-              />
-            </div>
-
-            <div>
-              <label htmlFor="sso-client-secret" className="mb-1 block font-medium text-stone-300">
-                Client Secret{' '}
-                <span className="font-normal text-stone-500">
-                  {editing?.hasClientSecret
-                    ? '(saved — leave blank to keep)'
-                    : '(optional for PKCE)'}
-                </span>
-              </label>
-              <input
-                id="sso-client-secret"
-                name="clientSecret"
-                type="password"
-                autoComplete="new-password"
-                disabled={clearClientSecret}
-                value={clientSecret}
-                onChange={(e) => setClientSecret(e.target.value)}
-                placeholder={editing?.hasClientSecret ? '••••••••••••' : 'Optional'}
-                className="w-full rounded-xl border border-stone-700/80 bg-stone-950 px-3 py-2 text-stone-100 placeholder-stone-500 outline-none focus:border-amber-500/70 disabled:opacity-50"
-              />
-              {editing?.hasClientSecret && (
-                <label className="mt-1 inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-stone-400">
-                  <input
-                    id="sso-clear-secret"
-                    name="clearClientSecret"
-                    type="checkbox"
-                    checked={clearClientSecret}
-                    onChange={(e) => {
-                      setClearClientSecret(e.target.checked);
-                      if (e.target.checked) setClientSecret('');
-                    }}
-                    className="rounded border-stone-700 bg-stone-950 text-amber-500"
-                  />
-                  Remove saved client secret
-                </label>
-              )}
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <div>
-              <label htmlFor="sso-scopes" className="mb-1 block font-medium text-stone-300">
-                Scopes
-              </label>
-              <ClearableInput
-                id="sso-scopes"
-                name="scopes"
-                type="text"
-                value={scopes}
-                onChange={(e) => setScopes(e.target.value)}
-                onClear={() => setScopes('')}
-                clearLabel="Clear scopes"
-                placeholder="openid email profile"
-                className="w-full rounded-xl border border-stone-700/80 bg-stone-950 px-3 py-2 text-stone-100 placeholder-stone-500 outline-none focus:border-amber-500/70"
-              />
-            </div>
-
-            <div>
-              <label htmlFor="sso-groups-claim" className="mb-1 block font-medium text-stone-300">
-                Groups Claim Name
-              </label>
-              <ClearableInput
-                id="sso-groups-claim"
-                name="groupsClaim"
-                type="text"
-                value={groupsClaim}
-                onChange={(e) => setGroupsClaim(e.target.value)}
-                onClear={() => setGroupsClaim('')}
-                clearLabel="Clear groups claim"
-                placeholder="groups"
-                className="w-full rounded-xl border border-stone-700/80 bg-stone-950 px-3 py-2 text-stone-100 placeholder-stone-500 outline-none focus:border-amber-500/70"
-              />
-            </div>
-          </div>
-
-          {/* Access Policy */}
-          <div className="space-y-3 rounded-xl border border-stone-800 bg-stone-950/60 p-3.5">
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <div className="font-medium text-stone-200">Auto-register new users</div>
-                <p className="mt-0.5 text-[11px] text-stone-400">
-                  {autoRegister
-                    ? 'Anyone passing the filters below gets an account automatically on first sign-in.'
-                    : 'Invite-only (recommended): only pre-created users whose email matches can sign in.'}
-                </p>
-              </div>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={autoRegister}
-                aria-label="Auto-register new users"
-                onClick={() => setAutoRegister((v) => !v)}
-                className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition ${
-                  autoRegister
-                    ? 'border-amber-500/60 bg-amber-500'
-                    : 'border-stone-700 bg-stone-800'
+                onClick={() => applyPreset(p)}
+                className={`rounded-xl border px-3 py-2 text-center font-medium transition ${
+                  preset === p
+                    ? 'border-amber-500/60 bg-amber-500/15 text-amber-300'
+                    : 'border-stone-800 bg-stone-950 text-stone-400 hover:border-stone-700 hover:text-stone-200'
                 }`}
               >
-                <span
-                  className={`inline-block h-3.5 w-3.5 transform rounded-full bg-stone-950 shadow transition ${
-                    autoRegister ? 'translate-x-4' : 'translate-x-0.5'
-                  }`}
-                />
+                {PRESET_DEFAULTS[p].label}
               </button>
-            </div>
-
-            <div className="grid grid-cols-1 gap-3 border-t border-stone-800/80 pt-3 sm:grid-cols-3">
-              <div>
-                <label
-                  htmlFor="sso-allowed-emails"
-                  className="mb-1 block font-medium text-stone-300"
-                >
-                  Allowed Emails
-                </label>
-                <textarea
-                  id="sso-allowed-emails"
-                  name="allowedEmails"
-                  rows={2}
-                  value={allowedEmailsText}
-                  onChange={(e) => setAllowedEmailsText(e.target.value)}
-                  placeholder="Optional (one per line)"
-                  className="w-full rounded-lg border border-stone-700/80 bg-stone-950 px-2.5 py-1.5 text-[11px] text-stone-100 placeholder-stone-500 outline-none focus:border-amber-500/70"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="sso-allowed-domains"
-                  className="mb-1 block font-medium text-stone-300"
-                >
-                  Allowed Domains
-                </label>
-                <textarea
-                  id="sso-allowed-domains"
-                  name="allowedDomains"
-                  rows={2}
-                  value={allowedDomainsText}
-                  onChange={(e) => setAllowedDomainsText(e.target.value)}
-                  placeholder="example.com"
-                  className="w-full rounded-lg border border-stone-700/80 bg-stone-950 px-2.5 py-1.5 text-[11px] text-stone-100 placeholder-stone-500 outline-none focus:border-amber-500/70"
-                />
-              </div>
-
-              <div>
-                <label
-                  htmlFor="sso-allowed-groups"
-                  className="mb-1 block font-medium text-stone-300"
-                >
-                  Allowed Groups
-                </label>
-                <textarea
-                  id="sso-allowed-groups"
-                  name="allowedGroups"
-                  rows={2}
-                  value={allowedGroupsText}
-                  onChange={(e) => setAllowedGroupsText(e.target.value)}
-                  placeholder="audiobooks"
-                  className="w-full rounded-lg border border-stone-700/80 bg-stone-950 px-2.5 py-1.5 text-[11px] text-stone-100 placeholder-stone-500 outline-none focus:border-amber-500/70"
-                />
-              </div>
-            </div>
+            ))}
           </div>
+        </div>
 
-          <div className="flex items-center justify-between gap-3 pt-1">
-            <label className="inline-flex cursor-pointer items-center gap-2 text-stone-300">
-              <input
-                id="sso-enabled"
-                name="enabled"
-                type="checkbox"
-                checked={enabled}
-                onChange={(e) => setEnabled(e.target.checked)}
-                className="rounded border-stone-700 bg-stone-950 text-amber-500"
-              />
-              Enable this provider on the sign-in screen
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div>
+            <label htmlFor="sso-display-name" className="mb-1 block font-medium text-stone-300">
+              Display Name
             </label>
+            <ClearableInput
+              id="sso-display-name"
+              name="displayName"
+              type="text"
+              required
+              value={displayName}
+              onChange={(e) => setDisplayName(e.target.value)}
+              onClear={() => setDisplayName('')}
+              clearLabel="Clear display name"
+              placeholder="Google"
+              className="w-full rounded-xl border border-stone-700/80 bg-stone-950 px-3 py-2 text-stone-100 placeholder-stone-500 outline-none focus:border-amber-500/70"
+            />
+          </div>
 
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                disabled={saving}
-                onClick={onClose}
-                className="rounded-xl border border-stone-700 bg-stone-900 px-3.5 py-2 font-medium text-stone-300 transition hover:bg-stone-800 disabled:opacity-50"
+          <div>
+            <label htmlFor="sso-slug" className="mb-1 block font-medium text-stone-300">
+              URL Slug
+            </label>
+            <ClearableInput
+              id="sso-slug"
+              name="slug"
+              type="text"
+              required
+              value={slug}
+              onChange={(e) => setSlug(e.target.value)}
+              onClear={() => setSlug('')}
+              clearLabel="Clear slug"
+              placeholder="google"
+              className="w-full rounded-xl border border-stone-700/80 bg-stone-950 px-3 py-2 font-mono text-stone-100 placeholder-stone-500 outline-none focus:border-amber-500/70"
+            />
+          </div>
+        </div>
+
+        {/* Copyable callback URL */}
+        <div className="rounded-xl border border-stone-800 bg-stone-950/70 p-3">
+          <div className="mb-1 flex items-center justify-between gap-2">
+            <span className="font-medium text-stone-300">Redirect / Callback URL</span>
+            <button
+              type="button"
+              onClick={() => void handleCopyCallback()}
+              className="inline-flex items-center gap-1 rounded-md border border-stone-700 bg-stone-900 px-2 py-0.5 text-[11px] text-stone-300 transition hover:border-stone-600 hover:text-stone-100"
+            >
+              {copiedCallback ? (
+                <>
+                  <Check className="h-3 w-3 text-emerald-400" />
+                  Copied
+                </>
+              ) : (
+                <>
+                  <Copy className="h-3 w-3" />
+                  Copy
+                </>
+              )}
+            </button>
+          </div>
+          <code className="block break-all text-[11px] text-amber-300/90">
+            {previewCallbackUrl}
+          </code>
+          <p className="mt-1 text-[11px] text-stone-500">
+            Add this exact Redirect URI in your OIDC provider. Android SSO also uses this same
+            callback URL.
+          </p>
+        </div>
+
+        {/* Issuer URL + Test Discovery */}
+        <div>
+          <div className="mb-1 flex items-center justify-between gap-2">
+            <label htmlFor="sso-issuer-url" className="font-medium text-stone-300">
+              Issuer URL
+            </label>
+            <button
+              type="button"
+              disabled={discovering || !issuerUrl.trim()}
+              onClick={() => void handleTestDiscovery()}
+              className="inline-flex items-center gap-1 rounded-md border border-stone-700 bg-stone-800 px-2 py-0.5 text-[11px] font-medium text-stone-200 transition hover:border-amber-500/50 hover:text-amber-300 disabled:opacity-50"
+            >
+              {discovering && <Loader2 className="h-3 w-3 animate-spin" />}
+              Test Discovery
+            </button>
+          </div>
+          <ClearableInput
+            id="sso-issuer-url"
+            name="issuerUrl"
+            type="url"
+            required
+            value={issuerUrl}
+            onChange={(e) => setIssuerUrl(e.target.value)}
+            onClear={() => setIssuerUrl('')}
+            clearLabel="Clear issuer URL"
+            placeholder="https://accounts.google.com"
+            className="w-full rounded-xl border border-stone-700/80 bg-stone-950 px-3 py-2 text-stone-100 placeholder-stone-500 outline-none focus:border-amber-500/70"
+          />
+          {discoveryResult && (
+            <div className="mt-1.5 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1.5 text-[11px] text-emerald-300">
+              Discovery succeeded ({discoveryResult.issuer})
+            </div>
+          )}
+          {discoveryError && (
+            <div className="mt-1.5 rounded-lg border border-rose-500/30 bg-rose-500/10 px-2.5 py-1.5 text-[11px] text-rose-300">
+              {discoveryError}
+            </div>
+          )}
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div>
+            <label htmlFor="sso-client-id" className="mb-1 block font-medium text-stone-300">
+              Client ID
+            </label>
+            <ClearableInput
+              id="sso-client-id"
+              name="clientId"
+              type="text"
+              required
+              value={clientId}
+              onChange={(e) => setClientId(e.target.value)}
+              onClear={() => setClientId('')}
+              clearLabel="Clear client ID"
+              placeholder="your-client-id"
+              className="w-full rounded-xl border border-stone-700/80 bg-stone-950 px-3 py-2 text-stone-100 placeholder-stone-500 outline-none focus:border-amber-500/70"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="sso-client-secret" className="mb-1 block font-medium text-stone-300">
+              Client Secret{' '}
+              <span className="font-normal text-stone-500">
+                {editing?.hasClientSecret ? '(saved — leave blank to keep)' : '(optional for PKCE)'}
+              </span>
+            </label>
+            <input
+              id="sso-client-secret"
+              name="clientSecret"
+              type="password"
+              autoComplete="new-password"
+              disabled={clearClientSecret}
+              value={clientSecret}
+              onChange={(e) => setClientSecret(e.target.value)}
+              placeholder={editing?.hasClientSecret ? '••••••••••••' : 'Optional'}
+              className="w-full rounded-xl border border-stone-700/80 bg-stone-950 px-3 py-2 text-stone-100 placeholder-stone-500 outline-none focus:border-amber-500/70 disabled:opacity-50"
+            />
+            {editing?.hasClientSecret && (
+              <label className="mt-1 inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-stone-400">
+                <input
+                  id="sso-clear-secret"
+                  name="clearClientSecret"
+                  type="checkbox"
+                  checked={clearClientSecret}
+                  onChange={(e) => {
+                    setClearClientSecret(e.target.checked);
+                    if (e.target.checked) setClientSecret('');
+                  }}
+                  className="rounded border-stone-700 bg-stone-950 text-amber-500"
+                />
+                Remove saved client secret
+              </label>
+            )}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div>
+            <label htmlFor="sso-scopes" className="mb-1 block font-medium text-stone-300">
+              Scopes
+            </label>
+            <ClearableInput
+              id="sso-scopes"
+              name="scopes"
+              type="text"
+              value={scopes}
+              onChange={(e) => setScopes(e.target.value)}
+              onClear={() => setScopes('')}
+              clearLabel="Clear scopes"
+              placeholder="openid email profile"
+              className="w-full rounded-xl border border-stone-700/80 bg-stone-950 px-3 py-2 text-stone-100 placeholder-stone-500 outline-none focus:border-amber-500/70"
+            />
+          </div>
+
+          <div>
+            <label htmlFor="sso-groups-claim" className="mb-1 block font-medium text-stone-300">
+              Groups Claim Name
+            </label>
+            <ClearableInput
+              id="sso-groups-claim"
+              name="groupsClaim"
+              type="text"
+              value={groupsClaim}
+              onChange={(e) => setGroupsClaim(e.target.value)}
+              onClear={() => setGroupsClaim('')}
+              clearLabel="Clear groups claim"
+              placeholder="groups"
+              className="w-full rounded-xl border border-stone-700/80 bg-stone-950 px-3 py-2 text-stone-100 placeholder-stone-500 outline-none focus:border-amber-500/70"
+            />
+          </div>
+        </div>
+
+        {/* Access Policy */}
+        <div className="space-y-3 rounded-xl border border-stone-800 bg-stone-950/60 p-3.5">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <div className="font-medium text-stone-200">Auto-register new users</div>
+              <p className="mt-0.5 text-[11px] text-stone-400">
+                {autoRegister
+                  ? 'Anyone passing the filters below gets an account automatically on first sign-in.'
+                  : 'Invite-only (recommended): only pre-created users whose email matches can sign in.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={autoRegister}
+              aria-label="Auto-register new users"
+              onClick={() => setAutoRegister((v) => !v)}
+              className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition ${
+                autoRegister ? 'border-amber-500/60 bg-amber-500' : 'border-stone-700 bg-stone-800'
+              }`}
+            >
+              <span
+                className={`inline-block h-3.5 w-3.5 transform rounded-full bg-stone-950 shadow transition ${
+                  autoRegister ? 'translate-x-4' : 'translate-x-0.5'
+                }`}
+              />
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 gap-3 border-t border-stone-800/80 pt-3 sm:grid-cols-3">
+            <div>
+              <label htmlFor="sso-allowed-emails" className="mb-1 block font-medium text-stone-300">
+                Allowed Emails
+              </label>
+              <textarea
+                id="sso-allowed-emails"
+                name="allowedEmails"
+                rows={2}
+                value={allowedEmailsText}
+                onChange={(e) => setAllowedEmailsText(e.target.value)}
+                placeholder="Optional (one per line)"
+                className="w-full rounded-lg border border-stone-700/80 bg-stone-950 px-2.5 py-1.5 text-[11px] text-stone-100 placeholder-stone-500 outline-none focus:border-amber-500/70"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="sso-allowed-domains"
+                className="mb-1 block font-medium text-stone-300"
               >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={saving}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2 font-semibold text-stone-950 transition hover:bg-amber-400 disabled:opacity-60"
-              >
-                {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                {editing ? 'Save Provider' : 'Add Provider'}
-              </button>
+                Allowed Domains
+              </label>
+              <textarea
+                id="sso-allowed-domains"
+                name="allowedDomains"
+                rows={2}
+                value={allowedDomainsText}
+                onChange={(e) => setAllowedDomainsText(e.target.value)}
+                placeholder="example.com"
+                className="w-full rounded-lg border border-stone-700/80 bg-stone-950 px-2.5 py-1.5 text-[11px] text-stone-100 placeholder-stone-500 outline-none focus:border-amber-500/70"
+              />
+            </div>
+
+            <div>
+              <label htmlFor="sso-allowed-groups" className="mb-1 block font-medium text-stone-300">
+                Allowed Groups
+              </label>
+              <textarea
+                id="sso-allowed-groups"
+                name="allowedGroups"
+                rows={2}
+                value={allowedGroupsText}
+                onChange={(e) => setAllowedGroupsText(e.target.value)}
+                placeholder="audiobooks"
+                className="w-full rounded-lg border border-stone-700/80 bg-stone-950 px-2.5 py-1.5 text-[11px] text-stone-100 placeholder-stone-500 outline-none focus:border-amber-500/70"
+              />
             </div>
           </div>
-        </form>
-      </div>
-    </div>
+        </div>
+
+        <div className="flex items-center justify-between gap-3 pt-1">
+          <label className="inline-flex cursor-pointer items-center gap-2 text-stone-300">
+            <input
+              id="sso-enabled"
+              name="enabled"
+              type="checkbox"
+              checked={enabled}
+              onChange={(e) => setEnabled(e.target.checked)}
+              className="rounded border-stone-700 bg-stone-950 text-amber-500"
+            />
+            Enable this provider on the sign-in screen
+          </label>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={saving}
+              onClick={onClose}
+              className="rounded-xl border border-stone-700 bg-stone-900 px-3.5 py-2 font-medium text-stone-300 transition hover:bg-stone-800 disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2 font-semibold text-stone-950 transition hover:bg-amber-400 disabled:opacity-60"
+            >
+              {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+              {editing ? 'Save Provider' : 'Add Provider'}
+            </button>
+          </div>
+        </div>
+      </form>
+    </Modal>
   );
 }
 
@@ -730,7 +724,7 @@ export function SsoSettingsSection({
                     <span
                       className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase ${
                         provider.autoRegister
-                          ? 'bg-sky-500/15 text-sky-300'
+                          ? 'theme-accent-2-pill'
                           : 'bg-stone-800 text-stone-400'
                       }`}
                     >

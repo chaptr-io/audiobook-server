@@ -336,6 +336,12 @@ describe('Bookmarks & Player Preferences API', () => {
         ambientGlow: 100,
         surfaceEffect: 'auto',
         surfaceEffectStrength: 100,
+        chameleonMode: 'off',
+        circadianEnabled: false,
+        circadianDayTheme: 'matcha',
+        circadianNightTheme: 'espresso',
+        circadianDayStartHour: 7,
+        circadianNightStartHour: 19,
       },
       androidTheme: null,
       androidThemeStyle: null,
@@ -810,6 +816,12 @@ describe('Bookmarks & Player Preferences API', () => {
       ambientGlow: 100,
       surfaceEffect: 'auto',
       surfaceEffectStrength: 100,
+      chameleonMode: 'off',
+      circadianEnabled: false,
+      circadianDayTheme: 'matcha',
+      circadianNightTheme: 'espresso',
+      circadianDayStartHour: 7,
+      circadianNightStartHour: 19,
     });
 
     const invalidBorders = await ctx.app.request('/api/preferences', {
@@ -879,6 +891,12 @@ describe('Bookmarks & Player Preferences API', () => {
       ambientGlow: 75,
       surfaceEffect: 'scanlines',
       surfaceEffectStrength: 120,
+      chameleonMode: 'off',
+      circadianEnabled: false,
+      circadianDayTheme: 'matcha',
+      circadianNightTheme: 'espresso',
+      circadianDayStartHour: 7,
+      circadianNightStartHour: 19,
     });
     expect(updated.customThemes[0]?.style).toEqual({
       borders: 'none',

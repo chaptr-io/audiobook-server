@@ -442,7 +442,7 @@ export function SeriesMetadataHeader({
             <span
               className={`ml-2.5 text-xs font-medium ${
                 detail.bookCount > 0 && detail.completedCount >= detail.bookCount
-                  ? 'text-emerald-400'
+                  ? 'theme-accent-2-text'
                   : 'text-amber-300'
               }`}
             >
@@ -475,8 +475,8 @@ export function SeriesMetadataHeader({
             <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">Matched</dt>
             <dd className="min-w-0 text-stone-200">
               {seriesBookStatus.unmatchedBooks.length === 0 ? (
-                <span className="inline-flex items-center gap-1.5 text-emerald-300">
-                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                <span className="inline-flex items-center gap-1.5 theme-accent-2-text">
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
                   <span>All matched</span>
                 </span>
               ) : (
@@ -495,8 +495,8 @@ export function SeriesMetadataHeader({
               {!seriesBookStatus.organizationConfigured ? (
                 <span className="text-stone-400">Not configured</span>
               ) : seriesBookStatus.unorganizedBooks.length === 0 ? (
-                <span className="inline-flex items-center gap-1.5 text-emerald-300">
-                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                <span className="inline-flex items-center gap-1.5 theme-accent-2-text">
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
                   <span>All organized</span>
                 </span>
               ) : (
@@ -513,8 +513,8 @@ export function SeriesMetadataHeader({
             </dt>
             <dd className="min-w-0 text-stone-200">
               {seriesBookStatus.unanalyzedLoudnessBooks.length === 0 ? (
-                <span className="inline-flex items-center gap-1.5 text-emerald-300">
-                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                <span className="inline-flex items-center gap-1.5 theme-accent-2-text">
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
                   <span>All analyzed</span>
                 </span>
               ) : (
@@ -531,8 +531,8 @@ export function SeriesMetadataHeader({
             </dt>
             <dd className="min-w-0 text-stone-200">
               {seriesBookStatus.unsyncedFileMetadataBooks.length === 0 ? (
-                <span className="inline-flex items-center gap-1.5 text-emerald-300">
-                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                <span className="inline-flex items-center gap-1.5 theme-accent-2-text">
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
                   <span>All synced</span>
                 </span>
               ) : (
@@ -551,9 +551,9 @@ export function SeriesMetadataHeader({
               {detail.audibleCheckedAt ? (
                 <span
                   title={new Date(detail.audibleCheckedAt).toLocaleString()}
-                  className="inline-flex flex-wrap items-center gap-1.5 text-emerald-300"
+                  className="inline-flex flex-wrap items-center gap-1.5 theme-accent-2-text"
                 >
-                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
                   <span>Checked</span>
                   <span className="text-xs text-stone-400">
                     •{' '}
@@ -825,7 +825,7 @@ export function SeriesMetadataHeader({
                   {upcomingCount > 0 && (
                     <span
                       title={`${upcomingCount} upcoming ${upcomingCount === 1 ? 'release' : 'releases'} on Audible`}
-                      className="inline-flex items-center gap-1 rounded-full border border-sky-500/40 bg-sky-500/15 px-2.5 py-0.5 text-xs font-semibold text-sky-300"
+                      className="inline-flex items-center gap-1 rounded-full theme-accent-2-pill px-2.5 py-0.5 text-xs font-semibold"
                     >
                       <CalendarClock className="h-3 w-3 shrink-0" />
                       <span>{upcomingCount} upcoming</span>

@@ -39,7 +39,7 @@ export function PlayerSettingsModal({
       onClick={onClose}
     >
       <div
-        className="flex h-full w-full flex-col overflow-hidden bg-stone-950 pt-[var(--safe-inset-top)] pb-[var(--safe-inset-bottom)] md:h-auto md:max-w-md md:rounded-2xl md:border md:border-stone-800 md:pt-0 md:pb-0 md:[box-shadow:var(--theme-modal-shadow)]"
+        className="flex h-full w-full flex-col overflow-hidden bg-stone-950 pt-[var(--safe-inset-top)] pb-[calc(var(--safe-inset-bottom)+var(--native-bottom-chrome-height,0px))] md:h-auto md:max-w-md md:rounded-2xl md:border md:border-stone-800 md:pt-0 md:pb-0 md:[box-shadow:var(--theme-modal-shadow)]"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex shrink-0 items-center justify-between gap-3 border-b border-stone-800 px-5 py-4">
@@ -101,7 +101,7 @@ export function PlayerSettingsModal({
           </div>
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain p-5 md:max-h-[68vh] md:flex-none">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain p-5 md:max-h-[68dvh] md:flex-none">
           {activeTab === 'playback' ? (
             <ConnectedPlaybackSettingsSection compact />
           ) : activeTab === 'audio' ? (

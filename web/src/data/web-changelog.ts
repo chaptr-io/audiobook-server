@@ -7,6 +7,34 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.30.0',
+    date: '2026-12-08',
+    title: 'Secondary Accent Support',
+    changes: [
+      'Add optional secondary accent (--theme-accent-2) with 20 hand-picked duotones, auto-derived companion hues, and 2-tone Chameleon cover extraction',
+      'Wire downloaded and finished badges to secondary accent and add Secondary Accent picker to Custom Theme editor',
+    ],
+  },
+  {
+    version: '1.29.0',
+    date: '2026-12-08',
+    title: 'Theme Expansion Wave 2',
+    changes: [
+      'Add 15 new built-in themes across Hardware & Analog, Tactile & Editorial, Sci-Fi & Fantasy, and High-Contrast/OLED',
+      'Add 3 new surface effects: dot-matrix, blueprint-grid, and film-grain',
+      'Add Cover-Art Adaptive (Chameleon) mode and Circadian time-of-day auto-switching',
+    ],
+  },
+  {
+    version: '1.28.2',
+    date: '2026-12-08',
+    title: 'Query, Virtualization & Sync Polish',
+    changes: [
+      'Exclude unused JSON blobs in book listings, push matched filter to SQL, add ETag caching to authors, and paginate scan history in SQL',
+      'Debounce seek progress sync, short-circuit offline sync on network errors, virtualize Series grid & Chapters modal, and lazy-load root modals',
+    ],
+  },
+  {
     version: '1.28.1',
     date: '2026-12-08',
     title: 'Performance & Reliability Fixes',

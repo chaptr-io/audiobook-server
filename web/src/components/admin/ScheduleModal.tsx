@@ -1,7 +1,6 @@
 import { CalendarClock, Loader2, X } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { api } from '../../lib/api';
-import { useModalBackHandler } from '../../lib/useModalBackHandler';
 import type {
   AudibleRegion,
   CreateScheduledTaskPayload,
@@ -14,6 +13,7 @@ import type {
   UpdateScheduledTaskPayload,
 } from '../../types/api';
 import { ClearableInput } from '../ui/ClearableInput';
+import { Modal } from '../ui/Modal';
 
 interface ScheduleModalProps {
   isOpen: boolean;
@@ -143,11 +143,6 @@ export function ScheduleModal({
   } | null>(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  useModalBackHandler(onClose, {
-    enabled: isOpen,
-    canClose: () => !saving,
-  });
 
   useEffect(() => {
     if (!isOpen) return;
@@ -307,412 +302,407 @@ export function ScheduleModal({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3 sm:p-4 backdrop-blur-sm"
-      onClick={() => {
-        if (!saving) onClose();
-      }}
+    <Modal
+      onClose={onClose}
+      disableClose={saving}
+      backdropClassName="bg-black/70"
+      panelClassName="max-w-lg rounded-2xl border border-stone-800 bg-stone-900 shadow-2xl"
     >
-      <div
-        className="w-full max-w-lg max-h-[90dvh] overflow-y-auto rounded-2xl border border-stone-800 bg-stone-900 shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-stone-800 bg-stone-900/95 px-5 py-4 backdrop-blur">
-          <div className="flex items-center gap-2.5">
-            <CalendarClock className="h-5 w-5 text-amber-400" />
-            <h2 className="text-base font-semibold text-stone-100">
-              {editingTask ? 'Edit Scheduled Task' : 'New Scheduled Task'}
-            </h2>
+      <div className="flex shrink-0 items-center justify-between border-b border-stone-800 bg-stone-900/95 px-5 py-4">
+        <div className="flex items-center gap-2.5">
+          <CalendarClock className="h-5 w-5 text-amber-400" />
+          <h2 className="text-base font-semibold text-stone-100">
+            {editingTask ? 'Edit Scheduled Task' : 'New Scheduled Task'}
+          </h2>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          disabled={saving}
+          className="rounded-lg p-1.5 text-stone-400 hover:bg-stone-800 hover:text-stone-200 disabled:opacity-50"
+          aria-label="Close"
+        >
+          <X className="h-4 w-4" />
+        </button>
+      </div>
+
+      <form onSubmit={handleSubmit} className="min-h-0 flex-1 space-y-5 overflow-y-auto p-5">
+        {error && (
+          <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-300">
+            {error}
           </div>
+        )}
+
+        {/* Task Type */}
+        {!editingTask && (
+          <div className="space-y-1.5">
+            <label
+              htmlFor="schedule-task-type"
+              className="block text-xs font-medium text-stone-300"
+            >
+              Task Type
+            </label>
+            <select
+              id="schedule-task-type"
+              name="taskType"
+              value={taskType}
+              onChange={(e) => handleTaskTypeChange(e.target.value as ScheduledTaskType)}
+              className="w-full rounded-xl border border-stone-700 bg-stone-950 px-3 py-2 text-sm text-stone-100 focus:border-amber-500 focus:outline-none"
+            >
+              {TASK_TYPE_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+            <p className="text-xs text-stone-400">
+              {TASK_TYPE_OPTIONS.find((t) => t.value === taskType)?.description}
+            </p>
+          </div>
+        )}
+
+        {/* Name & Enabled */}
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
+          <div className="space-y-1.5">
+            <label htmlFor="schedule-name" className="block text-xs font-medium text-stone-300">
+              Name
+            </label>
+            <ClearableInput
+              id="schedule-name"
+              name="name"
+              type="text"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              onClear={() => setName('')}
+              placeholder="e.g. Nightly Library Scan"
+              maxLength={120}
+              className="w-full rounded-xl border border-stone-700 bg-stone-950 px-3 py-2 text-sm text-stone-100 placeholder:text-stone-500 focus:border-amber-500 focus:outline-none"
+              required
+            />
+          </div>
+
+          <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-stone-800 bg-stone-950/60 px-3 py-2 text-xs font-medium text-stone-200">
+            <input
+              id="schedule-enabled"
+              name="enabled"
+              type="checkbox"
+              checked={enabled}
+              onChange={(e) => setEnabled(e.target.checked)}
+              className="h-4 w-4 rounded border-stone-600 bg-stone-900 text-amber-500 focus:ring-amber-500"
+            />
+            Enabled
+          </label>
+        </div>
+
+        {/* Schedule Timing Builder */}
+        <div className="space-y-3 rounded-xl border border-stone-800 bg-stone-950/50 p-3.5">
+          <div className="text-xs font-medium text-stone-300">Schedule</div>
+
+          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+            {(
+              [
+                { id: 'interval', label: 'Interval' },
+                { id: 'daily', label: 'Daily' },
+                { id: 'weekly', label: 'Weekly' },
+                { id: 'cron', label: 'Custom Cron' },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => {
+                  if (tab.id === 'cron') {
+                    setCustomCron(effectiveCron);
+                  }
+                  setMode(tab.id);
+                }}
+                className={`rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors ${
+                  mode === tab.id
+                    ? 'bg-amber-500 text-stone-950'
+                    : 'bg-stone-900 text-stone-300 hover:bg-stone-800'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
+
+          {mode === 'interval' && (
+            <div className="flex flex-wrap items-center gap-2 text-xs text-stone-300">
+              <span>Run every</span>
+              <input
+                id="schedule-interval-hours"
+                name="intervalHours"
+                type="number"
+                inputMode="numeric"
+                min={1}
+                max={24}
+                value={intervalHoursInput}
+                onChange={(e) => setIntervalHoursInput(e.target.value)}
+                onBlur={() => setIntervalHoursInput(String(intervalHours))}
+                className="w-16 rounded-lg border border-stone-700 bg-stone-900 px-2 py-1.5 text-center text-sm text-stone-100 focus:border-amber-500 focus:outline-none"
+              />
+              <span>hour(s) at minute</span>
+              <input
+                id="schedule-interval-minute"
+                name="intervalMinute"
+                type="number"
+                inputMode="numeric"
+                min={0}
+                max={59}
+                value={minuteInput}
+                onChange={(e) => setMinuteInput(e.target.value)}
+                onBlur={() => setMinuteInput(String(minute))}
+                className="w-16 rounded-lg border border-stone-700 bg-stone-900 px-2 py-1.5 text-center text-sm text-stone-100 focus:border-amber-500 focus:outline-none"
+              />
+            </div>
+          )}
+
+          {(mode === 'daily' || mode === 'weekly') && (
+            <div className="space-y-3">
+              {mode === 'weekly' && (
+                <div className="flex flex-wrap gap-1.5">
+                  {WEEKDAYS.map((d) => {
+                    const active = daysOfWeek.includes(d.value);
+                    return (
+                      <button
+                        key={d.value}
+                        type="button"
+                        onClick={() => toggleWeekday(d.value)}
+                        className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-colors ${
+                          active
+                            ? 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/50'
+                            : 'bg-stone-900 text-stone-400 hover:bg-stone-800'
+                        }`}
+                      >
+                        {d.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div className="flex items-center gap-2 text-xs text-stone-300">
+                <span>Run at</span>
+                <input
+                  id="schedule-time"
+                  name="scheduleTime"
+                  type="time"
+                  value={`${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`}
+                  onChange={(e) => {
+                    const [hStr, mStr] = e.target.value.split(':');
+                    const parsedH = Number.parseInt(hStr ?? '3', 10);
+                    const parsedM = Number.parseInt(mStr ?? '0', 10);
+                    if (Number.isFinite(parsedH)) setHour(parsedH);
+                    if (Number.isFinite(parsedM)) setMinuteInput(String(parsedM));
+                  }}
+                  className="rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1.5 text-sm text-stone-100 focus:border-amber-500 focus:outline-none"
+                />
+                <span className="text-stone-500">(server local time)</span>
+              </div>
+            </div>
+          )}
+
+          {mode === 'cron' && (
+            <div className="space-y-1.5">
+              <ClearableInput
+                id="schedule-custom-cron"
+                name="customCron"
+                type="text"
+                clearSize="sm"
+                value={customCron}
+                onChange={(e) => setCustomCron(e.target.value)}
+                onClear={() => setCustomCron('')}
+                placeholder="0 3 * * *"
+                className="w-full rounded-lg border border-stone-700 bg-stone-900 px-3 py-1.5 font-mono text-sm text-stone-100 focus:border-amber-500 focus:outline-none"
+              />
+              <p className="text-[11px] text-stone-500">
+                5-field cron: <code>minute hour day-of-month month day-of-week</code>
+              </p>
+            </div>
+          )}
+
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-stone-800/80 pt-2.5 text-xs">
+            <span className="font-mono text-stone-400">{effectiveCron}</span>
+            {preview ? (
+              preview.valid ? (
+                <span className="text-stone-300">
+                  Next:{' '}
+                  <span className="text-amber-300">
+                    {preview.nextRunAt
+                      ? new Date(preview.nextRunAt).toLocaleString()
+                      : 'No upcoming run'}
+                  </span>
+                </span>
+              ) : (
+                <span className="text-red-400">{preview.error}</span>
+              )
+            ) : null}
+          </div>
+        </div>
+
+        {/* Task-specific options */}
+        <div className="space-y-3 rounded-xl border border-stone-800 bg-stone-950/50 p-3.5">
+          <div className="text-xs font-medium text-stone-300">Task Options</div>
+
+          {taskType === 'recycle_bin_purge' ? (
+            <p className="text-xs text-stone-400">
+              Uses the Recycle Bin retention period configured in the Recycle Bin tab.
+            </p>
+          ) : taskType === 'database_backup' ? (
+            <div className="space-y-3">
+              <label
+                htmlFor="schedule-backup-include-covers"
+                className="flex cursor-pointer items-start gap-2.5 text-xs text-stone-300"
+              >
+                <input
+                  id="schedule-backup-include-covers"
+                  name="includeCovers"
+                  type="checkbox"
+                  checked={backupIncludeCovers}
+                  onChange={(e) => setBackupIncludeCovers(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 rounded border-stone-600 bg-stone-900 text-amber-500 focus:ring-amber-500"
+                />
+                <span>
+                  <span className="font-medium text-stone-200">Include cover art</span>
+                  <span className="block text-stone-400">
+                    Bundles cached cover images alongside SQLite (skips regenerable thumbnails).
+                  </span>
+                </span>
+              </label>
+              <div className="space-y-1.5">
+                <label
+                  htmlFor="schedule-backup-keep-count"
+                  className="block text-xs text-stone-400"
+                >
+                  Keep last N scheduled backups
+                </label>
+                <input
+                  id="schedule-backup-keep-count"
+                  name="keepCount"
+                  type="number"
+                  inputMode="numeric"
+                  min={1}
+                  max={100}
+                  value={backupKeepCountInput}
+                  onChange={(e) => setBackupKeepCountInput(e.target.value)}
+                  onBlur={() => setBackupKeepCountInput(String(backupKeepCount))}
+                  className="w-28 rounded-xl border border-stone-700 bg-stone-900 px-3 py-2 text-sm text-stone-100 focus:border-amber-500 focus:outline-none"
+                />
+              </div>
+            </div>
+          ) : (
+            <>
+              <div className="space-y-1.5">
+                <label htmlFor="schedule-library" className="block text-xs text-stone-400">
+                  Target Library
+                </label>
+                <select
+                  id="schedule-library"
+                  name="libraryId"
+                  value={libraryId}
+                  onChange={(e) => setLibraryId(e.target.value)}
+                  className="w-full rounded-xl border border-stone-700 bg-stone-900 px-3 py-2 text-sm text-stone-100 focus:border-amber-500 focus:outline-none"
+                >
+                  <option value="">All Libraries</option>
+                  {libraries.map((lib) => (
+                    <option key={lib.id} value={lib.id}>
+                      {lib.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {taskType === 'library_scan' && (
+                <label className="flex cursor-pointer items-start gap-2.5 text-xs text-stone-300">
+                  <input
+                    id="schedule-force-scan"
+                    name="forceScan"
+                    type="checkbox"
+                    checked={forceScan}
+                    onChange={(e) => setForceScan(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 rounded border-stone-600 bg-stone-900 text-amber-500 focus:ring-amber-500"
+                  />
+                  <span>
+                    <span className="font-medium text-stone-200">Force re-probe all files</span>
+                    <span className="block text-stone-400">
+                      Re-reads audio tags and metadata even for unchanged files (slower).
+                    </span>
+                  </span>
+                </label>
+              )}
+
+              {taskType === 'audible_series_check' && (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="schedule-audible-region"
+                      className="block text-xs text-stone-400"
+                    >
+                      Audible Region
+                    </label>
+                    <select
+                      id="schedule-audible-region"
+                      name="region"
+                      value={region}
+                      onChange={(e) => setRegion(e.target.value as AudibleRegion)}
+                      className="w-full rounded-xl border border-stone-700 bg-stone-900 px-3 py-2 text-sm text-stone-100 focus:border-amber-500 focus:outline-none"
+                    >
+                      {AUDIBLE_REGIONS.map((r) => (
+                        <option key={r.value} value={r.value}>
+                          {r.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <label htmlFor="schedule-skip-days" className="block text-xs text-stone-400">
+                      Skip if checked within (days)
+                    </label>
+                    <input
+                      id="schedule-skip-days"
+                      name="skipCheckedWithinDays"
+                      type="number"
+                      inputMode="numeric"
+                      min={0}
+                      max={365}
+                      value={skipCheckedWithinDaysInput}
+                      onChange={(e) => setSkipCheckedWithinDaysInput(e.target.value)}
+                      onBlur={() => setSkipCheckedWithinDaysInput(String(skipCheckedWithinDays))}
+                      className="w-full rounded-xl border border-stone-700 bg-stone-900 px-3 py-2 text-sm text-stone-100 focus:border-amber-500 focus:outline-none"
+                    />
+                  </div>
+                </div>
+              )}
+
+              {taskType === 'loudness_analysis' && (
+                <p className="text-xs text-stone-400">
+                  Automatically analyzes only books that do not yet have loudness data.
+                </p>
+              )}
+            </>
+          )}
+        </div>
+
+        <div className="flex items-center justify-end gap-2.5 pt-1">
           <button
             type="button"
             onClick={onClose}
             disabled={saving}
-            className="rounded-lg p-1.5 text-stone-400 hover:bg-stone-800 hover:text-stone-200 disabled:opacity-50"
-            aria-label="Close"
+            className="rounded-xl border border-stone-700 px-4 py-2 text-sm font-medium text-stone-300 hover:bg-stone-800 disabled:opacity-50"
           >
-            <X className="h-4 w-4" />
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={saving || (preview !== null && !preview.valid)}
+            className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-4 py-2 text-sm font-semibold text-stone-950 hover:bg-amber-400 disabled:opacity-50"
+          >
+            {saving && <Loader2 className="h-4 w-4 animate-spin" />}
+            {editingTask ? 'Save Changes' : 'Create Schedule'}
           </button>
         </div>
-
-        <form onSubmit={handleSubmit} className="space-y-5 p-5">
-          {error && (
-            <div className="rounded-xl border border-red-500/30 bg-red-500/10 px-3.5 py-2.5 text-xs text-red-300">
-              {error}
-            </div>
-          )}
-
-          {/* Task Type */}
-          {!editingTask && (
-            <div className="space-y-1.5">
-              <label
-                htmlFor="schedule-task-type"
-                className="block text-xs font-medium text-stone-300"
-              >
-                Task Type
-              </label>
-              <select
-                id="schedule-task-type"
-                name="taskType"
-                value={taskType}
-                onChange={(e) => handleTaskTypeChange(e.target.value as ScheduledTaskType)}
-                className="w-full rounded-xl border border-stone-700 bg-stone-950 px-3 py-2 text-sm text-stone-100 focus:border-amber-500 focus:outline-none"
-              >
-                {TASK_TYPE_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </option>
-                ))}
-              </select>
-              <p className="text-xs text-stone-400">
-                {TASK_TYPE_OPTIONS.find((t) => t.value === taskType)?.description}
-              </p>
-            </div>
-          )}
-
-          {/* Name & Enabled */}
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_auto] sm:items-end">
-            <div className="space-y-1.5">
-              <label htmlFor="schedule-name" className="block text-xs font-medium text-stone-300">
-                Name
-              </label>
-              <ClearableInput
-                id="schedule-name"
-                name="name"
-                type="text"
-                value={name}
-                onChange={(e) => setName(e.target.value)}
-                onClear={() => setName('')}
-                placeholder="e.g. Nightly Library Scan"
-                maxLength={120}
-                className="w-full rounded-xl border border-stone-700 bg-stone-950 px-3 py-2 text-sm text-stone-100 placeholder:text-stone-500 focus:border-amber-500 focus:outline-none"
-                required
-              />
-            </div>
-
-            <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-stone-800 bg-stone-950/60 px-3 py-2 text-xs font-medium text-stone-200">
-              <input
-                id="schedule-enabled"
-                name="enabled"
-                type="checkbox"
-                checked={enabled}
-                onChange={(e) => setEnabled(e.target.checked)}
-                className="h-4 w-4 rounded border-stone-600 bg-stone-900 text-amber-500 focus:ring-amber-500"
-              />
-              Enabled
-            </label>
-          </div>
-
-          {/* Schedule Timing Builder */}
-          <div className="space-y-3 rounded-xl border border-stone-800 bg-stone-950/50 p-3.5">
-            <div className="text-xs font-medium text-stone-300">Schedule</div>
-
-            <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
-              {(
-                [
-                  { id: 'interval', label: 'Interval' },
-                  { id: 'daily', label: 'Daily' },
-                  { id: 'weekly', label: 'Weekly' },
-                  { id: 'cron', label: 'Custom Cron' },
-                ] as const
-              ).map((tab) => (
-                <button
-                  key={tab.id}
-                  type="button"
-                  onClick={() => {
-                    if (tab.id === 'cron') {
-                      setCustomCron(effectiveCron);
-                    }
-                    setMode(tab.id);
-                  }}
-                  className={`rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors ${
-                    mode === tab.id
-                      ? 'bg-amber-500 text-stone-950'
-                      : 'bg-stone-900 text-stone-300 hover:bg-stone-800'
-                  }`}
-                >
-                  {tab.label}
-                </button>
-              ))}
-            </div>
-
-            {mode === 'interval' && (
-              <div className="flex flex-wrap items-center gap-2 text-xs text-stone-300">
-                <span>Run every</span>
-                <input
-                  id="schedule-interval-hours"
-                  name="intervalHours"
-                  type="number"
-                  inputMode="numeric"
-                  min={1}
-                  max={24}
-                  value={intervalHoursInput}
-                  onChange={(e) => setIntervalHoursInput(e.target.value)}
-                  onBlur={() => setIntervalHoursInput(String(intervalHours))}
-                  className="w-16 rounded-lg border border-stone-700 bg-stone-900 px-2 py-1.5 text-center text-sm text-stone-100 focus:border-amber-500 focus:outline-none"
-                />
-                <span>hour(s) at minute</span>
-                <input
-                  id="schedule-interval-minute"
-                  name="intervalMinute"
-                  type="number"
-                  inputMode="numeric"
-                  min={0}
-                  max={59}
-                  value={minuteInput}
-                  onChange={(e) => setMinuteInput(e.target.value)}
-                  onBlur={() => setMinuteInput(String(minute))}
-                  className="w-16 rounded-lg border border-stone-700 bg-stone-900 px-2 py-1.5 text-center text-sm text-stone-100 focus:border-amber-500 focus:outline-none"
-                />
-              </div>
-            )}
-
-            {(mode === 'daily' || mode === 'weekly') && (
-              <div className="space-y-3">
-                {mode === 'weekly' && (
-                  <div className="flex flex-wrap gap-1.5">
-                    {WEEKDAYS.map((d) => {
-                      const active = daysOfWeek.includes(d.value);
-                      return (
-                        <button
-                          key={d.value}
-                          type="button"
-                          onClick={() => toggleWeekday(d.value)}
-                          className={`rounded-lg px-2.5 py-1 text-xs font-medium transition-colors ${
-                            active
-                              ? 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/50'
-                              : 'bg-stone-900 text-stone-400 hover:bg-stone-800'
-                          }`}
-                        >
-                          {d.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-
-                <div className="flex items-center gap-2 text-xs text-stone-300">
-                  <span>Run at</span>
-                  <input
-                    id="schedule-time"
-                    name="scheduleTime"
-                    type="time"
-                    value={`${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`}
-                    onChange={(e) => {
-                      const [hStr, mStr] = e.target.value.split(':');
-                      const parsedH = Number.parseInt(hStr ?? '3', 10);
-                      const parsedM = Number.parseInt(mStr ?? '0', 10);
-                      if (Number.isFinite(parsedH)) setHour(parsedH);
-                      if (Number.isFinite(parsedM)) setMinuteInput(String(parsedM));
-                    }}
-                    className="rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1.5 text-sm text-stone-100 focus:border-amber-500 focus:outline-none"
-                  />
-                  <span className="text-stone-500">(server local time)</span>
-                </div>
-              </div>
-            )}
-
-            {mode === 'cron' && (
-              <div className="space-y-1.5">
-                <ClearableInput
-                  id="schedule-custom-cron"
-                  name="customCron"
-                  type="text"
-                  clearSize="sm"
-                  value={customCron}
-                  onChange={(e) => setCustomCron(e.target.value)}
-                  onClear={() => setCustomCron('')}
-                  placeholder="0 3 * * *"
-                  className="w-full rounded-lg border border-stone-700 bg-stone-900 px-3 py-1.5 font-mono text-sm text-stone-100 focus:border-amber-500 focus:outline-none"
-                />
-                <p className="text-[11px] text-stone-500">
-                  5-field cron: <code>minute hour day-of-month month day-of-week</code>
-                </p>
-              </div>
-            )}
-
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-stone-800/80 pt-2.5 text-xs">
-              <span className="font-mono text-stone-400">{effectiveCron}</span>
-              {preview ? (
-                preview.valid ? (
-                  <span className="text-stone-300">
-                    Next:{' '}
-                    <span className="text-amber-300">
-                      {preview.nextRunAt
-                        ? new Date(preview.nextRunAt).toLocaleString()
-                        : 'No upcoming run'}
-                    </span>
-                  </span>
-                ) : (
-                  <span className="text-red-400">{preview.error}</span>
-                )
-              ) : null}
-            </div>
-          </div>
-
-          {/* Task-specific options */}
-          <div className="space-y-3 rounded-xl border border-stone-800 bg-stone-950/50 p-3.5">
-            <div className="text-xs font-medium text-stone-300">Task Options</div>
-
-            {taskType === 'recycle_bin_purge' ? (
-              <p className="text-xs text-stone-400">
-                Uses the Recycle Bin retention period configured in the Recycle Bin tab.
-              </p>
-            ) : taskType === 'database_backup' ? (
-              <div className="space-y-3">
-                <label
-                  htmlFor="schedule-backup-include-covers"
-                  className="flex cursor-pointer items-start gap-2.5 text-xs text-stone-300"
-                >
-                  <input
-                    id="schedule-backup-include-covers"
-                    name="includeCovers"
-                    type="checkbox"
-                    checked={backupIncludeCovers}
-                    onChange={(e) => setBackupIncludeCovers(e.target.checked)}
-                    className="mt-0.5 h-4 w-4 rounded border-stone-600 bg-stone-900 text-amber-500 focus:ring-amber-500"
-                  />
-                  <span>
-                    <span className="font-medium text-stone-200">Include cover art</span>
-                    <span className="block text-stone-400">
-                      Bundles cached cover images alongside SQLite (skips regenerable thumbnails).
-                    </span>
-                  </span>
-                </label>
-                <div className="space-y-1.5">
-                  <label
-                    htmlFor="schedule-backup-keep-count"
-                    className="block text-xs text-stone-400"
-                  >
-                    Keep last N scheduled backups
-                  </label>
-                  <input
-                    id="schedule-backup-keep-count"
-                    name="keepCount"
-                    type="number"
-                    inputMode="numeric"
-                    min={1}
-                    max={100}
-                    value={backupKeepCountInput}
-                    onChange={(e) => setBackupKeepCountInput(e.target.value)}
-                    onBlur={() => setBackupKeepCountInput(String(backupKeepCount))}
-                    className="w-28 rounded-xl border border-stone-700 bg-stone-900 px-3 py-2 text-sm text-stone-100 focus:border-amber-500 focus:outline-none"
-                  />
-                </div>
-              </div>
-            ) : (
-              <>
-                <div className="space-y-1.5">
-                  <label htmlFor="schedule-library" className="block text-xs text-stone-400">
-                    Target Library
-                  </label>
-                  <select
-                    id="schedule-library"
-                    name="libraryId"
-                    value={libraryId}
-                    onChange={(e) => setLibraryId(e.target.value)}
-                    className="w-full rounded-xl border border-stone-700 bg-stone-900 px-3 py-2 text-sm text-stone-100 focus:border-amber-500 focus:outline-none"
-                  >
-                    <option value="">All Libraries</option>
-                    {libraries.map((lib) => (
-                      <option key={lib.id} value={lib.id}>
-                        {lib.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                {taskType === 'library_scan' && (
-                  <label className="flex cursor-pointer items-start gap-2.5 text-xs text-stone-300">
-                    <input
-                      id="schedule-force-scan"
-                      name="forceScan"
-                      type="checkbox"
-                      checked={forceScan}
-                      onChange={(e) => setForceScan(e.target.checked)}
-                      className="mt-0.5 h-4 w-4 rounded border-stone-600 bg-stone-900 text-amber-500 focus:ring-amber-500"
-                    />
-                    <span>
-                      <span className="font-medium text-stone-200">Force re-probe all files</span>
-                      <span className="block text-stone-400">
-                        Re-reads audio tags and metadata even for unchanged files (slower).
-                      </span>
-                    </span>
-                  </label>
-                )}
-
-                {taskType === 'audible_series_check' && (
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <div className="space-y-1.5">
-                      <label
-                        htmlFor="schedule-audible-region"
-                        className="block text-xs text-stone-400"
-                      >
-                        Audible Region
-                      </label>
-                      <select
-                        id="schedule-audible-region"
-                        name="region"
-                        value={region}
-                        onChange={(e) => setRegion(e.target.value as AudibleRegion)}
-                        className="w-full rounded-xl border border-stone-700 bg-stone-900 px-3 py-2 text-sm text-stone-100 focus:border-amber-500 focus:outline-none"
-                      >
-                        {AUDIBLE_REGIONS.map((r) => (
-                          <option key={r.value} value={r.value}>
-                            {r.label}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                    <div className="space-y-1.5">
-                      <label htmlFor="schedule-skip-days" className="block text-xs text-stone-400">
-                        Skip if checked within (days)
-                      </label>
-                      <input
-                        id="schedule-skip-days"
-                        name="skipCheckedWithinDays"
-                        type="number"
-                        inputMode="numeric"
-                        min={0}
-                        max={365}
-                        value={skipCheckedWithinDaysInput}
-                        onChange={(e) => setSkipCheckedWithinDaysInput(e.target.value)}
-                        onBlur={() => setSkipCheckedWithinDaysInput(String(skipCheckedWithinDays))}
-                        className="w-full rounded-xl border border-stone-700 bg-stone-900 px-3 py-2 text-sm text-stone-100 focus:border-amber-500 focus:outline-none"
-                      />
-                    </div>
-                  </div>
-                )}
-
-                {taskType === 'loudness_analysis' && (
-                  <p className="text-xs text-stone-400">
-                    Automatically analyzes only books that do not yet have loudness data.
-                  </p>
-                )}
-              </>
-            )}
-          </div>
-
-          <div className="flex items-center justify-end gap-2.5 pt-1">
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={saving}
-              className="rounded-xl border border-stone-700 px-4 py-2 text-sm font-medium text-stone-300 hover:bg-stone-800 disabled:opacity-50"
-            >
-              Cancel
-            </button>
-            <button
-              type="submit"
-              disabled={saving || (preview !== null && !preview.valid)}
-              className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-4 py-2 text-sm font-semibold text-stone-950 hover:bg-amber-400 disabled:opacity-50"
-            >
-              {saving && <Loader2 className="h-4 w-4 animate-spin" />}
-              {editingTask ? 'Save Changes' : 'Create Schedule'}
-            </button>
-          </div>
-        </form>
-      </div>
-    </div>
+      </form>
+    </Modal>
   );
 }

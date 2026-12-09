@@ -50,7 +50,7 @@ function renderStatusBadge(item: OrganizeBookPlanItem) {
   }
   if (item.status === 'pinned') {
     return (
-      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-sky-500/15 px-2 py-0.5 text-[10px] font-semibold text-sky-300 ring-1 ring-sky-500/30">
+      <span className="inline-flex shrink-0 items-center gap-1 rounded-full theme-accent-2-pill px-2 py-0.5 text-[10px] font-semibold">
         <Pin className="h-2.5 w-2.5" />
         Pinned
       </span>
@@ -140,7 +140,7 @@ export function OrganizePlanItemRow({
           : item.status === 'conflict'
             ? 'border-rose-500/30 bg-rose-950/15'
             : item.status === 'pinned'
-              ? 'border-sky-500/25 bg-sky-950/10'
+              ? 'border-stone-700/80 bg-stone-900/50'
               : item.status === 'move'
                 ? isChecked
                   ? 'border-stone-800 bg-stone-900/70'
@@ -188,12 +188,12 @@ export function OrganizePlanItemRow({
                 </span>
               )}
               {item.hasManualOverride && (
-                <span className="shrink-0 rounded-full bg-violet-500/15 px-2 py-0.5 text-[10px] font-semibold text-violet-300 ring-1 ring-violet-500/30">
+                <span className="shrink-0 rounded-full theme-accent-2-pill px-2 py-0.5 text-[10px] font-semibold">
                   Manual
                 </span>
               )}
               {item.status === 'move' && item.pinPathAfterMove && !item.isPathPinned && (
-                <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full bg-sky-500/10 px-2 py-0.5 text-[10px] font-medium text-sky-300 ring-1 ring-sky-500/25">
+                <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full theme-accent-2-pill px-2 py-0.5 text-[10px] font-medium">
                   <Pin className="h-2.5 w-2.5" />
                   Will Pin
                 </span>
@@ -250,7 +250,7 @@ export function OrganizePlanItemRow({
                       disabled={loading || starting || isPinning}
                       onClick={() => onTogglePin(item, false)}
                       title="Unpin custom path so future Organize runs follow the library schema"
-                      className="inline-flex items-center gap-1 rounded-md border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-[10px] font-medium text-sky-300 transition hover:bg-sky-500/20 disabled:opacity-50"
+                      className="inline-flex items-center gap-1 rounded-md border theme-accent-2-button px-2 py-0.5 text-[10px] font-medium transition hover:brightness-110 disabled:opacity-50"
                     >
                       {isPinning ? (
                         <Loader2 className="h-2.5 w-2.5 animate-spin" />
@@ -266,7 +266,7 @@ export function OrganizePlanItemRow({
                         disabled={loading || starting || isPinning}
                         onClick={() => onTogglePin(item, true)}
                         title="Pin current path on disk — skip this book in future Organize runs"
-                        className="inline-flex items-center gap-1 rounded-md border border-stone-800 bg-stone-900/70 px-1.5 py-0.5 text-[10px] font-medium text-stone-400 transition hover:border-sky-500/40 hover:text-sky-300 disabled:opacity-50"
+                        className="inline-flex items-center gap-1 rounded-md border border-stone-800 bg-stone-900/70 px-1.5 py-0.5 text-[10px] font-medium text-stone-400 transition hover:border-amber-500/40 hover:text-amber-300 disabled:opacity-50"
                       >
                         {isPinning ? (
                           <Loader2 className="h-2.5 w-2.5 animate-spin" />
@@ -305,10 +305,10 @@ export function OrganizePlanItemRow({
             </div>
           ) : item.status === 'pinned' ? (
             <div className="space-y-1">
-              <div className="break-all rounded-lg border border-sky-500/20 bg-stone-950/70 px-2.5 py-1.5 font-mono text-[11px] text-stone-300">
+              <div className="break-all rounded-lg border border-stone-700/70 bg-stone-950/70 px-2.5 py-1.5 font-mono text-[11px] text-stone-300">
                 {formatDisplayFolderPath(item.folderFullPath, item.currentRelativePath)}
               </div>
-              <p className="text-[11px] text-sky-300/80">
+              <p className="text-[11px] theme-accent-2-text">
                 Custom path pinned — excluded from automatic schema organization.
                 {item.schemaTargetRelativePath &&
                   item.schemaTargetRelativePath !== item.currentRelativePath && (
@@ -375,7 +375,7 @@ export function OrganizePlanItemRow({
                       <ArrowRight className="h-3 w-3 shrink-0 text-amber-400/70" />
                       <span className="text-amber-200">{t.targetFilename}</span>
                       {t.hasManualOverride && (
-                        <span className="rounded bg-violet-500/15 px-1 py-0.2 text-[9px] font-sans font-semibold text-violet-300">
+                        <span className="rounded theme-accent-2-pill px-1 py-0.2 text-[9px] font-sans font-semibold">
                           manual
                         </span>
                       )}

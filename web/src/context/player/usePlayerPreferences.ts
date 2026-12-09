@@ -17,6 +17,7 @@ import {
   normalizeEqBands,
   normalizeEqPreset,
 } from '../../lib/audio-eq';
+import { type CoverAmbientPalette, extractCoverPaletteFromUrl } from '../../lib/cover-palette';
 import { normalizeCustomSearchLinks, writeStoredCustomSearchLinks } from '../../lib/external-links';
 import { getNativeBridge, isNativeAndroid } from '../../lib/native-bridge';
 import type { PlayerPreferencesPatch } from '../../lib/player-preferences';
@@ -26,6 +27,7 @@ import {
   applyVisualTheme,
   normalizeSavedCustomVisualThemes,
   normalizeVisualTheme,
+  resolveCircadianThemeId,
 } from '../../lib/themes';
 import {
   clampOptionalToneLoudness,
@@ -69,6 +71,7 @@ export interface UsePlayerPreferencesParams {
   setDefaultEqBandsState: Dispatch<SetStateAction<EqBands>>;
   setEqPresetState: Dispatch<SetStateAction<EqPresetId>>;
   setEqBandsState: Dispatch<SetStateAction<EqBands>>;
+  activeCoverUrl?: string | null;
 }
 
 export function usePlayerPreferences({
@@ -86,6 +89,7 @@ export function usePlayerPreferences({
   setDefaultEqBandsState,
   setEqPresetState,
   setEqBandsState,
+  activeCoverUrl = null,
 }: UsePlayerPreferencesParams) {
   const [prefs, setPrefsState] = useState<StoredPlayerPreferences>(() => readStoredPreferences());
   const prefsRef = useRef(prefs);
@@ -402,9 +406,51 @@ export function usePlayerPreferences({
     [sleepWarningFiredKeyRef]
   );
 
+  const [circadianTick, setCircadianTick] = useState(0);
+  const [chameleonPalette, setChameleonPalette] = useState<CoverAmbientPalette | null>(null);
+
+  useEffect(() => {
+    if (!prefs.themeStyle.circadianEnabled) return;
+    const interval = window.setInterval(() => {
+      setCircadianTick((t) => t + 1);
+    }, 60_000);
+    return () => window.clearInterval(interval);
+  }, [prefs.themeStyle.circadianEnabled]);
+
+  useEffect(() => {
+    if (prefs.themeStyle.chameleonMode === 'off' || !activeCoverUrl) {
+      setChameleonPalette(null);
+      return;
+    }
+    let cancelled = false;
+    extractCoverPaletteFromUrl(activeCoverUrl)
+      .then((palette) => {
+        if (!cancelled) {
+          setChameleonPalette(palette);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setChameleonPalette(null);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [prefs.themeStyle.chameleonMode, activeCoverUrl]);
+
   useLayoutEffect(() => {
-    applyVisualTheme(prefs.theme, undefined, undefined, prefs.customThemes, prefs.themeStyle);
-  }, [prefs.theme, prefs.customThemes, prefs.themeStyle]);
+    void circadianTick;
+    const effectiveThemeId = resolveCircadianThemeId(prefs.theme, prefs.themeStyle);
+    applyVisualTheme(
+      effectiveThemeId,
+      undefined,
+      undefined,
+      prefs.customThemes,
+      prefs.themeStyle,
+      chameleonPalette
+    );
+  }, [prefs.theme, prefs.customThemes, prefs.themeStyle, circadianTick, chameleonPalette]);
 
   useEffect(() => {
     writeStoredCustomSearchLinks(prefs.customSearchLinks);

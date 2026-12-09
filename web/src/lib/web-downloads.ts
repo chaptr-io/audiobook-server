@@ -483,11 +483,16 @@ export interface OfflineSyncFlushDeps {
   countPendingSyncItems: typeof countPendingSyncItems;
 }
 
+function isNetworkOrOfflineSyncError(status: number | null): boolean {
+  return status === null || (typeof navigator !== 'undefined' && navigator.onLine === false);
+}
+
 export async function flushWebOfflineSyncQueueWithDeps(deps: OfflineSyncFlushDeps): Promise<{
   syncedProgress: Progress[];
   remainingCount: number;
 }> {
   const syncedProgress: Progress[] = [];
+  let networkFailed = false;
 
   const pendingProgress = await deps.listPendingProgress();
   for (const entry of pendingProgress) {
@@ -522,36 +527,48 @@ export async function flushWebOfflineSyncQueueWithDeps(deps: OfflineSyncFlushDep
           const retryStatus = getSyncErrorStatus(retryErr);
           if (retryStatus !== null && isPermanentSyncHttpStatus(retryStatus)) {
             await deps.deletePendingProgressIfUnchanged(entry.bookId, entry.updatedAt);
+          } else if (isNetworkOrOfflineSyncError(retryStatus)) {
+            networkFailed = true;
+            break;
           }
         }
       } else if (status !== null && isPermanentSyncHttpStatus(status)) {
         await deps.deletePendingProgressIfUnchanged(entry.bookId, entry.updatedAt);
+      } else if (isNetworkOrOfflineSyncError(status)) {
+        networkFailed = true;
+        break;
       }
     }
   }
 
-  const pendingSessions = await deps.listPendingSessions();
-  for (const session of pendingSessions) {
-    try {
-      await deps.upsertListeningSession(session.id, {
-        bookId: session.bookId,
-        startedAt: session.startedAt,
-        endedAt: session.endedAt,
-        timeListeningSec: session.timeListeningSec,
-        startPositionSec: session.startPositionSec,
-        endPositionSec: session.endPositionSec,
-        playbackRate: session.playbackRate,
-      });
-      await deps.deletePendingSession(session.id);
-    } catch (err) {
-      const status = getSyncErrorStatus(err);
-      if (status !== null && isPermanentSyncHttpStatus(status)) {
+  if (!networkFailed) {
+    const pendingSessions = await deps.listPendingSessions();
+    for (const session of pendingSessions) {
+      try {
+        await deps.upsertListeningSession(session.id, {
+          bookId: session.bookId,
+          startedAt: session.startedAt,
+          endedAt: session.endedAt,
+          timeListeningSec: session.timeListeningSec,
+          startPositionSec: session.startPositionSec,
+          endPositionSec: session.endPositionSec,
+          playbackRate: session.playbackRate,
+        });
         await deps.deletePendingSession(session.id);
+      } catch (err) {
+        const status = getSyncErrorStatus(err);
+        if (status !== null && isPermanentSyncHttpStatus(status)) {
+          await deps.deletePendingSession(session.id);
+        } else if (isNetworkOrOfflineSyncError(status)) {
+          networkFailed = true;
+          break;
+        }
       }
     }
   }
 
   if (
+    !networkFailed &&
     deps.listPendingBookmarkOps &&
     deps.createBookmark &&
     deps.updateBookmark &&
@@ -592,6 +609,9 @@ export async function flushWebOfflineSyncQueueWithDeps(deps: OfflineSyncFlushDep
         const status = getSyncErrorStatus(err);
         if (status !== null && isPermanentSyncHttpStatus(status)) {
           await deps.deletePendingBookmarkOp(op.id);
+        } else if (isNetworkOrOfflineSyncError(status)) {
+          networkFailed = true;
+          break;
         }
       }
     }

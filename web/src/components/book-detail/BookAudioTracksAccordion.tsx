@@ -59,7 +59,13 @@ export function BookAudioTracksAccordion({
       >
         <div className="flex items-center gap-2.5">
           <span className="text-sm font-semibold text-stone-100">Audio Tracks</span>
-          <span className="rounded-full bg-stone-800 px-2.5 py-0.5 text-xs font-medium text-stone-300">
+          <span
+            className={`rounded-full px-2.5 py-0.5 text-xs font-medium ${
+              detail && detail.tracks.length > 0
+                ? 'theme-accent-2-pill'
+                : 'bg-stone-800 text-stone-300'
+            }`}
+          >
             {detail ? detail.tracks.length : '…'}
           </span>
         </div>

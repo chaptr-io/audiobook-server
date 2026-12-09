@@ -181,7 +181,7 @@ export function HomeHeroSection({
               </span>
             )}
             {finishedCount > 0 && (
-              <span className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/10 px-2.5 py-1 text-emerald-300 ring-1 ring-emerald-500/25">
+              <span className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 theme-accent-2-pill">
                 <CheckCircle2 className="h-3.5 w-3.5" />
                 {finishedCount} finished
               </span>
@@ -325,13 +325,13 @@ export function HomeHeroSection({
               <span
                 className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider ${
                   heroIsPlaying
-                    ? 'bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-500/40'
+                    ? 'theme-accent-2-pill'
                     : 'bg-amber-500/15 text-amber-300 ring-1 ring-amber-500/30'
                 }`}
               >
                 <span
                   className={`h-1.5 w-1.5 rounded-full ${
-                    heroIsPlaying ? 'animate-pulse bg-emerald-400' : 'bg-amber-400'
+                    heroIsPlaying ? 'animate-pulse theme-accent-2-bar' : 'bg-amber-400'
                   }`}
                 />
                 {heroIsPlaying ? 'Now Playing' : 'Continue Listening'}
@@ -572,7 +572,7 @@ export function HomeHeroSection({
                       onClick={() => setConfirmDeleteHeroDownload(true)}
                       title="Downloaded on this device — click to remove and switch back to streaming"
                       aria-label="Downloaded on this device — click to remove"
-                      className={`inline-flex h-[42px] w-[42px] items-center justify-center rounded-xl border border-emerald-500/40 bg-emerald-500/15 text-emerald-300 transition ${
+                      className={`theme-accent-2-button inline-flex h-[42px] w-[42px] items-center justify-center rounded-xl border transition ${
                         heroSelectionLocked
                           ? 'pointer-events-none opacity-45'
                           : 'hover:border-rose-500/40 hover:bg-rose-950/40 hover:text-rose-200'

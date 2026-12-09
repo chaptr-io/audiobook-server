@@ -3,6 +3,7 @@ import {
   type MutableRefObject,
   type SetStateAction,
   useCallback,
+  useEffect,
   useRef,
 } from 'react';
 import { api, ensureFreshSession } from '../../lib/api';
@@ -85,6 +86,7 @@ export interface UsePlaybackTransportParams {
 }
 
 const REMOTE_RECONCILE_TIMEOUT_MS = 3_000;
+const SEEK_SYNC_DEBOUNCE_MS = 450;
 
 function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -144,6 +146,26 @@ export function usePlaybackTransport({
 }: UsePlaybackTransportParams) {
   const resumeGenRef = useRef(0);
   const resumeInFlightRef = useRef(false);
+  const seekSyncTimerRef = useRef<ReturnType<typeof globalThis.setTimeout> | null>(null);
+  const pendingSeekSyncPositionRef = useRef<number | null>(null);
+
+  const flushPendingSeekSync = useCallback(() => {
+    if (seekSyncTimerRef.current !== null) {
+      globalThis.clearTimeout(seekSyncTimerRef.current);
+      seekSyncTimerRef.current = null;
+    }
+    const pendingPos = pendingSeekSyncPositionRef.current;
+    if (pendingPos !== null) {
+      pendingSeekSyncPositionRef.current = null;
+      void syncProgressNow({ overridePosition: pendingPos });
+    }
+  }, [syncProgressNow]);
+
+  useEffect(() => {
+    return () => {
+      flushPendingSeekSync();
+    };
+  }, [flushPendingSeekSync]);
 
   const togglePlay = useCallback(async () => {
     if (isStandbyBookRef.current && bookRef.current) {
@@ -305,12 +327,14 @@ export function usePlaybackTransport({
       resumeGenRef.current += 1;
       resumeInFlightRef.current = false;
       cancelStreamRecovery();
+      flushPendingSeekSync();
       lastPausedAtMsRef.current = Date.now();
       manualSeekSincePauseRef.current = false;
       audio.pause();
     }
   }, [
     cancelStreamRecovery,
+    flushPendingSeekSync,
     loadTrackIntoAudio,
     notifyProgressListeners,
     playBook,
@@ -362,7 +386,18 @@ export function usePlaybackTransport({
       }
       hasUnsyncedLocalChangeRef.current = true;
       lastLocalProgressMsRef.current = Date.now();
-      void syncProgressNow({ overridePosition: clamped });
+      pendingSeekSyncPositionRef.current = clamped;
+      if (seekSyncTimerRef.current !== null) {
+        globalThis.clearTimeout(seekSyncTimerRef.current);
+      }
+      seekSyncTimerRef.current = globalThis.setTimeout(() => {
+        seekSyncTimerRef.current = null;
+        const pos = pendingSeekSyncPositionRef.current;
+        pendingSeekSyncPositionRef.current = null;
+        if (pos !== null) {
+          void syncProgressNow({ overridePosition: pos });
+        }
+      }, SEEK_SYNC_DEBOUNCE_MS);
     },
     [activateStandbyBook, duration, syncProgressNow]
   );
@@ -370,6 +405,7 @@ export function usePlaybackTransport({
   const selectTrack = useCallback(
     async (trackIndex: number, startSec = 0, autoplay = true) => {
       resumeGenRef.current += 1;
+      flushPendingSeekSync();
       if (isStandbyBookRef.current && bookRef.current) {
         await activateStandbyBook(trackIndex, startSec, autoplay);
         return;
@@ -392,7 +428,7 @@ export function usePlaybackTransport({
         void syncProgressNow({ overrideTrackId: track.id, overridePosition: startSec });
       }
     },
-    [activateStandbyBook, loadTrackIntoAudio, syncProgressNow]
+    [activateStandbyBook, flushPendingSeekSync, loadTrackIntoAudio, syncProgressNow]
   );
 
   const seekOverall = useCallback(

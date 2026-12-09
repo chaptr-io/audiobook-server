@@ -24,8 +24,14 @@ describe('theme surface & elevation style helpers', () => {
       shadowTint: '#AABBCC',
       radius: 'rounded',
       ambientGlow: 180,
-      surfaceEffect: 'scanlines',
+      surfaceEffect: 'blueprint-grid',
       surfaceEffectStrength: 200,
+      chameleonMode: 'accent',
+      circadianEnabled: true,
+      circadianDayTheme: 'eink-paper',
+      circadianNightTheme: 'oled-pitch',
+      circadianDayStartHour: 6,
+      circadianNightStartHour: 25,
     });
     expect(normalized).toEqual({
       borders: 'minimal',
@@ -35,8 +41,14 @@ describe('theme surface & elevation style helpers', () => {
       shadowTint: '#aabbcc',
       radius: 'rounded',
       ambientGlow: 150,
-      surfaceEffect: 'scanlines',
+      surfaceEffect: 'blueprint-grid',
       surfaceEffectStrength: 150,
+      chameleonMode: 'accent',
+      circadianEnabled: true,
+      circadianDayTheme: 'eink-paper',
+      circadianNightTheme: 'oled-pitch',
+      circadianDayStartHour: 6,
+      circadianNightStartHour: 23,
     });
 
     expect(normalizeThemeStyleOverride({ borders: 'invalid', shadowTint: 'bad' })).toBeUndefined();

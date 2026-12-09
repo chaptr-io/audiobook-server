@@ -111,7 +111,7 @@ export function InsightsTab({ insights }: InsightsTabProps) {
       {/* Reading Pace & Completion Insights */}
       <section className="rounded-2xl border border-stone-800/80 bg-stone-900/50 p-4 sm:p-5">
         <div className="mb-4 flex items-center gap-2">
-          <BookCheck className="h-4 w-4 text-emerald-400" />
+          <BookCheck className="h-4 w-4 theme-accent-2-text" />
           <h2 className="text-sm font-bold text-stone-100">Reading Pace &amp; Completion</h2>
         </div>
 
@@ -194,7 +194,7 @@ export function InsightsTab({ insights }: InsightsTabProps) {
         <div className="space-y-5 lg:col-span-5">
           <section className="rounded-2xl border border-stone-800/80 bg-stone-900/50 p-4 sm:p-5">
             <div className="mb-3 flex items-center gap-2">
-              <CalendarDays className="h-4 w-4 text-emerald-400" />
+              <CalendarDays className="h-4 w-4 theme-accent-2-text" />
               <h2 className="text-sm font-bold text-stone-100">Day of Week</h2>
             </div>
             <WeekdayBarChart buckets={insights.weekdayBreakdown} />
@@ -245,7 +245,7 @@ export function InsightsTab({ insights }: InsightsTabProps) {
         />
         <LeaderboardCard
           title="Top Narrators"
-          icon={<Mic className="h-4 w-4 text-emerald-400" />}
+          icon={<Mic className="h-4 w-4 theme-accent-2-text" />}
           items={insights.topNarrators}
           linkBase="/narrators"
           emptyLabel="No narrator listening data for this timeframe."

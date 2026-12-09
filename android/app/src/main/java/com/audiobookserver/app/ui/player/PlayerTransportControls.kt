@@ -267,6 +267,7 @@ internal fun PlayerUtilityBar(
                 iconRes = if (sleepLabel == null) R.drawable.ic_lucide_moon else null,
                 sublabel = "Sleep",
                 highlighted = sleepLabel != null,
+                highlightColor = theme.accentSecondary,
                 onClick = { onOpenPanel(OfflineSheetPanel.SLEEP) },
             )
             UtilityButton(
@@ -300,17 +301,18 @@ private fun UtilityButton(
     highlighted: Boolean,
     enabled: Boolean = true,
     iconRes: Int? = null,
+    highlightColor: Color = LocalVisualTheme.current.accent,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     val theme = LocalVisualTheme.current
     val contentColor = when {
         !enabled -> theme.muted.copy(alpha = 0.45f)
-        highlighted -> theme.accent
+        highlighted -> highlightColor
         else -> theme.text
     }
     val containerBg = if (highlighted && enabled) {
-        theme.accent.copy(alpha = 0.14f)
+        highlightColor.copy(alpha = 0.14f)
     } else {
         Color.Transparent
     }

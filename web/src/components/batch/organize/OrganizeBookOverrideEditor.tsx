@@ -220,7 +220,7 @@ export function OrganizeBookOverrideEditor({
             {draftValidation.folderError}
           </p>
         ) : draftValidation.folderMatchesCurrent && draftPinPath && !item.isPathPinned ? (
-          <p className="text-[11px] text-sky-300/80">
+          <p className="text-[11px] theme-accent-2-text">
             Matches current folder on disk — applying will pin it in place if no audio files need
             renaming.
           </p>
@@ -337,7 +337,7 @@ export function OrganizeBookOverrideEditor({
                 <FileAudio className="h-3 w-3 text-amber-400/80" />
                 <span>Customize audio filenames ({item.tracks.length} files)</span>
                 {draftValidation.customTrackCount > 0 && (
-                  <span className="rounded-full bg-violet-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-violet-300">
+                  <span className="rounded-full theme-accent-2-pill px-1.5 py-0.5 text-[10px] font-semibold">
                     {draftValidation.customTrackCount} custom
                   </span>
                 )}

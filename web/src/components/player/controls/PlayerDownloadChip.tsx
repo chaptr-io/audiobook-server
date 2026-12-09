@@ -124,6 +124,18 @@ export function MobilePlayerDownloadDialog({
   onDismiss: () => void;
   onConfirm: () => void;
 }) {
+  useEffect(() => {
+    if (downloadDialog === null) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        onDismiss();
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [downloadDialog, onDismiss]);
+
   if (downloadDialog === null || typeof document === 'undefined') {
     return null;
   }
@@ -133,11 +145,11 @@ export function MobilePlayerDownloadDialog({
       role="dialog"
       aria-modal="true"
       aria-label={downloadDialog === 'cancel' ? 'Cancel download' : 'Remove download'}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
+      className="modal-backdrop-safe fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm"
       onClick={onDismiss}
     >
       <div
-        className="w-full max-w-xs rounded-2xl border border-stone-800 bg-stone-950 p-5 shadow-2xl"
+        className="max-h-full w-full max-w-xs overflow-y-auto rounded-2xl border border-stone-800 bg-stone-950 p-5 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <h2 className="text-base font-semibold text-stone-100">
@@ -233,7 +245,7 @@ export function PlayerDownloadChip(props: PlayerDownloadChipProps) {
       : isDownloading
         ? 'border-amber-500/45 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'
         : playbackSource === 'local' || isDownloaded
-          ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20'
+          ? 'theme-accent-2-button'
           : 'border-stone-700/80 bg-stone-800/80 text-stone-300 hover:border-stone-600 hover:text-stone-100'
   }`;
 
@@ -313,7 +325,7 @@ export function PlayerDownloadChip(props: PlayerDownloadChipProps) {
           ) : dl?.status === 'downloaded' ? (
             <div className="space-y-2.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="flex items-center gap-1.5 text-xs font-medium text-emerald-300">
+                <span className="theme-accent-2-text flex items-center gap-1.5 text-xs font-medium">
                   <Download className="h-3.5 w-3.5 shrink-0" />
                   Downloaded on this device
                 </span>

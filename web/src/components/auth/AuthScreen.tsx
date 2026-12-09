@@ -1,5 +1,5 @@
 import { Eye, EyeOff, Headphones, KeyRound, Loader2, ShieldCheck, X } from 'lucide-react';
-import { type FormEvent, useEffect, useState } from 'react';
+import { type FocusEvent, type FormEvent, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { ApiError, api } from '../../lib/api';
 import { detectDeviceName } from '../../lib/format';
@@ -166,9 +166,48 @@ export function AuthScreen() {
     }
   };
 
+  const formRef = useRef<HTMLFormElement>(null);
+
+  const scrollInputIntoView = (target: EventTarget | null) => {
+    if (
+      !(
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target instanceof HTMLSelectElement
+      )
+    ) {
+      return;
+    }
+    if (typeof target.scrollIntoView === 'function') {
+      target.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }
+  };
+
+  useEffect(() => {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const handleViewportResize = () => {
+      const active = document.activeElement;
+      if (active && formRef.current?.contains(active)) {
+        scrollInputIntoView(active);
+      }
+    };
+    vv.addEventListener('resize', handleViewportResize);
+    return () => {
+      vv.removeEventListener('resize', handleViewportResize);
+    };
+  }, []);
+
+  const handleFormFocusCapture = (e: FocusEvent<HTMLFormElement>) => {
+    const target = e.target;
+    window.requestAnimationFrame(() => {
+      scrollInputIntoView(target);
+    });
+  };
+
   return (
     <div
-      className="relative isolate flex min-h-screen items-center justify-center overflow-hidden bg-stone-950 px-4"
+      className="relative isolate flex min-h-dvh items-center justify-center overflow-x-hidden bg-stone-950 px-4"
       style={{
         paddingTop: 'calc(var(--safe-inset-top) + 3rem)',
         paddingBottom: 'calc(var(--safe-inset-bottom) + 3rem)',
@@ -378,7 +417,12 @@ export function AuthScreen() {
                 )
               )}
 
-              <form onSubmit={handleSubmit} className="space-y-4">
+              <form
+                ref={formRef}
+                onSubmit={handleSubmit}
+                onFocusCapture={handleFormFocusCapture}
+                className="space-y-4"
+              >
                 <div>
                   <label
                     htmlFor="auth-username"

@@ -202,7 +202,7 @@ export function AdminUsersTab({
                       </div>
                       <div className="flex flex-wrap items-center gap-1.5">
                         {u.hasPassword === false && (
-                          <span className="rounded-full bg-sky-500/15 px-2 py-0.5 text-[10px] font-semibold uppercase text-sky-300">
+                          <span className="rounded-full theme-accent-2-pill px-2 py-0.5 text-[10px] font-semibold uppercase">
                             SSO-only
                           </span>
                         )}

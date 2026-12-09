@@ -117,6 +117,14 @@ export function describeBookPathConflict(
   };
 }
 
+function compareBooksBySeriesAndNumber(a: Book, b: Book): number {
+  const authorCmp = naturalCompare(a.author ?? '', b.author ?? '');
+  if (authorCmp !== 0) return authorCmp;
+  const seriesCmp = naturalCompare(a.series ?? '', b.series ?? '');
+  if (seriesCmp !== 0) return seriesCmp;
+  return compareSeriesSequence(a.seriesIndex, b.seriesIndex, a.title, b.title);
+}
+
 function resolveTargetBooks(
   db: AppDatabase,
   req: OrganizeRequest
@@ -134,13 +142,7 @@ function resolveTargetBooks(
       .from(books)
       .where(and(eq(books.libraryId, req.libraryId), isNull(books.missingAt)))
       .all();
-    libBooks.sort((a, b) => {
-      const authorCmp = naturalCompare(a.author ?? '', b.author ?? '');
-      if (authorCmp !== 0) return authorCmp;
-      const seriesCmp = naturalCompare(a.series ?? '', b.series ?? '');
-      if (seriesCmp !== 0) return seriesCmp;
-      return compareSeriesSequence(a.seriesIndex, b.seriesIndex, a.title, b.title);
-    });
+    libBooks.sort(compareBooksBySeriesAndNumber);
     return { targetBooks: libBooks, targetedSeriesId: null };
   }
 
@@ -168,9 +170,22 @@ function resolveTargetBooks(
       )
       .all();
 
-    joined.sort((a, b) =>
-      compareSeriesSequence(a.sequence, b.sequence, a.book.title, b.book.title)
-    );
+    joined.sort((a, b) => {
+      const seqA = a.sequence?.trim() || null;
+      const seqB = b.sequence?.trim() || null;
+      if (seqA !== seqB) {
+        const seqCmp = compareSeriesSequence(seqA, seqB, '', '');
+        if (seqCmp !== 0) return seqCmp;
+      }
+      const seriesCmp = naturalCompare(a.book.series ?? '', b.book.series ?? '');
+      if (seriesCmp !== 0) return seriesCmp;
+      return compareSeriesSequence(
+        a.book.seriesIndex,
+        b.book.seriesIndex,
+        a.book.title,
+        b.book.title
+      );
+    });
     return { targetBooks: joined.map((r) => r.book), targetedSeriesId: req.seriesId };
   }
 
@@ -197,6 +212,7 @@ function resolveTargetBooks(
     const b = byId.get(id);
     if (b) ordered.push(b);
   }
+  ordered.sort(compareBooksBySeriesAndNumber);
   return { targetBooks: ordered, targetedSeriesId: null };
 }
 

@@ -242,7 +242,7 @@ fun NativeMiniPlayer(
                         if (sleepLabel != null) {
                             Text(
                                 text = "• ☾ $sleepLabel",
-                                color = theme.accent,
+                                color = theme.accentSecondary,
                                 fontSize = 11.sp,
                                 lineHeight = 14.sp,
                             )
@@ -424,7 +424,7 @@ fun NativeBottomNavBar(
                                     modifier = Modifier
                                         .size(7.dp)
                                         .clip(CircleShape)
-                                        .background(theme.accent)
+                                        .background(theme.accentSecondary)
                                 )
                             }
                         }
@@ -522,14 +522,14 @@ fun NativeMoreSheet(
                                         Box(
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(999.dp))
-                                                .background(theme.accent)
+                                                .background(theme.accentSecondary.copy(alpha = 0.20f))
                                                 .padding(horizontal = 5.dp, vertical = 1.dp)
                                         ) {
                                             Text(
                                                 text = item.badge,
                                                 fontSize = 10.sp,
                                                 fontWeight = FontWeight.Bold,
-                                                color = theme.onAccent,
+                                                color = theme.accentSecondary,
                                             )
                                         }
                                     }

@@ -2420,4 +2420,89 @@ describe('File System Organizer', () => {
     expect(scanOutcome.run.booksUpdated).toBe(0);
     expect(scanOutcome.run.booksAdded).toBe(0);
   });
+
+  it('sorts preview items by primary book number in unnumbered meta-series and book-selection scopes', async () => {
+    ctx = createTestContext();
+    const admin = await registerUser(ctx.app, 'admin');
+    const authHeaders = { Authorization: `Bearer ${admin.body.accessToken}` };
+    const jsonHeaders = { ...authHeaders, 'Content-Type': 'application/json' };
+
+    const entries = [
+      {
+        folder: 'cc3',
+        title: 'House of Flame and Shadow',
+        seriesIndex: '3',
+      },
+      {
+        folder: 'cc1',
+        title: 'House of Earth and Blood',
+        seriesIndex: '1',
+      },
+      {
+        folder: 'cc2',
+        title: 'House of Sky and Breath',
+        seriesIndex: '2',
+      },
+    ];
+
+    for (const entry of entries) {
+      const dir = join(ctx.audiobooksDir, 'incoming', entry.folder);
+      await createMp3Fixture(join(dir, 'audio.mp3'), {
+        title: entry.title,
+        album: entry.title,
+        artist: 'Sarah J. Maas',
+      });
+      writeFileSync(
+        join(dir, 'metadata.json'),
+        JSON.stringify({
+          title: entry.title,
+          author: 'Sarah J. Maas',
+          series: [`Crescent City #${entry.seriesIndex}`, 'Maasverse'],
+        })
+      );
+    }
+
+    const libsRes = await ctx.app.request('/api/libraries', { headers: authHeaders });
+    const libId = ((await libsRes.json()) as { items: Array<{ id: string }> }).items[0]!.id;
+    await ctx.app.request(`/api/libraries/${libId}/scan`, { method: 'POST', headers: authHeaders });
+
+    const seriesList = (
+      (await (
+        await ctx.app.request(`/api/series?libraryId=${libId}`, { headers: authHeaders })
+      ).json()) as { items: Array<{ id: string; name: string }> }
+    ).items;
+    const maasverseId = seriesList.find((s) => s.name === 'Maasverse')!.id;
+
+    // Series scope for unnumbered meta-series should fall back to primary series + book number
+    const seriesPreview = (await (
+      await ctx.app.request('/api/organize/preview', {
+        method: 'POST',
+        headers: jsonHeaders,
+        body: JSON.stringify({ scope: 'series', seriesId: maasverseId, libraryId: libId }),
+      })
+    ).json()) as { items: Array<{ bookId: string; title: string; seriesIndex: string | null }> };
+
+    expect(seriesPreview.items.map((i) => i.seriesIndex)).toEqual(['1', '2', '3']);
+    expect(seriesPreview.items.map((i) => i.title)).toEqual([
+      'House of Earth and Blood',
+      'House of Sky and Breath',
+      'House of Flame and Shadow',
+    ]);
+
+    // Selection scope with out-of-order bookIds should also sort by book number
+    const reversedIds = [
+      seriesPreview.items[2]!.bookId,
+      seriesPreview.items[0]!.bookId,
+      seriesPreview.items[1]!.bookId,
+    ];
+    const booksPreview = (await (
+      await ctx.app.request('/api/organize/preview', {
+        method: 'POST',
+        headers: jsonHeaders,
+        body: JSON.stringify({ scope: 'books', bookIds: reversedIds }),
+      })
+    ).json()) as { items: Array<{ title: string; seriesIndex: string | null }> };
+
+    expect(booksPreview.items.map((i) => i.seriesIndex)).toEqual(['1', '2', '3']);
+  });
 });

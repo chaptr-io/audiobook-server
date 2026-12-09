@@ -1,10 +1,23 @@
 import { rmSync } from 'node:fs';
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
-import { and, asc, eq, inArray, isNull, ne } from 'drizzle-orm';
-import { authors, type Book, bookAuthors, bookSeries, books, series } from '../../db/schema';
+import { and, asc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
+import {
+  authors,
+  type Book,
+  bookAuthors,
+  bookSeries,
+  books,
+  progress,
+  series,
+} from '../../db/schema';
+import { computeWeakEtag, isNotModified } from '../../lib/etag';
 import { isTranslatorAuthor, normalizeAuthorRole } from '../../lib/metadata-utils';
 import { naturalCompare } from '../../lib/natural-sort';
-import { buildAccessibleBooksConditions, isContentRestricted } from '../../lib/permissions';
+import {
+  buildAccessibleBooksConditions,
+  getAccessScopeEtagKey,
+  isContentRestricted,
+} from '../../lib/permissions';
 import { computeProgressTrackOffsets } from '../../lib/progress-offset';
 import { buildBookCoverUrl } from '../../lib/serializers';
 import {
@@ -42,6 +55,7 @@ const listAuthorsRoute = createRoute({
         'application/json': { schema: z.object({ items: z.array(AuthorSummarySchema) }) },
       },
     },
+    304: { description: 'Not Modified' },
     401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
   },
 });
@@ -331,11 +345,84 @@ export function registerAuthorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
     const { search, libraryId } = c.req.valid('query');
     const q = search?.toLowerCase() ?? '';
     const scope = buildAccessibleBooksConditions(auth, libraryId);
+
+    const authorStamp = deps.db
+      .select({
+        count: sql<number>`count(*)`,
+        maxUpdatedAt: sql<string>`coalesce(max(${authors.updatedAt}), '')`,
+      })
+      .from(authors)
+      .get();
+
+    const bookStamp = scope.impossible
+      ? { count: 0, maxUpdatedAt: '', maxCreatedAt: '' }
+      : deps.db
+          .select({
+            count: sql<number>`count(*)`,
+            maxUpdatedAt: sql<string>`coalesce(max(${books.updatedAt}), '')`,
+            maxCreatedAt: sql<string>`coalesce(max(${books.createdAt}), '')`,
+          })
+          .from(books)
+          .where(scope.conditions.length > 0 ? and(...scope.conditions) : undefined)
+          .get();
+
+    const progressStamp = deps.db
+      .select({
+        count: sql<number>`count(*)`,
+        maxUpdatedAt: sql<string>`coalesce(max(${progress.serverUpdatedAt}), '')`,
+      })
+      .from(progress)
+      .where(eq(progress.userId, auth.userId))
+      .get();
+
+    const seriesStamp = deps.db
+      .select({
+        count: sql<number>`count(*)`,
+        maxUpdatedAt: sql<string>`coalesce(max(${series.updatedAt}), '')`,
+      })
+      .from(series)
+      .get();
+
+    const etag = computeWeakEtag([
+      'authors-v1',
+      auth.userId,
+      getAccessScopeEtagKey(auth),
+      libraryId,
+      q,
+      authorStamp?.count ?? 0,
+      authorStamp?.maxUpdatedAt ?? '',
+      bookStamp?.count ?? 0,
+      bookStamp?.maxUpdatedAt ?? '',
+      bookStamp?.maxCreatedAt ?? '',
+      progressStamp?.count ?? 0,
+      progressStamp?.maxUpdatedAt ?? '',
+      seriesStamp?.count ?? 0,
+      seriesStamp?.maxUpdatedAt ?? '',
+    ]);
+    c.header('ETag', etag);
+    c.header('Cache-Control', 'private, no-cache');
+    if (isNotModified(c.req.header('if-none-match'), etag)) {
+      return c.body(null, 304);
+    }
+
     if (scope.impossible) {
       return c.json({ items: [] }, 200);
     }
 
-    const allAuthors = deps.db.select().from(authors).orderBy(asc(authors.nameLower)).all();
+    const allAuthors = deps.db
+      .select({
+        id: authors.id,
+        name: authors.name,
+        nameLower: authors.nameLower,
+        hasBio: sql<number>`CASE WHEN trim(coalesce(${authors.bio}, '')) != '' THEN 1 ELSE 0 END`,
+        imagePath: authors.imagePath,
+        createdAt: authors.createdAt,
+        updatedAt: authors.updatedAt,
+        audibleMissingJson: authors.audibleMissingJson,
+      })
+      .from(authors)
+      .orderBy(asc(authors.nameLower))
+      .all();
     const bookJoinCond = and(
       eq(bookAuthors.bookId, books.id),
       isNull(books.missingAt),
@@ -423,7 +510,7 @@ export function registerAuthorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
         id: a.id,
         name: a.name,
         bio: null,
-        hasBio: Boolean(a.bio?.trim()),
+        hasBio: Boolean(a.hasBio),
         imageUrl: a.imagePath ? `/api/authors/${a.id}/image` : null,
         createdAt: a.createdAt,
         updatedAt: a.updatedAt,

@@ -74,10 +74,12 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.unit.dp
@@ -290,10 +292,29 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    internal fun currentThemeBackgroundColor(): Int {
+        return VisualThemes.resolve(
+            app.serverConfigStore.visualThemeId,
+            app.serverConfigStore.customVisualThemeJson,
+            app.serverConfigStore.visualThemeStyleJson,
+        ).bg.toArgb()
+    }
+
     internal fun applySystemBarTheme(theme: AppVisualTheme) {
-        val controller = WindowCompat.getInsetsController(window, window.decorView)
-        controller.isAppearanceLightStatusBars = theme.isLight
-        controller.isAppearanceLightNavigationBars = theme.isLight
+        val bgColor = theme.bg.toArgb()
+        runOnUiThread {
+            val controller = WindowCompat.getInsetsController(window, window.decorView)
+            controller.isAppearanceLightStatusBars = theme.isLight
+            controller.isAppearanceLightNavigationBars = theme.isLight
+            window.decorView.setBackgroundColor(bgColor)
+            if (::rootLayout.isInitialized) {
+                rootLayout.setBackgroundColor(bgColor)
+            }
+            if (::loadingScrimView.isInitialized) {
+                loadingScrimView.setBackgroundColor(bgColor)
+            }
+            webView?.setBackgroundColor(bgColor)
+        }
     }
 
     @Composable
@@ -554,7 +575,7 @@ class MainActivity : ComponentActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT,
             )
-            setBackgroundColor(APP_BACKGROUND_COLOR)
+            setBackgroundColor(currentThemeBackgroundColor())
         }
         val overlayImage = ImageView(this).apply {
             layoutParams = FrameLayout.LayoutParams(
@@ -620,6 +641,21 @@ class MainActivity : ComponentActivity() {
                         val detail = nativeChromeState.activeBook ?: downloadedDetail
                         val downloadsSnapshot by app.downloadManager.stateFlow.collectAsState()
                         val activeDownloadState = downloadsSnapshot.items.firstOrNull { it.bookId == activeBookId }
+                        val controls = remember(activeBookId, detail) {
+                            buildBasePlayerControlsCallbacks().copy(
+                                onUpdatePreferences = { prefs ->
+                                    updateOfflinePlayerPreferences(prefs)
+                                    nativeChromeState.playerPreferences = prefs
+                                },
+                                onCreateBookmark = { note -> createNativeBookmark(activeBookId, note) },
+                                onUpdateBookmark = { id, newTitle -> updateNativeBookmark(activeBookId, id, newTitle) },
+                                onDeleteBookmark = { id -> deleteNativeBookmark(activeBookId, id) },
+                                onRefreshBookmarks = { refreshNativeBookmarks(activeBookId) },
+                                onJumpToBookmark = { bm -> jumpToNativeBookmark(detail, bm) },
+                                onRefreshPlaybackHistory = { refreshNativePlaybackHistory(activeBookId) },
+                                onClearPlaybackHistory = { clearNativePlaybackHistory(activeBookId) },
+                            )
+                        }
                         OfflineNowPlayingSheet(
                             title = detail?.title ?: "Playing",
                             author = detail?.author,
@@ -642,19 +678,7 @@ class MainActivity : ComponentActivity() {
                                 jsBridge.closePlayer()
                                 syncOnlineOverlayVisibility()
                             },
-                            controls = buildBasePlayerControlsCallbacks().copy(
-                                onUpdatePreferences = { prefs ->
-                                    updateOfflinePlayerPreferences(prefs)
-                                    nativeChromeState.playerPreferences = prefs
-                                },
-                                onCreateBookmark = { note -> createNativeBookmark(activeBookId, note) },
-                                onUpdateBookmark = { id, newTitle -> updateNativeBookmark(activeBookId, id, newTitle) },
-                                onDeleteBookmark = { id -> deleteNativeBookmark(activeBookId, id) },
-                                onRefreshBookmarks = { refreshNativeBookmarks(activeBookId) },
-                                onJumpToBookmark = { bm -> jumpToNativeBookmark(detail, bm) },
-                                onRefreshPlaybackHistory = { refreshNativePlaybackHistory(activeBookId) },
-                                onClearPlaybackHistory = { clearNativePlaybackHistory(activeBookId) },
-                            ),
+                            controls = controls,
                             onOpenBookDetail = if (nativeChromeState.isOnline) {
                                 {
                                     nativeChromeState.playerExpanded = false
@@ -695,7 +719,7 @@ class MainActivity : ComponentActivity() {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT,
             )
-            setBackgroundColor(APP_BACKGROUND_COLOR)
+            setBackgroundColor(currentThemeBackgroundColor())
             addView(mainColumn)
             addView(onlineOverlayComposeView)
         }
@@ -711,6 +735,7 @@ class MainActivity : ComponentActivity() {
                 0
             }
             val imeChanged = nextImeVisible != imeVisible || nextImeBottomPx != imeBottomPx
+            val imeExpanded = nextImeVisible && (!imeVisible || nextImeBottomPx > imeBottomPx)
             if (imeChanged) {
                 imeVisible = nextImeVisible
                 imeBottomPx = nextImeBottomPx
@@ -722,6 +747,9 @@ class MainActivity : ComponentActivity() {
                     visible = bottomChromeComposeView.visibility == View.VISIBLE,
                     imeVisible = imeVisible,
                 )
+                if (imeExpanded) {
+                    scrollFocusedWebInputIntoView()
+                }
             }
             if (topPx != insetTopPx || bottomPx != insetBottomPx || imeChanged || !hasAppliedInsets) {
                 insetTopPx = topPx
@@ -830,7 +858,13 @@ class MainActivity : ComponentActivity() {
                         nativeChromeState.playerExpanded = false
                     }
                     syncOnlineOverlayVisibility()
-                    jsBridge.pushState(if (preserveTransient) nativeChromeState.playerSnapshot else snapshot)
+                    val effectiveSnapshot = if (preserveTransient) nativeChromeState.playerSnapshot else snapshot
+                    if (isWebViewVisible()) {
+                        pendingWebViewStatePush = null
+                        jsBridge.pushState(effectiveSnapshot)
+                    } else {
+                        pendingWebViewStatePush = effectiveSnapshot
+                    }
                 }
             }
         }
@@ -882,6 +916,18 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private var pendingWebViewStatePush: NativePlayerStateSnapshot? = null
+
+    private fun isWebViewVisible(): Boolean = !nativeChromeState.playerExpanded && !showOfflineLibrary
+
+    private fun flushPendingWebViewStateIfVisible() {
+        val pending = pendingWebViewStatePush ?: return
+        if (isWebViewVisible()) {
+            pendingWebViewStatePush = null
+            jsBridge.pushState(pending)
+        }
+    }
+
     internal fun syncOnlineOverlayVisibility() {
         val visible = shouldShowOnlineOverlay(
             needsComposeOverlay = needsComposeOverlay(),
@@ -890,6 +936,7 @@ class MainActivity : ComponentActivity() {
             moreSheetOpen = nativeChromeState.moreSheetOpen,
         )
         onlineOverlayComposeView.visibility = if (visible) View.VISIBLE else View.GONE
+        flushPendingWebViewStateIfVisible()
     }
 
     internal fun loadActiveCoverBitmap(book: BookDetailDto?) {
@@ -1115,7 +1162,7 @@ class MainActivity : ComponentActivity() {
                     } else if (state.showOfflineLibrary) {
                         OfflineLibraryScreen(
                             snapshot = state.downloadsSnapshot,
-                            playerState = state.playerSnapshot,
+                            playerStateProvider = { state.playerSnapshot },
                             preferences = state.playerPreferences,
                             coverFileProvider = { bookId -> app.downloadStore.getLocalCoverFile(bookId) },
                             bookDetailProvider = { bookId -> app.downloadStore.getDownloadedBook(bookId)?.book },
@@ -1130,20 +1177,22 @@ class MainActivity : ComponentActivity() {
                                     AudiobookMediaService.playBookBundle(bookId, "", 0.0, true),
                                 )
                             },
-                            playerControls = buildBasePlayerControlsCallbacks().copy(
-                                onRefreshPlaybackHistory = {
-                                    val activeId = playerSnapshot.bookId ?: nativeChromeState.activeBook?.id
-                                    if (!activeId.isNullOrBlank()) {
-                                        refreshNativePlaybackHistory(activeId)
-                                    }
-                                },
-                                onClearPlaybackHistory = {
-                                    val activeId = playerSnapshot.bookId ?: nativeChromeState.activeBook?.id
-                                    if (!activeId.isNullOrBlank()) {
-                                        clearNativePlaybackHistory(activeId)
-                                    }
-                                },
-                            ),
+                            playerControls = remember {
+                                buildBasePlayerControlsCallbacks().copy(
+                                    onRefreshPlaybackHistory = {
+                                        val activeId = playerSnapshot.bookId ?: nativeChromeState.activeBook?.id
+                                        if (!activeId.isNullOrBlank()) {
+                                            refreshNativePlaybackHistory(activeId)
+                                        }
+                                    },
+                                    onClearPlaybackHistory = {
+                                        val activeId = playerSnapshot.bookId ?: nativeChromeState.activeBook?.id
+                                        if (!activeId.isNullOrBlank()) {
+                                            clearNativePlaybackHistory(activeId)
+                                        }
+                                    },
+                                )
+                            },
                             onJumpToBookmark = { detail, bm -> jumpToNativeBookmark(detail, bm) },
                             playbackHistory = nativeChromeState.playbackHistory,
                             onClosePlayer = {
@@ -1277,6 +1326,7 @@ class MainActivity : ComponentActivity() {
                 ensureWebViewAttached(url)
             }
         }
+        flushPendingWebViewStateIfVisible()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -1948,6 +1998,18 @@ class MainActivity : ComponentActivity() {
         if (next != bottomChromeHeightCssPx) {
             bottomChromeHeightCssPx = next
             injectInsetsIntoWebView()
+        }
+    }
+
+    internal fun scrollFocusedWebInputIntoView() {
+        val wv = webView ?: return
+        wv.post {
+            wv.evaluateJavascript(
+                "(function(){var el=document.activeElement;if(!el)return;" +
+                    "var tag=el.tagName;if(tag==='INPUT'||tag==='TEXTAREA'||tag==='SELECT'||el.isContentEditable){" +
+                    "el.scrollIntoView({block:'center',behavior:'smooth'});}})();",
+                null,
+            )
         }
     }
 

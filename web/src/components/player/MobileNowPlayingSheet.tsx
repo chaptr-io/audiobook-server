@@ -601,7 +601,7 @@ function MobileNowPlayingSheetImpl({
                   aria-label="Sleep timer"
                   className={`flex flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 transition ${
                     activePanel === 'sleep' || player.sleepTimer.kind !== 'off'
-                      ? 'bg-amber-500/15 text-amber-300'
+                      ? 'theme-accent-2-pill'
                       : 'text-stone-200 hover:bg-stone-800/60'
                   }`}
                 >
@@ -619,7 +619,7 @@ function MobileNowPlayingSheetImpl({
                   <span
                     className={`text-[10px] leading-tight ${
                       activePanel === 'sleep' || player.sleepTimer.kind !== 'off'
-                        ? 'text-amber-300/90'
+                        ? 'theme-accent-2-text'
                         : 'text-stone-400'
                     }`}
                   >

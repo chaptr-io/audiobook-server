@@ -411,7 +411,7 @@ export function AuthorMissingBooksSection({
                             <td
                               className={`whitespace-nowrap px-3 py-2 text-xs tabular-nums ${
                                 entry.missing.isUpcoming && releaseDateLabel
-                                  ? 'text-sky-300/90'
+                                  ? 'theme-accent-2-text'
                                   : 'text-stone-400'
                               }`}
                             >
@@ -479,7 +479,7 @@ export function AuthorMissingBooksSection({
                     <td
                       className={`whitespace-nowrap px-3 py-2.5 text-xs tabular-nums ${
                         entry.missing.isUpcoming && releaseDateLabel
-                          ? 'text-sky-300/90'
+                          ? 'theme-accent-2-text'
                           : 'text-stone-400'
                       }`}
                     >

@@ -260,7 +260,7 @@ export const ActivityHeatmap = memo(function ActivityHeatmap({
               <span className="font-medium text-stone-200">{formattedHoverDate}</span>
               {' • '}
               {hovered.seconds > 0 ? (
-                <span className="font-semibold text-emerald-300">
+                <span className="font-semibold theme-accent-2-text">
                   {formatDurationLong(hovered.seconds)}
                 </span>
               ) : (

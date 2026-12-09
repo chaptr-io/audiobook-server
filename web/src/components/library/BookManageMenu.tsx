@@ -481,7 +481,7 @@ export function BookManageMenu({
               >
                 <span
                   aria-hidden="true"
-                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-sky-500/15 text-sky-400 ring-1 ring-sky-500/25"
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg theme-accent-2-pill"
                 >
                   <FolderOpen className="h-3.5 w-3.5" />
                 </span>

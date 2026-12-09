@@ -597,16 +597,12 @@ export function LibraryToolbar({
                     >
                       <span
                         aria-hidden="true"
-                        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ring-1 ${
-                          isShowingUpcomingBooks
-                            ? 'bg-sky-500/20 text-sky-300 ring-sky-500/40'
-                            : 'bg-sky-500/15 text-sky-400 ring-sky-500/25'
-                        }`}
+                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg theme-accent-2-pill"
                       >
                         <CalendarClock className="h-3.5 w-3.5" />
                       </span>
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-sky-200">
+                        <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200">
                           Upcoming Releases
                           {allUpcomingCount > 0 ? ` (${allUpcomingCount})` : ''}
                         </span>
@@ -824,7 +820,7 @@ export function LibraryToolbar({
               onClick={() => onUpdateQueryParam('matched', null)}
               className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-medium ring-1 ${
                 selectedMatch === 'matched'
-                  ? 'bg-emerald-500/15 text-emerald-300 ring-emerald-500/30 hover:bg-emerald-500/25'
+                  ? 'theme-accent-2-pill ring-transparent'
                   : 'bg-amber-500/15 text-amber-300 ring-amber-500/30 hover:bg-amber-500/25'
               }`}
             >
@@ -838,7 +834,7 @@ export function LibraryToolbar({
               onClick={() => onUpdateQueryParam('organized', null)}
               className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-medium ring-1 ${
                 selectedOrganization === 'organized'
-                  ? 'bg-emerald-500/15 text-emerald-300 ring-emerald-500/30 hover:bg-emerald-500/25'
+                  ? 'theme-accent-2-pill ring-transparent'
                   : 'bg-amber-500/15 text-amber-300 ring-amber-500/30 hover:bg-amber-500/25'
               }`}
             >
@@ -852,7 +848,7 @@ export function LibraryToolbar({
               onClick={() => onUpdateQueryParam('file_meta', null)}
               className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-medium ring-1 ${
                 selectedFileMetadata === 'in_sync'
-                  ? 'bg-emerald-500/15 text-emerald-300 ring-emerald-500/30 hover:bg-emerald-500/25'
+                  ? 'theme-accent-2-pill ring-transparent'
                   : selectedFileMetadata === 'out_of_sync'
                     ? 'bg-amber-500/15 text-amber-300 ring-amber-500/30 hover:bg-amber-500/25'
                     : 'bg-stone-800 text-stone-300 ring-stone-700 hover:bg-stone-700'

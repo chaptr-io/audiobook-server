@@ -343,7 +343,12 @@ internal fun AudiobookMediaService.emitSnapshot(includeProgress: Boolean = false
         currentTime = posSec,
         duration = durSec,
         isPlaying = effectiveIsPlaying,
-        isBuffering = isResuming || player.playbackState == Player.STATE_BUFFERING,
+        isBuffering = computeEffectiveIsBuffering(
+            hasActiveBook = book != null,
+            isResuming = isResuming,
+            playWhenReady = player.playWhenReady,
+            playbackState = player.playbackState,
+        ),
         playbackRate = player.playbackParameters.speed,
         defaultPlaybackRate = app.serverConfigStore.defaultPlaybackRate,
         volumeBoostDb = app.serverConfigStore.volumeBoostDb,

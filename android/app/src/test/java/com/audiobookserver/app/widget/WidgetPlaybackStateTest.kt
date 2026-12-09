@@ -1,6 +1,7 @@
 package com.audiobookserver.app.widget
 
 import androidx.media3.common.Player
+import com.audiobookserver.app.media.computeEffectiveIsBuffering
 import com.audiobookserver.app.media.computeEffectiveIsPlaying
 import com.audiobookserver.app.media.computeWidgetIsPlaying
 import com.audiobookserver.app.media.shouldPauseOnTogglePlay
@@ -192,6 +193,42 @@ class WidgetPlaybackStateTest {
                 hasActiveBook = true,
                 isResuming = false,
                 isPlaying = false,
+                playWhenReady = true,
+                playbackState = Player.STATE_BUFFERING,
+            )
+        )
+    }
+
+    @Test
+    fun `computeEffectiveIsBuffering is false when paused even during transient prepare or seek buffering`() {
+        assertFalse(
+            computeEffectiveIsBuffering(
+                hasActiveBook = true,
+                isResuming = false,
+                playWhenReady = false,
+                playbackState = Player.STATE_BUFFERING,
+            )
+        )
+        assertFalse(
+            computeEffectiveIsBuffering(
+                hasActiveBook = false,
+                isResuming = true,
+                playWhenReady = true,
+                playbackState = Player.STATE_BUFFERING,
+            )
+        )
+        assertTrue(
+            computeEffectiveIsBuffering(
+                hasActiveBook = true,
+                isResuming = true,
+                playWhenReady = false,
+                playbackState = Player.STATE_IDLE,
+            )
+        )
+        assertTrue(
+            computeEffectiveIsBuffering(
+                hasActiveBook = true,
+                isResuming = false,
                 playWhenReady = true,
                 playbackState = Player.STATE_BUFFERING,
             )

@@ -273,7 +273,7 @@ export function LibraryListTable({
         {/* Progress */}
         <td className="hidden w-32 py-2.5 pl-3 pr-4 md:table-cell">
           {isFinished ? (
-            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-300">
+            <span className="theme-accent-2-pill inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium">
               <CheckCircle2 className="h-3 w-3" />
               Finished
             </span>
@@ -507,7 +507,7 @@ export function LibraryListTable({
                 </td>
                 <td className="hidden w-32 py-2.5 pl-3 pr-4 md:table-cell">
                   {progress.isComplete ? (
-                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-300">
+                    <span className="theme-accent-2-pill inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium">
                       <CheckCircle2 className="h-3 w-3" />
                       Complete
                     </span>

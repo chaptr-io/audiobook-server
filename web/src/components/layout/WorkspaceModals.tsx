@@ -8,12 +8,27 @@ import type {
   LibrarySummary,
   User,
 } from '../../types/api';
-import { AddAccountModal } from '../auth/AddAccountModal';
-import { RemoveSavedAccountModal } from '../auth/RemoveSavedAccountModal';
-import { SignOutConfirmModal } from '../auth/SignOutConfirmModal';
-import { BatchDeleteModal } from '../batch/BatchDeleteModal';
 import type { OrganizeTarget } from '../batch/OrganizeFilesModal';
-import { ProgressActionConfirmModal } from '../batch/ProgressActionConfirmModal';
+
+const AddAccountModal = lazy(() =>
+  import('../auth/AddAccountModal').then((m) => ({ default: m.AddAccountModal }))
+);
+const RemoveSavedAccountModal = lazy(() =>
+  import('../auth/RemoveSavedAccountModal').then((m) => ({
+    default: m.RemoveSavedAccountModal,
+  }))
+);
+const SignOutConfirmModal = lazy(() =>
+  import('../auth/SignOutConfirmModal').then((m) => ({ default: m.SignOutConfirmModal }))
+);
+const BatchDeleteModal = lazy(() =>
+  import('../batch/BatchDeleteModal').then((m) => ({ default: m.BatchDeleteModal }))
+);
+const ProgressActionConfirmModal = lazy(() =>
+  import('../batch/ProgressActionConfirmModal').then((m) => ({
+    default: m.ProgressActionConfirmModal,
+  }))
+);
 
 const loadBatchEditModal = createMemoizedLoader(() => import('../batch/BatchEditModal'));
 const loadBatchEmbedMetadataModal = createMemoizedLoader(
@@ -57,7 +72,7 @@ function ModalLoadingFallback() {
       role="status"
       aria-live="polite"
       aria-label="Loading dialog"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4 backdrop-blur-sm"
+      className="modal-backdrop-safe fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm"
     >
       <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-stone-800 bg-stone-900 shadow-2xl">
         <Loader2 className="h-5 w-5 animate-spin text-amber-400" />
@@ -218,48 +233,50 @@ export function WorkspaceModals({
 
   return (
     <>
-      {((showBatchDelete && selectedBooks.length > 0) || singleDeleteBook !== null) && (
-        <BatchDeleteModal
-          books={singleDeleteBook ? [singleDeleteBook] : selectedBooks}
-          onClose={onCloseBatchDelete}
-          onDeleted={onBatchDeleted}
-        />
-      )}
+      <Suspense fallback={null}>
+        {((showBatchDelete && selectedBooks.length > 0) || singleDeleteBook !== null) && (
+          <BatchDeleteModal
+            books={singleDeleteBook ? [singleDeleteBook] : selectedBooks}
+            onClose={onCloseBatchDelete}
+            onDeleted={onBatchDeleted}
+          />
+        )}
 
-      {showSignOutConfirm && user && (
-        <SignOutConfirmModal
-          username={user.username}
-          onClose={onCloseSignOutConfirm}
-          onConfirm={onConfirmSignOut}
-        />
-      )}
+        {showSignOutConfirm && user && (
+          <SignOutConfirmModal
+            username={user.username}
+            onClose={onCloseSignOutConfirm}
+            onConfirm={onConfirmSignOut}
+          />
+        )}
 
-      {pendingBatchProgressAction && (
-        <ProgressActionConfirmModal
-          action={pendingBatchProgressAction}
-          bookCount={batchProgressBookCount}
-          onClose={onCloseBatchProgressAction}
-          onConfirm={onConfirmBatchProgressAction}
-        />
-      )}
+        {pendingBatchProgressAction && (
+          <ProgressActionConfirmModal
+            action={pendingBatchProgressAction}
+            bookCount={batchProgressBookCount}
+            onClose={onCloseBatchProgressAction}
+            onConfirm={onConfirmBatchProgressAction}
+          />
+        )}
 
-      {!isNative && addAccountState.open && (
-        <AddAccountModal
-          initialUsername={addAccountState.initialUsername}
-          initialMessage={addAccountState.initialMessage}
-          onBeforeSwitch={onBeforeAddAccountSwitch}
-          onClose={onCloseAddAccount}
-        />
-      )}
+        {!isNative && addAccountState.open && (
+          <AddAccountModal
+            initialUsername={addAccountState.initialUsername}
+            initialMessage={addAccountState.initialMessage}
+            onBeforeSwitch={onBeforeAddAccountSwitch}
+            onClose={onCloseAddAccount}
+          />
+        )}
 
-      {pendingRemoveAccount && (
-        <RemoveSavedAccountModal
-          username={pendingRemoveAccount.username}
-          isNative={isNative}
-          onClose={onCloseRemoveAccount}
-          onConfirm={onConfirmRemoveAccount}
-        />
-      )}
+        {pendingRemoveAccount && (
+          <RemoveSavedAccountModal
+            username={pendingRemoveAccount.username}
+            isNative={isNative}
+            onClose={onCloseRemoveAccount}
+            onConfirm={onConfirmRemoveAccount}
+          />
+        )}
+      </Suspense>
 
       <Suspense fallback={<ModalLoadingFallback />}>
         {showBatchEdit && selectedBooks.length > 0 && (

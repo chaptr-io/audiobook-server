@@ -95,6 +95,16 @@ fun computeEffectiveIsPlaying(
     return isPlaying || (playWhenReady && playbackState == Player.STATE_BUFFERING)
 }
 
+fun computeEffectiveIsBuffering(
+    hasActiveBook: Boolean,
+    isResuming: Boolean,
+    playWhenReady: Boolean,
+    playbackState: Int,
+): Boolean {
+    if (!hasActiveBook) return false
+    return isResuming || (playWhenReady && playbackState == Player.STATE_BUFFERING)
+}
+
 fun computeWidgetIsPlaying(
     hasActiveBook: Boolean,
     isPlaying: Boolean,
@@ -120,7 +130,9 @@ class AudiobookMediaService : MediaLibraryService() {
     internal lateinit var session: MediaLibrarySession
     internal lateinit var browseTree: AutoBrowseTree
 
-    internal val sleepCoordinator = SleepAndShakeCoordinator()
+    internal val sleepCoordinator = SleepAndShakeCoordinator(
+        sleepTimer = SleepTimerController(nowMs = SystemClock::elapsedRealtime),
+    )
     internal val sleepTimer: SleepTimerController
         get() = sleepCoordinator.sleepTimer
     internal val progressSync = ProgressSyncManager()

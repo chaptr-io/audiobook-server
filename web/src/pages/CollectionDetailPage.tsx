@@ -198,7 +198,7 @@ export function CollectionDetailPage({ onPlayBookId }: CollectionDetailPageProps
             </Link>
             <h1 className="truncate text-lg font-bold text-stone-100">{collection.name}</h1>
             {collection.isShared && (
-              <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-sky-500/15 px-2 py-0.5 text-[11px] font-medium text-sky-300">
+              <span className="theme-accent-2-pill inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium">
                 <Globe className="h-3 w-3" />
                 Shared
               </span>

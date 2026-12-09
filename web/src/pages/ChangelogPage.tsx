@@ -109,7 +109,7 @@ function ReleaseCards({
                   </span>
                 )}
                 {isNewer && (
-                  <span className="rounded-md border border-emerald-500/30 bg-emerald-500/15 px-2 py-0.5 text-[11px] font-semibold text-emerald-300">
+                  <span className="theme-accent-2-pill rounded-md border px-2 py-0.5 text-[11px] font-semibold">
                     Newer
                   </span>
                 )}

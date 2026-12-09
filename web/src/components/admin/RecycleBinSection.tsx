@@ -18,7 +18,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePlayer } from '../../context/PlayerContext';
 import { ApiError, api } from '../../lib/api';
 import { formatBytes } from '../../lib/format';
-import { useModalBackHandler } from '../../lib/useModalBackHandler';
 import type {
   BatchJob,
   BatchJobItemResult,
@@ -27,6 +26,7 @@ import type {
 } from '../../types/api';
 import { BookCover } from '../library/BookCover';
 import { SettingsPanel } from '../settings/SettingsPanel';
+import { Modal } from '../ui/Modal';
 
 const INBOX_FILTER_VALUE = '__inbox__';
 
@@ -48,22 +48,6 @@ function RecycleBinConfirmModal({
   onConfirm,
 }: RecycleBinConfirmModalProps) {
   const [confirmStep, setConfirmStep] = useState<1 | 2>(1);
-
-  useModalBackHandler(onClose, { canClose: () => !busy });
-
-  useEffect(() => {
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !busy) {
-        if (confirmStep === 2) {
-          setConfirmStep(1);
-        } else {
-          onClose();
-        }
-      }
-    };
-    window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
-  }, [busy, confirmStep, onClose]);
 
   const { items } = confirmState;
   const isEmptyBin = confirmState.kind === 'empty_bin';
@@ -100,132 +84,28 @@ function RecycleBinConfirmModal({
 
   if (confirmStep === 2) {
     return (
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="recycle-bin-final-confirm-title"
-        className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
-        onClick={() => {
-          if (!busy) setConfirmStep(1);
-        }}
+      <Modal
+        onClose={() => setConfirmStep(1)}
+        disableClose={busy}
+        ariaLabelledBy="recycle-bin-final-confirm-title"
+        backdropClassName="bg-black/80"
+        panelClassName="max-w-md rounded-2xl border border-rose-500/60 bg-stone-900 shadow-2xl"
       >
-        <div
-          className="flex max-h-[90dvh] w-full max-w-md flex-col overflow-hidden rounded-2xl border border-rose-500/60 bg-stone-900 shadow-2xl"
-          onClick={(e) => e.stopPropagation()}
-        >
-          <div className="flex items-start justify-between gap-3 border-b border-stone-800 px-5 py-4">
-            <div className="flex items-start gap-3">
-              <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-rose-500/20 text-rose-400">
-                <AlertTriangle className="h-4.5 w-4.5" />
-              </div>
-              <div>
-                <h2
-                  id="recycle-bin-final-confirm-title"
-                  className="text-base font-semibold text-stone-100"
-                >
-                  Final Confirmation
-                </h2>
-                <p className="mt-0.5 text-xs text-rose-300/90">
-                  This action is permanent and cannot be undone.
-                </p>
-              </div>
-            </div>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={onClose}
-              aria-label="Close confirmation dialog"
-              className="rounded-lg p-1.5 text-stone-400 transition hover:bg-stone-800 hover:text-stone-100 disabled:opacity-40"
-            >
-              <X className="h-5 w-5" />
-            </button>
-          </div>
-
-          <div className="space-y-3 overflow-y-auto px-5 py-4 text-xs leading-relaxed text-stone-300">
-            <p>
-              Are you absolutely sure you want to permanently delete{' '}
-              <strong className="font-semibold text-stone-100">
-                {count} {count === 1 ? 'audiobook' : 'audiobooks'}
-              </strong>
-              {totalBytes > 0 && (
-                <>
-                  {' '}
-                  (
-                  <strong className="font-semibold text-stone-100">
-                    {formatBytes(totalBytes)}
-                  </strong>
-                  )
-                </>
-              )}
-              {isEmptyBin && confirmState.libraryName ? (
-                <>
-                  {' '}
-                  from{' '}
-                  <strong className="font-semibold text-stone-100">
-                    {confirmState.libraryName}
-                  </strong>
-                </>
-              ) : null}
-              ?
-            </p>
-            <p className="rounded-xl border border-rose-500/25 bg-rose-500/10 px-3.5 py-2.5 text-rose-200">
-              All associated files on disk, cached covers, metadata, listening progress, and
-              bookmarks will be erased immediately.
-            </p>
-          </div>
-
-          <div className="flex flex-col-reverse gap-2 border-t border-stone-800 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-end">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => setConfirmStep(1)}
-              className="w-full rounded-xl border border-stone-700 bg-stone-800/80 px-4 py-2 text-xs font-medium text-stone-200 transition hover:bg-stone-700 disabled:opacity-50 sm:w-auto"
-            >
-              Go Back
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={onConfirm}
-              className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-rose-500 disabled:opacity-50 sm:w-auto"
-            >
-              {busy ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : (
-                <Trash2 className="h-3.5 w-3.5" />
-              )}
-              {finalConfirmLabel}
-            </button>
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="recycle-bin-confirm-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
-      onClick={() => {
-        if (!busy) onClose();
-      }}
-    >
-      <div
-        className="flex max-h-[90dvh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-rose-500/40 bg-stone-900 shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-start justify-between gap-3 border-b border-stone-800 px-5 py-4">
+        <div className="flex shrink-0 items-start justify-between gap-3 border-b border-stone-800 px-5 py-4">
           <div className="flex items-start gap-3">
-            <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-rose-500/15 text-rose-400">
+            <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-rose-500/20 text-rose-400">
               <AlertTriangle className="h-4.5 w-4.5" />
             </div>
             <div>
-              <h2 id="recycle-bin-confirm-title" className="text-base font-semibold text-stone-100">
-                {heading}
+              <h2
+                id="recycle-bin-final-confirm-title"
+                className="text-base font-semibold text-stone-100"
+              >
+                Final Confirmation
               </h2>
-              <p className="mt-0.5 text-xs text-stone-400">{subtitle}</p>
+              <p className="mt-0.5 text-xs text-rose-300/90">
+                This action is permanent and cannot be undone.
+              </p>
             </div>
           </div>
           <button
@@ -239,93 +119,177 @@ function RecycleBinConfirmModal({
           </button>
         </div>
 
-        <div className="space-y-4 overflow-y-auto px-5 py-4">
-          <div className="rounded-xl border border-stone-800 bg-stone-950/70 p-3">
-            <div className="mb-2 flex items-center justify-between gap-2 text-[11px] font-medium text-stone-400">
-              <span>
-                {count} {count === 1 ? 'audiobook' : 'audiobooks'} affected
-              </span>
-              {totalBytes > 0 && (
-                <span className="inline-flex items-center gap-1 text-stone-300">
-                  <HardDrive className="h-3 w-3 text-stone-500" />
-                  {formatBytes(totalBytes)} to be freed
-                </span>
-              )}
-            </div>
-            <ul className="max-h-36 space-y-1 overflow-y-auto text-xs text-stone-300">
-              {previewItems.map((item) => (
-                <li key={item.id} className="truncate">
-                  • <span className="font-medium text-stone-100">{item.title}</span>
-                  {item.author && <span className="text-stone-500"> — {item.author}</span>}
-                </li>
-              ))}
-              {extraCount > 0 && (
-                <li className="pt-1 font-medium text-stone-400">
-                  …and {extraCount} more {extraCount === 1 ? 'audiobook' : 'audiobooks'}
-                </li>
-              )}
-            </ul>
-          </div>
-
-          <div className="space-y-2.5 rounded-xl border border-rose-500/25 bg-rose-500/5 p-3.5">
-            <p className="text-xs font-semibold text-rose-300">What will happen if you continue:</p>
-            <ul className="space-y-2 text-xs text-stone-300">
-              <li className="flex items-start gap-2.5">
-                <HardDrive className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-400" />
-                <span>
-                  <strong className="font-medium text-stone-100">Files removed from disk:</strong>{' '}
-                  Recycled audio files in{' '}
-                  <code className="rounded bg-stone-800 px-1 py-0.5 text-[11px] text-stone-200">
-                    .recycle-bin/
-                  </code>{' '}
-                  (and the{' '}
-                  <code className="rounded bg-stone-800 px-1 py-0.5 text-[11px] text-stone-200">
-                    .recycle-bin/
-                  </code>{' '}
-                  folder if empty) along with cached cover images will be permanently deleted.
-                </span>
-              </li>
-              <li className="flex items-start gap-2.5">
-                <Database className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-400" />
-                <span>
-                  <strong className="font-medium text-stone-100">Database records erased:</strong>{' '}
-                  Saved metadata, listening progress, bookmarks, and notes for{' '}
-                  {count === 1 ? 'this audiobook' : 'these audiobooks'} will be permanently deleted.
-                </span>
-              </li>
-              <li className="flex items-start gap-2.5">
-                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-400" />
-                <span>
-                  <strong className="font-medium text-stone-100">Cannot be undone:</strong> Once
-                  deleted from the Recycle Bin,{' '}
-                  {count === 1 ? 'this audiobook' : 'these audiobooks'} cannot be restored.
-                </span>
-              </li>
-            </ul>
-          </div>
+        <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-5 py-4 text-xs leading-relaxed text-stone-300">
+          <p>
+            Are you absolutely sure you want to permanently delete{' '}
+            <strong className="font-semibold text-stone-100">
+              {count} {count === 1 ? 'audiobook' : 'audiobooks'}
+            </strong>
+            {totalBytes > 0 && (
+              <>
+                {' '}
+                (<strong className="font-semibold text-stone-100">{formatBytes(totalBytes)}</strong>
+                )
+              </>
+            )}
+            {isEmptyBin && confirmState.libraryName ? (
+              <>
+                {' '}
+                from{' '}
+                <strong className="font-semibold text-stone-100">{confirmState.libraryName}</strong>
+              </>
+            ) : null}
+            ?
+          </p>
+          <p className="rounded-xl border border-rose-500/25 bg-rose-500/10 px-3.5 py-2.5 text-rose-200">
+            All associated files on disk, cached covers, metadata, listening progress, and bookmarks
+            will be erased immediately.
+          </p>
         </div>
 
-        <div className="flex flex-col-reverse gap-2 border-t border-stone-800 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-end">
+        <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-stone-800 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-end">
           <button
             type="button"
             disabled={busy}
-            onClick={onClose}
+            onClick={() => setConfirmStep(1)}
             className="w-full rounded-xl border border-stone-700 bg-stone-800/80 px-4 py-2 text-xs font-medium text-stone-200 transition hover:bg-stone-700 disabled:opacity-50 sm:w-auto"
           >
-            Cancel
+            Go Back
           </button>
           <button
             type="button"
             disabled={busy}
-            onClick={() => setConfirmStep(2)}
+            onClick={onConfirm}
             className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-rose-500 disabled:opacity-50 sm:w-auto"
           >
-            <Trash2 className="h-3.5 w-3.5" />
-            {confirmLabel}
+            {busy ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : (
+              <Trash2 className="h-3.5 w-3.5" />
+            )}
+            {finalConfirmLabel}
           </button>
         </div>
+      </Modal>
+    );
+  }
+
+  return (
+    <Modal
+      onClose={onClose}
+      disableClose={busy}
+      ariaLabelledBy="recycle-bin-confirm-title"
+      panelClassName="max-w-lg rounded-2xl border border-rose-500/40 bg-stone-900 shadow-2xl"
+    >
+      <div className="flex shrink-0 items-start justify-between gap-3 border-b border-stone-800 px-5 py-4">
+        <div className="flex items-start gap-3">
+          <div className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-rose-500/15 text-rose-400">
+            <AlertTriangle className="h-4.5 w-4.5" />
+          </div>
+          <div>
+            <h2 id="recycle-bin-confirm-title" className="text-base font-semibold text-stone-100">
+              {heading}
+            </h2>
+            <p className="mt-0.5 text-xs text-stone-400">{subtitle}</p>
+          </div>
+        </div>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={onClose}
+          aria-label="Close confirmation dialog"
+          className="rounded-lg p-1.5 text-stone-400 transition hover:bg-stone-800 hover:text-stone-100 disabled:opacity-40"
+        >
+          <X className="h-5 w-5" />
+        </button>
       </div>
-    </div>
+
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
+        <div className="rounded-xl border border-stone-800 bg-stone-950/70 p-3">
+          <div className="mb-2 flex items-center justify-between gap-2 text-[11px] font-medium text-stone-400">
+            <span>
+              {count} {count === 1 ? 'audiobook' : 'audiobooks'} affected
+            </span>
+            {totalBytes > 0 && (
+              <span className="inline-flex items-center gap-1 text-stone-300">
+                <HardDrive className="h-3 w-3 text-stone-500" />
+                {formatBytes(totalBytes)} to be freed
+              </span>
+            )}
+          </div>
+          <ul className="max-h-36 space-y-1 overflow-y-auto text-xs text-stone-300">
+            {previewItems.map((item) => (
+              <li key={item.id} className="truncate">
+                • <span className="font-medium text-stone-100">{item.title}</span>
+                {item.author && <span className="text-stone-500"> — {item.author}</span>}
+              </li>
+            ))}
+            {extraCount > 0 && (
+              <li className="pt-1 font-medium text-stone-400">
+                …and {extraCount} more {extraCount === 1 ? 'audiobook' : 'audiobooks'}
+              </li>
+            )}
+          </ul>
+        </div>
+
+        <div className="space-y-2.5 rounded-xl border border-rose-500/25 bg-rose-500/5 p-3.5">
+          <p className="text-xs font-semibold text-rose-300">What will happen if you continue:</p>
+          <ul className="space-y-2 text-xs text-stone-300">
+            <li className="flex items-start gap-2.5">
+              <HardDrive className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-400" />
+              <span>
+                <strong className="font-medium text-stone-100">Files removed from disk:</strong>{' '}
+                Recycled audio files in{' '}
+                <code className="rounded bg-stone-800 px-1 py-0.5 text-[11px] text-stone-200">
+                  .recycle-bin/
+                </code>{' '}
+                (and the{' '}
+                <code className="rounded bg-stone-800 px-1 py-0.5 text-[11px] text-stone-200">
+                  .recycle-bin/
+                </code>{' '}
+                folder if empty) along with cached cover images will be permanently deleted.
+              </span>
+            </li>
+            <li className="flex items-start gap-2.5">
+              <Database className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-400" />
+              <span>
+                <strong className="font-medium text-stone-100">Database records erased:</strong>{' '}
+                Saved metadata, listening progress, bookmarks, and notes for{' '}
+                {count === 1 ? 'this audiobook' : 'these audiobooks'} will be permanently deleted.
+              </span>
+            </li>
+            <li className="flex items-start gap-2.5">
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-400" />
+              <span>
+                <strong className="font-medium text-stone-100">Cannot be undone:</strong> Once
+                deleted from the Recycle Bin, {count === 1 ? 'this audiobook' : 'these audiobooks'}{' '}
+                cannot be restored.
+              </span>
+            </li>
+          </ul>
+        </div>
+      </div>
+
+      <div className="flex flex-col-reverse gap-2 border-t border-stone-800 px-5 py-3.5 sm:flex-row sm:items-center sm:justify-end">
+        <button
+          type="button"
+          disabled={busy}
+          onClick={onClose}
+          className="w-full rounded-xl border border-stone-700 bg-stone-800/80 px-4 py-2 text-xs font-medium text-stone-200 transition hover:bg-stone-700 disabled:opacity-50 sm:w-auto"
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => setConfirmStep(2)}
+          className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-rose-500 disabled:opacity-50 sm:w-auto"
+        >
+          <Trash2 className="h-3.5 w-3.5" />
+          {confirmLabel}
+        </button>
+      </div>
+    </Modal>
   );
 }
 

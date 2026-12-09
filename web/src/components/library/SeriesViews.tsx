@@ -21,8 +21,12 @@ import { summarizeSeriesDownloads } from '../../lib/series-downloads';
 import { summarizeSeriesBookStatus } from '../../lib/series-metadata';
 import { mergeSeriesBooksWithMissing } from '../../lib/series-missing';
 import { detectSeriesSequenceGaps } from '../../lib/sort';
-import { useModalBackHandler } from '../../lib/useModalBackHandler';
 import { useUnmonitoredMissingBooks } from '../../lib/useUnmonitoredMissingBooks';
+import {
+  computeGridColumnCount,
+  useContainerWidth,
+  useWindowVirtualizer,
+} from '../../lib/useWindowVirtualizer';
 import type {
   AudibleMissingBook,
   AudibleRegion,
@@ -36,6 +40,7 @@ import type {
 import { BatchDeleteModal } from '../batch/BatchDeleteModal';
 import type { SelectionBatchActions } from '../batch/SelectionManageMenu';
 import { PageLoadingPlaceholder } from '../layout/PageLoadingBar';
+import { Modal } from '../ui/Modal';
 import { SeriesBooksSection } from './SeriesBooksSection';
 import { SeriesCard } from './SeriesCard';
 import { SeriesDownloadModal } from './SeriesDownloadModal';
@@ -53,6 +58,26 @@ export function SeriesGridView({
   libraryId?: string | null;
   coverVersions: Record<string, number>;
 }) {
+  const gridContainerRef = useRef<HTMLDivElement | null>(null);
+  const { width: gridWidth, windowWidth } = useContainerWidth(gridContainerRef);
+  const gapPx = 16;
+  const minCardWidth = 192;
+  const columnCount = useMemo(
+    () => computeGridColumnCount(gridWidth, minCardWidth, gapPx, 640, windowWidth),
+    [gridWidth, windowWidth]
+  );
+  const colWidth =
+    gridWidth > 0 ? (gridWidth - (columnCount - 1) * gapPx) / columnCount : minCardWidth;
+  const rowHeight = Math.round(colWidth + 72 + gapPx);
+  const rowCount = Math.ceil(items.length / columnCount);
+
+  const virtual = useWindowVirtualizer({
+    count: items.length > 0 ? rowCount : 0,
+    rowHeight,
+    containerRef: gridContainerRef,
+    overscan: 4,
+  });
+
   if (items.length === 0) {
     return (
       <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-stone-800 bg-stone-900/30 px-6 py-16 text-center">
@@ -68,16 +93,38 @@ export function SeriesGridView({
   }
 
   return (
-    <div className="grid grid-cols-2 gap-4 sm:grid-cols-[repeat(auto-fill,minmax(192px,1fr))]">
-      {items.map((s, idx) => (
-        <SeriesCard
-          key={s.id}
-          series={s}
-          libraryId={libraryId}
-          coverVersions={coverVersions}
-          priority={idx < 12}
-        />
-      ))}
+    <div
+      ref={gridContainerRef}
+      style={{
+        paddingTop: virtual.topPadding,
+        paddingBottom: virtual.bottomPadding,
+      }}
+    >
+      {Array.from(
+        { length: Math.max(0, virtual.endIndex - virtual.startIndex + 1) },
+        (_, offset) => {
+          const rowIdx = virtual.startIndex + offset;
+          const rowItems = items.slice(rowIdx * columnCount, (rowIdx + 1) * columnCount);
+          const rowKey = rowItems[0]?.id ?? `row-${rowIdx}`;
+          return (
+            <div
+              key={rowKey}
+              style={{ gridTemplateColumns: `repeat(${columnCount}, minmax(0, 1fr))` }}
+              className={rowIdx < rowCount - 1 ? 'mb-4 grid gap-4' : 'grid gap-4'}
+            >
+              {rowItems.map((s) => (
+                <SeriesCard
+                  key={s.id}
+                  series={s}
+                  libraryId={libraryId}
+                  coverVersions={coverVersions}
+                  priority={rowIdx < 3}
+                />
+              ))}
+            </div>
+          );
+        }
+      )}
     </div>
   );
 }
@@ -382,17 +429,6 @@ export function SeriesDetailView({
 
   const paths = libraryPaths(libraryId);
 
-  useModalBackHandler(
-    () => {
-      setShowDeleteConfirm(false);
-      setDeleteError(null);
-    },
-    {
-      enabled: showDeleteConfirm && (!detail || detail.books.length === 0),
-      canClose: () => !deleting,
-    }
-  );
-
   const handleConfirmDelete = async () => {
     if (!detail || deleting) return;
     setDeleting(true);
@@ -544,86 +580,78 @@ export function SeriesDetailView({
       )}
 
       {showDeleteConfirm && detail.books.length === 0 && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
-          onClick={() => {
-            if (!deleting) {
-              setShowDeleteConfirm(false);
-              setDeleteError(null);
-            }
+        <Modal
+          onClose={() => {
+            setShowDeleteConfirm(false);
+            setDeleteError(null);
           }}
+          disableClose={deleting}
+          ariaLabelledBy="delete-series-title"
+          panelClassName="max-w-md rounded-2xl border border-stone-800 bg-stone-950 shadow-2xl"
         >
-          <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="delete-series-title"
-            className="w-full max-w-md overflow-hidden rounded-2xl border border-stone-800 bg-stone-950 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b border-stone-800 px-5 py-4">
-              <div className="flex items-center gap-2">
-                <AlertTriangle className="h-4 w-4 shrink-0 text-rose-400" />
-                <h3 id="delete-series-title" className="text-sm font-semibold text-stone-100">
-                  Delete Series?
-                </h3>
-              </div>
-              <button
-                type="button"
-                disabled={deleting}
-                onClick={() => {
-                  setShowDeleteConfirm(false);
-                  setDeleteError(null);
-                }}
-                aria-label="Close delete series dialog"
-                className="rounded-lg p-1 text-stone-400 hover:bg-stone-800 hover:text-stone-100 disabled:opacity-50"
-              >
-                <X className="h-4 w-4" />
-              </button>
+          <div className="flex shrink-0 items-center justify-between border-b border-stone-800 px-5 py-4">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="h-4 w-4 shrink-0 text-rose-400" />
+              <h3 id="delete-series-title" className="text-sm font-semibold text-stone-100">
+                Delete Series?
+              </h3>
             </div>
-
-            <div className="space-y-3 px-5 py-4 text-sm text-stone-300">
-              <p>
-                Are you sure you want to delete{' '}
-                <span className="font-semibold text-stone-100">"{detail.name}"</span>?
-              </p>
-              <p className="text-xs text-stone-400">
-                This will permanently remove this empty series from the database.
-              </p>
-              {deleteError && (
-                <div className="rounded-xl border border-rose-500/40 bg-rose-950/50 px-3 py-2 text-xs text-rose-200">
-                  {deleteError}
-                </div>
-              )}
-            </div>
-
-            <div className="flex items-center justify-end gap-2 border-t border-stone-800 px-5 py-3.5">
-              <button
-                type="button"
-                disabled={deleting}
-                onClick={() => {
-                  setShowDeleteConfirm(false);
-                  setDeleteError(null);
-                }}
-                className="rounded-xl border border-stone-700 bg-stone-900 px-4 py-2 text-xs font-medium text-stone-300 transition hover:bg-stone-800 disabled:opacity-50"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={deleting}
-                onClick={() => void handleConfirmDelete()}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-rose-500 disabled:opacity-50"
-              >
-                {deleting ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : (
-                  <Trash2 className="h-3.5 w-3.5" />
-                )}
-                {deleting ? 'Deleting…' : 'Delete Series'}
-              </button>
-            </div>
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={() => {
+                setShowDeleteConfirm(false);
+                setDeleteError(null);
+              }}
+              aria-label="Close delete series dialog"
+              className="rounded-lg p-1 text-stone-400 hover:bg-stone-800 hover:text-stone-100 disabled:opacity-50"
+            >
+              <X className="h-4 w-4" />
+            </button>
           </div>
-        </div>
+
+          <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-5 py-4 text-sm text-stone-300">
+            <p>
+              Are you sure you want to delete{' '}
+              <span className="font-semibold text-stone-100">"{detail.name}"</span>?
+            </p>
+            <p className="text-xs text-stone-400">
+              This will permanently remove this empty series from the database.
+            </p>
+            {deleteError && (
+              <div className="rounded-xl border border-rose-500/40 bg-rose-950/50 px-3 py-2 text-xs text-rose-200">
+                {deleteError}
+              </div>
+            )}
+          </div>
+
+          <div className="flex shrink-0 items-center justify-end gap-2 border-t border-stone-800 px-5 py-3.5">
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={() => {
+                setShowDeleteConfirm(false);
+                setDeleteError(null);
+              }}
+              className="rounded-xl border border-stone-700 bg-stone-900 px-4 py-2 text-xs font-medium text-stone-300 transition hover:bg-stone-800 disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={deleting}
+              onClick={() => void handleConfirmDelete()}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-rose-500 disabled:opacity-50"
+            >
+              {deleting ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <Trash2 className="h-3.5 w-3.5" />
+              )}
+              {deleting ? 'Deleting…' : 'Delete Series'}
+            </button>
+          </div>
+        </Modal>
       )}
     </div>
   );

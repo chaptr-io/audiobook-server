@@ -26,7 +26,7 @@ function createMemoryStorage() {
 
 describe('themes', () => {
   it('validates and normalizes visual theme IDs', () => {
-    expect(VISUAL_THEMES.length).toBe(57);
+    expect(VISUAL_THEMES.length).toBe(72);
     expect(DEFAULT_VISUAL_THEME).toBe('oled-black');
     expect(isValidVisualTheme('oled-black')).toBe(true);
     expect(isValidVisualTheme('warm-stone')).toBe(true);
@@ -84,6 +84,21 @@ describe('themes', () => {
       'catppuccin-macchiato',
       'everforest-light',
       'flexoki-light',
+      'walkman-sport',
+      'hifi-vinyl',
+      'teenage-op1',
+      'eink-paper',
+      'blueprint',
+      'risograph',
+      'chalkboard',
+      'manuscript',
+      'lcars',
+      'nostromo',
+      'arrakis',
+      'ghibli-meadow',
+      'oled-pitch',
+      'high-contrast-dark',
+      'high-contrast-light',
     ]) {
       expect(isValidVisualTheme(devId)).toBe(true);
     }

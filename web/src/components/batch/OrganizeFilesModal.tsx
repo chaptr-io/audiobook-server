@@ -18,7 +18,6 @@ import {
   DEFAULT_ORGANIZATION_CONFIG,
   normalizeDistinctTitleFiltersClient,
 } from '../../lib/organizer-preview';
-import { useModalBackHandler } from '../../lib/useModalBackHandler';
 import type {
   BatchJob,
   BookSummary,
@@ -30,6 +29,7 @@ import type {
   OrganizeRequestInput,
 } from '../../types/api';
 import type { DistinctTitleTestSample } from '../admin/DistinctTitleFiltersEditor';
+import { Modal } from '../ui/Modal';
 import { OrganizeOptionsStrip, type PreviewFilter } from './organize/OrganizeOptionsStrip';
 import { OrganizePlanItemRow } from './organize/OrganizePlanItemRow';
 import { SmartTitleFiltersModal } from './SmartTitleFiltersModal';
@@ -365,8 +365,6 @@ export function OrganizeFilesModal({
     return () => window.removeEventListener('keydown', onKey);
   }, [applyingEditor, disableEscapeClose, editingBookId, onClose, showTitleFiltersModal, starting]);
 
-  useModalBackHandler(onClose, { canClose: () => !starting });
-
   const sampleTestBook = useMemo(() => {
     if (target.mode === 'book') {
       return {
@@ -639,317 +637,310 @@ export function OrganizeFilesModal({
 
   return (
     <>
-      <div
-        role="dialog"
-        aria-modal="true"
-        className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
-        onClick={() => !starting && !showTitleFiltersModal && onClose()}
+      <Modal
+        onClose={onClose}
+        disableClose={starting || showTitleFiltersModal}
+        closeOnEscape={false}
+        panelClassName="max-w-3xl rounded-2xl border border-stone-800 bg-stone-950 shadow-2xl"
       >
-        <div
-          className="flex max-h-[90vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border border-stone-800 bg-stone-950 shadow-2xl"
-          onClick={(e) => e.stopPropagation()}
-        >
-          {/* Header */}
-          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2.5 border-b border-stone-800 px-5 py-4 sm:flex sm:items-start sm:justify-between sm:gap-3">
-            <div className="flex min-w-0 items-center gap-3">
-              <div
-                className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ring-1 ${
-                  isCrossLibraryMove
-                    ? 'bg-emerald-500/15 text-emerald-400 ring-emerald-500/30'
-                    : 'bg-amber-500/15 text-amber-400 ring-amber-500/30'
-                }`}
-              >
-                {isCrossLibraryMove ? (
-                  <FolderInput className="h-4.5 w-4.5" />
-                ) : (
-                  <FolderSync className="h-4.5 w-4.5" />
-                )}
-              </div>
-              <div className="min-w-0">
-                <h2 className="text-base font-semibold text-stone-100">
-                  {isCrossLibraryMove ? 'Move to Library' : 'Organize Files on Disk'}
-                </h2>
-                <p className="truncate text-xs text-stone-400" title={scopeTitle}>
-                  {scopeTitle}
-                </p>
-              </div>
+        {/* Header */}
+        <div className="grid shrink-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2.5 border-b border-stone-800 px-5 py-4 sm:flex sm:items-start sm:justify-between sm:gap-3">
+          <div className="flex min-w-0 items-center gap-3">
+            <div
+              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ring-1 ${
+                isCrossLibraryMove
+                  ? 'bg-emerald-500/15 text-emerald-400 ring-emerald-500/30'
+                  : 'bg-amber-500/15 text-amber-400 ring-amber-500/30'
+              }`}
+            >
+              {isCrossLibraryMove ? (
+                <FolderInput className="h-4.5 w-4.5" />
+              ) : (
+                <FolderSync className="h-4.5 w-4.5" />
+              )}
             </div>
+            <div className="min-w-0">
+              <h2 className="text-base font-semibold text-stone-100">
+                {isCrossLibraryMove ? 'Move to Library' : 'Organize Files on Disk'}
+              </h2>
+              <p className="truncate text-xs text-stone-400" title={scopeTitle}>
+                {scopeTitle}
+              </p>
+            </div>
+          </div>
 
-            <div className="contents sm:flex sm:shrink-0 sm:items-center sm:gap-1.5">
-              {singleLibrary && (
-                <div className="col-span-2 row-start-2 flex flex-wrap items-center gap-1.5 sm:contents">
+          <div className="contents sm:flex sm:shrink-0 sm:items-center sm:gap-1.5">
+            {singleLibrary && (
+              <div className="col-span-2 row-start-2 flex flex-wrap items-center gap-1.5 sm:contents">
+                <button
+                  type="button"
+                  disabled={starting}
+                  onClick={() =>
+                    setTitleFiltersModalState({
+                      libraryId: singleLibrary.id,
+                      fallbackLibrary: singleLibrary,
+                      testSample: sampleTestBook,
+                    })
+                  }
+                  title="Edit this library's smart title filters (ignored phrases & genre keywords)"
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1.5 text-[11px] font-medium text-stone-200 transition hover:border-amber-500/40 hover:text-amber-300 disabled:opacity-50"
+                >
+                  <Filter className="h-3.5 w-3.5 text-amber-400" />
+                  Title Filters
+                  {activeTitleFilterCount > 0 && (
+                    <span className="rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-amber-300">
+                      {activeTitleFilterCount}
+                    </span>
+                  )}
+                </button>
+                {onEditLibrarySchema && (
                   <button
                     type="button"
                     disabled={starting}
-                    onClick={() =>
-                      setTitleFiltersModalState({
-                        libraryId: singleLibrary.id,
-                        fallbackLibrary: singleLibrary,
-                        testSample: sampleTestBook,
-                      })
-                    }
-                    title="Edit this library's smart title filters (ignored phrases & genre keywords)"
+                    onClick={() => onEditLibrarySchema(singleLibrary)}
                     className="inline-flex items-center gap-1.5 rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1.5 text-[11px] font-medium text-stone-200 transition hover:border-amber-500/40 hover:text-amber-300 disabled:opacity-50"
                   >
-                    <Filter className="h-3.5 w-3.5 text-amber-400" />
-                    Title Filters
-                    {activeTitleFilterCount > 0 && (
-                      <span className="rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-amber-300">
-                        {activeTitleFilterCount}
-                      </span>
-                    )}
+                    <Settings2 className="h-3.5 w-3.5 text-amber-400" />
+                    Edit Schema
                   </button>
-                  {onEditLibrarySchema && (
+                )}
+              </div>
+            )}
+            <button
+              type="button"
+              disabled={starting}
+              onClick={onClose}
+              aria-label="Close"
+              className="col-start-2 row-start-1 self-start rounded-lg p-1.5 text-stone-400 hover:bg-stone-800 hover:text-stone-100 disabled:opacity-50 sm:self-auto"
+            >
+              <X className="h-5 w-5" />
+            </button>
+          </div>
+        </div>
+
+        {/* Scrollable Content (Options & Book List) */}
+        <div className="min-h-0 flex-1 overflow-y-auto">
+          <OrganizeOptionsStrip
+            showTargetLibraryPicker={target.mode !== 'library' && libraries.length > 1}
+            libraries={libraries}
+            sourceLibraryId={sourceLibraryId}
+            selectedTargetLibraryId={selectedTargetLibraryId}
+            selectedTargetLibrary={selectedTargetLibrary}
+            selectedTargetFolderId={selectedTargetFolderId}
+            onChangeTargetLibrary={handleChangeTargetLibrary}
+            onChangeTargetFolder={handleChangeTargetFolder}
+            renameAudioFiles={renameAudioFiles}
+            cleanEmptyFolders={cleanEmptyFolders}
+            onChangeRenameAudioFiles={(checked) => {
+              setOverridesDirty(true);
+              setRenameAudioFiles(checked);
+            }}
+            onChangeCleanEmptyFolders={(checked) => {
+              setOverridesDirty(true);
+              setCleanEmptyFolders(checked);
+            }}
+            manualOverrideCount={manualOverrideCount}
+            onClearAllOverrides={handleClearAllOverrides}
+            loading={loading}
+            starting={starting}
+            onRefreshPreview={() => void loadPreview()}
+            plan={plan}
+            filter={filter}
+            onChangeFilter={setFilter}
+            searchQuery={searchQuery}
+            onChangeSearchQuery={setSearchQuery}
+          />
+
+          {/* Body */}
+          <div className="px-4 py-3 sm:px-5 sm:py-4">
+            {error && (
+              <div className="mb-4 flex items-start gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-xs text-rose-300">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{error}</span>
+              </div>
+            )}
+
+            {loading ? (
+              <div className="flex h-48 flex-col items-center justify-center gap-2.5 text-xs text-stone-400">
+                <Loader2 className="h-6 w-6 animate-spin text-amber-400" />
+                <span>Calculating dry-run file layout…</span>
+              </div>
+            ) : !plan ? null : plan.totalBooks === 0 ? (
+              <div className="flex h-40 flex-col items-center justify-center text-center text-xs text-stone-400">
+                No active audiobooks found for this selection.
+              </div>
+            ) : filteredItems.length === 0 ? (
+              <div className="flex h-40 flex-col items-center justify-center gap-2 text-center">
+                {filter === 'changes' && plan.willMoveCount === 0 && plan.conflictCount === 0 ? (
+                  <>
+                    <CheckCircle2 className="h-8 w-8 text-emerald-400" />
+                    <p className="text-sm font-semibold text-stone-200">
+                      Everything is already organized
+                    </p>
+                    <p className="max-w-sm text-xs text-stone-400">
+                      {plan.pinnedCount > 0 ? (
+                        <>
+                          {plan.unchangedCount}{' '}
+                          {plan.unchangedCount === 1 ? 'book matches' : 'books match'} the library
+                          schema and {plan.pinnedCount}{' '}
+                          {plan.pinnedCount === 1
+                            ? 'has a pinned custom path'
+                            : 'have pinned custom paths'}
+                          .
+                        </>
+                      ) : (
+                        <>
+                          All {plan.unchangedCount}{' '}
+                          {plan.unchangedCount === 1 ? 'audiobook matches' : 'audiobooks match'}{' '}
+                          this library&apos;s organization schema.
+                        </>
+                      )}
+                    </p>
+                  </>
+                ) : (
+                  <p className="text-xs text-stone-500">No audiobooks match the current filter.</p>
+                )}
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {movableItems.length > 1 && (filter === 'changes' || filter === 'all') && (
+                  <div className="flex items-center justify-between pb-1 text-[11px] text-stone-400">
                     <button
                       type="button"
-                      disabled={starting}
-                      onClick={() => onEditLibrarySchema(singleLibrary)}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1.5 text-[11px] font-medium text-stone-200 transition hover:border-amber-500/40 hover:text-amber-300 disabled:opacity-50"
+                      onClick={toggleAllMovable}
+                      className="font-medium text-amber-400 transition hover:text-amber-300"
                     >
-                      <Settings2 className="h-3.5 w-3.5 text-amber-400" />
-                      Edit Schema
+                      {selectedMovableCount === movableItems.length
+                        ? `Deselect all (${movableItems.length})`
+                        : `Select all movable (${movableItems.length})`}
                     </button>
-                  )}
-                </div>
-              )}
-              <button
-                type="button"
-                disabled={starting}
-                onClick={onClose}
-                aria-label="Close"
-                className="col-start-2 row-start-1 self-start rounded-lg p-1.5 text-stone-400 hover:bg-stone-800 hover:text-stone-100 disabled:opacity-50 sm:self-auto"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-          </div>
+                    <span>
+                      {selectedMovableCount} of {movableItems.length} selected
+                    </span>
+                  </div>
+                )}
 
-          {/* Scrollable Content (Options & Book List) */}
-          <div className="min-h-0 flex-1 overflow-y-auto">
-            <OrganizeOptionsStrip
-              showTargetLibraryPicker={target.mode !== 'library' && libraries.length > 1}
-              libraries={libraries}
-              sourceLibraryId={sourceLibraryId}
-              selectedTargetLibraryId={selectedTargetLibraryId}
-              selectedTargetLibrary={selectedTargetLibrary}
-              selectedTargetFolderId={selectedTargetFolderId}
-              onChangeTargetLibrary={handleChangeTargetLibrary}
-              onChangeTargetFolder={handleChangeTargetFolder}
-              renameAudioFiles={renameAudioFiles}
-              cleanEmptyFolders={cleanEmptyFolders}
-              onChangeRenameAudioFiles={(checked) => {
-                setOverridesDirty(true);
-                setRenameAudioFiles(checked);
-              }}
-              onChangeCleanEmptyFolders={(checked) => {
-                setOverridesDirty(true);
-                setCleanEmptyFolders(checked);
-              }}
-              manualOverrideCount={manualOverrideCount}
-              onClearAllOverrides={handleClearAllOverrides}
-              loading={loading}
-              starting={starting}
-              onRefreshPreview={() => void loadPreview()}
-              plan={plan}
-              filter={filter}
-              onChangeFilter={setFilter}
-              searchQuery={searchQuery}
-              onChangeSearchQuery={setSearchQuery}
-            />
-
-            {/* Body */}
-            <div className="px-4 py-3 sm:px-5 sm:py-4">
-              {error && (
-                <div className="mb-4 flex items-start gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-xs text-rose-300">
-                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-                  <span>{error}</span>
-                </div>
-              )}
-
-              {loading ? (
-                <div className="flex h-48 flex-col items-center justify-center gap-2.5 text-xs text-stone-400">
-                  <Loader2 className="h-6 w-6 animate-spin text-amber-400" />
-                  <span>Calculating dry-run file layout…</span>
-                </div>
-              ) : !plan ? null : plan.totalBooks === 0 ? (
-                <div className="flex h-40 flex-col items-center justify-center text-center text-xs text-stone-400">
-                  No active audiobooks found for this selection.
-                </div>
-              ) : filteredItems.length === 0 ? (
-                <div className="flex h-40 flex-col items-center justify-center gap-2 text-center">
-                  {filter === 'changes' && plan.willMoveCount === 0 && plan.conflictCount === 0 ? (
-                    <>
-                      <CheckCircle2 className="h-8 w-8 text-emerald-400" />
-                      <p className="text-sm font-semibold text-stone-200">
-                        Everything is already organized
-                      </p>
-                      <p className="max-w-sm text-xs text-stone-400">
-                        {plan.pinnedCount > 0 ? (
-                          <>
-                            {plan.unchangedCount}{' '}
-                            {plan.unchangedCount === 1 ? 'book matches' : 'books match'} the library
-                            schema and {plan.pinnedCount}{' '}
-                            {plan.pinnedCount === 1
-                              ? 'has a pinned custom path'
-                              : 'have pinned custom paths'}
-                            .
-                          </>
-                        ) : (
-                          <>
-                            All {plan.unchangedCount}{' '}
-                            {plan.unchangedCount === 1 ? 'audiobook matches' : 'audiobooks match'}{' '}
-                            this library&apos;s organization schema.
-                          </>
-                        )}
-                      </p>
-                    </>
-                  ) : (
-                    <p className="text-xs text-stone-500">
-                      No audiobooks match the current filter.
-                    </p>
-                  )}
-                </div>
-              ) : (
-                <div className="space-y-2.5">
-                  {movableItems.length > 1 && (filter === 'changes' || filter === 'all') && (
-                    <div className="flex items-center justify-between pb-1 text-[11px] text-stone-400">
-                      <button
-                        type="button"
-                        onClick={toggleAllMovable}
-                        className="font-medium text-amber-400 transition hover:text-amber-300"
-                      >
-                        {selectedMovableCount === movableItems.length
-                          ? `Deselect all (${movableItems.length})`
-                          : `Select all movable (${movableItems.length})`}
-                      </button>
-                      <span>
-                        {selectedMovableCount} of {movableItems.length} selected
-                      </span>
+                {sharedConflictBlockers.length > 0 &&
+                  (filter === 'conflicts' || filter === 'all') && (
+                    <div className="space-y-2">
+                      {sharedConflictBlockers.map(({ book, count }) => (
+                        <div
+                          key={book.id}
+                          className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-rose-500/35 bg-rose-950/30 px-3.5 py-2.5 text-xs text-rose-200"
+                        >
+                          <div className="flex min-w-0 flex-1 items-start gap-2">
+                            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+                            <div className="min-w-0 space-y-0.5">
+                              <p className="font-medium text-rose-100">
+                                {count} books are blocked by &ldquo;{book.title}&rdquo;
+                              </p>
+                              <p className="break-words text-[11px] text-rose-200/80">
+                                {book.missing
+                                  ? `Missing book at "${book.relativePath}" reserves this path — prune missing books first.`
+                                  : book.relation === 'ancestor'
+                                    ? `Their target paths are inside "${book.title}"'s folder (${book.relativePath}). Organize or move "${book.title}" into its own subfolder first.`
+                                    : `Folder "${book.relativePath}" overlaps with these target paths.`}
+                              </p>
+                            </div>
+                          </div>
+                          {!book.missing && (
+                            <button
+                              type="button"
+                              onClick={() => handleOpenConflictBook(book.id)}
+                              className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg border border-rose-400/40 bg-rose-500/15 px-3 py-1.5 text-[11px] font-medium text-rose-100 transition hover:bg-rose-500/25"
+                            >
+                              <ExternalLink className="h-3.5 w-3.5" />
+                              Open &ldquo;{book.title}&rdquo;
+                            </button>
+                          )}
+                        </div>
+                      ))}
                     </div>
                   )}
 
-                  {sharedConflictBlockers.length > 0 &&
-                    (filter === 'conflicts' || filter === 'all') && (
-                      <div className="space-y-2">
-                        {sharedConflictBlockers.map(({ book, count }) => (
-                          <div
-                            key={book.id}
-                            className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-rose-500/35 bg-rose-950/30 px-3.5 py-2.5 text-xs text-rose-200"
-                          >
-                            <div className="flex min-w-0 flex-1 items-start gap-2">
-                              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
-                              <div className="min-w-0 space-y-0.5">
-                                <p className="font-medium text-rose-100">
-                                  {count} books are blocked by &ldquo;{book.title}&rdquo;
-                                </p>
-                                <p className="break-words text-[11px] text-rose-200/80">
-                                  {book.missing
-                                    ? `Missing book at "${book.relativePath}" reserves this path — prune missing books first.`
-                                    : book.relation === 'ancestor'
-                                      ? `Their target paths are inside "${book.title}"'s folder (${book.relativePath}). Organize or move "${book.title}" into its own subfolder first.`
-                                      : `Folder "${book.relativePath}" overlaps with these target paths.`}
-                                </p>
-                              </div>
-                            </div>
-                            {!book.missing && (
-                              <button
-                                type="button"
-                                onClick={() => handleOpenConflictBook(book.id)}
-                                className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg border border-rose-400/40 bg-rose-500/15 px-3 py-1.5 text-[11px] font-medium text-rose-100 transition hover:bg-rose-500/25"
-                              >
-                                <ExternalLink className="h-3.5 w-3.5" />
-                                Open &ldquo;{book.title}&rdquo;
-                              </button>
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                    )}
+                {filteredItems.map((item) => {
+                  const itemLibrary =
+                    libraries.find((l) => l.id === item.targetLibraryId) ??
+                    libraries.find((l) => l.id === item.libraryId) ??
+                    singleLibrary;
 
-                  {filteredItems.map((item) => {
-                    const itemLibrary =
-                      libraries.find((l) => l.id === item.targetLibraryId) ??
-                      libraries.find((l) => l.id === item.libraryId) ??
-                      singleLibrary;
-
-                    return (
-                      <OrganizePlanItemRow
-                        key={item.bookId}
-                        item={item}
-                        isChecked={item.status === 'move' && checkedBookIds.has(item.bookId)}
-                        tracksExpanded={expandedTrackBookIds.has(item.bookId)}
-                        isEditing={editingBookId === item.bookId}
-                        isPinning={pinningBookId === item.bookId}
-                        loading={loading}
-                        starting={starting}
-                        applyingEditor={applyingEditor}
-                        renameAudioFiles={renameAudioFiles}
-                        existingOverride={bookOverrides[item.bookId]}
-                        itemLibrary={itemLibrary}
-                        libraryNameById={libraryNameById}
-                        onToggleChecked={toggleBookChecked}
-                        onToggleTracksExpanded={toggleTracksExpanded}
-                        onStartEdit={setEditingBookId}
-                        onCancelEdit={() => setEditingBookId(null)}
-                        onApplyOverride={handleApplyEditor}
-                        onResetOverride={handleResetBookOverride}
-                        onTogglePin={(targetItem, nextPinned) =>
-                          void handleTogglePin(targetItem, nextPinned)
-                        }
-                        onOpenTitleFilters={handleOpenItemTitleFilters}
-                        onOpenConflictBook={handleOpenConflictBook}
-                      />
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Footer */}
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-stone-800 bg-stone-950/80 px-5 py-3.5">
-            <p className="text-[11px] text-stone-500">
-              Database paths, listening progress, bookmarks, and covers are updated automatically —
-              no re-scan required.
-            </p>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                disabled={starting}
-                onClick={onClose}
-                className="rounded-xl border border-stone-700 bg-stone-900 px-4 py-2 text-xs font-medium text-stone-300 transition hover:bg-stone-800 disabled:opacity-50"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                disabled={loading || starting || selectedMovableCount === 0}
-                onClick={() => void handleExecute()}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-45"
-              >
-                {starting ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                ) : isCrossLibraryMove ? (
-                  <FolderInput className="h-3.5 w-3.5" />
-                ) : (
-                  <FolderSync className="h-3.5 w-3.5" />
-                )}
-                {starting
-                  ? 'Starting…'
-                  : selectedMovableCount === 0
-                    ? isCrossLibraryMove
-                      ? 'Nothing to Move'
-                      : 'Nothing to Organize'
-                    : isCrossLibraryMove && selectedTargetLibrary
-                      ? `Move ${selectedMovableCount} ${selectedMovableCount === 1 ? 'Book' : 'Books'} to ${selectedTargetLibrary.name}`
-                      : isCrossLibraryMove
-                        ? `Move ${selectedMovableCount} ${selectedMovableCount === 1 ? 'Book' : 'Books'}`
-                        : `Organize ${selectedMovableCount} ${selectedMovableCount === 1 ? 'Book' : 'Books'}`}
-              </button>
-            </div>
+                  return (
+                    <OrganizePlanItemRow
+                      key={item.bookId}
+                      item={item}
+                      isChecked={item.status === 'move' && checkedBookIds.has(item.bookId)}
+                      tracksExpanded={expandedTrackBookIds.has(item.bookId)}
+                      isEditing={editingBookId === item.bookId}
+                      isPinning={pinningBookId === item.bookId}
+                      loading={loading}
+                      starting={starting}
+                      applyingEditor={applyingEditor}
+                      renameAudioFiles={renameAudioFiles}
+                      existingOverride={bookOverrides[item.bookId]}
+                      itemLibrary={itemLibrary}
+                      libraryNameById={libraryNameById}
+                      onToggleChecked={toggleBookChecked}
+                      onToggleTracksExpanded={toggleTracksExpanded}
+                      onStartEdit={setEditingBookId}
+                      onCancelEdit={() => setEditingBookId(null)}
+                      onApplyOverride={handleApplyEditor}
+                      onResetOverride={handleResetBookOverride}
+                      onTogglePin={(targetItem, nextPinned) =>
+                        void handleTogglePin(targetItem, nextPinned)
+                      }
+                      onOpenTitleFilters={handleOpenItemTitleFilters}
+                      onOpenConflictBook={handleOpenConflictBook}
+                    />
+                  );
+                })}
+              </div>
+            )}
           </div>
         </div>
-      </div>
+
+        {/* Footer */}
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-stone-800 bg-stone-950/80 px-5 py-3.5">
+          <p className="text-[11px] text-stone-500">
+            Database paths, listening progress, bookmarks, and covers are updated automatically — no
+            re-scan required.
+          </p>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={starting}
+              onClick={onClose}
+              className="rounded-xl border border-stone-700 bg-stone-900 px-4 py-2 text-xs font-medium text-stone-300 transition hover:bg-stone-800 disabled:opacity-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              disabled={loading || starting || selectedMovableCount === 0}
+              onClick={() => void handleExecute()}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              {starting ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : isCrossLibraryMove ? (
+                <FolderInput className="h-3.5 w-3.5" />
+              ) : (
+                <FolderSync className="h-3.5 w-3.5" />
+              )}
+              {starting
+                ? 'Starting…'
+                : selectedMovableCount === 0
+                  ? isCrossLibraryMove
+                    ? 'Nothing to Move'
+                    : 'Nothing to Organize'
+                  : isCrossLibraryMove && selectedTargetLibrary
+                    ? `Move ${selectedMovableCount} ${selectedMovableCount === 1 ? 'Book' : 'Books'} to ${selectedTargetLibrary.name}`
+                    : isCrossLibraryMove
+                      ? `Move ${selectedMovableCount} ${selectedMovableCount === 1 ? 'Book' : 'Books'}`
+                      : `Organize ${selectedMovableCount} ${selectedMovableCount === 1 ? 'Book' : 'Books'}`}
+            </button>
+          </div>
+        </div>
+      </Modal>
 
       {titleFiltersModalState && activeTitleFiltersLibrary && (
         <SmartTitleFiltersModal

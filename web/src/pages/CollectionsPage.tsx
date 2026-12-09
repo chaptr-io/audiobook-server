@@ -3,12 +3,12 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ClearableInput } from '../components/ui/ClearableInput';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
+import { Modal } from '../components/ui/Modal';
 import { StickyToolbar } from '../components/ui/StickyToolbar';
 import { usePlayerState } from '../context/PlayerContext';
 import { ApiError, api } from '../lib/api';
 import { useAppRefresh } from '../lib/app-refresh';
 import { isCollectionPinned, toggleCollectionPin } from '../lib/home-layout';
-import { useModalBackHandler } from '../lib/useModalBackHandler';
 import type { CollectionSummary } from '../types/api';
 
 interface CollectionsPageProps {
@@ -31,13 +31,6 @@ export function CollectionsPage({ isAdmin }: CollectionsPageProps) {
   const [deleteTarget, setDeleteTarget] = useState<CollectionSummary | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [unpinTarget, setUnpinTarget] = useState<CollectionSummary | null>(null);
-
-  useModalBackHandler(
-    () => {
-      if (!saving) setModalOpen(false);
-    },
-    { enabled: modalOpen, canClose: () => !saving }
-  );
 
   const loadCollections = useCallback(async () => {
     setLoading(true);
@@ -206,7 +199,7 @@ export function CollectionsPage({ isAdmin }: CollectionsPageProps) {
                   <div className="flex items-center gap-2">
                     <h3 className="truncate text-sm font-semibold text-stone-100">{col.name}</h3>
                     {col.isShared && (
-                      <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-sky-500/15 px-2 py-0.5 text-[10px] font-medium text-sky-300">
+                      <span className="theme-accent-2-pill inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-medium">
                         <Globe className="h-2.5 w-2.5" />
                         Shared
                       </span>
@@ -276,113 +269,106 @@ export function CollectionsPage({ isAdmin }: CollectionsPageProps) {
       )}
 
       {modalOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
-          onClick={() => {
-            if (!saving) setModalOpen(false);
-          }}
+        <Modal
+          onClose={() => setModalOpen(false)}
+          disableClose={saving}
+          ariaLabel={editing ? 'Edit Collection' : 'New Collection'}
+          backdropClassName="bg-black/70"
+          panelClassName="max-w-md rounded-2xl border border-stone-800 bg-stone-900 shadow-2xl"
         >
-          <div
-            className="w-full max-w-md rounded-2xl border border-stone-800 bg-stone-900 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="flex items-center justify-between border-b border-stone-800 px-5 py-4">
-              <h2 className="text-base font-semibold text-stone-100">
-                {editing ? 'Edit Collection' : 'New Collection'}
-              </h2>
+          <div className="flex shrink-0 items-center justify-between border-b border-stone-800 px-5 py-4">
+            <h2 className="text-base font-semibold text-stone-100">
+              {editing ? 'Edit Collection' : 'New Collection'}
+            </h2>
+            <button
+              type="button"
+              onClick={() => setModalOpen(false)}
+              disabled={saving}
+              aria-label="Close"
+              className="rounded-lg p-1.5 text-stone-400 hover:bg-stone-800 hover:text-stone-200"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+          <form onSubmit={handleSave} className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5">
+            <div className="space-y-1.5">
+              <label htmlFor="collection-name" className="block text-xs font-medium text-stone-300">
+                Name
+              </label>
+              <ClearableInput
+                id="collection-name"
+                name="name"
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                onClear={() => setName('')}
+                placeholder="e.g. Want to Read"
+                maxLength={120}
+                required
+                className="w-full rounded-xl border border-stone-700 bg-stone-950 px-3 py-2 text-sm text-stone-100 placeholder:text-stone-500 focus:border-amber-500 focus:outline-none"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <label
+                htmlFor="collection-description"
+                className="block text-xs font-medium text-stone-300"
+              >
+                Description (optional)
+              </label>
+              <textarea
+                id="collection-description"
+                name="description"
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                rows={3}
+                maxLength={1000}
+                placeholder="Optional notes about this shelf…"
+                className="w-full rounded-xl border border-stone-700 bg-stone-950 px-3 py-2 text-sm text-stone-100 placeholder:text-stone-500 focus:border-amber-500 focus:outline-none"
+              />
+            </div>
+
+            {isAdmin && (
+              <label
+                htmlFor="collection-shared"
+                className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-stone-800 bg-stone-950/60 px-3 py-2.5 text-xs text-stone-300"
+              >
+                <input
+                  id="collection-shared"
+                  name="isShared"
+                  type="checkbox"
+                  checked={isShared}
+                  onChange={(e) => setIsShared(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 rounded border-stone-600 bg-stone-900 text-amber-500 focus:ring-amber-500"
+                />
+                <span>
+                  <span className="font-medium text-stone-200">Share with all users</span>
+                  <span className="block text-stone-400">
+                    Visible to every user (filtered to libraries they have access to).
+                  </span>
+                </span>
+              </label>
+            )}
+
+            <div className="flex justify-end gap-2 pt-2">
               <button
                 type="button"
                 onClick={() => setModalOpen(false)}
                 disabled={saving}
-                aria-label="Close"
-                className="rounded-lg p-1.5 text-stone-400 hover:bg-stone-800 hover:text-stone-200"
+                className="rounded-xl border border-stone-700 px-4 py-2 text-xs font-medium text-stone-300 hover:bg-stone-800"
               >
-                <X className="h-4 w-4" />
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={!name.trim() || saving}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2 text-xs font-semibold text-stone-950 hover:bg-amber-400 disabled:opacity-50"
+              >
+                {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
+                {editing ? 'Save Changes' : 'Create Collection'}
               </button>
             </div>
-            <form onSubmit={handleSave} className="space-y-4 p-5">
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="collection-name"
-                  className="block text-xs font-medium text-stone-300"
-                >
-                  Name
-                </label>
-                <ClearableInput
-                  id="collection-name"
-                  name="name"
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  onClear={() => setName('')}
-                  placeholder="e.g. Want to Read"
-                  maxLength={120}
-                  required
-                  className="w-full rounded-xl border border-stone-700 bg-stone-950 px-3 py-2 text-sm text-stone-100 placeholder:text-stone-500 focus:border-amber-500 focus:outline-none"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <label
-                  htmlFor="collection-description"
-                  className="block text-xs font-medium text-stone-300"
-                >
-                  Description (optional)
-                </label>
-                <textarea
-                  id="collection-description"
-                  name="description"
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  rows={3}
-                  maxLength={1000}
-                  placeholder="Optional notes about this shelf…"
-                  className="w-full rounded-xl border border-stone-700 bg-stone-950 px-3 py-2 text-sm text-stone-100 placeholder:text-stone-500 focus:border-amber-500 focus:outline-none"
-                />
-              </div>
-
-              {isAdmin && (
-                <label
-                  htmlFor="collection-shared"
-                  className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-stone-800 bg-stone-950/60 px-3 py-2.5 text-xs text-stone-300"
-                >
-                  <input
-                    id="collection-shared"
-                    name="isShared"
-                    type="checkbox"
-                    checked={isShared}
-                    onChange={(e) => setIsShared(e.target.checked)}
-                    className="mt-0.5 h-4 w-4 rounded border-stone-600 bg-stone-900 text-amber-500 focus:ring-amber-500"
-                  />
-                  <span>
-                    <span className="font-medium text-stone-200">Share with all users</span>
-                    <span className="block text-stone-400">
-                      Visible to every user (filtered to libraries they have access to).
-                    </span>
-                  </span>
-                </label>
-              )}
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setModalOpen(false)}
-                  disabled={saving}
-                  className="rounded-xl border border-stone-700 px-4 py-2 text-xs font-medium text-stone-300 hover:bg-stone-800"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={!name.trim() || saving}
-                  className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-4 py-2 text-xs font-semibold text-stone-950 hover:bg-amber-400 disabled:opacity-50"
-                >
-                  {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
-                  {editing ? 'Save Changes' : 'Create Collection'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+          </form>
+        </Modal>
       )}
 
       {deleteTarget && (

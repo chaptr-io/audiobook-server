@@ -766,7 +766,7 @@ export function ChapterEditorModal({
               onClick={handleGenerateFromTracks}
               className="inline-flex items-center gap-1.5 rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1.5 text-xs font-medium text-stone-200 transition hover:bg-stone-800 disabled:opacity-50"
             >
-              <ListMusic className="h-3.5 w-3.5 text-sky-400" />
+              <ListMusic className="h-3.5 w-3.5 theme-accent-2-text" />
               <span>From Tracks</span>
             </button>
           )}

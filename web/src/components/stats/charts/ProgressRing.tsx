@@ -13,7 +13,7 @@ export function ProgressRing({
   percent,
   size = 84,
   strokeWidth = 7,
-  colorClassName = 'text-emerald-400',
+  colorClassName = 'theme-accent-2-text',
   trackClassName = 'text-stone-800',
   centerLabel,
   centerSublabel,

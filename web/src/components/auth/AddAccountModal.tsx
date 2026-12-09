@@ -3,8 +3,8 @@ import { type FormEvent, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { ApiError } from '../../lib/api';
 import { detectDeviceName } from '../../lib/format';
-import { useModalBackHandler } from '../../lib/useModalBackHandler';
 import { ClearableInput } from '../ui/ClearableInput';
+import { Modal } from '../ui/Modal';
 
 interface AddAccountModalProps {
   initialUsername?: string;
@@ -27,8 +27,6 @@ export function AddAccountModal({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(initialMessage);
 
-  useModalBackHandler(onClose, { canClose: () => !submitting });
-
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -47,13 +45,13 @@ export function AddAccountModal({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="add-account-title"
+    <Modal
+      onClose={onClose}
+      disableClose={submitting}
+      ariaLabelledBy="add-account-title"
+      panelClassName="max-w-md rounded-2xl border border-stone-800 bg-stone-950 shadow-2xl"
     >
-      <div className="w-full max-w-md rounded-2xl border border-stone-800 bg-stone-950 p-6 shadow-2xl">
+      <div className="overflow-y-auto p-6">
         <div className="mb-4 flex items-start justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/30">
@@ -181,6 +179,6 @@ export function AddAccountModal({
           </div>
         </form>
       </div>
-    </div>
+    </Modal>
   );
 }
