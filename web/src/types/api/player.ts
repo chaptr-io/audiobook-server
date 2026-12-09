@@ -1,3 +1,5 @@
+import type { AppIconId } from '../../lib/app-icons';
+
 export interface Progress {
   bookId: string;
   trackId: string | null;
@@ -171,6 +173,8 @@ export interface PlayerPreferences {
   showChapterSkipButtons: boolean;
   rewindSec: number;
   forwardSec: number;
+  longRewindSec?: number;
+  longForwardSec?: number;
   smartRewindEnabled: boolean;
   smartRewindMaxSec: number;
   shakeToResetSleepTimer: boolean;
@@ -195,6 +199,7 @@ export interface PlayerPreferences {
   themeStyle?: ThemeStyleSettings;
   androidTheme?: VisualThemeId | null;
   androidThemeStyle?: ThemeStyleSettings | null;
+  appIcon?: AppIconId;
   eqPreset?: EqPreset;
   eqBands?: number[];
   defaultPlaybackRate?: number;

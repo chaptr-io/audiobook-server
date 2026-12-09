@@ -259,7 +259,7 @@ fun NativeMiniPlayer(
                             .clip(RoundedCornerShape(8.dp))
                             .combinedClickable(
                                 onClick = { onSkip(-playerState.rewindSec.toDouble()) },
-                                onLongClick = { onSkip(-300.0) },
+                                onLongClick = { onSkip(-playerState.longRewindSec.toDouble()) },
                             )
                             .padding(horizontal = 8.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,

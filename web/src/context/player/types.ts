@@ -1,3 +1,4 @@
+import type { AppIconId } from '../../lib/app-icons';
 import type { EqBands, EqPresetId } from '../../lib/audio-eq';
 import type { BookmarkReturnPosition } from '../../lib/bookmark-return';
 import type { BookTimeline, TimelineChapter } from '../../lib/chapters';
@@ -67,6 +68,8 @@ export interface PlayerStateContextValue {
   showChapterSkipButtons: boolean;
   rewindSec: number;
   forwardSec: number;
+  longRewindSec: number;
+  longForwardSec: number;
   smartRewindEnabled: boolean;
   smartRewindMaxSec: number;
   shakeToResetSleepTimer: boolean;
@@ -89,6 +92,7 @@ export interface PlayerStateContextValue {
   theme: VisualThemeId;
   customThemes: SavedCustomVisualTheme[];
   themeStyle: ThemeStyleSettings;
+  appIcon: AppIconId;
   customSearchLinks: CustomSearchLink[];
   searchAllLibraries: boolean;
   homeLayout: HomeSectionItem[] | null;

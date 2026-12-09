@@ -417,6 +417,8 @@ class AudiobookJsBridge(
                 prefs.showChapterSkipButtons?.let { store.showChapterSkipButtons = it }
                 prefs.rewindSec?.let { store.rewindSec = it }
                 prefs.forwardSec?.let { store.forwardSec = it }
+                prefs.longRewindSec?.let { store.longRewindSec = it }
+                prefs.longForwardSec?.let { store.longForwardSec = it }
                 prefs.smartRewindEnabled?.let { store.smartRewindEnabled = it }
                 prefs.smartRewindMaxSec?.let { store.smartRewindMaxSec = it }
                 prefs.shakeToResetSleepTimer?.let { store.shakeToResetSleepTimer = it }
@@ -450,6 +452,7 @@ class AudiobookJsBridge(
                     prefs.headsetRewindToneLoudness?.let { store.headsetRewindToneLoudness = it }
                 }
                 prefs.headsetRewindToneDuckPercent?.let { store.headsetRewindToneDuckPercent = it }
+                prefs.appIcon?.let { store.appIconId = AppIconManager.normalizeIconId(it) }
             }
             sendCommand(AudiobookMediaService.CMD_UPDATE_PREFS, Bundle.EMPTY)
             onPreferencesUpdated()

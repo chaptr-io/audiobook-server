@@ -22,6 +22,7 @@ import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { usePlayer, usePlayerState } from '../../context/PlayerContext';
+import { formatSkipDurationShort } from '../../context/player/preferences';
 import { isEqActive } from '../../lib/audio-eq';
 import { computeScrubberState, getNextChapterTarget } from '../../lib/chapters';
 import { formatClock } from '../../lib/format';
@@ -264,14 +265,14 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
     enabled: true,
     allowMouse: true,
     ignoreButtons: false,
-    onLongPress: () => player.skip(-300),
+    onLongPress: () => player.skip(-player.longRewindSec),
   });
 
   const forwardLongPress = useLongPress({
     enabled: true,
     allowMouse: true,
     ignoreButtons: false,
-    onLongPress: () => player.skip(300),
+    onLongPress: () => player.skip(player.longForwardSec),
   });
 
   if (!book || !currentTrack) return null;
@@ -419,6 +420,7 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
           hasChapters={hasChapters}
           centerLabel={centerLabel}
           rewindSec={player.rewindSec}
+          longRewindSec={player.longRewindSec}
           isPlaying={player.isPlaying}
           isBuffering={player.isBuffering}
           sleepLabel={
@@ -816,8 +818,8 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                   type="button"
                   {...rewindLongPress}
                   onClick={() => player.skip(-player.rewindSec)}
-                  title={`Back ${player.rewindSec} seconds (hold for 5 min)`}
-                  aria-label={`Rewind ${player.rewindSec} seconds, hold for 5 minutes`}
+                  title={`Back ${player.rewindSec} seconds (hold for ${formatSkipDurationShort(player.longRewindSec)})`}
+                  aria-label={`Rewind ${player.rewindSec} seconds, hold for ${formatSkipDurationShort(player.longRewindSec)}`}
                   className="flex select-none items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium text-stone-200 transition hover:bg-stone-800 hover:text-stone-100"
                 >
                   <RotateCcw className="h-4 w-4" />
@@ -843,8 +845,8 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                   type="button"
                   {...forwardLongPress}
                   onClick={() => player.skip(player.forwardSec)}
-                  title={`Forward ${player.forwardSec} seconds (hold for 5 min)`}
-                  aria-label={`Fast forward ${player.forwardSec} seconds, hold for 5 minutes`}
+                  title={`Forward ${player.forwardSec} seconds (hold for ${formatSkipDurationShort(player.longForwardSec)})`}
+                  aria-label={`Fast forward ${player.forwardSec} seconds, hold for ${formatSkipDurationShort(player.longForwardSec)}`}
                   className="flex select-none items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-medium text-stone-200 transition hover:bg-stone-800 hover:text-stone-100"
                 >
                   <RotateCw className="h-4 w-4" />

@@ -33,6 +33,14 @@ class PlayerPreferencesStore(
         get() = prefs.getInt(KEY_FORWARD_SEC, 15).coerceIn(1, 300)
         set(value) = prefs.edit().putInt(KEY_FORWARD_SEC, value.coerceIn(1, 300)).apply()
 
+    var longRewindSec: Int
+        get() = prefs.getInt(KEY_LONG_REWIND_SEC, 300).coerceIn(1, 3600)
+        set(value) = prefs.edit().putInt(KEY_LONG_REWIND_SEC, value.coerceIn(1, 3600)).apply()
+
+    var longForwardSec: Int
+        get() = prefs.getInt(KEY_LONG_FORWARD_SEC, 300).coerceIn(1, 3600)
+        set(value) = prefs.edit().putInt(KEY_LONG_FORWARD_SEC, value.coerceIn(1, 3600)).apply()
+
     var smartRewindEnabled: Boolean
         get() = prefs.getBoolean(KEY_SMART_REWIND_ENABLED, false)
         set(value) = prefs.edit().putBoolean(KEY_SMART_REWIND_ENABLED, value).apply()
@@ -270,6 +278,8 @@ class PlayerPreferencesStore(
     fun writeSyncedPlayerPreferences(prefsDto: PlayerPreferencesDto) {
         rewindSec = prefsDto.rewindSec.coerceIn(1, 300)
         forwardSec = prefsDto.forwardSec.coerceIn(1, 300)
+        longRewindSec = prefsDto.longRewindSec.coerceIn(1, 3600)
+        longForwardSec = prefsDto.longForwardSec.coerceIn(1, 3600)
         smartRewindEnabled = prefsDto.smartRewindEnabled
         smartRewindMaxSec = prefsDto.smartRewindMaxSec.coerceIn(5, 120)
         useChapterTrack = prefsDto.useChapterTrack
@@ -305,6 +315,8 @@ class PlayerPreferencesStore(
         showChapterSkipButtons = showChapterSkipButtons,
         rewindSec = rewindSec,
         forwardSec = forwardSec,
+        longRewindSec = longRewindSec,
+        longForwardSec = longForwardSec,
         smartRewindEnabled = smartRewindEnabled,
         smartRewindMaxSec = smartRewindMaxSec,
         autoNormalizeEnabled = defaultAutoNormalizeEnabled,
@@ -336,6 +348,8 @@ class PlayerPreferencesStore(
     companion object {
         private const val KEY_REWIND_SEC = "rewind_sec"
         private const val KEY_FORWARD_SEC = "forward_sec"
+        private const val KEY_LONG_REWIND_SEC = "long_rewind_sec"
+        private const val KEY_LONG_FORWARD_SEC = "long_forward_sec"
         private const val KEY_SMART_REWIND_ENABLED = "smart_rewind_enabled"
         private const val KEY_SMART_REWIND_MAX_SEC = "smart_rewind_max_sec"
         private const val KEY_USE_CHAPTER_TRACK = "use_chapter_track"

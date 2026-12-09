@@ -14,13 +14,12 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePlayerState } from '../../context/PlayerContext';
+import { formatSkipDurationShort } from '../../context/player/preferences';
 import type { computeScrubberState, getNextChapterTarget } from '../../lib/chapters';
 import { formatClock, formatDuration } from '../../lib/format';
 import { useLongPress } from '../../lib/useLongPress';
 import { useScrubberLock, useUndoSeek } from '../../lib/useScrubberGuard';
 import { ThumbOnlyScrubber } from './ThumbOnlyScrubber';
-
-const LONG_SKIP_SEC = 300;
 
 export interface MobileSheetTransportProps {
   scrubber: ReturnType<typeof computeScrubberState>;
@@ -46,7 +45,7 @@ export function MobileSheetTransport({
   onOpenChapters,
 }: MobileSheetTransportProps) {
   const player = usePlayerState();
-  const [longSkipFeedback, setLongSkipFeedback] = useState<'-5m' | '+5m' | null>(null);
+  const [longSkipFeedback, setLongSkipFeedback] = useState<string | null>(null);
   const longSkipTimerRef = useRef<number | null>(null);
   const [scrubPreviewValue, setScrubPreviewValue] = useState<number | null>(null);
   const { locked: scrubberLocked, toggleLocked: toggleScrubberLocked } = useScrubberLock();
@@ -69,7 +68,9 @@ export function MobileSheetTransport({
   const triggerLongSkip = useCallback(
     (deltaSec: number) => {
       player.skip(deltaSec);
-      setLongSkipFeedback(deltaSec < 0 ? '-5m' : '+5m');
+      setLongSkipFeedback(
+        `${deltaSec < 0 ? '-' : '+'}${formatSkipDurationShort(Math.abs(deltaSec))}`
+      );
       if (longSkipTimerRef.current !== null) {
         window.clearTimeout(longSkipTimerRef.current);
       }
@@ -85,14 +86,14 @@ export function MobileSheetTransport({
     enabled: true,
     allowMouse: true,
     ignoreButtons: false,
-    onLongPress: () => triggerLongSkip(-LONG_SKIP_SEC),
+    onLongPress: () => triggerLongSkip(-player.longRewindSec),
   });
 
   const forwardLongPress = useLongPress({
     enabled: true,
     allowMouse: true,
     ignoreButtons: false,
-    onLongPress: () => triggerLongSkip(LONG_SKIP_SEC),
+    onLongPress: () => triggerLongSkip(player.longForwardSec),
   });
 
   return (
@@ -315,8 +316,8 @@ export function MobileSheetTransport({
           type="button"
           {...rewindLongPress}
           onClick={() => player.skip(-player.rewindSec)}
-          title={`Back ${player.rewindSec} seconds (hold for 5 min)`}
-          aria-label={`Rewind ${player.rewindSec} seconds, hold for 5 minutes`}
+          title={`Back ${player.rewindSec} seconds (hold for ${formatSkipDurationShort(player.longRewindSec)})`}
+          aria-label={`Rewind ${player.rewindSec} seconds, hold for ${formatSkipDurationShort(player.longRewindSec)}`}
           className="flex select-none items-center gap-1 rounded-xl px-2.5 py-2 text-xs font-medium text-stone-200 transition hover:bg-stone-900 hover:text-stone-100"
         >
           <RotateCcw className="h-5 w-5" />
@@ -352,8 +353,8 @@ export function MobileSheetTransport({
           type="button"
           {...forwardLongPress}
           onClick={() => player.skip(player.forwardSec)}
-          title={`Forward ${player.forwardSec} seconds (hold for 5 min)`}
-          aria-label={`Fast forward ${player.forwardSec} seconds, hold for 5 minutes`}
+          title={`Forward ${player.forwardSec} seconds (hold for ${formatSkipDurationShort(player.longForwardSec)})`}
+          aria-label={`Fast forward ${player.forwardSec} seconds, hold for ${formatSkipDurationShort(player.longForwardSec)}`}
           className="flex select-none items-center gap-1 rounded-xl px-2.5 py-2 text-xs font-medium text-stone-200 transition hover:bg-stone-900 hover:text-stone-100"
         >
           <RotateCw className="h-5 w-5" />

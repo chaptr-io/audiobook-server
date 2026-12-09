@@ -6,6 +6,7 @@ import type {
   SleepTimerKind,
   TonePreset,
 } from '../types/api';
+import type { AppIconId } from './app-icons';
 import type { ThemeStyleOverride } from './theme-style';
 import type { SavedCustomVisualTheme, VisualThemeId } from './themes';
 
@@ -45,6 +46,8 @@ export interface PlayerPreferencesPatch {
   showChapterSkipButtons?: boolean;
   rewindSec?: number;
   forwardSec?: number;
+  longRewindSec?: number;
+  longForwardSec?: number;
   smartRewindEnabled?: boolean;
   smartRewindMaxSec?: number;
   defaultPlaybackRate?: number;
@@ -73,6 +76,7 @@ export interface PlayerPreferencesPatch {
   theme?: VisualThemeId;
   customThemes?: SavedCustomVisualTheme[];
   themeStyle?: ThemeStyleOverride;
+  appIcon?: AppIconId;
   customSearchLinks?: CustomSearchLink[];
   searchAllLibraries?: boolean;
   homeLayout?: HomeSectionItem[] | null;

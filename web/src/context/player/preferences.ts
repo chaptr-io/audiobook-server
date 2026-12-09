@@ -1,3 +1,9 @@
+import {
+  type AppIconId,
+  DEFAULT_APP_ICON,
+  normalizeAppIcon,
+  readStoredAppIcon,
+} from '../../lib/app-icons';
 import { normalizeCustomSearchLinks, readStoredCustomSearchLinks } from '../../lib/external-links';
 import type { PlayerPreferencesPatch } from '../../lib/player-preferences';
 import type { SleepTimerMode } from '../../lib/player-time-gate';
@@ -15,6 +21,7 @@ import {
 } from '../../lib/theme-style';
 import {
   DEFAULT_VISUAL_THEME,
+  getSystemDefaultVisualTheme,
   normalizeSavedCustomVisualThemes,
   normalizeVisualTheme,
   readStoredCustomVisualThemes,
@@ -67,6 +74,8 @@ export interface StoredPlayerPreferences {
   showChapterSkipButtons: boolean;
   rewindSec: number;
   forwardSec: number;
+  longRewindSec: number;
+  longForwardSec: number;
   smartRewindEnabled: boolean;
   smartRewindMaxSec: number;
   defaultPlaybackRate: number;
@@ -95,6 +104,7 @@ export interface StoredPlayerPreferences {
   theme: VisualThemeId;
   customThemes: SavedCustomVisualTheme[];
   themeStyle: ThemeStyleSettings;
+  appIcon: AppIconId;
   customSearchLinks: CustomSearchLink[];
   searchAllLibraries: boolean;
   homeLayout: HomeSectionItem[] | null;
@@ -105,6 +115,8 @@ export const DEFAULT_PREFS: StoredPlayerPreferences = {
   showChapterSkipButtons: false,
   rewindSec: 15,
   forwardSec: 15,
+  longRewindSec: 300,
+  longForwardSec: 300,
   smartRewindEnabled: DEFAULT_SMART_REWIND_ENABLED,
   smartRewindMaxSec: DEFAULT_SMART_REWIND_MAX_SEC,
   defaultPlaybackRate: 1,
@@ -133,6 +145,7 @@ export const DEFAULT_PREFS: StoredPlayerPreferences = {
   theme: DEFAULT_VISUAL_THEME,
   customThemes: [],
   themeStyle: { ...DEFAULT_THEME_STYLE },
+  appIcon: DEFAULT_APP_ICON,
   customSearchLinks: [],
   searchAllLibraries: false,
   homeLayout: null,
@@ -142,6 +155,20 @@ export function clampSkipSeconds(value: unknown, fallback: number): number {
   const num = typeof value === 'number' ? value : Number(value);
   if (!Number.isFinite(num)) return fallback;
   return Math.max(1, Math.min(300, Math.round(num)));
+}
+
+export function clampLongSkipSeconds(value: unknown, fallback: number): number {
+  const num = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.max(1, Math.min(3600, Math.round(num)));
+}
+
+export function formatSkipDurationShort(seconds: number): string {
+  const safe = Math.max(1, Math.round(seconds));
+  if (safe < 60) return `${safe}s`;
+  const mins = Math.floor(safe / 60);
+  const rem = safe % 60;
+  return rem === 0 ? `${mins}m` : `${mins}m ${rem}s`;
 }
 
 export function clampPageTransitionMs(value: unknown, fallback: number): number {
@@ -198,6 +225,8 @@ export function normalizePreferences(
     showChapterSkipButtons: Boolean(raw.showChapterSkipButtons),
     rewindSec: clampSkipSeconds(raw.rewindSec, DEFAULT_PREFS.rewindSec),
     forwardSec: clampSkipSeconds(raw.forwardSec, DEFAULT_PREFS.forwardSec),
+    longRewindSec: clampLongSkipSeconds(raw.longRewindSec, DEFAULT_PREFS.longRewindSec),
+    longForwardSec: clampLongSkipSeconds(raw.longForwardSec, DEFAULT_PREFS.longForwardSec),
     smartRewindEnabled: Boolean(raw.smartRewindEnabled),
     smartRewindMaxSec: clampSmartRewindMaxSec(
       raw.smartRewindMaxSec,
@@ -258,6 +287,7 @@ export function normalizePreferences(
         : readStoredCustomVisualThemes(),
     themeStyle:
       raw.themeStyle !== undefined ? normalizeThemeStyle(raw.themeStyle) : readStoredThemeStyle(),
+    appIcon: normalizeAppIcon(raw.appIcon, readStoredAppIcon()),
     customSearchLinks:
       raw.customSearchLinks !== undefined
         ? normalizeCustomSearchLinks(raw.customSearchLinks)
@@ -305,6 +335,7 @@ export function readStoredPreferences(
     theme: readStoredVisualTheme(storage),
     customThemes: readStoredCustomVisualThemes(storage),
     themeStyle: readStoredThemeStyle(storage),
+    appIcon: readStoredAppIcon(storage),
     customSearchLinks: readStoredCustomSearchLinks(),
   });
   if (!storage) return fallback();
@@ -337,9 +368,11 @@ export function resolveServerPreferencesForClient(
   localPrefs: Pick<StoredPlayerPreferences, 'sleepTimerKind' | 'sleepTimerMinutes'>,
   isAndroid: boolean
 ): StoredPlayerPreferences {
-  const effectiveTheme = isAndroid
-    ? (serverPrefs.androidTheme ?? serverPrefs.theme)
-    : serverPrefs.theme;
+  const rawTheme = isAndroid ? (serverPrefs.androidTheme ?? serverPrefs.theme) : serverPrefs.theme;
+  const effectiveTheme =
+    serverPrefs.updatedAt == null && rawTheme === DEFAULT_VISUAL_THEME
+      ? getSystemDefaultVisualTheme()
+      : rawTheme;
   const effectiveThemeStyle = isAndroid
     ? (serverPrefs.androidThemeStyle ?? serverPrefs.themeStyle)
     : serverPrefs.themeStyle;

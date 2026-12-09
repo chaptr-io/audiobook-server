@@ -25,6 +25,8 @@ internal data class PreferencesPayload(
     val showChapterSkipButtons: Boolean? = null,
     val rewindSec: Int? = null,
     val forwardSec: Int? = null,
+    val longRewindSec: Int? = null,
+    val longForwardSec: Int? = null,
     val smartRewindEnabled: Boolean? = null,
     val smartRewindMaxSec: Int? = null,
     val shakeToResetSleepTimer: Boolean? = null,
@@ -49,6 +51,7 @@ internal data class PreferencesPayload(
     val drcEnabled: Boolean? = null,
     val defaultPlaybackRate: Float? = null,
     val defaultVolumeBoostDb: Int? = null,
+    val appIcon: String? = null,
 )
 
 @Serializable

@@ -1,4 +1,7 @@
 import { z } from '@hono/zod-openapi';
+import { APP_ICON_IDS } from '../../lib/app-icons';
+
+export const AppIconSchema = z.enum(APP_ICON_IDS).openapi('AppIcon');
 
 export const ProgressSchema = z
   .object({
@@ -259,6 +262,12 @@ export const BuiltinVisualThemeSchema = z.enum([
   'oled-pitch',
   'high-contrast-dark',
   'high-contrast-light',
+  'cupertino-light',
+  'cupertino-dark',
+  'space-black',
+  'mac-aqua',
+  'ipod-classic',
+  'mac-classic',
   'custom',
 ]);
 
@@ -373,6 +382,8 @@ export const PlayerPreferencesSchema = z
     showChapterSkipButtons: z.boolean(),
     rewindSec: z.number().int().min(1).max(300),
     forwardSec: z.number().int().min(1).max(300),
+    longRewindSec: z.number().int().min(1).max(3600),
+    longForwardSec: z.number().int().min(1).max(3600),
     smartRewindEnabled: z.boolean(),
     smartRewindMaxSec: z.number().int().min(5).max(120),
     shakeToResetSleepTimer: z.boolean(),
@@ -397,6 +408,7 @@ export const PlayerPreferencesSchema = z
     themeStyle: ThemeStyleSchema,
     androidTheme: VisualThemeSchema.nullable().optional(),
     androidThemeStyle: ThemeStyleSchema.nullable().optional(),
+    appIcon: AppIconSchema.optional(),
     eqPreset: EqPresetSchema,
     eqBands: EqBandsSchema,
     defaultPlaybackRate: z.number().min(0.5).max(3),

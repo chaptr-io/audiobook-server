@@ -1,9 +1,11 @@
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import { eq } from 'drizzle-orm';
 import { type UserPreference, userPreferences } from '../db/schema';
+import { type AppIconId, DEFAULT_APP_ICON, normalizeAppIcon } from '../lib/app-icons';
 import { createAuthMiddleware } from '../middleware/auth';
 import type { AppDependencies, HonoEnv } from '../types';
 import {
+  AppIconSchema,
   BorderStylePresetSchema,
   BuiltinVisualThemeSchema,
   ChameleonModeSchema,
@@ -113,6 +115,8 @@ const DEFAULT_PLAYER_PREFERENCES = {
   showChapterSkipButtons: false,
   rewindSec: 15,
   forwardSec: 15,
+  longRewindSec: 300,
+  longForwardSec: 300,
   smartRewindEnabled: false,
   smartRewindMaxSec: 30,
   shakeToResetSleepTimer: false,
@@ -132,11 +136,12 @@ const DEFAULT_PLAYER_PREFERENCES = {
   headsetRewindToneLoudness: null as number | null,
   headsetRewindToneDuckPercent: 0,
   pageTransitionMs: 0,
-  theme: 'oled-black' as VisualTheme,
+  theme: 'warm-stone' as VisualTheme,
   customThemes: [...DEFAULT_CUSTOM_THEMES],
   themeStyle: { ...DEFAULT_THEME_STYLE },
   androidTheme: null as VisualTheme | null,
   androidThemeStyle: null as typeof DEFAULT_THEME_STYLE | null,
+  appIcon: DEFAULT_APP_ICON as AppIconId,
   eqPreset: 'off' as EqPreset,
   eqBands: [...DEFAULT_EQ_BANDS],
   defaultPlaybackRate: 1,
@@ -435,6 +440,8 @@ export function serializePreferences(row: UserPreference | undefined) {
       showChapterSkipButtons: DEFAULT_PLAYER_PREFERENCES.showChapterSkipButtons,
       rewindSec: DEFAULT_PLAYER_PREFERENCES.rewindSec,
       forwardSec: DEFAULT_PLAYER_PREFERENCES.forwardSec,
+      longRewindSec: DEFAULT_PLAYER_PREFERENCES.longRewindSec,
+      longForwardSec: DEFAULT_PLAYER_PREFERENCES.longForwardSec,
       smartRewindEnabled: DEFAULT_PLAYER_PREFERENCES.smartRewindEnabled,
       smartRewindMaxSec: DEFAULT_PLAYER_PREFERENCES.smartRewindMaxSec,
       shakeToResetSleepTimer: DEFAULT_PLAYER_PREFERENCES.shakeToResetSleepTimer,
@@ -480,6 +487,8 @@ export function serializePreferences(row: UserPreference | undefined) {
     showChapterSkipButtons: Boolean(row.showChapterSkipButtons),
     rewindSec: row.rewindSec,
     forwardSec: row.forwardSec,
+    longRewindSec: row.longRewindSec ?? DEFAULT_PLAYER_PREFERENCES.longRewindSec,
+    longForwardSec: row.longForwardSec ?? DEFAULT_PLAYER_PREFERENCES.longForwardSec,
     smartRewindEnabled: Boolean(row.smartRewindEnabled),
     smartRewindMaxSec: normalizeSmartRewindMaxSec(row.smartRewindMaxSec),
     shakeToResetSleepTimer: Boolean(row.shakeToResetSleepTimer),
@@ -509,6 +518,7 @@ export function serializePreferences(row: UserPreference | undefined) {
     themeStyle: normalizeThemeStyle(row.themeStyle),
     androidTheme: row.androidTheme ? normalizeTheme(row.androidTheme) : null,
     androidThemeStyle: row.androidThemeStyle ? normalizeThemeStyle(row.androidThemeStyle) : null,
+    appIcon: normalizeAppIcon(row.appIcon),
     eqPreset: normalizeEqPreset(row.eqPreset),
     eqBands: normalizeEqBands(row.eqBands),
     defaultPlaybackRate:
@@ -548,6 +558,8 @@ export const UpdatePreferencesBodySchema = z
     showChapterSkipButtons: z.boolean().optional(),
     rewindSec: z.number().int().min(1).max(300).optional(),
     forwardSec: z.number().int().min(1).max(300).optional(),
+    longRewindSec: z.number().int().min(1).max(3600).optional(),
+    longForwardSec: z.number().int().min(1).max(3600).optional(),
     smartRewindEnabled: z.boolean().optional(),
     smartRewindMaxSec: z.number().int().min(5).max(120).optional(),
     shakeToResetSleepTimer: z.boolean().optional(),
@@ -572,6 +584,7 @@ export const UpdatePreferencesBodySchema = z
     themeStyle: ThemeStyleOverrideSchema.optional(),
     androidTheme: VisualThemeSchema.nullable().optional(),
     androidThemeStyle: ThemeStyleOverrideSchema.nullable().optional(),
+    appIcon: AppIconSchema.optional(),
     eqPreset: EqPresetSchema.optional(),
     eqBands: EqBandsSchema.optional(),
     defaultPlaybackRate: z.number().min(0.5).max(3).optional(),
@@ -652,6 +665,10 @@ export function buildPreferencesRow(
       DEFAULT_PLAYER_PREFERENCES.showChapterSkipButtons,
     rewindSec: body.rewindSec ?? existing?.rewindSec ?? DEFAULT_PLAYER_PREFERENCES.rewindSec,
     forwardSec: body.forwardSec ?? existing?.forwardSec ?? DEFAULT_PLAYER_PREFERENCES.forwardSec,
+    longRewindSec:
+      body.longRewindSec ?? existing?.longRewindSec ?? DEFAULT_PLAYER_PREFERENCES.longRewindSec,
+    longForwardSec:
+      body.longForwardSec ?? existing?.longForwardSec ?? DEFAULT_PLAYER_PREFERENCES.longForwardSec,
     smartRewindEnabled:
       body.smartRewindEnabled ??
       existing?.smartRewindEnabled ??
@@ -791,6 +808,12 @@ export function buildPreferencesRow(
               })
             )
         : (existing?.androidThemeStyle ?? null),
+    appIcon:
+      body.appIcon !== undefined
+        ? normalizeAppIcon(body.appIcon)
+        : existing
+          ? normalizeAppIcon(existing.appIcon)
+          : DEFAULT_PLAYER_PREFERENCES.appIcon,
     eqPreset:
       body.eqPreset ??
       (existing ? normalizeEqPreset(existing.eqPreset) : DEFAULT_PLAYER_PREFERENCES.eqPreset),
@@ -904,6 +927,8 @@ export function createPreferenceRoutes(deps: AppDependencies) {
           showChapterSkipButtons: nextRow.showChapterSkipButtons,
           rewindSec: nextRow.rewindSec,
           forwardSec: nextRow.forwardSec,
+          longRewindSec: nextRow.longRewindSec,
+          longForwardSec: nextRow.longForwardSec,
           smartRewindEnabled: nextRow.smartRewindEnabled,
           smartRewindMaxSec: nextRow.smartRewindMaxSec,
           shakeToResetSleepTimer: nextRow.shakeToResetSleepTimer,
@@ -928,6 +953,7 @@ export function createPreferenceRoutes(deps: AppDependencies) {
           themeStyle: nextRow.themeStyle,
           androidTheme: nextRow.androidTheme,
           androidThemeStyle: nextRow.androidThemeStyle,
+          appIcon: nextRow.appIcon,
           eqPreset: nextRow.eqPreset,
           eqBands: nextRow.eqBands,
           defaultPlaybackRate: nextRow.defaultPlaybackRate,

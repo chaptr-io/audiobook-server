@@ -91,15 +91,16 @@ internal fun PlayerTransportControls(
             }
         }
 
-        // Rewind (tap = -rewindSec, long-press = -5m)
+        // Rewind (tap = -rewindSec, long-press = -longRewindSec)
+        val longRewindLabel = formatSkipDurationShort(playerState.longRewindSec)
         TransportSkipButton(
             iconRes = R.drawable.ic_lucide_rotate_ccw,
             seconds = playerState.rewindSec,
-            contentDescription = "Rewind ${playerState.rewindSec}s (hold for -5m)",
+            contentDescription = "Rewind ${playerState.rewindSec}s (hold for -$longRewindLabel)",
             onClick = { onSkip(-playerState.rewindSec.toDouble()) },
             onLongClick = {
-                onSkip(-LONG_SKIP_SEC)
-                onLongSkipFeedback("-5m")
+                onSkip(-playerState.longRewindSec.toDouble())
+                onLongSkipFeedback("-$longRewindLabel")
             },
         )
 
@@ -138,15 +139,16 @@ internal fun PlayerTransportControls(
             }
         }
 
-        // Forward (tap = +forwardSec, long-press = +5m)
+        // Forward (tap = +forwardSec, long-press = +longForwardSec)
+        val longForwardLabel = formatSkipDurationShort(playerState.longForwardSec)
         TransportSkipButton(
             iconRes = R.drawable.ic_lucide_rotate_cw,
             seconds = playerState.forwardSec,
-            contentDescription = "Forward ${playerState.forwardSec}s (hold for +5m)",
+            contentDescription = "Forward ${playerState.forwardSec}s (hold for +$longForwardLabel)",
             onClick = { onSkip(playerState.forwardSec.toDouble()) },
             onLongClick = {
-                onSkip(LONG_SKIP_SEC)
-                onLongSkipFeedback("+5m")
+                onSkip(playerState.longForwardSec.toDouble())
+                onLongSkipFeedback("+$longForwardLabel")
             },
         )
 

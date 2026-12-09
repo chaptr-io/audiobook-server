@@ -4,20 +4,39 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.audiobookserver.app.R
 import com.audiobookserver.app.data.PlayerPreferencesDto
 import com.audiobookserver.app.media.ShakeIntensity
+import com.audiobookserver.app.media.SmartRewindCalculator
+import java.util.Locale
 import kotlin.math.roundToInt
+
+private fun formatSpeedLabel(rate: Float): String {
+    val rounded = ((rate * 100f).roundToInt() / 100f)
+    val formatted = String.format(Locale.US, "%.2f", rounded)
+        .trimEnd('0')
+        .trimEnd('.')
+    return "${formatted}x"
+}
 
 @Composable
 internal fun PlaybackSettingsTab(
@@ -28,69 +47,176 @@ internal fun PlaybackSettingsTab(
 ) {
     val theme = LocalVisualTheme.current
     val skipOptions = SKIP_INTERVAL_OPTIONS.map { it to "${it}s" }
+    val longSkipOptions = LONG_SKIP_INTERVAL_OPTIONS.map { it to formatSkipDurationShort(it) }
     val smartRewindOptions = SMART_REWIND_MAX_OPTIONS.map { it to "${it}s" }
+    val speedOptions = SPEED_PRESETS.map { it to formatSpeedLabel(it) }
     val effectiveHeadsetLoudness = prefs.headsetRewindToneLoudness ?: 80
+    var showSmartRewindInfo by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        SettingsToggleRow(
-            title = "Chapter-Track Scrubber",
-            subtitle = "Show progress within the current chapter",
-            checked = prefs.useChapterTrack,
-            onCheckedChange = { checked -> onUpdate { it.copy(useChapterTrack = checked) } },
-        )
-        SettingsToggleRow(
-            title = "Chapter Skip Buttons",
-            subtitle = "Show previous/next chapter buttons in player",
-            checked = prefs.showChapterSkipButtons,
-            onCheckedChange = { checked -> onUpdate { it.copy(showChapterSkipButtons = checked) } },
-        )
-
-        Text("Rewind Interval", color = theme.text, style = MaterialTheme.typography.labelLarge)
-        ChipOptionRow(
-            options = skipOptions,
-            selectedValue = prefs.rewindSec,
-            onSelect = { sec -> onUpdate { it.copy(rewindSec = sec) } },
-        )
-
-        Text("Forward Interval", color = theme.text, style = MaterialTheme.typography.labelLarge)
-        ChipOptionRow(
-            options = skipOptions,
-            selectedValue = prefs.forwardSec,
-            onSelect = { sec -> onUpdate { it.copy(forwardSec = sec) } },
-        )
-
-        SettingsToggleRow(
-            title = "Smart Rewind on Resume",
-            subtitle = "Automatically rewind slightly based on time away",
-            checked = prefs.smartRewindEnabled,
-            onCheckedChange = { checked -> onUpdate { it.copy(smartRewindEnabled = checked) } },
-        )
-        if (prefs.smartRewindEnabled) {
-            Text("Max Smart Rewind", color = theme.muted, style = MaterialTheme.typography.labelMedium)
-            ChipOptionRow(
-                options = smartRewindOptions,
-                selectedValue = prefs.smartRewindMaxSec,
-                onSelect = { sec -> onUpdate { it.copy(smartRewindMaxSec = sec) } },
+        // 1. Player Controls
+        CollapsibleSettingsPanel(title = "Player Controls") {
+            SettingsToggleRow(
+                title = "Use chapter track",
+                subtitle = "Scope the progress bar and elapsed/remaining timers to the current chapter",
+                checked = prefs.useChapterTrack,
+                onCheckedChange = { checked -> onUpdate { it.copy(useChapterTrack = checked) } },
+            )
+            HorizontalDivider(color = theme.border)
+            SettingsToggleRow(
+                title = "Show previous / next buttons",
+                subtitle = "Show previous and next chapter/track skip buttons in the player controls",
+                checked = prefs.showChapterSkipButtons,
+                onCheckedChange = { checked -> onUpdate { it.copy(showChapterSkipButtons = checked) } },
             )
         }
 
-        HorizontalDivider(color = theme.border)
-
-        SettingsCard {
-            Text(
-                text = "HEADSET CONTROLS",
-                color = theme.muted,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.SemiBold,
+        // 2. Skip & Rewind
+        CollapsibleSettingsPanel(
+            title = "Skip & Rewind",
+            summary = "${prefs.rewindSec}s / ${prefs.forwardSec}s · ${formatSkipDurationShort(prefs.longRewindSec)} / ${formatSkipDurationShort(prefs.longForwardSec)}",
+        ) {
+            SecondsPresetWithCustomSection(
+                title = "Jump backward",
+                valueSec = prefs.rewindSec,
+                presets = skipOptions,
+                minSec = 1,
+                maxSec = 300,
+                onSelectSec = { sec -> onUpdate { it.copy(rewindSec = sec) } },
             )
+            HorizontalDivider(color = theme.border)
+            SecondsPresetWithCustomSection(
+                title = "Jump forward",
+                valueSec = prefs.forwardSec,
+                presets = skipOptions,
+                minSec = 1,
+                maxSec = 300,
+                onSelectSec = { sec -> onUpdate { it.copy(forwardSec = sec) } },
+            )
+            HorizontalDivider(color = theme.border)
+            SecondsPresetWithCustomSection(
+                title = "Long-press jump backward",
+                valueSec = prefs.longRewindSec,
+                presets = longSkipOptions,
+                minSec = 1,
+                maxSec = 3600,
+                formatValue = ::formatSkipDurationShort,
+                onSelectSec = { sec -> onUpdate { it.copy(longRewindSec = sec) } },
+            )
+            HorizontalDivider(color = theme.border)
+            SecondsPresetWithCustomSection(
+                title = "Long-press jump forward",
+                valueSec = prefs.longForwardSec,
+                presets = longSkipOptions,
+                minSec = 1,
+                maxSec = 3600,
+                formatValue = ::formatSkipDurationShort,
+                onSelectSec = { sec -> onUpdate { it.copy(longForwardSec = sec) } },
+            )
+        }
+
+        // 3. Smart Rewind
+        CollapsibleSettingsPanel(
+            title = "Smart Rewind",
+            summary = if (prefs.smartRewindEnabled) "On · ${prefs.smartRewindMaxSec}s" else "Off",
+        ) {
             SettingsToggleRow(
-                title = "Double-tap Rewind Tone",
-                subtitle = "Play a short single tone when double-tapping headset play/pause to rewind",
+                title = "Smart rewind on resume",
+                subtitle = "Automatically rewinds slightly when resuming playback based on how long you were away",
+                checked = prefs.smartRewindEnabled,
+                onCheckedChange = { checked -> onUpdate { it.copy(smartRewindEnabled = checked) } },
+                titleAccessory = {
+                    IconButton(
+                        onClick = { showSmartRewindInfo = !showSmartRewindInfo },
+                        modifier = Modifier.size(28.dp),
+                    ) {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_info),
+                            contentDescription = "How smart rewind works",
+                            tint = if (showSmartRewindInfo) theme.accent else theme.muted,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                },
+            )
+            if (showSmartRewindInfo) {
+                val maxSec = prefs.smartRewindMaxSec
+                val tiers = listOf(
+                    Triple("Under 10s", "0%", 0),
+                    Triple(
+                        "10s – 1 min",
+                        "15% (min 2s)",
+                        SmartRewindCalculator.compute(15_000L, maxSec, 1000.0).rewindSec.roundToInt(),
+                    ),
+                    Triple(
+                        "1 – 10 min",
+                        "35%",
+                        SmartRewindCalculator.compute(120_000L, maxSec, 1000.0).rewindSec.roundToInt(),
+                    ),
+                    Triple(
+                        "10 – 60 min",
+                        "65%",
+                        SmartRewindCalculator.compute(1_200_000L, maxSec, 1000.0).rewindSec.roundToInt(),
+                    ),
+                    Triple(
+                        "60+ min",
+                        "100%",
+                        SmartRewindCalculator.compute(3_600_000L, maxSec, 1000.0).rewindSec.roundToInt(),
+                    ),
+                )
+                SettingsCard {
+                    Text(
+                        text = "When resuming after a pause, playback rewinds by a fraction of your Max rewind (${maxSec}s) based on time away:",
+                        color = theme.text,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    tiers.forEach { (label, rule, sec) ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Text(label, color = theme.muted, style = MaterialTheme.typography.labelSmall)
+                            Text(
+                                text = "${sec}s ($rule)",
+                                color = theme.accent,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                    }
+                    Text(
+                        text = "Never rewinds past 0:00, and stops at the start of the current chapter unless you paused within 3 seconds of the chapter boundary.",
+                        color = theme.muted,
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                }
+            }
+            if (prefs.smartRewindEnabled) {
+                HorizontalDivider(color = theme.border)
+                SecondsPresetWithCustomSection(
+                    title = "Max rewind",
+                    valueSec = prefs.smartRewindMaxSec,
+                    presets = smartRewindOptions,
+                    minSec = 5,
+                    maxSec = 120,
+                    onSelectSec = { sec -> onUpdate { it.copy(smartRewindMaxSec = sec) } },
+                )
+            }
+        }
+
+        // 4. Headset Controls
+        CollapsibleSettingsPanel(
+            title = "Headset Controls",
+            summary = if (prefs.headsetRewindToneEnabled) "On" else "Off",
+        ) {
+            SettingsToggleRow(
+                title = "Double-tap rewind tone",
+                subtitle = "Play a short single confirmation tone when double-tapping your headset's play/pause button to rewind",
                 checked = prefs.headsetRewindToneEnabled,
                 onCheckedChange = { checked ->
                     onUpdate { it.copy(headsetRewindToneEnabled = checked) }
@@ -129,6 +255,68 @@ internal fun PlaybackSettingsTab(
                 )
             }
         }
+
+        // 5. Default Speed
+        CollapsibleSettingsPanel(
+            title = "Default Speed",
+            summary = formatSpeedLabel(prefs.defaultPlaybackRate),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Default playback speed",
+                        color = theme.text,
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                    Text(
+                        text = "Applied to books without a per-book speed override",
+                        color = theme.muted,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                Text(
+                    text = formatSpeedLabel(prefs.defaultPlaybackRate),
+                    color = theme.accent,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+
+            ChipOptionRow(
+                options = speedOptions,
+                selectedValue = prefs.defaultPlaybackRate,
+                onSelect = { rate -> onUpdate { it.copy(defaultPlaybackRate = rate) } },
+            )
+
+            PlayerSlider(
+                value = prefs.defaultPlaybackRate.coerceIn(0.5f, 3.0f),
+                onValueChange = { raw ->
+                    val snapped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.5f, 3.0f)
+                    if (snapped != prefs.defaultPlaybackRate) {
+                        onUpdate { it.copy(defaultPlaybackRate = snapped) }
+                    }
+                },
+                valueRange = 0.5f..3.0f,
+                colors = SliderDefaults.colors(
+                    thumbColor = theme.accent,
+                    activeTrackColor = theme.accent,
+                    inactiveTrackColor = theme.border,
+                ),
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text("0.5x", color = theme.muted, style = MaterialTheme.typography.labelSmall)
+                Text("1.0x", color = theme.muted, style = MaterialTheme.typography.labelSmall)
+                Text("2.0x", color = theme.muted, style = MaterialTheme.typography.labelSmall)
+                Text("3.0x", color = theme.muted, style = MaterialTheme.typography.labelSmall)
+            }
+        }
     }
 }
 
@@ -147,10 +335,13 @@ internal fun SleepTimerSettingsTab(
         modifier = modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // Card 1: Shake to Reset
-        SettingsCard {
+        // Panel 1: Shake to Reset
+        CollapsibleSettingsPanel(
+            title = "Shake to Reset",
+            summary = if (prefs.shakeToResetSleepTimer) "On" else "Off",
+        ) {
             SettingsToggleRow(
                 title = "Shake to Reset",
                 subtitle = "Shake phone to restart an active sleep timer",
@@ -255,8 +446,11 @@ internal fun SleepTimerSettingsTab(
             }
         }
 
-        // Card 2: Ending Warning
-        SettingsCard {
+        // Panel 2: End-of-Timer Warning
+        CollapsibleSettingsPanel(
+            title = "End-of-Timer Warning",
+            summary = if (prefs.sleepTimerWarningToneEnabled) "On" else "Off",
+        ) {
             SettingsToggleRow(
                 title = "Ending Warning",
                 subtitle = "Play a soft tone shortly before sleep pauses playback",

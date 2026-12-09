@@ -121,6 +121,8 @@ export const playerApi = {
     showChapterSkipButtons?: boolean;
     rewindSec?: number;
     forwardSec?: number;
+    longRewindSec?: number;
+    longForwardSec?: number;
     smartRewindEnabled?: boolean;
     smartRewindMaxSec?: number;
     shakeToResetSleepTimer?: boolean;

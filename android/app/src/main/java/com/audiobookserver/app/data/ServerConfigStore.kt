@@ -227,6 +227,8 @@ class ServerConfigStore(context: Context) {
     // Delegated player / sleep / tone / audio-default preferences
     var rewindSec: Int by playerPrefs::rewindSec
     var forwardSec: Int by playerPrefs::forwardSec
+    var longRewindSec: Int by playerPrefs::longRewindSec
+    var longForwardSec: Int by playerPrefs::longForwardSec
     var smartRewindEnabled: Boolean by playerPrefs::smartRewindEnabled
     var smartRewindMaxSec: Int by playerPrefs::smartRewindMaxSec
     var useChapterTrack: Boolean by playerPrefs::useChapterTrack
@@ -295,6 +297,13 @@ class ServerConfigStore(context: Context) {
             if (visualThemeIdFlowLazy.isInitialized()) {
                 visualThemeIdFlowLazy.value.value = normalized
             }
+        }
+
+    var appIconId: String
+        get() = prefs.getString(KEY_APP_ICON_ID, DEFAULT_APP_ICON_ID) ?: DEFAULT_APP_ICON_ID
+        set(value) {
+            val normalized = value.trim().lowercase().ifEmpty { DEFAULT_APP_ICON_ID }
+            prefs.edit().putString(KEY_APP_ICON_ID, normalized).apply()
         }
 
     private val customVisualThemeJsonFlowLazy = lazy {
@@ -368,9 +377,11 @@ class ServerConfigStore(context: Context) {
     companion object {
         const val DEFAULT_SERVER_ID = "default"
         const val DEFAULT_VISUAL_THEME_ID = "oled-black"
+        const val DEFAULT_APP_ICON_ID = "default"
         private const val KEY_SAVED_SERVERS = "saved_servers"
         private const val KEY_ACTIVE_SERVER_ID = "active_server_id"
         private const val KEY_VISUAL_THEME_ID = "visual_theme_id"
+        private const val KEY_APP_ICON_ID = "app_icon_id"
         private const val KEY_CUSTOM_VISUAL_THEME_JSON = "custom_visual_theme_json"
         private const val KEY_VISUAL_THEME_STYLE_JSON = "visual_theme_style_json"
         private const val KEY_LAST_PLAYED_PREFIX = "last_played_"

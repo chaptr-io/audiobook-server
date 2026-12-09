@@ -9,6 +9,43 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.10.0',
+    date: '2026-12-08',
+    title: 'Collapsible Settings Panels & Long-Press Skip',
+    changes: [
+      'Converted Playback and Sleep Timer settings to collapsible panels matching web',
+      'Added configurable long-press jump backward/forward, custom skip inputs, and default playback speed',
+    ],
+  },
+  {
+    version: '1.9.2',
+    date: '2026-12-08',
+    title: 'Smart Rewind Info',
+    changes: [
+      'Add an info button next to Smart Rewind on Resume explaining exact pause-duration tiers and chapter-boundary behavior.',
+    ],
+  },
+  {
+    version: '1.9.1',
+    date: '2026-12-08',
+    title: 'Add 6 Apple-inspired visual themes',
+    changes: [
+      'Add Cupertino Light, Cupertino Dark, Space Black, Aqua, iPod Classic, and Macintosh Classic with signature duotone secondary accents',
+    ],
+  },
+  {
+    version: '1.9.0',
+    date: '2026-12-08',
+    title: 'Selectable App Icons',
+    changes: ['Support 10 selectable launcher icons synced per account from Themes settings.'],
+  },
+  {
+    version: '1.8.5',
+    date: '2026-12-08',
+    title: 'System-aware default visual themes',
+    changes: ['Default new users to Warm Stone in dark mode and Industrial OP-1 in light mode'],
+  },
+  {
     version: '1.8.4',
     date: '2026-12-08',
     title: 'Keyboard & Login Field Visibility',

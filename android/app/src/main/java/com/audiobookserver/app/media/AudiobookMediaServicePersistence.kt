@@ -367,6 +367,8 @@ internal fun AudiobookMediaService.emitSnapshot(includeProgress: Boolean = false
         sleepDurationSec = sleepTimer.configuredDurationSeconds(),
         rewindSec = app.serverConfigStore.rewindSec,
         forwardSec = app.serverConfigStore.forwardSec,
+        longRewindSec = app.serverConfigStore.longRewindSec,
+        longForwardSec = app.serverConfigStore.longForwardSec,
         useChapterTrack = app.serverConfigStore.useChapterTrack,
         progress = progressDto,
         isPlayingLocal = player.currentMediaItem?.localConfiguration?.uri?.scheme == "file",

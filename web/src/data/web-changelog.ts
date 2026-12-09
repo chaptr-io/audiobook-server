@@ -7,6 +7,31 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.32.0',
+    date: '2026-12-08',
+    title: 'Configurable Long-Press Skip & Smart Rewind Panel',
+    changes: [
+      'Moved Smart Rewind on Resume into its own collapsible panel in Playback settings',
+      'Added configurable long-press jump backward and jump forward durations in Skip & Rewind',
+    ],
+  },
+  {
+    version: '1.31.1',
+    date: '2026-12-08',
+    title: 'Remove Panel Lock Toggles',
+    changes: [
+      'Removed the lock/unlock toggle and disabled-by-default fieldset from all Settings, Themes, and Admin panels so panels are immediately editable when expanded.',
+    ],
+  },
+  {
+    version: '1.31.0',
+    date: '2026-12-08',
+    title: 'Selectable App Icons',
+    changes: [
+      'Choose from 10 selectable app icons in Themes, synced per account across browser favicons, pinned web apps, and Android.',
+    ],
+  },
+  {
     version: '1.30.0',
     date: '2026-12-08',
     title: 'Secondary Accent Support',

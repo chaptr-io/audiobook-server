@@ -1,6 +1,8 @@
 package com.audiobookserver.app.ui
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -11,6 +13,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
@@ -22,6 +25,8 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -37,9 +42,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.audiobookserver.app.R
 import com.audiobookserver.app.media.formatSleepDurationShort
 import com.audiobookserver.app.media.parseSleepDurationMinutesSeconds
 
@@ -65,11 +74,205 @@ internal fun SettingsCard(
 }
 
 @Composable
+internal fun CollapsibleSettingsPanel(
+    title: String,
+    summary: String? = null,
+    defaultOpen: Boolean = false,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val theme = LocalVisualTheme.current
+    var open by remember { mutableStateOf(defaultOpen) }
+
+    Surface(
+        color = theme.surface,
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, theme.border),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { open = !open }
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Text(
+                    text = title.uppercase(),
+                    color = theme.muted,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (!summary.isNullOrBlank()) {
+                        Surface(
+                            color = theme.surfaceElevated,
+                            shape = RoundedCornerShape(999.dp),
+                        ) {
+                            Text(
+                                text = summary,
+                                color = theme.text,
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                            )
+                        }
+                    }
+                    Icon(
+                        painter = painterResource(R.drawable.ic_lucide_chevron_down),
+                        contentDescription = if (open) "Collapse $title" else "Expand $title",
+                        tint = theme.muted,
+                        modifier = Modifier
+                            .size(16.dp)
+                            .rotate(if (open) 180f else 0f),
+                    )
+                }
+            }
+
+            AnimatedVisibility(visible = open) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    HorizontalDivider(color = theme.border)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                        content = content,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun SecondsPresetWithCustomSection(
+    title: String,
+    valueSec: Int,
+    presets: List<Pair<Int, String>>,
+    minSec: Int,
+    maxSec: Int,
+    formatValue: (Int) -> String = { "${it}s" },
+    onSelectSec: (Int) -> Unit,
+) {
+    val theme = LocalVisualTheme.current
+    val isCustomValue = presets.none { it.first == valueSec }
+    var customExpanded by remember { mutableStateOf(isCustomValue) }
+    var secInput by remember { mutableStateOf(valueSec.toString()) }
+    var errorText by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(valueSec) {
+        secInput = valueSec.toString()
+        errorText = null
+        if (presets.none { it.first == valueSec }) {
+            customExpanded = true
+        }
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, color = theme.text, style = MaterialTheme.typography.labelLarge)
+        Text(
+            text = formatValue(valueSec),
+            color = theme.accent,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+        )
+    }
+
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        presets.forEach { (presetSec, label) ->
+            val selected = valueSec == presetSec
+            FilterChip(
+                selected = selected,
+                onClick = {
+                    customExpanded = false
+                    errorText = null
+                    onSelectSec(presetSec)
+                },
+                label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = theme.accent,
+                    selectedLabelColor = theme.onAccent,
+                    containerColor = theme.surfaceElevated,
+                    labelColor = theme.text,
+                ),
+            )
+        }
+        FilterChip(
+            selected = customExpanded || isCustomValue,
+            onClick = { customExpanded = !customExpanded },
+            label = { Text("Custom", style = MaterialTheme.typography.labelSmall) },
+            colors = FilterChipDefaults.filterChipColors(
+                selectedContainerColor = theme.accent,
+                selectedLabelColor = theme.onAccent,
+                containerColor = theme.surfaceElevated,
+                labelColor = theme.text,
+            ),
+        )
+    }
+
+    if (customExpanded || isCustomValue) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            OutlinedTextField(
+                value = secInput,
+                onValueChange = { raw ->
+                    secInput = raw.filter { it.isDigit() }.take(4)
+                    errorText = null
+                },
+                label = { Text("Seconds ($minSec–$maxSec)") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                modifier = Modifier.weight(1f),
+            )
+            OutlinedButton(
+                onClick = {
+                    val parsed = secInput.trim().toIntOrNull()
+                    if (parsed == null || parsed !in minSec..maxSec) {
+                        errorText = "Enter a whole number between $minSec and $maxSec seconds."
+                    } else {
+                        errorText = null
+                        onSelectSec(parsed)
+                    }
+                },
+            ) {
+                Text("Apply")
+            }
+        }
+        errorText?.let { err ->
+            Text(
+                text = err,
+                color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.labelSmall,
+            )
+        }
+    }
+}
+
+@Composable
 internal fun SettingsToggleRow(
     title: String,
     subtitle: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
+    titleAccessory: (@Composable () -> Unit)? = null,
 ) {
     val theme = LocalVisualTheme.current
     Row(
@@ -78,7 +281,13 @@ internal fun SettingsToggleRow(
         horizontalArrangement = Arrangement.SpaceBetween,
     ) {
         Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-            Text(title, color = theme.text, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(title, color = theme.text, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                titleAccessory?.invoke()
+            }
             Text(subtitle, color = theme.muted, style = MaterialTheme.typography.labelSmall)
         }
         Switch(

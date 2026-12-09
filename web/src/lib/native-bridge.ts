@@ -22,6 +22,8 @@ export interface NativePlayerStateSnapshot {
   sleepDurationSec?: number | null;
   rewindSec: number;
   forwardSec: number;
+  longRewindSec?: number;
+  longForwardSec?: number;
   smartRewindEnabled: boolean;
   smartRewindMaxSec: number;
   progress?: Progress | null;

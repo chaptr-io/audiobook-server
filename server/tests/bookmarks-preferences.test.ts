@@ -305,6 +305,8 @@ describe('Bookmarks & Player Preferences API', () => {
       showChapterSkipButtons: false,
       rewindSec: 15,
       forwardSec: 15,
+      longRewindSec: 300,
+      longForwardSec: 300,
       smartRewindEnabled: false,
       smartRewindMaxSec: 30,
       shakeToResetSleepTimer: false,
@@ -324,7 +326,7 @@ describe('Bookmarks & Player Preferences API', () => {
       headsetRewindToneLoudness: null,
       headsetRewindToneDuckPercent: 0,
       pageTransitionMs: 0,
-      theme: 'oled-black',
+      theme: 'warm-stone',
       customThemes: [],
       themeStyle: {
         borders: 'default',

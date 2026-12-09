@@ -1,5 +1,6 @@
 import { Loader2, Moon, Pause, Play, RotateCcw } from 'lucide-react';
 import type { MutableRefObject, RefObject } from 'react';
+import { formatSkipDurationShort } from '../../context/player/preferences';
 import type { computeScrubberState } from '../../lib/chapters';
 import { formatClock } from '../../lib/format';
 import type { useLongPress } from '../../lib/useLongPress';
@@ -18,6 +19,7 @@ export interface MobileMiniPlayerProps {
   hasChapters: boolean;
   centerLabel: string;
   rewindSec: number;
+  longRewindSec?: number;
   isPlaying: boolean;
   isBuffering: boolean;
   sleepLabel?: string | null;
@@ -40,6 +42,7 @@ export function MobileMiniPlayer({
   hasChapters,
   centerLabel,
   rewindSec,
+  longRewindSec = 300,
   isPlaying,
   isBuffering,
   sleepLabel,
@@ -113,8 +116,8 @@ export function MobileMiniPlayer({
             type="button"
             {...rewindLongPress}
             onClick={onRewind}
-            title={`Back ${rewindSec} seconds (hold for 5 min)`}
-            aria-label={`Rewind ${rewindSec} seconds, hold for 5 minutes`}
+            title={`Back ${rewindSec} seconds (hold for ${formatSkipDurationShort(longRewindSec)})`}
+            aria-label={`Rewind ${rewindSec} seconds, hold for ${formatSkipDurationShort(longRewindSec)}`}
             className="flex select-none items-center gap-0.5 rounded-lg px-2 py-1.5 text-xs font-medium text-stone-200 transition hover:bg-stone-800 hover:text-stone-100"
           >
             <RotateCcw className="h-4 w-4" />

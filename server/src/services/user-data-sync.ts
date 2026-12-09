@@ -1133,6 +1133,8 @@ export function importUserData(
                 showChapterSkipButtons: nextRow.showChapterSkipButtons,
                 rewindSec: nextRow.rewindSec,
                 forwardSec: nextRow.forwardSec,
+                longRewindSec: nextRow.longRewindSec,
+                longForwardSec: nextRow.longForwardSec,
                 smartRewindEnabled: nextRow.smartRewindEnabled,
                 smartRewindMaxSec: nextRow.smartRewindMaxSec,
                 shakeToResetSleepTimer: nextRow.shakeToResetSleepTimer,

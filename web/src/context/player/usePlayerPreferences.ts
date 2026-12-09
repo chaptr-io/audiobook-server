@@ -9,6 +9,7 @@ import {
   useState,
 } from 'react';
 import { api } from '../../lib/api';
+import { applyWebAppIcon, normalizeAppIcon } from '../../lib/app-icons';
 import {
   DEFAULT_EQ_BANDS,
   type EqBands,
@@ -40,6 +41,7 @@ import {
 import { clampVolumeBoostDb } from '../../lib/volume-boost';
 import type { PlayerPreferences } from '../../types/api';
 import {
+  clampLongSkipSeconds,
   clampPageTransitionMs,
   clampSkipSeconds,
   clampSleepMinutes,
@@ -232,6 +234,18 @@ export function usePlayerPreferences({
       if (patch.forwardSec !== undefined) {
         sanitizedPatch.forwardSec = clampSkipSeconds(patch.forwardSec, prefsRef.current.forwardSec);
       }
+      if (patch.longRewindSec !== undefined) {
+        sanitizedPatch.longRewindSec = clampLongSkipSeconds(
+          patch.longRewindSec,
+          prefsRef.current.longRewindSec
+        );
+      }
+      if (patch.longForwardSec !== undefined) {
+        sanitizedPatch.longForwardSec = clampLongSkipSeconds(
+          patch.longForwardSec,
+          prefsRef.current.longForwardSec
+        );
+      }
       if (patch.smartRewindEnabled !== undefined) {
         sanitizedPatch.smartRewindEnabled = Boolean(patch.smartRewindEnabled);
       }
@@ -363,6 +377,9 @@ export function usePlayerPreferences({
           ...patch.themeStyle,
         });
       }
+      if (patch.appIcon !== undefined) {
+        sanitizedPatch.appIcon = normalizeAppIcon(patch.appIcon, prefsRef.current.appIcon);
+      }
       if (patch.customSearchLinks !== undefined) {
         sanitizedPatch.customSearchLinks = normalizeCustomSearchLinks(patch.customSearchLinks);
       }
@@ -455,6 +472,10 @@ export function usePlayerPreferences({
   useEffect(() => {
     writeStoredCustomSearchLinks(prefs.customSearchLinks);
   }, [prefs.customSearchLinks]);
+
+  useEffect(() => {
+    applyWebAppIcon(prefs.appIcon);
+  }, [prefs.appIcon]);
 
   const setUseChapterTrack = useCallback(
     (enabled: boolean) => {
