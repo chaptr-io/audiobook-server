@@ -1,0 +1,16 @@
+{
+  "name": "Audiobook Server",
+  "short_name": "Audiobook Server",
+  "start_url": "./",
+  "display": "browser",
+  "background_color": "#0c0a09",
+  "theme_color": "#0c0a09",
+  "icons": [
+    {
+      "src": "./icon-maskable.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
