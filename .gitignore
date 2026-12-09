@@ -45,6 +45,7 @@ android/.idea/
 
 # Local AI assistant instructions
 GEMINI.md
+.agents/
 
 # Local TLS certificates & keys
 certs/
