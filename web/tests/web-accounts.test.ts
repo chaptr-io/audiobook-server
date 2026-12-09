@@ -28,17 +28,24 @@ function makeMemoryStorage() {
 }
 
 describe('web-accounts storage', () => {
-  const originalLocalStorage = (globalThis as { localStorage?: unknown }).localStorage;
+  const originalLocalStorageDescriptor = Object.getOwnPropertyDescriptor(
+    globalThis,
+    'localStorage'
+  );
 
   beforeEach(() => {
-    (globalThis as { localStorage?: unknown }).localStorage = makeMemoryStorage();
+    Object.defineProperty(globalThis, 'localStorage', {
+      value: makeMemoryStorage(),
+      configurable: true,
+      writable: true,
+    });
   });
 
   afterEach(() => {
-    if (originalLocalStorage === undefined) {
+    if (originalLocalStorageDescriptor === undefined) {
       delete (globalThis as { localStorage?: unknown }).localStorage;
     } else {
-      (globalThis as { localStorage?: unknown }).localStorage = originalLocalStorage;
+      Object.defineProperty(globalThis, 'localStorage', originalLocalStorageDescriptor);
     }
   });
 
