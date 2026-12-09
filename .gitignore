@@ -46,3 +46,8 @@ android/.idea/
 # Local AI assistant instructions
 GEMINI.md
 
+# Local TLS certificates & keys
+certs/
+*.pem
+*.key
+
