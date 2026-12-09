@@ -53,12 +53,12 @@ jobs:
 
       - name: Build Android APK
         working-directory: android
-        run: ./gradlew assembleDebug -PskipVersionBump -PdebugKeystorePath="$KEYSTORE_PATH" --stacktrace
+        run: ./gradlew assembleRelease -PskipVersionBump -PdebugKeystorePath="$KEYSTORE_PATH" --stacktrace
 
       - name: Verify Android APK signing certificate
         run: |
           APKSIGNER="${ANDROID_HOME}/build-tools/37.0.0/apksigner"
-          ACTUAL_SHA256="$("$APKSIGNER" verify --print-certs android/app/build/outputs/apk/debug/app-debug.apk | awk '/certificate SHA-256 digest:/ {print tolower($NF); exit}')"
+          ACTUAL_SHA256="$("$APKSIGNER" verify --print-certs android/app/build/outputs/apk/release/app-release.apk | awk '/certificate SHA-256 digest:/ {print tolower($NF); exit}')"
           if [ -z "$ACTUAL_SHA256" ] || [ "$ACTUAL_SHA256" != "$EXPECTED_APK_SHA256" ]; then
             echo "::error::APK signing cert ($ACTUAL_SHA256) does not match keystore ($EXPECTED_APK_SHA256)"
             exit 1
@@ -68,8 +68,8 @@ jobs:
       - name: Stage Android APK
         run: |
           mkdir -p android-apk
-          cp android/app/build/outputs/apk/debug/app-debug.apk android-apk/
-          cp android/app/build/outputs/apk/debug/output-metadata.json android-apk/
+          cp android/app/build/outputs/apk/release/app-release.apk android-apk/
+          cp android/app/build/outputs/apk/release/output-metadata.json android-apk/
 
       - name: Upload Android APK artifact
         uses: actions/upload-artifact@v4
@@ -211,7 +211,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
         run: |
-          cp android-apk/app-debug.apk android-apk/audiobook-server-android.apk
+          cp android-apk/app-release.apk android-apk/audiobook-server-android.apk
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" android-apk/audiobook-server-android.apk --clobber
           else
