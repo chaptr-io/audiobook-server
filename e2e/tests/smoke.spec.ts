@@ -101,10 +101,9 @@ test.describe.serial('Audiobook Server E2E Smoke', () => {
     await expect(page.getByRole('button', { name: '1x' })).toBeVisible();
     await expect(page.getByText(/audio file could not be loaded/i)).toHaveCount(0);
 
-    // 6. Navigate to Admin → Backups, expand & unlock Create Backup, create a backup, and verify Back button closes ConfirmModal
+    // 6. Navigate to Admin → Backups, expand Create Backup, create a backup, and verify Back button closes ConfirmModal
     await page.goto('/admin?tab=backups');
     await page.getByRole('button', { name: /^create backup/i }).click();
-    await page.getByRole('button', { name: /unlock create backup/i }).click();
     await expect(page.getByRole('button', { name: /back up now/i })).toBeVisible();
 
     const backupResponsePromise = page.waitForResponse(
@@ -129,10 +128,6 @@ test.describe.serial('Audiobook Server E2E Smoke', () => {
     const savedBackupsToggle = page.getByRole('button', { name: /^saved backups/i });
     await savedBackupsToggle.evaluate((el) => el.scrollIntoView({ block: 'center' }));
     await savedBackupsToggle.click();
-
-    const unlockSavedBackupsBtn = page.getByRole('button', { name: /unlock saved backups/i });
-    await unlockSavedBackupsBtn.evaluate((el) => el.scrollIntoView({ block: 'center' }));
-    await unlockSavedBackupsBtn.click();
     await expect(page.getByText(/audiobook-backup-.*\.tar\.gz/).first()).toBeVisible();
 
     // Center the Delete backup button so the fixed bottom PlayerBar cannot intercept clicks
