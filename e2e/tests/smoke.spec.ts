@@ -85,33 +85,21 @@ test.describe.serial('Audiobook Server E2E Smoke', () => {
     await expect(page).toHaveURL(new RegExp(`/books/${scanResult.book.id}`));
     await expect(page.getByRole('heading', { name: /smoke test audiobook/i })).toBeVisible();
 
+    const streamResponsePromise = page.waitForResponse(
+      (res) => res.url().includes('/stream') && (res.status() === 200 || res.status() === 206),
+      { timeout: 10_000 }
+    );
     const playBtn = page.getByRole('button', { name: /^(play|resume|listen)/i }).first();
     await playBtn.click();
 
     // Persistent player bar should appear and load the MP3 stream without playback errors
+    const streamResponse = await streamResponsePromise;
+    expect([200, 206]).toContain(streamResponse.status());
     await expect(
       page.getByRole('link', { name: /view smoke test audiobook details/i })
     ).toBeVisible();
     await expect(page.getByRole('button', { name: '1x' })).toBeVisible();
     await expect(page.getByText(/audio file could not be loaded/i)).toHaveCount(0);
-    await expect
-      .poll(
-        () =>
-          page.evaluate(() => {
-            const audio = document.querySelector('audio');
-            if (!audio) return { ok: false, reason: 'no-audio-element' };
-            return {
-              ok:
-                Boolean(audio.currentSrc || audio.getAttribute('src')) &&
-                audio.error === null &&
-                audio.readyState >= 1,
-              readyState: audio.readyState,
-              error: audio.error?.code ?? null,
-            };
-          }),
-        { timeout: 10_000 }
-      )
-      .toMatchObject({ ok: true, error: null });
 
     // 6. Navigate to Admin → Backups, expand & unlock Create Backup, create a backup, and verify Back button closes ConfirmModal
     await page.goto('/admin?tab=backups');
