@@ -187,3 +187,35 @@ jobs:
             $(printf 'ghcr.io/chaptr-io/audiobook-server@sha256:%s ' *)
         env:
           DOCKER_METADATA_OUTPUT_JSON: ${{ steps.meta.outputs.json }}
+
+  release:
+    name: Create GitHub Release
+    needs: merge
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Download Android APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: android-apk
+          path: android-apk
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          cp android-apk/app-debug.apk android-apk/audiobook-server-android.apk
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" android-apk/audiobook-server-android.apk --clobber
+          else
+            gh release create "$TAG" android-apk/audiobook-server-android.apk \
+              --title "$TAG" \
+              --generate-notes
+          fi
