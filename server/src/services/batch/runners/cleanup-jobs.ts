@@ -22,6 +22,7 @@ import {
   restoreRecycledBooks,
 } from '../../recycle-bin';
 import { cleanupOrphanedEntities } from '../../relations';
+import { BatchJobConflictError } from '../types';
 import type { BatchJobHost } from './host';
 
 const AUDIO_EXTENSIONS = new Set(['.mp3', '.m4b', '.m4a']);
@@ -37,7 +38,41 @@ export function startBatchDeleteJob(
   bookIds: string[],
   options: BatchDeleteJobOptions
 ): BatchJobState {
+  const conflicting = host.hasActiveJobKind(['batch_delete', 'organize', 'move_library']);
+  if (conflicting) {
+    throw new BatchJobConflictError(
+      conflicting.kind === 'batch_delete'
+        ? 'A batch delete job is already running'
+        : 'Cannot delete books while file organization is running'
+    );
+  }
+
   const uniqueIds = Array.from(new Set(bookIds));
+  if (uniqueIds.length > 0) {
+    const affectedLibs = Array.from(
+      new Set(
+        host.db
+          .select({ libraryId: books.libraryId })
+          .from(books)
+          .where(inArray(books.id, uniqueIds))
+          .all()
+          .map((row) => row.libraryId)
+          .filter((id): id is string => Boolean(id))
+      )
+    );
+    for (const libId of affectedLibs) {
+      if (host.scanner.isRunning(libId)) {
+        throw new BatchJobConflictError(
+          'Cannot delete books while a scan is running for this library'
+        );
+      }
+      if (host.organizingLibraryIds.has(libId)) {
+        throw new BatchJobConflictError(
+          'Cannot delete books while file organization or import is running for this library'
+        );
+      }
+    }
+  }
   const mode = options.mode;
 
   return host.launchJob('batch_delete', uniqueIds.length, async (jobId, signal) => {
@@ -238,6 +273,16 @@ export function startRecycleRestoreJob(
   bookIds: string[],
   actor?: { userId?: string | null; username?: string | null } | null
 ): BatchJobState {
+  const conflicting = host.hasActiveJobKind(['recycle_restore', 'recycle_delete']);
+  if (conflicting) {
+    throw new BatchJobConflictError('A Recycle Bin operation is already running');
+  }
+  if (host.scanner.isRunning() || host.organizingLibraryIds.size > 0) {
+    throw new BatchJobConflictError(
+      'Cannot restore from Recycle Bin while a library scan or file organization is running'
+    );
+  }
+
   const uniqueIds = Array.from(new Set(bookIds));
 
   return host.launchJob('recycle_restore', uniqueIds.length, async (jobId, signal) => {
@@ -334,6 +379,11 @@ export function startRecycleDeleteJob(
   host: BatchJobHost,
   options: { bookIds?: string[]; libraryId?: string; source?: 'library' | 'inbox' }
 ): BatchJobState {
+  const conflicting = host.hasActiveJobKind(['recycle_restore', 'recycle_delete']);
+  if (conflicting) {
+    throw new BatchJobConflictError('A Recycle Bin operation is already running');
+  }
+
   const listed = listRecycledBooks(
     { db: host.db },
     { libraryId: options.libraryId, source: options.source }
@@ -441,6 +491,15 @@ export function startInboxDeleteJob(
     onDeletedPaths?: (paths: string[]) => void;
   }
 ): BatchJobState {
+  const conflicting = host.hasActiveJobKind(['inbox_delete', 'inbox_scan', 'import']);
+  if (conflicting) {
+    throw new BatchJobConflictError(
+      conflicting.kind === 'inbox_delete'
+        ? 'An inbox delete job is already running'
+        : 'Cannot delete inbox items while an inbox scan or import is running'
+    );
+  }
+
   const seen = new Set<string>();
   const uniqueItems: InboxDeleteItemInput[] = [];
   for (const item of items) {
@@ -547,6 +606,18 @@ export function startInboxDeleteJob(
 }
 
 export function startPruneMissingJob(host: BatchJobHost, libraryId?: string): BatchJobState {
+  if (host.hasActiveJobKind(['prune_missing'])) {
+    throw new BatchJobConflictError('A missing-files prune job is already running');
+  }
+  if (host.scanner.isRunning(libraryId)) {
+    throw new BatchJobConflictError('Cannot prune missing files while a library scan is running');
+  }
+  if (libraryId ? host.organizingLibraryIds.has(libraryId) : host.organizingLibraryIds.size > 0) {
+    throw new BatchJobConflictError(
+      'Cannot prune missing files while file organization or import is running'
+    );
+  }
+
   const missingBooks = host.db
     .select({ id: books.id, title: books.title })
     .from(books)

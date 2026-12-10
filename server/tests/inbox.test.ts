@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { books, scanRuns, tracks } from '../src/db/schema';
-import type { InboxStagedItem } from '../src/services/inbox';
+import { type InboxStagedItem, invalidateInboxListingCache } from '../src/services/inbox';
 import { createM4bWithChaptersAndCover, createMp3Fixture } from './helpers/fixtures';
 import { createTestContext, registerUser, type TestContext } from './helpers/test-app';
 
@@ -11,6 +11,7 @@ describe('Audiobook Inbox Importer', () => {
   let ctx: TestContext;
 
   afterEach(() => {
+    invalidateInboxListingCache();
     ctx?.cleanup();
   });
 
@@ -889,6 +890,7 @@ describe('Audiobook Inbox Importer', () => {
     const subfolderBookDir = join(inboxDir, 'Sci-Fi', 'Dune');
     mkdirSync(subfolderBookDir, { recursive: true });
     await createMp3Fixture(join(subfolderBookDir, '01.mp3'), { title: 'Dune' });
+    invalidateInboxListingCache();
 
     const populatedRes = await ctx.app.request('/api/inbox/count', { headers: adminHeaders });
     expect(populatedRes.status).toBe(200);
@@ -955,6 +957,7 @@ describe('Audiobook Inbox Importer', () => {
       album: 'Book B',
       artist: 'Author B',
     });
+    invalidateInboxListingCache();
 
     const staleRes = await ctx.app.request('/api/inbox/scan/result', { headers });
     expect(staleRes.status).toBe(204);

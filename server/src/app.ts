@@ -38,6 +38,7 @@ import {
   attachActivityEventRecorder,
   createActivityAuditMiddleware,
 } from './services/activity-log';
+import { BatchJobConflictError } from './services/batch/types';
 import type { AppDependencies, HonoEnv } from './types';
 
 export function createApp(deps: AppDependencies) {
@@ -277,6 +278,9 @@ export function createApp(deps: AppDependencies) {
   app.notFound((c) => c.json({ error: 'Not found' }, 404));
 
   app.onError((err, c) => {
+    if (err instanceof BatchJobConflictError) {
+      return c.json({ error: err.message }, 409);
+    }
     if (deps.config.NODE_ENV !== 'test') {
       console.error('Unhandled error:', err);
     }

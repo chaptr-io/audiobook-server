@@ -1,7 +1,8 @@
 import { Eye, EyeOff, Loader2, UserPlus, X } from 'lucide-react';
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useRef, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { ApiError } from '../../lib/api';
+import { useFormAriaInvalid } from '../../lib/form-validation';
 import { detectDeviceName } from '../../lib/format';
 import { ClearableInput } from '../ui/ClearableInput';
 import { Modal } from '../ui/Modal';
@@ -20,6 +21,8 @@ export function AddAccountModal({
   onClose,
 }: AddAccountModalProps) {
   const { addAccount } = useAuth();
+  const formRef = useRef<HTMLFormElement>(null);
+  useFormAriaInvalid(formRef);
   const [username, setUsername] = useState(initialUsername);
   const [password, setPassword] = useState('');
   const [deviceName, setDeviceName] = useState(() => detectDeviceName());
@@ -77,7 +80,7 @@ export function AddAccountModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
+        <form ref={formRef} onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label
               htmlFor="add-acc-username"

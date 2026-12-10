@@ -238,7 +238,13 @@ export function MetadataInspectorAccordion({
             opts?.compact ? 'h-14 w-14' : 'h-20 w-20'
           }`}
         >
-          <img src={cover.url} alt="Cover art preview" className="h-full w-full object-cover" />
+          <img
+            src={cover.url}
+            alt="Cover art preview"
+            loading="lazy"
+            decoding="async"
+            className="h-full w-full object-cover"
+          />
         </a>
 
         <div className="min-w-0 space-y-0.5">
@@ -1065,6 +1071,8 @@ export function MetadataInspectorAccordion({
                   <img
                     src={sourceCover.url}
                     alt="Source cover preview"
+                    loading="lazy"
+                    decoding="async"
                     className="h-11 w-11 shrink-0 rounded-lg border border-stone-800 object-cover"
                   />
                   <div className="min-w-0 text-xs">

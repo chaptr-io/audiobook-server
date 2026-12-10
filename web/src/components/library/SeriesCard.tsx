@@ -203,7 +203,9 @@ export function SeriesBookCountBadge({
   className?: string;
 }) {
   const sizeClasses =
-    size === 'xs' ? 'px-1.5 py-0.5 text-[9px] leading-none' : 'px-2 py-0.5 text-[11px]';
+    size === 'xs'
+      ? 'px-1.5 py-0.5 text-[9px] leading-none'
+      : 'px-1.5 py-0.5 text-[10px] @[160px]:px-2 @[160px]:text-[11px]';
   const surfaceClasses =
     surface === 'inline'
       ? 'bg-stone-950/85 ring-1 ring-amber-500/20 shadow-sm'
@@ -304,7 +306,7 @@ export const SeriesCard = memo(function SeriesCard({
   return (
     <div
       id={anchorId}
-      className="group relative flex scroll-mt-24 flex-col text-left"
+      className="@container group relative flex scroll-mt-24 flex-col text-left"
       onMouseEnter={schedulePrefetch}
       onMouseLeave={cancelPrefetch}
       onFocus={schedulePrefetch}
@@ -372,21 +374,24 @@ export const SeriesCard = memo(function SeriesCard({
         )}
 
         {/* Top-right: book count badge */}
-        <div className="pointer-events-none absolute right-2 top-2 z-20 flex items-center">
+        <div className="pointer-events-none absolute right-1.5 top-1.5 z-20 flex items-center @[160px]:right-2 @[160px]:top-2">
           <SeriesBookCountBadge count={series.bookCount} />
         </div>
 
         {/* Bottom-left: Complete badge */}
         {isComplete && (
-          <div className="pointer-events-none absolute bottom-2.5 left-2 z-20 flex items-center gap-1 rounded-full bg-emerald-500/90 px-2 py-0.5 text-[10px] font-semibold text-stone-950 shadow">
-            <CheckCircle2 className="h-3 w-3" />
-            Complete
+          <div
+            title="Complete"
+            className="pointer-events-none absolute bottom-2 left-1.5 z-20 flex items-center gap-1 rounded-full bg-emerald-500/90 px-1.5 py-0.5 text-[10px] font-semibold text-stone-950 shadow @[140px]:bottom-2.5 @[140px]:left-2 @[140px]:px-2"
+          >
+            <CheckCircle2 className="h-3 w-3 shrink-0" />
+            <span className="hidden @[140px]:inline">Complete</span>
           </div>
         )}
 
         {/* Bottom progress bar */}
         {hasProgress && (
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-1 bg-stone-950/80">
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-1 bg-stone-950/80 @[180px]:h-1.5">
             <div
               className={`h-full transition-all ${isComplete ? 'bg-emerald-500' : 'bg-amber-400'}`}
               style={{ width: `${Math.min(100, Math.max(isComplete ? 100 : 2, pct))}%` }}
@@ -402,19 +407,25 @@ export const SeriesCard = memo(function SeriesCard({
       >
         <h3
           className={`line-clamp-2 font-medium leading-snug text-stone-100 transition group-hover:text-amber-300 ${
-            compact ? 'text-xs' : 'text-sm'
+            compact ? 'text-xs' : 'text-xs @[160px]:text-sm'
           }`}
         >
           {series.name}
         </h3>
         {authorLabel && (
           <p
-            className={`mt-0.5 line-clamp-1 text-stone-400 ${compact ? 'text-[11px]' : 'text-xs'}`}
+            className={`mt-0.5 line-clamp-1 text-stone-400 ${
+              compact ? 'text-[11px]' : 'text-[11px] @[160px]:text-xs'
+            }`}
           >
             {authorLabel}
           </p>
         )}
-        <p className={`mt-0.5 line-clamp-1 text-stone-400 ${compact ? 'text-[11px]' : 'text-xs'}`}>
+        <p
+          className={`mt-0.5 line-clamp-1 text-stone-400 ${
+            compact ? 'text-[11px]' : 'text-[11px] @[160px]:text-xs'
+          }`}
+        >
           {series.bookCount} {series.bookCount === 1 ? 'book' : 'books'}
           {resolvedDuration > 0 && ` · ${formatDuration(resolvedDuration)}`}
           {resolvedCompleted > 0

@@ -936,6 +936,8 @@ export function AudibleMatchPanel({
                         <img
                           src={match.coverUrl}
                           alt={match.title}
+                          loading="lazy"
+                          decoding="async"
                           className="h-full w-full object-cover"
                         />
                       ) : (
@@ -1214,6 +1216,8 @@ export function AudibleMatchPanel({
                           <img
                             src={currentCoverSrc}
                             alt="Current cover"
+                            loading="lazy"
+                            decoding="async"
                             onLoad={(e) =>
                               setCurrentCoverDims({
                                 w: e.currentTarget.naturalWidth,
@@ -1259,6 +1263,8 @@ export function AudibleMatchPanel({
                         <img
                           src={selectedMatch.coverUrl}
                           alt={selectedMatch.title}
+                          loading="lazy"
+                          decoding="async"
                           onLoad={(e) =>
                             setAudibleCoverDims({
                               w: e.currentTarget.naturalWidth,

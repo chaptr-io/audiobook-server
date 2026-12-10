@@ -1,9 +1,9 @@
 import { AlertCircle, Download, HardDrive, Loader2, Radio, Trash2, X } from 'lucide-react';
 import { type CSSProperties, type RefObject, useEffect, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { useDownloadProgress, useDownloads } from '../../../context/DownloadsContext';
 import { formatByteProgress, formatBytes } from '../../../lib/format';
 import { useModalBackHandler } from '../../../lib/useModalBackHandler';
+import { Modal } from '../../ui/Modal';
 
 interface BasePlayerDownloadChipProps {
   bookId: string;
@@ -124,61 +124,42 @@ export function MobilePlayerDownloadDialog({
   onDismiss: () => void;
   onConfirm: () => void;
 }) {
-  useEffect(() => {
-    if (downloadDialog === null) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation();
-        onDismiss();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [downloadDialog, onDismiss]);
-
-  if (downloadDialog === null || typeof document === 'undefined') {
+  if (downloadDialog === null) {
     return null;
   }
 
-  return createPortal(
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={downloadDialog === 'cancel' ? 'Cancel download' : 'Remove download'}
-      className="modal-backdrop-safe fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm"
-      onClick={onDismiss}
+  return (
+    <Modal
+      onClose={onDismiss}
+      handleBackButton={false}
+      ariaLabel={downloadDialog === 'cancel' ? 'Cancel download' : 'Remove download'}
+      panelClassName="max-w-xs overflow-y-auto rounded-2xl border border-stone-800 bg-stone-950 p-5 shadow-2xl"
     >
-      <div
-        className="max-h-full w-full max-w-xs overflow-y-auto rounded-2xl border border-stone-800 bg-stone-950 p-5 shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <h2 className="text-base font-semibold text-stone-100">
-          {downloadDialog === 'cancel' ? 'Cancel Download?' : 'Remove Download?'}
-        </h2>
-        <p className="mt-2 text-sm text-stone-400">
-          {downloadDialog === 'cancel'
-            ? `Stop downloading "${bookTitle}" for offline listening?`
-            : `Remove the offline copy of "${bookTitle}" from this device?`}
-        </p>
-        <div className="mt-5 flex items-center justify-end gap-2">
-          <button
-            type="button"
-            onClick={onDismiss}
-            className="rounded-xl px-3.5 py-2 text-xs font-medium text-stone-300 transition hover:bg-stone-800 hover:text-stone-100"
-          >
-            Keep
-          </button>
-          <button
-            type="button"
-            onClick={onConfirm}
-            className="rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-rose-500"
-          >
-            {downloadDialog === 'cancel' ? 'Cancel Download' : 'Remove'}
-          </button>
-        </div>
+      <h2 className="text-base font-semibold text-stone-100">
+        {downloadDialog === 'cancel' ? 'Cancel Download?' : 'Remove Download?'}
+      </h2>
+      <p className="mt-2 text-sm text-stone-400">
+        {downloadDialog === 'cancel'
+          ? `Stop downloading "${bookTitle}" for offline listening?`
+          : `Remove the offline copy of "${bookTitle}" from this device?`}
+      </p>
+      <div className="mt-5 flex items-center justify-end gap-2">
+        <button
+          type="button"
+          onClick={onDismiss}
+          className="rounded-xl px-3.5 py-2 text-xs font-medium text-stone-300 transition hover:bg-stone-800 hover:text-stone-100"
+        >
+          Keep
+        </button>
+        <button
+          type="button"
+          onClick={onConfirm}
+          className="rounded-xl bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-rose-500"
+        >
+          {downloadDialog === 'cancel' ? 'Cancel Download' : 'Remove'}
+        </button>
       </div>
-    </div>,
-    document.body
+    </Modal>
   );
 }
 

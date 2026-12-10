@@ -9,6 +9,14 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.10.5',
+    date: '2026-12-09',
+    title: 'Fix Offline Downloads Progress Bar',
+    changes: [
+      'Compute overall book progress across all tracks on the Android Offline Downloads screen instead of using track-local position.',
+    ],
+  },
+  {
     version: '1.10.4',
     date: '2026-12-09',
     title: 'Coroutine safety and error logging',

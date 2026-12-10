@@ -1,6 +1,7 @@
 import { Loader2, UserPlus, X } from 'lucide-react';
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useRef, useState } from 'react';
 import { ApiError, api } from '../../lib/api';
+import { useFormAriaInvalid } from '../../lib/form-validation';
 import type { User } from '../../types/api';
 import { ClearableInput } from '../ui/ClearableInput';
 import { Modal } from '../ui/Modal';
@@ -11,6 +12,8 @@ interface CreateUserModalProps {
 }
 
 export function CreateUserModal({ onClose, onCreated }: CreateUserModalProps) {
+  const formRef = useRef<HTMLFormElement>(null);
+  useFormAriaInvalid(formRef);
   const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [ssoOnly, setSsoOnly] = useState(true);
@@ -63,6 +66,7 @@ export function CreateUserModal({ onClose, onCreated }: CreateUserModalProps) {
       </div>
 
       <form
+        ref={formRef}
         onSubmit={handleSubmit}
         className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5 text-xs"
       >

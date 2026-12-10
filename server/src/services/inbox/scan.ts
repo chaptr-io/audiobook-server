@@ -1,7 +1,8 @@
 import { existsSync, statSync } from 'node:fs';
 import { basename, extname, join, resolve, sep } from 'node:path';
+import { eq } from 'drizzle-orm';
 import type { AppDatabase } from '../../db';
-import { libraryFolders } from '../../db/schema';
+import { appSettings, libraryFolders } from '../../db/schema';
 import { getInboxConfig } from '../../lib/app-settings';
 import {
   type AudibleBookMatch,
@@ -416,9 +417,122 @@ export async function runAutoQuickMatchForStagedBook(params: {
  * Lists normalized relative paths of audiobooks currently waiting in the inbox
  * folder using lightweight filesystem grouping (no ffprobe or Audible lookups).
  */
+const INBOX_LISTING_CACHE_TTL_MS = 5_000;
+const INBOX_SCAN_CACHE_KEY = 'inbox_scan_cache';
+
+export interface PersistedInboxScanCache {
+  version: 1;
+  scannedAt: string;
+  inboxPath: string;
+  region: AudibleRegion;
+  autoQuickMatch: boolean;
+  excludeTranslators: boolean;
+  items: InboxStagedItem[];
+  fingerprints: Record<string, string>;
+}
+
+const inboxListingCache = new Map<string, { expiresAt: number; result: InboxBookPathListResult }>();
+const inboxListingInFlight = new Map<string, Promise<InboxBookPathListResult>>();
+
+export function invalidateInboxListingCache(inboxPath?: string): void {
+  if (inboxPath) {
+    inboxListingCache.delete(inboxPath);
+    inboxListingInFlight.delete(inboxPath);
+    return;
+  }
+  inboxListingCache.clear();
+  inboxListingInFlight.clear();
+}
+
+export function loadPersistedInboxScanCache(db: AppDatabase): PersistedInboxScanCache | null {
+  try {
+    const row = db
+      .select({ valueJson: appSettings.valueJson })
+      .from(appSettings)
+      .where(eq(appSettings.key, INBOX_SCAN_CACHE_KEY))
+      .get();
+    if (!row?.valueJson) return null;
+    const parsed = JSON.parse(row.valueJson) as Partial<PersistedInboxScanCache>;
+    if (
+      parsed.version !== 1 ||
+      typeof parsed.scannedAt !== 'string' ||
+      typeof parsed.inboxPath !== 'string' ||
+      !Array.isArray(parsed.items) ||
+      !parsed.fingerprints ||
+      typeof parsed.fingerprints !== 'object'
+    ) {
+      return null;
+    }
+    return parsed as PersistedInboxScanCache;
+  } catch {
+    return null;
+  }
+}
+
+export function savePersistedInboxScanCache(db: AppDatabase, cache: PersistedInboxScanCache): void {
+  const valueJson = JSON.stringify(cache);
+  db.insert(appSettings)
+    .values({
+      key: INBOX_SCAN_CACHE_KEY,
+      valueJson,
+      updatedAt: new Date().toISOString(),
+    })
+    .onConflictDoUpdate({
+      target: appSettings.key,
+      set: {
+        valueJson,
+        updatedAt: new Date().toISOString(),
+      },
+    })
+    .run();
+}
+
+export function updatePersistedInboxScanItems(db: AppDatabase, items: InboxStagedItem[]): void {
+  const cached = loadPersistedInboxScanCache(db);
+  if (!cached) return;
+  const cachedPaths = new Set(cached.items.map((it) => normalizeRelPosix(it.sourceRelativePath)));
+  const incomingPaths = new Set(items.map((it) => normalizeRelPosix(it.sourceRelativePath)));
+  if (
+    cachedPaths.size !== incomingPaths.size ||
+    [...incomingPaths].some((p) => !cachedPaths.has(p))
+  ) {
+    return;
+  }
+  savePersistedInboxScanCache(db, { ...cached, items });
+}
+
+export function prunePersistedInboxScanCache(db: AppDatabase, sourceRelativePaths: string[]): void {
+  if (sourceRelativePaths.length === 0) return;
+  const cached = loadPersistedInboxScanCache(db);
+  if (!cached) return;
+  const removed = new Set(sourceRelativePaths.map((p) => normalizeRelPosix(p)));
+  const remainingItems = cached.items.filter(
+    (it) => !removed.has(normalizeRelPosix(it.sourceRelativePath))
+  );
+  if (remainingItems.length === cached.items.length) return;
+  const nextFingerprints: Record<string, string> = {};
+  for (const [key, fp] of Object.entries(cached.fingerprints)) {
+    if (!removed.has(key)) {
+      nextFingerprints[key] = fp;
+    }
+  }
+  savePersistedInboxScanCache(db, {
+    ...cached,
+    items: remainingItems,
+    fingerprints: nextFingerprints,
+  });
+}
+
+function computeBookGroupFingerprint(group: BookGroup): string {
+  const fileParts = [...group.files]
+    .sort((a, b) => a.relPath.localeCompare(b.relPath))
+    .map((f) => `${normalizeRelPosix(f.relPath)}:${f.sizeBytes}:${Math.trunc(f.mtimeMs)}`);
+  return fileParts.join('|');
+}
+
 export async function listInboxBookRelativePaths(
   deps: Pick<InboxDeps, 'config' | 'db'>,
-  options: { signal?: AbortSignal } = {}
+  options: { signal?: AbortSignal; bypassCache?: boolean } = {}
 ): Promise<InboxBookPathListResult> {
   const inboxConfig = getInboxConfig(deps.db, deps.config);
   if (!inboxConfig.inboxPath?.trim()) {
@@ -435,40 +549,68 @@ export async function listInboxBookRelativePaths(
     };
   }
 
-  try {
-    const walk = await walkAudioFiles(
-      validation.normalizedPath,
-      'inbox',
-      validation.normalizedPath,
-      options.signal,
-      deps.config.SCAN_CONCURRENCY,
-      undefined,
-      AUDIO_EXTENSIONS
-    );
-    const groups = groupFilesIntoBooks(
-      walk.audioFiles,
-      'inbox',
-      validation.normalizedPath,
-      walk.imagesByDir,
-      walk.metadataDirs,
-      walk.sidecarPathByLower,
-      walk.cueFilesByDir
-    );
-    return {
-      inboxPath: validation.normalizedPath,
-      configured: true,
-      valid: true,
-      bookPaths: groups.map((g) => normalizeRelPosix(g.bookRelPath)),
-    };
-  } catch (err) {
-    if (isAbortError(err)) throw err;
-    return {
-      inboxPath: validation.normalizedPath,
-      configured: true,
-      valid: false,
-      bookPaths: [],
-    };
+  const normalizedPath = validation.normalizedPath;
+  const now = Date.now();
+  if (!options.bypassCache) {
+    const cached = inboxListingCache.get(normalizedPath);
+    if (cached && cached.expiresAt > now) {
+      return cached.result;
+    }
+    const inFlight = inboxListingInFlight.get(normalizedPath);
+    if (inFlight && !options.signal) {
+      return inFlight;
+    }
   }
+
+  const runWalk = async (): Promise<InboxBookPathListResult> => {
+    try {
+      const walk = await walkAudioFiles(
+        normalizedPath,
+        'inbox',
+        normalizedPath,
+        options.signal,
+        deps.config.SCAN_CONCURRENCY,
+        undefined,
+        AUDIO_EXTENSIONS
+      );
+      const groups = groupFilesIntoBooks(
+        walk.audioFiles,
+        'inbox',
+        normalizedPath,
+        walk.imagesByDir,
+        walk.metadataDirs,
+        walk.sidecarPathByLower,
+        walk.cueFilesByDir
+      );
+      const result: InboxBookPathListResult = {
+        inboxPath: normalizedPath,
+        configured: true,
+        valid: true,
+        bookPaths: groups.map((g) => normalizeRelPosix(g.bookRelPath)),
+      };
+      inboxListingCache.set(normalizedPath, {
+        expiresAt: Date.now() + INBOX_LISTING_CACHE_TTL_MS,
+        result,
+      });
+      return result;
+    } catch (err) {
+      if (isAbortError(err)) throw err;
+      return {
+        inboxPath: normalizedPath,
+        configured: true,
+        valid: false,
+        bookPaths: [],
+      };
+    } finally {
+      inboxListingInFlight.delete(normalizedPath);
+    }
+  };
+
+  const promise = runWalk();
+  if (!options.signal) {
+    inboxListingInFlight.set(normalizedPath, promise);
+  }
+  return promise;
 }
 
 /**
@@ -492,6 +634,7 @@ export async function scanInbox(
   options: {
     region?: AudibleRegion;
     autoQuickMatch?: boolean;
+    force?: boolean;
     signal?: AbortSignal;
     onProgress?: (update: InboxScanProgressUpdate) => void;
   } = {}
@@ -513,6 +656,21 @@ export async function scanInbox(
   const region = options.region ?? inboxConfig.audibleRegion;
   const autoQuickMatch = options.autoQuickMatch ?? inboxConfig.autoQuickMatch;
   const excludeTranslators = inboxConfig.excludeTranslators;
+  const force = options.force ?? false;
+
+  const persistedCache = !force ? loadPersistedInboxScanCache(db) : null;
+  const canReuseCache =
+    persistedCache !== null &&
+    persistedCache.inboxPath === inboxPath &&
+    persistedCache.region === region &&
+    persistedCache.autoQuickMatch === autoQuickMatch &&
+    persistedCache.excludeTranslators === excludeTranslators;
+  const cachedItemsByPath = new Map<string, InboxStagedItem>();
+  if (canReuseCache) {
+    for (const item of persistedCache.items) {
+      cachedItemsByPath.set(normalizeRelPosix(item.sourceRelativePath), item);
+    }
+  }
 
   onProgress?.({
     stage: 'Discovering inbox files',
@@ -542,6 +700,18 @@ export async function scanInbox(
     walk.cueFilesByDir
   );
 
+  // Refresh the short-TTL listing cache from the walk we just performed
+  inboxListingCache.set(inboxPath, {
+    expiresAt: Date.now() + INBOX_LISTING_CACHE_TTL_MS,
+    result: {
+      inboxPath,
+      configured: true,
+      valid: true,
+      bookPaths: groups.map((g) => normalizeRelPosix(g.bookRelPath)),
+    },
+  });
+
+  const nextFingerprints: Record<string, string> = {};
   const lookupCtx = buildLibraryLookupContext(db);
   const probeLimiter = createConcurrencyLimiter(config.SCAN_CONCURRENCY);
   const audibleLimiter = createConcurrencyLimiter(2);
@@ -572,6 +742,19 @@ export async function scanInbox(
     groups.map(async (group) => {
       if (options.signal?.aborted) {
         throw createAbortError('Inbox scan cancelled');
+      }
+
+      const relPath = normalizeRelPosix(group.bookRelPath);
+      const fingerprint = computeBookGroupFingerprint(group);
+      nextFingerprints[relPath] = fingerprint;
+
+      if (canReuseCache && persistedCache.fingerprints[relPath] === fingerprint) {
+        const cachedItem = cachedItemsByPath.get(relPath);
+        if (cachedItem) {
+          probedCount += 1;
+          matchedCount += 1;
+          return cachedItem;
+        }
       }
 
       const rawProbedFiles = await Promise.all(
@@ -872,8 +1055,21 @@ export async function scanInbox(
   }
 
   const previewed = previewInboxItems(deps, stagedInputs);
+  const scannedAt = new Date().toISOString();
+
+  savePersistedInboxScanCache(db, {
+    version: 1,
+    scannedAt,
+    inboxPath,
+    region,
+    autoQuickMatch,
+    excludeTranslators,
+    items: previewed,
+    fingerprints: nextFingerprints,
+  });
+
   return {
-    scannedAt: new Date().toISOString(),
+    scannedAt,
     inboxPath,
     items: previewed,
   };

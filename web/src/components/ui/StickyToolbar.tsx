@@ -36,7 +36,7 @@ export function StickyToolbar({
   className = '',
 }: StickyToolbarProps) {
   const stickyClasses = sticky
-    ? `sticky z-[25] -mx-4 ${flushTop ? '-mt-6 ' : ''}border-b border-stone-800/60 bg-stone-950/80 px-4 py-2 theme-toolbar-shadow backdrop-blur-md sm:-mx-6 sm:px-6 sm:py-2.5 lg:-mx-8 lg:px-8`
+    ? `sticky scroll-elevated-toolbar z-[25] -mx-4 ${flushTop ? '-mt-6 ' : ''}border-b border-stone-800/60 bg-stone-950/80 px-4 py-2 theme-toolbar-shadow backdrop-blur-md sm:-mx-6 sm:px-6 sm:py-2.5 lg:-mx-8 lg:px-8`
     : '';
 
   const defaultControlsClass = singleRow

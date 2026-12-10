@@ -264,6 +264,7 @@ export function WorkspaceRoutes({
             books={books}
             seriesList={seriesList}
             libraryId={activeLibraryId}
+            libraryName={activeLibrary?.name ?? null}
             isAdmin={isAdmin}
             onBatchJobStarted={onBatchJobStarted}
             coverVersions={coverVersions}
@@ -403,6 +404,7 @@ export function WorkspaceRoutes({
             authors={authorsList}
             search=""
             libraryId={activeLibraryId}
+            libraryName={activeLibrary?.name ?? null}
             coverVersions={coverVersions}
             isAdmin={isAdmin}
             onBatchJobStarted={onBatchJobStarted}

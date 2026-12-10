@@ -13,6 +13,12 @@ import { useAuth } from '../../context/AuthContext';
 import { useDownloads } from '../../context/DownloadsContext';
 import { usePlayerState } from '../../context/PlayerContext';
 import { ApiError, api } from '../../lib/api';
+import {
+  CARD_SIZE_STEPS,
+  readStoredCardSize,
+  stepCardSize,
+  writeStoredCardSize,
+} from '../../lib/card-size';
 import { getCachedDetail, setCachedDetail } from '../../lib/detail-cache';
 import { readStoredAudibleRegion, writeStoredAudibleRegion } from '../../lib/external-links';
 import { libraryPaths } from '../../lib/library-routes';
@@ -48,6 +54,9 @@ import { SeriesMetadataHeader } from './SeriesMetadataHeader';
 import type { BookSelectionProps } from './selection-types';
 
 export type { BookSelectionProps } from './selection-types';
+
+const SERIES_DETAIL_VIEW_MODE_KEY = 'abs_series_detail_view_mode';
+const SERIES_DETAIL_CARD_SIZE_KEY = 'abs_series_detail_card_size';
 
 export function SeriesGridView({
   items,
@@ -218,6 +227,32 @@ export function SeriesDetailView({
   const [togglingIgnoreMissing, setTogglingIgnoreMissing] = useState(false);
   const [showUnmonitored, setShowUnmonitored] = useState(false);
   const { unmonitoredKeys, togglingKey, toggleUnmonitor } = useUnmonitoredMissingBooks();
+  const [viewMode, setViewMode] = useState<'grid' | 'list'>(() => {
+    try {
+      return localStorage.getItem(SERIES_DETAIL_VIEW_MODE_KEY) === 'list' ? 'list' : 'grid';
+    } catch {
+      return 'grid';
+    }
+  });
+  const [cardSizePx, setCardSizePx] = useState<number>(() =>
+    readStoredCardSize(SERIES_DETAIL_CARD_SIZE_KEY)
+  );
+  const canShrinkCardSize = cardSizePx > CARD_SIZE_STEPS[0]!;
+  const canGrowCardSize = cardSizePx < CARD_SIZE_STEPS[CARD_SIZE_STEPS.length - 1]!;
+
+  const handleViewModeChange = useCallback((mode: 'grid' | 'list') => {
+    setViewMode(mode);
+    try {
+      localStorage.setItem(SERIES_DETAIL_VIEW_MODE_KEY, mode);
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const handleCardSizeChange = useCallback((nextSize: number) => {
+    setCardSizePx(nextSize);
+    writeStoredCardSize(SERIES_DETAIL_CARD_SIZE_KEY, nextSize);
+  }, []);
 
   const audibleMissing = useMemo<AudibleMissingBook[] | null>(() => {
     if (!detail || detail.id !== seriesId) return null;
@@ -543,12 +578,21 @@ export function SeriesDetailView({
         saving={saving}
         error={error}
         onSave={handleSave}
+        viewMode={viewMode}
+        onViewModeChange={handleViewModeChange}
+        cardSizePx={cardSizePx}
+        canShrinkCardSize={canShrinkCardSize}
+        canGrowCardSize={canGrowCardSize}
+        onShrinkCardSize={() => handleCardSizeChange(stepCardSize(cardSizePx, -1))}
+        onGrowCardSize={() => handleCardSizeChange(stepCardSize(cardSizePx, 1))}
       />
 
       <SeriesBooksSection
         seriesId={detail.id}
         seriesName={detail.name}
         items={mergedGrid.items}
+        viewMode={viewMode}
+        cardSizePx={cardSizePx}
         coverVersions={coverVersions}
         selection={selection}
         onBookToggleSelect={handleBookToggleSelect}

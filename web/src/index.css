@@ -3500,6 +3500,22 @@ html.light .theme-accent-2-button {
   }
 }
 
+/* Native <dialog> modal layout, backdrop, and scroll containment */
+dialog.ui-modal-dialog[open] {
+  display: flex;
+}
+
+dialog.ui-modal-dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.ui-modal-dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background-color: rgb(0 0 0 / 0.75);
+  backdrop-filter: blur(4px);
+}
+
 /* Modal backdrop safe-area & native Android bottom-chrome clearance */
 .modal-backdrop-safe {
   padding-top: calc(var(--safe-inset-top, 0px) + 1rem);
@@ -3534,4 +3550,91 @@ html.light .theme-accent-2-button {
     0px,
     calc(var(--safe-inset-bottom, 0px) - var(--native-bottom-chrome-height, 0px))
   );
+}
+
+/* Deferred off-screen list item rendering (apply only to trailing below-the-fold items) */
+.cv-auto-56 {
+  content-visibility: auto;
+  contain-intrinsic-size: auto none auto 56px;
+}
+
+.cv-auto-64 {
+  content-visibility: auto;
+  contain-intrinsic-size: auto none auto 64px;
+}
+
+.cv-auto-70 {
+  content-visibility: auto;
+  contain-intrinsic-size: auto none auto 70px;
+}
+
+.cv-auto-76 {
+  content-visibility: auto;
+  contain-intrinsic-size: auto none auto 76px;
+}
+
+/* Post-interaction native form constraint validation styling */
+:is(input, select, textarea):user-invalid {
+  border-color: rgb(239 68 68 / 0.8);
+}
+
+:is(input, select, textarea):user-invalid:focus-visible {
+  outline-color: rgb(239 68 68 / 0.85);
+}
+
+/* Balanced line wrapping for multi-line headings */
+@layer base {
+  h1,
+  h2,
+  h3 {
+    text-wrap: balance;
+  }
+}
+
+/* Same-Document View Transitions (cover morph + theme cross-fade) */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 200ms;
+  animation-timing-function: ease;
+}
+
+::view-transition-group(book-cover-hero),
+::view-transition-group(author-portrait-hero) {
+  animation-duration: 500ms;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation-duration: 0.01ms !important;
+  }
+}
+
+/* Prevent horizontal layout shift on desktop between short and scrollable pages */
+@media (pointer: fine) {
+  html {
+    scrollbar-gutter: stable;
+  }
+}
+
+/* Pure-CSS scroll-driven elevation for sticky toolbars (progressive enhancement) */
+@keyframes toolbar-scroll-elevate {
+  from {
+    box-shadow: 0 0 0 0 transparent;
+  }
+  to {
+    box-shadow: 0 8px 24px -10px rgb(0 0 0 / 0.45);
+  }
+}
+
+@supports (animation-timeline: scroll()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .scroll-elevated-toolbar {
+      animation: toolbar-scroll-elevate linear both;
+      animation-timeline: scroll(root block);
+      animation-range: 0px 24px;
+    }
+  }
 }

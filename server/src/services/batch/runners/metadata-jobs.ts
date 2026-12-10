@@ -34,13 +34,14 @@ import type { BatchJobItemResult, BatchJobState, EmbedJobState } from '../../eve
 import { importFileMetadataForBook } from '../../file-metadata-import';
 import { getBookRootDir, getTrackRootDir } from '../../libraries';
 import { loadBookRelationsMap } from '../../relations';
-import type {
-  BatchCheckFileMetadataOptions,
-  BatchEmbedOptions,
-  BatchImportFileMetadataOptions,
-  BatchRescanOptions,
-  BatchSyncSidecarsOptions,
-  SyncSidecarsScope,
+import {
+  type BatchCheckFileMetadataOptions,
+  type BatchEmbedOptions,
+  type BatchImportFileMetadataOptions,
+  BatchJobConflictError,
+  type BatchRescanOptions,
+  type BatchSyncSidecarsOptions,
+  type SyncSidecarsScope,
 } from '../types';
 import type { BatchJobHost } from './host';
 
@@ -58,6 +59,11 @@ export function startBatchEmbed(
   bookIds: string[],
   options: BatchEmbedOptions = {}
 ): BatchJobState {
+  if (host.hasActiveJobKind(['organize', 'move_library', 'batch_delete'])) {
+    throw new BatchJobConflictError(
+      'Cannot embed metadata while file organization or batch delete is running'
+    );
+  }
   const embedCover = options.embedCover ?? true;
 
   return host.launchQueueableJob('embed', bookIds, { embedCover }, (jobId, queue, signal) =>
@@ -126,6 +132,11 @@ export function startBatchRescan(
   bookIds: string[],
   options: BatchRescanOptions = {}
 ): BatchJobState {
+  if (host.hasActiveJobKind(['organize', 'move_library', 'batch_delete'])) {
+    throw new BatchJobConflictError(
+      'Cannot rescan books while file organization or batch delete is running'
+    );
+  }
   const rescanMetadata = options.rescanMetadata ?? true;
 
   return host.launchQueueableJob('rescan', bookIds, { rescanMetadata }, (jobId, queue, signal) =>
@@ -278,6 +289,11 @@ export function startBatchSyncSidecars(
   bookIds: string[],
   options: BatchSyncSidecarsOptions = {}
 ): BatchJobState {
+  if (host.hasActiveJobKind(['organize', 'move_library', 'batch_delete'])) {
+    throw new BatchJobConflictError(
+      'Cannot sync sidecars while file organization or batch delete is running'
+    );
+  }
   const scope: SyncSidecarsScope =
     options.scope ?? (options.onlyMatched === false ? 'all' : 'matched');
   const skipUpToDate = options.skipUpToDate ?? true;
@@ -903,6 +919,12 @@ export function startDetectSilenceJob(
   trackInputs: Array<{ absPath: string; durationSec: number }>,
   options: SilenceDetectOptions = {}
 ): BatchJobState {
+  for (const activeJob of host.getActiveJobs()) {
+    if (activeJob.kind === 'detect_silence' && activeJob.currentBookId === bookId) {
+      return activeJob;
+    }
+  }
+
   return host.launchJob('detect_silence', 1, async (jobId, signal) => {
     const initial = host.getJobRef(jobId)!;
     initial.currentBookId = bookId;

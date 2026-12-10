@@ -26,7 +26,7 @@ export function isValidLibraryTypeFilter(
 export type LibraryIssueFilter =
   | ''
   | 'missing_released'
-  | 'upcoming_releases'
+  | 'recent_upcoming'
   | 'split_folders'
   | 'sequence_gaps'
   | 'missing_sequence'
@@ -39,7 +39,7 @@ export type LibraryIssueFilter =
 
 export const LIBRARY_ISSUE_LABELS: Record<Exclude<LibraryIssueFilter, ''>, string> = {
   missing_released: 'Missing Released Books',
-  upcoming_releases: 'Upcoming Releases',
+  recent_upcoming: 'Recent & Upcoming Releases',
   split_folders: 'Split Folders',
   sequence_gaps: 'Sequence Gaps',
   missing_sequence: 'Missing Sequence #',
@@ -56,7 +56,7 @@ export function isValidLibraryIssueFilter(
 ): val is Exclude<LibraryIssueFilter, ''> {
   return (
     val === 'missing_released' ||
-    val === 'upcoming_releases' ||
+    val === 'recent_upcoming' ||
     val === 'split_folders' ||
     val === 'sequence_gaps' ||
     val === 'missing_sequence' ||

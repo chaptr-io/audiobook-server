@@ -1,6 +1,6 @@
 import {
   BookDashed,
-  CalendarClock,
+  CalendarRange,
   Layers,
   Loader2,
   Pencil,
@@ -28,6 +28,7 @@ import { SortDropdown, type SortDropdownOption } from '../ui/SortDropdown';
 import { StickyToolbar } from '../ui/StickyToolbar';
 import { ToolbarMenu, ToolbarMenuSection } from '../ui/ToolbarMenu';
 import { ViewModeToggle } from '../ui/ViewModeToggle';
+import { type CheckAudibleScope, CheckAudibleScopeModal } from './CheckAudibleScopeModal';
 import {
   type FilterOptionCount,
   LIBRARY_FILE_METADATA_LABELS,
@@ -71,6 +72,7 @@ interface LibraryToolbarProps {
   headerLeading?: ReactNode;
   headerTitleSuffix?: ReactNode;
   libraryId: string | null;
+  libraryName?: string | null;
   paths: ReturnType<typeof libraryPaths>;
   isAdmin: boolean;
   isOnline: boolean;
@@ -88,10 +90,9 @@ interface LibraryToolbarProps {
   onToggleGroupSeries: () => void;
   // Header counts
   isShowingMissingBooks: boolean;
-  isShowingUpcomingBooks: boolean;
   filteredMissingCount: number;
+  groupedMissingSeriesCount?: number;
   activeMissingPoolCount: number;
-  allUpcomingCount: number;
   displayEntries: LibraryDisplayEntry[];
   filteredBookCount: number;
   isFiltered: boolean;
@@ -155,6 +156,7 @@ export function LibraryToolbar({
   headerLeading,
   headerTitleSuffix,
   libraryId,
+  libraryName = null,
   paths,
   isAdmin,
   isOnline,
@@ -170,10 +172,9 @@ export function LibraryToolbar({
   hasCollapsibleSeries,
   onToggleGroupSeries,
   isShowingMissingBooks,
-  isShowingUpcomingBooks,
   filteredMissingCount,
+  groupedMissingSeriesCount,
   activeMissingPoolCount,
-  allUpcomingCount,
   displayEntries,
   filteredBookCount,
   isFiltered,
@@ -221,40 +222,46 @@ export function LibraryToolbar({
   onBatchJobStarted,
 }: LibraryToolbarProps) {
   const [startingAudibleCheck, setStartingAudibleCheck] = useState(false);
+  const [audibleScopeModalOpen, setAudibleScopeModalOpen] = useState(false);
   const [manageMenuOpen, setManageMenuOpen] = useState(false);
 
-  const handleStartCheckSeriesAudible = useCallback(async () => {
-    if (!isAdmin || !isOnline || startingAudibleCheck) return;
-    setStartingAudibleCheck(true);
-    try {
-      const job = await api.startCheckSeriesAudible({
-        region: readStoredAudibleRegion(),
-        libraryId: libraryId ?? undefined,
-      });
-      onBatchJobStarted?.(job);
-    } catch (err) {
-      const nowIso = new Date().toISOString();
-      onBatchJobStarted?.({
-        jobId: `client-check-series-err-${Date.now()}`,
-        kind: 'check_series_audible',
-        status: 'failed',
-        totalBooks: 0,
-        completedBooks: 0,
-        succeededCount: 0,
-        skippedCount: 0,
-        failedCount: 1,
-        currentBookId: null,
-        currentBookTitle: null,
-        percent: 0,
-        startedAt: nowIso,
-        finishedAt: nowIso,
-        results: [],
-        error: err instanceof Error ? err.message : 'Failed to start Audible series check',
-      });
-    } finally {
-      setStartingAudibleCheck(false);
-    }
-  }, [isAdmin, isOnline, startingAudibleCheck, libraryId, onBatchJobStarted]);
+  const handleStartCheckSeriesAudible = useCallback(
+    async (scope: CheckAudibleScope) => {
+      if (!isAdmin || !isOnline || startingAudibleCheck) return;
+      setStartingAudibleCheck(true);
+      try {
+        const job = await api.startCheckSeriesAudible({
+          region: readStoredAudibleRegion(),
+          libraryId: scope === 'current' ? (libraryId ?? undefined) : undefined,
+        });
+        setAudibleScopeModalOpen(false);
+        onBatchJobStarted?.(job);
+      } catch (err) {
+        setAudibleScopeModalOpen(false);
+        const nowIso = new Date().toISOString();
+        onBatchJobStarted?.({
+          jobId: `client-check-series-err-${Date.now()}`,
+          kind: 'check_series_audible',
+          status: 'failed',
+          totalBooks: 0,
+          completedBooks: 0,
+          succeededCount: 0,
+          skippedCount: 0,
+          failedCount: 1,
+          currentBookId: null,
+          currentBookTitle: null,
+          percent: 0,
+          startedAt: nowIso,
+          finishedAt: nowIso,
+          results: [],
+          error: err instanceof Error ? err.message : 'Failed to start Audible series check',
+        });
+      } finally {
+        setStartingAudibleCheck(false);
+      }
+    },
+    [isAdmin, isOnline, startingAudibleCheck, libraryId, onBatchJobStarted]
+  );
 
   return (
     <>
@@ -282,7 +289,9 @@ export function LibraryToolbar({
               />
             )}
 
-            {!isShowingMissingBooks && (hasCollapsibleSeries || selectedType === 'series') && (
+            {(isShowingMissingBooks
+              ? filteredMissingCount > 0
+              : hasCollapsibleSeries || selectedType === 'series') && (
               <button
                 type="button"
                 onClick={onToggleGroupSeries}
@@ -311,7 +320,7 @@ export function LibraryToolbar({
               <SelectionManageMenu actions={selectionBatchActions} size="sm" />
             ) : customManageMenu !== undefined ? (
               customManageMenu
-            ) : authorMissingActions || (isAdmin && seriesCount > 0) ? (
+            ) : (
               <ToolbarMenu
                 open={manageMenuOpen}
                 onOpenChange={setManageMenuOpen}
@@ -537,59 +546,20 @@ export function LibraryToolbar({
                     )}
                   </>
                 )}
-                {!authorMissingActions && isAdmin && seriesCount > 0 && (
+                {!authorMissingActions && (
                   <>
-                    <ToolbarMenuSection label="Metadata & Matching" first />
-                    <button
-                      type="button"
-                      role="menuitem"
-                      disabled={startingAudibleCheck || !isOnline}
-                      title={
-                        !isOnline
-                          ? 'Reconnect to check series on Audible'
-                          : 'Check all series on Audible for missing released books'
-                      }
-                      onClick={() => {
-                        setManageMenuOpen(false);
-                        void handleStartCheckSeriesAudible();
-                      }}
-                      className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
-                    >
-                      <span
-                        aria-hidden="true"
-                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/25"
-                      >
-                        {startingAudibleCheck ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : (
-                          <Search className="h-3.5 w-3.5" />
-                        )}
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200 group-disabled:text-stone-300">
-                          {startingAudibleCheck ? 'Checking Audible…' : 'Check Audible'}
-                        </span>
-                        <span className="block truncate text-[11px] text-stone-400">
-                          {!isOnline
-                            ? 'Reconnect to check Audible'
-                            : 'Find missing & newer books across all series'}
-                        </span>
-                      </span>
-                    </button>
-
+                    <ToolbarMenuSection label="Releases" first />
                     <button
                       type="button"
                       role="menuitemcheckbox"
-                      aria-checked={isShowingUpcomingBooks}
+                      aria-checked={selectedIssue === 'recent_upcoming'}
                       onClick={() => {
                         setManageMenuOpen(false);
-                        if (isShowingUpcomingBooks) {
+                        if (selectedIssue === 'recent_upcoming') {
                           onUpdateQueryParam('issue', null);
                         } else {
                           onApplyExclusiveManageFilters({
-                            issue: 'upcoming_releases',
-                            sort: 'upcoming_releases',
-                            dir: 'asc',
+                            issue: 'recent_upcoming',
                           });
                         }
                       }}
@@ -599,24 +569,64 @@ export function LibraryToolbar({
                         aria-hidden="true"
                         className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg theme-accent-2-pill"
                       >
-                        <CalendarClock className="h-3.5 w-3.5" />
+                        <CalendarRange className="h-3.5 w-3.5" />
                       </span>
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200">
-                          Upcoming Releases
-                          {allUpcomingCount > 0 ? ` (${allUpcomingCount})` : ''}
+                          Recent & Upcoming Releases
                         </span>
                         <span className="block truncate text-[11px] text-stone-400">
-                          {isShowingUpcomingBooks
-                            ? 'Showing future-dated releases (click to clear)'
-                            : 'View future-dated releases across your series'}
+                          {selectedIssue === 'recent_upcoming'
+                            ? 'Showing recent & upcoming books (click to clear)'
+                            : 'View recently released & upcoming books'}
                         </span>
                       </span>
                     </button>
+                    {isAdmin && seriesCount > 0 && (
+                      <>
+                        <ToolbarMenuSection label="Metadata & Matching" />
+                        <button
+                          type="button"
+                          role="menuitem"
+                          disabled={startingAudibleCheck || !isOnline}
+                          title={
+                            !isOnline
+                              ? 'Reconnect to check series on Audible'
+                              : 'Check all series on Audible for missing released books'
+                          }
+                          onClick={() => {
+                            setManageMenuOpen(false);
+                            setAudibleScopeModalOpen(true);
+                          }}
+                          className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
+                        >
+                          <span
+                            aria-hidden="true"
+                            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/25"
+                          >
+                            {startingAudibleCheck ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Search className="h-3.5 w-3.5" />
+                            )}
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200 group-disabled:text-stone-300">
+                              {startingAudibleCheck ? 'Checking Audible…' : 'Check Audible'}
+                            </span>
+                            <span className="block truncate text-[11px] text-stone-400">
+                              {!isOnline
+                                ? 'Reconnect to check Audible'
+                                : 'Find missing & newer books across all series'}
+                            </span>
+                          </span>
+                        </button>
+                      </>
+                    )}
                   </>
                 )}
               </ToolbarMenu>
-            ) : null}
+            )}
 
             {/* Unified custom Filter popover */}
             <LibraryFilterPopover
@@ -727,11 +737,14 @@ export function LibraryToolbar({
       {/* Library count / duration summary at top of body */}
       <p className="text-xs font-medium text-stone-400">
         {isShowingMissingBooks ? (
-          filteredMissingCount !== activeMissingPoolCount ? (
-            `${filteredMissingCount} of ${activeMissingPoolCount} ${isShowingUpcomingBooks ? 'Upcoming Releases' : 'Missing Books'}`
-          ) : (
-            `${activeMissingPoolCount} ${isShowingUpcomingBooks ? (activeMissingPoolCount === 1 ? 'Upcoming Release' : 'Upcoming Releases') : activeMissingPoolCount === 1 ? 'Missing Book' : 'Missing Books'}`
-          )
+          <>
+            {groupSeries && groupedMissingSeriesCount !== undefined
+              ? `${groupedMissingSeriesCount} Series · `
+              : ''}
+            {filteredMissingCount !== activeMissingPoolCount
+              ? `${filteredMissingCount} of ${activeMissingPoolCount} Missing Books`
+              : `${activeMissingPoolCount} ${activeMissingPoolCount === 1 ? 'Missing Book' : 'Missing Books'}`}
+          </>
         ) : (
           <>
             {formatLibraryHeaderCount({
@@ -905,6 +918,18 @@ export function LibraryToolbar({
             </button>
           </div>
         )}
+
+      <CheckAudibleScopeModal
+        open={audibleScopeModalOpen}
+        subject="series"
+        libraryId={libraryId}
+        libraryName={libraryName}
+        submitting={startingAudibleCheck}
+        onClose={() => setAudibleScopeModalOpen(false)}
+        onConfirm={(scope) => {
+          void handleStartCheckSeriesAudible(scope);
+        }}
+      />
     </>
   );
 }

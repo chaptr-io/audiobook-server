@@ -1,10 +1,13 @@
 import type {
+  AudibleAuthorMissingBook,
+  AudibleMissingBook,
   AudibleRegion,
   AudnexusAuthorMatch,
   AuthorAudibleMissingResponse,
   AuthorDetail,
   AuthorSummary,
   BatchJob,
+  BookSummary,
   NarratorDetail,
   NarratorSummary,
   SeriesAudibleMissingResponse,
@@ -276,4 +279,37 @@ export const browseApi = {
     apiRequest<{ ok: boolean }>(`/api/missing-books/unmonitored/${encodeURIComponent(key)}`, {
       method: 'DELETE',
     }),
+
+  getReleaseWindow: (
+    params: {
+      pastDays: 30 | 90 | 180;
+      futureDays: 30 | 90 | 180 | 'all';
+      libraryId?: string;
+    },
+    signal?: AbortSignal
+  ) => {
+    const qs = new URLSearchParams();
+    qs.set('pastDays', String(params.pastDays));
+    qs.set('futureDays', String(params.futureDays));
+    if (params.libraryId) qs.set('libraryId', params.libraryId);
+    const url = `/api/releases/window?${qs.toString()}`;
+    return getCachedApiRequest(
+      url,
+      () =>
+        apiRequest<{
+          books: BookSummary[];
+          seriesMissing: Array<{
+            seriesId: string;
+            seriesName: string;
+            items: AudibleMissingBook[];
+          }>;
+          authorMissing: Array<{
+            authorId: string;
+            authorName: string;
+            items: AudibleAuthorMissingBook[];
+          }>;
+        }>(url, signal ? { signal } : {}),
+      { signal }
+    );
+  },
 };

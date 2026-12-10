@@ -567,11 +567,11 @@ export function SearchResultsPage({
                 )}
               </div>
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-                {visibleAuthors.map((author) => (
+                {visibleAuthors.map((author, idx) => (
                   <Link
                     key={author.id}
                     to={resolveAuthorHref(author.id)}
-                    className="flex items-center gap-3 rounded-2xl border border-stone-800/80 bg-stone-900/60 p-3 transition hover:border-amber-500/40 hover:bg-stone-900"
+                    className={`flex items-center gap-3 rounded-2xl border border-stone-800/80 bg-stone-900/60 p-3 transition hover:border-amber-500/40 hover:bg-stone-900${idx >= 12 ? ' cv-auto-70' : ''}`}
                   >
                     <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full border border-stone-800 bg-stone-950 text-stone-400">
                       {author.imageUrl ? (
@@ -623,11 +623,11 @@ export function SearchResultsPage({
                 )}
               </div>
               <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-                {visibleNarrators.map((narrator) => (
+                {visibleNarrators.map((narrator, idx) => (
                   <Link
                     key={narrator.id}
                     to={resolveNarratorHref(narrator.id)}
-                    className="flex items-center gap-3 rounded-2xl border border-stone-800/80 bg-stone-900/60 p-3 transition hover:border-amber-500/40 hover:bg-stone-900"
+                    className={`flex items-center gap-3 rounded-2xl border border-stone-800/80 bg-stone-900/60 p-3 transition hover:border-amber-500/40 hover:bg-stone-900${idx >= 12 ? ' cv-auto-70' : ''}`}
                   >
                     <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-stone-800 bg-stone-950 text-stone-400">
                       <Mic className="h-5 w-5" aria-hidden="true" />

@@ -413,14 +413,14 @@ export function HistoryPage() {
               </div>
             ) : (
               <div className="space-y-2">
-                {entries.map((entry) => {
+                {entries.map((entry, idx) => {
                   const expanded = expandedIds.has(entry.id);
                   const meta = CATEGORY_MAP.get(entry.category);
                   const Icon = meta?.icon ?? Activity;
                   return (
                     <div
                       key={entry.id}
-                      className="overflow-hidden rounded-xl border border-stone-800/80 bg-stone-900/50 transition hover:border-stone-700/80"
+                      className={`overflow-hidden rounded-xl border border-stone-800/80 bg-stone-900/50 transition hover:border-stone-700/80${idx >= 12 ? ' cv-auto-76' : ''}`}
                     >
                       <div
                         role="button"

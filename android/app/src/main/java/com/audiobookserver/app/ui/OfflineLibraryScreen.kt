@@ -506,12 +506,7 @@ private fun OfflineBookRow(
                     style = MaterialTheme.typography.labelSmall,
                 )
                 val isFinished = item.progress?.isFinished == true
-                val pct = when {
-                    isFinished -> 1f
-                    item.durationSec > 0.0 && item.progress != null ->
-                        (item.progress.positionSec / item.durationSec).toFloat().coerceIn(0f, 1f)
-                    else -> 0f
-                }
+                val pct = computeOfflineBookProgress(item)
                 if (pct > 0f) {
                     Spacer(modifier = Modifier.height(6.dp))
                     LinearProgressIndicator(
@@ -522,6 +517,7 @@ private fun OfflineBookRow(
                             .clip(RoundedCornerShape(2.dp)),
                         color = if (isFinished) theme.accentSecondary else theme.accent,
                         trackColor = theme.surfaceElevated,
+                        drawStopIndicator = {},
                     )
                 }
             }
@@ -640,6 +636,28 @@ private fun rememberOfflineCoverImage(
         coverFileProvider = coverFileProvider,
     )
     return remember(bitmap) { bitmap?.asImageBitmap() }
+}
+
+internal fun computeOfflineBookProgress(item: BookDownloadStateDto): Float {
+    val progress = item.progress ?: return 0f
+    if (progress.isFinished) return 1f
+    val totalDurationSec = item.durationSec.takeIf { it > 0.0 }
+        ?: item.tracks.sumOf { it.durationSec.coerceAtLeast(0.0) }
+    if (totalDurationSec <= 0.0) return 0f
+
+    val trackId = progress.trackId
+    val priorTracksSec = if (!trackId.isNullOrBlank() && item.tracks.isNotEmpty()) {
+        val trackIndex = item.tracks.indexOfFirst { it.id == trackId }
+        if (trackIndex > 0) {
+            item.tracks.take(trackIndex).sumOf { it.durationSec.coerceAtLeast(0.0) }
+        } else {
+            0.0
+        }
+    } else {
+        0.0
+    }
+    val overallPositionSec = priorTracksSec + progress.positionSec.coerceAtLeast(0.0)
+    return (overallPositionSec / totalDurationSec).toFloat().coerceIn(0f, 1f)
 }
 
 private fun formatBytes(bytes: Long): String {

@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect } from 'react';
+import { type ReactNode, useEffect, useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useModalBackHandler } from '../../lib/useModalBackHandler';
 
@@ -7,11 +7,14 @@ export interface ModalProps {
   onClose?: () => void;
   /** Prevent closing via backdrop click, Escape key, or Back button (e.g. while saving). */
   disableClose?: boolean;
-  /** Use elevated z-index (z-[60]) for nested or confirmation modals above standard z-50 modals. */
+  /**
+   * @deprecated Native `<dialog>` uses the browser top layer so nested modals
+   * automatically stack in open order without z-index overrides. Kept for backwards compatibility.
+   */
   elevated?: boolean;
   /** 'dialog' centers on all viewports; 'sheet' anchors to the bottom on mobile (< sm) and centers on >= sm. */
   variant?: 'dialog' | 'sheet';
-  /** Extra classes for the backdrop overlay. */
+  /** Extra classes for the backdrop/dialog container. */
   backdropClassName?: string;
   /** Extra classes for the dialog panel (defaults include max-h-full w-full flex flex-col overflow-hidden). */
   panelClassName?: string;
@@ -30,7 +33,6 @@ export function Modal({
   children,
   onClose,
   disableClose = false,
-  elevated = false,
   variant = 'dialog',
   backdropClassName = '',
   panelClassName = '',
@@ -40,50 +42,89 @@ export function Modal({
   closeOnEscape = true,
   closeOnBackdropClick = true,
 }: ModalProps) {
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const pointerDownOnBackdropRef = useRef(false);
+
   useModalBackHandler(() => onClose?.(), {
     enabled: Boolean(onClose) && handleBackButton,
     canClose: () => !disableClose,
   });
 
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+
+    if (!dialog.open) {
+      if (typeof dialog.showModal === 'function') {
+        dialog.showModal();
+      } else {
+        dialog.setAttribute('open', '');
+      }
+    }
+
+    return () => {
+      if (dialog.open) {
+        if (typeof dialog.close === 'function') {
+          dialog.close();
+        } else {
+          dialog.removeAttribute('open');
+        }
+      }
+    };
+  }, []);
+
   useEffect(() => {
-    if (!onClose || !closeOnEscape) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !disableClose) {
-        e.stopPropagation();
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+
+    const handleCancel = (e: Event) => {
+      // Keep React as the single source of truth for closing/unmounting.
+      e.preventDefault();
+      if (onClose && closeOnEscape && !disableClose) {
         onClose();
       }
     };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+
+    dialog.addEventListener('cancel', handleCancel);
+    return () => dialog.removeEventListener('cancel', handleCancel);
   }, [onClose, closeOnEscape, disableClose]);
 
-  const zIndexClass = elevated ? 'z-[60]' : 'z-50';
   const layoutClass =
     variant === 'sheet'
       ? 'modal-sheet-backdrop-safe items-end justify-center sm:items-center'
       : 'modal-backdrop-safe items-center justify-center';
 
   const content = (
-    <div
-      role="dialog"
-      aria-modal="true"
+    <dialog
+      ref={dialogRef}
       aria-label={ariaLabel}
       aria-labelledby={ariaLabelledBy}
-      className={`fixed inset-0 ${zIndexClass} flex bg-black/75 backdrop-blur-sm ${layoutClass} ${backdropClassName}`.trim()}
-      onClick={(e) => {
-        e.stopPropagation();
-        if (onClose && closeOnBackdropClick && !disableClose && e.target === e.currentTarget) {
+      className={`ui-modal-dialog fixed inset-0 m-0 h-dvh max-h-none w-dvw max-w-none border-0 bg-transparent p-0 text-inherit ${layoutClass} ${backdropClassName}`.trim()}
+      onPointerDown={(e) => {
+        pointerDownOnBackdropRef.current = e.target === e.currentTarget;
+      }}
+      onPointerUp={(e) => {
+        const startedOnBackdrop = pointerDownOnBackdropRef.current;
+        pointerDownOnBackdropRef.current = false;
+        if (
+          startedOnBackdrop &&
+          e.target === e.currentTarget &&
+          onClose &&
+          closeOnBackdropClick &&
+          !disableClose
+        ) {
+          e.stopPropagation();
           onClose();
         }
       }}
     >
       <div
         className={`flex max-h-full w-full flex-col overflow-hidden ${panelClassName}`.trim()}
-        onClick={(e) => e.stopPropagation()}
+        onPointerDown={(e) => e.stopPropagation()}
       >
         {children}
       </div>
-    </div>
+    </dialog>
   );
 
   if (typeof document === 'undefined') {

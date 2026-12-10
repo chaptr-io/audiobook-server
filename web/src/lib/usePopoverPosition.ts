@@ -14,6 +14,12 @@ export interface UsePopoverPositionOptions {
   viewportMargin?: number;
   /** Value that changes when the popover content resizes dynamically (e.g. drill-down view). */
   recomputeKey?: unknown;
+  /**
+   * Opt-in native top-layer mode (`popover="manual"` + viewport-relative `position: fixed`).
+   * Useful when a popover must escape `overflow: hidden` ancestors or modal stacking contexts.
+   * Defaults to `false` (anchor-relative `position: absolute`).
+   */
+  topLayer?: boolean;
 }
 
 export interface PopoverViewportInsets {
@@ -110,6 +116,8 @@ export function computePopoverScrollMask(
 function stylesEqual(a: CSSProperties | null, b: CSSProperties): boolean {
   if (!a) return false;
   return (
+    a.position === b.position &&
+    a.margin === b.margin &&
     a.left === b.left &&
     a.right === b.right &&
     a.top === b.top &&
@@ -143,6 +151,7 @@ export function usePopoverPosition({
   offset = 6,
   viewportMargin = 8,
   recomputeKey,
+  topLayer = false,
 }: UsePopoverPositionOptions): CSSProperties {
   const [style, setStyle] = useState<CSSProperties | null>(null);
 
@@ -267,28 +276,48 @@ export function usePopoverPosition({
         panelEl.scrollTop = prevScrollTop;
         const scrollMask = measureScrollMask(panelEl, true);
 
-        const nextStyle: CSSProperties = {
-          ...(anchorRightEdge
-            ? { right: `${cssRight}px`, left: 'auto' }
-            : { left: `${cssLeft}px`, right: 'auto' }),
-          maxWidth: `${maxWidth}px`,
-          maxHeight: `${maxHeight}px`,
-          maskImage: scrollMask,
-          WebkitMaskImage: scrollMask,
-          ...(chosenSide === 'top'
-            ? {
-                bottom: '100%',
-                top: 'auto',
-                marginBottom: `${offset}px`,
-                marginTop: 0,
-              }
-            : {
-                top: '100%',
-                bottom: 'auto',
-                marginTop: `${offset}px`,
-                marginBottom: 0,
-              }),
-        };
+        const nextStyle: CSSProperties = topLayer
+          ? {
+              position: 'fixed',
+              margin: 0,
+              left: `${Math.round(targetLeft)}px`,
+              right: 'auto',
+              maxWidth: `${maxWidth}px`,
+              maxHeight: `${maxHeight}px`,
+              maskImage: scrollMask,
+              WebkitMaskImage: scrollMask,
+              ...(chosenSide === 'top'
+                ? {
+                    bottom: `${Math.round(vpHeight - anchorRect.top + offset)}px`,
+                    top: 'auto',
+                  }
+                : {
+                    top: `${Math.round(anchorRect.bottom + offset)}px`,
+                    bottom: 'auto',
+                  }),
+            }
+          : {
+              ...(anchorRightEdge
+                ? { right: `${cssRight}px`, left: 'auto' }
+                : { left: `${cssLeft}px`, right: 'auto' }),
+              maxWidth: `${maxWidth}px`,
+              maxHeight: `${maxHeight}px`,
+              maskImage: scrollMask,
+              WebkitMaskImage: scrollMask,
+              ...(chosenSide === 'top'
+                ? {
+                    bottom: '100%',
+                    top: 'auto',
+                    marginBottom: `${offset}px`,
+                    marginTop: 0,
+                  }
+                : {
+                    top: '100%',
+                    bottom: 'auto',
+                    marginTop: `${offset}px`,
+                    marginBottom: 0,
+                  }),
+            };
 
         setStyle((prev) => (stylesEqual(prev, nextStyle) ? prev : nextStyle));
       } finally {
@@ -303,6 +332,18 @@ export function usePopoverPosition({
         recompute();
       });
     };
+
+    const panelForTopLayer = panelRef.current;
+    if (topLayer && panelForTopLayer && typeof panelForTopLayer.showPopover === 'function') {
+      if (!panelForTopLayer.hasAttribute('popover')) {
+        panelForTopLayer.setAttribute('popover', 'manual');
+      }
+      try {
+        panelForTopLayer.showPopover();
+      } catch {
+        // Ignore if already open in the top layer.
+      }
+    }
 
     recompute();
 
@@ -335,8 +376,15 @@ export function usePopoverPosition({
       window.removeEventListener('resize', scheduleRecompute);
       window.removeEventListener('scroll', handleScroll, true);
       observer?.disconnect();
+      if (topLayer && panelForTopLayer && typeof panelForTopLayer.hidePopover === 'function') {
+        try {
+          panelForTopLayer.hidePopover();
+        } catch {
+          // Ignore if already closed or disconnected.
+        }
+      }
     };
-  }, [open, anchorRef, panelRef, align, side, offset, viewportMargin, recomputeKey]);
+  }, [open, anchorRef, panelRef, align, side, offset, viewportMargin, recomputeKey, topLayer]);
 
   if (!open) return {};
 

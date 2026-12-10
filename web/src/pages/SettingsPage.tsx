@@ -17,7 +17,7 @@ import {
   Trash2,
   Volume2,
 } from 'lucide-react';
-import { type FormEvent, useEffect, useId, useState } from 'react';
+import { type FormEvent, useEffect, useId, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { ConnectedAudioSettingsSection } from '../components/admin/AudioSettingsSection';
 import { CustomSearchLinksSection } from '../components/admin/CustomSearchLinksSection';
@@ -31,6 +31,7 @@ import { StickyToolbar } from '../components/ui/StickyToolbar';
 import { useAuth } from '../context/AuthContext';
 import type { PlayerPreferencesPatch } from '../context/PlayerContext';
 import { ApiError, api } from '../lib/api';
+import { useFormAriaInvalid } from '../lib/form-validation';
 import { formatRelativeTime } from '../lib/format';
 import {
   setReloadDiagnosticsEnabled,
@@ -202,6 +203,8 @@ export function SettingsPage({
 
   // Change password state
   const [currentPassword, setCurrentPassword] = useState('');
+  const passwordFormRef = useRef<HTMLFormElement>(null);
+  useFormAriaInvalid(passwordFormRef);
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showCurrent, setShowCurrent] = useState(false);
@@ -624,7 +627,11 @@ export function SettingsPage({
           </SettingsPanel>
         ) : (
           <SettingsPanel title="Change Password" bodyClassName="p-4 sm:p-5">
-            <form onSubmit={handleChangePassword} className="max-w-lg space-y-4">
+            <form
+              ref={passwordFormRef}
+              onSubmit={handleChangePassword}
+              className="max-w-lg space-y-4"
+            >
               <PasswordField
                 label="Current Password"
                 value={currentPassword}

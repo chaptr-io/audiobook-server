@@ -149,7 +149,7 @@ export function BookBookmarksAccordion({
                 </p>
               ) : (
                 <div className="divide-y divide-stone-800/40">
-                  {detail.bookmarks.map((bm) => {
+                  {detail.bookmarks.map((bm, idx) => {
                     const isEditingBm = editingBookmarkId === bm.id;
                     const isSavingBm = savingBookmarkId === bm.id;
                     const isDeletingBm = deletingBookmarkId === bm.id;
@@ -158,7 +158,7 @@ export function BookBookmarksAccordion({
                     return (
                       <div
                         key={bm.id}
-                        className="flex items-stretch text-xs transition odd:bg-stone-950/30 even:bg-stone-900/30 hover:bg-stone-800/50"
+                        className={`flex items-stretch text-xs transition odd:bg-stone-950/30 even:bg-stone-900/30 hover:bg-stone-800/50${idx >= 12 ? ' cv-auto-56' : ''}`}
                       >
                         {isEditingBm ? (
                           <form

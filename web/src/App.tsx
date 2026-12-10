@@ -442,7 +442,7 @@ function LibraryWorkspace() {
       const section = extractLibrarySection(location.pathname);
 
       if (section === 'books') {
-        navigate(nextPaths.books);
+        navigate(`${nextPaths.books}${location.search}`);
       } else if (section === 'series') {
         navigate(nextPaths.series);
       } else if (section === 'authors') {

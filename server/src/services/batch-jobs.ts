@@ -70,7 +70,14 @@ import {
 import type { MetadataEmbedder } from './embedder';
 import type { BatchJobItemResult, BatchJobKind, BatchJobState, EventBus } from './events';
 import type { HardcoverSyncService } from './hardcover-sync';
-import type { InboxDeleteItemInput, InboxStagedItem } from './inbox';
+import {
+  type InboxDeleteItemInput,
+  type InboxStagedItem,
+  invalidateInboxListingCache,
+  loadPersistedInboxScanCache,
+  prunePersistedInboxScanCache,
+  updatePersistedInboxScanItems,
+} from './inbox';
 import type { InternalOrganizePlan } from './organizer';
 import type { LibraryScanner } from './scanner';
 
@@ -143,6 +150,7 @@ export class BatchJobManager {
       getJobRef: (jobId) => this.jobs.get(jobId),
       cloneJob: (job) => this.cloneJob(job),
       getActiveJobs: () => this.getActiveJobs(),
+      hasActiveJobKind: (kinds) => this.hasActiveJobKind(kinds),
       cleanupActiveJob: (jobId) => {
         this.lastTelemetryEmitMs.delete(jobId);
         this.activeJobs.delete(jobId);
@@ -184,6 +192,15 @@ export class BatchJobManager {
       .filter((j) => isBatchJobActive(j.status))
       .map((j) => this.cloneJob(j))
       .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+  }
+
+  hasActiveJobKind(kinds: readonly BatchJobKind[]): BatchJobState | null {
+    for (const job of this.getActiveJobs()) {
+      if (kinds.includes(job.kind)) {
+        return job;
+      }
+    }
+    return null;
   }
 
   getJob(jobId: string): BatchJobState | null {
@@ -359,16 +376,49 @@ export class BatchJobManager {
 
   getInboxScanResult(jobId?: string): InboxScanResult | null {
     const targetId = jobId ?? this.latestInboxScanJobId;
-    if (!targetId) return null;
-    return this.inboxScanResults.get(targetId) ?? null;
+    if (targetId) {
+      const inMem = this.inboxScanResults.get(targetId);
+      if (inMem) return inMem;
+    }
+    if (!jobId) {
+      const persisted = loadPersistedInboxScanCache(this.db);
+      if (persisted) {
+        return {
+          scannedAt: persisted.scannedAt,
+          inboxPath: persisted.inboxPath,
+          items: persisted.items,
+        };
+      }
+    }
+    return null;
+  }
+
+  updateLatestInboxScanItems(items: InboxStagedItem[]): void {
+    updatePersistedInboxScanItems(this.db, items);
+    const targetId = this.latestInboxScanJobId;
+    if (!targetId) return;
+    const cached = this.inboxScanResults.get(targetId);
+    if (!cached) return;
+    const normalizePath = (p: string) => p.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+    const cachedPaths = new Set(cached.items.map((it) => normalizePath(it.sourceRelativePath)));
+    const incomingPaths = new Set(items.map((it) => normalizePath(it.sourceRelativePath)));
+    if (
+      cachedPaths.size !== incomingPaths.size ||
+      [...incomingPaths].some((p) => !cachedPaths.has(p))
+    ) {
+      return;
+    }
+    this.inboxScanResults.set(targetId, { ...cached, items });
   }
 
   pruneInboxScanResults(sourceRelativePaths: string[]): void {
     pruneInboxScanResultsFromCache(this.inboxScanResults, sourceRelativePaths);
+    prunePersistedInboxScanCache(this.db, sourceRelativePaths);
+    invalidateInboxListingCache();
   }
 
   startInboxScanJob(
-    options: { region?: AudibleRegion; autoQuickMatch?: boolean } = {}
+    options: { region?: AudibleRegion; autoQuickMatch?: boolean; force?: boolean } = {}
   ): BatchJobState {
     return startInboxScanJob(this.host, options);
   }

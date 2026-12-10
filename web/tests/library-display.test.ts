@@ -2,10 +2,11 @@ import { describe, expect, it } from 'bun:test';
 import {
   type CollapsedSeriesGroup,
   compareDisplayEntries,
-  getBookSortMetaLine,
   getCollapsedSeriesMissingReleasedCount,
-  getCollapsedSeriesUpcomingReleaseDate,
+  getMissingSeriesMetaLine,
   getSeriesSortMetaLine,
+  groupAndSortMissingBooksBySeries,
+  LIBRARY_SORT_OPTIONS,
   type LibraryDisplayEntry,
   shouldFlattenSingleBookSeries,
 } from '../src/lib/library-display';
@@ -71,9 +72,8 @@ describe('shouldFlattenSingleBookSeries', () => {
     expect(shouldFlattenSingleBookSeries('series', 'missing_released')).toBe(false);
   });
 
-  it('keeps 1-book series as series cards when sorting by missing_released or upcoming_releases', () => {
+  it('keeps 1-book series as series cards when sorting by missing_released', () => {
     expect(shouldFlattenSingleBookSeries('all', 'missing_released')).toBe(false);
-    expect(shouldFlattenSingleBookSeries('all', 'upcoming_releases')).toBe(false);
   });
 });
 
@@ -150,125 +150,6 @@ describe('missing_released display helpers for collapsed series', () => {
       'series:ser-multi',
       'standalone-1',
       'series:ser-zero',
-    ]);
-  });
-});
-
-describe('upcoming_releases display helpers for collapsed series', () => {
-  it('looks up upcoming release date by seriesId or normalized name and formats meta lines', () => {
-    const upcomingDates = new Map<string, string>([
-      ['ser-1', '2027-01-15'],
-      ['name:alpha saga', '2027-01-15'],
-      ['name:name only series', '2027-06'],
-    ]);
-
-    const byIdGroup = makeSeriesGroup({
-      key: 'series:ser-1',
-      seriesId: 'ser-1',
-      name: 'Alpha Saga',
-    });
-    const byNameGroup = makeSeriesGroup({
-      key: 'series:name:name only series',
-      seriesId: null,
-      name: 'Name Only Series',
-    });
-    const noneGroup = makeSeriesGroup({
-      key: 'series:ser-none',
-      seriesId: 'ser-none',
-      name: 'Complete Series',
-    });
-
-    expect(getCollapsedSeriesUpcomingReleaseDate(byIdGroup, upcomingDates)).toBe('2027-01-15');
-    expect(getCollapsedSeriesUpcomingReleaseDate(byNameGroup, upcomingDates)).toBe('2027-06');
-    expect(getCollapsedSeriesUpcomingReleaseDate(noneGroup, upcomingDates)).toBeNull();
-
-    const idMeta = getSeriesSortMetaLine(
-      byIdGroup,
-      'upcoming_releases',
-      'asc',
-      undefined,
-      upcomingDates
-    );
-    expect(idMeta).toContain('Next: ');
-    expect(idMeta).toContain('2027');
-
-    const nameMeta = getSeriesSortMetaLine(
-      byNameGroup,
-      'upcoming_releases',
-      'asc',
-      undefined,
-      upcomingDates
-    );
-    expect(nameMeta).toContain('Next: ');
-    expect(nameMeta).toContain('2027');
-
-    expect(
-      getSeriesSortMetaLine(noneGroup, 'upcoming_releases', 'asc', undefined, upcomingDates)
-    ).toBeNull();
-
-    const bookInSeries = makeBook({
-      id: 'b-1',
-      title: 'Alpha Book 1',
-      seriesList: [{ id: 'ser-1', name: 'Alpha Saga', sequence: '1' }],
-    });
-    const bookMeta = getBookSortMetaLine(
-      bookInSeries,
-      'upcoming_releases',
-      undefined,
-      undefined,
-      upcomingDates
-    );
-    expect(bookMeta).toContain('Alpha Saga · Next: ');
-    expect(bookMeta).toContain('2027');
-  });
-
-  it('sorts series with upcoming releases by date ahead of items without upcoming releases in asc and desc', () => {
-    const upcomingDates = new Map<string, string>([
-      ['ser-later', '2027-09-01'],
-      ['ser-sooner', '2027-02-10'],
-    ]);
-
-    const entries: LibraryDisplayEntry[] = [
-      {
-        kind: 'book',
-        key: 'standalone-1',
-        book: makeBook({ id: 'standalone-1', title: 'AAA Standalone' }),
-      },
-      makeSeriesGroup({
-        key: 'series:ser-none',
-        seriesId: 'ser-none',
-        name: 'BBB No Upcoming',
-      }),
-      makeSeriesGroup({
-        key: 'series:ser-later',
-        seriesId: 'ser-later',
-        name: 'Beta Later',
-      }),
-      makeSeriesGroup({
-        key: 'series:ser-sooner',
-        seriesId: 'ser-sooner',
-        name: 'Zeta Sooner',
-      }),
-    ];
-
-    entries.sort((a, b) =>
-      compareDisplayEntries(a, b, 'upcoming_releases', 'asc', undefined, undefined, upcomingDates)
-    );
-    expect(entries.map((e) => e.key)).toEqual([
-      'series:ser-sooner',
-      'series:ser-later',
-      'standalone-1',
-      'series:ser-none',
-    ]);
-
-    entries.sort((a, b) =>
-      compareDisplayEntries(a, b, 'upcoming_releases', 'desc', undefined, undefined, upcomingDates)
-    );
-    expect(entries.map((e) => e.key)).toEqual([
-      'series:ser-later',
-      'series:ser-sooner',
-      'standalone-1',
-      'series:ser-none',
     ]);
   });
 });
@@ -383,5 +264,77 @@ describe('progress sort display entries', () => {
       'series:ser-done',
       'b-unread',
     ]);
+  });
+});
+
+describe('missing books series grouping', () => {
+  it('omits missing_released from LIBRARY_SORT_OPTIONS', () => {
+    expect(LIBRARY_SORT_OPTIONS.some((o) => o.value === 'missing_released')).toBe(false);
+  });
+
+  it('groups missing books by series and sorts by missing count or release date', () => {
+    const ownedBooks = [
+      makeBook({
+        id: 'b-1',
+        title: 'Alpha 1',
+        author: 'Author A',
+        seriesList: [{ id: 'ser-a', name: 'Alpha', sequence: '1' }],
+      }),
+      makeBook({
+        id: 'b-2',
+        title: 'Beta 1',
+        author: 'Author B',
+        seriesList: [{ id: 'ser-b', name: 'Beta', sequence: '1' }],
+      }),
+    ];
+
+    const missingEntries = [
+      {
+        seriesId: 'ser-a',
+        seriesName: 'Alpha',
+        seriesHref: '/series/ser-a',
+        missing: {
+          authorLabel: 'Author A',
+          publishedDate: '2026-05-01',
+          publishedYear: 2026,
+          durationSec: 3600,
+        },
+      },
+      {
+        seriesId: 'ser-b',
+        seriesName: 'Beta',
+        seriesHref: '/series/ser-b',
+        missing: {
+          authorLabel: 'Author B',
+          publishedDate: '2026-03-15',
+          publishedYear: 2026,
+          durationSec: 7200,
+        },
+      },
+      {
+        seriesId: 'ser-b',
+        seriesName: 'Beta',
+        seriesHref: '/series/ser-b',
+        missing: {
+          authorLabel: 'Author B',
+          publishedDate: '2026-08-20',
+          publishedYear: 2026,
+          durationSec: 7200,
+        },
+      },
+    ];
+
+    const byCount = groupAndSortMissingBooksBySeries(
+      missingEntries,
+      ownedBooks,
+      'series_books',
+      'desc'
+    );
+    expect(byCount.map((g) => [g.seriesId, g.missingCount])).toEqual([
+      ['ser-b', 2],
+      ['ser-a', 1],
+    ]);
+    expect(byCount[0]?.seriesGroup.books).toHaveLength(1);
+    expect(getMissingSeriesMetaLine(byCount[0]!, 'series_books', 'desc', false)).toBe('2 missing');
   });
 });

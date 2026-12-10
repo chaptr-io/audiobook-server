@@ -549,8 +549,7 @@ export function HomePage({
           action={
             <Link
               to={paths.seriesWithParams({
-                issue: 'upcoming_releases',
-                sort: 'upcoming_releases',
+                issue: 'recent_upcoming',
               })}
               className="inline-flex items-center gap-1 text-xs font-medium text-amber-400 hover:text-amber-300"
             >

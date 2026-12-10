@@ -271,7 +271,10 @@ export function ScanChangedBooksList({
               (ch) => !(ch.field === 'scanReasons' && item.reasons.length > 0)
             );
             return (
-              <div key={`${item.bookId ?? item.title}-${idx}`} className="py-2">
+              <div
+                key={`${item.bookId ?? item.title}-${idx}`}
+                className={idx >= 12 ? 'py-2 cv-auto-64' : 'py-2'}
+              >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
                     {item.bookId ? (

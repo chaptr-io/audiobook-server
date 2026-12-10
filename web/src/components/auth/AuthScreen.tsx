@@ -2,6 +2,7 @@ import { Eye, EyeOff, Headphones, KeyRound, Loader2, ShieldCheck, X } from 'luci
 import { type FocusEvent, type FormEvent, useEffect, useRef, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { ApiError, api } from '../../lib/api';
+import { useFormAriaInvalid } from '../../lib/form-validation';
 import { detectDeviceName } from '../../lib/format';
 import {
   getNativeCurrentServerAccounts,
@@ -167,6 +168,7 @@ export function AuthScreen() {
   };
 
   const formRef = useRef<HTMLFormElement>(null);
+  useFormAriaInvalid(formRef);
 
   const scrollInputIntoView = (target: EventTarget | null) => {
     if (

@@ -359,11 +359,16 @@ export function AuthorDetailPage({
   const authorProfileContent = (
     <div className="space-y-4">
       <div className="flex flex-col items-start gap-5 sm:flex-row sm:gap-7">
-        <div className="group relative aspect-[4/5] w-32 shrink-0 overflow-hidden rounded-xl bg-stone-900 theme-cover-shadow sm:w-40">
+        <div
+          data-view-transition-hero="author-portrait"
+          style={{ viewTransitionName: 'author-portrait-hero' }}
+          className="group relative aspect-[4/5] w-32 shrink-0 overflow-hidden rounded-xl bg-stone-900 theme-cover-shadow sm:w-40"
+        >
           <AuthorPortrait
             name={detail.name}
             imageUrl={detail.imageUrl}
             updatedAt={detail.updatedAt}
+            priority
           />
           {isAdmin && (
             <>

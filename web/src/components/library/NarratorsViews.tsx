@@ -155,7 +155,7 @@ const NarratorGridCard = memo(function NarratorGridCard({
   priority?: boolean;
 }) {
   return (
-    <Link to={detailPath} className="group flex flex-col text-left">
+    <Link to={detailPath} className="@container group flex flex-col text-left">
       <div className="relative aspect-square w-full overflow-hidden bg-stone-950 theme-card-elevation">
         <CoverCollage
           books={narrator.previewBooks}
@@ -164,13 +164,15 @@ const NarratorGridCard = memo(function NarratorGridCard({
           priority={priority}
         />
         <div className="pointer-events-none absolute inset-0 bg-black/40 opacity-0 transition-opacity duration-200 group-hover:opacity-100" />
-        <div className="absolute right-2 top-2 rounded-full bg-stone-950/90 px-2 py-0.5 text-[10px] font-semibold text-amber-300">
+        <div className="absolute right-1.5 top-1.5 rounded-full bg-stone-950/90 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300 @[160px]:right-2 @[160px]:top-2 @[160px]:px-2 @[160px]:text-[11px]">
           {narrator.bookCount}
         </div>
       </div>
       <div className="pt-2">
-        <h3 className="line-clamp-1 text-sm font-medium text-stone-100">{narrator.name}</h3>
-        <p className="mt-0.5 text-xs text-stone-400">
+        <h3 className="line-clamp-1 text-xs font-medium text-stone-100 @[160px]:text-sm">
+          {narrator.name}
+        </h3>
+        <p className="mt-0.5 text-[11px] text-stone-400 @[160px]:text-xs">
           {narrator.bookCount} {narrator.bookCount === 1 ? 'book' : 'books'}
         </p>
       </div>

@@ -1,7 +1,11 @@
 import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { matchesBookFileMetadataFilter } from '../../lib/file-metadata-status';
-import { LIBRARY_SORT_OPTIONS, matchesBookIssue } from '../../lib/library-display';
+import {
+  groupAndSortMissingBooksBySeries,
+  LIBRARY_SORT_OPTIONS,
+  matchesBookIssue,
+} from '../../lib/library-display';
 import {
   applyLibraryFiltersToSearchParams,
   extractLibraryFiltersFromSearchParams,
@@ -102,6 +106,22 @@ export function useLibraryFiltering({
 }: UseLibraryFilteringOptions) {
   const [searchParams, setSearchParams] = useSearchParams();
 
+  // Compute effective search params synchronously on first render so persisted filters
+  // apply immediately without flashing the unfiltered library before useEffect syncs the URL.
+  const effectiveSearchParams = useMemo(() => {
+    if (!persistFilters || hasExplicitLibraryFilterParams(searchParams)) {
+      return searchParams;
+    }
+    const saved = loadPersistedLibraryFilters(libraryId, isAdmin);
+    if (!hasAnyPersistedLibraryFilters(saved)) {
+      return searchParams;
+    }
+    return applyLibraryFiltersToSearchParams(searchParams, saved, isAdmin);
+  }, [isAdmin, libraryId, persistFilters, searchParams]);
+
+  const includeUnmonitoredInPool =
+    showUnmonitoredMissing || effectiveSearchParams.get('issue') === 'recent_upcoming';
+
   const {
     seriesMissingReleasedCounts,
     seriesUpcomingReleaseDates,
@@ -140,7 +160,7 @@ export function useLibraryFiltering({
         {
           seriesId: s.id,
           unmonitoredKeys,
-          includeUnmonitored: showUnmonitoredMissing,
+          includeUnmonitored: includeUnmonitoredInPool,
         }
       );
       unmonitoredTotal += merged.unmonitoredCount;
@@ -203,7 +223,7 @@ export function useLibraryFiltering({
     customSearchLinks,
     paths,
     unmonitoredKeys,
-    showUnmonitoredMissing,
+    includeUnmonitoredInPool,
   ]);
 
   const sortFieldStorageKey = `${storageKeyPrefix}_sort_field`;
@@ -240,31 +260,33 @@ export function useLibraryFiltering({
   });
 
   // URL-synced filters & sort
-  const typeParam = searchParams.get('type');
+  const typeParam = effectiveSearchParams.get('type');
   const selectedType: LibraryTypeFilter = isValidLibraryTypeFilter(typeParam) ? typeParam : 'all';
-  const selectedAuthor = hideAuthorFilter ? '' : (searchParams.get('author') ?? '');
-  const selectedTag = searchParams.get('tag') ?? '';
-  const selectedGenre = searchParams.get('genre') ?? '';
-  const selectedNarrator = hideNarratorFilter ? '' : (searchParams.get('narrator') ?? '');
-  const matchParam = searchParams.get('matched');
+  const selectedAuthor = hideAuthorFilter ? '' : (effectiveSearchParams.get('author') ?? '');
+  const selectedTag = effectiveSearchParams.get('tag') ?? '';
+  const selectedGenre = effectiveSearchParams.get('genre') ?? '';
+  const selectedNarrator = hideNarratorFilter ? '' : (effectiveSearchParams.get('narrator') ?? '');
+  const matchParam = effectiveSearchParams.get('matched');
   const selectedMatch: LibraryMatchFilter =
     isAdmin && isValidLibraryMatchFilter(matchParam) ? matchParam : '';
-  const organizationParam = searchParams.get('organized');
+  const organizationParam = effectiveSearchParams.get('organized');
   const selectedOrganization: LibraryOrganizationFilter =
     isAdmin && isValidLibraryOrganizationFilter(organizationParam) ? organizationParam : '';
-  const fileMetaParam = searchParams.get('file_meta');
+  const fileMetaParam = effectiveSearchParams.get('file_meta');
   const selectedFileMetadata: LibraryFileMetadataFilter =
     isAdmin && isValidLibraryFileMetadataFilter(fileMetaParam) ? fileMetaParam : '';
-  const issueParam = searchParams.get('issue');
+  const issueParam = effectiveSearchParams.get('issue');
   const selectedIssue: LibraryIssueFilter =
-    isAdmin && isValidLibraryIssueFilter(issueParam) ? issueParam : '';
-  const filterParam = searchParams.get('filter');
+    isValidLibraryIssueFilter(issueParam) && (isAdmin || issueParam === 'recent_upcoming')
+      ? issueParam
+      : '';
+  const filterParam = effectiveSearchParams.get('filter');
   const statusFilter: LibraryStatusFilter = isValidLibraryStatusFilter(filterParam)
     ? filterParam
     : 'all';
 
-  const sortParam = searchParams.get('sort');
-  const dirParam = searchParams.get('dir');
+  const sortParam = effectiveSearchParams.get('sort');
+  const dirParam = effectiveSearchParams.get('dir');
   const explicitDir: SortDirection | null =
     dirParam === 'asc' || dirParam === 'desc' ? dirParam : null;
 
@@ -289,15 +311,11 @@ export function useLibraryFiltering({
     sortDir = explicitDir ?? LIBRARY_SORT_DEFAULTS.title;
   }
 
-  // Restore persisted library filters when landing on the library without explicit URL filter params
+  // Sync restored persisted library filters into the URL without causing an initial unfiltered flash
   useEffect(() => {
-    if (!persistFilters) return;
-    if (hasExplicitLibraryFilterParams(searchParams)) return;
-    const saved = loadPersistedLibraryFilters(libraryId, isAdmin);
-    if (!hasAnyPersistedLibraryFilters(saved)) return;
-    const next = applyLibraryFiltersToSearchParams(searchParams, saved, isAdmin);
-    setSearchParams(next, { replace: true });
-  }, [isAdmin, libraryId, persistFilters, searchParams, setSearchParams]);
+    if (effectiveSearchParams === searchParams) return;
+    setSearchParams(effectiveSearchParams, { replace: true });
+  }, [effectiveSearchParams, searchParams, setSearchParams]);
 
   const updateQueryParams = (updates: Record<string, string | null>) => {
     const next = new URLSearchParams(searchParams);
@@ -608,11 +626,6 @@ export function useLibraryFiltering({
           count: allMissingReleasedBooks.length,
         },
         {
-          value: 'upcoming_releases' as const,
-          label: LIBRARY_ISSUE_LABELS.upcoming_releases,
-          count: allUpcomingBooks.length,
-        },
-        {
           value: 'split_folders' as const,
           label: LIBRARY_ISSUE_LABELS.split_folders,
           count: splitFoldersCount,
@@ -647,16 +660,16 @@ export function useLibraryFiltering({
         },
       ],
     };
-  }, [books, allMissingReleasedBooks.length, allUpcomingBooks.length, seriesIssueSets]);
+  }, [books, allMissingReleasedBooks.length, seriesIssueSets]);
 
   const selectedAuthorId = selectedAuthor
     ? (authorIdByName.get(selectedAuthor.trim().toLowerCase()) ?? null)
     : null;
 
   const deferredSearch = useDeferredValue(search);
-  const isShowingUpcomingBooks = selectedIssue === 'upcoming_releases';
-  const isShowingMissingBooks = selectedIssue === 'missing_released' || isShowingUpcomingBooks;
-  const activeMissingPool = isShowingUpcomingBooks ? allUpcomingBooks : allMissingReleasedBooks;
+  const isShowingRecentUpcoming = selectedIssue === 'recent_upcoming';
+  const isShowingMissingBooks = selectedIssue === 'missing_released';
+  const activeMissingPool = allMissingReleasedBooks;
 
   const filteredMissingBooks = useMemo(() => {
     if (!isShowingMissingBooks) return [];
@@ -708,15 +721,6 @@ export function useLibraryFiltering({
         if (a.seriesMissingCount !== b.seriesMissingCount) {
           return (a.seriesMissingCount - b.seriesMissingCount) * mult;
         }
-      } else if (sort === 'upcoming_releases') {
-        const dA = a.missing.publishedDate?.trim() || null;
-        const dB = b.missing.publishedDate?.trim() || null;
-        if (!dA && !dB) return naturalCompare(a.missing.title, b.missing.title);
-        if (!dA) return 1;
-        if (!dB) return -1;
-        const cmp = dA.localeCompare(dB);
-        if (cmp !== 0) return cmp * mult;
-        return naturalCompare(a.missing.title, b.missing.title);
       }
 
       const seriesCmp = naturalCompare(a.seriesName, b.seriesName);
@@ -924,20 +928,27 @@ export function useLibraryFiltering({
       selectedFileMetadata ||
       (selectedIssue &&
         selectedIssue !== 'missing_released' &&
-        selectedIssue !== 'upcoming_releases' &&
         selectedIssue !== 'split_folders' &&
         selectedIssue !== 'sequence_gaps')
   );
 
-  const sortOptions = useMemo(
-    () =>
-      hideAuthorFilter
-        ? LIBRARY_SORT_OPTIONS.filter(
-            (o) => o.value !== 'author' && o.value !== 'author_last_first'
-          )
-        : LIBRARY_SORT_OPTIONS,
-    [hideAuthorFilter]
-  );
+  const groupedMissingSeries = useMemo(() => {
+    if (!isShowingMissingBooks) return [];
+    return groupAndSortMissingBooksBySeries(filteredMissingBooks, books, sort, sortDir);
+  }, [isShowingMissingBooks, filteredMissingBooks, books, sort, sortDir]);
+
+  const sortOptions = useMemo(() => {
+    const base = hideAuthorFilter
+      ? LIBRARY_SORT_OPTIONS.filter((o) => o.value !== 'author' && o.value !== 'author_last_first')
+      : LIBRARY_SORT_OPTIONS;
+    if (!isShowingMissingBooks) return base;
+    return base.map((o) => {
+      if (o.value === 'series_books') {
+        return { ...o, label: 'Missing Books' };
+      }
+      return o;
+    });
+  }, [hideAuthorFilter, isShowingMissingBooks]);
 
   const hasSecondaryFilters = Boolean(
     selectedType !== 'all' ||
@@ -973,10 +984,11 @@ export function useLibraryFiltering({
     allMissingReleasedBooks,
     allUpcomingBooks,
     totalUnmonitoredMissingCount,
-    isShowingUpcomingBooks,
+    isShowingRecentUpcoming,
     isShowingMissingBooks,
     activeMissingPool,
     filteredMissingBooks,
+    groupedMissingSeries,
     // URL-synced filters & sort
     selectedType,
     selectedAuthor,

@@ -13,7 +13,7 @@ import { MetadataEmbedder } from './services/embedder';
 import { EventBus } from './services/events';
 import { HardcoverSyncService } from './services/hardcover-sync';
 import { ensureDefaultLibrary } from './services/libraries';
-import { backfillBookRelations } from './services/relations';
+import { backfillBookRelations, dedupeTypographicEntities } from './services/relations';
 import { LibraryScanner } from './services/scanner';
 import { TaskScheduler } from './services/scheduler';
 import { installConsoleLogCapture } from './services/server-logs';
@@ -33,6 +33,12 @@ const conn = createDatabase(config.databasePath);
 runMigrations(conn.db);
 ensureDefaultLibrary(conn.db, conn.sqlite, config.AUDIOBOOKS_DIR);
 backfillBookRelations(conn.db, conn.sqlite);
+const deduped = dedupeTypographicEntities(conn.db, conn.sqlite);
+if (deduped.mergedSeries > 0 || deduped.mergedAuthors > 0 || deduped.mergedNarrators > 0) {
+  console.log(
+    `[startup] Merged typographic duplicates: ${deduped.mergedSeries} series, ${deduped.mergedAuthors} authors, ${deduped.mergedNarrators} narrators`
+  );
+}
 
 const events = new EventBus();
 const scanner = new LibraryScanner(config, conn.db, conn.sqlite, events);

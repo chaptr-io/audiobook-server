@@ -1,6 +1,14 @@
 import type { AudibleRegion } from '../../lib/audible';
 import type { BatchJobState } from '../events';
 
+export class BatchJobConflictError extends Error {
+  readonly statusCode = 409;
+  constructor(message: string) {
+    super(message);
+    this.name = 'BatchJobConflictError';
+  }
+}
+
 export type CancelBatchJobOutcome =
   | { outcome: 'cancelled'; job: BatchJobState }
   | { outcome: 'cancelling'; job: BatchJobState }

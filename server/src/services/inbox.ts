@@ -4,9 +4,15 @@ export { previewInboxItems } from './inbox/preview';
 export { suggestTargetLibrary } from './inbox/routing';
 export {
   countInboxBooks,
+  invalidateInboxListingCache,
   listInboxBookRelativePaths,
+  loadPersistedInboxScanCache,
   normalizeInboxAudioFilename,
+  type PersistedInboxScanCache,
+  prunePersistedInboxScanCache,
+  savePersistedInboxScanCache,
   scanInbox,
+  updatePersistedInboxScanItems,
   validateInboxPath,
 } from './inbox/scan';
 export {

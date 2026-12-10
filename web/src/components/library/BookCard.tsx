@@ -1,10 +1,12 @@
 import { Check, CheckCircle2, HardDriveDownload } from 'lucide-react';
 import { type MouseEvent, memo, useEffect, useRef } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { useDownloadsOptional } from '../../context/DownloadsContext';
 import { prefetchBookDetail, scheduleBookDetailPrefetch } from '../../lib/book-prefetch';
 import { getBookOverallPositionSec, isBookFinished, isBookInProgress } from '../../lib/progress';
+import { loadBookDetailPage } from '../../lib/route-preload';
 import { useLongPress } from '../../lib/useLongPress';
+import { runRouteViewTransition } from '../../lib/view-transitions';
 import type { BookSummary } from '../../types/api';
 import { BookCover } from './BookCover';
 
@@ -26,7 +28,7 @@ export function getBookSeriesSequence(
 
 export function SeriesSequenceBadge({
   sequence,
-  className = 'right-2 top-2 px-2 py-0.5 text-[11px]',
+  className = 'right-1.5 top-1.5 px-1.5 py-0.5 text-[10px] @[160px]:right-2 @[160px]:top-2 @[160px]:px-2 @[160px]:text-[11px]',
 }: {
   sequence: string | null | undefined;
   className?: string;
@@ -87,6 +89,8 @@ export const BookCard = memo(function BookCard({
     onLongPress: () => onToggleSelect?.({ shiftKey: false } as MouseEvent, book),
   });
 
+  const navigate = useNavigate();
+  const coverRef = useRef<HTMLDivElement | null>(null);
   const cancelPrefetchRef = useRef<(() => void) | null>(null);
   useEffect(() => {
     return () => {
@@ -95,10 +99,26 @@ export const BookCard = memo(function BookCard({
     };
   }, []);
 
+  const bookPath = `/books/${book.id}`;
+  const linkState = { bookSummary: book };
+
   const handleLinkClick = (e: MouseEvent<HTMLAnchorElement>) => {
     if (onToggleSelect && (selectionMode || e.shiftKey)) {
       e.preventDefault();
       onToggleSelect(e, book);
+      return;
+    }
+    if (e.metaKey || e.ctrlKey || e.altKey || e.button !== 0) return;
+
+    const started = runRouteViewTransition({
+      sourceEl: coverRef.current,
+      transitionName: 'book-cover-hero',
+      targetSelector: '[data-view-transition-hero="book-cover"]',
+      preload: loadBookDetailPage,
+      navigate: () => navigate(bookPath, { state: linkState }),
+    });
+    if (started) {
+      e.preventDefault();
     }
   };
 
@@ -118,23 +138,22 @@ export const BookCard = memo(function BookCard({
     prefetchBookDetail(book.id);
   };
 
-  const linkState = { bookSummary: book };
-
   return (
     <div
       id={anchorId}
-      className="group relative flex scroll-mt-24 flex-col"
+      className="@container group relative flex scroll-mt-24 flex-col"
       onMouseEnter={handlePrefetchStart}
       onMouseLeave={handlePrefetchCancel}
       {...longPressHandlers}
     >
       <div
+        ref={coverRef}
         className={`relative isolate aspect-square w-full overflow-hidden bg-stone-950 theme-card-elevation transition ${
           onToggleSelect ? '[-webkit-touch-callout:none] select-none' : ''
         } ${isSelected ? 'ring-2 ring-amber-400' : ''}`}
       >
         <Link
-          to={`/books/${book.id}`}
+          to={bookPath}
           state={linkState}
           onClick={handleLinkClick}
           onPointerDown={handleImmediatePrefetch}
@@ -185,9 +204,12 @@ export const BookCard = memo(function BookCard({
         )}
 
         {isFinished && (
-          <div className="theme-accent-2-solid pointer-events-none absolute bottom-2.5 left-2 flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold shadow">
-            <CheckCircle2 className="h-3 w-3" />
-            Finished
+          <div
+            title="Finished"
+            className="theme-accent-2-solid pointer-events-none absolute bottom-2 left-1.5 flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-semibold shadow @[140px]:bottom-2.5 @[140px]:left-2 @[140px]:px-2"
+          >
+            <CheckCircle2 className="h-3 w-3 shrink-0" />
+            <span className="hidden @[140px]:inline">Finished</span>
           </div>
         )}
 
@@ -205,7 +227,7 @@ export const BookCard = memo(function BookCard({
         <SeriesSequenceBadge sequence={resolvedSequence} />
 
         {(hasStarted || isFinished) && (
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1 bg-stone-950/80">
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 h-1 bg-stone-950/80 @[180px]:h-1.5">
             <div
               className={`h-full transition-all ${isFinished ? 'theme-accent-2-bar' : 'bg-amber-400'}`}
               style={{ width: `${rawPct}%` }}
@@ -215,7 +237,7 @@ export const BookCard = memo(function BookCard({
       </div>
 
       <Link
-        to={`/books/${book.id}`}
+        to={bookPath}
         state={linkState}
         onClick={handleLinkClick}
         onPointerDown={handleImmediatePrefetch}
@@ -224,14 +246,16 @@ export const BookCard = memo(function BookCard({
       >
         <h3
           className={`line-clamp-2 font-medium leading-snug text-stone-100 ${
-            compact ? 'text-xs' : 'text-sm'
+            compact ? 'text-xs' : 'text-xs @[160px]:text-sm'
           }`}
         >
           {book.title}
         </h3>
         {resolvedSubtitle && (
           <p
-            className={`mt-0.5 line-clamp-1 text-stone-400 ${compact ? 'text-[11px]' : 'text-xs'}`}
+            className={`mt-0.5 line-clamp-1 text-stone-400 ${
+              compact ? 'text-[11px]' : 'text-[11px] @[160px]:text-xs'
+            }`}
           >
             {resolvedSubtitle}
           </p>

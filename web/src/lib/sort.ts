@@ -9,7 +9,6 @@ export type LibrarySort =
   | 'author_last_first'
   | 'series_books'
   | 'missing_released'
-  | 'upcoming_releases'
   | 'published'
   | 'size'
   | 'duration'
@@ -23,7 +22,6 @@ export const LIBRARY_SORT_DEFAULTS: Record<LibrarySort, SortDirection> = {
   author_last_first: 'asc',
   series_books: 'desc',
   missing_released: 'desc',
-  upcoming_releases: 'asc',
   published: 'desc',
   size: 'desc',
   duration: 'desc',
@@ -39,7 +37,6 @@ export function isValidLibrarySort(val: string | null): val is LibrarySort {
     val === 'author_last_first' ||
     val === 'series_books' ||
     val === 'missing_released' ||
-    val === 'upcoming_releases' ||
     val === 'published' ||
     val === 'size' ||
     val === 'duration' ||
@@ -194,7 +191,7 @@ export function compareBooks(
   direction: SortDirection = LIBRARY_SORT_DEFAULTS[sort],
   seriesBookCounts?: ReadonlyMap<string, number>,
   seriesMissingReleasedCounts?: ReadonlyMap<string, number>,
-  seriesUpcomingReleaseDates?: ReadonlyMap<string, string>
+  _seriesUpcomingReleaseDates?: ReadonlyMap<string, string>
 ): number {
   const mult = direction === 'asc' ? 1 : -1;
 
@@ -244,26 +241,6 @@ export function compareBooks(
     if (countA === 0) return 1;
     if (countB === 0) return -1;
     if (countA !== countB) return (countA - countB) * mult;
-
-    const seriesCmp = naturalCompare(seriesA.name ?? a.title, seriesB.name ?? b.title);
-    if (seriesCmp !== 0) return seriesCmp;
-
-    return compareSeriesSequence(seriesA.sequence, seriesB.sequence, a.title, b.title);
-  }
-
-  if (sort === 'upcoming_releases') {
-    const seriesA = getBookPrimarySeries(a);
-    const seriesB = getBookPrimarySeries(b);
-    const keyA = seriesA.name ? (seriesA.id ?? `name:${seriesA.name.toLowerCase()}`) : null;
-    const keyB = seriesB.name ? (seriesB.id ?? `name:${seriesB.name.toLowerCase()}`) : null;
-    const dateA = keyA ? (seriesUpcomingReleaseDates?.get(keyA) ?? null) : null;
-    const dateB = keyB ? (seriesUpcomingReleaseDates?.get(keyB) ?? null) : null;
-
-    if (!dateA && !dateB) return naturalCompare(a.title, b.title);
-    if (!dateA) return 1;
-    if (!dateB) return -1;
-    const cmp = dateA.localeCompare(dateB);
-    if (cmp !== 0) return cmp * mult;
 
     const seriesCmp = naturalCompare(seriesA.name ?? a.title, seriesB.name ?? b.title);
     if (seriesCmp !== 0) return seriesCmp;

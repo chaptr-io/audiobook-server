@@ -1,4 +1,5 @@
-import { type FormEvent, useEffect, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
+import { useFormAriaInvalid } from '../../lib/form-validation';
 import { parseCustomSleepDuration, SLEEP_TIMER_MAX_MINUTES } from '../../lib/sleep-timer';
 
 interface CustomSleepTimerFormProps {
@@ -19,6 +20,8 @@ export function CustomSleepTimerForm({
   onApply,
   compact = false,
 }: CustomSleepTimerFormProps) {
+  const formRef = useRef<HTMLFormElement>(null);
+  useFormAriaInvalid(formRef);
   const [minutesValue, setMinutesValue] = useState(() =>
     activeCustomDurationSec !== null ? String(Math.floor(activeCustomDurationSec / 60)) : ''
   );
@@ -70,7 +73,7 @@ export function CustomSleepTimerForm({
   };
 
   return (
-    <form onSubmit={handleSubmit} noValidate className="space-y-1.5">
+    <form ref={formRef} onSubmit={handleSubmit} noValidate className="space-y-1.5">
       <div className="flex items-center gap-1">
         <input
           id={inputId}

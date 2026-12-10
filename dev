@@ -76,18 +76,19 @@ EOF
 
 cmd_test() {
   local target="${1:-all}"
+  shift || true
   case "$target" in
     api|server)
       log_step "Running server tests"
-      run_in api bun test
+      run_in api bun test "$@"
       ;;
     web)
       log_step "Running web tests"
-      run_in web bun test
+      run_in web bun test "$@"
       ;;
     android)
       log_step "Running Android unit tests"
-      run_in android ./gradlew testDebugUnitTest
+      run_in android ./gradlew testDebugUnitTest "$@"
       ;;
     all)
       cmd_test api

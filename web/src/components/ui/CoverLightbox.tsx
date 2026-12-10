@@ -1,5 +1,5 @@
 import { ExternalLink, X } from 'lucide-react';
-import { type MouseEvent, useEffect, useRef, useState } from 'react';
+import { type MouseEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { canNativeOpenImageExternally, nativeOpenImageExternally } from '../../lib/native-bridge';
 import { useModalBackHandler } from '../../lib/useModalBackHandler';
@@ -13,6 +13,7 @@ interface CoverLightboxProps {
 
 export function CoverLightbox({ src, title, subtitle, onClose }: CoverLightboxProps) {
   useModalBackHandler(onClose);
+  const dialogRef = useRef<HTMLDialogElement | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
   const imgRef = useRef<HTMLImageElement | null>(null);
   const [dimensions, setDimensions] = useState<{ width: number; height: number } | null>(null);
@@ -29,33 +30,44 @@ export function CoverLightbox({ src, title, subtitle, onClose }: CoverLightboxPr
     }
   }, [src]);
 
-  // Close on Escape (capture phase so underlying listeners don't also trigger)
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', handleKeyDown, true);
-    return () => window.removeEventListener('keydown', handleKeyDown, true);
-  }, [onClose]);
+  // Open in the browser top layer (handles inert background, focus trap, and focus restoration)
+  useLayoutEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
 
-  // Lock background scroll and manage focus restoration
-  useEffect(() => {
-    const previouslyFocused = document.activeElement as HTMLElement | null;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+    if (!dialog.open) {
+      if (typeof dialog.showModal === 'function') {
+        dialog.showModal();
+      } else {
+        dialog.setAttribute('open', '');
+      }
+    }
     closeButtonRef.current?.focus();
 
     return () => {
-      document.body.style.overflow = prevOverflow;
-      if (previouslyFocused?.isConnected) {
-        previouslyFocused.focus();
+      if (dialog.open) {
+        if (typeof dialog.close === 'function') {
+          dialog.close();
+        } else {
+          dialog.removeAttribute('open');
+        }
       }
     };
   }, []);
+
+  // Close on native Escape / cancel event
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!dialog) return;
+
+    const handleCancel = (e: Event) => {
+      e.preventDefault();
+      onClose();
+    };
+
+    dialog.addEventListener('cancel', handleCancel);
+    return () => dialog.removeEventListener('cancel', handleCancel);
+  }, [onClose]);
 
   const metaParts: string[] = [];
   if (subtitle) metaParts.push(subtitle);
@@ -75,12 +87,11 @@ export function CoverLightbox({ src, title, subtitle, onClose }: CoverLightboxPr
   };
 
   return createPortal(
-    <div
-      role="dialog"
-      aria-modal="true"
+    <dialog
+      ref={dialogRef}
       aria-label={`${title} cover`}
       onClick={onClose}
-      className="fixed inset-0 z-[60] flex flex-col bg-black/85 backdrop-blur-md"
+      className="ui-modal-dialog fixed inset-0 m-0 h-dvh max-h-none w-dvw max-w-none flex-col border-0 bg-black/85 p-0 text-inherit backdrop-blur-md"
       style={{
         paddingTop: 'var(--safe-inset-top)',
         paddingBottom: 'var(--safe-inset-bottom)',
@@ -134,6 +145,7 @@ export function CoverLightbox({ src, title, subtitle, onClose }: CoverLightboxPr
             ref={imgRef}
             src={src}
             alt={title}
+            decoding="async"
             onClick={(e) => e.stopPropagation()}
             onLoad={(e) => {
               const img = e.currentTarget;
@@ -146,7 +158,7 @@ export function CoverLightbox({ src, title, subtitle, onClose }: CoverLightboxPr
           />
         )}
       </div>
-    </div>,
+    </dialog>,
     document.body
   );
 }

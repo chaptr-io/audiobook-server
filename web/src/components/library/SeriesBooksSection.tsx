@@ -1,12 +1,6 @@
 import { AlertTriangle, ChevronDown, ChevronUp } from 'lucide-react';
 import { type MouseEvent, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import {
-  CARD_SIZE_STEPS,
-  readStoredCardSize,
-  stepCardSize,
-  writeStoredCardSize,
-} from '../../lib/card-size';
 import { formatDuration, formatPublishedDate } from '../../lib/format';
 import { formatSeriesBookRef } from '../../lib/series-metadata';
 import {
@@ -20,15 +14,10 @@ import {
   useWindowVirtualizer,
 } from '../../lib/useWindowVirtualizer';
 import type { BookSummary } from '../../types/api';
-import { CardSizeStepper } from '../ui/CardSizeStepper';
-import { ViewModeToggle } from '../ui/ViewModeToggle';
 import { BookCard } from './BookCard';
 import { BookCover } from './BookCover';
 import { MissingSeriesBookCard } from './MissingSeriesBookCard';
 import type { BookSelectionProps } from './selection-types';
-
-const SERIES_DETAIL_VIEW_MODE_KEY = 'abs_series_detail_view_mode';
-const SERIES_DETAIL_CARD_SIZE_KEY = 'abs_series_detail_card_size';
 
 export function CollapsibleStatusBookList({
   label,
@@ -78,6 +67,8 @@ export interface SeriesBooksSectionProps {
   seriesId: string;
   seriesName: string;
   items: SeriesGridItem[];
+  viewMode: 'grid' | 'list';
+  cardSizePx: number;
   coverVersions: Record<string, number>;
   selection?: BookSelectionProps;
   onBookToggleSelect: (e: MouseEvent, book: BookSummary) => void;
@@ -94,6 +85,8 @@ export function SeriesBooksSection({
   seriesId,
   seriesName,
   items,
+  viewMode,
+  cardSizePx,
   coverVersions,
   selection,
   onBookToggleSelect,
@@ -103,32 +96,6 @@ export function SeriesBooksSection({
   onToggleUnmonitor,
 }: SeriesBooksSectionProps) {
   const navigate = useNavigate();
-  const [viewMode, setViewMode] = useState<'grid' | 'list'>(() => {
-    try {
-      return localStorage.getItem(SERIES_DETAIL_VIEW_MODE_KEY) === 'list' ? 'list' : 'grid';
-    } catch {
-      return 'grid';
-    }
-  });
-  const [cardSizePx, setCardSizePx] = useState<number>(() =>
-    readStoredCardSize(SERIES_DETAIL_CARD_SIZE_KEY)
-  );
-  const canShrink = cardSizePx > CARD_SIZE_STEPS[0]!;
-  const canGrow = cardSizePx < CARD_SIZE_STEPS[CARD_SIZE_STEPS.length - 1]!;
-
-  const handleViewModeChange = (mode: 'grid' | 'list') => {
-    setViewMode(mode);
-    try {
-      localStorage.setItem(SERIES_DETAIL_VIEW_MODE_KEY, mode);
-    } catch {
-      // ignore storage errors
-    }
-  };
-
-  const handleCardSizeChange = (nextSize: number) => {
-    setCardSizePx(nextSize);
-    writeStoredCardSize(SERIES_DETAIL_CARD_SIZE_KEY, nextSize);
-  };
 
   const gridContainerRef = useRef<HTMLDivElement | null>(null);
   const { width: gridWidth, windowWidth } = useContainerWidth(gridContainerRef);
@@ -148,20 +115,7 @@ export function SeriesBooksSection({
   });
 
   return (
-    <div className="space-y-3">
-      <div className="flex items-center justify-end gap-2">
-        <ViewModeToggle value={viewMode} onChange={handleViewModeChange} />
-        {viewMode === 'grid' && (
-          <CardSizeStepper
-            value={cardSizePx}
-            canShrink={canShrink}
-            canGrow={canGrow}
-            onShrink={() => handleCardSizeChange(stepCardSize(cardSizePx, -1))}
-            onGrow={() => handleCardSizeChange(stepCardSize(cardSizePx, 1))}
-          />
-        )}
-      </div>
-
+    <div>
       {viewMode === 'grid' ? (
         <div
           ref={gridContainerRef}

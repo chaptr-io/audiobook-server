@@ -229,6 +229,8 @@ export function HardcoverMatchModal({
                     <img
                       src={cand.coverUrl}
                       alt=""
+                      loading="lazy"
+                      decoding="async"
                       className="h-20 w-14 shrink-0 rounded-md bg-stone-800 object-cover"
                     />
                   ) : (

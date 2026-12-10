@@ -48,6 +48,7 @@ export function FilterDropdown<T extends string>({
     align: 'right',
     side: 'bottom',
     offset: 6,
+    topLayer: true,
   });
 
   const activeOption =
@@ -113,10 +114,11 @@ export function FilterDropdown<T extends string>({
       {open && (
         <div
           ref={panelRef}
+          popover="manual"
           role="menu"
           aria-label={menuAriaLabel ?? ariaLabel}
           style={popoverStyle}
-          className="animate-popover-in absolute z-40 w-56 max-w-[90vw] overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 py-1.5 theme-popover-shadow backdrop-blur-xl"
+          className="animate-popover-in absolute z-40 m-0 w-56 max-w-[90vw] overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 py-1.5 theme-popover-shadow backdrop-blur-xl"
         >
           {options.map((option) => {
             const active = value === option.key;

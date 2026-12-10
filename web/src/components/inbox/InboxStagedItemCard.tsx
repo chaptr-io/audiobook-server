@@ -5,7 +5,6 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronRight,
-  ExternalLink,
   FileAudio,
   Folder,
   Loader2,
@@ -670,12 +669,9 @@ export function InboxStagedItemCard({
                 {item.duplicate.bookId ? (
                   <Link
                     to={`/books/${encodeURIComponent(item.duplicate.bookId)}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 font-semibold transition hover:text-amber-100"
+                    className="font-semibold underline decoration-amber-400/50 underline-offset-2 transition hover:text-amber-100"
                   >
                     {item.duplicate.title}
-                    <ExternalLink className="h-3 w-3 shrink-0" />
                   </Link>
                 ) : (
                   <strong>{item.duplicate.title}</strong>

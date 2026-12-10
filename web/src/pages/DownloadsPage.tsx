@@ -600,7 +600,7 @@ export function DownloadsPage() {
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       <StickyToolbar
         singleRow
         left={<h1 className="truncate text-lg font-bold text-stone-100">Downloads</h1>}
@@ -633,36 +633,45 @@ export function DownloadsPage() {
         }
       />
 
-      <div className="mx-auto max-w-4xl space-y-6">
-        {/* Storage summary */}
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <div className="rounded-2xl border border-stone-800/80 bg-stone-900/50 p-4">
-            <div className="text-xs font-medium uppercase tracking-wider text-stone-500">
-              Downloaded Books
+      <div className="mx-auto max-w-4xl space-y-4">
+        {/* Compact Storage Summary */}
+        <div className="overflow-hidden rounded-2xl border border-stone-800/80 bg-stone-900/50">
+          <div className="grid grid-cols-3 divide-x divide-stone-800/70">
+            <div className="px-3 py-2.5 sm:px-4 sm:py-3">
+              <div className="truncate text-[10px] font-medium uppercase tracking-wider text-stone-500 sm:text-xs">
+                Books
+              </div>
+              <div className="mt-0.5 truncate text-base font-bold tabular-nums text-stone-100 sm:text-xl">
+                {downloadedCount}
+              </div>
             </div>
-            <div className="mt-1 text-2xl font-bold text-stone-100">{downloadedCount}</div>
+            <div className="px-3 py-2.5 sm:px-4 sm:py-3">
+              <div className="flex items-center gap-1 truncate text-[10px] font-medium uppercase tracking-wider text-stone-500 sm:text-xs">
+                <HardDrive className="h-3 w-3 shrink-0" />
+                <span className="truncate">Used</span>
+              </div>
+              <div className="mt-0.5 truncate text-base font-bold tabular-nums text-stone-100 sm:text-xl">
+                {formatBytes(totalBytes)}
+              </div>
+            </div>
+            <div
+              className="px-3 py-2.5 sm:px-4 sm:py-3"
+              title={freeSpaceCard.tooltip ?? freeSpaceCard.label}
+            >
+              <div className="truncate text-[10px] font-medium uppercase tracking-wider text-stone-500 sm:text-xs">
+                <span className="sm:hidden">Free</span>
+                <span className="hidden sm:inline">{freeSpaceCard.label}</span>
+              </div>
+              <div className="mt-0.5 truncate text-base font-bold tabular-nums text-stone-100 sm:text-xl">
+                {availableBytes !== null ? formatBytes(availableBytes) : '—'}
+              </div>
+            </div>
           </div>
-          <div className="rounded-2xl border border-stone-800/80 bg-stone-900/50 p-4">
-            <div className="flex items-center gap-1.5 text-xs font-medium uppercase tracking-wider text-stone-500">
-              <HardDrive className="h-3.5 w-3.5" />
-              <span>Storage Used</span>
+          {freeSpaceCard.helperText && (
+            <div className="border-t border-stone-800/60 bg-stone-950/30 px-3 py-1.5 text-[11px] text-stone-500 sm:px-4">
+              {freeSpaceCard.helperText}
             </div>
-            <div className="mt-1 text-2xl font-bold text-stone-100">{formatBytes(totalBytes)}</div>
-          </div>
-          <div
-            className="rounded-2xl border border-stone-800/80 bg-stone-900/50 p-4"
-            title={freeSpaceCard.tooltip ?? undefined}
-          >
-            <div className="text-xs font-medium uppercase tracking-wider text-stone-500">
-              {freeSpaceCard.label}
-            </div>
-            <div className="mt-1 text-2xl font-bold text-stone-100">
-              {availableBytes !== null ? formatBytes(availableBytes) : '—'}
-            </div>
-            {freeSpaceCard.helperText && (
-              <div className="mt-1 text-xs text-stone-500">{freeSpaceCard.helperText}</div>
-            )}
-          </div>
+          )}
         </div>
 
         {/* Active / Failed Downloads */}
@@ -763,24 +772,38 @@ export function DownloadsPage() {
         )}
 
         {/* Downloaded Books */}
-        <section className="space-y-3">
+        <section className="space-y-2.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold uppercase tracking-wider text-stone-400">
-              On This Device
-            </h2>
             <div className="flex items-center gap-2">
+              <h2 className="text-xs font-semibold uppercase tracking-wider text-stone-400 sm:text-sm">
+                On This Device
+              </h2>
               {hasFiltersActive && downloadedItems.length > 0 && (
-                <span className="text-xs text-stone-400">
-                  Showing {filteredDownloaded.length} of {downloadedItems.length} books
+                <span className="text-xs text-stone-500">
+                  {filteredDownloaded.length}/{downloadedItems.length}
                 </span>
+              )}
+            </div>
+            <div className="flex items-center gap-1.5">
+              {downloadedItems.length > 0 && (
+                <SortDropdown
+                  options={DOWNLOADS_SORT_OPTIONS}
+                  value={prefs.sort}
+                  direction={prefs.direction}
+                  onChange={handleSortChange}
+                  ariaLabel="Sort downloaded books"
+                  className="shrink-0"
+                  buttonClassName="h-8 text-xs sm:min-w-[165px]"
+                />
               )}
               {prefs.groupBySeries && seriesRows.length > 0 && !isSearchActive && (
                 <button
                   type="button"
                   onClick={handleToggleAllSeries}
-                  className="rounded-lg border border-stone-800 bg-stone-900/80 px-2.5 py-1 text-xs font-medium text-stone-300 transition hover:border-stone-700 hover:text-stone-100"
+                  className="h-8 shrink-0 rounded-xl border border-stone-800 bg-stone-900/80 px-2.5 text-xs font-medium text-stone-300 transition hover:border-stone-700 hover:text-stone-100"
                 >
-                  {allSeriesExpanded ? 'Collapse all' : 'Expand all'}
+                  {allSeriesExpanded ? 'Collapse' : 'Expand'}
+                  <span className="hidden sm:inline"> all</span>
                 </button>
               )}
             </div>
@@ -793,9 +816,9 @@ export function DownloadsPage() {
               const showSecondaryRow = showAuthorFilter || showSyncFilter || hasFiltersActive;
 
               return (
-                <div className="space-y-2.5 rounded-2xl border border-stone-800/80 bg-stone-900/40 p-3">
-                  {/* Search, Group toggle, Sort */}
-                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                <div className="space-y-2 rounded-2xl border border-stone-800/80 bg-stone-900/40 p-2.5">
+                  {/* Search & Group toggle */}
+                  <div className="flex items-center gap-2">
                     <ClearableInput
                       id="downloads-search"
                       name="downloadsSearch"
@@ -807,43 +830,33 @@ export function DownloadsPage() {
                       aria-label="Search downloaded books"
                       clearLabel="Clear search"
                       clearSize="sm"
-                      wrapperClassName="w-full sm:min-w-[200px] sm:flex-1"
+                      wrapperClassName="min-w-0 flex-1"
                       leftAdornment={
                         <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-stone-500" />
                       }
-                      className="min-h-9 w-full rounded-xl border border-stone-800 bg-stone-950/70 py-[9px] pl-8 text-xs leading-4 text-stone-100 placeholder:text-stone-500 focus:border-amber-500/60 focus:outline-none focus:ring-2 focus:ring-amber-500/15"
+                      className="min-h-9 w-full rounded-xl border border-stone-800 bg-stone-950/70 py-2 pl-8 text-xs leading-4 text-stone-100 placeholder:text-stone-500 focus:border-amber-500/60 focus:outline-none focus:ring-2 focus:ring-amber-500/15"
                     />
 
-                    <div className="flex items-center gap-2 sm:shrink-0">
-                      <button
-                        type="button"
-                        aria-pressed={prefs.groupBySeries}
-                        onClick={() =>
-                          updatePrefs((prev) => ({
-                            ...prev,
-                            groupBySeries: !prev.groupBySeries,
-                          }))
-                        }
-                        className={`inline-flex h-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border px-3 text-xs font-medium transition ${
-                          prefs.groupBySeries
-                            ? 'border-amber-500/40 bg-amber-500/15 text-amber-200'
-                            : 'border-stone-800 bg-stone-900 text-stone-300 hover:border-stone-700 hover:text-stone-100'
-                        }`}
-                      >
-                        <Layers className="h-3.5 w-3.5" />
-                        <span>Group by series</span>
-                      </button>
-
-                      <SortDropdown
-                        options={DOWNLOADS_SORT_OPTIONS}
-                        value={prefs.sort}
-                        direction={prefs.direction}
-                        onChange={handleSortChange}
-                        ariaLabel="Sort downloaded books"
-                        className="min-w-0 flex-1 sm:flex-none"
-                        buttonClassName="h-9 w-full sm:w-auto sm:min-w-[175px]"
-                      />
-                    </div>
+                    <button
+                      type="button"
+                      aria-pressed={prefs.groupBySeries}
+                      aria-label="Group by series"
+                      title="Group by series"
+                      onClick={() =>
+                        updatePrefs((prev) => ({
+                          ...prev,
+                          groupBySeries: !prev.groupBySeries,
+                        }))
+                      }
+                      className={`inline-flex h-9 w-9 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border text-xs font-medium transition sm:w-auto sm:px-3 ${
+                        prefs.groupBySeries
+                          ? 'border-amber-500/40 bg-amber-500/15 text-amber-200'
+                          : 'border-stone-800 bg-stone-900 text-stone-300 hover:border-stone-700 hover:text-stone-100'
+                      }`}
+                    >
+                      <Layers className="h-3.5 w-3.5 shrink-0" />
+                      <span className="hidden sm:inline">Group by series</span>
+                    </button>
                   </div>
 
                   {/* Filter pills & dropdowns */}
@@ -851,7 +864,7 @@ export function DownloadsPage() {
                     <div
                       role="group"
                       aria-label="Filter by listening status"
-                      className="grid w-full grid-cols-4 gap-1 rounded-xl border border-stone-800/90 bg-stone-950/60 p-1 sm:inline-flex sm:w-auto sm:items-center"
+                      className="grid w-full grid-cols-4 gap-1 rounded-xl border border-stone-800/90 bg-stone-950/60 p-0.5 sm:inline-flex sm:w-auto sm:items-center"
                     >
                       {PROGRESS_FILTER_OPTIONS.map((opt) => {
                         const active = filters.progress === opt.value;
@@ -861,7 +874,7 @@ export function DownloadsPage() {
                             type="button"
                             aria-pressed={active}
                             onClick={() => setFilters((prev) => ({ ...prev, progress: opt.value }))}
-                            className={`whitespace-nowrap rounded-lg px-1.5 py-1.5 text-center text-xs font-medium transition sm:px-2.5 sm:py-1 ${
+                            className={`whitespace-nowrap rounded-lg px-1.5 py-1 text-center text-[11px] font-medium transition sm:px-2.5 sm:text-xs ${
                               active
                                 ? 'bg-amber-500/20 text-amber-200'
                                 : 'text-stone-400 hover:text-stone-200'

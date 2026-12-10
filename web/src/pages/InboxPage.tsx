@@ -45,9 +45,18 @@ import type {
   FilesystemBrowseResponse,
   InboxConfigResponse,
   InboxRoutingRule,
+  InboxScanResponse,
   InboxStagedItem,
   LibrarySummary,
 } from '../types/api';
+
+interface CachedInboxViewState {
+  items: InboxStagedItem[];
+  scannedAt: string | null;
+  config: InboxConfigResponse | null;
+}
+
+let cachedInboxViewState: CachedInboxViewState | null = null;
 
 interface InboxPageProps {
   libraries: LibrarySummary[];
@@ -85,8 +94,10 @@ export function InboxPage({
     writeStoredAudibleRegion(nextRegion);
   }, []);
 
-  const [config, setConfig] = useState<InboxConfigResponse | null>(null);
-  const [loadingConfig, setLoadingConfig] = useState(true);
+  const [config, setConfig] = useState<InboxConfigResponse | null>(
+    () => cachedInboxViewState?.config ?? null
+  );
+  const [loadingConfig, setLoadingConfig] = useState(() => cachedInboxViewState?.config == null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [uploadModalOpen, setUploadModalOpen] = useState(false);
 
@@ -109,8 +120,10 @@ export function InboxPage({
   const [browseError, setBrowseError] = useState<string | null>(null);
 
   // Staged inbox items & scan state
-  const [items, setItems] = useState<InboxStagedItem[]>([]);
-  const [scannedAt, setScannedAt] = useState<string | null>(null);
+  const [items, setItems] = useState<InboxStagedItem[]>(() => cachedInboxViewState?.items ?? []);
+  const [scannedAt, setScannedAt] = useState<string | null>(
+    () => cachedInboxViewState?.scannedAt ?? null
+  );
   const [scanning, setScanning] = useState(false);
   const [previewing, setPreviewing] = useState(false);
   const [scanError, setScanError] = useState<string | null>(null);
@@ -171,6 +184,7 @@ export function InboxPage({
   }, [inboxCount]);
 
   const previewTimerRef = useRef<number | null>(null);
+  const pendingPreviewItemsRef = useRef<InboxStagedItem[] | null>(null);
   const handledJobIdsRef = useRef<Set<string>>(
     new Set(
       batchJobs
@@ -200,8 +214,14 @@ export function InboxPage({
 
   const isScanning = scanning || activeScanJob !== null;
 
+  useEffect(() => {
+    cachedInboxViewState = { items, scannedAt, config };
+  }, [items, scannedAt, config]);
+
   const loadConfig = useCallback(async () => {
-    setLoadingConfig(true);
+    if (!cachedInboxViewState?.config) {
+      setLoadingConfig(true);
+    }
     setConfigError(null);
     try {
       const res = await api.getInboxConfig();
@@ -225,6 +245,12 @@ export function InboxPage({
     }
   }, []);
 
+  // Kick off cached scan result fetch in parallel with config on mount to avoid a waterfall
+  const initialScanResultPromiseRef = useRef<Promise<InboxScanResponse | null> | null>(null);
+  if (initialScanResultPromiseRef.current === null) {
+    initialScanResultPromiseRef.current = api.getInboxScanResult().catch(() => null);
+  }
+
   useEffect(() => {
     void loadConfig();
   }, [loadConfig]);
@@ -234,28 +260,40 @@ export function InboxPage({
   // Recover the latest fresh inbox scan result or auto-scan when audiobooks are waiting
   useEffect(() => {
     if (recoveredInitialScanRef.current || loadingConfig || !config?.valid) return;
-    if (items.length > 0 || scannedAt !== null || activeScanJob || activeImportJob) return;
+    if (activeScanJob || activeImportJob) return;
     recoveredInitialScanRef.current = true;
     void (async () => {
-      const [countOutcome, scanOutcome] = await Promise.allSettled([
-        api.getInboxCount(),
-        api.getInboxScanResult(),
-      ]);
+      const pendingScanPromise = initialScanResultPromiseRef.current;
+      initialScanResultPromiseRef.current = null;
 
-      const detectedCount =
-        countOutcome.status === 'fulfilled' ? countOutcome.value.count : (inboxCount ?? 0);
-      if (countOutcome.status === 'fulfilled') {
-        setLiveInboxCount(detectedCount);
-        onInboxCountChanged?.(detectedCount);
+      let cachedScan: InboxScanResponse | null = null;
+      try {
+        cachedScan = pendingScanPromise ? await pendingScanPromise : await api.getInboxScanResult();
+      } catch {
+        cachedScan = null;
       }
 
-      if (scanOutcome.status === 'fulfilled' && scanOutcome.value) {
-        setItems(
-          sortInboxStagedItemsByDestination(scanOutcome.value.items, libraryByIdRef.current)
-        );
-        setScannedAt(scanOutcome.value.scannedAt);
-        setLiveInboxCount(scanOutcome.value.items.length);
-        onInboxCountChanged?.(scanOutcome.value.items.length);
+      if (cachedScan) {
+        setItems(sortInboxStagedItemsByDestination(cachedScan.items, libraryByIdRef.current));
+        setScannedAt(cachedScan.scannedAt);
+        setLiveInboxCount(cachedScan.items.length);
+        onInboxCountChanged?.(cachedScan.items.length);
+        return;
+      }
+
+      let detectedCount = inboxCount ?? 0;
+      try {
+        const countRes = await api.getInboxCount();
+        detectedCount = countRes.count;
+        setLiveInboxCount(detectedCount);
+        onInboxCountChanged?.(detectedCount);
+      } catch {
+        // Fall back to existing inboxCount prop
+      }
+
+      if (detectedCount === 0) {
+        setItems([]);
+        setScannedAt(null);
         return;
       }
 
@@ -284,11 +322,9 @@ export function InboxPage({
     config?.autoQuickMatch,
     config?.valid,
     inboxCount,
-    items.length,
     loadingConfig,
     onBatchJobStarted,
     onInboxCountChanged,
-    scannedAt,
   ]);
 
   // Handle finished inbox import and inbox scan batch jobs
@@ -344,6 +380,12 @@ export function InboxPage({
     return () => {
       if (previewTimerRef.current !== null) {
         window.clearTimeout(previewTimerRef.current);
+        previewTimerRef.current = null;
+      }
+      const pending = pendingPreviewItemsRef.current;
+      if (pending && pending.length > 0) {
+        pendingPreviewItemsRef.current = null;
+        void api.previewInbox(pending).catch(() => {});
       }
     };
   }, []);
@@ -415,6 +457,7 @@ export function InboxPage({
       const job = await api.startInboxScan({
         region: regionInput,
         autoQuickMatch: autoQuickMatchInput,
+        force: true,
       });
       onBatchJobStarted?.(job);
     } catch (err) {
@@ -446,11 +489,14 @@ export function InboxPage({
           previewTimerRef.current = null;
         }
         if (debounceMs > 0) {
+          pendingPreviewItemsRef.current = next;
           previewTimerRef.current = window.setTimeout(() => {
             previewTimerRef.current = null;
+            pendingPreviewItemsRef.current = null;
             void runPreview(next);
           }, debounceMs);
         } else {
+          pendingPreviewItemsRef.current = null;
           void runPreview(next);
         }
         return next;

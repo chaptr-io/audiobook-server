@@ -635,6 +635,8 @@ export function GlobalSearchBar({
                             <img
                               src={entry.item.coverUrl}
                               alt=""
+                              loading="lazy"
+                              decoding="async"
                               className="h-full w-full object-cover opacity-75"
                             />
                           ) : (
@@ -703,6 +705,8 @@ export function GlobalSearchBar({
                             <img
                               src={entry.item.coverUrl}
                               alt=""
+                              loading="lazy"
+                              decoding="async"
                               className="h-full w-full object-cover opacity-75"
                             />
                           ) : (
@@ -811,6 +815,8 @@ export function GlobalSearchBar({
                             <img
                               src={author.imageUrl}
                               alt=""
+                              loading="lazy"
+                              decoding="async"
                               className="h-full w-full object-cover"
                             />
                           ) : (

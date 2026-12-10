@@ -33,13 +33,17 @@ export const inboxApi = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(patch),
     }),
-  scanInbox: (options?: { region?: AudibleRegion; autoQuickMatch?: boolean }) =>
+  scanInbox: (options?: { region?: AudibleRegion; autoQuickMatch?: boolean; force?: boolean }) =>
     apiRequest<InboxScanResponse>('/api/inbox/scan', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(options ?? {}),
     }),
-  startInboxScan: (options?: { region?: AudibleRegion; autoQuickMatch?: boolean }) =>
+  startInboxScan: (options?: {
+    region?: AudibleRegion;
+    autoQuickMatch?: boolean;
+    force?: boolean;
+  }) =>
     apiRequest<BatchJob>('/api/inbox/scan/start', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

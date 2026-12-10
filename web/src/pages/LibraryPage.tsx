@@ -21,9 +21,11 @@ import {
 import { type LibraryListRow, LibraryListTable } from '../components/library/LibraryListTable';
 import { type AuthorMissingActions, LibraryToolbar } from '../components/library/LibraryToolbar';
 import { MissingSeriesBookCard } from '../components/library/MissingSeriesBookCard';
+import { RecentUpcomingReleasesView } from '../components/library/RecentUpcomingReleasesView';
 import { useLibraryFiltering } from '../components/library/useLibraryFiltering';
 import { useDownloads } from '../context/DownloadsContext';
 import { usePlayerState } from '../context/PlayerContext';
+import { api } from '../lib/api';
 import {
   CARD_SIZE_STEPS,
   COMPACT_CARD_SIZE_THRESHOLD,
@@ -36,13 +38,28 @@ import {
   compareDisplayEntries,
   getBookSortMetaLine,
   getDisplayEntryAlphaKey,
+  getMissingSeriesMetaLine,
   getSeriesSortMetaLine,
   type LibraryDisplayEntry,
   type SingleBookEntry,
   shouldFlattenSingleBookSeries,
 } from '../lib/library-display';
 import { libraryPaths, parseGroupSeriesParam } from '../lib/library-routes';
-import { type AuthorMissingBookEntry, getMissingBookUnmonitorKey } from '../lib/series-missing';
+import {
+  type AuthorMissingReleaseInput,
+  loadReleaseViewSettings,
+  type ReleaseLibraryScope,
+  type ReleaseWindowDays,
+  type SeriesMissingReleaseInput,
+  saveReleaseViewSettings,
+  type UpcomingReleaseWindowDays,
+} from '../lib/release-window';
+import {
+  type AuthorMissingBookEntry,
+  buildAuthorMissingBookItems,
+  getMissingBookUnmonitorKey,
+  mergeSeriesBooksWithMissing,
+} from '../lib/series-missing';
 import {
   compareSeriesSequence,
   getAlphabetBucket,
@@ -56,7 +73,14 @@ import {
   useContainerWidth,
   useWindowVirtualizer,
 } from '../lib/useWindowVirtualizer';
-import type { BatchJob, BookSummary, SeriesSummary } from '../types/api';
+import type {
+  AudibleAuthorMissingBook,
+  AudibleMissingBook,
+  AuthorSummary,
+  BatchJob,
+  BookSummary,
+  SeriesSummary,
+} from '../types/api';
 
 type LibraryViewMode = 'grid' | 'list';
 
@@ -69,6 +93,7 @@ interface LibraryPageProps {
   books: BookSummary[];
   seriesList: SeriesSummary[];
   libraryId: string | null;
+  libraryName?: string | null;
   search?: string;
   isAdmin: boolean;
   coverVersions: Record<string, number>;
@@ -103,6 +128,7 @@ export function LibraryPage({
   books,
   seriesList,
   libraryId,
+  libraryName = null,
   search = '',
   isAdmin,
   coverVersions,
@@ -201,12 +227,14 @@ export function LibraryPage({
   const {
     seriesMissingReleasedCounts,
     seriesUpcomingReleaseDates,
+    allMissingReleasedBooks,
     allUpcomingBooks,
     totalUnmonitoredMissingCount,
-    isShowingUpcomingBooks,
+    isShowingRecentUpcoming,
     isShowingMissingBooks,
     activeMissingPool,
     filteredMissingBooks,
+    groupedMissingSeries,
     selectedType,
     selectedAuthor,
     selectedAuthorId,
@@ -266,6 +294,197 @@ export function LibraryPage({
     showUnmonitoredMissing,
   });
 
+  // Persisted settings for Recent & Upcoming Releases
+  const [releaseLibraryScope, setReleaseLibraryScope] = useState<ReleaseLibraryScope>(
+    () => loadReleaseViewSettings().libraryScope
+  );
+  const [releasePastDays, setReleasePastDays] = useState<ReleaseWindowDays>(
+    () => loadReleaseViewSettings().pastDays
+  );
+  const [releaseFutureDays, setReleaseFutureDays] = useState<UpcomingReleaseWindowDays>(
+    () => loadReleaseViewSettings().futureDays
+  );
+  const handleReleaseLibraryScopeChange = useCallback((next: ReleaseLibraryScope) => {
+    setReleaseLibraryScope(next);
+    saveReleaseViewSettings({ libraryScope: next });
+  }, []);
+  const handleReleasePastDaysChange = useCallback((days: ReleaseWindowDays) => {
+    setReleasePastDays(days);
+    saveReleaseViewSettings({ pastDays: days });
+  }, []);
+  const handleReleaseFutureDaysChange = useCallback((days: UpcomingReleaseWindowDays) => {
+    setReleaseFutureDays(days);
+    saveReleaseViewSettings({ futureDays: days });
+  }, []);
+
+  // Lazily fetch authors (for author-level Audible missing/upcoming books) only when Recent & Upcoming is active
+  const [authorsForReleases, setAuthorsForReleases] = useState<AuthorSummary[] | null>(null);
+  const loadedAuthorsLibraryIdRef = useRef<string | null>(null);
+  const [loadingAuthorsForReleases, setLoadingAuthorsForReleases] = useState(false);
+
+  // Lazily fetch windowed all-libraries releases when libraryScope === 'all'
+  const [allLibrariesReleaseWindow, setAllLibrariesReleaseWindow] = useState<{
+    books: BookSummary[];
+    seriesMissing: Array<{ seriesId: string; seriesName: string; items: AudibleMissingBook[] }>;
+    authorMissing: Array<{
+      authorId: string;
+      authorName: string;
+      items: AudibleAuthorMissingBook[];
+    }>;
+  } | null>(null);
+  const [loadingAllLibraries, setLoadingAllLibraries] = useState(false);
+
+  useEffect(() => {
+    if (!isShowingRecentUpcoming || !libraryId || releaseLibraryScope !== 'current') return;
+    if (loadedAuthorsLibraryIdRef.current === libraryId) return;
+    let cancelled = false;
+    setLoadingAuthorsForReleases(true);
+    api
+      .listAuthors(libraryId)
+      .then((res) => {
+        if (cancelled) return;
+        loadedAuthorsLibraryIdRef.current = libraryId;
+        setAuthorsForReleases(res.items);
+        setLoadingAuthorsForReleases(false);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        loadedAuthorsLibraryIdRef.current = libraryId;
+        setAuthorsForReleases([]);
+        setLoadingAuthorsForReleases(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isShowingRecentUpcoming, libraryId, releaseLibraryScope]);
+
+  useEffect(() => {
+    if (!isShowingRecentUpcoming || releaseLibraryScope !== 'all') return;
+    const controller = new AbortController();
+    setLoadingAllLibraries(true);
+    api
+      .getReleaseWindow(
+        { pastDays: releasePastDays, futureDays: releaseFutureDays },
+        controller.signal
+      )
+      .then((res) => {
+        if (controller.signal.aborted) return;
+        setAllLibrariesReleaseWindow(res);
+        setLoadingAllLibraries(false);
+      })
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        setAllLibrariesReleaseWindow({ books: [], seriesMissing: [], authorMissing: [] });
+        setLoadingAllLibraries(false);
+      });
+    return () => {
+      controller.abort();
+    };
+  }, [isShowingRecentUpcoming, releaseLibraryScope, releasePastDays, releaseFutureDays]);
+
+  const seriesReleaseInputs = useMemo<SeriesMissingReleaseInput[]>(() => {
+    if (!isShowingRecentUpcoming) return [];
+    if (releaseLibraryScope === 'all' && allLibrariesReleaseWindow) {
+      const results: SeriesMissingReleaseInput[] = [];
+      for (const s of allLibrariesReleaseWindow.seriesMissing) {
+        const merged = mergeSeriesBooksWithMissing(
+          [],
+          [],
+          s.items,
+          { name: s.seriesName, author: null },
+          audibleRegion,
+          customSearchLinks,
+          {
+            seriesId: s.seriesId,
+            includeUnmonitored: true,
+          }
+        );
+        const seriesHref = paths.seriesDetail(s.seriesId);
+        for (const item of merged.items) {
+          if (item.kind !== 'missing') continue;
+          results.push({
+            key: `${s.seriesId}:${item.missing.key}`,
+            seriesId: s.seriesId,
+            seriesName: s.seriesName,
+            seriesHref,
+            missing: item.missing,
+          });
+        }
+      }
+      return results;
+    }
+    return [...allMissingReleasedBooks, ...allUpcomingBooks];
+  }, [
+    isShowingRecentUpcoming,
+    releaseLibraryScope,
+    allLibrariesReleaseWindow,
+    audibleRegion,
+    customSearchLinks,
+    paths,
+    allMissingReleasedBooks,
+    allUpcomingBooks,
+  ]);
+
+  const authorReleaseInputs = useMemo<AuthorMissingReleaseInput[]>(() => {
+    if (!isShowingRecentUpcoming) return [];
+    if (releaseLibraryScope === 'all') {
+      if (!allLibrariesReleaseWindow) return [];
+      const results: AuthorMissingReleaseInput[] = [];
+      for (const author of allLibrariesReleaseWindow.authorMissing) {
+        if (author.items.length === 0) continue;
+        const items = buildAuthorMissingBookItems(author.items, customSearchLinks, {
+          includeUnmonitored: true,
+        });
+        const authorHref = paths.authorDetail(author.authorId);
+        for (const entry of items) {
+          results.push({
+            authorId: author.authorId,
+            authorName: author.authorName,
+            authorHref,
+            entry,
+          });
+        }
+      }
+      return results;
+    }
+    if (!authorsForReleases) return [];
+    const results: AuthorMissingReleaseInput[] = [];
+    for (const author of authorsForReleases) {
+      if (!author.audibleMissingBooks || author.audibleMissingBooks.length === 0) continue;
+      const items = buildAuthorMissingBookItems(author.audibleMissingBooks, customSearchLinks, {
+        includeUnmonitored: true,
+      });
+      const authorHref = paths.authorDetail(author.id);
+      for (const entry of items) {
+        results.push({
+          authorId: author.id,
+          authorName: author.name,
+          authorHref,
+          entry,
+        });
+      }
+    }
+    return results;
+  }, [
+    isShowingRecentUpcoming,
+    releaseLibraryScope,
+    allLibrariesReleaseWindow,
+    authorsForReleases,
+    customSearchLinks,
+    paths,
+  ]);
+
+  const handleToggleShowUnmonitored = useCallback(() => {
+    setShowUnmonitoredMissing((prev) => !prev);
+  }, []);
+
+  const handleToggleUnmonitorRelease = useCallback(
+    (item: Parameters<typeof toggleUnmonitor>[0], meta: Parameters<typeof toggleUnmonitor>[1]) => {
+      void toggleUnmonitor(item, meta);
+    },
+    [toggleUnmonitor]
+  );
+
   const filteredBooksRef = useRef(filteredBooks);
   filteredBooksRef.current = filteredBooks;
 
@@ -287,6 +506,7 @@ export function LibraryPage({
 
   // Build display list (series collapsed alongside standalone books, or flat individual books)
   const displayEntries: LibraryDisplayEntry[] = useMemo(() => {
+    if (isShowingRecentUpcoming) return [];
     if (!groupSeries) {
       return filteredBooks.map((book) => ({ kind: 'book', key: book.id, book }));
     }
@@ -400,6 +620,7 @@ export function LibraryPage({
   }, [
     filteredBooks,
     groupSeries,
+    isShowingRecentUpcoming,
     selectedType,
     seriesBookCounts,
     seriesIdByName,
@@ -574,6 +795,7 @@ export function LibraryPage({
         headerLeading={headerLeading}
         headerTitleSuffix={headerTitleSuffix}
         libraryId={libraryId}
+        libraryName={libraryName}
         paths={paths}
         isAdmin={isAdmin}
         isOnline={downloads.isOnline}
@@ -589,10 +811,9 @@ export function LibraryPage({
         hasCollapsibleSeries={hasCollapsibleSeries}
         onToggleGroupSeries={() => setGroupSeries((prev) => !prev)}
         isShowingMissingBooks={isShowingMissingBooks}
-        isShowingUpcomingBooks={isShowingUpcomingBooks}
         filteredMissingCount={filteredMissingBooks.length}
+        groupedMissingSeriesCount={groupedMissingSeries.length}
         activeMissingPoolCount={activeMissingPool.length}
-        allUpcomingCount={allUpcomingBooks.length}
         displayEntries={displayEntries}
         filteredBookCount={filteredBooks.length}
         isFiltered={isFiltered}
@@ -643,26 +864,46 @@ export function LibraryPage({
       {beforeContent}
 
       {/* Main Content + Optional A-Z Quick-Jump Rail */}
-      {isShowingMissingBooks ? (
+      {isShowingRecentUpcoming ? (
+        <RecentUpcomingReleasesView
+          books={releaseLibraryScope === 'all' ? (allLibrariesReleaseWindow?.books ?? []) : books}
+          seriesMissing={seriesReleaseInputs}
+          authorMissing={authorReleaseInputs}
+          loadingExtra={
+            releaseLibraryScope === 'all' ? loadingAllLibraries : loadingAuthorsForReleases
+          }
+          pastDays={releasePastDays}
+          onPastDaysChange={handleReleasePastDaysChange}
+          futureDays={releaseFutureDays}
+          onFutureDaysChange={handleReleaseFutureDaysChange}
+          libraryScope={releaseLibraryScope}
+          onLibraryScopeChange={handleReleaseLibraryScopeChange}
+          search={search}
+          selectedAuthor={selectedAuthor}
+          viewMode={viewMode}
+          cardSizePx={cardSizePx}
+          isCompactCard={compactCards}
+          coverVersions={coverVersions}
+          isAdmin={isAdmin}
+          unmonitoredKeys={unmonitoredKeys}
+          showUnmonitoredMissing={showUnmonitoredMissing}
+          onToggleShowUnmonitored={handleToggleShowUnmonitored}
+          togglingKey={togglingKey}
+          onToggleUnmonitor={handleToggleUnmonitorRelease}
+        />
+      ) : isShowingMissingBooks ? (
         filteredMissingBooks.length === 0 ? (
           <div className="rounded-2xl border border-stone-800/80 bg-stone-900/30 px-4 py-14 text-center text-sm text-stone-400">
             {activeMissingPool.length === 0 ? (
               <div className="space-y-2">
-                <p>
-                  {isShowingUpcomingBooks
-                    ? 'No upcoming releases found across your series.'
-                    : 'No missing released books found across your series.'}
-                </p>
+                <p>No missing released books found across your series.</p>
                 {isAdmin && (
                   <p className="text-xs text-stone-500">
                     Use <strong className="text-stone-300">Manage → Check Audible</strong> to scan
-                    all series for{' '}
-                    {isShowingUpcomingBooks ? 'upcoming releases' : 'missing released books'}.
+                    all series for missing released books.
                   </p>
                 )}
               </div>
-            ) : isShowingUpcomingBooks ? (
-              'No upcoming releases match your current search or author filter.'
             ) : (
               'No missing released books match your current search or author filter.'
             )}
@@ -692,29 +933,95 @@ export function LibraryPage({
               style={gridStyle}
               className="grid grid-cols-2 gap-4 sm:grid-cols-[repeat(auto-fill,minmax(var(--book-card-size),1fr))]"
             >
-              {filteredMissingBooks.map((entry) => {
-                const unmonitorKey = getMissingBookUnmonitorKey(entry.missing, entry.seriesId);
-                return (
-                  <MissingSeriesBookCard
-                    key={entry.key}
-                    item={entry.missing}
-                    seriesName={entry.seriesName}
-                    seriesHref={entry.seriesHref}
-                    isUnmonitored={Boolean(entry.missing.isUnmonitored)}
-                    togglingUnmonitor={togglingKey === unmonitorKey}
-                    onToggleUnmonitor={
-                      isAdmin
-                        ? () =>
-                            void toggleUnmonitor(entry.missing, {
-                              seriesId: entry.seriesId,
-                              seriesName: entry.seriesName,
-                            })
-                        : undefined
-                    }
-                  />
-                );
-              })}
+              {groupSeries
+                ? groupedMissingSeries.map((item, idx) => (
+                    <CollapsedSeriesGridCard
+                      key={item.seriesGroup.key}
+                      group={item.seriesGroup}
+                      libraryId={libraryId}
+                      coverVersions={coverVersions}
+                      compact={compactCards}
+                      metaLine={getMissingSeriesMetaLine(item, sort, sortDir, false)}
+                      selectionMode={false}
+                      selectionState="none"
+                      onToggleSelectBooks={onToggleSelectBooks}
+                      isActiveSeries={Boolean(
+                        activeBookId && item.seriesGroup.books.some((b) => b.id === activeBookId)
+                      )}
+                      isPlaying={isPlaying}
+                      priority={idx < 10}
+                    />
+                  ))
+                : filteredMissingBooks.map((entry) => {
+                    const unmonitorKey = getMissingBookUnmonitorKey(entry.missing, entry.seriesId);
+                    return (
+                      <MissingSeriesBookCard
+                        key={entry.key}
+                        item={entry.missing}
+                        seriesName={entry.seriesName}
+                        seriesHref={entry.seriesHref}
+                        isUnmonitored={Boolean(entry.missing.isUnmonitored)}
+                        togglingUnmonitor={togglingKey === unmonitorKey}
+                        onToggleUnmonitor={
+                          isAdmin
+                            ? () =>
+                                void toggleUnmonitor(entry.missing, {
+                                  seriesId: entry.seriesId,
+                                  seriesName: entry.seriesName,
+                                })
+                            : undefined
+                        }
+                      />
+                    );
+                  })}
             </div>
+          </div>
+        ) : groupSeries ? (
+          <div className="overflow-hidden rounded-2xl border border-stone-800/80 bg-stone-900/40">
+            <table className="w-full table-fixed text-left text-sm">
+              <thead>
+                <tr className="border-b border-stone-800/80 bg-stone-900/70 text-[11px] font-semibold uppercase tracking-wider text-stone-400">
+                  <th className="py-2.5 pl-4 pr-3">Series</th>
+                  <th className="hidden w-48 px-3 py-2.5 sm:table-cell">Author</th>
+                  <th className="w-28 whitespace-nowrap px-3 py-2.5">Missing</th>
+                  <th className="hidden w-32 whitespace-nowrap px-3 py-2.5 md:table-cell">
+                    Release Date
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {groupedMissingSeries.map((item) => {
+                  const date =
+                    sortDir === 'asc' ? item.earliestReleaseDate : item.latestReleaseDate;
+                  const year = sortDir === 'asc' ? item.earliestYear : item.latestYear;
+                  const releaseDateLabel = formatPublishedDate(date, year);
+                  return (
+                    <tr
+                      key={item.seriesGroup.key}
+                      className="border-b border-stone-800/70 transition last:border-b-0 hover:bg-stone-900/60"
+                    >
+                      <td className="py-2.5 pl-4 pr-3">
+                        <Link
+                          to={item.seriesHref}
+                          className="block truncate font-medium text-stone-100 hover:text-amber-300"
+                        >
+                          {item.seriesName}
+                        </Link>
+                      </td>
+                      <td className="hidden truncate px-3 py-2.5 text-stone-400 sm:table-cell">
+                        {item.author ?? '—'}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2.5 font-medium text-amber-300">
+                        {item.missingCount} missing
+                      </td>
+                      <td className="hidden whitespace-nowrap px-3 py-2.5 text-stone-400 md:table-cell">
+                        {releaseDateLabel ?? '—'}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
         ) : (
           <div className="overflow-hidden rounded-2xl border border-stone-800/80 bg-stone-900/40">
@@ -723,20 +1030,8 @@ export function LibraryPage({
                 <tr className="border-b border-stone-800/80 bg-stone-900/70 text-[11px] font-semibold uppercase tracking-wider text-stone-400">
                   <th className="py-2.5 pl-4 pr-3">Title</th>
                   <th className="hidden w-40 px-3 py-2.5 sm:table-cell">Author</th>
-                  <th
-                    className={`w-36 px-3 py-2.5 ${isShowingUpcomingBooks ? 'hidden sm:table-cell' : ''}`}
-                  >
-                    Series
-                  </th>
-                  <th
-                    className={
-                      isShowingUpcomingBooks
-                        ? 'w-28 whitespace-nowrap px-3 py-2.5'
-                        : 'hidden w-24 px-3 py-2.5 md:table-cell'
-                    }
-                  >
-                    {isShowingUpcomingBooks ? 'Release Date' : 'Year'}
-                  </th>
+                  <th className="w-36 px-3 py-2.5">Series</th>
+                  <th className="hidden w-24 px-3 py-2.5 md:table-cell">Year</th>
                   <th className="hidden w-24 px-3 py-2.5 lg:table-cell">Length</th>
                   <th className="w-20 py-2.5 pl-3 pr-4 text-right">Find</th>
                 </tr>
@@ -744,10 +1039,6 @@ export function LibraryPage({
               <tbody>
                 {filteredMissingBooks.map((entry) => {
                   const { missing } = entry;
-                  const releaseDateLabel = formatPublishedDate(
-                    missing.publishedDate,
-                    missing.publishedYear
-                  );
                   return (
                     <tr
                       key={entry.key}
@@ -784,32 +1075,13 @@ export function LibraryPage({
                                 {missing.authorLabel}
                               </p>
                             )}
-                            {isShowingUpcomingBooks && (
-                              <div className="mt-0.5 flex items-center gap-1.5 text-[11px] sm:hidden">
-                                <Link
-                                  to={entry.seriesHref}
-                                  className="truncate text-amber-400/90 hover:text-amber-300"
-                                >
-                                  {entry.seriesName}
-                                </Link>
-                                {missing.sequence && (
-                                  <span className="shrink-0 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300 ring-1 ring-amber-500/30">
-                                    #{missing.sequence}
-                                  </span>
-                                )}
-                              </div>
-                            )}
                           </div>
                         </div>
                       </td>
                       <td className="hidden max-w-[180px] px-3 py-2.5 text-xs text-stone-300 sm:table-cell">
                         <span className="line-clamp-1">{missing.authorLabel ?? '—'}</span>
                       </td>
-                      <td
-                        className={`max-w-[200px] px-3 py-2.5 text-xs text-stone-300 ${
-                          isShowingUpcomingBooks ? 'hidden sm:table-cell' : ''
-                        }`}
-                      >
+                      <td className="max-w-[200px] px-3 py-2.5 text-xs text-stone-300">
                         <div className="flex items-center gap-1.5">
                           <Link
                             to={entry.seriesHref}
@@ -824,18 +1096,8 @@ export function LibraryPage({
                           )}
                         </div>
                       </td>
-                      <td
-                        className={
-                          isShowingUpcomingBooks
-                            ? `whitespace-nowrap px-3 py-2.5 text-xs tabular-nums ${
-                                releaseDateLabel ? 'theme-accent-2-text' : 'text-stone-500'
-                              }`
-                            : 'hidden whitespace-nowrap px-3 py-2.5 text-xs text-stone-400 md:table-cell'
-                        }
-                      >
-                        {isShowingUpcomingBooks
-                          ? (releaseDateLabel ?? '—')
-                          : (missing.publishedYear ?? '—')}
+                      <td className="hidden whitespace-nowrap px-3 py-2.5 text-xs text-stone-400 md:table-cell">
+                        {missing.publishedYear ?? '—'}
                       </td>
                       <td className="hidden whitespace-nowrap px-3 py-2.5 text-xs text-stone-400 lg:table-cell">
                         {missing.durationSec && missing.durationSec > 0

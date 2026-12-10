@@ -13,6 +13,7 @@ import {
   executeInboxImportItem,
   type InboxStagedItem,
   InboxValidationError,
+  invalidateInboxListingCache,
   scanInbox,
   validateInboxPath,
 } from '../../inbox';
@@ -30,6 +31,7 @@ export function pruneInboxScanResultsFromCache(
   sourceRelativePaths: string[]
 ): void {
   if (sourceRelativePaths.length === 0) return;
+  invalidateInboxListingCache();
   const removedSet = new Set(
     sourceRelativePaths.map((p) =>
       p
@@ -196,6 +198,14 @@ export function startInboxImportJob(
     triggeredByUsername?: string | null;
   }
 ): BatchJobState {
+  const activeInboxJob = host.hasActiveJobKind(['import', 'inbox_scan', 'inbox_delete']);
+  if (activeInboxJob) {
+    throw new InboxValidationError(
+      'Cannot start an inbox import while another inbox operation is already running',
+      409
+    );
+  }
+
   const lockIds = Array.from(
     new Set(items.map((it) => it.targetLibraryId).filter((id): id is string => Boolean(id)))
   );
@@ -519,6 +529,7 @@ export function startInboxImportJob(
           }
         }
         if (succeededIds.size > 0) {
+          invalidateInboxListingCache();
           for (const [scanJobId, cached] of host.inboxScanResults.entries()) {
             const filtered = cached.items.filter((it) => {
               const normPath = it.sourceRelativePath.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
@@ -573,12 +584,16 @@ export function startInboxImportJob(
 
 export function startInboxScanJob(
   host: BatchJobHost,
-  options: { region?: AudibleRegion; autoQuickMatch?: boolean } = {}
+  options: { region?: AudibleRegion; autoQuickMatch?: boolean; force?: boolean } = {}
 ): BatchJobState {
-  for (const activeJob of host.getActiveJobs()) {
-    if (activeJob.kind === 'inbox_scan') {
-      throw new InboxValidationError('An inbox scan is already running', 409);
-    }
+  const activeInboxJob = host.hasActiveJobKind(['inbox_scan', 'import', 'inbox_delete']);
+  if (activeInboxJob) {
+    throw new InboxValidationError(
+      activeInboxJob.kind === 'inbox_scan'
+        ? 'An inbox scan is already running'
+        : 'Cannot scan inbox while an inbox import or delete is running',
+      409
+    );
   }
 
   const inboxConfig = getInboxConfig(host.db, host.config);
@@ -594,6 +609,7 @@ export function startInboxScanJob(
         {
           region: options.region,
           autoQuickMatch: options.autoQuickMatch,
+          force: options.force,
           signal,
           onProgress: (update) => {
             const current = host.getJobRef(jobId);

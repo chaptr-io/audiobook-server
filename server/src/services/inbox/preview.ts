@@ -71,6 +71,38 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
   const normalizeIsbn = (raw: string | null | undefined): string =>
     (raw ?? '').replace(/[^0-9a-zA-Z]/g, '').toUpperCase();
 
+  const normalizeSeriesIndex = (raw: string | null | undefined): string | null => {
+    const trimmed = (raw ?? '').trim().replace(/^#\s*/, '');
+    if (!trimmed) return null;
+    if (/^\d+(?:\.\d+)?$/.test(trimmed)) {
+      return String(Number(trimmed));
+    }
+    return trimmed.toLowerCase();
+  };
+
+  const isDifferentSeriesEntry = (
+    item: InboxPreviewInput,
+    hit: (typeof orderedDbBooks)[number]
+  ): boolean => {
+    const itemSeriesNorm = normalizeForMatch(item.series);
+    const itemSeq = normalizeSeriesIndex(item.seriesIndex);
+    if (!itemSeriesNorm || !itemSeq) return false;
+
+    const rel = relMap.get(hit.id);
+    const hitSeries =
+      rel && rel.seriesList.length > 0
+        ? rel.seriesList.map((s) => ({
+            name: normalizeForMatch(s.name),
+            seq: normalizeSeriesIndex(s.sequence),
+          }))
+        : hit.series
+          ? [{ name: normalizeForMatch(hit.series), seq: normalizeSeriesIndex(hit.seriesIndex) }]
+          : [];
+
+    const matchingSeries = hitSeries.find((s) => s.name === itemSeriesNorm);
+    return Boolean(matchingSeries && matchingSeries.seq !== null && matchingSeries.seq !== itemSeq);
+  };
+
   const buildSortedAuthorsKey = (authorsList: string[]): string => {
     const normalized = authorsList
       .map((a) => normalizeForMatch(a))
@@ -330,18 +362,22 @@ export function previewInboxItems(deps: InboxDeps, inputs: InboxPreviewInput[]):
       const normTitle = normalizeForMatch(item.title);
       if (normTitle) {
         const tsaKey = `${normTitle}::${buildSortedAuthorsKey(item.authors)}`;
-        const sortedHits = dbByTitleSortedAuthors.get(tsaKey);
-        if (sortedHits && sortedHits.length > 0) {
+        const sortedHit = dbByTitleSortedAuthors
+          .get(tsaKey)
+          ?.find((hit) => !isDifferentSeriesEntry(item, hit));
+        if (sortedHit) {
           duplicate = makeDbDuplicate(
-            sortedHits[0]!,
+            sortedHit,
             'Matching title & author already exist in library'
           );
         } else {
           const tpaKey = `${normTitle}::${normalizeForMatch(primaryAuthor)}`;
-          const primaryHits = dbByTitlePrimaryAuthor.get(tpaKey);
-          if (primaryHits && primaryHits.length > 0) {
+          const primaryHit = dbByTitlePrimaryAuthor
+            .get(tpaKey)
+            ?.find((hit) => !isDifferentSeriesEntry(item, hit));
+          if (primaryHit) {
             duplicate = makeDbDuplicate(
-              primaryHits[0]!,
+              primaryHit,
               'Matching title & author already exist in library'
             );
           }

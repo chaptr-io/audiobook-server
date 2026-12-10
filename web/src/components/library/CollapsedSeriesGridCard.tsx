@@ -56,7 +56,11 @@ export const CollapsedSeriesGridCard = memo(function CollapsedSeriesGridCard({
   };
 
   return (
-    <div id={anchorId} className="group relative flex scroll-mt-24 flex-col" {...longPressHandlers}>
+    <div
+      id={anchorId}
+      className="@container group relative flex scroll-mt-24 flex-col"
+      {...longPressHandlers}
+    >
       <div
         className={`relative isolate aspect-square w-full overflow-hidden bg-stone-950 theme-card-elevation transition [-webkit-touch-callout:none] select-none ${
           allSelected ? 'ring-2 ring-amber-400' : someSelected ? 'ring-2 ring-amber-400/60' : ''
@@ -113,23 +117,33 @@ export const CollapsedSeriesGridCard = memo(function CollapsedSeriesGridCard({
         {/* Series book count badge */}
         <SeriesBookCountBadge
           count={group.books.length}
-          className="pointer-events-none absolute right-2 top-2 z-20"
+          className="pointer-events-none absolute right-1.5 top-1.5 z-20 @[160px]:right-2 @[160px]:top-2"
         />
 
         {isActiveSeries ? (
-          <div className="pointer-events-none absolute bottom-2.5 left-2 z-20 flex items-center gap-1 rounded-full bg-amber-400/95 px-2 py-0.5 text-[10px] font-semibold text-stone-950 shadow">
-            {isPlaying ? <Volume2 className="h-3 w-3" /> : <Pause className="h-3 w-3" />}
-            {isPlaying ? 'Playing' : 'Paused'}
+          <div
+            title={isPlaying ? 'Playing' : 'Paused'}
+            className="pointer-events-none absolute bottom-2 left-1.5 z-20 flex items-center gap-1 rounded-full bg-amber-400/95 px-1.5 py-0.5 text-[10px] font-semibold text-stone-950 shadow @[140px]:bottom-2.5 @[140px]:left-2 @[140px]:px-2"
+          >
+            {isPlaying ? (
+              <Volume2 className="h-3 w-3 shrink-0" />
+            ) : (
+              <Pause className="h-3 w-3 shrink-0" />
+            )}
+            <span className="hidden @[140px]:inline">{isPlaying ? 'Playing' : 'Paused'}</span>
           </div>
         ) : progress.isComplete ? (
-          <div className="pointer-events-none absolute bottom-2.5 left-2 z-20 flex items-center gap-1 rounded-full bg-emerald-500/90 px-2 py-0.5 text-[10px] font-semibold text-stone-950 shadow">
-            <CheckCircle2 className="h-3 w-3" />
-            Complete
+          <div
+            title="Complete"
+            className="pointer-events-none absolute bottom-2 left-1.5 z-20 flex items-center gap-1 rounded-full bg-emerald-500/90 px-1.5 py-0.5 text-[10px] font-semibold text-stone-950 shadow @[140px]:bottom-2.5 @[140px]:left-2 @[140px]:px-2"
+          >
+            <CheckCircle2 className="h-3 w-3 shrink-0" />
+            <span className="hidden @[140px]:inline">Complete</span>
           </div>
         ) : null}
 
         {progress.hasProgress && (
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-1 bg-stone-950/80">
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-1 bg-stone-950/80 @[180px]:h-1.5">
             <div
               className={`h-full transition-all ${progress.isComplete ? 'bg-emerald-500' : 'bg-amber-400'}`}
               style={{ width: `${progress.percent}%` }}
@@ -141,12 +155,16 @@ export const CollapsedSeriesGridCard = memo(function CollapsedSeriesGridCard({
       <Link to={targetUrl} onClick={handleLinkClick} className="flex flex-1 flex-col pt-2">
         <h3
           className={`line-clamp-2 font-medium leading-snug text-stone-100 ${
-            compact ? 'text-xs' : 'text-sm'
+            compact ? 'text-xs' : 'text-xs @[160px]:text-sm'
           }`}
         >
           {group.name}
         </h3>
-        <p className={`mt-0.5 line-clamp-1 text-stone-400 ${compact ? 'text-[11px]' : 'text-xs'}`}>
+        <p
+          className={`mt-0.5 line-clamp-1 text-stone-400 ${
+            compact ? 'text-[11px]' : 'text-[11px] @[160px]:text-xs'
+          }`}
+        >
           {group.author ? `${group.author} · ` : ''}
           {group.books.length === 1 ? '1 book' : `${group.books.length} books`}
         </p>

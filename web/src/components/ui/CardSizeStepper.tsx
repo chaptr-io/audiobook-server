@@ -1,4 +1,5 @@
 import { Minus, Plus } from 'lucide-react';
+import { runViewTransition } from '../../lib/view-transitions';
 
 export interface CardSizeStepperProps {
   value: number;
@@ -28,7 +29,7 @@ export function CardSizeStepper({
       <button
         type="button"
         disabled={!canShrink}
-        onClick={onShrink}
+        onClick={() => runViewTransition(onShrink)}
         aria-label={`Smaller ${itemLabel} cards`}
         className="rounded-lg p-1.5 text-stone-400 transition hover:bg-stone-800 hover:text-stone-100 disabled:opacity-35"
       >
@@ -38,7 +39,7 @@ export function CardSizeStepper({
       <button
         type="button"
         disabled={!canGrow}
-        onClick={onGrow}
+        onClick={() => runViewTransition(onGrow)}
         aria-label={`Larger ${itemLabel} cards`}
         className="rounded-lg p-1.5 text-stone-400 transition hover:bg-stone-800 hover:text-stone-100 disabled:opacity-35"
       >

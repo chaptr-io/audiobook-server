@@ -25,6 +25,7 @@ import {
   useClientFolderPreferences,
 } from '../../lib/client-paths';
 import { formatBytes, formatDurationLong } from '../../lib/format';
+import { LibraryIcon } from '../../lib/library-icons';
 import { libraryPaths } from '../../lib/library-routes';
 import type { SeriesDownloadSummary } from '../../lib/series-downloads';
 import { formatSeriesBookRef, type SeriesBookStatusSummary } from '../../lib/series-metadata';
@@ -39,9 +40,11 @@ import type {
   SeriesDetail,
 } from '../../types/api';
 import { type SelectionBatchActions, SelectionManageMenu } from '../batch/SelectionManageMenu';
+import { CardSizeStepper } from '../ui/CardSizeStepper';
 import { ClearableInput } from '../ui/ClearableInput';
 import { LazyRichTextEditor } from '../ui/LazyRichTextEditor';
 import { StickyToolbar } from '../ui/StickyToolbar';
+import { ViewModeToggle } from '../ui/ViewModeToggle';
 import { SeriesExternalLinksMenu } from './BookExternalLinksMenu';
 import { hasOfflineDownloadAction } from './OfflineDownloadMenuItem';
 import { CollapsibleStatusBookList } from './SeriesBooksSection';
@@ -95,6 +98,13 @@ export interface SeriesMetadataHeaderProps {
   saving: boolean;
   error: string | null;
   onSave: (e: FormEvent) => void;
+  viewMode: 'grid' | 'list';
+  onViewModeChange: (mode: 'grid' | 'list') => void;
+  cardSizePx: number;
+  canShrinkCardSize: boolean;
+  canGrowCardSize: boolean;
+  onShrinkCardSize: () => void;
+  onGrowCardSize: () => void;
 }
 
 export function SeriesMetadataHeader({
@@ -145,6 +155,13 @@ export function SeriesMetadataHeader({
   saving,
   error,
   onSave,
+  viewMode,
+  onViewModeChange,
+  cardSizePx,
+  canShrinkCardSize,
+  canGrowCardSize,
+  onShrinkCardSize,
+  onGrowCardSize,
 }: SeriesMetadataHeaderProps) {
   const paths = libraryPaths(libraryId);
   const { prefs: clientFolderPrefs } = useClientFolderPreferences();
@@ -189,6 +206,18 @@ export function SeriesMetadataHeader({
     }
     return items;
   }, [isAdmin, detail.distinctFolders, libraries]);
+
+  const seriesLibraries = useMemo(() => {
+    if (libraryId) {
+      const current = libraries.find((lib) => lib.id === libraryId);
+      return current ? [current] : [];
+    }
+    const ids = new Set<string>();
+    for (const book of detail.books) {
+      if (book.libraryId) ids.add(book.libraryId);
+    }
+    return libraries.filter((lib) => ids.has(lib.id));
+  }, [libraryId, libraries, detail.books]);
 
   const bookById = useMemo(() => {
     const map = new Map<string, SeriesDetail['books'][number]>();
@@ -283,6 +312,16 @@ export function SeriesMetadataHeader({
         controlsClassName="flex shrink-0 items-center gap-1.5 sm:gap-2"
         controls={
           <>
+            <ViewModeToggle value={viewMode} onChange={onViewModeChange} />
+            {viewMode === 'grid' && (
+              <CardSizeStepper
+                value={cardSizePx}
+                canShrink={canShrinkCardSize}
+                canGrow={canGrowCardSize}
+                onShrink={onShrinkCardSize}
+                onGrow={onGrowCardSize}
+              />
+            )}
             {selectionBatchActions && selectionBatchActions.selectedCount > 0 ? (
               <SelectionManageMenu
                 actions={selectionBatchActions}
@@ -359,6 +398,9 @@ export function SeriesMetadataHeader({
 
       {/* Structured series metadata grid (matching BookDetailPage) */}
       <dl className="grid min-w-0 grid-cols-[8rem_1fr] items-baseline gap-x-4 gap-y-1.5 text-sm sm:grid-cols-[9rem_1fr]">
+        <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">Series</dt>
+        <dd className="min-w-0 text-stone-200">{detail.name}</dd>
+
         {seriesAuthors.length > 0 && (
           <>
             <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
@@ -466,6 +508,31 @@ export function SeriesMetadataHeader({
             </dt>
             <dd className="min-w-0 text-stone-200">
               {formatBytes(seriesBookStatus.totalSizeBytes)}
+            </dd>
+          </>
+        )}
+
+        {seriesLibraries.length > 0 && (
+          <>
+            <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
+              {seriesLibraries.length > 1 ? 'Libraries' : 'Library'}
+            </dt>
+            <dd className="min-w-0 text-stone-200">
+              {seriesLibraries.map((lib, idx) => (
+                <span key={lib.id}>
+                  <Link
+                    to={libraryPaths(lib.id).books}
+                    className="inline-flex items-center gap-1.5 text-amber-300/90 transition hover:text-amber-200"
+                  >
+                    <LibraryIcon
+                      name={lib.icon}
+                      className="h-3.5 w-3.5 shrink-0 text-amber-400/80"
+                    />
+                    <span>{lib.name}</span>
+                  </Link>
+                  {idx < seriesLibraries.length - 1 && <span className="text-stone-500">, </span>}
+                </span>
+              ))}
             </dd>
           </>
         )}

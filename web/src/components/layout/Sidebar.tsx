@@ -36,7 +36,7 @@ import { prefetchNavData } from '../../lib/nav-prefetch';
 import { preloadNavRoute } from '../../lib/route-preload';
 import { useElementHeightVar } from '../../lib/useElementHeightVar';
 import { DESKTOP_MEDIA_QUERY, useMediaQuery } from '../../lib/useMediaQuery';
-import { useModalBackHandler } from '../../lib/useModalBackHandler';
+import { Modal } from '../ui/Modal';
 
 export interface SidebarCounts {
   books: number;
@@ -101,24 +101,10 @@ function MobileBottomNav({
   useElementHeightVar(bottomNavRef, '--app-bottom-nav-height', undefined, '0px');
 
   const [moreOpen, setMoreOpen] = useState(false);
-  useModalBackHandler(() => setMoreOpen(false), { enabled: moreOpen });
 
   useEffect(() => {
     setMoreOpen(false);
   }, [pathname]);
-
-  useEffect(() => {
-    if (!moreOpen) return;
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        setMoreOpen(false);
-      }
-    };
-    document.addEventListener('keydown', handleKeyDown);
-    return () => {
-      document.removeEventListener('keydown', handleKeyDown);
-    };
-  }, [moreOpen]);
 
   const { primary: primaryItems, overflow: overflowItems } = useMemo(
     () => partitionMobileNavPages(navItems),
@@ -259,7 +245,10 @@ function MobileBottomNav({
           ref={bottomNavRef}
           aria-label="Primary navigation"
           className="w-full border-t border-stone-800/80 bg-stone-950/80 backdrop-blur-md"
-          style={{ paddingBottom: 'var(--safe-inset-bottom)' }}
+          style={{
+            paddingBottom: 'var(--safe-inset-bottom)',
+            viewTransitionName: 'app-bottom-nav',
+          }}
         >
           <div className="grid grid-cols-5">
             {primaryItems.map((item) => {
@@ -423,88 +412,81 @@ function MobileBottomNav({
           };
 
           return (
-            <div className="fixed inset-0 z-50 md:hidden">
+            <Modal
+              onClose={() => setMoreOpen(false)}
+              variant="sheet"
+              ariaLabel="More navigation"
+              backdropClassName="md:hidden"
+              panelClassName="animate-sheet-up max-h-[85dvh] overflow-y-auto rounded-t-2xl border-t border-stone-800 bg-stone-950/98 px-4 pt-2.5 pb-[calc(var(--safe-inset-bottom)+1rem)] theme-sheet-shadow"
+            >
               <div
+                className="mx-auto mb-2.5 h-1 w-10 rounded-full bg-stone-700"
                 aria-hidden="true"
-                onClick={() => setMoreOpen(false)}
-                className="animate-backdrop-in fixed inset-0 bg-black/60 backdrop-blur-[2px]"
               />
-              <div
-                role="dialog"
-                aria-modal="true"
-                aria-label="More navigation"
-                className="animate-sheet-up fixed inset-x-0 bottom-0 z-[51] max-h-[85dvh] overflow-y-auto rounded-t-2xl border-t border-stone-800 bg-stone-950/98 px-4 pt-2.5 theme-sheet-shadow"
-                style={{ paddingBottom: 'calc(var(--safe-inset-bottom) + 1rem)' }}
-              >
-                <div
-                  className="mx-auto mb-2.5 h-1 w-10 rounded-full bg-stone-700"
-                  aria-hidden="true"
-                />
-                <div className="mb-3 flex items-center justify-between">
-                  <h2 className="text-xs font-semibold uppercase tracking-wider text-stone-400">
-                    Browse
-                  </h2>
-                  <button
-                    type="button"
-                    onClick={() => setMoreOpen(false)}
-                    aria-label="Close more navigation"
-                    className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-stone-400 transition hover:bg-stone-900 hover:text-stone-100"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
+              <div className="mb-3 flex items-center justify-between">
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-stone-400">
+                  Browse
+                </h2>
+                <button
+                  type="button"
+                  onClick={() => setMoreOpen(false)}
+                  aria-label="Close more navigation"
+                  className="inline-flex h-8 w-8 items-center justify-center rounded-lg text-stone-400 transition hover:bg-stone-900 hover:text-stone-100"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              {browseOverflowItems.length > 0 && (
+                <div className="grid grid-cols-2 gap-2">
+                  {browseOverflowItems.map(renderOverflowCard)}
                 </div>
+              )}
 
-                {browseOverflowItems.length > 0 && (
+              {hasAdminOverflow && (
+                <div
+                  className={
+                    browseOverflowItems.length > 0 ? 'mt-4 border-t border-stone-800/80 pt-3' : ''
+                  }
+                >
+                  <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-stone-500">
+                    Library Admin
+                  </h3>
                   <div className="grid grid-cols-2 gap-2">
-                    {browseOverflowItems.map(renderOverflowCard)}
-                  </div>
-                )}
+                    {adminOverflowItems.map(renderOverflowCard)}
 
-                {hasAdminOverflow && (
-                  <div
-                    className={
-                      browseOverflowItems.length > 0 ? 'mt-4 border-t border-stone-800/80 pt-3' : ''
-                    }
-                  >
-                    <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-stone-500">
-                      Library Admin
-                    </h3>
-                    <div className="grid grid-cols-2 gap-2">
-                      {adminOverflowItems.map(renderOverflowCard)}
-
-                      {issuesItem && (
-                        <Link
-                          to={issuesItem.to}
-                          onPointerEnter={() => preloadNavRoute('issues')}
-                          onFocus={() => preloadNavRoute('issues')}
-                          onTouchStart={() => preloadNavRoute('issues')}
-                          onClick={() => setMoreOpen(false)}
-                          className={`col-span-2 flex items-center justify-between gap-2 rounded-xl border px-3.5 py-3 text-sm font-medium transition ${
+                    {issuesItem && (
+                      <Link
+                        to={issuesItem.to}
+                        onPointerEnter={() => preloadNavRoute('issues')}
+                        onFocus={() => preloadNavRoute('issues')}
+                        onTouchStart={() => preloadNavRoute('issues')}
+                        onClick={() => setMoreOpen(false)}
+                        className={`col-span-2 flex items-center justify-between gap-2 rounded-xl border px-3.5 py-3 text-sm font-medium transition ${
+                          isIssuesActive
+                            ? 'border-rose-500/60 bg-rose-600/25 text-rose-100'
+                            : 'border-rose-500/30 bg-rose-950/60 text-rose-200 hover:bg-rose-900/50 hover:text-rose-100'
+                        }`}
+                      >
+                        <span className="flex min-w-0 items-center gap-2.5">
+                          <AlertTriangle className="h-4 w-4 shrink-0 text-rose-400" />
+                          <span className="truncate">Library Issues</span>
+                        </span>
+                        <span
+                          className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold ${
                             isIssuesActive
-                              ? 'border-rose-500/60 bg-rose-600/25 text-rose-100'
-                              : 'border-rose-500/30 bg-rose-950/60 text-rose-200 hover:bg-rose-900/50 hover:text-rose-100'
+                              ? 'bg-rose-500 text-white'
+                              : 'bg-rose-500/30 text-rose-200'
                           }`}
                         >
-                          <span className="flex min-w-0 items-center gap-2.5">
-                            <AlertTriangle className="h-4 w-4 shrink-0 text-rose-400" />
-                            <span className="truncate">Library Issues</span>
-                          </span>
-                          <span
-                            className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold ${
-                              isIssuesActive
-                                ? 'bg-rose-500 text-white'
-                                : 'bg-rose-500/30 text-rose-200'
-                            }`}
-                          >
-                            {counts.issues}
-                          </span>
-                        </Link>
-                      )}
-                    </div>
+                          {counts.issues}
+                        </span>
+                      </Link>
+                    )}
                   </div>
-                )}
-              </div>
-            </div>
+                </div>
+              )}
+            </Modal>
           );
         })()}
     </>
@@ -613,6 +595,7 @@ export function Sidebar({
 
   return (
     <aside
+      style={{ viewTransitionName: 'app-sidebar' }}
       className={`hidden shrink-0 border-r border-stone-800/80 bg-stone-950/80 transition-all duration-200 md:flex md:flex-col ${
         collapsed ? 'w-20' : 'w-56'
       }`}

@@ -589,4 +589,57 @@ describe('box set and combo book filtering', () => {
 
     expect(missing.map((b) => b.asin)).toEqual(['B-BOOK-1']);
   });
+
+  it('does not hide numbered missing books when every book in the series shares the same title', () => {
+    const audibleBooks = [
+      {
+        asin: 'B-HC-1',
+        title: "The Hunter's Code",
+        subtitle: 'Book 1',
+        authors: ['Yuri Vinokuroff'],
+        narrators: [],
+        sequence: '1',
+        coverUrl: 'https://m.media-amazon.com/images/I/hc1.jpg',
+        publishedYear: 2024,
+        publishedDate: '2024-01-01',
+        durationSec: 30000,
+        region: 'us' as const,
+        audibleUrl: 'https://www.audible.com/pd/B-HC-1',
+      },
+      {
+        asin: 'B-HC-8',
+        title: "The Hunter's Code",
+        subtitle: 'Book 8',
+        authors: ['Yuri Vinokuroff'],
+        narrators: [],
+        sequence: '8',
+        coverUrl: 'https://m.media-amazon.com/images/I/hc8.jpg',
+        publishedYear: 2025,
+        publishedDate: '2025-06-01',
+        durationSec: 30000,
+        region: 'us' as const,
+        audibleUrl: 'https://www.audible.com/pd/B-HC-8',
+      },
+      {
+        asin: 'B-HC-12',
+        title: "The Hunter's Code",
+        subtitle: 'Book 12',
+        authors: ['Yuri Vinokuroff'],
+        narrators: [],
+        sequence: '12',
+        coverUrl: 'https://m.media-amazon.com/images/I/hc12.jpg',
+        publishedYear: 2026,
+        publishedDate: '2026-08-11',
+        durationSec: 31020,
+        region: 'us' as const,
+        audibleUrl: 'https://www.audible.com/pd/B-HC-12',
+      },
+    ];
+
+    const missing = filterMissingAudibleSeriesBooks(audibleBooks, [
+      { asin: 'B-HC-1', title: "The Hunter's Code", sequence: '1' },
+    ]);
+
+    expect(missing.map((b) => b.asin)).toEqual(['B-HC-8', 'B-HC-12']);
+  });
 });

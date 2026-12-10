@@ -1,4 +1,5 @@
 import { LayoutGrid, List } from 'lucide-react';
+import { runViewTransition } from '../../lib/view-transitions';
 
 export type ViewMode = 'grid' | 'list';
 
@@ -8,6 +9,11 @@ export interface ViewModeToggleProps {
 }
 
 export function ViewModeToggle({ value, onChange }: ViewModeToggleProps) {
+  const selectMode = (nextMode: ViewMode) => {
+    if (nextMode === value) return;
+    runViewTransition(() => onChange(nextMode));
+  };
+
   return (
     <div
       role="group"
@@ -16,7 +22,7 @@ export function ViewModeToggle({ value, onChange }: ViewModeToggleProps) {
     >
       <button
         type="button"
-        onClick={() => onChange('grid')}
+        onClick={() => selectMode('grid')}
         aria-label="Grid view"
         aria-pressed={value === 'grid'}
         title="Grid view"
@@ -28,7 +34,7 @@ export function ViewModeToggle({ value, onChange }: ViewModeToggleProps) {
       </button>
       <button
         type="button"
-        onClick={() => onChange('list')}
+        onClick={() => selectMode('list')}
         aria-label="List view"
         aria-pressed={value === 'list'}
         title="Table / List view"

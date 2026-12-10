@@ -14,6 +14,7 @@ import {
   deleteInboxItems,
   type InboxPreviewInput,
   InboxValidationError,
+  invalidateInboxListingCache,
   listInboxBookRelativePaths,
   previewInboxItems,
   saveInboxUploadStream,
@@ -221,6 +222,7 @@ const InboxScanRequestSchema = z
   .object({
     region: AudibleRegionSchema.optional(),
     autoQuickMatch: z.boolean().optional(),
+    force: z.boolean().optional(),
   })
   .openapi('InboxScanRequest');
 
@@ -680,6 +682,7 @@ export function createInboxRoutes(deps: AppDependencies) {
       ...body,
       ...(nextInboxPath !== undefined ? { inboxPath: nextInboxPath } : {}),
     });
+    invalidateInboxListingCache();
     const val = validateInboxPath(deps.db, updated.inboxPath);
     return c.json(
       {
@@ -694,7 +697,11 @@ export function createInboxRoutes(deps: AppDependencies) {
   });
 
   router.openapi(scanInboxRoute, async (c) => {
-    let body: { region?: z.infer<typeof AudibleRegionSchema>; autoQuickMatch?: boolean } = {};
+    let body: {
+      region?: z.infer<typeof AudibleRegionSchema>;
+      autoQuickMatch?: boolean;
+      force?: boolean;
+    } = {};
     try {
       const rawText = await c.req.text();
       if (rawText.trim()) {
@@ -710,6 +717,7 @@ export function createInboxRoutes(deps: AppDependencies) {
         {
           region: body.region,
           autoQuickMatch: body.autoQuickMatch,
+          force: body.force,
         }
       );
       return c.json(result, 200);
@@ -722,7 +730,11 @@ export function createInboxRoutes(deps: AppDependencies) {
   });
 
   router.openapi(startInboxScanRoute, async (c) => {
-    let body: { region?: z.infer<typeof AudibleRegionSchema>; autoQuickMatch?: boolean } = {};
+    let body: {
+      region?: z.infer<typeof AudibleRegionSchema>;
+      autoQuickMatch?: boolean;
+      force?: boolean;
+    } = {};
     try {
       const rawText = await c.req.text();
       if (rawText.trim()) {
@@ -736,6 +748,7 @@ export function createInboxRoutes(deps: AppDependencies) {
       const job = deps.batchJobs.startInboxScanJob({
         region: body.region,
         autoQuickMatch: body.autoQuickMatch,
+        force: body.force,
       });
       return c.json(job, 202);
     } catch (err) {
@@ -786,6 +799,7 @@ export function createInboxRoutes(deps: AppDependencies) {
         { config: deps.config, db: deps.db, fetchFn: deps.fetchFn },
         body.items as InboxPreviewInput[]
       );
+      deps.batchJobs.updateLatestInboxScanItems(items);
       return c.json({ items }, 200);
     } catch (err) {
       if (err instanceof InboxValidationError) {

@@ -11,6 +11,7 @@ import {
   narrators,
   series,
   tracks,
+  unmonitoredMissingBooks,
 } from '../db/schema';
 import {
   type AudibleAuthorBookItem,
@@ -57,11 +58,23 @@ export function splitNames(raw: string | null | undefined): string[] {
   return out;
 }
 
+/**
+ * Normalizes typographic apostrophes and quotes to straight ASCII equivalents
+ * so variants like "The Hunter's Code" and "The Hunter’s Code" resolve to the
+ * same canonical entity.
+ */
+export function normalizeEntityTypography(raw: string): string {
+  return raw
+    .replace(/[\u2018\u2019\u02BC\u2032`]/g, "'")
+    .replace(/[\u201C\u201D]/g, '"')
+    .trim();
+}
+
 export function dedupeSeriesEntries(entries: SeriesEntryInput[]): SeriesEntryInput[] {
   const seen = new Set<string>();
   const out: SeriesEntryInput[] = [];
   for (const entry of entries) {
-    const name = entry.name.trim();
+    const name = normalizeEntityTypography(entry.name);
     if (!name) continue;
     const key = name.toLowerCase();
     if (!seen.has(key)) {
@@ -117,7 +130,7 @@ function upsertAuthor(
   nowIso: string,
   updateCasing = false
 ): { id: string; name: string; renamed: boolean } {
-  const name = normalizeAuthorRole(rawName);
+  const name = normalizeEntityTypography(normalizeAuthorRole(rawName));
   const nameLower = name.toLowerCase();
   const existing = db
     .select({ id: authors.id, name: authors.name })
@@ -149,10 +162,11 @@ function upsertAuthor(
 
 function upsertNarrator(
   db: AppDatabase,
-  name: string,
+  rawName: string,
   nowIso: string,
   updateCasing = false
 ): { id: string; name: string; renamed: boolean } {
+  const name = normalizeEntityTypography(rawName);
   const nameLower = name.toLowerCase();
   const existing = db
     .select({ id: narrators.id, name: narrators.name })
@@ -185,10 +199,11 @@ function upsertNarrator(
 
 function upsertSeries(
   db: AppDatabase,
-  name: string,
+  rawName: string,
   nowIso: string,
   updateCasing = false
 ): { id: string; name: string; renamed: boolean } {
+  const name = normalizeEntityTypography(rawName);
   const nameLower = name.toLowerCase();
   const existing = db
     .select({ id: series.id, name: series.name })
@@ -243,7 +258,8 @@ export function resolveCanonicalBookEntities(
   const cleanNarrators = splitNames(input.narrators.join(','));
   const cleanSeries = dedupeSeriesEntries(input.series);
 
-  const canonicalAuthors = cleanAuthors.map((name) => {
+  const canonicalAuthors = cleanAuthors.map((rawName) => {
+    const name = normalizeEntityTypography(rawName);
     const existing = db
       .select({ name: authors.name })
       .from(authors)
@@ -252,7 +268,8 @@ export function resolveCanonicalBookEntities(
     return existing ? existing.name : name;
   });
 
-  const canonicalNarrators = cleanNarrators.map((name) => {
+  const canonicalNarrators = cleanNarrators.map((rawName) => {
+    const name = normalizeEntityTypography(rawName);
     const existing = db
       .select({ name: narrators.name })
       .from(narrators)
@@ -891,4 +908,309 @@ export function backfillBookRelations(db: AppDatabase, sqlite: Database): void {
   });
 
   tx();
+}
+
+const TYPOGRAPHIC_PUNCT_RE = /[\u2018\u2019\u02BC\u2032`\u201C\u201D]/;
+
+/**
+ * Idempotent startup deduplication: normalizes typographic apostrophes/quotes
+ * on existing series, authors, and narrators, and merges any duplicates whose
+ * normalized `name_lower` values collide.
+ */
+export function dedupeTypographicEntities(
+  db: AppDatabase,
+  sqlite: Database
+): { mergedSeries: number; mergedAuthors: number; mergedNarrators: number } {
+  const allSeries = db.select().from(series).all();
+  const allAuthors = db.select().from(authors).all();
+  const allNarrators = db.select().from(narrators).all();
+
+  const hasTypographicSeries = allSeries.some((s) => TYPOGRAPHIC_PUNCT_RE.test(s.name));
+  const hasTypographicAuthors = allAuthors.some((a) => TYPOGRAPHIC_PUNCT_RE.test(a.name));
+  const hasTypographicNarrators = allNarrators.some((n) => TYPOGRAPHIC_PUNCT_RE.test(n.name));
+
+  if (!hasTypographicSeries && !hasTypographicAuthors && !hasTypographicNarrators) {
+    return { mergedSeries: 0, mergedAuthors: 0, mergedNarrators: 0 };
+  }
+
+  const nowIso = new Date().toISOString();
+  const affectedBookIds = new Set<string>();
+  let mergedSeries = 0;
+  let mergedAuthors = 0;
+  let mergedNarrators = 0;
+
+  const tx = sqlite.transaction(() => {
+    // 1. Series
+    if (hasTypographicSeries) {
+      const seriesGroups = new Map<string, typeof allSeries>();
+      for (const s of allSeries) {
+        const key = normalizeEntityTypography(s.name).toLowerCase();
+        const list = seriesGroups.get(key);
+        if (list) list.push(s);
+        else seriesGroups.set(key, [s]);
+      }
+
+      const allBookSeries = db.select().from(bookSeries).all();
+      const bookCountBySeries = new Map<string, number>();
+      for (const bs of allBookSeries) {
+        bookCountBySeries.set(bs.seriesId, (bookCountBySeries.get(bs.seriesId) ?? 0) + 1);
+      }
+
+      for (const [normLower, group] of seriesGroups) {
+        const needsWork =
+          group.length > 1 || group.some((s) => normalizeEntityTypography(s.name) !== s.name);
+        if (!needsWork) continue;
+
+        group.sort((a, b) => {
+          const countDiff = (bookCountBySeries.get(b.id) ?? 0) - (bookCountBySeries.get(a.id) ?? 0);
+          if (countDiff !== 0) return countDiff;
+          const aClean = normalizeEntityTypography(a.name) === a.name ? 0 : 1;
+          const bClean = normalizeEntityTypography(b.name) === b.name ? 0 : 1;
+          if (aClean !== bClean) return aClean - bClean;
+          return a.createdAt.localeCompare(b.createdAt);
+        });
+
+        const winner = group[0]!;
+        const winnerName = normalizeEntityTypography(winner.name);
+        const winnerLinks = db
+          .select({ bookId: bookSeries.bookId })
+          .from(bookSeries)
+          .where(eq(bookSeries.seriesId, winner.id))
+          .all();
+        const winnerBookIds = new Set(winnerLinks.map((r) => r.bookId));
+        for (const bid of winnerBookIds) affectedBookIds.add(bid);
+
+        let description = winner.description;
+        let audibleMissingCount = winner.audibleMissingCount;
+        let audibleMissingJson = winner.audibleMissingJson;
+        let audibleCheckedAt = winner.audibleCheckedAt;
+        let audibleCheckedRegion = winner.audibleCheckedRegion;
+
+        for (const loser of group.slice(1)) {
+          mergedSeries++;
+          if (!description && loser.description) description = loser.description;
+          if (!audibleMissingJson && loser.audibleMissingJson) {
+            audibleMissingCount = loser.audibleMissingCount;
+            audibleMissingJson = loser.audibleMissingJson;
+            audibleCheckedAt = loser.audibleCheckedAt;
+            audibleCheckedRegion = loser.audibleCheckedRegion;
+          }
+
+          const loserLinks = db
+            .select()
+            .from(bookSeries)
+            .where(eq(bookSeries.seriesId, loser.id))
+            .all();
+          for (const link of loserLinks) {
+            affectedBookIds.add(link.bookId);
+            if (winnerBookIds.has(link.bookId)) {
+              db.delete(bookSeries)
+                .where(and(eq(bookSeries.bookId, link.bookId), eq(bookSeries.seriesId, loser.id)))
+                .run();
+            } else {
+              db.update(bookSeries)
+                .set({ seriesId: winner.id })
+                .where(and(eq(bookSeries.bookId, link.bookId), eq(bookSeries.seriesId, loser.id)))
+                .run();
+              winnerBookIds.add(link.bookId);
+            }
+          }
+
+          // Reassign unmonitored missing books pointing to the duplicate series
+          db.update(unmonitoredMissingBooks)
+            .set({ seriesId: winner.id })
+            .where(eq(unmonitoredMissingBooks.seriesId, loser.id))
+            .run();
+
+          db.delete(series).where(eq(series.id, loser.id)).run();
+        }
+
+        db.update(series)
+          .set({
+            name: winnerName,
+            nameLower: normLower,
+            description,
+            audibleMissingCount,
+            audibleMissingJson,
+            audibleCheckedAt,
+            audibleCheckedRegion,
+            updatedAt: nowIso,
+          })
+          .where(eq(series.id, winner.id))
+          .run();
+      }
+    }
+
+    // 2. Authors
+    if (hasTypographicAuthors) {
+      const authorGroups = new Map<string, typeof allAuthors>();
+      for (const a of allAuthors) {
+        const key = normalizeEntityTypography(a.name).toLowerCase();
+        const list = authorGroups.get(key);
+        if (list) list.push(a);
+        else authorGroups.set(key, [a]);
+      }
+
+      const allBookAuthors = db.select().from(bookAuthors).all();
+      const bookCountByAuthor = new Map<string, number>();
+      for (const ba of allBookAuthors) {
+        bookCountByAuthor.set(ba.authorId, (bookCountByAuthor.get(ba.authorId) ?? 0) + 1);
+      }
+
+      for (const [normLower, group] of authorGroups) {
+        const needsWork =
+          group.length > 1 || group.some((a) => normalizeEntityTypography(a.name) !== a.name);
+        if (!needsWork) continue;
+
+        group.sort((a, b) => {
+          const countDiff = (bookCountByAuthor.get(b.id) ?? 0) - (bookCountByAuthor.get(a.id) ?? 0);
+          if (countDiff !== 0) return countDiff;
+          const aClean = normalizeEntityTypography(a.name) === a.name ? 0 : 1;
+          const bClean = normalizeEntityTypography(b.name) === b.name ? 0 : 1;
+          if (aClean !== bClean) return aClean - bClean;
+          return a.createdAt.localeCompare(b.createdAt);
+        });
+
+        const winner = group[0]!;
+        const winnerName = normalizeEntityTypography(winner.name);
+        const winnerLinks = db
+          .select({ bookId: bookAuthors.bookId })
+          .from(bookAuthors)
+          .where(eq(bookAuthors.authorId, winner.id))
+          .all();
+        const winnerBookIds = new Set(winnerLinks.map((r) => r.bookId));
+        for (const bid of winnerBookIds) affectedBookIds.add(bid);
+
+        let bio = winner.bio;
+        let imagePath = winner.imagePath;
+
+        for (const loser of group.slice(1)) {
+          mergedAuthors++;
+          if (!bio && loser.bio) bio = loser.bio;
+          if (!imagePath && loser.imagePath) imagePath = loser.imagePath;
+
+          const loserLinks = db
+            .select()
+            .from(bookAuthors)
+            .where(eq(bookAuthors.authorId, loser.id))
+            .all();
+          for (const link of loserLinks) {
+            affectedBookIds.add(link.bookId);
+            if (winnerBookIds.has(link.bookId)) {
+              db.delete(bookAuthors)
+                .where(and(eq(bookAuthors.bookId, link.bookId), eq(bookAuthors.authorId, loser.id)))
+                .run();
+            } else {
+              db.update(bookAuthors)
+                .set({ authorId: winner.id })
+                .where(and(eq(bookAuthors.bookId, link.bookId), eq(bookAuthors.authorId, loser.id)))
+                .run();
+              winnerBookIds.add(link.bookId);
+            }
+          }
+
+          db.delete(authors).where(eq(authors.id, loser.id)).run();
+        }
+
+        db.update(authors)
+          .set({
+            name: winnerName,
+            nameLower: normLower,
+            bio,
+            imagePath,
+            updatedAt: nowIso,
+          })
+          .where(eq(authors.id, winner.id))
+          .run();
+      }
+    }
+
+    // 3. Narrators
+    if (hasTypographicNarrators) {
+      const narratorGroups = new Map<string, typeof allNarrators>();
+      for (const n of allNarrators) {
+        const key = normalizeEntityTypography(n.name).toLowerCase();
+        const list = narratorGroups.get(key);
+        if (list) list.push(n);
+        else narratorGroups.set(key, [n]);
+      }
+
+      const allBookNarrators = db.select().from(bookNarrators).all();
+      const bookCountByNarrator = new Map<string, number>();
+      for (const bn of allBookNarrators) {
+        bookCountByNarrator.set(bn.narratorId, (bookCountByNarrator.get(bn.narratorId) ?? 0) + 1);
+      }
+
+      for (const [normLower, group] of narratorGroups) {
+        const needsWork =
+          group.length > 1 || group.some((n) => normalizeEntityTypography(n.name) !== n.name);
+        if (!needsWork) continue;
+
+        group.sort((a, b) => {
+          const countDiff =
+            (bookCountByNarrator.get(b.id) ?? 0) - (bookCountByNarrator.get(a.id) ?? 0);
+          if (countDiff !== 0) return countDiff;
+          const aClean = normalizeEntityTypography(a.name) === a.name ? 0 : 1;
+          const bClean = normalizeEntityTypography(b.name) === b.name ? 0 : 1;
+          if (aClean !== bClean) return aClean - bClean;
+          return a.createdAt.localeCompare(b.createdAt);
+        });
+
+        const winner = group[0]!;
+        const winnerName = normalizeEntityTypography(winner.name);
+        const winnerLinks = db
+          .select({ bookId: bookNarrators.bookId })
+          .from(bookNarrators)
+          .where(eq(bookNarrators.narratorId, winner.id))
+          .all();
+        const winnerBookIds = new Set(winnerLinks.map((r) => r.bookId));
+        for (const bid of winnerBookIds) affectedBookIds.add(bid);
+
+        for (const loser of group.slice(1)) {
+          mergedNarrators++;
+          const loserLinks = db
+            .select()
+            .from(bookNarrators)
+            .where(eq(bookNarrators.narratorId, loser.id))
+            .all();
+          for (const link of loserLinks) {
+            affectedBookIds.add(link.bookId);
+            if (winnerBookIds.has(link.bookId)) {
+              db.delete(bookNarrators)
+                .where(
+                  and(eq(bookNarrators.bookId, link.bookId), eq(bookNarrators.narratorId, loser.id))
+                )
+                .run();
+            } else {
+              db.update(bookNarrators)
+                .set({ narratorId: winner.id })
+                .where(
+                  and(eq(bookNarrators.bookId, link.bookId), eq(bookNarrators.narratorId, loser.id))
+                )
+                .run();
+              winnerBookIds.add(link.bookId);
+            }
+          }
+
+          db.delete(narrators).where(eq(narrators.id, loser.id)).run();
+        }
+
+        db.update(narrators)
+          .set({
+            name: winnerName,
+            nameLower: normLower,
+            updatedAt: nowIso,
+          })
+          .where(eq(narrators.id, winner.id))
+          .run();
+      }
+    }
+
+    if (affectedBookIds.size > 0) {
+      refreshBookSummaries(db, Array.from(affectedBookIds), nowIso);
+    }
+  });
+
+  tx();
+  return { mergedSeries, mergedAuthors, mergedNarrators };
 }

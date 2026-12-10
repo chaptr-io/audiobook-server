@@ -441,6 +441,12 @@ export function filterMissingAudibleSeriesBooks(
   const ownedTitleKeys = new Set(
     ownedBooks.map((b) => normalizeBookTitleKey(b.title)).filter(Boolean)
   );
+  const ownedUnnumberedTitleKeys = new Set(
+    ownedBooks
+      .filter((b) => !Number.isFinite(parseSequenceSortValue(b.sequence ?? null)))
+      .map((b) => normalizeBookTitleKey(b.title))
+      .filter(Boolean)
+  );
 
   const individualBooks: AudibleSeriesBookItem[] = [];
   const comboBooks: AudibleSeriesBookItem[] = [];
@@ -467,8 +473,17 @@ export function filterMissingAudibleSeriesBooks(
     const seqNum = parseSequenceSortValue(item.sequence);
     if (Number.isFinite(seqNum) && ownedSequences.has(seqNum)) continue;
 
+    // If the Audible book has a known sequence number that is not owned, only match
+    // by title against unnumbered owned books so series where every book shares the
+    // same title (e.g. "The Hunter's Code" Book 1, Book 2, ..., Book 12) aren't hidden.
     const titleKey = normalizeBookTitleKey(item.title);
-    if (titleKey && ownedTitleKeys.has(titleKey)) continue;
+    if (titleKey) {
+      if (Number.isFinite(seqNum)) {
+        if (ownedUnnumberedTitleKeys.has(titleKey)) continue;
+      } else if (ownedTitleKeys.has(titleKey)) {
+        continue;
+      }
+    }
 
     // Deduplicate multiple editions of the same sequence number (e.g. abridged vs unabridged)
     if (Number.isFinite(seqNum)) {

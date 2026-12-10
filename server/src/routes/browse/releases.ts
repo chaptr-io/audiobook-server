@@ -1,0 +1,287 @@
+import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
+import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
+import { authors, bookAuthors, bookSeries, books, series } from '../../db/schema';
+import { buildAccessibleBooksConditions } from '../../lib/permissions';
+import { loadBookRelationsMap } from '../../services/relations';
+import type { AppDependencies, HonoEnv } from '../../types';
+import { serializeBookSummary } from '../books';
+import { AudibleMissingBookSchema, BookSummarySchema } from '../schemas/library-and-books';
+import { getUserProgressMap } from './shared';
+
+const MS_PER_DAY = 86_400_000;
+
+function normalizeReleaseIsoDate(publishedDate: string | null | undefined): string | null {
+  if (!publishedDate) return null;
+  const trimmed = publishedDate.trim();
+  const match = trimmed.match(/^(\d{4})-(\d{2})(?:-(\d{2}))?/);
+  if (!match) return null;
+  const year = Number.parseInt(match[1]!, 10);
+  const month = Number.parseInt(match[2]!, 10);
+  const day = match[3] ? Number.parseInt(match[3], 10) : 1;
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null;
+  return `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+function isoDateToUtcMs(iso: string): number {
+  const [y, m, d] = iso.split('-').map((n) => Number.parseInt(n, 10));
+  return Date.UTC(y!, m! - 1, d!);
+}
+
+function normalizeDedupText(value: string | null | undefined): string {
+  return (value ?? '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+const releaseWindowQuery = z.object({
+  pastDays: z.enum(['30', '90', '180']).optional().default('30'),
+  futureDays: z.enum(['30', '90', '180', 'all']).optional().default('90'),
+  libraryId: z.string().uuid().optional(),
+});
+
+const ReleaseWindowSeriesItemSchema = z.object({
+  seriesId: z.string(),
+  seriesName: z.string(),
+  items: z.array(AudibleMissingBookSchema),
+});
+
+const ReleaseWindowAuthorItemSchema = z.object({
+  authorId: z.string(),
+  authorName: z.string(),
+  items: z.array(AudibleMissingBookSchema),
+});
+
+const ReleaseWindowResponseSchema = z.object({
+  books: z.array(BookSummarySchema),
+  seriesMissing: z.array(ReleaseWindowSeriesItemSchema),
+  authorMissing: z.array(ReleaseWindowAuthorItemSchema),
+});
+
+const getReleaseWindowRoute = createRoute({
+  method: 'get',
+  path: '/releases/window',
+  tags: ['Browse'],
+  summary: 'Get owned, series-missing, and author-missing releases within a date window',
+  request: { query: releaseWindowQuery },
+  responses: {
+    200: {
+      description: 'Windowed release entries',
+      content: { 'application/json': { schema: ReleaseWindowResponseSchema } },
+    },
+  },
+});
+
+interface RawAudibleMissingBook {
+  asin: string;
+  title: string;
+  subtitle: string | null;
+  sequence: string | null;
+  authors: string[];
+  publishedYear: number | null;
+  publishedDate: string | null;
+  durationSec: number | null;
+  coverUrl: string | null;
+  region: string;
+}
+
+function parseAudibleMissingJson(raw: string | null): RawAudibleMissingBook[] {
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as RawAudibleMissingBook[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function registerReleaseBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDependencies) {
+  router.openapi(getReleaseWindowRoute, (c) => {
+    const auth = c.get('auth');
+    const { pastDays: pastDaysRaw, futureDays: futureDaysRaw, libraryId } = c.req.valid('query');
+    const pastDays = Number.parseInt(pastDaysRaw, 10);
+    const futureDays = futureDaysRaw === 'all' ? 'all' : Number.parseInt(futureDaysRaw, 10);
+
+    const scope = buildAccessibleBooksConditions(auth, libraryId);
+    if (scope.impossible) {
+      return c.json({ books: [], seriesMissing: [], authorMissing: [] }, 200);
+    }
+
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const todayMs = isoDateToUtcMs(todayIso);
+    const isInWindow = (publishedDate: string | null | undefined): boolean => {
+      const iso = normalizeReleaseIsoDate(publishedDate);
+      if (!iso) return false;
+      const daysFromToday = Math.round((isoDateToUtcMs(iso) - todayMs) / MS_PER_DAY);
+      if (daysFromToday <= 0) {
+        return daysFromToday >= -pastDays;
+      }
+      return futureDays === 'all' || daysFromToday <= futureDays;
+    };
+
+    // 1. Lightweight scan of accessible books for deduplication + identifying in-window owned books
+    const bookRows = deps.db
+      .select({
+        id: books.id,
+        asin: books.asin,
+        title: books.title,
+        author: books.author,
+        publishedDate: books.publishedDate,
+      })
+      .from(books)
+      .where(and(isNull(books.missingAt), ...scope.conditions))
+      .all();
+
+    const seenAsins = new Set<string>();
+    const seenTitleAuthor = new Set<string>();
+    const inWindowBookIds: string[] = [];
+
+    for (const row of bookRows) {
+      const normalizedAsin = row.asin?.trim().toUpperCase() || null;
+      if (normalizedAsin) seenAsins.add(normalizedAsin);
+      const titleAuthorKey = `${normalizeDedupText(row.title)}|${normalizeDedupText(row.author)}`;
+      if (titleAuthorKey !== '|') seenTitleAuthor.add(titleAuthorKey);
+      if (isInWindow(row.publishedDate)) {
+        inWindowBookIds.push(row.id);
+      }
+    }
+
+    // Load full summaries only for in-window owned books
+    let serializedBooks: ReturnType<typeof serializeBookSummary>[] = [];
+    if (inWindowBookIds.length > 0) {
+      const fullBooks = deps.db
+        .select()
+        .from(books)
+        .where(inArray(books.id, inWindowBookIds))
+        .all();
+      const relMap = loadBookRelationsMap(deps.db, inWindowBookIds);
+      const progressMap = getUserProgressMap(deps, auth.userId, inWindowBookIds);
+      serializedBooks = fullBooks.map((b) =>
+        serializeBookSummary(b, progressMap.get(b.id), relMap.get(b.id), null, undefined, {
+          omitDescription: true,
+        })
+      );
+    }
+
+    // 2. Series missing books in window
+    const candidateSeries = deps.db
+      .select({
+        id: series.id,
+        name: series.name,
+        audibleMissingJson: series.audibleMissingJson,
+      })
+      .from(series)
+      .where(and(isNotNull(series.audibleMissingJson), eq(series.ignoreMissingReleased, false)))
+      .all();
+
+    const seriesMissing: Array<{
+      seriesId: string;
+      seriesName: string;
+      items: RawAudibleMissingBook[];
+    }> = [];
+
+    if (candidateSeries.length > 0) {
+      const candidateSeriesIds = candidateSeries.map((s) => s.id);
+      const accessibleSeriesRows = deps.db
+        .selectDistinct({ seriesId: bookSeries.seriesId })
+        .from(bookSeries)
+        .innerJoin(
+          books,
+          and(eq(bookSeries.bookId, books.id), isNull(books.missingAt), ...scope.conditions)
+        )
+        .where(inArray(bookSeries.seriesId, candidateSeriesIds))
+        .all();
+      const accessibleSeriesIds = new Set(accessibleSeriesRows.map((r) => r.seriesId));
+
+      for (const s of candidateSeries) {
+        if (!accessibleSeriesIds.has(s.id)) continue;
+        const parsed = parseAudibleMissingJson(s.audibleMissingJson);
+        if (parsed.length === 0) continue;
+
+        const matching: RawAudibleMissingBook[] = [];
+        for (const item of parsed) {
+          if (!isInWindow(item.publishedDate)) continue;
+          const normalizedAsin = item.asin?.trim().toUpperCase() || null;
+          if (normalizedAsin && seenAsins.has(normalizedAsin)) continue;
+          const authorLabel = item.authors?.join(', ') ?? null;
+          const titleAuthorKey = `${normalizeDedupText(item.title)}|${normalizeDedupText(authorLabel)}`;
+          if (titleAuthorKey !== '|' && seenTitleAuthor.has(titleAuthorKey)) continue;
+          matching.push(item);
+        }
+
+        if (matching.length > 0) {
+          seriesMissing.push({
+            seriesId: s.id,
+            seriesName: s.name,
+            items: matching,
+          });
+        }
+      }
+    }
+
+    // 3. Author missing books in window
+    const candidateAuthors = deps.db
+      .select({
+        id: authors.id,
+        name: authors.name,
+        audibleMissingJson: authors.audibleMissingJson,
+      })
+      .from(authors)
+      .where(isNotNull(authors.audibleMissingJson))
+      .all();
+
+    const authorMissing: Array<{
+      authorId: string;
+      authorName: string;
+      items: RawAudibleMissingBook[];
+    }> = [];
+
+    if (candidateAuthors.length > 0) {
+      const candidateAuthorIds = candidateAuthors.map((a) => a.id);
+      const accessibleAuthorRows = deps.db
+        .selectDistinct({ authorId: bookAuthors.authorId })
+        .from(bookAuthors)
+        .innerJoin(
+          books,
+          and(eq(bookAuthors.bookId, books.id), isNull(books.missingAt), ...scope.conditions)
+        )
+        .where(inArray(bookAuthors.authorId, candidateAuthorIds))
+        .all();
+      const accessibleAuthorIds = new Set(accessibleAuthorRows.map((r) => r.authorId));
+
+      for (const a of candidateAuthors) {
+        if (!accessibleAuthorIds.has(a.id)) continue;
+        const parsed = parseAudibleMissingJson(a.audibleMissingJson);
+        if (parsed.length === 0) continue;
+
+        const matching: RawAudibleMissingBook[] = [];
+        for (const item of parsed) {
+          if (!isInWindow(item.publishedDate)) continue;
+          const normalizedAsin = item.asin?.trim().toUpperCase() || null;
+          if (normalizedAsin && seenAsins.has(normalizedAsin)) continue;
+          const authorLabel = item.authors?.join(', ') || a.name;
+          const titleAuthorKey = `${normalizeDedupText(item.title)}|${normalizeDedupText(authorLabel)}`;
+          if (titleAuthorKey !== '|' && seenTitleAuthor.has(titleAuthorKey)) continue;
+          matching.push(item);
+        }
+
+        if (matching.length > 0) {
+          authorMissing.push({
+            authorId: a.id,
+            authorName: a.name,
+            items: matching,
+          });
+        }
+      }
+    }
+
+    return c.json(
+      {
+        books: serializedBooks,
+        seriesMissing,
+        authorMissing,
+      },
+      200
+    );
+  });
+}

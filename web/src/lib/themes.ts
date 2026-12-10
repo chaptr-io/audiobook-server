@@ -762,143 +762,171 @@ export function applyVisualTheme(
 
   const root = doc.documentElement;
   const nextThemeAttr = isCustom ? 'custom' : def.id;
-  const themeChanged = root.dataset.theme !== nextThemeAttr || Boolean(activeCustomPalette);
+  const previousThemeAttr = root.dataset.theme;
+  const themeChanged = previousThemeAttr !== nextThemeAttr || Boolean(activeCustomPalette);
   const hadPreload = root.classList.contains('app-preload');
-  const shouldSuppressTransitions = themeChanged && !hadPreload;
   const win = doc.defaultView;
+  const prefersReducedMotion = Boolean(
+    win?.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches
+  );
+  const docWithViewTransition = doc as Document & {
+    startViewTransition?: (updateCallback: () => void) => unknown;
+  };
+  const useViewTransition = Boolean(
+    previousThemeAttr &&
+      previousThemeAttr !== nextThemeAttr &&
+      !hadPreload &&
+      !prefersReducedMotion &&
+      typeof docWithViewTransition.startViewTransition === 'function'
+  );
+  const shouldSuppressTransitions = themeChanged && !hadPreload && !useViewTransition;
 
-  if (shouldSuppressTransitions) {
-    if (pendingThemePreloadRaf !== null && win && typeof win.cancelAnimationFrame === 'function') {
-      win.cancelAnimationFrame(pendingThemePreloadRaf);
-      pendingThemePreloadRaf = null;
+  const applyThemeDom = () => {
+    if (shouldSuppressTransitions) {
+      if (
+        pendingThemePreloadRaf !== null &&
+        win &&
+        typeof win.cancelAnimationFrame === 'function'
+      ) {
+        win.cancelAnimationFrame(pendingThemePreloadRaf);
+        pendingThemePreloadRaf = null;
+      }
+      root.classList.add('app-preload');
     }
-    root.classList.add('app-preload');
-  }
 
-  root.dataset.theme = nextThemeAttr;
-  root.classList.toggle('dark', def.mode === 'dark');
-  root.classList.toggle('light', def.mode === 'light');
-  root.style.colorScheme = def.mode;
-  root.style.backgroundColor = activeCustomPalette ? activeCustomPalette.bg : def.swatch.bg;
-  root.style.color = activeCustomPalette ? activeCustomPalette.text : def.swatch.text;
+    root.dataset.theme = nextThemeAttr;
+    root.classList.toggle('dark', def.mode === 'dark');
+    root.classList.toggle('light', def.mode === 'light');
+    root.style.colorScheme = def.mode;
+    root.style.backgroundColor = activeCustomPalette ? activeCustomPalette.bg : def.swatch.bg;
+    root.style.color = activeCustomPalette ? activeCustomPalette.text : def.swatch.text;
 
-  if (activeCustomPalette) {
-    const vars = buildCustomThemeCssVars(activeCustomPalette);
-    for (const [key, value] of Object.entries(vars)) {
-      root.style.setProperty(key, value);
-    }
-    if (isCustom) {
+    if (activeCustomPalette) {
+      const vars = buildCustomThemeCssVars(activeCustomPalette);
+      for (const [key, value] of Object.entries(vars)) {
+        root.style.setProperty(key, value);
+      }
+      if (isCustom) {
+        try {
+          storage?.setItem('audiobook_custom_visual_theme_vars', JSON.stringify(vars));
+        } catch {
+          // Ignore storage quota or private-mode errors
+        }
+      }
+    } else {
+      for (const key of CUSTOM_THEME_CSS_VAR_KEYS) {
+        root.style.removeProperty(key);
+      }
       try {
-        storage?.setItem('audiobook_custom_visual_theme_vars', JSON.stringify(vars));
+        storage?.removeItem('audiobook_custom_visual_theme_vars');
       } catch {
-        // Ignore storage quota or private-mode errors
+        // Ignore storage errors
       }
     }
-  } else {
-    for (const key of CUSTOM_THEME_CSS_VAR_KEYS) {
+
+    // Apply surface & elevation style overrides
+    const effectiveBorderMode =
+      effectiveStyle.borderStrength <= 0 ? 'none' : effectiveStyle.borders;
+    const effectiveShadowMode =
+      effectiveStyle.shadowStrength <= 0 ? 'none' : effectiveStyle.shadows;
+
+    if (effectiveBorderMode === 'default') {
+      delete root.dataset.borders;
+    } else {
+      root.dataset.borders = effectiveBorderMode;
+    }
+
+    if (
+      (effectiveBorderMode === 'default' || effectiveBorderMode === 'subtle') &&
+      effectiveStyle.borderStrength !== 100
+    ) {
+      root.dataset.borderStrength = 'custom';
+    } else {
+      delete root.dataset.borderStrength;
+    }
+
+    if (effectiveShadowMode === 'default') {
+      delete root.dataset.shadows;
+    } else {
+      root.dataset.shadows = effectiveShadowMode;
+    }
+
+    if (effectiveStyle.radius === 'default') {
+      delete root.dataset.radius;
+    } else {
+      root.dataset.radius = effectiveStyle.radius;
+    }
+
+    const resolvedSurfaceEffect: ResolvedSurfaceEffect =
+      effectiveStyle.surfaceEffectStrength <= 0
+        ? 'none'
+        : effectiveStyle.surfaceEffect === 'auto'
+          ? (def.defaultSurfaceEffect ?? 'none')
+          : effectiveStyle.surfaceEffect;
+
+    if (resolvedSurfaceEffect === 'none') {
+      delete root.dataset.surfaceEffect;
+    } else {
+      root.dataset.surfaceEffect = resolvedSurfaceEffect;
+    }
+
+    for (const key of THEME_STYLE_CSS_VAR_KEYS) {
       root.style.removeProperty(key);
     }
+    const resolvedSecondaryAccent = resolveSecondaryAccent(
+      def.id,
+      activeCustomPalette ? activeCustomPalette.accent : def.swatch.accent,
+      def.mode,
+      activeCustomPalette?.accentSecondary ?? def.swatch.accentSecondary
+    );
+    root.style.setProperty('--theme-accent-2', resolvedSecondaryAccent);
     try {
-      storage?.removeItem('audiobook_custom_visual_theme_vars');
+      win?.localStorage?.setItem('audiobook_visual_theme_accent2', resolvedSecondaryAccent);
     } catch {
-      // Ignore storage errors
+      // Ignore storage errors in restricted/private contexts
     }
-  }
 
-  // Apply surface & elevation style overrides
-  const effectiveBorderMode = effectiveStyle.borderStrength <= 0 ? 'none' : effectiveStyle.borders;
-  const effectiveShadowMode = effectiveStyle.shadowStrength <= 0 ? 'none' : effectiveStyle.shadows;
+    const styleVars = buildThemeStyleCssVars(
+      effectiveStyle,
+      def.mode,
+      activeCustomPalette ? activeCustomPalette.accent : def.swatch.accent
+    );
+    for (const [key, value] of Object.entries(styleVars)) {
+      root.style.setProperty(key, value);
+    }
 
-  if (effectiveBorderMode === 'default') {
-    delete root.dataset.borders;
-  } else {
-    root.dataset.borders = effectiveBorderMode;
-  }
+    if (doc.body) {
+      doc.body.style.backgroundColor = '';
+      doc.body.style.color = '';
+    }
 
-  if (
-    (effectiveBorderMode === 'default' || effectiveBorderMode === 'subtle') &&
-    effectiveStyle.borderStrength !== 100
-  ) {
-    root.dataset.borderStrength = 'custom';
-  } else {
-    delete root.dataset.borderStrength;
-  }
+    const themeColorMeta = doc.querySelector('meta[name="theme-color"]');
+    if (themeColorMeta) {
+      themeColorMeta.setAttribute('content', def.themeColor);
+    }
 
-  if (effectiveShadowMode === 'default') {
-    delete root.dataset.shadows;
-  } else {
-    root.dataset.shadows = effectiveShadowMode;
-  }
+    const colorSchemeMeta = doc.querySelector('meta[name="color-scheme"]');
+    if (colorSchemeMeta) {
+      colorSchemeMeta.setAttribute('content', def.mode);
+    }
 
-  if (effectiveStyle.radius === 'default') {
-    delete root.dataset.radius;
-  } else {
-    root.dataset.radius = effectiveStyle.radius;
-  }
-
-  const resolvedSurfaceEffect: ResolvedSurfaceEffect =
-    effectiveStyle.surfaceEffectStrength <= 0
-      ? 'none'
-      : effectiveStyle.surfaceEffect === 'auto'
-        ? (def.defaultSurfaceEffect ?? 'none')
-        : effectiveStyle.surfaceEffect;
-
-  if (resolvedSurfaceEffect === 'none') {
-    delete root.dataset.surfaceEffect;
-  } else {
-    root.dataset.surfaceEffect = resolvedSurfaceEffect;
-  }
-
-  for (const key of THEME_STYLE_CSS_VAR_KEYS) {
-    root.style.removeProperty(key);
-  }
-  const resolvedSecondaryAccent = resolveSecondaryAccent(
-    def.id,
-    activeCustomPalette ? activeCustomPalette.accent : def.swatch.accent,
-    def.mode,
-    activeCustomPalette?.accentSecondary ?? def.swatch.accentSecondary
-  );
-  root.style.setProperty('--theme-accent-2', resolvedSecondaryAccent);
-  try {
-    win?.localStorage?.setItem('audiobook_visual_theme_accent2', resolvedSecondaryAccent);
-  } catch {
-    // Ignore storage errors in restricted/private contexts
-  }
-
-  const styleVars = buildThemeStyleCssVars(
-    effectiveStyle,
-    def.mode,
-    activeCustomPalette ? activeCustomPalette.accent : def.swatch.accent
-  );
-  for (const [key, value] of Object.entries(styleVars)) {
-    root.style.setProperty(key, value);
-  }
-
-  if (doc.body) {
-    doc.body.style.backgroundColor = '';
-    doc.body.style.color = '';
-  }
-
-  const themeColorMeta = doc.querySelector('meta[name="theme-color"]');
-  if (themeColorMeta) {
-    themeColorMeta.setAttribute('content', def.themeColor);
-  }
-
-  const colorSchemeMeta = doc.querySelector('meta[name="color-scheme"]');
-  if (colorSchemeMeta) {
-    colorSchemeMeta.setAttribute('content', def.mode);
-  }
-
-  if (shouldSuppressTransitions) {
-    void root.offsetHeight;
-    if (win && typeof win.requestAnimationFrame === 'function') {
-      pendingThemePreloadRaf = win.requestAnimationFrame(() => {
-        pendingThemePreloadRaf = null;
+    if (shouldSuppressTransitions) {
+      void root.offsetHeight;
+      if (win && typeof win.requestAnimationFrame === 'function') {
+        pendingThemePreloadRaf = win.requestAnimationFrame(() => {
+          pendingThemePreloadRaf = null;
+          root.classList.remove('app-preload');
+        });
+      } else {
         root.classList.remove('app-preload');
-      });
-    } else {
-      root.classList.remove('app-preload');
+      }
     }
+  };
+
+  if (useViewTransition && docWithViewTransition.startViewTransition) {
+    docWithViewTransition.startViewTransition(applyThemeDom);
+  } else {
+    applyThemeDom();
   }
 
   return def;

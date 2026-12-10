@@ -721,8 +721,15 @@ export class TaskScheduler {
   ): Promise<{ status: 'completed' | 'failed' | 'skipped'; summary: string; error?: string }> {
     switch (taskType) {
       case 'library_scan': {
+        const targetLibraryId = options.libraryId || undefined;
+        if (this.deps.batchJobs.isOrganizingLibrary(targetLibraryId)) {
+          return {
+            status: 'skipped',
+            summary: 'Skipped because a file organization or import job is currently running',
+          };
+        }
         const outcome = await this.deps.scanner.scan({
-          libraryId: options.libraryId || undefined,
+          libraryId: targetLibraryId,
           force: options.force ?? false,
           triggeredBy,
           triggerSource: 'scheduled',
@@ -796,6 +803,12 @@ export class TaskScheduler {
       }
 
       case 'recycle_bin_purge': {
+        if (this.deps.batchJobs.hasActiveJobKind(['recycle_restore', 'recycle_delete'])) {
+          return {
+            status: 'skipped',
+            summary: 'Skipped because a Recycle Bin operation is currently running',
+          };
+        }
         const res = purgeExpiredRecycledBooks(this.deps);
         return {
           status: 'completed',

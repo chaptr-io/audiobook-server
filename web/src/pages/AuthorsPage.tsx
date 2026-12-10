@@ -4,6 +4,10 @@ import { useSearchParams } from 'react-router-dom';
 import { BatchMatchAuthorsModal } from '../components/batch/BatchMatchAuthorsModal';
 import { AuthorsGridView, AuthorsTableView } from '../components/library/BrowseViews';
 import {
+  type CheckAudibleScope,
+  CheckAudibleScopeModal,
+} from '../components/library/CheckAudibleScopeModal';
+import {
   findDuplicateAuthorGroups,
   MergeDuplicateAuthorsModal,
 } from '../components/library/MergeDuplicateAuthorsModal';
@@ -66,6 +70,7 @@ interface AuthorsPageProps {
   authors: AuthorSummary[];
   search: string;
   libraryId?: string | null;
+  libraryName?: string | null;
   coverVersions: Record<string, number>;
   isAdmin: boolean;
   onBatchJobStarted: (job: BatchJob) => void;
@@ -77,6 +82,7 @@ export function AuthorsPage({
   authors,
   search,
   libraryId,
+  libraryName = null,
   coverVersions,
   isAdmin,
   onBatchJobStarted,
@@ -170,6 +176,7 @@ export function AuthorsPage({
   const [manageMenuOpen, setManageMenuOpen] = useState(false);
   const [startingMissingPhotos, setStartingMissingPhotos] = useState(false);
   const [startingAudibleCheck, setStartingAudibleCheck] = useState(false);
+  const [audibleScopeModalOpen, setAudibleScopeModalOpen] = useState(false);
   const [manageError, setManageError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -295,21 +302,26 @@ export function AuthorsPage({
     }
   }, [authors, downloads.isOnline, libraryId, onBatchJobStarted, startingMissingPhotos]);
 
-  const handleStartCheckAuthorsAudible = useCallback(async () => {
-    if (startingAudibleCheck || !downloads.isOnline) return;
-    setStartingAudibleCheck(true);
-    setManageError(null);
-    try {
-      const job = await api.startCheckAuthorsAudible({
-        libraryId: libraryId ?? undefined,
-      });
-      onBatchJobStarted(job);
-    } catch (err) {
-      setManageError(err instanceof ApiError ? err.message : 'Failed to start Audible check');
-    } finally {
-      setStartingAudibleCheck(false);
-    }
-  }, [downloads.isOnline, libraryId, onBatchJobStarted, startingAudibleCheck]);
+  const handleStartCheckAuthorsAudible = useCallback(
+    async (scope: CheckAudibleScope) => {
+      if (startingAudibleCheck || !downloads.isOnline) return;
+      setStartingAudibleCheck(true);
+      setManageError(null);
+      try {
+        const job = await api.startCheckAuthorsAudible({
+          libraryId: scope === 'current' ? (libraryId ?? undefined) : undefined,
+        });
+        setAudibleScopeModalOpen(false);
+        onBatchJobStarted(job);
+      } catch (err) {
+        setAudibleScopeModalOpen(false);
+        setManageError(err instanceof ApiError ? err.message : 'Failed to start Audible check');
+      } finally {
+        setStartingAudibleCheck(false);
+      }
+    },
+    [downloads.isOnline, libraryId, onBatchJobStarted, startingAudibleCheck]
+  );
 
   return (
     <section className="space-y-4">
@@ -452,7 +464,7 @@ export function AuthorsPage({
                   }
                   onClick={() => {
                     setManageMenuOpen(false);
-                    void handleStartCheckAuthorsAudible();
+                    setAudibleScopeModalOpen(true);
                   }}
                   className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
                 >
@@ -664,6 +676,18 @@ export function AuthorsPage({
           }}
         />
       )}
+
+      <CheckAudibleScopeModal
+        open={audibleScopeModalOpen}
+        subject="authors"
+        libraryId={libraryId ?? null}
+        libraryName={libraryName}
+        submitting={startingAudibleCheck}
+        onClose={() => setAudibleScopeModalOpen(false)}
+        onConfirm={(scope) => {
+          void handleStartCheckAuthorsAudible(scope);
+        }}
+      />
     </section>
   );
 }

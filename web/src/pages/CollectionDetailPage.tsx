@@ -338,6 +338,7 @@ export function CollectionDetailPage({ onPlayBookId }: CollectionDetailPageProps
                     alt={book.title}
                     className="h-full w-full object-cover"
                     loading="lazy"
+                    decoding="async"
                   />
                 ) : (
                   <div className="flex h-full w-full items-center justify-center text-stone-600">
@@ -382,6 +383,7 @@ export function CollectionDetailPage({ onPlayBookId }: CollectionDetailPageProps
                       alt={book.title}
                       className="h-full w-full object-cover"
                       loading="lazy"
+                      decoding="async"
                     />
                   ) : (
                     <div className="flex h-full w-full items-center justify-center text-stone-600">

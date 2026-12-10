@@ -103,99 +103,142 @@ export function BookHeroSection({
 
   return (
     <>
-      <section className="grid grid-cols-1 gap-y-5 md:grid-cols-[auto_minmax(0,1fr)] md:grid-rows-[auto_1fr] md:gap-x-7 md:gap-y-0">
-        <div className="relative order-1 mx-auto mb-2 aspect-square w-56 shrink-0 overflow-hidden rounded-2xl bg-stone-900 theme-cover-shadow ring-1 ring-stone-700/60 sm:w-64 md:order-none md:row-span-2 md:mx-0 md:mb-0 md:self-start">
-          {canPreviewCover ? (
-            <button
-              type="button"
-              onClick={openCoverLightbox}
-              onMouseEnter={() => preloadCoverUrls([fullCoverSrc])}
-              onFocus={() => preloadCoverUrls([fullCoverSrc])}
-              aria-label={`View larger cover for ${displayBook.title}`}
-              title="Click to view larger cover"
-              className="group/cover relative block h-full w-full cursor-zoom-in overflow-hidden rounded-2xl focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-400"
-            >
+      <div className="@container">
+        <section className="grid grid-cols-1 gap-y-5 @[640px]:grid-cols-[auto_minmax(0,1fr)] @[640px]:grid-rows-[auto_1fr] @[640px]:gap-x-7 @[640px]:gap-y-0">
+          <div
+            data-view-transition-hero="book-cover"
+            style={{ viewTransitionName: 'book-cover-hero' }}
+            className="relative order-1 mx-auto mb-2 aspect-square w-56 shrink-0 overflow-hidden rounded-2xl bg-stone-900 theme-cover-shadow ring-1 ring-stone-700/60 @[420px]:w-64 @[640px]:order-none @[640px]:row-span-2 @[640px]:mx-0 @[640px]:mb-0 @[640px]:self-start"
+          >
+            {canPreviewCover ? (
+              <button
+                type="button"
+                onClick={openCoverLightbox}
+                onMouseEnter={() => preloadCoverUrls([fullCoverSrc])}
+                onFocus={() => preloadCoverUrls([fullCoverSrc])}
+                aria-label={`View larger cover for ${displayBook.title}`}
+                title="Click to view larger cover"
+                className="group/cover relative block h-full w-full cursor-zoom-in overflow-hidden rounded-2xl focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-400"
+              >
+                <BookCover
+                  bookId={displayBook.id}
+                  title={displayBook.title}
+                  author={displayBook.author}
+                  coverUrl={displayBook.coverUrl}
+                  coverVersion={coverVersion}
+                  size="thumb"
+                  priority
+                  decoding="sync"
+                  onImageError={() => setFailedCoverSrc(heroCoverSrc)}
+                  className="transition-transform duration-200 group-hover/cover:scale-[1.03]"
+                />
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-3 top-3 flex h-8 w-8 items-center justify-center rounded-full bg-stone-950/75 text-stone-100 opacity-0 shadow-lg ring-1 ring-stone-700/60 backdrop-blur-sm transition-opacity duration-150 group-hover/cover:opacity-100 group-focus-visible/cover:opacity-100"
+                >
+                  <Maximize2 className="h-4 w-4" />
+                </span>
+              </button>
+            ) : (
               <BookCover
                 bookId={displayBook.id}
                 title={displayBook.title}
                 author={displayBook.author}
-                coverUrl={displayBook.coverUrl}
+                coverUrl={null}
                 coverVersion={coverVersion}
                 size="thumb"
                 priority
-                decoding="sync"
-                onImageError={() => setFailedCoverSrc(heroCoverSrc)}
-                className="transition-transform duration-200 group-hover/cover:scale-[1.03]"
               />
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute left-3 top-3 flex h-8 w-8 items-center justify-center rounded-full bg-stone-950/75 text-stone-100 opacity-0 shadow-lg ring-1 ring-stone-700/60 backdrop-blur-sm transition-opacity duration-150 group-hover/cover:opacity-100 group-focus-visible/cover:opacity-100"
-              >
-                <Maximize2 className="h-4 w-4" />
-              </span>
-            </button>
-          ) : (
-            <BookCover
-              bookId={displayBook.id}
-              title={displayBook.title}
-              author={displayBook.author}
-              coverUrl={null}
-              coverVersion={coverVersion}
-              size="thumb"
-              priority
+            )}
+            <SeriesSequenceBadge
+              sequence={getBookSeriesSequence(displayBook)}
+              className="right-3 top-3 z-10 px-2.5 py-0.5 text-xs"
             />
-          )}
-          <SeriesSequenceBadge
-            sequence={getBookSeriesSequence(displayBook)}
-            className="right-3 top-3 z-10 px-2.5 py-0.5 text-xs"
-          />
-          {isAdmin && hasFullDetail && detail && (
-            <BookCoverControls
-              detail={detail}
-              onCoverUpdated={onCoverUpdated}
-              onStatusMsg={onStatusMsg}
-            />
-          )}
-        </div>
+            {isAdmin && hasFullDetail && detail && (
+              <BookCoverControls
+                detail={detail}
+                onCoverUpdated={onCoverUpdated}
+                onStatusMsg={onStatusMsg}
+              />
+            )}
+          </div>
 
-        {/* Playback, Progress & Download Actions (title lives in sticky header) */}
-        <div className="order-2 min-w-0 space-y-3 md:order-none md:col-start-2 md:row-start-1">
-          {/* Playback, Progress & Download Actions */}
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              disabled={playDisabled}
-              title={
-                playDisabled
-                  ? displayBook.missingAt
-                    ? 'Audio files are missing on disk'
-                    : 'No playable audio tracks'
-                  : undefined
-              }
-              onClick={() => {
-                if (isCurrentBook) {
-                  void player.togglePlay();
-                } else {
-                  void player.playBook(displayBook.id);
+          {/* Playback, Progress & Download Actions (title lives in sticky header) */}
+          <div className="order-2 min-w-0 space-y-3 @[640px]:order-none @[640px]:col-start-2 @[640px]:row-start-1">
+            {/* Playback, Progress & Download Actions */}
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={playDisabled}
+                title={
+                  playDisabled
+                    ? displayBook.missingAt
+                      ? 'Audio files are missing on disk'
+                      : 'No playable audio tracks'
+                    : undefined
                 }
-              }}
-              className="inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-amber-500 px-3.5 text-sm font-semibold text-stone-950 shadow-md shadow-amber-500/15 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              {isCurrentBook && player.isPlaying ? (
-                <>
-                  <Pause className="h-4 w-4 shrink-0 fill-current" />
-                  <span>Pause</span>
-                </>
-              ) : (
-                <>
-                  <Play className="h-4 w-4 shrink-0 fill-current" />
-                  <span>{isInProgress ? 'Resume' : 'Play'}</span>
-                </>
-              )}
-            </button>
+                onClick={() => {
+                  if (isCurrentBook) {
+                    void player.togglePlay();
+                  } else {
+                    void player.playBook(displayBook.id);
+                  }
+                }}
+                className="inline-flex h-9 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl bg-amber-500 px-3.5 text-sm font-semibold text-stone-950 shadow-md shadow-amber-500/15 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                {isCurrentBook && player.isPlaying ? (
+                  <>
+                    <Pause className="h-4 w-4 shrink-0 fill-current" />
+                    <span>Pause</span>
+                  </>
+                ) : (
+                  <>
+                    <Play className="h-4 w-4 shrink-0 fill-current" />
+                    <span>{isInProgress ? 'Resume' : 'Play'}</span>
+                  </>
+                )}
+              </button>
 
-            {isInProgress ? (
-              <div className="inline-flex h-9 shrink-0 items-center divide-x divide-stone-800/80 overflow-hidden rounded-xl border border-stone-800 bg-stone-900/80">
+              {isInProgress ? (
+                <div className="inline-flex h-9 shrink-0 items-center divide-x divide-stone-800/80 overflow-hidden rounded-xl border border-stone-800 bg-stone-900/80">
+                  <button
+                    type="button"
+                    disabled={progressBusy !== null}
+                    onClick={onToggleFinished}
+                    aria-label={isFinished ? 'Finished — mark as not finished' : 'Mark as finished'}
+                    aria-pressed={isFinished}
+                    title={
+                      isFinished ? 'Mark as not finished and reset progress' : 'Mark as finished'
+                    }
+                    className={`inline-flex h-full w-9 items-center justify-center transition disabled:cursor-not-allowed disabled:opacity-50 ${
+                      isFinished
+                        ? 'theme-accent-2-button border-0'
+                        : 'text-stone-300 hover:bg-stone-800 hover:text-stone-100'
+                    }`}
+                  >
+                    {progressBusy === 'toggle-finished' ? (
+                      <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
+                    ) : (
+                      <BookCheck className="h-4 w-4 shrink-0" />
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={progressBusy !== null}
+                    onClick={onResetProgress}
+                    aria-label="Reset listening progress"
+                    title="Reset listening progress to unlistened (0:00)"
+                    className="inline-flex h-full w-9 items-center justify-center text-stone-300 transition hover:bg-stone-800 hover:text-amber-300 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {progressBusy === 'reset' ? (
+                      <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
+                    ) : (
+                      <RotateCcw className="h-4 w-4 shrink-0" />
+                    )}
+                  </button>
+                </div>
+              ) : (
                 <button
                   type="button"
                   disabled={progressBusy !== null}
@@ -205,10 +248,10 @@ export function BookHeroSection({
                   title={
                     isFinished ? 'Mark as not finished and reset progress' : 'Mark as finished'
                   }
-                  className={`inline-flex h-full w-9 items-center justify-center transition disabled:cursor-not-allowed disabled:opacity-50 ${
+                  className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border transition disabled:cursor-not-allowed disabled:opacity-50 ${
                     isFinished
-                      ? 'theme-accent-2-button border-0'
-                      : 'text-stone-300 hover:bg-stone-800 hover:text-stone-100'
+                      ? 'theme-accent-2-button'
+                      : 'border-stone-800 bg-stone-900 text-stone-300 hover:border-stone-700 hover:bg-stone-800 hover:text-stone-100'
                   }`}
                 >
                   {progressBusy === 'toggle-finished' ? (
@@ -217,155 +260,124 @@ export function BookHeroSection({
                     <BookCheck className="h-4 w-4 shrink-0" />
                   )}
                 </button>
+              )}
 
+              {dl?.status === 'downloading' ||
+              dl?.status === 'queued' ||
+              dl?.status === 'saving' ? (
                 <button
                   type="button"
-                  disabled={progressBusy !== null}
-                  onClick={onResetProgress}
-                  aria-label="Reset listening progress"
-                  title="Reset listening progress to unlistened (0:00)"
-                  className="inline-flex h-full w-9 items-center justify-center text-stone-300 transition hover:bg-stone-800 hover:text-amber-300 disabled:cursor-not-allowed disabled:opacity-50"
+                  onClick={() => void downloads.cancelDownload(displayBook.id)}
+                  title={
+                    dl.status === 'saving'
+                      ? 'Saving to device — click to cancel'
+                      : 'Cancel download'
+                  }
+                  className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 text-xs font-medium text-amber-200 transition hover:bg-amber-500/20"
                 >
-                  {progressBusy === 'reset' ? (
-                    <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
-                  ) : (
-                    <RotateCcw className="h-4 w-4 shrink-0" />
-                  )}
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  <span>
+                    {dl.status === 'queued'
+                      ? 'Queued'
+                      : dl.status === 'saving'
+                        ? 'Saving...'
+                        : `${(() => {
+                            const done = dlProgress?.bytesDownloaded ?? dl.bytesDownloaded;
+                            const total = dlProgress?.totalBytes ?? dl.totalBytes;
+                            return total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
+                          })()}%`}
+                  </span>
+                  <X className="h-3.5 w-3.5 text-stone-400" />
                 </button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                disabled={progressBusy !== null}
-                onClick={onToggleFinished}
-                aria-label={isFinished ? 'Finished — mark as not finished' : 'Mark as finished'}
-                aria-pressed={isFinished}
-                title={isFinished ? 'Mark as not finished and reset progress' : 'Mark as finished'}
-                className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border transition disabled:cursor-not-allowed disabled:opacity-50 ${
-                  isFinished
-                    ? 'theme-accent-2-button'
-                    : 'border-stone-800 bg-stone-900 text-stone-300 hover:border-stone-700 hover:bg-stone-800 hover:text-stone-100'
-                }`}
-              >
-                {progressBusy === 'toggle-finished' ? (
-                  <Loader2 className="h-4 w-4 shrink-0 animate-spin" />
-                ) : (
-                  <BookCheck className="h-4 w-4 shrink-0" />
-                )}
-              </button>
-            )}
-
-            {dl?.status === 'downloading' || dl?.status === 'queued' || dl?.status === 'saving' ? (
-              <button
-                type="button"
-                onClick={() => void downloads.cancelDownload(displayBook.id)}
-                title={
-                  dl.status === 'saving' ? 'Saving to device — click to cancel' : 'Cancel download'
-                }
-                className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3 text-xs font-medium text-amber-200 transition hover:bg-amber-500/20"
-              >
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                <span>
-                  {dl.status === 'queued'
-                    ? 'Queued'
-                    : dl.status === 'saving'
-                      ? 'Saving...'
-                      : `${(() => {
-                          const done = dlProgress?.bytesDownloaded ?? dl.bytesDownloaded;
-                          const total = dlProgress?.totalBytes ?? dl.totalBytes;
-                          return total > 0 ? Math.min(100, Math.round((done / total) * 100)) : 0;
-                        })()}%`}
-                </span>
-                <X className="h-3.5 w-3.5 text-stone-400" />
-              </button>
-            ) : dl?.status === 'downloaded' ? (
-              confirmDeleteDownload ? (
-                <div className="inline-flex h-9 shrink-0 items-center gap-1 rounded-xl border border-rose-500/40 bg-rose-950/50 px-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setConfirmDeleteDownload(false);
-                      void downloads.deleteDownload(displayBook.id);
-                    }}
-                    className="rounded-lg bg-rose-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-rose-500"
-                  >
-                    Remove
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setConfirmDeleteDownload(false)}
-                    className="rounded-lg px-2 py-1 text-xs text-stone-300 hover:text-stone-100"
-                  >
-                    Cancel
-                  </button>
-                </div>
-              ) : (
-                <div className="inline-flex items-center gap-1.5">
-                  {canDownload && dl.syncStatus === 'update_available' && (
+              ) : dl?.status === 'downloaded' ? (
+                confirmDeleteDownload ? (
+                  <div className="inline-flex h-9 shrink-0 items-center gap-1 rounded-xl border border-rose-500/40 bg-rose-950/50 px-2">
                     <button
                       type="button"
-                      disabled={!downloads.isOnline}
-                      onClick={() => void downloads.redownloadBook(displayBook.id)}
-                      title={
-                        downloads.isOnline
-                          ? 'Server audio files changed — click to re-download updated files'
-                          : 'Connect to the server to update'
-                      }
-                      className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 px-3 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/25 disabled:cursor-not-allowed disabled:opacity-40"
+                      onClick={() => {
+                        setConfirmDeleteDownload(false);
+                        void downloads.deleteDownload(displayBook.id);
+                      }}
+                      className="rounded-lg bg-rose-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-rose-500"
                     >
-                      <RefreshCw className="h-3.5 w-3.5 shrink-0" />
-                      <span>Update</span>
+                      Remove
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => setConfirmDeleteDownload(true)}
-                    title="Downloaded on this device — click to delete and switch back to streaming"
-                    aria-label="Downloaded on this device — click to delete and switch back to streaming"
-                    className="theme-accent-2-button inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border transition hover:border-rose-500/40 hover:bg-rose-950/40 hover:text-rose-200"
-                  >
-                    <Download className="h-4 w-4 shrink-0" />
-                  </button>
-                </div>
-              )
-            ) : canDownload ? (
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteDownload(false)}
+                      className="rounded-lg px-2 py-1 text-xs text-stone-300 hover:text-stone-100"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                ) : (
+                  <div className="inline-flex items-center gap-1.5">
+                    {canDownload && dl.syncStatus === 'update_available' && (
+                      <button
+                        type="button"
+                        disabled={!downloads.isOnline}
+                        onClick={() => void downloads.redownloadBook(displayBook.id)}
+                        title={
+                          downloads.isOnline
+                            ? 'Server audio files changed — click to re-download updated files'
+                            : 'Connect to the server to update'
+                        }
+                        className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 px-3 text-xs font-semibold text-amber-200 transition hover:bg-amber-500/25 disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        <RefreshCw className="h-3.5 w-3.5 shrink-0" />
+                        <span>Update</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteDownload(true)}
+                      title="Downloaded on this device — click to delete and switch back to streaming"
+                      aria-label="Downloaded on this device — click to delete and switch back to streaming"
+                      className="theme-accent-2-button inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border transition hover:border-rose-500/40 hover:bg-rose-950/40 hover:text-rose-200"
+                    >
+                      <Download className="h-4 w-4 shrink-0" />
+                    </button>
+                  </div>
+                )
+              ) : canDownload ? (
+                <button
+                  type="button"
+                  disabled={
+                    Boolean(displayBook.missingAt) ||
+                    (hasFullDetail && Boolean(detail) && detail!.tracks.length === 0)
+                  }
+                  onClick={() => void downloads.downloadBook(displayBook.id)}
+                  title="Download for offline playback"
+                  aria-label="Download for offline playback"
+                  className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-stone-800 bg-stone-900 text-stone-300 transition hover:border-stone-700 hover:bg-stone-800 hover:text-stone-100 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <Download className="h-4 w-4 shrink-0" />
+                </button>
+              ) : null}
+
               <button
                 type="button"
-                disabled={
-                  Boolean(displayBook.missingAt) ||
-                  (hasFullDetail && Boolean(detail) && detail!.tracks.length === 0)
-                }
-                onClick={() => void downloads.downloadBook(displayBook.id)}
-                title="Download for offline playback"
-                aria-label="Download for offline playback"
-                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-stone-800 bg-stone-900 text-stone-300 transition hover:border-stone-700 hover:bg-stone-800 hover:text-stone-100 disabled:cursor-not-allowed disabled:opacity-40"
+                onClick={() => setCollectionModalOpen(true)}
+                title="Add to Collection / Shelf"
+                aria-label="Add to Collection"
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-stone-800 bg-stone-900 text-stone-300 transition hover:border-stone-700 hover:bg-stone-800 hover:text-stone-100"
               >
-                <Download className="h-4 w-4 shrink-0" />
+                <Folders className="h-4 w-4 shrink-0" />
               </button>
-            ) : null}
 
-            <button
-              type="button"
-              onClick={() => setCollectionModalOpen(true)}
-              title="Add to Collection / Shelf"
-              aria-label="Add to Collection"
-              className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-stone-800 bg-stone-900 text-stone-300 transition hover:border-stone-700 hover:bg-stone-800 hover:text-stone-100"
-            >
-              <Folders className="h-4 w-4 shrink-0" />
-            </button>
-
-            <AddToCollectionModal
-              isOpen={collectionModalOpen}
-              bookIds={[displayBook.id]}
-              bookLabel={displayBook.title}
-              isAdmin={isAdmin}
-              onClose={() => setCollectionModalOpen(false)}
-            />
+              <AddToCollectionModal
+                isOpen={collectionModalOpen}
+                bookIds={[displayBook.id]}
+                bookLabel={displayBook.title}
+                isAdmin={isAdmin}
+                onClose={() => setCollectionModalOpen(false)}
+              />
+            </div>
           </div>
-        </div>
 
-        {metadataGrid}
-      </section>
+          {metadataGrid}
+        </section>
+      </div>
 
       {coverLightboxOpen && canPreviewCover && fullCoverSrc && (
         <Suspense fallback={null}>

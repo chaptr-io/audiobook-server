@@ -96,8 +96,12 @@ export function startBackupJob(
   options: Omit<CreateBackupOptions, 'signal' | 'onProgress'>
 ): BatchJobState {
   for (const activeJob of host.getActiveJobs()) {
-    if (activeJob.kind === 'backup') {
-      throw new BackupAlreadyRunningError('A backup is already running');
+    if (activeJob.kind === 'backup' || activeJob.kind === 'backup_restore') {
+      throw new BackupAlreadyRunningError(
+        activeJob.kind === 'backup_restore'
+          ? 'Cannot start a backup while a restore is in progress'
+          : 'A backup is already running'
+      );
     }
   }
 

@@ -1,15 +1,17 @@
 import { ArrowDown, ArrowUp, UserRound } from 'lucide-react';
-import { type CSSProperties, memo, useMemo, useRef, useState } from 'react';
+import { type CSSProperties, type MouseEvent, memo, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { COMPACT_CARD_SIZE_THRESHOLD, DEFAULT_CARD_SIZE } from '../../lib/card-size';
 import { formatDuration } from '../../lib/format';
 import { libraryPaths } from '../../lib/library-routes';
+import { loadAuthorDetailPage } from '../../lib/route-preload';
 import type { AuthorSortField, SortDirection } from '../../lib/sort';
 import {
   computeGridColumnCount,
   useContainerWidth,
   useWindowVirtualizer,
 } from '../../lib/useWindowVirtualizer';
+import { runRouteViewTransition } from '../../lib/view-transitions';
 import type { AuthorSummary, PreviewBook } from '../../types/api';
 import { BookCover } from './BookCover';
 
@@ -56,10 +58,12 @@ export function AuthorPortrait({
   name,
   imageUrl,
   updatedAt,
+  priority = false,
 }: {
   name: string;
   imageUrl: string | null;
   updatedAt: string;
+  priority?: boolean;
 }) {
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const src = buildAuthorImageSrc(imageUrl, updatedAt, 'thumb');
@@ -72,6 +76,9 @@ export function AuthorPortrait({
     <img
       src={src}
       alt={name}
+      loading={priority ? 'eager' : 'lazy'}
+      decoding={priority ? 'sync' : 'async'}
+      fetchPriority={priority ? 'high' : 'auto'}
       onError={() => setFailedSrc(src)}
       className="h-full w-full object-cover object-top"
     />
@@ -198,6 +205,8 @@ const AuthorGridCard = memo(function AuthorGridCard({
   priority?: boolean;
 }) {
   const paths = libraryPaths(libraryId);
+  const navigate = useNavigate();
+  const coverRef = useRef<HTMLDivElement | null>(null);
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const portraitSize = author.previewBooks.length > 0 ? 'small' : 'thumb';
   const portraitSrc = buildAuthorImageSrc(author.imageUrl, author.updatedAt, portraitSize);
@@ -206,16 +215,35 @@ const AuthorGridCard = memo(function AuthorGridCard({
     author.bookCount > 0
       ? Math.min(100, Math.round((author.completedCount / author.bookCount) * 100))
       : 0;
+  const detailPath = paths.authorDetail(author.id);
+
+  const handleClick = (e: MouseEvent<HTMLAnchorElement>) => {
+    if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.button !== 0) return;
+    const started = runRouteViewTransition({
+      sourceEl: coverRef.current,
+      transitionName: 'author-portrait-hero',
+      targetSelector: '[data-view-transition-hero="author-portrait"]',
+      preload: loadAuthorDetailPage,
+      navigate: () => navigate(detailPath),
+    });
+    if (started) {
+      e.preventDefault();
+    }
+  };
 
   return (
     <Link
-      to={paths.authorDetail(author.id)}
+      to={detailPath}
+      onClick={handleClick}
       title={`${author.name} — ${author.bookCount} ${author.bookCount === 1 ? 'book' : 'books'}${
         author.completedCount > 0 ? ` (${author.completedCount}/${author.bookCount} finished)` : ''
       }`}
-      className="group flex flex-col text-left focus-visible:outline-none"
+      className="@container group flex flex-col text-left focus-visible:outline-none"
     >
-      <div className="relative aspect-square w-full overflow-hidden bg-stone-950 theme-card-elevation transition duration-200 group-focus-visible:ring-2 group-focus-visible:ring-amber-400">
+      <div
+        ref={coverRef}
+        className="relative aspect-square w-full overflow-hidden bg-stone-950 theme-card-elevation transition duration-200 group-focus-visible:ring-2 group-focus-visible:ring-amber-400"
+      >
         <div className="h-full w-full transition-transform duration-300 group-hover:scale-[1.03]">
           <AuthorPanelMosaic
             authorName={author.name}
@@ -232,7 +260,7 @@ const AuthorGridCard = memo(function AuthorGridCard({
 
         {/* Subtle listening progress bar */}
         {author.completedCount > 0 && (
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-1 bg-stone-950/80">
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 h-1 bg-stone-950/80 @[180px]:h-1.5">
             <div
               className={`h-full transition-all ${pct === 100 ? 'bg-emerald-500' : 'bg-amber-400'}`}
               style={{ width: `${pct}%` }}
@@ -244,12 +272,16 @@ const AuthorGridCard = memo(function AuthorGridCard({
       <div className="pt-2">
         <h3
           className={`line-clamp-1 font-medium text-stone-100 transition group-hover:text-amber-300 ${
-            compact ? 'text-xs' : 'text-sm'
+            compact ? 'text-xs' : 'text-xs @[160px]:text-sm'
           }`}
         >
           {author.name}
         </h3>
-        <p className={`mt-0.5 text-stone-400 ${compact ? 'text-[11px]' : 'text-xs'}`}>
+        <p
+          className={`mt-0.5 text-stone-400 ${
+            compact ? 'text-[11px]' : 'text-[11px] @[160px]:text-xs'
+          }`}
+        >
           {author.bookCount} {author.bookCount === 1 ? 'book' : 'books'}
         </p>
       </div>

@@ -46,6 +46,7 @@ export interface BatchJobHost {
   getJobRef(jobId: string): BatchJobState | undefined;
   cloneJob(job: BatchJobState): BatchJobState;
   getActiveJobs(): BatchJobState[];
+  hasActiveJobKind(kinds: readonly BatchJobKind[]): BatchJobState | null;
   cleanupActiveJob(jobId: string): void;
   applyBookTelemetry(job: BatchJobState, update: BookTelemetryUpdate): void;
   clearJobTelemetry(job: BatchJobState): void;

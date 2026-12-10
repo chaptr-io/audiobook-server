@@ -3,6 +3,7 @@ import { createAuthMiddleware, requireAdmin } from '../middleware/auth';
 import type { AppDependencies, HonoEnv } from '../types';
 import { registerAuthorBrowseRoutes } from './browse/authors';
 import { registerNarratorBrowseRoutes } from './browse/narrators';
+import { registerReleaseBrowseRoutes } from './browse/releases';
 import { registerSeriesBrowseRoutes } from './browse/series';
 
 export function createBrowseRoutes(deps: AppDependencies) {
@@ -29,6 +30,7 @@ export function createBrowseRoutes(deps: AppDependencies) {
     '/narrators/:id',
     '/missing-books/unmonitored',
     '/missing-books/unmonitored/:key',
+    '/releases/window',
   ]) {
     router.use(p, requireAuth);
   }
@@ -64,6 +66,7 @@ export function createBrowseRoutes(deps: AppDependencies) {
   registerSeriesBrowseRoutes(router, deps);
   registerAuthorBrowseRoutes(router, deps);
   registerNarratorBrowseRoutes(router, deps);
+  registerReleaseBrowseRoutes(router, deps);
 
   return router;
 }

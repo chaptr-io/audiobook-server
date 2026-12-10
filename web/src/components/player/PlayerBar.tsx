@@ -337,10 +337,11 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
       }
       style={
         useMobileDockPortal
-          ? undefined
+          ? { viewTransitionName: 'app-player-bar' }
           : {
               bottom: isDesktop ? 0 : 'var(--app-bottom-nav-height, 0px)',
               paddingBottom: isDesktop ? 'var(--safe-inset-bottom)' : '0px',
+              viewTransitionName: 'app-player-bar',
             }
       }
     >

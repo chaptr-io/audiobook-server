@@ -175,6 +175,7 @@ export function CollectionsPage({ isAdmin }: CollectionsPageProps) {
                       alt={col.name}
                       className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
                       loading="lazy"
+                      decoding="async"
                     />
                   ) : (
                     <div className="grid h-full w-full grid-cols-2 grid-rows-2 gap-0.5 bg-stone-900">
@@ -186,6 +187,7 @@ export function CollectionsPage({ isAdmin }: CollectionsPageProps) {
                             alt=""
                             className="h-full w-full object-cover"
                             loading="lazy"
+                            decoding="async"
                           />
                         ) : (
                           <div key={idx} className="bg-stone-950" />

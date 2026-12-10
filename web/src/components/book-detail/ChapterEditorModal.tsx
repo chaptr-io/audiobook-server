@@ -18,10 +18,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePlayerState } from '../../context/PlayerContext';
 import { api } from '../../lib/api';
 import { formatClock } from '../../lib/format';
-import { useModalBackHandler } from '../../lib/useModalBackHandler';
 import type { BatchJob, BookDetail } from '../../types/api';
 import { ClearableInput } from '../ui/ClearableInput';
 import { ConfirmModal } from '../ui/ConfirmModal';
+import { Modal } from '../ui/Modal';
 
 interface EditableChapterRow {
   localId: string;
@@ -389,11 +389,6 @@ export function ChapterEditorModal({
   const isBlocking = saving || fetchingAudible || parsingImport;
   const isBusy = isBlocking || detecting;
 
-  useModalBackHandler(onClose, {
-    enabled: isOpen,
-    canClose: () => !isBlocking,
-  });
-
   const initPropsRef = useRef({
     chapters: detail.chapters,
     chapterBookStartById,
@@ -708,16 +703,16 @@ export function ChapterEditorModal({
   };
 
   return (
-    <div
-      className="fixed inset-x-0 top-0 z-50 flex items-center justify-center bg-black/75 p-2 pt-[calc(var(--safe-inset-top,0px)+0.5rem)] sm:p-4 sm:pt-[calc(var(--safe-inset-top,0px)+1rem)]"
-      style={{
-        bottom: 'calc(var(--app-bottom-nav-height, 0px) + var(--app-player-height, 0px))',
-      }}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="chapter-editor-title"
-    >
-      <div className="flex max-h-full w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-stone-800 bg-stone-950 shadow-2xl">
+    <>
+      <Modal
+        onClose={onClose}
+        disableClose={isBlocking}
+        closeOnBackdropClick={false}
+        closeOnEscape={false}
+        ariaLabelledBy="chapter-editor-title"
+        backdropClassName="!px-2 !pt-[calc(var(--safe-inset-top,0px)+0.5rem)] !pb-[calc(max(var(--native-bottom-chrome-height,0px),var(--safe-inset-bottom,0px),var(--app-bottom-nav-height,0px)+var(--app-player-height,0px))+0.5rem)] sm:!px-4 sm:!pt-[calc(var(--safe-inset-top,0px)+1rem)] sm:!pb-[calc(max(var(--native-bottom-chrome-height,0px),var(--safe-inset-bottom,0px),var(--app-bottom-nav-height,0px)+var(--app-player-height,0px))+1rem)]"
+        panelClassName="max-w-4xl rounded-2xl border border-stone-800 bg-stone-950 shadow-2xl"
+      >
         {/* Header */}
         <div className="flex items-center justify-between gap-3 border-b border-stone-800 px-4 py-3 sm:px-5">
           <div className="min-w-0">
@@ -1186,7 +1181,7 @@ export function ChapterEditorModal({
             </button>
           </div>
         </div>
-      </div>
+      </Modal>
 
       {confirmClearOpen && (
         <ConfirmModal
@@ -1204,6 +1199,6 @@ export function ChapterEditorModal({
           onClose={() => setConfirmClearOpen(false)}
         />
       )}
-    </div>
+    </>
   );
 }
