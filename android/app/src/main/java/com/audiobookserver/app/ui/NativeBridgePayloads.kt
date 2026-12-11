@@ -41,6 +41,8 @@ internal data class PreferencesPayload(
     val sleepTimerWarningTonePreset: String? = null,
     val sleepTimerWarningToneLoudness: Int? = null,
     val sleepTimerWarningToneDuckPercent: Int? = null,
+    val sleepTimerFadeOutEnabled: Boolean? = null,
+    val sleepTimerFadeOutSec: Int? = null,
     val headsetRewindToneEnabled: Boolean? = null,
     val headsetRewindTonePreset: String? = null,
     val headsetRewindToneLoudness: Int? = null,

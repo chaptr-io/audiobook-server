@@ -398,6 +398,8 @@ export const PlayerPreferencesSchema = z
     sleepTimerWarningTonePreset: TonePresetSchema,
     sleepTimerWarningToneLoudness: z.number().int().min(0).max(100).nullable(),
     sleepTimerWarningToneDuckPercent: z.number().int().min(0).max(100),
+    sleepTimerFadeOutEnabled: z.boolean(),
+    sleepTimerFadeOutSec: z.number().int().min(5).max(300),
     headsetRewindToneEnabled: z.boolean(),
     headsetRewindTonePreset: SingleTonePresetSchema,
     headsetRewindToneLoudness: z.number().int().min(0).max(100).nullable(),

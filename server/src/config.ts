@@ -31,6 +31,7 @@ const envSchema = z.object({
   REFRESH_GRACE_SEC: z.coerce.number().int().min(0).max(300).default(20),
   COOKIE_SECURE: cookieSecureSchema.optional(),
   ENABLE_API_DOCS: boolString.optional(),
+  ENABLE_ABS_COMPAT: boolString.default(true),
   LOG_FORMAT: z.enum(['text', 'json']).default('text'),
   CORS_ORIGINS: z
     .string()

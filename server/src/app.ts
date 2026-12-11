@@ -4,6 +4,7 @@ import { OpenAPIHono } from '@hono/zod-openapi';
 import { Scalar } from '@scalar/hono-api-reference';
 import { cors } from 'hono/cors';
 import { logger } from 'hono/logger';
+import { createAbsCompatApp } from './compat/abs';
 import { buildWebManifest, isValidAppIcon, normalizeAppIcon } from './lib/app-icons';
 import { resolvePathInsideRoot } from './lib/path-safety';
 import { createSecurityHeadersMiddleware } from './middleware/security-headers';
@@ -80,6 +81,7 @@ export function createApp(deps: AppDependencies) {
       reqPath === '/api/events' ||
       reqPath.startsWith('/api/tracks/') ||
       reqPath.startsWith('/api/mobile/android/apk') ||
+      (reqPath.includes('/api/items/') && reqPath.includes('/file/')) ||
       reqPath.endsWith('/cover') ||
       reqPath.endsWith('/download')
     ) {
@@ -146,6 +148,23 @@ export function createApp(deps: AppDependencies) {
     })
   );
 
+  app.use(
+    '/abs/*',
+    cors({
+      origin: '*',
+      allowMethods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+      allowHeaders: ['Authorization', 'Content-Type', 'Range', 'If-None-Match', 'If-Range'],
+      exposeHeaders: [
+        'Accept-Ranges',
+        'Content-Length',
+        'Content-Range',
+        'Content-Disposition',
+        'ETag',
+        'Last-Modified',
+      ],
+    })
+  );
+
   app.openAPIRegistry.registerComponent('securitySchemes', 'BearerAuth', {
     type: 'http',
     scheme: 'bearer',
@@ -181,6 +200,10 @@ export function createApp(deps: AppDependencies) {
   app.route('/api/admin/schedules', createScheduleRoutes(deps));
   app.route('/api/admin/sso', createAdminSsoRoutes(deps));
   app.route('/api/admin', createAdminRoutes(deps));
+
+  if (deps.config.ENABLE_ABS_COMPAT) {
+    app.route('/abs', createAbsCompatApp(deps));
+  }
 
   attachActivityEventRecorder(deps.db, deps.events);
 
@@ -223,7 +246,13 @@ export function createApp(deps: AppDependencies) {
   if (webDistDir && webIndexPath && existsSync(webIndexPath)) {
     app.get('*', (c, next) => {
       const reqPath = c.req.path;
-      if (reqPath.startsWith('/api/') || reqPath === '/api' || reqPath === '/health') {
+      if (
+        reqPath.startsWith('/api/') ||
+        reqPath === '/api' ||
+        reqPath.startsWith('/abs/') ||
+        reqPath === '/abs' ||
+        reqPath === '/health'
+      ) {
         return next();
       }
 

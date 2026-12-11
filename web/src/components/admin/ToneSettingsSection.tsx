@@ -2,8 +2,11 @@ import { Bell, ChevronDown, ChevronUp, Smartphone, Volume2, VolumeX } from 'luci
 import { type FormEvent, type ReactNode, useEffect, useId, useState } from 'react';
 import { type PlayerPreferencesPatch, usePlayerState } from '../../context/PlayerContext';
 import {
+  clampSleepTimerFadeOutSec,
   formatShakeIntensityLabel,
   SHAKE_INTENSITY_PRESETS,
+  SLEEP_TIMER_FADE_OUT_MAX_SEC,
+  SLEEP_TIMER_FADE_OUT_MIN_SEC,
 } from '../../context/player/preferences';
 import { isNativeAndroid } from '../../lib/native-bridge';
 import {
@@ -51,6 +54,8 @@ export interface ToneSettingsSectionProps {
   sleepTimerWarningTonePreset: TonePreset;
   sleepTimerWarningToneLoudness: number | null;
   sleepTimerWarningToneDuckPercent?: number;
+  sleepTimerFadeOutEnabled?: boolean;
+  sleepTimerFadeOutSec?: number;
   onUpdatePreferences: (patch: PlayerPreferencesPatch) => void;
   onPreviewTone?: (
     event: ToneEvent,
@@ -446,11 +451,33 @@ export function ToneSettingsSection({
   sleepTimerWarningTonePreset,
   sleepTimerWarningToneLoudness,
   sleepTimerWarningToneDuckPercent = DEFAULT_TONE_DUCK_PERCENT,
+  sleepTimerFadeOutEnabled = false,
+  sleepTimerFadeOutSec = 30,
   onUpdatePreferences,
   onPreviewTone,
   defaultPanelsOpen = false,
 }: ToneSettingsSectionProps) {
   const shakeIntensitySliderId = useId();
+  const fadeOutSliderId = useId();
+  const fadeOutInputId = useId();
+  const [fadeOutDraft, setFadeOutDraft] = useState(String(sleepTimerFadeOutSec));
+
+  useEffect(() => {
+    setFadeOutDraft(String(sleepTimerFadeOutSec));
+  }, [sleepTimerFadeOutSec]);
+
+  const commitFadeOutDraft = () => {
+    const trimmed = fadeOutDraft.trim();
+    if (!trimmed) {
+      setFadeOutDraft(String(sleepTimerFadeOutSec));
+      return;
+    }
+    const clamped = clampSleepTimerFadeOutSec(Number(trimmed), sleepTimerFadeOutSec);
+    setFadeOutDraft(String(clamped));
+    if (clamped !== sleepTimerFadeOutSec) {
+      onUpdatePreferences({ sleepTimerFadeOutSec: clamped });
+    }
+  };
   const resetEffectiveLoudness = resolveToneLoudness(sleepTimerResetToneLoudness);
   const warningEffectiveLoudness = resolveToneLoudness(sleepTimerWarningToneLoudness);
   const onAndroid = isNativeAndroid();
@@ -707,6 +734,99 @@ export function ToneSettingsSection({
         )}
       </SettingsPanel>
 
+      {/* Volume Fade Out */}
+      <SettingsPanel
+        title="Volume Fade Out"
+        summary={sleepTimerFadeOutEnabled ? formatToneDuration(sleepTimerFadeOutSec) : 'Off'}
+        defaultOpen={defaultPanelsOpen}
+      >
+        <div className="flex items-start justify-between gap-4 p-4">
+          <div className="min-w-0">
+            <p className="text-sm font-medium text-stone-100">Fade out before sleep</p>
+            <p className="mt-0.5 text-xs leading-relaxed text-stone-400">
+              Gradually lower playback volume during the final seconds before the sleep timer pauses
+              playback (works for timed and End of Chapter timers).
+            </p>
+          </div>
+          <SettingSwitch
+            checked={sleepTimerFadeOutEnabled}
+            label="Enable sleep timer volume fade out"
+            onToggle={() =>
+              onUpdatePreferences({
+                sleepTimerFadeOutEnabled: !sleepTimerFadeOutEnabled,
+              })
+            }
+          />
+        </div>
+
+        {sleepTimerFadeOutEnabled && (
+          <div className="space-y-3 p-4">
+            <div className="flex items-center justify-between gap-2">
+              <label
+                htmlFor={fadeOutSliderId}
+                className="flex items-center gap-1.5 text-xs font-medium text-stone-300"
+              >
+                <VolumeX className="h-3.5 w-3.5 text-amber-400" />
+                <span>Fade duration</span>
+              </label>
+              <span className="text-xs font-medium tabular-nums text-amber-300">
+                {formatToneDuration(sleepTimerFadeOutSec)}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-3">
+              <LockableSlider
+                id={fadeOutSliderId}
+                name="sleepTimerFadeOutSec"
+                lockLabel="sleep timer fade out duration"
+                min={SLEEP_TIMER_FADE_OUT_MIN_SEC}
+                max={SLEEP_TIMER_FADE_OUT_MAX_SEC}
+                step={5}
+                value={sleepTimerFadeOutSec}
+                onChange={(e) =>
+                  onUpdatePreferences({
+                    sleepTimerFadeOutSec: clampSleepTimerFadeOutSec(
+                      Number(e.target.value),
+                      sleepTimerFadeOutSec
+                    ),
+                  })
+                }
+              />
+              <div className="flex shrink-0 items-center gap-1.5">
+                <input
+                  id={fadeOutInputId}
+                  name="sleepTimerFadeOutSecInput"
+                  type="number"
+                  inputMode="numeric"
+                  min={SLEEP_TIMER_FADE_OUT_MIN_SEC}
+                  max={SLEEP_TIMER_FADE_OUT_MAX_SEC}
+                  aria-label="Fade out duration in seconds"
+                  value={fadeOutDraft}
+                  onChange={(e) => setFadeOutDraft(e.target.value)}
+                  onBlur={commitFadeOutDraft}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      commitFadeOutDraft();
+                    }
+                  }}
+                  className="w-16 rounded-lg border border-stone-700 bg-stone-950 px-2 py-1 text-right text-xs tabular-nums text-stone-100 focus:border-amber-500 focus:outline-none"
+                />
+                <span className="text-xs text-stone-400">sec</span>
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between text-[11px] text-stone-500">
+              <span>{SLEEP_TIMER_FADE_OUT_MIN_SEC}s</span>
+              <span>
+                Custom ({SLEEP_TIMER_FADE_OUT_MIN_SEC}–{SLEEP_TIMER_FADE_OUT_MAX_SEC}s)
+              </span>
+              <span>{formatToneDuration(SLEEP_TIMER_FADE_OUT_MAX_SEC)}</span>
+            </div>
+          </div>
+        )}
+      </SettingsPanel>
+
       <p className="pt-1 text-[11px] leading-relaxed text-stone-500">
         Sleep timer preferences sync to your account across devices.
       </p>
@@ -731,6 +851,8 @@ export function ConnectedToneSettingsSection() {
       sleepTimerWarningTonePreset={player.sleepTimerWarningTonePreset}
       sleepTimerWarningToneLoudness={player.sleepTimerWarningToneLoudness}
       sleepTimerWarningToneDuckPercent={player.sleepTimerWarningToneDuckPercent}
+      sleepTimerFadeOutEnabled={player.sleepTimerFadeOutEnabled}
+      sleepTimerFadeOutSec={player.sleepTimerFadeOutSec}
       onUpdatePreferences={player.updatePreferences}
       onPreviewTone={player.previewTone}
     />

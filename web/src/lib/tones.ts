@@ -708,10 +708,67 @@ export interface DuckableAudio {
 
 interface DuckState {
   baseVolume: number;
+  duckRatio: number;
   timer: ReturnType<typeof setTimeout> | null;
 }
 
 const activeDuckStates = new WeakMap<DuckableAudio, DuckState>();
+const activeFadeMultipliers = new WeakMap<DuckableAudio, number>();
+
+export function computeSleepTimerFadeMultiplier({
+  enabled,
+  isPlaying,
+  remainingSec,
+  fadeDurationSec,
+}: {
+  enabled: boolean;
+  isPlaying: boolean;
+  remainingSec: number | null;
+  fadeDurationSec: number;
+}): number {
+  if (!enabled || !isPlaying || remainingSec === null || fadeDurationSec <= 0) {
+    return 1;
+  }
+  if (remainingSec <= 0) return 0;
+  if (remainingSec >= fadeDurationSec) return 1;
+  return Math.max(0, Math.min(1, remainingSec / fadeDurationSec));
+}
+
+/**
+ * Applies a sleep-timer fade multiplier (0..1) relative to the user's base volume,
+ * composing cleanly with any active tone ducking.
+ */
+export function setAudioFadeMultiplier(
+  audio: DuckableAudio | null | undefined,
+  multiplier: number,
+  baseVolume: number
+): void {
+  if (!audio) return;
+  const clampedMult = Math.max(0, Math.min(1, multiplier));
+  const clampedBase = Math.max(0, Math.min(1, baseVolume));
+  const prevMult = activeFadeMultipliers.get(audio);
+
+  if (clampedMult >= 1) {
+    if (prevMult === undefined) return;
+    activeFadeMultipliers.delete(audio);
+  } else {
+    activeFadeMultipliers.set(audio, clampedMult);
+  }
+
+  const duck = activeDuckStates.get(audio);
+  if (duck) {
+    duck.baseVolume = clampedBase;
+  }
+  const targetVolume = Math.max(
+    0,
+    Math.min(1, clampedBase * clampedMult * (duck ? duck.duckRatio : 1))
+  );
+  try {
+    audio.volume = targetVolume;
+  } catch {
+    // Ignore read-only volume errors on mobile browsers (e.g. iOS Safari)
+  }
+}
 
 /**
  * Temporarily lowers an HTMLAudioElement's volume while a sleep-timer tone plays,
@@ -727,14 +784,19 @@ export function duckAudioElement(
   const duckRatio = options?.duckRatio ?? 0.25;
   if (duckRatio >= 1) return;
   const existing = activeDuckStates.get(audio);
-  const baseVolume = existing ? existing.baseVolume : audio.volume;
+  const fadeMult = activeFadeMultipliers.get(audio) ?? 1;
+  const baseVolume = existing
+    ? existing.baseVolume
+    : fadeMult > 0
+      ? Math.min(1, audio.volume / fadeMult)
+      : audio.volume;
   if (baseVolume <= 0) return;
 
   if (existing?.timer) {
     clearTimeout(existing.timer);
   }
 
-  const duckedVolume = Math.max(0, Math.min(1, baseVolume * duckRatio));
+  const duckedVolume = Math.max(0, Math.min(1, baseVolume * fadeMult * duckRatio));
   try {
     audio.volume = duckedVolume;
   } catch {
@@ -746,7 +808,9 @@ export function duckAudioElement(
     const state = activeDuckStates.get(audio);
     if (!state || state.timer !== timer) return;
     activeDuckStates.delete(audio);
-    const target = options?.getRestoreVolume ? options.getRestoreVolume() : state.baseVolume;
+    const currentFade = activeFadeMultipliers.get(audio) ?? 1;
+    const target =
+      (options?.getRestoreVolume ? options.getRestoreVolume() : state.baseVolume) * currentFade;
     try {
       audio.volume = Math.max(0, Math.min(1, target));
     } catch {
@@ -754,5 +818,5 @@ export function duckAudioElement(
     }
   }, durationMs + 80);
 
-  activeDuckStates.set(audio, { baseVolume, timer });
+  activeDuckStates.set(audio, { baseVolume, duckRatio, timer });
 }

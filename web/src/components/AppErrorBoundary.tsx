@@ -9,24 +9,30 @@ interface AppErrorBoundaryProps {
 interface AppErrorBoundaryState {
   hasError: boolean;
   reloadingForUpdate: boolean;
+  errorMessage: string | null;
 }
 
 export class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorBoundaryState> {
   state: AppErrorBoundaryState = {
     hasError: false,
     reloadingForUpdate: false,
+    errorMessage: null,
   };
 
-  static getDerivedStateFromError(): AppErrorBoundaryState {
+  static getDerivedStateFromError(error: Error): AppErrorBoundaryState {
+    const message = error?.message
+      ? `${error.name ? `${error.name}: ` : ''}${error.message}`
+      : String(error || '');
     return {
       hasError: true,
       reloadingForUpdate: false,
+      errorMessage: message || null,
     };
   }
 
   componentDidUpdate(prevProps: AppErrorBoundaryProps) {
     if (this.state.hasError && prevProps.resetKey !== this.props.resetKey) {
-      this.setState({ hasError: false, reloadingForUpdate: false });
+      this.setState({ hasError: false, reloadingForUpdate: false, errorMessage: null });
     }
   }
 
@@ -48,7 +54,7 @@ export class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorB
     if (this.state.reloadingForUpdate) {
       return (
         <div
-          className="flex min-h-[100dvh] flex-col items-center justify-center px-6 text-center"
+          className="flex flex-col items-center px-6 py-16 text-center"
           style={{
             backgroundColor: 'var(--theme-bg, #0c0a09)',
             color: 'var(--theme-fg, #f5f5f4)',
@@ -61,7 +67,7 @@ export class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorB
 
     return (
       <div
-        className="flex min-h-[100dvh] flex-col items-center justify-center gap-4 px-6 text-center"
+        className="flex flex-col items-center gap-4 px-6 py-16 text-center"
         style={{
           backgroundColor: 'var(--theme-bg, #0c0a09)',
           color: 'var(--theme-fg, #f5f5f4)',
@@ -73,6 +79,11 @@ export class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorB
             The app may have been updated in the background or lost connection while loading this
             view.
           </p>
+          {this.state.errorMessage && (
+            <pre className="mt-2 max-h-32 overflow-auto rounded-lg border border-stone-800 bg-stone-900/80 px-3 py-2 text-left font-mono text-xs whitespace-pre-wrap break-words text-stone-300">
+              {this.state.errorMessage}
+            </pre>
+          )}
         </div>
         <button
           type="button"

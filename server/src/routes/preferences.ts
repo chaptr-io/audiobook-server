@@ -131,6 +131,8 @@ const DEFAULT_PLAYER_PREFERENCES = {
   sleepTimerWarningTonePreset: 'soft_chime' as TonePreset,
   sleepTimerWarningToneLoudness: null as number | null,
   sleepTimerWarningToneDuckPercent: 0,
+  sleepTimerFadeOutEnabled: false,
+  sleepTimerFadeOutSec: 30,
   headsetRewindToneEnabled: false,
   headsetRewindTonePreset: 'soft_ping' as SingleTonePreset,
   headsetRewindToneLoudness: null as number | null,
@@ -203,6 +205,13 @@ function normalizeWarningLeadSec(raw: unknown): number {
     return DEFAULT_PLAYER_PREFERENCES.sleepTimerWarningLeadSec;
   }
   return Math.max(5, Math.min(3600, Math.round(raw)));
+}
+
+function normalizeFadeOutSec(raw: unknown): number {
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) {
+    return DEFAULT_PLAYER_PREFERENCES.sleepTimerFadeOutSec;
+  }
+  return Math.max(5, Math.min(300, Math.round(raw)));
 }
 
 function normalizePageTransitionMs(raw: unknown): number {
@@ -456,6 +465,8 @@ export function serializePreferences(row: UserPreference | undefined) {
       sleepTimerWarningTonePreset: DEFAULT_PLAYER_PREFERENCES.sleepTimerWarningTonePreset,
       sleepTimerWarningToneLoudness: DEFAULT_PLAYER_PREFERENCES.sleepTimerWarningToneLoudness,
       sleepTimerWarningToneDuckPercent: DEFAULT_PLAYER_PREFERENCES.sleepTimerWarningToneDuckPercent,
+      sleepTimerFadeOutEnabled: DEFAULT_PLAYER_PREFERENCES.sleepTimerFadeOutEnabled,
+      sleepTimerFadeOutSec: DEFAULT_PLAYER_PREFERENCES.sleepTimerFadeOutSec,
       headsetRewindToneEnabled: DEFAULT_PLAYER_PREFERENCES.headsetRewindToneEnabled,
       headsetRewindTonePreset: DEFAULT_PLAYER_PREFERENCES.headsetRewindTonePreset,
       headsetRewindToneLoudness: DEFAULT_PLAYER_PREFERENCES.headsetRewindToneLoudness,
@@ -508,6 +519,8 @@ export function serializePreferences(row: UserPreference | undefined) {
     sleepTimerWarningToneDuckPercent: normalizeToneDuckPercent(
       row.sleepTimerWarningToneDuckPercent
     ),
+    sleepTimerFadeOutEnabled: Boolean(row.sleepTimerFadeOutEnabled),
+    sleepTimerFadeOutSec: normalizeFadeOutSec(row.sleepTimerFadeOutSec),
     headsetRewindToneEnabled: Boolean(row.headsetRewindToneEnabled),
     headsetRewindTonePreset: normalizeSingleTonePreset(row.headsetRewindTonePreset),
     headsetRewindToneLoudness: normalizeOptionalToneLoudness(row.headsetRewindToneLoudness),
@@ -574,6 +587,8 @@ export const UpdatePreferencesBodySchema = z
     sleepTimerWarningTonePreset: TonePresetSchema.optional(),
     sleepTimerWarningToneLoudness: z.number().int().min(0).max(100).nullable().optional(),
     sleepTimerWarningToneDuckPercent: z.number().int().min(0).max(100).optional(),
+    sleepTimerFadeOutEnabled: z.boolean().optional(),
+    sleepTimerFadeOutSec: z.number().int().min(5).max(300).optional(),
     headsetRewindToneEnabled: z.boolean().optional(),
     headsetRewindTonePreset: SingleTonePresetSchema.optional(),
     headsetRewindToneLoudness: z.number().int().min(0).max(100).nullable().optional(),
@@ -740,6 +755,15 @@ export function buildPreferencesRow(
         : existing
           ? normalizeToneDuckPercent(existing.sleepTimerWarningToneDuckPercent)
           : DEFAULT_PLAYER_PREFERENCES.sleepTimerWarningToneDuckPercent,
+    sleepTimerFadeOutEnabled:
+      body.sleepTimerFadeOutEnabled ??
+      existing?.sleepTimerFadeOutEnabled ??
+      DEFAULT_PLAYER_PREFERENCES.sleepTimerFadeOutEnabled,
+    sleepTimerFadeOutSec:
+      body.sleepTimerFadeOutSec ??
+      (existing
+        ? normalizeFadeOutSec(existing.sleepTimerFadeOutSec)
+        : DEFAULT_PLAYER_PREFERENCES.sleepTimerFadeOutSec),
     headsetRewindToneEnabled:
       body.headsetRewindToneEnabled ??
       existing?.headsetRewindToneEnabled ??
@@ -943,6 +967,8 @@ export function createPreferenceRoutes(deps: AppDependencies) {
           sleepTimerWarningTonePreset: nextRow.sleepTimerWarningTonePreset,
           sleepTimerWarningToneLoudness: nextRow.sleepTimerWarningToneLoudness,
           sleepTimerWarningToneDuckPercent: nextRow.sleepTimerWarningToneDuckPercent,
+          sleepTimerFadeOutEnabled: nextRow.sleepTimerFadeOutEnabled,
+          sleepTimerFadeOutSec: nextRow.sleepTimerFadeOutSec,
           headsetRewindToneEnabled: nextRow.headsetRewindToneEnabled,
           headsetRewindTonePreset: nextRow.headsetRewindTonePreset,
           headsetRewindToneLoudness: nextRow.headsetRewindToneLoudness,

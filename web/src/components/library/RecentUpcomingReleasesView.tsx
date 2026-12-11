@@ -18,6 +18,7 @@ import {
   type ReleaseEntry,
   type ReleaseLibraryScope,
   type ReleaseSourceFilter,
+  type ReleaseViewTab,
   type ReleaseWindowDays,
   type SeriesMissingReleaseInput,
   saveReleaseViewSettings,
@@ -38,6 +39,7 @@ interface RecentUpcomingReleasesViewProps {
   books: readonly BookSummary[];
   seriesMissing: readonly SeriesMissingReleaseInput[];
   authorMissing: readonly AuthorMissingReleaseInput[];
+  libraryNamesById?: Readonly<Record<string, string>>;
   loadingExtra: boolean;
   pastDays: ReleaseWindowDays;
   onPastDaysChange: (days: ReleaseWindowDays) => void;
@@ -65,7 +67,7 @@ interface RecentUpcomingReleasesViewProps {
 const SOURCE_FILTER_OPTIONS: Array<{ value: ReleaseSourceFilter; label: string }> = [
   { value: 'all', label: 'All' },
   { value: 'owned', label: 'In Library' },
-  { value: 'missing', label: 'Missing & Upcoming' },
+  { value: 'missing', label: 'Missing' },
 ];
 
 const LIBRARY_SCOPE_OPTIONS: Array<{ value: ReleaseLibraryScope; label: string }> = [
@@ -76,6 +78,7 @@ const LIBRARY_SCOPE_OPTIONS: Array<{ value: ReleaseLibraryScope; label: string }
 interface ReleaseSectionContentProps {
   entries: ReleaseEntry[];
   emptyText: string;
+  showLibrary: boolean;
   viewMode: 'grid' | 'list';
   cardSizePx: number;
   isCompactCard: boolean;
@@ -91,6 +94,7 @@ interface ReleaseSectionContentProps {
 function ReleaseSectionContent({
   entries,
   emptyText,
+  showLibrary,
   viewMode,
   cardSizePx,
   isCompactCard,
@@ -150,6 +154,10 @@ function ReleaseSectionContent({
                 }
               >
                 {rowItems.map((entry) => {
+                  const libraryLabel =
+                    showLibrary && entry.libraryNames.length > 0
+                      ? entry.libraryNames.join(', ')
+                      : undefined;
                   if (entry.kind === 'owned') {
                     const b = entry.book;
                     return (
@@ -159,6 +167,7 @@ function ReleaseSectionContent({
                         coverVersion={coverVersions[b.id] ?? 0}
                         compact={isCompactCard}
                         metaLine={formatPublishedDate(b.publishedDate, b.publishedYear)}
+                        libraryLabel={libraryLabel}
                       />
                     );
                   }
@@ -170,6 +179,7 @@ function ReleaseSectionContent({
                       seriesId={entry.seriesId}
                       seriesName={entry.seriesName ?? undefined}
                       seriesHref={entry.seriesHref ?? undefined}
+                      libraryLabel={libraryLabel}
                       isUnmonitored={entry.isUnmonitored}
                       togglingUnmonitor={togglingKey === unmonitorKey}
                       onToggleUnmonitor={isAdmin ? onToggleUnmonitor : undefined}
@@ -192,6 +202,7 @@ function ReleaseSectionContent({
             <th className="py-2.5 pl-4 pr-3">Title</th>
             <th className="hidden w-40 px-3 py-2.5 sm:table-cell">Author</th>
             <th className="hidden w-36 px-3 py-2.5 md:table-cell">Series</th>
+            {showLibrary && <th className="hidden w-32 px-3 py-2.5 lg:table-cell">Library</th>}
             <th className="w-28 whitespace-nowrap px-3 py-2.5">Release Date</th>
             <th className="hidden w-24 px-3 py-2.5 lg:table-cell">Length</th>
             <th className="w-24 py-2.5 pl-3 pr-4 text-right">Status</th>
@@ -235,6 +246,14 @@ function ReleaseSectionContent({
                   <td className="hidden truncate px-3 py-2.5 text-stone-400 md:table-cell">
                     {entry.seriesName ?? '—'}
                   </td>
+                  {showLibrary && (
+                    <td
+                      className="hidden truncate px-3 py-2.5 text-xs text-stone-300 lg:table-cell"
+                      title={entry.libraryNames.join(', ') || undefined}
+                    >
+                      {entry.libraryNames.length > 0 ? entry.libraryNames.join(', ') : '—'}
+                    </td>
+                  )}
                   <td className="whitespace-nowrap px-3 py-2.5 text-xs text-stone-300">
                     {releaseLabel ?? entry.publishedDate}
                   </td>
@@ -295,6 +314,14 @@ function ReleaseSectionContent({
                     (entry.seriesName ?? '—')
                   )}
                 </td>
+                {showLibrary && (
+                  <td
+                    className="hidden truncate px-3 py-2.5 text-xs text-stone-300 lg:table-cell"
+                    title={entry.libraryNames.join(', ') || undefined}
+                  >
+                    {entry.libraryNames.length > 0 ? entry.libraryNames.join(', ') : '—'}
+                  </td>
+                )}
                 <td className="whitespace-nowrap px-3 py-2.5 text-xs text-stone-300">
                   {releaseLabel ?? entry.publishedDate}
                 </td>
@@ -350,6 +377,7 @@ export function RecentUpcomingReleasesView({
   books,
   seriesMissing,
   authorMissing,
+  libraryNamesById,
   loadingExtra,
   pastDays,
   onPastDaysChange,
@@ -373,10 +401,18 @@ export function RecentUpcomingReleasesView({
   const [sourceFilter, setSourceFilter] = useState<ReleaseSourceFilter>(
     () => loadReleaseViewSettings().sourceFilter
   );
+  const [activeTab, setActiveTab] = useState<ReleaseViewTab>(
+    () => loadReleaseViewSettings().activeTab
+  );
 
   const handleSourceFilterChange = (next: ReleaseSourceFilter) => {
     setSourceFilter(next);
     saveReleaseViewSettings({ sourceFilter: next });
+  };
+
+  const handleActiveTabChange = (next: ReleaseViewTab) => {
+    setActiveTab(next);
+    saveReleaseViewSettings({ activeTab: next });
   };
 
   const { recent, upcoming, unmonitoredInWindowCount } = useMemo(
@@ -387,11 +423,12 @@ export function RecentUpcomingReleasesView({
         authorMissing,
         pastDays,
         futureDays,
-        sourceFilter,
+        sourceFilter: activeTab === 'upcoming' ? 'all' : sourceFilter,
         includeUnmonitored: showUnmonitoredMissing,
         unmonitoredKeys,
         search,
         authorFilter: selectedAuthor,
+        libraryNamesById,
       }),
     [
       books,
@@ -399,81 +436,140 @@ export function RecentUpcomingReleasesView({
       authorMissing,
       pastDays,
       futureDays,
+      activeTab,
       sourceFilter,
       showUnmonitoredMissing,
       unmonitoredKeys,
       search,
       selectedAuthor,
+      libraryNamesById,
     ]
   );
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
+      {/* Tabs */}
+      <div
+        role="tablist"
+        aria-label="Release sections"
+        className="inline-flex rounded-xl border border-stone-800/80 bg-stone-900/60 p-1"
+      >
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'recent'}
+          onClick={() => handleActiveTabChange('recent')}
+          className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-sm font-medium transition ${
+            activeTab === 'recent'
+              ? 'bg-amber-500/20 text-amber-300 shadow-sm'
+              : 'text-stone-400 hover:text-stone-200'
+          }`}
+        >
+          <CalendarCheck2 className="h-4 w-4" />
+          <span>Recently Released</span>
+          <span
+            className={`rounded-full px-1.5 py-0.5 text-[11px] font-semibold leading-none ${
+              activeTab === 'recent'
+                ? 'bg-amber-500/25 text-amber-200'
+                : 'bg-stone-800 text-stone-400'
+            }`}
+          >
+            {recent.length}
+          </span>
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'upcoming'}
+          onClick={() => handleActiveTabChange('upcoming')}
+          className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-sm font-medium transition ${
+            activeTab === 'upcoming'
+              ? 'theme-accent-2-pill shadow-sm'
+              : 'text-stone-400 hover:text-stone-200'
+          }`}
+        >
+          <CalendarClock className="h-4 w-4" />
+          <span>Upcoming Releases</span>
+          <span
+            className={`rounded-full px-1.5 py-0.5 text-[11px] font-semibold leading-none ${
+              activeTab === 'upcoming'
+                ? 'bg-stone-950/30 text-current'
+                : 'bg-stone-800 text-stone-400'
+            }`}
+          >
+            {upcoming.length}
+          </span>
+        </button>
+      </div>
+
       {/* Controls bar */}
       <div className="theme-card-elevation flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-stone-800/80 bg-stone-900/60 px-4 py-3">
         <div className="flex flex-wrap items-center gap-4">
-          {/* Past window toggle */}
-          <div className="flex items-center gap-1.5">
-            <span className="text-xs font-medium text-stone-400">Recent:</span>
-            <div className="inline-flex rounded-lg border border-stone-800 bg-stone-950/60 p-0.5">
-              {RELEASE_WINDOW_OPTIONS.map((days) => (
-                <button
-                  key={days}
-                  type="button"
-                  onClick={() => onPastDaysChange(days)}
-                  className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
-                    pastDays === days
-                      ? 'bg-amber-500/20 text-amber-300'
-                      : 'text-stone-400 hover:text-stone-200'
-                  }`}
-                >
-                  {days}d
-                </button>
-              ))}
+          {/* Active tab date window toggle */}
+          {activeTab === 'recent' ? (
+            <div className="flex items-center gap-1.5">
+              <span className="text-xs font-medium text-stone-400">Window:</span>
+              <div className="inline-flex rounded-lg border border-stone-800 bg-stone-950/60 p-0.5">
+                {RELEASE_WINDOW_OPTIONS.map((days) => (
+                  <button
+                    key={days}
+                    type="button"
+                    onClick={() => onPastDaysChange(days)}
+                    className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                      pastDays === days
+                        ? 'bg-amber-500/20 text-amber-300'
+                        : 'text-stone-400 hover:text-stone-200'
+                    }`}
+                  >
+                    {days}d
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
+          ) : (
+            <div className="flex items-center gap-1.5">
+              <span className="text-xs font-medium text-stone-400">Window:</span>
+              <div className="inline-flex rounded-lg border border-stone-800 bg-stone-950/60 p-0.5">
+                {UPCOMING_WINDOW_OPTIONS.map((days) => (
+                  <button
+                    key={days}
+                    type="button"
+                    onClick={() => onFutureDaysChange(days)}
+                    className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                      futureDays === days
+                        ? 'theme-accent-2-pill'
+                        : 'text-stone-400 hover:text-stone-200'
+                    }`}
+                  >
+                    {days === 'all' ? 'All' : `${days}d`}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
-          {/* Future window toggle */}
-          <div className="flex items-center gap-1.5">
-            <span className="text-xs font-medium text-stone-400">Upcoming:</span>
-            <div className="inline-flex rounded-lg border border-stone-800 bg-stone-950/60 p-0.5">
-              {UPCOMING_WINDOW_OPTIONS.map((days) => (
-                <button
-                  key={days}
-                  type="button"
-                  onClick={() => onFutureDaysChange(days)}
-                  className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
-                    futureDays === days
-                      ? 'theme-accent-2-pill'
-                      : 'text-stone-400 hover:text-stone-200'
-                  }`}
-                >
-                  {days === 'all' ? 'All' : `${days}d`}
-                </button>
-              ))}
+          {/* Source filter (only relevant for Recently Released) */}
+          {activeTab === 'recent' && (
+            <div className="flex items-center gap-1.5">
+              <span className="text-xs font-medium text-stone-400">Show:</span>
+              <div className="inline-flex rounded-lg border border-stone-800 bg-stone-950/60 p-0.5">
+                {SOURCE_FILTER_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => handleSourceFilterChange(opt.value)}
+                    className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                      sourceFilter === opt.value
+                        ? 'bg-stone-800 text-stone-100'
+                        : 'text-stone-400 hover:text-stone-200'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
-
-          {/* Source filter */}
-          <div className="flex items-center gap-1.5">
-            <span className="text-xs font-medium text-stone-400">Show:</span>
-            <div className="inline-flex rounded-lg border border-stone-800 bg-stone-950/60 p-0.5">
-              {SOURCE_FILTER_OPTIONS.map((opt) => (
-                <button
-                  key={opt.value}
-                  type="button"
-                  onClick={() => handleSourceFilterChange(opt.value)}
-                  className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
-                    sourceFilter === opt.value
-                      ? 'bg-stone-800 text-stone-100'
-                      : 'text-stone-400 hover:text-stone-200'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              ))}
-            </div>
-          </div>
+          )}
 
           {/* Library scope toggle */}
           <div className="flex items-center gap-1.5">
@@ -523,58 +619,42 @@ export function RecentUpcomingReleasesView({
         </div>
       </div>
 
-      {/* Section 1: Recently Released */}
-      <section className="space-y-3">
-        <div className="flex items-center gap-2">
-          <CalendarCheck2 className="h-4 w-4 text-amber-400" />
-          <h2 className="text-base font-semibold text-stone-100">
-            Recently Released{' '}
-            <span className="text-sm font-normal text-stone-400">
-              (last {pastDays} days · {recent.length})
-            </span>
-          </h2>
-        </div>
-        <ReleaseSectionContent
-          entries={recent}
-          emptyText={`No recently released books found in the last ${pastDays} days.`}
-          viewMode={viewMode}
-          cardSizePx={cardSizePx}
-          isCompactCard={isCompactCard}
-          coverVersions={coverVersions}
-          isAdmin={isAdmin}
-          togglingKey={togglingKey}
-          onToggleUnmonitor={onToggleUnmonitor}
-        />
-      </section>
-
-      {/* Section 2: Upcoming Releases */}
-      <section className="space-y-3">
-        <div className="flex items-center gap-2">
-          <CalendarClock className="h-4 w-4 theme-accent-2-text" />
-          <h2 className="text-base font-semibold text-stone-100">
-            Upcoming Releases{' '}
-            <span className="text-sm font-normal text-stone-400">
-              ({futureDays === 'all' ? 'all future' : `next ${futureDays} days`} · {upcoming.length}
-              )
-            </span>
-          </h2>
-        </div>
-        <ReleaseSectionContent
-          entries={upcoming}
-          emptyText={`${
-            futureDays === 'all'
-              ? 'No upcoming releases found.'
-              : `No upcoming releases found in the next ${futureDays} days.`
-          }${isAdmin ? ' Use Manage → Check Audible to scan series for upcoming releases.' : ''}`}
-          viewMode={viewMode}
-          cardSizePx={cardSizePx}
-          isCompactCard={isCompactCard}
-          coverVersions={coverVersions}
-          isAdmin={isAdmin}
-          togglingKey={togglingKey}
-          onToggleUnmonitor={onToggleUnmonitor}
-        />
-      </section>
+      {/* Active Tab Content */}
+      <div role="tabpanel">
+        {activeTab === 'recent' ? (
+          <ReleaseSectionContent
+            key="recent"
+            entries={recent}
+            emptyText={`No recently released books found in the last ${pastDays} days.`}
+            showLibrary={libraryScope === 'all'}
+            viewMode={viewMode}
+            cardSizePx={cardSizePx}
+            isCompactCard={isCompactCard}
+            coverVersions={coverVersions}
+            isAdmin={isAdmin}
+            togglingKey={togglingKey}
+            onToggleUnmonitor={onToggleUnmonitor}
+          />
+        ) : (
+          <ReleaseSectionContent
+            key="upcoming"
+            entries={upcoming}
+            emptyText={`${
+              futureDays === 'all'
+                ? 'No upcoming releases found.'
+                : `No upcoming releases found in the next ${futureDays} days.`
+            }${isAdmin ? ' Use Manage → Check Audible to scan series for upcoming releases.' : ''}`}
+            showLibrary={libraryScope === 'all'}
+            viewMode={viewMode}
+            cardSizePx={cardSizePx}
+            isCompactCard={isCompactCard}
+            coverVersions={coverVersions}
+            isAdmin={isAdmin}
+            togglingKey={togglingKey}
+            onToggleUnmonitor={onToggleUnmonitor}
+          />
+        )}
+      </div>
     </div>
   );
 }

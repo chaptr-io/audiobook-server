@@ -301,13 +301,16 @@ export const browseApi = {
           seriesMissing: Array<{
             seriesId: string;
             seriesName: string;
+            libraryIds: string[];
             items: AudibleMissingBook[];
           }>;
           authorMissing: Array<{
             authorId: string;
             authorName: string;
+            libraryIds: string[];
             items: AudibleAuthorMissingBook[];
           }>;
+          libraryNames: Record<string, string>;
         }>(url, signal ? { signal } : {}),
       { signal }
     );

@@ -8,11 +8,13 @@ import {
   SLEEP_TIMER_MIN_SECONDS,
 } from '../../lib/sleep-timer';
 import {
+  computeSleepTimerFadeMultiplier,
   duckAudioElement,
   duckPercentToVolumeRatio,
   getToneDurationMs,
   playTone,
   resolveToneLoudness,
+  setAudioFadeMultiplier,
   shouldTriggerSleepWarning,
 } from '../../lib/tones';
 import {
@@ -25,6 +27,8 @@ interface UseSleepTimerParams {
   initialPrefs: StoredPlayerPreferences;
   prefsRef: MutableRefObject<StoredPlayerPreferences>;
   audioRef: MutableRefObject<HTMLAudioElement | null>;
+  volumeRef: MutableRefObject<number>;
+  mutedRef: MutableRefObject<boolean>;
   isPlayingRef: MutableRefObject<boolean>;
   timeGateRef: MutableRefObject<TimeUpdateGate | null>;
   sleepWarningFiredKeyRef: MutableRefObject<string | null>;
@@ -48,6 +52,8 @@ export function useSleepTimer({
   initialPrefs,
   prefsRef,
   audioRef,
+  volumeRef,
+  mutedRef,
   isPlayingRef,
   timeGateRef,
   sleepWarningFiredKeyRef,
@@ -186,23 +192,36 @@ export function useSleepTimer({
   // Sleep timer countdown ticker (resets on pause, restarts when playing again)
   useEffect(() => {
     if (isNativeAndroid()) return;
+    const getBaseVolume = () => (mutedRef.current ? 0 : volumeRef.current);
     if (sleepTimer.kind !== 'minutes') {
       timeGateRef.current!.clearPendingSleepRemaining();
       setSleepRemainingSec(null);
+      if (sleepTimer.kind === 'off') {
+        setAudioFadeMultiplier(audioRef.current, 1, getBaseVolume());
+      }
       return;
     }
     if (sleepTimer.endsAtMs === null) {
       timeGateRef.current!.clearPendingSleepRemaining();
       setSleepRemainingSec(sleepTimer.durationSec);
+      setAudioFadeMultiplier(audioRef.current, 1, getBaseVolume());
       return;
     }
     const endsAtMs = sleepTimer.endsAtMs;
     const durationSec = sleepTimer.durationSec;
     const sessionKey = `minutes:${endsAtMs}`;
     const tick = () => {
-      const rem = Math.max(0, Math.ceil((endsAtMs - Date.now()) / 1000));
+      const exactRemSec = Math.max(0, (endsAtMs - Date.now()) / 1000);
+      const rem = Math.max(0, Math.ceil(exactRemSec));
       timeGateRef.current!.pushSleepRemaining(rem);
       const currentPrefs = prefsRef.current;
+      const fadeMult = computeSleepTimerFadeMultiplier({
+        enabled: currentPrefs.sleepTimerFadeOutEnabled,
+        isPlaying: isPlayingRef.current,
+        remainingSec: exactRemSec,
+        fadeDurationSec: currentPrefs.sleepTimerFadeOutSec,
+      });
+      setAudioFadeMultiplier(audioRef.current, fadeMult, getBaseVolume());
       if (
         rem > currentPrefs.sleepTimerWarningLeadSec &&
         sleepWarningFiredKeyRef.current === sessionKey
@@ -241,6 +260,7 @@ export function useSleepTimer({
         sleepTimerExpiredJustNowRef.current = true;
         actionsRef.current.emitPlaybackActivity('sleep_timer_expired');
         audioRef.current?.pause();
+        setAudioFadeMultiplier(audioRef.current, 1, getBaseVolume());
         setSleepTimer({
           kind: 'minutes',
           durationSec,
@@ -249,17 +269,22 @@ export function useSleepTimer({
       }
     };
     tick();
-    const id = window.setInterval(tick, 1000);
-    return () => window.clearInterval(id);
+    const id = window.setInterval(tick, 500);
+    return () => {
+      window.clearInterval(id);
+      setAudioFadeMultiplier(audioRef.current, 1, getBaseVolume());
+    };
   }, [
     actionsRef,
     audioRef,
     isPlayingRef,
+    mutedRef,
     prefsRef,
     sleepTimer,
     sleepTimerExpiredJustNowRef,
     sleepWarningFiredKeyRef,
     timeGateRef,
+    volumeRef,
   ]);
 
   return {

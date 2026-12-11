@@ -50,6 +50,7 @@ interface BookCardProps {
   sequenceBadge?: string | null;
   subtitle?: string | null;
   metaLine?: string | null;
+  libraryLabel?: string;
   compact?: boolean;
   anchorId?: string;
   selectionMode?: boolean;
@@ -64,6 +65,7 @@ export const BookCard = memo(function BookCard({
   sequenceBadge,
   subtitle,
   metaLine,
+  libraryLabel,
   compact = false,
   anchorId,
   selectionMode = false,
@@ -221,6 +223,15 @@ export const BookCard = memo(function BookCard({
             }`}
           >
             <HardDriveDownload className="h-3 w-3" />
+          </div>
+        )}
+
+        {libraryLabel && !onToggleSelect && (
+          <div
+            title={`Library: ${libraryLabel}`}
+            className="pointer-events-none absolute left-1.5 top-1.5 max-w-[calc(100%-3rem)] truncate rounded-full border border-stone-700/70 bg-stone-950/85 px-2 py-0.5 text-[10px] font-medium text-stone-200 shadow backdrop-blur-sm @[160px]:left-2 @[160px]:top-2"
+          >
+            {libraryLabel}
           </div>
         )}
 

@@ -1,6 +1,6 @@
 # Audiobook Server
 
-Self-hosted, API-first audiobook server with a **Bun + Hono + SQLite** backend, a **React + Vite + Tailwind** PWA web player, and a native **Kotlin + Jetpack Compose + Media3** Android app — 100% Dockerized.
+Self-hosted, API-first audiobook server with a **Bun + Hono + SQLite** backend, a **React + Vite + Tailwind** PWA web player, a native **Kotlin + Jetpack Compose + Media3** Android app, and **Audiobookshelf-compatible iOS client support** — 100% Dockerized.
 
 ## Key Features
 
@@ -9,11 +9,10 @@ Self-hosted, API-first audiobook server with a **Bun + Hono + SQLite** backend, 
 - **Metadata & Matching:** Audible / Audnexus / external metadata matching (including series & missing-book tracking), author/narrator merging, and background metadata embedding (`FFmpeg` / `Mutagen`) with live SSE progress.
 - **Cross-Device Playback & Offline Sync:** Authenticated HTTP `206` Range streaming, conflict-safe progress & delta sync, bookmarks, notes, playback history, loudness analysis, sleep timer, smart rewind, and offline downloads on both Web PWA and Android.
 - **Android App:** Native ExoPlayer/Media3 playback, Android Auto browse tree, home-screen widgets, offline library, and in-app WebView integration.
+- **iOS Client Support (Audiobookshelf API):** Built-in Audiobookshelf-compatible API at `/abs` (enabled by default via `ENABLE_ABS_COMPAT`), allowing you to connect iOS clients that support Audiobookshelf such as Plappa, ShelfPlayer, and the Audiobookshelf app.
 - **Admin & Observability:** Listening stats, scheduled background tasks, activity history, structured logs, and OpenAPI 3.1 / Scalar docs.
 
 ## Quick Start (Docker Compose)
-
-No `.env` file or manual secrets required (`JWT_SECRET` is auto-generated in `/data/.jwt-secret`, and `COOKIE_SECURE=auto` works over both HTTP and HTTPS).
 
 1. Create a `compose.yml` file (replace `./audiobooks` with the path to your audiobook folder):
 
@@ -115,7 +114,7 @@ All tooling runs inside Docker via `./dev` (using fast `docker compose exec -T` 
 
 All server configuration options are documented with defaults in [`.env.example`](.env.example):
 
-- **Server & Logging:** `PORT` (`3000`), `NODE_ENV` (`development`), `TZ`, `LOG_FORMAT` (`text` | `json`), `ENABLE_API_DOCS`
+- **Server & Logging:** `PORT` (`3000`), `NODE_ENV` (`development`), `TZ`, `LOG_FORMAT` (`text` | `json`), `ENABLE_API_DOCS`, `ENABLE_ABS_COMPAT` (`true` — mounts an Audiobookshelf-compatible API at `/abs` for iOS/Android ABS clients like Plappa, ShelfPlayer, and Audiobookshelf)
 - **Auth & Security:** `JWT_SECRET` (auto-generated if unset), `ALLOW_REGISTRATION` (`false`), `ACCESS_TOKEN_TTL_SEC` (`900`), `REFRESH_TOKEN_TTL_DAYS` (`30`), `REFRESH_GRACE_SEC` (`20`), `COOKIE_SECURE` (`auto` | `true` | `false`), `CORS_ORIGINS`, `TRUST_PROXY` (`false`)
 - **Paths:** `DATA_DIR` (`/data`), `DATABASE_PATH`, `AUDIOBOOKS_DIR` (`/audiobooks`), `AUDIOBOOKS_HOST_DIR`, `INBOX_DIR`, `WEB_DIST_DIR`, `ANDROID_APK_PATH`
 - **Scanner & Metadata:** `SCAN_CONCURRENCY` (`8`), `SCAN_WALK_CONCURRENCY` (`24`), `GOOGLE_BOOKS_API_KEY`

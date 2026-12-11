@@ -6,7 +6,7 @@
   <title>Audiobook Server — Self-Hosted Audiobook Streaming &amp; Library</title>
   <meta
     name="description"
-    content="Self-hosted, API-first audiobook server with a Bun + Hono + SQLite backend, React PWA web player, and native Kotlin Android app. 100% Dockerized."
+    content="Self-hosted, API-first audiobook server with a Bun + Hono + SQLite backend, React PWA web player, native Kotlin Android app, and Audiobookshelf-compatible iOS client support. 100% Dockerized."
   />
   <meta name="theme-color" content="#0c0a09" />
   <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
@@ -103,11 +103,11 @@
         <div class="hero-copy">
           <div class="badge">
             <span class="badge-dot" aria-hidden="true"></span>
-            Self-Hosted &middot; Docker &middot; Web &amp; Android
+            Self-Hosted &middot; Docker &middot; Web, Android &amp; iOS
           </div>
           <h1>Self-hosted audiobook server.</h1>
           <p class="hero-lead">
-            Stream and sync your audiobook library across web and Android with a single Docker container.
+            Stream and sync your audiobook library across web, Android, and Audiobookshelf-compatible iOS clients with a single Docker container.
           </p>
           <div class="hero-cta">
             <a class="btn btn-primary" href="#quickstart">
@@ -189,7 +189,7 @@
                 </div>
                 <div class="stat-tile">
                   <span class="stat-label">Clients</span>
-                  <strong>PWA &amp; Android</strong>
+                  <strong>PWA, Android &amp; iOS</strong>
                 </div>
               </div>
             </div>
@@ -265,9 +265,9 @@
                 <line x1="12" y1="18" x2="12.01" y2="18" />
               </svg>
             </div>
-            <h3>Android App</h3>
+            <h3>Android &amp; iOS Clients</h3>
             <p>
-              Native Media3 playback, Android Auto support, home-screen widgets, and offline library.
+              Native Media3 Android app with Android Auto and widgets, plus an Audiobookshelf-compatible <code>/abs</code> API for iOS clients like Plappa and ShelfPlayer.
             </p>
           </article>
 
@@ -318,11 +318,11 @@
 
           <div class="stack-card">
             <span class="stack-tag">Mobile</span>
-            <h3>Kotlin + Compose + Media3</h3>
+            <h3>Android App &amp; iOS Clients</h3>
             <ul>
-              <li>Android Auto &amp; home-screen widgets</li>
+              <li>Native Kotlin/Media3 Android app (Android Auto, widgets, APK in Releases)</li>
+              <li>Audiobookshelf-compatible <code>/abs</code> API for iOS clients (Plappa, ShelfPlayer, etc.)</li>
               <li>Offline playback &amp; queued sync</li>
-              <li>APK available in Releases</li>
             </ul>
           </div>
         </div>
@@ -335,9 +335,6 @@
         <div class="section-head">
           <span class="section-eyebrow">Quick Start</span>
           <h2>Deploy with Docker Compose</h2>
-          <p>
-            No <code>.env</code> file or manual secrets required.
-          </p>
         </div>
 
         <div class="steps-wrap">

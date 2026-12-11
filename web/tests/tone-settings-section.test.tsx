@@ -151,4 +151,22 @@ describe('ToneSettingsSection', () => {
     expect(html).toContain('disabled=""');
     expect(html).toContain('Increase volume above 0% to preview');
   });
+
+  it('renders sleep timer volume fade-out slider and custom seconds input when enabled', () => {
+    const html = renderToStaticMarkup(
+      <ToneSettingsSection
+        {...buildProps({
+          defaultPanelsOpen: true,
+          sleepTimerFadeOutEnabled: true,
+          sleepTimerFadeOutSec: 45,
+        })}
+      />
+    );
+
+    expect(html).toContain('Volume Fade Out');
+    expect(html).toContain('Fade out before sleep');
+    expect(html).toContain('name="sleepTimerFadeOutSec"');
+    expect(html).toContain('name="sleepTimerFadeOutSecInput"');
+    expect(html).toContain('value="45"');
+  });
 });

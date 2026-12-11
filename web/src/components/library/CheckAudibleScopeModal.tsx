@@ -1,8 +1,22 @@
-import { Globe, Library, Loader2, Search, X } from 'lucide-react';
-import { useEffect, useId, useState } from 'react';
+import { CalendarClock, Globe, Library, Loader2, Search, X } from 'lucide-react';
+import { useEffect, useId, useMemo, useState } from 'react';
+import { api } from '../../lib/api';
+import type { ScheduledTask } from '../../types/api';
 import { Modal } from '../ui/Modal';
 
 export type CheckAudibleScope = 'all' | 'current';
+
+function formatNextRun(iso: string | null): string | null {
+  if (!iso) return null;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  return d.toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+}
 
 interface CheckAudibleScopeModalProps {
   open: boolean;
@@ -10,6 +24,8 @@ interface CheckAudibleScopeModalProps {
   libraryId: string | null;
   libraryName?: string | null;
   submitting?: boolean;
+  /** Optional preloaded schedules (primarily for testing); when omitted, fetched on open. */
+  audibleSchedules?: ScheduledTask[];
   onClose: () => void;
   onConfirm: (scope: CheckAudibleScope) => void;
 }
@@ -20,10 +36,12 @@ export function CheckAudibleScopeModal({
   libraryId,
   libraryName,
   submitting = false,
+  audibleSchedules,
   onClose,
   onConfirm,
 }: CheckAudibleScopeModalProps) {
   const [scope, setScope] = useState<CheckAudibleScope | null>(null);
+  const [fetchedSchedules, setFetchedSchedules] = useState<ScheduledTask[]>([]);
   const titleId = useId();
   const radioGroupName = useId();
 
@@ -32,6 +50,30 @@ export function CheckAudibleScopeModal({
       setScope(null);
     }
   }, [open]);
+
+  useEffect(() => {
+    if (!open || audibleSchedules !== undefined) return;
+    let cancelled = false;
+    api
+      .getSchedules()
+      .then((res) => {
+        if (cancelled) return;
+        setFetchedSchedules(res.tasks.filter((t) => t.taskType === 'audible_series_check'));
+      })
+      .catch(() => {
+        if (!cancelled) setFetchedSchedules([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, audibleSchedules]);
+
+  const schedules = useMemo(() => {
+    const list = (audibleSchedules ?? fetchedSchedules).filter(
+      (t) => t.taskType === 'audible_series_check'
+    );
+    return [...list].sort((a, b) => Number(b.enabled) - Number(a.enabled));
+  }, [audibleSchedules, fetchedSchedules]);
 
   if (!open) return null;
 
@@ -145,6 +187,50 @@ export function CheckAudibleScopeModal({
             </span>
           </span>
         </label>
+
+        {schedules.length > 0 && (
+          <div className="rounded-xl border border-stone-800 bg-stone-950/60 px-3.5 py-2.5">
+            <div className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wider text-stone-400">
+              <CalendarClock className="h-3.5 w-3.5 text-amber-400" aria-hidden="true" />
+              <span>
+                {schedules.length === 1 ? 'Scheduled Audible check' : 'Scheduled Audible checks'}
+              </span>
+            </div>
+            <ul className="mt-2 space-y-1.5">
+              {schedules.map((task) => {
+                const nextRun = task.enabled ? formatNextRun(task.nextRunAt) : null;
+                const scopeText = !task.options.libraryId
+                  ? 'All libraries'
+                  : task.options.libraryId === libraryId && libraryName
+                    ? libraryName
+                    : 'Specific library';
+                return (
+                  <li
+                    key={task.id}
+                    className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 text-xs"
+                  >
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <span className="truncate font-medium text-stone-200">{task.name}</span>
+                      <span
+                        className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-medium ${
+                          task.enabled
+                            ? 'bg-amber-500/15 text-amber-300'
+                            : 'bg-stone-800 text-stone-400'
+                        }`}
+                      >
+                        {task.enabled ? 'Active' : 'Paused'}
+                      </span>
+                    </div>
+                    <span className="text-[11px] text-stone-400">
+                      {task.scheduleDescription} · {scopeText}
+                      {nextRun ? ` · Next ${nextRun}` : ''}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        )}
       </div>
 
       <div className="flex items-center justify-end gap-2 border-t border-stone-800 px-5 py-3.5">

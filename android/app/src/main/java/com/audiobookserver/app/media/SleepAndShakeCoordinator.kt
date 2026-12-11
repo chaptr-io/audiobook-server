@@ -30,6 +30,11 @@ class SleepAndShakeCoordinator(
         val duckPercent: Int,
     )
 
+    data class FadeOutConfig(
+        val enabled: Boolean = false,
+        val durationSec: Int = 30,
+    )
+
     data class ToneRequest(
         val event: ToneEvent,
         val preset: TonePreset,
@@ -41,6 +46,7 @@ class SleepAndShakeCoordinator(
         val shouldListenForShake: Boolean,
         val warningTone: ToneRequest? = null,
         val expired: Boolean = false,
+        val fadeVolumeMultiplier: Float = 1.0f,
     )
 
     data class ShakeResetResult(
@@ -94,24 +100,26 @@ class SleepAndShakeCoordinator(
         trackDurationSec: Double?,
         playerDurationMs: Long,
         positionSec: Double,
+        fadeOutConfig: FadeOutConfig = FadeOutConfig(),
     ): TickResult {
         val shouldListen = shouldListenForShake(shakeEnabled, isPlaying, shakeWindowSec)
 
+        val speed = playbackSpeed.coerceAtLeast(0.5f).toDouble()
+        val chapterRemExactRealSec: Double? = if (sleepTimer.state is SleepTimerState.EndOfChapter) {
+            val remAudioSec = when {
+                activeChapterEndSec != null -> max(0.0, activeChapterEndSec - positionSec)
+                trackDurationSec != null && trackDurationSec > 0.0 -> max(0.0, trackDurationSec - positionSec)
+                playerDurationMs > 0L -> max(0.0, (playerDurationMs / 1000.0) - positionSec)
+                else -> null
+            }
+            remAudioSec?.let { it / speed }
+        } else {
+            null
+        }
+
         var warningTone: ToneRequest? = null
         if (warningConfig.enabled && isPlaying) {
-            val speed = playbackSpeed.coerceAtLeast(0.5f).toDouble()
-            val chapterRemRealSec: Int? = if (sleepTimer.state is SleepTimerState.EndOfChapter) {
-                val remAudioSec = when {
-                    activeChapterEndSec != null -> max(0.0, activeChapterEndSec - positionSec)
-                    trackDurationSec != null && trackDurationSec > 0.0 -> max(0.0, trackDurationSec - positionSec)
-                    playerDurationMs > 0L -> max(0.0, (playerDurationMs / 1000.0) - positionSec)
-                    else -> null
-                }
-                remAudioSec?.let { ceil(it / speed).toInt() }
-            } else {
-                null
-            }
-
+            val chapterRemRealSec: Int? = chapterRemExactRealSec?.let { ceil(it).toInt() }
             val fallbackKey = trackId?.let { "track:$it" }
             if (sleepTimer.checkWarningTrigger(
                     isPlaying = true,
@@ -129,6 +137,27 @@ class SleepAndShakeCoordinator(
             }
         }
 
+        val exactRemainingRealSec: Double? = when (sleepTimer.state) {
+            is SleepTimerState.Minutes -> sleepTimer.remainingExactSeconds()
+            is SleepTimerState.EndOfChapter -> chapterRemExactRealSec
+            is SleepTimerState.Off -> null
+        }
+
+        val fadeVolumeMultiplier: Float = if (
+            !fadeOutConfig.enabled ||
+            !isPlaying ||
+            exactRemainingRealSec == null ||
+            fadeOutConfig.durationSec <= 0
+        ) {
+            1.0f
+        } else if (exactRemainingRealSec <= 0.0) {
+            0.0f
+        } else if (exactRemainingRealSec >= fadeOutConfig.durationSec) {
+            1.0f
+        } else {
+            (exactRemainingRealSec / fadeOutConfig.durationSec).toFloat().coerceIn(0f, 1f)
+        }
+
         val expired = sleepTimer.tick(isPlaying, activeChapterId)
         if (expired) {
             expiredJustNow = true
@@ -138,6 +167,7 @@ class SleepAndShakeCoordinator(
             shouldListenForShake = shouldListen,
             warningTone = warningTone,
             expired = expired,
+            fadeVolumeMultiplier = if (expired) 1.0f else fadeVolumeMultiplier,
         )
     }
 }

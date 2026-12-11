@@ -321,6 +321,8 @@ describe('Bookmarks & Player Preferences API', () => {
       sleepTimerWarningTonePreset: 'soft_chime',
       sleepTimerWarningToneLoudness: null,
       sleepTimerWarningToneDuckPercent: 0,
+      sleepTimerFadeOutEnabled: false,
+      sleepTimerFadeOutSec: 30,
       headsetRewindToneEnabled: false,
       headsetRewindTonePreset: 'soft_ping',
       headsetRewindToneLoudness: null,

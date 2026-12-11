@@ -127,4 +127,28 @@ class SleepAndShakeCoordinatorTest {
         assertTrue(coordinator.expiredJustNow)
         assertNull(tick.warningTone)
     }
+
+    @Test
+    fun `onTick computes fadeVolumeMultiplier during final seconds of end-of-chapter timer`() {
+        val coordinator = SleepAndShakeCoordinator()
+        coordinator.sleepTimer.setEndOfChapter("chap-1")
+
+        val tick = coordinator.onTick(
+            isPlaying = true,
+            shakeEnabled = false,
+            shakeWindowSec = 60,
+            warningConfig = defaultWarningConfig(enabled = false),
+            playbackSpeed = 1.0f,
+            activeChapterId = "chap-1",
+            activeChapterEndSec = 120.0,
+            trackId = "track-1",
+            trackDurationSec = 300.0,
+            playerDurationMs = 300_000L,
+            positionSec = 105.0,
+            fadeOutConfig = SleepAndShakeCoordinator.FadeOutConfig(enabled = true, durationSec = 30),
+        )
+
+        assertFalse(tick.expired)
+        assertEquals(0.5f, tick.fadeVolumeMultiplier, 0.01f)
+    }
 }

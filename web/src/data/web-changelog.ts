@@ -7,6 +7,14 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.34.0',
+    date: '2026-12-11',
+    title: 'Sleep timer volume fade-out',
+    changes: [
+      'Add configurable volume fade-out in the final seconds before the sleep timer ends (slider + custom seconds input under Sleep Timer settings)',
+    ],
+  },
+  {
     version: '1.33.0',
     date: '2026-12-10',
     title: 'Native .opus/.ogg support & Merge/Convert Audio',

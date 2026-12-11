@@ -477,6 +477,13 @@
       "when": 1796793696956,
       "tag": "0068_add_long_skip_preferences",
       "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "6",
+      "when": 1796996100833,
+      "tag": "0069_sleep_timer_fade_out",
+      "breakpoints": true
     }
   ]
 }

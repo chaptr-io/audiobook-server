@@ -197,6 +197,16 @@ class PlayerPreferencesStore(
             .putInt(KEY_SLEEP_TIMER_WARNING_TONE_DUCK_PERCENT, value.coerceIn(0, 100))
             .apply()
 
+    var sleepTimerFadeOutEnabled: Boolean
+        get() = prefs.getBoolean(KEY_SLEEP_TIMER_FADE_OUT_ENABLED, false)
+        set(value) = prefs.edit().putBoolean(KEY_SLEEP_TIMER_FADE_OUT_ENABLED, value).apply()
+
+    var sleepTimerFadeOutSec: Int
+        get() = prefs.getInt(KEY_SLEEP_TIMER_FADE_OUT_SEC, 30).coerceIn(5, 300)
+        set(value) = prefs.edit()
+            .putInt(KEY_SLEEP_TIMER_FADE_OUT_SEC, value.coerceIn(5, 300))
+            .apply()
+
     var headsetRewindToneDuckPercent: Int
         get() = prefs.getInt(KEY_HEADSET_REWIND_TONE_DUCK_PERCENT, 0).coerceIn(0, 100)
         set(value) = prefs.edit()
@@ -296,6 +306,8 @@ class PlayerPreferencesStore(
         sleepTimerWarningTonePreset = prefsDto.sleepTimerWarningTonePreset
         sleepTimerWarningToneLoudness = prefsDto.sleepTimerWarningToneLoudness
         sleepTimerWarningToneDuckPercent = prefsDto.sleepTimerWarningToneDuckPercent
+        sleepTimerFadeOutEnabled = prefsDto.sleepTimerFadeOutEnabled
+        sleepTimerFadeOutSec = prefsDto.sleepTimerFadeOutSec
         headsetRewindToneEnabled = prefsDto.headsetRewindToneEnabled
         headsetRewindTonePreset = prefsDto.headsetRewindTonePreset
         headsetRewindToneLoudness = prefsDto.headsetRewindToneLoudness
@@ -335,6 +347,8 @@ class PlayerPreferencesStore(
         sleepTimerWarningTonePreset = sleepTimerWarningTonePreset,
         sleepTimerWarningToneLoudness = sleepTimerWarningToneLoudness,
         sleepTimerWarningToneDuckPercent = sleepTimerWarningToneDuckPercent,
+        sleepTimerFadeOutEnabled = sleepTimerFadeOutEnabled,
+        sleepTimerFadeOutSec = sleepTimerFadeOutSec,
         headsetRewindToneEnabled = headsetRewindToneEnabled,
         headsetRewindTonePreset = headsetRewindTonePreset,
         headsetRewindToneLoudness = headsetRewindToneLoudness,
@@ -383,6 +397,8 @@ class PlayerPreferencesStore(
         private const val KEY_DEFAULT_EQ_PRESET = "default_eq_preset"
         private const val KEY_DEFAULT_EQ_BANDS_JSON = "default_eq_bands_json"
         private const val KEY_SLEEP_TIMER_RESET_TONE_DUCK_PERCENT = "sleep_timer_reset_tone_duck_percent"
+        private const val KEY_SLEEP_TIMER_FADE_OUT_ENABLED = "sleep_timer_fade_out_enabled"
+        private const val KEY_SLEEP_TIMER_FADE_OUT_SEC = "sleep_timer_fade_out_sec"
         private const val KEY_SLEEP_TIMER_WARNING_TONE_DUCK_PERCENT = "sleep_timer_warning_tone_duck_percent"
         private const val KEY_HEADSET_REWIND_TONE_DUCK_PERCENT = "headset_rewind_tone_duck_percent"
     }

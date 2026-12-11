@@ -582,6 +582,10 @@ export const userPreferences = sqliteTable('user_preferences', {
   sleepTimerWarningToneDuckPercent: integer('sleep_timer_warning_tone_duck_percent')
     .notNull()
     .default(0),
+  sleepTimerFadeOutEnabled: integer('sleep_timer_fade_out_enabled', { mode: 'boolean' })
+    .notNull()
+    .default(false),
+  sleepTimerFadeOutSec: integer('sleep_timer_fade_out_sec').notNull().default(30),
   headsetRewindToneEnabled: integer('headset_rewind_tone_enabled', { mode: 'boolean' })
     .notNull()
     .default(false),

@@ -735,32 +735,34 @@ export function LibraryToolbar({
       />
 
       {/* Library count / duration summary at top of body */}
-      <p className="text-xs font-medium text-stone-400">
-        {isShowingMissingBooks ? (
-          <>
-            {groupSeries && groupedMissingSeriesCount !== undefined
-              ? `${groupedMissingSeriesCount} Series · `
-              : ''}
-            {filteredMissingCount !== activeMissingPoolCount
-              ? `${filteredMissingCount} of ${activeMissingPoolCount} Missing Books`
-              : `${activeMissingPoolCount} ${activeMissingPoolCount === 1 ? 'Missing Book' : 'Missing Books'}`}
-          </>
-        ) : (
-          <>
-            {formatLibraryHeaderCount({
-              groupSeries,
-              displayEntries,
-              filteredBookCount,
-              totalBookCount,
-              isFiltered,
-            })}
-            {totalVisibleDurationSec > 0 && ` · ${formatDuration(totalVisibleDurationSec)}`}
-            {sort === 'size' &&
-              totalVisibleSizeBytes > 0 &&
-              ` · ${formatBytes(totalVisibleSizeBytes)}`}
-          </>
-        )}
-      </p>
+      {selectedIssue !== 'recent_upcoming' && (
+        <p className="text-xs font-medium text-stone-400">
+          {isShowingMissingBooks ? (
+            <>
+              {groupSeries && groupedMissingSeriesCount !== undefined
+                ? `${groupedMissingSeriesCount} Series · `
+                : ''}
+              {filteredMissingCount !== activeMissingPoolCount
+                ? `${filteredMissingCount} of ${activeMissingPoolCount} Missing Books`
+                : `${activeMissingPoolCount} ${activeMissingPoolCount === 1 ? 'Missing Book' : 'Missing Books'}`}
+            </>
+          ) : (
+            <>
+              {formatLibraryHeaderCount({
+                groupSeries,
+                displayEntries,
+                filteredBookCount,
+                totalBookCount,
+                isFiltered,
+              })}
+              {totalVisibleDurationSec > 0 && ` · ${formatDuration(totalVisibleDurationSec)}`}
+              {sort === 'size' &&
+                totalVisibleSizeBytes > 0 &&
+                ` · ${formatBytes(totalVisibleSizeBytes)}`}
+            </>
+          )}
+        </p>
+      )}
 
       {/* Active secondary filter chips */}
       {hasSecondaryFilters && (

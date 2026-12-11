@@ -16,11 +16,14 @@ export type ReleaseSourceFilter = 'all' | 'owned' | 'missing';
 
 export type ReleaseLibraryScope = 'current' | 'all';
 
+export type ReleaseViewTab = 'recent' | 'upcoming';
+
 export interface ReleaseViewSettings {
   pastDays: ReleaseWindowDays;
   futureDays: UpcomingReleaseWindowDays;
   sourceFilter: ReleaseSourceFilter;
   libraryScope: ReleaseLibraryScope;
+  activeTab: ReleaseViewTab;
 }
 
 const RELEASE_VIEW_SETTINGS_STORAGE_KEY = 'audiobook_recent_upcoming_settings';
@@ -30,6 +33,7 @@ const DEFAULT_RELEASE_VIEW_SETTINGS: ReleaseViewSettings = {
   futureDays: 90,
   sourceFilter: 'all',
   libraryScope: 'current',
+  activeTab: 'recent',
 };
 
 function isValidReleaseWindowDays(val: unknown): val is ReleaseWindowDays {
@@ -46,6 +50,10 @@ function isValidReleaseSourceFilter(val: unknown): val is ReleaseSourceFilter {
 
 function isValidReleaseLibraryScope(val: unknown): val is ReleaseLibraryScope {
   return val === 'current' || val === 'all';
+}
+
+function isValidReleaseViewTab(val: unknown): val is ReleaseViewTab {
+  return val === 'recent' || val === 'upcoming';
 }
 
 export function loadReleaseViewSettings(): ReleaseViewSettings {
@@ -66,6 +74,9 @@ export function loadReleaseViewSettings(): ReleaseViewSettings {
       libraryScope: isValidReleaseLibraryScope(parsed.libraryScope)
         ? parsed.libraryScope
         : DEFAULT_RELEASE_VIEW_SETTINGS.libraryScope,
+      activeTab: isValidReleaseViewTab(parsed.activeTab)
+        ? parsed.activeTab
+        : DEFAULT_RELEASE_VIEW_SETTINGS.activeTab,
     };
   } catch {
     return DEFAULT_RELEASE_VIEW_SETTINGS;
@@ -86,6 +97,7 @@ export interface SeriesMissingReleaseInput {
   seriesId: string;
   seriesName: string;
   seriesHref: string;
+  libraryNames?: string[];
   missing: MissingSeriesBookItem;
 }
 
@@ -93,6 +105,7 @@ export interface AuthorMissingReleaseInput {
   authorId: string;
   authorName: string;
   authorHref: string;
+  libraryNames?: string[];
   entry: AuthorMissingBookEntry;
 }
 
@@ -106,6 +119,7 @@ export type ReleaseEntry =
       authorLabel: string | null;
       seriesName: string | null;
       asin: string | null;
+      libraryNames: string[];
       book: BookSummary;
     }
   | {
@@ -119,6 +133,7 @@ export type ReleaseEntry =
       seriesName: string | null;
       seriesHref: string | null;
       asin: string | null;
+      libraryNames: string[];
       isUnmonitored: boolean;
       missing: MissingSeriesBookItem;
     };
@@ -180,6 +195,7 @@ export interface BuildReleaseWindowOptions {
   search?: string;
   authorFilter?: string;
   todayIso?: string;
+  libraryNamesById?: Readonly<Record<string, string>>;
 }
 
 export function buildReleaseWindowEntries({
@@ -194,6 +210,7 @@ export function buildReleaseWindowEntries({
   search = '',
   authorFilter = '',
   todayIso = new Date().toISOString().slice(0, 10),
+  libraryNamesById,
 }: BuildReleaseWindowOptions): ReleaseWindowResult {
   const recent: ReleaseEntry[] = [];
   const upcoming: ReleaseEntry[] = [];
@@ -268,6 +285,7 @@ export function buildReleaseWindowEntries({
     const primarySeries = getBookPrimarySeries(book);
     if (!matchesFilters(book.title, authorLabel, primarySeries.name)) continue;
 
+    const bookLibraryName = book.libraryId ? libraryNamesById?.[book.libraryId] : undefined;
     pushIfInWindow({
       kind: 'owned',
       key: `owned:${book.id}`,
@@ -277,6 +295,7 @@ export function buildReleaseWindowEntries({
       authorLabel,
       seriesName: primarySeries.name,
       asin: normalizedAsin,
+      libraryNames: bookLibraryName ? [bookLibraryName] : [],
       book,
     });
   }
@@ -319,6 +338,7 @@ export function buildReleaseWindowEntries({
         seriesName: item.seriesName,
         seriesHref: item.seriesHref,
         asin: normalizedAsin,
+        libraryNames: item.libraryNames ?? [],
         isUnmonitored,
         missing: item.missing,
       });
@@ -363,6 +383,7 @@ export function buildReleaseWindowEntries({
         seriesName: item.entry.seriesName,
         seriesHref: item.authorHref,
         asin: normalizedAsin,
+        libraryNames: item.libraryNames ?? [],
         isUnmonitored,
         missing:
           missing.authorLabel === authorLabel

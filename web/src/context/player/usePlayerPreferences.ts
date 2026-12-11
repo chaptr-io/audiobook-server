@@ -45,6 +45,7 @@ import {
   clampPageTransitionMs,
   clampSkipSeconds,
   clampSleepMinutes,
+  clampSleepTimerFadeOutSec,
   normalizePreferences,
   normalizeShakeIntensity,
   normalizeSleepTimerKind,
@@ -338,6 +339,15 @@ export function usePlayerPreferences({
         sanitizedPatch.sleepTimerWarningToneDuckPercent = clampToneDuckPercent(
           patch.sleepTimerWarningToneDuckPercent,
           prefsRef.current.sleepTimerWarningToneDuckPercent
+        );
+      }
+      if (patch.sleepTimerFadeOutEnabled !== undefined) {
+        sanitizedPatch.sleepTimerFadeOutEnabled = Boolean(patch.sleepTimerFadeOutEnabled);
+      }
+      if (patch.sleepTimerFadeOutSec !== undefined) {
+        sanitizedPatch.sleepTimerFadeOutSec = clampSleepTimerFadeOutSec(
+          patch.sleepTimerFadeOutSec,
+          prefsRef.current.sleepTimerFadeOutSec
         );
       }
       if (patch.headsetRewindToneEnabled !== undefined) {

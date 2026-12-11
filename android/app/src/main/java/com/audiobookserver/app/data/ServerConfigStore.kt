@@ -248,6 +248,8 @@ class ServerConfigStore(context: Context) {
     var sleepTimerWarningTonePreset: String by playerPrefs::sleepTimerWarningTonePreset
     var sleepTimerWarningToneLoudness: Int? by playerPrefs::sleepTimerWarningToneLoudness
     var sleepTimerWarningToneDuckPercent: Int by playerPrefs::sleepTimerWarningToneDuckPercent
+    var sleepTimerFadeOutEnabled: Boolean by playerPrefs::sleepTimerFadeOutEnabled
+    var sleepTimerFadeOutSec: Int by playerPrefs::sleepTimerFadeOutSec
     var headsetRewindToneEnabled: Boolean by playerPrefs::headsetRewindToneEnabled
     var headsetRewindTonePreset: String by playerPrefs::headsetRewindTonePreset
     var headsetRewindToneLoudness: Int? by playerPrefs::headsetRewindToneLoudness

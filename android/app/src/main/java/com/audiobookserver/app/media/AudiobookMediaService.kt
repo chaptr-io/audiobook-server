@@ -144,6 +144,12 @@ class AudiobookMediaService : MediaLibraryService() {
     internal lateinit var shakeDetector: AndroidShakeDetector
     internal val tonePlayer = SleepTimerTonePlayer()
     internal var toneDuckCount: Int = 0
+    internal var sleepFadeMultiplier: Float = 1.0f
+    internal var activeToneDuckRatio: Float = 1.0f
+
+    internal fun applyEffectivePlayerVolume() {
+        player.volume = (sleepFadeMultiplier * activeToneDuckRatio).coerceIn(0f, 1f)
+    }
     internal val audioEffects = AudioEffectsCoordinator()
     internal val speechAudioProcessor get() = audioEffects.speechAudioProcessor
     internal var activeBookLoudnessLufs: Double?
@@ -819,15 +825,18 @@ class AudiobookMediaService : MediaLibraryService() {
         withContext(Dispatchers.Main) {
             toneDuckCount += 1
             if (toneDuckCount != 1) return@withContext
+            activeToneDuckRatio = targetVol.coerceIn(0f, 1f)
+            val effectiveTarget = (sleepFadeMultiplier * activeToneDuckRatio).coerceIn(0f, 1f)
             val startVol = player.volume
-            if (startVol <= targetVol) {
-                player.volume = targetVol
+            if (startVol <= effectiveTarget) {
+                player.volume = effectiveTarget
                 return@withContext
             }
             val steps = 4
             for (i in 1..steps) {
                 val fraction = i.toFloat() / steps
-                player.volume = startVol + (targetVol - startVol) * fraction
+                val stepTarget = (sleepFadeMultiplier * activeToneDuckRatio).coerceIn(0f, 1f)
+                player.volume = startVol + (stepTarget - startVol) * fraction
                 delay(15L)
             }
         }
@@ -837,8 +846,9 @@ class AudiobookMediaService : MediaLibraryService() {
         withContext(Dispatchers.Main) {
             toneDuckCount = (toneDuckCount - 1).coerceAtLeast(0)
             if (toneDuckCount != 0) return@withContext
+            activeToneDuckRatio = 1.0f
             val startVol = player.volume
-            val targetVol = 1.0f
+            val targetVol = sleepFadeMultiplier.coerceIn(0f, 1f)
             if (startVol >= targetVol) {
                 player.volume = targetVol
                 return@withContext
@@ -847,11 +857,12 @@ class AudiobookMediaService : MediaLibraryService() {
             for (i in 1..steps) {
                 if (toneDuckCount > 0) return@withContext
                 val fraction = i.toFloat() / steps
-                player.volume = startVol + (targetVol - startVol) * fraction
+                val stepTarget = sleepFadeMultiplier.coerceIn(0f, 1f)
+                player.volume = startVol + (stepTarget - startVol) * fraction
                 delay(20L)
             }
             if (toneDuckCount == 0) {
-                player.volume = targetVol
+                applyEffectivePlayerVolume()
             }
         }
     }
@@ -922,6 +933,10 @@ class AudiobookMediaService : MediaLibraryService() {
                         trackDurationSec = track?.durationSec,
                         playerDurationMs = player.duration,
                         positionSec = posSec,
+                        fadeOutConfig = SleepAndShakeCoordinator.FadeOutConfig(
+                            enabled = store.sleepTimerFadeOutEnabled,
+                            durationSec = store.sleepTimerFadeOutSec,
+                        ),
                     )
                     if (player.isPlaying && sleepTimer.state is SleepTimerState.Minutes) {
                         if (tick.shouldListenForShake) shakeDetector.start() else shakeDetector.stop()
@@ -937,6 +952,11 @@ class AudiobookMediaService : MediaLibraryService() {
                     if (tick.expired) {
                         reportPlaybackEvent("sleep_timer_expired")
                         player.pause()
+                        sleepFadeMultiplier = 1.0f
+                        applyEffectivePlayerVolume()
+                    } else if (tick.fadeVolumeMultiplier != sleepFadeMultiplier) {
+                        sleepFadeMultiplier = tick.fadeVolumeMultiplier
+                        applyEffectivePlayerVolume()
                     }
 
                     val now = System.currentTimeMillis()

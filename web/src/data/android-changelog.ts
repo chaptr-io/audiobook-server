@@ -9,6 +9,22 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.11.1',
+    date: '2026-12-11',
+    title: 'Sleep timer fade-out in Android player settings',
+    changes: [
+      'Add Volume Fade Out toggle, slider, and custom seconds input to the native Android player settings Sleep Timer tab',
+    ],
+  },
+  {
+    version: '1.11.0',
+    date: '2026-12-11',
+    title: 'Sleep timer volume fade-out',
+    changes: [
+      'Gradually lower ExoPlayer volume during the final seconds before the sleep timer pauses playback',
+    ],
+  },
+  {
     version: '1.10.8',
     date: '2026-12-10',
     title: 'Support .opus and .ogg in file chooser',

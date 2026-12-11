@@ -1,0 +1,2 @@
+ALTER TABLE `user_preferences` ADD `sleep_timer_fade_out_enabled` integer DEFAULT false NOT NULL;--> statement-breakpoint
+ALTER TABLE `user_preferences` ADD `sleep_timer_fade_out_sec` integer DEFAULT 30 NOT NULL;

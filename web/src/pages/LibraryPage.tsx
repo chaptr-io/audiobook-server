@@ -325,12 +325,19 @@ export function LibraryPage({
   // Lazily fetch windowed all-libraries releases when libraryScope === 'all'
   const [allLibrariesReleaseWindow, setAllLibrariesReleaseWindow] = useState<{
     books: BookSummary[];
-    seriesMissing: Array<{ seriesId: string; seriesName: string; items: AudibleMissingBook[] }>;
+    seriesMissing: Array<{
+      seriesId: string;
+      seriesName: string;
+      libraryIds: string[];
+      items: AudibleMissingBook[];
+    }>;
     authorMissing: Array<{
       authorId: string;
       authorName: string;
+      libraryIds: string[];
       items: AudibleAuthorMissingBook[];
     }>;
+    libraryNames: Record<string, string>;
   } | null>(null);
   const [loadingAllLibraries, setLoadingAllLibraries] = useState(false);
 
@@ -374,7 +381,12 @@ export function LibraryPage({
       })
       .catch(() => {
         if (controller.signal.aborted) return;
-        setAllLibrariesReleaseWindow({ books: [], seriesMissing: [], authorMissing: [] });
+        setAllLibrariesReleaseWindow({
+          books: [],
+          seriesMissing: [],
+          authorMissing: [],
+          libraryNames: {},
+        });
         setLoadingAllLibraries(false);
       });
     return () => {
@@ -400,6 +412,9 @@ export function LibraryPage({
           }
         );
         const seriesHref = paths.seriesDetail(s.seriesId);
+        const seriesLibNames = s.libraryIds
+          .map((id) => allLibrariesReleaseWindow.libraryNames[id])
+          .filter((name): name is string => Boolean(name));
         for (const item of merged.items) {
           if (item.kind !== 'missing') continue;
           results.push({
@@ -407,6 +422,7 @@ export function LibraryPage({
             seriesId: s.seriesId,
             seriesName: s.seriesName,
             seriesHref,
+            libraryNames: seriesLibNames,
             missing: item.missing,
           });
         }
@@ -436,11 +452,15 @@ export function LibraryPage({
           includeUnmonitored: true,
         });
         const authorHref = paths.authorDetail(author.authorId);
+        const authorLibNames = author.libraryIds
+          .map((id) => allLibrariesReleaseWindow.libraryNames[id])
+          .filter((name): name is string => Boolean(name));
         for (const entry of items) {
           results.push({
             authorId: author.authorId,
             authorName: author.authorName,
             authorHref,
+            libraryNames: authorLibNames,
             entry,
           });
         }
@@ -869,6 +889,9 @@ export function LibraryPage({
           books={releaseLibraryScope === 'all' ? (allLibrariesReleaseWindow?.books ?? []) : books}
           seriesMissing={seriesReleaseInputs}
           authorMissing={authorReleaseInputs}
+          libraryNamesById={
+            releaseLibraryScope === 'all' ? allLibrariesReleaseWindow?.libraryNames : undefined
+          }
           loadingExtra={
             releaseLibraryScope === 'all' ? loadingAllLibraries : loadingAuthorsForReleases
           }

@@ -446,6 +446,8 @@ class AudiobookJsBridge(
                     prefs.sleepTimerWarningToneLoudness?.let { store.sleepTimerWarningToneLoudness = it }
                 }
                 prefs.sleepTimerWarningToneDuckPercent?.let { store.sleepTimerWarningToneDuckPercent = it }
+                prefs.sleepTimerFadeOutEnabled?.let { store.sleepTimerFadeOutEnabled = it }
+                prefs.sleepTimerFadeOutSec?.let { store.sleepTimerFadeOutSec = it }
                 prefs.headsetRewindToneEnabled?.let { store.headsetRewindToneEnabled = it }
                 prefs.headsetRewindTonePreset?.let { store.headsetRewindTonePreset = it }
                 if (rawObj != null && rawObj.containsKey("headsetRewindToneLoudness")) {

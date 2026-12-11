@@ -5,15 +5,21 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -22,6 +28,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.audiobookserver.app.R
 import com.audiobookserver.app.data.PlayerPreferencesDto
@@ -502,6 +510,124 @@ internal fun SleepTimerSettingsTab(
                         onUpdate { it.copy(sleepTimerWarningToneDuckPercent = value) }
                     },
                 )
+            }
+        }
+
+        val fadeDurationLabel = if (prefs.sleepTimerFadeOutSec >= 60 && prefs.sleepTimerFadeOutSec % 60 == 0) {
+            "${prefs.sleepTimerFadeOutSec / 60}m"
+        } else if (prefs.sleepTimerFadeOutSec >= 60) {
+            "${prefs.sleepTimerFadeOutSec / 60}m ${prefs.sleepTimerFadeOutSec % 60}s"
+        } else {
+            "${prefs.sleepTimerFadeOutSec}s"
+        }
+
+        CollapsibleSettingsPanel(
+            title = "Volume Fade Out",
+            summary = if (prefs.sleepTimerFadeOutEnabled) fadeDurationLabel else "Off",
+        ) {
+            SettingsToggleRow(
+                title = "Fade out before sleep",
+                subtitle = "Gradually lower volume during the final seconds before sleep pauses playback",
+                checked = prefs.sleepTimerFadeOutEnabled,
+                onCheckedChange = { checked ->
+                    onUpdate { it.copy(sleepTimerFadeOutEnabled = checked) }
+                },
+            )
+
+            if (prefs.sleepTimerFadeOutEnabled) {
+                HorizontalDivider(color = theme.border)
+
+                var fadeDraft by remember { mutableStateOf(prefs.sleepTimerFadeOutSec.toString()) }
+                LaunchedEffect(prefs.sleepTimerFadeOutSec) {
+                    fadeDraft = prefs.sleepTimerFadeOutSec.toString()
+                }
+                val commitFadeDraft = {
+                    val parsed = fadeDraft.trim().toIntOrNull()
+                    if (parsed != null) {
+                        val clamped = parsed.coerceIn(5, 300)
+                        fadeDraft = clamped.toString()
+                        if (clamped != prefs.sleepTimerFadeOutSec) {
+                            onUpdate { it.copy(sleepTimerFadeOutSec = clamped) }
+                        }
+                    } else {
+                        fadeDraft = prefs.sleepTimerFadeOutSec.toString()
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Fade duration",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = theme.textSecondary,
+                    )
+                    Text(
+                        text = fadeDurationLabel,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = theme.accent,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    PlayerSlider(
+                        value = prefs.sleepTimerFadeOutSec.toFloat(),
+                        onValueChange = { raw ->
+                            val snapped = ((raw / 5f).roundToInt() * 5).coerceIn(5, 300)
+                            fadeDraft = snapped.toString()
+                            if (snapped != prefs.sleepTimerFadeOutSec) {
+                                onUpdate { it.copy(sleepTimerFadeOutSec = snapped) }
+                            }
+                        },
+                        valueRange = 5f..300f,
+                        modifier = Modifier.weight(1f),
+                        colors = SliderDefaults.colors(
+                            thumbColor = theme.accent,
+                            activeTrackColor = theme.accent,
+                            inactiveTrackColor = theme.border,
+                        ),
+                    )
+                    OutlinedTextField(
+                        value = fadeDraft,
+                        onValueChange = { raw ->
+                            val digits = raw.filter { it.isDigit() }.take(3)
+                            fadeDraft = digits
+                            val parsed = digits.toIntOrNull()
+                            if (parsed != null && parsed in 5..300 && parsed != prefs.sleepTimerFadeOutSec) {
+                                onUpdate { it.copy(sleepTimerFadeOutSec = parsed) }
+                            }
+                        },
+                        singleLine = true,
+                        suffix = {
+                            Text(
+                                text = "s",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = theme.muted,
+                            )
+                        },
+                        keyboardOptions = KeyboardOptions(
+                            keyboardType = KeyboardType.Number,
+                            imeAction = ImeAction.Done,
+                        ),
+                        keyboardActions = KeyboardActions(onDone = { commitFadeDraft() }),
+                        textStyle = MaterialTheme.typography.bodySmall.copy(color = theme.text),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = theme.accent,
+                            unfocusedBorderColor = theme.border,
+                            focusedTextColor = theme.text,
+                            unfocusedTextColor = theme.text,
+                            cursorColor = theme.accent,
+                        ),
+                        modifier = Modifier.width(84.dp),
+                    )
+                }
             }
         }
     }

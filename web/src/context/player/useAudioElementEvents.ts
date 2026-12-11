@@ -12,11 +12,13 @@ import {
   type WebStreamRecoveryManager,
 } from '../../lib/stream-recovery';
 import {
+  computeSleepTimerFadeMultiplier,
   duckAudioElement,
   duckPercentToVolumeRatio,
   getToneDurationMs,
   playTone,
   resolveToneLoudness,
+  setAudioFadeMultiplier,
   shouldTriggerSleepWarning,
 } from '../../lib/tones';
 import type { BookDetail, PlaybackPositionHistoryReason } from '../../types/api';
@@ -24,6 +26,8 @@ import type { StoredPlayerPreferences } from './preferences';
 
 export interface UseAudioElementEventsOptions {
   audioRef: MutableRefObject<HTMLAudioElement | null>;
+  volumeRef: MutableRefObject<number>;
+  mutedRef: MutableRefObject<boolean>;
   bookRef: MutableRefObject<BookDetail | null>;
   trackIndexRef: MutableRefObject<number>;
   currentTimeRef: MutableRefObject<number>;
@@ -87,6 +91,8 @@ export interface UseAudioElementEventsOptions {
 export function useAudioElementEvents(opts: UseAudioElementEventsOptions): void {
   const {
     audioRef,
+    volumeRef,
+    mutedRef,
     bookRef,
     trackIndexRef,
     currentTimeRef,
@@ -200,7 +206,15 @@ export function useAudioElementEvents(opts: UseAudioElementEventsOptions): void 
           }
           const currentPrefs = prefsRef.current;
           if (remAudioSec !== null && chapterKey !== null) {
-            const realRemSec = Math.ceil(remAudioSec / Math.max(0.5, playbackRateRef.current));
+            const exactRealRemSec = remAudioSec / Math.max(0.5, playbackRateRef.current);
+            const realRemSec = Math.ceil(exactRealRemSec);
+            const fadeMult = computeSleepTimerFadeMultiplier({
+              enabled: currentPrefs.sleepTimerFadeOutEnabled,
+              isPlaying: true,
+              remainingSec: exactRealRemSec,
+              fadeDurationSec: currentPrefs.sleepTimerFadeOutSec,
+            });
+            setAudioFadeMultiplier(audio, fadeMult, mutedRef.current ? 0 : volumeRef.current);
             if (
               realRemSec > currentPrefs.sleepTimerWarningLeadSec &&
               sleepWarningFiredKeyRef.current === chapterKey
@@ -285,6 +299,7 @@ export function useAudioElementEvents(opts: UseAudioElementEventsOptions): void 
         emitPlaybackActivity('play_paused');
       }
       sleepWarningFiredKeyRef.current = null;
+      setAudioFadeMultiplier(audio, 1, mutedRef.current ? 0 : volumeRef.current);
       commitListeningDelta(true);
       void flushListeningSession({ force: true });
       // Reset sleep timer back to full duration (paused) whenever playback pauses
@@ -490,6 +505,7 @@ export function useAudioElementEvents(opts: UseAudioElementEventsOptions): void 
     lastChapterIdRef,
     lastLocalProgressMsRef,
     loadTrackIntoAudio,
+    mutedRef,
     pendingSeekRef,
     playbackRate,
     playbackRateRef,
@@ -510,6 +526,7 @@ export function useAudioElementEvents(opts: UseAudioElementEventsOptions): void 
     suppressNextPauseHistoryRef,
     suppressNextPlayHistoryRef,
     syncProgressNow,
+    volumeRef,
     timeGateRef,
     timelineRef,
     trackIndexRef,

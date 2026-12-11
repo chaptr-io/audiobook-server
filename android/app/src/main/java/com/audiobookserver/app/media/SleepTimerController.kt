@@ -210,6 +210,12 @@ class SleepTimerController(
         return max(0, ceil((endsAt - nowMs()) / 1000.0).toInt())
     }
 
+    fun remainingExactSeconds(): Double? {
+        val current = state as? SleepTimerState.Minutes ?: return null
+        val endsAt = current.endsAtMs ?: return current.durationSec.toDouble()
+        return max(0.0, (endsAt - nowMs()) / 1000.0)
+    }
+
     fun configuredDurationSeconds(): Int? = (state as? SleepTimerState.Minutes)?.durationSec
 
     fun kindName(): String = when (state) {

@@ -96,6 +96,8 @@ export interface StoredPlayerPreferences {
   sleepTimerWarningTonePreset: TonePreset;
   sleepTimerWarningToneLoudness: number | null;
   sleepTimerWarningToneDuckPercent: number;
+  sleepTimerFadeOutEnabled: boolean;
+  sleepTimerFadeOutSec: number;
   headsetRewindToneEnabled: boolean;
   headsetRewindTonePreset: SingleTonePreset;
   headsetRewindToneLoudness: number | null;
@@ -137,6 +139,8 @@ export const DEFAULT_PREFS: StoredPlayerPreferences = {
   sleepTimerWarningTonePreset: 'soft_chime',
   sleepTimerWarningToneLoudness: null,
   sleepTimerWarningToneDuckPercent: DEFAULT_TONE_DUCK_PERCENT,
+  sleepTimerFadeOutEnabled: false,
+  sleepTimerFadeOutSec: 30,
   headsetRewindToneEnabled: false,
   headsetRewindTonePreset: 'soft_ping',
   headsetRewindToneLoudness: null,
@@ -188,6 +192,18 @@ export function clampSleepMinutes(value: unknown): number | null {
   const num = typeof value === 'number' ? value : Number(value);
   if (!Number.isFinite(num) || num <= 0) return null;
   return Math.max(1, Math.min(720, Math.round(num)));
+}
+
+export const SLEEP_TIMER_FADE_OUT_MIN_SEC = 5;
+export const SLEEP_TIMER_FADE_OUT_MAX_SEC = 300;
+
+export function clampSleepTimerFadeOutSec(value: unknown, fallback = 30): number {
+  const num = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.max(
+    SLEEP_TIMER_FADE_OUT_MIN_SEC,
+    Math.min(SLEEP_TIMER_FADE_OUT_MAX_SEC, Math.round(num))
+  );
 }
 
 export const SHAKE_INTENSITY_PRESETS: ReadonlyArray<{ value: number; label: string }> = [
@@ -271,6 +287,11 @@ export function normalizePreferences(
     sleepTimerWarningToneDuckPercent: clampToneDuckPercent(
       raw.sleepTimerWarningToneDuckPercent,
       DEFAULT_PREFS.sleepTimerWarningToneDuckPercent
+    ),
+    sleepTimerFadeOutEnabled: Boolean(raw.sleepTimerFadeOutEnabled),
+    sleepTimerFadeOutSec: clampSleepTimerFadeOutSec(
+      raw.sleepTimerFadeOutSec,
+      DEFAULT_PREFS.sleepTimerFadeOutSec
     ),
     headsetRewindToneEnabled: Boolean(raw.headsetRewindToneEnabled),
     headsetRewindTonePreset: normalizeSingleTonePreset(raw.headsetRewindTonePreset),

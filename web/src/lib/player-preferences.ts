@@ -68,6 +68,8 @@ export interface PlayerPreferencesPatch {
   sleepTimerWarningTonePreset?: TonePreset;
   sleepTimerWarningToneLoudness?: number | null;
   sleepTimerWarningToneDuckPercent?: number;
+  sleepTimerFadeOutEnabled?: boolean;
+  sleepTimerFadeOutSec?: number;
   headsetRewindToneEnabled?: boolean;
   headsetRewindTonePreset?: SingleTonePreset;
   headsetRewindToneLoudness?: number | null;
