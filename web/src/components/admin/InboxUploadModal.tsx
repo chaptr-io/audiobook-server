@@ -21,6 +21,8 @@ const ACCEPTED_EXTENSIONS = new Set([
   '.m4b',
   '.m4a',
   '.mp4',
+  '.ogg',
+  '.opus',
   '.jpg',
   '.jpeg',
   '.png',
@@ -32,7 +34,8 @@ const ACCEPTED_EXTENSIONS = new Set([
   '.txt',
 ]);
 
-const ACCEPT_ATTR = '.m4b,.mp3,.m4a,.mp4,.jpg,.jpeg,.png,.webp,.cue,.nfo,.opf,.json,.txt';
+const ACCEPT_ATTR =
+  '.m4b,.mp3,.m4a,.mp4,.ogg,.opus,.jpg,.jpeg,.png,.webp,.cue,.nfo,.opf,.json,.txt';
 
 function getExtension(filename: string): string {
   const dot = filename.lastIndexOf('.');
@@ -243,8 +246,8 @@ export function InboxUploadModal({
             Select audiobook files to upload
           </p>
           <p className="mt-1 text-xs text-stone-400">
-            Supports .m4b, .mp3, .m4a, audio-only .mp4, cover images, and sidecar files (.cue, .nfo,
-            .opf, .json).
+            Supports .m4b, .mp3, .m4a, .opus, .ogg, audio-only .mp4, cover images, and sidecar files
+            (.cue, .nfo, .opf, .json).
           </p>
 
           <div className="mt-4 flex flex-wrap items-center justify-center gap-2">

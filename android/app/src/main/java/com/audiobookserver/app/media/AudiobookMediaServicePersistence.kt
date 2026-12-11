@@ -45,6 +45,7 @@ import com.audiobookserver.app.R
 import com.audiobookserver.app.data.ApiHttpException
 import com.audiobookserver.app.data.BookDetailDto
 import com.audiobookserver.app.data.CoverContentProvider
+import com.audiobookserver.app.data.ServerConfigStore
 import com.audiobookserver.app.data.DownloadSyncHelper
 import com.audiobookserver.app.data.LastPlayedSnapshot
 import com.audiobookserver.app.data.NativePlayerStateSnapshot
@@ -230,7 +231,9 @@ internal fun AudiobookMediaService.refreshBookMetadata(bookId: String, coverChan
     serviceScope.launch {
         if (coverChanged) {
             withContext(Dispatchers.IO) {
-                CoverContentProvider.invalidateCacheForBook(cacheDir, bookId)
+                val activeServerId = app.serverConfigStore.activeServerId
+                    ?: ServerConfigStore.DEFAULT_SERVER_ID
+                CoverContentProvider.invalidateCacheForBook(cacheDir, bookId, serverId = activeServerId)
                 if (app.downloadStore.getLocalCoverFile(bookId) != null) {
                     val bytes = suspendRunCatching { app.apiClient.fetchCoverBytes(bookId, 512) }.getOrNull()
                     if (bytes != null && bytes.isNotEmpty()) {

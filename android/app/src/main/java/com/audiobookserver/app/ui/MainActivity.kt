@@ -909,6 +909,13 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                AudiobookMediaService.remotePositionSyncedEvents.collect { message ->
+                    Toast.makeText(this@MainActivity, message, Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
     }
 
     private var pendingWebViewStatePush: NativePlayerStateSnapshot? = null

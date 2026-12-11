@@ -1,12 +1,17 @@
 import { readdir, stat } from 'node:fs/promises';
 import { basename, dirname, extname, join, posix, relative, resolve, sep } from 'node:path';
 import type { Track } from '../../db/schema';
+import {
+  AUDIO_EXTENSIONS,
+  getMimeTypeForExt,
+  STANDALONE_AUDIO_EXTENSIONS,
+} from '../../lib/audio-formats';
 import { createConcurrencyLimiter } from '../../lib/concurrency';
 import { createAbortError, isAbortError, type ProbeResult } from '../../lib/ffprobe';
 import { naturalCompare } from '../../lib/natural-sort';
 import { isInternalTempName } from '../../lib/temp-names';
 
-export const AUDIO_EXTENSIONS = new Set(['.mp3', '.m4b', '.m4a']);
+export { AUDIO_EXTENSIONS, getMimeTypeForExt };
 export const COVER_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
 export const PREFERRED_COVER_NAMES = ['cover', 'folder', 'front', 'album', 'artwork'];
 const DISC_FOLDER_REGEX = /^(cd|disc|disk|part)\s*\d+$/i;
@@ -14,18 +19,6 @@ const DISC_FOLDER_REGEX = /^(cd|disc|disk|part)\s*\d+$/i;
 export function toPosixRelative(rootDir: string, absPath: string): string {
   const rel = relative(rootDir, absPath);
   return sep === '/' ? rel : rel.split(sep).join(posix.sep);
-}
-
-export function getMimeTypeForExt(ext: string): string {
-  switch (ext.toLowerCase()) {
-    case '.mp3':
-      return 'audio/mpeg';
-    case '.m4b':
-    case '.m4a':
-      return 'audio/mp4';
-    default:
-      return 'application/octet-stream';
-  }
 }
 
 export function pathKey(folderId: string | null | undefined, relPath: string): string {
@@ -551,14 +544,14 @@ export function groupFilesIntoBooks(
     //   - contains a folder-level metadata.json sidecar
     //   - contains a generic folder cover (cover.jpg, folder.jpg, etc.)
     //   - filenames follow a sequential part/track naming pattern
-    const allM4b = files.every((f) => f.ext === '.m4b' || f.ext === '.mp4');
+    const allStandalone = files.every((f) => STANDALONE_AUDIO_EXTENSIONS.has(f.ext));
     const isMultiPartM4bBook =
       isDiscSubfolder ||
       metadataDirs.has(dirRelPath) ||
       hasGenericFolderCover(imagesByDir.get(dirRelPath)) ||
       areSequentialBookPartFiles(files.map((f) => f.filename));
 
-    if (allM4b && files.length > 1 && !isMultiPartM4bBook) {
+    if (allStandalone && files.length > 1 && !isMultiPartM4bBook) {
       for (const f of files) {
         standaloneGroups.push({
           folderId,

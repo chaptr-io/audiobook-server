@@ -7,6 +7,15 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.33.0',
+    date: '2026-12-10',
+    title: 'Native .opus/.ogg support & Merge/Convert Audio',
+    changes: [
+      'Added native .opus and .ogg audiobook format support across scanner, streaming, and inbox uploads',
+      'Added Merge/Convert Audio to .m4b (AAC) or .opus with 30-second A/B quality preview and Recycle Bin safety',
+    ],
+  },
+  {
     version: '1.32.0',
     date: '2026-12-08',
     title: 'Configurable Long-Press Skip & Smart Rewind Panel',

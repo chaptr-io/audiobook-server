@@ -441,4 +441,24 @@ class ProgressSyncManagerTest {
             ),
         )
     }
+
+    @Test
+    fun `formatRemoteSyncToastMessage includes chapter title when present and formats clock time`() {
+        assertEquals(
+            "Synced to Chapter 32 · 5:20",
+            formatRemoteSyncToastMessage(320.0, "Chapter 32"),
+        )
+        assertEquals(
+            "Synced to Chapter 32 · 1:05:20",
+            formatRemoteSyncToastMessage(3920.0, "  Chapter 32  "),
+        )
+        assertEquals(
+            "Synced position to 5:20",
+            formatRemoteSyncToastMessage(320.0, null),
+        )
+        assertEquals(
+            "Synced position to 0:00",
+            formatRemoteSyncToastMessage(-5.0, "   "),
+        )
+    }
 }

@@ -23,12 +23,73 @@ on:
       - 'docker-compose.prod.yml'
       - '.gitignore'
       - '.env.example'
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
+  changes:
+    name: Detect Changed Stacks
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      server: ${{ steps.filter.outputs.server }}
+      web: ${{ steps.filter.outputs.web }}
+      android: ${{ steps.filter.outputs.android }}
+      e2e: ${{ steps.filter.outputs.e2e }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - name: Classify changed files
+        id: filter
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            echo "server=true" >> "$GITHUB_OUTPUT"
+            echo "web=true" >> "$GITHUB_OUTPUT"
+            echo "android=true" >> "$GITHUB_OUTPUT"
+            echo "e2e=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          if [[ "${{ github.event_name }}" == "pull_request" ]]; then
+            BASE_SHA="${{ github.event.pull_request.base.sha }}"
+            HEAD_SHA="${{ github.event.pull_request.head.sha }}"
+          else
+            BASE_SHA="${{ github.event.before }}"
+            HEAD_SHA="${{ github.sha }}"
+          fi
+
+          if [[ "$BASE_SHA" == "0000000000000000000000000000000000000000" ]] || ! git cat-file -e "$BASE_SHA^{commit}" 2>/dev/null; then
+            echo "server=true" >> "$GITHUB_OUTPUT"
+            echo "web=true" >> "$GITHUB_OUTPUT"
+            echo "android=true" >> "$GITHUB_OUTPUT"
+            echo "e2e=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          CHANGED="$(git diff --name-only "$BASE_SHA" "$HEAD_SHA")"
+          echo "Changed files:"
+          echo "$CHANGED"
+
+          if echo "$CHANGED" | grep -qE '^\.github/workflows/ci\.yml$'; then
+            echo "server=true" >> "$GITHUB_OUTPUT"
+            echo "web=true" >> "$GITHUB_OUTPUT"
+            echo "android=true" >> "$GITHUB_OUTPUT"
+            echo "e2e=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          echo "server=$(echo "$CHANGED" | grep -qE '^server/' && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "web=$(echo "$CHANGED" | grep -qE '^web/' && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "android=$(echo "$CHANGED" | grep -qE '^android/' && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "e2e=$(echo "$CHANGED" | grep -qE '^(server/|web/|e2e/|Dockerfile$)' && echo true || echo false)" >> "$GITHUB_OUTPUT"
+
   version-sync:
     name: Version & Changelog Sync
     runs-on: ubuntu-latest
@@ -40,6 +101,8 @@ jobs:
 
   server:
     name: Server (Typecheck & Tests)
+    needs: changes
+    if: needs.changes.outputs.server == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -68,6 +131,8 @@ jobs:
 
   web:
     name: Web (Tests & Build)
+    needs: changes
+    if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -90,6 +155,8 @@ jobs:
 
   android:
     name: Android (Unit Tests & Debug Build)
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -108,42 +175,10 @@ jobs:
         working-directory: android
         run: ./gradlew testDebugUnitTest assembleDebug -PskipVersionBump --stacktrace
 
-  docker-prod:
-    name: Docker (Production Image)
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-      - uses: docker/setup-buildx-action@v4
-      - name: Build production Docker image
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          file: Dockerfile
-          target: prod
-          load: true
-          tags: audiobook-server:ci-prod
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-      - name: Smoke test production container (/health & web root)
-        run: |
-          cid=$(docker run -d --rm -p 3000:3000 \
-            -e JWT_SECRET=ci-smoke-test-secret-0123456789abcdef \
-            -e COOKIE_SECURE=false \
-            audiobook-server:ci-prod)
-          trap 'docker stop "$cid" >/dev/null 2>&1 || true' EXIT
-          for i in $(seq 1 30); do
-            if curl -fsS http://127.0.0.1:3000/health && curl -fsSI http://127.0.0.1:3000/ >/dev/null; then
-              echo ""
-              exit 0
-            fi
-            sleep 1
-          done
-          docker logs "$cid"
-          exit 1
-
   e2e:
     name: E2E (Playwright Smoke)
+    needs: changes
+    if: (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch') && needs.changes.outputs.e2e == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:

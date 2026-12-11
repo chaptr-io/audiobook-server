@@ -994,7 +994,7 @@ export function InboxPage({
               </h3>
               <p className="mx-auto mt-1 max-w-md text-sm text-stone-400">
                 {config?.valid
-                  ? `Drop .m4b or .mp3 audiobook files or folders into ${config.inboxPath} and click "Scan Inbox" to review and organize them.`
+                  ? `Drop .m4b, .mp3, .opus, or .ogg audiobook files or folders into ${config.inboxPath} and click "Scan Inbox" to review and organize them.`
                   : 'Configure a valid inbox directory above to get started.'}
               </p>
             </>

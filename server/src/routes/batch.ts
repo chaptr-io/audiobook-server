@@ -3,6 +3,7 @@ import { extname, join, resolve } from 'node:path';
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import { and, asc, eq, inArray, isNotNull, isNull, or } from 'drizzle-orm';
 import { books, type Progress, progress, tracks } from '../db/schema';
+import { AUDIO_EXTENSIONS } from '../lib/audio-formats';
 import { invalidateCoverThumbnail } from '../lib/cover-thumbs';
 import {
   normalizeStringList,
@@ -21,6 +22,7 @@ import {
 } from '../lib/sidecar';
 import { createStoreZipStream, sanitizeZipSegment, type ZipStreamEntry } from '../lib/zip-stream';
 import { createAuthMiddleware, requireAdmin } from '../middleware/auth';
+import { BatchJobConflictError } from '../services/batch/types';
 import { QUICK_MATCH_OVERWRITE_FIELDS } from '../services/batch-jobs';
 import { recordBookDiff } from '../services/book-history';
 import { getBookRootDir, getTrackRootDir } from '../services/libraries';
@@ -45,8 +47,6 @@ import {
   ProgressSchema,
   QuickMatchProviderSchema,
 } from './schemas';
-
-const AUDIO_EXTENSIONS = new Set(['.mp3', '.m4b', '.m4a']);
 
 const BatchBookIdsSchema = z.array(z.string().uuid()).min(1).max(5000);
 
@@ -1328,6 +1328,52 @@ export function createBatchRoutes(deps: AppDependencies) {
   });
 
   // 7. Batch Jobs status (Admin sees global jobs + own user-scoped jobs; non-admin sees only own user-scoped jobs)
+  router.post('/convert', requireAdmin, async (c) => {
+    const auth = c.get('auth');
+    const body = (await c.req.json().catch(() => null)) as {
+      bookIds?: unknown;
+      format?: unknown;
+      bitrate?: unknown;
+      mono?: unknown;
+    } | null;
+
+    if (!body || !Array.isArray(body.bookIds) || body.bookIds.length === 0) {
+      return c.json({ error: 'bookIds must be a non-empty array' }, 400);
+    }
+    const bookIds = body.bookIds.filter(
+      (id): id is string => typeof id === 'string' && id.length > 0
+    );
+    if (bookIds.length === 0) {
+      return c.json({ error: 'bookIds must contain valid book IDs' }, 400);
+    }
+    if (body.format !== 'm4b' && body.format !== 'opus') {
+      return c.json({ error: 'format must be "m4b" or "opus"' }, 400);
+    }
+    const validBitrates =
+      body.format === 'm4b' ? ['auto', '64k', '96k', '128k'] : ['32k', '48k', '64k'];
+    const bitrate =
+      typeof body.bitrate === 'string' && validBitrates.includes(body.bitrate)
+        ? (body.bitrate as 'auto' | '32k' | '48k' | '64k' | '96k' | '128k')
+        : body.format === 'm4b'
+          ? 'auto'
+          : '48k';
+
+    try {
+      const job = deps.batchJobs.startBatchConvert(bookIds, {
+        format: body.format,
+        bitrate,
+        mono: Boolean(body.mono && body.format === 'opus'),
+        actor: { userId: auth.userId, username: auth.username },
+      });
+      return c.json(job, 202);
+    } catch (err) {
+      if (err instanceof BatchJobConflictError) {
+        return c.json({ error: err.message }, 409);
+      }
+      throw err;
+    }
+  });
+
   router.openapi(listBatchJobsRoute, (c) => {
     const auth = c.get('auth');
     const all = deps.batchJobs.listJobs();

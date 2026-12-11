@@ -459,11 +459,11 @@ function MobileNowPlayingSheetImpl({
             >
               <div
                 aria-hidden="true"
-                className="pointer-events-none absolute -inset-6 rounded-full blur-2xl transition-[background,opacity] duration-700 motion-reduce:transition-none"
+                className="pointer-events-none absolute -inset-10 rounded-full transition-[background,opacity] duration-700 motion-reduce:transition-none"
                 style={{
                   opacity: ambientPalette ? 'var(--ambient-orb-opacity, 1)' : 0,
                   background: ambientPalette
-                    ? `radial-gradient(circle, ${toRgbaCss(ambientPalette.glow, 0.36)} 0%, ${toRgbaCss(ambientPalette.glow, 0.14)} 52%, transparent 72%)`
+                    ? `radial-gradient(circle, ${toRgbaCss(ambientPalette.glow, 0.32)} 0%, ${toRgbaCss(ambientPalette.glow, 0.12)} 42%, transparent 70%)`
                     : 'transparent',
                 }}
               />

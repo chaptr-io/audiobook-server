@@ -189,6 +189,7 @@ export type BatchJobKind =
   | 'recycle_delete'
   | 'inbox_delete'
   | 'prune_missing'
+  | 'convert'
   | 'scheduled_task';
 
 export interface BatchJobItemResult {

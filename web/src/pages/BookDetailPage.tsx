@@ -25,6 +25,7 @@ import { useBookDetailFiles } from '../components/book-detail/useBookDetailFiles
 import { PageLoadingPlaceholder } from '../components/layout/PageLoadingBar';
 import { BookExternalLinksMenu } from '../components/library/BookExternalLinksMenu';
 import { BookManageMenu } from '../components/library/BookManageMenu';
+import { ConvertBookModal } from '../components/library/ConvertBookModal';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { ExpandableRichText } from '../components/ui/RichText';
 import { useAuth } from '../context/AuthContext';
@@ -281,6 +282,7 @@ export function BookDetailPage({
   const [editing, setEditing] = useState(false);
   const [matchingAudible, setMatchingAudible] = useState(false);
   const [showEmbedModal, setShowEmbedModal] = useState(false);
+  const [showConvertModal, setShowConvertModal] = useState(false);
   const [showHistoryModal, setShowHistoryModal] = useState(false);
   const [showPathHistoryModal, setShowPathHistoryModal] = useState(false);
   const [purgingBook, setPurgingBook] = useState(false);
@@ -772,6 +774,7 @@ export function BookDetailPage({
               embedPercent={embedJob?.percent ?? 0}
               trackCount={detail.tracks.length}
               onEmbedMetadata={() => setShowEmbedModal(true)}
+              onConvert={() => setShowConvertModal(true)}
               isAnalyzingLoudness={
                 startingLoudness || Boolean(analyzingLoudnessBookIds?.has(detail.id))
               }
@@ -1303,6 +1306,15 @@ export function BookDetailPage({
           busy={deletingFilePath === pendingDeleteFile.relativePath}
           onConfirm={confirmDeleteLibraryFile}
           onClose={() => setPendingDeleteFile(null)}
+        />
+      )}
+
+      {isAdmin && detail && showConvertModal && (
+        <ConvertBookModal
+          open={showConvertModal}
+          bookIds={[detail.id]}
+          bookTitle={detail.title}
+          onClose={() => setShowConvertModal(false)}
         />
       )}
 

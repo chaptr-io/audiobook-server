@@ -26,6 +26,7 @@ export type BookHistoryAction =
   | 'trash'
   | 'restore'
   | 'file_delete'
+  | 'convert'
   | 'revert';
 
 export type BookHistorySource =
@@ -42,6 +43,7 @@ export type BookHistorySource =
   | 'embedder'
   | 'relation'
   | 'recycle_bin'
+  | 'converter'
   | 'revert';
 
 export interface BookHistoryChange {

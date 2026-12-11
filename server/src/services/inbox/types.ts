@@ -4,13 +4,15 @@ import type { Library, LibraryFolder } from '../../db/schema';
 import type { FetchLike } from '../../lib/audible';
 import type { MatchMethod } from '../../lib/match-status';
 
-export const AUDIO_EXTENSIONS = new Set(['.mp3', '.m4b', '.m4a', '.mp4']);
+export const AUDIO_EXTENSIONS = new Set(['.mp3', '.m4b', '.m4a', '.mp4', '.ogg', '.opus']);
 export const COVER_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
 export const ALLOWED_INBOX_UPLOAD_EXTENSIONS = new Set([
   '.mp3',
   '.m4b',
   '.m4a',
   '.mp4',
+  '.ogg',
+  '.opus',
   '.jpg',
   '.jpeg',
   '.png',

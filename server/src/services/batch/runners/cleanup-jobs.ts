@@ -2,6 +2,7 @@ import { existsSync, rmSync, statSync } from 'node:fs';
 import { extname, join, resolve } from 'node:path';
 import { eq, inArray, isNull } from 'drizzle-orm';
 import { books, tracks } from '../../../db/schema';
+import { AUDIO_EXTENSIONS } from '../../../lib/audio-formats';
 import { invalidateCoverThumbnail } from '../../../lib/cover-thumbs';
 import {
   isInsideRoot,
@@ -24,8 +25,6 @@ import {
 import { cleanupOrphanedEntities } from '../../relations';
 import { BatchJobConflictError } from '../types';
 import type { BatchJobHost } from './host';
-
-const AUDIO_EXTENSIONS = new Set(['.mp3', '.m4b', '.m4a']);
 
 export interface BatchDeleteJobOptions {
   mode: 'recycle_bin' | 'db_only' | 'delete_files';

@@ -15,10 +15,12 @@ import com.audiobookserver.app.AudiobookApplication
 import com.audiobookserver.app.R
 import com.audiobookserver.app.data.CoverContentProvider
 import com.audiobookserver.app.data.LastPlayedSnapshot
+import com.audiobookserver.app.data.ServerConfigStore
 import com.audiobookserver.app.media.AudiobookMediaService
 import com.audiobookserver.app.ui.MainActivity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -154,16 +156,34 @@ object NowPlayingWidget {
         if (localCover != null && localCover.exists() && localCover.length() > 0L) {
             return@withContext localCover
         }
-        val file = CoverContentProvider.cacheFileFor(context.cacheDir, bookId, 512, coverVersion)
+        val activeServerId = app.serverConfigStore.activeServerId
+            ?: ServerConfigStore.DEFAULT_SERVER_ID
+        val file = CoverContentProvider.cacheFileFor(
+            context.cacheDir,
+            bookId,
+            512,
+            coverVersion,
+            serverId = activeServerId,
+        )
         if (!file.exists() || file.length() == 0L) {
-            val bytes = runCatching { app.apiClient.fetchCoverBytes(bookId, 512) }.getOrNull()
+            val bytes = runCatching {
+                withTimeoutOrNull(CoverContentProvider.COVER_FETCH_TIMEOUT_MS) {
+                    app.apiClient.fetchCoverBytes(bookId, 512)
+                }
+            }.getOrNull()
             if (bytes != null && bytes.isNotEmpty()) {
                 runCatching {
                     file.parentFile?.mkdirs()
                     val tmp = File(file.parentFile, "${file.name}.tmp")
                     tmp.writeBytes(bytes)
                     tmp.renameTo(file)
-                    CoverContentProvider.pruneOtherVersions(context.cacheDir, bookId, 512, file.name)
+                    CoverContentProvider.pruneOtherVersions(
+                        context.cacheDir,
+                        bookId,
+                        512,
+                        file.name,
+                        serverId = activeServerId,
+                    )
                 }
             }
         }

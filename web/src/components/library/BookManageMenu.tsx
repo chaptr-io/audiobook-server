@@ -1,4 +1,5 @@
 import {
+  ArrowRightLeft,
   AudioLines,
   ChevronDown,
   FileAudio,
@@ -41,6 +42,7 @@ export interface BookManageMenuProps {
   isAnalyzingLoudness?: boolean;
   onAnalyzeLoudness?: () => void;
   onOrganize?: () => void;
+  onConvert?: () => void;
   onViewHistory?: () => void;
   clientTarget?: {
     clientPath: string;
@@ -73,6 +75,7 @@ export function BookManageMenu({
   isAnalyzingLoudness = false,
   onAnalyzeLoudness,
   onOrganize,
+  onConvert,
   onViewHistory,
   clientTarget,
   onOpenClientFolder,
@@ -409,6 +412,36 @@ export function BookManageMenu({
                           : book.loudness
                             ? `Re-analyze (${book.loudness.integratedLufs.toFixed(1)} LUFS)`
                             : 'Measure EBU R128 loudness for leveling'}
+                  </span>
+                </span>
+              </button>
+            )}
+
+            {onConvert && (
+              <button
+                type="button"
+                role="menuitem"
+                disabled={Boolean(book.missingAt) || trackCount === 0}
+                onClick={() => {
+                  setOpen(false);
+                  onConvert();
+                }}
+                className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
+              >
+                <span
+                  aria-hidden="true"
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/25"
+                >
+                  <ArrowRightLeft className="h-3.5 w-3.5" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200 group-disabled:text-stone-300">
+                    Merge / Convert Audio
+                  </span>
+                  <span className="block truncate text-[11px] text-stone-400">
+                    {book.missingAt
+                      ? 'Audio files are missing on disk'
+                      : 'Convert or merge into .m4b or .opus'}
                   </span>
                 </span>
               </button>

@@ -39,7 +39,9 @@ import { archiveBooksUserData } from './progress-archive';
 import { cleanupOrphanedEntities } from './relations';
 
 export const RECYCLE_BIN_DIR_NAME = '.recycle-bin';
-const AUDIO_EXTENSIONS = new Set(['.mp3', '.m4b', '.m4a']);
+
+import { AUDIO_EXTENSIONS } from '../lib/audio-formats';
+
 const SIDECAR_COVER_EXTS = ['.jpg', '.png', '.webp'] as const;
 const RECYCLED_INBOX_AUDIO_MIME_TYPES: Record<string, string> = {
   '.mp3': 'audio/mpeg',

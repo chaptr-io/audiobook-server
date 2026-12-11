@@ -507,7 +507,7 @@ export function HomePage({
         layoutKey={cardSizePx}
         action={
           <Link
-            to={`${paths.books}?mode=books&sort=recent`}
+            to={`${paths.books}?filter=all&sort=recent`}
             className="inline-flex items-center gap-1 text-xs font-medium text-amber-400 hover:text-amber-300"
           >
             Full library ({books.length})

@@ -26,6 +26,8 @@ private val FALLBACK_EXTENSION_MIME = mapOf(
     "mp3" to "audio/mpeg",
     "m4a" to "audio/mp4",
     "m4b" to "audio/mp4",
+    "ogg" to "audio/ogg",
+    "opus" to "audio/opus",
     "cue" to "application/x-cue",
     "json" to "application/json",
     "nfo" to "text/plain",
@@ -33,7 +35,7 @@ private val FALLBACK_EXTENSION_MIME = mapOf(
     "txt" to "text/plain",
 )
 
-private val AUDIOBOOK_EXTENSIONS = setOf(".m4b", ".mp3", ".m4a")
+private val AUDIOBOOK_EXTENSIONS = setOf(".m4b", ".mp3", ".m4a", ".ogg", ".opus")
 
 internal fun defaultExtensionToMime(extension: String): String? {
     val clean = extension.trim().lowercase().removePrefix(".")

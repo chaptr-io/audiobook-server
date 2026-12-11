@@ -17,39 +17,40 @@ export function WebAmbientPlayerBackdrop({ palette, isPlaying }: WebAmbientPlaye
     <div
       aria-hidden="true"
       className="pointer-events-none absolute inset-0 overflow-hidden bg-stone-950 select-none"
+      style={{ contain: 'strict' }}
     >
       {/* Orb 1: Primary color — upper-left & top-center wash */}
       <div
-        className="ambient-orb-1 absolute -left-[22%] -top-[14%] h-[68vw] w-[68vw] max-h-[420px] max-w-[420px] rounded-full blur-2xl transition-[background,opacity] duration-700 motion-reduce:transition-none"
+        className="ambient-orb-1 absolute -left-[22%] -top-[14%] h-[78vw] w-[78vw] max-h-[480px] max-w-[480px] rounded-full transition-[background,opacity] duration-700 motion-reduce:transition-none"
         style={{
           animationPlayState: playState,
           opacity: orbOpacity,
           background: palette
-            ? `radial-gradient(circle, ${toRgbaCss(palette.primary, 0.58)} 0%, ${toRgbaCss(palette.primary, 0.26)} 48%, transparent 72%)`
+            ? `radial-gradient(circle, ${toRgbaCss(palette.primary, 0.52)} 0%, ${toRgbaCss(palette.primary, 0.22)} 38%, transparent 70%)`
             : 'transparent',
         }}
       />
 
       {/* Orb 2: Secondary color — upper-right & behind cover */}
       <div
-        className="ambient-orb-2 absolute -right-[18%] -top-[6%] h-[64vw] w-[64vw] max-h-[390px] max-w-[390px] rounded-full blur-2xl transition-[background,opacity] duration-700 motion-reduce:transition-none"
+        className="ambient-orb-2 absolute -right-[18%] -top-[6%] h-[74vw] w-[74vw] max-h-[450px] max-w-[450px] rounded-full transition-[background,opacity] duration-700 motion-reduce:transition-none"
         style={{
           animationPlayState: playState,
           opacity: orbOpacity,
           background: palette
-            ? `radial-gradient(circle, ${toRgbaCss(palette.secondary, 0.5)} 0%, ${toRgbaCss(palette.secondary, 0.2)} 50%, transparent 72%)`
+            ? `radial-gradient(circle, ${toRgbaCss(palette.secondary, 0.44)} 0%, ${toRgbaCss(palette.secondary, 0.16)} 40%, transparent 70%)`
             : 'transparent',
         }}
       />
 
       {/* Orb 3: Accent color — behind cover center-lower halo */}
       <div
-        className="ambient-orb-3 absolute left-1/2 top-[12%] h-[58vw] w-[58vw] max-h-[350px] max-w-[350px] -translate-x-1/2 rounded-full blur-2xl transition-[background,opacity] duration-700 motion-reduce:transition-none"
+        className="ambient-orb-3 absolute left-1/2 top-[12%] h-[68vw] w-[68vw] max-h-[410px] max-w-[410px] -translate-x-1/2 rounded-full transition-[background,opacity] duration-700 motion-reduce:transition-none"
         style={{
           animationPlayState: playState,
           opacity: orbOpacity,
           background: palette
-            ? `radial-gradient(circle, ${toRgbaCss(palette.accent, 0.38)} 0%, ${toRgbaCss(palette.accent, 0.15)} 55%, transparent 72%)`
+            ? `radial-gradient(circle, ${toRgbaCss(palette.accent, 0.34)} 0%, ${toRgbaCss(palette.accent, 0.12)} 42%, transparent 70%)`
             : 'transparent',
         }}
       />

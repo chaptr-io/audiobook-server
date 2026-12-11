@@ -45,6 +45,7 @@ import com.audiobookserver.app.R
 import com.audiobookserver.app.data.ApiHttpException
 import com.audiobookserver.app.data.BookDetailDto
 import com.audiobookserver.app.data.CoverContentProvider
+import com.audiobookserver.app.data.ServerConfigStore
 import com.audiobookserver.app.data.DownloadSyncHelper
 import com.audiobookserver.app.data.LastPlayedSnapshot
 import com.audiobookserver.app.data.NativePlayerStateSnapshot
@@ -560,7 +561,7 @@ class AudiobookMediaService : MediaLibraryService() {
 
             resumeJob = serviceScope.launch {
                 try {
-                    val fresh = withTimeoutOrNull(RESUME_SYNC_TIMEOUT_MS) {
+                    val fresh = withTimeoutOrNull(BACKGROUND_RESUME_SYNC_TIMEOUT_MS) {
                         fetchAndReconcileServerProgress(book)
                     }
                     if (fresh == null && hasActiveNetwork()) {
@@ -581,12 +582,31 @@ class AudiobookMediaService : MediaLibraryService() {
                             remoteProgress = fresh.progress,
                         )
                         if (decision is RemoteProgressDecision.SeekTo) {
+                            recordPositionHistory("remote_sync")
                             applyRemoteSeek(
                                 book = currentBook,
                                 targetTrackId = decision.trackId,
                                 targetPositionSec = decision.positionSec,
                                 remoteProgress = fresh.progress,
                                 freshBook = fresh,
+                            )
+                            val syncedBook = activeBook ?: currentBook
+                            val syncedTrackIdx = player.currentMediaItemIndex.coerceIn(0, max(0, syncedBook.tracks.lastIndex))
+                            val syncedTrackId = syncedBook.tracks.getOrNull(syncedTrackIdx)?.id
+                            val syncedPosSec = decision.positionSec
+                            val activeChapterIdx = ChapterTimelineHelper.findActiveChapterIndex(
+                                timeline,
+                                syncedTrackId,
+                                syncedPosSec,
+                            )
+                            val activeChapter = timeline.chapters.getOrNull(activeChapterIdx)
+                            val displayPosSec = if (activeChapter != null && activeChapter.trackId == syncedTrackId) {
+                                max(0.0, syncedPosSec - activeChapter.trackStartSec)
+                            } else {
+                                syncedPosSec
+                            }
+                            _remotePositionSyncedEvents.tryEmit(
+                                formatRemoteSyncToastMessage(displayPosSec, activeChapter?.title),
                             )
                         }
                     }
@@ -961,7 +981,9 @@ class AudiobookMediaService : MediaLibraryService() {
                 val (_, freshOfflineTimeline) = DownloadSyncHelper.resolvePlaybackBook(fresh, localRecord.book)
                 if (!freshOfflineTimeline) {
                     if (fresh.coverUrl != localRecord.book.coverUrl && fresh.coverUrl != null) {
-                        CoverContentProvider.invalidateCacheForBook(cacheDir, bookId)
+                        val activeServerId = app.serverConfigStore.activeServerId
+                            ?: ServerConfigStore.DEFAULT_SERVER_ID
+                        CoverContentProvider.invalidateCacheForBook(cacheDir, bookId, serverId = activeServerId)
                         suspendRunCatching {
                             val bytes = app.apiClient.fetchCoverBytes(bookId, 512)
                             if (bytes != null && bytes.isNotEmpty()) {
@@ -1268,6 +1290,8 @@ class AudiobookMediaService : MediaLibraryService() {
         val widgetPlaybackStateFlow: StateFlow<WidgetPlaybackState> = _widgetPlaybackStateFlow.asStateFlow()
         private val _playerClearedEvents = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
         val playerClearedEvents: SharedFlow<Unit> = _playerClearedEvents.asSharedFlow()
+        private val _remotePositionSyncedEvents = MutableSharedFlow<String>(extraBufferCapacity = 1)
+        val remotePositionSyncedEvents: SharedFlow<String> = _remotePositionSyncedEvents.asSharedFlow()
 
         const val CMD_REWIND = "com.audiobookserver.app.CMD_REWIND"
         const val CMD_FORWARD = "com.audiobookserver.app.CMD_FORWARD"
@@ -1335,6 +1359,7 @@ class AudiobookMediaService : MediaLibraryService() {
 
         internal const val PASSIVE_SYNC_DEBOUNCE_MS = 1_000L
         internal const val RESUME_SYNC_TIMEOUT_MS = 2_500L
+        internal const val BACKGROUND_RESUME_SYNC_TIMEOUT_MS = 8_000L
         internal const val UNREACHABLE_SKIP_WINDOW_MS = 30_000L
 
         fun resolveMediaKeyAction(keyCode: Int): MediaKeyAction? = when (keyCode) {

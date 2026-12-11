@@ -38,6 +38,9 @@ export interface ProbeResult {
   durationSec: number;
   codec: string | null;
   bitrate: number | null;
+  channels?: number | null;
+  channelLayout?: string | null;
+  sampleRate?: number | null;
   title: string | null;
   subtitle: string | null;
   album: string | null;
@@ -83,6 +86,9 @@ interface RawFfprobeOutput {
     codec_type?: string;
     codec_name?: string;
     bit_rate?: string;
+    channels?: number;
+    channel_layout?: string;
+    sample_rate?: string;
     tags?: Record<string, string>;
     disposition?: {
       attached_pic?: number;
@@ -515,6 +521,15 @@ export async function probeAudioFile(filePath: string, signal?: AbortSignal): Pr
     durationSec,
     codec: audioStream?.codec_name ?? null,
     bitrate,
+    channels:
+      typeof audioStream?.channels === 'number' && Number.isFinite(audioStream.channels)
+        ? audioStream.channels
+        : null,
+    channelLayout:
+      typeof audioStream?.channel_layout === 'string' && audioStream.channel_layout.trim() !== ''
+        ? audioStream.channel_layout.trim()
+        : null,
+    sampleRate: audioStream?.sample_rate ? Number(audioStream.sample_rate) || null : null,
     ...parsedMeta,
     hasEmbeddedCover,
     hasAudioStream,

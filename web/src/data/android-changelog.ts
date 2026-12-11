@@ -9,6 +9,30 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.10.8',
+    date: '2026-12-10',
+    title: 'Support .opus and .ogg in file chooser',
+    changes: ['Added .opus and .ogg extensions and MIME types to the native Android file chooser'],
+  },
+  {
+    version: '1.10.7',
+    date: '2026-12-10',
+    title: 'Improved Resume Position Sync',
+    changes: [
+      "Increased background resume sync timeout to 8s for downloaded books so newer cross-device positions aren't missed on cold wake-up",
+      'Auto-jump to newer remote positions with a toast notification and pre-jump history entry',
+    ],
+  },
+  {
+    version: '1.10.6',
+    date: '2026-12-10',
+    title: 'Widget cover art update fix',
+    changes: [
+      'Use server-scoped cover cache in NowPlayingWidget so switching books hits the existing disk cache immediately',
+      'Add timeout to widget cover fetch and pass serverId when invalidating cover cache',
+    ],
+  },
+  {
     version: '1.10.5',
     date: '2026-12-09',
     title: 'Fix Offline Downloads Progress Bar',

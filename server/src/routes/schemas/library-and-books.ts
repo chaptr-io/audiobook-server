@@ -663,6 +663,7 @@ export const BatchJobKindSchema = z.enum([
   'recycle_delete',
   'inbox_delete',
   'prune_missing',
+  'convert',
   'scheduled_task',
 ]);
 

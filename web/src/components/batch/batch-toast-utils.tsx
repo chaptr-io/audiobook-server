@@ -44,6 +44,7 @@ export const JOB_LABELS: Record<BatchJobKind, string> = {
   recycle_delete: 'Delete from Recycle Bin',
   inbox_delete: 'Delete Inbox Items',
   prune_missing: 'Purge Missing Items',
+  convert: 'Merge / Convert Audio',
   scheduled_task: 'Scheduled Task',
 };
 
@@ -70,7 +71,8 @@ export function JobIcon({ kind, status }: { kind: BatchJobKind; status: BatchJob
     kind === 'import_file_metadata' ||
     kind === 'check_file_metadata' ||
     kind === 'analyze_loudness' ||
-    kind === 'detect_silence'
+    kind === 'detect_silence' ||
+    kind === 'convert'
   ) {
     return <FileAudio className="h-4 w-4 shrink-0 theme-accent-2-text" />;
   }

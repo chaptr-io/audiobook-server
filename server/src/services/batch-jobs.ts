@@ -28,6 +28,7 @@ import {
   startRecycleDeleteJob,
   startRecycleRestoreJob,
 } from './batch/runners/cleanup-jobs';
+import { type BatchConvertJobOptions, startBatchConvertJob } from './batch/runners/convert-jobs';
 import type {
   BatchJobHost,
   BatchQueueItem,
@@ -301,6 +302,10 @@ export class BatchJobManager {
 
   startBatchEmbed(bookIds: string[], options: BatchEmbedOptions = {}): BatchJobState {
     return startBatchEmbed(this.host, bookIds, options);
+  }
+
+  startBatchConvert(bookIds: string[], options: BatchConvertJobOptions): BatchJobState {
+    return startBatchConvertJob(this.host, bookIds, options);
   }
 
   startBatchRescan(bookIds: string[], options: BatchRescanOptions = {}): BatchJobState {

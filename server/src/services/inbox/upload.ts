@@ -171,7 +171,7 @@ export function resolveInboxUploadTarget(
   const ext = extname(filename).toLowerCase();
   if (!ALLOWED_INBOX_UPLOAD_EXTENSIONS.has(ext)) {
     throw new InboxValidationError(
-      `Unsupported file type "${ext || filename}". Allowed: .m4b, .mp3, .m4a, .mp4, cover images, and sidecar files.`,
+      `Unsupported file type "${ext || filename}". Allowed: .m4b, .mp3, .m4a, .mp4, .ogg, .opus, cover images, and sidecar files.`,
       400
     );
   }

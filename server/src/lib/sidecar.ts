@@ -68,10 +68,9 @@ export interface SidecarMetadata {
   chapters?: SidecarChapterEntry[];
 }
 
+import { AUDIO_EXTENSIONS } from './audio-formats';
 import { isInsideRoot } from './path-safety';
 import { isStandaloneFileBook } from './series-folder';
-
-const AUDIO_EXTENSIONS = new Set(['.mp3', '.m4b', '.m4a']);
 
 /**
  * Resolves the sidecar metadata.json path for a book:

@@ -46,6 +46,7 @@ import { buildBookCoverUrl, serializeBookSummary, serializeProgress } from '../l
 import { isStandaloneFileBook } from '../lib/series-folder';
 import { resolveSidecarMetadataPath, writeSidecarMetadata } from '../lib/sidecar';
 import { createAuthMiddleware, requireAdmin } from '../middleware/auth';
+import { generateConvertPreview, getConvertSourceInfo } from '../services/audio-converter';
 import { recordBookDiff } from '../services/book-history';
 import { getBookRootDir } from '../services/libraries';
 import { evaluateBooksOrganizationStatus } from '../services/organizer';
@@ -1111,6 +1112,71 @@ export function createBookRoutes(deps: AppDependencies) {
       },
       200
     );
+  });
+
+  router.get('/:id/convert-info', requireAdmin, async (c) => {
+    const id = c.req.param('id');
+    try {
+      const info = await getConvertSourceInfo(deps.db, id, c.req.raw.signal);
+      return c.json(info, 200);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes('Book not found')) {
+        return c.json({ error: msg }, 404);
+      }
+      return c.json({ error: msg }, 500);
+    }
+  });
+
+  router.post('/:id/convert-preview', requireAdmin, async (c) => {
+    const id = c.req.param('id');
+    const body = (await c.req.json().catch(() => null)) as {
+      format?: unknown;
+      bitrate?: unknown;
+      mono?: unknown;
+    } | null;
+
+    if (!body || (body.format !== 'm4b' && body.format !== 'opus')) {
+      return c.json({ error: 'format must be "m4b" or "opus"' }, 400);
+    }
+    const validBitrates =
+      body.format === 'm4b' ? ['auto', '64k', '96k', '128k'] : ['32k', '48k', '64k'];
+    const bitrate =
+      typeof body.bitrate === 'string' && validBitrates.includes(body.bitrate)
+        ? (body.bitrate as 'auto' | '32k' | '48k' | '64k' | '96k' | '128k')
+        : body.format === 'm4b'
+          ? 'auto'
+          : '48k';
+
+    try {
+      const preview = await generateConvertPreview(deps.db, id, {
+        format: body.format,
+        bitrate,
+        mono: Boolean(body.mono && body.format === 'opus'),
+        signal: c.req.raw.signal,
+      });
+      return new Response(new Uint8Array(preview.audioBuffer), {
+        status: 200,
+        headers: {
+          'Content-Type': preview.mimeType,
+          'Content-Length': String(preview.previewBytes),
+          'Cache-Control': 'no-store',
+          'X-Preview-Start-Sec': String(preview.startOffsetSec),
+          'X-Preview-Track-Id': preview.trackId,
+          'X-Preview-Track-Offset-Sec': String(preview.trackOffsetSec),
+          'X-Preview-Duration-Sec': String(preview.previewDurationSec),
+          'X-Original-Total-Bytes': String(preview.originalTotalBytes),
+          'X-Estimated-Total-Bytes': String(preview.estimatedTotalBytes),
+          'X-Estimated-Savings-Bytes': String(preview.estimatedSavingsBytes),
+        },
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes('Book not found')) {
+        return c.json({ error: msg }, 404);
+      }
+      return c.json({ error: msg }, 500);
+    }
   });
 
   registerBookEmbedRoutes(router, deps);

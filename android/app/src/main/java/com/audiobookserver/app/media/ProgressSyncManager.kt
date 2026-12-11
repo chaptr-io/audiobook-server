@@ -13,6 +13,16 @@ fun parseIsoEpochMs(iso: String?): Long? {
     return runCatching { Instant.parse(trimmed).toEpochMilli() }.getOrNull()
 }
 
+internal fun formatRemoteSyncToastMessage(positionSec: Double, chapterTitle: String?): String {
+    val timeLabel = formatOfflineClock(positionSec)
+    val trimmedChapter = chapterTitle?.trim()?.takeIf { it.isNotEmpty() }
+    return if (trimmedChapter != null) {
+        "Synced to $trimmedChapter · $timeLabel"
+    } else {
+        "Synced position to $timeLabel"
+    }
+}
+
 enum class RemoteProgressMode {
     PASSIVE_SYNC,
     RESUME_PLAYBACK,

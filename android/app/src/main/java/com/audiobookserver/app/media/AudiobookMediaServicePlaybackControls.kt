@@ -187,7 +187,12 @@ internal fun AudiobookMediaService.recordPositionHistory(reason: String) {
     }
 }
 
-internal fun AudiobookMediaService.seekToTrackAndPosition(trackIndex: Int, positionSec: Double, autoplay: Boolean? = null) {
+internal fun AudiobookMediaService.seekToTrackAndPosition(
+    trackIndex: Int,
+    positionSec: Double,
+    autoplay: Boolean? = null,
+    cancelPendingSync: Boolean = true,
+) {
     if (!player.isPlaying) {
         manualSeekSincePause = true
     }
@@ -197,7 +202,9 @@ internal fun AudiobookMediaService.seekToTrackAndPosition(trackIndex: Int, posit
     val clampedSec = positionSec.coerceIn(0.0, max(0.0, track.durationSec))
     val clampedPosMs = (clampedSec * 1000.0).toLong()
 
-    cancelPendingSyncAndResume()
+    if (cancelPendingSync) {
+        cancelPendingSyncAndResume()
+    }
     hasUnsyncedLocalChange = true
     localProgressUpdatedAtMs = System.currentTimeMillis()
     recordValidPlaybackPosition(clampedIdx, clampedSec)
@@ -216,13 +223,17 @@ internal fun AudiobookMediaService.seekToTrackAndPosition(trackIndex: Int, posit
     emitSnapshot()
 }
 
-internal fun AudiobookMediaService.seekOverall(overallSec: Double, recordHistory: Boolean = true) {
+internal fun AudiobookMediaService.seekOverall(
+    overallSec: Double,
+    recordHistory: Boolean = true,
+    cancelPendingSync: Boolean = true,
+) {
     val book = activeBook ?: return
     if (recordHistory) {
         recordPositionHistory("seek")
     }
     val resolved = ChapterTimelineHelper.resolveBookPosition(book.tracks, overallSec, book.durationSec) ?: return
-    seekToTrackAndPosition(resolved.trackIndex, resolved.trackPositionSec)
+    seekToTrackAndPosition(resolved.trackIndex, resolved.trackPositionSec, cancelPendingSync = cancelPendingSync)
 }
 
 internal fun AudiobookMediaService.skipBy(deltaSec: Double) {
@@ -234,10 +245,10 @@ internal fun AudiobookMediaService.skipBy(deltaSec: Double) {
             player.currentMediaItemIndex,
             player.currentPosition / 1000.0,
         )
-        seekOverall(currentOverall + deltaSec, recordHistory = false)
+        seekOverall(currentOverall + deltaSec, recordHistory = false, cancelPendingSync = false)
     } else {
         val currentPos = player.currentPosition / 1000.0
-        seekToTrackAndPosition(player.currentMediaItemIndex, currentPos + deltaSec)
+        seekToTrackAndPosition(player.currentMediaItemIndex, currentPos + deltaSec, cancelPendingSync = false)
     }
 }
 

@@ -52,7 +52,7 @@ cmd_help() {
 Usage: ./dev <command> [args...]
 
 Verification & Builds (uses fast `docker compose exec -T` when containers are up):
-  check [--all] [--build] [--base <ref>] Smart check for changed stacks (or --all) + version sync
+  check [--all] [--build] [--no-tests] [--base <ref>] Smart check for changed stacks (or --all) + version sync
   test [api|web|android|all]     Run unit tests (default: all)
   e2e                            Run Playwright browser E2E smoke tests against prod image
   lint [api|web|all]             Run Biome lint & format check (default: all)
@@ -523,12 +523,14 @@ cmd_bump_android() {
 cmd_check() {
   local run_all=0
   local run_build=0
+  local run_tests=1
   local base_ref=""
 
   while [[ $# -gt 0 ]]; do
     case "$1" in
       --all) run_all=1; shift ;;
       --build) run_build=1; shift ;;
+      --no-tests) run_tests=0; shift ;;
       --base)
         if [[ $# -lt 2 || -z "${2:-}" ]]; then
           log_err "--base requires a git ref argument"
@@ -581,14 +583,22 @@ cmd_check() {
   if [[ $check_server -eq 1 && $check_web -eq 1 ]]; then
     log_step "Running server + web checks in parallel"
     (
-      run_in api bun run check && run_in api bun run typecheck && run_in api bun test
+      if [[ $run_tests -eq 1 ]]; then
+        run_in api bun run check && run_in api bun run typecheck && run_in api bun test
+      else
+        run_in api bun run check && run_in api bun run typecheck
+      fi
     ) &
     pid_server=$!
     (
-      if [[ $run_build -eq 1 ]]; then
+      if [[ $run_build -eq 1 && $run_tests -eq 1 ]]; then
         run_in web bun run check && run_in web bun run test && run_in web bun run build
-      else
+      elif [[ $run_build -eq 1 ]]; then
+        run_in web bun run check && run_in web bun run build
+      elif [[ $run_tests -eq 1 ]]; then
         run_in web bun run check && run_in web bun run typecheck && run_in web bun run test
+      else
+        run_in web bun run check && run_in web bun run typecheck
       fi
     ) &
     pid_web=$!
@@ -597,37 +607,51 @@ cmd_check() {
       log_err "Server checks failed"
       fail=1
     else
-      log_ok "Server lint + typecheck + tests passed"
+      if [[ $run_tests -eq 1 ]]; then
+        log_ok "Server lint + typecheck + tests passed"
+      else
+        log_ok "Server lint + typecheck passed"
+      fi
     fi
     if ! wait "$pid_web"; then
       log_err "Web checks failed"
       fail=1
     else
-      if [[ $run_build -eq 1 ]]; then
+      if [[ $run_build -eq 1 && $run_tests -eq 1 ]]; then
         log_ok "Web lint + tests + build passed"
-      else
+      elif [[ $run_build -eq 1 ]]; then
+        log_ok "Web lint + build passed"
+      elif [[ $run_tests -eq 1 ]]; then
         log_ok "Web lint + typecheck + tests passed"
+      else
+        log_ok "Web lint + typecheck passed"
       fi
     fi
   else
     if [[ $check_server -eq 1 ]]; then
       cmd_lint api || fail=1
       cmd_typecheck api || fail=1
-      cmd_test api || fail=1
+      if [[ $run_tests -eq 1 ]]; then
+        cmd_test api || fail=1
+      fi
     fi
     if [[ $check_web -eq 1 ]]; then
       cmd_lint web || fail=1
       if [[ $run_build -eq 1 ]]; then
-        cmd_test web || fail=1
+        if [[ $run_tests -eq 1 ]]; then
+          cmd_test web || fail=1
+        fi
         cmd_build web || fail=1
       else
         cmd_typecheck web || fail=1
-        cmd_test web || fail=1
+        if [[ $run_tests -eq 1 ]]; then
+          cmd_test web || fail=1
+        fi
       fi
     fi
   fi
 
-  if [[ $check_android -eq 1 ]]; then
+  if [[ $check_android -eq 1 && $run_tests -eq 1 ]]; then
     cmd_test android || fail=1
   fi
 
