@@ -5,7 +5,7 @@ Self-hosted, API-first audiobook server with a **Bun + Hono + SQLite** backend, 
 ## Key Features
 
 - **Multi-User & Multi-Device Auth:** Role-based access control (`admin` / `user`), per-device sessions, Argon2id password hashing, dual Bearer + `HttpOnly` cookie auth, and refresh token rotation with a grace window for flaky mobile networks.
-- **Smart Library Scanning & Organization:** Supports `.m4b`, `.m4a`, and `.mp3` (single or multi-file folders), embedded chapters & cover art, sidecar `metadata.json` sync, fingerprint-based move recovery, an **Inbox** import workflow, templated file organizer, and a soft-delete **Recycle Bin**.
+- **Smart Library Scanning & Organization:** Supports `.m4b`, `.m4a`, `.mp3`, `.opus`, and `.ogg` (single or multi-file folders), embedded chapters & cover art, sidecar `metadata.json` sync, fingerprint-based move recovery, an **Inbox** import workflow, templated file organizer, and a soft-delete **Recycle Bin**.
 - **Metadata & Matching:** Audible / Audnexus / external metadata matching (including series & missing-book tracking), author/narrator merging, and background metadata embedding (`FFmpeg` / `Mutagen`) with live SSE progress.
 - **Cross-Device Playback & Offline Sync:** Authenticated HTTP `206` Range streaming, conflict-safe progress & delta sync, bookmarks, notes, playback history, loudness analysis, sleep timer, smart rewind, and offline downloads on both Web PWA and Android.
 - **Android App:** Native ExoPlayer/Media3 playback, Android Auto browse tree, home-screen widgets, offline library, and in-app WebView integration.
