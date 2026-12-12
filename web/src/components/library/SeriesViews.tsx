@@ -37,6 +37,7 @@ import type {
   AudibleMissingBook,
   AudibleRegion,
   AuthorRef,
+  BatchJob,
   BookSummary,
   CustomSearchLink,
   LibrarySummary,
@@ -171,6 +172,7 @@ export function SeriesDetailView({
   onEmbedSeries,
   onOrganizeSeries,
   onOpenClientFolderSetup,
+  onBatchJobStarted,
 }: {
   libraryId?: string;
   libraries?: LibrarySummary[];
@@ -186,6 +188,7 @@ export function SeriesDetailView({
   onEmbedSeries?: (seriesId: string, seriesName: string, books: BookSummary[]) => void;
   onOrganizeSeries?: (seriesId: string, seriesName: string) => void;
   onOpenClientFolderSetup?: () => void;
+  onBatchJobStarted?: (job: BatchJob) => void;
 }) {
   const { id: seriesId } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -615,9 +618,9 @@ export function SeriesDetailView({
           books={detail.books}
           title={`Delete Series "${detail.name}"?`}
           onClose={() => setShowDeleteConfirm(false)}
-          onDeleted={() => {
+          onJobStarted={(job) => {
             setShowDeleteConfirm(false);
-            onEntityUpdated();
+            onBatchJobStarted?.(job);
             navigate(paths.series, { replace: true });
           }}
         />

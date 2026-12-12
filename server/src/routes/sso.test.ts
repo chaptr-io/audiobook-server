@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it } from 'bun:test';
-import { createTestContext, registerUser, type TestContext } from '../../tests/helpers/test-app';
+import {
+  createTestContext,
+  extractCookieHeader,
+  registerUser,
+  type TestContext,
+} from '../../tests/helpers/test-app';
 import { clearOidcCaches, type FetchLike } from '../lib/oidc';
 import { createSsoRoutes } from './sso';
 
@@ -154,7 +159,8 @@ describe('OIDC SSO routes & Admin SSO management', () => {
     const authUrl1 = new URL(start1.headers.get('location')!);
     idp.setCapturedNonce(authUrl1.searchParams.get('nonce')!);
     const cb1 = await ssoApp.request(
-      `/google/callback?code=abc&state=${encodeURIComponent(authUrl1.searchParams.get('state')!)}`
+      `/google/callback?code=abc&state=${encodeURIComponent(authUrl1.searchParams.get('state')!)}`,
+      { headers: { Cookie: extractCookieHeader(start1) } }
     );
     expect(cb1.status).toBe(302);
     expect(cb1.headers.get('location')).toBe('/?sso_error=account_not_provisioned');
@@ -189,7 +195,8 @@ describe('OIDC SSO routes & Admin SSO management', () => {
     const authUrl2 = new URL(start2.headers.get('location')!);
     idp.setCapturedNonce(authUrl2.searchParams.get('nonce')!);
     const cb2 = await ssoApp.request(
-      `/google/callback?code=abc&state=${encodeURIComponent(authUrl2.searchParams.get('state')!)}`
+      `/google/callback?code=abc&state=${encodeURIComponent(authUrl2.searchParams.get('state')!)}`,
+      { headers: { Cookie: extractCookieHeader(start2) } }
     );
     expect(cb2.status).toBe(302);
     expect(cb2.headers.get('location')).toBe('/');
@@ -200,7 +207,8 @@ describe('OIDC SSO routes & Admin SSO management', () => {
     const authUrl3 = new URL(start3.headers.get('location')!);
     idp.setCapturedNonce(authUrl3.searchParams.get('nonce')!);
     const cb3 = await ssoApp.request(
-      `/google/callback?code=xyz&state=${encodeURIComponent(authUrl3.searchParams.get('state')!)}`
+      `/google/callback?code=xyz&state=${encodeURIComponent(authUrl3.searchParams.get('state')!)}`,
+      { headers: { Cookie: extractCookieHeader(start3) } }
     );
     expect(cb3.status).toBe(302);
     const deepLink = new URL(cb3.headers.get('location')!);
@@ -262,5 +270,26 @@ describe('OIDC SSO routes & Admin SSO management', () => {
       body: JSON.stringify({ username: 'admin', password: 'adminpass123' }),
     });
     expect(adminRecoveryLogin.status).toBe(200);
+
+    // 8. OIDC Login CSRF binding rejects callbacks missing or mismatching the sso_oidc_csrf cookie
+    const startMissingCookie = await ssoApp.request('/google/start?client=web');
+    const missingCookieUrl = new URL(startMissingCookie.headers.get('location')!);
+    const missingCookieCb = await ssoApp.request(
+      `/google/callback?code=abc&state=${encodeURIComponent(missingCookieUrl.searchParams.get('state')!)}`
+    );
+    expect(missingCookieCb.status).toBe(302);
+    expect(missingCookieCb.headers.get('location')).toBe('/?sso_error=invalid_state');
+    expect(missingCookieCb.headers.get('set-cookie') ?? '').not.toContain('access_token=');
+
+    const startWrongCookie = await ssoApp.request('/google/start?client=android');
+    const wrongCookieUrl = new URL(startWrongCookie.headers.get('location')!);
+    const wrongCookieCb = await ssoApp.request(
+      `/google/callback?code=abc&state=${encodeURIComponent(wrongCookieUrl.searchParams.get('state')!)}`,
+      { headers: { Cookie: 'sso_oidc_csrf=forged-csrf-token' } }
+    );
+    expect(wrongCookieCb.status).toBe(302);
+    expect(wrongCookieCb.headers.get('location')).toBe(
+      'audiobookserver://auth/sso-callback?error=invalid_state'
+    );
   });
 });

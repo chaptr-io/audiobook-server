@@ -3,17 +3,17 @@ import { useState } from 'react';
 import { usePlayerActions, usePlayerState } from '../../context/PlayerContext';
 import { releasePlayerIfTargetingBooks } from '../../context/player/release-audio-handle';
 import { ApiError, api } from '../../lib/api';
-import type { BatchDeleteMode, BatchDeleteResult, BookSummary } from '../../types/api';
+import type { BatchDeleteMode, BatchJob, BookSummary } from '../../types/api';
 import { Modal } from '../ui/Modal';
 
 interface BatchDeleteModalProps {
   books: BookSummary[];
   title?: string;
   onClose: () => void;
-  onDeleted: (result: BatchDeleteResult) => void;
+  onJobStarted: (job: BatchJob) => void;
 }
 
-export function BatchDeleteModal({ books, title, onClose, onDeleted }: BatchDeleteModalProps) {
+export function BatchDeleteModal({ books, title, onClose, onJobStarted }: BatchDeleteModalProps) {
   const { book: activePlayerBook } = usePlayerState();
   const { closePlayer } = usePlayerActions();
   const player = { book: activePlayerBook, closePlayer };
@@ -27,10 +27,12 @@ export function BatchDeleteModal({ books, title, onClose, onDeleted }: BatchDele
     try {
       const targetBookIds = books.map((b) => b.id);
       await releasePlayerIfTargetingBooks(player, targetBookIds);
-      const res = await api.batchDelete(targetBookIds, { mode });
-      onDeleted(res);
+      const job = await api.startBatchDelete(targetBookIds, { mode });
+      onJobStarted(job);
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to delete selected audiobooks');
+      setError(
+        err instanceof ApiError ? err.message : 'Failed to start delete for selected audiobooks'
+      );
     } finally {
       setDeleting(false);
     }

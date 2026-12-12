@@ -20,12 +20,8 @@ import { Link } from 'react-router-dom';
 import { usePlayerActions, usePlayerState } from '../../context/PlayerContext';
 import { ApiError, api } from '../../lib/api';
 import { formatBytes } from '../../lib/format';
-import type {
-  BatchJob,
-  BatchJobItemResult,
-  LibrarySummary,
-  RecycledBookItem,
-} from '../../types/api';
+import { isBatchJobRunning } from '../../lib/toast-stack';
+import type { BatchJob, LibrarySummary, RecycledBookItem } from '../../types/api';
 import { BookCover } from '../library/BookCover';
 import { SettingsPanel } from '../settings/SettingsPanel';
 import { Modal } from '../ui/Modal';
@@ -340,6 +336,7 @@ function RecycleBinConfirmModal({
 
 interface RecycleBinSectionProps {
   libraries: LibrarySummary[];
+  batchJobs?: BatchJob[];
   onLibraryChanged: () => void;
   onBatchJobStarted?: (job: BatchJob) => void;
 }
@@ -374,6 +371,7 @@ function formatExpiryCountdown(expiresAt: string | null): string | null {
 
 export function RecycleBinSection({
   libraries,
+  batchJobs = [],
   onLibraryChanged,
   onBatchJobStarted,
 }: RecycleBinSectionProps) {
@@ -389,13 +387,34 @@ export function RecycleBinSection({
   const [libraryFilter, setLibraryFilter] = useState<string>('');
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
   const [savingRetention, setSavingRetention] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [itemErrors, setItemErrors] = useState<Record<string, string>>({});
   const [pendingConfirm, setPendingConfirm] = useState<PendingRecycleConfirm | null>(null);
   const [loadingInboxPlayId, setLoadingInboxPlayId] = useState<string | null>(null);
   const errorRef = useRef<HTMLDivElement | null>(null);
+  const handledJobIdsRef = useRef<Set<string>>(
+    new Set(
+      batchJobs
+        .filter(
+          (job) =>
+            (job.kind === 'recycle_restore' || job.kind === 'recycle_delete') &&
+            !isBatchJobRunning(job.status)
+        )
+        .map((job) => job.jobId)
+    )
+  );
+  const activeRecycleJob = useMemo(
+    () =>
+      batchJobs.find(
+        (job) =>
+          (job.kind === 'recycle_restore' || job.kind === 'recycle_delete') &&
+          isBatchJobRunning(job.status)
+      ) ?? null,
+    [batchJobs]
+  );
+  const busy = submitting || activeRecycleJob !== null;
 
   const handlePlayInboxItem = useCallback(
     async (item: RecycledBookItem) => {
@@ -469,6 +488,63 @@ export function RecycleBinSection({
     void loadBin();
   }, [loadBin]);
 
+  useEffect(() => {
+    for (const job of batchJobs) {
+      if (
+        (job.kind !== 'recycle_restore' && job.kind !== 'recycle_delete') ||
+        isBatchJobRunning(job.status)
+      ) {
+        continue;
+      }
+      if (handledJobIdsRef.current.has(job.jobId)) continue;
+      handledJobIdsRef.current.add(job.jobId);
+
+      const failedResults = job.results.filter((r) => r.status === 'failed');
+      const skippedResults = job.results.filter((r) => r.status === 'skipped');
+      let jobError: string | null = null;
+
+      if (job.status === 'failed') {
+        jobError =
+          job.error ??
+          (job.kind === 'recycle_restore'
+            ? 'Failed to restore from Recycle Bin'
+            : 'Failed to permanently delete from Recycle Bin');
+      } else if (failedResults.length > 0) {
+        const first = failedResults[0]!;
+        if (job.totalBooks === 1 && first.bookId) {
+          setItemErrors((prev) => ({
+            ...prev,
+            [first.bookId]: first.message ?? 'Operation failed',
+          }));
+        } else {
+          jobError = `Could not ${job.kind === 'recycle_restore' ? 'restore' : 'delete'} "${first.title ?? first.bookId}": ${first.message ?? 'Operation failed'}${
+            failedResults.length > 1 ? ` (+${failedResults.length - 1} more)` : ''
+          }`;
+        }
+      } else if (skippedResults.length > 0 && job.succeededCount === 0) {
+        const first = skippedResults[0]!;
+        if (job.totalBooks === 1 && first.bookId) {
+          setItemErrors((prev) => ({
+            ...prev,
+            [first.bookId]: first.message ?? 'Item could not be processed',
+          }));
+        } else {
+          jobError = `${first.message ?? 'Items could not be processed'}${
+            skippedResults.length > 1 ? ` (+${skippedResults.length - 1} more)` : ''
+          }`;
+        }
+      }
+
+      if (jobError) {
+        setError(jobError);
+      }
+      if (job.kind === 'recycle_restore' && job.succeededCount > 0) {
+        onLibraryChanged();
+      }
+      void loadBin(Boolean(jobError || failedResults.length > 0));
+    }
+  }, [batchJobs, loadBin, onLibraryChanged]);
+
   const allSelected = useMemo(
     () => items.length > 0 && selectedIds.size === items.length,
     [items.length, selectedIds.size]
@@ -492,8 +568,12 @@ export function RecycleBinSection({
   };
 
   const handleRestore = async (bookIds: string[]) => {
-    if (bookIds.length === 0) return;
-    setBusy(true);
+    if (bookIds.length === 0 || busy) return;
+    if (bookIds.length > 2000) {
+      setError('Select at most 2,000 items per restore operation.');
+      return;
+    }
+    setSubmitting(true);
     setError(null);
     setItemErrors((prev) => {
       const next = { ...prev };
@@ -514,139 +594,18 @@ export function RecycleBinSection({
       await new Promise((r) => window.setTimeout(r, 150));
     }
 
-    const jobId = `recycle-restore-${Date.now()}`;
-    const startedAt = new Date().toISOString();
-    const totalBooks = targetItems.length || bookIds.length;
-    const targetNoun = getRecycleItemNoun(targetItems, totalBooks);
-
-    onBatchJobStarted?.({
-      jobId,
-      kind: 'recycle_restore',
-      status: 'running',
-      totalBooks,
-      completedBooks: 0,
-      succeededCount: 0,
-      failedCount: 0,
-      skippedCount: 0,
-      percent: 0,
-      currentBookId: targetItems[0]?.id ?? null,
-      currentBookTitle: targetItems[0] ? formatRecycleDisplayTitle(targetItems[0]) : null,
-      stage:
-        totalBooks === 1 ? `Restoring ${targetNoun}…` : `Restoring ${totalBooks} ${targetNoun}…`,
-      startedAt,
-      finishedAt: null,
-      error: null,
-      results: [],
-    });
-
     try {
-      const res = await api.restoreRecycleBin(bookIds);
-      const restoredSet = new Set(res.restoredBookIds);
-      const conflictMap = new Map(res.conflicts.map((c) => [c.bookId, c.reason]));
-      const results: BatchJobItemResult[] = targetItems.map((item) => {
-        const displayTitle = formatRecycleDisplayTitle(item);
-        if (restoredSet.has(item.id)) {
-          return {
-            bookId: item.id,
-            title: displayTitle,
-            status: 'succeeded',
-            message:
-              item.source === 'inbox'
-                ? 'Restored to inbox'
-                : item.source === 'version'
-                  ? 'Restored as alternate version'
-                  : 'Restored to library',
-          };
-        }
-        const reason = conflictMap.get(item.id) ?? res.warnings[0] ?? 'Could not restore item';
-        return {
-          bookId: item.id,
-          title: displayTitle,
-          status: 'failed',
-          message: reason,
-        };
-      });
-
-      const failedCount = Math.max(0, totalBooks - res.restoredCount);
-      let restoreError: string | null = null;
-      if (res.conflicts.length > 0) {
-        const first = res.conflicts[0];
-        if (first) {
-          restoreError = `Could not restore "${first.title}": ${first.reason}${
-            res.conflicts.length > 1 ? ` (+${res.conflicts.length - 1} more)` : ''
-          }`;
-        }
-      } else if (res.warnings.length > 0) {
-        restoreError = `${res.warnings[0]}${
-          res.warnings.length > 1 ? ` (+${res.warnings.length - 1} more)` : ''
-        }`;
-      }
-
-      onBatchJobStarted?.({
-        jobId,
-        kind: 'recycle_restore',
-        status: res.restoredCount > 0 ? 'completed' : 'failed',
-        totalBooks,
-        completedBooks: totalBooks,
-        succeededCount: res.restoredCount,
-        failedCount: failedCount,
-        skippedCount: 0,
-        percent: 100,
-        currentBookId: null,
-        currentBookTitle: null,
-        stage:
-          res.restoredCount > 0
-            ? `Restored ${res.restoredCount} ${getRecycleItemNoun(targetItems, res.restoredCount)}`
-            : 'Restore failed',
-        startedAt,
-        finishedAt: new Date().toISOString(),
-        error: res.restoredCount === 0 ? restoreError : null,
-        results,
-      });
-
-      if (restoreError) {
-        if (singleId) {
-          setItemErrors((prev) => ({ ...prev, [singleId]: restoreError! }));
-        } else {
-          setError(restoreError);
-        }
-      }
-      if (res.restoredCount > 0) {
-        onLibraryChanged();
-      }
-      await loadBin(Boolean(restoreError));
+      const job = await api.startRecycleRestore(bookIds);
+      onBatchJobStarted?.(job);
     } catch (err) {
       const msg = err instanceof ApiError ? err.message : 'Failed to restore from Recycle Bin';
-      onBatchJobStarted?.({
-        jobId,
-        kind: 'recycle_restore',
-        status: 'failed',
-        totalBooks,
-        completedBooks: totalBooks,
-        succeededCount: 0,
-        failedCount: totalBooks,
-        skippedCount: 0,
-        percent: 100,
-        currentBookId: null,
-        currentBookTitle: null,
-        stage: 'Restore failed',
-        startedAt,
-        finishedAt: new Date().toISOString(),
-        error: msg,
-        results: targetItems.map((item) => ({
-          bookId: item.id,
-          title: formatRecycleDisplayTitle(item),
-          status: 'failed',
-          message: msg,
-        })),
-      });
       if (singleId) {
         setItemErrors((prev) => ({ ...prev, [singleId]: msg }));
       } else {
         setError(msg);
       }
     } finally {
-      setBusy(false);
+      setSubmitting(false);
     }
   };
 
@@ -672,90 +631,36 @@ export function RecycleBinSection({
   };
 
   const handleConfirmDelete = async () => {
-    if (!pendingConfirm) return;
-    setBusy(true);
-    setError(null);
+    if (!pendingConfirm || busy) return;
     const targetItems = pendingConfirm.items;
-    const totalBooks = targetItems.length;
-    const targetNoun = getRecycleItemNoun(targetItems, totalBooks);
-    const jobId = `recycle-delete-${Date.now()}`;
-    const startedAt = new Date().toISOString();
+    if (pendingConfirm.kind !== 'empty_bin' && targetItems.length > 2000) {
+      setError('Select at most 2,000 items per delete operation.');
+      setPendingConfirm(null);
+      return;
+    }
 
-    onBatchJobStarted?.({
-      jobId,
-      kind: 'recycle_delete',
-      status: 'running',
-      totalBooks,
-      completedBooks: 0,
-      succeededCount: 0,
-      failedCount: 0,
-      skippedCount: 0,
-      percent: 0,
-      currentBookId: targetItems[0]?.id ?? null,
-      currentBookTitle: targetItems[0] ? formatRecycleDisplayTitle(targetItems[0]) : null,
-      stage:
-        pendingConfirm.kind === 'empty_bin'
-          ? 'Emptying Recycle Bin…'
-          : totalBooks === 1
-            ? `Permanently deleting ${targetNoun}…`
-            : `Permanently deleting ${totalBooks} ${targetNoun}…`,
-      startedAt,
-      finishedAt: null,
-      error: null,
-      results: [],
-    });
-
+    setSubmitting(true);
+    setError(null);
     try {
       const dismissBookIds = targetItems.filter((i) => i.source !== 'version').map((i) => i.id);
       if (player.book?.id && dismissBookIds.includes(player.book.id)) {
         player.dismissBooksWithoutSync(dismissBookIds);
         await new Promise((r) => window.setTimeout(r, 150));
+      } else if (dismissBookIds.length > 0) {
+        player.dismissBooksWithoutSync(dismissBookIds);
       }
 
-      if (pendingConfirm.kind === 'empty_bin') {
-        if (libraryFilter === INBOX_FILTER_VALUE) {
-          await api.deleteRecycleBin({ source: 'inbox' });
-        } else if (libraryFilter === VERSION_FILTER_VALUE) {
-          await api.deleteRecycleBin({ source: 'version' });
-        } else {
-          await api.deleteRecycleBin({ libraryId: libraryFilter || undefined });
-        }
-        if (dismissBookIds.length > 0) {
-          player.dismissBooksWithoutSync(dismissBookIds);
-        }
-      } else {
-        const bookIds = targetItems.map((item) => item.id);
-        await api.deleteRecycleBin({ bookIds });
-        if (dismissBookIds.length > 0) {
-          player.dismissBooksWithoutSync(dismissBookIds);
-        }
-      }
-      onBatchJobStarted?.({
-        jobId,
-        kind: 'recycle_delete',
-        status: 'completed',
-        totalBooks,
-        completedBooks: totalBooks,
-        succeededCount: totalBooks,
-        failedCount: 0,
-        skippedCount: 0,
-        percent: 100,
-        currentBookId: null,
-        currentBookTitle: null,
-        stage: `Permanently deleted ${totalBooks} ${targetNoun}`,
-        startedAt,
-        finishedAt: new Date().toISOString(),
-        error: null,
-        results: targetItems.map((item) => ({
-          bookId: item.id,
-          title: formatRecycleDisplayTitle(item),
-          status: 'succeeded',
-          message: 'Permanently deleted',
-        })),
-      });
+      const job =
+        pendingConfirm.kind === 'empty_bin'
+          ? libraryFilter === INBOX_FILTER_VALUE
+            ? await api.startRecycleDelete({ source: 'inbox' })
+            : libraryFilter === VERSION_FILTER_VALUE
+              ? await api.startRecycleDelete({ source: 'version' })
+              : await api.startRecycleDelete({ libraryId: libraryFilter || undefined })
+          : await api.startRecycleDelete({ bookIds: targetItems.map((item) => item.id) });
+
+      onBatchJobStarted?.(job);
       setPendingConfirm(null);
-      onLibraryChanged();
-      await loadBin();
     } catch (err) {
       const msg =
         err instanceof ApiError
@@ -763,33 +668,10 @@ export function RecycleBinSection({
           : pendingConfirm.kind === 'empty_bin'
             ? 'Failed to empty Recycle Bin'
             : 'Failed to permanently delete';
-      onBatchJobStarted?.({
-        jobId,
-        kind: 'recycle_delete',
-        status: 'failed',
-        totalBooks,
-        completedBooks: totalBooks,
-        succeededCount: 0,
-        failedCount: totalBooks,
-        skippedCount: 0,
-        percent: 100,
-        currentBookId: null,
-        currentBookTitle: null,
-        stage: 'Permanent delete failed',
-        startedAt,
-        finishedAt: new Date().toISOString(),
-        error: msg,
-        results: targetItems.map((item) => ({
-          bookId: item.id,
-          title: formatRecycleDisplayTitle(item),
-          status: 'failed',
-          message: msg,
-        })),
-      });
       setError(msg);
       setPendingConfirm(null);
     } finally {
-      setBusy(false);
+      setSubmitting(false);
     }
   };
 

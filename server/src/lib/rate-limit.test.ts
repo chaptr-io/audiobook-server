@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { Context } from 'hono';
-import { createAccountLockoutTracker, getClientIp } from './rate-limit';
+import { createAccountLockoutTracker, createRateLimiter, getClientIp } from './rate-limit';
 
 describe('account lockout & client IP', () => {
   test('createAccountLockoutTracker locks after maxFailures with exponential backoff and resets on success', () => {
@@ -59,5 +59,54 @@ describe('account lockout & client IP', () => {
       'x-real-ip': '192.0.2.5',
     });
     expect(getClientIp(withRealIp, true)).toBe('192.0.2.5');
+
+    const withRemoteAddress = {
+      req: {
+        header: () => undefined,
+        raw: new Request('http://localhost/'),
+      },
+      env: { remoteAddress: '203.0.113.42' },
+    } as unknown as Context;
+    expect(getClientIp(withRemoteAddress, false)).toBe('203.0.113.42');
+
+    const withRequestIp = {
+      req: {
+        header: () => undefined,
+        raw: new Request('http://localhost/'),
+      },
+      env: {
+        requestIP: () => ({ address: '198.51.100.77' }),
+      },
+    } as unknown as Context;
+    expect(getClientIp(withRequestIp, false)).toBe('198.51.100.77');
+  });
+
+  test('createRateLimiter and createAccountLockoutTracker enforce maxKeys eviction without unbounded growth', () => {
+    const limiter = createRateLimiter({ windowMs: 60_000, max: 2, maxKeys: 3 });
+    const t0 = 5_000_000;
+
+    expect(limiter.check('ip-1', t0).allowed).toBe(true);
+    expect(limiter.check('ip-1', t0 + 1).allowed).toBe(true);
+    expect(limiter.check('ip-1', t0 + 2).allowed).toBe(false);
+    expect(limiter.check('ip-2', t0 + 3).allowed).toBe(true);
+    expect(limiter.check('ip-3', t0 + 4).allowed).toBe(true);
+    // Adding ip-4 evicts oldest key (ip-1) rather than growing past maxKeys=3
+    expect(limiter.check('ip-4', t0 + 5).allowed).toBe(true);
+    // ip-1 was evicted so it starts fresh
+    expect(limiter.check('ip-1', t0 + 6).allowed).toBe(true);
+
+    const tracker = createAccountLockoutTracker({
+      maxFailures: 2,
+      baseLockoutMs: 60_000,
+      windowMs: 600_000,
+      maxKeys: 3,
+    });
+    tracker.recordFailure('user1', t0);
+    expect(tracker.recordFailure('user1', t0 + 1).locked).toBe(true);
+    tracker.recordFailure('user2', t0 + 2);
+    tracker.recordFailure('user3', t0 + 3);
+    tracker.recordFailure('user4', t0 + 4);
+    // user1 was evicted cleanly when cap=3 was hit
+    expect(tracker.check('user1', t0 + 5).locked).toBe(false);
   });
 });

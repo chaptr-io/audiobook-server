@@ -1592,7 +1592,7 @@ export function createBatchRoutes(deps: AppDependencies) {
         ? `${sanitizeZipSegment(orderedBooks[0]!.title, 'audiobook')}.zip`
         : `audiobooks-${orderedBooks.length}-items.zip`;
 
-    const stream = createStoreZipStream(entries);
+    const stream = createStoreZipStream(entries, { signal: c.req.raw.signal });
     return new Response(stream, {
       status: 200,
       headers: {

@@ -3003,7 +3003,9 @@ html.light {
 }
 
 .theme-modal-shadow,
-[role="dialog"] > .shadow-2xl {
+dialog > .shadow-2xl,
+[role="dialog"] > .shadow-2xl,
+.ui-modal-panel.shadow-2xl {
   box-shadow: var(--theme-modal-shadow);
 }
 
@@ -3071,9 +3073,11 @@ html[data-border-strength="custom"] [class*="divide-stone-800"] > :not(:first-ch
 html[data-borders="minimal"]
   :is([class*="border-stone-800"], [class*="border-stone-900"]):not(input):not(select):not(
     textarea
-  ):not([role="dialog"]):not([role="menu"]):not([role="listbox"]):not([role="switch"]):not(
-    [role="checkbox"]
-  ):not([role="combobox"]):not(.border-dashed):not(:focus-visible):not([data-preserve-border]) {
+  ):not([role="dialog"]):not(dialog):not(.ui-modal-panel):not([role="menu"]):not(
+    [role="listbox"]
+  ):not([role="switch"]):not([role="checkbox"]):not([role="combobox"]):not(.border-dashed):not(
+    :focus-visible
+  ):not([data-preserve-border]) {
   border-color: transparent;
 }
 
@@ -3592,16 +3596,18 @@ dialog.ui-modal-dialog::backdrop {
 }
 
 /* Same-Document View Transitions (cover morph + theme cross-fade) */
-::view-transition-old(root),
-::view-transition-new(root) {
-  animation-duration: 200ms;
-  animation-timing-function: ease;
-}
+@media (prefers-reduced-motion: no-preference) {
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation-duration: 200ms;
+    animation-timing-function: ease;
+  }
 
-::view-transition-group(book-cover-hero),
-::view-transition-group(author-portrait-hero) {
-  animation-duration: 500ms;
-  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  ::view-transition-group(book-cover-hero),
+  ::view-transition-group(author-portrait-hero) {
+    animation-duration: 500ms;
+    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

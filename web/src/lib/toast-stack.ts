@@ -28,8 +28,6 @@ export function isEmbedRunning(status: EmbedJob['status']): boolean {
 const CLIENT_ONLY_BATCH_JOB_KINDS: ReadonlySet<BatchJobKind> = new Set([
   'merge_authors',
   'merge_narrators',
-  'recycle_restore',
-  'recycle_delete',
 ]);
 
 export function isServerBackedBatchJob(kind: BatchJobKind): boolean {

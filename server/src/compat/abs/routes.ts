@@ -20,11 +20,19 @@ import {
   narrators,
   progress,
   series,
+  sessions,
   tracks,
+  users,
 } from '../../db/schema';
 import { getOrCreateCoverThumbnail } from '../../lib/cover-thumbs';
 import { resolvePathInsideRoot } from '../../lib/path-safety';
-import { canAccessBook, canAccessLibrary, canUserDownload } from '../../lib/permissions';
+import {
+  canAccessBook,
+  canAccessLibrary,
+  canUserDownload,
+  loadUserAllowedLibraryIds,
+  resolveEffectivePermissions,
+} from '../../lib/permissions';
 import { serveAudioFile } from '../../lib/range';
 import { getNonPrimaryVersionIds } from '../../services/book-versions';
 import { getTrackRootDir } from '../../services/libraries';
@@ -42,15 +50,109 @@ import {
   toUnixMs,
 } from './mappers';
 
-interface ActiveAbsPlaybackSession {
+export const ABS_PLAYBACK_SESSION_IDLE_TTL_MS = 12 * 60 * 60 * 1000;
+export const ABS_PLAYBACK_SESSION_MAX_TTL_MS = 24 * 60 * 60 * 1000;
+export const MAX_ACTIVE_ABS_PLAYBACK_SESSIONS = 10_000;
+
+export interface ActiveAbsPlaybackSession {
   id: string;
   userId: string;
+  authSessionId: string;
   bookId: string;
   startedAtMs: number;
   lastUpdatedAtMs: number;
 }
 
-const activePlaybackSessions = new Map<string, ActiveAbsPlaybackSession>();
+export function isAbsPlaybackSessionExpired(
+  session: Pick<ActiveAbsPlaybackSession, 'startedAtMs' | 'lastUpdatedAtMs'>,
+  nowMs = Date.now()
+): boolean {
+  return (
+    nowMs - session.lastUpdatedAtMs > ABS_PLAYBACK_SESSION_IDLE_TTL_MS ||
+    nowMs - session.startedAtMs > ABS_PLAYBACK_SESSION_MAX_TTL_MS
+  );
+}
+
+export function pruneAbsPlaybackSessions(
+  map: Map<string, ActiveAbsPlaybackSession>,
+  nowMs = Date.now(),
+  maxEntries = MAX_ACTIVE_ABS_PLAYBACK_SESSIONS
+): void {
+  for (const [key, session] of map) {
+    if (isAbsPlaybackSessionExpired(session, nowMs)) {
+      map.delete(key);
+    }
+  }
+  const effectiveMax = Math.max(1, maxEntries);
+  while (map.size >= effectiveMax) {
+    const oldest = map.keys().next().value;
+    if (oldest === undefined) break;
+    map.delete(oldest);
+  }
+}
+
+function resolveActivePlaybackAccess(
+  deps: AppDependencies,
+  active: ActiveAbsPlaybackSession,
+  nowMs: number
+): { auth: AuthContext; book: typeof books.$inferSelect } | null {
+  if (isAbsPlaybackSessionExpired(active, nowMs)) {
+    return null;
+  }
+
+  const nowIso = new Date(nowMs).toISOString();
+  const sessionRow = deps.db
+    .select({
+      id: sessions.id,
+      expiresAt: sessions.expiresAt,
+      revokedAt: sessions.revokedAt,
+      userId: users.id,
+      username: users.username,
+      role: users.role,
+      isActive: users.isActive,
+      canAccessAllLibraries: users.canAccessAllLibraries,
+      canDownload: users.canDownload,
+      canAccessExplicit: users.canAccessExplicit,
+    })
+    .from(sessions)
+    .innerJoin(users, eq(sessions.userId, users.id))
+    .where(
+      and(
+        eq(sessions.id, active.authSessionId),
+        eq(sessions.userId, active.userId),
+        isNull(sessions.revokedAt)
+      )
+    )
+    .get();
+
+  if (!sessionRow?.isActive || sessionRow.expiresAt <= nowIso) {
+    return null;
+  }
+
+  const allowedLibraryIds =
+    sessionRow.role === 'admin' || sessionRow.canAccessAllLibraries
+      ? []
+      : loadUserAllowedLibraryIds(deps.db, sessionRow.userId);
+  const freshAuth: AuthContext = {
+    userId: sessionRow.userId,
+    username: sessionRow.username,
+    role: sessionRow.role as 'admin' | 'user',
+    sessionId: sessionRow.id,
+    permissions: resolveEffectivePermissions(sessionRow, allowedLibraryIds),
+  };
+
+  const book = deps.db
+    .select()
+    .from(books)
+    .where(and(eq(books.id, active.bookId), isNull(books.trashedAt)))
+    .get();
+
+  if (!book || !canAccessBook(freshAuth, book)) {
+    return null;
+  }
+
+  return { auth: freshAuth, book };
+}
 
 function loadBookRelations(deps: AppDependencies, bookIds: string[]) {
   const tracksByBook = new Map<string, (typeof tracks.$inferSelect)[]>();
@@ -271,6 +373,7 @@ function filterAccessibleBooks(auth: AuthContext, rows: (typeof books.$inferSele
 
 export function registerAbsApiRoutes(router: Hono<AbsEnv>, deps: AppDependencies) {
   const requireAbsAuth = createAbsAuthMiddleware(deps);
+  const activePlaybackSessions = new Map<string, ActiveAbsPlaybackSession>();
 
   // ABS v2.26+ serves item covers without auth so <img> tags don't leak tokens in URLs.
   router.get('/api/items/:id/cover', async (c) => {
@@ -1471,9 +1574,11 @@ export function registerAbsApiRoutes(router: Hono<AbsEnv>, deps: AppDependencies
 
     const sessionId = randomUUID();
     const nowMs = Date.now();
+    pruneAbsPlaybackSessions(activePlaybackSessions, nowMs);
     activePlaybackSessions.set(sessionId, {
       id: sessionId,
       userId: auth.userId,
+      authSessionId: auth.sessionId,
       bookId: book.id,
       startedAtMs: nowMs,
       lastUpdatedAtMs: nowMs,
@@ -1547,10 +1652,18 @@ export function registerAbsApiRoutes(router: Hono<AbsEnv>, deps: AppDependencies
       return c.json({ error: 'Track not found' }, 404);
     }
 
+    const nowMs = Date.now();
     const active = activePlaybackSessions.get(sessionId);
-    if (!active) {
+    const access = active ? resolveActivePlaybackAccess(deps, active, nowMs) : null;
+    if (!active || !access) {
+      if (active) {
+        activePlaybackSessions.delete(sessionId);
+      }
       return c.json({ error: 'Playback session not found' }, 404);
     }
+    active.lastUpdatedAtMs = nowMs;
+    activePlaybackSessions.delete(sessionId);
+    activePlaybackSessions.set(sessionId, active);
 
     const nonPrimaryVersionIds = getNonPrimaryVersionIds(deps.db, active.bookId);
     const bookTracks = deps.db
@@ -1595,6 +1708,12 @@ export function registerAbsApiRoutes(router: Hono<AbsEnv>, deps: AppDependencies
     if (!active || active.userId !== auth.userId) {
       return c.json({ error: 'Playback session not found' }, 404);
     }
+    const nowMs = Date.now();
+    const access = resolveActivePlaybackAccess(deps, active, nowMs);
+    if (!access) {
+      activePlaybackSessions.delete(active.id);
+      return c.json({ error: 'Playback session not found' }, 404);
+    }
 
     let body: { currentTime?: unknown; timeListened?: unknown; duration?: unknown } = {};
     try {
@@ -1607,7 +1726,9 @@ export function registerAbsApiRoutes(router: Hono<AbsEnv>, deps: AppDependencies
       return c.json({ error: 'Invalid JSON body' }, 400);
     }
 
-    active.lastUpdatedAtMs = Date.now();
+    active.lastUpdatedAtMs = nowMs;
+    activePlaybackSessions.delete(active.id);
+    activePlaybackSessions.set(active.id, active);
     upsertBookProgress(deps, auth.userId, active.bookId, {
       currentTime: typeof body.currentTime === 'number' ? body.currentTime : undefined,
       timeListened: typeof body.timeListened === 'number' ? body.timeListened : undefined,
@@ -1624,19 +1745,20 @@ export function registerAbsApiRoutes(router: Hono<AbsEnv>, deps: AppDependencies
       return c.body(null, 200);
     }
 
-    try {
-      const body = (await c.req.json()) as { currentTime?: unknown; timeListened?: unknown };
-      upsertBookProgress(deps, auth.userId, active.bookId, {
-        currentTime: typeof body.currentTime === 'number' ? body.currentTime : undefined,
-        timeListened: typeof body.timeListened === 'number' ? body.timeListened : undefined,
-      });
-    } catch {
-      // body is optional on close
+    const access = resolveActivePlaybackAccess(deps, active, Date.now());
+    if (access) {
+      try {
+        const body = (await c.req.json()) as { currentTime?: unknown; timeListened?: unknown };
+        upsertBookProgress(deps, auth.userId, active.bookId, {
+          currentTime: typeof body.currentTime === 'number' ? body.currentTime : undefined,
+          timeListened: typeof body.timeListened === 'number' ? body.timeListened : undefined,
+        });
+      } catch {
+        // body is optional on close
+      }
     }
 
-    if (sessionId) {
-      activePlaybackSessions.delete(sessionId);
-    }
+    activePlaybackSessions.delete(active.id);
     return c.json({});
   }
 

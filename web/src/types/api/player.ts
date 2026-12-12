@@ -85,7 +85,7 @@ export type LibraryFileType = 'audio' | 'image' | 'metadata' | 'document' | 'unk
 export interface LibraryFile {
   filename: string;
   relativePath: string;
-  fullPath: string;
+  fullPath?: string;
   sizeBytes: number;
   fileType: LibraryFileType;
   downloadUrl: string;

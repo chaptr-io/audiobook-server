@@ -342,6 +342,7 @@ export function AdminPage({
         {activeTab === 'recycle-bin' && (
           <RecycleBinSection
             libraries={libraries}
+            batchJobs={batchJobs}
             onLibraryChanged={onLibraryChanged}
             onBatchJobStarted={onBatchJobStarted}
           />

@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { act, cleanup, render } from '@testing-library/react';
 import { useRef } from 'react';
 import {
@@ -30,6 +32,18 @@ function PlayerProbe() {
       </button>
     </div>
   );
+}
+
+function StateSubscriber({ onRender }: { onRender: () => number }) {
+  usePlayerState();
+  const count = onRender();
+  return <span data-testid="state-renders">{count}</span>;
+}
+
+function TimeLeaf({ onRender }: { onRender: () => number }) {
+  const time = usePlayerTime();
+  onRender();
+  return <span data-testid="time-duration">{time.duration}</span>;
 }
 
 function ListeningSessionProbe({
@@ -99,5 +113,89 @@ describe('PlayerProvider & player hooks (DOM behavioral tests)', () => {
     apiRef!.ensureListeningSessionRunning();
     apiRef!.commitListeningDelta(true);
     await apiRef!.flushListeningSession({ force: true, clearAfter: true });
+  });
+
+  it('isolates usePlayerState subscribers from high-frequency PlayerTimeContext updates (H15)', () => {
+    const originalAudio = globalThis.Audio;
+    const listeners = new Map<string, Set<() => void>>();
+    let fakeDuration = 0;
+
+    const fakeAudio = {
+      preload: 'metadata',
+      currentTime: 0,
+      playbackRate: 1,
+      volume: 1,
+      paused: true,
+      readyState: 0,
+      error: null,
+      src: '',
+      get duration() {
+        return fakeDuration;
+      },
+      addEventListener(event: string, cb: () => void) {
+        let set = listeners.get(event);
+        if (!set) {
+          set = new Set();
+          listeners.set(event, set);
+        }
+        set.add(cb);
+      },
+      removeEventListener(event: string, cb: () => void) {
+        listeners.get(event)?.delete(cb);
+      },
+      dispatch(event: string) {
+        for (const cb of listeners.get(event) ?? []) cb();
+      },
+      load() {},
+      pause() {},
+      removeAttribute() {},
+    };
+
+    globalThis.Audio = function fakeAudioCtor() {
+      return fakeAudio;
+    } as unknown as typeof Audio;
+
+    let stateRenderCount = 0;
+    let timeRenderCount = 0;
+
+    try {
+      const { getByTestId } = render(
+        <PlayerProvider>
+          <StateSubscriber onRender={() => ++stateRenderCount} />
+          <TimeLeaf onRender={() => ++timeRenderCount} />
+        </PlayerProvider>
+      );
+
+      const initialStateRenders = stateRenderCount;
+      const initialTimeRenders = timeRenderCount;
+      expect(getByTestId('time-duration').textContent).toBe('0');
+
+      act(() => {
+        fakeDuration = 123;
+        fakeAudio.dispatch('loadedmetadata');
+      });
+
+      expect(getByTestId('time-duration').textContent).toBe('123');
+      expect(timeRenderCount).toBeGreaterThan(initialTimeRenders);
+      expect(stateRenderCount).toBe(initialStateRenders);
+
+      const rendersAfterFirstTick = timeRenderCount;
+      act(() => {
+        fakeDuration = 246;
+        fakeAudio.dispatch('loadedmetadata');
+      });
+
+      expect(getByTestId('time-duration').textContent).toBe('246');
+      expect(timeRenderCount).toBeGreaterThan(rendersAfterFirstTick);
+      expect(stateRenderCount).toBe(initialStateRenders);
+
+      const playerBarSrc = readFileSync(
+        join(import.meta.dir, '../src/components/player/PlayerBar.tsx'),
+        'utf8'
+      );
+      expect(playerBarSrc).not.toMatch(/\busePlayer\s*\(/);
+    } finally {
+      globalThis.Audio = originalAudio;
+    }
   });
 });

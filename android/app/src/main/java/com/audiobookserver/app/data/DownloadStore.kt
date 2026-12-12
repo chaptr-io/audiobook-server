@@ -241,7 +241,11 @@ class DownloadStore(
     fun availableStorageBytes(): Long? {
         return runCatching {
             val stat = StatFs(rootDir.absolutePath)
-            stat.availableBytes
+            if (stat.blockCountLong > 0L) {
+                stat.availableBytes
+            } else {
+                rootDir.usableSpace.takeIf { it > 0L }
+            }
         }.getOrNull()
     }
 

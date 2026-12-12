@@ -1266,23 +1266,19 @@ function LibraryWorkspace() {
           setShowBatchDelete(false);
           setSingleDeleteBook(null);
         }}
-        onBatchDeleted={(result) => {
+        onBatchDeleteStarted={(job) => {
+          const targetIds = new Set(
+            singleDeleteBook ? [singleDeleteBook.id] : selectedBooks.map((b) => b.id)
+          );
           const wasSingle = singleDeleteBook !== null;
           setShowBatchDelete(false);
           setSingleDeleteBook(null);
           if (!wasSingle) {
             clearSelection();
           }
-          if (player.book && result.deletedBookIds.includes(player.book.id)) {
-            player.closePlayer();
-          }
-          const deletedSet = new Set(result.deletedBookIds);
-          setBooks((prev) => prev.filter((b) => !deletedSet.has(b.id)));
-          void loadLibraries();
-          void loadAll();
-          bumpRefreshKey();
+          upsertBatchJob(job);
           const activeDetailMatch = location.pathname.match(/^\/books\/([^/]+)/);
-          if (activeDetailMatch?.[1] && deletedSet.has(activeDetailMatch[1])) {
+          if (activeDetailMatch?.[1] && targetIds.has(activeDetailMatch[1])) {
             navigate('/library', { replace: true });
           }
         }}

@@ -66,6 +66,13 @@ describe('light-mode CSS semantic tokens and theme regression guards', () => {
     expect(tiptapPlaceholderMatch).not.toBeNull();
     expect(tiptapPlaceholderMatch![1]).toContain('var(--color-stone-');
     expect(tiptapPlaceholderMatch![1]).not.toContain('color: #78716c;');
+
+    expect(css).toContain('dialog > .shadow-2xl');
+    expect(css).toContain('.ui-modal-panel.shadow-2xl');
+    expect(css).toContain(':not(dialog):not(.ui-modal-panel)');
+    expect(css).toMatch(
+      /@media \(prefers-reduced-motion: no-preference\)\s*\{[\s\S]*::view-transition-old\(root\)/
+    );
   });
 
   test('player sliders, trend chart, author placeholders, and scan modal avoid eliminated hardcoded colors', () => {

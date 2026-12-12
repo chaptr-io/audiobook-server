@@ -262,26 +262,11 @@ class MainActivity : ComponentActivity() {
     }
 
     internal val apkDownloadTracker = ApkDownloadTracker()
-    internal var pendingInstallApkPath: String? = null
-    internal var pendingInstallApkUri: String? = null
-    internal var awaitingUnknownSourcesResult = false
-    internal var restoredPendingInstallAfterRestart = false
     internal var downloadCompleteReceiverRegistered = false
 
     internal val unknownSourcesPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-            awaitingUnknownSourcesResult = false
-            restoredPendingInstallAfterRestart = false
-            val (apkFile, fallbackUri) = consumePendingApkTarget()
-            if (packageManager.canRequestPackageInstalls()) {
-                launchApkInstaller(apkFile, fallbackUri)
-            } else {
-                Toast.makeText(
-                    this,
-                    "Install permission not granted",
-                    Toast.LENGTH_SHORT,
-                ).show()
-            }
+            apkUpdateController.onUnknownSourcesPermissionResult()
         }
 
     internal val downloadCompleteReceiver = object : BroadcastReceiver() {
@@ -502,11 +487,10 @@ class MainActivity : ComponentActivity() {
             pendingRestoreUrl = savedInstanceState.getString(STATE_LAST_WEB_URL)
             offlinePlayerExpanded = savedInstanceState.getBoolean(STATE_OFFLINE_PLAYER_EXPANDED, false)
             nativeChromeState.playerExpanded = savedInstanceState.getBoolean(STATE_PLAYER_EXPANDED, false)
-            pendingInstallApkPath = savedInstanceState.getString(STATE_PENDING_INSTALL_APK_PATH)
-            pendingInstallApkUri = savedInstanceState.getString(STATE_PENDING_INSTALL_APK_URI)
-            if (pendingInstallApkPath != null || pendingInstallApkUri != null) {
-                restoredPendingInstallAfterRestart = true
-            }
+            apkUpdateController.restorePendingInstall(
+                path = savedInstanceState.getString(STATE_PENDING_INSTALL_APK_PATH),
+                uri = savedInstanceState.getString(STATE_PENDING_INSTALL_APK_URI),
+            )
         }
 
         webViewHost = FrameLayout(this).apply {
@@ -1010,11 +994,14 @@ class MainActivity : ComponentActivity() {
         nativeChromeState.playerPreferences = next
         overlayComposeState?.playerPreferences = next
         app.offlineSyncStore.recordPreferences(next)
-        if (hasActiveNetwork()) {
-            lifecycleScope.launch(Dispatchers.IO) {
-                suspendRunCatching { app.offlineSyncStore.flushAll(app.apiClient, app.downloadStore) }
-            }
-        }
+        schedulePreferencesFlush()
+    }
+
+    private fun clearActiveBookAudioOverride(
+        update: (com.audiobookserver.app.data.BookAudioOverride) -> com.audiobookserver.app.data.BookAudioOverride,
+    ) {
+        val bookId = playerSnapshot.bookId?.takeIf { it.isNotBlank() } ?: return
+        app.serverConfigStore.updateBookAudioOverride(bookId, update)
     }
 
     internal fun buildBasePlayerControlsCallbacks(): PlayerControlsCallbacks = PlayerControlsCallbacks(
@@ -1029,17 +1016,23 @@ class MainActivity : ComponentActivity() {
         onSelectTrack = { idx -> jsBridge.selectTrack(idx, 0.0, true) },
         onSetPlaybackRate = { rate -> jsBridge.setPlaybackRate(rate) },
         onSetDefaultPlaybackRate = { rate ->
-            app.serverConfigStore.defaultPlaybackRate = rate.coerceIn(0.5f, 3.0f)
+            val clamped = rate.coerceIn(0.5f, 3.0f)
+            app.serverConfigStore.defaultPlaybackRate = clamped
+            clearActiveBookAudioOverride { it.copy(playbackRate = null) }
             AudiobookMediaService.syncDefaultAudioSnapshot(
-                defaultPlaybackRate = app.serverConfigStore.defaultPlaybackRate,
+                defaultPlaybackRate = clamped,
             )
+            syncAudioPreferencesToServer { it.copy(defaultPlaybackRate = clamped) }
         },
         onSetVolumeBoostDb = { db -> jsBridge.setVolumeBoost(db) },
         onSetDefaultVolumeBoostDb = { db ->
-            app.serverConfigStore.defaultVolumeBoostDb = db.coerceIn(0, 18)
+            val clamped = db.coerceIn(0, 12)
+            app.serverConfigStore.defaultVolumeBoostDb = clamped
+            clearActiveBookAudioOverride { it.copy(volumeBoostDb = null) }
             AudiobookMediaService.syncDefaultAudioSnapshot(
-                defaultVolumeBoostDb = app.serverConfigStore.defaultVolumeBoostDb,
+                defaultVolumeBoostDb = clamped,
             )
+            syncAudioPreferencesToServer { it.copy(defaultVolumeBoostDb = clamped) }
         },
         onSetAudioLeveling = { autoNorm ->
             jsBridge.setAudioLeveling(
@@ -1050,25 +1043,32 @@ class MainActivity : ComponentActivity() {
         },
         onSetDefaultAutoNormalize = { enabled ->
             app.serverConfigStore.defaultAutoNormalizeEnabled = enabled
+            clearActiveBookAudioOverride { it.copy(autoNormalizeEnabled = null) }
             AudiobookMediaService.syncDefaultAudioSnapshot(
                 defaultAutoNormalizeEnabled = enabled,
             )
+            syncAudioPreferencesToServer { it.copy(autoNormalizeEnabled = enabled) }
         },
         onSetDrcEnabled = { enabled -> jsBridge.setDrcEnabled(enabled) },
         onSetDefaultDrcEnabled = { enabled ->
             app.serverConfigStore.defaultDrcEnabled = enabled
+            clearActiveBookAudioOverride { it.copy(drcEnabled = null) }
             AudiobookMediaService.syncDefaultAudioSnapshot(
                 defaultDrcEnabled = enabled,
             )
+            syncAudioPreferencesToServer { it.copy(drcEnabled = enabled) }
         },
         onSetAudioEq = { preset, bandsJson -> jsBridge.setAudioEq(preset, bandsJson) },
         onSetDefaultAudioEq = { preset, bandsJson ->
             app.serverConfigStore.defaultEqPreset = preset
             app.serverConfigStore.defaultEqBandsJson = bandsJson
+            clearActiveBookAudioOverride { it.copy(eqPreset = null, eqBandsJson = null) }
+            val parsedBands = com.audiobookserver.app.media.parseEqBands(bandsJson)
             AudiobookMediaService.syncDefaultAudioSnapshot(
                 defaultEqPreset = preset,
-                defaultEqBands = com.audiobookserver.app.media.parseEqBands(bandsJson),
+                defaultEqBands = parsedBands,
             )
+            syncAudioPreferencesToServer { it.copy(eqPreset = preset, eqBands = parsedBands) }
         },
         onSetSleepMinutes = { mins -> jsBridge.setSleepMinutes(mins) },
         onSetSleepSeconds = { secs -> jsBridge.setSleepSeconds(secs) },
@@ -1612,18 +1612,7 @@ class MainActivity : ComponentActivity() {
         pendingWebBackCheck = false
         pendingWebForwardCheck = false
         backPressedCallback?.isEnabled = true
-        if (!awaitingUnknownSourcesResult && (pendingInstallApkPath != null || pendingInstallApkUri != null)) {
-            if (restoredPendingInstallAfterRestart) {
-                restoredPendingInstallAfterRestart = false
-                val (apkFile, fallbackUri) = consumePendingApkTarget()
-                if (packageManager.canRequestPackageInstalls()) {
-                    launchApkInstaller(apkFile, fallbackUri)
-                }
-            } else {
-                val (apkFile, fallbackUri) = consumePendingApkTarget()
-                requestApkInstall(apkFile, fallbackUri)
-            }
-        }
+        apkUpdateController.onResume()
         ++pendingSnapshotToken
         snapshotCaptureInFlight = false
         val returningFromStop = wasStoppedBeforeResume
@@ -1718,8 +1707,8 @@ class MainActivity : ComponentActivity() {
         (webView?.url ?: lastWebUrl)?.let { currentUrl ->
             outState.putString(STATE_LAST_WEB_URL, currentUrl)
         }
-        pendingInstallApkPath?.let { outState.putString(STATE_PENDING_INSTALL_APK_PATH, it) }
-        pendingInstallApkUri?.let { outState.putString(STATE_PENDING_INSTALL_APK_URI, it) }
+        apkUpdateController.pendingInstallApkPath?.let { outState.putString(STATE_PENDING_INSTALL_APK_PATH, it) }
+        apkUpdateController.pendingInstallApkUri?.let { outState.putString(STATE_PENDING_INSTALL_APK_URI, it) }
         outState.putBoolean(STATE_OFFLINE_PLAYER_EXPANDED, offlinePlayerExpanded)
         outState.putBoolean(STATE_PLAYER_EXPANDED, nativeChromeState.playerExpanded)
     }
@@ -1943,7 +1932,7 @@ class MainActivity : ComponentActivity() {
         return topPx to bottomPx
     }
 
-    internal val apkUpdateController by lazy {
+    internal val apkUpdateController: ApkUpdateController by lazy {
         ApkUpdateController(this, unknownSourcesPermissionLauncher)
     }
 

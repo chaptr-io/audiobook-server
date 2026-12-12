@@ -401,6 +401,7 @@ export function WorkspaceRoutes({
                 : undefined
             }
             onOpenClientFolderSetup={onOpenClientFolderSetup}
+            onBatchJobStarted={onBatchJobStarted}
           />
         }
       />

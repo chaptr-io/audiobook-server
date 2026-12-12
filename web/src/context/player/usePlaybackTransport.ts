@@ -148,6 +148,8 @@ export function usePlaybackTransport({
   const resumeInFlightRef = useRef(false);
   const seekSyncTimerRef = useRef<ReturnType<typeof globalThis.setTimeout> | null>(null);
   const pendingSeekSyncPositionRef = useRef<number | null>(null);
+  const durationRef = useRef(duration);
+  durationRef.current = duration;
 
   const flushPendingSeekSync = useCallback(() => {
     if (seekSyncTimerRef.current !== null) {
@@ -350,7 +352,7 @@ export function usePlaybackTransport({
       }
       if (isStandbyBookRef.current && bookRef.current) {
         const track = bookRef.current.tracks[trackIndexRef.current];
-        const maxDur = track?.durationSec ?? duration;
+        const maxDur = track?.durationSec ?? durationRef.current;
         const clamped = Math.max(0, Math.min(seconds, maxDur || seconds));
         currentTimeRef.current = clamped;
         timeGateRef.current!.clearPendingTime();
@@ -366,7 +368,7 @@ export function usePlaybackTransport({
       const audio = audioRef.current;
       const activeBook = bookRef.current;
       if (!audio) return;
-      const maxDur = Number.isFinite(audio.duration) ? audio.duration : duration;
+      const maxDur = Number.isFinite(audio.duration) ? audio.duration : durationRef.current;
       const clamped = Math.max(0, Math.min(seconds, maxDur || seconds));
       if (audio.readyState < 1 || audio.error) {
         pendingSeekRef.current = clamped;
@@ -399,7 +401,7 @@ export function usePlaybackTransport({
         }
       }, SEEK_SYNC_DEBOUNCE_MS);
     },
-    [activateStandbyBook, duration, syncProgressNow]
+    [activateStandbyBook, syncProgressNow]
   );
 
   const selectTrack = useCallback(

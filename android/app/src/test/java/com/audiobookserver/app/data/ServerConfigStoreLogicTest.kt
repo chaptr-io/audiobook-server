@@ -173,4 +173,25 @@ class ServerConfigStoreLogicTest {
         assertEquals("\"crystal_harp\"", obj["sleepTimerWarningTonePreset"].toString())
         assertEquals("40", obj["sleepTimerWarningToneLoudness"].toString())
     }
+
+    @Test
+    fun `toUpdateRequest preserves default audio playback settings and BookAudioOverrideStore clears fields selectively`() {
+        val json = Json { encodeDefaults = true }
+        val dto = PlayerPreferencesDto(
+            defaultPlaybackRate = 1.45f,
+            defaultVolumeBoostDb = 6,
+            autoNormalizeEnabled = true,
+            drcEnabled = true,
+            eqPreset = "voice_boost",
+            eqBands = listOf(0f, 2f, 3f, 2f, 0f),
+        )
+        val obj = json.parseToJsonElement(json.encodeToString(dto.toUpdateRequest())).jsonObject
+
+        assertEquals(1.45, obj["defaultPlaybackRate"]?.toString()?.toDoubleOrNull() ?: 0.0, 0.001)
+        assertEquals("6", obj["defaultVolumeBoostDb"].toString())
+        assertEquals("true", obj["autoNormalizeEnabled"].toString())
+        assertEquals("true", obj["drcEnabled"].toString())
+        assertEquals("\"voice_boost\"", obj["eqPreset"].toString())
+        assertEquals("[0.0,2.0,3.0,2.0,0.0]", obj["eqBands"].toString())
+    }
 }

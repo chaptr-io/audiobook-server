@@ -1,5 +1,7 @@
+import { timingSafeEqual } from 'node:crypto';
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import { and, eq } from 'drizzle-orm';
+import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import { ssoProviders, type User, userIdentities, users } from '../db/schema';
 import { decryptSecret, generateId } from '../lib/crypto';
 import {
@@ -15,7 +17,7 @@ import {
   generatePkcePair,
   verifyIdToken,
 } from '../lib/oidc';
-import { getRequestOrigin } from '../lib/request-security';
+import { getRequestOrigin, isRequestSecure } from '../lib/request-security';
 import { recordActivity } from '../services/activity-log';
 import type { AppDependencies, HonoEnv } from '../types';
 import { createDeviceSession } from './auth';
@@ -27,12 +29,15 @@ export const ANDROID_SSO_CALLBACK_URI = 'audiobookserver://auth/sso-callback';
 const OIDC_TX_TTL_MS = 10 * 60 * 1000;
 const ANDROID_TICKET_TTL_MS = 60 * 1000;
 const MAX_PENDING_ENTRIES = 1000;
+const OIDC_CSRF_COOKIE_NAME = 'sso_oidc_csrf';
+const OIDC_CSRF_COOKIE_PATH = '/api/auth/sso';
 
 interface PendingOidcTransaction {
   providerId: string;
   providerSlug: string;
   codeVerifier: string;
   nonce: string;
+  csrfToken: string;
   redirectUri: string;
   client: 'web' | 'android';
   deviceName?: string;
@@ -127,6 +132,7 @@ export function createSsoRoutes(deps: AppDependencies, fetchFn: FetchLike = fetc
       const { codeVerifier, codeChallenge } = generatePkcePair();
       const state = generateOidcToken(24);
       const nonce = generateOidcToken(24);
+      const csrfToken = generateOidcToken(24);
       const origin = getRequestOrigin(c, deps.config);
       const redirectUri = `${origin}/api/auth/sso/${encodeURIComponent(provider.slug)}/callback`;
 
@@ -137,10 +143,19 @@ export function createSsoRoutes(deps: AppDependencies, fetchFn: FetchLike = fetc
         providerSlug: provider.slug,
         codeVerifier,
         nonce,
+        csrfToken,
         redirectUri,
         client: clientParam,
         deviceName,
         expiresAtMs: nowMs + OIDC_TX_TTL_MS,
+      });
+
+      setCookie(c, OIDC_CSRF_COOKIE_NAME, csrfToken, {
+        httpOnly: true,
+        sameSite: 'Lax',
+        secure: isRequestSecure(c, deps.config),
+        path: OIDC_CSRF_COOKIE_PATH,
+        maxAge: Math.floor(OIDC_TX_TTL_MS / 1000),
       });
 
       const authUrl = buildAuthorizationUrl({
@@ -164,6 +179,13 @@ export function createSsoRoutes(deps: AppDependencies, fetchFn: FetchLike = fetc
     const state = c.req.query('state')?.trim() ?? '';
     const code = c.req.query('code')?.trim() ?? '';
     const idpError = c.req.query('error')?.trim();
+    const csrfCookie = getCookie(c, OIDC_CSRF_COOKIE_NAME) ?? '';
+
+    deleteCookie(c, OIDC_CSRF_COOKIE_NAME, {
+      path: OIDC_CSRF_COOKIE_PATH,
+      secure: isRequestSecure(c, deps.config),
+      sameSite: 'Lax',
+    });
 
     const tx = state ? pendingTxs.get(state) : undefined;
     if (state) {
@@ -172,8 +194,15 @@ export function createSsoRoutes(deps: AppDependencies, fetchFn: FetchLike = fetc
 
     const clientMode = tx?.client ?? 'web';
     const nowMs = Date.now();
+    const cookieBuf = Buffer.from(csrfCookie, 'utf8');
+    const expectedBuf = tx ? Buffer.from(tx.csrfToken, 'utf8') : null;
+    const csrfValid =
+      expectedBuf !== null &&
+      cookieBuf.length > 0 &&
+      cookieBuf.length === expectedBuf.length &&
+      timingSafeEqual(cookieBuf, expectedBuf);
 
-    if (!tx || tx.expiresAtMs <= nowMs || tx.providerSlug !== slug) {
+    if (!tx || tx.expiresAtMs <= nowMs || tx.providerSlug !== slug || !csrfValid) {
       return c.redirect(buildErrorRedirect(clientMode, 'invalid_state'), 302);
     }
 

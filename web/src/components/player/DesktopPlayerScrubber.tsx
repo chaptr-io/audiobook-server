@@ -1,21 +1,16 @@
 import { Lock, Undo2, Unlock, X } from 'lucide-react';
 import { type MouseEvent as ReactMouseEvent, useState } from 'react';
-import {
-  type BookTimeline,
-  type computeScrubberState,
-  findChapterAtOverallTime,
-} from '../../lib/chapters';
+import { type BookTimeline, findChapterAtOverallTime } from '../../lib/chapters';
 import { formatClock } from '../../lib/format';
 import { useScrubberLock, useUndoSeek } from '../../lib/useScrubberGuard';
 import { ThumbOnlyScrubber } from './ThumbOnlyScrubber';
+import { usePlayerScrubber } from './usePlayerScrubber';
 
 export interface DesktopPlayerScrubberProps {
   bookId: string;
   timeline: BookTimeline;
-  scrubber: ReturnType<typeof computeScrubberState>;
   hasChaptersOrTracks: boolean;
   chapterHeading: string;
-  centerLabel: string;
   onSeekOverall: (overallSec: number) => void;
   onOpenChapters: () => void;
 }
@@ -23,13 +18,12 @@ export interface DesktopPlayerScrubberProps {
 export function DesktopPlayerScrubber({
   bookId,
   timeline,
-  scrubber,
   hasChaptersOrTracks,
   chapterHeading,
-  centerLabel,
   onSeekOverall,
   onOpenChapters,
 }: DesktopPlayerScrubberProps) {
+  const { scrubber, centerLabel } = usePlayerScrubber();
   const [hoverPreview, setHoverPreview] = useState<{
     pct: number;
     displaySec: number;

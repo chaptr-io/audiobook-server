@@ -49,6 +49,18 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    val releaseKeystorePath = providers.gradleProperty("releaseKeystorePath").orNull
+        ?: System.getenv("ANDROID_RELEASE_KEYSTORE_PATH")
+    val releaseStorePassword = System.getenv("ANDROID_RELEASE_KEYSTORE_PASSWORD")
+    val releaseKeyAlias = System.getenv("ANDROID_RELEASE_KEY_ALIAS")
+    val releaseKeyPassword = System.getenv("ANDROID_RELEASE_KEY_PASSWORD")
+    val hasReleaseSigning = listOf(
+        releaseKeystorePath,
+        releaseStorePassword,
+        releaseKeyAlias,
+        releaseKeyPassword,
+    ).all { !it.isNullOrBlank() }
+
     signingConfigs {
         getByName("debug") {
             val customKeystorePath = providers.gradleProperty("debugKeystorePath").orNull
@@ -64,13 +76,29 @@ android {
                 keyPassword = "android"
             }
         }
+        if (hasReleaseSigning) {
+            create("release") {
+                val keystoreFile = file(releaseKeystorePath!!)
+                require(keystoreFile.isFile) {
+                    "Configured release keystore not found: ${keystoreFile.absolutePath}"
+                }
+                storeFile = keystoreFile
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = if (hasReleaseSigning) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

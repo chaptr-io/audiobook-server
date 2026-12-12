@@ -7,6 +7,7 @@ import { logger } from 'hono/logger';
 import { createAbsCompatApp } from './compat/abs';
 import { buildWebManifest, isValidAppIcon, normalizeAppIcon } from './lib/app-icons';
 import { resolvePathInsideRoot } from './lib/path-safety';
+import { createBodyLimitMiddleware } from './middleware/body-limit';
 import { createSecurityHeadersMiddleware } from './middleware/security-headers';
 import { createActivityRoutes } from './routes/activity';
 import { createAdminRoutes } from './routes/admin';
@@ -170,6 +171,10 @@ export function createApp(deps: AppDependencies) {
     scheme: 'bearer',
     bearerFormat: 'JWT',
   });
+
+  const bodyLimitMiddleware = createBodyLimitMiddleware();
+  app.use('/api/*', bodyLimitMiddleware);
+  app.use('/abs/*', bodyLimitMiddleware);
 
   app.use('/api/*', createActivityAuditMiddleware(deps.db));
 

@@ -9,6 +9,7 @@ import {
   nativeOpenImageExternally,
   setUseNativeAndroidPlayer,
   supportsNativeBottomChrome,
+  syncNativeAudioLeveling,
 } from '../src/lib/native-bridge';
 
 function createMemoryStorage(): Storage {
@@ -242,5 +243,37 @@ describe('nativeOpenImageExternally', () => {
       },
     };
     expect(nativeOpenImageExternally('   ', 'Dune')).toBe(false);
+  });
+});
+
+describe('syncNativeAudioLeveling', () => {
+  const originalWindow = (globalThis as { window?: unknown }).window;
+
+  afterEach(() => {
+    if (originalWindow === undefined) {
+      delete (globalThis as { window?: unknown }).window;
+    } else {
+      (globalThis as { window?: unknown }).window = originalWindow;
+    }
+  });
+
+  test('passes NaN instead of null for unmeasured loudness so WebView GinJavaBridge does not coerce null to 0.0', () => {
+    const calls: Array<{ autoNorm: boolean; lufs: number; truePeak: number }> = [];
+    (globalThis as { window?: unknown }).window = {
+      AudiobookNative: {
+        isAndroid: () => true,
+        setAudioLeveling: (autoNorm: boolean, lufs: number, truePeak: number) => {
+          calls.push({ autoNorm, lufs, truePeak });
+        },
+      },
+    };
+
+    expect(syncNativeAudioLeveling(true, null, null)).toBe(true);
+    expect(syncNativeAudioLeveling(true, -22.5, -1.2)).toBe(true);
+    expect(calls).toHaveLength(2);
+    expect(calls[0]?.autoNorm).toBe(true);
+    expect(Number.isNaN(calls[0]?.lufs)).toBe(true);
+    expect(Number.isNaN(calls[0]?.truePeak)).toBe(true);
+    expect(calls[1]).toEqual({ autoNorm: true, lufs: -22.5, truePeak: -1.2 });
   });
 });

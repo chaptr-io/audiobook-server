@@ -31,6 +31,7 @@ describe('Modal', () => {
     expect(dialog.parentElement).toBe(document.body);
     expect(dialog.className).toContain('ui-modal-dialog');
     expect(dialog.className).toContain('modal-backdrop-safe');
+    expect(dialog.firstElementChild?.className).toContain('ui-modal-panel');
     expect(dialog.firstElementChild?.className).toContain('max-h-full');
     expect(dialog.firstElementChild?.className).toContain('max-w-lg');
   });

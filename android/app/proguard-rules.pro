@@ -11,23 +11,11 @@
     kotlinx.serialization.KSerializer serializer(...);
 }
 -keep,includedescriptorclasses class com.audiobookserver.app.data.**$$serializer { *; }
--keep,includedescriptorclasses class com.audiobookserver.app.ui.PendingExpandPlayerRequest$$serializer { *; }
--keep,includedescriptorclasses class com.audiobookserver.app.ui.AuthPayload$$serializer { *; }
--keep,includedescriptorclasses class com.audiobookserver.app.ui.PreferencesPayload$$serializer { *; }
--keep,includedescriptorclasses class com.audiobookserver.app.ui.NativeServerAccountDto$$serializer { *; }
+-keep,includedescriptorclasses class com.audiobookserver.app.ui.**$$serializer { *; }
 -keepclassmembers class com.audiobookserver.app.data.** {
     *** Companion;
 }
--keepclassmembers class com.audiobookserver.app.ui.PendingExpandPlayerRequest {
-    *** Companion;
-}
--keepclassmembers class com.audiobookserver.app.ui.AuthPayload {
-    *** Companion;
-}
--keepclassmembers class com.audiobookserver.app.ui.PreferencesPayload {
-    *** Companion;
-}
--keepclassmembers class com.audiobookserver.app.ui.NativeServerAccountDto {
+-keepclassmembers class com.audiobookserver.app.ui.** {
     *** Companion;
 }
 
@@ -53,8 +41,8 @@
 -keep class * extends androidx.work.InputMerger {
     <init>();
 }
--keep class * extends androidx.work.Worker {
-    public <init>(...);
+-keep class * extends androidx.work.ListenableWorker {
+    public <init>(android.content.Context, androidx.work.WorkerParameters);
 }
 -keep class * implements androidx.versionedparcelable.VersionedParcelable {
     <init>();

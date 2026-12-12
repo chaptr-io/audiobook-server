@@ -3,6 +3,7 @@ import type { MiddlewareHandler } from 'hono';
 import type { AppDatabase } from '../db';
 import { type ActivityLogRow, activityLog, books, libraries, users } from '../db/schema';
 import { generateId } from '../lib/crypto';
+import { readStreamWithLimit } from '../lib/read-body';
 import type { HonoEnv } from '../types';
 import type { EventBus, ServerEvent } from './events';
 
@@ -687,6 +688,8 @@ function extractSafeBodyAudit(body: unknown): {
  * HTTP middleware that records mutating API requests (admin, auth, libraries, bookmarks,
  * notes, preferences, inbox, book deletes) into `activity_log`.
  */
+const MAX_AUDIT_JSON_BODY_BYTES = 64 * 1024;
+
 export function createActivityAuditMiddleware(db: AppDatabase): MiddlewareHandler<HonoEnv> {
   return async (c, next) => {
     const method = c.req.method.toUpperCase();
@@ -711,18 +714,28 @@ export function createActivityAuditMiddleware(db: AppDatabase): MiddlewareHandle
     let changedKeys: string[] | undefined;
     let summaryFields: Record<string, string | number | boolean> | undefined;
     const contentType = c.req.header('content-type') ?? '';
-    if (contentType.includes('application/json')) {
+    const rawLength = c.req.header('content-length');
+    const parsedLength =
+      rawLength !== undefined ? Number.parseInt(rawLength.trim(), 10) : Number.NaN;
+    const withinAuditBodyCap =
+      !Number.isFinite(parsedLength) || parsedLength <= MAX_AUDIT_JSON_BODY_BYTES;
+    if (contentType.includes('application/json') && withinAuditBodyCap) {
       try {
         const clonedReq = c.req.raw.clone();
-        const body = await clonedReq.json();
-        const audit = extractSafeBodyAudit(body);
-        if (audit.username) bodyUsername = audit.username;
-        if (!path.startsWith('/api/auth/')) {
-          changedKeys = audit.changedKeys;
-          summaryFields = audit.summaryFields;
+        const bytes = clonedReq.body
+          ? await readStreamWithLimit(clonedReq.body, MAX_AUDIT_JSON_BODY_BYTES)
+          : new Uint8Array(await clonedReq.arrayBuffer());
+        if (bytes.byteLength > 0 && bytes.byteLength <= MAX_AUDIT_JSON_BODY_BYTES) {
+          const body = JSON.parse(new TextDecoder().decode(bytes)) as unknown;
+          const audit = extractSafeBodyAudit(body);
+          if (audit.username) bodyUsername = audit.username;
+          if (!path.startsWith('/api/auth/')) {
+            changedKeys = audit.changedKeys;
+            summaryFields = audit.summaryFields;
+          }
         }
       } catch {
-        // ignore non-JSON or empty body
+        // ignore non-JSON, empty, or oversized body
       }
     }
 

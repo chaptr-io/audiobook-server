@@ -89,8 +89,9 @@ class SpeechAudioProcessor : BaseAudioProcessor() {
         drcEnabled: Boolean = this.drcEnabled,
     ) {
         val clampedManual = manualBoostDb.coerceIn(0, 12).toDouble()
-        val autoGain = if (autoNormalizeEnabled && bookLoudnessLufs != null && bookLoudnessLufs.isFinite()) {
-            (TARGET_LOUDNESS_LUFS - bookLoudnessLufs).coerceIn(MIN_AUTO_GAIN_DB, MAX_AUTO_GAIN_DB)
+        val safeLufs = sanitizeNullableBookLoudnessLufs(bookLoudnessLufs)
+        val autoGain = if (autoNormalizeEnabled && safeLufs != null) {
+            (TARGET_LOUDNESS_LUFS - safeLufs).coerceIn(MIN_AUTO_GAIN_DB, MAX_AUTO_GAIN_DB)
         } else {
             0.0
         }
@@ -417,5 +418,15 @@ class SpeechAudioProcessor : BaseAudioProcessor() {
         const val LIMITER_CEILING = 0.94406 // -0.5 dBFS
 
         private val LN10_OVER_20 = ln(10.0) / 20.0
+
+        /**
+         * Rejects non-finite, non-negative (notably WebView `null -> 0.0` JS coercion),
+         * and silence-floor (<= -70 LUFS) values so unmeasured audiobooks are never attenuated.
+         */
+        fun sanitizeBookLoudnessLufs(raw: Double): Double =
+            if (raw.isFinite() && raw < 0.0 && raw > -70.0) raw else Double.NaN
+
+        fun sanitizeNullableBookLoudnessLufs(raw: Double?): Double? =
+            raw?.takeIf { it.isFinite() && it < 0.0 && it > -70.0 }
     }
 }

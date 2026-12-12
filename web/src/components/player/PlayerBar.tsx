@@ -18,14 +18,21 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  type ComponentProps,
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { usePlayer, usePlayerState } from '../../context/PlayerContext';
+import { usePlayerState, usePlayerTime } from '../../context/PlayerContext';
 import { formatSkipDurationShort } from '../../context/player/preferences';
 import { isEqActive } from '../../lib/audio-eq';
-import { computeScrubberState, getNextChapterTarget } from '../../lib/chapters';
 import { formatClock } from '../../lib/format';
 import {
   consumePendingNativeExpandPlayer,
@@ -55,6 +62,7 @@ import {
   isMobilePlayerExpandedState,
   withoutMobilePlayerExpandedState,
 } from './player-bar-utils';
+import { usePlayerScrubber } from './usePlayerScrubber';
 
 const loadMobileNowPlayingSheet = createMemoizedLoader(() => import('./MobileNowPlayingSheet'));
 const loadPlayerSettingsModal = createMemoizedLoader(() => import('./PlayerSettingsModal'));
@@ -74,10 +82,74 @@ interface PlayerBarProps {
   mobileDockSlot?: HTMLDivElement | null;
 }
 
+function DesktopBookDurationLabel() {
+  const { scrubber } = usePlayerScrubber();
+  return (
+    <p className="truncate font-mono text-[10px] leading-none text-stone-500">
+      {scrubber.mode === 'chapter'
+        ? `Book ${formatClock(scrubber.overallTime)} / ${formatClock(scrubber.overallDuration)}`
+        : formatClock(scrubber.overallDuration)}
+    </p>
+  );
+}
+
+function DesktopSleepRemainingLabel() {
+  const { sleepRemainingSec } = usePlayerTime();
+  if (sleepRemainingSec === null) return null;
+  return <span className="font-mono text-[11px]">{formatClock(sleepRemainingSec)}</span>;
+}
+
+function DesktopNextChapterButton({
+  nextLabel,
+  onNextChapter,
+}: {
+  nextLabel: string;
+  onNextChapter: () => void;
+}) {
+  const { nextChapterTarget } = usePlayerScrubber();
+  return (
+    <button
+      type="button"
+      onClick={onNextChapter}
+      disabled={nextChapterTarget === null}
+      title={nextLabel}
+      aria-label={nextLabel}
+      className="inline-flex rounded-lg p-2 text-stone-300 transition hover:bg-stone-800 hover:text-stone-100 disabled:opacity-30"
+    >
+      <SkipForward className="h-4 w-4" />
+    </button>
+  );
+}
+
+function ConnectedChaptersModal({
+  currentTrackId,
+  ...props
+}: Omit<ComponentProps<typeof ChaptersModal>, 'activeChapterId'> & {
+  currentTrackId: string;
+}) {
+  const { activeTimelineChapter } = usePlayerTime();
+  const activeChapterId =
+    activeTimelineChapter?.id ?? (props.chapters.length > 0 ? `track:${currentTrackId}` : null);
+  return <ChaptersModal {...props} activeChapterId={activeChapterId} />;
+}
+
+function ConnectedBookmarksModal(
+  props: Omit<ComponentProps<typeof BookmarksModal>, 'currentOverallTime' | 'activeChapterTitle'>
+) {
+  const { scrubber, activeTimelineChapter } = usePlayerScrubber();
+  return (
+    <BookmarksModal
+      {...props}
+      currentOverallTime={scrubber.overallTime}
+      activeChapterTitle={activeTimelineChapter?.title ?? null}
+    />
+  );
+}
+
 function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
   const { user } = useAuth();
   const canDownload = canUserDownload(user);
-  const player = usePlayer();
+  const player = usePlayerState();
   const isDesktop = useMediaQuery(DESKTOP_MEDIA_QUERY);
   const location = useLocation();
   const navigate = useNavigate();
@@ -239,31 +311,6 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
   const book = player.book;
   const currentTrack = player.currentTrack;
 
-  const scrubber = useMemo(
-    () =>
-      computeScrubberState({
-        useChapterTrack: player.useChapterTrack,
-        timeline: player.timeline,
-        activeChapter: player.activeTimelineChapter,
-        currentTrackIndex: player.currentTrackIndex,
-        currentTime: player.currentTime,
-        trackDuration: player.duration,
-      }),
-    [
-      player.activeTimelineChapter,
-      player.currentTime,
-      player.currentTrackIndex,
-      player.duration,
-      player.timeline,
-      player.useChapterTrack,
-    ]
-  );
-
-  const nextChapterTarget = useMemo(
-    () => getNextChapterTarget(player.timeline, player.activeTimelineChapterIndex),
-    [player.activeTimelineChapterIndex, player.timeline]
-  );
-
   const rewindLongPress = useLongPress({
     enabled: true,
     allowMouse: true,
@@ -280,7 +327,7 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
 
   if (!book || !currentTrack) return null;
 
-  const { timeline, activeTimelineChapter } = player;
+  const { timeline } = player;
   const hasChapters = timeline.hasSelectableChapters;
   const hasChaptersOrTracks = timeline.chapters.length > 0 || book.tracks.length > 0;
   const modalChapterSource: 'chapter' | 'track' | 'none' =
@@ -311,14 +358,11 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
             source: 'track' as const,
           };
         });
-  const activeModalChapterId =
-    activeTimelineChapter?.id ?? (modalChapters.length > 0 ? `track:${currentTrack.id}` : null);
   const prevLabel =
     timeline.chapterSource === 'track'
       ? 'Previous track (or restart)'
       : 'Previous chapter (or restart)';
   const nextLabel = timeline.chapterSource === 'track' ? 'Next track' : 'Next chapter';
-  const centerLabel = activeTimelineChapter?.title ?? currentTrack.title ?? book.title;
 
   const openModal = (modal: Exclude<ActivePlayerModal, null>) => {
     setShowSpeedMenu(false);
@@ -416,24 +460,15 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
           miniCoverRef={miniCoverRef}
           suppressMiniClickUntilRef={suppressMiniClickUntilRef}
           mobileExpanded={mobileExpanded}
-          scrubber={scrubber}
           title={book.title}
           author={book.author}
           coverUrl={book.coverUrl}
           coverVersion={player.coverVersion}
           hasChapters={hasChapters}
-          centerLabel={centerLabel}
           rewindSec={player.rewindSec}
           longRewindSec={player.longRewindSec}
           isPlaying={player.isPlaying}
           isBuffering={player.isBuffering}
-          sleepLabel={
-            player.sleepTimer.kind === 'end_of_chapter'
-              ? 'EoC'
-              : player.sleepTimer.kind === 'minutes' && player.sleepRemainingSec !== null
-                ? formatClock(player.sleepRemainingSec)
-                : null
-          }
           rewindLongPress={rewindLongPress}
           onExpand={expandMobilePlayer}
           onRewind={() => player.skip(-player.rewindSec)}
@@ -501,11 +536,7 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                     </Link>
                   )}
                   <div className="flex h-4 items-center gap-1.5 min-w-0">
-                    <p className="truncate font-mono text-[10px] leading-none text-stone-500">
-                      {scrubber.mode === 'chapter'
-                        ? `Book ${formatClock(scrubber.overallTime)} / ${formatClock(scrubber.overallDuration)}`
-                        : formatClock(scrubber.overallDuration)}
-                    </p>
+                    <DesktopBookDurationLabel />
                     {!player.isPreviewOnly && (
                       <PlayerDownloadChip
                         variant="desktop"
@@ -665,11 +696,7 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                     }`}
                   >
                     <Moon className="h-3.5 w-3.5" />
-                    {player.sleepTimer.kind === 'minutes' && player.sleepRemainingSec !== null && (
-                      <span className="font-mono text-[11px]">
-                        {formatClock(player.sleepRemainingSec)}
-                      </span>
-                    )}
+                    {player.sleepTimer.kind === 'minutes' && <DesktopSleepRemainingLabel />}
                     {player.sleepTimer.kind === 'end_of_chapter' && (
                       <span className="hidden text-[11px] sm:inline">End Ch</span>
                     )}
@@ -873,16 +900,10 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                 </button>
 
                 {hasChapters && player.showChapterSkipButtons && (
-                  <button
-                    type="button"
-                    onClick={() => void player.nextChapter()}
-                    disabled={nextChapterTarget === null}
-                    title={nextLabel}
-                    aria-label={nextLabel}
-                    className="inline-flex rounded-lg p-2 text-stone-300 transition hover:bg-stone-800 hover:text-stone-100 disabled:opacity-30"
-                  >
-                    <SkipForward className="h-4 w-4" />
-                  </button>
+                  <DesktopNextChapterButton
+                    nextLabel={nextLabel}
+                    onNextChapter={() => void player.nextChapter()}
+                  />
                 )}
               </div>
             </div>
@@ -892,10 +913,8 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
           <DesktopPlayerScrubber
             bookId={book.id}
             timeline={timeline}
-            scrubber={scrubber}
             hasChaptersOrTracks={hasChaptersOrTracks}
             chapterHeading={modalChapterHeading}
-            centerLabel={centerLabel}
             onSeekOverall={player.seekOverall}
             onOpenChapters={() => openModal('chapters')}
           />
@@ -918,15 +937,11 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
           (mobileSheetReady || mobileExpanded) && (
             <MobileNowPlayingSheet
               open={mobileExpanded}
-              scrubber={scrubber}
-              nextChapterTarget={nextChapterTarget}
               hasChapters={hasChapters}
               hasChaptersOrTracks={hasChaptersOrTracks}
               chapterHeading={modalChapterHeading}
               prevLabel={prevLabel}
               nextLabel={nextLabel}
-              centerLabel={centerLabel}
-              sleepRemainingSec={player.sleepRemainingSec}
               dragLockRef={sheetDragLockRef}
               barRef={barRef}
               miniBarRef={miniBarRef}
@@ -947,11 +962,11 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
       <Suspense fallback={null}>
         {/* Player Modals */}
         {activeModal === 'chapters' && hasChaptersOrTracks && (
-          <ChaptersModal
+          <ConnectedChaptersModal
             bookTitle={book.title}
             chapters={modalChapters}
             chapterSource={modalChapterSource}
-            activeChapterId={activeModalChapterId}
+            currentTrackId={currentTrack.id}
             isPlaying={player.isPlaying}
             onSelectChapter={(ch) => void player.selectTimelineChapter(ch, true)}
             onSwitchTab={(tab) => {
@@ -968,12 +983,10 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
         )}
 
         {activeModal === 'bookmarks' && (
-          <BookmarksModal
+          <ConnectedBookmarksModal
             bookTitle={book.title}
             bookmarks={player.bookmarks}
             timeline={timeline}
-            currentOverallTime={scrubber.overallTime}
-            activeChapterTitle={activeTimelineChapter?.title ?? null}
             showChaptersTab={hasChaptersOrTracks}
             chapterLabel={modalChapterHeading}
             onSwitchTab={(tab) => {
@@ -993,21 +1006,23 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
           />
         )}
 
-        <PlaybackHistoryModal
-          isOpen={showHistoryModal}
-          bookTitle={book.title}
-          entries={player.playbackHistory}
-          showChaptersTab={hasChaptersOrTracks}
-          chapterLabel={modalChapterHeading}
-          onSwitchTab={(tab) => {
-            if (tab === 'history') return;
-            setShowHistoryModal(false);
-            setActiveModal(tab);
-          }}
-          onClose={() => setShowHistoryModal(false)}
-          onJump={player.jumpToHistoryEntry}
-          onClear={player.clearPlaybackHistoryForBook}
-        />
+        {showHistoryModal && (
+          <PlaybackHistoryModal
+            isOpen
+            bookTitle={book.title}
+            entries={player.playbackHistory}
+            showChaptersTab={hasChaptersOrTracks}
+            chapterLabel={modalChapterHeading}
+            onSwitchTab={(tab) => {
+              if (tab === 'history') return;
+              setShowHistoryModal(false);
+              setActiveModal(tab);
+            }}
+            onClose={() => setShowHistoryModal(false)}
+            onJump={player.jumpToHistoryEntry}
+            onClear={player.clearPlaybackHistoryForBook}
+          />
+        )}
 
         {activeModal === 'settings' && <PlayerSettingsModal onClose={() => setActiveModal(null)} />}
         {activeModal === 'file-info' && (

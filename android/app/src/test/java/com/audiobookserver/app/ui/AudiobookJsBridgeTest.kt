@@ -119,4 +119,16 @@ class AudiobookJsBridgeTest {
         bridge.updatePreferences("{bad-json")
         assertEquals(0, updatedCount)
     }
+
+    @Test
+    fun `sanitizeBookLoudnessLufs rejects WebView null-to-zero coercion and out-of-range LUFS`() {
+        val sanitize = com.audiobookserver.app.media.SpeechAudioProcessor.Companion::sanitizeBookLoudnessLufs
+        assertTrue(sanitize(0.0).isNaN())
+        assertTrue(sanitize(1.5).isNaN())
+        assertTrue(sanitize(-70.0).isNaN())
+        assertTrue(sanitize(Double.NaN).isNaN())
+        assertTrue(sanitize(Double.NEGATIVE_INFINITY).isNaN())
+        assertEquals(-18.5, sanitize(-18.5), 0.0001)
+        assertEquals(-0.5, sanitize(-0.5), 0.0001)
+    }
 }

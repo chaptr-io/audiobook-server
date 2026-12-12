@@ -8,10 +8,8 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
-import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
-@Serializable
 object VisualThemes {
     const val DEFAULT_ID = "warm-stone"
     const val DEFAULT_LIGHT_ID = "teenage-op1"

@@ -4,6 +4,13 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import {
+  ABS_PLAYBACK_SESSION_IDLE_TTL_MS,
+  ABS_PLAYBACK_SESSION_MAX_TTL_MS,
+  type ActiveAbsPlaybackSession,
+  isAbsPlaybackSessionExpired,
+  pruneAbsPlaybackSessions,
+} from '../src/compat/abs/routes';
+import {
   books,
   chapters,
   libraries,
@@ -338,5 +345,126 @@ describe('Audiobookshelf (/abs) compatibility layer', () => {
     } finally {
       disabledCtx.cleanup();
     }
+  });
+
+  it('re-verifies active session, user, book, and explicit access on /abs/public/session/:id/track/:index', async () => {
+    await registerUser(ctx.app, 'admin', 'Password123!');
+    await registerUser(ctx.app, 'listener', 'Password123!');
+    const clean = seedBook({ title: 'Clean Book', explicit: false });
+    const explicit = seedBook({ title: 'Explicit Book', explicit: true });
+
+    const loginRes = await ctx.app.request('/abs/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'listener', password: 'Password123!' }),
+    });
+    const { user } = (await loginRes.json()) as { user: { id: string; token: string } };
+    const headers = { Authorization: `Bearer ${user.token}` };
+
+    const playExplicitRes = await ctx.app.request(`/abs/api/items/${explicit.bookId}/play`, {
+      method: 'POST',
+      headers,
+    });
+    expect(playExplicitRes.status).toBe(200);
+    const explicitSession = (await playExplicitRes.json()) as { id: string };
+
+    // Valid unauthenticated stream works initially
+    const streamOk = await ctx.app.request(`/abs/public/session/${explicitSession.id}/track/1`, {
+      headers: { Range: 'bytes=0-127' },
+    });
+    expect(streamOk.status).toBe(206);
+
+    // Revoking explicit permission immediately blocks unauthenticated stream
+    ctx.deps.db.update(users).set({ canAccessExplicit: false }).where(eq(users.id, user.id)).run();
+    const streamDeniedExplicit = await ctx.app.request(
+      `/abs/public/session/${explicitSession.id}/track/1`
+    );
+    expect(streamDeniedExplicit.status).toBe(404);
+
+    // Start session on clean book, then trash book -> immediately returns 404
+    const playCleanRes = await ctx.app.request(`/abs/api/items/${clean.bookId}/play`, {
+      method: 'POST',
+      headers,
+    });
+    const cleanSession = (await playCleanRes.json()) as { id: string };
+    ctx.deps.db
+      .update(books)
+      .set({ trashedAt: new Date().toISOString() })
+      .where(eq(books.id, clean.bookId))
+      .run();
+    const streamTrashed = await ctx.app.request(`/abs/public/session/${cleanSession.id}/track/1`);
+    expect(streamTrashed.status).toBe(404);
+
+    // Un-trash book and create session, then disable user -> 404
+    ctx.deps.db.update(books).set({ trashedAt: null }).where(eq(books.id, clean.bookId)).run();
+    const playRes2 = await ctx.app.request(`/abs/api/items/${clean.bookId}/play`, {
+      method: 'POST',
+      headers,
+    });
+    const cleanSession2 = (await playRes2.json()) as { id: string };
+    ctx.deps.db.update(users).set({ isActive: false }).where(eq(users.id, user.id)).run();
+    const streamDisabled = await ctx.app.request(`/abs/public/session/${cleanSession2.id}/track/1`);
+    expect(streamDisabled.status).toBe(404);
+
+    // Re-enable user, create session, then /abs/logout -> revokes stream immediately
+    ctx.deps.db.update(users).set({ isActive: true }).where(eq(users.id, user.id)).run();
+    const loginRes2 = await ctx.app.request('/abs/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'listener', password: 'Password123!' }),
+    });
+    const token2 = ((await loginRes2.json()) as { user: { token: string } }).user.token;
+    const playRes3 = await ctx.app.request(`/abs/api/items/${clean.bookId}/play`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token2}` },
+    });
+    const session3 = (await playRes3.json()) as { id: string };
+    const logoutRes = await ctx.app.request('/abs/logout', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token2}` },
+    });
+    expect(logoutRes.status).toBe(200);
+    const streamAfterLogout = await ctx.app.request(`/abs/public/session/${session3.id}/track/1`);
+    expect(streamAfterLogout.status).toBe(404);
+  });
+
+  it('expires idle/max-age ABS playback sessions and bounds map capacity', () => {
+    const t0 = 1_000_000_000;
+    const base: ActiveAbsPlaybackSession = {
+      id: 's1',
+      userId: 'u1',
+      authSessionId: 'auth-1',
+      bookId: 'b1',
+      startedAtMs: t0,
+      lastUpdatedAtMs: t0,
+    };
+
+    expect(isAbsPlaybackSessionExpired(base, t0 + ABS_PLAYBACK_SESSION_IDLE_TTL_MS)).toBe(false);
+    expect(isAbsPlaybackSessionExpired(base, t0 + ABS_PLAYBACK_SESSION_IDLE_TTL_MS + 1)).toBe(true);
+    expect(
+      isAbsPlaybackSessionExpired(
+        { ...base, lastUpdatedAtMs: t0 + ABS_PLAYBACK_SESSION_MAX_TTL_MS },
+        t0 + ABS_PLAYBACK_SESSION_MAX_TTL_MS + 1
+      )
+    ).toBe(true);
+
+    const map = new Map<string, ActiveAbsPlaybackSession>();
+    map.set('old-expired', { ...base, id: 'old-expired', lastUpdatedAtMs: t0 });
+    map.set('fresh-1', {
+      ...base,
+      id: 'fresh-1',
+      startedAtMs: t0 + ABS_PLAYBACK_SESSION_IDLE_TTL_MS + 5,
+      lastUpdatedAtMs: t0 + ABS_PLAYBACK_SESSION_IDLE_TTL_MS + 5,
+    });
+    map.set('fresh-2', {
+      ...base,
+      id: 'fresh-2',
+      startedAtMs: t0 + ABS_PLAYBACK_SESSION_IDLE_TTL_MS + 6,
+      lastUpdatedAtMs: t0 + ABS_PLAYBACK_SESSION_IDLE_TTL_MS + 6,
+    });
+    pruneAbsPlaybackSessions(map, t0 + ABS_PLAYBACK_SESSION_IDLE_TTL_MS + 10, 2);
+    expect(map.has('old-expired')).toBe(false);
+    expect(map.size).toBe(1);
+    expect(map.has('fresh-2')).toBe(true);
   });
 });

@@ -925,8 +925,8 @@ describe('isServerBackedBatchJob and mergeBatchJobUpdate polish', () => {
   it('distinguishes server-backed jobs from client-only synthetic batch jobs', () => {
     expect(isServerBackedBatchJob('merge_authors')).toBe(false);
     expect(isServerBackedBatchJob('merge_narrators')).toBe(false);
-    expect(isServerBackedBatchJob('recycle_restore')).toBe(false);
-    expect(isServerBackedBatchJob('recycle_delete')).toBe(false);
+    expect(isServerBackedBatchJob('recycle_restore')).toBe(true);
+    expect(isServerBackedBatchJob('recycle_delete')).toBe(true);
 
     expect(isServerBackedBatchJob('import')).toBe(true);
     expect(isServerBackedBatchJob('inbox_scan')).toBe(true);

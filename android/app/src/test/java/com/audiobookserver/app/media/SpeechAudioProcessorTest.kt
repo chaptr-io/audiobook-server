@@ -49,6 +49,17 @@ class SpeechAudioProcessorTest {
     }
 
     @Test
+    fun `configureLeveling ignores 0 LUFS from WebView null coercion instead of attenuating by -6 dB`() {
+        val processor = SpeechAudioProcessor()
+        processor.configureLeveling(
+            manualBoostDb = 0,
+            autoNormalizeEnabled = true,
+            bookLoudnessLufs = 0.0,
+        )
+        assertEquals(0.0, processor.getEffectiveGainDb(), 0.001)
+    }
+
+    @Test
     fun `bypass passes audio untouched with zero latency`() {
         val processor = SpeechAudioProcessor()
         processor.configure(AudioProcessor.AudioFormat(44100, 1, C.ENCODING_PCM_16BIT))

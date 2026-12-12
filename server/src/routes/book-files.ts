@@ -91,7 +91,8 @@ const getBookDirectoryRoute = createRoute({
   method: 'get',
   path: '/{id}/files/directory',
   tags: ['Books'],
-  summary: 'List immediate contents of a directory within a book’s top-level library folder',
+  summary:
+    'List immediate contents of a directory within a book’s top-level library folder (admin only)',
   security: [{ BearerAuth: [] }],
   request: {
     params: z.object({
@@ -112,6 +113,10 @@ const getBookDirectoryRoute = createRoute({
     },
     401: {
       description: 'Unauthorized',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    403: {
+      description: 'Admin privileges required',
       content: { 'application/json': { schema: ErrorSchema } },
     },
     404: {
@@ -195,6 +200,8 @@ export function registerBookFileRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
     });
   });
 
+  router.use('/:id/files/directory', requireAdmin);
+
   router.openapi(getBookDirectoryRoute, async (c) => {
     const auth = c.get('auth');
     const { id } = c.req.valid('param');
@@ -223,6 +230,7 @@ export function registerBookFileRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
 
   router.openapi(getBookFilesRoute, async (c) => {
     const auth = c.get('auth');
+    const isAdmin = auth.role === 'admin';
     const { id } = c.req.valid('param');
 
     const book = deps.db.select().from(books).where(eq(books.id, id)).get();
@@ -241,13 +249,15 @@ export function registerBookFileRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
         .then((st): 'folder' | 'file' => (st.isFile() ? 'file' : 'folder'))
         .catch(() => fallbackKind),
       listBookLibraryFiles(bookRootDir, book.id, book.relativePath),
-      listBookParentDirectories(bookRootDir, book.relativePath),
+      isAdmin ? listBookParentDirectories(bookRootDir, book.relativePath) : Promise.resolve([]),
     ]);
 
     return c.json(
       {
         pathKind,
-        libraryFiles,
+        libraryFiles: isAdmin
+          ? libraryFiles
+          : libraryFiles.map(({ fullPath: _omitted, ...rest }) => rest),
         libraryParentDirectories,
       },
       200

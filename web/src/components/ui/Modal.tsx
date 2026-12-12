@@ -119,7 +119,7 @@ export function Modal({
       }}
     >
       <div
-        className={`flex max-h-full w-full flex-col overflow-hidden ${panelClassName}`.trim()}
+        className={`ui-modal-panel flex max-h-full w-full flex-col overflow-hidden ${panelClassName}`.trim()}
         onPointerDown={(e) => e.stopPropagation()}
       >
         {children}

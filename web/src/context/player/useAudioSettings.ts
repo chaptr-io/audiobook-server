@@ -18,7 +18,7 @@ import {
   getBookPlaybackOverride,
   setBookPlaybackOverride,
 } from '../../lib/book-playback-overrides';
-import { getNativeBridge } from '../../lib/native-bridge';
+import { getNativeBridge, syncNativeAudioLeveling } from '../../lib/native-bridge';
 import type { PlayerPreferencesPatch } from '../../lib/player-preferences';
 import { clampVolumeBoostDb } from '../../lib/volume-boost';
 import type { BookDetail } from '../../types/api';
@@ -652,7 +652,7 @@ export function useAudioSettings({
       };
       nativeBridge.setPlaybackRate(effectiveRate);
       nativeBridge.setVolumeBoost?.(effectiveBoost);
-      nativeBridge.setAudioLeveling?.(
+      syncNativeAudioLeveling(
         effectiveAutoNormalize,
         activeBook.loudness?.integratedLufs ?? null,
         activeBook.loudness?.truePeakDb ?? null

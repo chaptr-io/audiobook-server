@@ -7,6 +7,17 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.35.6',
+    date: '2026-12-12',
+    title: 'Security, performance, and async reliability hardening',
+    changes: [
+      'Hardened rate limiting, OIDC CSRF protection, request body limits, ABS stream session re-verification, and non-admin path redaction',
+      'Switched batch ZIP downloads to pull-driven streaming with disconnect cancellation',
+      'Added instant offline native playback fast-path, isolated PlayerBar from time ticks, and moved bulk delete & Recycle Bin to async server jobs',
+      'Fixed native dialog borders/shadows, reduced-motion view transitions, CI test/lint gates, and TRUST_PROXY defaults',
+    ],
+  },
+  {
     version: '1.35.5',
     date: '2026-12-12',
     title: 'Recycled Audio Versions in Recycle Bin',

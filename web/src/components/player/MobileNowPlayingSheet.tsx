@@ -25,9 +25,8 @@ import {
 } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { usePlayerState } from '../../context/PlayerContext';
+import { type SleepTimerMode, usePlayerState, usePlayerTime } from '../../context/PlayerContext';
 import { isEqActive } from '../../lib/audio-eq';
-import type { computeScrubberState, getNextChapterTarget } from '../../lib/chapters';
 import {
   type CoverAmbientPalette,
   extractCoverPaletteFromUrl,
@@ -50,17 +49,28 @@ import { WebAmbientPlayerBackdrop } from './WebAmbientPlayerBackdrop';
 
 export type ActivePlayerModal = 'chapters' | 'bookmarks' | 'settings' | 'file-info' | null;
 
+function MobileSheetSleepIcon({ kind }: { kind: SleepTimerMode['kind'] }) {
+  const { sleepRemainingSec } = usePlayerTime();
+  if (kind === 'minutes' && sleepRemainingSec !== null) {
+    return (
+      <span className="font-mono text-xs font-semibold tabular-nums">
+        {formatClock(sleepRemainingSec)}
+      </span>
+    );
+  }
+  if (kind === 'end_of_chapter') {
+    return <span className="font-mono text-[11px] font-semibold">End</span>;
+  }
+  return <Moon className="h-[18px] w-[18px]" />;
+}
+
 interface MobileNowPlayingSheetProps {
   open: boolean;
-  scrubber: ReturnType<typeof computeScrubberState>;
-  nextChapterTarget: ReturnType<typeof getNextChapterTarget>;
   hasChapters: boolean;
   hasChaptersOrTracks: boolean;
   chapterHeading: string;
   prevLabel: string;
   nextLabel: string;
-  centerLabel: string;
-  sleepRemainingSec: number | null;
   dragLockRef: MutableRefObject<boolean>;
   barRef: RefObject<HTMLDivElement | null>;
   miniBarRef: RefObject<HTMLDivElement | null>;
@@ -75,15 +85,11 @@ interface MobileNowPlayingSheetProps {
 
 function MobileNowPlayingSheetImpl({
   open,
-  scrubber,
-  nextChapterTarget,
   hasChapters,
   hasChaptersOrTracks,
   chapterHeading,
   prevLabel,
   nextLabel,
-  centerLabel,
-  sleepRemainingSec,
   dragLockRef,
   barRef,
   miniBarRef,
@@ -545,13 +551,10 @@ function MobileNowPlayingSheetImpl({
           {/* Scrubber & Transport */}
           <div ref={controlsRef} className="shrink-0">
             <MobileSheetTransport
-              scrubber={scrubber}
-              nextChapterTarget={nextChapterTarget}
               hasChapters={hasChapters}
               chapterHeading={chapterHeading}
               prevLabel={prevLabel}
               nextLabel={nextLabel}
-              centerLabel={centerLabel}
               isCompact={isCompact}
               onOpenChapters={() => onOpenModal('chapters')}
             />
@@ -619,15 +622,7 @@ function MobileNowPlayingSheetImpl({
                   }`}
                 >
                   <span className="flex h-5 items-center justify-center">
-                    {player.sleepTimer.kind === 'minutes' && sleepRemainingSec !== null ? (
-                      <span className="font-mono text-xs font-semibold tabular-nums">
-                        {formatClock(sleepRemainingSec)}
-                      </span>
-                    ) : player.sleepTimer.kind === 'end_of_chapter' ? (
-                      <span className="font-mono text-[11px] font-semibold">End</span>
-                    ) : (
-                      <Moon className="h-[18px] w-[18px]" />
-                    )}
+                    <MobileSheetSleepIcon kind={player.sleepTimer.kind} />
                   </span>
                   <span
                     className={`text-[10px] leading-tight ${

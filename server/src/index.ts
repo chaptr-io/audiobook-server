@@ -121,7 +121,9 @@ const server = Bun.serve({
   port: config.PORT,
   idleTimeout: 255,
   maxRequestBodySize: 10 * 1024 * 1024 * 1024, // 10 GiB for large audiobook uploads
-  fetch: app.fetch,
+  fetch(req, srv) {
+    return app.fetch(req, { remoteAddress: srv.requestIP(req)?.address });
+  },
 });
 
 console.log(`Audiobook Server API listening on http://0.0.0.0:${server.port}`);

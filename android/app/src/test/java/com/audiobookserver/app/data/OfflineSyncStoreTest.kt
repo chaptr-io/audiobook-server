@@ -9,6 +9,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -404,5 +405,76 @@ class OfflineSyncStoreTest {
         syncStore.deleteForServer("server-b")
         assertNull(syncStore.getPendingProgress("book-b"))
         assertEquals(0, syncStore.pendingCount())
+    }
+
+    @Test
+    fun `flushAll preserves newer fractional-second progress written concurrently while flushing whole-second timestamp`() = runTest {
+        val syncStore = OfflineSyncStore(tempFolder.newFile("iso_race_queue.json"))
+        syncStore.recordProgress(
+            "book-race",
+            UpsertProgressRequest(
+                trackId = "t1",
+                positionSec = 100.0,
+                isFinished = false,
+                updatedAt = "2026-12-01T10:00:00Z",
+            ),
+        )
+
+        val apiClient = mockk<ApiClient>()
+        coEvery { apiClient.upsertProgress("book-race", any()) } coAnswers {
+            // Concurrent newer update arrives during flush; note '.' < 'Z' in ASCII!
+            syncStore.recordProgress(
+                "book-race",
+                UpsertProgressRequest(
+                    trackId = "t1",
+                    positionSec = 250.0,
+                    isFinished = false,
+                    updatedAt = "2026-12-01T10:00:00.500Z",
+                ),
+            )
+            UpsertProgressResponse(
+                applied = true,
+                progress = ProgressDto(
+                    bookId = "book-race",
+                    trackId = "t1",
+                    positionSec = 100.0,
+                    isFinished = false,
+                    clientUpdatedAt = "2026-12-01T10:00:00Z",
+                    serverUpdatedAt = "2026-12-01T10:00:00Z",
+                ),
+            )
+        }
+
+        val remaining = syncStore.flushAll(apiClient)
+        assertEquals(1, remaining)
+        assertEquals(250.0, syncStore.getPendingProgress("book-race")?.request?.positionSec ?: 0.0, 0.01)
+    }
+
+    @Test
+    fun `isTimestampNewerOrEqual compares ISO instants across fractional precision and timezone offsets`() {
+        assertFalse(
+            OfflineSyncStore.isTimestampNewerOrEqual(
+                candidate = "2026-12-01T10:00:00Z",
+                existing = "2026-12-01T10:00:00.500Z",
+            ),
+        )
+        assertTrue(
+            OfflineSyncStore.isTimestampNewerOrEqual(
+                candidate = "2026-12-01T10:00:00.000Z",
+                existing = "2026-12-01T10:00:00Z",
+            ),
+        )
+        assertTrue(
+            OfflineSyncStore.isTimestampNewerOrEqual(
+                candidate = "2026-12-01T12:00:00+02:00",
+                existing = "2026-12-01T10:00:00Z",
+            ),
+        )
+        assertFalse(
+            OfflineSyncStore.isTimestampNewerOrEqual(
+                candidate = "2026-12-01T11:59:59+02:00",
+                existing = "2026-12-01T10:00:00Z",
+            ),
+        )
     }
 }

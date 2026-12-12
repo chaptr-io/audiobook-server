@@ -555,6 +555,10 @@ export function InboxPage({
     setImporting(true);
     setScanError(null);
     try {
+      if (previewItemId && selectedReadyItems.some((it) => it.id === previewItemId)) {
+        stopItemPreview();
+        await new Promise((r) => window.setTimeout(r, 150));
+      }
       const job = await api.executeInboxImport(
         selectedReadyItems,
         writeSidecarInput,

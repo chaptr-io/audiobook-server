@@ -12,6 +12,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.time.Instant
+import java.time.OffsetDateTime
 
 class OfflineSyncStore(
     private val storagePath: File,
@@ -196,7 +197,7 @@ class OfflineSyncStore(
         synchronized(fileLock) {
             val cur = readSnapshot()
             val latest = cur.pendingProgress[bookId]
-            if (latest != null && latest.request.updatedAt <= expectedUpdatedAt) {
+            if (latest != null && isTimestampNewerOrEqual(expectedUpdatedAt, latest.request.updatedAt)) {
                 val nextMap = cur.pendingProgress.toMutableMap()
                 nextMap.remove(bookId)
                 writeSnapshot(cur.copy(pendingProgress = nextMap))
@@ -340,10 +341,10 @@ class OfflineSyncStore(
                     serverUpdatedAt = pending.request.updatedAt,
                 )
             }
-            val pendingMs = runCatching { Instant.parse(pending.request.updatedAt).toEpochMilli() }.getOrNull()
+            val pendingInstant = parseIsoInstant(pending.request.updatedAt)
             val serverIso = serverProgress.clientUpdatedAt.ifBlank { serverProgress.serverUpdatedAt }
-            val serverMs = runCatching { Instant.parse(serverIso).toEpochMilli() }.getOrNull()
-            if (pendingMs != null && (serverMs == null || pendingMs >= serverMs)) {
+            val serverInstant = parseIsoInstant(serverIso)
+            if (pendingInstant != null && (serverInstant == null || !pendingInstant.isBefore(serverInstant))) {
                 return serverProgress.copy(
                     trackId = pending.request.trackId,
                     positionSec = pending.request.positionSec,
@@ -354,11 +355,15 @@ class OfflineSyncStore(
             return serverProgress
         }
 
+        private fun parseIsoInstant(raw: String): Instant? =
+            runCatching { OffsetDateTime.parse(raw).toInstant() }
+                .getOrElse { runCatching { Instant.parse(raw) }.getOrNull() }
+
         internal fun isTimestampNewerOrEqual(candidate: String, existing: String): Boolean {
-            val candidateMs = runCatching { Instant.parse(candidate).toEpochMilli() }.getOrNull()
-            val existingMs = runCatching { Instant.parse(existing).toEpochMilli() }.getOrNull()
-            return if (candidateMs != null && existingMs != null) {
-                candidateMs >= existingMs
+            val candidateInstant = parseIsoInstant(candidate)
+            val existingInstant = parseIsoInstant(existing)
+            return if (candidateInstant != null && existingInstant != null) {
+                !candidateInstant.isBefore(existingInstant)
             } else {
                 candidate >= existing
             }

@@ -26,6 +26,42 @@ import type {
 import { type StoredPlayerPreferences, sleepTimerModeFromPrefs } from './preferences';
 import type { PlayBookOptions, PlaybackSource } from './types';
 
+function resolveNativePlaybackTarget(
+  targetBook: BookDetail,
+  options: PlayBookOptions
+): {
+  trackIndex: number;
+  trackId: string;
+  startSec: number;
+  durationSec: number;
+  hasExplicitTarget: boolean;
+} {
+  const hasExplicitTarget = Boolean(options.trackId) || options.positionSec !== undefined;
+  let trackIndex = 0;
+  let startSec = 0;
+  if (options.trackId) {
+    const idx = targetBook.tracks.findIndex((t) => t.id === options.trackId);
+    if (idx !== -1) trackIndex = idx;
+    startSec = options.positionSec ?? 0;
+  } else if (options.positionSec !== undefined) {
+    startSec = options.positionSec;
+  } else if (targetBook.progress && !targetBook.progress.isFinished) {
+    if (targetBook.progress.trackId) {
+      const idx = targetBook.tracks.findIndex((t) => t.id === targetBook.progress!.trackId);
+      if (idx !== -1) trackIndex = idx;
+    }
+    startSec = targetBook.progress.positionSec ?? 0;
+  }
+  const targetTrack = targetBook.tracks[trackIndex] ?? targetBook.tracks[0];
+  return {
+    trackIndex,
+    trackId: targetTrack?.id ?? options.trackId ?? '',
+    startSec,
+    durationSec: targetTrack?.durationSec || targetBook.durationSec || 0,
+    hasExplicitTarget,
+  };
+}
+
 export interface UseBookLifecycleParams {
   audioRef: MutableRefObject<HTMLAudioElement | null>;
   bookRef: MutableRefObject<BookDetail | null>;
@@ -144,6 +180,58 @@ export function useBookLifecycle({
       setPlaybackError(null);
       const nativeBridge = getNativeBridge();
       if (nativeBridge) {
+        const applyNativeBookSelection = (
+          targetBook: BookDetail,
+          source: PlaybackSource | null
+        ) => {
+          const target = resolveNativePlaybackTarget(targetBook, options);
+          bookRef.current = targetBook;
+          setBook(targetBook);
+          if (source) {
+            setPlaybackSource(source);
+          }
+          syncBookmarksForBook(targetBook.id, targetBook.bookmarks);
+          trackIndexRef.current = target.trackIndex;
+          setCurrentTrackIndex(target.trackIndex);
+          currentTimeRef.current = target.startSec;
+          timeGateRef.current!.clearPendingTime();
+          setCurrentTime(target.startSec);
+          setDuration(target.durationSec);
+          return target;
+        };
+
+        const offlineBook = getNativeOfflineBookDetail(bookId);
+        if (offlineBook && offlineBook.tracks.length > 0) {
+          const target = applyNativeBookSelection(offlineBook, 'local');
+          pendingNativeBookRef.current = { bookId, untilMs: Date.now() + 8000 };
+          // Let native service reconcile server + offline progress unless caller specified an explicit target
+          nativeBridge.playBook(
+            bookId,
+            target.hasExplicitTarget ? target.trackId : '',
+            target.hasExplicitTarget ? target.startSec : 0,
+            options.autoplay ?? true
+          );
+
+          if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+            void api
+              .getBook(bookId)
+              .then((freshBook) => {
+                if (playGen !== playBookGenRef.current || bookRef.current?.id !== bookId) {
+                  return;
+                }
+                const { detail: resolved } = resolvePlaybackBookDetail(freshBook, offlineBook);
+                if (!resolved || resolved.tracks.length === 0) return;
+                bookRef.current = resolved;
+                setBook(resolved);
+                syncBookmarksForBook(resolved.id, resolved.bookmarks);
+              })
+              .catch(() => {
+                // Offline/flaky network: downloaded book is already playing from local metadata
+              });
+          }
+          return;
+        }
+
         let freshBook: BookDetail | null = null;
         if (typeof navigator === 'undefined' || navigator.onLine !== false) {
           try {
@@ -152,59 +240,18 @@ export function useBookLifecycle({
             freshBook = null;
           }
         }
-        if (!freshBook) {
-          // Offline fallback: hydrate from native DownloadStore so mini-player & Play/Pause update immediately
-          const offlineBook = getNativeOfflineBookDetail(bookId);
-          if (offlineBook) {
-            bookRef.current = offlineBook;
-            setBook(offlineBook);
-            syncBookmarksForBook(offlineBook.id, offlineBook.bookmarks);
-            let targetTrackIndex = 0;
-            let startSec = 0;
-            if (options.trackId) {
-              const idx = offlineBook.tracks.findIndex((t) => t.id === options.trackId);
-              if (idx !== -1) targetTrackIndex = idx;
-              startSec = options.positionSec ?? 0;
-            } else if (options.positionSec !== undefined) {
-              startSec = options.positionSec;
-            } else if (offlineBook.progress && !offlineBook.progress.isFinished) {
-              if (offlineBook.progress.trackId) {
-                const idx = offlineBook.tracks.findIndex(
-                  (t) => t.id === offlineBook.progress!.trackId
-                );
-                if (idx !== -1) targetTrackIndex = idx;
-              }
-              startSec = offlineBook.progress.positionSec ?? 0;
-            }
-            const targetTrack = offlineBook.tracks[targetTrackIndex] ?? offlineBook.tracks[0];
-            trackIndexRef.current = targetTrackIndex;
-            setCurrentTrackIndex(targetTrackIndex);
-            currentTimeRef.current = startSec;
-            timeGateRef.current!.clearPendingTime();
-            setCurrentTime(startSec);
-            setDuration(targetTrack?.durationSec || offlineBook.durationSec || 0);
-          }
-          pendingNativeBookRef.current = { bookId, untilMs: Date.now() + 8000 };
-          nativeBridge.playBook(
-            bookId,
-            options.trackId ?? '',
-            options.positionSec ?? 0,
-            options.autoplay ?? true
-          );
-          return;
-        }
-        if (freshBook.tracks.length === 0) {
+        if (playGen !== playBookGenRef.current) return;
+
+        if (!freshBook || freshBook.tracks.length === 0) {
           const isLocallyDownloaded = Boolean(
-            getNativeDownloadsSnapshot()?.items.some(
-              (item) => item.bookId === bookId && item.status === 'downloaded'
-            )
+            offlineBook ||
+              getNativeDownloadsSnapshot()?.items.some(
+                (item) => item.bookId === bookId && item.status === 'downloaded'
+              )
           );
-          if (isLocallyDownloaded) {
-            const offlineBook = getNativeOfflineBookDetail(bookId);
+          if (!freshBook || isLocallyDownloaded) {
             if (offlineBook) {
-              bookRef.current = offlineBook;
-              setBook(offlineBook);
-              syncBookmarksForBook(offlineBook.id, offlineBook.bookmarks);
+              applyNativeBookSelection(offlineBook, 'local');
             }
             pendingNativeBookRef.current = { bookId, untilMs: Date.now() + 8000 };
             nativeBridge.playBook(
@@ -218,39 +265,14 @@ export function useBookLifecycle({
           setPlaybackError('No playable audio files found for this book.');
           return;
         }
-        bookRef.current = freshBook;
-        setBook(freshBook);
-        syncBookmarksForBook(freshBook.id, freshBook.bookmarks);
 
-        const hasExplicitTarget = Boolean(options.trackId) || options.positionSec !== undefined;
-        let targetTrackIndex = 0;
-        let startSec = 0;
-        if (options.trackId) {
-          const idx = freshBook.tracks.findIndex((t) => t.id === options.trackId);
-          if (idx !== -1) targetTrackIndex = idx;
-          startSec = options.positionSec ?? 0;
-        } else if (options.positionSec !== undefined) {
-          startSec = options.positionSec;
-        } else if (freshBook.progress && !freshBook.progress.isFinished) {
-          if (freshBook.progress.trackId) {
-            const idx = freshBook.tracks.findIndex((t) => t.id === freshBook.progress!.trackId);
-            if (idx !== -1) targetTrackIndex = idx;
-          }
-          startSec = freshBook.progress.positionSec ?? 0;
-        }
-        const targetTrack = freshBook.tracks[targetTrackIndex] ?? freshBook.tracks[0]!;
-        trackIndexRef.current = targetTrackIndex;
-        setCurrentTrackIndex(targetTrackIndex);
-        currentTimeRef.current = startSec;
-        timeGateRef.current!.clearPendingTime();
-        setCurrentTime(startSec);
-        setDuration(targetTrack.durationSec || 0);
+        const target = applyNativeBookSelection(freshBook, null);
         pendingNativeBookRef.current = { bookId, untilMs: Date.now() + 8000 };
         // When no explicit position was requested, let native service reconcile server + offline progress
         nativeBridge.playBook(
           bookId,
-          hasExplicitTarget ? targetTrack.id : '',
-          hasExplicitTarget ? startSec : 0,
+          target.hasExplicitTarget ? target.trackId : '',
+          target.hasExplicitTarget ? target.startSec : 0,
           options.autoplay ?? true
         );
         return;

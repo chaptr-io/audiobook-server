@@ -111,7 +111,7 @@ export const LibraryFileSchema = z
   .object({
     filename: z.string(),
     relativePath: z.string(),
-    fullPath: z.string(),
+    fullPath: z.string().optional(),
     sizeBytes: z.number().int().nonnegative(),
     fileType: LibraryFileTypeSchema,
     downloadUrl: z.string(),

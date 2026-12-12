@@ -481,10 +481,15 @@ export function ConvertBookModal({
     setSubmitting(true);
     setError(null);
     try {
-      if (audioRef.current) {
-        audioRef.current.pause();
+      const audio = audioRef.current;
+      if (audio && (audio.getAttribute('src') || !audio.paused)) {
+        audio.pause();
+        audio.removeAttribute('src');
+        audio.load();
+        setIsPlayingPreview(false);
+        await new Promise((r) => window.setTimeout(r, 150));
       }
-      releasePlayerIfTargetingBooks(player, bookIds);
+      await releasePlayerIfTargetingBooks(player, bookIds);
       const job = await apiRequest<BatchJob>('/api/books/batch/convert', {
         method: 'POST',
         body: JSON.stringify({

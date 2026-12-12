@@ -1,13 +1,7 @@
 import { Loader2 } from 'lucide-react';
 import { lazy, Suspense, useEffect } from 'react';
 import { createMemoizedLoader } from '../../lib/route-preload';
-import type {
-  BatchDeleteResult,
-  BatchJob,
-  BookSummary,
-  LibrarySummary,
-  User,
-} from '../../types/api';
+import type { BatchJob, BookSummary, LibrarySummary, User } from '../../types/api';
 
 const AddAccountModal = lazy(() =>
   import('../auth/AddAccountModal').then((m) => ({ default: m.AddAccountModal }))
@@ -123,7 +117,7 @@ export interface WorkspaceModalsProps {
   showBatchDelete: boolean;
   singleDeleteBook: BookSummary | null;
   onCloseBatchDelete: () => void;
-  onBatchDeleted: (result: BatchDeleteResult) => void;
+  onBatchDeleteStarted: (job: BatchJob) => void;
 
   quickMatchTarget: QuickMatchTarget | null;
   onCloseQuickMatch: () => void;
@@ -173,7 +167,7 @@ export function WorkspaceModals({
   showBatchDelete,
   singleDeleteBook,
   onCloseBatchDelete,
-  onBatchDeleted,
+  onBatchDeleteStarted,
   quickMatchTarget,
   onCloseQuickMatch,
   onQuickMatchStarted,
@@ -217,7 +211,7 @@ export function WorkspaceModals({
           <BatchDeleteModal
             books={singleDeleteBook ? [singleDeleteBook] : selectedBooks}
             onClose={onCloseBatchDelete}
-            onDeleted={onBatchDeleted}
+            onJobStarted={onBatchDeleteStarted}
           />
         )}
 

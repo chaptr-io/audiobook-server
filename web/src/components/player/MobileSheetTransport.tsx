@@ -15,36 +15,31 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePlayerState } from '../../context/PlayerContext';
 import { formatSkipDurationShort } from '../../context/player/preferences';
-import type { computeScrubberState, getNextChapterTarget } from '../../lib/chapters';
 import { formatClock, formatDuration } from '../../lib/format';
 import { useLongPress } from '../../lib/useLongPress';
 import { useScrubberLock, useUndoSeek } from '../../lib/useScrubberGuard';
 import { ThumbOnlyScrubber } from './ThumbOnlyScrubber';
+import { usePlayerScrubber } from './usePlayerScrubber';
 
 export interface MobileSheetTransportProps {
-  scrubber: ReturnType<typeof computeScrubberState>;
-  nextChapterTarget: ReturnType<typeof getNextChapterTarget>;
   hasChapters: boolean;
   chapterHeading: string;
   prevLabel: string;
   nextLabel: string;
-  centerLabel: string;
   isCompact: boolean;
   onOpenChapters: () => void;
 }
 
 export function MobileSheetTransport({
-  scrubber,
-  nextChapterTarget,
   hasChapters,
   chapterHeading,
   prevLabel,
   nextLabel,
-  centerLabel,
   isCompact,
   onOpenChapters,
 }: MobileSheetTransportProps) {
   const player = usePlayerState();
+  const { scrubber, nextChapterTarget, centerLabel } = usePlayerScrubber();
   const [longSkipFeedback, setLongSkipFeedback] = useState<string | null>(null);
   const longSkipTimerRef = useRef<number | null>(null);
   const [scrubPreviewValue, setScrubPreviewValue] = useState<number | null>(null);

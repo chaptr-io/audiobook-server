@@ -216,6 +216,12 @@ export const adminApi = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ bookIds }),
     }),
+  startRecycleRestore: (bookIds: string[]) =>
+    apiRequest<BatchJob>('/api/admin/recycle-bin/restore/start', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ bookIds }),
+    }),
   deleteRecycleBin: (options?: {
     bookIds?: string[];
     libraryId?: string;
@@ -227,6 +233,21 @@ export const adminApi = {
     const qs = params.toString();
     return apiRequest<RecycleBinPurgeResult>(`/api/admin/recycle-bin${qs ? `?${qs}` : ''}`, {
       method: 'DELETE',
+      headers: options?.bookIds ? { 'Content-Type': 'application/json' } : undefined,
+      body: options?.bookIds ? JSON.stringify({ bookIds: options.bookIds }) : undefined,
+    });
+  },
+  startRecycleDelete: (options?: {
+    bookIds?: string[];
+    libraryId?: string;
+    source?: RecycleBinSource;
+  }) => {
+    const params = new URLSearchParams();
+    if (options?.libraryId) params.set('libraryId', options.libraryId);
+    if (options?.source) params.set('source', options.source);
+    const qs = params.toString();
+    return apiRequest<BatchJob>(`/api/admin/recycle-bin/delete/start${qs ? `?${qs}` : ''}`, {
+      method: 'POST',
       headers: options?.bookIds ? { 'Content-Type': 'application/json' } : undefined,
       body: options?.bookIds ? JSON.stringify({ bookIds: options.bookIds }) : undefined,
     });

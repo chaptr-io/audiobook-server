@@ -35,7 +35,8 @@ Deploy Audiobook Server on your own PC, NAS, or home server using Docker Compose
 ## Security & HTTPS
 
 - **`JWT_SECRET`**: Automatically generated (256-bit random) on first startup and persisted to `/data/.jwt-secret` (`0600`). You never need to create one manually, though you can override it via `JWT_SECRET` in `environment:` if desired.
-- **`COOKIE_SECURE: auto`**: Automatically uses regular cookies over plain HTTP (so `http://localhost:3000` and LAN IPs work out of the box) and enables `Secure` cookies + HSTS automatically when accessed over HTTPS or behind a TLS reverse proxy (Caddy, Nginx, Traefik, Cloudflare Tunnel) sending `X-Forwarded-Proto: https`.
+- **`COOKIE_SECURE: auto`**: Automatically uses regular cookies over plain HTTP (so `http://localhost:3000` and LAN IPs work out of the box) and enables `Secure` cookies + HSTS automatically when accessed over HTTPS or behind a TLS reverse proxy (Caddy, Nginx, Traefik, Cloudflare Tunnel) sending `X-Forwarded-Proto: https` (when `TRUST_PROXY: "true"`).
+- **`TRUST_PROXY: "false"`**: Disabled by default so direct-exposed instances cannot have client IP rate limits or HTTPS detection spoofed via `X-Forwarded-*` headers. Set `TRUST_PROXY: "true"` in `environment:` if running behind a trusted reverse proxy (Caddy, Nginx, Traefik, Cloudflare Tunnel).
 
 ## Updating
 

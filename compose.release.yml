@@ -41,9 +41,9 @@ services:
       - "3000:3000"
     environment:
       TZ: America/Los_Angeles
-      # Trust X-Forwarded-* headers from a reverse proxy (Caddy, Nginx, Cloudflare Tunnel)
-      # for HTTPS detection and real client IP rate-limiting.
-      TRUST_PROXY: "true"
+      # Set to "true" only when running behind a trusted reverse proxy (Caddy, Nginx,
+      # Cloudflare Tunnel) so X-Forwarded-* headers are honored safely.
+      TRUST_PROXY: "false"
     volumes:
       # App database, covers, backups, and auto-generated secrets:
       - ./data:/data

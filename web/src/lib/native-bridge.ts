@@ -110,8 +110,8 @@ export interface AudiobookNativeBridge {
   setAudioEq?: (preset: string, bandsJson: string) => void;
   setAudioLeveling?: (
     autoNormalizeEnabled: boolean,
-    bookLoudnessLufs: number | null,
-    bookTruePeakDb: number | null
+    bookLoudnessLufs: number,
+    bookTruePeakDb: number
   ) => void;
   setDrcEnabled?: (enabled: boolean) => void;
   setSleepMinutes(minutes: number): void;
@@ -862,6 +862,29 @@ export function nativeRefreshAuthDetailed(timeoutMs = 15_000): Promise<NativeAut
       resolve('transient_error');
     }
   });
+}
+
+export function syncNativeAudioLeveling(
+  autoNormalizeEnabled: boolean,
+  bookLoudnessLufs: number | null | undefined,
+  bookTruePeakDb: number | null | undefined
+): boolean {
+  const bridge = getNativeBridge();
+  if (!bridge || typeof bridge.setAudioLeveling !== 'function') return false;
+  const safeLufs =
+    typeof bookLoudnessLufs === 'number' && Number.isFinite(bookLoudnessLufs)
+      ? bookLoudnessLufs
+      : Number.NaN;
+  const safeTruePeak =
+    typeof bookTruePeakDb === 'number' && Number.isFinite(bookTruePeakDb)
+      ? bookTruePeakDb
+      : Number.NaN;
+  try {
+    bridge.setAudioLeveling(autoNormalizeEnabled, safeLufs, safeTruePeak);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 export function startNativeSsoLogin(slug: string): boolean {

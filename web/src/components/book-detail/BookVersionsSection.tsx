@@ -64,7 +64,7 @@ export function BookVersionsSection({
     setBusyId(versionId);
     setError(null);
     try {
-      releasePlayerIfTargetingBooks(player, [bookId]);
+      await releasePlayerIfTargetingBooks(player, [bookId]);
       await fn();
       await onChanged();
     } catch (err) {

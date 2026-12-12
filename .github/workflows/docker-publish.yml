@@ -11,7 +11,7 @@ permissions:
 
 jobs:
   test:
-    name: Run Tests (Server & Web)
+    name: Run Checks & Tests (Server & Web)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -20,17 +20,39 @@ jobs:
 
       - name: Set up Bun
         uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: '1.4.5'
 
-      - name: Test server
+      - name: Cache Bun packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-1.4.5-${{ hashFiles('server/bun.lock', 'web/bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-1.4.5-
+
+      - name: Install audio and metadata test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg python3 python3-mutagen
+
+      - name: Verify version and changelog sync
+        run: ./dev check-versions
+
+      - name: Check & test server
         working-directory: server
         run: |
           bun install --frozen-lockfile
+          bun run check
+          bun run typecheck
           bun test
 
-      - name: Test web
+      - name: Check & test web
         working-directory: web
         run: |
           bun install --frozen-lockfile
+          bun run check
+          bun run typecheck
           bun test
 
   android-apk:
@@ -56,27 +78,53 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v6
 
-      - name: Restore consistent Android debug keystore
+      - name: Restore Android signing keystore
         env:
-          KEYSTORE_B64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
+          RELEASE_KEYSTORE_B64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}
+          RELEASE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.ANDROID_RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
+          DEBUG_KEYSTORE_B64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
         run: |
-          if [ -z "$KEYSTORE_B64" ]; then
-            echo "::error::ANDROID_DEBUG_KEYSTORE_BASE64 secret is not set"
-            exit 1
+          if [ -n "$RELEASE_KEYSTORE_B64" ] && [ -n "$RELEASE_KEYSTORE_PASSWORD" ] && [ -n "$RELEASE_KEY_ALIAS" ] && [ -n "$RELEASE_KEY_PASSWORD" ]; then
+            KEYSTORE_PATH="$RUNNER_TEMP/release.keystore"
+            printf '%s' "$RELEASE_KEYSTORE_B64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE_PATH"
+            EXPECTED_SHA256="$(keytool -list -v -keystore "$KEYSTORE_PATH" -storepass:env RELEASE_KEYSTORE_PASSWORD -alias "$RELEASE_KEY_ALIAS" | awk '/SHA256:/ {gsub(/:/, "", $2); print tolower($2); exit}')"
+            if [ -z "$EXPECTED_SHA256" ]; then
+              echo "::error::Failed to read SHA256 for alias $RELEASE_KEY_ALIAS from release keystore"
+              exit 1
+            fi
+            echo "ANDROID_RELEASE_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+            echo "EXPECTED_APK_SHA256=$EXPECTED_SHA256" >> "$GITHUB_ENV"
+            echo "Using release signing keystore ($RELEASE_KEY_ALIAS)"
+          else
+            if [ -z "$DEBUG_KEYSTORE_B64" ]; then
+              echo "::error::Neither ANDROID_RELEASE_KEYSTORE_* nor ANDROID_DEBUG_KEYSTORE_BASE64 secrets are set"
+              exit 1
+            fi
+            KEYSTORE_PATH="$RUNNER_TEMP/debug.keystore"
+            printf '%s' "$DEBUG_KEYSTORE_B64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE_PATH"
+            EXPECTED_SHA256="$(keytool -list -v -keystore "$KEYSTORE_PATH" -storepass android -alias androiddebugkey | awk '/SHA256:/ {gsub(/:/, "", $2); print tolower($2); exit}')"
+            if [ -z "$EXPECTED_SHA256" ]; then
+              echo "::error::Failed to read androiddebugkey SHA256 from decoded keystore"
+              exit 1
+            fi
+            echo "ANDROID_DEBUG_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+            echo "EXPECTED_APK_SHA256=$EXPECTED_SHA256" >> "$GITHUB_ENV"
+            echo "Using consistent debug signing keystore fallback"
           fi
-          KEYSTORE_PATH="$RUNNER_TEMP/debug.keystore"
-          printf '%s' "$KEYSTORE_B64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE_PATH"
-          EXPECTED_SHA256="$(keytool -list -v -keystore "$KEYSTORE_PATH" -storepass android -alias androiddebugkey | awk '/SHA256:/ {gsub(/:/, "", $2); print tolower($2); exit}')"
-          if [ -z "$EXPECTED_SHA256" ]; then
-            echo "::error::Failed to read androiddebugkey SHA256 from decoded keystore"
-            exit 1
-          fi
-          echo "KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
-          echo "EXPECTED_APK_SHA256=$EXPECTED_SHA256" >> "$GITHUB_ENV"
+
+      - name: Run Android unit tests
+        working-directory: android
+        run: ./gradlew testDebugUnitTest --stacktrace
 
       - name: Build Android APK
         working-directory: android
-        run: ./gradlew assembleRelease -PskipVersionBump -PdebugKeystorePath="$KEYSTORE_PATH" --stacktrace
+        env:
+          ANDROID_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEYSTORE_PASSWORD }}
+          ANDROID_RELEASE_KEY_ALIAS: ${{ secrets.ANDROID_RELEASE_KEY_ALIAS }}
+          ANDROID_RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
+        run: ./gradlew assembleRelease -PskipVersionBump --stacktrace
 
       - name: Verify Android APK signing certificate
         run: |

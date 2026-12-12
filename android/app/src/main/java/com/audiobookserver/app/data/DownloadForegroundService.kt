@@ -11,6 +11,7 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import androidx.core.app.NotificationCompat
+import com.audiobookserver.app.AudiobookApplication
 import com.audiobookserver.app.R
 import com.audiobookserver.app.ui.MainActivity
 
@@ -19,20 +20,15 @@ class DownloadForegroundService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        ensureChannel()
+        ensureChannel(this)
         val action = intent?.action
-        if (action == ACTION_STOP) {
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
-            return START_NOT_STICKY
-        }
 
         val title = intent?.getStringExtra(EXTRA_TITLE) ?: "Downloading audiobook"
         val progressPct = intent?.getIntExtra(EXTRA_PROGRESS_PCT, -1) ?: -1
         val detail = intent?.getStringExtra(EXTRA_DETAIL) ?: "Preparing download..."
 
-        val notification = buildNotification(title, detail, progressPct)
-        runCatching {
+        val notification = buildNotification(this, title, detail, progressPct)
+        val started = runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 startForeground(
                     NOTIFICATION_ID,
@@ -42,52 +38,43 @@ class DownloadForegroundService : Service() {
             } else {
                 startForeground(NOTIFICATION_ID, notification)
             }
+        }.isSuccess
+        startRequested = false
+        isForegroundActive = started
+
+        if (action == ACTION_STOP || pendingStopAfterStart) {
+            pendingStopAfterStart = false
+            isForegroundActive = false
+            runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+            stopSelf(startId)
         }
         return START_NOT_STICKY
     }
 
-    private fun buildNotification(title: String, detail: String, progressPct: Int): Notification {
-        val launchIntent = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        }
-        val pendingIntent = PendingIntent.getActivity(
-            this,
-            10,
-            launchIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
-        )
-
-        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_headphones)
-            .setContentTitle(title)
-            .setContentText(detail)
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .setSilent(true)
-            .setContentIntent(pendingIntent)
-
-        if (progressPct in 0..100) {
-            builder.setProgress(100, progressPct, false)
-        } else {
-            builder.setProgress(0, 0, true)
-        }
-        return builder.build()
+    override fun onTimeout(startId: Int) {
+        handleForegroundTimeout(startId)
     }
 
-    private fun ensureChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val nm = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-            if (nm.getNotificationChannel(CHANNEL_ID) == null) {
-                val channel = NotificationChannel(
-                    CHANNEL_ID,
-                    "Audiobook Downloads",
-                    NotificationManager.IMPORTANCE_LOW,
-                ).apply {
-                    description = "Shows progress for offline audiobook downloads"
-                }
-                nm.createNotificationChannel(channel)
-            }
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        handleForegroundTimeout(startId)
+    }
+
+    private fun handleForegroundTimeout(startId: Int) {
+        isForegroundActive = false
+        startRequested = false
+        pendingStopAfterStart = false
+        runCatching {
+            (applicationContext as? AudiobookApplication)?.downloadManager?.onForegroundServiceTimeout()
         }
+        runCatching { stopForeground(STOP_FOREGROUND_REMOVE) }
+        stopSelf(startId)
+    }
+
+    override fun onDestroy() {
+        isForegroundActive = false
+        startRequested = false
+        pendingStopAfterStart = false
+        super.onDestroy()
     }
 
     companion object {
@@ -100,25 +87,114 @@ class DownloadForegroundService : Service() {
         private const val EXTRA_DETAIL = "detail"
         private const val EXTRA_PROGRESS_PCT = "progressPct"
 
+        @Volatile
+        private var isForegroundActive = false
+
+        @Volatile
+        private var startRequested = false
+
+        @Volatile
+        private var pendingStopAfterStart = false
+
+        private fun ensureChannel(context: Context) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+                if (nm.getNotificationChannel(CHANNEL_ID) == null) {
+                    val channel = NotificationChannel(
+                        CHANNEL_ID,
+                        "Audiobook Downloads",
+                        NotificationManager.IMPORTANCE_LOW,
+                    ).apply {
+                        description = "Shows progress for offline audiobook downloads"
+                    }
+                    nm.createNotificationChannel(channel)
+                }
+            }
+        }
+
+        private fun buildNotification(
+            context: Context,
+            title: String,
+            detail: String,
+            progressPct: Int,
+        ): Notification {
+            val launchIntent = Intent(context, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+            val pendingIntent = PendingIntent.getActivity(
+                context,
+                10,
+                launchIntent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+
+            val builder = NotificationCompat.Builder(context, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_headphones)
+                .setContentTitle(title)
+                .setContentText(detail)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setSilent(true)
+                .setContentIntent(pendingIntent)
+
+            if (progressPct in 0..100) {
+                builder.setProgress(100, progressPct, false)
+            } else {
+                builder.setProgress(0, 0, true)
+            }
+            return builder.build()
+        }
+
         fun showProgress(context: Context, title: String, detail: String, progressPct: Int) {
+            pendingStopAfterStart = false
+            if (isForegroundActive) {
+                val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                if (nm != null) {
+                    ensureChannel(context)
+                    nm.notify(NOTIFICATION_ID, buildNotification(context, title, detail, progressPct))
+                    return
+                }
+            }
+            if (startRequested) return
+
             val intent = Intent(context, DownloadForegroundService::class.java).apply {
                 action = ACTION_UPDATE
                 putExtra(EXTRA_TITLE, title)
                 putExtra(EXTRA_DETAIL, detail)
                 putExtra(EXTRA_PROGRESS_PCT, progressPct)
             }
-            runCatching {
+            startRequested = true
+            val launched = runCatching {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     context.startForegroundService(intent)
                 } else {
                     context.startService(intent)
                 }
+            }.isSuccess
+            if (!launched) {
+                startRequested = false
             }
         }
 
         fun stop(context: Context) {
+            val wasActive = isForegroundActive
+            val wasPendingStart = startRequested
+            isForegroundActive = false
+            if (wasPendingStart && !wasActive) {
+                // Let onStartCommand call startForeground() first to satisfy Android FGS contract, then stop immediately.
+                pendingStopAfterStart = true
+                return
+            }
+            pendingStopAfterStart = false
+            startRequested = false
+            if (wasActive) {
+                runCatching {
+                    context.stopService(Intent(context, DownloadForegroundService::class.java))
+                }
+            }
             runCatching {
-                context.stopService(Intent(context, DownloadForegroundService::class.java))
+                (context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager)
+                    ?.cancel(NOTIFICATION_ID)
             }
         }
     }

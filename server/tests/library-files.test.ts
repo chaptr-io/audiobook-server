@@ -79,10 +79,11 @@ describe('Book Library Files (List, Download & Admin Delete)', () => {
     expect(listenerFilesRes.status).toBe(200);
     const folderFiles = (await listenerFilesRes.json()) as {
       pathKind: string;
+      libraryParentDirectories: unknown[];
       libraryFiles: Array<{
         filename: string;
         relativePath: string;
-        fullPath: string;
+        fullPath?: string;
         sizeBytes: number;
         fileType: string;
         downloadUrl: string;
@@ -90,12 +91,26 @@ describe('Book Library Files (List, Download & Admin Delete)', () => {
     };
 
     expect(folderFiles.pathKind).toBe('folder');
+    expect(folderFiles.libraryParentDirectories).toEqual([]);
+    expect(folderFiles.libraryFiles.every((f) => f.fullPath === undefined)).toBe(true);
     expect(folderFiles.libraryFiles.map((f) => [f.filename, f.fileType])).toEqual([
       ['01 Champion.m4b', 'audio'],
       ['metadata.json', 'metadata'],
       ['cover.jpg', 'image'],
       ['desktop.ini', 'unknown'],
     ]);
+
+    // Admin still receives parent directories & fullPath on GET /api/books/:id/files
+    const adminFilesRes = await ctx.app.request(`/api/books/${folderBook.id}/files`, {
+      headers: adminHeaders,
+    });
+    expect(adminFilesRes.status).toBe(200);
+    const adminFolderFiles = (await adminFilesRes.json()) as {
+      libraryFiles: Array<{ fullPath?: string }>;
+    };
+    expect(adminFolderFiles.libraryFiles[0]?.fullPath).toBe(
+      `${ctx.audiobooksDir}/Author A/Champion 01/01 Champion.m4b`
+    );
 
     // Verify standalone root book exposes its file path and only lists its own file (not root-stray.txt)
     const rootDetail = (await (
@@ -344,13 +359,19 @@ describe('Book Library Files (List, Download & Admin Delete)', () => {
     ).json()) as { libraryParentDirectories: ParentDirResp };
     expect(rootSoloDetail.libraryParentDirectories).toEqual([]);
 
-    // 5. Scoped directory endpoint allows expanding sibling folders under the book's top-level folder
+    // 5. Scoped directory endpoint is admin-only (blocks non-admin sibling folder enumeration)
     const listener = await registerUser(ctx.app, 'listener');
     const listenerHeaders = { Authorization: `Bearer ${listener.body.accessToken}` };
 
-    const siblingRes = await ctx.app.request(
+    const listenerDirRes = await ctx.app.request(
       `/api/books/${book1.id}/files/directory?path=${encodeURIComponent('Author A/Series 1/Book 02')}`,
       { headers: listenerHeaders }
+    );
+    expect(listenerDirRes.status).toBe(403);
+
+    const siblingRes = await ctx.app.request(
+      `/api/books/${book1.id}/files/directory?path=${encodeURIComponent('Author A/Series 1/Book 02')}`,
+      { headers: adminHeaders }
     );
     expect(siblingRes.status).toBe(200);
     const siblingJson = (await siblingRes.json()) as {
@@ -361,6 +382,18 @@ describe('Book Library Files (List, Download & Admin Delete)', () => {
     expect(siblingJson.name).toBe('Book 02');
     expect(siblingJson.relativePath).toBe('Author A/Series 1/Book 02');
     expect(siblingJson.entries.map((e) => [e.name, e.kind])).toEqual([['02.m4b', 'file']]);
+
+    // Non-admin also gets empty libraryParentDirectories & omitted fullPath on GET /files
+    const listenerFilesRes = await ctx.app.request(`/api/books/${book1.id}/files`, {
+      headers: listenerHeaders,
+    });
+    expect(listenerFilesRes.status).toBe(200);
+    const listenerFilesJson = (await listenerFilesRes.json()) as {
+      libraryParentDirectories: unknown[];
+      libraryFiles: Array<{ fullPath?: string }>;
+    };
+    expect(listenerFilesJson.libraryParentDirectories).toEqual([]);
+    expect(listenerFilesJson.libraryFiles.every((f) => f.fullPath === undefined)).toBe(true);
 
     // Empty sibling folder returns empty entries
     const emptyRes = await ctx.app.request(

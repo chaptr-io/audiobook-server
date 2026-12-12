@@ -17,11 +17,13 @@ export function createRateLimiter(options: {
   maxKeys?: number;
 }): RateLimiter {
   const { windowMs, max, maxKeys = 10_000 } = options;
+  const effectiveMaxKeys = Math.max(1, maxKeys);
   const buckets = new Map<string, number[]>();
   let lastPruneMs = 0;
 
   function prune(nowMs: number): void {
-    if (nowMs - lastPruneMs < windowMs && buckets.size < maxKeys) return;
+    const sweepIntervalMs = buckets.size >= effectiveMaxKeys ? Math.min(windowMs, 1_000) : windowMs;
+    if (nowMs - lastPruneMs < sweepIntervalMs) return;
     lastPruneMs = nowMs;
     const cutoff = nowMs - windowMs;
     for (const [k, timestamps] of buckets) {
@@ -31,6 +33,15 @@ export function createRateLimiter(options: {
       } else {
         buckets.set(k, kept);
       }
+    }
+  }
+
+  function evictIfNeeded(key: string): void {
+    if (buckets.has(key)) return;
+    while (buckets.size >= effectiveMaxKeys) {
+      const oldest = buckets.keys().next().value;
+      if (oldest === undefined) break;
+      buckets.delete(oldest);
     }
   }
 
@@ -44,6 +55,7 @@ export function createRateLimiter(options: {
       if (recent.length >= max) {
         const oldest = recent[0] ?? nowMs;
         const retryAfterMs = Math.max(1000, oldest + windowMs - nowMs);
+        buckets.delete(key);
         buckets.set(key, recent);
         return {
           allowed: false,
@@ -52,7 +64,9 @@ export function createRateLimiter(options: {
         };
       }
 
+      evictIfNeeded(key);
       recent.push(nowMs);
+      buckets.delete(key);
       buckets.set(key, recent);
       return {
         allowed: true,
@@ -62,6 +76,7 @@ export function createRateLimiter(options: {
     },
     reset(): void {
       buckets.clear();
+      lastPruneMs = 0;
     },
   };
 }
@@ -80,9 +95,20 @@ export function getClientIp(c: Context, trustProxy: boolean): string {
       if (rightmost) return rightmost;
     }
   }
-  const env = c.env as { remoteAddress?: unknown } | undefined;
+  const env = c.env as
+    | {
+        remoteAddress?: unknown;
+        requestIP?: (req: Request) => { address?: unknown } | null | undefined;
+      }
+    | undefined;
   if (typeof env?.remoteAddress === 'string' && env.remoteAddress.trim()) {
     return env.remoteAddress.trim();
+  }
+  if (typeof env?.requestIP === 'function') {
+    const addr = env.requestIP(c.req.raw)?.address;
+    if (typeof addr === 'string' && addr.trim()) {
+      return addr.trim();
+    }
   }
   return 'direct';
 }
@@ -123,16 +149,27 @@ export function createAccountLockoutTracker(options?: {
   }
 
   const entries = new Map<string, Entry>();
+  const effectiveMaxKeys = Math.max(1, maxKeys);
+  let lastPruneMs = 0;
 
   function normalizeKey(username: string): string {
     return username.trim().toLowerCase();
   }
 
-  function prune(nowMs: number): void {
-    if (entries.size < maxKeys) return;
-    for (const [k, entry] of entries) {
-      if (nowMs > entry.lockedUntilMs && nowMs - entry.lastFailureMs > windowMs) {
-        entries.delete(k);
+  function prune(nowMs: number, key: string): void {
+    if (entries.size >= effectiveMaxKeys && nowMs - lastPruneMs >= 1_000) {
+      lastPruneMs = nowMs;
+      for (const [k, entry] of entries) {
+        if (nowMs > entry.lockedUntilMs && nowMs - entry.lastFailureMs > windowMs) {
+          entries.delete(k);
+        }
+      }
+    }
+    if (!entries.has(key)) {
+      while (entries.size >= effectiveMaxKeys) {
+        const oldest = entries.keys().next().value;
+        if (oldest === undefined) break;
+        entries.delete(oldest);
       }
     }
   }
@@ -163,7 +200,7 @@ export function createAccountLockoutTracker(options?: {
     recordFailure(username: string, nowMs = Date.now()): AccountLockoutResult {
       const key = normalizeKey(username);
       if (!key) return { locked: false, retryAfterSec: 0, failures: 0 };
-      prune(nowMs);
+      prune(nowMs, key);
 
       const prev = entries.get(key);
       const isStale = prev && nowMs > prev.lockedUntilMs && nowMs - prev.lastFailureMs > windowMs;
@@ -176,6 +213,7 @@ export function createAccountLockoutTracker(options?: {
         lockedUntilMs = nowMs + durationMs;
       }
 
+      entries.delete(key);
       entries.set(key, { failures, lastFailureMs: nowMs, lockedUntilMs });
       return {
         locked: lockedUntilMs > nowMs,
@@ -191,6 +229,7 @@ export function createAccountLockoutTracker(options?: {
 
     reset(): void {
       entries.clear();
+      lastPruneMs = 0;
     },
   };
 }

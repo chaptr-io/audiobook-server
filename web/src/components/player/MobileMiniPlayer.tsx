@@ -1,28 +1,26 @@
 import { Loader2, Moon, Pause, Play, RotateCcw } from 'lucide-react';
 import type { MutableRefObject, RefObject } from 'react';
+import { usePlayerState } from '../../context/PlayerContext';
 import { formatSkipDurationShort } from '../../context/player/preferences';
-import type { computeScrubberState } from '../../lib/chapters';
 import { formatClock } from '../../lib/format';
 import type { useLongPress } from '../../lib/useLongPress';
 import { BookCover } from '../library/BookCover';
+import { usePlayerScrubber } from './usePlayerScrubber';
 
 export interface MobileMiniPlayerProps {
   miniBarRef: RefObject<HTMLDivElement | null>;
   miniCoverRef: RefObject<HTMLDivElement | null>;
   suppressMiniClickUntilRef: MutableRefObject<number>;
   mobileExpanded: boolean;
-  scrubber: ReturnType<typeof computeScrubberState>;
   title: string;
   author: string | null;
   coverUrl: string | null;
   coverVersion: number;
   hasChapters: boolean;
-  centerLabel: string;
   rewindSec: number;
   longRewindSec?: number;
   isPlaying: boolean;
   isBuffering: boolean;
-  sleepLabel?: string | null;
   rewindLongPress: ReturnType<typeof useLongPress>;
   onExpand: () => void;
   onRewind: () => void;
@@ -34,23 +32,28 @@ export function MobileMiniPlayer({
   miniCoverRef,
   suppressMiniClickUntilRef,
   mobileExpanded,
-  scrubber,
   title,
   author,
   coverUrl,
   coverVersion,
   hasChapters,
-  centerLabel,
   rewindSec,
   longRewindSec = 300,
   isPlaying,
   isBuffering,
-  sleepLabel,
   rewindLongPress,
   onExpand,
   onRewind,
   onTogglePlay,
 }: MobileMiniPlayerProps) {
+  const { sleepTimer } = usePlayerState();
+  const { scrubber, centerLabel, sleepRemainingSec } = usePlayerScrubber();
+  const sleepLabel =
+    sleepTimer.kind === 'end_of_chapter'
+      ? 'EoC'
+      : sleepTimer.kind === 'minutes' && sleepRemainingSec !== null
+        ? formatClock(sleepRemainingSec)
+        : null;
   return (
     <div
       ref={miniBarRef}

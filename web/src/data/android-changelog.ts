@@ -9,6 +9,17 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.12.4',
+    date: '2026-12-12',
+    title: 'Audio leveling, download resilience, and sync hardening',
+    changes: [
+      'Fixed WebView null loudness coercion so unmeasured books do not attenuate by -6 dB',
+      'Hardened ProGuard/R8 keep rules, unified APK install state in ApkUpdateController, and added dataSync foreground service timeout recovery',
+      "Synced audio 'Set as default' settings to server and fixed offline progress timestamp comparison using Instant parsing",
+      'Added optional release keystore signing support in Gradle',
+    ],
+  },
+  {
     version: '1.12.3',
     date: '2026-12-12',
     title: 'Null-safety cleanup',

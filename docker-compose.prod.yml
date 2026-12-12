@@ -37,7 +37,8 @@ services:
       PORT: 3000
       NODE_ENV: production
       COOKIE_SECURE: ${COOKIE_SECURE:-auto}
-      TRUST_PROXY: ${TRUST_PROXY:-true}
+      # Set TRUST_PROXY=true only when deployed behind a trusted reverse proxy
+      TRUST_PROXY: ${TRUST_PROXY:-false}
       ENABLE_API_DOCS: ${ENABLE_API_DOCS:-false}
       DATA_DIR: /data
       AUDIOBOOKS_DIR: /audiobooks

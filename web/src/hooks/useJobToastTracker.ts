@@ -149,6 +149,7 @@ export function useJobToastTracker({
       }
 
       if (transitionedToDone && incoming.kind !== 'backup') {
+        void loadLibrariesRef.current();
         void loadAllRef.current();
         bumpRefreshKey();
       }
@@ -156,7 +157,7 @@ export function useJobToastTracker({
         refreshInboxCountRef.current({ force: true });
       }
     },
-    [bumpRefreshKey, liveConnectedRef, loadAllRef, refreshInboxCountRef]
+    [bumpRefreshKey, liveConnectedRef, loadAllRef, loadLibrariesRef, refreshInboxCountRef]
   );
 
   const refreshRunningBatchJobs = useCallback(() => {

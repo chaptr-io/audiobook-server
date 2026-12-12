@@ -346,7 +346,7 @@ class AudiobookJsBridge(
                 putBoolean(AudiobookMediaService.ARG_AUTO_NORMALIZE, autoNormalizeEnabled)
                 putDouble(
                     AudiobookMediaService.ARG_BOOK_LOUDNESS_LUFS,
-                    if (bookLoudnessLufs.isFinite()) bookLoudnessLufs else Double.NaN,
+                    com.audiobookserver.app.media.SpeechAudioProcessor.sanitizeBookLoudnessLufs(bookLoudnessLufs),
                 )
             },
         )

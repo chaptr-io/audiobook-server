@@ -36,6 +36,7 @@ class BookDownloadManager(
     private val activeStates = ConcurrentHashMap<String, BookDownloadStateDto>()
     private val activeJobs = ConcurrentHashMap<String, Job>()
     private val retryableFailedBooks = ConcurrentHashMap<String, Boolean>()
+    private val timeoutStoppedBooks = ConcurrentHashMap<String, Boolean>()
     private val cacheLock = Any()
 
     @Volatile
@@ -142,6 +143,7 @@ class BookDownloadManager(
 
     fun cancelDownload(bookId: String) {
         retryableFailedBooks.remove(bookId)
+        timeoutStoppedBooks.remove(bookId)
         activeJobs.remove(bookId)?.cancel()
         activeStates.remove(bookId)
         if (activeJobs.isEmpty()) {
@@ -161,6 +163,7 @@ class BookDownloadManager(
 
     fun deleteDownload(bookId: String) {
         retryableFailedBooks.remove(bookId)
+        timeoutStoppedBooks.remove(bookId)
         activeJobs.remove(bookId)?.cancel()
         activeStates.remove(bookId)
         if (activeJobs.isEmpty()) {
@@ -208,6 +211,7 @@ class BookDownloadManager(
         val stateBookIds = activeStates.keys.toList()
         val allIds = (jobEntries.map { it.key } + stateBookIds).distinct()
         retryableFailedBooks.clear()
+        timeoutStoppedBooks.clear()
         for ((_, job) in jobEntries) {
             job.cancel()
         }
@@ -228,6 +232,35 @@ class BookDownloadManager(
                 emitSnapshot()
             }
         }
+    }
+
+    /**
+     * Pauses all active downloads cleanly when Android's `dataSync` foreground service
+     * reaches its execution timeout, keeping partial track files on disk so users can retry.
+     */
+    fun onForegroundServiceTimeout() {
+        val jobEntries = activeJobs.entries.toList()
+        if (jobEntries.isEmpty() && activeStates.isEmpty()) return
+
+        for ((bookId, _) in jobEntries) {
+            timeoutStoppedBooks[bookId] = true
+        }
+        for ((bookId, job) in jobEntries) {
+            val cur = activeStates[bookId]
+            val isRedownload = downloadStore.isBookDownloaded(bookId)
+            retryableFailedBooks[bookId] = isRedownload
+            activeStates[bookId] = (cur ?: BookDownloadStateDto(
+                bookId = bookId,
+                title = "Download paused",
+                status = "failed",
+            )).copy(
+                status = "failed",
+                error = "Download paused after system time limit; tap retry to resume",
+            )
+            job.cancel()
+        }
+        activeJobs.clear()
+        emitSnapshot()
     }
 
     private suspend fun runDownload(bookId: String, forceRedownload: Boolean = false) {
@@ -388,6 +421,19 @@ class BookDownloadManager(
             emitSnapshot()
             onDownloadCompleted?.invoke(bookId)
         } catch (ce: CancellationException) {
+            if (timeoutStoppedBooks.remove(bookId) == true) {
+                retryableFailedBooks[bookId] = forceRedownload
+                activeStates[bookId] = (activeStates[bookId] ?: BookDownloadStateDto(
+                    bookId = bookId,
+                    title = "Download paused",
+                    status = "failed",
+                )).copy(
+                    status = "failed",
+                    error = "Download paused after system time limit; tap retry to resume",
+                )
+                emitSnapshot()
+                throw ce
+            }
             activeStates.remove(bookId)
             if (activeServerIdProvider() == serverIdAtStart) {
                 if (previousRecord != null) {

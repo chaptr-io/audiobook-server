@@ -18,6 +18,11 @@ internal class ApkUpdateController(
     var pendingInstallApkPath: String? = null
     var pendingInstallApkUri: String? = null
     var awaitingUnknownSourcesResult: Boolean = false
+    var restoredPendingInstallAfterRestart: Boolean = false
+
+    private fun showToast(message: String, duration: Int = Toast.LENGTH_SHORT) {
+        Toast.makeText(activity, message, duration)?.show()
+    }
 
     fun handleApkDownloadComplete(downloadId: Long, localFile: File?, filename: String) {
         val dm = activity.getSystemService(DownloadManager::class.java) ?: return
@@ -44,20 +49,12 @@ internal class ApkUpdateController(
                 if (validFile != null || fallbackUri != null) {
                     requestApkInstall(validFile, fallbackUri)
                 } else {
-                    Toast.makeText(
-                        activity,
-                        "Downloaded $filename, but could not locate APK file",
-                        Toast.LENGTH_SHORT,
-                    ).show()
+                    showToast("Downloaded $filename, but could not locate APK file")
                 }
             }
 
             DownloadManager.STATUS_FAILED -> {
-                Toast.makeText(
-                    activity,
-                    "Failed to download $filename",
-                    Toast.LENGTH_SHORT,
-                ).show()
+                showToast("Failed to download $filename")
             }
         }
     }
@@ -72,6 +69,39 @@ internal class ApkUpdateController(
     fun clearPendingApkInstall() {
         pendingInstallApkPath = null
         pendingInstallApkUri = null
+        restoredPendingInstallAfterRestart = false
+    }
+
+    fun restorePendingInstall(path: String?, uri: String?) {
+        pendingInstallApkPath = path
+        pendingInstallApkUri = uri
+        restoredPendingInstallAfterRestart = path != null || uri != null
+    }
+
+    fun onUnknownSourcesPermissionResult() {
+        awaitingUnknownSourcesResult = false
+        restoredPendingInstallAfterRestart = false
+        val (apkFile, fallbackUri) = consumePendingApkTarget()
+        if (activity.packageManager.canRequestPackageInstalls()) {
+            launchApkInstaller(apkFile, fallbackUri)
+        } else {
+            showToast("Install permission not granted")
+        }
+    }
+
+    fun onResume() {
+        if (awaitingUnknownSourcesResult) return
+        if (pendingInstallApkPath == null && pendingInstallApkUri == null) return
+        if (restoredPendingInstallAfterRestart) {
+            restoredPendingInstallAfterRestart = false
+            val (apkFile, fallbackUri) = consumePendingApkTarget()
+            if (activity.packageManager.canRequestPackageInstalls()) {
+                launchApkInstaller(apkFile, fallbackUri)
+            }
+        } else {
+            val (apkFile, fallbackUri) = consumePendingApkTarget()
+            requestApkInstall(apkFile, fallbackUri)
+        }
     }
 
     fun requestApkInstall(apkFile: File?, fallbackUri: Uri?) {
@@ -93,11 +123,7 @@ internal class ApkUpdateController(
                 pendingInstallApkPath = apkFile?.absolutePath
                 pendingInstallApkUri = fallbackUri?.toString()
                 awaitingUnknownSourcesResult = true
-                Toast.makeText(
-                    activity,
-                    "Allow installing unknown apps to update",
-                    Toast.LENGTH_LONG,
-                ).show()
+                showToast("Allow installing unknown apps to update", Toast.LENGTH_LONG)
                 runCatching {
                     unknownSourcesPermissionLauncher.launch(
                         createUnknownAppSourcesSettingsIntent(activity.packageName),
@@ -105,11 +131,7 @@ internal class ApkUpdateController(
                 }.onFailure {
                     awaitingUnknownSourcesResult = false
                     clearPendingApkInstall()
-                    Toast.makeText(
-                        activity,
-                        "Unable to open install permission settings",
-                        Toast.LENGTH_SHORT,
-                    ).show()
+                    showToast("Unable to open install permission settings")
                 }
             }
         }
@@ -128,13 +150,13 @@ internal class ApkUpdateController(
             fallbackUri
         }
         if (apkUri == null) {
-            Toast.makeText(activity, "Unable to open downloaded APK", Toast.LENGTH_SHORT).show()
+            showToast("Unable to open downloaded APK")
             return
         }
         runCatching {
             activity.startActivity(createApkInstallIntent(apkUri))
         }.onFailure {
-            Toast.makeText(activity, "Unable to launch package installer", Toast.LENGTH_SHORT).show()
+            showToast("Unable to launch package installer")
         }
     }
 }

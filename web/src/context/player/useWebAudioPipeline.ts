@@ -6,7 +6,7 @@ import {
   getPresetBands,
   isEqActive,
 } from '../../lib/audio-eq';
-import { getNativeBridge } from '../../lib/native-bridge';
+import { getNativeBridge, syncNativeAudioLeveling } from '../../lib/native-bridge';
 import {
   computeAutoNormalizeGainDb,
   computeEffectiveGainDb,
@@ -229,7 +229,7 @@ export function useWebAudioPipeline({
   useEffect(() => {
     const nativeBridge = getNativeBridge();
     if (nativeBridge?.setAudioLeveling) {
-      nativeBridge.setAudioLeveling(
+      syncNativeAudioLeveling(
         autoNormalizeEnabled,
         book?.loudness?.integratedLufs ?? null,
         book?.loudness?.truePeakDb ?? null

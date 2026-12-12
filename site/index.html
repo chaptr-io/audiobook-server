@@ -369,7 +369,8 @@
       - "3000:3000"
     environment:
       TZ: America/Los_Angeles
-      TRUST_PROXY: "true"
+      # Set to "true" only behind a trusted reverse proxy (Caddy, Nginx, Cloudflare Tunnel)
+      TRUST_PROXY: "false"
     volumes:
       - ./data:/data
       - ./audiobooks:/audiobooks</code></pre>
