@@ -80,6 +80,7 @@ import {
   updatePersistedInboxScanItems,
 } from './inbox';
 import type { InternalOrganizePlan } from './organizer';
+import type { RecycleBinSource } from './recycle-bin';
 import type { LibraryScanner } from './scanner';
 
 export {
@@ -469,7 +470,7 @@ export class BatchJobManager {
   startRecycleDeleteJob(options: {
     bookIds?: string[];
     libraryId?: string;
-    source?: 'library' | 'inbox';
+    source?: RecycleBinSource;
   }): BatchJobState {
     return startRecycleDeleteJob(this.host, options);
   }
@@ -795,6 +796,9 @@ export class BatchJobManager {
     if (update.transferBytesPerSec !== undefined) {
       job.transferBytesPerSec = update.transferBytesPerSec;
     }
+    if (update.convertTelemetry !== undefined) {
+      job.convertTelemetry = update.convertTelemetry ? { ...update.convertTelemetry } : null;
+    }
 
     if (typeof update.bookFraction === 'number' && Number.isFinite(update.bookFraction)) {
       const clampedFrac = Math.max(0, Math.min(0.99, update.bookFraction));
@@ -821,6 +825,7 @@ export class BatchJobManager {
     job.transferredBytes = null;
     job.totalBytes = null;
     job.transferBytesPerSec = null;
+    job.convertTelemetry = null;
   }
 
   private createJob(
@@ -846,6 +851,7 @@ export class BatchJobManager {
       transferredBytes: null,
       totalBytes: null,
       transferBytesPerSec: null,
+      convertTelemetry: null,
       startedAt: new Date().toISOString(),
       finishedAt: null,
       results: [],
@@ -880,6 +886,7 @@ export class BatchJobManager {
   private cloneJob(job: BatchJobState): BatchJobState {
     return {
       ...job,
+      convertTelemetry: job.convertTelemetry ? { ...job.convertTelemetry } : null,
       results: job.results.map((r) => ({ ...r })),
     };
   }

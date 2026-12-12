@@ -15,6 +15,7 @@ import type {
   RecycleBinListResponse,
   RecycleBinPurgeResult,
   RecycleBinRestoreResult,
+  RecycleBinSource,
   RevertBookHistoryResponse,
   ScanBookAction,
   ScanHistoryResponse,
@@ -198,7 +199,7 @@ export const adminApi = {
     apiRequest<{ deletedCount: number }>(`/api/books/${encodeURIComponent(bookId)}/history`, {
       method: 'DELETE',
     }),
-  listRecycleBin: (options?: { libraryId?: string; source?: 'library' | 'inbox' } | string) => {
+  listRecycleBin: (options?: { libraryId?: string; source?: RecycleBinSource } | string) => {
     const params = new URLSearchParams();
     if (typeof options === 'string') {
       if (options) params.set('libraryId', options);
@@ -218,7 +219,7 @@ export const adminApi = {
   deleteRecycleBin: (options?: {
     bookIds?: string[];
     libraryId?: string;
-    source?: 'library' | 'inbox';
+    source?: RecycleBinSource;
   }) => {
     const params = new URLSearchParams();
     if (options?.libraryId) params.set('libraryId', options.libraryId);

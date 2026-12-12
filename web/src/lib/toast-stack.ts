@@ -1,4 +1,5 @@
 import type {
+  BatchConvertTelemetry,
   BatchJob,
   BatchJobItemResult,
   BatchJobKind,
@@ -35,6 +36,33 @@ export function isServerBackedBatchJob(kind: BatchJobKind): boolean {
   return !CLIENT_ONLY_BATCH_JOB_KINDS.has(kind);
 }
 
+function isConvertTelemetryEqual(
+  a: BatchConvertTelemetry | null | undefined,
+  b: BatchConvertTelemetry | null | undefined
+): boolean {
+  if (a === b) return true;
+  if (!a || !b) return !a && !b;
+  return (
+    a.format === b.format &&
+    a.bitrate === b.bitrate &&
+    a.mono === b.mono &&
+    a.isStreamCopy === b.isStreamCopy &&
+    a.originalHandling === b.originalHandling &&
+    a.sourceTrackCount === b.sourceTrackCount &&
+    a.chapterCount === b.chapterCount &&
+    a.sourceBytes === b.sourceBytes &&
+    a.totalDurationSec === b.totalDurationSec &&
+    a.encodedDurationSec === b.encodedDurationSec &&
+    a.encodingSpeedX === b.encodingSpeedX &&
+    a.outputBytes === b.outputBytes &&
+    a.phase === b.phase &&
+    (a.parallelWorkers ?? null) === (b.parallelWorkers ?? null) &&
+    (a.totalChunks ?? null) === (b.totalChunks ?? null) &&
+    (a.completedChunks ?? null) === (b.completedChunks ?? null) &&
+    (a.activeWorkers ?? null) === (b.activeWorkers ?? null)
+  );
+}
+
 function isBatchJobSnapshotEqual(a: BatchJob, b: BatchJob): boolean {
   if (a === b) return true;
   if (
@@ -55,6 +83,7 @@ function isBatchJobSnapshotEqual(a: BatchJob, b: BatchJob): boolean {
     (a.transferredBytes ?? null) !== (b.transferredBytes ?? null) ||
     (a.totalBytes ?? null) !== (b.totalBytes ?? null) ||
     (a.transferBytesPerSec ?? null) !== (b.transferBytesPerSec ?? null) ||
+    !isConvertTelemetryEqual(a.convertTelemetry, b.convertTelemetry) ||
     a.startedAt !== b.startedAt ||
     a.finishedAt !== b.finishedAt ||
     a.error !== b.error ||

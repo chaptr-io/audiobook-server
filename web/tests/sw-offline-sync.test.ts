@@ -1,0 +1,331 @@
+import { describe, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+interface FakeStore {
+  keyPath: string;
+  indexes: Map<string, { keyPath: string; options?: IDBIndexParameters }>;
+  rows: Map<string, Record<string, unknown>>;
+}
+
+function createFakeIndexedDb(initialStores?: Record<string, Record<string, unknown>[]>) {
+  const stores = new Map<string, FakeStore>();
+  let version = 0;
+
+  if (initialStores) {
+    version = 2;
+    const keyPaths: Record<string, string> = {
+      books: 'bookId',
+      trackBlobs: 'key',
+      pendingProgress: 'bookId',
+      pendingSessions: 'id',
+      pendingBookmarks: 'id',
+    };
+    for (const [name, keyPath] of Object.entries(keyPaths)) {
+      const rows = new Map<string, Record<string, unknown>>();
+      for (const row of initialStores[name] ?? []) {
+        rows.set(String(row[keyPath]), { ...row });
+      }
+      stores.set(name, { keyPath, indexes: new Map(), rows });
+    }
+  }
+
+  let closedCount = 0;
+
+  const makeDb = () => ({
+    objectStoreNames: {
+      contains: (name: string) => stores.has(name),
+    },
+    createObjectStore: (name: string, opts: { keyPath: string }) => {
+      const store: FakeStore = {
+        keyPath: opts.keyPath,
+        indexes: new Map(),
+        rows: new Map(),
+      };
+      stores.set(name, store);
+      return {
+        createIndex: (idxName: string, keyPath: string, options?: IDBIndexParameters) => {
+          store.indexes.set(idxName, { keyPath, options });
+        },
+      };
+    },
+    transaction: (storeName: string) => {
+      const store = stores.get(storeName);
+      if (!store) throw new Error(`Missing store: ${storeName}`);
+      const tx: {
+        oncomplete: (() => void) | null;
+        onerror: (() => void) | null;
+        onabort: (() => void) | null;
+        error: Error | null;
+        objectStore: (name: string) => {
+          getAll: () => Record<string, unknown>;
+          get: (key: string) => Record<string, unknown>;
+          delete: (key: string) => void;
+          put: (val: Record<string, unknown>) => void;
+        };
+      } = {
+        oncomplete: null,
+        onerror: null,
+        onabort: null,
+        error: null,
+        objectStore: () => ({
+          getAll: () => {
+            const req: { result?: unknown; onsuccess?: () => void; onerror?: () => void } = {};
+            queueMicrotask(() => {
+              req.result = Array.from(store.rows.values()).map((r) => ({ ...r }));
+              req.onsuccess?.();
+            });
+            return req;
+          },
+          get: (key: string) => {
+            const req: { result?: unknown; onsuccess?: () => void; onerror?: () => void } = {};
+            queueMicrotask(() => {
+              const row = store.rows.get(String(key));
+              req.result = row ? { ...row } : undefined;
+              req.onsuccess?.();
+              queueMicrotask(() => tx.oncomplete?.());
+            });
+            return req;
+          },
+          delete: (key: string) => {
+            store.rows.delete(String(key));
+            queueMicrotask(() => tx.oncomplete?.());
+          },
+          put: (val: Record<string, unknown>) => {
+            store.rows.set(String(val[store.keyPath]), { ...val });
+            queueMicrotask(() => tx.oncomplete?.());
+          },
+        }),
+      };
+      return tx;
+    },
+    close: () => {
+      closedCount += 1;
+    },
+  });
+
+  const indexedDB = {
+    open: (_name: string, targetVersion: number) => {
+      const db = makeDb();
+      const req: {
+        result: ReturnType<typeof makeDb>;
+        error: Error | null;
+        onupgradeneeded: (() => void) | null;
+        onsuccess: (() => void) | null;
+        onerror: (() => void) | null;
+      } = {
+        result: db,
+        error: null,
+        onupgradeneeded: null,
+        onsuccess: null,
+        onerror: null,
+      };
+      queueMicrotask(() => {
+        if (version < targetVersion) {
+          version = targetVersion;
+          req.onupgradeneeded?.();
+        }
+        req.onsuccess?.();
+      });
+      return req;
+    },
+  };
+
+  return {
+    indexedDB,
+    stores,
+    getClosedCount: () => closedCount,
+  };
+}
+
+function loadServiceWorkerHarness(opts: {
+  initialStores?: Record<string, Record<string, unknown>[]>;
+  fetchHandler: (url: string, init?: RequestInit) => Promise<Response>;
+}) {
+  const swSource = readFileSync(resolve(import.meta.dir, '../public/sw.js'), 'utf8');
+  const idb = createFakeIndexedDb(opts.initialStores);
+  const listeners = new Map<string, Array<(event: unknown) => void>>();
+  const postedMessages: unknown[] = [];
+
+  const selfMock = {
+    location: { origin: 'https://books.example.com' },
+    skipWaiting: () => Promise.resolve(),
+    clients: {
+      claim: () => Promise.resolve(),
+      matchAll: async () => [
+        {
+          postMessage: (msg: unknown) => postedMessages.push(msg),
+        },
+      ],
+    },
+    addEventListener: (type: string, fn: (event: unknown) => void) => {
+      const list = listeners.get(type) ?? [];
+      list.push(fn);
+      listeners.set(type, list);
+    },
+  };
+
+  const cachesMock = {
+    open: async () => ({ addAll: async () => {}, put: async () => {} }),
+    keys: async () => [],
+    delete: async () => true,
+    match: async () => undefined,
+  };
+
+  const runner = new Function('self', 'caches', 'indexedDB', 'fetch', swSource);
+  runner(selfMock, cachesMock, idb.indexedDB, opts.fetchHandler);
+
+  async function triggerOfflineSync() {
+    const syncHandlers = listeners.get('sync') ?? [];
+    expect(syncHandlers.length).toBeGreaterThan(0);
+    let waitPromise: Promise<unknown> | null = null;
+    for (const handler of syncHandlers) {
+      handler({
+        tag: 'audiobook-offline-sync',
+        waitUntil: (p: Promise<unknown>) => {
+          waitPromise = p;
+        },
+      });
+    }
+    expect(waitPromise).not.toBeNull();
+    await waitPromise;
+  }
+
+  return {
+    idb,
+    postedMessages,
+    triggerOfflineSync,
+  };
+}
+
+describe('Service Worker offline background sync (web/public/sw.js)', () => {
+  test('creates all offline IndexedDB object stores and indexes during onupgradeneeded on a fresh DB', async () => {
+    const harness = loadServiceWorkerHarness({
+      fetchHandler: async () => new Response('{}', { status: 200 }),
+    });
+
+    await harness.triggerOfflineSync();
+
+    expect(harness.idb.stores.has('books')).toBe(true);
+    expect(harness.idb.stores.has('trackBlobs')).toBe(true);
+    expect(harness.idb.stores.get('trackBlobs')?.indexes.has('byBookId')).toBe(true);
+    expect(harness.idb.stores.has('pendingProgress')).toBe(true);
+    expect(harness.idb.stores.has('pendingSessions')).toBe(true);
+    expect(harness.idb.stores.has('pendingBookmarks')).toBe(true);
+    expect(harness.idb.getClosedCount()).toBe(1);
+  });
+
+  test('syncs pending listening sessions to PUT /api/stats/sessions/:id and preserves them on transient errors', async () => {
+    const calls: Array<{ url: string; method?: string }> = [];
+    const harness = loadServiceWorkerHarness({
+      initialStores: {
+        pendingSessions: [
+          {
+            id: 'sess-1',
+            bookId: 'book-1',
+            startedAt: '2026-01-01T10:00:00.000Z',
+            endedAt: '2026-01-01T10:15:00.000Z',
+            timeListeningSec: 900,
+            startPositionSec: 0,
+            endPositionSec: 900,
+            playbackRate: 1.25,
+          },
+          {
+            id: 'sess-2',
+            bookId: 'book-2',
+            startedAt: '2026-01-01T11:00:00.000Z',
+            endedAt: '2026-01-01T11:10:00.000Z',
+            timeListeningSec: 600,
+            startPositionSec: 100,
+            endPositionSec: 700,
+            playbackRate: 1.0,
+          },
+        ],
+      },
+      fetchHandler: async (url, init) => {
+        calls.push({ url, method: init?.method });
+        if (url === '/api/stats/sessions/sess-1') {
+          return new Response(JSON.stringify({ ok: true }), { status: 200 });
+        }
+        return new Response(JSON.stringify({ error: 'Unavailable' }), { status: 503 });
+      },
+    });
+
+    await expect(harness.triggerOfflineSync()).rejects.toThrow('Transient error');
+
+    expect(calls).toEqual([
+      { url: '/api/stats/sessions/sess-1', method: 'PUT' },
+      { url: '/api/stats/sessions/sess-2', method: 'PUT' },
+    ]);
+    expect(harness.idb.stores.get('pendingSessions')?.rows.has('sess-1')).toBe(false);
+    expect(harness.idb.stores.get('pendingSessions')?.rows.has('sess-2')).toBe(true);
+    expect(harness.idb.getClosedCount()).toBe(1);
+  });
+
+  test('does not delete a newer pendingProgress entry written while an older PUT is in flight', async () => {
+    const harness = loadServiceWorkerHarness({
+      initialStores: {
+        pendingProgress: [
+          {
+            bookId: 'book-race',
+            trackId: 't1',
+            positionSec: 120,
+            isFinished: false,
+            updatedAt: '2026-01-01T00:00:00Z',
+          },
+        ],
+      },
+      fetchHandler: async () => {
+        // Simulate active tab writing newer progress (123ms later — also tests ISO fractional-second vs Z ordering)
+        harness.idb.stores.get('pendingProgress')?.rows.set('book-race', {
+          bookId: 'book-race',
+          trackId: 't1',
+          positionSec: 360,
+          isFinished: false,
+          updatedAt: '2026-01-01T00:00:00.123Z',
+        });
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      },
+    });
+
+    await harness.triggerOfflineSync();
+
+    const remaining = harness.idb.stores.get('pendingProgress')?.rows.get('book-race');
+    expect(remaining).toBeDefined();
+    expect(remaining?.positionSec).toBe(360);
+    expect(remaining?.updatedAt).toBe('2026-01-01T00:00:00.123Z');
+  });
+
+  test('retries pendingProgress with trackId: null when server rejects a stale trackId with HTTP 400', async () => {
+    const bodies: Array<Record<string, unknown>> = [];
+    const harness = loadServiceWorkerHarness({
+      initialStores: {
+        pendingProgress: [
+          {
+            bookId: 'book-stale',
+            trackId: 'deleted-track',
+            positionSec: 450,
+            isFinished: false,
+            updatedAt: '2026-01-01T00:05:00.000Z',
+          },
+        ],
+      },
+      fetchHandler: async (_url, init) => {
+        const parsed = JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown>;
+        bodies.push(parsed);
+        if (parsed.trackId !== null) {
+          return new Response(JSON.stringify({ error: 'Track not found' }), { status: 400 });
+        }
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      },
+    });
+
+    await harness.triggerOfflineSync();
+
+    expect(bodies).toHaveLength(2);
+    expect(bodies[0]?.trackId).toBe('deleted-track');
+    expect(bodies[1]?.trackId).toBeNull();
+    expect(bodies[1]?.positionSec).toBe(450);
+    expect(harness.idb.stores.get('pendingProgress')?.rows.has('book-stale')).toBe(false);
+  });
+});

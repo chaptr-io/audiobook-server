@@ -21,10 +21,15 @@ import { ErrorSchema } from './schemas';
 
 const RecycledBookItemSchema = z.object({
   id: z.string().uuid(),
-  source: z.enum(['library', 'inbox']),
+  source: z.enum(['library', 'inbox', 'version']),
   sourceKind: z.enum(['folder', 'file']).nullable(),
   libraryId: z.string().uuid().nullable(),
   libraryName: z.string().nullable(),
+  bookId: z.string().uuid().nullable().optional(),
+  bookTrashed: z.boolean().optional(),
+  versionLabel: z.string().nullable().optional(),
+  versionFormat: z.string().nullable().optional(),
+  versionTrackCount: z.number().int().nonnegative().nullable().optional(),
   title: z.string(),
   author: z.string().nullable(),
   series: z.string().nullable(),
@@ -45,12 +50,12 @@ const listRecycleBinRoute = createRoute({
   method: 'get',
   path: '/recycle-bin',
   tags: ['Admin'],
-  summary: 'List audiobooks and inbox items in the Recycle Bin (admin only)',
+  summary: 'List audiobooks, inbox items, and audio versions in the Recycle Bin (admin only)',
   security: [{ BearerAuth: [] }],
   request: {
     query: z.object({
       libraryId: z.string().uuid().optional(),
-      source: z.enum(['library', 'inbox']).optional(),
+      source: z.enum(['library', 'inbox', 'version']).optional(),
     }),
   },
   responses: {
@@ -136,7 +141,7 @@ const deleteRecycleBinRoute = createRoute({
   request: {
     query: z.object({
       libraryId: z.string().uuid().optional(),
-      source: z.enum(['library', 'inbox']).optional(),
+      source: z.enum(['library', 'inbox', 'version']).optional(),
     }),
     body: {
       content: {
@@ -389,7 +394,7 @@ export function registerAdminRecycleBinRoutes(router: OpenAPIHono<HonoEnv>, deps
     request: {
       query: z.object({
         libraryId: z.string().uuid().optional(),
-        source: z.enum(['library', 'inbox']).optional(),
+        source: z.enum(['library', 'inbox', 'version']).optional(),
       }),
       body: {
         required: false,

@@ -11,9 +11,10 @@ import {
   Square,
   X,
 } from 'lucide-react';
-import { memo, useState } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import type { DownloadToastSummary } from '../../../lib/download-toast';
+import { useDownloadProgressMap } from '../../../context/DownloadsContext';
+import { applyDownloadProgressMap, type DownloadToastSummary } from '../../../lib/download-toast';
 import { formatByteProgress, formatTransferRate } from '../../../lib/format';
 import {
   computeByteEtaSec,
@@ -40,7 +41,7 @@ interface DownloadQueueToastCardProps {
 }
 
 export const DownloadQueueToastCard = memo(function DownloadQueueToastCard({
-  downloadSummary,
+  downloadSummary: baseDownloadSummary,
   mode = 'floating',
   isExpanded,
   onToggleExpand,
@@ -52,6 +53,11 @@ export const DownloadQueueToastCard = memo(function DownloadQueueToastCard({
   onNavigate,
 }: DownloadQueueToastCardProps) {
   const [downloadFilter, setDownloadFilter] = useState<DownloadItemFilter>('all');
+  const progressMap = useDownloadProgressMap();
+  const downloadSummary = useMemo(
+    () => applyDownloadProgressMap(baseDownloadSummary, progressMap) ?? baseDownloadSummary,
+    [baseDownloadSummary, progressMap]
+  );
 
   const isDlRunning = downloadSummary.isRunning;
   const current = downloadSummary.currentItem;

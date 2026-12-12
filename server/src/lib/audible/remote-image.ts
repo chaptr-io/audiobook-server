@@ -1,6 +1,7 @@
 import { ALLOWED_COVER_HOSTS, type FetchLike, MAX_REMOTE_COVER_BYTES } from '../audible';
 import { createAbortError } from '../ffprobe';
 import { BodyTooLargeError, readStreamWithLimit } from '../read-body';
+import { isPrivateOrReservedIp } from '../url-safety';
 
 export function isAllowedAudibleCoverUrl(rawUrl: string): boolean {
   try {
@@ -122,22 +123,6 @@ export async function fetchAudibleCoverImage(
   }
 }
 
-function isPrivateOrReservedIpv4(host: string): boolean {
-  const match = host.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
-  if (!match) return false;
-  const [a, b, c, d] = match.slice(1).map((n) => Number.parseInt(n, 10));
-  if ([a, b, c, d].some((n) => n === undefined || !Number.isFinite(n) || n < 0 || n > 255)) {
-    return true;
-  }
-  if (a === 0 || a === 10 || a === 127) return true;
-  if (a === 169 && b === 254) return true;
-  if (a === 172 && b! >= 16 && b! <= 31) return true;
-  if (a === 192 && b === 168) return true;
-  if (a === 100 && b! >= 64 && b! <= 127) return true;
-  if (a! >= 224) return true;
-  return false;
-}
-
 export function isSafeRemoteImageUrl(rawUrl: string): boolean {
   try {
     const parsed = new URL(rawUrl);
@@ -155,7 +140,7 @@ export function isSafeRemoteImageUrl(rawUrl: string): boolean {
     }
     // Reject bracketed IPv6 literals or raw IPv4 private/reserved addresses
     if (host.startsWith('[') || host.includes(':')) return false;
-    if (isPrivateOrReservedIpv4(host)) return false;
+    if (isPrivateOrReservedIp(host)) return false;
     if (!host.includes('.')) return false;
     return true;
   } catch {

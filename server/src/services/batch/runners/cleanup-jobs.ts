@@ -20,6 +20,7 @@ import {
   listRecycledBooks,
   moveBooksToRecycleBin,
   permanentlyDeleteRecycledBooks,
+  type RecycleBinSource,
   restoreRecycledBooks,
 } from '../../recycle-bin';
 import { cleanupOrphanedEntities } from '../../relations';
@@ -287,7 +288,12 @@ export function startRecycleRestoreJob(
   return host.launchJob('recycle_restore', uniqueIds.length, async (jobId, signal) => {
     try {
       const listed = listRecycledBooks({ db: host.db });
-      const titleById = new Map(listed.items.map((item) => [item.id, item.title]));
+      const titleById = new Map(
+        listed.items.map((item) => [
+          item.id,
+          item.versionLabel ? `${item.title} (${item.versionLabel})` : item.title,
+        ])
+      );
       let cancelled = false;
 
       for (const id of uniqueIds) {
@@ -376,7 +382,7 @@ export function startRecycleRestoreJob(
 
 export function startRecycleDeleteJob(
   host: BatchJobHost,
-  options: { bookIds?: string[]; libraryId?: string; source?: 'library' | 'inbox' }
+  options: { bookIds?: string[]; libraryId?: string; source?: RecycleBinSource }
 ): BatchJobState {
   const conflicting = host.hasActiveJobKind(['recycle_restore', 'recycle_delete']);
   if (conflicting) {
@@ -387,7 +393,12 @@ export function startRecycleDeleteJob(
     { db: host.db },
     { libraryId: options.libraryId, source: options.source }
   );
-  const titleById = new Map(listed.items.map((item) => [item.id, item.title]));
+  const titleById = new Map(
+    listed.items.map((item) => [
+      item.id,
+      item.versionLabel ? `${item.title} (${item.versionLabel})` : item.title,
+    ])
+  );
   const targetIds =
     options.bookIds && options.bookIds.length > 0
       ? Array.from(new Set(options.bookIds))

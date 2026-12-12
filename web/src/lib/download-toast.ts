@@ -1,4 +1,4 @@
-import type { DownloadEntry } from '../context/DownloadsContext';
+import type { DownloadEntry, DownloadProgressMap } from '../context/DownloadsContext';
 import { isActiveDownloadStatus } from './series-downloads';
 
 export interface DownloadToastSummary {
@@ -49,37 +49,18 @@ export function syncTrackedDownloadIds(prevIds: string[], items: DownloadEntry[]
   return next;
 }
 
-export function buildDownloadToastSummary(
-  trackedIds: string[],
-  itemsById: Record<string, DownloadEntry>,
-  startedAtMs?: number | null
-): DownloadToastSummary | null {
-  const items: DownloadEntry[] = [];
-  const seen = new Set<string>();
-  for (const id of trackedIds) {
-    if (seen.has(id)) continue;
-    const entry = itemsById[id];
-    if (!entry) continue;
-    seen.add(id);
-    items.push(entry);
-  }
-
-  if (items.length === 0) return null;
-
-  const activeItems: DownloadEntry[] = [];
-  const completedItems: DownloadEntry[] = [];
-  const failedItems: DownloadEntry[] = [];
-
-  for (const item of items) {
-    if (isActiveDownloadStatus(item.status)) {
-      activeItems.push(item);
-    } else if (item.status === 'downloaded') {
-      completedItems.push(item);
-    } else if (item.status === 'failed') {
-      failedItems.push(item);
-    }
-  }
-
+function computeDownloadMetrics(
+  items: DownloadEntry[],
+  activeItems: DownloadEntry[],
+  completedItems: DownloadEntry[],
+  failedItems: DownloadEntry[]
+): {
+  currentItem: DownloadEntry | null;
+  bytesDownloaded: number;
+  totalBytes: number;
+  bytesPerSec: number | null;
+  percent: number;
+} {
   const currentItem =
     activeItems.find((i) => i.status === 'downloading' || i.status === 'saving') ??
     activeItems[0] ??
@@ -124,6 +105,48 @@ export function buildDownloadToastSummary(
         ? Math.round(((completedItems.length + failedItems.length) / items.length) * 100)
         : 0;
 
+  return {
+    currentItem,
+    bytesDownloaded,
+    totalBytes,
+    bytesPerSec: totalBytesPerSec > 0 ? totalBytesPerSec : null,
+    percent,
+  };
+}
+
+export function buildDownloadToastSummary(
+  trackedIds: string[],
+  itemsById: Record<string, DownloadEntry>,
+  startedAtMs?: number | null
+): DownloadToastSummary | null {
+  const items: DownloadEntry[] = [];
+  const seen = new Set<string>();
+  for (const id of trackedIds) {
+    if (seen.has(id)) continue;
+    const entry = itemsById[id];
+    if (!entry) continue;
+    seen.add(id);
+    items.push(entry);
+  }
+
+  if (items.length === 0) return null;
+
+  const activeItems: DownloadEntry[] = [];
+  const completedItems: DownloadEntry[] = [];
+  const failedItems: DownloadEntry[] = [];
+
+  for (const item of items) {
+    if (isActiveDownloadStatus(item.status)) {
+      activeItems.push(item);
+    } else if (item.status === 'downloaded') {
+      completedItems.push(item);
+    } else if (item.status === 'failed') {
+      failedItems.push(item);
+    }
+  }
+
+  const metrics = computeDownloadMetrics(items, activeItems, completedItems, failedItems);
+
   let resolvedStartedAtMs: number | null =
     typeof startedAtMs === 'number' && Number.isFinite(startedAtMs) && startedAtMs > 0
       ? startedAtMs
@@ -147,17 +170,86 @@ export function buildDownloadToastSummary(
     activeItems,
     completedItems,
     failedItems,
-    currentItem,
+    currentItem: metrics.currentItem,
     totalCount: items.length,
     completedCount: completedItems.length,
     failedCount: failedItems.length,
     activeCount: activeItems.length,
-    bytesDownloaded,
-    totalBytes,
-    bytesPerSec: totalBytesPerSec > 0 ? totalBytesPerSec : null,
-    percent,
+    bytesDownloaded: metrics.bytesDownloaded,
+    totalBytes: metrics.totalBytes,
+    bytesPerSec: metrics.bytesPerSec,
+    percent: metrics.percent,
     isRunning: activeItems.length > 0,
     hasFailures: failedItems.length > 0,
     startedAtMs: resolvedStartedAtMs,
+  };
+}
+
+/**
+ * Overlays high-frequency live byte/speed progress from `DownloadProgressContext`
+ * onto a structurally-memoized `DownloadToastSummary` without forcing app-wide re-renders.
+ */
+export function applyDownloadProgressMap(
+  summary: DownloadToastSummary | null,
+  progressMap: DownloadProgressMap
+): DownloadToastSummary | null {
+  if (!summary?.isRunning) return summary;
+
+  let changed = false;
+  for (const item of summary.activeItems) {
+    const live = progressMap[item.bookId];
+    if (!live) continue;
+    const nextTotal = live.totalBytes > 0 ? live.totalBytes : item.totalBytes;
+    const nextBytes = live.bytesDownloaded;
+    const nextRate = live.bytesPerSec;
+    if (
+      nextBytes !== item.bytesDownloaded ||
+      nextTotal !== item.totalBytes ||
+      (nextRate ?? null) !== (item.bytesPerSec ?? null)
+    ) {
+      changed = true;
+      break;
+    }
+  }
+
+  if (!changed) return summary;
+
+  const nextItems = summary.items.map((item) => {
+    if (!isActiveDownloadStatus(item.status)) return item;
+    const live = progressMap[item.bookId];
+    if (!live) return item;
+    const nextTotal = live.totalBytes > 0 ? live.totalBytes : item.totalBytes;
+    if (
+      live.bytesDownloaded === item.bytesDownloaded &&
+      nextTotal === item.totalBytes &&
+      (live.bytesPerSec ?? null) === (item.bytesPerSec ?? null)
+    ) {
+      return item;
+    }
+    return {
+      ...item,
+      bytesDownloaded: live.bytesDownloaded,
+      totalBytes: nextTotal,
+      bytesPerSec: live.bytesPerSec,
+    };
+  });
+
+  const nextActiveItems = nextItems.filter((item) => isActiveDownloadStatus(item.status));
+  const metrics = computeDownloadMetrics(
+    nextItems,
+    nextActiveItems,
+    summary.completedItems,
+    summary.failedItems
+  );
+
+  return {
+    ...summary,
+    items: nextItems,
+    activeItems: nextActiveItems,
+    currentItem: metrics.currentItem,
+    bytesDownloaded: metrics.bytesDownloaded,
+    totalBytes: metrics.totalBytes,
+    bytesPerSec: metrics.bytesPerSec,
+    percent: metrics.percent,
   };
 }

@@ -1,7 +1,8 @@
 import { ArrowDownRight, Minus, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { matchPath, useLocation } from 'react-router-dom';
-import type { DownloadToastSummary } from '../../lib/download-toast';
+import { useDownloadProgressMap } from '../../context/DownloadsContext';
+import { applyDownloadProgressMap, type DownloadToastSummary } from '../../lib/download-toast';
 import {
   getDismissibleToastSummary,
   getSortedToastItems,
@@ -236,16 +237,22 @@ export function BatchJobToast({
     ]
   );
 
+  const downloadProgressMap = useDownloadProgressMap();
+  const liveDownloadSummary = useMemo(
+    () => applyDownloadProgressMap(downloadSummary, downloadProgressMap),
+    [downloadSummary, downloadProgressMap]
+  );
+
   const traySummary = useMemo(
     () =>
       getToastTraySummary({
         jobs,
         scans,
         embeds,
-        downloadSummary,
+        downloadSummary: liveDownloadSummary,
         uploadSummary,
       }),
-    [jobs, scans, embeds, downloadSummary, uploadSummary]
+    [jobs, scans, embeds, liveDownloadSummary, uploadSummary]
   );
 
   const sortedToastItems = useMemo(

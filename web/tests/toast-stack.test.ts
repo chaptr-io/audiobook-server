@@ -1206,4 +1206,60 @@ describe('per-toast docking helpers', () => {
     const ids = sorted.map((item) => (item.kind === 'job' ? item.job.jobId : item.kind));
     expect(ids).toEqual(['job-a', 'job-b', 'download', 'job-invalid']);
   });
+
+  it('propagates convertTelemetry updates in mergeBatchJobUpdate even when percent is unchanged', () => {
+    const existing = makeBatchJob({
+      kind: 'convert',
+      status: 'running',
+      totalBooks: 1,
+      completedBooks: 0,
+      succeededCount: 0,
+      percent: 40,
+      stage: 'Encoding Opus chunks (2/8)',
+      currentBookId: 'book-1',
+      currentBookTitle: 'Beginnings',
+      convertTelemetry: {
+        format: 'opus',
+        bitrate: '48k',
+        mono: true,
+        isStreamCopy: false,
+        originalHandling: 'keep',
+        sourceTrackCount: 12,
+        chapterCount: 40,
+        sourceBytes: 500_000_000,
+        totalDurationSec: 58140,
+        encodedDurationSec: 20000,
+        encodingSpeedX: 38.2,
+        outputBytes: 110_000_000,
+        phase: 'encoding',
+        parallelWorkers: 8,
+        totalChunks: 8,
+        completedChunks: 2,
+        activeWorkers: 8,
+      },
+    });
+
+    const incoming: BatchJob = {
+      ...existing,
+      convertTelemetry: {
+        ...existing.convertTelemetry!,
+        encodedDurationSec: 23292,
+        encodingSpeedX: 42.5,
+        outputBytes: 140_000_000,
+        completedChunks: 3,
+      },
+    };
+
+    const merged = mergeBatchJobUpdate(existing, incoming);
+    expect(merged).not.toBe(existing);
+    expect(merged.convertTelemetry?.encodingSpeedX).toBe(42.5);
+    expect(merged.convertTelemetry?.completedChunks).toBe(3);
+
+    // Identical telemetry snapshot preserves referential equality
+    const sameAgain = mergeBatchJobUpdate(merged, {
+      ...merged,
+      convertTelemetry: { ...merged.convertTelemetry! },
+    });
+    expect(sameAgain).toBe(merged);
+  });
 });

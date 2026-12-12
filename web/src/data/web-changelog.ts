@@ -7,6 +7,34 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.35.5',
+    date: '2026-12-12',
+    title: 'Recycled Audio Versions in Recycle Bin',
+    changes: [
+      'Display recycled audio versions in the Admin Recycle Bin with filtering, bulk restore/delete, Empty Bin support, and auto-purge countdowns',
+      'Show retention countdown and Recycle Bin link under Book Detail Recycled Originals, and fix parent-book trash/purge edge cases',
+    ],
+  },
+  {
+    version: '1.35.4',
+    date: '2026-12-12',
+    title: 'Security & Offline Sync Fixes',
+    changes: [
+      'Block SSRF targets, redirects, and oversized payloads in user remote sync (with ALLOW_PRIVATE_REMOTE_SYNC opt-in for LAN sync)',
+      'Fix PWA background sync route for offline listening sessions, IndexedDB store creation, progress race guard, and stale track retry',
+      'Show live download bytes, percent, speed, and ETA in the download progress toast and header tasks badge',
+    ],
+  },
+  {
+    version: '1.35.3',
+    date: '2026-12-12',
+    title: 'Richer Merge / Convert Audio Toast Diagnostics',
+    changes: [
+      'Show live FFmpeg encoding speed, audio position, output bytes, encoding ETA, target codec/bitrate profile, and parallel Opus worker/chunk progress in the Merge / Convert Audio toast',
+      'Fix completed convert result labels (.m4b container with before/after size delta) and convert job telemetry cleanup',
+    ],
+  },
+  {
     version: '1.35.2',
     date: '2026-12-12',
     title: 'Security & performance hardening',

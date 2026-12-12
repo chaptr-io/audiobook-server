@@ -13,11 +13,13 @@ import {
 import {
   executeRemoteSyncWithToken,
   extractRemoteError,
-  normalizeRemoteBaseUrl,
+  formatRemoteSyncFetchError,
+  REMOTE_SYNC_MAX_AUTH_BYTES,
   RemoteSyncError,
   readJsonSafe,
   UserDataRemoteDirectionSchema,
   UserRemoteSyncService,
+  validateRemoteSyncBaseUrl,
 } from '../services/user-remote-sync';
 import type { AppDependencies, HonoEnv } from '../types';
 import { ErrorSchema } from './schemas';
@@ -316,9 +318,19 @@ export function createUserDataSyncRoutes(deps: AppDependencies) {
     const auth = c.get('auth');
     const body = c.req.valid('json');
     const fetchImpl = deps.fetchFn ?? fetch;
-    const baseUrl = normalizeRemoteBaseUrl(body.remoteUrl);
-    if (!baseUrl) {
-      return c.json({ error: 'Remote server URL must be a valid http:// or https:// URL.' }, 400);
+    let baseUrl: string;
+    try {
+      baseUrl = await validateRemoteSyncBaseUrl(deps, body.remoteUrl);
+    } catch (err) {
+      return c.json(
+        {
+          error:
+            err instanceof RemoteSyncError
+              ? err.message
+              : 'Remote server URL must be a valid http:// or https:// URL.',
+        },
+        400
+      );
     }
 
     const categories = body.categories ?? [...USER_DATA_SYNC_CATEGORIES];
@@ -334,14 +346,32 @@ export function createUserDataSyncRoutes(deps: AppDependencies) {
           password: body.password,
           deviceName: 'Audiobook Server Sync',
         }),
+        redirect: 'error',
         signal: AbortSignal.timeout(15_000),
       });
     } catch (err) {
-      const detail = err instanceof Error ? err.message : 'Connection failed';
-      return c.json({ error: `Could not reach remote server (${baseUrl}): ${detail}` }, 502);
+      return c.json(
+        { error: formatRemoteSyncFetchError(err, 'Could not reach remote server') },
+        502
+      );
     }
 
-    const loginJson = await readJsonSafe(loginRes);
+    if (loginRes.status >= 300 && loginRes.status < 400) {
+      return c.json(
+        { error: 'Could not reach remote server: remote server returned a disallowed redirect.' },
+        502
+      );
+    }
+
+    let loginJson: unknown;
+    try {
+      loginJson = await readJsonSafe(loginRes, REMOTE_SYNC_MAX_AUTH_BYTES);
+    } catch (err) {
+      return c.json(
+        { error: err instanceof RemoteSyncError ? err.message : 'Remote login response invalid' },
+        502
+      );
+    }
     if (!loginRes.ok) {
       const msg = extractRemoteError(loginJson, `Remote login failed with HTTP ${loginRes.status}`);
       return c.json({ error: `Remote server authentication failed: ${msg}` }, 401);
@@ -461,6 +491,7 @@ export function createUserDataSyncRoutes(deps: AppDependencies) {
               'Content-Type': 'application/json',
             },
             body: JSON.stringify({ refreshToken }),
+            redirect: 'error',
             signal: AbortSignal.timeout(5_000),
           });
         } catch {
@@ -534,7 +565,15 @@ export function createUserDataSyncRoutes(deps: AppDependencies) {
     } catch (err) {
       if (err instanceof RemoteSyncError) {
         const status =
-          err.status === 401 ? 401 : err.status === 404 ? 404 : err.status === 409 ? 409 : 502;
+          err.status === 400
+            ? 400
+            : err.status === 401
+              ? 401
+              : err.status === 404
+                ? 404
+                : err.status === 409
+                  ? 409
+                  : 502;
         return c.json({ error: err.message }, status);
       }
       return c.json({ error: err instanceof Error ? err.message : 'Sync failed' }, 502);

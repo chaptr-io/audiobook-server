@@ -28,8 +28,10 @@ import {
   JOB_LABELS,
   JobIcon,
 } from '../batch-toast-utils';
+import { ConvertDiagnosticsGrid, formatConvertCollapsedTelemetry } from './ConvertDiagnosticsPanel';
 import {
   computeByteEtaSec,
+  computeConvertEtaSec,
   computeItemEtaSec,
   DiagnosticsHeaderRow,
   DiagnosticsMetricCard,
@@ -228,8 +230,10 @@ export const ServerBatchJobToastCard = memo(function ServerBatchJobToastCard({
     : job.transferBytesPerSec;
   const liveEtaSec = isRunning
     ? (computeByteEtaSec(activeBytesTransferred, activeBytesTotal, activeBytesPerSec) ??
+      (job.kind === 'convert' ? computeConvertEtaSec(job.convertTelemetry) : null) ??
       computeItemEtaSec(job.completedBooks, job.totalBooks, jobElapsedMs))
     : null;
+  const convertTelemetry = job.kind === 'convert' ? (job.convertTelemetry ?? null) : null;
   const activeStageDisplay = matchedBookEmbed
     ? getEmbedStageLabel(matchedBookEmbed.stage, {
         waitingForStorage: matchedEmbedWaitingForStorage,
@@ -372,6 +376,19 @@ export const ServerBatchJobToastCard = memo(function ServerBatchJobToastCard({
           !isCancelling &&
           !matchedBookEmbed &&
           (() => {
+            if (convertTelemetry) {
+              const convertTelemetryText = formatConvertCollapsedTelemetry(job, liveEtaSec);
+              if (convertTelemetryText) {
+                return (
+                  <div
+                    className="mt-1 truncate text-[11px] tabular-nums text-stone-400"
+                    title={convertTelemetryText}
+                  >
+                    {convertTelemetryText}
+                  </div>
+                );
+              }
+            }
             const byteProgress = formatByteProgress(job.transferredBytes, job.totalBytes);
             const speed = formatTransferRate(job.transferBytesPerSec);
             const stagePart =
@@ -484,34 +501,46 @@ export const ServerBatchJobToastCard = memo(function ServerBatchJobToastCard({
                   }
                 />
 
-                {(showItemsMetric || showTransferMetric) && (
-                  <div
-                    className={`grid gap-1.5 ${
-                      showItemsMetric && showTransferMetric ? 'grid-cols-2' : 'grid-cols-1'
-                    }`}
-                  >
-                    {showItemsMetric && (
-                      <DiagnosticsMetricCard
-                        label={itemUnitLabel}
-                        value={`${job.completedBooks.toLocaleString()} / ${job.totalBooks.toLocaleString()}`}
-                        detail={[
-                          `${job.succeededCount} ok`,
-                          job.skippedCount > 0 ? `${job.skippedCount} skip` : null,
-                          job.failedCount > 0 ? `${job.failedCount} fail` : null,
-                          jobRateText,
-                        ]
-                          .filter(Boolean)
-                          .join(' · ')}
-                      />
-                    )}
-                    {showTransferMetric && (
-                      <DiagnosticsMetricCard
-                        label="Transfer"
-                        value={byteProgressText ?? `${effectivePercent}%`}
-                        detail={speedText ?? (isRunning ? 'Calculating speed…' : 'Done')}
-                      />
-                    )}
-                  </div>
+                {convertTelemetry ? (
+                  <ConvertDiagnosticsGrid
+                    job={job}
+                    telemetry={convertTelemetry}
+                    isRunning={isRunning}
+                    effectivePercent={effectivePercent}
+                    byteProgressText={byteProgressText}
+                    speedText={speedText}
+                    showTransferMetric={showTransferMetric}
+                  />
+                ) : (
+                  (showItemsMetric || showTransferMetric) && (
+                    <div
+                      className={`grid gap-1.5 ${
+                        showItemsMetric && showTransferMetric ? 'grid-cols-2' : 'grid-cols-1'
+                      }`}
+                    >
+                      {showItemsMetric && (
+                        <DiagnosticsMetricCard
+                          label={itemUnitLabel}
+                          value={`${job.completedBooks.toLocaleString()} / ${job.totalBooks.toLocaleString()}`}
+                          detail={[
+                            `${job.succeededCount} ok`,
+                            job.skippedCount > 0 ? `${job.skippedCount} skip` : null,
+                            job.failedCount > 0 ? `${job.failedCount} fail` : null,
+                            jobRateText,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
+                        />
+                      )}
+                      {showTransferMetric && (
+                        <DiagnosticsMetricCard
+                          label="Transfer"
+                          value={byteProgressText ?? `${effectivePercent}%`}
+                          detail={speedText ?? (isRunning ? 'Calculating speed…' : 'Done')}
+                        />
+                      )}
+                    </div>
+                  )
                 )}
 
                 {isRunning && (job.currentBookTitle || activeFile || matchedBookEmbed) && (
@@ -542,6 +571,13 @@ export const ServerBatchJobToastCard = memo(function ServerBatchJobToastCard({
                           Track {matchedBookEmbed.currentTrack}/{matchedBookEmbed.totalTracks}
                         </span>
                       )}
+                      {!matchedBookEmbed &&
+                        convertTelemetry &&
+                        convertTelemetry.sourceTrackCount > 1 && (
+                          <span className="shrink-0 rounded bg-stone-800 px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-amber-300/90">
+                            {convertTelemetry.sourceTrackCount} → 1 file
+                          </span>
+                        )}
                     </div>
                     {activeFile && activeFile !== job.currentBookTitle && (
                       <div

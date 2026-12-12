@@ -28,6 +28,7 @@ import {
   resolveBookVersion,
   toPosixRel,
 } from './book-versions';
+import type { BatchConvertTelemetry } from './events';
 import { RECYCLE_BIN_DIR_NAME } from './recycle-bin';
 
 export type ConvertTargetFormat = 'm4b' | 'opus';
@@ -42,6 +43,7 @@ export interface ConvertBookProgress {
   transferredBytes?: number;
   totalBytes?: number;
   transferBytesPerSec?: number | null;
+  telemetry?: BatchConvertTelemetry;
 }
 
 export type ConvertOriginalHandling = 'keep' | 'recycle';
@@ -67,10 +69,13 @@ export interface ConvertBookResult {
   format: ConvertTargetFormat;
   bitrate: ConvertBitratePreset;
   mono: boolean;
+  isStreamCopy: boolean;
   originalBytes: number;
   convertedBytes: number;
   savedBytes: number;
   originalTrackCount: number;
+  chapterCount: number;
+  totalDurationSec: number;
   outputRelativePath: string;
   recycleBinPath: string | null;
 }
@@ -146,6 +151,87 @@ export function buildFfmetadata(
  */
 export function buildConcatList(absPaths: string[]): string {
   return `${absPaths.map((p) => `file '${p.replace(/'/g, "'\\''")}'`).join('\n')}\n`;
+}
+
+export interface FfmpegProgressSample {
+  fraction: number;
+  outTimeSec: number;
+  speedX: number | null;
+  totalSizeBytes: number | null;
+  isEnd: boolean;
+}
+
+/**
+ * Stateful parser for FFmpeg `-progress pipe:1` key=value blocks.
+ * Accumulates `out_time_us`, `total_size`, and `speed` and returns a structured
+ * sample whenever a `progress=continue` or `progress=end` terminator line arrives.
+ */
+export function createFfmpegProgressParser(totalDurationSec: number): {
+  pushLine: (line: string) => FfmpegProgressSample | null;
+} {
+  let outTimeSec: number | null = null;
+  let speedX: number | null = null;
+  let totalSizeBytes: number | null = null;
+
+  return {
+    pushLine(line: string): FfmpegProgressSample | null {
+      const trimmed = line.trim();
+      if (!trimmed) return null;
+
+      if (trimmed.startsWith('out_time_us=')) {
+        const us = Number(trimmed.slice('out_time_us='.length));
+        if (Number.isFinite(us) && us >= 0) {
+          outTimeSec = us / 1_000_000;
+        }
+        return null;
+      }
+
+      if (trimmed.startsWith('out_time_ms=')) {
+        const us = Number(trimmed.slice('out_time_ms='.length));
+        if (Number.isFinite(us) && us >= 0) {
+          outTimeSec = us / 1_000_000;
+        }
+        return null;
+      }
+
+      if (trimmed.startsWith('total_size=')) {
+        const raw = trimmed.slice('total_size='.length).trim();
+        const bytes = Number(raw);
+        if (raw !== 'N/A' && Number.isFinite(bytes) && bytes >= 0) {
+          totalSizeBytes = Math.round(bytes);
+        }
+        return null;
+      }
+
+      if (trimmed.startsWith('speed=')) {
+        const raw = trimmed.slice('speed='.length).trim();
+        if (raw !== 'N/A') {
+          const parsed = Number(raw.replace(/x$/i, '').trim());
+          if (Number.isFinite(parsed) && parsed > 0) {
+            speedX = Math.round(parsed * 10) / 10;
+          }
+        }
+        return null;
+      }
+
+      if (trimmed.startsWith('progress=')) {
+        const state = trimmed.slice('progress='.length).trim();
+        const isEnd = state === 'end';
+        const sec = outTimeSec ?? 0;
+        const fraction =
+          totalDurationSec > 0 ? Math.min(0.99, Math.max(0, sec / totalDurationSec)) : 0;
+        return {
+          fraction,
+          outTimeSec: sec,
+          speedX,
+          totalSizeBytes,
+          isEnd,
+        };
+      }
+
+      return null;
+    },
+  };
 }
 
 /**
@@ -301,6 +387,18 @@ export function planOpusEncodingChunks(
   return chunks;
 }
 
+export interface ParallelOpusProgressUpdate {
+  fraction: number;
+  phase: 'encoding' | 'muxing';
+  encodedDurationSec: number;
+  encodingSpeedX: number | null;
+  outputBytes: number | null;
+  parallelWorkers: number;
+  totalChunks: number;
+  completedChunks: number;
+  activeWorkers: number;
+}
+
 /**
  * Encodes Opus chunks in parallel across a bounded worker pool, then stream-copies
  * them into a single Opus-in-M4B file with book metadata and chapters attached.
@@ -315,6 +413,7 @@ export async function runParallelOpusEncode(opts: {
   totalDurationSec: number;
   signal?: AbortSignal;
   onProgress?: (fraction: number) => void;
+  onTelemetry?: (update: ParallelOpusProgressUpdate) => void;
 }): Promise<void> {
   const { chunks, workers, codecArgs, metaPath, workDir, tempOutPath, totalDurationSec } = opts;
   const controller = new AbortController();
@@ -339,26 +438,68 @@ export async function runParallelOpusEncode(opts: {
     join(workDir, `chunk-${String(c.index).padStart(4, '0')}.m4b`)
   );
   const chunkFractions = new Array<number>(chunks.length).fill(0);
+  const chunkEncodedSec = new Array<number>(chunks.length).fill(0);
+  const chunkSpeedX = new Array<number>(chunks.length).fill(0);
+  const chunkOutputBytes = new Array<number>(chunks.length).fill(0);
+  const chunkActive = new Array<boolean>(chunks.length).fill(false);
+  let completedChunks = 0;
+  const poolSize = Math.min(workers, chunks.length);
   const totalEst = chunks.reduce((sum, c) => sum + c.estimatedDurationSec, 0) || totalDurationSec;
+  const encodeStartedMs = Date.now();
   let lastEmitMs = 0;
 
   const emitProgress = (force = false) => {
-    if (!opts.onProgress || totalEst <= 0) return;
+    if ((!opts.onProgress && !opts.onTelemetry) || totalEst <= 0) return;
     const now = Date.now();
     if (!force && now - lastEmitMs < 150) return;
     lastEmitMs = now;
     let weighted = 0;
+    let encodedSec = 0;
+    let activeSpeedSum = 0;
+    let activeWorkers = 0;
+    let outputBytesSum = 0;
     for (let i = 0; i < chunks.length; i++) {
       weighted += chunkFractions[i]! * chunks[i]!.estimatedDurationSec;
+      encodedSec += chunkEncodedSec[i]!;
+      outputBytesSum += chunkOutputBytes[i]!;
+      if (chunkActive[i]) {
+        activeWorkers++;
+        if (chunkSpeedX[i]! > 0) {
+          activeSpeedSum += chunkSpeedX[i]!;
+        }
+      }
     }
     const overall = Math.min(1, weighted / totalEst);
     // Map encoding phase to 0.05..0.77
-    opts.onProgress(0.05 + overall * 0.72);
+    const mappedFraction = 0.05 + overall * 0.72;
+    const clampedEncodedSec =
+      totalDurationSec > 0 ? Math.min(totalDurationSec, encodedSec) : encodedSec;
+    const elapsedSec = (now - encodeStartedMs) / 1000;
+    const fallbackSpeed =
+      elapsedSec >= 1 && clampedEncodedSec > 0 ? clampedEncodedSec / elapsedSec : null;
+    const encodingSpeedX =
+      activeSpeedSum > 0
+        ? Math.round(activeSpeedSum * 10) / 10
+        : fallbackSpeed !== null
+          ? Math.round(fallbackSpeed * 10) / 10
+          : null;
+
+    opts.onProgress?.(mappedFraction);
+    opts.onTelemetry?.({
+      fraction: mappedFraction,
+      phase: 'encoding',
+      encodedDurationSec: clampedEncodedSec,
+      encodingSpeedX,
+      outputBytes: outputBytesSum > 0 ? outputBytesSum : null,
+      parallelWorkers: poolSize,
+      totalChunks: chunks.length,
+      completedChunks,
+      activeWorkers,
+    });
   };
 
   try {
     let nextIdx = 0;
-    const poolSize = Math.min(workers, chunks.length);
 
     const runWorker = async (): Promise<void> => {
       while (true) {
@@ -387,15 +528,30 @@ export async function runParallelOpusEncode(opts: {
         }
         args.push('-i', chunk.inputPath, '-vn', '-map', '0:a:0', ...chunkCodecArgs, outPath);
 
+        chunkActive[current] = true;
+        emitProgress(true);
+
         await runFfmpeg(args, {
           totalDurationSec: chunk.estimatedDurationSec,
           signal: controller.signal,
-          onFraction: (frac) => {
-            chunkFractions[current] = frac;
+          onProgress: (sample) => {
+            chunkFractions[current] = sample.fraction;
+            chunkEncodedSec[current] = Math.min(chunk.estimatedDurationSec, sample.outTimeSec);
+            if (sample.speedX !== null) chunkSpeedX[current] = sample.speedX;
+            if (sample.totalSizeBytes !== null) chunkOutputBytes[current] = sample.totalSizeBytes;
             emitProgress();
           },
         });
+        chunkActive[current] = false;
         chunkFractions[current] = 1;
+        chunkEncodedSec[current] = chunk.estimatedDurationSec;
+        chunkSpeedX[current] = 0;
+        try {
+          chunkOutputBytes[current] = statSync(outPath).size;
+        } catch {
+          // ignore if chunk stat unavailable
+        }
+        completedChunks++;
         emitProgress(true);
       }
     };
@@ -412,6 +568,20 @@ export async function runParallelOpusEncode(opts: {
     if (opts.signal?.aborted) {
       throw createAbortError('Conversion cancelled');
     }
+
+    const totalEncodedBytes = chunkOutputBytes.reduce((sum, b) => sum + b, 0);
+    opts.onProgress?.(0.77);
+    opts.onTelemetry?.({
+      fraction: 0.77,
+      phase: 'muxing',
+      encodedDurationSec: totalDurationSec,
+      encodingSpeedX: null,
+      outputBytes: totalEncodedBytes > 0 ? totalEncodedBytes : null,
+      parallelWorkers: poolSize,
+      totalChunks: chunks.length,
+      completedChunks: chunks.length,
+      activeWorkers: 1,
+    });
 
     const chunkConcatPath = join(workDir, 'chunk-concat.txt');
     writeFileSync(chunkConcatPath, buildConcatList(chunkPaths), 'utf8');
@@ -451,8 +621,20 @@ export async function runParallelOpusEncode(opts: {
     await runFfmpeg(concatArgs, {
       totalDurationSec,
       signal: opts.signal,
-      onFraction: (frac) => {
-        opts.onProgress?.(0.77 + frac * 0.03);
+      onProgress: (sample) => {
+        const mapped = 0.77 + sample.fraction * 0.03;
+        opts.onProgress?.(mapped);
+        opts.onTelemetry?.({
+          fraction: mapped,
+          phase: 'muxing',
+          encodedDurationSec: totalDurationSec,
+          encodingSpeedX: sample.speedX,
+          outputBytes: sample.totalSizeBytes ?? (totalEncodedBytes > 0 ? totalEncodedBytes : null),
+          parallelWorkers: poolSize,
+          totalChunks: chunks.length,
+          completedChunks: chunks.length,
+          activeWorkers: 1,
+        });
       },
     });
   } finally {
@@ -494,6 +676,7 @@ async function runFfmpeg(
     totalDurationSec?: number;
     signal?: AbortSignal;
     onFraction?: (fraction: number) => void;
+    onProgress?: (sample: FfmpegProgressSample) => void;
   } = {}
 ): Promise<void> {
   if (options.signal?.aborted) {
@@ -505,6 +688,7 @@ async function runFfmpeg(
     let stderr = '';
     let stdoutBuf = '';
     let lastEmitMs = 0;
+    const parser = createFfmpegProgressParser(options.totalDurationSec ?? 0);
 
     const onAbort = () => {
       try {
@@ -521,14 +705,15 @@ async function runFfmpeg(
       stdoutBuf += chunk.toString('utf8');
       const lines = stdoutBuf.split('\n');
       stdoutBuf = lines.pop() ?? '';
-      if (options.onFraction && options.totalDurationSec) {
+      if (options.onProgress || (options.onFraction && options.totalDurationSec)) {
         for (const line of lines) {
-          const frac = parseFfmpegProgressLine(line, options.totalDurationSec);
-          if (frac !== null) {
+          const sample = parser.pushLine(line);
+          if (sample !== null) {
             const now = Date.now();
-            if (now - lastEmitMs >= 150) {
+            if (sample.isEnd || now - lastEmitMs >= 150) {
               lastEmitMs = now;
-              options.onFraction(frac);
+              options.onProgress?.(sample);
+              options.onFraction?.(sample.fraction);
             }
           }
         }
@@ -832,7 +1017,33 @@ export async function convertBookAudio(
         ? book.durationSec
         : bookTracks.reduce((sum, t) => sum + (t.durationSec || 0), 0);
 
-  opts.onProgress?.({ stage: 'preparing', fraction: 0.02, currentFile: book.title });
+  const allowCopy =
+    opts.format === 'm4b'
+      ? canStreamCopyToM4b(bookTracks)
+      : !opts.mono && canStreamCopyToOpusM4b(bookTracks);
+  const isStreamCopy = opts.bitrate === 'auto' && allowCopy;
+  const effectiveMono = Boolean(opts.mono && opts.format === 'opus' && !isStreamCopy);
+
+  opts.onProgress?.({
+    stage: 'preparing',
+    fraction: 0.02,
+    currentFile: null,
+    telemetry: {
+      format: opts.format,
+      bitrate: opts.bitrate,
+      mono: effectiveMono,
+      isStreamCopy,
+      originalHandling,
+      sourceTrackCount: bookTracks.length,
+      chapterCount: bookChapters.length,
+      sourceBytes: originalBytes,
+      totalDurationSec,
+      encodedDurationSec: 0,
+      encodingSpeedX: null,
+      outputBytes: null,
+      phase: 'preparing',
+    },
+  });
 
   // Build unified book-wide chapters
   const trackOffsetById = new Map<string, number>();
@@ -889,11 +1100,6 @@ export async function convertBookAudio(
       writeFileSync(concatPath, buildConcatList(bookTracks.map((t) => t.absPath)), 'utf8');
     }
 
-    const allowCopy =
-      opts.format === 'm4b'
-        ? canStreamCopyToM4b(bookTracks)
-        : !opts.mono && canStreamCopyToOpusM4b(bookTracks);
-    const isStreamCopy = opts.bitrate === 'auto' && allowCopy;
     const codecArgs = buildAudioCodecArgs({
       format: opts.format,
       bitrate: opts.bitrate,
@@ -908,7 +1114,41 @@ export async function convertBookAudio(
         ? planOpusEncodingChunks(bookTracks, totalDurationSec, opusWorkers)
         : null;
 
-    opts.onProgress?.({ stage: 'converting', fraction: 0.05, currentFile: book.title });
+    const baseTelemetry: Omit<
+      BatchConvertTelemetry,
+      'phase' | 'encodedDurationSec' | 'encodingSpeedX' | 'outputBytes'
+    > = {
+      format: opts.format,
+      bitrate: opts.bitrate,
+      mono: effectiveMono,
+      isStreamCopy,
+      originalHandling,
+      sourceTrackCount: bookTracks.length,
+      chapterCount: mergedChapters.length,
+      sourceBytes: originalBytes,
+      totalDurationSec,
+      ...(opusChunks
+        ? {
+            parallelWorkers: Math.min(opusWorkers, opusChunks.length),
+            totalChunks: opusChunks.length,
+            completedChunks: 0,
+            activeWorkers: 0,
+          }
+        : {}),
+    };
+
+    opts.onProgress?.({
+      stage: 'converting',
+      fraction: 0.05,
+      currentFile: null,
+      telemetry: {
+        ...baseTelemetry,
+        phase: 'encoding',
+        encodedDurationSec: 0,
+        encodingSpeedX: null,
+        outputBytes: null,
+      },
+    });
 
     if (opusChunks) {
       await runParallelOpusEncode({
@@ -920,15 +1160,27 @@ export async function convertBookAudio(
         tempOutPath,
         totalDurationSec,
         signal: opts.signal,
-        onProgress: (fraction) => {
+        onTelemetry: (update) => {
           opts.onProgress?.({
             stage: 'converting',
-            fraction,
-            currentFile: book.title,
+            fraction: update.fraction,
+            currentFile: null,
+            telemetry: {
+              ...baseTelemetry,
+              phase: update.phase,
+              encodedDurationSec: update.encodedDurationSec,
+              encodingSpeedX: update.encodingSpeedX,
+              outputBytes: update.outputBytes,
+              parallelWorkers: update.parallelWorkers,
+              totalChunks: update.totalChunks,
+              completedChunks: update.completedChunks,
+              activeWorkers: update.activeWorkers,
+            },
           });
         },
       });
     } else {
+      const encodeStartedMs = Date.now();
       const ffmpegArgs = [
         '-y',
         '-hide_banner',
@@ -956,11 +1208,27 @@ export async function convertBookAudio(
       await runFfmpeg(ffmpegArgs, {
         totalDurationSec,
         signal: opts.signal,
-        onFraction: (frac) => {
+        onProgress: (sample) => {
+          const elapsedSec = (Date.now() - encodeStartedMs) / 1000;
+          const clampedSec =
+            totalDurationSec > 0
+              ? Math.min(totalDurationSec, sample.outTimeSec)
+              : sample.outTimeSec;
+          const fallbackSpeed =
+            elapsedSec >= 1 && clampedSec > 0
+              ? Math.round((clampedSec / elapsedSec) * 10) / 10
+              : null;
           opts.onProgress?.({
             stage: 'converting',
-            fraction: 0.05 + frac * 0.75,
-            currentFile: book.title,
+            fraction: 0.05 + sample.fraction * 0.75,
+            currentFile: null,
+            telemetry: {
+              ...baseTelemetry,
+              phase: 'encoding',
+              encodedDurationSec: clampedSec,
+              encodingSpeedX: sample.speedX ?? fallbackSpeed,
+              outputBytes: sample.totalSizeBytes,
+            },
           });
         },
       });
@@ -1000,12 +1268,29 @@ export async function convertBookAudio(
       ? resolve(targetDir, `.convert-${generateId()}${outExt}`)
       : destAbsPath;
 
+    const postEncodeTelemetryBase: Omit<BatchConvertTelemetry, 'phase'> = {
+      ...baseTelemetry,
+      encodedDurationSec: totalDurationSec,
+      encodingSpeedX: null,
+      outputBytes: convertedBytes,
+      ...(opusChunks
+        ? {
+            completedChunks: opusChunks.length,
+            activeWorkers: 0,
+          }
+        : {}),
+    };
+
     opts.onProgress?.({
       stage: 'copying',
       fraction: 0.82,
       currentFile: destFilename,
       transferredBytes: 0,
       totalBytes: convertedBytes,
+      telemetry: {
+        ...postEncodeTelemetryBase,
+        phase: 'copying',
+      },
     });
 
     await copyFileWithProgress(
@@ -1020,12 +1305,24 @@ export async function convertBookAudio(
           transferredBytes: copiedBytes,
           totalBytes: convertedBytes,
           transferBytesPerSec: bytesPerSec ?? null,
+          telemetry: {
+            ...postEncodeTelemetryBase,
+            phase: 'copying',
+          },
         });
       },
       { flushIntervalBytes: 4 * 1024 * 1024, signal: opts.signal }
     );
 
-    opts.onProgress?.({ stage: 'finalizing', fraction: 0.97, currentFile: destFilename });
+    opts.onProgress?.({
+      stage: 'finalizing',
+      fraction: 0.97,
+      currentFile: destFilename,
+      telemetry: {
+        ...postEncodeTelemetryBase,
+        phase: 'finalizing',
+      },
+    });
 
     // Handle source version files: either keep as an alternate version in .versions/ or move to Recycle Bin
     let recycleRelDir: string | null = null;
@@ -1267,7 +1564,15 @@ export async function convertBookAudio(
       ],
     });
 
-    opts.onProgress?.({ stage: 'finalizing', fraction: 1, currentFile: destFilename });
+    opts.onProgress?.({
+      stage: 'finalizing',
+      fraction: 1,
+      currentFile: destFilename,
+      telemetry: {
+        ...postEncodeTelemetryBase,
+        phase: 'finalizing',
+      },
+    });
 
     return {
       bookId,
@@ -1278,10 +1583,13 @@ export async function convertBookAudio(
       format: opts.format,
       bitrate: opts.bitrate,
       mono: isMono,
+      isStreamCopy,
       originalBytes,
       convertedBytes,
       savedBytes: originalBytes - convertedBytes,
       originalTrackCount: bookTracks.length,
+      chapterCount: mergedChapters.length,
+      totalDurationSec,
       outputRelativePath,
       recycleBinPath: recycleRelDir,
     };

@@ -207,6 +207,7 @@ export interface BookVersion {
   trashedByUserId: string | null;
   createdAt: string;
   updatedAt: string;
+  expiresAt?: string | null;
 }
 
 export interface BookDetail extends BookSummary {

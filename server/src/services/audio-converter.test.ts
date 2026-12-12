@@ -10,6 +10,8 @@ import {
   buildFfmetadata,
   canStreamCopyToM4b,
   canStreamCopyToOpusM4b,
+  createFfmpegProgressParser,
+  type ParallelOpusProgressUpdate,
   parseFfmpegProgressLine,
   planOpusEncodingChunks,
   resolveOpusEncodeConcurrency,
@@ -63,6 +65,35 @@ describe('audio-converter helpers', () => {
     expect(parseFfmpegProgressLine('out_time_us=30000000', 60)).toBeCloseTo(0.5, 4);
     expect(parseFfmpegProgressLine('out_time_us=999000000', 60)).toBe(0.99);
     expect(parseFfmpegProgressLine('bitrate=64kbits/s', 60)).toBeNull();
+  });
+
+  test('createFfmpegProgressParser parses speed, total_size, out_time_us, and N/A values', () => {
+    const parser = createFfmpegProgressParser(120);
+    expect(parser.pushLine('bitrate=48.2kbits/s')).toBeNull();
+    expect(parser.pushLine('total_size=1048576')).toBeNull();
+    expect(parser.pushLine('out_time_us=60000000')).toBeNull();
+    expect(parser.pushLine('speed=24.56x')).toBeNull();
+    const sample1 = parser.pushLine('progress=continue');
+    expect(sample1).toEqual({
+      fraction: 0.5,
+      outTimeSec: 60,
+      speedX: 24.6,
+      totalSizeBytes: 1048576,
+      isEnd: false,
+    });
+
+    // N/A lines preserve prior known values rather than corrupting with NaN
+    expect(parser.pushLine('total_size=N/A')).toBeNull();
+    expect(parser.pushLine('speed=N/A')).toBeNull();
+    expect(parser.pushLine('out_time_us=120000000')).toBeNull();
+    const sample2 = parser.pushLine('progress=end');
+    expect(sample2).toEqual({
+      fraction: 0.99,
+      outTimeSec: 120,
+      speedX: 24.6,
+      totalSizeBytes: 1048576,
+      isEnd: true,
+    });
   });
 
   test('canStreamCopyToM4b detects uniform AAC inputs', () => {
@@ -237,6 +268,7 @@ describe('audio-converter helpers', () => {
 
       const tempOutPath = join(dir, 'output.m4b');
       const progressValues: number[] = [];
+      const telemetryUpdates: ParallelOpusProgressUpdate[] = [];
       await runParallelOpusEncode({
         chunks: chunks!,
         workers: 2,
@@ -246,6 +278,7 @@ describe('audio-converter helpers', () => {
         tempOutPath,
         totalDurationSec: 4,
         onProgress: (f) => progressValues.push(f),
+        onTelemetry: (u) => telemetryUpdates.push(u),
       });
 
       const probed = await probeAudioFile(tempOutPath);
@@ -256,6 +289,14 @@ describe('audio-converter helpers', () => {
       expect(probed.chapters[0]?.title).toBe('Part 1');
       expect(probed.chapters[1]?.title).toBe('Part 2');
       expect(progressValues.length).toBeGreaterThan(0);
+      expect(telemetryUpdates.some((u) => u.phase === 'encoding' && u.totalChunks === 2)).toBe(
+        true
+      );
+      expect(
+        telemetryUpdates.some(
+          (u) => u.phase === 'muxing' && u.completedChunks === 2 && (u.outputBytes ?? 0) > 0
+        )
+      ).toBe(true);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

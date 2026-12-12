@@ -2,6 +2,8 @@ import { and, eq, isNotNull, lte, or } from 'drizzle-orm';
 import { z } from 'zod';
 import { type UserRemoteSyncSettingsRow, userRemoteSyncSettings, users } from '../db/schema';
 import { decryptSecret, encryptSecret } from '../lib/crypto';
+import { BodyTooLargeError, readStreamWithLimit } from '../lib/read-body';
+import { OutboundUrlError, validateOutboundUrl } from '../lib/url-safety';
 import type { AppDependencies } from '../types';
 import { recordActivity } from './activity-log';
 import {
@@ -20,6 +22,8 @@ export const UserDataRemoteDirectionSchema = z.enum(['bidirectional', 'push', 'p
 
 const REMOTE_SYNC_TOKEN_PURPOSE = 'user-remote-sync-refresh-token';
 const SCHEDULER_TICK_MS = 60_000;
+export const REMOTE_SYNC_MAX_AUTH_BYTES = 1 * 1024 * 1024; // 1 MiB
+export const REMOTE_SYNC_MAX_EXPORT_BYTES = 25 * 1024 * 1024; // 25 MiB
 
 export class RemoteSyncError extends Error {
   status: number;
@@ -61,9 +65,73 @@ export function normalizeRemoteBaseUrl(raw: string): string | null {
   return `${parsed.origin}${cleanPath}`;
 }
 
-export async function readJsonSafe(res: Response): Promise<unknown> {
+export async function validateRemoteSyncBaseUrl(
+  deps: AppDependencies,
+  rawUrl: string
+): Promise<string> {
+  let parsed: URL;
   try {
-    return await res.json();
+    parsed = await validateOutboundUrl(rawUrl, {
+      allowPrivate: deps.config.ALLOW_PRIVATE_REMOTE_SYNC,
+      dnsLookupFn: deps.dnsLookupFn,
+      skipDnsLookup: Boolean(deps.fetchFn && !deps.dnsLookupFn),
+    });
+  } catch (err) {
+    if (err instanceof OutboundUrlError) {
+      throw new RemoteSyncError(err.message, 400);
+    }
+    throw new RemoteSyncError('Remote server URL must be a valid http:// or https:// URL.', 400);
+  }
+  const cleanPath = parsed.pathname.replace(/\/+$/, '').replace(/\/api$/i, '');
+  return `${parsed.origin}${cleanPath}`;
+}
+
+export function formatRemoteSyncFetchError(err: unknown, prefix: string): string {
+  if (err instanceof Error) {
+    if (err.name === 'TimeoutError' || err.name === 'AbortError') {
+      return `${prefix}: request timed out.`;
+    }
+    if (/redirect/i.test(err.message)) {
+      return `${prefix}: remote server returned a disallowed redirect.`;
+    }
+  }
+  return `${prefix}: connection failed.`;
+}
+
+function assertNotRedirect(res: Response, prefix: string): void {
+  if (res.status >= 300 && res.status < 400) {
+    throw new RemoteSyncError(`${prefix}: remote server returned a disallowed redirect.`, 502);
+  }
+}
+
+export async function readJsonSafe(
+  res: Response,
+  maxBytes = REMOTE_SYNC_MAX_AUTH_BYTES
+): Promise<unknown> {
+  const contentLength = Number.parseInt(res.headers.get('content-length') ?? '', 10);
+  if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+    throw new RemoteSyncError('Remote server response exceeded maximum allowed size.', 502);
+  }
+
+  let bytes: Uint8Array;
+  try {
+    if (res.body) {
+      bytes = await readStreamWithLimit(res.body, maxBytes);
+    } else {
+      bytes = new Uint8Array(await res.arrayBuffer());
+      if (bytes.byteLength > maxBytes) {
+        throw new BodyTooLargeError(maxBytes);
+      }
+    }
+  } catch (err) {
+    if (err instanceof BodyTooLargeError) {
+      throw new RemoteSyncError('Remote server response exceeded maximum allowed size.', 502);
+    }
+    return null;
+  }
+
+  try {
+    return JSON.parse(new TextDecoder().decode(bytes));
   } catch {
     return null;
   }
@@ -132,7 +200,8 @@ export async function executeRemoteSyncWithToken(
   params: ExecuteRemoteSyncParams
 ): Promise<ExecuteRemoteSyncOutput> {
   const fetchImpl = deps.fetchFn ?? fetch;
-  const { baseUrl, accessToken, remoteUsername, direction, mode, categories, dryRun } = params;
+  const baseUrl = await validateRemoteSyncBaseUrl(deps, params.baseUrl);
+  const { accessToken, remoteUsername, direction, mode, categories, dryRun } = params;
 
   let pullResult: UserDataImportResult | undefined;
   let pushResult: UserDataImportResult | undefined;
@@ -147,14 +216,18 @@ export async function executeRemoteSyncWithToken(
           Authorization: `Bearer ${accessToken}`,
           Accept: 'application/json',
         },
+        redirect: 'error',
         signal: AbortSignal.timeout(60_000),
       });
     } catch (err) {
-      const detail = err instanceof Error ? err.message : 'Request failed';
-      throw new RemoteSyncError(`Failed to download data from remote server: ${detail}`, 502);
+      throw new RemoteSyncError(
+        formatRemoteSyncFetchError(err, 'Failed to download data from remote server'),
+        502
+      );
     }
 
-    const exportJson = await readJsonSafe(exportRes);
+    assertNotRedirect(exportRes, 'Failed to download data from remote server');
+    const exportJson = await readJsonSafe(exportRes, REMOTE_SYNC_MAX_EXPORT_BYTES);
     if (!exportRes.ok) {
       const msg = extractRemoteError(
         exportJson,
@@ -200,14 +273,18 @@ export async function executeRemoteSyncWithToken(
           categories,
           dryRun,
         }),
+        redirect: 'error',
         signal: AbortSignal.timeout(60_000),
       });
     } catch (err) {
-      const detail = err instanceof Error ? err.message : 'Request failed';
-      throw new RemoteSyncError(`Failed to push data to remote server: ${detail}`, 502);
+      throw new RemoteSyncError(
+        formatRemoteSyncFetchError(err, 'Failed to push data to remote server'),
+        502
+      );
     }
 
-    const importJson = await readJsonSafe(importRes);
+    assertNotRedirect(importRes, 'Failed to push data to remote server');
+    const importJson = await readJsonSafe(importRes, REMOTE_SYNC_MAX_AUTH_BYTES);
     if (!importRes.ok) {
       const msg = extractRemoteError(
         importJson,
@@ -354,10 +431,12 @@ export class UserRemoteSyncService {
     }
     const fetchImpl = this.deps.fetchFn ?? fetch;
     try {
-      await fetchImpl(`${baseUrl}/api/auth/logout`, {
+      const safeBaseUrl = await validateRemoteSyncBaseUrl(this.deps, baseUrl);
+      await fetchImpl(`${safeBaseUrl}/api/auth/logout`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ refreshToken }),
+        redirect: 'error',
         signal: AbortSignal.timeout(5_000),
       });
     } catch {
@@ -369,10 +448,7 @@ export class UserRemoteSyncService {
     userId: string,
     input: ConnectAutoSyncInput
   ): Promise<SerializedUserRemoteSyncSettings> {
-    const baseUrl = normalizeRemoteBaseUrl(input.remoteUrl);
-    if (!baseUrl) {
-      throw new RemoteSyncError('Remote server URL must be a valid http:// or https:// URL.', 400);
-    }
+    const baseUrl = await validateRemoteSyncBaseUrl(this.deps, input.remoteUrl);
 
     const fetchImpl = this.deps.fetchFn ?? fetch;
     let loginRes: Response;
@@ -385,14 +461,18 @@ export class UserRemoteSyncService {
           password: input.password,
           deviceName: 'Audiobook Server Auto-Sync',
         }),
+        redirect: 'error',
         signal: AbortSignal.timeout(15_000),
       });
     } catch (err) {
-      const detail = err instanceof Error ? err.message : 'Connection failed';
-      throw new RemoteSyncError(`Could not reach remote server (${baseUrl}): ${detail}`, 502);
+      throw new RemoteSyncError(
+        formatRemoteSyncFetchError(err, 'Could not reach remote server'),
+        502
+      );
     }
 
-    const loginJson = await readJsonSafe(loginRes);
+    assertNotRedirect(loginRes, 'Could not reach remote server');
+    const loginJson = await readJsonSafe(loginRes, REMOTE_SYNC_MAX_AUTH_BYTES);
     if (!loginRes.ok) {
       const msg = extractRemoteError(loginJson, `Remote login failed with HTTP ${loginRes.status}`);
       throw new RemoteSyncError(`Remote server authentication failed: ${msg}`, 401);
@@ -606,25 +686,39 @@ export class UserRemoteSyncService {
         throw new RemoteSyncAuthExpiredError(msg);
       }
 
+      // Re-validate saved remote URL before outbound connection (guards against DNS rebinding / policy changes)
+      let safeRemoteUrl: string;
+      try {
+        safeRemoteUrl = await validateRemoteSyncBaseUrl(this.deps, row.remoteUrl);
+      } catch (err) {
+        const msg =
+          err instanceof RemoteSyncError ? err.message : 'Remote server URL is no longer allowed.';
+        if (!dryRun) {
+          this.markTransientFailure(row, msg, trigger, options?.actorUsername ?? null);
+        }
+        throw err instanceof RemoteSyncError ? err : new RemoteSyncError(msg, 400);
+      }
+
       // Refresh accessToken + rotate stored refreshToken
       let refreshRes: Response;
       try {
-        refreshRes = await fetchImpl(`${row.remoteUrl}/api/auth/refresh`, {
+        refreshRes = await fetchImpl(`${safeRemoteUrl}/api/auth/refresh`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ refreshToken }),
+          redirect: 'error',
           signal: AbortSignal.timeout(15_000),
         });
       } catch (err) {
-        const detail = err instanceof Error ? err.message : 'Connection failed';
-        const msg = `Could not reach remote server (${row.remoteUrl}): ${detail}`;
+        const msg = formatRemoteSyncFetchError(err, 'Could not reach remote server');
         if (!dryRun) {
           this.markTransientFailure(row, msg, trigger, options?.actorUsername ?? null);
         }
         throw new RemoteSyncError(msg, 502);
       }
 
-      const refreshJson = await readJsonSafe(refreshRes);
+      assertNotRedirect(refreshRes, 'Could not reach remote server');
+      const refreshJson = await readJsonSafe(refreshRes, REMOTE_SYNC_MAX_AUTH_BYTES);
       if (refreshRes.status === 401 || refreshRes.status === 403) {
         const msg = 'Remote sync session expired or was revoked. Please reconnect.';
         this.markAuthExpired(userId, msg, trigger, options?.actorUsername ?? null);

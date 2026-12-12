@@ -1,8 +1,9 @@
-import { cpSync, existsSync, mkdirSync, renameSync, rmSync } from 'node:fs';
-import { basename, dirname, extname, posix, relative, sep } from 'node:path';
+import { cpSync, existsSync, mkdirSync, readdirSync, renameSync, rmdirSync, rmSync } from 'node:fs';
+import { basename, dirname, extname, posix, relative, resolve, sep } from 'node:path';
 import { and, asc, desc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import type { AppDatabase } from '../db';
 import { books, bookVersions, chapters, libraryFolders, progress, tracks } from '../db/schema';
+import { getRecycleBinRetentionDays } from '../lib/app-settings';
 import { generateId } from '../lib/crypto';
 import { isInsideRoot, resolvePathInsideRoot } from '../lib/path-safety';
 import { recordActivity } from './activity-log';
@@ -31,6 +32,25 @@ export interface BookVersionSummary {
   trashedByUserId: string | null;
   createdAt: string;
   updatedAt: string;
+  expiresAt?: string | null;
+}
+
+function computeVersionExpiresAt(trashedAt: string | null, retentionDays: number): string | null {
+  if (retentionDays <= 0 || !trashedAt) return null;
+  const trashedMs = Date.parse(trashedAt);
+  if (!Number.isFinite(trashedMs)) return null;
+  return new Date(trashedMs + retentionDays * 24 * 60 * 60 * 1000).toISOString();
+}
+
+function cleanupEmptyRecycleBinDir(folderFullPath: string): void {
+  const binDir = resolve(folderFullPath, RECYCLE_BIN_DIR_NAME);
+  try {
+    if (existsSync(binDir) && readdirSync(binDir).length === 0) {
+      rmdirSync(binDir);
+    }
+  } catch {
+    // ignore cleanup failure
+  }
 }
 
 export function toPosixRel(rootDir: string, absPath: string): string {
@@ -233,12 +253,22 @@ export function listBookVersions(
     conditions.push(isNull(bookVersions.trashedAt));
   }
 
-  return db
+  const rows = db
     .select()
     .from(bookVersions)
     .where(and(...conditions))
     .orderBy(desc(bookVersions.isPrimary), desc(bookVersions.createdAt))
     .all() as BookVersionSummary[];
+
+  if (!options?.includeTrashed) {
+    return rows;
+  }
+
+  const retentionDays = getRecycleBinRetentionDays(db);
+  return rows.map((row) => ({
+    ...row,
+    expiresAt: row.trashedAt ? computeVersionExpiresAt(row.trashedAt, retentionDays) : null,
+  }));
 }
 
 /**
@@ -355,6 +385,9 @@ export function promoteVersionToPrimary(
 ): BookVersionSummary {
   const book = db.select().from(books).where(eq(books.id, bookId)).get();
   if (!book) throw new Error('Book not found');
+  if (book.trashedAt !== null) {
+    throw new Error('Restore the parent audiobook from the Recycle Bin first');
+  }
   if (!book.folderId) throw new Error('Book has no library folder');
 
   const folder = db.select().from(libraryFolders).where(eq(libraryFolders.id, book.folderId)).get();
@@ -572,6 +605,9 @@ export function trashBookVersion(
 ): BookVersionSummary {
   const book = db.select().from(books).where(eq(books.id, bookId)).get();
   if (!book) throw new Error('Book not found');
+  if (book.trashedAt !== null) {
+    throw new Error('Restore the parent audiobook from the Recycle Bin first');
+  }
   if (!book.folderId) throw new Error('Book has no library folder');
 
   const folder = db.select().from(libraryFolders).where(eq(libraryFolders.id, book.folderId)).get();
@@ -701,6 +737,9 @@ export function restoreBookVersion(
 ): BookVersionSummary {
   const book = db.select().from(books).where(eq(books.id, bookId)).get();
   if (!book) throw new Error('Book not found');
+  if (book.trashedAt !== null) {
+    throw new Error('Restore the parent audiobook from the Recycle Bin first');
+  }
   if (!book.folderId) throw new Error('Book has no library folder');
 
   const folder = db.select().from(libraryFolders).where(eq(libraryFolders.id, book.folderId)).get();
@@ -757,6 +796,7 @@ export function restoreBookVersion(
   // Clean up empty recycle bin folder
   if (isInsideRoot(folder.fullPath, recycleAbsDir) && existsSync(recycleAbsDir)) {
     rmSync(recycleAbsDir, { recursive: true, force: true });
+    cleanupEmptyRecycleBinDir(folder.fullPath);
   }
 
   const now = new Date().toISOString();
@@ -843,6 +883,7 @@ export function purgeBookVersion(
         existsSync(recycleAbsDir)
       ) {
         rmSync(recycleAbsDir, { recursive: true, force: true });
+        cleanupEmptyRecycleBinDir(folder.fullPath);
         deletedFiles = true;
       }
     }

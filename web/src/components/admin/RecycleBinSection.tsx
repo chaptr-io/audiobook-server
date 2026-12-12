@@ -4,6 +4,7 @@ import {
   CheckSquare,
   Clock,
   Database,
+  FileAudio,
   HardDrive,
   Inbox,
   Loader2,
@@ -15,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { usePlayerActions, usePlayerState } from '../../context/PlayerContext';
 import { ApiError, api } from '../../lib/api';
 import { formatBytes } from '../../lib/format';
@@ -29,6 +31,23 @@ import { SettingsPanel } from '../settings/SettingsPanel';
 import { Modal } from '../ui/Modal';
 
 const INBOX_FILTER_VALUE = '__inbox__';
+const VERSION_FILTER_VALUE = '__version__';
+
+function formatRecycleDisplayTitle(item: RecycledBookItem): string {
+  return item.versionLabel ? `${item.title} (${item.versionLabel})` : item.title;
+}
+
+function getRecycleItemNoun(items: RecycledBookItem[], count = items.length): string {
+  const allVersions = items.length > 0 && items.every((i) => i.source === 'version');
+  const hasVersions = items.some((i) => i.source === 'version');
+  if (allVersions) {
+    return count === 1 ? 'audio version' : 'audio versions';
+  }
+  if (hasVersions) {
+    return count === 1 ? 'item' : 'items';
+  }
+  return count === 1 ? 'audiobook' : 'audiobooks';
+}
 
 type PendingRecycleConfirm =
   | { kind: 'delete_books'; items: RecycledBookItem[] }
@@ -52,6 +71,10 @@ function RecycleBinConfirmModal({
   const { items } = confirmState;
   const isEmptyBin = confirmState.kind === 'empty_bin';
   const count = items.length;
+  const allVersions = count > 0 && items.every((i) => i.source === 'version');
+  const hasVersions = items.some((i) => i.source === 'version');
+  const nounSingular = allVersions ? 'audio version' : hasVersions ? 'item' : 'audiobook';
+  const noun = getRecycleItemNoun(items, count);
   const previewItems = items.slice(0, 8);
   const extraCount = Math.max(0, count - previewItems.length);
   const totalBytes = items.reduce((sum, item) => sum + (item.sizeBytes ?? 0), 0);
@@ -59,16 +82,16 @@ function RecycleBinConfirmModal({
   const heading = isEmptyBin
     ? 'Empty Recycle Bin?'
     : count === 1
-      ? 'Permanently Delete Audiobook?'
-      : `Permanently Delete ${count} Audiobooks?`;
+      ? `Permanently Delete ${allVersions ? 'Audio Version' : hasVersions ? 'Item' : 'Audiobook'}?`
+      : `Permanently Delete ${count} ${allVersions ? 'Audio Versions' : hasVersions ? 'Items' : 'Audiobooks'}?`;
 
   const subtitle = isEmptyBin
     ? confirmState.libraryName
-      ? `All ${count} ${count === 1 ? 'audiobook' : 'audiobooks'} in "${confirmState.libraryName}" will be permanently removed.`
-      : `All ${count} ${count === 1 ? 'audiobook' : 'audiobooks'} in the Recycle Bin will be permanently removed.`
+      ? `All ${count} ${noun} in "${confirmState.libraryName}" will be permanently removed.`
+      : `All ${count} ${noun} in the Recycle Bin will be permanently removed.`
     : count === 1
-      ? 'This audiobook will be permanently removed from the Recycle Bin.'
-      : `These ${count} selected audiobooks will be permanently removed from the Recycle Bin.`;
+      ? `This ${nounSingular} will be permanently removed from the Recycle Bin.`
+      : `These ${count} selected ${noun} will be permanently removed from the Recycle Bin.`;
 
   const confirmLabel = isEmptyBin
     ? 'Empty Recycle Bin'
@@ -123,7 +146,7 @@ function RecycleBinConfirmModal({
           <p>
             Are you absolutely sure you want to permanently delete{' '}
             <strong className="font-semibold text-stone-100">
-              {count} {count === 1 ? 'audiobook' : 'audiobooks'}
+              {count} {noun}
             </strong>
             {totalBytes > 0 && (
               <>
@@ -142,8 +165,11 @@ function RecycleBinConfirmModal({
             ?
           </p>
           <p className="rounded-xl border border-rose-500/25 bg-rose-500/10 px-3.5 py-2.5 text-rose-200">
-            All associated files on disk, cached covers, metadata, listening progress, and bookmarks
-            will be erased immediately.
+            {allVersions
+              ? 'Only the archived audio version files will be erased immediately. Each audiobook and its primary audio will remain intact.'
+              : hasVersions
+                ? 'All associated files on disk will be erased immediately, along with database metadata, listening progress, and bookmarks for deleted audiobooks.'
+                : 'All associated files on disk, cached covers, metadata, listening progress, and bookmarks will be erased immediately.'}
           </p>
         </div>
 
@@ -208,7 +234,7 @@ function RecycleBinConfirmModal({
         <div className="rounded-xl border border-stone-800 bg-stone-950/70 p-3">
           <div className="mb-2 flex items-center justify-between gap-2 text-[11px] font-medium text-stone-400">
             <span>
-              {count} {count === 1 ? 'audiobook' : 'audiobooks'} affected
+              {count} {noun} affected
             </span>
             {totalBytes > 0 && (
               <span className="inline-flex items-center gap-1 text-stone-300">
@@ -221,12 +247,15 @@ function RecycleBinConfirmModal({
             {previewItems.map((item) => (
               <li key={item.id} className="truncate">
                 • <span className="font-medium text-stone-100">{item.title}</span>
+                {item.versionLabel && (
+                  <span className="text-stone-400"> ({item.versionLabel})</span>
+                )}
                 {item.author && <span className="text-stone-500"> — {item.author}</span>}
               </li>
             ))}
             {extraCount > 0 && (
               <li className="pt-1 font-medium text-stone-400">
-                …and {extraCount} more {extraCount === 1 ? 'audiobook' : 'audiobooks'}
+                …and {extraCount} more {getRecycleItemNoun(items, extraCount)}
               </li>
             )}
           </ul>
@@ -247,23 +276,39 @@ function RecycleBinConfirmModal({
                 <code className="rounded bg-stone-800 px-1 py-0.5 text-[11px] text-stone-200">
                   .recycle-bin/
                 </code>{' '}
-                folder if empty) along with cached cover images will be permanently deleted.
+                folder if empty)
+                {allVersions
+                  ? ' will be permanently deleted.'
+                  : ' along with cached cover images will be permanently deleted.'}
               </span>
             </li>
             <li className="flex items-start gap-2.5">
               <Database className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-400" />
               <span>
-                <strong className="font-medium text-stone-100">Database records erased:</strong>{' '}
-                Saved metadata, listening progress, bookmarks, and notes for{' '}
-                {count === 1 ? 'this audiobook' : 'these audiobooks'} will be permanently deleted.
+                {allVersions ? (
+                  <>
+                    <strong className="font-medium text-stone-100">Audiobook preserved:</strong>{' '}
+                    Only the archived version {count === 1 ? 'record is' : 'records are'} removed;
+                    each audiobook, its primary audio, listening progress, and bookmarks remain
+                    intact.
+                  </>
+                ) : (
+                  <>
+                    <strong className="font-medium text-stone-100">Database records erased:</strong>{' '}
+                    Saved metadata, listening progress, and bookmarks for{' '}
+                    {hasVersions
+                      ? 'deleted audiobooks will be permanently erased (archived versions only remove their version files).'
+                      : `${count === 1 ? 'this audiobook' : 'these audiobooks'} will be permanently deleted.`}
+                  </>
+                )}
               </span>
             </li>
             <li className="flex items-start gap-2.5">
               <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-rose-400" />
               <span>
                 <strong className="font-medium text-stone-100">Cannot be undone:</strong> Once
-                deleted from the Recycle Bin, {count === 1 ? 'this audiobook' : 'these audiobooks'}{' '}
-                cannot be restored.
+                deleted from the Recycle Bin,{' '}
+                {count === 1 ? `this ${nounSingular}` : `these ${noun}`} cannot be restored.
               </span>
             </li>
           </ul>
@@ -395,9 +440,11 @@ export function RecycleBinSection({
         const res =
           libraryFilter === INBOX_FILTER_VALUE
             ? await api.listRecycleBin({ source: 'inbox' })
-            : libraryFilter
-              ? await api.listRecycleBin({ libraryId: libraryFilter })
-              : await api.listRecycleBin();
+            : libraryFilter === VERSION_FILTER_VALUE
+              ? await api.listRecycleBin({ source: 'version' })
+              : libraryFilter
+                ? await api.listRecycleBin({ libraryId: libraryFilter })
+                : await api.listRecycleBin();
         setItems(res.items);
         setTotalSizeBytes(res.totalSizeBytes);
         setRetentionDays(res.retentionDays);
@@ -454,20 +501,23 @@ export function RecycleBinSection({
       return next;
     });
 
-    // Release active player handle before restoring (prevents SMB EACCES)
-    if (player.book?.id && bookIds.includes(player.book.id)) {
-      player.dismissBooksWithoutSync(bookIds);
-      await new Promise((r) => window.setTimeout(r, 150));
-    }
-
     const isSingle = bookIds.length === 1;
     const singleId = isSingle ? bookIds[0] : null;
     const targetItems = bookIds
       .map((id) => items.find((i) => i.id === id))
       .filter((i): i is RecycledBookItem => Boolean(i));
+    const dismissBookIds = targetItems.filter((i) => i.source !== 'version').map((i) => i.id);
+
+    // Release active player handle before restoring (prevents SMB EACCES)
+    if (player.book?.id && dismissBookIds.includes(player.book.id)) {
+      player.dismissBooksWithoutSync(dismissBookIds);
+      await new Promise((r) => window.setTimeout(r, 150));
+    }
+
     const jobId = `recycle-restore-${Date.now()}`;
     const startedAt = new Date().toISOString();
     const totalBooks = targetItems.length || bookIds.length;
+    const targetNoun = getRecycleItemNoun(targetItems, totalBooks);
 
     onBatchJobStarted?.({
       jobId,
@@ -480,8 +530,9 @@ export function RecycleBinSection({
       skippedCount: 0,
       percent: 0,
       currentBookId: targetItems[0]?.id ?? null,
-      currentBookTitle: targetItems[0]?.title ?? null,
-      stage: totalBooks === 1 ? 'Restoring audiobook…' : `Restoring ${totalBooks} audiobooks…`,
+      currentBookTitle: targetItems[0] ? formatRecycleDisplayTitle(targetItems[0]) : null,
+      stage:
+        totalBooks === 1 ? `Restoring ${targetNoun}…` : `Restoring ${totalBooks} ${targetNoun}…`,
       startedAt,
       finishedAt: null,
       error: null,
@@ -493,18 +544,24 @@ export function RecycleBinSection({
       const restoredSet = new Set(res.restoredBookIds);
       const conflictMap = new Map(res.conflicts.map((c) => [c.bookId, c.reason]));
       const results: BatchJobItemResult[] = targetItems.map((item) => {
+        const displayTitle = formatRecycleDisplayTitle(item);
         if (restoredSet.has(item.id)) {
           return {
             bookId: item.id,
-            title: item.title,
+            title: displayTitle,
             status: 'succeeded',
-            message: item.source === 'inbox' ? 'Restored to inbox' : 'Restored to library',
+            message:
+              item.source === 'inbox'
+                ? 'Restored to inbox'
+                : item.source === 'version'
+                  ? 'Restored as alternate version'
+                  : 'Restored to library',
           };
         }
-        const reason = conflictMap.get(item.id) ?? res.warnings[0] ?? 'Could not restore audiobook';
+        const reason = conflictMap.get(item.id) ?? res.warnings[0] ?? 'Could not restore item';
         return {
           bookId: item.id,
-          title: item.title,
+          title: displayTitle,
           status: 'failed',
           message: reason,
         };
@@ -539,9 +596,7 @@ export function RecycleBinSection({
         currentBookTitle: null,
         stage:
           res.restoredCount > 0
-            ? res.restoredCount === 1
-              ? 'Restored 1 audiobook'
-              : `Restored ${res.restoredCount} audiobooks`
+            ? `Restored ${res.restoredCount} ${getRecycleItemNoun(targetItems, res.restoredCount)}`
             : 'Restore failed',
         startedAt,
         finishedAt: new Date().toISOString(),
@@ -580,7 +635,7 @@ export function RecycleBinSection({
         error: msg,
         results: targetItems.map((item) => ({
           bookId: item.id,
-          title: item.title,
+          title: formatRecycleDisplayTitle(item),
           status: 'failed',
           message: msg,
         })),
@@ -608,9 +663,11 @@ export function RecycleBinSection({
     const activeLibrary =
       libraryFilter === INBOX_FILTER_VALUE
         ? 'Inbox'
-        : libraryFilter
-          ? (libraries.find((lib) => lib.id === libraryFilter)?.name ?? null)
-          : null;
+        : libraryFilter === VERSION_FILTER_VALUE
+          ? 'Audio Versions'
+          : libraryFilter
+            ? (libraries.find((lib) => lib.id === libraryFilter)?.name ?? null)
+            : null;
     setPendingConfirm({ kind: 'empty_bin', items, libraryName: activeLibrary });
   };
 
@@ -620,6 +677,7 @@ export function RecycleBinSection({
     setError(null);
     const targetItems = pendingConfirm.items;
     const totalBooks = targetItems.length;
+    const targetNoun = getRecycleItemNoun(targetItems, totalBooks);
     const jobId = `recycle-delete-${Date.now()}`;
     const startedAt = new Date().toISOString();
 
@@ -634,13 +692,13 @@ export function RecycleBinSection({
       skippedCount: 0,
       percent: 0,
       currentBookId: targetItems[0]?.id ?? null,
-      currentBookTitle: targetItems[0]?.title ?? null,
+      currentBookTitle: targetItems[0] ? formatRecycleDisplayTitle(targetItems[0]) : null,
       stage:
         pendingConfirm.kind === 'empty_bin'
           ? 'Emptying Recycle Bin…'
           : totalBooks === 1
-            ? 'Permanently deleting audiobook…'
-            : `Permanently deleting ${totalBooks} audiobooks…`,
+            ? `Permanently deleting ${targetNoun}…`
+            : `Permanently deleting ${totalBooks} ${targetNoun}…`,
       startedAt,
       finishedAt: null,
       error: null,
@@ -648,23 +706,29 @@ export function RecycleBinSection({
     });
 
     try {
-      const targetIdSet = new Set(targetItems.map((item) => item.id));
-      if (player.book?.id && targetIdSet.has(player.book.id)) {
-        player.dismissBooksWithoutSync(Array.from(targetIdSet));
+      const dismissBookIds = targetItems.filter((i) => i.source !== 'version').map((i) => i.id);
+      if (player.book?.id && dismissBookIds.includes(player.book.id)) {
+        player.dismissBooksWithoutSync(dismissBookIds);
         await new Promise((r) => window.setTimeout(r, 150));
       }
 
       if (pendingConfirm.kind === 'empty_bin') {
         if (libraryFilter === INBOX_FILTER_VALUE) {
           await api.deleteRecycleBin({ source: 'inbox' });
+        } else if (libraryFilter === VERSION_FILTER_VALUE) {
+          await api.deleteRecycleBin({ source: 'version' });
         } else {
           await api.deleteRecycleBin({ libraryId: libraryFilter || undefined });
         }
-        player.dismissBooksWithoutSync(targetItems.map((item) => item.id));
+        if (dismissBookIds.length > 0) {
+          player.dismissBooksWithoutSync(dismissBookIds);
+        }
       } else {
         const bookIds = targetItems.map((item) => item.id);
         await api.deleteRecycleBin({ bookIds });
-        player.dismissBooksWithoutSync(bookIds);
+        if (dismissBookIds.length > 0) {
+          player.dismissBooksWithoutSync(dismissBookIds);
+        }
       }
       onBatchJobStarted?.({
         jobId,
@@ -678,16 +742,13 @@ export function RecycleBinSection({
         percent: 100,
         currentBookId: null,
         currentBookTitle: null,
-        stage:
-          totalBooks === 1
-            ? 'Permanently deleted 1 audiobook'
-            : `Permanently deleted ${totalBooks} audiobooks`,
+        stage: `Permanently deleted ${totalBooks} ${targetNoun}`,
         startedAt,
         finishedAt: new Date().toISOString(),
         error: null,
         results: targetItems.map((item) => ({
           bookId: item.id,
-          title: item.title,
+          title: formatRecycleDisplayTitle(item),
           status: 'succeeded',
           message: 'Permanently deleted',
         })),
@@ -720,7 +781,7 @@ export function RecycleBinSection({
         error: msg,
         results: targetItems.map((item) => ({
           bookId: item.id,
-          title: item.title,
+          title: formatRecycleDisplayTitle(item),
           status: 'failed',
           message: msg,
         })),
@@ -770,16 +831,17 @@ export function RecycleBinSection({
           <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
             <div className="space-y-1">
               <p className="text-xs text-stone-400">
-                Deleted library audiobooks and inbox items are stored in hidden{' '}
+                Deleted library audiobooks, inbox items, and recycled audio versions are stored in
+                hidden{' '}
                 <code className="rounded bg-stone-800 px-1 py-0.5 text-[11px] text-stone-300">
                   .recycle-bin/
                 </code>{' '}
-                folders so you can restore them back to their original location.
+                folders so you can restore them or let auto-purge free up disk space.
               </p>
               <div className="flex flex-wrap items-center gap-3 pt-1 text-xs text-stone-300">
                 <span className="inline-flex items-center gap-1.5">
                   <Trash2 className="h-3.5 w-3.5 text-stone-500" />
-                  {items.length} {items.length === 1 ? 'book' : 'books'}
+                  {items.length} {items.length === 1 ? 'item' : 'items'}
                 </span>
                 <span className="inline-flex items-center gap-1.5">
                   <HardDrive className="h-3.5 w-3.5 text-stone-500" />
@@ -799,6 +861,7 @@ export function RecycleBinSection({
               >
                 <option value="">All Sources</option>
                 <option value={INBOX_FILTER_VALUE}>Inbox</option>
+                <option value={VERSION_FILTER_VALUE}>Audio Versions</option>
                 {libraries.map((lib) => (
                   <option key={lib.id} value={lib.id}>
                     {lib.name}
@@ -911,8 +974,9 @@ export function RecycleBinSection({
             <Trash2 className="h-8 w-8 text-stone-600" />
             <p className="text-sm font-medium text-stone-300">Recycle Bin is empty</p>
             <p className="max-w-sm text-xs text-stone-500">
-              Audiobooks you delete with &ldquo;Move to Recycle Bin&rdquo; will appear here so you
-              can restore them or free up disk space later.
+              Audiobooks deleted with &ldquo;Move to Recycle Bin&rdquo; and recycled originals from
+              audio conversions will appear here so you can restore them or free up disk space
+              later.
             </p>
           </div>
         ) : (
@@ -920,12 +984,14 @@ export function RecycleBinSection({
             {items.map((item) => {
               const isSelected = selectedIds.has(item.id);
               const isInboxItem = item.source === 'inbox';
+              const isVersionItem = item.source === 'version';
               const expiryText = formatExpiryCountdown(item.expiresAt);
-              const isCurrentBook = player.book?.id === item.id;
+              const isCurrentBook = !isVersionItem && player.book?.id === item.id;
               const isPlayingThis = isCurrentBook && player.isPlaying;
               const isLoadingThis = isInboxItem && loadingInboxPlayId === item.id;
-              const canPlay = item.filesMoved;
+              const canPlay = item.filesMoved && !isVersionItem;
               const itemError = itemErrors[item.id];
+              const coverBookId = isVersionItem ? item.bookId : item.id;
               return (
                 <div
                   key={item.id}
@@ -940,7 +1006,7 @@ export function RecycleBinSection({
                       <button
                         type="button"
                         onClick={() => toggleSelect(item.id)}
-                        aria-label={`Select ${item.title}`}
+                        aria-label={`Select ${formatRecycleDisplayTitle(item)}`}
                         className="mt-1 shrink-0 text-stone-400 hover:text-stone-100"
                       >
                         {isSelected ? (
@@ -959,8 +1025,8 @@ export function RecycleBinSection({
                               ? item.filesMoved
                                 ? api.getRecycledInboxCoverUrl(item.id)
                                 : null
-                              : item.hasCover
-                                ? `/api/books/${item.id}/cover${
+                              : item.hasCover && coverBookId
+                                ? `/api/books/${coverBookId}/cover${
                                     item.coverHash ? `?v=${encodeURIComponent(item.coverHash)}` : ''
                                   }`
                                 : null
@@ -971,10 +1037,41 @@ export function RecycleBinSection({
 
                       <div className="min-w-0 flex-1 space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
-                          <p className="truncate text-sm font-semibold text-stone-100">
-                            {item.title}
-                          </p>
-                          {isInboxItem ? (
+                          {isVersionItem && item.bookId && !item.bookTrashed ? (
+                            <Link
+                              to={`/books/${item.bookId}`}
+                              className="truncate text-sm font-semibold text-stone-100 transition hover:text-amber-300"
+                            >
+                              {item.title}
+                            </Link>
+                          ) : (
+                            <p className="truncate text-sm font-semibold text-stone-100">
+                              {item.title}
+                            </p>
+                          )}
+                          {isVersionItem ? (
+                            <>
+                              <span className="inline-flex items-center gap-1 rounded-full theme-accent-2-pill px-2 py-0.5 text-[10px] font-medium">
+                                <FileAudio className="h-2.5 w-2.5" />
+                                {item.versionLabel ?? 'Audio Version'}
+                              </span>
+                              {item.versionFormat && (
+                                <span className="rounded-full bg-stone-800 px-2 py-0.5 text-[10px] font-medium uppercase text-stone-300">
+                                  {item.versionFormat}
+                                </span>
+                              )}
+                              {item.libraryName && (
+                                <span className="rounded-full bg-stone-800 px-2 py-0.5 text-[10px] font-medium text-stone-300">
+                                  {item.libraryName}
+                                </span>
+                              )}
+                              {item.bookTrashed && (
+                                <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium text-amber-300">
+                                  Parent book in bin
+                                </span>
+                              )}
+                            </>
+                          ) : isInboxItem ? (
                             <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-300">
                               <Inbox className="h-2.5 w-2.5" />
                               Inbox
@@ -1002,6 +1099,12 @@ export function RecycleBinSection({
                         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-stone-400">
                           <span>Deleted {formatRelativeDate(item.trashedAt)}</span>
                           {item.trashedByUsername && <span>by {item.trashedByUsername}</span>}
+                          {isVersionItem && item.versionTrackCount ? (
+                            <span>
+                              {item.versionTrackCount}{' '}
+                              {item.versionTrackCount === 1 ? 'file' : 'files'}
+                            </span>
+                          ) : null}
                           {item.sizeBytes !== null && <span>{formatBytes(item.sizeBytes)}</span>}
                           {expiryText && <span className="text-amber-400/90">{expiryText}</span>}
                         </div>
@@ -1009,49 +1112,51 @@ export function RecycleBinSection({
                     </div>
 
                     <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 sm:pl-2">
-                      <button
-                        type="button"
-                        disabled={busy || !canPlay || isLoadingThis}
-                        onClick={() => {
-                          if (isInboxItem) {
-                            void handlePlayInboxItem(item);
-                          } else if (isCurrentBook) {
-                            void player.togglePlay();
-                          } else {
-                            void player.playBook(item.id);
+                      {!isVersionItem && (
+                        <button
+                          type="button"
+                          disabled={busy || !canPlay || isLoadingThis}
+                          onClick={() => {
+                            if (isInboxItem) {
+                              void handlePlayInboxItem(item);
+                            } else if (isCurrentBook) {
+                              void player.togglePlay();
+                            } else {
+                              void player.playBook(item.id);
+                            }
+                          }}
+                          title={
+                            !canPlay
+                              ? 'Audio files are not available in Recycle Bin'
+                              : isPlayingThis
+                                ? `Pause ${item.title}`
+                                : `Play ${item.title}`
                           }
-                        }}
-                        title={
-                          !canPlay
-                            ? 'Audio files are not available in Recycle Bin'
-                            : isPlayingThis
-                              ? `Pause ${item.title}`
-                              : `Play ${item.title}`
-                        }
-                        aria-label={isPlayingThis ? `Pause ${item.title}` : `Play ${item.title}`}
-                        className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium transition disabled:opacity-40 ${
-                          isPlayingThis
-                            ? 'bg-amber-500 text-stone-950 hover:bg-amber-400'
-                            : 'border border-amber-500/30 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20'
-                        }`}
-                      >
-                        {isLoadingThis ? (
-                          <>
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                            Loading…
-                          </>
-                        ) : isPlayingThis ? (
-                          <>
-                            <Pause className="h-3.5 w-3.5 fill-current" />
-                            Pause
-                          </>
-                        ) : (
-                          <>
-                            <Play className="h-3.5 w-3.5 fill-current" />
-                            Play
-                          </>
-                        )}
-                      </button>
+                          aria-label={isPlayingThis ? `Pause ${item.title}` : `Play ${item.title}`}
+                          className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium transition disabled:opacity-40 ${
+                            isPlayingThis
+                              ? 'bg-amber-500 text-stone-950 hover:bg-amber-400'
+                              : 'border border-amber-500/30 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20'
+                          }`}
+                        >
+                          {isLoadingThis ? (
+                            <>
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              Loading…
+                            </>
+                          ) : isPlayingThis ? (
+                            <>
+                              <Pause className="h-3.5 w-3.5 fill-current" />
+                              Pause
+                            </>
+                          ) : (
+                            <>
+                              <Play className="h-3.5 w-3.5 fill-current" />
+                              Play
+                            </>
+                          )}
+                        </button>
+                      )}
                       <button
                         type="button"
                         disabled={busy}

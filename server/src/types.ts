@@ -2,6 +2,7 @@ import type { Database } from 'bun:sqlite';
 import type { AppConfig } from './config';
 import type { AppDatabase } from './db';
 import type { FetchLike } from './lib/audible';
+import type { DnsLookupFn } from './lib/url-safety';
 import type { BatchJobManager } from './services/batch-jobs';
 import type { MetadataEmbedder } from './services/embedder';
 import type { EventBus } from './services/events';
@@ -45,6 +46,7 @@ export interface AppDependencies {
   userRemoteSync?: UserRemoteSyncService;
   refreshGraceCache: Map<string, GraceTokenEntry>;
   fetchFn?: FetchLike;
+  dnsLookupFn?: DnsLookupFn;
   onRequestRestart?: () => void;
 }
 

@@ -1,6 +1,7 @@
 import { Activity, Clock } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { formatClock } from '../../../lib/format';
+import type { BatchConvertTelemetry } from '../../../types/api';
 
 export type ToastCardMode = 'floating' | 'tray';
 
@@ -38,6 +39,26 @@ export function computeByteEtaSec(
   const remaining = totalBytes - transferredBytes;
   if (remaining <= 0) return null;
   return Math.max(1, Math.round(remaining / bytesPerSec));
+}
+
+export function computeConvertEtaSec(
+  telemetry: BatchConvertTelemetry | null | undefined
+): number | null {
+  if (telemetry?.phase !== 'encoding') return null;
+  const { totalDurationSec, encodedDurationSec, encodingSpeedX } = telemetry;
+  if (
+    encodingSpeedX == null ||
+    !Number.isFinite(encodingSpeedX) ||
+    encodingSpeedX <= 0 ||
+    !Number.isFinite(totalDurationSec) ||
+    totalDurationSec <= 0 ||
+    !Number.isFinite(encodedDurationSec)
+  ) {
+    return null;
+  }
+  const remainingAudioSec = totalDurationSec - encodedDurationSec;
+  if (remainingAudioSec <= 0) return null;
+  return Math.max(1, Math.round(remainingAudioSec / encodingSpeedX));
 }
 
 export function computeItemEtaSec(

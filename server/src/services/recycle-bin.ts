@@ -15,6 +15,7 @@ import {
   books,
   bookVersions,
   libraries,
+  libraryFolders,
   type RecycledInboxItemRow,
   recycledInboxItems,
   tracks,
@@ -29,12 +30,12 @@ import {
   inspectImageBytes,
 } from '../lib/image-info';
 import { naturalCompare } from '../lib/natural-sort';
-import { isInsideRoot, isStrictlyInsideRoot } from '../lib/path-safety';
+import { isInsideRoot, isStrictlyInsideRoot, resolvePathInsideRoot } from '../lib/path-safety';
 import { isStandaloneFileBook } from '../lib/series-folder';
 import { resolveSidecarCoverPath, resolveSidecarMetadataPath } from '../lib/sidecar';
 import type { AppDependencies } from '../types';
 import { type BookHistoryActor, recordBookDiff } from './book-history';
-import { purgeBookVersion } from './book-versions';
+import { purgeBookVersion, restoreBookVersion } from './book-versions';
 import { validateInboxPath } from './inbox';
 import { getBookRootDir, getTrackRootDir } from './libraries';
 import { archiveBooksUserData } from './progress-archive';
@@ -57,7 +58,7 @@ const RECYCLED_INBOX_AUDIO_MIME_TYPES: Record<string, string> = {
   '.wma': 'audio/x-ms-wma',
 };
 
-export type RecycleBinSource = 'library' | 'inbox';
+export type RecycleBinSource = 'library' | 'inbox' | 'version';
 
 export interface RecycleBinFilter {
   libraryId?: string;
@@ -91,6 +92,11 @@ export interface RecycledBookItem {
   sourceKind: 'folder' | 'file' | null;
   libraryId: string | null;
   libraryName: string | null;
+  bookId?: string | null;
+  bookTrashed?: boolean;
+  versionLabel?: string | null;
+  versionFormat?: string | null;
+  versionTrackCount?: number | null;
   title: string;
   author: string | null;
   series: string | null;
@@ -162,6 +168,23 @@ function cleanupEmptyParentDirs(startDir: string, stopAtDir: string): void {
   }
 }
 
+function getActiveVersionTracksForBook(db: AppDependencies['db'], bookId: string) {
+  const trashedVersionIds = new Set(
+    db
+      .select({ id: bookVersions.id })
+      .from(bookVersions)
+      .where(and(eq(bookVersions.bookId, bookId), isNotNull(bookVersions.trashedAt)))
+      .all()
+      .map((v) => v.id)
+  );
+  return db
+    .select()
+    .from(tracks)
+    .where(eq(tracks.bookId, bookId))
+    .all()
+    .filter((t) => !t.versionId || !trashedVersionIds.has(t.versionId));
+}
+
 export function moveBooksToRecycleBin(
   deps: Pick<AppDependencies, 'db' | 'sqlite' | 'config' | 'events'>,
   bookIds: string[],
@@ -202,7 +225,7 @@ export function moveBooksToRecycleBin(
     const binBookRelDir = posix.join(RECYCLE_BIN_DIR_NAME, book.id);
     const binBookAbsDir = resolve(rootDir, RECYCLE_BIN_DIR_NAME, book.id);
 
-    const bookTracks = deps.db.select().from(tracks).where(eq(tracks.bookId, book.id)).all();
+    const bookTracks = getActiveVersionTracksForBook(deps.db, book.id);
 
     let filesMoved = false;
     let newBookRelPath = binBookRelDir;
@@ -442,7 +465,7 @@ export function restoreRecycledBooks(
       continue;
     }
 
-    const bookTracks = deps.db.select().from(tracks).where(eq(tracks.bookId, book.id)).all();
+    const bookTracks = getActiveVersionTracksForBook(deps.db, book.id);
 
     const isStandaloneFile =
       AUDIO_EXTENSIONS.has(extname(originalRel).toLowerCase()) &&
@@ -643,8 +666,35 @@ export function restoreRecycledBooks(
     }
   }
 
+  let restoredVersionCount = 0;
+  const targetVersions = deps.db
+    .select({
+      version: bookVersions,
+      bookTitle: books.title,
+    })
+    .from(bookVersions)
+    .innerJoin(books, eq(bookVersions.bookId, books.id))
+    .where(and(inArray(bookVersions.id, uniqueIds), isNotNull(bookVersions.trashedAt)))
+    .all();
+
+  for (const { version, bookTitle } of targetVersions) {
+    try {
+      restoreBookVersion(deps.db, version.bookId, version.id, actor ?? undefined);
+      restoredBookIds.push(version.id);
+      restoredVersionCount++;
+    } catch (err) {
+      conflicts.push({
+        bookId: version.id,
+        title: `${bookTitle} (${version.label})`,
+        reason: err instanceof Error ? err.message : String(err),
+      });
+    }
+  }
+
   if (restoredLibraryBookIds.length > 0) {
     deps.events.emitLibraryUpdated('scan');
+  } else if (restoredVersionCount > 0) {
+    deps.events.emitLibraryUpdated('book_updated');
   }
 
   return {
@@ -683,6 +733,36 @@ function purgeBookRowsAndFiles(
   }
 
   const targetIds = targetBooks.map((b) => b.id);
+  const trashedVersionsForBooks = deps.db
+    .select()
+    .from(bookVersions)
+    .where(and(inArray(bookVersions.bookId, targetIds), isNotNull(bookVersions.trashedAt)))
+    .all();
+  const bookById = new Map(targetBooks.map((b) => [b.id, b]));
+
+  for (const v of trashedVersionsForBooks) {
+    if (!v.trashedRecycleDir) continue;
+    const parentBook = bookById.get(v.bookId);
+    if (!parentBook) continue;
+    const rootDir = resolve(getBookRootDir(deps.db, deps.config, parentBook));
+    const versionBinAbsDir = resolvePathInsideRoot(rootDir, v.trashedRecycleDir);
+    if (
+      versionBinAbsDir &&
+      isStrictlyInsideRoot(rootDir, versionBinAbsDir) &&
+      existsSync(versionBinAbsDir)
+    ) {
+      try {
+        rmSync(versionBinAbsDir, { recursive: true, force: true });
+        filesDeletedCount++;
+        cleanupEmptyParentDirs(resolve(rootDir, RECYCLE_BIN_DIR_NAME), rootDir);
+      } catch (err) {
+        warnings.push(
+          `Failed to delete recycled version files for "${parentBook.title}": ${err instanceof Error ? err.message : String(err)}`
+        );
+      }
+    }
+  }
+
   const tx = deps.sqlite.transaction(() => {
     archiveBooksUserData(deps.db, targetIds);
     deps.db.delete(books).where(inArray(books.id, targetIds)).run();
@@ -749,13 +829,55 @@ function purgeInboxRowsAndFiles(
   };
 }
 
-function mergePurgeResults(a: RecyclePurgeResult, b: RecyclePurgeResult): RecyclePurgeResult {
+function purgeVersionIds(
+  deps: Pick<AppDependencies, 'db' | 'events'>,
+  versionIds: string[],
+  options?: { emitEvent?: boolean }
+): RecyclePurgeResult {
+  if (versionIds.length === 0) {
+    return { deletedCount: 0, filesDeletedCount: 0, deletedBookIds: [], warnings: [] };
+  }
+
+  let deletedCount = 0;
+  let filesDeletedCount = 0;
+  const deletedBookIds: string[] = [];
+  const warnings: string[] = [];
+
+  for (const versionId of versionIds) {
+    try {
+      const res = purgeBookVersion(deps.db, versionId);
+      deletedCount++;
+      deletedBookIds.push(versionId);
+      if (res.deletedFiles) filesDeletedCount++;
+    } catch (err) {
+      warnings.push(
+        `Failed to permanently delete audio version: ${err instanceof Error ? err.message : String(err)}`
+      );
+    }
+  }
+
+  if (options?.emitEvent !== false && deletedCount > 0) {
+    deps.events.emitLibraryUpdated('book_updated');
+  }
+
   return {
-    deletedCount: a.deletedCount + b.deletedCount,
-    filesDeletedCount: a.filesDeletedCount + b.filesDeletedCount,
-    deletedBookIds: [...a.deletedBookIds, ...b.deletedBookIds],
-    warnings: [...a.warnings, ...b.warnings],
+    deletedCount,
+    filesDeletedCount,
+    deletedBookIds,
+    warnings,
   };
+}
+
+function mergePurgeResults(...results: RecyclePurgeResult[]): RecyclePurgeResult {
+  return results.reduce<RecyclePurgeResult>(
+    (acc, cur) => ({
+      deletedCount: acc.deletedCount + cur.deletedCount,
+      filesDeletedCount: acc.filesDeletedCount + cur.filesDeletedCount,
+      deletedBookIds: [...acc.deletedBookIds, ...cur.deletedBookIds],
+      warnings: [...acc.warnings, ...cur.warnings],
+    }),
+    { deletedCount: 0, filesDeletedCount: 0, deletedBookIds: [], warnings: [] }
+  );
 }
 
 function normalizeRecycleBinFilter(filter?: string | RecycleBinFilter): RecycleBinFilter {
@@ -786,9 +908,22 @@ export function permanentlyDeleteRecycledBooks(
     .where(inArray(recycledInboxItems.id, uniqueIds))
     .all();
 
+  const targetBookIdSet = new Set(targetBooks.map((b) => b.id));
+  const targetVersionRows = deps.db
+    .select({ id: bookVersions.id, bookId: bookVersions.bookId })
+    .from(bookVersions)
+    .where(and(inArray(bookVersions.id, uniqueIds), isNotNull(bookVersions.trashedAt)))
+    .all()
+    .filter((v) => !targetBookIdSet.has(v.bookId));
+
   const bookRes = purgeBookRowsAndFiles(deps, targetBooks);
   const inboxRes = purgeInboxRowsAndFiles(deps, targetInboxItems);
-  return mergePurgeResults(bookRes, inboxRes);
+  const versionRes = purgeVersionIds(
+    deps,
+    targetVersionRows.map((v) => v.id),
+    { emitEvent: bookRes.deletedCount === 0 }
+  );
+  return mergePurgeResults(bookRes, inboxRes, versionRes);
 }
 
 export function emptyRecycleBin(
@@ -796,8 +931,9 @@ export function emptyRecycleBin(
   filter?: string | RecycleBinFilter
 ): RecyclePurgeResult {
   const { libraryId, source } = normalizeRecycleBinFilter(filter);
-  const includeLibrary = source !== 'inbox';
-  const includeInbox = !libraryId && source !== 'library';
+  const includeLibrary = !source || source === 'library';
+  const includeInbox = !libraryId && (!source || source === 'inbox');
+  const includeVersions = !source || source === 'version';
 
   let bookRes: RecyclePurgeResult = {
     deletedCount: 0,
@@ -824,7 +960,29 @@ export function emptyRecycleBin(
     inboxRes = purgeInboxRowsAndFiles(deps, targetInboxItems);
   }
 
-  return mergePurgeResults(bookRes, inboxRes);
+  let versionRes: RecyclePurgeResult = {
+    deletedCount: 0,
+    filesDeletedCount: 0,
+    deletedBookIds: [],
+    warnings: [],
+  };
+  if (includeVersions) {
+    const versionCondition = libraryId
+      ? and(isNotNull(bookVersions.trashedAt), eq(books.libraryId, libraryId))
+      : isNotNull(bookVersions.trashedAt);
+    const targetVersionIds = deps.db
+      .select({ id: bookVersions.id })
+      .from(bookVersions)
+      .innerJoin(books, eq(bookVersions.bookId, books.id))
+      .where(versionCondition)
+      .all()
+      .map((v) => v.id);
+    versionRes = purgeVersionIds(deps, targetVersionIds, {
+      emitEvent: bookRes.deletedCount === 0,
+    });
+  }
+
+  return mergePurgeResults(bookRes, inboxRes, versionRes);
 }
 
 export function purgeExpiredRecycledBooks(
@@ -857,24 +1015,13 @@ export function purgeExpiredRecycledBooks(
     .from(bookVersions)
     .where(and(isNotNull(bookVersions.trashedAt), lte(bookVersions.trashedAt, cutoffIso)))
     .all();
-  let versionDeletedCount = 0;
-  let versionFilesDeletedCount = 0;
-  for (const v of expiredVersions) {
-    try {
-      const res = purgeBookVersion(deps.db, v.id);
-      versionDeletedCount++;
-      if (res.deletedFiles) versionFilesDeletedCount++;
-    } catch {
-      // ignore individual version purge failure during scheduled sweep
-    }
-  }
+  const versionRes = purgeVersionIds(
+    deps,
+    expiredVersions.map((v) => v.id),
+    { emitEvent: bookRes.deletedCount === 0 }
+  );
 
-  const merged = mergePurgeResults(bookRes, inboxRes);
-  return {
-    ...merged,
-    deletedCount: merged.deletedCount + versionDeletedCount,
-    filesDeletedCount: merged.filesDeletedCount + versionFilesDeletedCount,
-  };
+  return mergePurgeResults(bookRes, inboxRes, versionRes);
 }
 
 function computeExpiresAt(trashedAt: string | null, retentionDays: number): string | null {
@@ -894,8 +1041,9 @@ export function listRecycledBooks(
   items: RecycledBookItem[];
 } {
   const { libraryId, source } = normalizeRecycleBinFilter(filter);
-  const includeLibrary = source !== 'inbox';
-  const includeInbox = !libraryId && source !== 'library';
+  const includeLibrary = !source || source === 'library';
+  const includeInbox = !libraryId && (!source || source === 'inbox');
+  const includeVersions = !source || source === 'version';
   const retentionDays = getRecycleBinRetentionDays(deps.db);
 
   let totalSizeBytes = 0;
@@ -982,6 +1130,69 @@ export function listRecycledBooks(
         filesMoved: item.filesMoved,
         sizeBytes,
         expiresAt: computeExpiresAt(item.trashedAt, retentionDays),
+      });
+    }
+  }
+
+  if (includeVersions) {
+    const versionCondition = libraryId
+      ? and(isNotNull(bookVersions.trashedAt), eq(books.libraryId, libraryId))
+      : isNotNull(bookVersions.trashedAt);
+
+    const versionRows = deps.db
+      .select({
+        version: bookVersions,
+        book: books,
+        libraryName: libraries.name,
+        folderPath: libraryFolders.fullPath,
+        trashedByUsername: users.username,
+      })
+      .from(bookVersions)
+      .innerJoin(books, eq(bookVersions.bookId, books.id))
+      .leftJoin(libraries, eq(books.libraryId, libraries.id))
+      .leftJoin(libraryFolders, eq(books.folderId, libraryFolders.id))
+      .leftJoin(users, eq(bookVersions.trashedByUserId, users.id))
+      .where(versionCondition)
+      .orderBy(desc(bookVersions.trashedAt))
+      .all();
+
+    for (const { version, book, libraryName, folderPath, trashedByUsername } of versionRows) {
+      const sizeBytes = version.totalSizeBytes ?? null;
+      if (sizeBytes !== null) totalSizeBytes += sizeBytes;
+      const filesMoved = Boolean(
+        version.trashedRecycleDir &&
+          folderPath &&
+          (() => {
+            const abs = resolvePathInsideRoot(folderPath, version.trashedRecycleDir);
+            return Boolean(abs && existsSync(abs));
+          })()
+      );
+
+      items.push({
+        id: version.id,
+        source: 'version',
+        sourceKind: null,
+        libraryId: book.libraryId,
+        libraryName: libraryName ?? null,
+        bookId: book.id,
+        bookTrashed: book.trashedAt !== null,
+        versionLabel: version.label,
+        versionFormat: version.format,
+        versionTrackCount: version.trackCount,
+        title: book.title,
+        author: book.author,
+        series: book.series,
+        seriesIndex: book.seriesIndex,
+        durationSec: version.durationSec || book.durationSec,
+        hasCover: Boolean(book.coverPath),
+        coverHash: book.coverHash,
+        originalRelativePath: version.trashedRecycleDir ?? book.relativePath,
+        trashedAt: version.trashedAt!,
+        trashedByUserId: version.trashedByUserId,
+        trashedByUsername: trashedByUsername ?? null,
+        filesMoved,
+        sizeBytes,
+        expiresAt: computeExpiresAt(version.trashedAt, retentionDays),
       });
     }
   }

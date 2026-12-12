@@ -41,7 +41,11 @@ import { SeriesDownloadModal } from './components/library/SeriesDownloadModal';
 import { PlayerBar } from './components/player/PlayerBar';
 import { ReloadDiagnosticToast } from './components/ui/ReloadDiagnosticToast';
 import { AuthProvider, useAuth } from './context/AuthContext';
-import { DownloadsProvider, useDownloads } from './context/DownloadsContext';
+import {
+  DownloadsProvider,
+  useDownloadProgressMap,
+  useDownloads,
+} from './context/DownloadsContext';
 import { PlayerProvider, usePlayerState } from './context/PlayerContext';
 import { useAppVersionAndInbox } from './hooks/useAppVersionAndInbox';
 import { useJobToastTracker } from './hooks/useJobToastTracker';
@@ -51,6 +55,7 @@ import {
 } from './hooks/useLibraryWorkspaceData';
 import { ApiError } from './lib/api';
 import { clearDetailCache } from './lib/detail-cache';
+import { applyDownloadProgressMap, type DownloadToastSummary } from './lib/download-toast';
 import { clearHomeCaches } from './lib/home-cache';
 import { clearCachedLibraries } from './lib/library-cache';
 import { extractLibrarySection, libraryPaths } from './lib/library-routes';
@@ -121,16 +126,30 @@ function TasksTrayProvider({ children }: { children: ReactNode }) {
 }
 
 function ConnectedHeaderTasksButton({
-  summary,
+  summaryParams,
   isDocked,
   children,
 }: {
-  summary: ReturnType<typeof getToastTraySummary>;
+  summaryParams: Omit<Parameters<typeof getToastTraySummary>[0], 'downloadSummary'> & {
+    downloadSummary?: DownloadToastSummary | null;
+  };
   isDocked: boolean;
   children: ReactNode;
 }) {
   const open = useContext(TasksTrayOpenContext);
   const { toggle, close } = useContext(TasksTrayActionsContext);
+  const downloadProgressMap = useDownloadProgressMap();
+  const summary = useMemo(
+    () =>
+      getToastTraySummary({
+        ...summaryParams,
+        downloadSummary: applyDownloadProgressMap(
+          summaryParams.downloadSummary ?? null,
+          downloadProgressMap
+        ),
+      }),
+    [summaryParams, downloadProgressMap]
+  );
   return (
     <HeaderTasksButton
       summary={summary}
@@ -617,16 +636,20 @@ function LibraryWorkspace() {
     saveDockedToastIds(user?.id, dockedToastIds);
   }, [user?.id, dockedToastIds]);
 
-  const toastTraySummary = useMemo(
-    () =>
-      getToastTraySummary({
-        jobs: batchJobs,
-        scans: scanProgressList,
-        embeds: visibleStandaloneEmbeds,
-        downloadSummary: downloadToastSummary,
-        uploadSummary: uploadToastSummary,
-      }),
+  const toastTraySummaryParams = useMemo(
+    () => ({
+      jobs: batchJobs,
+      scans: scanProgressList,
+      embeds: visibleStandaloneEmbeds,
+      downloadSummary: downloadToastSummary,
+      uploadSummary: uploadToastSummary,
+    }),
     [batchJobs, scanProgressList, visibleStandaloneEmbeds, downloadToastSummary, uploadToastSummary]
+  );
+
+  const toastTraySummary = useMemo(
+    () => getToastTraySummary(toastTraySummaryParams),
+    [toastTraySummaryParams]
   );
 
   const activeToastKeys = useMemo(
@@ -929,7 +952,7 @@ function LibraryWorkspace() {
           tasksSlot={
             floatingToasts.hasDocked ? (
               <ConnectedHeaderTasksButton
-                summary={toastTraySummary}
+                summaryParams={toastTraySummaryParams}
                 isDocked={floatingToasts.hasDocked}
               >
                 <BatchJobToast

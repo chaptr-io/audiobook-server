@@ -10,6 +10,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { usePlayerState } from '../../context/PlayerContext';
 import { releasePlayerIfTargetingBooks } from '../../context/player/release-audio-handle';
 import { apiRequest } from '../../lib/api';
@@ -25,6 +26,15 @@ interface BookVersionsSectionProps {
   onPlayVersion: (versionId: string) => void;
   onConvertFromVersion?: (versionId: string) => void;
   onChanged: () => void | Promise<void>;
+}
+
+function formatVersionExpiry(expiresAt?: string | null): string | null {
+  if (!expiresAt) return null;
+  const diffMs = Date.parse(expiresAt) - Date.now();
+  if (!Number.isFinite(diffMs)) return null;
+  if (diffMs <= 0) return 'Expires soon';
+  const days = Math.ceil(diffMs / (24 * 60 * 60 * 1000));
+  return days === 1 ? 'Auto-purges in 1 day' : `Auto-purges in ${days} days`;
 }
 
 export function BookVersionsSection({
@@ -224,12 +234,21 @@ export function BookVersionsSection({
 
           {isAdmin && trashedVersions.length > 0 && (
             <div className="mt-4 border-t border-stone-800 pt-3">
-              <div className="mb-2 text-xs font-medium text-stone-400">
-                Recycled Originals ({trashedVersions.length})
+              <div className="mb-2 flex items-center justify-between gap-2 text-xs">
+                <span className="font-medium text-stone-400">
+                  Recycled Originals ({trashedVersions.length})
+                </span>
+                <Link
+                  to="/admin?tab=recycle-bin"
+                  className="text-[11px] font-medium text-amber-400/90 transition hover:text-amber-300"
+                >
+                  Manage in Recycle Bin
+                </Link>
               </div>
               <div className="space-y-2">
                 {trashedVersions.map((v) => {
                   const isBusy = busyId === v.id;
+                  const expiryText = formatVersionExpiry(v.expiresAt);
                   return (
                     <div
                       key={v.id}
@@ -245,6 +264,12 @@ export function BookVersionsSection({
                         <div className="mt-0.5 text-[11px] text-stone-500">
                           {v.trackCount} {v.trackCount === 1 ? 'file' : 'files'} ·{' '}
                           {formatBytes(v.totalSizeBytes)}
+                          {expiryText && (
+                            <>
+                              {' '}
+                              · <span className="text-amber-400/90">{expiryText}</span>
+                            </>
+                          )}
                         </div>
                       </div>
                       <div className="flex items-center gap-1.5">

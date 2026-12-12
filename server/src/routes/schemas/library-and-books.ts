@@ -733,6 +733,28 @@ export const BatchJobItemResultSchema = z
   })
   .openapi('BatchJobItemResult');
 
+export const BatchConvertTelemetrySchema = z
+  .object({
+    format: z.enum(['m4b', 'opus']),
+    bitrate: z.string(),
+    mono: z.boolean(),
+    isStreamCopy: z.boolean(),
+    originalHandling: z.enum(['keep', 'recycle']),
+    sourceTrackCount: z.number().int().nonnegative(),
+    chapterCount: z.number().int().nonnegative(),
+    sourceBytes: z.number().int().nonnegative(),
+    totalDurationSec: z.number().nonnegative(),
+    encodedDurationSec: z.number().nonnegative(),
+    encodingSpeedX: z.number().nonnegative().nullable(),
+    outputBytes: z.number().int().nonnegative().nullable(),
+    phase: z.enum(['preparing', 'encoding', 'muxing', 'copying', 'finalizing']),
+    parallelWorkers: z.number().int().positive().nullable().optional(),
+    totalChunks: z.number().int().positive().nullable().optional(),
+    completedChunks: z.number().int().nonnegative().nullable().optional(),
+    activeWorkers: z.number().int().nonnegative().nullable().optional(),
+  })
+  .openapi('BatchConvertTelemetry');
+
 export const BatchJobSchema = z
   .object({
     jobId: z.string().uuid(),
@@ -751,6 +773,7 @@ export const BatchJobSchema = z
     transferredBytes: z.number().int().min(0).nullable().optional(),
     totalBytes: z.number().int().min(0).nullable().optional(),
     transferBytesPerSec: z.number().int().min(0).nullable().optional(),
+    convertTelemetry: BatchConvertTelemetrySchema.nullable().optional(),
     startedAt: z.string().datetime(),
     finishedAt: z.string().datetime().nullable(),
     results: z.array(BatchJobItemResultSchema),

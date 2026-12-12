@@ -193,8 +193,50 @@ const PERMANENT_SYNC_STATUSES = new Set([400, 404, 410, 422]);
 function openOfflineDbInSw() {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open(OFFLINE_DB_NAME, OFFLINE_DB_VERSION);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains('books')) {
+        db.createObjectStore('books', { keyPath: 'bookId' });
+      }
+      if (!db.objectStoreNames.contains('trackBlobs')) {
+        const store = db.createObjectStore('trackBlobs', { keyPath: 'key' });
+        store.createIndex('byBookId', 'bookId', { unique: false });
+      }
+      if (!db.objectStoreNames.contains('pendingProgress')) {
+        db.createObjectStore('pendingProgress', { keyPath: 'bookId' });
+      }
+      if (!db.objectStoreNames.contains('pendingSessions')) {
+        db.createObjectStore('pendingSessions', { keyPath: 'id' });
+      }
+      if (!db.objectStoreNames.contains('pendingBookmarks')) {
+        db.createObjectStore('pendingBookmarks', { keyPath: 'id' });
+      }
+    };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error || new Error('Failed to open offline DB'));
+  });
+}
+
+function isUpdatedAtOlderOrEqual(currentUpdatedAt, expectedUpdatedAt) {
+  const currentMs = Date.parse(String(currentUpdatedAt || ''));
+  const expectedMs = Date.parse(String(expectedUpdatedAt || ''));
+  if (Number.isFinite(currentMs) && Number.isFinite(expectedMs)) {
+    return currentMs <= expectedMs;
+  }
+  return String(currentUpdatedAt || '') <= String(expectedUpdatedAt || '');
+}
+
+function buildProgressSyncBody(entry, trackIdOverride) {
+  return JSON.stringify({
+    trackId: trackIdOverride !== undefined ? trackIdOverride : entry.trackId,
+    positionSec: entry.positionSec,
+    isFinished: entry.isFinished,
+    ...(entry.creditDuration !== undefined ? { creditDuration: entry.creditDuration } : {}),
+    ...(entry.playbackRate !== undefined ? { playbackRate: entry.playbackRate } : {}),
+    ...(entry.volumeBoostDb !== undefined ? { volumeBoostDb: entry.volumeBoostDb } : {}),
+    ...(entry.eqPreset !== undefined ? { eqPreset: entry.eqPreset } : {}),
+    ...(entry.eqBands !== undefined ? { eqBands: entry.eqBands } : {}),
+    updatedAt: entry.updatedAt,
   });
 }
 
@@ -238,129 +280,157 @@ async function flushOfflineQueueInSw() {
     await new Promise((resolve, reject) => {
       tx.oncomplete = () => resolve();
       tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error || new Error('Transaction aborted'));
     });
   };
 
-  // 1. Pending progress
-  const pendingProgress = await getAllFrom('pendingProgress');
-  for (const entry of pendingProgress) {
-    try {
-      const res = await swFetchWithAuthRefresh(`/api/books/${encodeURIComponent(entry.bookId)}/progress`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          trackId: entry.trackId,
-          positionSec: entry.positionSec,
-          isFinished: entry.isFinished,
-          ...(entry.creditDuration !== undefined ? { creditDuration: entry.creditDuration } : {}),
-          ...(entry.playbackRate !== undefined ? { playbackRate: entry.playbackRate } : {}),
-          ...(entry.volumeBoostDb !== undefined ? { volumeBoostDb: entry.volumeBoostDb } : {}),
-          ...(entry.eqPreset !== undefined ? { eqPreset: entry.eqPreset } : {}),
-          ...(entry.eqBands !== undefined ? { eqBands: entry.eqBands } : {}),
-          updatedAt: entry.updatedAt,
-        }),
-      });
-      if (res.ok || PERMANENT_SYNC_STATUSES.has(res.status)) {
-        await deleteFrom('pendingProgress', entry.bookId);
-      } else {
-        hadTransientFailure = true;
-      }
-    } catch {
-      hadTransientFailure = true;
+  const deletePendingProgressIfUnchanged = async (bookId, expectedUpdatedAt) => {
+    if (!db.objectStoreNames.contains('pendingProgress')) return;
+    const tx = db.transaction('pendingProgress', 'readwrite');
+    const store = tx.objectStore('pendingProgress');
+    const current = await idbReq(store.get(bookId));
+    if (current && isUpdatedAtOlderOrEqual(current.updatedAt, expectedUpdatedAt)) {
+      store.delete(bookId);
     }
-  }
+    await new Promise((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error || new Error('Transaction aborted'));
+    });
+  };
 
-  // 2. Pending listening sessions
-  const pendingSessions = await getAllFrom('pendingSessions');
-  for (const session of pendingSessions) {
-    try {
-      const res = await swFetchWithAuthRefresh(`/api/listening-sessions/${encodeURIComponent(session.id)}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          bookId: session.bookId,
-          startedAt: session.startedAt,
-          endedAt: session.endedAt,
-          timeListeningSec: session.timeListeningSec,
-          startPositionSec: session.startPositionSec,
-          endPositionSec: session.endPositionSec,
-          playbackRate: session.playbackRate,
-        }),
-      });
-      if (res.ok || PERMANENT_SYNC_STATUSES.has(res.status)) {
-        await deleteFrom('pendingSessions', session.id);
-      } else {
-        hadTransientFailure = true;
-      }
-    } catch {
-      hadTransientFailure = true;
-    }
-  }
-
-  // 3. Pending bookmark operations
-  const pendingBookmarks = (await getAllFrom('pendingBookmarks')).sort((a, b) =>
-    String(a.createdAt || '').localeCompare(String(b.createdAt || ''))
-  );
-  const localToServerId = new Map();
-  for (const op of pendingBookmarks) {
-    const targetId = localToServerId.get(op.bookmarkId) || op.bookmarkId;
-    try {
-      if (op.op === 'create') {
-        const res = await swFetchWithAuthRefresh(`/api/books/${encodeURIComponent(op.bookId)}/bookmarks`, {
-          method: 'POST',
+  try {
+    // 1. Pending progress
+    const pendingProgress = await getAllFrom('pendingProgress');
+    for (const entry of pendingProgress) {
+      const progressUrl = `/api/books/${encodeURIComponent(entry.bookId)}/progress`;
+      try {
+        const res = await swFetchWithAuthRefresh(progressUrl, {
+          method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ timeSec: op.timeSec ?? 0, title: op.title ?? 'Bookmark' }),
+          body: buildProgressSyncBody(entry),
         });
         if (res.ok) {
-          const data = await res.json().catch(() => null);
-          if (data?.bookmark?.id) {
-            localToServerId.set(op.bookmarkId, data.bookmark.id);
-          }
-          await deleteFrom('pendingBookmarks', op.id);
-        } else if (PERMANENT_SYNC_STATUSES.has(res.status)) {
-          await deleteFrom('pendingBookmarks', op.id);
-        } else {
-          hadTransientFailure = true;
-        }
-      } else if (op.op === 'update') {
-        if (String(targetId).startsWith('local-bm-')) {
-          hadTransientFailure = true;
-          continue;
-        }
-        const res = await swFetchWithAuthRefresh(
-          `/api/books/${encodeURIComponent(op.bookId)}/bookmarks/${encodeURIComponent(targetId)}`,
-          {
-            method: 'PATCH',
+          await deletePendingProgressIfUnchanged(entry.bookId, entry.updatedAt);
+        } else if (res.status === 400 && entry.trackId !== null) {
+          const retryRes = await swFetchWithAuthRefresh(progressUrl, {
+            method: 'PUT',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ title: op.title ?? 'Bookmark' }),
+            body: buildProgressSyncBody(entry, null),
+          });
+          if (retryRes.ok || PERMANENT_SYNC_STATUSES.has(retryRes.status)) {
+            await deletePendingProgressIfUnchanged(entry.bookId, entry.updatedAt);
+          } else {
+            hadTransientFailure = true;
+          }
+        } else if (PERMANENT_SYNC_STATUSES.has(res.status)) {
+          await deletePendingProgressIfUnchanged(entry.bookId, entry.updatedAt);
+        } else {
+          hadTransientFailure = true;
+        }
+      } catch {
+        hadTransientFailure = true;
+      }
+    }
+
+    // 2. Pending listening sessions
+    const pendingSessions = await getAllFrom('pendingSessions');
+    for (const session of pendingSessions) {
+      try {
+        const res = await swFetchWithAuthRefresh(
+          `/api/stats/sessions/${encodeURIComponent(session.id)}`,
+          {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              bookId: session.bookId,
+              startedAt: session.startedAt,
+              endedAt: session.endedAt,
+              timeListeningSec: session.timeListeningSec,
+              startPositionSec: session.startPositionSec,
+              endPositionSec: session.endPositionSec,
+              playbackRate: session.playbackRate,
+            }),
           }
         );
         if (res.ok || PERMANENT_SYNC_STATUSES.has(res.status)) {
-          await deleteFrom('pendingBookmarks', op.id);
+          await deleteFrom('pendingSessions', session.id);
         } else {
           hadTransientFailure = true;
         }
-      } else if (op.op === 'delete') {
-        if (String(targetId).startsWith('local-bm-')) {
-          await deleteFrom('pendingBookmarks', op.id);
-          continue;
-        }
-        const res = await swFetchWithAuthRefresh(
-          `/api/books/${encodeURIComponent(op.bookId)}/bookmarks/${encodeURIComponent(targetId)}`,
-          { method: 'DELETE' }
-        );
-        if (res.ok || PERMANENT_SYNC_STATUSES.has(res.status)) {
-          await deleteFrom('pendingBookmarks', op.id);
-        } else {
-          hadTransientFailure = true;
-        }
+      } catch {
+        hadTransientFailure = true;
       }
-    } catch {
-      hadTransientFailure = true;
     }
-  }
 
-  db.close();
+    // 3. Pending bookmark operations
+    const pendingBookmarks = (await getAllFrom('pendingBookmarks')).sort((a, b) =>
+      String(a.createdAt || '').localeCompare(String(b.createdAt || ''))
+    );
+    const localToServerId = new Map();
+    for (const op of pendingBookmarks) {
+      const targetId = localToServerId.get(op.bookmarkId) || op.bookmarkId;
+      try {
+        if (op.op === 'create') {
+          const res = await swFetchWithAuthRefresh(
+            `/api/books/${encodeURIComponent(op.bookId)}/bookmarks`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ timeSec: op.timeSec ?? 0, title: op.title ?? 'Bookmark' }),
+            }
+          );
+          if (res.ok) {
+            const data = await res.json().catch(() => null);
+            if (data?.bookmark?.id) {
+              localToServerId.set(op.bookmarkId, data.bookmark.id);
+            }
+            await deleteFrom('pendingBookmarks', op.id);
+          } else if (PERMANENT_SYNC_STATUSES.has(res.status)) {
+            await deleteFrom('pendingBookmarks', op.id);
+          } else {
+            hadTransientFailure = true;
+          }
+        } else if (op.op === 'update') {
+          if (String(targetId).startsWith('local-bm-')) {
+            hadTransientFailure = true;
+            continue;
+          }
+          const res = await swFetchWithAuthRefresh(
+            `/api/books/${encodeURIComponent(op.bookId)}/bookmarks/${encodeURIComponent(targetId)}`,
+            {
+              method: 'PATCH',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ title: op.title ?? 'Bookmark' }),
+            }
+          );
+          if (res.ok || PERMANENT_SYNC_STATUSES.has(res.status)) {
+            await deleteFrom('pendingBookmarks', op.id);
+          } else {
+            hadTransientFailure = true;
+          }
+        } else if (op.op === 'delete') {
+          if (String(targetId).startsWith('local-bm-')) {
+            await deleteFrom('pendingBookmarks', op.id);
+            continue;
+          }
+          const res = await swFetchWithAuthRefresh(
+            `/api/books/${encodeURIComponent(op.bookId)}/bookmarks/${encodeURIComponent(targetId)}`,
+            { method: 'DELETE' }
+          );
+          if (res.ok || PERMANENT_SYNC_STATUSES.has(res.status)) {
+            await deleteFrom('pendingBookmarks', op.id);
+          } else {
+            hadTransientFailure = true;
+          }
+        }
+      } catch {
+        hadTransientFailure = true;
+      }
+    }
+  } finally {
+    db.close();
+  }
 
   const windowClients = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
   for (const client of windowClients) {

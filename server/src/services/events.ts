@@ -201,6 +201,26 @@ export interface BatchJobItemResult {
   message?: string;
 }
 
+export interface BatchConvertTelemetry {
+  format: 'm4b' | 'opus';
+  bitrate: string;
+  mono: boolean;
+  isStreamCopy: boolean;
+  originalHandling: 'keep' | 'recycle';
+  sourceTrackCount: number;
+  chapterCount: number;
+  sourceBytes: number;
+  totalDurationSec: number;
+  encodedDurationSec: number;
+  encodingSpeedX: number | null;
+  outputBytes: number | null;
+  phase: 'preparing' | 'encoding' | 'muxing' | 'copying' | 'finalizing';
+  parallelWorkers?: number | null;
+  totalChunks?: number | null;
+  completedChunks?: number | null;
+  activeWorkers?: number | null;
+}
+
 export interface BatchJobState {
   jobId: string;
   kind: BatchJobKind;
@@ -220,6 +240,7 @@ export interface BatchJobState {
   transferredBytes?: number | null;
   totalBytes?: number | null;
   transferBytesPerSec?: number | null;
+  convertTelemetry?: BatchConvertTelemetry | null;
   startedAt: string;
   finishedAt: string | null;
   results: BatchJobItemResult[];
@@ -408,7 +429,11 @@ export class EventBus {
         : job.results;
     this.emit({
       type: 'batch_progress',
-      job: { ...job, results: resultsSlice.map((r) => ({ ...r })) },
+      job: {
+        ...job,
+        convertTelemetry: job.convertTelemetry ? { ...job.convertTelemetry } : null,
+        results: resultsSlice.map((r) => ({ ...r })),
+      },
     });
   }
 

@@ -698,7 +698,7 @@ describe('user-data-sync service & routes', () => {
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
-        remoteUrl: 'http://dev-server.local:3000',
+        remoteUrl: 'https://dev-server.example.com:3000',
         username: 'syncuser',
         password: 'SyncPass123!',
         direction: 'pull',
@@ -724,6 +724,93 @@ describe('user-data-sync service & routes', () => {
       .where(eq(progress.userId, prodUser.body.user.id))
       .get();
     expect(syncedProdProgress?.positionSec).toBe(777);
+  });
+
+  it('blocks SSRF targets, DNS-resolved private IPs, redirects, and oversized bodies in remote sync', async () => {
+    const ctx = makeCtx();
+    const user = await registerUser(ctx.app, 'ssrfuser', 'SyncPass123!');
+    let fetchCalled = false;
+    ctx.deps.fetchFn = async () => {
+      fetchCalled = true;
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    };
+
+    const sendRemoteSync = (remoteUrl: string) =>
+      ctx.app.request('/api/user-data/remote-sync', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${user.body.accessToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          remoteUrl,
+          username: 'syncuser',
+          password: 'SyncPass123!',
+          direction: 'pull',
+          mode: 'merge',
+          dryRun: true,
+        }),
+      });
+
+    // Loopback, metadata, IPv6-mapped loopback, and private LAN URLs are blocked by default
+    for (const blockedUrl of [
+      'http://127.0.0.1:3000',
+      'http://localhost:3000',
+      'http://169.254.169.254/latest/meta-data/',
+      'http://[::1]:3000',
+      'http://[::ffff:127.0.0.1]:3000',
+      'http://192.168.1.50:3000',
+      'http://dev-server.local:3000',
+    ]) {
+      const res = await sendRemoteSync(blockedUrl);
+      expect(res.status).toBe(400);
+      expect(fetchCalled).toBe(false);
+    }
+
+    // DNS resolving to a private or metadata IP is blocked before fetch
+    ctx.deps.dnsLookupFn = async () => ['169.254.169.254'];
+    const dnsBlocked = await sendRemoteSync('https://evil.example.com');
+    expect(dnsBlocked.status).toBe(400);
+    expect(fetchCalled).toBe(false);
+
+    // Public DNS + 302 redirect response is rejected (redirect: 'error' passed to fetch)
+    ctx.deps.dnsLookupFn = async () => ['93.184.216.34'];
+    let observedRedirectMode: RequestRedirect | undefined;
+    ctx.deps.fetchFn = async (_input, init) => {
+      observedRedirectMode = init?.redirect;
+      return new Response(null, {
+        status: 302,
+        headers: { location: 'http://169.254.169.254/latest/meta-data/' },
+      });
+    };
+    const redirectRes = await sendRemoteSync('https://attacker.example.com');
+    expect(observedRedirectMode).toBe('error');
+    expect(redirectRes.status).toBe(502);
+
+    // Oversized login JSON response is rejected before buffering unbounded memory
+    ctx.deps.fetchFn = async () =>
+      new Response('x'.repeat(2 * 1024 * 1024), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    const oversizedRes = await sendRemoteSync('https://oversized.example.com');
+    expect(oversizedRes.status).toBe(502);
+    const oversizedBody = (await oversizedRes.json()) as { error: string };
+    expect(oversizedBody.error).toContain('maximum allowed size');
+
+    // Enabling ALLOW_PRIVATE_REMOTE_SYNC permits RFC1918 LAN sync while still blocking loopback/metadata
+    ctx.deps.config.ALLOW_PRIVATE_REMOTE_SYNC = true;
+    ctx.deps.dnsLookupFn = async () => ['192.168.1.50'];
+    ctx.deps.fetchFn = async () =>
+      new Response(JSON.stringify({ error: 'Invalid credentials' }), {
+        status: 401,
+      });
+
+    const lanAllowed = await sendRemoteSync('http://dev-server.local:3000');
+    expect(lanAllowed.status).toBe(401);
+
+    const loopbackStillBlocked = await sendRemoteSync('http://127.0.0.1:3000');
+    expect(loopbackStillBlocked.status).toBe(400);
   });
 
   it('excludes trashed (recycle-bin) books from export while keeping detached listening sessions', async () => {

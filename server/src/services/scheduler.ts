@@ -814,8 +814,8 @@ export class TaskScheduler {
           status: 'completed',
           summary:
             res.deletedCount > 0
-              ? `Permanently deleted ${res.deletedCount} expired ${res.deletedCount === 1 ? 'book' : 'books'}`
-              : 'No expired books in Recycle Bin',
+              ? `Permanently deleted ${res.deletedCount} expired ${res.deletedCount === 1 ? 'item' : 'items'}`
+              : 'No expired items in Recycle Bin',
         };
       }
 

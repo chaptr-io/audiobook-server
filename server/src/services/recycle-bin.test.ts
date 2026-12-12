@@ -7,6 +7,7 @@ import { createConfig } from '../config';
 import { createDatabase, type DatabaseConnection, runMigrations } from '../db';
 import {
   books,
+  bookVersions,
   libraries,
   libraryFolders,
   progress,
@@ -15,6 +16,7 @@ import {
   users,
 } from '../db/schema';
 import { setInboxConfig, setRecycleBinRetentionDays } from '../lib/app-settings';
+import { ensurePrimaryVersionForBook, listBookVersions, trashBookVersion } from './book-versions';
 import { EventBus } from './events';
 import { deleteInboxItems } from './inbox';
 import {
@@ -456,5 +458,200 @@ describe('recycle-bin service', () => {
     expect(cover).not.toBeNull();
     expect(cover?.mimeType).toBe('image/png');
     expect(cover?.bytes.byteLength).toBe(pngBytes.byteLength);
+  });
+
+  function seedBookWithTrashedVersion(relDir: string, title: string) {
+    const { bookId } = seedFolderBook(title, relDir, 'main.m4b');
+    const primaryVersionId = ensurePrimaryVersionForBook(conn.db, bookId);
+    if (!primaryVersionId) {
+      throw new Error('Expected primary version ID');
+    }
+
+    const now = new Date().toISOString();
+    const altVersionId = crypto.randomUUID();
+    const altSubdir = `${relDir}/.versions/${altVersionId}`;
+    mkdirSync(join(audioDir, altSubdir), { recursive: true });
+    writeFileSync(join(audioDir, altSubdir, 'original.mp3'), Buffer.alloc(2048, 2));
+
+    conn.db
+      .insert(bookVersions)
+      .values({
+        id: altVersionId,
+        bookId,
+        label: 'Original MP3',
+        format: 'mp3',
+        codec: 'mp3',
+        bitrate: 128000,
+        mono: false,
+        isPrimary: false,
+        storageSubdir: altSubdir,
+        trackCount: 1,
+        totalSizeBytes: 2048,
+        durationSec: 3600,
+        sourceVersionId: primaryVersionId,
+        createdFrom: 'scan',
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    const altTrackId = crypto.randomUUID();
+    conn.db
+      .insert(tracks)
+      .values({
+        id: altTrackId,
+        bookId,
+        folderId,
+        versionId: altVersionId,
+        relativePath: `${altSubdir}/original.mp3`,
+        filename: 'original.mp3',
+        trackIndex: 0,
+        durationSec: 3600,
+        sizeBytes: 2048,
+        mtimeMs: Date.now(),
+        fingerprint: `fp-${altTrackId}`,
+        mimeType: 'audio/mpeg',
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    const trashed = trashBookVersion(conn.db, bookId, altVersionId, {
+      userId,
+      username: 'admin',
+    });
+
+    return { bookId, primaryVersionId, versionId: altVersionId, trashed };
+  }
+
+  test('lists, filters, restores, and deletes recycled audio versions in the Recycle Bin', () => {
+    const deps = makeDeps();
+    setRecycleBinRetentionDays(conn.db, 30);
+
+    const { bookId, versionId, trashed } = seedBookWithTrashedVersion(
+      'Author V/Book With Version',
+      'Book With Version'
+    );
+    expect(trashed.trashedAt).not.toBeNull();
+    expect(trashed.trashedRecycleDir).not.toBeNull();
+    const recycleDirAbs = join(audioDir, trashed.trashedRecycleDir!);
+    expect(existsSync(recycleDirAbs)).toBe(true);
+
+    // Book detail listBookVersions(includeTrashed) includes expiresAt only on trashed versions
+    const bookVersionsList = listBookVersions(conn.db, bookId, { includeTrashed: true });
+    const activeRow = bookVersionsList.find((v) => v.id !== versionId);
+    const trashedRow = bookVersionsList.find((v) => v.id === versionId);
+    expect(activeRow?.expiresAt).toBeNull();
+    expect(trashedRow?.expiresAt).not.toBeNull();
+
+    // listRecycledBooks surfaces recycled version with source='version' and filters cleanly
+    const allBin = listRecycledBooks(deps);
+    expect(allBin.total).toBe(1);
+    expect(allBin.totalSizeBytes).toBe(2048);
+    expect(allBin.items[0]).toMatchObject({
+      id: versionId,
+      source: 'version',
+      bookId,
+      bookTrashed: false,
+      libraryId: libId,
+      libraryName: 'Main Library',
+      versionLabel: 'Original MP3',
+      versionFormat: 'mp3',
+      versionTrackCount: 1,
+      filesMoved: true,
+      sizeBytes: 2048,
+    });
+    expect(allBin.items[0]?.expiresAt).not.toBeNull();
+
+    expect(listRecycledBooks(deps, { source: 'version' }).total).toBe(1);
+    expect(listRecycledBooks(deps, { libraryId: libId }).total).toBe(1);
+    expect(listRecycledBooks(deps, { source: 'library' }).total).toBe(0);
+    expect(listRecycledBooks(deps, { source: 'inbox' }).total).toBe(0);
+
+    // Restore through unified restoreRecycledBooks
+    const restored = restoreRecycledBooks(deps, [versionId], { userId, username: 'admin' });
+    expect(restored.restoredCount).toBe(1);
+    expect(restored.restoredBookIds).toEqual([versionId]);
+    expect(existsSync(recycleDirAbs)).toBe(false);
+    expect(
+      existsSync(join(audioDir, 'Author V/Book With Version/.versions', versionId, 'original.mp3'))
+    ).toBe(true);
+    expect(listRecycledBooks(deps).total).toBe(0);
+
+    // Trash again, then emptyRecycleBin({ source: 'version' }) purges only versions
+    const { bookId: otherBookId } = seedFolderBook('Other Deleted Book', 'Author O/Other Book');
+    moveBooksToRecycleBin(deps, [otherBookId], userId, 'admin');
+    const trashedAgain = trashBookVersion(conn.db, bookId, versionId, {
+      userId,
+      username: 'admin',
+    });
+    const recycleDirAgain = join(audioDir, trashedAgain.trashedRecycleDir!);
+    expect(existsSync(recycleDirAgain)).toBe(true);
+    expect(listRecycledBooks(deps).total).toBe(2);
+
+    const emptiedVersions = emptyRecycleBin(deps, { source: 'version' });
+    expect(emptiedVersions.deletedCount).toBe(1);
+    expect(emptiedVersions.deletedBookIds).toEqual([versionId]);
+    expect(existsSync(recycleDirAgain)).toBe(false);
+    expect(listRecycledBooks(deps).total).toBe(1);
+    expect(listRecycledBooks(deps, { source: 'library' }).total).toBe(1);
+  });
+
+  test('guards restoring version while parent book is trashed, cleans up files on parent purge, and expires versions', () => {
+    const deps = makeDeps();
+    setRecycleBinRetentionDays(conn.db, 14);
+
+    // 1. Parent book trashed after version was trashed
+    const { bookId, versionId } = seedBookWithTrashedVersion('Author P/Parent Book', 'Parent Book');
+    moveBooksToRecycleBin(deps, [bookId], userId, 'admin');
+
+    const blockedRestore = restoreRecycledBooks(deps, [versionId], { userId, username: 'admin' });
+    expect(blockedRestore.restoredCount).toBe(0);
+    expect(blockedRestore.conflicts).toHaveLength(1);
+    expect(blockedRestore.conflicts[0]?.reason).toContain('Restore the parent audiobook');
+
+    // Joint restore of both parent book and version succeeds in one call
+    const jointRestore = restoreRecycledBooks(deps, [versionId, bookId], {
+      userId,
+      username: 'admin',
+    });
+    expect(jointRestore.restoredCount).toBe(2);
+    expect(jointRestore.conflicts).toHaveLength(0);
+    expect(listRecycledBooks(deps).total).toBe(0);
+
+    // 2. Permanently deleting a trashed parent book also removes its trashed version files on disk
+    const reTrashedVersion = trashBookVersion(conn.db, bookId, versionId, {
+      userId,
+      username: 'admin',
+    });
+    const versionBinDir = join(audioDir, reTrashedVersion.trashedRecycleDir!);
+    expect(existsSync(versionBinDir)).toBe(true);
+    moveBooksToRecycleBin(deps, [bookId], userId, 'admin');
+
+    const purgedParent = permanentlyDeleteRecycledBooks(deps, [bookId]);
+    expect(purgedParent.deletedCount).toBe(1);
+    expect(existsSync(versionBinDir)).toBe(false);
+    expect(listRecycledBooks(deps).total).toBe(0);
+
+    // 3. Auto-purge deletes expired recycled versions
+    const { versionId: expVersionId, trashed: expTrashed } = seedBookWithTrashedVersion(
+      'Author E/Expiring Book',
+      'Expiring Book'
+    );
+    const expBinDir = join(audioDir, expTrashed.trashedRecycleDir!);
+    expect(existsSync(expBinDir)).toBe(true);
+
+    const twentyDaysAgo = new Date(Date.now() - 20 * 24 * 60 * 60 * 1000).toISOString();
+    conn.db
+      .update(bookVersions)
+      .set({ trashedAt: twentyDaysAgo })
+      .where(eq(bookVersions.id, expVersionId))
+      .run();
+
+    const expiredRes = purgeExpiredRecycledBooks(deps);
+    expect(expiredRes.deletedCount).toBe(1);
+    expect(expiredRes.deletedBookIds).toContain(expVersionId);
+    expect(existsSync(expBinDir)).toBe(false);
+    expect(listRecycledBooks(deps).total).toBe(0);
   });
 });

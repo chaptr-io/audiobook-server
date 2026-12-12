@@ -388,6 +388,26 @@ export interface BatchJobItemResult {
   message?: string;
 }
 
+export interface BatchConvertTelemetry {
+  format: 'm4b' | 'opus';
+  bitrate: string;
+  mono: boolean;
+  isStreamCopy: boolean;
+  originalHandling: 'keep' | 'recycle';
+  sourceTrackCount: number;
+  chapterCount: number;
+  sourceBytes: number;
+  totalDurationSec: number;
+  encodedDurationSec: number;
+  encodingSpeedX: number | null;
+  outputBytes: number | null;
+  phase: 'preparing' | 'encoding' | 'muxing' | 'copying' | 'finalizing';
+  parallelWorkers?: number | null;
+  totalChunks?: number | null;
+  completedChunks?: number | null;
+  activeWorkers?: number | null;
+}
+
 export interface BatchJob {
   jobId: string;
   kind: BatchJobKind;
@@ -406,6 +426,7 @@ export interface BatchJob {
   transferredBytes?: number | null;
   totalBytes?: number | null;
   transferBytesPerSec?: number | null;
+  convertTelemetry?: BatchConvertTelemetry | null;
   startedAt: string;
   finishedAt: string | null;
   results: BatchJobItemResult[];
@@ -438,12 +459,19 @@ export interface BatchDeleteResult {
   warnings: string[];
 }
 
+export type RecycleBinSource = 'library' | 'inbox' | 'version';
+
 export interface RecycledBookItem {
   id: string;
-  source: 'library' | 'inbox';
+  source: RecycleBinSource;
   sourceKind?: 'folder' | 'file' | null;
   libraryId: string | null;
   libraryName: string | null;
+  bookId?: string | null;
+  bookTrashed?: boolean;
+  versionLabel?: string | null;
+  versionFormat?: string | null;
+  versionTrackCount?: number | null;
   title: string;
   author: string | null;
   series: string | null;

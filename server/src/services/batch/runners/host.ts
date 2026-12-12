@@ -6,7 +6,7 @@ import type { FetchLike } from '../../../lib/audible';
 import type { SilenceDetectResult } from '../../../lib/chapters';
 import type { CreateBackupResult, StageRestoreResult } from '../../backup';
 import type { MetadataEmbedder } from '../../embedder';
-import type { BatchJobKind, BatchJobState, EventBus } from '../../events';
+import type { BatchConvertTelemetry, BatchJobKind, BatchJobState, EventBus } from '../../events';
 import type { scanInbox } from '../../inbox';
 import type { LibraryScanner } from '../../scanner';
 
@@ -25,6 +25,7 @@ export interface BookTelemetryUpdate {
   transferredBytes?: number | null;
   totalBytes?: number | null;
   transferBytesPerSec?: number | null;
+  convertTelemetry?: BatchConvertTelemetry | null;
   bookFraction?: number;
 }
 

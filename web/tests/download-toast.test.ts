@@ -1,6 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 import type { DownloadEntry } from '../src/context/DownloadsContext';
-import { buildDownloadToastSummary, syncTrackedDownloadIds } from '../src/lib/download-toast';
+import {
+  applyDownloadProgressMap,
+  buildDownloadToastSummary,
+  syncTrackedDownloadIds,
+} from '../src/lib/download-toast';
 
 function makeEntry(
   bookId: string,
@@ -113,5 +117,66 @@ describe('buildDownloadToastSummary', () => {
 
     const withFallback = buildDownloadToastSummary(['b1', 'b2'], { b1: earlier, b2: later });
     expect(withFallback!.startedAtMs).toBe(Date.parse('2026-02-01T10:00:00.000Z'));
+  });
+});
+
+describe('applyDownloadProgressMap', () => {
+  test('overlays live byte progress, totalBytes, speed, and percent onto active download summaries', () => {
+    // Mirrors DownloadsContext where structural itemsMap stays at 0 bytes during active transfer
+    const base = buildDownloadToastSummary(['b1'], {
+      b1: makeEntry('b1', 'downloading', 0, 10_000, null, null),
+    });
+    expect(base!.percent).toBe(0);
+    expect(base!.bytesPerSec).toBeNull();
+
+    const live = applyDownloadProgressMap(base, {
+      b1: { bytesDownloaded: 4_500, totalBytes: 10_000, bytesPerSec: 1_500_000 },
+    });
+    expect(live).not.toBe(base);
+    expect(live!.bytesDownloaded).toBe(4_500);
+    expect(live!.totalBytes).toBe(10_000);
+    expect(live!.percent).toBe(45);
+    expect(live!.bytesPerSec).toBe(1_500_000);
+    expect(live!.currentItem?.bytesDownloaded).toBe(4_500);
+    expect(live!.currentItem?.bytesPerSec).toBe(1_500_000);
+  });
+
+  test('aggregates live progress across multi-book queues with completed and failed items', () => {
+    const base = buildDownloadToastSummary(['b1', 'b2', 'b3'], {
+      b1: makeEntry('b1', 'downloaded', 1000, 1000),
+      b2: makeEntry('b2', 'downloading', 0, 2000),
+      b3: makeEntry('b3', 'queued', 0, 1000),
+    });
+    const live = applyDownloadProgressMap(base, {
+      b2: { bytesDownloaded: 1000, totalBytes: 2000, bytesPerSec: 500_000 },
+    });
+    // 1000 (completed) + 1000 (live) out of 4000 = 50%
+    expect(live!.bytesDownloaded).toBe(2000);
+    expect(live!.totalBytes).toBe(4000);
+    expect(live!.percent).toBe(50);
+    expect(live!.bytesPerSec).toBe(500_000);
+  });
+
+  test('returns the same reference when summary is null, finished, or progressMap has no changes', () => {
+    expect(applyDownloadProgressMap(null, {})).toBeNull();
+
+    const finished = buildDownloadToastSummary(['b1'], {
+      b1: makeEntry('b1', 'downloaded', 1000, 1000),
+    });
+    expect(
+      applyDownloadProgressMap(finished, {
+        b1: { bytesDownloaded: 500, totalBytes: 1000, bytesPerSec: 100 },
+      })
+    ).toBe(finished);
+
+    const active = buildDownloadToastSummary(['b1'], {
+      b1: makeEntry('b1', 'downloading', 250, 1000, null, 50_000),
+    });
+    expect(applyDownloadProgressMap(active, {})).toBe(active);
+    expect(
+      applyDownloadProgressMap(active, {
+        b1: { bytesDownloaded: 250, totalBytes: 1000, bytesPerSec: 50_000 },
+      })
+    ).toBe(active);
   });
 });
