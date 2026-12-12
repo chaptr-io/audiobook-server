@@ -1,4 +1,4 @@
-FROM eclipse-temurin:17-jdk-jammy@sha256:8fa8154a51eb54bcc7d2579576ed1003beeb81e1efd6b9b2e2bee92d3e42ece3
+FROM eclipse-temurin:25-jdk-jammy@sha256:43d6f1775a0660b561c1c42edfdf8538a89672a040961acb3730c3ccc53c53de
 
 ENV ANDROID_HOME=/opt/android-sdk \
     ANDROID_USER_HOME=/home/android/.android \
