@@ -257,11 +257,11 @@ internal fun MainActivity.createConfiguredWebView(
                             return null
                         }
                         val cached = webShellCache.readCachedHtml(serverUrl)
-                        if (cached != null && webAssetCache.hasAllShellAssets(serverUrl, cached)) {
+                        if (reqUrl != null && cached != null && webAssetCache.hasAllShellAssets(serverUrl, cached)) {
                             servedFromShellCacheThisLoad = true
                             revalidateShellCacheInBackground(
                                 serverUrl = serverUrl,
-                                targetUrl = reqUrl!!,
+                                targetUrl = reqUrl,
                                 reloadIfChanged = true,
                             )
                             return WebResourceResponse(
@@ -274,8 +274,8 @@ internal fun MainActivity.createConfiguredWebView(
                             )
                         }
                         servedFromShellCacheThisLoad = false
-                    } else if (!request.isForMainFrame && WebAssetCache.isCacheableAssetUrl(reqUrl, serverUrl)) {
-                        val cachedAsset = webAssetCache.readCachedAsset(serverUrl, reqUrl!!)
+                    } else if (!request.isForMainFrame && reqUrl != null && WebAssetCache.isCacheableAssetUrl(reqUrl, serverUrl)) {
+                        val cachedAsset = webAssetCache.readCachedAsset(serverUrl, reqUrl)
                         if (cachedAsset != null) {
                             return WebResourceResponse(
                                 WebAssetCache.mimeTypeFor(reqUrl),
@@ -417,10 +417,10 @@ internal fun MainActivity.createConfiguredWebView(
                 if (hasPending) {
                     jsBridge.pushOpenExpandedPlayer(pendingBookId)
                 }
-                if (!servedFromShellCacheThisLoad && WebShellCache.isSpaNavigationUrl(url, serverUrl)) {
+                if (!servedFromShellCacheThisLoad && url != null && WebShellCache.isSpaNavigationUrl(url, serverUrl)) {
                     revalidateShellCacheInBackground(
                         serverUrl = serverUrl,
-                        targetUrl = url!!,
+                        targetUrl = url,
                         reloadIfChanged = false,
                     )
                 }

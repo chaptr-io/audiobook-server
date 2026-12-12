@@ -9,7 +9,6 @@ import type {
   User,
 } from '../../db/schema';
 import type { AuthContext } from '../../types';
-import { isOggOpusTrack, toRemuxedM4bFilename } from './ios-remux';
 
 export const ABS_SERVER_VERSION = '2.26.0';
 
@@ -183,26 +182,16 @@ export interface BookAuthorEntry {
   name: string;
 }
 
-export function mapAbsAudioFiles(
-  book: Book,
-  bookTracks: Track[],
-  options?: { remuxOpusForIos?: boolean }
-) {
+export function mapAbsAudioFiles(book: Book, bookTracks: Track[]) {
   const sorted = [...bookTracks].sort((a, b) => a.trackIndex - b.trackIndex);
   return sorted.map((t, idx) => {
-    const remux = Boolean(options?.remuxOpusForIos && isOggOpusTrack(t));
-    const filename = remux ? toRemuxedM4bFilename(t.filename) : t.filename;
-    const ext = remux
-      ? '.m4b'
-      : t.filename.includes('.')
-        ? `.${t.filename.split('.').pop()}`
-        : '.mp3';
-    const mimeType = remux ? 'audio/mp4' : (t.mimeType ?? 'audio/mpeg');
+    const ext = t.filename.includes('.') ? `.${t.filename.split('.').pop()}` : '.mp3';
+    const mimeType = t.mimeType ?? 'audio/mpeg';
     return {
       index: idx + 1,
       ino: t.id,
       metadata: {
-        filename,
+        filename: t.filename,
         ext,
         path: t.relativePath,
         relPath: t.relativePath,
@@ -233,7 +222,7 @@ export function mapAbsAudioFiles(
       metaTags: {
         tagAlbum: book.title,
         tagArtist: book.author ?? undefined,
-        tagTitle: t.title ?? filename,
+        tagTitle: t.title ?? t.filename,
       },
       mimeType,
     };
@@ -259,15 +248,8 @@ export function mapAbsLibraryItem(params: {
   series?: BookSeriesEntry[];
   progress?: Progress | null;
   expanded?: boolean;
-  remuxOpusForIos?: boolean;
 }) {
-  const {
-    book,
-    tracks: bookTracks,
-    chapters: bookChapters,
-    expanded = false,
-    remuxOpusForIos = false,
-  } = params;
+  const { book, tracks: bookTracks, chapters: bookChapters, expanded = false } = params;
   const genres = parseJsonStringArray(book.genresJson);
   const tags = parseJsonStringArray(book.tagsJson);
 
@@ -304,7 +286,7 @@ export function mapAbsLibraryItem(params: {
       ? book.durationSec
       : bookTracks.reduce((sum, t) => sum + (t.durationSec ?? 0), 0);
 
-  const audioFiles = mapAbsAudioFiles(book, bookTracks, { remuxOpusForIos });
+  const audioFiles = mapAbsAudioFiles(book, bookTracks);
   const chapters = mapAbsChapters(bookChapters);
 
   const metadata = {
@@ -412,17 +394,8 @@ export function mapAbsPlaybackSession(params: {
   series: BookSeriesEntry[];
   currentTime: number;
   deviceInfo?: Record<string, unknown>;
-  remuxOpusForIos?: boolean;
 }) {
-  const {
-    sessionId,
-    auth,
-    book,
-    tracks: bookTracks,
-    chapters: bookChapters,
-    currentTime,
-    remuxOpusForIos = false,
-  } = params;
+  const { sessionId, auth, book, tracks: bookTracks, chapters: bookChapters, currentTime } = params;
   const sortedTracks = [...bookTracks].sort((a, b) => a.trackIndex - b.trackIndex);
   const totalDuration =
     book.durationSec && book.durationSec > 0
@@ -434,24 +407,18 @@ export function mapAbsPlaybackSession(params: {
     const startOffset = runningOffset;
     const duration = t.durationSec ?? 0;
     runningOffset += duration;
-    const remux = Boolean(remuxOpusForIos && isOggOpusTrack(t));
-    const filename = remux ? toRemuxedM4bFilename(t.filename) : t.filename;
-    const ext = remux
-      ? '.m4b'
-      : t.filename.includes('.')
-        ? `.${t.filename.split('.').pop()}`
-        : '.mp3';
-    const mimeType = remux ? 'audio/mp4' : t.mimeType || 'audio/mpeg';
+    const ext = t.filename.includes('.') ? `.${t.filename.split('.').pop()}` : '.mp3';
+    const mimeType = t.mimeType || 'audio/mpeg';
     return {
       index: idx + 1,
       startOffset,
       duration,
-      title: t.title || filename,
+      title: t.title || t.filename,
       contentUrl: `/abs/api/items/${book.id}/file/${t.id}`,
       mimeType,
       codec: t.codec || 'mp3',
       metadata: {
-        filename,
+        filename: t.filename,
         ext,
         path: t.relativePath,
         relPath: t.relativePath,
@@ -467,7 +434,6 @@ export function mapAbsPlaybackSession(params: {
     book,
     tracks: sortedTracks,
     chapters: bookChapters,
-    remuxOpusForIos,
     authors: params.authors,
     narrators: params.narrators,
     series: params.series,

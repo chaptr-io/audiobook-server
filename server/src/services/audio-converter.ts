@@ -223,7 +223,9 @@ export function buildAudioCodecArgs(opts: {
     'audio',
   ];
   if (opts.mono) {
-    args.push('-ac', '1');
+    // Use gain-normalized pan (0.5*L + 0.5*R on stereo, 1.0*c0 on mono) instead of `-ac 1`,
+    // which otherwise boosts correlated dual-mono speech by +3 dB and can clip peaks.
+    args.push('-af', 'pan=mono|c0<c0+c1', '-ac', '1');
   }
   args.push('-movflags', '+faststart', '-f', 'mp4');
   return args;

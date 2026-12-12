@@ -173,10 +173,8 @@ function getOpusRecommendation(info: ConvertSourceInfo | null): OpusRecommendati
   }
   return {
     bitrate: '48k',
-    mono: isMono,
-    reason: isMono
-      ? 'Best for this book: 48 kbps Mono (balanced speech quality & size)'
-      : 'Best for this book: 48 kbps (balanced quality & size)',
+    mono: true,
+    reason: 'Best for this book: 48 kbps Mono (balanced speech quality & size)',
   };
 }
 
@@ -207,10 +205,10 @@ export function ConvertBookModal({
   const activeVersions = (versions ?? []).filter((v) => !v.trashedAt);
   const [sourceVersionId, setSourceVersionId] = useState<string>('');
   const [originalHandling, setOriginalHandling] = useState<ConvertOriginalHandling>('keep');
-  const [format, setFormat] = useState<ConvertTargetFormat>('m4b');
+  const [format, setFormat] = useState<ConvertTargetFormat>('opus');
   const [m4bBitrate, setM4bBitrate] = useState<M4bBitratePreset>('auto');
   const [opusBitrate, setOpusBitrate] = useState<OpusBitratePreset>('48k');
-  const [mono, setMono] = useState(false);
+  const [mono, setMono] = useState(true);
 
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -237,7 +235,7 @@ export function ConvertBookModal({
     sourceInfo.codecs.length > 0 &&
     sourceInfo.codecs.every((c) => c === 'opus');
   const canLosslessCopyM4b = !singleBookId || isUniformAac;
-  const canLosslessCopyOpus = (!singleBookId || isUniformOpus) && !mono;
+  const canLosslessCopyOpus = !singleBookId || isUniformOpus;
   const visibleBitrates = (format === 'm4b' ? M4B_BITRATES : OPUS_BITRATES).filter((opt) => {
     if (opt.value !== 'auto') return true;
     return format === 'm4b' ? canLosslessCopyM4b : canLosslessCopyOpus;
@@ -664,11 +662,15 @@ export function ConvertBookModal({
                 <button
                   key={opt.value}
                   type="button"
-                  onClick={() =>
-                    format === 'm4b'
-                      ? setM4bBitrate(opt.value as M4bBitratePreset)
-                      : setOpusBitrate(opt.value as OpusBitratePreset)
-                  }
+                  onClick={() => {
+                    if (format === 'm4b') {
+                      setM4bBitrate(opt.value as M4bBitratePreset);
+                    } else {
+                      const next = opt.value as OpusBitratePreset;
+                      setOpusBitrate(next);
+                      setMono(next === '32k' || next === '48k');
+                    }
+                  }}
                   className={`rounded-xl border px-3 py-2 text-left transition ${
                     selected
                       ? 'border-amber-500/70 bg-amber-500/15 text-amber-200'
@@ -741,7 +743,13 @@ export function ConvertBookModal({
               name="mono"
               type="checkbox"
               checked={mono}
-              onChange={(e) => setMono(e.target.checked)}
+              onChange={(e) => {
+                const checked = e.target.checked;
+                setMono(checked);
+                if (checked && opusBitrate === 'auto') {
+                  setOpusBitrate(opusRec?.bitrate ?? '48k');
+                }
+              }}
               className="h-4 w-4 accent-amber-500"
             />
           </label>
@@ -775,22 +783,7 @@ export function ConvertBookModal({
             {previewError && <p className="mt-2 text-xs text-rose-400">{previewError}</p>}
 
             {preview && (
-              <div className="mt-3 space-y-2.5 border-t border-stone-800/80 pt-3">
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <span className="text-stone-400">
-                    Est. size:{' '}
-                    <strong className="text-stone-200">
-                      {formatBytes(preview.estimatedTotalBytes)}
-                    </strong>{' '}
-                    (from {formatBytes(preview.originalTotalBytes)})
-                  </span>
-                  {preview.estimatedSavingsBytes > 0 && (
-                    <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-300">
-                      Save ~{formatBytes(preview.estimatedSavingsBytes)}
-                    </span>
-                  )}
-                </div>
-
+              <div className="mt-3 border-t border-stone-800/80 pt-3">
                 <div className="flex items-center gap-2">
                   <button
                     type="button"

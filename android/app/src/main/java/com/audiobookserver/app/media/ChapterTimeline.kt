@@ -146,15 +146,15 @@ object ChapterTimelineHelper {
                 }
             }
 
-            val trailingMatches = labels.map { TRAILING_NUMBER_RE.matchEntire(it) }
-            if (trailingMatches.all { it != null }) {
-                val firstHead = normalizeForComparison(trailingMatches[0]!!.groupValues[1])
+            val trailingMatches = labels.mapNotNull { TRAILING_NUMBER_RE.matchEntire(it) }
+            if (trailingMatches.size == labels.size && trailingMatches.isNotEmpty()) {
+                val firstHead = normalizeForComparison(trailingMatches[0].groupValues[1])
                 if (
                     firstHead.isNotEmpty() &&
                     !TRACK_CHAPTER_KEYWORD_RE.containsMatchIn(firstHead) &&
-                    trailingMatches.all { normalizeForComparison(it!!.groupValues[1]) == firstHead }
+                    trailingMatches.all { normalizeForComparison(it.groupValues[1]) == firstHead }
                 ) {
-                    labels = trailingMatches.map { it!!.groupValues[2] }
+                    labels = trailingMatches.map { it.groupValues[2] }
                 }
             }
 
@@ -213,9 +213,9 @@ object ChapterTimelineHelper {
                         { it.startSec },
                     )
                 )
-            val chapters = ordered.mapIndexed { idx, ch ->
-                val trackIdx = trackIndexById[ch.trackId]!!
-                val track = tracks[trackIdx]
+            val chapters = ordered.mapIndexedNotNull { idx, ch ->
+                val trackIdx = trackIndexById[ch.trackId] ?: return@mapIndexedNotNull null
+                val track = tracks.getOrNull(trackIdx) ?: return@mapIndexedNotNull null
                 val trackOffset = offsets[trackIdx]
                 val trackStart = max(0.0, ch.startSec)
                 var trackEnd = ch.endSec
@@ -230,8 +230,8 @@ object ChapterTimelineHelper {
                 val bookStart = trackOffset + trackStart
                 var bookEnd = trackOffset + max(trackStart, trackEnd)
                 val nextChapter = ordered.getOrNull(idx + 1)
-                if (nextChapter != null) {
-                    val nextTrackIdx = trackIndexById[nextChapter.trackId]!!
+                val nextTrackIdx = nextChapter?.let { trackIndexById[it.trackId] }
+                if (nextChapter != null && nextTrackIdx != null) {
                     val nextBookStart = offsets[nextTrackIdx] + max(0.0, nextChapter.startSec)
                     if (nextBookStart > bookEnd) {
                         bookEnd = nextBookStart

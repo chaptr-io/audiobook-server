@@ -9,6 +9,14 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.12.3',
+    date: '2026-12-12',
+    title: 'Null-safety cleanup',
+    changes: [
+      'Replace non-null assertions with safe guards in chapter timeline, WebView, and sleep timer dialogs',
+    ],
+  },
+  {
     version: '1.12.2',
     date: '2026-12-12',
     title: 'WebView hardening & HTTP warning',

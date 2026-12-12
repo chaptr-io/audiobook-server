@@ -257,9 +257,9 @@ internal fun OfflineSleepTimerDialog(
                         Text("Set")
                     }
                 }
-                if (customError != null) {
+                customError?.let { errorText ->
                     Text(
-                        text = customError!!,
+                        text = errorText,
                         color = theme.danger,
                         style = MaterialTheme.typography.bodySmall,
                     )

@@ -3608,7 +3608,7 @@ dialog.ui-modal-dialog::backdrop {
   ::view-transition-group(*),
   ::view-transition-old(*),
   ::view-transition-new(*) {
-    animation-duration: 0.01ms !important;
+    animation-duration: 0.01ms;
   }
 }
 

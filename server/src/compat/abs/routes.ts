@@ -31,12 +31,6 @@ import { getTrackRootDir } from '../../services/libraries';
 import type { AppDependencies, AuthContext } from '../../types';
 import { type AbsEnv, buildAbsLoginResponse, createAbsAuthMiddleware } from './auth';
 import {
-  ensureIosOpusM4b,
-  isIosAbsClient,
-  isOggOpusTrack,
-  toRemuxedM4bFilename,
-} from './ios-remux';
-import {
   type BookAuthorEntry,
   type BookSeriesEntry,
   mapAbsBookmark,
@@ -52,7 +46,6 @@ interface ActiveAbsPlaybackSession {
   id: string;
   userId: string;
   bookId: string;
-  isIos: boolean;
   startedAtMs: number;
   lastUpdatedAtMs: number;
 }
@@ -1442,8 +1435,6 @@ export function registerAbsApiRoutes(router: Hono<AbsEnv>, deps: AppDependencies
         series: rels.seriesByBook.get(book.id),
         progress: prog ?? null,
         expanded,
-        // TODO: temporary testing override (was isIosAbsClient(c.req.header('user-agent')))
-        remuxOpusForIos: true,
       })
     );
   });
@@ -1480,13 +1471,10 @@ export function registerAbsApiRoutes(router: Hono<AbsEnv>, deps: AppDependencies
 
     const sessionId = randomUUID();
     const nowMs = Date.now();
-    // TODO: temporary testing override (was isIosAbsClient(c.req.header('user-agent'), deviceInfo))
-    const isIos = true;
     activePlaybackSessions.set(sessionId, {
       id: sessionId,
       userId: auth.userId,
       bookId: book.id,
-      isIos,
       startedAtMs: nowMs,
       lastUpdatedAtMs: nowMs,
     });
@@ -1503,7 +1491,6 @@ export function registerAbsApiRoutes(router: Hono<AbsEnv>, deps: AppDependencies
         series: rels.seriesByBook.get(book.id) ?? [],
         currentTime: prog?.isFinished ? 0 : (prog?.positionSec ?? 0),
         deviceInfo,
-        remuxOpusForIos: isIos,
       })
     );
   });
@@ -1535,27 +1522,6 @@ export function registerAbsApiRoutes(router: Hono<AbsEnv>, deps: AppDependencies
     const filePath = resolvePathInsideRoot(trackRootDir, row.track.relativePath);
     if (!filePath || !existsSync(filePath)) {
       return c.json({ error: 'Audio file not found on disk' }, 404);
-    }
-
-    // TODO: temporary testing override (was isIosAbsClient(c.req.header('user-agent')) && isOggOpusTrack(row.track))
-    if (isOggOpusTrack(row.track)) {
-      try {
-        const remuxedPath = await ensureIosOpusM4b({
-          inputPath: filePath,
-          fingerprint: row.track.fingerprint,
-          dataDir: deps.config.DATA_DIR,
-        });
-        return serveAudioFile(c, {
-          filePath: remuxedPath,
-          mimeType: 'audio/mp4',
-          etag: `"${row.track.fingerprint}-ios-m4b"`,
-          lastModifiedMs: row.track.mtimeMs ?? undefined,
-          filename: toRemuxedM4bFilename(row.track.filename),
-          download,
-        });
-      } catch (err) {
-        console.warn('[abs-ios-remux] Failed to remux opus track, falling back to original:', err);
-      }
     }
 
     return serveAudioFile(c, {
@@ -1604,27 +1570,6 @@ export function registerAbsApiRoutes(router: Hono<AbsEnv>, deps: AppDependencies
     const filePath = resolvePathInsideRoot(trackRootDir, track.relativePath);
     if (!filePath || !existsSync(filePath)) {
       return c.json({ error: 'Audio file not found on disk' }, 404);
-    }
-
-    // TODO: temporary testing override (was (active.isIos || isIosAbsClient(...)) && isOggOpusTrack(track))
-    if (isOggOpusTrack(track)) {
-      try {
-        const remuxedPath = await ensureIosOpusM4b({
-          inputPath: filePath,
-          fingerprint: track.fingerprint,
-          dataDir: deps.config.DATA_DIR,
-        });
-        return serveAudioFile(c, {
-          filePath: remuxedPath,
-          mimeType: 'audio/mp4',
-          etag: `"${track.fingerprint}-ios-m4b"`,
-          lastModifiedMs: track.mtimeMs ?? undefined,
-          filename: toRemuxedM4bFilename(track.filename),
-          download: false,
-        });
-      } catch (err) {
-        console.warn('[abs-ios-remux] Failed to remux session opus track, falling back:', err);
-      }
     }
 
     return serveAudioFile(c, {
