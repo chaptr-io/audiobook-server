@@ -4,6 +4,7 @@ import {
   ChevronDown,
   ChevronUp,
   Loader2,
+  Pause,
   Play,
   RotateCcw,
   Star,
@@ -13,7 +14,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { usePlayerState } from '../../context/PlayerContext';
 import { releasePlayerIfTargetingBooks } from '../../context/player/release-audio-handle';
-import { apiRequest } from '../../lib/api';
+import { ApiError, api, apiRequest } from '../../lib/api';
 import { formatBytes, formatDuration } from '../../lib/format';
 import type { BookVersion } from '../../types/api';
 
@@ -50,6 +51,7 @@ export function BookVersionsSection({
   const player = usePlayerState();
   const [open, setOpen] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [loadingPreviewId, setLoadingPreviewId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const activeVersions = versions.filter((v) => !v.trashedAt);
@@ -64,13 +66,36 @@ export function BookVersionsSection({
     setBusyId(versionId);
     setError(null);
     try {
-      await releasePlayerIfTargetingBooks(player, [bookId]);
+      await releasePlayerIfTargetingBooks(player, [bookId, versionId]);
       await fn();
       await onChanged();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Action failed');
     } finally {
       setBusyId(null);
+    }
+  }
+
+  async function handlePlayRecycledVersion(version: BookVersion) {
+    if (player.book?.id === version.id) {
+      void player.togglePlay();
+      return;
+    }
+    setLoadingPreviewId(version.id);
+    setError(null);
+    try {
+      const detail = await api.getRecycledVersionPlayback(version.id);
+      await player.playPreviewBook(detail, { autoplay: true });
+    } catch (err) {
+      setError(
+        err instanceof ApiError
+          ? err.message
+          : err instanceof Error
+            ? err.message
+            : 'Unable to play recycled audio version'
+      );
+    } finally {
+      setLoadingPreviewId((prev) => (prev === version.id ? null : prev));
     }
   }
 
@@ -116,7 +141,7 @@ export function BookVersionsSection({
               return (
                 <div
                   key={v.id}
-                  className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-3 py-2.5 transition ${
+                  className={`flex flex-col gap-2.5 rounded-xl border px-3 py-2.5 transition sm:flex-row sm:items-center sm:justify-between sm:gap-3 ${
                     isSelected
                       ? 'border-amber-500/60 bg-amber-500/10'
                       : 'border-stone-800 bg-stone-950/50 hover:border-stone-700'
@@ -125,7 +150,7 @@ export function BookVersionsSection({
                   <button
                     type="button"
                     onClick={() => onSelectVersion(v.id)}
-                    className="min-w-0 flex-1 text-left"
+                    className="w-full min-w-0 text-left sm:flex-1"
                   >
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="text-xs font-semibold text-stone-100">{v.label}</span>
@@ -145,7 +170,7 @@ export function BookVersionsSection({
                         </span>
                       )}
                     </div>
-                    <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-stone-400">
+                    <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-[11px] text-stone-400">
                       <span>
                         {v.trackCount} {v.trackCount === 1 ? 'file' : 'files'}
                       </span>
@@ -160,7 +185,7 @@ export function BookVersionsSection({
                     </div>
                   </button>
 
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5 sm:shrink-0">
                     <button
                       type="button"
                       disabled={isBusy}
@@ -248,14 +273,17 @@ export function BookVersionsSection({
               <div className="space-y-2">
                 {trashedVersions.map((v) => {
                   const isBusy = busyId === v.id;
+                  const isCurrentPreview = player.book?.id === v.id;
+                  const isPlayingPreview = isCurrentPreview && player.isPlaying;
+                  const isLoadingPreview = loadingPreviewId === v.id;
                   const expiryText = formatVersionExpiry(v.expiresAt);
                   return (
                     <div
                       key={v.id}
-                      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-stone-800/80 bg-stone-950/40 px-3 py-2 opacity-85"
+                      className="flex flex-col gap-2.5 rounded-xl border border-stone-800/80 bg-stone-950/40 px-3 py-2.5 opacity-85 sm:flex-row sm:items-center sm:justify-between sm:gap-3"
                     >
-                      <div className="min-w-0 flex-1">
-                        <div className="flex items-center gap-2">
+                      <div className="min-w-0 sm:flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
                           <span className="text-xs font-medium text-stone-300">{v.label}</span>
                           <span className="rounded-md bg-stone-800 px-1.5 py-0.5 text-[10px] uppercase text-stone-400">
                             {v.format}
@@ -272,7 +300,30 @@ export function BookVersionsSection({
                           )}
                         </div>
                       </div>
-                      <div className="flex items-center gap-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5 sm:shrink-0">
+                        <button
+                          type="button"
+                          disabled={isBusy || isLoadingPreview}
+                          onClick={() => void handlePlayRecycledVersion(v)}
+                          title={isPlayingPreview ? `Pause ${v.label}` : `Preview ${v.label}`}
+                          aria-label={isPlayingPreview ? `Pause ${v.label}` : `Play ${v.label}`}
+                          className={`inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium transition disabled:opacity-50 ${
+                            isPlayingPreview
+                              ? 'bg-amber-500 text-stone-950 hover:bg-amber-400'
+                              : 'border border-amber-500/40 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20'
+                          }`}
+                        >
+                          {isLoadingPreview ? (
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                          ) : isPlayingPreview ? (
+                            <Pause className="h-3 w-3 fill-current" />
+                          ) : (
+                            <Play className="h-3 w-3 fill-current" />
+                          )}
+                          <span>
+                            {isLoadingPreview ? 'Loading…' : isPlayingPreview ? 'Pause' : 'Play'}
+                          </span>
+                        </button>
                         <button
                           type="button"
                           disabled={isBusy}

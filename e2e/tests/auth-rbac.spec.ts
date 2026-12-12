@@ -8,10 +8,10 @@ test.describe('Auth & RBAC E2E', () => {
     // Ensure the admin account exists (either registered in smoke.spec.ts or fresh container)
     const statusRes = await request.get('/api/auth/status');
     expect(statusRes.ok()).toBe(true);
-    const status = (await statusRes.json()) as { needsSetup?: boolean; hasUsers?: boolean };
+    const status = (await statusRes.json()) as { isInitialSetup?: boolean };
 
     let adminToken: string;
-    if (status.needsSetup || status.hasUsers === false) {
+    if (status.isInitialSetup) {
       const regRes = await request.post('/api/auth/register', {
         data: { username: 'e2eadmin', password: 'e2e-password-123', deviceName: 'E2E Admin' },
       });
@@ -58,7 +58,7 @@ test.describe('Auth & RBAC E2E', () => {
       headers: { Authorization: `Bearer ${userToken}` },
       data: {
         bookIds: ['00000000-0000-0000-0000-000000000000'],
-        mode: 'recycle',
+        mode: 'recycle_bin',
       },
     });
     expect(batchDeleteRes.status()).toBe(403);

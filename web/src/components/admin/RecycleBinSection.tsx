@@ -392,7 +392,7 @@ export function RecycleBinSection({
   const [error, setError] = useState<string | null>(null);
   const [itemErrors, setItemErrors] = useState<Record<string, string>>({});
   const [pendingConfirm, setPendingConfirm] = useState<PendingRecycleConfirm | null>(null);
-  const [loadingInboxPlayId, setLoadingInboxPlayId] = useState<string | null>(null);
+  const [loadingPreviewPlayId, setLoadingPreviewPlayId] = useState<string | null>(null);
   const errorRef = useRef<HTMLDivElement | null>(null);
   const handledJobIdsRef = useRef<Set<string>>(
     new Set(
@@ -416,14 +416,14 @@ export function RecycleBinSection({
   );
   const busy = submitting || activeRecycleJob !== null;
 
-  const handlePlayInboxItem = useCallback(
+  const handlePlayPreviewItem = useCallback(
     async (item: RecycledBookItem) => {
       if (!item.filesMoved) return;
       if (player.book?.id === item.id) {
         void player.togglePlay();
         return;
       }
-      setLoadingInboxPlayId(item.id);
+      setLoadingPreviewPlayId(item.id);
       setItemErrors((prev) => {
         if (!prev[item.id]) return prev;
         const next = { ...prev };
@@ -431,13 +431,21 @@ export function RecycleBinSection({
         return next;
       });
       try {
-        const detail = await api.getRecycledInboxPlayback(item.id);
+        const detail =
+          item.source === 'version'
+            ? await api.getRecycledVersionPlayback(item.id)
+            : await api.getRecycledInboxPlayback(item.id);
         await player.playPreviewBook(detail, { autoplay: true });
       } catch (err) {
-        const msg = err instanceof ApiError ? err.message : 'Unable to play recycled inbox item';
+        const msg =
+          err instanceof ApiError
+            ? err.message
+            : item.source === 'version'
+              ? 'Unable to play recycled audio version'
+              : 'Unable to play recycled inbox item';
         setItemErrors((prev) => ({ ...prev, [item.id]: msg }));
       } finally {
-        setLoadingInboxPlayId((prev) => (prev === item.id ? null : prev));
+        setLoadingPreviewPlayId((prev) => (prev === item.id ? null : prev));
       }
     },
     [player]
@@ -586,11 +594,11 @@ export function RecycleBinSection({
     const targetItems = bookIds
       .map((id) => items.find((i) => i.id === id))
       .filter((i): i is RecycledBookItem => Boolean(i));
-    const dismissBookIds = targetItems.filter((i) => i.source !== 'version').map((i) => i.id);
+    const dismissIds = targetItems.map((i) => i.id);
 
     // Release active player handle before restoring (prevents SMB EACCES)
-    if (player.book?.id && dismissBookIds.includes(player.book.id)) {
-      player.dismissBooksWithoutSync(dismissBookIds);
+    if (player.book?.id && dismissIds.includes(player.book.id)) {
+      player.dismissBooksWithoutSync(dismissIds);
       await new Promise((r) => window.setTimeout(r, 150));
     }
 
@@ -642,12 +650,12 @@ export function RecycleBinSection({
     setSubmitting(true);
     setError(null);
     try {
-      const dismissBookIds = targetItems.filter((i) => i.source !== 'version').map((i) => i.id);
-      if (player.book?.id && dismissBookIds.includes(player.book.id)) {
-        player.dismissBooksWithoutSync(dismissBookIds);
+      const dismissIds = targetItems.map((i) => i.id);
+      if (player.book?.id && dismissIds.includes(player.book.id)) {
+        player.dismissBooksWithoutSync(dismissIds);
         await new Promise((r) => window.setTimeout(r, 150));
-      } else if (dismissBookIds.length > 0) {
-        player.dismissBooksWithoutSync(dismissBookIds);
+      } else if (dismissIds.length > 0) {
+        player.dismissBooksWithoutSync(dismissIds);
       }
 
       const job =
@@ -867,11 +875,13 @@ export function RecycleBinSection({
               const isSelected = selectedIds.has(item.id);
               const isInboxItem = item.source === 'inbox';
               const isVersionItem = item.source === 'version';
+              const isPreviewItem = isInboxItem || isVersionItem;
               const expiryText = formatExpiryCountdown(item.expiresAt);
-              const isCurrentBook = !isVersionItem && player.book?.id === item.id;
+              const isCurrentBook = player.book?.id === item.id;
               const isPlayingThis = isCurrentBook && player.isPlaying;
-              const isLoadingThis = isInboxItem && loadingInboxPlayId === item.id;
-              const canPlay = item.filesMoved && !isVersionItem;
+              const isLoadingThis = isPreviewItem && loadingPreviewPlayId === item.id;
+              const canPlay = item.filesMoved;
+              const displayTitle = formatRecycleDisplayTitle(item);
               const itemError = itemErrors[item.id];
               const coverBookId = isVersionItem ? item.bookId : item.id;
               return (
@@ -994,51 +1004,51 @@ export function RecycleBinSection({
                     </div>
 
                     <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 sm:pl-2">
-                      {!isVersionItem && (
-                        <button
-                          type="button"
-                          disabled={busy || !canPlay || isLoadingThis}
-                          onClick={() => {
-                            if (isInboxItem) {
-                              void handlePlayInboxItem(item);
-                            } else if (isCurrentBook) {
-                              void player.togglePlay();
-                            } else {
-                              void player.playBook(item.id);
-                            }
-                          }}
-                          title={
-                            !canPlay
-                              ? 'Audio files are not available in Recycle Bin'
-                              : isPlayingThis
-                                ? `Pause ${item.title}`
-                                : `Play ${item.title}`
+                      <button
+                        type="button"
+                        disabled={busy || !canPlay || isLoadingThis}
+                        onClick={() => {
+                          if (isPreviewItem) {
+                            void handlePlayPreviewItem(item);
+                          } else if (isCurrentBook) {
+                            void player.togglePlay();
+                          } else {
+                            void player.playBook(item.id);
                           }
-                          aria-label={isPlayingThis ? `Pause ${item.title}` : `Play ${item.title}`}
-                          className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium transition disabled:opacity-40 ${
-                            isPlayingThis
-                              ? 'bg-amber-500 text-stone-950 hover:bg-amber-400'
-                              : 'border border-amber-500/30 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20'
-                          }`}
-                        >
-                          {isLoadingThis ? (
-                            <>
-                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                              Loading…
-                            </>
-                          ) : isPlayingThis ? (
-                            <>
-                              <Pause className="h-3.5 w-3.5 fill-current" />
-                              Pause
-                            </>
-                          ) : (
-                            <>
-                              <Play className="h-3.5 w-3.5 fill-current" />
-                              Play
-                            </>
-                          )}
-                        </button>
-                      )}
+                        }}
+                        title={
+                          !canPlay
+                            ? 'Audio files are not available in Recycle Bin'
+                            : isPlayingThis
+                              ? `Pause ${displayTitle}`
+                              : `Play ${displayTitle}`
+                        }
+                        aria-label={
+                          isPlayingThis ? `Pause ${displayTitle}` : `Play ${displayTitle}`
+                        }
+                        className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium transition disabled:opacity-40 ${
+                          isPlayingThis
+                            ? 'bg-amber-500 text-stone-950 hover:bg-amber-400'
+                            : 'border border-amber-500/30 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20'
+                        }`}
+                      >
+                        {isLoadingThis ? (
+                          <>
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            Loading…
+                          </>
+                        ) : isPlayingThis ? (
+                          <>
+                            <Pause className="h-3.5 w-3.5 fill-current" />
+                            Pause
+                          </>
+                        ) : (
+                          <>
+                            <Play className="h-3.5 w-3.5 fill-current" />
+                            Play
+                          </>
+                        )}
+                      </button>
                       <button
                         type="button"
                         disabled={busy}

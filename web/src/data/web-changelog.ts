@@ -7,6 +7,14 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.35.7',
+    date: '2026-12-12',
+    title: 'Play Preview for Recycled Audio Versions',
+    changes: [
+      'Add ephemeral Play/Pause preview buttons to recycled audio versions in Admin Recycle Bin and Book Detail Recycled Originals without overwriting listening progress',
+    ],
+  },
+  {
     version: '1.35.6',
     date: '2026-12-12',
     title: 'Security, performance, and async reliability hardening',

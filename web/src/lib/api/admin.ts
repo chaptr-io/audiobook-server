@@ -258,6 +258,10 @@ export const adminApi = {
     `/api/admin/recycle-bin/inbox/${encodeURIComponent(id)}/cover`,
   getRecycledInboxPlayback: (id: string) =>
     apiRequest<BookDetail>(`/api/admin/recycle-bin/inbox/${encodeURIComponent(id)}/playback`),
+  getRecycledVersionStreamUrl: (id: string) =>
+    `/api/admin/recycle-bin/versions/${encodeURIComponent(id)}/stream`,
+  getRecycledVersionPlayback: (id: string) =>
+    apiRequest<BookDetail>(`/api/admin/recycle-bin/versions/${encodeURIComponent(id)}/playback`),
   updateRecycleBinSettings: (retentionDays: number) =>
     apiRequest<{ retentionDays: number }>('/api/admin/recycle-bin/settings', {
       method: 'PATCH',

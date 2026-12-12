@@ -8,6 +8,7 @@ import { createDatabase, type DatabaseConnection, runMigrations } from '../db';
 import {
   books,
   bookVersions,
+  chapters,
   libraries,
   libraryFolders,
   progress,
@@ -22,6 +23,7 @@ import { deleteInboxItems } from './inbox';
 import {
   emptyRecycleBin,
   getRecycledInboxPlaybackDetail,
+  getRecycledVersionPlaybackDetail,
   listRecycledBooks,
   listRecycledInboxAudioFiles,
   moveBooksToRecycleBin,
@@ -30,6 +32,7 @@ import {
   RECYCLE_BIN_DIR_NAME,
   resolveRecycledInboxCover,
   resolveRecycledInboxPreviewFile,
+  resolveRecycledVersionPreviewFile,
   restoreRecycledBooks,
 } from './recycle-bin';
 
@@ -653,5 +656,65 @@ describe('recycle-bin service', () => {
     expect(expiredRes.deletedBookIds).toContain(expVersionId);
     expect(existsSync(expBinDir)).toBe(false);
     expect(listRecycledBooks(deps).total).toBe(0);
+  });
+
+  test('resolves preview stream file and ephemeral playback detail for recycled audio versions', () => {
+    const deps = makeDeps();
+    const { bookId, primaryVersionId, versionId } = seedBookWithTrashedVersion(
+      'Author S/Streamable Book',
+      'Streamable Book'
+    );
+
+    const altTrack = conn.db.select().from(tracks).where(eq(tracks.versionId, versionId)).get()!;
+    conn.db
+      .insert(chapters)
+      .values({
+        id: crypto.randomUUID(),
+        bookId,
+        trackId: altTrack.id,
+        chapterIndex: 0,
+        title: 'Opening Chapter',
+        startSec: 0,
+        endSec: 1800,
+      })
+      .run();
+
+    // Non-trashed primary version cannot be previewed via recycled endpoint
+    expect(resolveRecycledVersionPreviewFile(deps, primaryVersionId, 0)).toBeNull();
+    expect(getRecycledVersionPlaybackDetail(deps, primaryVersionId)).toBeNull();
+
+    // Valid trashed version resolves file and rejects out-of-range trackIndex
+    const resolved = resolveRecycledVersionPreviewFile(deps, versionId, 0);
+    expect(resolved).not.toBeNull();
+    expect(resolved?.mimeType).toBe('audio/mpeg');
+    expect(existsSync(resolved!.filePath)).toBe(true);
+    expect(resolveRecycledVersionPreviewFile(deps, versionId, 1)).toBeNull();
+    expect(resolveRecycledVersionPreviewFile(deps, versionId, -1)).toBeNull();
+
+    // Ephemeral BookDetail is keyed by versionId (not bookId) so book progress is untouched
+    const detail = getRecycledVersionPlaybackDetail(deps, versionId) as {
+      id: string;
+      title: string;
+      progress: unknown;
+      tracks: Array<{ streamUrl: string; bookId: string }>;
+      chapters: Array<{ bookId: string; title: string }>;
+    } | null;
+    expect(detail).not.toBeNull();
+    expect(detail?.id).toBe(versionId);
+    expect(detail?.title).toBe('Streamable Book (Original MP3)');
+    expect(detail?.progress).toBeNull();
+    expect(detail?.tracks).toHaveLength(1);
+    expect(detail?.tracks[0]?.bookId).toBe(versionId);
+    expect(detail?.tracks[0]?.streamUrl).toBe(
+      `/api/admin/recycle-bin/versions/${versionId}/stream?track=0`
+    );
+    expect(detail?.chapters).toHaveLength(1);
+    expect(detail?.chapters[0]?.bookId).toBe(versionId);
+    expect(detail?.chapters[0]?.title).toBe('Opening Chapter');
+
+    // After restoring, recycled preview returns null
+    restoreRecycledBooks(deps, [versionId], { userId, username: 'admin' });
+    expect(resolveRecycledVersionPreviewFile(deps, versionId, 0)).toBeNull();
+    expect(getRecycledVersionPlaybackDetail(deps, versionId)).toBeNull();
   });
 });

@@ -10,10 +10,12 @@ import { purgeBookVersion, restoreBookVersion } from '../services/book-versions'
 import {
   emptyRecycleBin,
   getRecycledInboxPlaybackDetail,
+  getRecycledVersionPlaybackDetail,
   listRecycledBooks,
   permanentlyDeleteRecycledBooks,
   resolveRecycledInboxCover,
   resolveRecycledInboxPreviewFile,
+  resolveRecycledVersionPreviewFile,
   restoreRecycledBooks,
 } from '../services/recycle-bin';
 import type { AppDependencies, HonoEnv } from '../types';
@@ -319,6 +321,57 @@ const recycledInboxCoverRoute = createRoute({
   },
 });
 
+const streamRecycledVersionGetRoute = createRoute({
+  method: 'get',
+  path: '/recycle-bin/versions/{id}/stream',
+  tags: ['Admin'],
+  summary: 'Stream a preview audio file for a recycled audio version (admin only)',
+  security: [{ BearerAuth: [] }],
+  request: { params: streamRecycledInboxParams, query: streamRecycledInboxQuery },
+  responses: streamRecycledInboxResponses,
+});
+
+const streamRecycledVersionHeadRoute = createRoute({
+  method: 'head',
+  path: '/recycle-bin/versions/{id}/stream',
+  tags: ['Admin'],
+  summary: 'Probe headers for a recycled audio version preview file (admin only)',
+  security: [{ BearerAuth: [] }],
+  request: { params: streamRecycledInboxParams, query: streamRecycledInboxQuery },
+  responses: streamRecycledInboxResponses,
+});
+
+const recycledVersionPlaybackRoute = createRoute({
+  method: 'get',
+  path: '/recycle-bin/versions/{id}/playback',
+  tags: ['Admin'],
+  summary: 'Get BookDetail-compatible playback metadata for a recycled audio version (admin only)',
+  security: [{ BearerAuth: [] }],
+  request: { params: streamRecycledInboxParams },
+  responses: {
+    200: {
+      description: 'Playback metadata for the recycled audio version',
+      content: {
+        'application/json': {
+          schema: z.record(z.string(), z.unknown()),
+        },
+      },
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    404: {
+      description: 'Recycled audio version not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
 export function registerAdminRecycleBinRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDependencies) {
   router.openapi(listRecycleBinRoute, (c) => {
     const { libraryId, source } = c.req.valid('query');
@@ -437,8 +490,13 @@ export function registerAdminRecycleBinRoutes(router: OpenAPIHono<HonoEnv>, deps
     return c.json({ retentionDays: saved }, 200);
   });
 
-  async function handleRecycledInboxStream(c: Context<HonoEnv>, id: string, trackIndex: number) {
-    const resolved = resolveRecycledInboxPreviewFile(deps, id, trackIndex);
+  function servePreviewStream(
+    c: Context<HonoEnv>,
+    resolved: { filePath: string; mimeType: string } | null,
+    etagPrefix: string,
+    id: string,
+    trackIndex: number
+  ) {
     if (!resolved) {
       return c.json({ error: 'Audio preview not found' }, 404);
     }
@@ -453,7 +511,7 @@ export function registerAdminRecycleBinRoutes(router: OpenAPIHono<HonoEnv>, deps
       return c.json({ error: 'Audio preview not found' }, 404);
     }
 
-    const etag = `"recycled-inbox-${id}-${trackIndex}-${st.size}-${Math.floor(st.mtimeMs)}"`;
+    const etag = `"${etagPrefix}-${id}-${trackIndex}-${st.size}-${Math.floor(st.mtimeMs)}"`;
     return serveAudioFile(c, {
       filePath: resolved.filePath,
       mimeType: resolved.mimeType,
@@ -467,13 +525,25 @@ export function registerAdminRecycleBinRoutes(router: OpenAPIHono<HonoEnv>, deps
   router.openapi(streamRecycledInboxGetRoute, async (c) => {
     const { id } = c.req.valid('param');
     const { track } = c.req.valid('query');
-    return handleRecycledInboxStream(c, id, track);
+    return servePreviewStream(
+      c,
+      resolveRecycledInboxPreviewFile(deps, id, track),
+      'recycled-inbox',
+      id,
+      track
+    );
   });
 
   router.openapi(streamRecycledInboxHeadRoute, async (c) => {
     const { id } = c.req.valid('param');
     const { track } = c.req.valid('query');
-    return handleRecycledInboxStream(c, id, track);
+    return servePreviewStream(
+      c,
+      resolveRecycledInboxPreviewFile(deps, id, track),
+      'recycled-inbox',
+      id,
+      track
+    );
   });
 
   router.openapi(recycledInboxPlaybackRoute, async (c) => {
@@ -481,6 +551,39 @@ export function registerAdminRecycleBinRoutes(router: OpenAPIHono<HonoEnv>, deps
     const detail = await getRecycledInboxPlaybackDetail(deps, id);
     if (!detail) {
       return c.json({ error: 'Recycled inbox item or audio not found' }, 404);
+    }
+    return c.json(detail, 200);
+  });
+
+  router.openapi(streamRecycledVersionGetRoute, async (c) => {
+    const { id } = c.req.valid('param');
+    const { track } = c.req.valid('query');
+    return servePreviewStream(
+      c,
+      resolveRecycledVersionPreviewFile(deps, id, track),
+      'recycled-version',
+      id,
+      track
+    );
+  });
+
+  router.openapi(streamRecycledVersionHeadRoute, async (c) => {
+    const { id } = c.req.valid('param');
+    const { track } = c.req.valid('query');
+    return servePreviewStream(
+      c,
+      resolveRecycledVersionPreviewFile(deps, id, track),
+      'recycled-version',
+      id,
+      track
+    );
+  });
+
+  router.openapi(recycledVersionPlaybackRoute, (c) => {
+    const { id } = c.req.valid('param');
+    const detail = getRecycledVersionPlaybackDetail(deps, id);
+    if (!detail) {
+      return c.json({ error: 'Recycled audio version not found' }, 404);
     }
     return c.json(detail, 200);
   });
