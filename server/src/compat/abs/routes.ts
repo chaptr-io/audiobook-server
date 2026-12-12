@@ -10,6 +10,7 @@ import {
   bookNarrators,
   bookSeries,
   books,
+  bookVersions,
   chapters,
   collectionBooks,
   collections,
@@ -25,9 +26,16 @@ import { getOrCreateCoverThumbnail } from '../../lib/cover-thumbs';
 import { resolvePathInsideRoot } from '../../lib/path-safety';
 import { canAccessBook, canAccessLibrary, canUserDownload } from '../../lib/permissions';
 import { serveAudioFile } from '../../lib/range';
+import { getNonPrimaryVersionIds } from '../../services/book-versions';
 import { getTrackRootDir } from '../../services/libraries';
 import type { AppDependencies, AuthContext } from '../../types';
 import { type AbsEnv, buildAbsLoginResponse, createAbsAuthMiddleware } from './auth';
+import {
+  ensureIosOpusM4b,
+  isIosAbsClient,
+  isOggOpusTrack,
+  toRemuxedM4bFilename,
+} from './ios-remux';
 import {
   type BookAuthorEntry,
   type BookSeriesEntry,
@@ -44,6 +52,7 @@ interface ActiveAbsPlaybackSession {
   id: string;
   userId: string;
   bookId: string;
+  isIos: boolean;
   startedAtMs: number;
   lastUpdatedAtMs: number;
 }
@@ -61,12 +70,22 @@ function loadBookRelations(deps: AppDependencies, bookIds: string[]) {
     return { tracksByBook, chaptersByBook, authorsByBook, narratorsByBook, seriesByBook };
   }
 
+  const nonPrimaryVersionIds = new Set(
+    deps.db
+      .select({ id: bookVersions.id })
+      .from(bookVersions)
+      .where(and(inArray(bookVersions.bookId, bookIds), eq(bookVersions.isPrimary, false)))
+      .all()
+      .map((v) => v.id)
+  );
+
   const allTracks = deps.db
     .select()
     .from(tracks)
     .where(and(inArray(tracks.bookId, bookIds), isNull(tracks.missingAt)))
     .all();
   for (const t of allTracks) {
+    if (t.versionId && nonPrimaryVersionIds.has(t.versionId)) continue;
     const list = tracksByBook.get(t.bookId) ?? [];
     list.push(t);
     tracksByBook.set(t.bookId, list);
@@ -179,11 +198,13 @@ function upsertBookProgress(
 
   const nextFinishedAt = nextFinished ? (existing?.finishedAt ?? nowIso) : null;
 
+  const nonPrimaryVersionIds = getNonPrimaryVersionIds(deps.db, bookId);
   const firstTrack = deps.db
-    .select({ id: tracks.id })
+    .select({ id: tracks.id, versionId: tracks.versionId })
     .from(tracks)
     .where(and(eq(tracks.bookId, bookId), isNull(tracks.missingAt)))
     .all()
+    .filter((t) => !t.versionId || !nonPrimaryVersionIds.has(t.versionId))
     .sort((a, b) => a.id.localeCompare(b.id))[0];
 
   if (existing) {
@@ -1421,6 +1442,8 @@ export function registerAbsApiRoutes(router: Hono<AbsEnv>, deps: AppDependencies
         series: rels.seriesByBook.get(book.id),
         progress: prog ?? null,
         expanded,
+        // TODO: temporary testing override (was isIosAbsClient(c.req.header('user-agent')))
+        remuxOpusForIos: true,
       })
     );
   });
@@ -1457,10 +1480,13 @@ export function registerAbsApiRoutes(router: Hono<AbsEnv>, deps: AppDependencies
 
     const sessionId = randomUUID();
     const nowMs = Date.now();
+    // TODO: temporary testing override (was isIosAbsClient(c.req.header('user-agent'), deviceInfo))
+    const isIos = true;
     activePlaybackSessions.set(sessionId, {
       id: sessionId,
       userId: auth.userId,
       bookId: book.id,
+      isIos,
       startedAtMs: nowMs,
       lastUpdatedAtMs: nowMs,
     });
@@ -1477,6 +1503,7 @@ export function registerAbsApiRoutes(router: Hono<AbsEnv>, deps: AppDependencies
         series: rels.seriesByBook.get(book.id) ?? [],
         currentTime: prog?.isFinished ? 0 : (prog?.positionSec ?? 0),
         deviceInfo,
+        remuxOpusForIos: isIos,
       })
     );
   });
@@ -1510,6 +1537,27 @@ export function registerAbsApiRoutes(router: Hono<AbsEnv>, deps: AppDependencies
       return c.json({ error: 'Audio file not found on disk' }, 404);
     }
 
+    // TODO: temporary testing override (was isIosAbsClient(c.req.header('user-agent')) && isOggOpusTrack(row.track))
+    if (isOggOpusTrack(row.track)) {
+      try {
+        const remuxedPath = await ensureIosOpusM4b({
+          inputPath: filePath,
+          fingerprint: row.track.fingerprint,
+          dataDir: deps.config.DATA_DIR,
+        });
+        return serveAudioFile(c, {
+          filePath: remuxedPath,
+          mimeType: 'audio/mp4',
+          etag: `"${row.track.fingerprint}-ios-m4b"`,
+          lastModifiedMs: row.track.mtimeMs ?? undefined,
+          filename: toRemuxedM4bFilename(row.track.filename),
+          download,
+        });
+      } catch (err) {
+        console.warn('[abs-ios-remux] Failed to remux opus track, falling back to original:', err);
+      }
+    }
+
     return serveAudioFile(c, {
       filePath,
       mimeType: row.track.mimeType || 'audio/mpeg',
@@ -1538,11 +1586,13 @@ export function registerAbsApiRoutes(router: Hono<AbsEnv>, deps: AppDependencies
       return c.json({ error: 'Playback session not found' }, 404);
     }
 
+    const nonPrimaryVersionIds = getNonPrimaryVersionIds(deps.db, active.bookId);
     const bookTracks = deps.db
       .select()
       .from(tracks)
       .where(and(eq(tracks.bookId, active.bookId), isNull(tracks.missingAt)))
       .all()
+      .filter((t) => !t.versionId || !nonPrimaryVersionIds.has(t.versionId))
       .sort((a, b) => a.trackIndex - b.trackIndex);
 
     const track = bookTracks[trackIndexParam - 1];
@@ -1554,6 +1604,27 @@ export function registerAbsApiRoutes(router: Hono<AbsEnv>, deps: AppDependencies
     const filePath = resolvePathInsideRoot(trackRootDir, track.relativePath);
     if (!filePath || !existsSync(filePath)) {
       return c.json({ error: 'Audio file not found on disk' }, 404);
+    }
+
+    // TODO: temporary testing override (was (active.isIos || isIosAbsClient(...)) && isOggOpusTrack(track))
+    if (isOggOpusTrack(track)) {
+      try {
+        const remuxedPath = await ensureIosOpusM4b({
+          inputPath: filePath,
+          fingerprint: track.fingerprint,
+          dataDir: deps.config.DATA_DIR,
+        });
+        return serveAudioFile(c, {
+          filePath: remuxedPath,
+          mimeType: 'audio/mp4',
+          etag: `"${track.fingerprint}-ios-m4b"`,
+          lastModifiedMs: track.mtimeMs ?? undefined,
+          filename: toRemuxedM4bFilename(track.filename),
+          download: false,
+        });
+      } catch (err) {
+        console.warn('[abs-ios-remux] Failed to remux session opus track, falling back:', err);
+      }
     }
 
     return serveAudioFile(c, {

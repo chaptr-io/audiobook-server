@@ -284,6 +284,7 @@ fun OfflineNowPlayingSheet(
                         controlsLocked = true
                     },
                     onOpenSettings = { activePanel = OfflineSheetPanel.SETTINGS },
+                    onOpenFileInfo = { activePanel = OfflineSheetPanel.FILE_INFO },
                     onDownloadChipClick = {
                         when {
                             isDownloading -> activePanel = OfflineSheetPanel.DOWNLOAD_CANCEL

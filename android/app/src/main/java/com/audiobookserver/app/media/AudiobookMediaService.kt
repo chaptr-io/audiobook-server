@@ -541,6 +541,12 @@ class AudiobookMediaService : MediaLibraryService() {
             hasActiveNetwork = hasActiveNetwork(),
             recentlyUnreachable = recentlyUnreachable,
         )
+        if (strategy == ResumePlayStrategy.BLOCK_OFFLINE_UNAVAILABLE) {
+            playbackError = "This audiobook isn't downloaded for offline playback."
+            player.playWhenReady = false
+            emitSnapshot()
+            return
+        }
         if (strategy == ResumePlayStrategy.PLAY_IMMEDIATELY_NO_SYNC) {
             startPlayerPlayback()
             return
@@ -1203,11 +1209,16 @@ class AudiobookMediaService : MediaLibraryService() {
             val posMs = player.currentPosition.coerceAtLeast(0L)
             val shouldPlay = player.playWhenReady
 
+            val isLocalPlayback =
+                player.currentMediaItem?.localConfiguration?.uri?.scheme == "file" ||
+                    activeBook?.let { app.downloadStore.isBookDownloaded(it.id) } == true
+            val canRecover = isRecoverableErrorCode(error.errorCode) && (isLocalPlayback || hasActiveNetwork())
+
             val delayMs = recoveryManager.onError(
                 trackIndex = trackIdx,
                 positionMs = posMs,
                 shouldPlay = shouldPlay,
-                isRecoverable = isRecoverableErrorCode(error.errorCode),
+                isRecoverable = canRecover,
             )
             val savedTarget = recoveryManager.savedTarget
             if (savedTarget != null && (savedTarget.positionMs > 0L || savedTarget.trackIndex > 0)) {

@@ -21,7 +21,6 @@ import type {
   InboxRoutingRuleField,
   LibrarySummary,
 } from '../../types/api';
-import { ClearableInput } from '../ui/ClearableInput';
 
 interface InboxConfigPanelProps {
   config: InboxConfigResponse | null;
@@ -147,14 +146,14 @@ export function InboxConfigPanel({
             Inbox Directory Path (inside server container)
           </label>
           <div className="flex gap-2">
-            <ClearableInput
+            <input
               id="inbox-path-input"
               name="inboxPath"
+              type="text"
               value={inboxPathInput}
               onChange={(e) => onInboxPathChange(e.target.value)}
-              onClear={() => onInboxPathChange('')}
               placeholder="/audiobooks/_inbox or /inbox"
-              className="w-full rounded-xl border border-stone-700 bg-stone-950 px-3 py-2 font-mono text-sm text-stone-100 placeholder-stone-500 focus:border-amber-500 focus:outline-none"
+              className="min-w-0 flex-1 rounded-xl border border-stone-700 bg-stone-950 px-3 py-2 font-mono text-sm text-stone-100 placeholder-stone-500 focus:border-amber-500 focus:outline-none"
             />
             <button
               type="button"
@@ -354,13 +353,11 @@ export function InboxConfigPanel({
 
                 <span className="text-xs text-stone-500">contains</span>
 
-                <ClearableInput
+                <input
                   id={`inbox-rule-pattern-${rule.id}`}
                   name={`rulePattern-${idx}`}
                   aria-label={`Routing rule ${idx + 1} pattern`}
                   type="text"
-                  clearSize="sm"
-                  wrapperClassName="min-w-[160px] flex-1"
                   value={rule.pattern}
                   onChange={(e) => {
                     const nextPattern = e.target.value;
@@ -368,13 +365,8 @@ export function InboxConfigPanel({
                       prev.map((r) => (r.id === rule.id ? { ...r, pattern: nextPattern } : r))
                     );
                   }}
-                  onClear={() => {
-                    onRoutingRulesChange((prev) =>
-                      prev.map((r) => (r.id === rule.id ? { ...r, pattern: '' } : r))
-                    );
-                  }}
                   placeholder="e.g. LitRPG, Ray Porter, Tor (case-insensitive)"
-                  className="w-full rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1.5 text-xs text-stone-100 placeholder-stone-500 focus:border-amber-500 focus:outline-none"
+                  className="min-w-[160px] flex-1 rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1.5 text-xs text-stone-100 placeholder-stone-500 focus:border-amber-500 focus:outline-none"
                 />
 
                 <span className="text-xs text-stone-500">→</span>

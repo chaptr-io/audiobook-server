@@ -13,6 +13,7 @@ import { and, desc, eq, inArray, isNotNull, isNull, lte } from 'drizzle-orm';
 import {
   type Book,
   books,
+  bookVersions,
   libraries,
   type RecycledInboxItemRow,
   recycledInboxItems,
@@ -33,6 +34,7 @@ import { isStandaloneFileBook } from '../lib/series-folder';
 import { resolveSidecarCoverPath, resolveSidecarMetadataPath } from '../lib/sidecar';
 import type { AppDependencies } from '../types';
 import { type BookHistoryActor, recordBookDiff } from './book-history';
+import { purgeBookVersion } from './book-versions';
 import { validateInboxPath } from './inbox';
 import { getBookRootDir, getTrackRootDir } from './libraries';
 import { archiveBooksUserData } from './progress-archive';
@@ -849,7 +851,30 @@ export function purgeExpiredRecycledBooks(
 
   const bookRes = purgeBookRowsAndFiles(deps, expiredBooks);
   const inboxRes = purgeInboxRowsAndFiles(deps, expiredInboxItems);
-  return mergePurgeResults(bookRes, inboxRes);
+
+  const expiredVersions = deps.db
+    .select({ id: bookVersions.id })
+    .from(bookVersions)
+    .where(and(isNotNull(bookVersions.trashedAt), lte(bookVersions.trashedAt, cutoffIso)))
+    .all();
+  let versionDeletedCount = 0;
+  let versionFilesDeletedCount = 0;
+  for (const v of expiredVersions) {
+    try {
+      const res = purgeBookVersion(deps.db, v.id);
+      versionDeletedCount++;
+      if (res.deletedFiles) versionFilesDeletedCount++;
+    } catch {
+      // ignore individual version purge failure during scheduled sweep
+    }
+  }
+
+  const merged = mergePurgeResults(bookRes, inboxRes);
+  return {
+    ...merged,
+    deletedCount: merged.deletedCount + versionDeletedCount,
+    filesDeletedCount: merged.filesDeletedCount + versionFilesDeletedCount,
+  };
 }
 
 function computeExpiresAt(trashedAt: string | null, retentionDays: number): string | null {

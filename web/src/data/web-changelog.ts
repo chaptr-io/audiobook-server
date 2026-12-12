@@ -7,6 +7,35 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.35.2',
+    date: '2026-12-12',
+    title: 'Security & performance hardening',
+    changes: [
+      'Validate Host/X-Forwarded-Host headers and add optional PUBLIC_URL for SSO callbacks',
+      'Bind ABS session lookups to JWT subject userId',
+      'Avoid high-frequency playback timer re-renders in admin and batch modals',
+    ],
+  },
+  {
+    version: '1.35.1',
+    date: '2026-12-12',
+    title: 'Security hardening',
+    changes: [
+      'Require admin role for batch delete start endpoint',
+      'Add rate limiting, account lockout, and SSO-only enforcement to /abs/login',
+      'Harden reverse-proxy client IP detection for rate limiting',
+    ],
+  },
+  {
+    version: '1.35.0',
+    date: '2026-12-11',
+    title: 'Player File Info',
+    changes: [
+      'Added a File Info screen to the mobile player overflow menu and desktop player bar showing codec, bitrate, sample rate, channels, loudness analysis, and track list.',
+      'Persisted audio sample rate and channel count on scanned and converted tracks.',
+    ],
+  },
+  {
     version: '1.34.0',
     date: '2026-12-11',
     title: 'Sleep timer volume fade-out',

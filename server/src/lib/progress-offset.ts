@@ -28,6 +28,7 @@ export function computeProgressTrackOffsets(
     .select({
       id: tracks.id,
       bookId: tracks.bookId,
+      versionId: tracks.versionId,
       trackIndex: tracks.trackIndex,
       durationSec: tracks.durationSec,
     })
@@ -44,12 +45,13 @@ export function computeProgressTrackOffsets(
     const targetTrackId = targetTrackByBook.get(t.bookId);
     if (!targetTrackId) continue;
 
-    const currentOffset = runningSum.get(t.bookId) ?? 0;
+    const versionKey = `${t.bookId}\0${t.versionId ?? ''}`;
+    const currentOffset = runningSum.get(versionKey) ?? 0;
     if (t.id === targetTrackId) {
       offsets.set(t.bookId, currentOffset);
       matched.add(t.bookId);
     } else {
-      runningSum.set(t.bookId, currentOffset + Math.max(0, t.durationSec || 0));
+      runningSum.set(versionKey, currentOffset + Math.max(0, t.durationSec || 0));
     }
   }
 

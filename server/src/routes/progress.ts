@@ -42,6 +42,7 @@ function serializeProgress(p: Progress, trackOffsetSec = 0) {
 const UpsertProgressBodySchema = z
   .object({
     trackId: z.string().uuid().nullable().optional(),
+    preferredVersionId: z.string().nullable().optional(),
     positionSec: z.number().min(0),
     isFinished: z.boolean().optional().default(false),
     finishedAt: z.string().datetime({ offset: true }).nullable().optional(),
@@ -250,10 +251,16 @@ export function createProgressRoutes(deps: AppDependencies) {
           : JSON.stringify(body.eqBands)
         : (existing?.eqBands ?? null);
 
+    const nextPreferredVersionId =
+      body.preferredVersionId !== undefined
+        ? body.preferredVersionId
+        : (existing?.preferredVersionId ?? null);
+
     const nextRow: Progress = {
       userId: auth.userId,
       bookId,
       trackId: nextTrackId,
+      preferredVersionId: nextPreferredVersionId,
       positionSec: body.positionSec,
       isFinished: body.isFinished,
       finishedAt,
@@ -273,6 +280,7 @@ export function createProgressRoutes(deps: AppDependencies) {
         .update(progress)
         .set({
           trackId: nextRow.trackId,
+          preferredVersionId: nextRow.preferredVersionId,
           positionSec: nextRow.positionSec,
           isFinished: nextRow.isFinished,
           finishedAt: nextRow.finishedAt,

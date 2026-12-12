@@ -12,6 +12,7 @@ import {
   getBatchJobPrimaryTarget,
   getBatchJobResultHref,
   getDismissibleToastSummary,
+  getSortedToastItems,
   getToastKeys,
   getToastTraySummary,
   isBatchJobRunning,
@@ -1133,5 +1134,76 @@ describe('per-toast docking helpers', () => {
     const pruned = pruneDockedToastIds(docked, ['job:1', 'job:4']);
     expect(pruned).not.toBeNull();
     expect(Array.from(pruned!)).toEqual(['job:1']);
+  });
+
+  it('sorts all toast types by startedAt descending (newest first)', () => {
+    const olderJob = makeBatchJob({
+      jobId: 'job-old',
+      startedAt: '2026-04-10T10:00:00.000Z',
+    });
+    const newestJob = makeBatchJob({
+      jobId: 'job-new',
+      startedAt: '2026-04-10T10:05:00.000Z',
+    });
+    const scan = makeScan({
+      runId: 'scan-1',
+      startedAt: '2026-04-10T10:03:00.000Z',
+    });
+    const embed = makeEmbed({
+      jobId: 'embed-1',
+      startedAt: '2026-04-10T10:01:00.000Z',
+    });
+    const downloadSummary = {
+      startedAtMs: Date.parse('2026-04-10T10:04:00.000Z'),
+    };
+    const uploadSummary = {
+      startedAtMs: Date.parse('2026-04-10T10:02:00.000Z'),
+    };
+
+    const sorted = getSortedToastItems({
+      jobs: [olderJob, newestJob],
+      scans: [scan],
+      embeds: [embed],
+      downloadSummary,
+      uploadSummary,
+    });
+
+    const ids = sorted.map((item) => {
+      switch (item.kind) {
+        case 'upload':
+          return 'upload';
+        case 'download':
+          return 'download';
+        case 'embed':
+          return item.embed.jobId;
+        case 'scan':
+          return item.scan.runId;
+        case 'job':
+          return item.job.jobId;
+        default:
+          return '';
+      }
+    });
+
+    expect(ids).toEqual(['job-new', 'download', 'scan-1', 'upload', 'embed-1', 'job-old']);
+  });
+
+  it('places toasts with missing or invalid startedAt at the bottom and preserves tie order', () => {
+    const sameTime = '2026-04-10T12:00:00.000Z';
+    const jobA = makeBatchJob({ jobId: 'job-a', startedAt: sameTime });
+    const jobB = makeBatchJob({ jobId: 'job-b', startedAt: sameTime });
+    const invalidJob = makeBatchJob({ jobId: 'job-invalid', startedAt: 'not-a-date' });
+    const nullDownload = { startedAtMs: null };
+
+    const sorted = getSortedToastItems({
+      jobs: [invalidJob, jobA, jobB],
+      scans: [],
+      embeds: [],
+      downloadSummary: nullDownload,
+      uploadSummary: null,
+    });
+
+    const ids = sorted.map((item) => (item.kind === 'job' ? item.job.jobId : item.kind));
+    expect(ids).toEqual(['job-a', 'job-b', 'download', 'job-invalid']);
   });
 });

@@ -1210,6 +1210,7 @@ export function importUserData(
               userId,
               bookId: matched.bookId,
               trackId: targetTrackId,
+              preferredVersionId: null,
               positionSec: entry.positionSec,
               isFinished: entry.isFinished,
               finishedAt: entry.finishedAt ?? null,

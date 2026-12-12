@@ -17,6 +17,7 @@ internal enum class OfflineSheetPanel {
     DOWNLOAD_CANCEL,
     DOWNLOAD_REMOVE,
     SETTINGS,
+    FILE_INFO,
 }
 
 @Composable
@@ -176,6 +177,15 @@ internal fun PlayerSheetPanelHost(
                 ),
                 onApply = controls.onUpdatePreferences,
                 onPlayTonePreview = controls.onPlayTonePreview,
+                onDismiss = { onPanelChange(null) },
+            )
+        }
+
+        OfflineSheetPanel.FILE_INFO -> {
+            PlayerFileInfoDialog(
+                title = title,
+                bookDetail = bookDetail,
+                playerState = playerState,
                 onDismiss = { onPanelChange(null) },
             )
         }

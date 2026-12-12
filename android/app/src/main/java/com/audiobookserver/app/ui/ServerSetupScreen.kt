@@ -233,10 +233,20 @@ fun ServerSetupScreen(
                             modifier = Modifier.fillMaxWidth(),
                         )
 
-                        if (errorMessage != null) {
+                        if (isPublicCleartextHttpUrl(urlInput)) {
                             Spacer(modifier = Modifier.height(10.dp))
                             Text(
-                                text = errorMessage!!,
+                                text = "Warning: Using unencrypted HTTP over a non-local address exposes credentials in transit. Use HTTPS for public servers.",
+                                color = theme.danger,
+                                fontSize = 12.sp,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+
+                        errorMessage?.let { message ->
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text(
+                                text = message,
                                 color = theme.danger,
                                 fontSize = 13.sp,
                                 modifier = Modifier.fillMaxWidth(),
@@ -585,4 +595,27 @@ fun ServerSetupScreen(
             },
         )
     }
+}
+
+internal fun isPublicCleartextHttpUrl(rawUrl: String): Boolean {
+    val trimmed = rawUrl.trim()
+    if (!trimmed.startsWith("http://", ignoreCase = true)) return false
+    val host = runCatching { java.net.URI(trimmed).host?.lowercase() }.getOrNull()
+        ?.trim('[', ']')
+        ?: return false
+    if (host.isEmpty()) return false
+    if (host == "localhost" || host == "::1" || host.endsWith(".local") || host.endsWith(".lan") || host.endsWith(".internal")) {
+        return false
+    }
+    val ipv4Parts = host.split('.')
+    if (ipv4Parts.size == 4 && ipv4Parts.all { it.toIntOrNull() in 0..255 }) {
+        val a = ipv4Parts[0].toInt()
+        val b = ipv4Parts[1].toInt()
+        if (a == 127 || a == 10) return false
+        if (a == 192 && b == 168) return false
+        if (a == 172 && b in 16..31) return false
+        if (a == 100 && b in 64..127) return false // Tailscale / CGNAT
+        if (a == 169 && b == 254) return false // Link-local
+    }
+    return true
 }

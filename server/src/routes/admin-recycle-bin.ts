@@ -1,9 +1,12 @@
 import { statSync } from 'node:fs';
 import { basename } from 'node:path';
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
+import { desc, eq, isNotNull } from 'drizzle-orm';
 import type { Context } from 'hono';
+import { books, bookVersions, users } from '../db/schema';
 import { MAX_RECYCLE_BIN_RETENTION_DAYS, setRecycleBinRetentionDays } from '../lib/app-settings';
 import { serveAudioFile } from '../lib/range';
+import { purgeBookVersion, restoreBookVersion } from '../services/book-versions';
 import {
   emptyRecycleBin,
   getRecycledInboxPlaybackDetail,
@@ -498,5 +501,68 @@ export function registerAdminRecycleBinRoutes(router: OpenAPIHono<HonoEnv>, deps
       ETag: cover.etag,
       'Cache-Control': 'private, max-age=3600',
     });
+  });
+
+  // Recycled audio versions (from conversions or manual version deletion)
+  router.get('/recycle-bin/versions', (c) => {
+    const rows = deps.db
+      .select({
+        id: bookVersions.id,
+        bookId: bookVersions.bookId,
+        bookTitle: books.title,
+        bookAuthor: books.author,
+        label: bookVersions.label,
+        format: bookVersions.format,
+        codec: bookVersions.codec,
+        bitrate: bookVersions.bitrate,
+        mono: bookVersions.mono,
+        trackCount: bookVersions.trackCount,
+        totalSizeBytes: bookVersions.totalSizeBytes,
+        durationSec: bookVersions.durationSec,
+        trashedAt: bookVersions.trashedAt,
+        trashedByUserId: bookVersions.trashedByUserId,
+        trashedByUsername: users.username,
+      })
+      .from(bookVersions)
+      .innerJoin(books, eq(bookVersions.bookId, books.id))
+      .leftJoin(users, eq(bookVersions.trashedByUserId, users.id))
+      .where(isNotNull(bookVersions.trashedAt))
+      .orderBy(desc(bookVersions.trashedAt))
+      .all();
+
+    const totalSizeBytes = rows.reduce((sum, r) => sum + (r.totalSizeBytes || 0), 0);
+    return c.json({ total: rows.length, totalSizeBytes, items: rows }, 200);
+  });
+
+  router.post('/recycle-bin/versions/:versionId/restore', (c) => {
+    const auth = c.get('auth');
+    const versionId = c.req.param('versionId');
+    const version = deps.db.select().from(bookVersions).where(eq(bookVersions.id, versionId)).get();
+    if (!version?.trashedAt) {
+      return c.json({ error: 'Recycled version not found' }, 404);
+    }
+    try {
+      const restored = restoreBookVersion(deps.db, version.bookId, versionId, {
+        userId: auth.userId,
+        username: auth.username,
+      });
+      return c.json({ version: restored }, 200);
+    } catch (err) {
+      return c.json({ error: err instanceof Error ? err.message : 'Restore failed' }, 400);
+    }
+  });
+
+  router.delete('/recycle-bin/versions/:versionId', (c) => {
+    const auth = c.get('auth');
+    const versionId = c.req.param('versionId');
+    try {
+      const result = purgeBookVersion(deps.db, versionId, {
+        userId: auth.userId,
+        username: auth.username,
+      });
+      return c.json(result, 200);
+    } catch (err) {
+      return c.json({ error: err instanceof Error ? err.message : 'Purge failed' }, 404);
+    }
   });
 }

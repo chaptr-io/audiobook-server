@@ -136,17 +136,17 @@ internal fun MainActivity.createConfiguredWebView(
         val wvInstance = this
         CookieManager.getInstance().apply {
             setAcceptCookie(true)
-            setAcceptThirdPartyCookies(wvInstance, true)
+            setAcceptThirdPartyCookies(wvInstance, false)
         }
         settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
             allowFileAccess = false
-            allowContentAccess = true
+            allowContentAccess = false
             useWideViewPort = true
             loadWithOverviewMode = true
             mediaPlaybackRequiresUserGesture = false
-            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+            mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
             offscreenPreRaster = true
             userAgentString = "$userAgentString AudiobookServerAndroid/${BuildConfig.VERSION_NAME}"
         }

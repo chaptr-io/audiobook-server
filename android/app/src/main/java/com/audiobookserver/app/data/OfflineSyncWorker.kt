@@ -35,7 +35,7 @@ class OfflineSyncWorker(
         val syncRoot = File(app.filesDir, "offline_sync")
         val downloadsRoot = app.getExternalFilesDir("downloads") ?: File(app.filesDir, "downloads")
 
-        return runCatching {
+        return suspendRunCatching {
             if (app.offlineSyncStore.refreshPendingCount() > 0) {
                 app.offlineSyncStore.flushAll(app.apiClient, app.downloadStore)
             }
@@ -58,7 +58,7 @@ class OfflineSyncWorker(
                     activeServerIdProvider = fixedProvider,
                 )
                 val scopedDownloads = DownloadStore(downloadsRoot, fixedProvider)
-                runCatching { scopedSync.flushAll(scopedApi, scopedDownloads) }
+                suspendRunCatching { scopedSync.flushAll(scopedApi, scopedDownloads) }
             }
             if (app.offlineSyncStore.hasAnyServerPendingItems()) {
                 Result.retry()

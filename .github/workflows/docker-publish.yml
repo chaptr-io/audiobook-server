@@ -8,11 +8,34 @@ on:
 
 permissions:
   contents: read
-  packages: write
 
 jobs:
+  test:
+    name: Run Tests (Server & Web)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Test server
+        working-directory: server
+        run: |
+          bun install --frozen-lockfile
+          bun test
+
+      - name: Test web
+        working-directory: web
+        run: |
+          bun install --frozen-lockfile
+          bun test
+
   android-apk:
     name: Build Android APK
+    needs: test
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -81,6 +104,9 @@ jobs:
   build:
     name: Build (${{ matrix.platform }})
     needs: android-apk
+    permissions:
+      contents: read
+      packages: write
     timeout-minutes: 15
     strategy:
       fail-fast: false
@@ -149,6 +175,9 @@ jobs:
   merge:
     name: Merge Multi-Arch Manifest
     needs: build
+    permissions:
+      contents: read
+      packages: write
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -182,9 +211,14 @@ jobs:
 
       - name: Create and push manifest list
         working-directory: /tmp/digests
+        shell: bash
         run: |
-          docker buildx imagetools create $(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON") \
-            $(printf 'ghcr.io/chaptr-io/audiobook-server@sha256:%s ' *)
+          mapfile -t tag_args < <(jq -cr '.tags[] | "-t", .' <<< "$DOCKER_METADATA_OUTPUT_JSON")
+          digest_args=()
+          for digest_file in *; do
+            digest_args+=("ghcr.io/chaptr-io/audiobook-server@sha256:${digest_file}")
+          done
+          docker buildx imagetools create "${tag_args[@]}" "${digest_args[@]}"
         env:
           DOCKER_METADATA_OUTPUT_JSON: ${{ steps.meta.outputs.json }}
 

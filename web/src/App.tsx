@@ -15,7 +15,6 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { AppErrorBoundary } from './components/AppErrorBoundary';
 import { ScanModeModal } from './components/admin/ScanModeModal';
 import { BatchJobToast } from './components/batch/BatchJobToast';
-import type { OrganizeTarget } from './components/batch/OrganizeFilesModal';
 import type { SelectionBatchActions } from './components/batch/SelectionManageMenu';
 import { AppHeader } from './components/layout/AppHeader';
 import { HeaderTasksButton } from './components/layout/HeaderTasksButton';
@@ -65,6 +64,7 @@ import {
   supportsNativeBottomChrome,
   switchNativeServerProfile,
 } from './lib/native-bridge';
+import { buildOrganizeUrl, type OrganizeTarget } from './lib/organize-route';
 import { canUserDownload } from './lib/permissions';
 import { clearCachedPlayerStandby } from './lib/player-standby-cache';
 import { createMemoizedLoader } from './lib/route-preload';
@@ -372,7 +372,12 @@ function LibraryWorkspace() {
   const [importFileMetadataTarget, setImportFileMetadataTarget] =
     useState<ImportFileMetadataTarget | null>(null);
   const [embedSeriesTarget, setEmbedSeriesTarget] = useState<EmbedSeriesTarget | null>(null);
-  const [organizeTarget, setOrganizeTarget] = useState<OrganizeTarget | null>(null);
+  const openOrganize = useCallback(
+    (target: OrganizeTarget) => {
+      navigate(buildOrganizeUrl(target));
+    },
+    [navigate]
+  );
 
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [mobileSearchDismissed, setMobileSearchDismissed] = useState(false);
@@ -402,7 +407,6 @@ function LibraryWorkspace() {
     quickMatchTarget !== null ||
     importFileMetadataTarget !== null ||
     embedSeriesTarget !== null ||
-    organizeTarget !== null ||
     showSignOutConfirm ||
     pendingBatchProgressAction !== null;
 
@@ -432,7 +436,6 @@ function LibraryWorkspace() {
   useEffect(() => {
     setQuickMatchTarget(null);
     setEmbedSeriesTarget(null);
-    setOrganizeTarget(null);
   }, [location.pathname, activeLibraryId]);
 
   const handleSelectLibrary = useCallback(
@@ -441,7 +444,9 @@ function LibraryWorkspace() {
       const nextPaths = libraryPaths(libraryId);
       const section = extractLibrarySection(location.pathname);
 
-      if (section === 'books') {
+      if (location.pathname === '/organize') {
+        navigate(`/organize?scope=library&libraryId=${encodeURIComponent(libraryId)}`);
+      } else if (section === 'books') {
         navigate(`${nextPaths.books}${location.search}`);
       } else if (section === 'series') {
         navigate(nextPaths.series);
@@ -580,7 +585,7 @@ function LibraryWorkspace() {
     onOpenBatchEdit: () => setShowBatchEdit(true),
     onOpenBatchDelete: () => setShowBatchDelete(true),
     onOpenQuickMatch: () => setQuickMatchTarget({ mode: 'selection' }),
-    onOpenOrganize: () => setOrganizeTarget({ mode: 'selection', books: selectedBooks }),
+    onOpenOrganize: () => openOrganize({ mode: 'selection', books: selectedBooks }),
     onQuickEmbed: () => void handleBatchQuickEmbed(),
     onRescan: () => void handleBatchRescan(),
     onDownload: () => void handleBatchDownload(),
@@ -1046,7 +1051,34 @@ function LibraryWorkspace() {
                     onCancelQuickMatchBook={isAdmin ? handleCancelQuickMatchBook : undefined}
                     onCancelQuickMatchSeries={isAdmin ? handleCancelQuickMatchSeries : undefined}
                     onSetEmbedSeriesTarget={setEmbedSeriesTarget}
-                    onSetOrganizeTarget={setOrganizeTarget}
+                    onOpenOrganize={openOrganize}
+                    onEditLibrarySchema={(lib) =>
+                      setLibraryFormState({ open: true, library: lib, expandOrganization: true })
+                    }
+                    onOrganizeLibraryUpdated={(saved) => {
+                      invalidatePendingLibrariesLoad();
+                      setLibraries((prev) => {
+                        const exists = prev.some((l) => l.id === saved.id);
+                        return exists
+                          ? prev.map((l) => (l.id === saved.id ? saved : l))
+                          : [...prev, saved];
+                      });
+                      if (saved.id === activeLibraryId) {
+                        void loadAll();
+                      }
+                      void loadLibraries();
+                      bumpRefreshKey();
+                    }}
+                    onOrganizeBooksChanged={() => {
+                      void loadAll();
+                      bumpRefreshKey();
+                    }}
+                    onOrganizeStarted={(job, wasSelection) => {
+                      if (wasSelection) {
+                        clearSelection();
+                      }
+                      upsertBatchJob(job);
+                    }}
                     onSetSingleDeleteBook={setSingleDeleteBook}
                     onOpenClientFolderSetup={
                       isAdmin ? () => navigate('/admin?tab=helpers') : undefined
@@ -1189,7 +1221,6 @@ function LibraryWorkspace() {
         isNative={isNativeAndroid()}
         user={user}
         activeLibraryId={activeLibraryId}
-        libraries={libraries}
         selectedBooks={selectedBooks}
         batchJobs={batchJobs}
         showBatchEdit={showBatchEdit}
@@ -1269,35 +1300,6 @@ function LibraryWorkspace() {
           upsertBatchJob(job);
         }}
         onEmbedCheckStarted={upsertBatchJob}
-        organizeTarget={organizeTarget}
-        onCloseOrganize={() => setOrganizeTarget(null)}
-        onEditLibrarySchema={(lib) =>
-          setLibraryFormState({ open: true, library: lib, expandOrganization: true })
-        }
-        onOrganizeLibraryUpdated={(saved) => {
-          invalidatePendingLibrariesLoad();
-          setLibraries((prev) => {
-            const exists = prev.some((l) => l.id === saved.id);
-            return exists ? prev.map((l) => (l.id === saved.id ? saved : l)) : [...prev, saved];
-          });
-          if (saved.id === activeLibraryId) {
-            void loadAll();
-          }
-          void loadLibraries();
-          bumpRefreshKey();
-        }}
-        onOrganizeBooksChanged={() => {
-          void loadAll();
-          bumpRefreshKey();
-        }}
-        onOrganizeStarted={(job) => {
-          const wasSelection = organizeTarget?.mode === 'selection';
-          setOrganizeTarget(null);
-          if (wasSelection) {
-            clearSelection();
-          }
-          upsertBatchJob(job);
-        }}
         showSignOutConfirm={showSignOutConfirm}
         onCloseSignOutConfirm={() => setShowSignOutConfirm(false)}
         onConfirmSignOut={async () => {

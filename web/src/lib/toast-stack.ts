@@ -583,3 +583,79 @@ export function pruneDockedToastIds(
   }
   return changed ? next : null;
 }
+
+export type SortedToastItem<
+  TDownload extends { startedAtMs: number | null } = { startedAtMs: number | null },
+  TUpload extends { startedAtMs: number } = { startedAtMs: number },
+> =
+  | { kind: 'upload'; uploadSummary: TUpload }
+  | { kind: 'download'; downloadSummary: TDownload }
+  | { kind: 'embed'; embed: EmbedJob }
+  | { kind: 'scan'; scan: ScanProgress }
+  | { kind: 'job'; job: BatchJob };
+
+function parseToastStartedAtMs(startedAt: string | number | null | undefined): number {
+  if (typeof startedAt === 'number') {
+    return Number.isFinite(startedAt) && startedAt > 0 ? startedAt : 0;
+  }
+  if (typeof startedAt === 'string') {
+    const ms = Date.parse(startedAt);
+    return Number.isFinite(ms) && ms > 0 ? ms : 0;
+  }
+  return 0;
+}
+
+/**
+ * Returns all active toast items in a single list sorted by startedAt descending
+ * (newest first), with stable tie-breaking.
+ */
+export function getSortedToastItems<
+  TDownload extends { startedAtMs: number | null },
+  TUpload extends { startedAtMs: number },
+>(input: ToastCollectionInput<TDownload, TUpload>): SortedToastItem<TDownload, TUpload>[] {
+  const entries: Array<{
+    item: SortedToastItem<TDownload, TUpload>;
+    startedAtMs: number;
+    order: number;
+  }> = [];
+  let order = 0;
+
+  if (input.uploadSummary) {
+    entries.push({
+      item: { kind: 'upload', uploadSummary: input.uploadSummary },
+      startedAtMs: parseToastStartedAtMs(input.uploadSummary.startedAtMs),
+      order: order++,
+    });
+  }
+  if (input.downloadSummary) {
+    entries.push({
+      item: { kind: 'download', downloadSummary: input.downloadSummary },
+      startedAtMs: parseToastStartedAtMs(input.downloadSummary.startedAtMs),
+      order: order++,
+    });
+  }
+  for (const embed of input.embeds) {
+    entries.push({
+      item: { kind: 'embed', embed },
+      startedAtMs: parseToastStartedAtMs(embed.startedAt),
+      order: order++,
+    });
+  }
+  for (const scan of input.scans) {
+    entries.push({
+      item: { kind: 'scan', scan },
+      startedAtMs: parseToastStartedAtMs(scan.startedAt),
+      order: order++,
+    });
+  }
+  for (const job of input.jobs) {
+    entries.push({
+      item: { kind: 'job', job },
+      startedAtMs: parseToastStartedAtMs(job.startedAt),
+      order: order++,
+    });
+  }
+
+  entries.sort((a, b) => b.startedAtMs - a.startedAtMs || a.order - b.order);
+  return entries.map((entry) => entry.item);
+}

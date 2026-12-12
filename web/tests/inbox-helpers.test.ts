@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import {
+  getDefaultInboxCardExpansion,
   getInboxDestinationSortKey,
   sortInboxStagedItemsByDestination,
 } from '../src/lib/inbox-helpers';
@@ -92,5 +93,38 @@ describe('sortInboxStagedItemsByDestination', () => {
     expect(sorted.map((item) => item.id)).toEqual(['item-2', 'item-10', 'item-nf', 'item-scifi']);
     // Does not mutate input array
     expect(items.map((item) => item.id)).toEqual(['item-10', 'item-nf', 'item-2', 'item-scifi']);
+  });
+});
+
+describe('getDefaultInboxCardExpansion', () => {
+  it('collapses metadata and expands files for clean matched and manual items', () => {
+    expect(getDefaultInboxCardExpansion({ matchStatus: 'matched', status: 'ready' })).toEqual({
+      metadata: false,
+      files: true,
+    });
+    expect(getDefaultInboxCardExpansion({ matchStatus: 'manual', status: 'ready' })).toEqual({
+      metadata: false,
+      files: true,
+    });
+  });
+
+  it('auto-expands metadata and files for unmatched and low-confidence items', () => {
+    expect(getDefaultInboxCardExpansion({ matchStatus: 'unmatched', status: 'ready' })).toEqual({
+      metadata: true,
+      files: true,
+    });
+    expect(
+      getDefaultInboxCardExpansion({ matchStatus: 'low_confidence', status: 'ready' })
+    ).toEqual({
+      metadata: true,
+      files: true,
+    });
+  });
+
+  it('auto-expands both metadata and files for conflict items', () => {
+    expect(getDefaultInboxCardExpansion({ matchStatus: 'matched', status: 'conflict' })).toEqual({
+      metadata: true,
+      files: true,
+    });
   });
 });

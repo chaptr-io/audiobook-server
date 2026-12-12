@@ -52,6 +52,8 @@ export interface Track {
   mimeType: string;
   codec: string | null;
   bitrate: number | null;
+  sampleRate?: number | null;
+  channels?: number | null;
   fingerprint?: string;
   streamUrl: string;
   downloadUrl: string;

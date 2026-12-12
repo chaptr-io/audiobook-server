@@ -104,13 +104,14 @@ fun OfflineLibraryScreen(
     val activeItem = remember(downloaded, activeBookId) {
         downloaded.firstOrNull { it.bookId == activeBookId }
     }
+    val offlineActiveBookId = activeItem?.bookId
 
     val theme = LocalVisualTheme.current
     val density = LocalDensity.current
     var headerHeightPx by remember { mutableIntStateOf(0) }
     var miniPlayerHeightPx by remember { mutableIntStateOf(0) }
     val headerHeightDp = with(density) { headerHeightPx.toDp() }
-    val miniPlayerHeightDp = if (activeBookId != null) {
+    val miniPlayerHeightDp = if (offlineActiveBookId != null) {
         with(density) { miniPlayerHeightPx.toDp() }
     } else {
         0.dp
@@ -132,7 +133,7 @@ fun OfflineLibraryScreen(
                         end = 24.dp,
                         bottom = miniPlayerHeightDp + 24.dp,
                     )
-                    .then(if (activeBookId == null) Modifier.navigationBarsPadding() else Modifier),
+                    .then(if (offlineActiveBookId == null) Modifier.navigationBarsPadding() else Modifier),
                 contentAlignment = Alignment.Center,
             ) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -169,7 +170,7 @@ fun OfflineLibraryScreen(
                 bottomPadding = miniPlayerHeightDp + 16.dp,
                 modifier = Modifier
                     .fillMaxSize()
-                    .then(if (activeBookId == null) Modifier.navigationBarsPadding() else Modifier),
+                    .then(if (offlineActiveBookId == null) Modifier.navigationBarsPadding() else Modifier),
             )
         }
 
@@ -241,8 +242,8 @@ fun OfflineLibraryScreen(
             HorizontalDivider(color = theme.border.copy(alpha = NATIVE_CHROME_GLASS_ALPHA), thickness = 1.dp)
         }
 
-        // Bottom mini-player when a book is active (reuses online NativeMiniPlayer for exact parity)
-        val currentBookId = activeBookId
+        // Bottom mini-player when an offline-downloaded book is active (reuses online NativeMiniPlayer for exact parity)
+        val currentBookId = offlineActiveBookId
         if (currentBookId != null) {
             val activeBookDetail = remember(currentBookId) { bookDetailProvider(currentBookId) }
             val miniCoverSizePx = with(LocalDensity.current) { 40.dp.roundToPx() }
@@ -259,7 +260,7 @@ fun OfflineLibraryScreen(
             ) {
                 OfflineMiniPlayerHost(
                     bookDetail = activeBookDetail,
-                    fallbackTitle = activeItem?.title ?: activeBookDetail?.title ?: "Playing Offline",
+                    fallbackTitle = activeItem.title,
                     playerStateProvider = playerStateProvider,
                     coverBitmap = activeCoverBitmap,
                     onExpand = { onPlayerExpandedChange(true) },
@@ -271,7 +272,7 @@ fun OfflineLibraryScreen(
         }
     }
 
-    val expandedBookId = activeBookId
+    val expandedBookId = offlineActiveBookId
     if (isPlayerExpanded && expandedBookId != null) {
         val activeBookDetail = remember(expandedBookId) { bookDetailProvider(expandedBookId) }
         val expandedCoverSizePx = with(LocalDensity.current) { 320.dp.roundToPx() }
@@ -281,8 +282,8 @@ fun OfflineLibraryScreen(
             coverFileProvider = coverFileProvider,
         )
         OfflineExpandedPlayerHost(
-            title = activeItem?.title ?: activeBookDetail?.title ?: "Playing Offline",
-            author = activeItem?.author ?: activeBookDetail?.author,
+            title = activeItem.title,
+            author = activeItem.author ?: activeBookDetail?.author,
             coverBitmap = activeCoverBitmap,
             bookDetail = activeBookDetail,
             playerStateProvider = playerStateProvider,

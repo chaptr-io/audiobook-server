@@ -3,6 +3,7 @@ import {
   Bookmark as BookmarkIcon,
   ChevronDown,
   Download,
+  Info,
   List,
   Loader2,
   Lock,
@@ -47,7 +48,7 @@ import { computeMobilePlayerLayout, formatRate } from './player-bar-utils';
 import { readViewportHeight, useSheetMorphGesture } from './useSheetMorphGesture';
 import { WebAmbientPlayerBackdrop } from './WebAmbientPlayerBackdrop';
 
-export type ActivePlayerModal = 'chapters' | 'bookmarks' | 'settings' | null;
+export type ActivePlayerModal = 'chapters' | 'bookmarks' | 'settings' | 'file-info' | null;
 
 interface MobileNowPlayingSheetProps {
   open: boolean;
@@ -392,6 +393,18 @@ function MobileNowPlayingSheetImpl({
                       >
                         <Settings className="h-4 w-4 text-stone-400" />
                         Player settings
+                      </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => {
+                          setShowHeaderMenu(false);
+                          onOpenModal('file-info');
+                        }}
+                        className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-sm text-stone-100 transition hover:bg-stone-800"
+                      >
+                        <Info className="h-4 w-4 text-stone-400" />
+                        File info
                       </button>
                       {mobileDownload.isDownloading && (
                         <button

@@ -1,6 +1,6 @@
 import { AlertTriangle, ArchiveRestore, Database, Loader2, Trash2, X } from 'lucide-react';
 import { useState } from 'react';
-import { usePlayer } from '../../context/PlayerContext';
+import { usePlayerActions, usePlayerState } from '../../context/PlayerContext';
 import { releasePlayerIfTargetingBooks } from '../../context/player/release-audio-handle';
 import { ApiError, api } from '../../lib/api';
 import type { BatchDeleteMode, BatchDeleteResult, BookSummary } from '../../types/api';
@@ -14,7 +14,9 @@ interface BatchDeleteModalProps {
 }
 
 export function BatchDeleteModal({ books, title, onClose, onDeleted }: BatchDeleteModalProps) {
-  const player = usePlayer();
+  const { book: activePlayerBook } = usePlayerState();
+  const { closePlayer } = usePlayerActions();
+  const player = { book: activePlayerBook, closePlayer };
   const [mode, setMode] = useState<BatchDeleteMode>('recycle_bin');
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState<string | null>(null);

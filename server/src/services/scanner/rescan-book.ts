@@ -39,6 +39,7 @@ import {
   chaptersSnapshotsEqual,
   recordBookDiff,
 } from '../book-history';
+import { getNonPrimaryVersionIds } from '../book-versions';
 import { getBookRootDir } from '../libraries';
 import {
   cleanupOrphanedEntities,
@@ -426,6 +427,8 @@ export async function rescanSingleBook(
       mimeType: getMimeTypeForExt(prep.file.ext),
       codec: probe ? probe.codec : (existing?.codec ?? null),
       bitrate: probe ? probe.bitrate : (existing?.bitrate ?? null),
+      sampleRate: probe ? (probe.sampleRate ?? null) : (existing?.sampleRate ?? null),
+      channels: probe ? (probe.channels ?? null) : (existing?.channels ?? null),
     };
   });
 
@@ -671,6 +674,8 @@ export async function rescanSingleBook(
             mimeType: tp.mimeType,
             codec: tp.codec,
             bitrate: tp.bitrate,
+            sampleRate: tp.sampleRate,
+            channels: tp.channels,
             missingAt: null,
             updatedAt: nowIso,
           })
@@ -696,6 +701,8 @@ export async function rescanSingleBook(
             mimeType: tp.mimeType,
             codec: tp.codec,
             bitrate: tp.bitrate,
+            sampleRate: tp.sampleRate,
+            channels: tp.channels,
             missingAt: null,
             createdAt: nowIso,
             updatedAt: nowIso,
@@ -725,7 +732,9 @@ export async function rescanSingleBook(
       }
     }
 
+    const nonPrimaryVersionIds = getNonPrimaryVersionIds(ctx.db, book.id);
     for (const oldTrack of existingTracks) {
+      if (oldTrack.versionId && nonPrimaryVersionIds.has(oldTrack.versionId)) continue;
       if (!seenTrackIds.has(oldTrack.id) && oldTrack.missingAt === null) {
         ctx.db
           .update(tracks)

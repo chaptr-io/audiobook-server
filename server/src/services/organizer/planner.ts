@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
-import { basename, posix, resolve } from 'node:path';
+import { access, readdir } from 'node:fs/promises';
+import { basename, dirname, posix, resolve } from 'node:path';
 import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import type { AppConfig } from '../../config';
 import type { AppDatabase } from '../../db';
@@ -450,10 +451,35 @@ export function evaluateBooksOrganizationStatus(
   return result;
 }
 
-export function planOrganization(
+const FS_CHECK_CONCURRENCY = 24;
+
+interface CachedDirListing {
+  exact: Set<string>;
+  lower: Set<string>;
+}
+
+async function runWithConcurrency<T>(
+  items: readonly T[],
+  concurrency: number,
+  fn: (item: T) => Promise<void>
+): Promise<void> {
+  if (items.length === 0) return;
+  let nextIdx = 0;
+  const workerCount = Math.min(concurrency, items.length);
+  await Promise.all(
+    Array.from({ length: workerCount }, async () => {
+      while (nextIdx < items.length) {
+        const idx = nextIdx++;
+        await fn(items[idx]!);
+      }
+    })
+  );
+}
+
+export async function planOrganization(
   deps: { db: AppDatabase; config: AppConfig; embedder: MetadataEmbedder },
   req: OrganizeRequest
-): InternalOrganizePlan {
+): Promise<InternalOrganizePlan> {
   const { db, config, embedder } = deps;
   const { targetBooks, targetedSeriesId } = resolveTargetBooks(db, req);
 
@@ -596,6 +622,65 @@ export function planOrganization(
   const pinPathByBookId = new Map<string, boolean>();
   const items: OrganizeBookPlanItem[] = [];
 
+  // Pre-fetch directory listings asynchronously with bounded concurrency so we never
+  // block the event loop with thousands of sequential existsSync() calls.
+  const dirListingCache = new Map<string, CachedDirListing | null>();
+  const dirsToRead = new Set<string>();
+  for (const book of targetBooks) {
+    if (book.missingAt !== null) continue;
+    const folderFullPath = resolve(
+      book.folderId
+        ? (folderPathById.get(book.folderId) ?? config.AUDIOBOOKS_DIR)
+        : config.AUDIOBOOKS_DIR
+    );
+    const currentRel = normalizeRelPosix(book.relativePath);
+    if (!currentRel) continue;
+    const srcAbs = resolve(folderFullPath, currentRel);
+    if (!isStrictlyInsideRoot(folderFullPath, srcAbs)) continue;
+
+    const bookTracks = tracksByBookId.get(book.id) ?? [];
+    const currentPathKind: 'folder' | 'file' = isStandaloneFileBook(currentRel, {
+      trackRelativePaths: bookTracks.map((t) => t.relativePath),
+    })
+      ? 'file'
+      : 'folder';
+
+    if (currentPathKind === 'folder') {
+      dirsToRead.add(srcAbs);
+    } else {
+      dirsToRead.add(dirname(srcAbs));
+    }
+
+    for (const t of bookTracks) {
+      const tAbs = resolve(folderFullPath, normalizeRelPosix(t.relativePath));
+      if (isStrictlyInsideRoot(folderFullPath, tAbs)) {
+        dirsToRead.add(dirname(tAbs));
+      }
+    }
+  }
+
+  await runWithConcurrency(Array.from(dirsToRead), FS_CHECK_CONCURRENCY, async (dirAbs) => {
+    try {
+      const entries = await readdir(dirAbs);
+      const exact = new Set(entries);
+      const lower = new Set(entries.map((e) => e.toLowerCase()));
+      dirListingCache.set(dirAbs, { exact, lower });
+    } catch {
+      dirListingCache.set(dirAbs, null);
+    }
+  });
+
+  const cachedFileExists = (absPath: string): boolean => {
+    const parentListing = dirListingCache.get(dirname(absPath));
+    if (parentListing === undefined) return existsSync(absPath);
+    if (parentListing === null) return false;
+    const name = basename(absPath);
+    if (parentListing.exact.has(name)) return true;
+    // On case-insensitive filesystems, only fall back to existsSync if a case-insensitive match exists
+    if (parentListing.lower.has(name.toLowerCase())) return existsSync(absPath);
+    return false;
+  };
+
   for (const book of targetBooks) {
     const effectiveTargetLibraryId = resolvedTargetLibrary
       ? resolvedTargetLibrary.id
@@ -713,6 +798,7 @@ export function planOrganization(
       folderChanged,
       trackRenameCount,
       isPathPinned,
+      isMatched: Boolean(book.matchedAt),
       hasManualOverride: extra?.hasManualOverride ?? false,
       pinPathAfterMove: extra?.pinPathAfterMove ?? effectivePinPath,
       tracks: trackChanges,
@@ -739,14 +825,20 @@ export function planOrganization(
       continue;
     }
 
-    if (!existsSync(srcAbs)) {
+    const srcExists =
+      currentPathKind === 'folder'
+        ? dirListingCache.has(srcAbs)
+          ? dirListingCache.get(srcAbs) !== null
+          : existsSync(srcAbs)
+        : cachedFileExists(srcAbs);
+    if (!srcExists) {
       items.push(makeBaseItem('skipped', 'Source path does not exist on disk'));
       continue;
     }
 
     const missingTrack = bookTracks.find((t) => {
       const tAbs = resolve(folderFullPath, normalizeRelPosix(t.relativePath));
-      return !isStrictlyInsideRoot(folderFullPath, tAbs) || !existsSync(tAbs);
+      return !isStrictlyInsideRoot(folderFullPath, tAbs) || !cachedFileExists(tAbs);
     });
     if (missingTrack) {
       items.push(makeBaseItem('skipped', `Audio track missing on disk: ${missingTrack.filename}`));
@@ -1040,7 +1132,7 @@ export function planOrganization(
         currentRel === targetFolderRel &&
         curTrackRel !== targetTrackRel &&
         !ownCurrentTrackRelsLower.has(lowerKey) &&
-        existsSync(targetTrackAbs) &&
+        cachedFileExists(targetTrackAbs) &&
         !isSameInode(resolve(folderFullPath, curTrackRel), targetTrackAbs)
       ) {
         if (!trackDiskCollisionError) {
@@ -1209,6 +1301,34 @@ export function planOrganization(
     }
   }
 
+  // Pre-check candidate destination paths asynchronously in parallel batches
+  const dstExistsCache = new Map<string, boolean>();
+  const dstPathsToCheck = new Set<string>();
+  for (const item of items) {
+    if (item.status !== 'move' || !item.folderChanged) continue;
+    const srcRoot = resolve(item.folderFullPath);
+    const dstRoot = resolve(item.targetFolderFullPath);
+    const isSameRoot = srcRoot === dstRoot;
+    const srcAbs = resolve(srcRoot, item.currentRelativePath);
+    const dstAbs = resolve(dstRoot, item.targetRelativePath);
+    const isCaseOnlySelfPath =
+      isSameRoot &&
+      item.currentPathKind === 'folder' &&
+      srcAbs.toLowerCase() === dstAbs.toLowerCase();
+    if (!isCaseOnlySelfPath) {
+      dstPathsToCheck.add(dstAbs);
+    }
+  }
+
+  await runWithConcurrency(Array.from(dstPathsToCheck), FS_CHECK_CONCURRENCY, async (dstAbs) => {
+    try {
+      await access(dstAbs);
+      dstExistsCache.set(dstAbs, true);
+    } catch {
+      dstExistsCache.set(dstAbs, false);
+    }
+  });
+
   // 2. Fixed-point check against stationary DB books & non-empty unmanaged disk paths
   let changed = true;
   while (changed) {
@@ -1267,7 +1387,8 @@ export function planOrganization(
           isSameRoot &&
           item.currentPathKind === 'folder' &&
           srcAbs.toLowerCase() === dstAbs.toLowerCase();
-        if (!isCaseOnlySelfPath && existsSync(dstAbs)) {
+        const dstExists = dstExistsCache.get(dstAbs) ?? existsSync(dstAbs);
+        if (!isCaseOnlySelfPath && dstExists) {
           const isCaseOnlySelf =
             isSameRoot && item.currentPathKind === 'folder' && isSameInode(srcAbs, dstAbs);
 

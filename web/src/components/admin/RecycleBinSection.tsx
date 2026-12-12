@@ -15,7 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { usePlayer } from '../../context/PlayerContext';
+import { usePlayerActions, usePlayerState } from '../../context/PlayerContext';
 import { ApiError, api } from '../../lib/api';
 import { formatBytes } from '../../lib/format';
 import type {
@@ -332,7 +332,12 @@ export function RecycleBinSection({
   onLibraryChanged,
   onBatchJobStarted,
 }: RecycleBinSectionProps) {
-  const player = usePlayer();
+  const playerState = usePlayerState();
+  const playerActions = usePlayerActions();
+  const player = useMemo(
+    () => ({ ...playerState, ...playerActions }),
+    [playerState, playerActions]
+  );
   const [items, setItems] = useState<RecycledBookItem[]>([]);
   const [totalSizeBytes, setTotalSizeBytes] = useState(0);
   const [retentionDays, setRetentionDays] = useState(30);

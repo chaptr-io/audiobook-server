@@ -48,6 +48,16 @@ import { resolveSidecarMetadataPath, writeSidecarMetadata } from '../lib/sidecar
 import { createAuthMiddleware, requireAdmin } from '../middleware/auth';
 import { generateConvertPreview, getConvertSourceInfo } from '../services/audio-converter';
 import { recordBookDiff } from '../services/book-history';
+import {
+  computeOverallPositionForTrack,
+  listBookVersions,
+  mapOverallPositionToVersion,
+  promoteVersionToPrimary,
+  purgeBookVersion,
+  resolveBookVersion,
+  restoreBookVersion,
+  trashBookVersion,
+} from '../services/book-versions';
 import { getBookRootDir } from '../services/libraries';
 import { evaluateBooksOrganizationStatus } from '../services/organizer';
 import {
@@ -779,36 +789,78 @@ export function createBookRoutes(deps: AppDependencies) {
     }
 
     const allowTrashedTracks = book.trashedAt !== null && book.trashedFilesMoved && isAdmin;
+    const userProgress = deps.db
+      .select()
+      .from(progress)
+      .where(and(eq(progress.userId, auth.userId), eq(progress.bookId, book.id)))
+      .get();
+
+    const requestedVersionId = c.req.query('versionId') || null;
+    const allVersions = allowTrashedTracks
+      ? []
+      : listBookVersions(deps.db, book.id, { includeTrashed: isAdmin });
+    const activeVersion = allowTrashedTracks
+      ? null
+      : resolveBookVersion(deps.db, book.id, {
+          requestedVersionId,
+          userPreferredVersionId: userProgress?.preferredVersionId ?? null,
+        });
+
     const bookTracks = deps.db
       .select()
       .from(tracks)
       .where(
         allowTrashedTracks
           ? eq(tracks.bookId, book.id)
-          : and(eq(tracks.bookId, book.id), isNull(tracks.missingAt))
+          : activeVersion
+            ? and(
+                eq(tracks.bookId, book.id),
+                eq(tracks.versionId, activeVersion.id),
+                isNull(tracks.missingAt)
+              )
+            : and(eq(tracks.bookId, book.id), isNull(tracks.missingAt))
       )
       .orderBy(asc(tracks.trackIndex))
       .all();
 
     const trackOrderById = new Map(bookTracks.map((t) => [t.id, t.trackIndex]));
-    const bookChapters = deps.db
-      .select()
-      .from(chapters)
-      .where(eq(chapters.bookId, book.id))
-      .orderBy(asc(chapters.chapterIndex))
-      .all()
-      .sort((a, b) => {
-        const trackDiff =
-          (trackOrderById.get(a.trackId) ?? Number.MAX_SAFE_INTEGER) -
-          (trackOrderById.get(b.trackId) ?? Number.MAX_SAFE_INTEGER);
-        return trackDiff !== 0 ? trackDiff : a.chapterIndex - b.chapterIndex;
-      });
+    const activeTrackIds = bookTracks.map((t) => t.id);
+    const bookChapters = (
+      activeTrackIds.length > 0
+        ? deps.db
+            .select()
+            .from(chapters)
+            .where(inArray(chapters.trackId, activeTrackIds))
+            .orderBy(asc(chapters.chapterIndex))
+            .all()
+        : []
+    ).sort((a, b) => {
+      const trackDiff =
+        (trackOrderById.get(a.trackId) ?? Number.MAX_SAFE_INTEGER) -
+        (trackOrderById.get(b.trackId) ?? Number.MAX_SAFE_INTEGER);
+      return trackDiff !== 0 ? trackDiff : a.chapterIndex - b.chapterIndex;
+    });
 
-    const userProgress = deps.db
-      .select()
-      .from(progress)
-      .where(and(eq(progress.userId, auth.userId), eq(progress.bookId, book.id)))
-      .get();
+    // If userProgress points to a track in a different version, map its overall timestamp into activeVersion
+    let effectiveProgress = userProgress;
+    if (
+      userProgress &&
+      activeVersion &&
+      userProgress.trackId &&
+      !trackOrderById.has(userProgress.trackId)
+    ) {
+      const overallSec = computeOverallPositionForTrack(
+        deps.db,
+        userProgress.trackId,
+        userProgress.positionSec
+      );
+      const mapped = mapOverallPositionToVersion(deps.db, activeVersion.id, overallSec);
+      effectiveProgress = {
+        ...userProgress,
+        trackId: mapped.trackId,
+        positionSec: mapped.positionSec,
+      };
+    }
 
     const userBookmarks = deps.db
       .select()
@@ -835,9 +887,9 @@ export function createBookRoutes(deps: AppDependencies) {
       : 'folder';
 
     let detailTrackOffsetSec = 0;
-    if (userProgress?.trackId) {
+    if (effectiveProgress?.trackId) {
       for (const t of bookTracks) {
-        if (t.id === userProgress.trackId) break;
+        if (t.id === effectiveProgress.trackId) break;
         detailTrackOffsetSec += Math.max(0, t.durationSec || 0);
       }
     }
@@ -846,12 +898,14 @@ export function createBookRoutes(deps: AppDependencies) {
       {
         ...serializeBookSummary(
           book,
-          userProgress,
+          effectiveProgress,
           relMap.get(book.id),
           orgStatusMap.get(book.id) ?? null,
           undefined,
           { trackOffsetSec: detailTrackOffsetSec }
         ),
+        activeVersionId: activeVersion?.id ?? null,
+        versions: allVersions,
         folderId: book.folderId,
         folderFullPath: baseAudiobooksDir,
         relativePath: book.relativePath,
@@ -872,6 +926,8 @@ export function createBookRoutes(deps: AppDependencies) {
           mimeType: t.mimeType,
           codec: t.codec,
           bitrate: t.bitrate,
+          sampleRate: t.sampleRate,
+          channels: t.channels,
           fingerprint: t.fingerprint,
           streamUrl: `/api/tracks/${t.id}/stream`,
           downloadUrl: `/api/tracks/${t.id}/download`,
@@ -1116,8 +1172,9 @@ export function createBookRoutes(deps: AppDependencies) {
 
   router.get('/:id/convert-info', requireAdmin, async (c) => {
     const id = c.req.param('id');
+    const versionId = c.req.query('versionId') || undefined;
     try {
-      const info = await getConvertSourceInfo(deps.db, id, c.req.raw.signal);
+      const info = await getConvertSourceInfo(deps.db, id, c.req.raw.signal, versionId);
       return c.json(info, 200);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -1134,25 +1191,31 @@ export function createBookRoutes(deps: AppDependencies) {
       format?: unknown;
       bitrate?: unknown;
       mono?: unknown;
+      sourceVersionId?: unknown;
     } | null;
 
     if (!body || (body.format !== 'm4b' && body.format !== 'opus')) {
       return c.json({ error: 'format must be "m4b" or "opus"' }, 400);
     }
     const validBitrates =
-      body.format === 'm4b' ? ['auto', '64k', '96k', '128k'] : ['32k', '48k', '64k'];
+      body.format === 'm4b' ? ['auto', '64k', '96k', '128k'] : ['auto', '32k', '48k', '64k'];
     const bitrate =
       typeof body.bitrate === 'string' && validBitrates.includes(body.bitrate)
         ? (body.bitrate as 'auto' | '32k' | '48k' | '64k' | '96k' | '128k')
         : body.format === 'm4b'
           ? 'auto'
           : '48k';
+    const sourceVersionId =
+      typeof body.sourceVersionId === 'string' && body.sourceVersionId.length > 0
+        ? body.sourceVersionId
+        : undefined;
 
     try {
       const preview = await generateConvertPreview(deps.db, id, {
         format: body.format,
         bitrate,
         mono: Boolean(body.mono && body.format === 'opus'),
+        sourceVersionId,
         signal: c.req.raw.signal,
       });
       return new Response(new Uint8Array(preview.audioBuffer), {
@@ -1176,6 +1239,77 @@ export function createBookRoutes(deps: AppDependencies) {
         return c.json({ error: msg }, 404);
       }
       return c.json({ error: msg }, 500);
+    }
+  });
+
+  router.get('/:id/versions', (c) => {
+    const auth = c.get('auth');
+    const id = c.req.param('id');
+    const isAdmin = auth.role === 'admin';
+    const book = deps.db.select().from(books).where(eq(books.id, id)).get();
+    if (!book || !canAccessBook(auth, book) || (book.trashedAt !== null && !isAdmin)) {
+      return c.json({ error: 'Book not found' }, 404);
+    }
+    const versions = listBookVersions(deps.db, id, { includeTrashed: isAdmin });
+    return c.json({ versions }, 200);
+  });
+
+  router.post('/:id/versions/:versionId/promote', requireAdmin, (c) => {
+    const auth = c.get('auth');
+    const id = c.req.param('id');
+    const versionId = c.req.param('versionId');
+    try {
+      const version = promoteVersionToPrimary(deps.db, id, versionId, {
+        userId: auth.userId,
+        username: auth.username,
+      });
+      return c.json({ version }, 200);
+    } catch (err) {
+      return c.json({ error: err instanceof Error ? err.message : 'Promote failed' }, 400);
+    }
+  });
+
+  router.delete('/:id/versions/:versionId', requireAdmin, (c) => {
+    const auth = c.get('auth');
+    const id = c.req.param('id');
+    const versionId = c.req.param('versionId');
+    try {
+      const version = trashBookVersion(deps.db, id, versionId, {
+        userId: auth.userId,
+        username: auth.username,
+      });
+      return c.json({ version }, 200);
+    } catch (err) {
+      return c.json({ error: err instanceof Error ? err.message : 'Delete failed' }, 400);
+    }
+  });
+
+  router.post('/:id/versions/:versionId/restore', requireAdmin, (c) => {
+    const auth = c.get('auth');
+    const id = c.req.param('id');
+    const versionId = c.req.param('versionId');
+    try {
+      const version = restoreBookVersion(deps.db, id, versionId, {
+        userId: auth.userId,
+        username: auth.username,
+      });
+      return c.json({ version }, 200);
+    } catch (err) {
+      return c.json({ error: err instanceof Error ? err.message : 'Restore failed' }, 400);
+    }
+  });
+
+  router.delete('/:id/versions/:versionId/purge', requireAdmin, (c) => {
+    const auth = c.get('auth');
+    const versionId = c.req.param('versionId');
+    try {
+      const result = purgeBookVersion(deps.db, versionId, {
+        userId: auth.userId,
+        username: auth.username,
+      });
+      return c.json(result, 200);
+    } catch (err) {
+      return c.json({ error: err instanceof Error ? err.message : 'Purge failed' }, 400);
     }
   });
 

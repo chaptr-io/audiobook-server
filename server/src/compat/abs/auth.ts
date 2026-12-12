@@ -1,15 +1,25 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, count, eq, isNull } from 'drizzle-orm';
 import type { Context, Hono } from 'hono';
 import { getCookie } from 'hono/cookie';
 import { createMiddleware } from 'hono/factory';
-import { bookmarks, books, libraries, progress, sessions, users } from '../../db/schema';
+import {
+  bookmarks,
+  books,
+  libraries,
+  progress,
+  sessions,
+  ssoProviders,
+  users,
+} from '../../db/schema';
+import { getDisableLocalLogin } from '../../lib/app-settings';
 import { signAccessToken, verifyAccessToken } from '../../lib/jwt';
 import {
   canAccessLibrary,
   loadUserAllowedLibraryIds,
   resolveEffectivePermissions,
 } from '../../lib/permissions';
+import { createAccountLockoutTracker, createRateLimiter, getClientIp } from '../../lib/rate-limit';
 import { ACCESS_COOKIE_NAME, invalidateAuthCacheForSession } from '../../middleware/auth';
 import type { AppDependencies, AuthContext, HonoEnv } from '../../types';
 import {
@@ -66,7 +76,13 @@ export function createAbsAuthMiddleware(deps: AppDependencies) {
       })
       .from(sessions)
       .innerJoin(users, eq(sessions.userId, users.id))
-      .where(and(eq(sessions.id, payload.sid), isNull(sessions.revokedAt)))
+      .where(
+        and(
+          eq(sessions.id, payload.sid),
+          eq(sessions.userId, payload.sub),
+          isNull(sessions.revokedAt)
+        )
+      )
       .get();
 
     if (!sessionRow?.isActive || sessionRow.expiresAt <= nowIso) {
@@ -154,6 +170,11 @@ export function buildAbsLoginResponse(
 
 export function registerAbsAuthRoutes(router: Hono<AbsEnv>, deps: AppDependencies) {
   const requireAbsAuth = createAbsAuthMiddleware(deps);
+  const loginLimiter = createRateLimiter({
+    windowMs: 15 * 60_000,
+    max: 20,
+  });
+  const accountLockout = createAccountLockoutTracker();
 
   // Redirect /abs and /abs/ to the main web UI ("Go to Web Client" in ABS apps)
   router.get('/', (c) => c.redirect('/', 302));
@@ -172,6 +193,13 @@ export function registerAbsAuthRoutes(router: Hono<AbsEnv>, deps: AppDependencie
   );
 
   router.post('/login', async (c: Context<AbsEnv>) => {
+    const clientIp = getClientIp(c, deps.config.TRUST_PROXY);
+    const rl = loginLimiter.check(`abs-login:${clientIp}`);
+    if (!rl.allowed) {
+      c.header('Retry-After', String(rl.retryAfterSec));
+      return c.json({ error: 'Too many login attempts. Please try again later.' }, 429);
+    }
+
     let body: { username?: unknown; password?: unknown };
     try {
       body = (await c.req.json()) as { username?: unknown; password?: unknown };
@@ -185,20 +213,51 @@ export function registerAbsAuthRoutes(router: Hono<AbsEnv>, deps: AppDependencie
       return c.json({ error: 'Username and password are required' }, 400);
     }
 
+    const usernameLower = username.toLowerCase();
+    const lockCheck = accountLockout.check(usernameLower);
+    if (lockCheck.locked) {
+      c.header('Retry-After', String(lockCheck.retryAfterSec));
+      return c.json(
+        {
+          error: `Too many failed login attempts for this account. Try again in ${lockCheck.retryAfterSec} seconds.`,
+        },
+        429
+      );
+    }
+
     const userRow = deps.db
       .select()
       .from(users)
-      .where(eq(users.usernameLower, username.toLowerCase()))
+      .where(eq(users.usernameLower, usernameLower))
       .get();
 
     if (!userRow?.isActive || !userRow.passwordHash) {
+      accountLockout.recordFailure(usernameLower);
       return c.json({ error: 'Invalid username or password' }, 401);
     }
 
     const valid = await Bun.password.verify(password, userRow.passwordHash);
     if (!valid) {
+      accountLockout.recordFailure(usernameLower);
       return c.json({ error: 'Invalid username or password' }, 401);
     }
+
+    if (userRow.role !== 'admin' && getDisableLocalLogin(deps.db)) {
+      const enabledSsoCount =
+        deps.db
+          .select({ value: count() })
+          .from(ssoProviders)
+          .where(eq(ssoProviders.enabled, true))
+          .get()?.value ?? 0;
+      if (enabledSsoCount > 0) {
+        return c.json(
+          { error: 'Local password sign-in is disabled. Please sign in with SSO.' },
+          403
+        );
+      }
+    }
+
+    accountLockout.recordSuccess(usernameLower);
 
     const now = new Date();
     const ttlDays = Math.max(1, deps.config.REFRESH_TOKEN_TTL_DAYS);

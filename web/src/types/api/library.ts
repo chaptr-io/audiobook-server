@@ -187,12 +187,36 @@ export interface BookPathHistoryResponse {
   entries: BookPathHistoryEntry[];
 }
 
+export interface BookVersion {
+  id: string;
+  bookId: string;
+  label: string;
+  format: string;
+  codec: string | null;
+  bitrate: number | null;
+  mono: boolean;
+  isPrimary: boolean;
+  storageSubdir: string | null;
+  trackCount: number;
+  totalSizeBytes: number;
+  durationSec: number;
+  sourceVersionId: string | null;
+  createdFrom: 'scan' | 'convert' | 'restore';
+  trashedAt: string | null;
+  trashedRecycleDir: string | null;
+  trashedByUserId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface BookDetail extends BookSummary {
   folderId: string | null;
   folderFullPath: string;
   relativePath: string;
   fullPath: string;
   pathKind: 'folder' | 'file';
+  activeVersionId?: string | null;
+  versions?: BookVersion[];
   tracks: Track[];
   chapters: Chapter[];
   bookmarks: Bookmark[];

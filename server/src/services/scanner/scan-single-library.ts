@@ -55,6 +55,7 @@ import {
   recordBookDiff,
   recordBookHistory,
 } from '../book-history';
+import { getNonPrimaryVersionIds } from '../book-versions';
 import type {
   EventBus,
   ScanActiveBookStage,
@@ -825,6 +826,8 @@ export async function runScanSingleLibrary(
           mimeType: getMimeTypeForExt(prep.file.ext),
           codec: probe ? probe.codec : (existing?.codec ?? null),
           bitrate: probe ? probe.bitrate : (existing?.bitrate ?? null),
+          sampleRate: probe ? (probe.sampleRate ?? null) : (existing?.sampleRate ?? null),
+          channels: probe ? (probe.channels ?? null) : (existing?.channels ?? null),
         };
       });
 
@@ -1404,6 +1407,8 @@ export async function runScanSingleLibrary(
                 mimeType: tp.mimeType,
                 codec: tp.codec,
                 bitrate: tp.bitrate,
+                sampleRate: tp.sampleRate,
+                channels: tp.channels,
                 missingAt: null,
                 updatedAt:
                   tp.prep.wasSkipped &&
@@ -1436,6 +1441,8 @@ export async function runScanSingleLibrary(
                 mimeType: tp.mimeType,
                 codec: tp.codec,
                 bitrate: tp.bitrate,
+                sampleRate: tp.sampleRate,
+                channels: tp.channels,
                 missingAt: null,
                 createdAt: bookNowIso,
                 updatedAt: bookNowIso,
@@ -1760,10 +1767,13 @@ export async function runScanSingleLibrary(
     }
 
     // 3. Soft-delete tracks & books that were not seen on disk
+    // Never mark alternate or recycled version tracks as missing (they live in .versions/ or .recycle-bin/)
+    const nonPrimaryVersionIds = getNonPrimaryVersionIds(deps.db);
     let booksMissing = 0;
     const markedMissingBooks: Book[] = [];
     const markMissingTx = deps.sqlite.transaction(() => {
       for (const t of existingTracks) {
+        if (t.versionId && nonPrimaryVersionIds.has(t.versionId)) continue;
         if (!seenTrackIds.has(t.id) && t.missingAt === null) {
           deps.db
             .update(tracks)

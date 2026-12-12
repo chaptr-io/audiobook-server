@@ -30,15 +30,51 @@ export function sanitizeSingleLineValue(raw: string): string {
   return raw.replace(/[\r\n]+/g, ' ');
 }
 
+function supportsFieldSizing(): boolean {
+  return (
+    typeof CSS !== 'undefined' &&
+    typeof CSS.supports === 'function' &&
+    CSS.supports('field-sizing', 'content')
+  );
+}
+
+function measurePlaceholderHeight(el: HTMLTextAreaElement, cs: CSSStyleDeclaration | null): number {
+  if (!el.placeholder || typeof document === 'undefined' || !el.parentElement) return 0;
+  if (el.offsetWidth === 0) return 0;
+  const mirror = el.cloneNode(false) as HTMLTextAreaElement;
+  mirror.removeAttribute('id');
+  mirror.removeAttribute('name');
+  mirror.setAttribute('aria-hidden', 'true');
+  mirror.tabIndex = -1;
+  mirror.value = el.placeholder;
+  mirror.style.position = 'absolute';
+  mirror.style.visibility = 'hidden';
+  mirror.style.pointerEvents = 'none';
+  mirror.style.height = '0px';
+  mirror.style.minHeight = '0';
+  mirror.style.width = `${el.offsetWidth}px`;
+  if (cs) {
+    mirror.style.boxSizing = cs.boxSizing;
+  }
+  el.parentElement.appendChild(mirror);
+  const scrollHeight = mirror.scrollHeight;
+  mirror.remove();
+  return scrollHeight;
+}
+
 function syncTextareaHeight(el: HTMLTextAreaElement | null) {
-  if (!el) return;
+  if (!el || supportsFieldSizing()) return;
   el.style.height = 'auto';
   const cs = typeof window !== 'undefined' ? window.getComputedStyle(el) : null;
   const borderY = cs
     ? (parseFloat(cs.borderTopWidth) || 0) + (parseFloat(cs.borderBottomWidth) || 0)
     : 0;
-  if (el.scrollHeight > 0) {
-    el.style.height = `${el.scrollHeight + borderY}px`;
+  const contentHeight =
+    !el.value && el.placeholder
+      ? Math.max(el.scrollHeight, measurePlaceholderHeight(el, cs))
+      : el.scrollHeight;
+  if (contentHeight > 0) {
+    el.style.height = `${contentHeight + borderY}px`;
   }
 }
 
@@ -80,12 +116,12 @@ export function AutoExpandInput({
 
   useLayoutEffect(() => {
     syncTextareaHeight(internalRef.current);
-  }, [value]);
+  }, [value, rest.placeholder]);
 
   useEffect(() => {
     const el = internalRef.current;
-    if (!el || typeof ResizeObserver === 'undefined') return;
-    let lastWidth = el.clientWidth;
+    if (!el || supportsFieldSizing() || typeof ResizeObserver === 'undefined') return;
+    let lastWidth = -1;
     const observer = new ResizeObserver(() => {
       if (el.clientWidth !== lastWidth) {
         lastWidth = el.clientWidth;
@@ -137,7 +173,7 @@ export function AutoExpandInput({
       enterKeyHint={enterKeyHint ?? (type === 'search' ? 'search' : undefined)}
       onKeyDown={handleKeyDown}
       onChange={handleChange}
-      className={`block resize-none overflow-hidden ${className}`.trim()}
+      className={`block resize-none overflow-hidden [field-sizing:content] ${className}`.trim()}
       {...rest}
     />
   );

@@ -11,7 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { usePlayer } from '../../context/PlayerContext';
+import { usePlayerActions, usePlayerState } from '../../context/PlayerContext';
 import { releasePlayerIfTargetingBooks } from '../../context/player/release-audio-handle';
 import { ApiError, api } from '../../lib/api';
 import { buildCoverUrl } from '../../lib/cover-url';
@@ -158,7 +158,9 @@ export function AudibleMatchPanel({
   }, [initialRegion]);
 
   const [searching, setSearching] = useState(false);
-  const player = usePlayer();
+  const { book: activePlayerBook } = usePlayerState();
+  const { closePlayer } = usePlayerActions();
+  const player = { book: activePlayerBook, closePlayer };
   const [searchError, setSearchError] = useState<string | null>(null);
   const [hasSearched, setHasSearched] = useState(false);
   const [results, setResults] = useState<AudibleBookMatch[]>([]);

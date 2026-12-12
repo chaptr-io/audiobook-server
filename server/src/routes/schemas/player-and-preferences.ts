@@ -62,6 +62,8 @@ export const TrackSchema = z
     mimeType: z.string(),
     codec: z.string().nullable(),
     bitrate: z.number().int().nullable(),
+    sampleRate: z.number().int().nullable(),
+    channels: z.number().int().nullable(),
     fingerprint: z.string(),
     streamUrl: z.string(),
     downloadUrl: z.string(),

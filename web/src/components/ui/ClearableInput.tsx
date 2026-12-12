@@ -8,7 +8,6 @@ import {
   type Ref,
   type TextareaHTMLAttributes,
   useId,
-  useRef,
 } from 'react';
 import { AutoExpandInput, type AutoExpandInputType } from './AutoExpandInput';
 
@@ -65,14 +64,6 @@ export interface ClearableInputProps
   autoExpand?: boolean;
 }
 
-function assignRef<T>(ref: Ref<T> | undefined, value: T | null) {
-  if (typeof ref === 'function') {
-    ref(value);
-  } else if (ref && typeof ref === 'object') {
-    (ref as { current: T | null }).current = value;
-  }
-}
-
 export function ClearableInput({
   ref,
   id,
@@ -98,12 +89,6 @@ export function ClearableInput({
 }: ClearableInputProps) {
   const generatedId = useId();
   const resolvedId = id ?? (name ? undefined : generatedId);
-  const internalRef = useRef<ClearableInputElement | null>(null);
-
-  const setInputRef = (node: ClearableInputElement | null) => {
-    internalRef.current = node;
-    assignRef(ref, node);
-  };
 
   const hasValue = String(value).length > 0;
   const showClear = hasValue && !disabled && !readOnly;
@@ -119,7 +104,6 @@ export function ClearableInput({
 
   const handleClear = () => {
     onClear();
-    internalRef.current?.focus();
   };
 
   return (
@@ -127,7 +111,7 @@ export function ClearableInput({
       {leftAdornment}
       {shouldAutoExpand ? (
         <AutoExpandInput
-          ref={setInputRef}
+          ref={ref as Ref<HTMLTextAreaElement>}
           id={resolvedId}
           name={name}
           type={type as AutoExpandInputType}
@@ -147,7 +131,7 @@ export function ClearableInput({
         />
       ) : (
         <input
-          ref={setInputRef}
+          ref={ref as Ref<HTMLInputElement>}
           id={resolvedId}
           name={name}
           type={type}

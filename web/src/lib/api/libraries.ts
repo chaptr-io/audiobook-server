@@ -59,12 +59,17 @@ export const librariesApi = {
     apiRequest<ScanRun>(`/api/libraries/${encodeURIComponent(id)}/scan/cancel`, {
       method: 'POST',
     }),
-  previewOrganize: (payload: OrganizeRequestInput) =>
-    apiRequest<OrganizePlan>('/api/organize/preview', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    }),
+  previewOrganize: (payload: OrganizeRequestInput, options?: { signal?: AbortSignal }) =>
+    apiRequest<OrganizePlan>(
+      '/api/organize/preview',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        signal: options?.signal,
+      },
+      { timeoutMs: 120_000 }
+    ),
   executeOrganize: (payload: OrganizeRequestInput & { selectedBookIds?: string[] }) =>
     apiRequest<BatchJob>('/api/organize/execute', {
       method: 'POST',

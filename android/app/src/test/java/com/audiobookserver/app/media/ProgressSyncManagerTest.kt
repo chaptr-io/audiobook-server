@@ -432,10 +432,19 @@ class ProgressSyncManagerTest {
             ),
         )
         assertEquals(
-            ResumePlayStrategy.PLAY_IMMEDIATELY_NO_SYNC,
+            ResumePlayStrategy.BLOCK_OFFLINE_UNAVAILABLE,
             resolveResumePlayStrategy(
                 isLocalPlayback = false,
                 skipRemoteSync = false,
+                hasActiveNetwork = false,
+                recentlyUnreachable = false,
+            ),
+        )
+        assertEquals(
+            ResumePlayStrategy.BLOCK_OFFLINE_UNAVAILABLE,
+            resolveResumePlayStrategy(
+                isLocalPlayback = false,
+                skipRemoteSync = true,
                 hasActiveNetwork = false,
                 recentlyUnreachable = false,
             ),

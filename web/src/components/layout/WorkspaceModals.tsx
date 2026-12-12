@@ -8,7 +8,6 @@ import type {
   LibrarySummary,
   User,
 } from '../../types/api';
-import type { OrganizeTarget } from '../batch/OrganizeFilesModal';
 
 const AddAccountModal = lazy(() =>
   import('../auth/AddAccountModal').then((m) => ({ default: m.AddAccountModal }))
@@ -41,7 +40,6 @@ const loadBatchQuickMatchModal = createMemoizedLoader(
   () => import('../batch/BatchQuickMatchModal')
 );
 const loadLibraryFormModal = createMemoizedLoader(() => import('../admin/LibraryFormModal'));
-const loadOrganizeFilesModal = createMemoizedLoader(() => import('../batch/OrganizeFilesModal'));
 
 const BatchEditModal = lazy(() =>
   loadBatchEditModal().then((m) => ({ default: m.BatchEditModal }))
@@ -61,9 +59,6 @@ const BatchQuickMatchModal = lazy(() =>
 );
 const LibraryFormModal = lazy(() =>
   loadLibraryFormModal().then((m) => ({ default: m.LibraryFormModal }))
-);
-const OrganizeFilesModal = lazy(() =>
-  loadOrganizeFilesModal().then((m) => ({ default: m.OrganizeFilesModal }))
 );
 
 function ModalLoadingFallback() {
@@ -118,7 +113,6 @@ export interface WorkspaceModalsProps {
   isNative: boolean;
   user: User | null;
   activeLibraryId: string | null;
-  libraries: LibrarySummary[];
   selectedBooks: BookSummary[];
   batchJobs: BatchJob[];
 
@@ -143,13 +137,6 @@ export interface WorkspaceModalsProps {
   onCloseEmbedSeries: () => void;
   onEmbedSeriesStarted: (job: BatchJob) => void;
   onEmbedCheckStarted: (job: BatchJob) => void;
-
-  organizeTarget: OrganizeTarget | null;
-  onCloseOrganize: () => void;
-  onEditLibrarySchema: (library: LibrarySummary) => void;
-  onOrganizeLibraryUpdated: (saved: LibrarySummary) => void;
-  onOrganizeBooksChanged: () => void;
-  onOrganizeStarted: (job: BatchJob) => void;
 
   showSignOutConfirm: boolean;
   onCloseSignOutConfirm: () => void;
@@ -178,7 +165,6 @@ export function WorkspaceModals({
   isNative,
   user,
   activeLibraryId,
-  libraries,
   selectedBooks,
   batchJobs,
   showBatchEdit,
@@ -198,12 +184,6 @@ export function WorkspaceModals({
   onCloseEmbedSeries,
   onEmbedSeriesStarted,
   onEmbedCheckStarted,
-  organizeTarget,
-  onCloseOrganize,
-  onEditLibrarySchema,
-  onOrganizeLibraryUpdated,
-  onOrganizeBooksChanged,
-  onOrganizeStarted,
   showSignOutConfirm,
   onCloseSignOutConfirm,
   onConfirmSignOut,
@@ -228,7 +208,6 @@ export function WorkspaceModals({
     void loadBatchEditModal().catch(() => {});
     void loadBatchQuickMatchModal().catch(() => {});
     void loadBatchImportFileMetadataModal().catch(() => {});
-    void loadOrganizeFilesModal().catch(() => {});
   }, [hasSelection]);
 
   return (
@@ -339,20 +318,6 @@ export function WorkspaceModals({
             onCheckStarted={onEmbedCheckStarted}
           />
         )}
-
-        {organizeTarget &&
-          (organizeTarget.mode !== 'selection' || organizeTarget.books.length > 0) && (
-            <OrganizeFilesModal
-              target={organizeTarget}
-              libraries={libraries}
-              disableEscapeClose={libraryFormState.open}
-              onClose={onCloseOrganize}
-              onEditLibrarySchema={onEditLibrarySchema}
-              onLibraryUpdated={onOrganizeLibraryUpdated}
-              onBooksChanged={onOrganizeBooksChanged}
-              onStarted={onOrganizeStarted}
-            />
-          )}
 
         {libraryFormState.open && (
           <LibraryFormModal

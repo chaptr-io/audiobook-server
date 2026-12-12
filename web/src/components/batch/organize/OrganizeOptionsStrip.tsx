@@ -1,8 +1,10 @@
-import { FileAudio, Pencil, Pin, RefreshCw, Search } from 'lucide-react';
+import { Pencil, Pin, RefreshCw, Search } from 'lucide-react';
 import type { LibrarySummary, OrganizePlan } from '../../../types/api';
 import { ClearableInput } from '../../ui/ClearableInput';
 
 export type PreviewFilter = 'changes' | 'conflicts' | 'pinned' | 'unchanged' | 'all';
+export type MatchFilter = 'all' | 'matched' | 'unmatched';
+export type OrganizeSortBy = 'series' | 'author' | 'title';
 
 interface OrganizeOptionsStripProps {
   showTargetLibraryPicker: boolean;
@@ -15,8 +17,12 @@ interface OrganizeOptionsStripProps {
   onChangeTargetFolder: (nextFolderId: string) => void;
   renameAudioFiles: boolean;
   cleanEmptyFolders: boolean;
+  matchFilter: MatchFilter;
+  matchedCount: number;
+  unmatchedCount: number;
   onChangeRenameAudioFiles: (checked: boolean) => void;
   onChangeCleanEmptyFolders: (checked: boolean) => void;
+  onChangeMatchFilter: (next: MatchFilter) => void;
   manualOverrideCount: number;
   onClearAllOverrides: () => void;
   loading: boolean;
@@ -25,6 +31,8 @@ interface OrganizeOptionsStripProps {
   plan: OrganizePlan | null;
   filter: PreviewFilter;
   onChangeFilter: (next: PreviewFilter) => void;
+  sortBy: OrganizeSortBy;
+  onChangeSortBy: (next: OrganizeSortBy) => void;
   searchQuery: string;
   onChangeSearchQuery: (next: string) => void;
 }
@@ -40,8 +48,12 @@ export function OrganizeOptionsStrip({
   onChangeTargetFolder,
   renameAudioFiles,
   cleanEmptyFolders,
+  matchFilter,
+  matchedCount,
+  unmatchedCount,
   onChangeRenameAudioFiles,
   onChangeCleanEmptyFolders,
+  onChangeMatchFilter,
   manualOverrideCount,
   onClearAllOverrides,
   loading,
@@ -50,6 +62,8 @@ export function OrganizeOptionsStrip({
   plan,
   filter,
   onChangeFilter,
+  sortBy,
+  onChangeSortBy,
   searchQuery,
   onChangeSearchQuery,
 }: OrganizeOptionsStripProps) {
@@ -135,6 +149,32 @@ export function OrganizeOptionsStrip({
             />
             <span>Clean empty folders</span>
           </label>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              disabled={loading || starting}
+              onClick={() => onChangeMatchFilter(matchFilter === 'matched' ? 'all' : 'matched')}
+              className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition disabled:opacity-50 ${
+                matchFilter === 'matched'
+                  ? 'bg-amber-500/20 text-amber-200 ring-1 ring-amber-500/40'
+                  : 'bg-stone-900 text-stone-400 hover:text-stone-200'
+              }`}
+            >
+              Matched{plan ? ` (${matchedCount})` : ''}
+            </button>
+            <button
+              type="button"
+              disabled={loading || starting}
+              onClick={() => onChangeMatchFilter(matchFilter === 'unmatched' ? 'all' : 'unmatched')}
+              className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition disabled:opacity-50 ${
+                matchFilter === 'unmatched'
+                  ? 'bg-amber-500/20 text-amber-200 ring-1 ring-amber-500/40'
+                  : 'bg-stone-900 text-stone-400 hover:text-stone-200'
+              }`}
+            >
+              Unmatched{plan ? ` (${unmatchedCount})` : ''}
+            </button>
+          </div>
         </div>
 
         <div className="flex items-center gap-2">
@@ -227,32 +267,41 @@ export function OrganizeOptionsStrip({
             >
               All ({plan.totalBooks})
             </button>
-            {plan.totalTrackRenames > 0 && (
-              <span className="inline-flex items-center gap-1 rounded-lg bg-stone-900/90 px-2 py-1 text-[10px] font-medium text-stone-400">
-                <FileAudio className="h-3 w-3 text-amber-400/80" />
-                {plan.totalTrackRenames} audio {plan.totalTrackRenames === 1 ? 'file' : 'files'}{' '}
-                renamed
-              </span>
-            )}
           </div>
 
-          {plan.totalBooks > 4 && (
-            <ClearableInput
-              id="organize-filter-search"
-              name="searchQuery"
-              type="text"
-              clearSize="sm"
-              wrapperClassName="w-full sm:w-52"
-              leftAdornment={
-                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-stone-500" />
-              }
-              value={searchQuery}
-              onChange={(e) => onChangeSearchQuery(e.target.value)}
-              onClear={() => onChangeSearchQuery('')}
-              clearLabel="Clear filter"
-              placeholder="Filter books or paths…"
-              className="w-full rounded-lg border border-stone-800 bg-stone-950 py-1 pl-8 pr-2.5 text-xs text-stone-200 placeholder-stone-500 outline-none focus:border-amber-500/50"
-            />
+          {plan.totalBooks > 1 && (
+            <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
+              <select
+                id="organize-sort-by"
+                name="sortBy"
+                aria-label="Sort books by"
+                value={sortBy}
+                onChange={(e) => onChangeSortBy(e.target.value as OrganizeSortBy)}
+                className="rounded-lg border border-stone-800 bg-stone-950 px-2.5 py-1 text-xs text-stone-200 outline-none focus:border-amber-500/50"
+              >
+                <option value="series">Sort: Series</option>
+                <option value="author">Sort: Author</option>
+                <option value="title">Sort: Title</option>
+              </select>
+              {plan.totalBooks > 4 && (
+                <ClearableInput
+                  id="organize-filter-search"
+                  name="searchQuery"
+                  type="text"
+                  clearSize="sm"
+                  wrapperClassName="min-w-0 flex-1 sm:w-52 sm:flex-none"
+                  leftAdornment={
+                    <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-stone-500" />
+                  }
+                  value={searchQuery}
+                  onChange={(e) => onChangeSearchQuery(e.target.value)}
+                  onClear={() => onChangeSearchQuery('')}
+                  clearLabel="Clear filter"
+                  placeholder="Filter books or paths…"
+                  className="w-full rounded-lg border border-stone-800 bg-stone-950 py-1 pl-8 pr-2.5 text-xs text-stone-200 placeholder-stone-500 outline-none focus:border-amber-500/50"
+                />
+              )}
+            </div>
           )}
         </div>
       )}

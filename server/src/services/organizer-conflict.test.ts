@@ -342,7 +342,7 @@ describe('ensureAncestorDirCasing', () => {
       getJob: () => null,
     } as unknown as MetadataEmbedder;
 
-    const internalPlan = planOrganization(
+    const internalPlan = await planOrganization(
       { db: conn.db, config: fakeConfig, embedder: fakeEmbedder },
       { scope: 'books', bookIds: ['book-m4b-dir'] }
     );

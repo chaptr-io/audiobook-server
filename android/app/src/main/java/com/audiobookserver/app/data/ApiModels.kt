@@ -92,6 +92,10 @@ data class TrackDto(
     val durationSec: Double,
     val sizeBytes: Long = 0L,
     val mimeType: String = "audio/mpeg",
+    val codec: String? = null,
+    val bitrate: Int? = null,
+    val sampleRate: Int? = null,
+    val channels: Int? = null,
     val fingerprint: String = "",
     val streamUrl: String = "",
     val downloadUrl: String = "",
@@ -212,6 +216,23 @@ data class NativeNavStateDto(
 data class BookLoudnessDto(
     val integratedLufs: Double? = null,
     val truePeakDb: Double? = null,
+    val lra: Double? = null,
+)
+
+@Serializable
+data class BookVersionDto(
+    val id: String,
+    val bookId: String,
+    val label: String,
+    val format: String,
+    val codec: String? = null,
+    val bitrate: Int? = null,
+    val mono: Boolean = false,
+    val isPrimary: Boolean = false,
+    val trackCount: Int = 0,
+    val totalSizeBytes: Long = 0L,
+    val durationSec: Double = 0.0,
+    val trashedAt: String? = null,
 )
 
 @Serializable
@@ -229,6 +250,8 @@ data class BookDetailDto(
     val coverUrl: String? = null,
     val missingAt: String? = null,
     val updatedAt: String = "",
+    val activeVersionId: String? = null,
+    val versions: List<BookVersionDto> = emptyList(),
     val tracks: List<TrackDto> = emptyList(),
     val chapters: List<ChapterDto> = emptyList(),
     val bookmarks: List<BookmarkDto> = emptyList(),

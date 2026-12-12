@@ -9,6 +9,47 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.12.2',
+    date: '2026-12-12',
+    title: 'WebView hardening & HTTP warning',
+    changes: [
+      'Disable third-party cookies, content access, and mixed content in WebView',
+      'Warn when connecting to a non-local server over unencrypted HTTP',
+    ],
+  },
+  {
+    version: '1.12.1',
+    date: '2026-12-12',
+    title: 'Offline sync reliability',
+    changes: ['Preserve coroutine cancellation in OfflineSyncWorker'],
+  },
+  {
+    version: '1.12.0',
+    date: '2026-12-11',
+    title: 'Player File Info',
+    changes: [
+      'Added a full-screen File Info page to the player overflow menu showing codec, bitrate, sample rate, channels, loudness analysis, and track details.',
+      'Added on-device MediaExtractor fallback so offline downloaded audiobooks display technical audio info without a server connection.',
+    ],
+  },
+  {
+    version: '1.11.3',
+    date: '2026-12-11',
+    title: 'Fix Offline Play Spinner',
+    changes: [
+      'Prevent the player from spinning when hitting play offline with a non-downloaded audiobook selected.',
+      'Hide the mini-player on the Offline Downloads screen when the active book is not downloaded on this device.',
+    ],
+  },
+  {
+    version: '1.11.2',
+    date: '2026-12-11',
+    title: 'Multi-version audiobook metadata',
+    changes: [
+      'Add BookVersionDto and activeVersionId/versions fields to BookDetailDto for multi-version audiobook parity',
+    ],
+  },
+  {
     version: '1.11.1',
     date: '2026-12-11',
     title: 'Sleep timer fade-out in Android player settings',

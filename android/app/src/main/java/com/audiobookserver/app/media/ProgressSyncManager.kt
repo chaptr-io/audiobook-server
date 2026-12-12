@@ -32,6 +32,7 @@ enum class ResumePlayStrategy {
     PLAY_IMMEDIATELY_NO_SYNC,
     PLAY_IMMEDIATELY_AND_SYNC_IN_BACKGROUND,
     SYNC_BEFORE_PLAY,
+    BLOCK_OFFLINE_UNAVAILABLE,
 }
 
 fun resolveResumePlayStrategy(
@@ -40,6 +41,9 @@ fun resolveResumePlayStrategy(
     hasActiveNetwork: Boolean,
     recentlyUnreachable: Boolean,
 ): ResumePlayStrategy {
+    if (!isLocalPlayback && !hasActiveNetwork) {
+        return ResumePlayStrategy.BLOCK_OFFLINE_UNAVAILABLE
+    }
     if (skipRemoteSync || !hasActiveNetwork) {
         return ResumePlayStrategy.PLAY_IMMEDIATELY_NO_SYNC
     }

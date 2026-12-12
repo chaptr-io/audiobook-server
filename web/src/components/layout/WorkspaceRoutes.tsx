@@ -3,6 +3,7 @@ import { Navigate, Route, Routes, useLocation, useParams } from 'react-router-do
 import type { usePlayerState } from '../../context/PlayerContext';
 import { WEB_APP_VERSION } from '../../lib/app-version';
 import { libraryPaths } from '../../lib/library-routes';
+import type { OrganizeTarget } from '../../lib/organize-route';
 import {
   loadAdminPage,
   loadAuthorDetailPage,
@@ -36,7 +37,6 @@ import type {
   User,
 } from '../../types/api';
 import type { PreparedInboxUploadFile } from '../admin/InboxUploadModal';
-import type { OrganizeTarget } from '../batch/OrganizeFilesModal';
 import type { SelectionBatchActions } from '../batch/SelectionManageMenu';
 import type { BookSelectionProps } from '../library/BrowseViews';
 import type {
@@ -78,6 +78,9 @@ const SearchResultsPage = lazy(() =>
 const StatsPage = lazy(() => loadStatsPage().then((m) => ({ default: m.StatsPage })));
 const CollectionsPage = lazy(() =>
   import('../../pages/CollectionsPage').then((m) => ({ default: m.CollectionsPage }))
+);
+const OrganizeFilesPage = lazy(() =>
+  import('../../pages/OrganizeFilesPage').then((m) => ({ default: m.OrganizeFilesPage }))
 );
 const CollectionDetailPage = lazy(() =>
   import('../../pages/CollectionDetailPage').then((m) => ({ default: m.CollectionDetailPage }))
@@ -134,7 +137,11 @@ export interface WorkspaceRoutesProps {
   onCancelQuickMatchBook?: (bookId: string) => void;
   onCancelQuickMatchSeries?: (seriesId: string) => void;
   onSetEmbedSeriesTarget: (target: EmbedSeriesTarget | null) => void;
-  onSetOrganizeTarget: (target: OrganizeTarget | null) => void;
+  onOpenOrganize: (target: OrganizeTarget) => void;
+  onEditLibrarySchema: (library: LibrarySummary) => void;
+  onOrganizeLibraryUpdated: (saved: LibrarySummary) => void;
+  onOrganizeBooksChanged: () => void;
+  onOrganizeStarted: (job: BatchJob, wasSelection: boolean) => void;
   onSetSingleDeleteBook: (book: BookSummary | null) => void;
   onOpenClientFolderSetup?: () => void;
   onBookLoaded: (loaded: BookSummary) => void;
@@ -212,7 +219,11 @@ export function WorkspaceRoutes({
   onCancelQuickMatchBook,
   onCancelQuickMatchSeries,
   onSetEmbedSeriesTarget,
-  onSetOrganizeTarget,
+  onOpenOrganize,
+  onEditLibrarySchema,
+  onOrganizeLibraryUpdated,
+  onOrganizeBooksChanged,
+  onOrganizeStarted,
   onSetSingleDeleteBook,
   onOpenClientFolderSetup,
   onBookLoaded,
@@ -339,9 +350,7 @@ export function WorkspaceRoutes({
             onBatchJobStarted={onBatchJobStarted}
             onQuickMatchBook={(book) => onSetQuickMatchTarget({ mode: 'book', book })}
             onCancelQuickMatchBook={isAdmin ? onCancelQuickMatchBook : undefined}
-            onOrganizeBook={
-              isAdmin ? (book) => onSetOrganizeTarget({ mode: 'book', book }) : undefined
-            }
+            onOrganizeBook={isAdmin ? (book) => onOpenOrganize({ mode: 'book', book }) : undefined}
             onDeleteBook={isAdmin ? (book) => onSetSingleDeleteBook(book) : undefined}
             onOpenClientFolderSetup={onOpenClientFolderSetup}
             onBookLoaded={onBookLoaded}
@@ -383,7 +392,7 @@ export function WorkspaceRoutes({
             onOrganizeSeries={
               isAdmin
                 ? (seriesId, seriesName) =>
-                    onSetOrganizeTarget({
+                    onOpenOrganize({
                       mode: 'series',
                       seriesId,
                       seriesName,
@@ -626,12 +635,30 @@ export function WorkspaceRoutes({
               }
               onCheckLibraryFileMetadata={(lib) => onCheckLibraryFileMetadata(lib.id, false)}
               onSyncLibrarySidecars={(lib, options) => onSyncLibrarySidecars(lib.id, options)}
-              onOrganizeLibrary={(lib) => onSetOrganizeTarget({ mode: 'library', library: lib })}
+              onOrganizeLibrary={(lib) => onOpenOrganize({ mode: 'library', library: lib })}
               onLibrariesReordered={onLibrariesReordered}
               onLibraryDeleted={onLibraryDeleted}
               onLibraryChanged={onLibraryChanged}
               batchJobs={batchJobs}
               onBatchJobStarted={onBatchJobStarted}
+            />
+          ) : (
+            <Navigate to={paths.home} replace />
+          )
+        }
+      />
+
+      <Route
+        path="/organize"
+        element={
+          isAdmin ? (
+            <OrganizeFilesPage
+              libraries={libraries}
+              activeLibraryId={activeLibraryId}
+              onEditLibrarySchema={onEditLibrarySchema}
+              onLibraryUpdated={onOrganizeLibraryUpdated}
+              onBooksChanged={onOrganizeBooksChanged}
+              onStarted={onOrganizeStarted}
             />
           ) : (
             <Navigate to={paths.home} replace />

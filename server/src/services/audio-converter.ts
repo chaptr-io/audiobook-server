@@ -8,17 +8,26 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { availableParallelism, tmpdir } from 'node:os';
 import { basename, dirname, extname, join, posix, relative, resolve, sep } from 'node:path';
-import { and, asc, eq } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull } from 'drizzle-orm';
 import type { AppDatabase } from '../db';
-import { books, chapters, libraryFolders, progress, tracks } from '../db/schema';
+import { books, bookVersions, chapters, libraryFolders, progress, tracks } from '../db/schema';
 import { getMimeTypeForExt } from '../lib/audio-formats';
 import { computeFileFingerprint, generateId } from '../lib/crypto';
 import { createAbortError, probeAudioFile } from '../lib/ffprobe';
 import { copyFileWithProgress } from '../lib/file-transfer';
 import { isInsideRoot, resolvePathInsideRoot } from '../lib/path-safety';
 import { type BookHistoryActor, recordBookHistory } from './book-history';
+import {
+  computeOverallPositionForTrack,
+  ensurePrimaryVersionForBook,
+  formatVersionLabel,
+  getAlternateVersionDir,
+  getPrimaryBookDir,
+  resolveBookVersion,
+  toPosixRel,
+} from './book-versions';
 import { RECYCLE_BIN_DIR_NAME } from './recycle-bin';
 
 export type ConvertTargetFormat = 'm4b' | 'opus';
@@ -35,10 +44,15 @@ export interface ConvertBookProgress {
   transferBytesPerSec?: number | null;
 }
 
+export type ConvertOriginalHandling = 'keep' | 'recycle';
+
 export interface ConvertBookOptions {
   format: ConvertTargetFormat;
   bitrate: ConvertBitratePreset;
   mono?: boolean;
+  sourceVersionId?: string;
+  originalHandling?: ConvertOriginalHandling;
+  makePrimary?: boolean;
   actor?: BookHistoryActor;
   signal?: AbortSignal;
   onProgress?: (progress: ConvertBookProgress) => void;
@@ -47,6 +61,9 @@ export interface ConvertBookOptions {
 export interface ConvertBookResult {
   bookId: string;
   title: string;
+  versionId: string;
+  sourceVersionId: string;
+  originalHandling: ConvertOriginalHandling;
   format: ConvertTargetFormat;
   bitrate: ConvertBitratePreset;
   mono: boolean;
@@ -163,6 +180,17 @@ export function canStreamCopyToM4b(
   });
 }
 
+export function canStreamCopyToOpusM4b(
+  sourceTracks: Array<{ codec?: string | null; filename: string }>
+): boolean {
+  if (sourceTracks.length === 0) return false;
+  return sourceTracks.every((t) => {
+    const codec = (t.codec ?? '').toLowerCase();
+    const ext = extname(t.filename).toLowerCase();
+    return codec === 'opus' || (codec === '' && ext === '.opus');
+  });
+}
+
 export function buildAudioCodecArgs(opts: {
   format: ConvertTargetFormat;
   bitrate: ConvertBitratePreset;
@@ -177,14 +205,257 @@ export function buildAudioCodecArgs(opts: {
     return ['-c:a', 'aac', '-b:a', targetBitrate, '-movflags', '+faststart', '-f', 'mp4'];
   }
 
-  // .opus
+  // Opus in .m4b (MP4 container)
+  if (opts.bitrate === 'auto' && !opts.mono && opts.allowStreamCopy) {
+    return ['-c:a', 'copy', '-movflags', '+faststart', '-f', 'mp4'];
+  }
   const targetBitrate = opts.bitrate === 'auto' ? '48k' : opts.bitrate;
-  const args = ['-c:a', 'libopus', '-b:a', targetBitrate, '-vbr', 'on', '-application', 'audio'];
+  const args = [
+    '-c:a',
+    'libopus',
+    '-b:a',
+    targetBitrate,
+    '-vbr',
+    'on',
+    '-compression_level',
+    '6',
+    '-application',
+    'audio',
+  ];
   if (opts.mono) {
     args.push('-ac', '1');
   }
-  args.push('-f', 'ogg');
+  args.push('-movflags', '+faststart', '-f', 'mp4');
   return args;
+}
+
+const MIN_PARALLEL_OPUS_DURATION_SEC = 600;
+const MIN_OPUS_CHUNK_DURATION_SEC = 300;
+const MAX_AUTO_OPUS_WORKERS = 8;
+
+export interface OpusEncodeChunk {
+  index: number;
+  inputPath: string;
+  startSec?: number;
+  durationSec?: number;
+  estimatedDurationSec: number;
+}
+
+export function resolveOpusEncodeConcurrency(
+  envValue: string | undefined = process.env.OPUS_ENCODE_WORKERS,
+  cpuCount: number = availableParallelism()
+): number {
+  if (envValue !== undefined && envValue.trim() !== '') {
+    const parsed = Number.parseInt(envValue.trim(), 10);
+    if (Number.isFinite(parsed) && parsed >= 1) {
+      return Math.min(32, parsed);
+    }
+  }
+  if (cpuCount <= 1) return 1;
+  if (cpuCount === 2) return 2;
+  return Math.min(MAX_AUTO_OPUS_WORKERS, Math.max(2, cpuCount - 1));
+}
+
+/**
+ * Plans parallel encoding chunks for Opus conversion.
+ * Returns null when single-pass encoding should be used (e.g. short audio or workers <= 1).
+ */
+export function planOpusEncodingChunks(
+  sourceTracks: Array<{ absPath: string; durationSec?: number | null }>,
+  totalDurationSec: number,
+  workers: number,
+  opts: { minTotalDurationSec?: number; minChunkDurationSec?: number } = {}
+): OpusEncodeChunk[] | null {
+  if (workers <= 1 || sourceTracks.length === 0) return null;
+  const minTotal = opts.minTotalDurationSec ?? MIN_PARALLEL_OPUS_DURATION_SEC;
+  if (totalDurationSec < minTotal) return null;
+
+  if (sourceTracks.length > 1) {
+    return sourceTracks.map((t, index) => ({
+      index,
+      inputPath: t.absPath,
+      estimatedDurationSec: Math.max(1, t.durationSec || totalDurationSec / sourceTracks.length),
+    }));
+  }
+
+  const minChunk = Math.max(1, opts.minChunkDurationSec ?? MIN_OPUS_CHUNK_DURATION_SEC);
+  const chunkCount = Math.min(workers, Math.floor(totalDurationSec / minChunk));
+  if (chunkCount <= 1) return null;
+
+  const chunkDur = totalDurationSec / chunkCount;
+  const inputPath = sourceTracks[0]!.absPath;
+  const chunks: OpusEncodeChunk[] = [];
+  for (let i = 0; i < chunkCount; i++) {
+    const startSec = i * chunkDur;
+    const isLast = i === chunkCount - 1;
+    chunks.push({
+      index: i,
+      inputPath,
+      startSec,
+      durationSec: isLast ? undefined : chunkDur,
+      estimatedDurationSec: isLast ? Math.max(1, totalDurationSec - startSec) : chunkDur,
+    });
+  }
+  return chunks;
+}
+
+/**
+ * Encodes Opus chunks in parallel across a bounded worker pool, then stream-copies
+ * them into a single Opus-in-M4B file with book metadata and chapters attached.
+ */
+export async function runParallelOpusEncode(opts: {
+  chunks: OpusEncodeChunk[];
+  workers: number;
+  codecArgs: string[];
+  metaPath: string;
+  workDir: string;
+  tempOutPath: string;
+  totalDurationSec: number;
+  signal?: AbortSignal;
+  onProgress?: (fraction: number) => void;
+}): Promise<void> {
+  const { chunks, workers, codecArgs, metaPath, workDir, tempOutPath, totalDurationSec } = opts;
+  const controller = new AbortController();
+
+  const onParentAbort = () => controller.abort();
+  if (opts.signal?.aborted) {
+    throw createAbortError('Conversion cancelled');
+  }
+  opts.signal?.addEventListener('abort', onParentAbort, { once: true });
+
+  // Strip -movflags +faststart on intermediate chunks to avoid unnecessary rewrites
+  const chunkCodecArgs: string[] = [];
+  for (let i = 0; i < codecArgs.length; i++) {
+    if (codecArgs[i] === '-movflags' && codecArgs[i + 1] === '+faststart') {
+      i++;
+      continue;
+    }
+    chunkCodecArgs.push(codecArgs[i]!);
+  }
+
+  const chunkPaths = chunks.map((c) =>
+    join(workDir, `chunk-${String(c.index).padStart(4, '0')}.m4b`)
+  );
+  const chunkFractions = new Array<number>(chunks.length).fill(0);
+  const totalEst = chunks.reduce((sum, c) => sum + c.estimatedDurationSec, 0) || totalDurationSec;
+  let lastEmitMs = 0;
+
+  const emitProgress = (force = false) => {
+    if (!opts.onProgress || totalEst <= 0) return;
+    const now = Date.now();
+    if (!force && now - lastEmitMs < 150) return;
+    lastEmitMs = now;
+    let weighted = 0;
+    for (let i = 0; i < chunks.length; i++) {
+      weighted += chunkFractions[i]! * chunks[i]!.estimatedDurationSec;
+    }
+    const overall = Math.min(1, weighted / totalEst);
+    // Map encoding phase to 0.05..0.77
+    opts.onProgress(0.05 + overall * 0.72);
+  };
+
+  try {
+    let nextIdx = 0;
+    const poolSize = Math.min(workers, chunks.length);
+
+    const runWorker = async (): Promise<void> => {
+      while (true) {
+        if (controller.signal.aborted) {
+          throw createAbortError('Conversion cancelled');
+        }
+        const current = nextIdx++;
+        if (current >= chunks.length) return;
+
+        const chunk = chunks[current]!;
+        const outPath = chunkPaths[current]!;
+        const args = [
+          '-y',
+          '-hide_banner',
+          '-loglevel',
+          'error',
+          '-progress',
+          'pipe:1',
+          '-nostats',
+        ];
+        if (chunk.startSec !== undefined && chunk.startSec > 0) {
+          args.push('-ss', chunk.startSec.toFixed(6));
+        }
+        if (chunk.durationSec !== undefined) {
+          args.push('-t', chunk.durationSec.toFixed(6));
+        }
+        args.push('-i', chunk.inputPath, '-vn', '-map', '0:a:0', ...chunkCodecArgs, outPath);
+
+        await runFfmpeg(args, {
+          totalDurationSec: chunk.estimatedDurationSec,
+          signal: controller.signal,
+          onFraction: (frac) => {
+            chunkFractions[current] = frac;
+            emitProgress();
+          },
+        });
+        chunkFractions[current] = 1;
+        emitProgress(true);
+      }
+    };
+
+    const workerPromises = Array.from({ length: poolSize }, () => runWorker());
+    try {
+      await Promise.all(workerPromises);
+    } catch (err) {
+      controller.abort();
+      await Promise.allSettled(workerPromises);
+      throw err;
+    }
+
+    if (opts.signal?.aborted) {
+      throw createAbortError('Conversion cancelled');
+    }
+
+    const chunkConcatPath = join(workDir, 'chunk-concat.txt');
+    writeFileSync(chunkConcatPath, buildConcatList(chunkPaths), 'utf8');
+
+    const concatArgs = [
+      '-y',
+      '-hide_banner',
+      '-loglevel',
+      'error',
+      '-progress',
+      'pipe:1',
+      '-nostats',
+      '-f',
+      'concat',
+      '-safe',
+      '0',
+      '-i',
+      chunkConcatPath,
+      '-i',
+      metaPath,
+      '-vn',
+      '-map',
+      '0:a:0',
+      '-map_metadata',
+      '1',
+      '-map_chapters',
+      '1',
+      '-c:a',
+      'copy',
+      '-movflags',
+      '+faststart',
+      '-f',
+      'mp4',
+      tempOutPath,
+    ];
+
+    await runFfmpeg(concatArgs, {
+      totalDurationSec,
+      signal: opts.signal,
+      onFraction: (frac) => {
+        opts.onProgress?.(0.77 + frac * 0.03);
+      },
+    });
+  } finally {
+    opts.signal?.removeEventListener('abort', onParentAbort);
+  }
 }
 
 function sanitizeOutputStem(name: string): string {
@@ -285,7 +556,7 @@ async function runFfmpeg(
   });
 }
 
-function resolveBookContext(db: AppDatabase, bookId: string) {
+function resolveBookContext(db: AppDatabase, bookId: string, sourceVersionId?: string) {
   const book = db.select().from(books).where(eq(books.id, bookId)).get();
   if (!book) {
     throw new Error(`Book not found: ${bookId}`);
@@ -297,20 +568,36 @@ function resolveBookContext(db: AppDatabase, bookId: string) {
     throw new Error(`Library folder not found for book: ${book.title}`);
   }
 
+  ensurePrimaryVersionForBook(db, bookId);
+  const sourceVersion = resolveBookVersion(db, bookId, { requestedVersionId: sourceVersionId });
+  if (!sourceVersion) {
+    throw new Error(`Book has no audio versions: ${book.title}`);
+  }
+  if (sourceVersionId && sourceVersion.id !== sourceVersionId) {
+    throw new Error(`Source version not found or is in Recycle Bin: ${sourceVersionId}`);
+  }
+
   const bookTracks = db
     .select()
     .from(tracks)
-    .where(eq(tracks.bookId, bookId))
+    .where(
+      and(
+        eq(tracks.bookId, bookId),
+        eq(tracks.versionId, sourceVersion.id),
+        isNull(tracks.missingAt)
+      )
+    )
     .orderBy(asc(tracks.trackIndex))
     .all();
   if (bookTracks.length === 0) {
-    throw new Error(`Book has no audio tracks: ${book.title}`);
+    throw new Error(`Book version has no audio tracks: ${book.title}`);
   }
 
+  const trackIds = bookTracks.map((t) => t.id);
   const bookChapters = db
     .select()
     .from(chapters)
-    .where(eq(chapters.bookId, bookId))
+    .where(inArray(chapters.trackId, trackIds))
     .orderBy(asc(chapters.chapterIndex))
     .all();
 
@@ -322,7 +609,7 @@ function resolveBookContext(db: AppDatabase, bookId: string) {
     return { ...t, absPath };
   });
 
-  return { book, folder, tracks: resolvedTracks, chapters: bookChapters };
+  return { book, folder, sourceVersion, tracks: resolvedTracks, chapters: bookChapters };
 }
 
 /**
@@ -332,9 +619,10 @@ function resolveBookContext(db: AppDatabase, bookId: string) {
 export async function getConvertSourceInfo(
   db: AppDatabase,
   bookId: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  sourceVersionId?: string
 ): Promise<ConvertSourceInfo> {
-  const { tracks: bookTracks, book } = resolveBookContext(db, bookId);
+  const { tracks: bookTracks, book } = resolveBookContext(db, bookId, sourceVersionId);
   const fileCount = bookTracks.length;
   const totalBytes = bookTracks.reduce((sum, t) => sum + (t.sizeBytes || 0), 0);
   const totalDurationSec =
@@ -420,10 +708,11 @@ export async function generateConvertPreview(
     format: ConvertTargetFormat;
     bitrate: ConvertBitratePreset;
     mono?: boolean;
+    sourceVersionId?: string;
     signal?: AbortSignal;
   }
 ): Promise<ConvertPreviewResult> {
-  const { tracks: bookTracks, book } = resolveBookContext(db, bookId);
+  const { tracks: bookTracks, book } = resolveBookContext(db, bookId, opts.sourceVersionId);
   const totalDurationSec =
     book.durationSec > 0
       ? book.durationSec
@@ -451,11 +740,14 @@ export async function generateConvertPreview(
 
   const workDir = join(tmpdir(), `audiobook-preview-${generateId()}`);
   mkdirSync(workDir, { recursive: true });
-  const outExt = opts.format === 'm4b' ? '.m4b' : '.opus';
+  const outExt = '.m4b';
   const outPath = join(workDir, `preview${outExt}`);
 
   try {
-    const allowCopy = opts.format === 'm4b' && canStreamCopyToM4b([targetTrack]);
+    const allowCopy =
+      opts.format === 'm4b'
+        ? canStreamCopyToM4b([targetTrack])
+        : !opts.mono && canStreamCopyToOpusM4b([targetTrack]);
     const codecArgs = buildAudioCodecArgs({
       format: opts.format,
       bitrate: opts.bitrate,
@@ -484,7 +776,8 @@ export async function generateConvertPreview(
     await runFfmpeg(args, { signal: opts.signal });
     const audioBuffer = Buffer.from(await Bun.file(outPath).arrayBuffer());
     const previewBytes = audioBuffer.byteLength;
-    const estimatedTotalBytes = allowCopy
+    const isStreamCopy = opts.bitrate === 'auto' && allowCopy;
+    const estimatedTotalBytes = isStreamCopy
       ? originalTotalBytes
       : previewDurationSec > 0 && totalDurationSec > 0
         ? Math.round((previewBytes / previewDurationSec) * totalDurationSec)
@@ -492,7 +785,7 @@ export async function generateConvertPreview(
 
     return {
       audioBuffer,
-      mimeType: opts.format === 'm4b' ? 'audio/mp4' : 'audio/ogg',
+      mimeType: 'audio/mp4',
       format: opts.format,
       bitrate: opts.bitrate,
       mono: Boolean(opts.mono && opts.format === 'opus'),
@@ -523,14 +816,19 @@ export async function convertBookAudio(
   const {
     book,
     folder,
+    sourceVersion,
     tracks: bookTracks,
     chapters: bookChapters,
-  } = resolveBookContext(db, bookId);
+  } = resolveBookContext(db, bookId, opts.sourceVersionId);
+  const originalHandling: ConvertOriginalHandling = opts.originalHandling ?? 'keep';
+  const makePrimary = opts.makePrimary ?? sourceVersion.isPrimary;
   const originalBytes = bookTracks.reduce((sum, t) => sum + (t.sizeBytes || 0), 0);
   const totalDurationSec =
-    book.durationSec > 0
-      ? book.durationSec
-      : bookTracks.reduce((sum, t) => sum + (t.durationSec || 0), 0);
+    sourceVersion.durationSec > 0
+      ? sourceVersion.durationSec
+      : book.durationSec > 0
+        ? book.durationSec
+        : bookTracks.reduce((sum, t) => sum + (t.durationSec || 0), 0);
 
   opts.onProgress?.({ stage: 'preparing', fraction: 0.02, currentFile: book.title });
 
@@ -569,7 +867,7 @@ export async function convertBookAudio(
 
   const workDir = join(tmpdir(), `audiobook-convert-${generateId()}`);
   mkdirSync(workDir, { recursive: true });
-  const outExt = opts.format === 'm4b' ? '.m4b' : '.opus';
+  const outExt = '.m4b';
   const tempOutPath = join(workDir, `output${outExt}`);
   const metaPath = join(workDir, 'ffmetadata.txt');
   const concatPath = join(workDir, 'concat.txt');
@@ -589,7 +887,11 @@ export async function convertBookAudio(
       writeFileSync(concatPath, buildConcatList(bookTracks.map((t) => t.absPath)), 'utf8');
     }
 
-    const allowCopy = opts.format === 'm4b' && canStreamCopyToM4b(bookTracks);
+    const allowCopy =
+      opts.format === 'm4b'
+        ? canStreamCopyToM4b(bookTracks)
+        : !opts.mono && canStreamCopyToOpusM4b(bookTracks);
+    const isStreamCopy = opts.bitrate === 'auto' && allowCopy;
     const codecArgs = buildAudioCodecArgs({
       format: opts.format,
       bitrate: opts.bitrate,
@@ -597,49 +899,83 @@ export async function convertBookAudio(
       allowStreamCopy: allowCopy,
     });
 
-    const ffmpegArgs = [
-      '-y',
-      '-hide_banner',
-      '-loglevel',
-      'error',
-      '-progress',
-      'pipe:1',
-      '-nostats',
-      ...(isMultiFile
-        ? ['-f', 'concat', '-safe', '0', '-i', concatPath]
-        : ['-i', bookTracks[0]!.absPath]),
-      '-i',
-      metaPath,
-      '-vn',
-      '-map',
-      '0:a:0',
-      '-map_metadata',
-      '1',
-      '-map_chapters',
-      '1',
-      ...codecArgs,
-      tempOutPath,
-    ];
+    const opusWorkers =
+      opts.format === 'opus' && !isStreamCopy ? resolveOpusEncodeConcurrency() : 1;
+    const opusChunks =
+      opts.format === 'opus' && !isStreamCopy
+        ? planOpusEncodingChunks(bookTracks, totalDurationSec, opusWorkers)
+        : null;
 
     opts.onProgress?.({ stage: 'converting', fraction: 0.05, currentFile: book.title });
-    await runFfmpeg(ffmpegArgs, {
-      totalDurationSec,
-      signal: opts.signal,
-      onFraction: (frac) => {
-        opts.onProgress?.({
-          stage: 'converting',
-          fraction: 0.05 + frac * 0.75,
-          currentFile: book.title,
-        });
-      },
-    });
+
+    if (opusChunks) {
+      await runParallelOpusEncode({
+        chunks: opusChunks,
+        workers: opusWorkers,
+        codecArgs,
+        metaPath,
+        workDir,
+        tempOutPath,
+        totalDurationSec,
+        signal: opts.signal,
+        onProgress: (fraction) => {
+          opts.onProgress?.({
+            stage: 'converting',
+            fraction,
+            currentFile: book.title,
+          });
+        },
+      });
+    } else {
+      const ffmpegArgs = [
+        '-y',
+        '-hide_banner',
+        '-loglevel',
+        'error',
+        '-progress',
+        'pipe:1',
+        '-nostats',
+        ...(isMultiFile
+          ? ['-f', 'concat', '-safe', '0', '-i', concatPath]
+          : ['-i', bookTracks[0]!.absPath]),
+        '-i',
+        metaPath,
+        '-vn',
+        '-map',
+        '0:a:0',
+        '-map_metadata',
+        '1',
+        '-map_chapters',
+        '1',
+        ...codecArgs,
+        tempOutPath,
+      ];
+
+      await runFfmpeg(ffmpegArgs, {
+        totalDurationSec,
+        signal: opts.signal,
+        onFraction: (frac) => {
+          opts.onProgress?.({
+            stage: 'converting',
+            fraction: 0.05 + frac * 0.75,
+            currentFile: book.title,
+          });
+        },
+      });
+    }
 
     const outStat = statSync(tempOutPath);
     const convertedBytes = outStat.size;
 
-    // Determine final destination path inside the book's library directory
+    const newVersionId = generateId();
+    const primaryDir = getPrimaryBookDir(folder.fullPath, book);
+    const altNewDir = makePrimary
+      ? null
+      : getAlternateVersionDir(folder.fullPath, book, newVersionId);
+    const targetDir = makePrimary ? primaryDir.absDir : altNewDir!.absDir;
+    mkdirSync(targetDir, { recursive: true });
+
     const firstTrackAbs = bookTracks[0]!.absPath;
-    const targetDir = dirname(firstTrackAbs);
     const baseStem = sanitizeOutputStem(
       bookTracks.length === 1 ? basename(firstTrackAbs, extname(firstTrackAbs)) : book.title
     );
@@ -689,16 +1025,63 @@ export async function convertBookAudio(
 
     opts.onProgress?.({ stage: 'finalizing', fraction: 0.97, currentFile: destFilename });
 
-    // Move original track files safely to the library Recycle Bin (never permanently deleted)
-    const recycleDir = resolve(
-      folder.fullPath,
-      RECYCLE_BIN_DIR_NAME,
-      `converted-${Date.now()}-${bookId.slice(0, 8)}`
-    );
-    for (const t of bookTracks) {
-      if (existsSync(t.absPath)) {
-        const destRecycle = resolve(recycleDir, basename(t.absPath));
-        moveFileSafe(t.absPath, destRecycle);
+    // Handle source version files: either keep as an alternate version in .versions/ or move to Recycle Bin
+    let recycleRelDir: string | null = null;
+    let sourceNewStorageSubdir: string | null = sourceVersion.storageSubdir;
+    const sourceTrackPathUpdates: Array<{ trackId: string; newRelPath: string }> = [];
+
+    if (originalHandling === 'recycle') {
+      recycleRelDir = posix.join(
+        RECYCLE_BIN_DIR_NAME,
+        `version-${Date.now()}-${sourceVersion.id.slice(0, 8)}`
+      );
+      const recycleAbsDir = resolvePathInsideRoot(folder.fullPath, recycleRelDir);
+      if (!recycleAbsDir) throw new Error('Invalid recycle bin path');
+      mkdirSync(recycleAbsDir, { recursive: true });
+
+      const sourceBaseRel = sourceVersion.storageSubdir ?? primaryDir.relDir;
+      for (const t of bookTracks) {
+        if (existsSync(t.absPath)) {
+          const subRel = sourceBaseRel
+            ? posix.relative(sourceBaseRel, t.relativePath)
+            : basename(t.relativePath);
+          const safeSubRel = subRel.startsWith('..') ? basename(t.relativePath) : subRel;
+          const destRecycle = resolvePathInsideRoot(recycleAbsDir, safeSubRel);
+          if (!destRecycle) throw new Error(`Unsafe recycle destination: ${safeSubRel}`);
+          moveFileSafe(t.absPath, destRecycle);
+          sourceTrackPathUpdates.push({
+            trackId: t.id,
+            newRelPath: toPosixRel(folder.fullPath, destRecycle),
+          });
+        }
+      }
+      if (sourceVersion.storageSubdir) {
+        const oldAltAbs = resolvePathInsideRoot(folder.fullPath, sourceVersion.storageSubdir);
+        if (oldAltAbs && isInsideRoot(folder.fullPath, oldAltAbs) && existsSync(oldAltAbs)) {
+          rmSync(oldAltAbs, { recursive: true, force: true });
+        }
+      }
+      sourceNewStorageSubdir = null;
+    } else if (makePrimary && sourceVersion.isPrimary) {
+      // Keep original as an alternate version in `.versions/<sourceVersion.id>/`
+      const altOrigDir = getAlternateVersionDir(folder.fullPath, book, sourceVersion.id);
+      mkdirSync(altOrigDir.absDir, { recursive: true });
+      sourceNewStorageSubdir = altOrigDir.relDir;
+
+      for (const t of bookTracks) {
+        if (existsSync(t.absPath)) {
+          const subRel = primaryDir.relDir
+            ? posix.relative(primaryDir.relDir, t.relativePath)
+            : basename(t.relativePath);
+          const safeSubRel = subRel.startsWith('..') ? basename(t.relativePath) : subRel;
+          const destAlt = resolvePathInsideRoot(altOrigDir.absDir, safeSubRel);
+          if (!destAlt) throw new Error(`Unsafe alternate destination: ${safeSubRel}`);
+          moveFileSafe(t.absPath, destAlt);
+          sourceTrackPathUpdates.push({
+            trackId: t.id,
+            newRelPath: toPosixRel(folder.fullPath, destAlt),
+          });
+        }
       }
     }
 
@@ -715,6 +1098,12 @@ export async function convertBookAudio(
     const finalMime = getMimeTypeForExt(outExt);
     const newTrackId = generateId();
     const nowIso = new Date().toISOString();
+    const isMono = Boolean(opts.mono && opts.format === 'opus');
+    const newLabel = formatVersionLabel({
+      format: opts.format,
+      bitrate: opts.bitrate,
+      mono: isMono,
+    });
 
     const finalChapters: ChapterInput[] =
       probed && probed.chapters.length > 0
@@ -723,15 +1112,66 @@ export async function convertBookAudio(
 
     const finalFingerprint = await computeFileFingerprint(destAbsPath, finalStat.size);
 
-    // Update DB atomically while preserving user progress & bookmarks
+    // Update DB atomically while preserving source version metadata & user progress
     db.transaction((tx) => {
-      tx.delete(chapters).where(eq(chapters.bookId, bookId)).run();
-      tx.delete(tracks).where(eq(tracks.bookId, bookId)).run();
+      // Update source version row (either demoted to alternate or soft-deleted to Recycle Bin)
+      if (originalHandling === 'recycle') {
+        tx.update(bookVersions)
+          .set({
+            isPrimary: false,
+            storageSubdir: null,
+            trashedAt: nowIso,
+            trashedRecycleDir: recycleRelDir,
+            trashedByUserId: opts.actor?.userId ?? null,
+            updatedAt: nowIso,
+          })
+          .where(eq(bookVersions.id, sourceVersion.id))
+          .run();
+      } else if (makePrimary && sourceVersion.isPrimary) {
+        tx.update(bookVersions)
+          .set({
+            isPrimary: false,
+            storageSubdir: sourceNewStorageSubdir,
+            updatedAt: nowIso,
+          })
+          .where(eq(bookVersions.id, sourceVersion.id))
+          .run();
+      }
+
+      for (const u of sourceTrackPathUpdates) {
+        tx.update(tracks)
+          .set({ relativePath: u.newRelPath, updatedAt: nowIso })
+          .where(eq(tracks.id, u.trackId))
+          .run();
+      }
+
+      // Insert new converted version
+      tx.insert(bookVersions)
+        .values({
+          id: newVersionId,
+          bookId,
+          label: newLabel,
+          format: opts.format,
+          codec: probed?.codec ?? (opts.format === 'm4b' ? 'aac' : 'opus'),
+          bitrate: probed?.bitrate ?? null,
+          mono: isMono,
+          isPrimary: makePrimary,
+          storageSubdir: makePrimary ? null : altNewDir!.relDir,
+          trackCount: 1,
+          totalSizeBytes: finalStat.size,
+          durationSec: finalDurationSec,
+          sourceVersionId: sourceVersion.id,
+          createdFrom: 'convert',
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        })
+        .run();
 
       tx.insert(tracks)
         .values({
           id: newTrackId,
           bookId,
+          versionId: newVersionId,
           folderId: folder.id,
           trackIndex: 0,
           relativePath: outputRelativePath,
@@ -744,6 +1184,8 @@ export async function convertBookAudio(
           mimeType: finalMime,
           codec: probed?.codec ?? (opts.format === 'm4b' ? 'aac' : 'opus'),
           bitrate: probed?.bitrate ?? null,
+          sampleRate: probed?.sampleRate ?? null,
+          channels: probed?.channels ?? null,
           createdAt: nowIso,
           updatedAt: nowIso,
         })
@@ -764,28 +1206,47 @@ export async function convertBookAudio(
           .run();
       }
 
-      const isSingleFileBook =
-        bookTracks.length === 1 && book.relativePath === bookTracks[0]!.relativePath;
-      tx.update(books)
-        .set({
-          durationSec: finalDurationSec,
-          ...(isSingleFileBook ? { relativePath: outputRelativePath } : {}),
-          updatedAt: nowIso,
-        })
-        .where(eq(books.id, bookId))
-        .run();
+      if (makePrimary) {
+        const isSingleFileBook =
+          bookTracks.length === 1 && book.relativePath === bookTracks[0]!.relativePath;
+        tx.update(books)
+          .set({
+            durationSec: finalDurationSec,
+            ...(isSingleFileBook ? { relativePath: outputRelativePath } : {}),
+            updatedAt: nowIso,
+          })
+          .where(eq(books.id, bookId))
+          .run();
+      }
 
-      // Update trackId and clamp any user progress slightly exceeding new duration
+      // Map user progress if their track belonged to a recycled version or if makePrimary with no preferred version
+      const sourceTrackIdSet = new Set(bookTracks.map((t) => t.id));
       const existingProgress = tx.select().from(progress).where(eq(progress.bookId, bookId)).all();
       for (const p of existingProgress) {
-        const nextPos =
-          p.positionSec > finalDurationSec && finalDurationSec > 0
-            ? Math.max(0, finalDurationSec - 1)
-            : p.positionSec;
-        tx.update(progress)
-          .set({ trackId: newTrackId, positionSec: nextPos })
-          .where(and(eq(progress.userId, p.userId), eq(progress.bookId, p.bookId)))
-          .run();
+        const wasOnRecycledSource =
+          originalHandling === 'recycle' &&
+          (p.preferredVersionId === sourceVersion.id ||
+            (p.trackId !== null && sourceTrackIdSet.has(p.trackId)));
+        const shouldMoveToNewPrimary =
+          makePrimary &&
+          !p.preferredVersionId &&
+          (p.trackId === null || sourceTrackIdSet.has(p.trackId));
+
+        if (wasOnRecycledSource || shouldMoveToNewPrimary) {
+          const overallSec = computeOverallPositionForTrack(db, p.trackId, p.positionSec);
+          const nextPos =
+            overallSec > finalDurationSec && finalDurationSec > 0
+              ? Math.max(0, finalDurationSec - 1)
+              : overallSec;
+          tx.update(progress)
+            .set({
+              trackId: newTrackId,
+              positionSec: nextPos,
+              ...(wasOnRecycledSource ? { preferredVersionId: null } : {}),
+            })
+            .where(and(eq(progress.userId, p.userId), eq(progress.bookId, p.bookId)))
+            .run();
+        }
       }
     });
 
@@ -797,8 +1258,8 @@ export async function convertBookAudio(
       changes: [
         {
           field: 'audioFormat',
-          before: `${bookTracks.length} track(s) (${Math.round(originalBytes / (1024 * 1024))} MB)`,
-          after: `${opts.format.toUpperCase()} ${opts.bitrate}${opts.mono ? ' mono' : ''} (${Math.round(convertedBytes / (1024 * 1024))} MB)`,
+          before: `${sourceVersion.label} (${bookTracks.length} track(s), ${Math.round(originalBytes / (1024 * 1024))} MB)`,
+          after: `${newLabel} (${Math.round(convertedBytes / (1024 * 1024))} MB, original ${originalHandling === 'keep' ? 'kept' : 'recycled'})`,
           revertible: false,
         },
       ],
@@ -809,15 +1270,18 @@ export async function convertBookAudio(
     return {
       bookId,
       title: book.title,
+      versionId: newVersionId,
+      sourceVersionId: sourceVersion.id,
+      originalHandling,
       format: opts.format,
       bitrate: opts.bitrate,
-      mono: Boolean(opts.mono && opts.format === 'opus'),
+      mono: isMono,
       originalBytes,
       convertedBytes,
       savedBytes: originalBytes - convertedBytes,
       originalTrackCount: bookTracks.length,
       outputRelativePath,
-      recycleBinPath: toPosixRelative(folder.fullPath, recycleDir),
+      recycleBinPath: recycleRelDir,
     };
   } finally {
     rmSync(workDir, { recursive: true, force: true });

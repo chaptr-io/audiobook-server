@@ -39,7 +39,9 @@ LABEL org.opencontainers.image.licenses="PolyForm-Noncommercial-1.0.0"
 ENV NODE_ENV=production
 ENV WEB_DIST_DIR=/app/web/dist
 COPY --from=prod-deps /app/server/node_modules ./node_modules
-COPY server/ ./
+COPY server/package.json ./
+COPY server/src ./src
+COPY server/drizzle ./drizzle
 COPY --from=web-build /app/web/dist /app/web/dist
 RUN mkdir -p /data/covers /audiobooks /android-apk && chown -R bun:bun /data
 COPY .dockerignore android-apk* /tmp/apk-stage/

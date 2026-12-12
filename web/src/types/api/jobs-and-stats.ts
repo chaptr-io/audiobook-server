@@ -341,6 +341,7 @@ export interface OrganizeBookPlanItem {
   folderChanged: boolean;
   trackRenameCount: number;
   isPathPinned: boolean;
+  isMatched?: boolean;
   hasManualOverride: boolean;
   pinPathAfterMove: boolean;
   tracks: OrganizeTrackChange[];

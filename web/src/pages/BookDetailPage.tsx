@@ -17,10 +17,12 @@ import {
 import { BookAudioTracksAccordion } from '../components/book-detail/BookAudioTracksAccordion';
 import { BookBookmarksAccordion } from '../components/book-detail/BookBookmarksAccordion';
 import { BookChaptersAccordion } from '../components/book-detail/BookChaptersAccordion';
+import { BookFileInfoAccordion } from '../components/book-detail/BookFileInfoAccordion';
 import { BookHeroSection } from '../components/book-detail/BookHeroSection';
 import { BookLibraryFilesAccordion } from '../components/book-detail/BookLibraryFilesAccordion';
 import { BookMetadataEditor } from '../components/book-detail/BookMetadataEditor';
 import { BookMetadataGrid } from '../components/book-detail/BookMetadataGrid';
+import { BookVersionsSection } from '../components/book-detail/BookVersionsSection';
 import { useBookDetailFiles } from '../components/book-detail/useBookDetailFiles';
 import { PageLoadingPlaceholder } from '../components/layout/PageLoadingBar';
 import { BookExternalLinksMenu } from '../components/library/BookExternalLinksMenu';
@@ -32,7 +34,7 @@ import { useAuth } from '../context/AuthContext';
 import { useDownloads } from '../context/DownloadsContext';
 import { usePlayerState, usePlayerTime } from '../context/PlayerContext';
 import { releasePlayerIfTargetingBooks } from '../context/player/release-audio-handle';
-import { ApiError, api } from '../lib/api';
+import { ApiError, api, apiRequest } from '../lib/api';
 import { useAppRefresh } from '../lib/app-refresh';
 import { getOrFetchBookDetail } from '../lib/book-prefetch';
 import { buildBookTimeline, resolveBookPosition } from '../lib/chapters';
@@ -188,6 +190,7 @@ export function BookDetailPage({
   const [chaptersOpen, setChaptersOpen] = useState(false);
   const [chapterEditorOpen, setChapterEditorOpen] = useState(false);
   const [bookmarksOpen, setBookmarksOpen] = useState(false);
+  const [fileInfoOpen, setFileInfoOpen] = useState(false);
   const [metadataInspectorMounted, setMetadataInspectorMounted] = useState(false);
   const [historyAccordionMounted, setHistoryAccordionMounted] = useState(false);
 
@@ -283,6 +286,7 @@ export function BookDetailPage({
   const [matchingAudible, setMatchingAudible] = useState(false);
   const [showEmbedModal, setShowEmbedModal] = useState(false);
   const [showConvertModal, setShowConvertModal] = useState(false);
+  const [convertSourceVersionId, setConvertSourceVersionId] = useState<string | null>(null);
   const [showHistoryModal, setShowHistoryModal] = useState(false);
   const [showPathHistoryModal, setShowPathHistoryModal] = useState(false);
   const [purgingBook, setPurgingBook] = useState(false);
@@ -1141,6 +1145,48 @@ export function BookDetailPage({
           onJumpToBookmark={handleJumpToDetailBookmark}
         />
 
+        {detail?.versions && detail.versions.length > 0 && (
+          <BookVersionsSection
+            bookId={detail.id}
+            versions={detail.versions}
+            activeVersionId={detail.activeVersionId ?? null}
+            isAdmin={isAdmin}
+            onSelectVersion={async (versionId) => {
+              const fresh = await apiRequest<BookDetail>(
+                `/api/books/${encodeURIComponent(detail.id)}?versionId=${encodeURIComponent(versionId)}`
+              );
+              setDetail(fresh);
+            }}
+            onPlayVersion={async (versionId) => {
+              const fresh = await apiRequest<BookDetail>(
+                `/api/books/${encodeURIComponent(detail.id)}?versionId=${encodeURIComponent(versionId)}`
+              );
+              setDetail(fresh);
+              await player.playBook(fresh.id, {
+                trackId: fresh.progress?.trackId ?? fresh.tracks[0]?.id,
+                positionSec: fresh.progress?.positionSec ?? 0,
+              });
+            }}
+            onConvertFromVersion={(versionId) => {
+              setConvertSourceVersionId(versionId);
+              setShowConvertModal(true);
+            }}
+            onChanged={async () => {
+              const fresh = await apiRequest<BookDetail>(
+                `/api/books/${encodeURIComponent(detail.id)}`
+              );
+              setDetail(fresh);
+            }}
+          />
+        )}
+
+        <BookFileInfoAccordion
+          detail={detail}
+          open={fileInfoOpen}
+          onToggle={() => setFileInfoOpen((v) => !v)}
+          currentTrack={isCurrentBook ? player.currentTrack : null}
+        />
+
         <BookAudioTracksAccordion
           detail={detail}
           open={tracksOpen}
@@ -1314,7 +1360,12 @@ export function BookDetailPage({
           open={showConvertModal}
           bookIds={[detail.id]}
           bookTitle={detail.title}
-          onClose={() => setShowConvertModal(false)}
+          versions={detail.versions}
+          initialSourceVersionId={convertSourceVersionId}
+          onClose={() => {
+            setShowConvertModal(false);
+            setConvertSourceVersionId(null);
+          }}
         />
       )}
 

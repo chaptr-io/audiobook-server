@@ -2,7 +2,6 @@ import { BookOpen, ExternalLink, Loader2, Maximize2, Search, X } from 'lucide-re
 import { buildAudibleAsinUrl } from '../../lib/external-links';
 import { formatDuration } from '../../lib/format';
 import type { AudibleBookMatch, InboxStagedItem } from '../../types/api';
-import { ClearableInput } from '../ui/ClearableInput';
 import { Modal } from '../ui/Modal';
 import { ExpandableRichText } from '../ui/RichText';
 
@@ -66,46 +65,39 @@ export function InboxManualMatchModal({
         className="grid shrink-0 gap-2.5 border-b border-stone-800 bg-stone-950/60 p-4 sm:grid-cols-12"
       >
         <div className="sm:col-span-5">
-          <ClearableInput
+          <input
             id="inbox-audible-search-title"
             name="searchTitle"
             aria-label="Audible search title"
             type="text"
-            clearSize="sm"
             value={matchQueryTitle}
             onChange={(e) => onTitleChange(e.target.value)}
-            onClear={() => onTitleChange('')}
             placeholder="Book title"
             className="w-full rounded-lg border border-stone-700 bg-stone-900 px-3 py-1.5 text-sm text-stone-100 placeholder-stone-500 focus:border-amber-500 focus:outline-none"
           />
         </div>
         <div className="sm:col-span-4">
-          <ClearableInput
+          <input
             id="inbox-audible-search-author"
             name="searchAuthor"
             aria-label="Audible search author"
             type="text"
-            clearSize="sm"
             value={matchQueryAuthor}
             onChange={(e) => onAuthorChange(e.target.value)}
-            onClear={() => onAuthorChange('')}
             placeholder="Author (optional)"
             className="w-full rounded-lg border border-stone-700 bg-stone-900 px-3 py-1.5 text-sm text-stone-100 placeholder-stone-500 focus:border-amber-500 focus:outline-none"
           />
         </div>
         <div className="sm:col-span-3 flex gap-2">
-          <ClearableInput
+          <input
             id="inbox-audible-search-asin"
             name="searchAsin"
             aria-label="Audible search ASIN"
             type="text"
-            clearSize="sm"
-            wrapperClassName="min-w-0 flex-1"
             value={matchQueryAsin}
             onChange={(e) => onAsinChange(e.target.value)}
-            onClear={() => onAsinChange('')}
             placeholder="ASIN"
-            className="w-full rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1.5 font-mono text-xs text-stone-100 placeholder-stone-500 focus:border-amber-500 focus:outline-none"
+            className="min-w-0 flex-1 rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1.5 font-mono text-xs text-stone-100 placeholder-stone-500 focus:border-amber-500 focus:outline-none"
           />
           <button
             type="submit"

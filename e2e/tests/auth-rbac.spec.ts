@@ -1,0 +1,66 @@
+import { expect, test } from '@playwright/test';
+
+test.describe('Auth & RBAC E2E', () => {
+  test('rejects invalid login credentials and enforces admin-only batch delete for standard users', async ({
+    page,
+    request,
+  }) => {
+    // Ensure the admin account exists (either registered in smoke.spec.ts or fresh container)
+    const statusRes = await request.get('/api/auth/status');
+    expect(statusRes.ok()).toBe(true);
+    const status = (await statusRes.json()) as { needsSetup?: boolean; hasUsers?: boolean };
+
+    let adminToken: string;
+    if (status.needsSetup || status.hasUsers === false) {
+      const regRes = await request.post('/api/auth/register', {
+        data: { username: 'e2eadmin', password: 'e2e-password-123', deviceName: 'E2E Admin' },
+      });
+      expect(regRes.ok()).toBe(true);
+      adminToken = ((await regRes.json()) as { accessToken: string }).accessToken;
+    } else {
+      const loginRes = await request.post('/api/auth/login', {
+        data: { username: 'e2eadmin', password: 'e2e-password-123', deviceName: 'E2E Admin' },
+      });
+      expect(loginRes.ok()).toBe(true);
+      adminToken = ((await loginRes.json()) as { accessToken: string }).accessToken;
+    }
+
+    // 1. UI rejects wrong password cleanly
+    await page.goto('/');
+    await page.getByRole('textbox', { name: 'Username' }).fill('e2eadmin');
+    await page.getByRole('textbox', { name: 'Password' }).fill('definitely-wrong-password');
+    await page
+      .locator('form')
+      .getByRole('button', { name: /sign in|create account/i })
+      .click();
+    await expect(page.getByText(/invalid username or password/i)).toBeVisible();
+
+    // 2. Create a non-admin user via admin API (or reuse if retrying)
+    const regularUsername = `e2euser_${Date.now()}`;
+    const createUserRes = await request.post('/api/admin/users', {
+      headers: { Authorization: `Bearer ${adminToken}` },
+      data: {
+        username: regularUsername,
+        password: 'user-password-123',
+        role: 'user',
+      },
+    });
+    expect(createUserRes.ok()).toBe(true);
+
+    // 3. Log in as non-admin user and verify admin-only endpoints return 403
+    const userLoginRes = await request.post('/api/auth/login', {
+      data: { username: regularUsername, password: 'user-password-123', deviceName: 'E2E User' },
+    });
+    expect(userLoginRes.ok()).toBe(true);
+    const userToken = ((await userLoginRes.json()) as { accessToken: string }).accessToken;
+
+    const batchDeleteRes = await request.post('/api/books/batch/delete/start', {
+      headers: { Authorization: `Bearer ${userToken}` },
+      data: {
+        bookIds: ['00000000-0000-0000-0000-000000000000'],
+        mode: 'recycle',
+      },
+    });
+    expect(batchDeleteRes.status()).toBe(403);
+  });
+});

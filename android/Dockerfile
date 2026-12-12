@@ -12,8 +12,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # Install Android SDK Command-Line Tools & API 37.2
+ARG ANDROID_CMDLINE_TOOLS_SHA1=d313adb7aedccf6cf0cfca51ec180f0059f5f8f8
 RUN mkdir -p /opt/android-sdk/cmdline-tools \
     && curl -fsSL https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip -o /tmp/cmdline-tools.zip \
+    && echo "${ANDROID_CMDLINE_TOOLS_SHA1}  /tmp/cmdline-tools.zip" | sha1sum -c - \
     && unzip -q /tmp/cmdline-tools.zip -d /opt/android-sdk/cmdline-tools \
     && mv /opt/android-sdk/cmdline-tools/cmdline-tools /opt/android-sdk/cmdline-tools/latest \
     && rm /tmp/cmdline-tools.zip \
@@ -21,7 +23,9 @@ RUN mkdir -p /opt/android-sdk/cmdline-tools \
     && sdkmanager "platform-tools" "platforms;android-37.2" "build-tools;37.0.0"
 
 # Install Gradle 9.9.2 so wrapperless or wrapper-bootstrapped builds work smoothly
+ARG GRADLE_SHA256=971fcd7150ca4ba04852c0b2ca0d2d0ab9468e14b03473eab19528809914c76b
 RUN curl -fsSL https://services.gradle.org/distributions/gradle-9.9.2-bin.zip -o /tmp/gradle.zip \
+    && echo "${GRADLE_SHA256}  /tmp/gradle.zip" | sha256sum -c - \
     && unzip -q /tmp/gradle.zip -d /opt \
     && mv /opt/gradle-9.9.2 /opt/gradle \
     && rm /tmp/gradle.zip

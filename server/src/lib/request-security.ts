@@ -34,24 +34,41 @@ export function isRequestSecure(
   return false;
 }
 
+const SAFE_HOST_RE =
+  /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*|\[[0-9a-f:.]+\])(?::\d{1,5})?$/i;
+
+function sanitizeHostHeader(raw: string | undefined): string | null {
+  if (!raw) return null;
+  const candidate = raw.trim();
+  if (!candidate || candidate.length > 255 || !SAFE_HOST_RE.test(candidate)) {
+    return null;
+  }
+  return candidate;
+}
+
 /**
  * Resolves the external origin (`scheme://host`) of a request, honoring
- * `X-Forwarded-Proto` and `X-Forwarded-Host` when `TRUST_PROXY` is enabled.
+ * `PUBLIC_URL` (if configured) or validated `X-Forwarded-Proto`/`X-Forwarded-Host`
+ * when `TRUST_PROXY` is enabled.
  */
 export function getRequestOrigin(
   c: Context,
-  config: { COOKIE_SECURE: CookieSecureMode; TRUST_PROXY?: boolean }
+  config: { COOKIE_SECURE: CookieSecureMode; TRUST_PROXY?: boolean; PUBLIC_URL?: string }
 ): string {
+  if (config.PUBLIC_URL) {
+    return config.PUBLIC_URL;
+  }
+
   const parsed = new URL(c.req.url);
   let proto = parsed.protocol.replace(/:$/, '');
-  let host = c.req.header('host')?.trim() || parsed.host;
+  let host = sanitizeHostHeader(c.req.header('host')) ?? parsed.host;
 
   if (config.TRUST_PROXY) {
     const forwardedProto = c.req.header('x-forwarded-proto')?.split(',')[0]?.trim().toLowerCase();
     if (forwardedProto === 'https' || forwardedProto === 'http') {
       proto = forwardedProto;
     }
-    const forwardedHost = c.req.header('x-forwarded-host')?.split(',')[0]?.trim();
+    const forwardedHost = sanitizeHostHeader(c.req.header('x-forwarded-host')?.split(',')[0]);
     if (forwardedHost) {
       host = forwardedHost;
     }

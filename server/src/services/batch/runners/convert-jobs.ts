@@ -4,6 +4,7 @@ import { isAbortError } from '../../../lib/ffprobe';
 import { recordActivity } from '../../activity-log';
 import {
   type ConvertBitratePreset,
+  type ConvertOriginalHandling,
   type ConvertTargetFormat,
   convertBookAudio,
 } from '../../audio-converter';
@@ -16,6 +17,8 @@ export interface BatchConvertJobOptions {
   format: ConvertTargetFormat;
   bitrate: ConvertBitratePreset;
   mono?: boolean;
+  sourceVersionId?: string;
+  originalHandling?: ConvertOriginalHandling;
   actor?: BookHistoryActor;
 }
 
@@ -109,6 +112,8 @@ export function startBatchConvertJob(
           format: options.format,
           bitrate: options.bitrate,
           mono: options.mono,
+          sourceVersionId: options.sourceVersionId,
+          originalHandling: options.originalHandling,
           actor: options.actor,
           signal,
           onProgress: (p) => {
@@ -189,7 +194,8 @@ export function startBatchConvertJob(
 
     const totalSavedBytes = totalOriginalBytes - totalConvertedBytes;
     const savedMbStr = (Math.abs(totalSavedBytes) / (1024 * 1024)).toFixed(1);
-    const fmtLabel = `.${options.format} (${options.bitrate}${options.mono && options.format === 'opus' ? ' mono' : ''})`;
+    const codecLabel = options.format === 'opus' ? 'Opus' : 'AAC';
+    const fmtLabel = `.m4b (${codecLabel} ${options.bitrate}${options.mono && options.format === 'opus' ? ' mono' : ''})`;
     const summary =
       job.status === 'cancelled'
         ? `Cancelled audio conversion to ${fmtLabel} (${job.succeededCount}/${targetBooks.length} converted)`

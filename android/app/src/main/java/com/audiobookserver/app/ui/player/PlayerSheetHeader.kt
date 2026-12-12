@@ -65,6 +65,7 @@ internal fun PlayerSheetHeader(
     onClosePlayer: () -> Unit,
     onLockControls: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenFileInfo: () -> Unit,
     onDownloadChipClick: () -> Unit,
 ) {
     val theme = LocalVisualTheme.current
@@ -238,6 +239,29 @@ internal fun PlayerSheetHeader(
                             onClick = {
                                 showHeaderMenu = false
                                 onOpenSettings()
+                            },
+                        )
+                        DropdownMenuItem(
+                            leadingIcon = {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_info),
+                                    contentDescription = null,
+                                    tint = theme.muted,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            },
+                            text = {
+                                Text(
+                                    text = "File info",
+                                    color = theme.text,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                            },
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 2.dp),
+                            onClick = {
+                                showHeaderMenu = false
+                                onOpenFileInfo()
                             },
                         )
                         if (isDownloading) {

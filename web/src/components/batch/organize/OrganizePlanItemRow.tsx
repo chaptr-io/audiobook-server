@@ -2,23 +2,22 @@ import {
   AlertCircle,
   AlertTriangle,
   ArrowRight,
-  ChevronDown,
-  ChevronRight,
+  CheckCircle2,
   ExternalLink,
-  FileAudio,
   Filter,
   Loader2,
-  Pencil,
   Pin,
   PinOff,
-  RotateCcw,
 } from 'lucide-react';
+import { memo, useState } from 'react';
+import { buildCoverUrl } from '../../../lib/cover-url';
 import type {
   LibrarySummary,
   OrganizeBookOverride,
   OrganizeBookPlanItem,
 } from '../../../types/api';
-import { OrganizeBookOverrideEditor } from './OrganizeBookOverrideEditor';
+import { BookFileCardHeader } from '../../shared/BookFileCardHeader';
+import { FilePathsPreviewPanel } from '../../shared/FilePathsPreviewPanel';
 
 function formatDisplayFolderPath(
   folderFullPath: string | null | undefined,
@@ -33,20 +32,7 @@ function formatDisplayFolderPath(
 
 function renderStatusBadge(item: OrganizeBookPlanItem) {
   if (item.status === 'move') {
-    const label = item.libraryChanged
-      ? item.trackRenameCount > 0
-        ? 'Move Library + Rename'
-        : 'Move Library'
-      : item.folderChanged && item.trackRenameCount > 0
-        ? 'Move + Rename'
-        : item.folderChanged
-          ? 'Move'
-          : 'Rename Files';
-    return (
-      <span className="shrink-0 rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-300 ring-1 ring-amber-500/30">
-        {label}
-      </span>
-    );
+    return null;
   }
   if (item.status === 'pinned') {
     return (
@@ -86,7 +72,6 @@ interface OrganizePlanItemRowProps {
   loading: boolean;
   starting: boolean;
   applyingEditor: boolean;
-  renameAudioFiles: boolean;
   existingOverride?: OrganizeBookOverride;
   itemLibrary: LibrarySummary | null;
   libraryNameById: Map<string, string>;
@@ -102,9 +87,10 @@ interface OrganizePlanItemRowProps {
   onTogglePin: (item: OrganizeBookPlanItem, nextPinned: boolean) => void;
   onOpenTitleFilters: (library: LibrarySummary, item: OrganizeBookPlanItem) => void;
   onOpenConflictBook: (bookId: string) => void;
+  onOpenCoverLightbox: (cover: { src: string; title: string; subtitle?: string | null }) => void;
 }
 
-export function OrganizePlanItemRow({
+export const OrganizePlanItemRow = memo(function OrganizePlanItemRow({
   item,
   isChecked,
   tracksExpanded,
@@ -113,7 +99,6 @@ export function OrganizePlanItemRow({
   loading,
   starting,
   applyingEditor,
-  renameAudioFiles,
   existingOverride,
   itemLibrary,
   libraryNameById,
@@ -126,60 +111,106 @@ export function OrganizePlanItemRow({
   onTogglePin,
   onOpenTitleFilters,
   onOpenConflictBook,
+  onOpenCoverLightbox,
 }: OrganizePlanItemRowProps) {
+  const [draftPath, setDraftPath] = useState('');
   const isMovable = item.status === 'move';
-  const changedTracks = item.tracks.filter((t) => t.changed);
-  const hasTrackDiffs = changedTracks.length > 0;
   const canEditPath = item.status !== 'skipped';
+
+  const handleToggleEditPath = () => {
+    if (!isEditing) {
+      setDraftPath(existingOverride?.targetRelativePath ?? item.targetRelativePath ?? '');
+      onStartEdit(item.bookId);
+      return;
+    }
+    const trimmed = draftPath.trim();
+    const currentTarget = existingOverride?.targetRelativePath ?? item.targetRelativePath ?? '';
+    if (!trimmed) {
+      if (item.hasManualOverride) {
+        onResetOverride(item.bookId);
+      }
+      onCancelEdit();
+      return;
+    }
+    if (trimmed === currentTarget) {
+      onCancelEdit();
+      return;
+    }
+    void onApplyOverride(item, {
+      ...existingOverride,
+      targetRelativePath: trimmed,
+    });
+  };
+  const coverBaseUrl = `/api/books/${encodeURIComponent(item.bookId)}/cover`;
+  const coverThumbUrl = buildCoverUrl(coverBaseUrl, { size: 'thumb' }) ?? coverBaseUrl;
+  const displaySeries = item.series
+    ? item.seriesIndex
+      ? `${item.series} #${item.seriesIndex}`
+      : item.series
+    : null;
+  const firstCurrentFilename =
+    item.currentPathKind === 'file' ? null : (item.tracks[0]?.currentFilename ?? null);
+  const firstTargetFilename = item.tracks[0]?.targetFilename ?? null;
+  const extraTrackCount = Math.max(0, item.tracks.length - 1);
+  const sourceRootPrefix = item.folderFullPath?.replace(/[\\/]+$/, '') ?? '';
+  const targetRootPrefix =
+    (item.targetFolderFullPath || item.folderFullPath)?.replace(/[\\/]+$/, '') ?? '';
 
   return (
     <div
-      className={`rounded-xl border p-3 transition ${
+      className={`rounded-2xl border p-3.5 transition sm:p-4 ${
         isEditing
           ? 'border-amber-500/50 bg-stone-900/90'
           : item.status === 'conflict'
-            ? 'border-rose-500/30 bg-rose-950/15'
+            ? 'border-rose-500/40 bg-rose-950/15'
             : item.status === 'pinned'
-              ? 'border-stone-700/80 bg-stone-900/50'
+              ? 'border-stone-700/80 bg-stone-900/60'
               : item.status === 'move'
                 ? isChecked
-                  ? 'border-stone-800 bg-stone-900/70'
-                  : 'border-stone-800/60 bg-stone-900/30 opacity-60'
-                : 'border-stone-800/70 bg-stone-900/35'
+                  ? 'border-stone-700 bg-stone-900/75'
+                  : 'border-stone-800/80 bg-stone-900/40 opacity-75'
+                : 'border-stone-800/80 bg-stone-900/50'
       }`}
     >
-      <div className="flex items-start gap-2.5">
-        {isMovable && (
-          <input
-            id={`organize-select-${item.bookId}`}
-            name={`selectBook_${item.bookId}`}
-            type="checkbox"
-            checked={isChecked}
-            onChange={() => onToggleChecked(item.bookId)}
-            aria-label={`Select ${item.title}`}
-            className="mt-1 h-4 w-4 shrink-0 rounded border-stone-700 bg-stone-950 accent-amber-500"
-          />
-        )}
-
-        <div className="min-w-0 flex-1 space-y-2">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="min-w-0">
-              <span className="text-xs font-semibold text-stone-100">{item.title}</span>
-              {(item.author || item.series) && (
-                <span className="ml-2 text-[11px] text-stone-400">
-                  {[
-                    item.author,
-                    item.series
-                      ? `${item.series}${item.seriesIndex ? ` #${item.seriesIndex}` : ''}`
-                      : null,
-                  ]
-                    .filter(Boolean)
-                    .join(' • ')}
+      <div className="space-y-3">
+        {/* Compact Header: Checkbox + Cover + Summary */}
+        <BookFileCardHeader
+          checkbox={
+            isMovable
+              ? {
+                  id: `organize-select-${item.bookId}`,
+                  name: `selectBook_${item.bookId}`,
+                  checked: isChecked,
+                  ariaLabel: `Select ${item.title}`,
+                  onChange: () => onToggleChecked(item.bookId),
+                }
+              : undefined
+          }
+          cover={{
+            thumbSrc: coverThumbUrl,
+            fullSrc: coverBaseUrl,
+            alt: item.title,
+            subtitle: item.author || null,
+            lazy: true,
+            onOpenLightbox: onOpenCoverLightbox,
+          }}
+          title={item.title}
+          titleTo={`/books/${encodeURIComponent(item.bookId)}`}
+          author={item.author}
+          series={displaySeries}
+          badges={
+            <>
+              {item.isMatched === false ? (
+                <span className="inline-flex items-center gap-1 rounded-full bg-stone-800 px-2 py-0.5 text-[10px] font-medium text-stone-400">
+                  Unmatched
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-medium text-emerald-300 ring-1 ring-emerald-500/30">
+                  <CheckCircle2 className="h-2.5 w-2.5" />
+                  Matched
                 </span>
               )}
-            </div>
-
-            <div className="flex flex-wrap items-center gap-1.5">
+              {renderStatusBadge(item)}
               {item.libraryChanged && (
                 <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-0.5 text-[10px] font-medium text-emerald-300 ring-1 ring-emerald-500/25">
                   <span>{libraryNameById.get(item.libraryId) ?? 'Current'}</span>
@@ -204,170 +235,115 @@ export function OrganizePlanItemRow({
                   Will Unpin
                 </span>
               )}
-              {itemLibrary && !isEditing && (
-                <button
-                  type="button"
-                  disabled={loading || starting}
-                  onClick={() => onOpenTitleFilters(itemLibrary, item)}
-                  title={`Test "${item.title}" in Smart Title Filters`}
-                  className="inline-flex items-center gap-1 rounded-md border border-stone-700/90 bg-stone-900 px-2 py-0.5 text-[10px] font-medium text-stone-300 transition hover:border-amber-500/40 hover:text-amber-300 disabled:opacity-50"
-                >
-                  <Filter className="h-2.5 w-2.5 text-amber-400" />
-                  Filter
-                </button>
-              )}
-              {renderStatusBadge(item)}
-
-              {canEditPath && !isEditing && (
-                <div className="ml-0.5 flex items-center gap-1">
-                  <button
-                    type="button"
-                    disabled={loading || starting || isPinning}
-                    onClick={() => onStartEdit(item.bookId)}
-                    title="Manually edit target folder path and audio filenames"
-                    className="inline-flex items-center gap-1 rounded-md border border-stone-700/90 bg-stone-900 px-2 py-0.5 text-[10px] font-medium text-stone-300 transition hover:border-amber-500/40 hover:text-amber-300 disabled:opacity-50"
-                  >
-                    <Pencil className="h-2.5 w-2.5" />
-                    Edit Path
-                  </button>
-
-                  {item.hasManualOverride && (
-                    <button
-                      type="button"
-                      disabled={loading || starting || isPinning}
-                      onClick={() => onResetOverride(item.bookId)}
-                      title="Reset manual override back to library schema"
-                      className="inline-flex items-center gap-1 rounded-md border border-stone-700/80 bg-stone-900 px-1.5 py-0.5 text-[10px] font-medium text-stone-400 transition hover:border-stone-600 hover:text-stone-200 disabled:opacity-50"
-                    >
-                      <RotateCcw className="h-2.5 w-2.5" />
-                      Reset
-                    </button>
-                  )}
-
-                  {item.isPathPinned && (
-                    <button
-                      type="button"
-                      disabled={loading || starting || isPinning}
-                      onClick={() => onTogglePin(item, false)}
-                      title="Unpin custom path so future Organize runs follow the library schema"
-                      className="inline-flex items-center gap-1 rounded-md border theme-accent-2-button px-2 py-0.5 text-[10px] font-medium transition hover:brightness-110 disabled:opacity-50"
-                    >
-                      {isPinning ? (
-                        <Loader2 className="h-2.5 w-2.5 animate-spin" />
-                      ) : (
-                        <PinOff className="h-2.5 w-2.5" />
-                      )}
-                      Unpin
-                    </button>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Folder Path Diff (or current path display) */}
-          {item.status === 'move' || item.status === 'conflict' ? (
-            <div className="space-y-1 rounded-lg border border-stone-800/90 bg-stone-950/80 px-2.5 py-2 font-mono text-[11px]">
-              <div className="flex items-start gap-1.5 text-stone-400">
-                <span className="shrink-0 select-none text-rose-400/80">−</span>
-                <span className="break-all">
-                  {formatDisplayFolderPath(item.folderFullPath, item.currentRelativePath)}
+              {item.tracks.length > 0 && (
+                <span className="text-[11px] text-stone-400">
+                  {item.tracks.length} track{item.tracks.length === 1 ? '' : 's'}
                 </span>
-              </div>
-              {item.targetRelativePath && (
-                <div className="flex items-start gap-1.5 text-emerald-300">
-                  <span className="shrink-0 select-none text-emerald-400">+</span>
-                  <span className="break-all">
-                    {formatDisplayFolderPath(
-                      item.targetFolderFullPath || item.folderFullPath,
-                      item.targetRelativePath
-                    )}
-                  </span>
-                </div>
               )}
-            </div>
-          ) : item.status === 'pinned' ? (
-            <div className="space-y-1">
-              <div className="break-all rounded-lg border border-stone-700/70 bg-stone-950/70 px-2.5 py-1.5 font-mono text-[11px] text-stone-300">
-                {formatDisplayFolderPath(item.folderFullPath, item.currentRelativePath)}
-              </div>
-              <p className="text-[11px] theme-accent-2-text">
-                Custom path pinned — excluded from automatic schema organization.
-                {item.schemaTargetRelativePath &&
-                  item.schemaTargetRelativePath !== item.currentRelativePath && (
-                    <span className="ml-1 text-stone-500">
-                      Schema would use:{' '}
-                      <span className="font-mono">
-                        {formatDisplayFolderPath(
-                          item.targetFolderFullPath || item.folderFullPath,
-                          item.schemaTargetRelativePath
-                        )}
-                      </span>
-                    </span>
-                  )}
-              </p>
-            </div>
-          ) : (
-            <div className="break-all font-mono text-[11px] text-stone-500">
-              {formatDisplayFolderPath(item.folderFullPath, item.currentRelativePath)}
-            </div>
-          )}
+            </>
+          }
+        />
 
-          {/* Inline Manual Path & Audio Filename Editor */}
-          {isEditing && (
-            <OrganizeBookOverrideEditor
-              item={item}
-              existingOverride={existingOverride}
-              renameAudioFiles={renameAudioFiles}
-              applying={applyingEditor}
-              isPinning={isPinning}
-              onApply={onApplyOverride}
-              onResetOverride={onResetOverride}
-              onCancel={onCancelEdit}
-            />
-          )}
-
-          {/* Expandable Track Filename Diffs */}
-          {hasTrackDiffs && item.status === 'move' && !isEditing && (
-            <div>
+        {/* Organize Actions Row */}
+        {(itemLibrary || (canEditPath && item.isPathPinned)) && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {itemLibrary && (
               <button
                 type="button"
-                onClick={() => onToggleTracksExpanded(item.bookId)}
-                className="inline-flex items-center gap-1 text-[11px] font-medium text-stone-400 transition hover:text-amber-300"
+                disabled={loading || starting}
+                onClick={() => onOpenTitleFilters(itemLibrary, item)}
+                title={`Test "${item.title}" in Smart Title Filters`}
+                className="inline-flex items-center gap-1 rounded-lg border border-stone-700/90 bg-stone-900 px-2.5 py-1 text-[11px] font-medium text-stone-300 transition hover:border-amber-500/40 hover:text-amber-300 disabled:opacity-50"
               >
-                {tracksExpanded ? (
-                  <ChevronDown className="h-3.5 w-3.5" />
-                ) : (
-                  <ChevronRight className="h-3.5 w-3.5" />
-                )}
-                <FileAudio className="h-3 w-3 text-amber-400/80" />
-                {item.trackRenameCount > 0
-                  ? `${item.trackRenameCount} audio ${
-                      item.trackRenameCount === 1 ? 'file' : 'files'
-                    } renamed`
-                  : `${changedTracks.length} audio ${
-                      changedTracks.length === 1 ? 'file' : 'files'
-                    } moved`}
+                <Filter className="h-3 w-3 text-amber-400" />
+                Filter
               </button>
+            )}
+            {canEditPath && item.isPathPinned && (
+              <button
+                type="button"
+                disabled={loading || starting || isPinning}
+                onClick={() => onTogglePin(item, false)}
+                title="Unpin custom path so future Organize runs follow the library schema"
+                className="inline-flex items-center gap-1 rounded-lg border theme-accent-2-button px-2.5 py-1 text-[11px] font-medium transition hover:brightness-110 disabled:opacity-50"
+              >
+                {isPinning ? (
+                  <Loader2 className="h-3 w-3 animate-spin" />
+                ) : (
+                  <PinOff className="h-3 w-3" />
+                )}
+                Unpin
+              </button>
+            )}
+          </div>
+        )}
 
-              {tracksExpanded && (
-                <div className="mt-1.5 space-y-1 rounded-lg border border-stone-800/70 bg-stone-950/60 px-2.5 py-2 font-mono text-[10px]">
-                  {changedTracks.map((t) => (
-                    <div key={t.trackId} className="flex flex-wrap items-center gap-1.5 break-all">
-                      <span className="text-stone-500">{t.currentFilename}</span>
-                      <ArrowRight className="h-3 w-3 shrink-0 text-amber-400/70" />
-                      <span className="text-amber-200">{t.targetFilename}</span>
-                      {t.hasManualOverride && (
-                        <span className="rounded theme-accent-2-pill px-1 py-0.2 text-[9px] font-sans font-semibold">
-                          manual
+        <div className="min-w-0 space-y-2.5">
+          {/* Destination & Source Files/Paths */}
+          <FilePathsPreviewPanel
+            destination={{
+              rootPrefix: targetRootPrefix ? `${targetRootPrefix}/` : null,
+              relativePath: item.targetRelativePath,
+              firstFilename: firstTargetFilename,
+              extraCount: extraTrackCount,
+              canEdit: canEditPath,
+              isEditing,
+              isSaving: applyingEditor,
+              disabled: loading || starting || isPinning,
+              hasManualOverride: item.hasManualOverride,
+              editInputId: `organize-manual-path-${item.bookId}`,
+              editValue: draftPath,
+              editPlaceholder: item.schemaTargetRelativePath ?? item.targetRelativePath ?? '',
+              onEditValueChange: setDraftPath,
+              onEditKeyDown: (e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault();
+                  handleToggleEditPath();
+                } else if (e.key === 'Escape') {
+                  e.preventDefault();
+                  onCancelEdit();
+                }
+              },
+              onToggleEdit: handleToggleEditPath,
+              onResetOverride: () => onResetOverride(item.bookId),
+            }}
+            source={{
+              rootPrefix: sourceRootPrefix ? `${sourceRootPrefix}/` : null,
+              relativePath: item.currentRelativePath,
+              firstFilename: firstCurrentFilename,
+              extraCount: extraTrackCount,
+              footer:
+                item.status === 'pinned' ? (
+                  <p className="mt-1.5 text-[11px] theme-accent-2-text">
+                    Custom path pinned — excluded from automatic schema organization.
+                    {item.schemaTargetRelativePath &&
+                      item.schemaTargetRelativePath !== item.currentRelativePath && (
+                        <span className="ml-1 text-stone-500">
+                          Schema would use:{' '}
+                          <span className="font-mono">
+                            {formatDisplayFolderPath(
+                              item.targetFolderFullPath || item.folderFullPath,
+                              item.schemaTargetRelativePath
+                            )}
+                          </span>
                         </span>
                       )}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
+                  </p>
+                ) : undefined,
+            }}
+            tracks={
+              !isEditing
+                ? item.tracks.map((t) => ({
+                    key: t.trackId,
+                    currentFilename: t.currentFilename,
+                    targetFilename: t.targetFilename,
+                    isManual: t.hasManualOverride,
+                  }))
+                : []
+            }
+            tracksExpanded={tracksExpanded}
+            onToggleTracksExpanded={() => onToggleTracksExpanded(item.bookId)}
+          />
 
           {/* Conflict / Skip Reason */}
           {item.reason && (
@@ -408,4 +384,4 @@ export function OrganizePlanItemRow({
       </div>
     </div>
   );
-}
+});

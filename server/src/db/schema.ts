@@ -189,6 +189,42 @@ export const books = sqliteTable(
   ]
 );
 
+export const bookVersions = sqliteTable(
+  'book_versions',
+  {
+    id: text('id').primaryKey(),
+    bookId: text('book_id')
+      .notNull()
+      .references(() => books.id, { onDelete: 'cascade' }),
+    label: text('label').notNull(),
+    format: text('format').notNull(),
+    codec: text('codec'),
+    bitrate: integer('bitrate'),
+    mono: integer('mono', { mode: 'boolean' }).notNull().default(false),
+    isPrimary: integer('is_primary', { mode: 'boolean' }).notNull().default(false),
+    storageSubdir: text('storage_subdir'),
+    trackCount: integer('track_count').notNull().default(0),
+    totalSizeBytes: integer('total_size_bytes').notNull().default(0),
+    durationSec: real('duration_sec').notNull().default(0),
+    sourceVersionId: text('source_version_id'),
+    createdFrom: text('created_from', { enum: ['scan', 'convert', 'restore'] })
+      .notNull()
+      .default('scan'),
+    trashedAt: text('trashed_at'),
+    trashedRecycleDir: text('trashed_recycle_dir'),
+    trashedByUserId: text('trashed_by_user_id').references(() => users.id, {
+      onDelete: 'set null',
+    }),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull(),
+  },
+  (table) => [
+    index('idx_book_versions_book_id').on(table.bookId),
+    index('idx_book_versions_book_primary').on(table.bookId, table.isPrimary),
+    index('idx_book_versions_trashed_at').on(table.trashedAt),
+  ]
+);
+
 export const tracks = sqliteTable(
   'tracks',
   {
@@ -196,6 +232,7 @@ export const tracks = sqliteTable(
     bookId: text('book_id')
       .notNull()
       .references(() => books.id, { onDelete: 'cascade' }),
+    versionId: text('version_id').references(() => bookVersions.id, { onDelete: 'cascade' }),
     folderId: text('folder_id').references(() => libraryFolders.id, { onDelete: 'cascade' }),
     relativePath: text('relative_path').notNull(),
     filename: text('filename').notNull(),
@@ -210,12 +247,15 @@ export const tracks = sqliteTable(
     mimeType: text('mime_type').notNull(),
     codec: text('codec'),
     bitrate: integer('bitrate'),
+    sampleRate: integer('sample_rate'),
+    channels: integer('channels'),
     missingAt: text('missing_at'),
     createdAt: text('created_at').notNull(),
     updatedAt: text('updated_at').notNull(),
   },
   (table) => [
     index('idx_tracks_book_id').on(table.bookId),
+    index('idx_tracks_version_id').on(table.versionId),
     uniqueIndex('idx_tracks_folder_relative_path').on(table.folderId, table.relativePath),
     index('idx_tracks_fingerprint').on(table.fingerprint),
     index('idx_tracks_missing_at').on(table.missingAt),
@@ -253,6 +293,9 @@ export const progress = sqliteTable(
       .notNull()
       .references(() => books.id, { onDelete: 'cascade' }),
     trackId: text('track_id').references(() => tracks.id, { onDelete: 'set null' }),
+    preferredVersionId: text('preferred_version_id').references(() => bookVersions.id, {
+      onDelete: 'set null',
+    }),
     positionSec: real('position_sec').notNull().default(0),
     isFinished: integer('is_finished', { mode: 'boolean' }).notNull().default(false),
     finishedAt: text('finished_at'),

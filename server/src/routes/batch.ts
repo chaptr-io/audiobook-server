@@ -614,6 +614,7 @@ export function createBatchRoutes(deps: AppDependencies) {
   // Admin-only routes
   router.use('/metadata', requireAdmin);
   router.use('/delete', requireAdmin);
+  router.use('/delete/*', requireAdmin);
   router.use('/embed', requireAdmin);
   router.use('/quick-match', requireAdmin);
   router.use('/rescan', requireAdmin);
@@ -683,6 +684,7 @@ export function createBatchRoutes(deps: AppDependencies) {
           userId: auth.userId,
           bookId: b.id,
           trackId: body.isFinished ? (lastTrack?.id ?? existing?.trackId ?? null) : null,
+          preferredVersionId: existing?.preferredVersionId ?? null,
           positionSec: body.isFinished ? (lastTrack?.durationSec ?? b.durationSec ?? 0) : 0,
           isFinished: body.isFinished,
           finishedAt: body.isFinished
@@ -1335,6 +1337,8 @@ export function createBatchRoutes(deps: AppDependencies) {
       format?: unknown;
       bitrate?: unknown;
       mono?: unknown;
+      sourceVersionId?: unknown;
+      originalHandling?: unknown;
     } | null;
 
     if (!body || !Array.isArray(body.bookIds) || body.bookIds.length === 0) {
@@ -1350,7 +1354,7 @@ export function createBatchRoutes(deps: AppDependencies) {
       return c.json({ error: 'format must be "m4b" or "opus"' }, 400);
     }
     const validBitrates =
-      body.format === 'm4b' ? ['auto', '64k', '96k', '128k'] : ['32k', '48k', '64k'];
+      body.format === 'm4b' ? ['auto', '64k', '96k', '128k'] : ['auto', '32k', '48k', '64k'];
     const bitrate =
       typeof body.bitrate === 'string' && validBitrates.includes(body.bitrate)
         ? (body.bitrate as 'auto' | '32k' | '48k' | '64k' | '96k' | '128k')
@@ -1358,11 +1362,22 @@ export function createBatchRoutes(deps: AppDependencies) {
           ? 'auto'
           : '48k';
 
+    const sourceVersionId =
+      typeof body.sourceVersionId === 'string' && body.sourceVersionId.length > 0
+        ? body.sourceVersionId
+        : undefined;
+    const originalHandling =
+      body.originalHandling === 'keep' || body.originalHandling === 'recycle'
+        ? body.originalHandling
+        : 'keep';
+
     try {
       const job = deps.batchJobs.startBatchConvert(bookIds, {
         format: body.format,
         bitrate,
         mono: Boolean(body.mono && body.format === 'opus'),
+        sourceVersionId,
+        originalHandling,
         actor: { userId: auth.userId, username: auth.username },
       });
       return c.json(job, 202);

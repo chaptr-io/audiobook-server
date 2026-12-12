@@ -1,20 +1,32 @@
-import { ArrowRightLeft, FileAudio, Loader2, Play, Square, Volume2, X } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowRightLeft,
+  FileAudio,
+  Loader2,
+  Play,
+  Square,
+  Volume2,
+  X,
+} from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { usePlayerState } from '../../context/PlayerContext';
 import { releasePlayerIfTargetingBooks } from '../../context/player/release-audio-handle';
 import { apiRequest } from '../../lib/api';
 import { formatBytes } from '../../lib/format';
-import type { BatchJob } from '../../types/api';
+import type { BatchJob, BookVersion } from '../../types/api';
 import { Modal } from '../ui/Modal';
 
 export type ConvertTargetFormat = 'm4b' | 'opus';
 export type M4bBitratePreset = 'auto' | '64k' | '96k' | '128k';
-export type OpusBitratePreset = '32k' | '48k' | '64k';
+export type OpusBitratePreset = 'auto' | '32k' | '48k' | '64k';
+export type ConvertOriginalHandling = 'keep' | 'recycle';
 
 interface ConvertBookModalProps {
   open: boolean;
   bookIds: string[];
   bookTitle?: string;
+  versions?: BookVersion[];
+  initialSourceVersionId?: string | null;
   onClose: () => void;
   onStarted?: (job: BatchJob) => void;
 }
@@ -77,10 +89,66 @@ function parsePresetKbps(preset: M4bBitratePreset | OpusBitratePreset): number |
   return Number.isFinite(parsed) ? parsed : null;
 }
 
+interface LiveSizeEstimate {
+  estimatedBytes: number;
+  diffBytes: number; // positive = savings, negative = larger
+  diffPercent: number;
+  isLosslessCopy: boolean;
+}
+
+function estimateOutputSize(
+  info: ConvertSourceInfo | null,
+  format: ConvertTargetFormat,
+  bitrate: M4bBitratePreset | OpusBitratePreset,
+  mono: boolean
+): LiveSizeEstimate | null {
+  if (!info || info.totalBytes <= 0 || info.totalDurationSec <= 0) return null;
+
+  const isUniformAac = info.codecs.length > 0 && info.codecs.every((c) => c === 'aac');
+  const isUniformOpus = info.codecs.length > 0 && info.codecs.every((c) => c === 'opus');
+  const isLosslessCopy =
+    bitrate === 'auto' &&
+    ((format === 'm4b' && isUniformAac) || (format === 'opus' && isUniformOpus && !mono));
+
+  let estimatedBytes: number;
+  if (isLosslessCopy) {
+    const isOggSource = info.extensions.some((ext) => {
+      const lower = ext.toLowerCase();
+      return lower === '.opus' || lower === '.ogg' || lower === 'opus' || lower === 'ogg';
+    });
+    estimatedBytes = isOggSource ? Math.round(info.totalBytes * 1.018) : info.totalBytes;
+  } else {
+    const targetKbps = parsePresetKbps(bitrate) ?? (format === 'm4b' ? 64 : 48);
+    // Target audio bitrate + ~2% MP4 container & chapter table overhead
+    estimatedBytes = Math.round(((targetKbps * 1000) / 8) * info.totalDurationSec * 1.02);
+  }
+
+  const diffBytes = info.totalBytes - estimatedBytes;
+  const diffPercent = Math.round((Math.abs(diffBytes) / info.totalBytes) * 100);
+  return { estimatedBytes, diffBytes, diffPercent, isLosslessCopy };
+}
+
 interface OpusRecommendation {
   bitrate: OpusBitratePreset;
   mono: boolean;
   reason: string;
+}
+
+interface LowBitrateWarning {
+  title: string;
+  detail: string;
+}
+
+const LOW_BITRATE_OPUS_THRESHOLD_KBPS = 48;
+
+function getLowBitrateOpusWarning(info: ConvertSourceInfo | null): LowBitrateWarning | null {
+  if (!info || info.effectiveBitrateKbps == null) return null;
+  if (info.effectiveBitrateKbps > LOW_BITRATE_OPUS_THRESHOLD_KBPS) return null;
+  return {
+    title: `Low source bitrate (~${info.effectiveBitrateKbps} kbps) — conversion not recommended`,
+    detail:
+      'This audiobook is already heavily compressed. Re-encoding to Opus will save little space and may noticeably reduce voice clarity. Consider keeping the original file, or test with the 30s preview below first.',
+  };
 }
 
 function getOpusRecommendation(info: ConvertSourceInfo | null): OpusRecommendation | null {
@@ -113,13 +181,14 @@ function getOpusRecommendation(info: ConvertSourceInfo | null): OpusRecommendati
 }
 
 const M4B_BITRATES: Array<{ value: M4bBitratePreset; label: string; hint: string }> = [
-  { value: 'auto', label: 'Auto', hint: 'Copy AAC, or 64k' },
+  { value: 'auto', label: 'Lossless Copy', hint: 'No re-encode' },
   { value: '64k', label: '64 kbps', hint: 'Compact speech' },
   { value: '96k', label: '96 kbps', hint: 'Balanced' },
   { value: '128k', label: '128 kbps', hint: 'High quality' },
 ];
 
 const OPUS_BITRATES: Array<{ value: OpusBitratePreset; label: string; hint: string }> = [
+  { value: 'auto', label: 'Lossless Copy', hint: 'Remux, no re-encode' },
   { value: '32k', label: '32 kbps', hint: 'Smallest (great for speech)' },
   { value: '48k', label: '48 kbps', hint: 'Recommended balance' },
   { value: '64k', label: '64 kbps', hint: 'High quality Opus' },
@@ -129,10 +198,15 @@ export function ConvertBookModal({
   open,
   bookIds,
   bookTitle,
+  versions,
+  initialSourceVersionId,
   onClose,
   onStarted,
 }: ConvertBookModalProps) {
   const player = usePlayerState();
+  const activeVersions = (versions ?? []).filter((v) => !v.trashedAt);
+  const [sourceVersionId, setSourceVersionId] = useState<string>('');
+  const [originalHandling, setOriginalHandling] = useState<ConvertOriginalHandling>('keep');
   const [format, setFormat] = useState<ConvertTargetFormat>('m4b');
   const [m4bBitrate, setM4bBitrate] = useState<M4bBitratePreset>('auto');
   const [opusBitrate, setOpusBitrate] = useState<OpusBitratePreset>('48k');
@@ -154,8 +228,37 @@ export function ConvertBookModal({
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
   const singleBookId = bookIds.length === 1 ? bookIds[0]! : null;
+  const isUniformAac =
+    sourceInfo !== null &&
+    sourceInfo.codecs.length > 0 &&
+    sourceInfo.codecs.every((c) => c === 'aac');
+  const isUniformOpus =
+    sourceInfo !== null &&
+    sourceInfo.codecs.length > 0 &&
+    sourceInfo.codecs.every((c) => c === 'opus');
+  const canLosslessCopyM4b = !singleBookId || isUniformAac;
+  const canLosslessCopyOpus = (!singleBookId || isUniformOpus) && !mono;
+  const visibleBitrates = (format === 'm4b' ? M4B_BITRATES : OPUS_BITRATES).filter((opt) => {
+    if (opt.value !== 'auto') return true;
+    return format === 'm4b' ? canLosslessCopyM4b : canLosslessCopyOpus;
+  });
   const activeBitrate = format === 'm4b' ? m4bBitrate : opusBitrate;
+  const formatDisplayLabel = format === 'opus' ? '.m4b (Opus)' : '.m4b (AAC)';
+  const liveEstimate = estimateOutputSize(sourceInfo, format, activeBitrate, mono);
   const opusRec = getOpusRecommendation(sourceInfo);
+  const lowBitrateOpusWarning = format === 'opus' ? getLowBitrateOpusWarning(sourceInfo) : null;
+
+  useEffect(() => {
+    if (!canLosslessCopyM4b && m4bBitrate === 'auto') {
+      setM4bBitrate('64k');
+    }
+  }, [canLosslessCopyM4b, m4bBitrate]);
+
+  useEffect(() => {
+    if (!canLosslessCopyOpus && opusBitrate === 'auto') {
+      setOpusBitrate(opusRec?.bitrate ?? '48k');
+    }
+  }, [canLosslessCopyOpus, opusBitrate, opusRec?.bitrate]);
 
   useEffect(() => {
     if (!open) {
@@ -177,6 +280,17 @@ export function ConvertBookModal({
   }, [preview?.convertedUrl]);
 
   useEffect(() => {
+    if (open) {
+      const defaultSource =
+        initialSourceVersionId && activeVersions.some((v) => v.id === initialSourceVersionId)
+          ? initialSourceVersionId
+          : (activeVersions.find((v) => v.isPrimary)?.id ?? activeVersions[0]?.id ?? '');
+      setSourceVersionId(defaultSource);
+      setOriginalHandling('keep');
+    }
+  }, [open, initialSourceVersionId]);
+
+  useEffect(() => {
     if (!open || !singleBookId) {
       setSourceInfo(null);
       setSourceInfoLoading(false);
@@ -184,9 +298,13 @@ export function ConvertBookModal({
     }
     const controller = new AbortController();
     setSourceInfoLoading(true);
-    apiRequest<ConvertSourceInfo>(`/api/books/${encodeURIComponent(singleBookId)}/convert-info`, {
-      signal: controller.signal,
-    })
+    const qs = sourceVersionId ? `?versionId=${encodeURIComponent(sourceVersionId)}` : '';
+    apiRequest<ConvertSourceInfo>(
+      `/api/books/${encodeURIComponent(singleBookId)}/convert-info${qs}`,
+      {
+        signal: controller.signal,
+      }
+    )
       .then((data) => {
         if (!controller.signal.aborted) {
           setSourceInfo(data);
@@ -208,7 +326,7 @@ export function ConvertBookModal({
         }
       });
     return () => controller.abort();
-  }, [open, singleBookId]);
+  }, [open, singleBookId, sourceVersionId]);
 
   // Clear stale preview when encoding settings change
   useEffect(() => {
@@ -221,7 +339,7 @@ export function ConvertBookModal({
       return null;
     });
     setPreviewError(null);
-  }, [format, m4bBitrate, opusBitrate, mono, singleBookId]);
+  }, [format, m4bBitrate, opusBitrate, mono, singleBookId, sourceVersionId]);
 
   if (!open) return null;
 
@@ -238,6 +356,7 @@ export function ConvertBookModal({
           format,
           bitrate: activeBitrate,
           mono: format === 'opus' ? mono : false,
+          ...(sourceVersionId ? { sourceVersionId } : {}),
         }),
       });
       if (!res.ok) {
@@ -368,13 +487,15 @@ export function ConvertBookModal({
         audioRef.current.pause();
       }
       releasePlayerIfTargetingBooks(player, bookIds);
-      const job = await apiRequest<BatchJob>('/batch/convert', {
+      const job = await apiRequest<BatchJob>('/api/books/batch/convert', {
         method: 'POST',
         body: JSON.stringify({
           bookIds,
           format,
           bitrate: activeBitrate,
           mono: format === 'opus' ? mono : false,
+          ...(sourceVersionId && bookIds.length === 1 ? { sourceVersionId } : {}),
+          originalHandling,
         }),
       });
       onStarted?.(job);
@@ -502,27 +623,42 @@ export function ConvertBookModal({
             >
               <div className="flex items-center gap-2 text-sm font-semibold">
                 <Volume2 className="h-4 w-4 text-amber-400" />
-                <span>.opus (Space Saver)</span>
+                <span>.m4b (Opus)</span>
               </div>
               <p className="mt-1 text-[11px] text-stone-400">
-                50–75% smaller speech files with chapters &amp; metadata
+                50–75% smaller speech files in .m4b with chapters &amp; DirectPlay
               </p>
             </button>
           </div>
         </div>
 
+        {/* Low source bitrate warning for Opus */}
+        {lowBitrateOpusWarning && (
+          <div
+            role="alert"
+            className="flex items-start gap-2.5 rounded-xl border border-amber-500/40 bg-amber-500/10 px-3.5 py-2.5 text-amber-200"
+          >
+            <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+            <div className="text-xs leading-relaxed">
+              <p className="font-semibold text-amber-200">{lowBitrateOpusWarning.title}</p>
+              <p className="mt-0.5 text-[11px] text-amber-200/85">{lowBitrateOpusWarning.detail}</p>
+            </div>
+          </div>
+        )}
+
         {/* Bitrate presets */}
         <div>
           <p className="mb-2 text-xs font-medium text-stone-300">Bitrate</p>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-            {(format === 'm4b' ? M4B_BITRATES : OPUS_BITRATES).map((opt) => {
+          <div
+            className={`grid grid-cols-2 gap-2 ${visibleBitrates.length === 3 ? 'sm:grid-cols-3' : 'sm:grid-cols-4'}`}
+          >
+            {visibleBitrates.map((opt) => {
               const selected = activeBitrate === opt.value;
-              const isRecommended = format === 'opus' && opusRec?.bitrate === opt.value;
+              const isRecommended =
+                format === 'opus' && !lowBitrateOpusWarning && opusRec?.bitrate === opt.value;
               let hint = opt.hint;
-              if (format === 'm4b' && opt.value === 'auto' && sourceInfo) {
-                const isUniformAac =
-                  sourceInfo.codecs.length > 0 && sourceInfo.codecs.every((c) => c === 'aac');
-                hint = isUniformAac ? 'Keep original (no re-encode)' : 'Re-encode to 64 kbps';
+              if (opt.value === 'auto' && !singleBookId) {
+                hint = format === 'm4b' ? 'Copy AAC, or 64k' : 'Copy Opus, or 48k';
               }
               return (
                 <button
@@ -552,7 +688,31 @@ export function ConvertBookModal({
               );
             })}
           </div>
-          {format === 'opus' && opusRec && (
+          {liveEstimate && sourceInfo && (
+            <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-stone-800/80 bg-stone-950/60 px-3 py-2 text-xs">
+              <span className="text-stone-400">
+                Est. output:{' '}
+                <strong className="text-stone-200">
+                  ~{formatBytes(liveEstimate.estimatedBytes)}
+                </strong>{' '}
+                <span className="text-stone-500">(from {formatBytes(sourceInfo.totalBytes)})</span>
+              </span>
+              {liveEstimate.isLosslessCopy && liveEstimate.diffPercent <= 2 ? (
+                <span className="rounded-full bg-stone-800 px-2 py-0.5 text-[11px] font-medium text-stone-300">
+                  ~Same size (lossless)
+                </span>
+              ) : liveEstimate.diffBytes > 0 ? (
+                <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-300">
+                  Save ~{formatBytes(liveEstimate.diffBytes)} ({liveEstimate.diffPercent}%)
+                </span>
+              ) : (
+                <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-300">
+                  +~{formatBytes(Math.abs(liveEstimate.diffBytes))} (+{liveEstimate.diffPercent}%)
+                </span>
+              )}
+            </div>
+          )}
+          {format === 'opus' && !lowBitrateOpusWarning && opusRec && (
             <p className="mt-2 text-[11px] text-emerald-300/90">{opusRec.reason}</p>
           )}
           {sourceInfo?.effectiveBitrateKbps != null &&
@@ -660,7 +820,7 @@ export function ConvertBookModal({
                           : 'text-stone-400 hover:text-stone-200'
                       }`}
                     >
-                      Converted (.{format})
+                      Converted ({formatDisplayLabel})
                     </button>
                     <button
                       type="button"
@@ -698,10 +858,65 @@ export function ConvertBookModal({
           </div>
         )}
 
-        <p className="text-[11px] text-stone-400">
-          Original audio files are safely moved to the <strong>Recycle Bin</strong> (never
-          permanently deleted), and your listening progress &amp; bookmarks are preserved.
-        </p>
+        {singleBookId && activeVersions.length > 1 && (
+          <div className="space-y-1.5">
+            <label
+              htmlFor="convert-source-version"
+              className="block text-xs font-medium text-stone-300"
+            >
+              Source Version
+            </label>
+            <select
+              id="convert-source-version"
+              name="sourceVersionId"
+              value={sourceVersionId}
+              onChange={(e) => setSourceVersionId(e.target.value)}
+              className="w-full rounded-xl border border-stone-700 bg-stone-950 px-3 py-2 text-xs text-stone-100 focus:border-amber-500 focus:outline-none"
+            >
+              {activeVersions.map((v) => (
+                <option key={v.id} value={v.id}>
+                  {v.label}
+                  {v.isPrimary ? ' (Primary)' : ''} — {formatBytes(v.totalSizeBytes)}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        <div className="space-y-2 rounded-xl border border-stone-800 bg-stone-950/60 p-3">
+          <div className="text-xs font-medium text-stone-200">Original Audio Files</div>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => setOriginalHandling('keep')}
+              className={`rounded-lg border px-3 py-2 text-left text-xs transition ${
+                originalHandling === 'keep'
+                  ? 'border-amber-500 bg-amber-500/15 text-amber-200'
+                  : 'border-stone-800 bg-stone-900/60 text-stone-400 hover:border-stone-700'
+              }`}
+            >
+              <div className="font-semibold">Keep as alternate</div>
+              <div className="mt-0.5 text-[11px] opacity-80">
+                Store both versions in the library
+              </div>
+            </button>
+            <button
+              type="button"
+              onClick={() => setOriginalHandling('recycle')}
+              className={`rounded-lg border px-3 py-2 text-left text-xs transition ${
+                originalHandling === 'recycle'
+                  ? 'border-amber-500 bg-amber-500/15 text-amber-200'
+                  : 'border-stone-800 bg-stone-900/60 text-stone-400 hover:border-stone-700'
+              }`}
+            >
+              <div className="font-semibold">Move to Recycle Bin</div>
+              <div className="mt-0.5 text-[11px] opacity-80">Restorable anytime before expiry</div>
+            </button>
+          </div>
+          <p className="text-[11px] text-stone-400">
+            Your listening progress &amp; bookmarks are preserved across all versions.
+          </p>
+        </div>
 
         {error && (
           <div className="rounded-xl border border-rose-500/30 bg-rose-950/40 px-3 py-2 text-xs text-rose-300">
@@ -727,8 +942,8 @@ export function ConvertBookModal({
           {submitting && <Loader2 className="h-3.5 w-3.5 animate-spin" />}
           <span>
             {bookIds.length === 1
-              ? `Convert to .${format}`
-              : `Convert ${bookIds.length} Books to .${format}`}
+              ? `Convert to ${formatDisplayLabel}`
+              : `Convert ${bookIds.length} Books to ${formatDisplayLabel}`}
           </span>
         </button>
       </div>

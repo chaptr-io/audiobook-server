@@ -179,10 +179,10 @@ export function createOrganizeRoutes(deps: AppDependencies) {
 
   router.use('*', requireAuth, requireAdmin);
 
-  router.openapi(previewOrganizeRoute, (c) => {
+  router.openapi(previewOrganizeRoute, async (c) => {
     const body = c.req.valid('json');
     try {
-      const result = planOrganization(
+      const result = await planOrganization(
         { db: deps.db, config: deps.config, embedder: deps.embedder },
         body
       );
@@ -195,10 +195,19 @@ export function createOrganizeRoutes(deps: AppDependencies) {
     }
   });
 
-  router.openapi(executeOrganizeRoute, (c) => {
+  router.openapi(executeOrganizeRoute, async (c) => {
     const body = c.req.valid('json');
+    if (
+      (body.libraryId && deps.batchJobs.isOrganizingLibrary(body.libraryId)) ||
+      (body.targetLibraryId && deps.batchJobs.isOrganizingLibrary(body.targetLibraryId))
+    ) {
+      return c.json(
+        { error: 'An organize job is already running for one of the selected libraries' },
+        409
+      );
+    }
     try {
-      const internalPlan = planOrganization(
+      const internalPlan = await planOrganization(
         { db: deps.db, config: deps.config, embedder: deps.embedder },
         body
       );

@@ -1,0 +1,887 @@
+import { cpSync, existsSync, mkdirSync, renameSync, rmSync } from 'node:fs';
+import { basename, dirname, extname, posix, relative, sep } from 'node:path';
+import { and, asc, desc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
+import type { AppDatabase } from '../db';
+import { books, bookVersions, chapters, libraryFolders, progress, tracks } from '../db/schema';
+import { generateId } from '../lib/crypto';
+import { isInsideRoot, resolvePathInsideRoot } from '../lib/path-safety';
+import { recordActivity } from './activity-log';
+import { type BookHistoryActor, recordBookHistory } from './book-history';
+import { RECYCLE_BIN_DIR_NAME } from './recycle-bin';
+
+export const VERSIONS_DIR_NAME = '.versions';
+
+export interface BookVersionSummary {
+  id: string;
+  bookId: string;
+  label: string;
+  format: string;
+  codec: string | null;
+  bitrate: number | null;
+  mono: boolean;
+  isPrimary: boolean;
+  storageSubdir: string | null;
+  trackCount: number;
+  totalSizeBytes: number;
+  durationSec: number;
+  sourceVersionId: string | null;
+  createdFrom: 'scan' | 'convert' | 'restore';
+  trashedAt: string | null;
+  trashedRecycleDir: string | null;
+  trashedByUserId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export function toPosixRel(rootDir: string, absPath: string): string {
+  const rel = relative(rootDir, absPath);
+  return sep === '/' ? rel : rel.split(sep).join(posix.sep);
+}
+
+/**
+ * Computes the directory where an alternate version's files live on disk.
+ * - Folder-based books: `<libraryFolder>/<bookRelPath>/.versions/<versionId>`
+ * - Root-level single-file books: `<libraryFolder>/.versions/<bookId>/<versionId>`
+ */
+export function getAlternateVersionDir(
+  folderFullPath: string,
+  book: { id: string; relativePath: string; isSingleFile: boolean },
+  versionId: string
+): { absDir: string; relDir: string } {
+  const bookDirRel = book.isSingleFile ? dirname(book.relativePath) : book.relativePath;
+  const isRootLevel = !bookDirRel || bookDirRel === '.';
+  const relDir = isRootLevel
+    ? posix.join(VERSIONS_DIR_NAME, book.id, versionId)
+    : posix.join(bookDirRel, VERSIONS_DIR_NAME, versionId);
+  const absDir = resolvePathInsideRoot(folderFullPath, relDir);
+  if (!absDir) {
+    throw new Error(`Invalid alternate version path: ${relDir}`);
+  }
+  return { absDir, relDir };
+}
+
+/**
+ * Computes the directory where the Primary version's files live on disk.
+ */
+export function getPrimaryBookDir(
+  folderFullPath: string,
+  book: { relativePath: string; isSingleFile: boolean }
+): { absDir: string; relDir: string } {
+  const bookDirRel = book.isSingleFile ? dirname(book.relativePath) : book.relativePath;
+  const relDir = !bookDirRel || bookDirRel === '.' ? '' : bookDirRel;
+  const absDir = relDir ? resolvePathInsideRoot(folderFullPath, relDir) : folderFullPath;
+  if (!absDir) {
+    throw new Error(`Invalid primary book directory: ${relDir}`);
+  }
+  return { absDir, relDir };
+}
+
+/**
+ * Moves a file safely across filesystems (rename with copy+unlink fallback).
+ */
+export function moveFileSafe(src: string, dest: string): void {
+  mkdirSync(dirname(dest), { recursive: true });
+  try {
+    renameSync(src, dest);
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === 'EXDEV') {
+      cpSync(src, dest, { force: true });
+      rmSync(src, { force: true });
+    } else {
+      throw err;
+    }
+  }
+}
+
+export function inferVersionFormat(filenames: string[]): string {
+  const exts = new Set(
+    filenames.map((f) => extname(f).replace(/^\./, '').toLowerCase()).filter((e) => e.length > 0)
+  );
+  if (exts.size === 0) return 'audio';
+  if (exts.size === 1) return [...exts][0]!;
+  return 'mixed';
+}
+
+export function formatVersionLabel(opts: {
+  format: string;
+  bitrate?: number | string | null;
+  mono?: boolean;
+  isOriginal?: boolean;
+}): string {
+  const fmtUpper = opts.format.toUpperCase();
+  if (opts.isOriginal) {
+    return `Original (${fmtUpper})`;
+  }
+  const parts = [fmtUpper];
+  if (opts.bitrate) {
+    const br =
+      typeof opts.bitrate === 'number'
+        ? `${Math.round(opts.bitrate / 1000)}k`
+        : opts.bitrate === 'auto'
+          ? 'Auto'
+          : opts.bitrate;
+    parts.push(br);
+  }
+  if (opts.mono) {
+    parts.push('Mono');
+  }
+  return parts.join(' · ');
+}
+
+/**
+ * Ensures a book has a Primary `book_versions` row and that any unlinked tracks
+ * are attached to it. Returns the Primary version ID (or null if the book has no tracks).
+ */
+export function ensurePrimaryVersionForBook(db: AppDatabase, bookId: string): string | null {
+  const existingPrimary = db
+    .select()
+    .from(bookVersions)
+    .where(
+      and(
+        eq(bookVersions.bookId, bookId),
+        eq(bookVersions.isPrimary, true),
+        isNull(bookVersions.trashedAt)
+      )
+    )
+    .get();
+
+  if (existingPrimary) {
+    // Attach any unlinked tracks to the primary version
+    db.update(tracks)
+      .set({ versionId: existingPrimary.id })
+      .where(and(eq(tracks.bookId, bookId), isNull(tracks.versionId)))
+      .run();
+    return existingPrimary.id;
+  }
+
+  const bookTracks = db
+    .select()
+    .from(tracks)
+    .where(and(eq(tracks.bookId, bookId), isNull(tracks.missingAt)))
+    .orderBy(asc(tracks.trackIndex))
+    .all();
+
+  if (bookTracks.length === 0) return null;
+
+  const now = new Date().toISOString();
+  const versionId = generateId();
+  const format = inferVersionFormat(bookTracks.map((t) => t.filename));
+  const totalSizeBytes = bookTracks.reduce((sum, t) => sum + t.sizeBytes, 0);
+  const durationSec = bookTracks.reduce((sum, t) => sum + t.durationSec, 0);
+  const first = bookTracks[0]!;
+
+  db.transaction((tx) => {
+    tx.insert(bookVersions)
+      .values({
+        id: versionId,
+        bookId,
+        label: formatVersionLabel({ format, isOriginal: true }),
+        format,
+        codec: first.codec ?? null,
+        bitrate: first.bitrate ?? null,
+        mono: false,
+        isPrimary: true,
+        storageSubdir: null,
+        trackCount: bookTracks.length,
+        totalSizeBytes,
+        durationSec,
+        sourceVersionId: null,
+        createdFrom: 'scan',
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    tx.update(tracks)
+      .set({ versionId })
+      .where(and(eq(tracks.bookId, bookId), isNull(tracks.versionId)))
+      .run();
+  });
+
+  return versionId;
+}
+
+/**
+ * Returns the set of all non-primary (alternate or trashed) version IDs so the
+ * library scanner never marks their tracks as missing during a normal scan.
+ */
+export function getNonPrimaryVersionIds(db: AppDatabase, bookId?: string): Set<string> {
+  const rows = bookId
+    ? db
+        .select({ id: bookVersions.id })
+        .from(bookVersions)
+        .where(and(eq(bookVersions.bookId, bookId), eq(bookVersions.isPrimary, false)))
+        .all()
+    : db
+        .select({ id: bookVersions.id })
+        .from(bookVersions)
+        .where(eq(bookVersions.isPrimary, false))
+        .all();
+  return new Set(rows.map((r) => r.id));
+}
+
+export function listBookVersions(
+  db: AppDatabase,
+  bookId: string,
+  options?: { includeTrashed?: boolean }
+): BookVersionSummary[] {
+  ensurePrimaryVersionForBook(db, bookId);
+
+  const conditions = [eq(bookVersions.bookId, bookId)];
+  if (!options?.includeTrashed) {
+    conditions.push(isNull(bookVersions.trashedAt));
+  }
+
+  return db
+    .select()
+    .from(bookVersions)
+    .where(and(...conditions))
+    .orderBy(desc(bookVersions.isPrimary), desc(bookVersions.createdAt))
+    .all() as BookVersionSummary[];
+}
+
+/**
+ * Resolves which version to serve for a book given an optional explicit `requestedVersionId`
+ * and optional user `preferredVersionId`, falling back to the book's Primary version.
+ */
+export function resolveBookVersion(
+  db: AppDatabase,
+  bookId: string,
+  options?: { requestedVersionId?: string | null; userPreferredVersionId?: string | null }
+): BookVersionSummary | null {
+  const activeVersions = listBookVersions(db, bookId, { includeTrashed: false });
+  if (activeVersions.length === 0) return null;
+
+  if (options?.requestedVersionId) {
+    const match = activeVersions.find((v) => v.id === options.requestedVersionId);
+    if (match) return match;
+  }
+
+  if (options?.userPreferredVersionId) {
+    const match = activeVersions.find((v) => v.id === options.userPreferredVersionId);
+    if (match) return match;
+  }
+
+  return activeVersions.find((v) => v.isPrimary) ?? activeVersions[0]!;
+}
+
+/**
+ * Maps an overall book timestamp (`overallSec`) into the corresponding `{ trackId, positionSec }`
+ * for a given `versionId`.
+ */
+export function mapOverallPositionToVersion(
+  db: AppDatabase,
+  versionId: string,
+  overallSec: number
+): { trackId: string | null; positionSec: number } {
+  const versionTracks = db
+    .select({
+      id: tracks.id,
+      durationSec: tracks.durationSec,
+    })
+    .from(tracks)
+    .where(and(eq(tracks.versionId, versionId), isNull(tracks.missingAt)))
+    .orderBy(asc(tracks.trackIndex))
+    .all();
+
+  if (versionTracks.length === 0) {
+    return { trackId: null, positionSec: Math.max(0, overallSec) };
+  }
+
+  const clamped = Math.max(0, overallSec);
+  let elapsed = 0;
+  for (const t of versionTracks) {
+    const dur = Math.max(0, t.durationSec);
+    if (clamped < elapsed + dur || t === versionTracks[versionTracks.length - 1]) {
+      return {
+        trackId: t.id,
+        positionSec: Math.min(dur > 0 ? dur : clamped - elapsed, Math.max(0, clamped - elapsed)),
+      };
+    }
+    elapsed += dur;
+  }
+
+  const last = versionTracks[versionTracks.length - 1]!;
+  return { trackId: last.id, positionSec: Math.max(0, last.durationSec) };
+}
+
+/**
+ * Computes the overall book timestamp (seconds from start of book) for a given track + position.
+ */
+export function computeOverallPositionForTrack(
+  db: AppDatabase,
+  trackId: string | null,
+  positionSec: number
+): number {
+  if (!trackId) return Math.max(0, positionSec);
+  const track = db.select().from(tracks).where(eq(tracks.id, trackId)).get();
+  if (!track) return Math.max(0, positionSec);
+
+  const siblingTracks = track.versionId
+    ? db
+        .select({ id: tracks.id, durationSec: tracks.durationSec })
+        .from(tracks)
+        .where(and(eq(tracks.versionId, track.versionId), isNull(tracks.missingAt)))
+        .orderBy(asc(tracks.trackIndex))
+        .all()
+    : db
+        .select({ id: tracks.id, durationSec: tracks.durationSec })
+        .from(tracks)
+        .where(and(eq(tracks.bookId, track.bookId), isNull(tracks.missingAt)))
+        .orderBy(asc(tracks.trackIndex))
+        .all();
+
+  let offset = 0;
+  for (const t of siblingTracks) {
+    if (t.id === track.id) {
+      return offset + Math.max(0, positionSec);
+    }
+    offset += Math.max(0, t.durationSec);
+  }
+  return Math.max(0, positionSec);
+}
+
+/**
+ * Promotes an alternate version to become the book's Primary version.
+ * Swaps files on disk: current primary -> `.versions/<oldPrimaryId>/`,
+ * target version -> book's primary folder.
+ */
+export function promoteVersionToPrimary(
+  db: AppDatabase,
+  bookId: string,
+  versionId: string,
+  actor?: BookHistoryActor
+): BookVersionSummary {
+  const book = db.select().from(books).where(eq(books.id, bookId)).get();
+  if (!book) throw new Error('Book not found');
+  if (!book.folderId) throw new Error('Book has no library folder');
+
+  const folder = db.select().from(libraryFolders).where(eq(libraryFolders.id, book.folderId)).get();
+  if (!folder) throw new Error('Library folder not found');
+
+  const targetVersion = db
+    .select()
+    .from(bookVersions)
+    .where(
+      and(
+        eq(bookVersions.id, versionId),
+        eq(bookVersions.bookId, bookId),
+        isNull(bookVersions.trashedAt)
+      )
+    )
+    .get();
+  if (!targetVersion) throw new Error('Version not found or is in the Recycle Bin');
+  if (targetVersion.isPrimary) return targetVersion as BookVersionSummary;
+
+  const currentPrimary = db
+    .select()
+    .from(bookVersions)
+    .where(
+      and(
+        eq(bookVersions.bookId, bookId),
+        eq(bookVersions.isPrimary, true),
+        isNull(bookVersions.trashedAt)
+      )
+    )
+    .get();
+
+  const targetTracks = db
+    .select()
+    .from(tracks)
+    .where(and(eq(tracks.versionId, versionId), isNull(tracks.missingAt)))
+    .orderBy(asc(tracks.trackIndex))
+    .all();
+  if (targetTracks.length === 0) {
+    throw new Error('Target version has no audio tracks');
+  }
+
+  const primaryDir = getPrimaryBookDir(folder.fullPath, book);
+  const movedFiles: Array<{ from: string; to: string }> = [];
+  const oldPrimaryUpdates: Array<{ trackId: string; newRelPath: string }> = [];
+  const newPrimaryUpdates: Array<{ trackId: string; newRelPath: string }> = [];
+
+  let oldPrimaryStorageSubdir: string | null = null;
+
+  try {
+    // 1. Move current primary's tracks into `.versions/<oldPrimaryId>/`
+    if (currentPrimary) {
+      const oldTracks = db
+        .select()
+        .from(tracks)
+        .where(and(eq(tracks.versionId, currentPrimary.id), isNull(tracks.missingAt)))
+        .orderBy(asc(tracks.trackIndex))
+        .all();
+
+      const altDest = getAlternateVersionDir(folder.fullPath, book, currentPrimary.id);
+      oldPrimaryStorageSubdir = altDest.relDir;
+      mkdirSync(altDest.absDir, { recursive: true });
+
+      for (const t of oldTracks) {
+        const srcAbs = resolvePathInsideRoot(folder.fullPath, t.relativePath);
+        if (!srcAbs || !existsSync(srcAbs)) continue;
+        // Preserve relative subpaths within the book dir (e.g. CD1/01.mp3)
+        const subRel = primaryDir.relDir
+          ? posix.relative(primaryDir.relDir, t.relativePath)
+          : basename(t.relativePath);
+        const safeSubRel = subRel.startsWith('..') ? basename(t.relativePath) : subRel;
+        const destAbs = resolvePathInsideRoot(altDest.absDir, safeSubRel);
+        if (!destAbs) throw new Error(`Unsafe destination path: ${safeSubRel}`);
+        moveFileSafe(srcAbs, destAbs);
+        movedFiles.push({ from: srcAbs, to: destAbs });
+        oldPrimaryUpdates.push({
+          trackId: t.id,
+          newRelPath: toPosixRel(folder.fullPath, destAbs),
+        });
+      }
+    }
+
+    // 2. Move target version's tracks into the primary book folder
+    const targetSubdir = targetVersion.storageSubdir;
+    for (const t of targetTracks) {
+      const srcAbs = resolvePathInsideRoot(folder.fullPath, t.relativePath);
+      if (!srcAbs || !existsSync(srcAbs)) {
+        throw new Error(`Track file missing on disk: ${t.relativePath}`);
+      }
+      const subRel = targetSubdir
+        ? posix.relative(targetSubdir, t.relativePath)
+        : basename(t.relativePath);
+      const safeSubRel = subRel.startsWith('..') ? basename(t.relativePath) : subRel;
+      const destAbs = resolvePathInsideRoot(primaryDir.absDir, safeSubRel);
+      if (!destAbs) throw new Error(`Unsafe primary destination path: ${safeSubRel}`);
+      moveFileSafe(srcAbs, destAbs);
+      movedFiles.push({ from: srcAbs, to: destAbs });
+      newPrimaryUpdates.push({
+        trackId: t.id,
+        newRelPath: toPosixRel(folder.fullPath, destAbs),
+      });
+    }
+
+    // Clean up now-empty alternate dir for targetVersion
+    if (targetSubdir) {
+      const oldAltAbs = resolvePathInsideRoot(folder.fullPath, targetSubdir);
+      if (oldAltAbs && isInsideRoot(folder.fullPath, oldAltAbs) && existsSync(oldAltAbs)) {
+        rmSync(oldAltAbs, { recursive: true, force: true });
+      }
+    }
+  } catch (err) {
+    // Best-effort rollback of moved files
+    for (let i = movedFiles.length - 1; i >= 0; i--) {
+      const m = movedFiles[i]!;
+      try {
+        if (existsSync(m.to)) moveFileSafe(m.to, m.from);
+      } catch {
+        // ignore rollback error
+      }
+    }
+    throw err;
+  }
+
+  const now = new Date().toISOString();
+  const newIsSingleFile = book.isSingleFile && newPrimaryUpdates.length === 1;
+  const newBookRelPath =
+    book.isSingleFile && newPrimaryUpdates.length === 1
+      ? newPrimaryUpdates[0]!.newRelPath
+      : book.relativePath;
+
+  db.transaction((tx) => {
+    if (currentPrimary) {
+      tx.update(bookVersions)
+        .set({
+          isPrimary: false,
+          storageSubdir: oldPrimaryStorageSubdir,
+          updatedAt: now,
+        })
+        .where(eq(bookVersions.id, currentPrimary.id))
+        .run();
+      for (const u of oldPrimaryUpdates) {
+        tx.update(tracks)
+          .set({ relativePath: u.newRelPath, updatedAt: now })
+          .where(eq(tracks.id, u.trackId))
+          .run();
+      }
+    }
+
+    tx.update(bookVersions)
+      .set({
+        isPrimary: true,
+        storageSubdir: null,
+        updatedAt: now,
+      })
+      .where(eq(bookVersions.id, versionId))
+      .run();
+
+    for (const u of newPrimaryUpdates) {
+      tx.update(tracks)
+        .set({ relativePath: u.newRelPath, updatedAt: now })
+        .where(eq(tracks.id, u.trackId))
+        .run();
+    }
+
+    tx.update(books)
+      .set({
+        relativePath: newBookRelPath,
+        isSingleFile: newIsSingleFile,
+        durationSec: targetVersion.durationSec,
+        updatedAt: now,
+      })
+      .where(eq(books.id, bookId))
+      .run();
+  });
+
+  if (actor) {
+    recordBookHistory(db, {
+      bookId,
+      action: 'edit',
+      source: 'manual',
+      actor,
+      summary: `Promoted version "${targetVersion.label}" to Primary`,
+    });
+  }
+
+  recordActivity(db, {
+    category: 'book',
+    action: 'version_promote',
+    status: 'completed',
+    summary: `Promoted "${targetVersion.label}" to Primary for "${book.title}"`,
+    actorUserId: actor?.userId ?? null,
+    actorUsername: actor?.username ?? null,
+    targetType: 'book',
+    targetId: bookId,
+    targetLabel: book.title,
+    details: { bookId, versionId, label: targetVersion.label },
+  });
+
+  return db
+    .select()
+    .from(bookVersions)
+    .where(eq(bookVersions.id, versionId))
+    .get() as BookVersionSummary;
+}
+
+/**
+ * Moves a book version to the Recycle Bin.
+ * Refuses to trash the last remaining active version of a book.
+ * If trashing the Primary version while alternates exist, promotes the newest alternate first.
+ */
+export function trashBookVersion(
+  db: AppDatabase,
+  bookId: string,
+  versionId: string,
+  actor?: BookHistoryActor
+): BookVersionSummary {
+  const book = db.select().from(books).where(eq(books.id, bookId)).get();
+  if (!book) throw new Error('Book not found');
+  if (!book.folderId) throw new Error('Book has no library folder');
+
+  const folder = db.select().from(libraryFolders).where(eq(libraryFolders.id, book.folderId)).get();
+  if (!folder) throw new Error('Library folder not found');
+
+  const activeVersions = listBookVersions(db, bookId, { includeTrashed: false });
+  const target = activeVersions.find((v) => v.id === versionId);
+  if (!target) throw new Error('Version not found or already in Recycle Bin');
+  if (activeVersions.length <= 1) {
+    throw new Error('Cannot delete the only remaining version of a book');
+  }
+
+  // If trashing the Primary version, promote the newest alternate first so the book folder stays valid
+  if (target.isPrimary) {
+    const replacement = activeVersions.find((v) => v.id !== versionId);
+    if (!replacement) throw new Error('No alternate version available to promote');
+    promoteVersionToPrimary(db, bookId, replacement.id, actor);
+  }
+
+  // Re-fetch target after possible demotion
+  const refreshedTarget = db
+    .select()
+    .from(bookVersions)
+    .where(eq(bookVersions.id, versionId))
+    .get();
+  if (!refreshedTarget) throw new Error('Version not found');
+
+  const versionTracks = db
+    .select()
+    .from(tracks)
+    .where(and(eq(tracks.versionId, versionId), isNull(tracks.missingAt)))
+    .orderBy(asc(tracks.trackIndex))
+    .all();
+
+  const timestamp = Date.now();
+  const recycleRelDir = posix.join(
+    RECYCLE_BIN_DIR_NAME,
+    `version-${timestamp}-${versionId.slice(0, 8)}`
+  );
+  const recycleAbsDir = resolvePathInsideRoot(folder.fullPath, recycleRelDir);
+  if (!recycleAbsDir) throw new Error('Invalid recycle bin path');
+  mkdirSync(recycleAbsDir, { recursive: true });
+
+  const trackUpdates: Array<{ trackId: string; newRelPath: string }> = [];
+  const sourceSubdir = refreshedTarget.storageSubdir;
+
+  for (const t of versionTracks) {
+    const srcAbs = resolvePathInsideRoot(folder.fullPath, t.relativePath);
+    if (!srcAbs || !existsSync(srcAbs)) continue;
+    const subRel = sourceSubdir
+      ? posix.relative(sourceSubdir, t.relativePath)
+      : basename(t.relativePath);
+    const safeSubRel = subRel.startsWith('..') ? basename(t.relativePath) : subRel;
+    const destAbs = resolvePathInsideRoot(recycleAbsDir, safeSubRel);
+    if (!destAbs) throw new Error(`Unsafe recycle path: ${safeSubRel}`);
+    moveFileSafe(srcAbs, destAbs);
+    trackUpdates.push({
+      trackId: t.id,
+      newRelPath: toPosixRel(folder.fullPath, destAbs),
+    });
+  }
+
+  if (sourceSubdir) {
+    const oldAltAbs = resolvePathInsideRoot(folder.fullPath, sourceSubdir);
+    if (oldAltAbs && isInsideRoot(folder.fullPath, oldAltAbs) && existsSync(oldAltAbs)) {
+      rmSync(oldAltAbs, { recursive: true, force: true });
+    }
+  }
+
+  const now = new Date().toISOString();
+  db.transaction((tx) => {
+    tx.update(bookVersions)
+      .set({
+        isPrimary: false,
+        storageSubdir: null,
+        trashedAt: now,
+        trashedRecycleDir: recycleRelDir,
+        trashedByUserId: actor?.userId ?? null,
+        updatedAt: now,
+      })
+      .where(eq(bookVersions.id, versionId))
+      .run();
+
+    for (const u of trackUpdates) {
+      tx.update(tracks)
+        .set({ relativePath: u.newRelPath, updatedAt: now })
+        .where(eq(tracks.id, u.trackId))
+        .run();
+    }
+
+    // Clear preferredVersionId for users who had selected this version
+    tx.update(progress)
+      .set({ preferredVersionId: null })
+      .where(eq(progress.preferredVersionId, versionId))
+      .run();
+  });
+
+  recordActivity(db, {
+    category: 'book',
+    action: 'version_trash',
+    status: 'completed',
+    summary: `Moved version "${refreshedTarget.label}" of "${book.title}" to Recycle Bin`,
+    actorUserId: actor?.userId ?? null,
+    actorUsername: actor?.username ?? null,
+    targetType: 'book',
+    targetId: bookId,
+    targetLabel: book.title,
+    details: { bookId, versionId, label: refreshedTarget.label, recycleRelDir },
+  });
+
+  return db
+    .select()
+    .from(bookVersions)
+    .where(eq(bookVersions.id, versionId))
+    .get() as BookVersionSummary;
+}
+
+/**
+ * Non-destructively restores a trashed version from the Recycle Bin into `.versions/<versionId>/`
+ * as an alternate version.
+ */
+export function restoreBookVersion(
+  db: AppDatabase,
+  bookId: string,
+  versionId: string,
+  actor?: BookHistoryActor
+): BookVersionSummary {
+  const book = db.select().from(books).where(eq(books.id, bookId)).get();
+  if (!book) throw new Error('Book not found');
+  if (!book.folderId) throw new Error('Book has no library folder');
+
+  const folder = db.select().from(libraryFolders).where(eq(libraryFolders.id, book.folderId)).get();
+  if (!folder) throw new Error('Library folder not found');
+
+  const version = db
+    .select()
+    .from(bookVersions)
+    .where(
+      and(
+        eq(bookVersions.id, versionId),
+        eq(bookVersions.bookId, bookId),
+        isNotNull(bookVersions.trashedAt)
+      )
+    )
+    .get();
+  if (!version) throw new Error('Recycled version not found');
+  if (!version.trashedRecycleDir) {
+    throw new Error('Recycled version has no stored backup path');
+  }
+
+  const recycleAbsDir = resolvePathInsideRoot(folder.fullPath, version.trashedRecycleDir);
+  if (!recycleAbsDir || !existsSync(recycleAbsDir)) {
+    throw new Error('Recycled version files no longer exist on disk');
+  }
+
+  const altDest = getAlternateVersionDir(folder.fullPath, book, versionId);
+  mkdirSync(altDest.absDir, { recursive: true });
+
+  const versionTracks = db
+    .select()
+    .from(tracks)
+    .where(eq(tracks.versionId, versionId))
+    .orderBy(asc(tracks.trackIndex))
+    .all();
+
+  const trackUpdates: Array<{ trackId: string; newRelPath: string }> = [];
+  for (const t of versionTracks) {
+    const srcAbs = resolvePathInsideRoot(folder.fullPath, t.relativePath);
+    if (!srcAbs || !existsSync(srcAbs)) {
+      throw new Error(`Recycled track file missing: ${t.filename}`);
+    }
+    const subRel = posix.relative(version.trashedRecycleDir, t.relativePath);
+    const safeSubRel = subRel.startsWith('..') ? basename(t.relativePath) : subRel;
+    const destAbs = resolvePathInsideRoot(altDest.absDir, safeSubRel);
+    if (!destAbs) throw new Error(`Unsafe restore destination: ${safeSubRel}`);
+    moveFileSafe(srcAbs, destAbs);
+    trackUpdates.push({
+      trackId: t.id,
+      newRelPath: toPosixRel(folder.fullPath, destAbs),
+    });
+  }
+
+  // Clean up empty recycle bin folder
+  if (isInsideRoot(folder.fullPath, recycleAbsDir) && existsSync(recycleAbsDir)) {
+    rmSync(recycleAbsDir, { recursive: true, force: true });
+  }
+
+  const now = new Date().toISOString();
+  db.transaction((tx) => {
+    tx.update(bookVersions)
+      .set({
+        isPrimary: false,
+        storageSubdir: altDest.relDir,
+        trashedAt: null,
+        trashedRecycleDir: null,
+        trashedByUserId: null,
+        updatedAt: now,
+      })
+      .where(eq(bookVersions.id, versionId))
+      .run();
+
+    for (const u of trackUpdates) {
+      tx.update(tracks)
+        .set({ relativePath: u.newRelPath, missingAt: null, updatedAt: now })
+        .where(eq(tracks.id, u.trackId))
+        .run();
+    }
+  });
+
+  if (actor) {
+    recordBookHistory(db, {
+      bookId,
+      action: 'edit',
+      source: 'manual',
+      actor,
+      summary: `Restored version "${version.label}" from Recycle Bin`,
+    });
+  }
+
+  recordActivity(db, {
+    category: 'book',
+    action: 'version_restore',
+    status: 'completed',
+    summary: `Restored version "${version.label}" of "${book.title}" from Recycle Bin`,
+    actorUserId: actor?.userId ?? null,
+    actorUsername: actor?.username ?? null,
+    targetType: 'book',
+    targetId: bookId,
+    targetLabel: book.title,
+    details: { bookId, versionId, label: version.label },
+  });
+
+  return db
+    .select()
+    .from(bookVersions)
+    .where(eq(bookVersions.id, versionId))
+    .get() as BookVersionSummary;
+}
+
+/**
+ * Permanently deletes a trashed version from disk and the database.
+ */
+export function purgeBookVersion(
+  db: AppDatabase,
+  versionId: string,
+  actor?: BookHistoryActor
+): { deletedFiles: boolean; sizeBytes: number } {
+  const version = db
+    .select()
+    .from(bookVersions)
+    .where(and(eq(bookVersions.id, versionId), isNotNull(bookVersions.trashedAt)))
+    .get();
+  if (!version) throw new Error('Recycled version not found');
+
+  const book = db.select().from(books).where(eq(books.id, version.bookId)).get();
+  let deletedFiles = false;
+
+  if (book?.folderId && version.trashedRecycleDir) {
+    const folder = db
+      .select()
+      .from(libraryFolders)
+      .where(eq(libraryFolders.id, book.folderId))
+      .get();
+    if (folder) {
+      const recycleAbsDir = resolvePathInsideRoot(folder.fullPath, version.trashedRecycleDir);
+      if (
+        recycleAbsDir &&
+        isInsideRoot(folder.fullPath, recycleAbsDir) &&
+        existsSync(recycleAbsDir)
+      ) {
+        rmSync(recycleAbsDir, { recursive: true, force: true });
+        deletedFiles = true;
+      }
+    }
+  }
+
+  db.transaction((tx) => {
+    const versionTrackIds = tx
+      .select({ id: tracks.id })
+      .from(tracks)
+      .where(eq(tracks.versionId, versionId))
+      .all()
+      .map((t) => t.id);
+
+    if (versionTrackIds.length > 0) {
+      tx.delete(chapters).where(inArray(chapters.trackId, versionTrackIds)).run();
+      tx.delete(tracks).where(inArray(tracks.id, versionTrackIds)).run();
+    }
+    tx.delete(bookVersions).where(eq(bookVersions.id, versionId)).run();
+  });
+
+  if (book) {
+    recordActivity(db, {
+      category: 'book',
+      action: 'version_purge',
+      status: 'completed',
+      summary: `Permanently deleted version "${version.label}" of "${book.title}"`,
+      actorUserId: actor?.userId ?? null,
+      actorUsername: actor?.username ?? null,
+      targetType: 'book',
+      targetId: book.id,
+      targetLabel: book.title,
+      details: {
+        bookId: book.id,
+        versionId,
+        label: version.label,
+        sizeBytes: version.totalSizeBytes,
+      },
+    });
+  }
+
+  return { deletedFiles, sizeBytes: version.totalSizeBytes };
+}

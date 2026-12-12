@@ -4,9 +4,11 @@ import {
   ChevronRight,
   Filter,
   FolderSync,
+  Info,
   Plus,
   RotateCcw,
   SlidersHorizontal,
+  X,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import {
@@ -114,6 +116,7 @@ export function LibraryOrganizationSchemaSection({
     () => libTitleFilters.ignoredPhrases.length > 0 || libTitleFilters.extraGenreKeywords.length > 0
   );
   const [showAllPreviewExamples, setShowAllPreviewExamples] = useState(false);
+  const [showSmartTitleInfo, setShowSmartTitleInfo] = useState(false);
   const [openTokenField, setOpenTokenField] = useState<TemplateFieldKey | null>(null);
 
   const isAdvancedOpen = advancedExpanded || Boolean(validationError);
@@ -291,40 +294,149 @@ export function LibraryOrganizationSchemaSection({
               )}
             </div>
 
+            {showSmartTitleInfo && (
+              <div
+                id="smart-title-info-panel"
+                className="space-y-2.5 rounded-xl border border-amber-500/30 bg-stone-950/90 p-3.5 text-[11px] text-stone-300"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-1.5 font-semibold text-amber-300">
+                    <Info className="h-3.5 w-3.5 shrink-0" />
+                    <span>
+                      How Smart Title (
+                      <code className="font-mono text-amber-200">{'{distinct_title}'}</code>) works
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowSmartTitleInfo(false)}
+                    aria-label="Close Smart Title explanation"
+                    className="rounded-md p-0.5 text-stone-400 transition hover:bg-stone-800 hover:text-stone-200"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+
+                <p className="leading-relaxed text-stone-400">
+                  In series folders,{' '}
+                  <code className="font-mono text-stone-200">{'{distinct_title}'}</code>{' '}
+                  automatically strips out redundant parts of a book&apos;s title—such as the series
+                  name, book number, and common genre tags (like &ldquo;Book 1&rdquo; or &ldquo;A
+                  LitRPG Adventure&rdquo;). If nothing unique remains, the{' '}
+                  <code className="font-mono text-stone-200">- Title</code> suffix is omitted
+                  completely so folder names stay clean.
+                </p>
+
+                <div className="space-y-1.5 rounded-lg border border-stone-800/90 bg-stone-900/50 p-2.5">
+                  <div>
+                    <div className="font-medium text-stone-200">
+                      1. Redundant title &rarr; omitted
+                    </div>
+                    <div className="text-[10px] text-stone-400">
+                      Series: <span className="text-stone-300">He Who Fights with Monsters</span>,
+                      Book 1, Title:{' '}
+                      <span className="text-stone-300">He Who Fights with Monsters, Book 1</span>
+                    </div>
+                    <code className="mt-0.5 block break-words font-mono text-[10px] text-amber-300/90">
+                      Author / He Who Fights with Monsters / He Who Fights with Monsters 01
+                    </code>
+                  </div>
+
+                  <div className="border-t border-stone-800/80 pt-1.5">
+                    <div className="font-medium text-stone-200">
+                      2. Redundant prefix &rarr; stripped
+                    </div>
+                    <div className="text-[10px] text-stone-400">
+                      Series: <span className="text-stone-300">Dune</span>, Book 2, Title:{' '}
+                      <span className="text-stone-300">Dune 02: Dune Messiah</span>
+                    </div>
+                    <code className="mt-0.5 block break-words font-mono text-[10px] text-amber-300/90">
+                      Author / Dune / Dune 02 - Dune Messiah
+                    </code>
+                  </div>
+
+                  <div className="border-t border-stone-800/80 pt-1.5">
+                    <div className="font-medium text-stone-200">3. Distinct title &rarr; kept</div>
+                    <div className="text-[10px] text-stone-400">
+                      Series: <span className="text-stone-300">Harry Potter</span>, Book 1, Title:{' '}
+                      <span className="text-stone-300">The Sorcerer&apos;s Stone</span>
+                    </div>
+                    <code className="mt-0.5 block break-words font-mono text-[10px] text-amber-300/90">
+                      Author / Harry Potter / Harry Potter 01 - The Sorcerer&apos;s Stone
+                    </code>
+                  </div>
+                </div>
+
+                <p className="text-[10px] text-stone-500">
+                  Tip: You can customize ignored phrases and genre keywords under{' '}
+                  <span className="text-stone-300">
+                    Customize Templates &amp; Filters &rarr; Smart Title Filters
+                  </span>{' '}
+                  below.
+                </p>
+              </div>
+            )}
+
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               {ORGANIZATION_PRESETS.map((preset) => {
                 const active = activePresetId === preset.id;
+                const isSmartTitlePreset = preset.id === 'series_smart_title';
                 return (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    onClick={() =>
-                      onChange((prev) => ({
-                        ...prev,
-                        seriesFolderTemplate: preset.seriesFolderTemplate,
-                        standaloneFolderTemplate: preset.standaloneFolderTemplate,
-                        singleFileTemplate: preset.singleFileTemplate,
-                        multiFileTemplate: preset.multiFileTemplate,
-                      }))
-                    }
-                    className={`group flex flex-col items-start rounded-xl border px-3 py-2.5 text-left transition ${
-                      active
-                        ? 'border-amber-500/60 bg-amber-500/10'
-                        : 'border-stone-800 bg-stone-950/60 hover:border-stone-700 hover:bg-stone-900/70'
-                    }`}
-                  >
-                    <div className="flex w-full items-center justify-between gap-2">
-                      <span
-                        className={`text-xs font-semibold ${
-                          active ? 'text-amber-200' : 'text-stone-200 group-hover:text-stone-100'
+                  <div key={preset.id} className="relative">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onChange((prev) => ({
+                          ...prev,
+                          seriesFolderTemplate: preset.seriesFolderTemplate,
+                          standaloneFolderTemplate: preset.standaloneFolderTemplate,
+                          singleFileTemplate: preset.singleFileTemplate,
+                          multiFileTemplate: preset.multiFileTemplate,
+                        }))
+                      }
+                      className={`group flex h-full w-full flex-col items-start rounded-xl border px-3 py-2.5 text-left transition ${
+                        active
+                          ? 'border-amber-500/60 bg-amber-500/10'
+                          : 'border-stone-800 bg-stone-950/60 hover:border-stone-700 hover:bg-stone-900/70'
+                      }`}
+                    >
+                      <div
+                        className={`flex w-full items-center justify-between gap-2 ${
+                          isSmartTitlePreset ? 'pr-7' : ''
                         }`}
                       >
-                        {preset.label}
+                        <span
+                          className={`text-xs font-semibold ${
+                            active ? 'text-amber-200' : 'text-stone-200 group-hover:text-stone-100'
+                          }`}
+                        >
+                          {preset.label}
+                        </span>
+                        {active && <Check className="h-3.5 w-3.5 shrink-0 text-amber-400" />}
+                      </div>
+                      <span className="mt-0.5 text-[11px] text-stone-400">
+                        {preset.description}
                       </span>
-                      {active && <Check className="h-3.5 w-3.5 shrink-0 text-amber-400" />}
-                    </div>
-                    <span className="mt-0.5 text-[11px] text-stone-400">{preset.description}</span>
-                  </button>
+                    </button>
+
+                    {isSmartTitlePreset && (
+                      <button
+                        type="button"
+                        onClick={() => setShowSmartTitleInfo((v) => !v)}
+                        aria-label="Learn how Smart Title works"
+                        aria-expanded={showSmartTitleInfo}
+                        aria-controls="smart-title-info-panel"
+                        title="What does Smart Title / omits redundant title mean?"
+                        className={`absolute top-2 right-2 flex h-6 w-6 items-center justify-center rounded-full border transition ${
+                          showSmartTitleInfo
+                            ? 'border-amber-500/60 bg-amber-500/20 text-amber-300'
+                            : 'border-stone-700/80 bg-stone-900/80 text-stone-400 hover:border-amber-500/50 hover:text-amber-300'
+                        }`}
+                      >
+                        <Info className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
                 );
               })}
             </div>

@@ -441,7 +441,7 @@ export function BookManageMenu({
                   <span className="block truncate text-[11px] text-stone-400">
                     {book.missingAt
                       ? 'Audio files are missing on disk'
-                      : 'Convert or merge into .m4b or .opus'}
+                      : 'Convert or merge into .m4b (AAC or Opus)'}
                   </span>
                 </span>
               </button>

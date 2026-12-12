@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AUDIO_EXTENSIONS, getMimeTypeForExt, isAudioExtension } from '../lib/audio-formats';
@@ -9,7 +9,11 @@ import {
   buildConcatList,
   buildFfmetadata,
   canStreamCopyToM4b,
+  canStreamCopyToOpusM4b,
   parseFfmpegProgressLine,
+  planOpusEncodingChunks,
+  resolveOpusEncodeConcurrency,
+  runParallelOpusEncode,
 } from './audio-converter';
 
 describe('audio-formats', () => {
@@ -100,13 +104,157 @@ describe('audio-converter helpers', () => {
       '32k',
       '-vbr',
       'on',
+      '-compression_level',
+      '6',
       '-application',
       'audio',
       '-ac',
       '1',
+      '-movflags',
+      '+faststart',
       '-f',
-      'ogg',
+      'mp4',
     ]);
+
+    expect(
+      buildAudioCodecArgs({ format: 'opus', bitrate: 'auto', mono: false, allowStreamCopy: true })
+    ).toEqual(['-c:a', 'copy', '-movflags', '+faststart', '-f', 'mp4']);
+
+    expect(
+      buildAudioCodecArgs({ format: 'opus', bitrate: 'auto', mono: true, allowStreamCopy: true })
+    ).toEqual([
+      '-c:a',
+      'libopus',
+      '-b:a',
+      '48k',
+      '-vbr',
+      'on',
+      '-compression_level',
+      '6',
+      '-application',
+      'audio',
+      '-ac',
+      '1',
+      '-movflags',
+      '+faststart',
+      '-f',
+      'mp4',
+    ]);
+  });
+
+  test('canStreamCopyToOpusM4b only returns true when all tracks are Opus', () => {
+    expect(canStreamCopyToOpusM4b([{ codec: 'opus', filename: 'book.opus' }])).toBe(true);
+    expect(canStreamCopyToOpusM4b([{ codec: 'opus', filename: 'book.m4b' }])).toBe(true);
+    expect(canStreamCopyToOpusM4b([{ codec: null, filename: 'book.opus' }])).toBe(true);
+    expect(canStreamCopyToOpusM4b([{ codec: 'aac', filename: 'book.m4b' }])).toBe(false);
+    expect(canStreamCopyToOpusM4b([])).toBe(false);
+  });
+
+  test('resolveOpusEncodeConcurrency respects env override and CPU bounds', () => {
+    expect(resolveOpusEncodeConcurrency('4', 16)).toBe(4);
+    expect(resolveOpusEncodeConcurrency('1', 16)).toBe(1);
+    expect(resolveOpusEncodeConcurrency('99', 16)).toBe(32);
+    expect(resolveOpusEncodeConcurrency('', 1)).toBe(1);
+    expect(resolveOpusEncodeConcurrency(undefined, 2)).toBe(2);
+    expect(resolveOpusEncodeConcurrency(undefined, 4)).toBe(3);
+    expect(resolveOpusEncodeConcurrency(undefined, 16)).toBe(8);
+  });
+
+  test('planOpusEncodingChunks handles fallback, single-file split, and multi-file tracks', () => {
+    // Fallback when workers <= 1 or short duration
+    expect(planOpusEncodingChunks([{ absPath: '/a.m4b', durationSec: 3600 }], 3600, 1)).toBeNull();
+    expect(planOpusEncodingChunks([{ absPath: '/a.m4b', durationSec: 300 }], 300, 4)).toBeNull();
+
+    // Single-file split into time chunks
+    const single = planOpusEncodingChunks([{ absPath: '/a.m4b', durationSec: 1200 }], 1200, 4);
+    expect(single).not.toBeNull();
+    expect(single).toHaveLength(4);
+    expect(single![0]).toMatchObject({ index: 0, startSec: 0, durationSec: 300 });
+    expect(single![3]).toMatchObject({ index: 3, startSec: 900, durationSec: undefined });
+
+    // Multi-file book encodes per track
+    const multi = planOpusEncodingChunks(
+      [
+        { absPath: '/01.mp3', durationSec: 400 },
+        { absPath: '/02.mp3', durationSec: 500 },
+      ],
+      900,
+      4
+    );
+    expect(multi).not.toBeNull();
+    expect(multi).toHaveLength(2);
+    expect(multi![0]).toMatchObject({ index: 0, inputPath: '/01.mp3' });
+    expect(multi![0]?.startSec).toBeUndefined();
+    expect(multi![0]?.durationSec).toBeUndefined();
+    expect(multi![1]).toMatchObject({ index: 1, inputPath: '/02.mp3' });
+  });
+
+  test('runParallelOpusEncode produces valid concatenated Opus with metadata and chapters', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'audiobook-parallel-opus-'));
+    try {
+      const inputPath = join(dir, 'source.m4a');
+      const gen = Bun.spawnSync([
+        'ffmpeg',
+        '-y',
+        '-f',
+        'lavfi',
+        '-i',
+        'sine=frequency=440:duration=4',
+        '-ac',
+        '1',
+        '-ar',
+        '48000',
+        '-c:a',
+        'aac',
+        '-b:a',
+        '64k',
+        inputPath,
+      ]);
+      if (gen.exitCode !== 0) {
+        return; // ffmpeg unavailable in environment
+      }
+
+      const metaPath = join(dir, 'ffmetadata.txt');
+      writeFileSync(
+        metaPath,
+        buildFfmetadata({ title: 'Parallel Book', author: 'Test Author' }, [
+          { title: 'Part 1', startSec: 0, endSec: 2 },
+          { title: 'Part 2', startSec: 2, endSec: 4 },
+        ]),
+        'utf8'
+      );
+
+      const chunks = planOpusEncodingChunks([{ absPath: inputPath, durationSec: 4 }], 4, 2, {
+        minTotalDurationSec: 2,
+        minChunkDurationSec: 1,
+      });
+      expect(chunks).not.toBeNull();
+      expect(chunks).toHaveLength(2);
+
+      const tempOutPath = join(dir, 'output.m4b');
+      const progressValues: number[] = [];
+      await runParallelOpusEncode({
+        chunks: chunks!,
+        workers: 2,
+        codecArgs: buildAudioCodecArgs({ format: 'opus', bitrate: '32k', mono: true }),
+        metaPath,
+        workDir: dir,
+        tempOutPath,
+        totalDurationSec: 4,
+        onProgress: (f) => progressValues.push(f),
+      });
+
+      const probed = await probeAudioFile(tempOutPath);
+      expect(probed.codec).toBe('opus');
+      expect(probed.durationSec).toBeGreaterThan(3.5);
+      expect(probed.durationSec).toBeLessThan(4.5);
+      expect(probed.chapters.length).toBe(2);
+      expect(probed.chapters[0]?.title).toBe('Part 1');
+      expect(probed.chapters[1]?.title).toBe('Part 2');
+      expect(progressValues.length).toBeGreaterThan(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   test('probeAudioFile extracts channels, channelLayout, and sampleRate for mono and stereo', async () => {

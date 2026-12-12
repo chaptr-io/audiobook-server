@@ -1,6 +1,7 @@
 import {
   AlertCircle,
   Bookmark as BookmarkIcon,
+  Info,
   List,
   Loader2,
   Moon,
@@ -57,6 +58,7 @@ import {
 
 const loadMobileNowPlayingSheet = createMemoizedLoader(() => import('./MobileNowPlayingSheet'));
 const loadPlayerSettingsModal = createMemoizedLoader(() => import('./PlayerSettingsModal'));
+const loadFileInfoModal = createMemoizedLoader(() => import('./FileInfoModal'));
 
 const MobileNowPlayingSheet = lazy(() =>
   loadMobileNowPlayingSheet().then((m) => ({ default: m.MobileNowPlayingSheet }))
@@ -64,6 +66,7 @@ const MobileNowPlayingSheet = lazy(() =>
 const PlayerSettingsModal = lazy(() =>
   loadPlayerSettingsModal().then((m) => ({ default: m.PlayerSettingsModal }))
 );
+const FileInfoModal = lazy(() => loadFileInfoModal().then((m) => ({ default: m.FileInfoModal })));
 
 export { formatRate };
 
@@ -742,6 +745,21 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                   </button>
                 )}
 
+                {/* File info button (desktop) */}
+                <button
+                  type="button"
+                  onClick={() => openModal('file-info')}
+                  title="File info"
+                  aria-label="Open file info"
+                  className={`flex h-8 items-center gap-1 rounded-lg border px-2 text-xs font-medium transition ${
+                    activeModal === 'file-info'
+                      ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
+                      : 'border-stone-800 bg-stone-900 text-stone-400 hover:border-stone-700 hover:text-stone-200'
+                  }`}
+                >
+                  <Info className="h-3.5 w-3.5" />
+                </button>
+
                 {/* Player settings button (desktop) */}
                 <button
                   type="button"
@@ -992,6 +1010,13 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
         />
 
         {activeModal === 'settings' && <PlayerSettingsModal onClose={() => setActiveModal(null)} />}
+        {activeModal === 'file-info' && (
+          <FileInfoModal
+            book={book}
+            currentTrack={player.currentTrack}
+            onClose={() => setActiveModal(null)}
+          />
+        )}
       </Suspense>
     </>
   );

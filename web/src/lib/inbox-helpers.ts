@@ -181,3 +181,15 @@ export function sortInboxStagedItemsByDestination<
     return cmp !== 0 ? cmp : a.id.localeCompare(b.id);
   });
 }
+
+export function getDefaultInboxCardExpansion(
+  item: Pick<InboxStagedItem, 'matchStatus' | 'status'>
+): { metadata: boolean; files: boolean } {
+  const isConflict = item.status === 'conflict';
+  const needsMatchReview =
+    item.matchStatus === 'unmatched' || item.matchStatus === 'low_confidence';
+  return {
+    metadata: isConflict || needsMatchReview,
+    files: true,
+  };
+}

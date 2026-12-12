@@ -16,3 +16,8 @@ android
 .githooks
 .devcontainer
 e2e
+certs
+docs
+site
+server/tests
+web/tests

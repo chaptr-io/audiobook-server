@@ -850,7 +850,7 @@ export function InboxPage({
                 type="button"
                 onClick={() => void handleImportSelected()}
                 disabled={selectedReadyItems.length === 0 || importing || Boolean(activeImportJob)}
-                className={`inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-emerald-500 px-3 text-xs font-semibold text-stone-950 transition hover:bg-emerald-400 disabled:cursor-not-allowed disabled:opacity-50 md:flex-initial md:gap-2 md:px-3.5 ${
+                className={`theme-accent-2-solid inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-xl px-3 text-xs font-semibold transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50 md:flex-initial md:gap-2 md:px-3.5 ${
                   libraries.length > 1 && selectedItems.length > 0 ? '' : 'flex-1'
                 }`}
               >

@@ -509,8 +509,8 @@ export function DistinctTitleFiltersEditor({
           aria-label="Test book title"
           className="w-full rounded-lg border border-stone-800 bg-stone-900/80 px-2.5 py-1.5 text-xs text-stone-200 outline-none focus:border-amber-500/50"
         />
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-stone-800/80 bg-stone-950 px-2.5 py-2 text-[11px]">
-          <div className="min-w-0">
+        <div className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1.5 rounded-lg border border-stone-800/80 bg-stone-950 px-2.5 py-2 text-[11px]">
+          <div className="min-w-0 break-words">
             <span className="text-stone-500">{'{distinct_title}'}: </span>
             {testDistinctResult ? (
               <span className="font-mono text-emerald-300">{testDistinctResult}</span>
@@ -518,7 +518,7 @@ export function DistinctTitleFiltersEditor({
               <span className="font-mono italic text-stone-500">(omitted)</span>
             )}
           </div>
-          <div className="min-w-0 truncate">
+          <div className="min-w-0 break-words">
             <span className="text-stone-500">Folder: </span>
             <span className="font-mono text-amber-300">{testLeafPreview}</span>
           </div>

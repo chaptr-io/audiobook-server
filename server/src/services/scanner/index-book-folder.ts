@@ -178,6 +178,8 @@ export async function indexBookFolderEntry(
       mimeType: getMimeTypeForExt(prep.file.ext),
       codec: probe?.codec ?? null,
       bitrate: probe?.bitrate ?? null,
+      sampleRate: probe?.sampleRate ?? null,
+      channels: probe?.channels ?? null,
     };
   });
 
@@ -359,6 +361,8 @@ export async function indexBookFolderEntry(
           mimeType: tp.mimeType,
           codec: tp.codec,
           bitrate: tp.bitrate,
+          sampleRate: tp.sampleRate,
+          channels: tp.channels,
           missingAt: null,
           createdAt: nowIso,
           updatedAt: nowIso,

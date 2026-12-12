@@ -77,6 +77,7 @@ describe('LibraryOrganizationSchemaSection', () => {
     );
 
     expect(html).toContain('Folder Style');
+    expect(html).toContain('Learn how Smart Title works');
     expect(html).toContain('Live Preview');
     expect(html).toContain('Series Book #1');
     expect(html).toContain('Standalone Book');

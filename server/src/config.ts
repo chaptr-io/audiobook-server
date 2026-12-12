@@ -43,6 +43,23 @@ const envSchema = z.object({
         .filter(Boolean)
     ),
   TRUST_PROXY: boolString.default(false),
+  PUBLIC_URL: z
+    .string()
+    .optional()
+    .transform((val) => {
+      const trimmed = val?.trim();
+      if (!trimmed) return undefined;
+      let parsed: URL;
+      try {
+        parsed = new URL(trimmed);
+      } catch {
+        throw new Error(`Invalid PUBLIC_URL "${val}". Expected an http(s):// origin.`);
+      }
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+        throw new Error(`Invalid PUBLIC_URL "${val}". Protocol must be http: or https:.`);
+      }
+      return parsed.origin;
+    }),
   DATA_DIR: z.string().min(1).default('/data'),
   DATABASE_PATH: z.string().optional(),
   AUDIOBOOKS_DIR: z.string().min(1).default('/audiobooks'),

@@ -68,15 +68,21 @@ export function createRateLimiter(options: {
 
 export function getClientIp(c: Context, trustProxy: boolean): string {
   if (trustProxy) {
-    const cfIp = c.req.header('cf-connecting-ip')?.trim();
-    if (cfIp) return cfIp;
-    const xff = c.req.header('x-forwarded-for');
-    if (xff) {
-      const first = xff.split(',')[0]?.trim();
-      if (first) return first;
-    }
     const realIp = c.req.header('x-real-ip')?.trim();
     if (realIp) return realIp;
+    const xff = c.req.header('x-forwarded-for');
+    if (xff) {
+      const parts = xff
+        .split(',')
+        .map((part) => part.trim())
+        .filter(Boolean);
+      const rightmost = parts[parts.length - 1];
+      if (rightmost) return rightmost;
+    }
+  }
+  const env = c.env as { remoteAddress?: unknown } | undefined;
+  if (typeof env?.remoteAddress === 'string' && env.remoteAddress.trim()) {
+    return env.remoteAddress.trim();
   }
   return 'direct';
 }

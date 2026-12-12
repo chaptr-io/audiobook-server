@@ -1,6 +1,7 @@
 import {
   BookDashed,
   CalendarRange,
+  FolderSync,
   Layers,
   Loader2,
   Pencil,
@@ -621,6 +622,36 @@ export function LibraryToolbar({
                             </span>
                           </span>
                         </button>
+                      </>
+                    )}
+                    {isAdmin && (
+                      <>
+                        <ToolbarMenuSection label="Files" />
+                        <Link
+                          to={
+                            libraryId
+                              ? `/organize?scope=library&libraryId=${encodeURIComponent(libraryId)}`
+                              : '/organize'
+                          }
+                          role="menuitem"
+                          onClick={() => setManageMenuOpen(false)}
+                          className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none"
+                        >
+                          <span
+                            aria-hidden="true"
+                            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/25"
+                          >
+                            <FolderSync className="h-3.5 w-3.5" />
+                          </span>
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200">
+                              Organize Files
+                            </span>
+                            <span className="block truncate text-[11px] text-stone-400">
+                              Preview &amp; organize folders and audio files on disk
+                            </span>
+                          </span>
+                        </Link>
                       </>
                     )}
                   </>

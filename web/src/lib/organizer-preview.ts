@@ -791,15 +791,13 @@ function buildSeriesRegexSource(rawSeries: string): string | null {
     coreWords = coreWords.slice(1);
   }
 
-  let trailingOpt = '';
   if (
     coreWords.length >= 2 &&
     OPTIONAL_TRAILING_SERIES_WORDS.has(coreWords[coreWords.length - 1]!.toLowerCase())
   ) {
-    const lastWord = coreWords[coreWords.length - 1]!;
     coreWords = coreWords.slice(0, -1);
-    trailingOpt = `(?:${sep}${encodeWord(lastWord)})?`;
   }
+  const trailingOpt = `(?:${sep}(?:${Array.from(OPTIONAL_TRAILING_SERIES_WORDS).join('|')}))?`;
 
   return `(?:the${sep})?${coreWords.map(encodeWord).join(sep)}${trailingOpt}`;
 }

@@ -4,6 +4,7 @@ import { matchPath, useLocation } from 'react-router-dom';
 import type { DownloadToastSummary } from '../../lib/download-toast';
 import {
   getDismissibleToastSummary,
+  getSortedToastItems,
   getToastTraySummary,
   isBatchJobRunning,
   isEmbedRunning,
@@ -247,13 +248,19 @@ export function BatchJobToast({
     [jobs, scans, embeds, downloadSummary, uploadSummary]
   );
 
-  if (
-    jobs.length === 0 &&
-    scans.length === 0 &&
-    embeds.length === 0 &&
-    !downloadSummary &&
-    !uploadSummary
-  ) {
+  const sortedToastItems = useMemo(
+    () =>
+      getSortedToastItems({
+        jobs,
+        scans,
+        embeds,
+        downloadSummary,
+        uploadSummary,
+      }),
+    [jobs, scans, embeds, downloadSummary, uploadSummary]
+  );
+
+  if (sortedToastItems.length === 0) {
     return null;
   }
 
@@ -300,98 +307,107 @@ export function BatchJobToast({
 
   const cards = (
     <>
-      {uploadSummary && (
-        <UploadQueueToastCard
-          key="inbox-uploads"
-          uploadSummary={uploadSummary}
-          mode={mode}
-          isExpanded={expandedId === 'uploads'}
-          onToggleExpand={handleToggleUploadsExpand}
-          onCancelUpload={onCancelUpload}
-          onDismissUpload={onDismissUpload}
-        />
-      )}
-
-      {downloadSummary && (
-        <DownloadQueueToastCard
-          key="offline-downloads"
-          downloadSummary={downloadSummary}
-          mode={mode}
-          isExpanded={expandedId === 'downloads'}
-          onToggleExpand={handleToggleDownloadsExpand}
-          onCollapse={handleCollapseExpanded}
-          onCancelAllDownloads={onCancelAllDownloads}
-          onCancelDownload={onCancelDownload}
-          onRetryDownload={onRetryDownload}
-          onDismissDownloads={onDismissDownloads}
-          onNavigate={handleNavigate}
-        />
-      )}
-
-      {embeds.map((embed) => {
-        const embedKey = `embed:${embed.jobId}`;
-        const embedRunning = isEmbedRunning(embed.status);
-        return (
-          <EmbedToastCard
-            key={`embed-${embed.jobId}`}
-            embed={embed}
-            nowMs={embedRunning ? nowMs : 0}
-            mode={mode}
-            isAdmin={isAdmin}
-            isExpanded={expandedId === embedKey}
-            isCancelling={embedRunning && Boolean(cancellingEmbedBookIds?.has(embed.bookId))}
-            onToggleExpand={() => setExpandedId(expandedId === embedKey ? null : embedKey)}
-            onCancelEmbed={onCancelEmbed}
-            onDismissEmbed={onDismissEmbed}
-            onNavigate={handleNavigate}
-          />
-        );
-      })}
-
-      {scans.map((scan) => (
-        <ScanToastCard
-          key={`scan-${scan.runId}`}
-          scan={scan}
-          nowMs={isScanRunning(scan.phase) ? nowMs : 0}
-          mode={mode}
-          isAdmin={isAdmin}
-          isExpanded={expandedId === `scan:${scan.runId}`}
-          isCancelling={
-            scan.phase === 'cancelling' || Boolean(cancellingScanRunIds?.has(scan.runId))
+      {sortedToastItems.map((item) => {
+        switch (item.kind) {
+          case 'upload':
+            return (
+              <UploadQueueToastCard
+                key="inbox-uploads"
+                uploadSummary={item.uploadSummary}
+                mode={mode}
+                isExpanded={expandedId === 'uploads'}
+                onToggleExpand={handleToggleUploadsExpand}
+                onCancelUpload={onCancelUpload}
+                onDismissUpload={onDismissUpload}
+              />
+            );
+          case 'download':
+            return (
+              <DownloadQueueToastCard
+                key="offline-downloads"
+                downloadSummary={item.downloadSummary}
+                mode={mode}
+                isExpanded={expandedId === 'downloads'}
+                onToggleExpand={handleToggleDownloadsExpand}
+                onCollapse={handleCollapseExpanded}
+                onCancelAllDownloads={onCancelAllDownloads}
+                onCancelDownload={onCancelDownload}
+                onRetryDownload={onRetryDownload}
+                onDismissDownloads={onDismissDownloads}
+                onNavigate={handleNavigate}
+              />
+            );
+          case 'embed': {
+            const { embed } = item;
+            const embedKey = `embed:${embed.jobId}`;
+            const embedRunning = isEmbedRunning(embed.status);
+            return (
+              <EmbedToastCard
+                key={`embed-${embed.jobId}`}
+                embed={embed}
+                nowMs={embedRunning ? nowMs : 0}
+                mode={mode}
+                isAdmin={isAdmin}
+                isExpanded={expandedId === embedKey}
+                isCancelling={embedRunning && Boolean(cancellingEmbedBookIds?.has(embed.bookId))}
+                onToggleExpand={() => setExpandedId(expandedId === embedKey ? null : embedKey)}
+                onCancelEmbed={onCancelEmbed}
+                onDismissEmbed={onDismissEmbed}
+                onNavigate={handleNavigate}
+              />
+            );
           }
-          activeFilter={scanFilterByRunId[scan.runId] ?? 'all'}
-          isLoadingItems={loadingScanRunId === scan.runId}
-          loadError={scanLoadErrorByRunId[scan.runId]}
-          hasLoadScanItems={Boolean(onLoadScanItems)}
-          onToggleDetails={handleToggleScanDetails}
-          onSelectFilter={handleSelectScanFilter}
-          onLoadAllItems={(runId) => void loadAllScanItems(runId)}
-          onCancelScan={onCancelScan}
-          onDismissScan={onDismissScan}
-        />
-      ))}
-
-      {jobs.map((job) => {
-        const jobKey = `job:${job.jobId}`;
-        return (
-          <ServerBatchJobToastCard
-            key={job.jobId}
-            job={job}
-            nowMs={isBatchJobRunning(job.status) ? nowMs : 0}
-            mode={mode}
-            isAdmin={isAdmin}
-            isExpanded={expandedId === jobKey}
-            isCancelling={
-              job.status === 'cancelling' || Boolean(cancellingBatchJobIds?.has(job.jobId))
-            }
-            libraryId={activeLibraryId}
-            embedsByBookId={embedsByBookId}
-            onToggleExpand={() => setExpandedId(expandedId === jobKey ? null : jobKey)}
-            onCancelJob={onCancelJob}
-            onDismiss={onDismiss}
-            onNavigate={handleNavigate}
-          />
-        );
+          case 'scan': {
+            const { scan } = item;
+            return (
+              <ScanToastCard
+                key={`scan-${scan.runId}`}
+                scan={scan}
+                nowMs={isScanRunning(scan.phase) ? nowMs : 0}
+                mode={mode}
+                isAdmin={isAdmin}
+                isExpanded={expandedId === `scan:${scan.runId}`}
+                isCancelling={
+                  scan.phase === 'cancelling' || Boolean(cancellingScanRunIds?.has(scan.runId))
+                }
+                activeFilter={scanFilterByRunId[scan.runId] ?? 'all'}
+                isLoadingItems={loadingScanRunId === scan.runId}
+                loadError={scanLoadErrorByRunId[scan.runId]}
+                hasLoadScanItems={Boolean(onLoadScanItems)}
+                onToggleDetails={handleToggleScanDetails}
+                onSelectFilter={handleSelectScanFilter}
+                onLoadAllItems={(runId) => void loadAllScanItems(runId)}
+                onCancelScan={onCancelScan}
+                onDismissScan={onDismissScan}
+              />
+            );
+          }
+          case 'job': {
+            const { job } = item;
+            const jobKey = `job:${job.jobId}`;
+            return (
+              <ServerBatchJobToastCard
+                key={job.jobId}
+                job={job}
+                nowMs={isBatchJobRunning(job.status) ? nowMs : 0}
+                mode={mode}
+                isAdmin={isAdmin}
+                isExpanded={expandedId === jobKey}
+                isCancelling={
+                  job.status === 'cancelling' || Boolean(cancellingBatchJobIds?.has(job.jobId))
+                }
+                libraryId={activeLibraryId}
+                embedsByBookId={embedsByBookId}
+                onToggleExpand={() => setExpandedId(expandedId === jobKey ? null : jobKey)}
+                onCancelJob={onCancelJob}
+                onDismiss={onDismiss}
+                onNavigate={handleNavigate}
+              />
+            );
+          }
+          default:
+            return null;
+        }
       })}
     </>
   );

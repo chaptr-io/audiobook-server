@@ -37,7 +37,7 @@ describe('account lockout & client IP', () => {
     });
   });
 
-  test('getClientIp respects trustProxy and prioritizes CF-Connecting-IP', () => {
+  test('getClientIp respects trustProxy and ignores spoofed CF-Connecting-IP', () => {
     const makeCtx = (headers: Record<string, string>) =>
       ({
         req: {
@@ -51,6 +51,13 @@ describe('account lockout & client IP', () => {
     });
 
     expect(getClientIp(ctx, false)).toBe('direct');
-    expect(getClientIp(ctx, true)).toBe('203.0.113.9');
+    expect(getClientIp(ctx, true)).toBe('10.0.0.1');
+
+    const withRealIp = makeCtx({
+      'cf-connecting-ip': '203.0.113.9',
+      'x-forwarded-for': '198.51.100.1, 10.0.0.1',
+      'x-real-ip': '192.0.2.5',
+    });
+    expect(getClientIp(withRealIp, true)).toBe('192.0.2.5');
   });
 });
