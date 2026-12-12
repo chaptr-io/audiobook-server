@@ -176,7 +176,10 @@ export function createApp(deps: AppDependencies) {
   app.use('/api/*', bodyLimitMiddleware);
   app.use('/abs/*', bodyLimitMiddleware);
 
-  app.use('/api/*', createActivityAuditMiddleware(deps.db));
+  app.use(
+    '/api/*',
+    createActivityAuditMiddleware(deps.db, { trustProxy: deps.config.TRUST_PROXY })
+  );
 
   app.route('/', createHealthRoutes(deps));
   app.route('/api/auth/sso', createSsoRoutes(deps));

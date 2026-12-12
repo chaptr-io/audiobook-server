@@ -23,6 +23,8 @@ class AudiobookJsBridgeTest {
         offlineSyncStore: OfflineSyncStore = mockk(relaxed = true),
         serverConfigStore: ServerConfigStore? = null,
         onPreferencesUpdated: () -> Unit = {},
+        currentPageUrlProvider: (() -> String?)? = null,
+        expectedServerUrlProvider: (() -> String?)? = null,
     ): AudiobookJsBridge {
         val apiClient = mockk<ApiClient>(relaxed = true)
         val downloadManager = mockk<BookDownloadManager>(relaxed = true)
@@ -42,6 +44,8 @@ class AudiobookJsBridgeTest {
             activeServerIdProvider = { "server-1" },
             onPreferencesUpdated = onPreferencesUpdated,
             serverConfigStoreProvider = serverConfigStore?.let { { it } },
+            currentPageUrlProvider = currentPageUrlProvider,
+            expectedServerUrlProvider = expectedServerUrlProvider,
         )
     }
 
@@ -130,5 +134,34 @@ class AudiobookJsBridgeTest {
         assertTrue(sanitize(Double.NEGATIVE_INFINITY).isNaN())
         assertEquals(-18.5, sanitize(-18.5), 0.0001)
         assertEquals(-0.5, sanitize(-0.5), 0.0001)
+    }
+
+    @Test
+    fun `sensitive bridge methods reject calls from untrusted WebView origins (M16)`() {
+        val authStore = mockk<AuthTokenStore>(relaxed = true)
+        every { authStore.username } returns "alice"
+        var currentUrl: String? = "https://evil.attacker.example/phish"
+        val bridge = createBridge(
+            authTokenStore = authStore,
+            currentPageUrlProvider = { currentUrl },
+            expectedServerUrlProvider = { "https://books.example.com" },
+        )
+
+        // Untrusted origin is blocked
+        assertEquals(null, bridge.getActiveUsername())
+        bridge.setAuthTokens(
+            """{"accessToken":"acc-1","refreshToken":"ref-1","sessionId":"s1","username":"alice","role":"admin"}"""
+        )
+        bridge.clearAuth()
+        verify(exactly = 0) { authStore.saveTokens(any(), any(), any(), any(), any()) }
+        verify(exactly = 0) { authStore.clear() }
+
+        // Trusted same-origin URL succeeds
+        currentUrl = "https://books.example.com/books/123"
+        assertEquals("alice", bridge.getActiveUsername())
+        bridge.setAuthTokens(
+            """{"accessToken":"acc-1","refreshToken":"ref-1","sessionId":"s1","username":"alice","role":"admin"}"""
+        )
+        verify(exactly = 1) { authStore.saveTokens("acc-1", "ref-1", "s1", "alice", "admin") }
     }
 }

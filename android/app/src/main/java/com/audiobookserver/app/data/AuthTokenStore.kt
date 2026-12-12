@@ -13,7 +13,13 @@ interface TokenStorage {
     var refreshToken: String?
     var sessionId: String?
     var username: String?
-    fun saveTokens(accessToken: String, refreshToken: String, sessionId: String?, username: String?)
+    fun saveTokens(
+        accessToken: String,
+        refreshToken: String,
+        sessionId: String?,
+        username: String?,
+        role: String? = null,
+    )
     fun clear()
 }
 
@@ -82,21 +88,6 @@ class AuthTokenStore(
         set(value) = writeEncrypted(scopedKey(currentServerId(), KEY_USERNAME), value)
 
     override fun saveTokens(
-        accessToken: String,
-        refreshToken: String,
-        sessionId: String?,
-        username: String?,
-    ) {
-        saveTokens(
-            accessToken = accessToken,
-            refreshToken = refreshToken,
-            sessionId = sessionId,
-            username = username,
-            role = null,
-        )
-    }
-
-    fun saveTokens(
         accessToken: String,
         refreshToken: String,
         sessionId: String?,

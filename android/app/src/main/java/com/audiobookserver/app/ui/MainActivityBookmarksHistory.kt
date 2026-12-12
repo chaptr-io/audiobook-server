@@ -121,13 +121,24 @@ import java.io.File
 import kotlin.math.ceil
 
 internal fun MainActivity.refreshNativeBookmarks(bookId: String) {
-    if (!nativeChromeState.isOnline) return
     lifecycleScope.launch(Dispatchers.IO) {
+        val localBookmarks = app.downloadStore.getDownloadedBook(bookId)?.book?.bookmarks
+        if (localBookmarks != null) {
+            withContext(Dispatchers.Main) {
+                if (nativeChromeState.activeBook?.id == bookId || playerSnapshot.bookId == bookId) {
+                    if (!nativeChromeState.isOnline || nativeChromeState.bookmarks.isEmpty()) {
+                        nativeChromeState.bookmarks = localBookmarks
+                    }
+                }
+            }
+        }
+        if (!nativeChromeState.isOnline) return@launch
         runCatching {
             app.apiClient.getBookmarks(bookId)
         }.onSuccess { updated ->
+            app.downloadStore.updateLocalBookBookmarks(bookId, updated)
             withContext(Dispatchers.Main) {
-                if (nativeChromeState.activeBook?.id == bookId) {
+                if (nativeChromeState.activeBook?.id == bookId || playerSnapshot.bookId == bookId) {
                     nativeChromeState.bookmarks = updated
                     nativeChromeState.bookmarksError = null
                 }
@@ -180,8 +191,10 @@ internal fun MainActivity.clearNativePlaybackHistory(bookId: String) {
 }
 
 internal fun MainActivity.createNativeBookmark(bookId: String, title: String?) {
-    val snap = nativeChromeState.playerSnapshot
-    val tracks = nativeChromeState.activeBook?.tracks.orEmpty()
+    val snap = if (playerSnapshot.bookId == bookId) playerSnapshot else nativeChromeState.playerSnapshot
+    val activeDetail = nativeChromeState.activeBook?.takeIf { it.id == bookId }
+    val tracks = activeDetail?.tracks
+        ?: app.downloadStore.getDownloadedBook(bookId)?.book?.tracks.orEmpty()
     val overallTimeSec = if (tracks.isNotEmpty()) {
         com.audiobookserver.app.media.ChapterTimelineHelper.computeOverallPosition(
             tracks = tracks,
@@ -196,26 +209,65 @@ internal fun MainActivity.createNativeBookmark(bookId: String, title: String?) {
     nativeChromeState.bookmarksBusy = true
     nativeChromeState.bookmarksError = null
     lifecycleScope.launch(Dispatchers.IO) {
-        runCatching {
-            app.apiClient.createBookmark(
-                bookId = bookId,
-                trackId = resolvedTrackId,
-                positionSec = snap.currentTime,
-                title = title,
-                timeSec = overallTimeSec,
-            )
-            app.apiClient.getBookmarks(bookId)
-        }.onSuccess { updated ->
+        val onlineNow = hasActiveNetwork()
+        val apiResult = if (onlineNow) {
+            runCatching {
+                app.apiClient.createBookmark(
+                    bookId = bookId,
+                    trackId = resolvedTrackId,
+                    positionSec = snap.currentTime,
+                    title = title,
+                    timeSec = overallTimeSec,
+                )
+                app.apiClient.getBookmarks(bookId)
+            }
+        } else {
+            Result.failure(java.io.IOException("offline"))
+        }
+
+        apiResult.onSuccess { updated ->
+            app.downloadStore.updateLocalBookBookmarks(bookId, updated)
             withContext(Dispatchers.Main) {
                 nativeChromeState.bookmarks = updated
                 nativeChromeState.bookmarksBusy = false
                 nativeChromeState.bookmarksError = null
             }
         }.onFailure { err ->
-            android.util.Log.w("MainActivity", "Failed to create bookmark for $bookId", err)
+            val nowIso = java.time.Instant.now().toString()
+            val localId = "local-bm-${System.currentTimeMillis()}-${java.util.UUID.randomUUID().toString().take(6)}"
+            val localBookmark = BookmarkDto(
+                id = localId,
+                bookId = bookId,
+                trackId = resolvedTrackId,
+                positionSec = snap.currentTime,
+                timeSec = overallTimeSec,
+                title = title?.trim()?.takeIf { it.isNotBlank() } ?: "Bookmark",
+                createdAt = nowIso,
+                updatedAt = nowIso,
+            )
+            val baseList = app.downloadStore.getDownloadedBook(bookId)?.book?.bookmarks
+                ?: nativeChromeState.bookmarks
+            val nextList = (baseList + localBookmark).sortedBy { it.timeSec.takeIf { t -> t > 0.0 } ?: it.positionSec }
+            app.downloadStore.updateLocalBookBookmarks(bookId, nextList)
+            app.offlineSyncStore.recordBookmarkOp(
+                com.audiobookserver.app.data.PendingBookmarkOp(
+                    id = "op-${java.util.UUID.randomUUID()}",
+                    bookId = bookId,
+                    op = "create",
+                    bookmarkId = localId,
+                    trackId = resolvedTrackId,
+                    positionSec = snap.currentTime,
+                    timeSec = overallTimeSec,
+                    title = localBookmark.title,
+                    createdAt = nowIso,
+                )
+            )
+            app.downloadManager.refreshSnapshot()
+            android.util.Log.d("MainActivity", "Queued offline bookmark create for $bookId (${err.message})")
             withContext(Dispatchers.Main) {
+                nativeChromeState.bookmarks = nextList
                 nativeChromeState.bookmarksBusy = false
-                nativeChromeState.bookmarksError = err.message ?: "Failed to create bookmark"
+                nativeChromeState.bookmarksError = null
             }
         }
     }
@@ -227,20 +279,47 @@ internal fun MainActivity.updateNativeBookmark(bookId: String, bookmarkId: Strin
     nativeChromeState.bookmarksBusy = true
     nativeChromeState.bookmarksError = null
     lifecycleScope.launch(Dispatchers.IO) {
-        runCatching {
-            app.apiClient.updateBookmark(bookId, bookmarkId, trimmed)
-            app.apiClient.getBookmarks(bookId)
-        }.onSuccess { updated ->
+        val onlineNow = hasActiveNetwork() && !bookmarkId.startsWith("local-bm-")
+        val apiResult = if (onlineNow) {
+            runCatching {
+                app.apiClient.updateBookmark(bookId, bookmarkId, trimmed)
+                app.apiClient.getBookmarks(bookId)
+            }
+        } else {
+            Result.failure(java.io.IOException("offline"))
+        }
+
+        apiResult.onSuccess { updated ->
+            app.downloadStore.updateLocalBookBookmarks(bookId, updated)
             withContext(Dispatchers.Main) {
                 nativeChromeState.bookmarks = updated
                 nativeChromeState.bookmarksBusy = false
                 nativeChromeState.bookmarksError = null
             }
         }.onFailure { err ->
-            android.util.Log.w("MainActivity", "Failed to update bookmark $bookmarkId for $bookId", err)
+            val nowIso = java.time.Instant.now().toString()
+            val baseList = app.downloadStore.getDownloadedBook(bookId)?.book?.bookmarks
+                ?: nativeChromeState.bookmarks
+            val nextList = baseList.map { bm ->
+                if (bm.id == bookmarkId) bm.copy(title = trimmed, updatedAt = nowIso) else bm
+            }
+            app.downloadStore.updateLocalBookBookmarks(bookId, nextList)
+            app.offlineSyncStore.recordBookmarkOp(
+                com.audiobookserver.app.data.PendingBookmarkOp(
+                    id = "op-${java.util.UUID.randomUUID()}",
+                    bookId = bookId,
+                    op = "update",
+                    bookmarkId = bookmarkId,
+                    title = trimmed,
+                    createdAt = nowIso,
+                )
+            )
+            app.downloadManager.refreshSnapshot()
+            android.util.Log.d("MainActivity", "Queued offline bookmark update $bookmarkId (${err.message})")
             withContext(Dispatchers.Main) {
+                nativeChromeState.bookmarks = nextList
                 nativeChromeState.bookmarksBusy = false
-                nativeChromeState.bookmarksError = err.message ?: "Failed to update bookmark"
+                nativeChromeState.bookmarksError = null
             }
         }
     }
@@ -250,20 +329,44 @@ internal fun MainActivity.deleteNativeBookmark(bookId: String, bookmarkId: Strin
     nativeChromeState.bookmarksBusy = true
     nativeChromeState.bookmarksError = null
     lifecycleScope.launch(Dispatchers.IO) {
-        runCatching {
-            app.apiClient.deleteBookmark(bookId, bookmarkId)
-            app.apiClient.getBookmarks(bookId)
-        }.onSuccess { updated ->
+        val onlineNow = hasActiveNetwork() && !bookmarkId.startsWith("local-bm-")
+        val apiResult = if (onlineNow) {
+            runCatching {
+                app.apiClient.deleteBookmark(bookId, bookmarkId)
+                app.apiClient.getBookmarks(bookId)
+            }
+        } else {
+            Result.failure(java.io.IOException("offline"))
+        }
+
+        apiResult.onSuccess { updated ->
+            app.downloadStore.updateLocalBookBookmarks(bookId, updated)
             withContext(Dispatchers.Main) {
                 nativeChromeState.bookmarks = updated
                 nativeChromeState.bookmarksBusy = false
                 nativeChromeState.bookmarksError = null
             }
         }.onFailure { err ->
-            android.util.Log.w("MainActivity", "Failed to delete bookmark $bookmarkId for $bookId", err)
+            val nowIso = java.time.Instant.now().toString()
+            val baseList = app.downloadStore.getDownloadedBook(bookId)?.book?.bookmarks
+                ?: nativeChromeState.bookmarks
+            val nextList = baseList.filterNot { it.id == bookmarkId }
+            app.downloadStore.updateLocalBookBookmarks(bookId, nextList)
+            app.offlineSyncStore.recordBookmarkOp(
+                com.audiobookserver.app.data.PendingBookmarkOp(
+                    id = "op-${java.util.UUID.randomUUID()}",
+                    bookId = bookId,
+                    op = "delete",
+                    bookmarkId = bookmarkId,
+                    createdAt = nowIso,
+                )
+            )
+            app.downloadManager.refreshSnapshot()
+            android.util.Log.d("MainActivity", "Queued offline bookmark delete $bookmarkId (${err.message})")
             withContext(Dispatchers.Main) {
+                nativeChromeState.bookmarks = nextList
                 nativeChromeState.bookmarksBusy = false
-                nativeChromeState.bookmarksError = err.message ?: "Failed to delete bookmark"
+                nativeChromeState.bookmarksError = null
             }
         }
     }

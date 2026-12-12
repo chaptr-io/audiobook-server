@@ -190,7 +190,8 @@ export function InboxPage({
       batchJobs
         .filter(
           (job) =>
-            (job.kind === 'import' || job.kind === 'inbox_scan') && !isBatchJobRunning(job.status)
+            (job.kind === 'import' || job.kind === 'inbox_scan' || job.kind === 'inbox_delete') &&
+            !isBatchJobRunning(job.status)
         )
         .map((job) => job.jobId)
     )
@@ -327,10 +328,13 @@ export function InboxPage({
     onInboxCountChanged,
   ]);
 
-  // Handle finished inbox import and inbox scan batch jobs
+  // Handle finished inbox import, inbox delete, and inbox scan batch jobs
   useEffect(() => {
     for (const job of batchJobs) {
-      if ((job.kind !== 'import' && job.kind !== 'inbox_scan') || isBatchJobRunning(job.status)) {
+      if (
+        (job.kind !== 'import' && job.kind !== 'inbox_scan' && job.kind !== 'inbox_delete') ||
+        isBatchJobRunning(job.status)
+      ) {
         continue;
       }
       if (handledJobIdsRef.current.has(job.jobId)) continue;
@@ -360,6 +364,21 @@ export function InboxPage({
           })();
         } else if (job.status === 'failed') {
           setScanError(job.error ?? 'Failed to scan inbox folder');
+        }
+        continue;
+      }
+
+      if (job.kind === 'inbox_delete') {
+        const deletedPaths = new Set(
+          job.results.filter((r) => r.status === 'succeeded').map((r) => r.bookId)
+        );
+        if (deletedPaths.size > 0) {
+          setItems((prev) => {
+            const remaining = prev.filter((it) => !deletedPaths.has(it.sourceRelativePath));
+            setLiveInboxCount(remaining.length);
+            onInboxCountChanged?.(remaining.length);
+            return remaining;
+          });
         }
         continue;
       }
@@ -684,7 +703,7 @@ export function InboxPage({
         stopItemPreview();
         await new Promise((r) => window.setTimeout(r, 150));
       }
-      await api.deleteInboxItems(
+      const job = await api.startInboxDelete(
         deleteTargets.map((it) => ({
           sourceRelativePath: it.sourceRelativePath,
           sourceKind: it.sourceKind,
@@ -694,13 +713,7 @@ export function InboxPage({
         })),
         mode
       );
-      const remaining = items.filter((it) => !targetIds.has(it.id));
-      setItems(remaining);
-      setLiveInboxCount(remaining.length);
-      onInboxCountChanged?.(remaining.length);
-      if (remaining.length > 0) {
-        void runPreview(remaining);
-      }
+      onBatchJobStarted?.(job);
       setDeleteTargets(null);
     } catch (err) {
       setDeleteError(err instanceof ApiError ? err.message : 'Failed to delete from inbox');

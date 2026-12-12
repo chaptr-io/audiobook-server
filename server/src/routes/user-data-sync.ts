@@ -334,6 +334,7 @@ export function createUserDataSyncRoutes(deps: AppDependencies) {
     }
 
     const categories = body.categories ?? [...USER_DATA_SYNC_CATEGORIES];
+    const syncSignal = AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(120_000)]);
 
     // 1. Authenticate against remote server
     let loginRes: Response;
@@ -347,7 +348,7 @@ export function createUserDataSyncRoutes(deps: AppDependencies) {
           deviceName: 'Audiobook Server Sync',
         }),
         redirect: 'error',
-        signal: AbortSignal.timeout(15_000),
+        signal: AbortSignal.any([syncSignal, AbortSignal.timeout(15_000)]),
       });
     } catch (err) {
       return c.json(
@@ -407,6 +408,7 @@ export function createUserDataSyncRoutes(deps: AppDependencies) {
         dryRun: body.dryRun,
         sessionId: auth.sessionId,
         actorUsername: auth.username,
+        signal: syncSignal,
       });
 
       if (!body.dryRun) {
@@ -560,6 +562,7 @@ export function createUserDataSyncRoutes(deps: AppDependencies) {
         categoriesOverride: parsedBody.categories,
         sessionId: auth.sessionId,
         actorUsername: auth.username,
+        signal: AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(120_000)]),
       });
       return c.json(result, 200);
     } catch (err) {

@@ -46,7 +46,7 @@ export function MobileMiniPlayer({
   onRewind,
   onTogglePlay,
 }: MobileMiniPlayerProps) {
-  const { sleepTimer } = usePlayerState();
+  const { sleepTimer, isPreviewOnly } = usePlayerState();
   const { scrubber, centerLabel, sleepRemainingSec } = usePlayerScrubber();
   const sleepLabel =
     sleepTimer.kind === 'end_of_chapter'
@@ -91,7 +91,14 @@ export function MobileMiniPlayer({
             />
           </div>
           <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-semibold leading-tight text-stone-100">{title}</p>
+            <div className="flex min-w-0 items-center gap-1.5">
+              <p className="truncate text-sm font-semibold leading-tight text-stone-100">{title}</p>
+              {isPreviewOnly && (
+                <span className="shrink-0 rounded-full border border-amber-500/30 bg-amber-500/15 px-1.5 py-0.5 text-[9px] font-medium text-amber-300">
+                  Inbox
+                </span>
+              )}
+            </div>
             <p className="mt-0.5 truncate text-xs leading-tight text-stone-400">
               {hasChapters ? centerLabel : (author ?? centerLabel)}
             </p>

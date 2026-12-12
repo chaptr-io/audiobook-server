@@ -507,13 +507,17 @@ export function SchedulesTab({
                           aria-label={task.enabled ? 'Disable schedule' : 'Enable schedule'}
                           disabled={togglingId === task.id}
                           onClick={() => void handleToggleEnabled(task)}
-                          className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full transition-colors disabled:opacity-50 ${
-                            task.enabled ? 'bg-amber-500' : 'bg-stone-700'
+                          className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border transition-colors disabled:opacity-50 ${
+                            task.enabled
+                              ? 'border-amber-500 bg-amber-500'
+                              : 'border-stone-600 bg-stone-800'
                           }`}
                         >
                           <span
-                            className={`inline-block h-4 w-4 transform rounded-full bg-white transition-transform ${
-                              task.enabled ? 'translate-x-6' : 'translate-x-1'
+                            className={`inline-block h-4 w-4 transform rounded-full transition-transform ${
+                              task.enabled
+                                ? 'translate-x-5 bg-stone-950'
+                                : 'translate-x-1 bg-stone-200'
                             }`}
                           />
                         </button>

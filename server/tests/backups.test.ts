@@ -12,6 +12,7 @@ import {
   getBackupMetaSidecarPath,
   listBackups,
   resolveBackupFilePath,
+  validateBackupArchiveEntries,
 } from '../src/services/backup';
 import { createTestContext, registerUser, type TestContext } from './helpers/test-app';
 
@@ -564,5 +565,43 @@ describe('Admin Backups & Restore API', () => {
     expect(caught).toBeTruthy();
     const listed = await listBackups(ctx.config.backupsDir);
     expect(listed.backups.length).toBe(0);
+  });
+
+  test('validateBackupArchiveEntries rejects archives exceeding entry-count or uncompressed-byte caps (M3)', async () => {
+    const ctx = makeCtx();
+    const stageDir = join(ctx.config.backupsDir, '.cap-stage');
+    mkdirSync(join(stageDir, 'covers'), { recursive: true });
+    writeFileSync(join(stageDir, 'audiobooks.sqlite'), Buffer.alloc(2048, 0x11));
+    writeFileSync(join(stageDir, 'covers', 'a.jpg'), Buffer.alloc(2048, 0x22));
+    writeFileSync(join(stageDir, 'covers', 'b.jpg'), Buffer.alloc(2048, 0x33));
+
+    const archivePath = join(ctx.config.backupsDir, 'cap-test.tar.gz');
+    const proc = Bun.spawn([
+      'tar',
+      '-czf',
+      archivePath,
+      '-C',
+      stageDir,
+      'audiobooks.sqlite',
+      'covers/a.jpg',
+      'covers/b.jpg',
+    ]);
+    expect(await proc.exited).toBe(0);
+
+    // Passes under generous caps
+    await validateBackupArchiveEntries(archivePath, {
+      maxEntries: 10,
+      maxUncompressedBytes: 10_000,
+    });
+
+    // Fails when entry count exceeds cap
+    await expect(
+      validateBackupArchiveEntries(archivePath, { maxEntries: 2, maxUncompressedBytes: 10_000 })
+    ).rejects.toThrow(/entry count/i);
+
+    // Fails when uncompressed byte total exceeds cap
+    await expect(
+      validateBackupArchiveEntries(archivePath, { maxEntries: 10, maxUncompressedBytes: 4096 })
+    ).rejects.toThrow(/uncompressed/i);
   });
 });

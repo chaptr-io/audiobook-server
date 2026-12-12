@@ -36,6 +36,7 @@ import {
 import { extractEmbeddedCoverBytes, inspectImageFile } from '../../lib/image-info';
 import { serializeStringListJson } from '../../lib/metadata-utils';
 import { compareTracks, naturalCompare } from '../../lib/natural-sort';
+import { resolveCoverPath } from '../../lib/path-safety';
 import {
   type SerializedBookSummary,
   serializeBookSummary,
@@ -879,10 +880,13 @@ export async function runScanSingleLibrary(
 
       const cleanupNewCoverIfAborted = () => {
         if (isNewBook && coverRefreshed && coverPath) {
-          try {
-            rmSync(join(deps.config.coversDir, coverPath), { force: true });
-          } catch {
-            // ignore cleanup failure
+          const coverAbs = resolveCoverPath(deps.config.coversDir, coverPath);
+          if (coverAbs) {
+            try {
+              rmSync(coverAbs, { force: true });
+            } catch {
+              // ignore cleanup failure
+            }
           }
           invalidateCoverThumbnail(deps.config.coversDir, bookId);
         }
@@ -947,7 +951,7 @@ export async function runScanSingleLibrary(
       };
 
       const coverTask = async (): Promise<void> => {
-        const cachedCoverAbsPath = coverPath ? join(deps.config.coversDir, coverPath) : null;
+        const cachedCoverAbsPath = resolveCoverPath(deps.config.coversDir, coverPath);
         const cachedCoverFile = cachedCoverAbsPath ? Bun.file(cachedCoverAbsPath) : null;
         const coverFileOnDisk = cachedCoverFile ? await cachedCoverFile.exists() : false;
 
@@ -1626,10 +1630,13 @@ export async function runScanSingleLibrary(
           absorbed.coverPath &&
           absorbed.coverPath !== coverPath
         ) {
-          try {
-            rmSync(join(deps.config.coversDir, absorbed.coverPath), { force: true });
-          } catch {
-            // ignore cleanup failure
+          const absorbedCoverAbs = resolveCoverPath(deps.config.coversDir, absorbed.coverPath);
+          if (absorbedCoverAbs) {
+            try {
+              rmSync(absorbedCoverAbs, { force: true });
+            } catch {
+              // ignore cleanup failure
+            }
           }
           invalidateCoverThumbnail(deps.config.coversDir, absorbed.id);
         }

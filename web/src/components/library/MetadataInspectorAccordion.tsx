@@ -971,7 +971,6 @@ export function MetadataInspectorAccordion({
           onClose={() => setConfirmImportSource(null)}
           disableClose={importing}
           ariaLabelledBy="overwrite-db-dialog-title"
-          backdropClassName="bg-stone-950/80"
           panelClassName="max-w-md rounded-2xl border border-stone-700/90 bg-stone-900 shadow-2xl"
         >
           <div className="space-y-4 overflow-y-auto p-5">

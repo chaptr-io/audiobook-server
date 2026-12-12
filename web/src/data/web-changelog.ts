@@ -7,6 +7,52 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.35.13',
+    date: '2026-12-12',
+    title: 'Fix Audio Conversion Output Directory',
+    changes: [
+      'Fixed audio conversion and version promotion placing single-file folder-based books (and their .versions directory) into the parent series/author folder instead of keeping them inside the book folder.',
+    ],
+  },
+  {
+    version: '1.35.12',
+    date: '2026-12-12',
+    title: 'Security, offline sync, player parity & CI hardening',
+    changes: [
+      'Hardened outbound image/OIDC URL validation, path-safety cover resolution, backup archive size/entry caps, ABS auth/route limits, subprocess timeouts, and proxy-aware audit logging',
+      'Migrated inbox deletion to async background jobs and removed unused legacy synchronous client API wrappers',
+      'Improved Web offline bookmark sync, pagehide offline queueing, AuthContext refresh/403 handling, and service worker /theme-init.js offline caching',
+      'Added desktop long-skip feedback pill, mobile Inbox preview badges, and theme-consistent modal backdrops, shadows, and button contrast',
+      'Pinned GitHub Actions and Docker base images, switched Android/E2E containers to non-root, and added Dependabot',
+    ],
+  },
+  {
+    version: '1.35.11',
+    date: '2026-12-12',
+    title: 'Container Format Display for Opus Versions',
+    changes: [
+      'Store and display the actual M4B container format badge on Opus-in-M4B audio versions and in File Info (backfilling existing converted versions while preserving genuine .opus files).',
+      'Show container alongside codec and bitrate in the book detail File Info summary pill when they differ (e.g. M4B · OPUS · 56 kbps).',
+    ],
+  },
+  {
+    version: '1.35.10',
+    date: '2026-12-12',
+    title: 'Organize Files Layout & Path Accent Polish',
+    changes: [
+      'Highlight standalone file names in Organize Files source and destination paths using the theme secondary accent color.',
+      'Move Organize Files action controls (library picker, Title Filters, Edit Schema, and Organize button) out of the sticky header into the page body.',
+    ],
+  },
+  {
+    version: '1.35.9',
+    date: '2026-12-12',
+    title: 'Confirm Permanent Delete for Recycled Audio Versions',
+    changes: [
+      'Require modal confirmation before permanently deleting a recycled audio version from the Book Detail Audio Versions panel.',
+    ],
+  },
+  {
     version: '1.35.8',
     date: '2026-12-12',
     title: 'Fix Recycled Audio Version Preview Play/Pause State on Android',

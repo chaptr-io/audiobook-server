@@ -60,6 +60,8 @@ class AudiobookJsBridge(
     private val onConsumePendingReloadDiagnostic: () -> ReloadDiagnosticDto? = { null },
     private val insetsJsonProvider: () -> String = { formatNativeInsetsJson(0, 0, 0) },
     private val serverConfigStoreProvider: (() -> ServerConfigStore)? = null,
+    private val currentPageUrlProvider: (() -> String?)? = null,
+    private val expectedServerUrlProvider: (() -> String?)? = null,
 ) {
     private val authTokenStore: AuthTokenStore get() = authTokenStoreProvider()
     private val apiClient: ApiClient get() = apiClientProvider()
@@ -67,6 +69,18 @@ class AudiobookJsBridge(
     private val downloadStore: DownloadStore get() = downloadStoreProvider()
     private val offlineSyncStore: OfflineSyncStore get() = offlineSyncStoreProvider()
     private val json get() = AppJson.instance
+
+    internal fun isCurrentOriginTrusted(): Boolean {
+        val expectedUrl = expectedServerUrlProvider?.invoke()?.takeIf { it.isNotBlank() } ?: return true
+        val pageUrl = currentPageUrlProvider?.invoke()?.takeIf { it.isNotBlank() } ?: return false
+        return isTrustedServerOrigin(pageUrl, expectedUrl)
+    }
+
+    private fun requireTrustedOrigin(methodName: String): Boolean {
+        if (isCurrentOriginTrusted()) return true
+        Log.w("AudiobookJsBridge", "Blocked bridge call $methodName from untrusted WebView origin")
+        return false
+    }
 
     @JavascriptInterface
     fun isAndroid(): Boolean = true
@@ -105,14 +119,20 @@ class AudiobookJsBridge(
     fun getActiveServerId(): String = activeServerIdProvider()
 
     @JavascriptInterface
-    fun getActiveUsername(): String? = authTokenStore.username
+    fun getActiveUsername(): String? {
+        if (!requireTrustedOrigin("getActiveUsername")) return null
+        return authTokenStore.username
+    }
 
     @JavascriptInterface
-    fun getCurrentServerAccountsJson(): String =
-        runCatching { json.encodeToString(currentServerAccountsProvider()) }.getOrDefault("[]")
+    fun getCurrentServerAccountsJson(): String {
+        if (!requireTrustedOrigin("getCurrentServerAccountsJson")) return "[]"
+        return runCatching { json.encodeToString(currentServerAccountsProvider()) }.getOrDefault("[]")
+    }
 
     @JavascriptInterface
     fun switchServerProfile(profileId: String) {
+        if (!requireTrustedOrigin("switchServerProfile")) return
         scope.launch(Dispatchers.Main) {
             onSwitchServerProfile(profileId)
         }
@@ -120,6 +140,7 @@ class AudiobookJsBridge(
 
     @JavascriptInterface
     fun addAccountForCurrentServer() {
+        if (!requireTrustedOrigin("addAccountForCurrentServer")) return
         scope.launch(Dispatchers.Main) {
             onAddAccountForCurrentServer()
         }
@@ -127,6 +148,7 @@ class AudiobookJsBridge(
 
     @JavascriptInterface
     fun removeServerProfile(profileId: String) {
+        if (!requireTrustedOrigin("removeServerProfile")) return
         scope.launch(Dispatchers.Main) {
             onRemoveServerProfile(profileId)
         }
@@ -134,6 +156,7 @@ class AudiobookJsBridge(
 
     @JavascriptInterface
     fun startSsoLogin(slug: String) {
+        if (!requireTrustedOrigin("startSsoLogin")) return
         scope.launch(Dispatchers.Main) {
             onStartSsoLogin(slug)
         }
@@ -141,6 +164,7 @@ class AudiobookJsBridge(
 
     @JavascriptInterface
     fun setAuthTokens(payloadJson: String) {
+        if (!requireTrustedOrigin("setAuthTokens")) return
         runCatching {
             val payload = json.decodeFromString<AuthPayload>(payloadJson)
             authTokenStore.saveTokens(
@@ -160,11 +184,13 @@ class AudiobookJsBridge(
 
     @JavascriptInterface
     fun clearAuth() {
+        if (!requireTrustedOrigin("clearAuth")) return
         authTokenStore.clear()
     }
 
     @JavascriptInterface
     fun refreshAuth(requestId: String) {
+        if (!requireTrustedOrigin("refreshAuth")) return
         scope.launch {
             val result = apiClient.refreshTokensDetailed(force = false)
             val ok = result == TokenRefreshResult.OK
@@ -192,6 +218,7 @@ class AudiobookJsBridge(
 
     @JavascriptInterface
     fun openServerSettings() {
+        if (!requireTrustedOrigin("openServerSettings")) return
         scope.launch(Dispatchers.Main) {
             onOpenServerSettings()
         }
@@ -577,11 +604,13 @@ class AudiobookJsBridge(
 
     @JavascriptInterface
     fun deleteDownload(bookId: String) {
+        if (!requireTrustedOrigin("deleteDownload")) return
         downloadManager.deleteDownload(bookId)
     }
 
     @JavascriptInterface
     fun syncOfflineProgress() {
+        if (!requireTrustedOrigin("syncOfflineProgress")) return
         scope.launch(Dispatchers.IO) {
             offlineSyncStore.flushAll(apiClient, downloadStore)
             downloadManager.refreshSnapshot()
@@ -590,11 +619,13 @@ class AudiobookJsBridge(
 
     @JavascriptInterface
     fun syncRemoteProgress() {
+        if (!requireTrustedOrigin("syncRemoteProgress")) return
         sendCommand(AudiobookMediaService.CMD_SYNC_REMOTE_PROGRESS, Bundle.EMPTY)
     }
 
     @JavascriptInterface
     fun applyRemoteProgress(progressJson: String) {
+        if (!requireTrustedOrigin("applyRemoteProgress")) return
         if (progressJson.isBlank()) return
         sendCommand(
             AudiobookMediaService.CMD_APPLY_REMOTE_PROGRESS,
@@ -604,6 +635,7 @@ class AudiobookJsBridge(
 
     @JavascriptInterface
     fun notifyBookMetadataUpdated(bookId: String, coverChanged: Boolean) {
+        if (!requireTrustedOrigin("notifyBookMetadataUpdated")) return
         if (bookId.isBlank()) return
         sendCommand(
             AudiobookMediaService.CMD_REFRESH_BOOK_METADATA,
@@ -623,19 +655,23 @@ class AudiobookJsBridge(
     fun pushState(snapshot: NativePlayerStateSnapshot) {
         val wv = webViewProvider() ?: return
         val payload = json.encodeToString(snapshot)
-        wv.evaluateJavascript(
-            "window.__onAudiobookNativeState && window.__onAudiobookNativeState($payload);",
-            null,
-        )
+        wv.post {
+            wv.evaluateJavascript(
+                "window.__onAudiobookNativeState && window.__onAudiobookNativeState($payload);",
+                null,
+            )
+        }
     }
 
     fun pushDownloads(snapshot: DownloadsSnapshotDto) {
         val wv = webViewProvider() ?: return
         val payload = json.encodeToString(snapshot)
-        wv.evaluateJavascript(
-            "window.__onAudiobookNativeDownloads && window.__onAudiobookNativeDownloads($payload);",
-            null,
-        )
+        wv.post {
+            wv.evaluateJavascript(
+                "window.__onAudiobookNativeDownloads && window.__onAudiobookNativeDownloads($payload);",
+                null,
+            )
+        }
     }
 
     fun pushOpenExpandedPlayer(bookId: String?) {

@@ -187,6 +187,7 @@ class ApiClient(
                 refreshToken = parsed.refreshToken,
                 sessionId = parsed.sessionId,
                 username = parsed.user.username,
+                role = parsed.user.role,
             )
             lastRefreshTimeMs = System.currentTimeMillis()
             cookieSyncer.syncCookies(base, parsed.accessToken, parsed.refreshToken)
@@ -230,6 +231,7 @@ class ApiClient(
                     refreshToken = parsed.refreshToken,
                     sessionId = parsed.sessionId,
                     username = parsed.user.username,
+                    role = parsed.user.role,
                 )
                 lastRefreshTimeMs = System.currentTimeMillis()
                 cookieSyncer.syncCookies(base, parsed.accessToken, parsed.refreshToken)

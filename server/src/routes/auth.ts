@@ -453,7 +453,7 @@ const changePasswordRoute = createRoute({
 });
 
 let dummyPasswordHashPromise: Promise<string> | null = null;
-function getDummyPasswordHash(): Promise<string> {
+export function getDummyPasswordHash(): Promise<string> {
   if (!dummyPasswordHashPromise) {
     dummyPasswordHashPromise = Bun.password.hash('audiobook-server-dummy-password-for-timing');
   }

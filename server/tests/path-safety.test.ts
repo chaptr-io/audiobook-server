@@ -6,6 +6,7 @@ import {
   isInsideRoot,
   isRealPathInsideAnyRoot,
   isStrictlyInsideRoot,
+  resolveCoverPath,
   resolvePathInsideRoot,
 } from '../src/lib/path-safety';
 
@@ -62,5 +63,39 @@ describe('path-safety', () => {
     expect(isRealPathInsideAnyRoot([allowedRoot], escapeSymlink)).toBe(false);
     expect(isRealPathInsideAnyRoot([allowedRoot], join(escapeSymlink, 'secret.txt'))).toBe(false);
     expect(isRealPathInsideAnyRoot([allowedRoot], outsideDir)).toBe(false);
+
+    // Non-existent descendant under an escaping symlink must still be rejected
+    expect(
+      isRealPathInsideAnyRoot([allowedRoot], join(escapeSymlink, 'missing', 'new-file.m4b'))
+    ).toBe(false);
+    // Non-existent descendant under an inside symlink is allowed
+    expect(
+      isRealPathInsideAnyRoot([allowedRoot], join(safeSymlink, 'missing', 'new-file.m4b'))
+    ).toBe(true);
+  });
+
+  it('fails closed on symlink loops (ELOOP) and rejects NUL bytes', () => {
+    const allowedRoot = makeTempDir('abs-loop-');
+    const loopA = join(allowedRoot, 'loop-a');
+    const loopB = join(allowedRoot, 'loop-b');
+    symlinkSync(loopB, loopA);
+    symlinkSync(loopA, loopB);
+
+    expect(isRealPathInsideAnyRoot([allowedRoot], loopA)).toBe(false);
+    expect(isInsideRoot('/media/books', '/media/books/a\0b.m4b')).toBe(false);
+    expect(isStrictlyInsideRoot('/media/books', '/media/books/a\0b.m4b')).toBe(false);
+    expect(resolvePathInsideRoot('/media/books', 'a\0b.m4b')).toBeNull();
+    expect(isRealPathInsideAnyRoot([allowedRoot], `${allowedRoot}/a\0b`)).toBe(false);
+  });
+
+  it('resolveCoverPath confines covers to coversDir and rejects traversal or NUL bytes', () => {
+    const coversDir = '/data/covers';
+    expect(resolveCoverPath(coversDir, 'abc123.jpg')).toBe('/data/covers/abc123.jpg');
+    expect(resolveCoverPath(coversDir, null)).toBeNull();
+    expect(resolveCoverPath(coversDir, '')).toBeNull();
+    expect(resolveCoverPath(coversDir, '../secrets.db')).toBeNull();
+    expect(resolveCoverPath(coversDir, '/etc/passwd')).toBeNull();
+    expect(resolveCoverPath(coversDir, 'nested/cover.jpg')).toBe('/data/covers/nested/cover.jpg');
+    expect(resolveCoverPath(coversDir, 'bad\0.jpg')).toBeNull();
   });
 });

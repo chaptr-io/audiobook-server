@@ -134,7 +134,7 @@ describe('activity-log enrichment across categories', () => {
 
   test('HTTP audit middleware captures IP, userAgent, query, safe changedKeys, and resolves library target while redacting secrets', async () => {
     const app = new Hono<HonoEnv>();
-    app.use('*', createActivityAuditMiddleware(conn.db));
+    app.use('*', createActivityAuditMiddleware(conn.db, { trustProxy: true }));
     app.patch('/api/libraries/:id', (c) => c.json({ ok: true }));
 
     const response = await app.request(
@@ -161,7 +161,7 @@ describe('activity-log enrichment across categories', () => {
     expect(entry.targetType).toBe('library');
     expect(entry.targetId).toBe('lib-1');
     expect(entry.targetLabel).toBe('Sci-Fi');
-    expect(entry.details.ip).toBe('203.0.113.42');
+    expect(entry.details.ip).toBe('10.0.0.1');
     expect(entry.details.userAgent).toBe('Mozilla/5.0 TestBrowser');
     expect(entry.details.query).toEqual({ force: 'true', token: '[redacted]' });
     expect(entry.details.name).toBe('Sci-Fi Classics');
@@ -171,5 +171,27 @@ describe('activity-log enrichment across categories', () => {
     expect(serialized).not.toContain('secret-api-key-value');
     expect(serialized).not.toContain('super-secret-password');
     expect(serialized).not.toContain('supersecret');
+  });
+
+  test('HTTP audit middleware ignores spoofed proxy headers when trustProxy=false and survives malformed percent-encoding (M7)', async () => {
+    const app = new Hono<HonoEnv>();
+    app.use('*', createActivityAuditMiddleware(conn.db, { trustProxy: false }));
+    app.patch('/api/libraries/:id', (c) => c.json({ ok: true }));
+
+    const response = await app.request('http://localhost/api/libraries/%E0%A4%A', {
+      method: 'PATCH',
+      headers: {
+        'content-type': 'application/json',
+        'x-forwarded-for': '198.51.100.77',
+        'x-real-ip': '198.51.100.88',
+      },
+      body: JSON.stringify({ name: 'Renamed' }),
+    });
+
+    expect(response.status).toBe(200);
+    const res = queryActivityLog(conn.db, { category: 'admin' });
+    expect(res.entries).toHaveLength(1);
+    expect(res.entries[0]?.details.ip).toBeUndefined();
+    expect(res.entries[0]?.targetId).toBe('%E0%A4%A');
   });
 });

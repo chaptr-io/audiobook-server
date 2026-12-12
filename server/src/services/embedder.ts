@@ -25,7 +25,7 @@ import {
   inspectImageFile,
 } from '../lib/image-info';
 import { parseStringListJson } from '../lib/metadata-utils';
-import { resolvePathInsideRoot } from '../lib/path-safety';
+import { resolveCoverPath, resolvePathInsideRoot } from '../lib/path-safety';
 import { EMBED_TMP_PREFIX } from '../lib/temp-names';
 import { recordBookHistory } from './book-history';
 import type { EmbedJobState, EventBus } from './events';
@@ -745,8 +745,8 @@ export class MetadataEmbedder {
       if (sidecarCover && existsSync(sidecarCover)) {
         coverAbsPath = sidecarCover;
       } else if (book.coverPath) {
-        const candidate = join(this.config.coversDir, book.coverPath);
-        if (existsSync(candidate)) {
+        const candidate = resolveCoverPath(this.config.coversDir, book.coverPath);
+        if (candidate && existsSync(candidate)) {
           coverAbsPath = candidate;
         }
       }

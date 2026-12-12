@@ -117,4 +117,30 @@ class AutoBrowseTreeTest {
         val continueItems = tree.getChildren(AutoBrowseTree.TAB_CONTINUE)
         assertEquals(listOf("BOOK:b-offline"), continueItems.map { it.mediaId })
     }
+
+    @Test
+    fun `search falls back to downloaded books when offline (M19)`() = runTest {
+        val api = mockk<ApiClient>()
+        coEvery { api.listBooks(search = any(), limit = 25) } throws IOException("Offline")
+
+        val downloadStore = DownloadStore(tempFolder.newFolder("downloads-search-offline"))
+        downloadStore.saveDownloadedBook(
+            DownloadedBookRecord(
+                book = BookDetailDto(
+                    id = "b-hobbit",
+                    libraryId = "l1",
+                    title = "The Hobbit",
+                    author = "J.R.R. Tolkien",
+                    series = "Middle-earth",
+                ),
+                downloadedAt = "2026-12-01T00:00:00Z",
+                totalBytes = 1024L,
+            )
+        )
+
+        val tree = AutoBrowseTree(api, downloadStore)
+        assertEquals(listOf("BOOK:b-hobbit"), tree.search("tolkien").map { it.mediaId })
+        assertEquals(listOf("BOOK:b-hobbit"), tree.search("middle-earth").map { it.mediaId })
+        assertTrue(tree.search("nonexistent").isEmpty())
+    }
 }

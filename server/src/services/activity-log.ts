@@ -3,6 +3,7 @@ import type { MiddlewareHandler } from 'hono';
 import type { AppDatabase } from '../db';
 import { type ActivityLogRow, activityLog, books, libraries, users } from '../db/schema';
 import { generateId } from '../lib/crypto';
+import { getClientIp } from '../lib/rate-limit';
 import { readStreamWithLimit } from '../lib/read-body';
 import type { HonoEnv } from '../types';
 import type { EventBus, ServerEvent } from './events';
@@ -610,15 +611,12 @@ const SAFE_BODY_VALUE_KEYS = new Set([
   'usePathFallback',
 ]);
 
-function extractClientIpFromHeaders(headers: Headers): string | undefined {
-  const forwarded = headers.get('x-forwarded-for');
-  if (forwarded) {
-    const first = forwarded.split(',')[0]?.trim();
-    if (first) return first.slice(0, 64);
+function safeDecodePathParam(raw: string): string {
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    return raw;
   }
-  const realIp = headers.get('x-real-ip')?.trim();
-  if (realIp) return realIp.slice(0, 64);
-  return undefined;
 }
 
 function extractUserAgent(headers: Headers): string | undefined {
@@ -690,7 +688,11 @@ function extractSafeBodyAudit(body: unknown): {
  */
 const MAX_AUDIT_JSON_BODY_BYTES = 64 * 1024;
 
-export function createActivityAuditMiddleware(db: AppDatabase): MiddlewareHandler<HonoEnv> {
+export function createActivityAuditMiddleware(
+  db: AppDatabase,
+  options?: { trustProxy?: boolean }
+): MiddlewareHandler<HonoEnv> {
+  const trustProxy = Boolean(options?.trustProxy);
   return async (c, next) => {
     const method = c.req.method.toUpperCase();
     if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') {
@@ -706,7 +708,11 @@ export function createActivityAuditMiddleware(db: AppDatabase): MiddlewareHandle
     }
 
     const startMs = Date.now();
-    const ip = extractClientIpFromHeaders(c.req.raw.headers);
+    const resolvedIp = getClientIp(c, trustProxy);
+    const ip =
+      resolvedIp && resolvedIp !== 'unknown' && resolvedIp !== 'direct'
+        ? resolvedIp.slice(0, 64)
+        : undefined;
     const userAgent = extractUserAgent(c.req.raw.headers);
     const query = sanitizeQueryParams(c.req.url);
 
@@ -747,7 +753,7 @@ export function createActivityAuditMiddleware(db: AppDatabase): MiddlewareHandle
     const bookMatch = path.match(/^\/api\/books\/([^/]+)/);
     if (adminUserMatch?.[1]) {
       targetType = 'user';
-      targetId = decodeURIComponent(adminUserMatch[1]);
+      targetId = safeDecodePathParam(adminUserMatch[1]);
       const targetRow = db
         .select({ username: users.username })
         .from(users)
@@ -759,7 +765,7 @@ export function createActivityAuditMiddleware(db: AppDatabase): MiddlewareHandle
       targetLabel = bodyUsername;
     } else if (libraryMatch?.[1]) {
       targetType = 'library';
-      targetId = decodeURIComponent(libraryMatch[1]);
+      targetId = safeDecodePathParam(libraryMatch[1]);
       const libRow = db
         .select({ name: libraries.name })
         .from(libraries)
@@ -772,7 +778,7 @@ export function createActivityAuditMiddleware(db: AppDatabase): MiddlewareHandle
       targetLabel = summaryFields.name;
     } else if (bookMatch?.[1]) {
       targetType = 'book';
-      targetId = decodeURIComponent(bookMatch[1]);
+      targetId = safeDecodePathParam(bookMatch[1]);
       const bookRow = db
         .select({ title: books.title })
         .from(books)

@@ -130,7 +130,6 @@ export function HardcoverMatchModal({
       onClose={onClose}
       disableClose={savingBookId !== null}
       ariaLabelledBy="hardcover-match-modal-title"
-      backdropClassName="bg-black/70"
       panelClassName="max-w-2xl rounded-2xl border border-stone-800 bg-stone-900 shadow-2xl"
     >
       <div className="flex shrink-0 items-center justify-between border-b border-stone-800 px-4 py-3">

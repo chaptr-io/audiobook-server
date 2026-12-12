@@ -1,6 +1,9 @@
 import { ChevronDown, ChevronRight, Loader2, Pencil, RotateCcw } from 'lucide-react';
 import { type KeyboardEvent, type ReactNode, useState } from 'react';
+import { splitFilePath } from '../../lib/format';
 import { AutoExpandInput } from '../ui/AutoExpandInput';
+
+const AUDIO_FILENAME_EXT_RE = /\.(?:mp3|m4b|m4a|mp4|flac|ogg|opus|aac|wav|wma|aax|aaxc)$/i;
 
 export interface FileTrackPreviewItem {
   key: string;
@@ -42,6 +45,44 @@ export interface FilePathsPreviewPanelProps {
   onToggleTracksExpanded: () => void;
 }
 
+function renderPathSegments(
+  rootPrefix: string | null | undefined,
+  relativePath: string | null | undefined,
+  firstFilename: string | null | undefined
+) {
+  let effectiveRelativePath = relativePath ?? '';
+  let effectiveFirstFilename = firstFilename ?? null;
+
+  if (
+    !effectiveFirstFilename &&
+    effectiveRelativePath &&
+    AUDIO_FILENAME_EXT_RE.test(effectiveRelativePath)
+  ) {
+    const split = splitFilePath(effectiveRelativePath);
+    effectiveRelativePath = split.dir.replace(/[/\\]+$/, '');
+    effectiveFirstFilename = split.file || null;
+  }
+
+  const needsSeparator = Boolean(
+    effectiveFirstFilename &&
+      (effectiveRelativePath
+        ? !effectiveRelativePath.endsWith('/')
+        : rootPrefix && !rootPrefix.endsWith('/'))
+  );
+  return (
+    <span className="break-all">
+      {rootPrefix && <span className="text-stone-500">{rootPrefix}</span>}
+      {effectiveRelativePath && <span className="text-amber-300">{effectiveRelativePath}</span>}
+      {effectiveFirstFilename && (
+        <>
+          {needsSeparator && <span className="text-stone-500">/</span>}
+          <span className="theme-accent-2-text">{effectiveFirstFilename}</span>
+        </>
+      )}
+    </span>
+  );
+}
+
 export function FilePathsPreviewPanel({
   id,
   destination,
@@ -53,7 +94,7 @@ export function FilePathsPreviewPanel({
   const [sourceExpanded, setSourceExpanded] = useState(source.defaultExpanded ?? false);
 
   const showDestination = Boolean(
-    destination && (destination.relativePath || destination.isEditing)
+    destination && (destination.relativePath || destination.firstFilename || destination.isEditing)
   );
   const destExtraCount = destination?.extraCount ?? 0;
   const sourceExtraCount = source.extraCount ?? 0;
@@ -109,20 +150,11 @@ export function FilePathsPreviewPanel({
             />
           ) : (
             <div className="rounded-lg border border-stone-800 bg-stone-900/90 px-2.5 py-1.5 font-mono text-[11px] leading-relaxed text-stone-200">
-              <span className="break-all">
-                {destination.rootPrefix && (
-                  <span className="text-stone-500">{destination.rootPrefix}</span>
-                )}
-                <span className="text-amber-300">{destination.relativePath}</span>
-                {destination.firstFilename && (
-                  <>
-                    <span className="text-stone-500">
-                      {destination.relativePath?.endsWith('/') ? '' : '/'}
-                    </span>
-                    <span className="theme-accent-2-text">{destination.firstFilename}</span>
-                  </>
-                )}
-              </span>
+              {renderPathSegments(
+                destination.rootPrefix,
+                destination.relativePath,
+                destination.firstFilename
+              )}
               {destExtraCount > 0 && (
                 <button
                   type="button"
@@ -155,18 +187,7 @@ export function FilePathsPreviewPanel({
 
         {sourceExpanded && (
           <div className="rounded-lg border border-stone-800/80 bg-stone-900/70 px-2.5 py-1.5 font-mono text-[11px] leading-relaxed">
-            <span className="break-all">
-              {source.rootPrefix && <span className="text-stone-500">{source.rootPrefix}</span>}
-              <span className="text-amber-300">{source.relativePath}</span>
-              {source.firstFilename && (
-                <>
-                  <span className="text-stone-500">
-                    {source.relativePath.endsWith('/') ? '' : '/'}
-                  </span>
-                  <span className="theme-accent-2-text">{source.firstFilename}</span>
-                </>
-              )}
-            </span>
+            {renderPathSegments(source.rootPrefix, source.relativePath, source.firstFilename)}
             {sourceExtraCount > 0 && (
               <button
                 type="button"

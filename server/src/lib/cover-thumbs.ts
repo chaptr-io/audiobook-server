@@ -3,6 +3,7 @@ import { availableParallelism } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createConcurrencyLimiter } from './concurrency';
 import { inspectImageFile } from './image-info';
+import { resolveCoverPath } from './path-safety';
 
 export const COVER_THUMB_MAX_DIMENSION = 500;
 export const COVER_SMALL_MAX_DIMENSION = 250;
@@ -300,7 +301,11 @@ export async function warmCoverThumbnails(
       const entry = entries[index++]!;
       checked++;
 
-      const sourceAbsPath = join(coversDir, entry.coverPath);
+      const sourceAbsPath = resolveCoverPath(coversDir, entry.coverPath);
+      if (!sourceAbsPath) {
+        skipped++;
+        continue;
+      }
       let sourceStat: ReturnType<typeof statSync>;
       try {
         sourceStat = statSync(sourceAbsPath);

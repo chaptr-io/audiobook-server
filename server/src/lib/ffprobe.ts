@@ -11,6 +11,76 @@ import {
 
 const MAX_COVER_DIMENSION = 2400;
 const IMAGE_FILE_EXTENSIONS = new Set(['.jpg', '.jpeg', '.png', '.webp']);
+export const DEFAULT_FFPROBE_TIMEOUT_MS = 60_000;
+export const DEFAULT_COVER_FFMPEG_TIMEOUT_MS = 45_000;
+export const MAX_FFPROBE_STDOUT_BYTES = 16 * 1024 * 1024;
+export const MAX_FFPROBE_STDERR_BYTES = 256 * 1024;
+const KILL_ESCALATION_MS = 3_000;
+
+function killSubprocessWithEscalation(proc: ReturnType<typeof Bun.spawn>): () => void {
+  let escalatedTimer: ReturnType<typeof setTimeout> | null = null;
+  try {
+    proc.kill('SIGTERM');
+  } catch {
+    // ignore if already exited
+  }
+  escalatedTimer = setTimeout(() => {
+    try {
+      proc.kill('SIGKILL');
+    } catch {
+      // ignore if already exited
+    }
+  }, KILL_ESCALATION_MS);
+  escalatedTimer.unref?.();
+  return () => {
+    if (escalatedTimer) {
+      clearTimeout(escalatedTimer);
+      escalatedTimer = null;
+    }
+  };
+}
+
+async function readBoundedUtf8Stream(
+  stream: ReadableStream<Uint8Array> | number | undefined,
+  maxBytes: number,
+  options: { failOnExceed: boolean; label: string }
+): Promise<string> {
+  if (!stream || typeof stream === 'number') return '';
+  const reader = stream.getReader();
+  const chunks: Uint8Array[] = [];
+  let keptBytes = 0;
+  let totalBytes = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      totalBytes += value.byteLength;
+      if (options.failOnExceed && totalBytes > maxBytes) {
+        await reader.cancel().catch(() => {});
+        throw new Error(
+          `${options.label} exceeded maximum allowed output size (${maxBytes} bytes)`
+        );
+      }
+      if (keptBytes < maxBytes) {
+        const remaining = maxBytes - keptBytes;
+        const slice = value.byteLength > remaining ? value.subarray(0, remaining) : value;
+        chunks.push(slice);
+        keptBytes += slice.byteLength;
+      }
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  if (chunks.length === 0) return '';
+  const merged = new Uint8Array(keptBytes);
+  let offset = 0;
+  for (const chunk of chunks) {
+    merged.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return new TextDecoder().decode(merged);
+}
 
 export function createAbortError(message = 'Operation aborted'): Error {
   const err = new Error(message);
@@ -369,7 +439,11 @@ export function parseMetadataFromTags(
   };
 }
 
-export async function probeAudioFile(filePath: string, signal?: AbortSignal): Promise<ProbeResult> {
+export async function probeAudioFile(
+  filePath: string,
+  signal?: AbortSignal,
+  timeoutMs = DEFAULT_FFPROBE_TIMEOUT_MS
+): Promise<ProbeResult> {
   if (signal?.aborted) {
     throw createAbortError('Audio probe cancelled');
   }
@@ -392,31 +466,62 @@ export async function probeAudioFile(filePath: string, signal?: AbortSignal): Pr
     }
   );
 
-  const onAbort = () => {
-    try {
-      proc.kill();
-    } catch {
-      // ignore if process already exited
+  let timedOut = false;
+  let clearKillEscalation: () => void = () => {};
+  let terminated = false;
+  const terminate = () => {
+    if (!terminated) {
+      terminated = true;
+      clearKillEscalation = killSubprocessWithEscalation(proc);
     }
   };
+  const onAbort = () => terminate();
   signal?.addEventListener('abort', onAbort, { once: true });
-  if (signal?.aborted) onAbort();
+  if (signal?.aborted) terminate();
+
+  const timeoutTimer =
+    timeoutMs > 0
+      ? setTimeout(() => {
+          timedOut = true;
+          terminate();
+        }, timeoutMs)
+      : null;
+  timeoutTimer?.unref?.();
 
   let stdout: string;
   let stderr: string;
   let exitCode: number;
   try {
-    [stdout, stderr, exitCode] = await Promise.all([
-      new Response(proc.stdout).text(),
-      new Response(proc.stderr).text(),
+    const [outResult, errResult, code] = await Promise.allSettled([
+      readBoundedUtf8Stream(proc.stdout, MAX_FFPROBE_STDOUT_BYTES, {
+        failOnExceed: true,
+        label: 'ffprobe stdout',
+      }),
+      readBoundedUtf8Stream(proc.stderr, MAX_FFPROBE_STDERR_BYTES, {
+        failOnExceed: false,
+        label: 'ffprobe stderr',
+      }),
       proc.exited,
     ]);
+    if (outResult.status === 'rejected') {
+      terminate();
+      await proc.exited.catch(() => {});
+      throw outResult.reason;
+    }
+    stdout = outResult.value;
+    stderr = errResult.status === 'fulfilled' ? errResult.value : '';
+    exitCode = code.status === 'fulfilled' ? code.value : -1;
   } finally {
+    if (timeoutTimer) clearTimeout(timeoutTimer);
+    clearKillEscalation();
     signal?.removeEventListener('abort', onAbort);
   }
 
   if (signal?.aborted) {
     throw createAbortError('Audio probe cancelled');
+  }
+  if (timedOut) {
+    throw new Error(`ffprobe timed out after ${timeoutMs}ms for ${filePath}`);
   }
 
   if (exitCode !== 0) {
@@ -549,7 +654,8 @@ export async function extractAndResizeCover(
   sourcePath: string,
   outputJpgPath: string,
   signal?: AbortSignal,
-  preExtractedBytes?: Uint8Array | null
+  preExtractedBytes?: Uint8Array | null,
+  timeoutMs = DEFAULT_COVER_FFMPEG_TIMEOUT_MS
 ): Promise<boolean> {
   if (signal?.aborted) {
     throw createAbortError('Cover extraction cancelled');
@@ -649,20 +755,34 @@ export async function extractAndResizeCover(
     }
   );
 
-  const onAbort = () => {
-    try {
-      proc.kill();
-    } catch {
-      // ignore if process already exited
+  let timedOut = false;
+  let clearKillEscalation: () => void = () => {};
+  let terminated = false;
+  const terminate = () => {
+    if (!terminated) {
+      terminated = true;
+      clearKillEscalation = killSubprocessWithEscalation(proc);
     }
   };
+  const onAbort = () => terminate();
   signal?.addEventListener('abort', onAbort, { once: true });
-  if (signal?.aborted) onAbort();
+  if (signal?.aborted) terminate();
+
+  const timeoutTimer =
+    timeoutMs > 0
+      ? setTimeout(() => {
+          timedOut = true;
+          terminate();
+        }, timeoutMs)
+      : null;
+  timeoutTimer?.unref?.();
 
   let exitCode: number;
   try {
     exitCode = await proc.exited;
   } finally {
+    if (timeoutTimer) clearTimeout(timeoutTimer);
+    clearKillEscalation();
     signal?.removeEventListener('abort', onAbort);
     if (localSrcPath) {
       rmSync(localSrcPath, { force: true });
@@ -674,7 +794,7 @@ export async function extractAndResizeCover(
     throw createAbortError('Cover extraction cancelled');
   }
 
-  if (exitCode !== 0) {
+  if (timedOut || exitCode !== 0) {
     rmSync(tmpPath, { force: true });
     return false;
   }

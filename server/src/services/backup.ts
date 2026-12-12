@@ -18,6 +18,7 @@ import { createGzip } from 'node:zlib';
 import type { AppConfig } from '../config';
 import { createAbortError, isAbortError } from '../lib/ffprobe';
 import { isInsideRoot } from '../lib/path-safety';
+import { BodyTooLargeError, readStreamWithLimit } from '../lib/read-body';
 import type { AppDependencies } from '../types';
 import { recordActivity } from './activity-log';
 
@@ -390,33 +391,104 @@ function uniqueTempDir(backupsDir: string, prefix: string): string {
   return dir;
 }
 
+export const MAX_RESTORE_ARCHIVE_ENTRIES = 100_000;
+export const MAX_RESTORE_UNCOMPRESSED_BYTES = 10 * 1024 * 1024 * 1024; // 10 GiB
+const DEFAULT_TAR_TIMEOUT_MS = 10 * 60 * 1000;
+const MAX_TAR_STDOUT_BYTES = 32 * 1024 * 1024; // 32 MiB
+const MAX_TAR_STDERR_BYTES = 256 * 1024; // 256 KiB
+
+interface RunTarOptions {
+  signal?: AbortSignal;
+  timeoutMs?: number;
+  maxStdoutBytes?: number;
+  maxStderrBytes?: number;
+}
+
+async function readBoundedTextStream(
+  stream: ReadableStream<Uint8Array>,
+  maxBytes: number,
+  signal: AbortSignal
+): Promise<string> {
+  const bytes = await readStreamWithLimit(stream, maxBytes, signal);
+  return new TextDecoder().decode(bytes);
+}
+
 async function runTar(
   args: string[],
-  signal?: AbortSignal
+  signalOrOptions?: AbortSignal | RunTarOptions
 ): Promise<{ stdout: string; stderr: string }> {
-  if (signal?.aborted) {
+  const opts: RunTarOptions =
+    signalOrOptions && 'aborted' in signalOrOptions
+      ? { signal: signalOrOptions }
+      : (signalOrOptions ?? {});
+  const externalSignal = opts.signal;
+  const timeoutMs = opts.timeoutMs ?? DEFAULT_TAR_TIMEOUT_MS;
+  const maxStdoutBytes = opts.maxStdoutBytes ?? MAX_TAR_STDOUT_BYTES;
+  const maxStderrBytes = opts.maxStderrBytes ?? MAX_TAR_STDERR_BYTES;
+
+  if (externalSignal?.aborted) {
     throw createAbortError('Backup cancelled');
   }
   const proc = Bun.spawn(['tar', ...args], {
     stdout: 'pipe',
     stderr: 'pipe',
   });
-  const onAbort = () => {
+  const controller = new AbortController();
+  let killTimer: ReturnType<typeof setTimeout> | null = null;
+  let timedOut = false;
+
+  const terminateProc = () => {
+    controller.abort();
     try {
-      proc.kill();
+      proc.kill('SIGTERM');
     } catch {
       // ignore if already exited
     }
+    if (!killTimer) {
+      killTimer = setTimeout(() => {
+        try {
+          proc.kill('SIGKILL');
+        } catch {
+          // ignore if already exited
+        }
+      }, 3000);
+    }
   };
-  signal?.addEventListener('abort', onAbort, { once: true });
+
+  const onExternalAbort = () => terminateProc();
+  externalSignal?.addEventListener('abort', onExternalAbort, { once: true });
+  const timeoutTimer =
+    timeoutMs > 0
+      ? setTimeout(() => {
+          timedOut = true;
+          terminateProc();
+        }, timeoutMs)
+      : null;
+
   try {
     const [stdout, stderr, exitCode] = await Promise.all([
-      new Response(proc.stdout).text(),
-      new Response(proc.stderr).text(),
+      readBoundedTextStream(proc.stdout, maxStdoutBytes, controller.signal).catch((err) => {
+        if (err instanceof BodyTooLargeError) {
+          terminateProc();
+          throw new Error(`tar ${args[0] ?? ''} output exceeded ${maxStdoutBytes} bytes`);
+        }
+        if (controller.signal.aborted) return '';
+        throw err;
+      }),
+      readBoundedTextStream(proc.stderr, maxStderrBytes, controller.signal).catch((err) => {
+        if (err instanceof BodyTooLargeError) {
+          return '[stderr truncated]';
+        }
+        if (controller.signal.aborted) return '';
+        throw err;
+      }),
       proc.exited,
     ]);
-    if (signal?.aborted) {
+    if (externalSignal?.aborted) {
       throw createAbortError('Backup cancelled');
+    }
+    if (timedOut) {
+      throw new Error(`tar ${args[0] ?? ''} timed out after ${timeoutMs}ms`);
     }
     if (exitCode !== 0) {
       throw new Error(
@@ -425,7 +497,9 @@ async function runTar(
     }
     return { stdout, stderr };
   } finally {
-    signal?.removeEventListener('abort', onAbort);
+    if (timeoutTimer) clearTimeout(timeoutTimer);
+    if (killTimer) clearTimeout(killTimer);
+    externalSignal?.removeEventListener('abort', onExternalAbort);
   }
 }
 
@@ -709,6 +783,22 @@ async function readManifestFromArchive(archivePath: string): Promise<BackupManif
   return null;
 }
 
+function parseTarVerboseLine(
+  rawLine: string
+): { typeChar: string; size: number; rawPath: string } | null {
+  const line = rawLine.trim();
+  if (!line) return null;
+  const typeChar = line[0] ?? '';
+  const parts = line.split(/\s+/);
+  if (parts.length < 6) return null;
+  const isGnuFormat = parts[1]?.includes('/') ?? false;
+  if (!isGnuFormat && parts.length < 9) return null;
+  const size = Number(isGnuFormat ? parts[2] : parts[4]);
+  const rawPath = (isGnuFormat ? parts.slice(5) : parts.slice(8)).join(' ');
+  if (!Number.isFinite(size) || size < 0 || !rawPath) return null;
+  return { typeChar, size, rawPath };
+}
+
 async function inspectArchiveSizes(archivePath: string): Promise<{
   dbSizeBytes: number;
   coversSizeBytes: number;
@@ -722,21 +812,15 @@ async function inspectArchiveSizes(archivePath: string): Promise<{
   try {
     const { stdout } = await runTar(['-tvzf', archivePath]);
     for (const rawLine of stdout.split('\n')) {
-      const line = rawLine.trim();
-      if (line?.[0] !== '-') continue;
-      const parts = line.split(/\s+/);
-      if (parts.length < 6) continue;
-      const isGnuFormat = parts[1]?.includes('/') ?? false;
-      const size = Number(isGnuFormat ? parts[2] : parts[4]);
-      const rawPath = (isGnuFormat ? parts.slice(5) : parts.slice(8)).join(' ');
-      if (!Number.isFinite(size) || size < 0 || !rawPath) continue;
-      const normalized = normalizeArchiveEntry(rawPath);
+      const parsed = parseTarVerboseLine(rawLine);
+      if (parsed?.typeChar !== '-') continue;
+      const normalized = normalizeArchiveEntry(parsed.rawPath);
       if (normalized === 'audiobooks.sqlite') {
-        dbSizeBytes += size;
+        dbSizeBytes += parsed.size;
       } else if (normalized === 'manifest.json') {
-        manifestSizeBytes += size;
+        manifestSizeBytes += parsed.size;
       } else if (normalized.startsWith('covers/') && !normalized.endsWith('/')) {
-        coversSizeBytes += size;
+        coversSizeBytes += parsed.size;
         coverCount += 1;
       }
     }
@@ -1197,9 +1281,18 @@ function normalizeArchiveEntry(raw: string): string {
   return raw.trim().replace(/^\.\//, '');
 }
 
-async function validateBackupArchiveEntries(archivePath: string): Promise<void> {
-  // Use verbose listing (-tvzf) to reject symlinks/hardlinks/devices before extraction
-  const { stdout } = await runTar(['-tvzf', archivePath]);
+export async function validateBackupArchiveEntries(
+  archivePath: string,
+  options?: {
+    signal?: AbortSignal;
+    maxEntries?: number;
+    maxUncompressedBytes?: number;
+  }
+): Promise<void> {
+  const maxEntries = options?.maxEntries ?? MAX_RESTORE_ARCHIVE_ENTRIES;
+  const maxUncompressedBytes = options?.maxUncompressedBytes ?? MAX_RESTORE_UNCOMPRESSED_BYTES;
+  // Use verbose listing (-tvzf) to reject symlinks/hardlinks/devices and tar bombs before extraction
+  const { stdout } = await runTar(['-tvzf', archivePath], { signal: options?.signal });
   const lines = stdout
     .split('\n')
     .map((line) => line.trim())
@@ -1210,19 +1303,32 @@ async function validateBackupArchiveEntries(archivePath: string): Promise<void> 
   }
 
   let hasDatabase = false;
+  let entryCount = 0;
+  let totalUncompressedBytes = 0;
   for (const line of lines) {
+    entryCount += 1;
+    if (entryCount > maxEntries) {
+      throw new Error(`Backup archive exceeds maximum allowed entry count (${maxEntries})`);
+    }
     const typeChar = line[0];
     if (typeChar !== '-' && typeChar !== 'd') {
       throw new Error(
         'Backup archive contains unsupported entry type (symlinks/special files are not allowed)'
       );
     }
-    // Extract path (after the 5th whitespace-delimited field in GNU/BSD tar -tv output)
-    const parts = line.split(/\s+/);
-    if (parts.length < 6) {
+    const parsed = parseTarVerboseLine(line);
+    if (!parsed) {
       throw new Error('Unable to parse backup archive listing');
     }
-    const rawPath = parts.slice(5).join(' ');
+    const { rawPath, size } = parsed;
+    if (typeChar === '-') {
+      totalUncompressedBytes += size;
+      if (totalUncompressedBytes > maxUncompressedBytes) {
+        throw new Error(
+          `Backup archive exceeds maximum allowed uncompressed size (${maxUncompressedBytes} bytes)`
+        );
+      }
+    }
     if (rawPath.startsWith('/') || rawPath.includes('\\')) {
       throw new Error(`Unsafe path in backup archive: ${rawPath}`);
     }
@@ -1310,7 +1416,7 @@ export async function stageRestoreFromArchive(
     percent: 10,
     currentFile: basename(archivePath),
   });
-  await validateBackupArchiveEntries(archivePath);
+  await validateBackupArchiveEntries(archivePath, { signal: options.signal });
 
   // 2. Extract into a temporary staging directory and validate SQLite integrity
   const stageDir = uniqueTempDir(config.backupsDir, 'restore-stage');
@@ -1320,7 +1426,7 @@ export async function stageRestoreFromArchive(
       percent: 22,
       currentFile: basename(archivePath),
     });
-    await runTar(['-xzf', archivePath, '-C', stageDir]);
+    await runTar(['-xzf', archivePath, '-C', stageDir], { signal: options.signal });
 
     const stagedDbPath = join(stageDir, 'audiobooks.sqlite');
     if (!existsSync(stagedDbPath)) {

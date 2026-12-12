@@ -25,6 +25,7 @@ import {
   formatVersionLabel,
   getAlternateVersionDir,
   getPrimaryBookDir,
+  inferVersionFormat,
   resolveBookVersion,
   toPosixRel,
 } from './book-versions';
@@ -330,10 +331,13 @@ export interface OpusEncodeChunk {
 }
 
 export function resolveOpusEncodeConcurrency(
-  envValue: string | undefined = process.env.OPUS_ENCODE_WORKERS,
+  envValue: string | number | undefined = process.env.OPUS_ENCODE_WORKERS,
   cpuCount: number = availableParallelism()
 ): number {
-  if (envValue !== undefined && envValue.trim() !== '') {
+  if (typeof envValue === 'number' && Number.isFinite(envValue) && envValue >= 1) {
+    return Math.min(32, Math.floor(envValue));
+  }
+  if (typeof envValue === 'string' && envValue.trim() !== '') {
     const parsed = Number.parseInt(envValue.trim(), 10);
     if (Number.isFinite(parsed) && parsed >= 1) {
       return Math.min(32, parsed);
@@ -670,11 +674,15 @@ function moveFileSafe(src: string, dest: string): void {
   }
 }
 
-async function runFfmpeg(
+const DEFAULT_FFMPEG_CONVERT_TIMEOUT_MS = 4 * 60 * 60 * 1000; // 4 hours
+const FFMPEG_KILL_ESCALATION_MS = 3_000;
+
+export async function runFfmpeg(
   args: string[],
   options: {
     totalDurationSec?: number;
     signal?: AbortSignal;
+    timeoutMs?: number;
     onFraction?: (fraction: number) => void;
     onProgress?: (sample: FfmpegProgressSample) => void;
   } = {}
@@ -688,16 +696,82 @@ async function runFfmpeg(
     let stderr = '';
     let stdoutBuf = '';
     let lastEmitMs = 0;
+    let settled = false;
+    let aborted = false;
+    let timedOut = false;
+    let escalationTimer: ReturnType<typeof setTimeout> | null = null;
+    let hardSettleTimer: ReturnType<typeof setTimeout> | null = null;
     const parser = createFfmpegProgressParser(options.totalDurationSec ?? 0);
 
-    const onAbort = () => {
+    const cleanup = () => {
+      options.signal?.removeEventListener('abort', onAbort);
+      if (timeoutTimer) clearTimeout(timeoutTimer);
+      if (escalationTimer) {
+        clearTimeout(escalationTimer);
+        escalationTimer = null;
+      }
+      if (hardSettleTimer) {
+        clearTimeout(hardSettleTimer);
+        hardSettleTimer = null;
+      }
+    };
+
+    const settleResolve = () => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      resolvePromise();
+    };
+
+    const settleReject = (err: unknown) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      rejectPromise(err);
+    };
+
+    const terminateChild = () => {
       try {
         child.kill('SIGTERM');
       } catch {
         // ignore
       }
-      rejectPromise(createAbortError('Conversion cancelled'));
+      if (!escalationTimer) {
+        escalationTimer = setTimeout(() => {
+          try {
+            child.kill('SIGKILL');
+          } catch {
+            // ignore
+          }
+        }, FFMPEG_KILL_ESCALATION_MS);
+        escalationTimer.unref?.();
+      }
+      if (!hardSettleTimer) {
+        hardSettleTimer = setTimeout(() => {
+          settleReject(
+            timedOut
+              ? new Error(`ffmpeg timed out after ${timeoutMs}ms`)
+              : createAbortError('Conversion cancelled')
+          );
+        }, FFMPEG_KILL_ESCALATION_MS + 2_000);
+        hardSettleTimer.unref?.();
+      }
     };
+
+    const onAbort = () => {
+      aborted = true;
+      terminateChild();
+    };
+
+    const timeoutMs = options.timeoutMs ?? DEFAULT_FFMPEG_CONVERT_TIMEOUT_MS;
+    const timeoutTimer =
+      timeoutMs > 0
+        ? setTimeout(() => {
+            timedOut = true;
+            terminateChild();
+          }, timeoutMs)
+        : null;
+    timeoutTimer?.unref?.();
 
     options.signal?.addEventListener('abort', onAbort, { once: true });
 
@@ -727,17 +801,28 @@ async function runFfmpeg(
     });
 
     child.on('error', (err) => {
-      options.signal?.removeEventListener('abort', onAbort);
-      rejectPromise(err);
+      if (aborted) {
+        settleReject(createAbortError('Conversion cancelled'));
+      } else if (timedOut) {
+        settleReject(new Error(`ffmpeg timed out after ${timeoutMs}ms`));
+      } else {
+        settleReject(err);
+      }
     });
 
     child.on('close', (code) => {
-      options.signal?.removeEventListener('abort', onAbort);
-      if (options.signal?.aborted) return;
+      if (aborted || options.signal?.aborted) {
+        settleReject(createAbortError('Conversion cancelled'));
+        return;
+      }
+      if (timedOut) {
+        settleReject(new Error(`ffmpeg timed out after ${timeoutMs}ms`));
+        return;
+      }
       if (code === 0) {
-        resolvePromise();
+        settleResolve();
       } else {
-        rejectPromise(new Error(`ffmpeg exited with code ${code}: ${stderr.trim().slice(-400)}`));
+        settleReject(new Error(`ffmpeg exited with code ${code}: ${stderr.trim().slice(-400)}`));
       }
     });
   });
@@ -1445,12 +1530,13 @@ export async function convertBookAudio(
       }
 
       // Insert new converted version
+      const outputContainerFormat = inferVersionFormat([destFilename]);
       tx.insert(bookVersions)
         .values({
           id: newVersionId,
           bookId,
           label: newLabel,
-          format: opts.format,
+          format: outputContainerFormat,
           codec: probed?.codec ?? (opts.format === 'm4b' ? 'aac' : 'opus'),
           bitrate: probed?.bitrate ?? null,
           mono: isMono,
@@ -1506,12 +1592,11 @@ export async function convertBookAudio(
       }
 
       if (makePrimary) {
-        const isSingleFileBook =
-          bookTracks.length === 1 && book.relativePath === bookTracks[0]!.relativePath;
         tx.update(books)
           .set({
             durationSec: finalDurationSec,
-            ...(isSingleFileBook ? { relativePath: outputRelativePath } : {}),
+            isSingleFile: true,
+            ...(primaryDir.isStandalone ? { relativePath: outputRelativePath } : {}),
             updatedAt: nowIso,
           })
           .where(eq(books.id, bookId))

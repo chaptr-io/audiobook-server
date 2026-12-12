@@ -7,6 +7,7 @@ import {
   extractFfmpegErrorReason,
   parseEbur128Summary,
   parseFfmpegLoudnessTimeSec,
+  spawnFfmpegEbur128,
 } from './loudness';
 
 describe('loudness', () => {
@@ -147,5 +148,11 @@ Summary:
       measurement: null,
       error: 'Audio file missing on disk (run a library scan)',
     });
+  });
+
+  test('spawnFfmpegEbur128 terminates hung subprocesses when timeoutMs elapses (M6)', async () => {
+    const result = await spawnFfmpegEbur128(['sleep', '5'], undefined, undefined, undefined, 100);
+    expect(result.measurement).toBeNull();
+    expect(result.error).toMatch(/timed out/i);
   });
 });

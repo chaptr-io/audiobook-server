@@ -381,6 +381,25 @@
             <div class="step-header">
               <span class="step-num">2</span>
               <div>
+                <h3>Create folders and start the server</h3>
+                <p>Creating <code>data</code> and <code>audiobooks</code> first ensures your Linux user owns them.</p>
+              </div>
+            </div>
+
+            <div class="code-card">
+              <div class="code-bar">
+                <span>bash</span>
+                <button type="button" class="copy-btn" data-copy-target="start-code">Copy</button>
+              </div>
+              <pre><code id="start-code">mkdir -p data audiobooks
+docker compose up -d</code></pre>
+            </div>
+          </div>
+
+          <div class="step-block">
+            <div class="step-header">
+              <span class="step-num">3</span>
+              <div>
                 <h3>Open <code>http://localhost:3000</code></h3>
                 <p>
                   The first user to register becomes an <strong>Admin</strong>. See the

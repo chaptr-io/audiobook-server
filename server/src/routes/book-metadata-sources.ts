@@ -17,7 +17,7 @@ import {
 } from '../lib/image-info';
 import { inspectBookMetadataSources } from '../lib/metadata-sources';
 import { normalizeStringList, serializeStringListJson } from '../lib/metadata-utils';
-import { resolvePathInsideRoot } from '../lib/path-safety';
+import { resolveCoverPath, resolvePathInsideRoot } from '../lib/path-safety';
 import { serializeBookSummary, toCoverHashToken } from '../lib/serializers';
 import {
   readSidecarMetadata,
@@ -243,8 +243,8 @@ export function registerBookMetadataSourceRoutes(
     }
 
     if (source === 'database') {
-      if (!book.coverPath) return c.json({ error: 'Database cover not found' }, 404);
-      const absPath = join(deps.config.coversDir, book.coverPath);
+      const absPath = resolveCoverPath(deps.config.coversDir, book.coverPath);
+      if (!absPath) return c.json({ error: 'Database cover not found' }, 404);
       if (!existsSync(absPath)) return c.json({ error: 'Database cover missing on disk' }, 404);
       const file = Bun.file(absPath);
       const meta = inspectImageFile(absPath);

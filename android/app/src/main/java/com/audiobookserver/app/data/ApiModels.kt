@@ -561,8 +561,22 @@ data class PendingProgressEntry(
 )
 
 @Serializable
+data class PendingBookmarkOp(
+    val id: String,
+    val bookId: String,
+    val op: String, // "create" | "update" | "delete"
+    val bookmarkId: String,
+    val trackId: String? = null,
+    val positionSec: Double? = null,
+    val timeSec: Double? = null,
+    val title: String? = null,
+    val createdAt: String,
+)
+
+@Serializable
 data class OfflineSyncQueueSnapshot(
     val pendingProgress: Map<String, PendingProgressEntry> = emptyMap(),
     val pendingSessions: List<ListeningSessionRequest> = emptyList(),
     val pendingPreferences: PlayerPreferencesDto? = null,
+    val pendingBookmarks: List<PendingBookmarkOp> = emptyList(),
 )

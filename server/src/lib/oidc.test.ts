@@ -1,10 +1,14 @@
 import { afterEach, describe, expect, it } from 'bun:test';
 import {
+  buildAuthorizationUrl,
   clearOidcCaches,
+  discoverOidcProvider,
   evaluateSsoAccessPolicy,
   extractOidcClaims,
   type FetchLike,
   generatePkcePair,
+  getOidcCacheSizes,
+  MAX_OIDC_CACHE_ENTRIES,
   normalizeIssuerUrl,
   normalizeSlug,
   verifyIdToken,
@@ -191,5 +195,81 @@ describe('oidc lib', () => {
         verifiedClaims
       )
     ).toEqual({ allowed: false, code: 'group_not_allowed' });
+  });
+
+  it('rejects malicious discovery endpoints, non-http authorization URLs, and bounds discovery cache', async () => {
+    const publicDns = async () => ['93.184.216.34'];
+    let capturedRedirect: RequestRedirect | undefined;
+
+    // 1. Discovery document with javascript: authorization_endpoint is rejected
+    const evilAuthFetch: FetchLike = async (_url, init) => {
+      capturedRedirect = init?.redirect;
+      return new Response(
+        JSON.stringify({
+          issuer: 'https://evil-idp.example.com',
+          authorization_endpoint: 'javascript:alert(1)',
+          token_endpoint: 'https://evil-idp.example.com/token',
+          jwks_uri: 'https://evil-idp.example.com/jwks',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    };
+    await expect(
+      discoverOidcProvider('https://evil-idp.example.com', evilAuthFetch, false, {
+        dnsLookupFn: publicDns,
+      })
+    ).rejects.toThrow();
+    expect(capturedRedirect).toBe('error');
+
+    // 2. Discovery document pointing jwks_uri to AWS metadata / link-local IP is rejected
+    const metadataJwksFetch: FetchLike = async () =>
+      new Response(
+        JSON.stringify({
+          issuer: 'https://meta-idp.example.com',
+          authorization_endpoint: 'https://meta-idp.example.com/auth',
+          token_endpoint: 'https://meta-idp.example.com/token',
+          jwks_uri: 'http://169.254.169.254/latest/meta-data/',
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    await expect(
+      discoverOidcProvider('https://meta-idp.example.com', metadataJwksFetch, false, {
+        dnsLookupFn: publicDns,
+      })
+    ).rejects.toThrow(/blocked|metadata|link-local|private/i);
+
+    // 3. buildAuthorizationUrl guards against non-http(s) endpoints
+    expect(() =>
+      buildAuthorizationUrl({
+        authorizationEndpoint: 'javascript:alert(1)',
+        clientId: 'cid',
+        redirectUri: 'https://app.example.com/cb',
+        scopes: 'openid',
+        state: 's',
+        nonce: 'n',
+        codeChallenge: 'c',
+      })
+    ).toThrow(/http/i);
+
+    // 4. Discovery cache is bounded to MAX_OIDC_CACHE_ENTRIES
+    clearOidcCaches();
+    const okFetch: FetchLike = async (url) => {
+      const origin = new URL(String(url)).origin;
+      return new Response(
+        JSON.stringify({
+          issuer: origin,
+          authorization_endpoint: `${origin}/auth`,
+          token_endpoint: `${origin}/token`,
+          jwks_uri: `${origin}/jwks`,
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    };
+    for (let i = 0; i < MAX_OIDC_CACHE_ENTRIES + 15; i += 1) {
+      await discoverOidcProvider(`https://idp-${i}.example.com`, okFetch, false, {
+        dnsLookupFn: publicDns,
+      });
+    }
+    expect(getOidcCacheSizes().discovery).toBeLessThanOrEqual(MAX_OIDC_CACHE_ENTRIES);
   });
 });

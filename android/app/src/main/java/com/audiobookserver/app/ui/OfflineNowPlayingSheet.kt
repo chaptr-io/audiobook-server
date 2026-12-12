@@ -35,6 +35,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -99,7 +100,7 @@ fun OfflineNowPlayingSheet(
     onCancelDownload: (() -> Unit)? = null,
     onRemoveDownload: (() -> Unit)? = null,
 ) {
-    val theme = LocalVisualTheme.current
+    val baseTheme = LocalVisualTheme.current
     val scrubber = remember(bookDetail, playerState) {
         OfflineChapterTimeline.computeScrubberState(
             book = bookDetail,
@@ -150,6 +151,10 @@ fun OfflineNowPlayingSheet(
         animationSpec = tween(durationMillis = 700),
         label = "coverGlow",
     )
+    val theme = remember(baseTheme, ambientPalette) {
+        VisualThemes.applyChameleonTint(baseTheme, ambientPalette)
+    }
+    val glowScale = (theme.style.ambientGlow / 100f).coerceIn(0f, 1.5f)
 
     BackHandler(enabled = activePanel != null) {
         activePanel = null
@@ -243,6 +248,7 @@ fun OfflineNowPlayingSheet(
         }
     }
 
+    CompositionLocalProvider(LocalVisualTheme provides theme) {
     Surface(
         color = theme.bg,
         modifier = Modifier
@@ -303,35 +309,37 @@ fun OfflineNowPlayingSheet(
                         .fillMaxWidth(0.92f),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Canvas(
-                        modifier = Modifier
-                            .matchParentSize()
-                            .graphicsLayer {
-                                scaleX = 1.16f
-                                scaleY = 1.16f
-                            },
-                    ) {
-                        val radius = size.minDimension * 0.56f
-                        drawCircle(
-                            brush = Brush.radialGradient(
-                                colorStops = arrayOf(
-                                    0.0f to coverGlowColor.copy(alpha = 0.34f),
-                                    0.55f to coverGlowColor.copy(alpha = 0.14f),
-                                    1.0f to Color.Transparent,
+                    if (glowScale > 0f) {
+                        Canvas(
+                            modifier = Modifier
+                                .matchParentSize()
+                                .graphicsLayer {
+                                    scaleX = 1.16f
+                                    scaleY = 1.16f
+                                },
+                        ) {
+                            val radius = size.minDimension * 0.56f
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colorStops = arrayOf(
+                                        0.0f to coverGlowColor.copy(alpha = (0.34f * glowScale).coerceIn(0f, 1f)),
+                                        0.55f to coverGlowColor.copy(alpha = (0.14f * glowScale).coerceIn(0f, 1f)),
+                                        1.0f to Color.Transparent,
+                                    ),
+                                    center = center,
+                                    radius = radius,
                                 ),
-                                center = center,
                                 radius = radius,
-                            ),
-                            radius = radius,
-                            center = center,
-                        )
+                                center = center,
+                            )
+                        }
                     }
                     Box(
                         modifier = Modifier
                             .widthIn(max = 340.dp)
                             .fillMaxWidth(0.935f)
                             .aspectRatio(1f)
-                            .clip(RoundedCornerShape(18.dp))
+                            .clip(RoundedCornerShape(theme.cornerRadiusDp(18)))
                             .background(theme.surface)
                             .border(1.dp, theme.border, RoundedCornerShape(18.dp))
                             .then(
@@ -455,10 +463,15 @@ fun OfflineNowPlayingSheet(
 
                 val playbackErrorMsg = playerState.playbackError
                 if (!playbackErrorMsg.isNullOrBlank()) {
+                    val errorSurface = androidx.compose.ui.graphics.lerp(
+                        theme.surface,
+                        theme.danger,
+                        if (theme.isLight) 0.14f else 0.24f,
+                    )
                     Surface(
-                        color = Color(0xFF7F1D1D).copy(alpha = 0.85f),
-                        shape = RoundedCornerShape(12.dp),
-                        border = BorderStroke(1.dp, Color(0xFFEF4444).copy(alpha = 0.45f)),
+                        color = errorSurface.copy(alpha = 0.94f),
+                        shape = RoundedCornerShape(theme.cornerRadiusDp(12)),
+                        border = BorderStroke(1.dp, theme.danger.copy(alpha = 0.5f)),
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(bottom = 10.dp),
@@ -472,7 +485,7 @@ fun OfflineNowPlayingSheet(
                         ) {
                             Text(
                                 text = playbackErrorMsg,
-                                color = Color(0xFFFEE2E2),
+                                color = theme.text,
                                 style = MaterialTheme.typography.labelMedium,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
@@ -485,7 +498,7 @@ fun OfflineNowPlayingSheet(
                                 Icon(
                                     painter = painterResource(R.drawable.ic_lucide_x),
                                     contentDescription = "Dismiss playback error",
-                                    tint = Color(0xFFFCA5A5),
+                                    tint = theme.danger,
                                     modifier = Modifier.size(14.dp),
                                 )
                             }
@@ -590,4 +603,5 @@ fun OfflineNowPlayingSheet(
         onRemoveDownload = onRemoveDownload,
         onPanelChange = { activePanel = it },
     )
+    }
 }

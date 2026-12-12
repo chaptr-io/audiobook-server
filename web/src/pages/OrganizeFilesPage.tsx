@@ -814,29 +814,30 @@ export function OrganizeFilesPage({
       <div className="space-y-4 pb-8">
         {/* Sticky Page Header */}
         <div
-          className="sticky z-[25] -mx-4 -mt-6 flex flex-wrap items-center justify-between gap-2.5 border-b border-stone-800/60 bg-stone-950/90 px-4 py-2.5 backdrop-blur-md sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8"
+          className="sticky z-[25] -mx-4 -mt-6 flex items-center gap-2.5 border-b border-stone-800/60 bg-stone-950/90 px-4 py-2.5 backdrop-blur-md sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8"
           style={{ top: 'var(--app-sticky-top, 65px)' }}
         >
-          <div className="flex min-w-0 items-center gap-2.5">
-            <button
-              type="button"
-              disabled={starting}
-              onClick={handleBack}
-              aria-label="Go back"
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-stone-400 transition hover:bg-stone-800 hover:text-stone-100 disabled:opacity-50"
-            >
-              <ArrowLeft className="h-4 w-4" />
-            </button>
-            <div className="min-w-0">
-              <h1 className="truncate text-sm font-semibold text-stone-100 sm:text-base">
-                {isCrossLibraryMove ? 'Move to Library' : 'Organize Files'}
-              </h1>
-              <p className="truncate text-[11px] text-stone-400" title={scopeTitle}>
-                {scopeTitle}
-              </p>
-            </div>
+          <button
+            type="button"
+            disabled={starting}
+            onClick={handleBack}
+            aria-label="Go back"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-stone-400 transition hover:bg-stone-800 hover:text-stone-100 disabled:opacity-50"
+          >
+            <ArrowLeft className="h-4 w-4" />
+          </button>
+          <div className="min-w-0">
+            <h1 className="truncate text-sm font-semibold text-stone-100 sm:text-base">
+              {isCrossLibraryMove ? 'Move to Library' : 'Organize Files'}
+            </h1>
+            <p className="truncate text-[11px] text-stone-400" title={scopeTitle}>
+              {scopeTitle}
+            </p>
           </div>
+        </div>
 
+        {/* Action Controls */}
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex flex-wrap items-center gap-1.5">
             {parsedScope.mode === 'library' && libraries.length > 1 && (
               <select
@@ -885,7 +886,7 @@ export function OrganizeFilesPage({
                   className="inline-flex items-center gap-1.5 rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1.5 text-xs font-medium text-stone-200 transition hover:border-amber-500/40 hover:text-amber-300 disabled:opacity-50"
                 >
                   <Filter className="h-3.5 w-3.5 text-amber-400" />
-                  <span className="hidden sm:inline">Title Filters</span>
+                  <span>Title Filters</span>
                   {activeTitleFilterCount > 0 && (
                     <span className="rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-amber-300">
                       {activeTitleFilterCount}
@@ -901,37 +902,37 @@ export function OrganizeFilesPage({
                     className="inline-flex items-center gap-1.5 rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1.5 text-xs font-medium text-stone-200 transition hover:border-amber-500/40 hover:text-amber-300 disabled:opacity-50"
                   >
                     <Settings2 className="h-3.5 w-3.5 text-amber-400" />
-                    <span className="hidden sm:inline">Edit Schema</span>
+                    <span>Edit Schema</span>
                   </button>
                 )}
               </>
             )}
-            <button
-              type="button"
-              disabled={loading || starting || selectedMovableCount === 0}
-              onClick={() => void handleExecute()}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-45"
-            >
-              {starting ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : isCrossLibraryMove ? (
-                <FolderInput className="h-3.5 w-3.5" />
-              ) : (
-                <FolderSync className="h-3.5 w-3.5" />
-              )}
-              {starting
-                ? 'Starting…'
-                : selectedMovableCount === 0
-                  ? isCrossLibraryMove
-                    ? 'Nothing to Move'
-                    : 'Nothing to Organize'
-                  : isCrossLibraryMove && selectedTargetLibrary
-                    ? `Move ${selectedMovableCount} to ${selectedTargetLibrary.name}`
-                    : isCrossLibraryMove
-                      ? `Move ${selectedMovableCount}`
-                      : `Organize ${selectedMovableCount}`}
-            </button>
           </div>
+          <button
+            type="button"
+            disabled={loading || starting || selectedMovableCount === 0}
+            onClick={() => void handleExecute()}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-45"
+          >
+            {starting ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : isCrossLibraryMove ? (
+              <FolderInput className="h-3.5 w-3.5" />
+            ) : (
+              <FolderSync className="h-3.5 w-3.5" />
+            )}
+            {starting
+              ? 'Starting…'
+              : selectedMovableCount === 0
+                ? isCrossLibraryMove
+                  ? 'Nothing to Move'
+                  : 'Nothing to Organize'
+                : isCrossLibraryMove && selectedTargetLibrary
+                  ? `Move ${selectedMovableCount} to ${selectedTargetLibrary.name}`
+                  : isCrossLibraryMove
+                    ? `Move ${selectedMovableCount}`
+                    : `Organize ${selectedMovableCount}`}
+          </button>
         </div>
 
         {/* Options Strip */}

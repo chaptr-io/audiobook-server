@@ -88,11 +88,11 @@ services:
     command: sleep infinity
     logging: *default-logging
     environment:
-      ANDROID_USER_HOME: /root/.android
+      ANDROID_USER_HOME: /home/android/.android
     volumes:
       - ./android:/app/android
       - android_gradle_cache:/gradle-cache
-      - android_user_home:/root/.android
+      - android_user_home:/home/android/.android
     working_dir: /app/android
 
 volumes:

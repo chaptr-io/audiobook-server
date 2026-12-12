@@ -8,6 +8,7 @@ import { fetchRemoteImage } from '../lib/audible';
 import { getOrCreateCoverThumbnail, invalidateCoverThumbnail } from '../lib/cover-thumbs';
 import { extractAndResizeCover } from '../lib/ffprobe';
 import { imageExtFromMime, inspectImageBytes, inspectImageFile } from '../lib/image-info';
+import { resolveCoverPath } from '../lib/path-safety';
 import { canAccessBook } from '../lib/permissions';
 import { BodyTooLargeError, readStreamWithLimit } from '../lib/read-body';
 import { buildBookCoverUrl, getBookCoverVersionToken, toCoverHashToken } from '../lib/serializers';
@@ -228,8 +229,8 @@ export function registerBookCoverRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
       if (!book || !canAccessBook(auth, book) || !book.coverPath) {
         return c.json({ error: 'Cover not found' }, 404);
       }
-      const sourceAbsPath = join(deps.config.coversDir, book.coverPath);
-      if (!(await Bun.file(sourceAbsPath).exists())) {
+      const sourceAbsPath = resolveCoverPath(deps.config.coversDir, book.coverPath);
+      if (!sourceAbsPath || !(await Bun.file(sourceAbsPath).exists())) {
         return c.json({ error: 'Cover file missing on disk' }, 404);
       }
       sources.push({
@@ -278,7 +279,10 @@ export function registerBookCoverRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
       return c.json({ error: 'Cover not found' }, 404);
     }
 
-    const fullCoverPath = join(deps.config.coversDir, book.coverPath);
+    const fullCoverPath = resolveCoverPath(deps.config.coversDir, book.coverPath);
+    if (!fullCoverPath) {
+      return c.json({ error: 'Cover not found' }, 404);
+    }
     const fullCoverFile = Bun.file(fullCoverPath);
     if (!(await fullCoverFile.exists())) {
       return c.json({ error: 'Cover file missing on disk' }, 404);

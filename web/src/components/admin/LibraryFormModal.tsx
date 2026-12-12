@@ -407,7 +407,7 @@ export function LibraryFormModal({
                 <div
                   ref={iconPanelRef}
                   style={iconPopoverStyle}
-                  className="absolute z-20 w-64 overflow-y-auto rounded-xl border border-stone-800 bg-stone-950 p-2.5 shadow-2xl shadow-black/75"
+                  className="absolute z-20 w-64 overflow-y-auto rounded-xl border border-stone-800 bg-stone-950 p-2.5 theme-popover-shadow"
                 >
                   <p className="mb-2 text-[11px] font-medium text-stone-400">Select Icon</p>
                   <div className="grid grid-cols-6 gap-1">

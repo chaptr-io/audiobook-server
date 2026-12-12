@@ -9,6 +9,18 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.12.6',
+    date: '2026-12-12',
+    title: 'Offline bookmarks, security, theming & player parity',
+    changes: [
+      'Added full offline bookmark creation, editing, deletion, and background sync queue parity across online and offline players',
+      'Fixed sleep timer active preset/caption matching, Android Auto playback & offline search, chapter timeline/auto-scroll, inline shake-to-reset controls, and 0.025x default speed increments',
+      'Hardened WebView JS bridge origin verification, main-thread evaluateJavascript dispatch, Android 12+ backup/transfer exclusion rules, and role persistence on token refresh',
+      'Aligned default theme to Warm Stone, wired circadian scheduling, chameleon tinting, ambient glow, corner radius presets, and theme-token error banners',
+      'Moved loadAndPlayBook disk I/O off the main thread, deferred launch intent handling until views initialize, and reused singleton OfflineSyncStore in OfflineSyncWorker',
+    ],
+  },
+  {
     version: '1.12.5',
     date: '2026-12-12',
     title: 'Instant streaming rewinds',

@@ -529,12 +529,14 @@ internal fun AudiobookMediaService.createSessionCallback(): MediaLibrarySession.
             mediaSession, controller, mediaItems, startIndex, startPositionMs
         )
         val bookId = AutoBrowseTree.extractBookId(first.mediaId)
-        serviceScope.launch {
+        return serviceScope.future {
             loadAndPlayBook(bookId, autoplay = true)
+            MediaSession.MediaItemsWithStartPosition(
+                List(player.mediaItemCount) { idx -> player.getMediaItemAt(idx) },
+                player.currentMediaItemIndex,
+                player.currentPosition,
+            )
         }
-        return Futures.immediateFuture(
-            MediaSession.MediaItemsWithStartPosition(emptyList(), C.INDEX_UNSET, C.TIME_UNSET)
-        )
     }
 
     override fun onPlaybackResumption(

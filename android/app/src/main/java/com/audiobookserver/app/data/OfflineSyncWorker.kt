@@ -32,8 +32,6 @@ class OfflineSyncWorker(
         val savedServersBySafeId = app.serverConfigStore.savedServers.associateBy {
             ServerRegistryHelper.sanitizeServerId(it.id)
         }
-        val syncRoot = File(app.filesDir, "offline_sync")
-        val downloadsRoot = app.getExternalFilesDir("downloads") ?: File(app.filesDir, "downloads")
 
         return suspendRunCatching {
             if (app.offlineSyncStore.refreshPendingCount() > 0) {
@@ -53,12 +51,9 @@ class OfflineSyncWorker(
                     httpClient = app.apiClient.sharedHttpClient,
                     overrideBaseUrl = server.url,
                 )
-                val scopedSync = OfflineSyncStore(
-                    storagePath = syncRoot,
-                    activeServerIdProvider = fixedProvider,
-                )
-                val scopedDownloads = DownloadStore(downloadsRoot, fixedProvider)
-                suspendRunCatching { scopedSync.flushAll(scopedApi, scopedDownloads) }
+                suspendRunCatching {
+                    app.offlineSyncStore.flushForServer(server.id, scopedApi, app.downloadStore)
+                }
             }
             if (app.offlineSyncStore.hasAnyServerPendingItems()) {
                 Result.retry()

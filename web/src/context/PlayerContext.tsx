@@ -438,6 +438,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     trackIndexRef,
     currentTimeRef,
     isPlayingRef,
+    isStandbyBookRef,
+    isPreviewOnlyRef,
     hasUnsyncedLocalChangeRef,
     lastLocalProgressMsRef,
     loadOfflineDb,
@@ -1304,11 +1306,14 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
 
     const onPageHide = () => {
       persistStandbySnapshot();
-      if (isNativeAndroid() || isStandbyBookRef.current) return;
+      if (isNativeAndroid() || isStandbyBookRef.current || isPreviewOnlyRef.current) return;
       void flushListeningSession({ force: true, keepalive: true });
       const activeBook = bookRef.current;
       const audio = audioRef.current;
       if (!activeBook || !audio) return;
+      if (isProgressSyncPausedForBookmark(bookmarkReturnPositionRef.current, activeBook.id)) {
+        return;
+      }
       const pos = resolveSyncableProgressPosition({
         isNativeAndroid: false,
         isStandby: isStandbyBookRef.current,
@@ -1326,18 +1331,44 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         hasUnsyncedLocalChangeRef.current = false;
       }
       const track = activeBook.tracks[trackIndexRef.current];
+      const payload = {
+        trackId: track?.id ?? null,
+        positionSec: Number(pos.toFixed(2)),
+        isFinished: false,
+        updatedAt: new Date().toISOString(),
+      };
+      const queueOfflineFallback = () => {
+        void loadOfflineDb()
+          .then(({ savePendingProgress }) =>
+            savePendingProgress({
+              bookId: activeBook.id,
+              ...payload,
+            })
+          )
+          .then(() => {
+            window.dispatchEvent(new CustomEvent(PENDING_SYNC_CHANGED_EVENT));
+          })
+          .catch(() => {});
+      };
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+        queueOfflineFallback();
+        return;
+      }
       void fetch(`/api/books/${activeBook.id}/progress`, {
         method: 'PUT',
         credentials: 'include',
         keepalive: true,
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          trackId: track?.id ?? null,
-          positionSec: Number(pos.toFixed(2)),
-          isFinished: false,
-          updatedAt: new Date().toISOString(),
-        }),
-      });
+        body: JSON.stringify(payload),
+      })
+        .then((res) => {
+          if (!res.ok) {
+            queueOfflineFallback();
+          }
+        })
+        .catch(() => {
+          queueOfflineFallback();
+        });
     };
 
     document.addEventListener('visibilitychange', onVisibilityChange);

@@ -496,12 +496,19 @@ export async function flushWebOfflineSyncQueueWithDeps(deps: OfflineSyncFlushDep
 
   const pendingProgress = await deps.listPendingProgress();
   for (const entry of pendingProgress) {
+    const audioOverrideFields = {
+      ...(entry.playbackRate !== undefined ? { playbackRate: entry.playbackRate } : {}),
+      ...(entry.volumeBoostDb !== undefined ? { volumeBoostDb: entry.volumeBoostDb } : {}),
+      ...(entry.eqPreset !== undefined ? { eqPreset: entry.eqPreset } : {}),
+      ...(entry.eqBands !== undefined ? { eqBands: entry.eqBands } : {}),
+    };
     try {
       const res = await deps.putProgress(entry.bookId, {
         trackId: entry.trackId,
         positionSec: entry.positionSec,
         isFinished: entry.isFinished,
         ...(entry.creditDuration !== undefined ? { creditDuration: entry.creditDuration } : {}),
+        ...audioOverrideFields,
         updatedAt: entry.updatedAt,
       });
       const deleted = await deps.deletePendingProgressIfUnchanged(entry.bookId, entry.updatedAt);
@@ -518,10 +525,16 @@ export async function flushWebOfflineSyncQueueWithDeps(deps: OfflineSyncFlushDep
             positionSec: entry.positionSec,
             isFinished: entry.isFinished,
             ...(entry.creditDuration !== undefined ? { creditDuration: entry.creditDuration } : {}),
+            ...audioOverrideFields,
             updatedAt: entry.updatedAt,
           });
-          await deps.deletePendingProgressIfUnchanged(entry.bookId, entry.updatedAt);
-          await deps.updateOfflineBookProgress(entry.bookId, retryRes.progress);
+          const deleted = await deps.deletePendingProgressIfUnchanged(
+            entry.bookId,
+            entry.updatedAt
+          );
+          if (deleted !== false) {
+            await deps.updateOfflineBookProgress(entry.bookId, retryRes.progress);
+          }
           syncedProgress.push(retryRes.progress);
         } catch (retryErr) {
           const retryStatus = getSyncErrorStatus(retryErr);

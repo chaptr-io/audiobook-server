@@ -1,5 +1,5 @@
 import { existsSync, rmSync, statSync } from 'node:fs';
-import { extname, join, resolve } from 'node:path';
+import { extname, resolve } from 'node:path';
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import { and, asc, eq, inArray, isNotNull, isNull, or } from 'drizzle-orm';
 import { books, type Progress, progress, tracks } from '../db/schema';
@@ -11,7 +11,12 @@ import {
   parseStringListJson,
   serializeStringListJson,
 } from '../lib/metadata-utils';
-import { isInsideRoot, isStrictlyInsideRoot, resolvePathInsideRoot } from '../lib/path-safety';
+import {
+  isInsideRoot,
+  isStrictlyInsideRoot,
+  resolveCoverPath,
+  resolvePathInsideRoot,
+} from '../lib/path-safety';
 import { canAccessBook, canUserDownload } from '../lib/permissions';
 import { computeProgressTrackOffsets } from '../lib/progress-offset';
 import { isStandaloneFileBook } from '../lib/series-folder';
@@ -1065,9 +1070,10 @@ export function createBatchRoutes(deps: AppDependencies) {
 
     // Clean up cached cover images
     for (const b of targetBooks) {
-      if (b.coverPath) {
+      const coverAbs = resolveCoverPath(deps.config.coversDir, b.coverPath);
+      if (coverAbs) {
         try {
-          rmSync(join(deps.config.coversDir, b.coverPath), { force: true });
+          rmSync(coverAbs, { force: true });
         } catch {
           // ignore
         }

@@ -170,6 +170,11 @@ function countChanges(result: UserDataImportResult | undefined): number {
   );
 }
 
+function combineAbortSignals(parent: AbortSignal | undefined, timeoutMs: number): AbortSignal {
+  const timeout = AbortSignal.timeout(timeoutMs);
+  return parent ? AbortSignal.any([parent, timeout]) : timeout;
+}
+
 export interface ExecuteRemoteSyncParams {
   baseUrl: string;
   accessToken: string;
@@ -180,6 +185,7 @@ export interface ExecuteRemoteSyncParams {
   dryRun: boolean;
   sessionId?: string | null;
   actorUsername?: string | null;
+  signal?: AbortSignal;
 }
 
 export interface ExecuteRemoteSyncOutput {
@@ -217,7 +223,7 @@ export async function executeRemoteSyncWithToken(
           Accept: 'application/json',
         },
         redirect: 'error',
-        signal: AbortSignal.timeout(60_000),
+        signal: combineAbortSignals(params.signal, 60_000),
       });
     } catch (err) {
       throw new RemoteSyncError(
@@ -274,7 +280,7 @@ export async function executeRemoteSyncWithToken(
           dryRun,
         }),
         redirect: 'error',
-        signal: AbortSignal.timeout(60_000),
+        signal: combineAbortSignals(params.signal, 60_000),
       });
     } catch (err) {
       throw new RemoteSyncError(
@@ -644,6 +650,7 @@ export class UserRemoteSyncService {
       categoriesOverride?: UserDataSyncCategory[];
       sessionId?: string | null;
       actorUsername?: string | null;
+      signal?: AbortSignal;
     }
   ): Promise<ExecuteRemoteSyncOutput & { settings: SerializedUserRemoteSyncSettings }> {
     if (this.inFlightUsers.has(userId)) {
@@ -707,7 +714,7 @@ export class UserRemoteSyncService {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ refreshToken }),
           redirect: 'error',
-          signal: AbortSignal.timeout(15_000),
+          signal: combineAbortSignals(options?.signal, 15_000),
         });
       } catch (err) {
         const msg = formatRemoteSyncFetchError(err, 'Could not reach remote server');
@@ -777,6 +784,7 @@ export class UserRemoteSyncService {
           dryRun,
           sessionId: options?.sessionId ?? null,
           actorUsername: options?.actorUsername ?? null,
+          signal: options?.signal,
         });
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Remote sync failed';

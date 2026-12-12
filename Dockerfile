@@ -1,6 +1,6 @@
-FROM mwader/static-ffmpeg:8.1 AS ffmpeg
+FROM mwader/static-ffmpeg:8.1@sha256:6fb848850b647688910ccf88112a96afe5ee46bcd54ee41daf875cac98b02bff AS ffmpeg
 
-FROM oven/bun:1.4.5-slim AS base
+FROM oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643 AS base
 WORKDIR /app/server
 RUN apt-get update && \
     apt-get install -y --no-install-recommends python3 python3-mutagen && \
@@ -9,21 +9,21 @@ COPY --from=ffmpeg /ffmpeg /usr/local/bin/ffmpeg
 COPY --from=ffmpeg /ffprobe /usr/local/bin/ffprobe
 
 FROM base AS dev
-COPY server/package.json ./
-RUN bun install && mkdir -p /data/covers /audiobooks && chown -R bun:bun /app /data
+COPY server/package.json server/bun.lock* ./
+RUN bun install --frozen-lockfile && mkdir -p /data/covers /audiobooks && chown -R bun:bun /app /data
 USER bun
 EXPOSE 3000
 CMD ["sh", "-c", "bun install --no-save >/dev/null 2>&1 || bun install; exec bun --watch src/index.ts"]
 
-FROM oven/bun:1.4.5-slim AS web-dev
+FROM oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643 AS web-dev
 WORKDIR /app/web
-COPY web/package.json ./
-RUN bun install && chown -R bun:bun /app
+COPY web/package.json web/bun.lock* ./
+RUN bun install --frozen-lockfile && chown -R bun:bun /app
 USER bun
 EXPOSE 5173
 CMD ["sh", "-c", "bun install --no-save >/dev/null 2>&1 || bun install; exec bun run dev"]
 
-FROM --platform=$BUILDPLATFORM oven/bun:1.4.5-slim AS web-build
+FROM --platform=$BUILDPLATFORM oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643 AS web-build
 WORKDIR /app/web
 COPY web/package.json web/bun.lock* ./
 RUN bun install --frozen-lockfile

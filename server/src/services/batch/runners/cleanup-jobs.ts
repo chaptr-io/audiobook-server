@@ -1,5 +1,5 @@
 import { existsSync, rmSync, statSync } from 'node:fs';
-import { extname, join, resolve } from 'node:path';
+import { extname, resolve } from 'node:path';
 import { eq, inArray, isNull } from 'drizzle-orm';
 import { books, tracks } from '../../../db/schema';
 import { AUDIO_EXTENSIONS } from '../../../lib/audio-formats';
@@ -7,6 +7,7 @@ import { invalidateCoverThumbnail } from '../../../lib/cover-thumbs';
 import {
   isInsideRoot,
   isStrictlyInsideRoot,
+  resolveCoverPath,
   resolvePathInsideRoot,
 } from '../../../lib/path-safety';
 import { isStandaloneFileBook } from '../../../lib/series-folder';
@@ -199,9 +200,10 @@ export function startBatchDeleteJob(
             });
             tx();
 
-            if (book.coverPath) {
+            const bookCoverAbs = resolveCoverPath(host.config.coversDir, book.coverPath);
+            if (bookCoverAbs) {
               try {
-                rmSync(join(host.config.coversDir, book.coverPath), { force: true });
+                rmSync(bookCoverAbs, { force: true });
               } catch {
                 // ignore
               }

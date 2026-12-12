@@ -735,9 +735,8 @@ class AudiobookMediaService : MediaLibraryService() {
         val track = book.tracks.getOrNull(trackIdx)
         val posSec = (player.currentPosition / 1000.0).coerceAtLeast(0.0)
         val overallPos = ChapterTimelineHelper.computeOverallPosition(book.tracks, trackIdx, posSec)
-        val chapterTitle = book.chapters.firstOrNull { ch ->
-            overallPos >= ch.startSec && overallPos < ch.endSec
-        }?.title
+        val activeChapterIdx = ChapterTimelineHelper.findActiveChapterIndex(timeline, track?.id, posSec)
+        val chapterTitle = timeline.chapters.getOrNull(activeChapterIdx)?.title
         val occurredAt = java.time.Instant.now().toString()
         val req = com.audiobookserver.app.data.PlaybackActivityEventRequest(
             event = event,
@@ -991,10 +990,10 @@ class AudiobookMediaService : MediaLibraryService() {
         }
 
         val base = app.apiClient.baseUrl()
-        val localRecord = app.downloadStore.getDownloadedBook(bookId)
+        val localRecord = withContext(Dispatchers.IO) { app.downloadStore.getDownloadedBook(bookId) }
         val hasLocalTracks = localRecord != null && localRecord.book.tracks.isNotEmpty()
         val fetchedBook = if (hasLocalTracks) {
-            // Start playback immediately from local metadata; refresh metadata/cover in background.
+            // Start playback immediately from local metadata; refresh metadata/cover/progress in background.
             serviceScope.launch(Dispatchers.IO) {
                 val fresh = suspendRunCatching { app.apiClient.getBook(bookId) }.getOrNull() ?: return@launch
                 val (_, freshOfflineTimeline) = DownloadSyncHelper.resolvePlaybackBook(fresh, localRecord.book)
@@ -1020,6 +1019,16 @@ class AudiobookMediaService : MediaLibraryService() {
                     if (app.downloadStore.updateLocalBookMetadata(bookId, fresh)) {
                         app.downloadManager.refreshSnapshot()
                     }
+                    val remoteProgress = fresh.progress
+                    if (trackId.isNullOrBlank() && remoteProgress != null) {
+                        val pendingLocal = app.offlineSyncStore.getPendingProgress(bookId)
+                        val reconciled = OfflineSyncStore.reconcileProgress(remoteProgress, pendingLocal)
+                        if (reconciled == remoteProgress) {
+                            withContext(Dispatchers.Main.immediate) {
+                                applyRemoteProgressToPausedPlayer(remoteProgress, fresh)
+                            }
+                        }
+                    }
                 }
             }
             null
@@ -1032,7 +1041,16 @@ class AudiobookMediaService : MediaLibraryService() {
         )
         if (rawBook == null || rawBook.tracks.isEmpty()) return
 
-        val pendingProg = app.offlineSyncStore.getPendingProgress(bookId)
+        val (pendingProg, mediaItems) = withContext(Dispatchers.IO) {
+            val pending = app.offlineSyncStore.getPendingProgress(bookId)
+            val reconciledForItems = OfflineSyncStore.reconcileProgress(rawBook.progress, pending)
+            val bookForItems = if (reconciledForItems != rawBook.progress) {
+                rawBook.copy(progress = reconciledForItems)
+            } else rawBook
+            pending to buildMediaItemsForBook(bookForItems, base)
+        }
+        if (mediaItems.isEmpty()) return
+
         val reconciledProgress = OfflineSyncStore.reconcileProgress(rawBook.progress, pendingProg)
         val book = if (reconciledProgress != rawBook.progress) {
             rawBook.copy(progress = reconciledProgress)
@@ -1091,9 +1109,6 @@ class AudiobookMediaService : MediaLibraryService() {
                 if (idx >= 0) targetIdx = idx
                 startSec = fallbackPositionSec ?: 0.0
             }
-
-            val mediaItems = buildMediaItemsForBook(book, base)
-            if (mediaItems.isEmpty()) return@withContext
 
             val safeStartSec = max(0.0, startSec)
             recordValidPlaybackPosition(targetIdx, safeStartSec)

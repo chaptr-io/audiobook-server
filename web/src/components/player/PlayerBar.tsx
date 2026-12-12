@@ -62,6 +62,7 @@ import {
   isMobilePlayerExpandedState,
   withoutMobilePlayerExpandedState,
 } from './player-bar-utils';
+import { useLongSkipFeedback } from './useLongSkipFeedback';
 import { usePlayerScrubber } from './usePlayerScrubber';
 
 const loadMobileNowPlayingSheet = createMemoizedLoader(() => import('./MobileNowPlayingSheet'));
@@ -310,19 +311,20 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
 
   const book = player.book;
   const currentTrack = player.currentTrack;
+  const { longSkipFeedback, triggerLongSkip } = useLongSkipFeedback(player.skip);
 
   const rewindLongPress = useLongPress({
     enabled: true,
     allowMouse: true,
     ignoreButtons: false,
-    onLongPress: () => player.skip(-player.longRewindSec),
+    onLongPress: () => triggerLongSkip(-player.longRewindSec),
   });
 
   const forwardLongPress = useLongPress({
     enabled: true,
     allowMouse: true,
     ignoreButtons: false,
-    onLongPress: () => player.skip(player.longForwardSec),
+    onLongPress: () => triggerLongSkip(player.longForwardSec),
   });
 
   if (!book || !currentTrack) return null;
@@ -872,20 +874,30 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
                   <span className="font-mono text-[11px]">{player.rewindSec}</span>
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => void player.togglePlay()}
-                  aria-label={player.isPlaying ? 'Pause' : 'Play'}
-                  className="flex h-11 w-11 items-center justify-center rounded-full bg-amber-500 text-stone-950 shadow-md shadow-amber-500/20 transition hover:scale-105 hover:bg-amber-400"
-                >
-                  {player.isBuffering ? (
-                    <Loader2 className="h-5 w-5 animate-spin" />
-                  ) : player.isPlaying ? (
-                    <Pause className="h-5 w-5 fill-current" />
-                  ) : (
-                    <Play className="ml-0.5 h-5 w-5 fill-current" />
+                <div className="relative flex items-center justify-center">
+                  {longSkipFeedback && (
+                    <span
+                      aria-live="polite"
+                      className="pointer-events-none absolute bottom-full left-1/2 z-10 mb-2 -translate-x-1/2 whitespace-nowrap rounded-full border border-amber-500/40 bg-stone-900/95 px-2.5 py-0.5 font-mono text-[11px] font-semibold text-amber-300 theme-popover-shadow"
+                    >
+                      {longSkipFeedback}
+                    </span>
                   )}
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => void player.togglePlay()}
+                    aria-label={player.isPlaying ? 'Pause' : 'Play'}
+                    className="flex h-11 w-11 items-center justify-center rounded-full bg-amber-500 text-stone-950 shadow-md shadow-amber-500/20 transition hover:scale-105 hover:bg-amber-400"
+                  >
+                    {player.isBuffering ? (
+                      <Loader2 className="h-5 w-5 animate-spin" />
+                    ) : player.isPlaying ? (
+                      <Pause className="h-5 w-5 fill-current" />
+                    ) : (
+                      <Play className="ml-0.5 h-5 w-5 fill-current" />
+                    )}
+                  </button>
+                </div>
 
                 <button
                   type="button"

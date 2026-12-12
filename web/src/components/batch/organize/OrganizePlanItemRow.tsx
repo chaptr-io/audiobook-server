@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { memo, useState } from 'react';
 import { buildCoverUrl } from '../../../lib/cover-url';
+import { splitFilePath } from '../../../lib/format';
 import type {
   LibrarySummary,
   OrganizeBookOverride,
@@ -18,6 +19,14 @@ import type {
 } from '../../../types/api';
 import { BookFileCardHeader } from '../../shared/BookFileCardHeader';
 import { FilePathsPreviewPanel } from '../../shared/FilePathsPreviewPanel';
+
+function splitRelativeFilePath(relativePath: string): { dir: string; file: string } {
+  const { dir, file } = splitFilePath(relativePath);
+  return {
+    dir: dir.replace(/[/\\]+$/, ''),
+    file,
+  };
+}
 
 function formatDisplayFolderPath(
   folderFullPath: string | null | undefined,
@@ -148,9 +157,23 @@ export const OrganizePlanItemRow = memo(function OrganizePlanItemRow({
       ? `${item.series} #${item.seriesIndex}`
       : item.series
     : null;
-  const firstCurrentFilename =
-    item.currentPathKind === 'file' ? null : (item.tracks[0]?.currentFilename ?? null);
-  const firstTargetFilename = item.tracks[0]?.targetFilename ?? null;
+  const splitCurrent =
+    item.currentPathKind === 'file' ? splitRelativeFilePath(item.currentRelativePath) : null;
+  const sourceRelativePath = splitCurrent ? splitCurrent.dir : item.currentRelativePath;
+  const firstCurrentFilename = splitCurrent
+    ? splitCurrent.file || null
+    : (item.tracks[0]?.currentFilename ?? null);
+  const isTargetStandaloneFile =
+    item.currentPathKind === 'file' &&
+    Boolean(item.targetRelativePath) &&
+    item.targetRelativePath === item.currentRelativePath;
+  const splitTarget = isTargetStandaloneFile
+    ? splitRelativeFilePath(item.targetRelativePath!)
+    : null;
+  const targetRelativePath = splitTarget ? splitTarget.dir : item.targetRelativePath;
+  const firstTargetFilename = splitTarget
+    ? splitTarget.file || null
+    : (item.tracks[0]?.targetFilename ?? null);
   const extraTrackCount = Math.max(0, item.tracks.length - 1);
   const sourceRootPrefix = item.folderFullPath?.replace(/[\\/]+$/, '') ?? '';
   const targetRootPrefix =
@@ -283,7 +306,7 @@ export const OrganizePlanItemRow = memo(function OrganizePlanItemRow({
           <FilePathsPreviewPanel
             destination={{
               rootPrefix: targetRootPrefix ? `${targetRootPrefix}/` : null,
-              relativePath: item.targetRelativePath,
+              relativePath: targetRelativePath,
               firstFilename: firstTargetFilename,
               extraCount: extraTrackCount,
               canEdit: canEditPath,
@@ -309,7 +332,7 @@ export const OrganizePlanItemRow = memo(function OrganizePlanItemRow({
             }}
             source={{
               rootPrefix: sourceRootPrefix ? `${sourceRootPrefix}/` : null,
-              relativePath: item.currentRelativePath,
+              relativePath: sourceRelativePath,
               firstFilename: firstCurrentFilename,
               extraCount: extraTrackCount,
               footer:

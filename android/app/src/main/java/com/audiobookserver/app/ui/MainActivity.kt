@@ -222,6 +222,7 @@ class MainActivity : ComponentActivity() {
 
     internal var pendingWebViewState: Bundle? = null
     internal var pendingRestoreUrl: String? = null
+    @Volatile
     internal var lastWebUrl: String? = null
     internal var webViewLoadTracker = WebViewLoadTracker()
 
@@ -330,6 +331,7 @@ class MainActivity : ComponentActivity() {
             VisualThemes.resolve(
                 app.serverConfigStore.visualThemeId,
                 app.serverConfigStore.customVisualThemeJson,
+                app.serverConfigStore.visualThemeStyleJson,
             )
         )
         savedServerUrl = app.serverConfigStore.serverUrl
@@ -414,7 +416,11 @@ class MainActivity : ComponentActivity() {
             },
             onSetVisualTheme = { themeId ->
                 val normalized = themeId.trim().lowercase()
-                val resolved = VisualThemes.resolve(normalized, app.serverConfigStore.customVisualThemeJson)
+                val resolved = VisualThemes.resolve(
+                    normalized,
+                    app.serverConfigStore.customVisualThemeJson,
+                    app.serverConfigStore.visualThemeStyleJson,
+                )
                 app.serverConfigStore.visualThemeId = if (normalized == "custom") "custom" else resolved.id
                 applySystemBarTheme(resolved)
             },
@@ -432,6 +438,13 @@ class MainActivity : ComponentActivity() {
             },
             onSetVisualThemeStyle = { themeStyleJson ->
                 app.serverConfigStore.visualThemeStyleJson = themeStyleJson
+                applySystemBarTheme(
+                    VisualThemes.resolve(
+                        app.serverConfigStore.visualThemeId,
+                        app.serverConfigStore.customVisualThemeJson,
+                        themeStyleJson,
+                    )
+                )
             },
             onOpenNativePlayer = {
                 if (playerSnapshot.bookId != null) {
@@ -463,6 +476,8 @@ class MainActivity : ComponentActivity() {
                     bottomChromeCssPx = if (isIme) 0 else bottomChromeHeightCssPx,
                 )
             },
+            currentPageUrlProvider = { lastWebUrl },
+            expectedServerUrlProvider = { savedServerUrl ?: app.serverConfigStore.serverUrl },
         )
         nativeChromeState.playerPreferences = readCurrentPlayerPreferences()
 
@@ -476,9 +491,8 @@ class MainActivity : ComponentActivity() {
             downloadCompleteReceiverRegistered = true
         }
 
-        if (savedInstanceState == null) {
-            handleLaunchIntent(intent)
-        } else {
+        val shouldHandleLaunchIntent = savedInstanceState == null
+        if (savedInstanceState != null) {
             recordPendingReloadDiagnostic(
                 cause = "Activity recreated by OS",
                 detail = "Process death or configuration change",
@@ -704,6 +718,9 @@ class MainActivity : ComponentActivity() {
         }
         setContentView(rootLayout)
         syncUiState()
+        if (shouldHandleLaunchIntent) {
+            handleLaunchIntent(intent)
+        }
 
         ViewCompat.setOnApplyWindowInsetsListener(window.decorView) { _, insets ->
             val (topPx, bottomPx) = readSystemBarInsets(insets)
@@ -1181,6 +1198,30 @@ class MainActivity : ComponentActivity() {
                             },
                             playerControls = remember {
                                 buildBasePlayerControlsCallbacks().copy(
+                                    onCreateBookmark = { note ->
+                                        val activeId = playerSnapshot.bookId ?: nativeChromeState.activeBook?.id
+                                        if (!activeId.isNullOrBlank()) {
+                                            createNativeBookmark(activeId, note)
+                                        }
+                                    },
+                                    onUpdateBookmark = { id, newTitle ->
+                                        val activeId = playerSnapshot.bookId ?: nativeChromeState.activeBook?.id
+                                        if (!activeId.isNullOrBlank()) {
+                                            updateNativeBookmark(activeId, id, newTitle)
+                                        }
+                                    },
+                                    onDeleteBookmark = { id ->
+                                        val activeId = playerSnapshot.bookId ?: nativeChromeState.activeBook?.id
+                                        if (!activeId.isNullOrBlank()) {
+                                            deleteNativeBookmark(activeId, id)
+                                        }
+                                    },
+                                    onRefreshBookmarks = {
+                                        val activeId = playerSnapshot.bookId ?: nativeChromeState.activeBook?.id
+                                        if (!activeId.isNullOrBlank()) {
+                                            refreshNativeBookmarks(activeId)
+                                        }
+                                    },
                                     onRefreshPlaybackHistory = {
                                         val activeId = playerSnapshot.bookId ?: nativeChromeState.activeBook?.id
                                         if (!activeId.isNullOrBlank()) {
@@ -1196,6 +1237,7 @@ class MainActivity : ComponentActivity() {
                                 )
                             },
                             onJumpToBookmark = { detail, bm -> jumpToNativeBookmark(detail, bm) },
+                            bookmarks = nativeChromeState.bookmarks.takeIf { it.isNotEmpty() },
                             playbackHistory = nativeChromeState.playbackHistory,
                             onClosePlayer = {
                                 offlinePlayerExpanded = false
@@ -1356,9 +1398,19 @@ class MainActivity : ComponentActivity() {
 
     internal fun handleSsoCallbackUri(data: Uri) {
         val base = savedServerUrl?.trimEnd('/') ?: app.serverConfigStore.serverUrl?.trimEnd('/') ?: return
+        fun navigateWebView(targetUrl: String) {
+            val wv = webView
+            if (wv != null) {
+                lastWebUrl = targetUrl
+                wv.loadUrl(targetUrl)
+            } else {
+                pendingRestoreUrl = targetUrl
+                syncUiState()
+            }
+        }
         val errorCode = data.getQueryParameter("error")?.takeIf { it.isNotBlank() }
         if (errorCode != null) {
-            webView?.loadUrl("$base/?sso_error=${Uri.encode(errorCode)}")
+            navigateWebView("$base/?sso_error=${Uri.encode(errorCode)}")
             return
         }
         val ticket = data.getQueryParameter("ticket")?.takeIf { it.isNotBlank() } ?: return
@@ -1367,9 +1419,9 @@ class MainActivity : ComponentActivity() {
             val result = app.apiClient.exchangeSsoTicket(ticket, deviceName)
             if (result.isSuccess) {
                 returnToServerIdOnBack = null
-                webView?.loadUrl("$base/")
+                navigateWebView("$base/")
             } else {
-                webView?.loadUrl("$base/?sso_error=token_exchange_failed")
+                navigateWebView("$base/?sso_error=token_exchange_failed")
             }
         }
     }
@@ -1577,7 +1629,18 @@ class MainActivity : ComponentActivity() {
         }
         lifecycleScope.launch(Dispatchers.IO) {
             app.downloadManager.refreshSnapshot()
-            app.offlineSyncStore.flushAll(app.apiClient, app.downloadStore)
+            app.offlineSyncStore.flushAll(
+                apiClient = app.apiClient,
+                downloadStore = app.downloadStore,
+                onBookmarksSynced = { syncedBookId, freshBookmarks ->
+                    mainHandler.post {
+                        if (nativeChromeState.activeBook?.id == syncedBookId || playerSnapshot.bookId == syncedBookId) {
+                            nativeChromeState.bookmarks = freshBookmarks
+                        }
+                    }
+                },
+            )
+            app.downloadManager.refreshSnapshot()
         }
     }
 

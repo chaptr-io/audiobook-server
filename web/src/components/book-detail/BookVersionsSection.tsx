@@ -17,6 +17,7 @@ import { releasePlayerIfTargetingBooks } from '../../context/player/release-audi
 import { ApiError, api, apiRequest } from '../../lib/api';
 import { formatBytes, formatDuration } from '../../lib/format';
 import type { BookVersion } from '../../types/api';
+import { ConfirmModal } from '../ui/ConfirmModal';
 
 interface BookVersionsSectionProps {
   bookId: string;
@@ -52,6 +53,7 @@ export function BookVersionsSection({
   const [open, setOpen] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [loadingPreviewId, setLoadingPreviewId] = useState<string | null>(null);
+  const [pendingPurgeVersion, setPendingPurgeVersion] = useState<BookVersion | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const activeVersions = versions.filter((v) => !v.trashedAt);
@@ -347,15 +349,9 @@ export function BookVersionsSection({
                         <button
                           type="button"
                           disabled={isBusy}
-                          onClick={() =>
-                            void runAction(v.id, async () => {
-                              await apiRequest(
-                                `/api/books/${encodeURIComponent(bookId)}/versions/${encodeURIComponent(v.id)}/purge`,
-                                { method: 'DELETE' }
-                              );
-                            })
-                          }
+                          onClick={() => setPendingPurgeVersion(v)}
                           title="Delete permanently"
+                          aria-label={`Delete ${v.label} permanently`}
                           className="inline-flex items-center rounded-lg border border-stone-700 p-1.5 text-stone-400 transition hover:border-rose-500/40 hover:bg-rose-950/40 hover:text-rose-300 disabled:opacity-50"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
@@ -368,6 +364,42 @@ export function BookVersionsSection({
             </div>
           )}
         </div>
+      )}
+
+      {pendingPurgeVersion && (
+        <ConfirmModal
+          title="Delete Permanently?"
+          tone="danger"
+          confirmLabel="Delete Permanently"
+          confirmingLabel="Deleting…"
+          busy={busyId === pendingPurgeVersion.id}
+          message={
+            <div className="space-y-2">
+              <p>
+                Permanently delete{' '}
+                <span className="font-semibold text-stone-100">{pendingPurgeVersion.label}</span> (
+                {pendingPurgeVersion.trackCount}{' '}
+                {pendingPurgeVersion.trackCount === 1 ? 'file' : 'files'} ·{' '}
+                {formatBytes(pendingPurgeVersion.totalSizeBytes)})?
+              </p>
+              <p className="text-stone-400">
+                The recycled audio files will be removed from disk immediately and cannot be
+                restored.
+              </p>
+            </div>
+          }
+          onClose={() => setPendingPurgeVersion(null)}
+          onConfirm={async () => {
+            const target = pendingPurgeVersion;
+            await runAction(target.id, async () => {
+              await apiRequest(
+                `/api/books/${encodeURIComponent(bookId)}/versions/${encodeURIComponent(target.id)}/purge`,
+                { method: 'DELETE' }
+              );
+            });
+            setPendingPurgeVersion(null);
+          }}
+        />
       )}
     </div>
   );

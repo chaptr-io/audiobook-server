@@ -1210,13 +1210,14 @@ export function createBookRoutes(deps: AppDependencies) {
         ? body.sourceVersionId
         : undefined;
 
+    const previewSignal = AbortSignal.any([c.req.raw.signal, AbortSignal.timeout(45_000)]);
     try {
       const preview = await generateConvertPreview(deps.db, id, {
         format: body.format,
         bitrate,
         mono: Boolean(body.mono && body.format === 'opus'),
         sourceVersionId,
-        signal: c.req.raw.signal,
+        signal: previewSignal,
       });
       return new Response(new Uint8Array(preview.audioBuffer), {
         status: 200,

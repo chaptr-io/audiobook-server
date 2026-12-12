@@ -58,12 +58,12 @@ class VisualThemeTest {
     }
 
     @Test
-    fun rejectsMalformedCustomJsonAndFallsBackToOledBlack() {
+    fun rejectsMalformedCustomJsonAndFallsBackToWarmStone() {
         assertNull(VisualThemes.fromCustomJson("not-json"))
         assertNull(VisualThemes.fromCustomJson("""{"mode":"dark","bg":"bad"}"""))
 
         val resolved = VisualThemes.resolve("custom", "bad-json")
-        assertEquals(VisualThemes.OledBlack.id, resolved.id)
+        assertEquals(VisualThemes.WarmStone.id, resolved.id)
     }
 
     @Test
@@ -266,5 +266,36 @@ class VisualThemeTest {
             assertEquals(theme.accentSecondary, theme.toMaterialColorScheme().secondary)
             assertFalse("Expected ${theme.id} secondary accent to differ from primary", theme.accentSecondary == theme.accent)
         }
+    }
+
+    @Test
+    fun resolvesCircadianDayAndNightThemesAndCornerRadiusScaling() {
+        val styleJson = """
+            {
+              "circadianEnabled": true,
+              "circadianDayTheme": "matcha",
+              "circadianNightTheme": "espresso",
+              "circadianDayStartHour": 7,
+              "circadianNightStartHour": 19,
+              "radius": "sharp"
+            }
+        """.trimIndent()
+
+        val dayTheme = VisualThemes.resolve("warm-stone", null, styleJson, hourOfDay = 10)
+        assertEquals("matcha", dayTheme.id)
+        assertTrue(dayTheme.isLight)
+        assertTrue(dayTheme.cornerRadiusDp(12).value < 12f)
+
+        val nightTheme = VisualThemes.resolve("warm-stone", null, styleJson, hourOfDay = 22)
+        assertEquals("espresso", nightTheme.id)
+        assertFalse(nightTheme.isLight)
+
+        val roundedTheme = VisualThemes.resolve("warm-stone", null, """{"radius":"rounded"}""", hourOfDay = 12)
+        assertTrue(roundedTheme.cornerRadiusDp(12).value > 12f)
+
+        // Ensure OfflineNowPlayingSheet error banner uses theme tokens, not hardcoded crimson hexes (M17)
+        val sheetSource = resolveUiSourceFile("OfflineNowPlayingSheet.kt").readText()
+        assertFalse(sheetSource.contains("0xFF7F1D1D"))
+        assertFalse(sheetSource.contains("0xFFFEE2E2"))
     }
 }

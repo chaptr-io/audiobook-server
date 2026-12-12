@@ -35,6 +35,10 @@ export interface ValidateOutboundUrlOptions {
   dnsLookupFn?: DnsLookupFn;
   /** Skip live DNS lookup (only for mocked fetch test environments). */
   skipDnsLookup?: boolean;
+  /** Human-readable label for error messages (default: 'Remote server URL'). */
+  label?: string;
+  /** Optional suffix appended to private-network rejection errors. */
+  privateHint?: string;
 }
 
 const ALWAYS_BLOCKED_HOST_SUFFIXES = ['.localhost'];
@@ -288,32 +292,32 @@ export async function validateOutboundUrl(
   rawUrl: string,
   options: ValidateOutboundUrlOptions = {}
 ): Promise<URL> {
+  const label = options.label ?? 'Remote server URL';
+  const privateHint =
+    options.privateHint ?? ' (enable ALLOW_PRIVATE_REMOTE_SYNC to allow LAN sync)';
   const trimmed = rawUrl.trim();
   if (!trimmed) {
-    throw new OutboundUrlError('Remote server URL is required.', 'INVALID_URL');
+    throw new OutboundUrlError(`${label} is required.`, 'INVALID_URL');
   }
 
   let parsed: URL;
   try {
     parsed = new URL(trimmed);
   } catch {
-    throw new OutboundUrlError(
-      'Remote server URL must be a valid http:// or https:// URL.',
-      'INVALID_URL'
-    );
+    throw new OutboundUrlError(`${label} must be a valid http:// or https:// URL.`, 'INVALID_URL');
   }
 
   const allowedProtocols = options.allowedProtocols ?? ['http:', 'https:'];
   if (!allowedProtocols.includes(parsed.protocol as 'http:' | 'https:')) {
     throw new OutboundUrlError(
-      `Remote server URL must use ${allowedProtocols.join(' or ')}.`,
+      `${label} must use ${allowedProtocols.join(' or ')}.`,
       'DISALLOWED_PROTOCOL'
     );
   }
 
   if (parsed.username || parsed.password) {
     throw new OutboundUrlError(
-      'Remote server URL must not contain embedded credentials.',
+      `${label} must not contain embedded credentials.`,
       'CREDENTIALS_NOT_ALLOWED'
     );
   }
@@ -321,7 +325,7 @@ export async function validateOutboundUrl(
   const rawHost = parsed.hostname.toLowerCase();
   const normalizedHost = rawHost.replace(/\.+$/, '');
   if (!normalizedHost) {
-    throw new OutboundUrlError('Remote server URL must include a valid hostname.', 'INVALID_URL');
+    throw new OutboundUrlError(`${label} must include a valid hostname.`, 'INVALID_URL');
   }
 
   const allowPrivate = options.allowPrivate ?? false;
@@ -331,7 +335,7 @@ export async function validateOutboundUrl(
     ALWAYS_BLOCKED_HOST_SUFFIXES.some((suffix) => normalizedHost.endsWith(suffix))
   ) {
     throw new OutboundUrlError(
-      'Remote server URL cannot target loopback or localhost addresses.',
+      `${label} cannot target loopback or localhost addresses.`,
       'BLOCKED_HOST'
     );
   }
@@ -340,13 +344,13 @@ export async function validateOutboundUrl(
     const bareIp = stripBracketsAndZone(normalizedHost);
     if (isAlwaysBlockedIp(bareIp)) {
       throw new OutboundUrlError(
-        'Remote server URL cannot target loopback, link-local, metadata, or reserved addresses.',
+        `${label} cannot target loopback, link-local, metadata, or reserved addresses.`,
         'BLOCKED_HOST'
       );
     }
     if (!allowPrivate && isPrivateOrReservedIp(bareIp)) {
       throw new OutboundUrlError(
-        'Remote server URL cannot target private network addresses (enable ALLOW_PRIVATE_REMOTE_SYNC to allow LAN sync).',
+        `${label} cannot target private network addresses${privateHint}.`,
         'BLOCKED_HOST'
       );
     }
@@ -359,7 +363,7 @@ export async function validateOutboundUrl(
       !normalizedHost.includes('.')
     ) {
       throw new OutboundUrlError(
-        'Remote server URL cannot target local or private network hostnames (enable ALLOW_PRIVATE_REMOTE_SYNC to allow LAN sync).',
+        `${label} cannot target local or private network hostnames${privateHint}.`,
         'BLOCKED_HOST'
       );
     }
@@ -372,14 +376,14 @@ export async function validateOutboundUrl(
       addresses = await resolveFn(normalizedHost);
     } catch {
       throw new OutboundUrlError(
-        'Could not resolve remote server hostname.',
+        `Could not resolve ${label.toLowerCase()} hostname.`,
         'DNS_RESOLUTION_FAILED'
       );
     }
 
     if (addresses.length === 0) {
       throw new OutboundUrlError(
-        'Could not resolve remote server hostname.',
+        `Could not resolve ${label.toLowerCase()} hostname.`,
         'DNS_RESOLUTION_FAILED'
       );
     }
@@ -387,13 +391,13 @@ export async function validateOutboundUrl(
     for (const addr of addresses) {
       if (isAlwaysBlockedIp(addr)) {
         throw new OutboundUrlError(
-          'Remote server hostname resolves to a blocked loopback, link-local, or reserved address.',
+          `${label} hostname resolves to a blocked loopback, link-local, or reserved address.`,
           'BLOCKED_HOST'
         );
       }
       if (!allowPrivate && isPrivateOrReservedIp(addr)) {
         throw new OutboundUrlError(
-          'Remote server hostname resolves to a private network address (enable ALLOW_PRIVATE_REMOTE_SYNC to allow LAN sync).',
+          `${label} hostname resolves to a private network address${privateHint}.`,
           'BLOCKED_HOST'
         );
       }

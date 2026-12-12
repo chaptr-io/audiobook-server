@@ -303,7 +303,7 @@ internal fun PlaybackSettingsTab(
             PlayerSlider(
                 value = prefs.defaultPlaybackRate.coerceIn(0.5f, 3.0f),
                 onValueChange = { raw ->
-                    val snapped = ((raw * 20f).roundToInt() / 20f).coerceIn(0.5f, 3.0f)
+                    val snapped = ((raw * 40f).roundToInt() / 40f).coerceIn(0.5f, 3.0f)
                     if (snapped != prefs.defaultPlaybackRate) {
                         onUpdate { it.copy(defaultPlaybackRate = snapped) }
                     }

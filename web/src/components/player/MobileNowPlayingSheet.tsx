@@ -524,6 +524,11 @@ function MobileNowPlayingSheetImpl({
             <div ref={metaRef} className="w-full max-w-sm text-center">
               {player.isPreviewOnly ? (
                 <div className="block max-w-full text-center">
+                  <div className="mb-1 flex justify-center">
+                    <span className="inline-flex shrink-0 rounded-full border border-amber-500/30 bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-300">
+                      Inbox
+                    </span>
+                  </div>
                   <h2 className="line-clamp-2 text-xl font-bold tracking-tight text-stone-50">
                     {book.title}
                   </h2>
@@ -734,7 +739,7 @@ function MobileNowPlayingSheetImpl({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="flex max-h-[82dvh] w-full flex-col overflow-hidden rounded-t-2xl border-t border-stone-800 bg-stone-900 shadow-2xl"
+            className="flex max-h-[82dvh] w-full flex-col overflow-hidden rounded-t-2xl border-t border-stone-800 bg-stone-900 theme-sheet-shadow"
             style={{ paddingBottom: 'var(--safe-inset-bottom)' }}
           >
             <div className="shrink-0 border-b border-stone-800/80 px-4 pb-2.5 pt-2">
@@ -860,7 +865,7 @@ function MobileNowPlayingSheetImpl({
             onPointerLeave={cancelUnlockHold}
             onPointerCancel={cancelUnlockHold}
             onContextMenu={(e) => e.preventDefault()}
-            className="relative overflow-hidden rounded-full border border-amber-500/50 bg-stone-900/95 px-6 py-3 text-sm font-semibold text-amber-300 shadow-2xl transition active:scale-95"
+            className="relative overflow-hidden rounded-full border border-amber-500/50 bg-stone-900/95 px-6 py-3 text-sm font-semibold text-amber-300 theme-popover-shadow transition active:scale-95"
           >
             <span
               aria-hidden="true"

@@ -275,7 +275,6 @@ export function CollectionsPage({ isAdmin }: CollectionsPageProps) {
           onClose={() => setModalOpen(false)}
           disableClose={saving}
           ariaLabel={editing ? 'Edit Collection' : 'New Collection'}
-          backdropClassName="bg-black/70"
           panelClassName="max-w-md rounded-2xl border border-stone-800 bg-stone-900 shadow-2xl"
         >
           <div className="flex shrink-0 items-center justify-between border-b border-stone-800 px-5 py-4">

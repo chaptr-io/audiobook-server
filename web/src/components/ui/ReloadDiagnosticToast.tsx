@@ -120,7 +120,7 @@ export function ReloadDiagnosticToast() {
         <div
           key={event.id}
           role="status"
-          className="pointer-events-auto w-full rounded-xl border border-stone-700/90 bg-stone-900/95 px-3.5 py-2.5 shadow-2xl backdrop-blur-md"
+          className="pointer-events-auto w-full rounded-xl border border-stone-700/90 bg-stone-900/95 px-3.5 py-2.5 theme-popover-shadow backdrop-blur-md"
         >
           <div className="flex items-start gap-2.5">
             <Activity className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />

@@ -401,7 +401,7 @@ export function LibrariesPage({
                           <div
                             ref={menuPanelRef}
                             style={menuPopoverStyle}
-                            className="absolute z-30 w-48 overflow-y-auto rounded-xl border border-stone-800 bg-stone-950 py-1 shadow-2xl shadow-black/75"
+                            className="absolute z-30 w-48 overflow-y-auto rounded-xl border border-stone-800 bg-stone-950 py-1 theme-popover-shadow"
                           >
                             <button
                               type="button"
@@ -585,7 +585,7 @@ export function LibrariesPage({
         <Modal
           onClose={() => setPendingCheckLibrary(null)}
           ariaLabelledBy="check-file-metadata-modal-title"
-          panelClassName="max-w-md rounded-2xl border border-stone-800 bg-stone-950 shadow-2xl"
+          panelClassName="max-w-md rounded-2xl border border-stone-800 bg-stone-950 theme-modal-shadow"
         >
           <div className="flex shrink-0 items-center justify-between border-b border-stone-800 px-5 py-4">
             <div className="flex items-center gap-2">
@@ -661,7 +661,7 @@ export function LibrariesPage({
           }}
           disableClose={startingSidecarSync}
           ariaLabelledBy="sync-sidecars-modal-title"
-          panelClassName="max-w-md rounded-2xl border border-stone-800 bg-stone-950 shadow-2xl"
+          panelClassName="max-w-md rounded-2xl border border-stone-800 bg-stone-950 theme-modal-shadow"
         >
           <div className="flex shrink-0 items-center justify-between border-b border-stone-800 px-5 py-4">
             <div className="flex items-center gap-2">
@@ -816,7 +816,7 @@ export function LibrariesPage({
           onClose={() => setConfirmDelete(null)}
           disableClose={deleting}
           ariaLabel="Delete Library?"
-          panelClassName="max-w-md rounded-2xl border border-stone-800 bg-stone-950 shadow-2xl"
+          panelClassName="max-w-md rounded-2xl border border-stone-800 bg-stone-950 theme-modal-shadow"
         >
           <div className="flex shrink-0 items-center justify-between border-b border-stone-800 px-5 py-4">
             <div className="flex items-center gap-2">

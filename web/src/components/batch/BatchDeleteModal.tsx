@@ -197,12 +197,12 @@ export function BatchDeleteModal({ books, title, onClose, onJobStarted }: BatchD
           type="button"
           disabled={deleting}
           onClick={handleConfirm}
-          className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold text-white transition disabled:opacity-50 ${
+          className={`inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-semibold transition disabled:opacity-50 ${
             isPermanent
-              ? 'bg-rose-600 hover:bg-rose-500'
+              ? 'bg-rose-600 text-white hover:bg-rose-500'
               : mode === 'recycle_bin'
-                ? 'bg-amber-600 hover:bg-amber-500'
-                : 'bg-stone-700 hover:bg-stone-600'
+                ? 'bg-amber-500 text-stone-950 hover:bg-amber-400'
+                : 'bg-stone-700 text-stone-100 hover:bg-stone-600'
           }`}
         >
           {deleting ? (

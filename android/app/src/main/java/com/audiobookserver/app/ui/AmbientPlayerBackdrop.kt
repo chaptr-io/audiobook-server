@@ -160,30 +160,33 @@ fun AmbientPlayerBackdrop(
         // Solid theme background base
         drawRect(color = baseColor)
 
-        val orbs = computeAmbientOrbs(
-            phase = phase,
-            width = w,
-            height = h,
-            isLightTheme = theme.isLight,
-        )
-        val orbColors = listOf(primaryColor, secondaryColor, accentColor)
-
-        orbs.forEachIndexed { index, orb ->
-            val color = orbColors[index]
-            val center = Offset(orb.centerX, orb.centerY)
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colorStops = arrayOf(
-                        0.0f to color.copy(alpha = orb.coreAlpha),
-                        orb.midStop to color.copy(alpha = orb.midAlpha),
-                        1.0f to Color.Transparent,
-                    ),
-                    center = center,
-                    radius = orb.radius,
-                ),
-                radius = orb.radius,
-                center = center,
+        val glowScale = (theme.style.ambientGlow / 100f).coerceIn(0f, 1.5f)
+        if (glowScale > 0f) {
+            val orbs = computeAmbientOrbs(
+                phase = phase,
+                width = w,
+                height = h,
+                isLightTheme = theme.isLight,
             )
+            val orbColors = listOf(primaryColor, secondaryColor, accentColor)
+
+            orbs.forEachIndexed { index, orb ->
+                val color = orbColors[index]
+                val center = Offset(orb.centerX, orb.centerY)
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colorStops = arrayOf(
+                            0.0f to color.copy(alpha = (orb.coreAlpha * glowScale).coerceIn(0f, 1f)),
+                            orb.midStop to color.copy(alpha = (orb.midAlpha * glowScale).coerceIn(0f, 1f)),
+                            1.0f to Color.Transparent,
+                        ),
+                        center = center,
+                        radius = orb.radius,
+                    ),
+                    radius = orb.radius,
+                    center = center,
+                )
+            }
         }
 
         // Vertical theme scrim so the bottom half (controls, scrubber, utility bar)

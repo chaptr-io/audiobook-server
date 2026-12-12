@@ -31,7 +31,12 @@ import {
   inspectImageBytes,
 } from '../lib/image-info';
 import { naturalCompare } from '../lib/natural-sort';
-import { isInsideRoot, isStrictlyInsideRoot, resolvePathInsideRoot } from '../lib/path-safety';
+import {
+  isInsideRoot,
+  isStrictlyInsideRoot,
+  resolveCoverPath,
+  resolvePathInsideRoot,
+} from '../lib/path-safety';
 import { isStandaloneFileBook } from '../lib/series-folder';
 import { resolveSidecarCoverPath, resolveSidecarMetadataPath } from '../lib/sidecar';
 import type { AppDependencies } from '../types';
@@ -772,9 +777,10 @@ function purgeBookRowsAndFiles(
   tx();
 
   for (const b of targetBooks) {
-    if (b.coverPath) {
+    const coverAbs = resolveCoverPath(deps.config.coversDir, b.coverPath);
+    if (coverAbs) {
       try {
-        rmSync(join(deps.config.coversDir, b.coverPath), { force: true });
+        rmSync(coverAbs, { force: true });
       } catch {
         // ignore
       }

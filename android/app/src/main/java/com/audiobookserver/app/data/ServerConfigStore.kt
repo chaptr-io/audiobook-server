@@ -378,7 +378,7 @@ class ServerConfigStore(context: Context) {
 
     companion object {
         const val DEFAULT_SERVER_ID = "default"
-        const val DEFAULT_VISUAL_THEME_ID = "oled-black"
+        const val DEFAULT_VISUAL_THEME_ID = "warm-stone"
         const val DEFAULT_APP_ICON_ID = "default"
         private const val KEY_SAVED_SERVERS = "saved_servers"
         private const val KEY_ACTIVE_SERVER_ID = "active_server_id"

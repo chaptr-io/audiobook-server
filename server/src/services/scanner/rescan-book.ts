@@ -22,7 +22,7 @@ import {
 } from '../../lib/file-metadata-sync';
 import { extractEmbeddedCoverBytes, inspectImageFile } from '../../lib/image-info';
 import { compareTracks } from '../../lib/natural-sort';
-import { isInsideRoot } from '../../lib/path-safety';
+import { isInsideRoot, resolveCoverPath } from '../../lib/path-safety';
 import { toCoverHashToken } from '../../lib/serializers';
 import { isStandaloneFileBook } from '../../lib/series-folder';
 import {
@@ -463,7 +463,7 @@ export async function rescanSingleBook(
   let coverHash = book.coverHash;
   let coverRefreshed = false;
 
-  const cachedCoverAbsPath = coverPath ? join(ctx.config.coversDir, coverPath) : null;
+  const cachedCoverAbsPath = resolveCoverPath(ctx.config.coversDir, coverPath);
   const cachedCoverFile = cachedCoverAbsPath ? Bun.file(cachedCoverAbsPath) : null;
   const coverFileOnDisk = cachedCoverFile ? await cachedCoverFile.exists() : false;
   const externalCover = findExternalCover(group, group.imagesByDir);

@@ -150,39 +150,38 @@ internal fun NativeBookmarksDialog(
         title = { Text("Bookmarks") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (isOnline) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    OutlinedTextField(
+                        value = newNote,
+                        onValueChange = { newNote = it },
+                        placeholder = { Text("Add note (optional)") },
+                        singleLine = true,
+                        enabled = !isBusy,
+                        colors = textFieldColors,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Button(
+                        onClick = {
+                            onCreate(newNote.trim().ifBlank { null })
+                            newNote = ""
+                        },
+                        enabled = !isBusy,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = theme.accent,
+                            contentColor = theme.onAccent,
+                        ),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                     ) {
-                        OutlinedTextField(
-                            value = newNote,
-                            onValueChange = { newNote = it },
-                            placeholder = { Text("Add note (optional)") },
-                            singleLine = true,
-                            enabled = !isBusy,
-                            colors = textFieldColors,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Button(
-                            onClick = {
-                                onCreate(newNote.trim().ifBlank { null })
-                                newNote = ""
-                            },
-                            enabled = !isBusy,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = theme.accent,
-                                contentColor = theme.onAccent,
-                            ),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                        ) {
-                            Text("Add", fontWeight = FontWeight.SemiBold)
-                        }
+                        Text("Add", fontWeight = FontWeight.SemiBold)
                     }
-                } else {
+                }
+                if (!isOnline) {
                     Text(
-                        text = "Connect to the server to add or edit bookmarks.",
+                        text = "Offline mode — changes will sync when reconnected.",
                         style = MaterialTheme.typography.bodySmall,
                         color = theme.muted,
                     )
@@ -268,25 +267,23 @@ internal fun NativeBookmarksDialog(
                                                     style = MaterialTheme.typography.labelSmall,
                                                 )
                                             }
-                                            if (isOnline) {
-                                                Row {
-                                                    TextButton(
-                                                        onClick = {
-                                                            editingId = bm.id
-                                                            editingTitle = bm.title.orEmpty()
-                                                        },
-                                                        enabled = !isBusy,
-                                                        contentPadding = PaddingValues(horizontal = 6.dp),
-                                                    ) {
-                                                        Text("Edit", color = theme.textSecondary, style = MaterialTheme.typography.labelSmall)
-                                                    }
-                                                    TextButton(
-                                                        onClick = { onDelete(bm.id) },
-                                                        enabled = !isBusy,
-                                                        contentPadding = PaddingValues(horizontal = 6.dp),
-                                                    ) {
-                                                        Text("Delete", color = theme.danger, style = MaterialTheme.typography.labelSmall)
-                                                    }
+                                            Row {
+                                                TextButton(
+                                                    onClick = {
+                                                        editingId = bm.id
+                                                        editingTitle = bm.title.orEmpty()
+                                                    },
+                                                    enabled = !isBusy,
+                                                    contentPadding = PaddingValues(horizontal = 6.dp),
+                                                ) {
+                                                    Text("Edit", color = theme.textSecondary, style = MaterialTheme.typography.labelSmall)
+                                                }
+                                                TextButton(
+                                                    onClick = { onDelete(bm.id) },
+                                                    enabled = !isBusy,
+                                                    contentPadding = PaddingValues(horizontal = 6.dp),
+                                                ) {
+                                                    Text("Delete", color = theme.danger, style = MaterialTheme.typography.labelSmall)
                                                 }
                                             }
                                         }

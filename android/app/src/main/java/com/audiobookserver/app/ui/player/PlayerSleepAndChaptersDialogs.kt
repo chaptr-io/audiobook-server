@@ -56,6 +56,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -123,6 +124,10 @@ internal fun OfflineSleepTimerDialog(
     sleepTimerKind: String,
     sleepRemainingSec: Int?,
     sleepDurationSec: Int?,
+    shakeToResetEnabled: Boolean = false,
+    shakeIntensity: Int = 50,
+    onToggleShakeToReset: ((Boolean) -> Unit)? = null,
+    onChangeShakeIntensity: ((Int) -> Unit)? = null,
     onSetMinutes: (Int) -> Unit,
     onSetSeconds: (Int) -> Unit,
     onSetEndOfChapter: () -> Unit,
@@ -150,7 +155,7 @@ internal fun OfflineSleepTimerDialog(
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold,
                         )
-                        if (sleepTimerKind == "countdown") {
+                        if (sleepTimerKind == "minutes") {
                             Text(
                                 text = "Resets on pause, restarts on play",
                                 color = theme.muted,
@@ -165,7 +170,7 @@ internal fun OfflineSleepTimerDialog(
                 ) {
                     SLEEP_PRESETS.forEach { mins ->
                         val isActivePreset =
-                            sleepTimerKind == "countdown" && sleepDurationSec == mins * 60
+                            sleepTimerKind == "minutes" && sleepDurationSec == mins * 60
                         if (isActivePreset) {
                             Button(
                                 onClick = { onSetMinutes(mins) },
@@ -264,6 +269,66 @@ internal fun OfflineSleepTimerDialog(
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
+                if (onToggleShakeToReset != null) {
+                    HorizontalDivider(color = theme.border)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = "Shake to reset timer",
+                                color = theme.text,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.Medium,
+                            )
+                            Text(
+                                text = "Shake device near expiry to extend",
+                                color = theme.muted,
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                        }
+                        Switch(
+                            checked = shakeToResetEnabled,
+                            onCheckedChange = onToggleShakeToReset,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = theme.onAccent,
+                                checkedTrackColor = theme.accent,
+                                uncheckedThumbColor = theme.textSecondary,
+                                uncheckedTrackColor = theme.surfaceElevated,
+                                uncheckedBorderColor = theme.border,
+                            ),
+                        )
+                    }
+                    if (shakeToResetEnabled && onChangeShakeIntensity != null) {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            PlayerSlider(
+                                value = shakeIntensity.toFloat().coerceIn(0f, 100f),
+                                onValueChange = { raw ->
+                                    val next = raw.roundToInt().coerceIn(0, 100)
+                                    if (next != shakeIntensity) {
+                                        onChangeShakeIntensity(next)
+                                    }
+                                },
+                                valueRange = 0f..100f,
+                                colors = SliderDefaults.colors(
+                                    thumbColor = theme.accent,
+                                    activeTrackColor = theme.accent,
+                                    inactiveTrackColor = theme.border,
+                                ),
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text("Light", color = theme.muted, style = MaterialTheme.typography.labelSmall)
+                                Text("Medium", color = theme.muted, style = MaterialTheme.typography.labelSmall)
+                                Text("Strong", color = theme.muted, style = MaterialTheme.typography.labelSmall)
+                            }
+                        }
+                    }
+                }
                 if (activeLabel != null) {
                     OutlinedButton(
                         onClick = onTurnOff,
@@ -293,49 +358,92 @@ internal fun OfflineChaptersDialog(
     onDismiss: () -> Unit,
 ) {
     val theme = LocalVisualTheme.current
-    val chapters = remember(bookDetail) { bookDetail?.chapters?.sortedBy { it.chapterIndex }.orEmpty() }
+    val timeline = remember(bookDetail) {
+        bookDetail?.let { com.audiobookserver.app.media.ChapterTimelineHelper.buildBookTimeline(it) }
+    }
+    val timelineChapters = timeline?.chapters.orEmpty()
     val tracks = remember(bookDetail) { bookDetail?.tracks?.sortedBy { it.trackIndex }.orEmpty() }
-    val showChapters = chapters.isNotEmpty()
+    val showTimelineChapters = timelineChapters.isNotEmpty()
+    val hasExplicitChapters = remember(bookDetail) { !bookDetail?.chapters.isNullOrEmpty() }
+    val fallbackTrackTitles = remember(tracks) {
+        com.audiobookserver.app.media.ChapterTimelineHelper.resolveFallbackTrackTitles(tracks)
+    }
+    val activeIdx = remember(showTimelineChapters, timelineChapters, activeChapterId, activeTrackIndex) {
+        if (showTimelineChapters) {
+            timelineChapters.indexOfFirst { it.id == activeChapterId }.takeIf { it >= 0 }
+                ?: timelineChapters.indexOfFirst { it.trackIndex == activeTrackIndex }.coerceAtLeast(0)
+        } else {
+            activeTrackIndex.coerceIn(0, (tracks.size - 1).coerceAtLeast(0))
+        }
+    }
+    val listState = rememberLazyListState()
+    LaunchedEffect(activeIdx, showTimelineChapters, timelineChapters.size, tracks.size) {
+        val count = if (showTimelineChapters) timelineChapters.size else tracks.size
+        if (count > 0 && activeIdx in 0 until count) {
+            listState.scrollToItem((activeIdx - 1).coerceAtLeast(0))
+        }
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = theme.surface,
         titleContentColor = theme.text,
         title = {
-            Text(if (showChapters) "Chapters (${chapters.size})" else "Tracks (${tracks.size})")
+            Text(
+                if (hasExplicitChapters && showTimelineChapters) {
+                    "Chapters (${timelineChapters.size})"
+                } else {
+                    "Tracks (${if (showTimelineChapters) timelineChapters.size else tracks.size})"
+                }
+            )
         },
         text = {
             LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = 360.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                if (showChapters) {
-                    itemsIndexed(chapters, key = { _, ch -> ch.id }) { idx, ch ->
-                        val isCurrent = ch.id == activeChapterId
-                        val duration = (ch.endSec - ch.startSec).coerceAtLeast(0.0)
+                if (showTimelineChapters) {
+                    itemsIndexed(timelineChapters, key = { _, ch -> ch.id }) { idx, ch ->
+                        val isCurrent = ch.id == activeChapterId ||
+                            (activeChapterId == null && idx == activeIdx)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(RoundedCornerShape(theme.cornerRadiusDp(10)))
                                 .background(if (isCurrent) theme.surfaceElevated else Color.Transparent)
-                                .clickable { onSelectChapter(ch.id) }
+                                .clickable {
+                                    if (ch.id.startsWith("track:")) {
+                                        onSelectTrack(ch.trackIndex)
+                                    } else {
+                                        onSelectChapter(ch.id)
+                                    }
+                                }
                                 .padding(horizontal = 10.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(
-                                text = ch.title.ifBlank { "Chapter ${idx + 1}" },
-                                color = if (isCurrent) theme.accent else theme.text,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = ch.title.ifBlank {
+                                        if (hasExplicitChapters) "Chapter ${idx + 1}" else "Track ${idx + 1}"
+                                    },
+                                    color = if (isCurrent) theme.accent else theme.text,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = formatOfflineClock(ch.bookStartSec),
+                                    color = theme.muted,
+                                    style = MaterialTheme.typography.labelSmall,
+                                )
+                            }
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = formatOfflineClock(duration),
+                                text = formatOfflineClock(ch.durationSec),
                                 color = theme.muted,
                                 style = MaterialTheme.typography.labelSmall,
                             )
@@ -344,24 +452,33 @@ internal fun OfflineChaptersDialog(
                 } else {
                     itemsIndexed(tracks, key = { _, tr -> tr.id }) { idx, tr ->
                         val isCurrent = idx == activeTrackIndex
+                        val startOffset = remember(tracks, idx) {
+                            tracks.take(idx).sumOf { it.durationSec.coerceAtLeast(0.0) }
+                        }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
+                                .clip(RoundedCornerShape(theme.cornerRadiusDp(10)))
                                 .background(if (isCurrent) theme.surfaceElevated else Color.Transparent)
                                 .clickable { onSelectTrack(idx) }
                                 .padding(horizontal = 10.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(
-                                text = tr.title?.takeIf { it.isNotBlank() } ?: "Track ${idx + 1}",
-                                color = if (isCurrent) theme.accent else theme.text,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = fallbackTrackTitles.getOrNull(idx) ?: "Track ${idx + 1}",
+                                    color = if (isCurrent) theme.accent else theme.text,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Normal,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = formatOfflineClock(startOffset),
+                                    color = theme.muted,
+                                    style = MaterialTheme.typography.labelSmall,
+                                )
+                            }
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = formatOfflineClock(tr.durationSec),

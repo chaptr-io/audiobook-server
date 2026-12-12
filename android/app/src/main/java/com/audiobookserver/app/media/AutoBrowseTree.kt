@@ -49,21 +49,7 @@ class AutoBrowseTree(
             parentId == TAB_CONTINUE -> {
                 val books = suspendRunCatching { apiClient.listBooks(sort = "recent", limit = 100).items }
                     .getOrElse {
-                        downloadStore?.listDownloadedBooks()?.map { rec ->
-                            BookSummaryDto(
-                                id = rec.book.id,
-                                libraryId = rec.book.libraryId,
-                                title = rec.book.title,
-                                subtitle = rec.book.subtitle,
-                                author = rec.book.author,
-                                authors = rec.book.authors,
-                                series = rec.book.series,
-                                seriesIndex = rec.book.seriesIndex,
-                                durationSec = rec.book.durationSec,
-                                coverUrl = rec.book.coverUrl,
-                                progress = rec.book.progress,
-                            )
-                        }.orEmpty()
+                        downloadStore?.listDownloadedBooks()?.map { downloadedBookToSummary(it) }.orEmpty()
                     }
                 books.filter { b ->
                     val p = b.progress
@@ -73,23 +59,9 @@ class AutoBrowseTree(
                     .map { bookToPlayableItem(it) }
             }
             parentId == TAB_DOWNLOADS -> {
-                downloadStore?.listDownloadedBooks()?.map { rec ->
-                    bookToPlayableItem(
-                        BookSummaryDto(
-                            id = rec.book.id,
-                            libraryId = rec.book.libraryId,
-                            title = rec.book.title,
-                            subtitle = rec.book.subtitle,
-                            author = rec.book.author,
-                            authors = rec.book.authors,
-                            series = rec.book.series,
-                            seriesIndex = rec.book.seriesIndex,
-                            durationSec = rec.book.durationSec,
-                            coverUrl = rec.book.coverUrl,
-                            progress = rec.book.progress,
-                        )
-                    )
-                }.orEmpty()
+                downloadStore?.listDownloadedBooks()
+                    ?.map { bookToPlayableItem(downloadedBookToSummary(it)) }
+                    .orEmpty()
             }
             parentId == TAB_LIBRARIES -> {
                 apiClient.listLibraries().map { lib ->
@@ -141,8 +113,37 @@ class AutoBrowseTree(
     suspend fun search(query: String): List<MediaItem> {
         val clean = query.trim()
         if (clean.isEmpty()) return emptyList()
-        return apiClient.listBooks(search = clean, limit = 25).items.map { bookToPlayableItem(it) }
+        val books = suspendRunCatching { apiClient.listBooks(search = clean, limit = 25).items }
+            .getOrElse {
+                val needle = clean.lowercase()
+                downloadStore?.listDownloadedBooks()
+                    ?.map { downloadedBookToSummary(it) }
+                    ?.filter { book ->
+                        book.title.lowercase().contains(needle) ||
+                            (book.author?.lowercase()?.contains(needle) == true) ||
+                            book.authors.any { it.name.lowercase().contains(needle) } ||
+                            (book.series?.lowercase()?.contains(needle) == true)
+                    }
+                    ?.take(25)
+                    .orEmpty()
+            }
+        return books.map { bookToPlayableItem(it) }
     }
+
+    private fun downloadedBookToSummary(rec: com.audiobookserver.app.data.DownloadedBookRecord): BookSummaryDto =
+        BookSummaryDto(
+            id = rec.book.id,
+            libraryId = rec.book.libraryId,
+            title = rec.book.title,
+            subtitle = rec.book.subtitle,
+            author = rec.book.author,
+            authors = rec.book.authors,
+            series = rec.book.series,
+            seriesIndex = rec.book.seriesIndex,
+            durationSec = rec.book.durationSec,
+            coverUrl = rec.book.coverUrl,
+            progress = rec.book.progress,
+        )
 
     private fun rootTabs(): List<MediaItem> = listOf(
         browsableItem(TAB_CONTINUE, "Continue Listening", null, MediaMetadata.MEDIA_TYPE_FOLDER_MIXED),

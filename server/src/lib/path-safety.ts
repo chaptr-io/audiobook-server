@@ -1,8 +1,12 @@
 import { readdirSync, realpathSync, statSync } from 'node:fs';
-import { resolve, sep } from 'node:path';
+import { dirname, resolve, sep } from 'node:path';
 
 export function normalizeRelPosix(relPath: string): string {
   return relPath.replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+}
+
+function hasNullByte(value: string): boolean {
+  return value.includes('\0');
 }
 
 function rootPrefix(root: string): string {
@@ -10,12 +14,14 @@ function rootPrefix(root: string): string {
 }
 
 export function isInsideRoot(rootDir: string, targetPath: string): boolean {
+  if (hasNullByte(rootDir) || hasNullByte(targetPath)) return false;
   const root = resolve(rootDir);
   const full = resolve(targetPath);
   return full === root || full.startsWith(rootPrefix(root));
 }
 
 export function isStrictlyInsideRoot(rootDir: string, targetPath: string): boolean {
+  if (hasNullByte(rootDir) || hasNullByte(targetPath)) return false;
   const root = resolve(rootDir);
   const full = resolve(targetPath);
   return full !== root && full.startsWith(rootPrefix(root));
@@ -26,13 +32,23 @@ export function resolvePathInsideRoot(
   relativePath: string,
   options?: { strict?: boolean }
 ): string | null {
+  if (hasNullByte(rootDir) || hasNullByte(relativePath)) return null;
   const root = resolve(rootDir);
   const full = resolve(root, relativePath);
   const allowed = options?.strict ? isStrictlyInsideRoot(root, full) : isInsideRoot(root, full);
   return allowed ? full : null;
 }
 
+export function resolveCoverPath(
+  coversDir: string,
+  coverPath: string | null | undefined
+): string | null {
+  if (!coverPath) return null;
+  return resolvePathInsideRoot(coversDir, coverPath, { strict: true });
+}
+
 export function isInsideAnyRoot(roots: Iterable<string>, targetPath: string): boolean {
+  if (hasNullByte(targetPath)) return false;
   for (const root of roots) {
     if (isInsideRoot(root, targetPath)) {
       return true;
@@ -42,20 +58,17 @@ export function isInsideAnyRoot(roots: Iterable<string>, targetPath: string): bo
 }
 
 /**
- * Verify that `targetPath` is lexically inside one of `roots` AND, if it exists on disk,
- * that its symlink-resolved realpath is also inside the realpath of one of `roots`.
+ * Verify that `targetPath` is lexically inside one of `roots` AND that its symlink-resolved
+ * realpath (or nearest existing ancestor's realpath for non-existent targets) stays inside
+ * the realpath of one of `roots`. Fails closed on non-ENOENT filesystem errors.
  */
 export function isRealPathInsideAnyRoot(roots: Iterable<string>, targetPath: string): boolean {
   const rootList = Array.from(roots);
-  if (!isInsideAnyRoot(rootList, targetPath)) {
+  if (hasNullByte(targetPath) || rootList.some(hasNullByte)) {
     return false;
   }
-  let realTarget: string;
-  try {
-    realTarget = realpathSync(targetPath);
-  } catch {
-    // Non-existent path: lexical check already passed.
-    return true;
+  if (!isInsideAnyRoot(rootList, targetPath)) {
+    return false;
   }
   const realRoots = rootList.map((r) => {
     try {
@@ -64,7 +77,24 @@ export function isRealPathInsideAnyRoot(roots: Iterable<string>, targetPath: str
       return resolve(r);
     }
   });
-  return isInsideAnyRoot(realRoots, realTarget);
+
+  let probe = resolve(targetPath);
+  while (true) {
+    try {
+      const realProbe = realpathSync(probe);
+      return isInsideAnyRoot(realRoots, realProbe);
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException | null)?.code;
+      if (code !== 'ENOENT') {
+        return false;
+      }
+      const parent = dirname(probe);
+      if (parent === probe) {
+        return false;
+      }
+      probe = parent;
+    }
+  }
 }
 
 export function isEmptyDir(absPath: string): boolean {

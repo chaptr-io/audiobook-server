@@ -548,7 +548,6 @@ export function HistoryPage() {
                 onClose={() => setShowPruneModal(false)}
                 disableClose={isPruning}
                 ariaLabel="Prune History"
-                backdropClassName="bg-black/70"
                 panelClassName="max-w-sm rounded-2xl border border-stone-800 bg-stone-900 shadow-xl"
               >
                 <div className="space-y-4 overflow-y-auto p-5">

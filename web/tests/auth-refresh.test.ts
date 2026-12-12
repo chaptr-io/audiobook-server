@@ -248,4 +248,22 @@ describe('AuthContext offline resilience helpers', () => {
     expect(alreadyTransient).toEqual({ status: 'transient_error' });
     expect(refreshCalls).toBe(0);
   });
+
+  it('switchAccount routes through apiRequest with an AbortSignal timeout and does not loop refresh (M10)', async () => {
+    const originalFetch = globalThis.fetch;
+    let capturedSignal: AbortSignal | null | undefined;
+    let calls = 0;
+    globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
+      calls += 1;
+      capturedSignal = init?.signal;
+      return new Response(JSON.stringify({ error: 'Account revoked' }), { status: 401 });
+    }) as unknown as typeof fetch;
+    try {
+      await expect(api.switchAccount('u-other')).rejects.toThrow('Account revoked');
+      expect(calls).toBe(1);
+      expect(capturedSignal).toBeDefined();
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+  });
 });

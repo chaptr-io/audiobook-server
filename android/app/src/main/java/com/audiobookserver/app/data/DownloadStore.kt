@@ -160,13 +160,50 @@ class DownloadStore(
     }
 
     fun updateLocalBookProgress(bookId: String, progress: ProgressDto) {
+        updateLocalBookProgressForServer(activeServerIdProvider?.invoke(), bookId, progress)
+    }
+
+    fun updateLocalBookProgressForServer(serverId: String?, bookId: String, progress: ProgressDto) {
         synchronized(lock) {
-            val existing = getDownloadedBook(bookId) ?: return
-            saveDownloadedBook(
-                existing.copy(
-                    book = existing.book.copy(progress = progress),
-                ),
-            )
+            val dir = if (serverId != null) bookDirForServer(serverId, bookId) else bookDir(bookId)
+            val file = File(dir, "metadata.json")
+            if (!file.exists()) return
+            val existing = runCatching {
+                json.decodeFromString<DownloadedBookRecord>(file.readText())
+            }.getOrNull() ?: return
+            val updated = existing.copy(book = existing.book.copy(progress = progress))
+            writeMetadataFileLocked(dir, file, updated)
+        }
+    }
+
+    fun updateLocalBookBookmarks(bookId: String, bookmarks: List<BookmarkDto>) {
+        updateLocalBookBookmarksForServer(activeServerIdProvider?.invoke(), bookId, bookmarks)
+    }
+
+    fun updateLocalBookBookmarksForServer(
+        serverId: String?,
+        bookId: String,
+        bookmarks: List<BookmarkDto>,
+    ) {
+        synchronized(lock) {
+            val dir = if (serverId != null) bookDirForServer(serverId, bookId) else bookDir(bookId)
+            val file = File(dir, "metadata.json")
+            if (!file.exists()) return
+            val existing = runCatching {
+                json.decodeFromString<DownloadedBookRecord>(file.readText())
+            }.getOrNull() ?: return
+            val updated = existing.copy(book = existing.book.copy(bookmarks = bookmarks))
+            writeMetadataFileLocked(dir, file, updated)
+        }
+    }
+
+    private fun writeMetadataFileLocked(dir: File, file: File, record: DownloadedBookRecord) {
+        dir.mkdirs()
+        val tmp = File(dir, "metadata.json.tmp")
+        tmp.writeText(json.encodeToString(record))
+        if (!tmp.renameTo(file)) {
+            tmp.copyTo(file, overwrite = true)
+            tmp.delete()
         }
     }
 

@@ -123,7 +123,9 @@ cmd_e2e() {
   local tmp_books="${E2E_TMP_ROOT}/audiobooks"
   local tmp_data="${E2E_TMP_ROOT}/data"
   mkdir -p "${tmp_books}/SmokeTest" "${tmp_data}"
-  chmod -R 777 "${E2E_TMP_ROOT}"
+  local host_uid host_gid
+  host_uid="$(id -u)"
+  host_gid="$(id -g)"
 
   E2E_CID=""
   cleanup_e2e() {
@@ -131,15 +133,15 @@ cmd_e2e() {
       docker stop "$E2E_CID" >/dev/null 2>&1 || true
     fi
     if [[ -n "${E2E_TMP_ROOT:-}" ]]; then
-      docker run --rm --user 0 -v "${E2E_TMP_ROOT}:/cleanup" audiobook-server:e2e \
-        rm -rf /cleanup/audiobooks /cleanup/data >/dev/null 2>&1 || true
       rm -rf "$E2E_TMP_ROOT"
     fi
   }
   trap cleanup_e2e EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
 
   log_step "Generating temporary .mp3 fixture"
-  docker run --rm \
+  docker run --rm --user "${host_uid}:${host_gid}" \
     -v "${tmp_books}:/audiobooks" \
     audiobook-server:e2e \
     ffmpeg -y -loglevel error \
@@ -151,9 +153,10 @@ cmd_e2e() {
       /audiobooks/SmokeTest/book.mp3
 
   log_step "Starting isolated E2E server on http://127.0.0.1:13001"
-  E2E_CID="$(docker run -d --rm -p 13001:3000 \
+  E2E_CID="$(docker run -d --rm --user "${host_uid}:${host_gid}" -p 127.0.0.1:13001:3000 \
     -v "${tmp_books}:/audiobooks" \
     -v "${tmp_data}:/data" \
+    -e HOME=/tmp \
     -e JWT_SECRET=e2e-smoke-test-secret-0123456789abcdef \
     -e COOKIE_SECURE=false \
     -e CORS_ORIGINS=http://127.0.0.1:13001 \
@@ -174,13 +177,17 @@ cmd_e2e() {
   fi
 
   log_step "Running Playwright E2E smoke tests"
-  local pw_version
+  local pw_version e2e_nm_cache
   pw_version="$(grep -E '"@playwright/test"' "${ROOT_DIR}/e2e/package.json" | sed -E 's/.*"[^0-9]*([0-9]+\.[0-9]+\.[0-9]+)".*/\1/' | head -n 1 || true)"
   pw_version="${pw_version:-1.65.2}"
-  docker run --rm --network host --ipc=host \
+  e2e_nm_cache="${XDG_CACHE_HOME:-${HOME}/.cache}/audiobook-server-e2e-node_modules"
+  mkdir -p "$e2e_nm_cache"
+  docker run --rm --network host --ipc=host --user "${host_uid}:${host_gid}" \
     -v "${ROOT_DIR}/e2e:/e2e" \
-    -v audiobook_e2e_node_modules:/e2e/node_modules \
+    -v "${e2e_nm_cache}:/e2e/node_modules" \
     -w /e2e \
+    -e HOME=/tmp \
+    -e npm_config_cache=/tmp/.npm \
     -e CI="${CI:-}" \
     -e E2E_BASE_URL=http://127.0.0.1:13001 \
     "mcr.microsoft.com/playwright:v${pw_version}-noble" \
@@ -567,9 +574,9 @@ cmd_check() {
       )"
     fi
 
-    if echo "$changed" | grep -qE '^server/'; then check_server=1; fi
-    if echo "$changed" | grep -qE '^web/'; then check_web=1; fi
-    if echo "$changed" | grep -qE '^android/'; then check_android=1; fi
+    if grep -qE '^server/' <<< "$changed"; then check_server=1; fi
+    if grep -qE '^web/' <<< "$changed"; then check_web=1; fi
+    if grep -qE '^android/' <<< "$changed"; then check_android=1; fi
   fi
 
   cmd_check_versions

@@ -80,7 +80,6 @@ export function NormalizeAuthorRolesModal({
       onClose={onClose}
       disableClose={applying}
       ariaLabelledBy="normalize-author-roles-title"
-      backdropClassName="bg-black/70 backdrop-blur-xs"
       panelClassName="max-w-2xl rounded-2xl border border-stone-800 bg-stone-950 shadow-2xl"
     >
       <div className="flex shrink-0 items-center justify-between border-b border-stone-800 px-5 py-4">

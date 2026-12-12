@@ -33,12 +33,6 @@ export const inboxApi = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(patch),
     }),
-  scanInbox: (options?: { region?: AudibleRegion; autoQuickMatch?: boolean; force?: boolean }) =>
-    apiRequest<InboxScanResponse>('/api/inbox/scan', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(options ?? {}),
-    }),
   startInboxScan: (options?: {
     region?: AudibleRegion;
     autoQuickMatch?: boolean;
@@ -87,7 +81,7 @@ export const inboxApi = {
         ...(analyzeLoudness !== undefined ? { analyzeLoudness } : {}),
       }),
     }),
-  deleteInboxItems: (
+  startInboxDelete: (
     items: Array<{
       sourceRelativePath: string;
       sourceKind: 'folder' | 'file';
@@ -97,12 +91,7 @@ export const inboxApi = {
     }>,
     mode: 'recycle_bin' | 'permanent' = 'recycle_bin'
   ) =>
-    apiRequest<{
-      mode: 'recycle_bin' | 'permanent';
-      deletedCount: number;
-      deletedPaths: string[];
-      recycledIds: string[];
-    }>('/api/inbox/delete', {
+    apiRequest<BatchJob>('/api/inbox/delete/start', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ items, mode }),

@@ -63,4 +63,36 @@ describe('fetchRemoteImage security', () => {
     expect(capturedRedirect).toBe('error');
     expect(result.ext).toBe('.jpg');
   });
+
+  test('blocks hostnames whose DNS resolves to private/loopback/metadata IPs (M1)', async () => {
+    let fetchCalled = false;
+    const mockFetch = async () => {
+      fetchCalled = true;
+      return new Response(new Uint8Array([0xff, 0xd8, 0xff, 0xe0]), {
+        status: 200,
+        headers: { 'content-type': 'image/jpeg' },
+      });
+    };
+
+    await expect(
+      fetchRemoteImage('https://rebind.attacker.example/cover.jpg', mockFetch, undefined, {
+        dnsLookupFn: async () => ['127.0.0.1'],
+      })
+    ).rejects.toThrow(/private|loopback|blocked/i);
+    expect(fetchCalled).toBe(false);
+
+    await expect(
+      fetchRemoteImage('https://meta.attacker.example/cover.jpg', mockFetch, undefined, {
+        dnsLookupFn: async () => ['169.254.169.254'],
+      })
+    ).rejects.toThrow(/private|link-local|blocked/i);
+    expect(fetchCalled).toBe(false);
+
+    // Public DNS resolution succeeds
+    const ok = await fetchRemoteImage('https://cdn.example.com/cover.jpg', mockFetch, undefined, {
+      dnsLookupFn: async () => ['93.184.216.34'],
+    });
+    expect(fetchCalled).toBe(true);
+    expect(ok.ext).toBe('.jpg');
+  });
 });

@@ -9,6 +9,26 @@ export interface BookFileInfoAccordionProps {
   currentTrack: Track | null;
 }
 
+function extractFileExtension(filename: string | null | undefined): string | null {
+  if (!filename) return null;
+  const lastDot = filename.lastIndexOf('.');
+  if (lastDot <= 0 || lastDot === filename.length - 1) return null;
+  return filename.slice(lastDot + 1);
+}
+
+export function formatFileInfoSummary(opts: {
+  container?: string | null;
+  codec?: string | null;
+  bitrate?: number | null;
+}): string | null {
+  const container = opts.container?.trim().toUpperCase() || null;
+  const codec = formatCodec(opts.codec);
+  const bitrate = formatBitrate(opts.bitrate);
+  const formatParts =
+    container && codec && container !== codec ? [container, codec] : [container ?? codec];
+  return [...formatParts, bitrate].filter(Boolean).join(' · ') || null;
+}
+
 export function BookFileInfoAccordion({
   detail,
   open,
@@ -21,9 +41,11 @@ export function BookFileInfoAccordion({
     detail?.versions?.find((v) => v.isPrimary) ??
     null;
 
-  const codec = formatCodec(activeTrack?.codec ?? activeVersion?.codec);
-  const bitrate = formatBitrate(activeTrack?.bitrate ?? activeVersion?.bitrate);
-  const summaryLabel = [codec, bitrate].filter(Boolean).join(' · ') || null;
+  const summaryLabel = formatFileInfoSummary({
+    container: activeVersion?.format ?? extractFileExtension(activeTrack?.filename),
+    codec: activeTrack?.codec ?? activeVersion?.codec,
+    bitrate: activeTrack?.bitrate ?? activeVersion?.bitrate,
+  });
 
   return (
     <div className="rounded-xl border border-stone-800/90 bg-stone-900/70">

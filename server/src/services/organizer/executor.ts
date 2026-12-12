@@ -13,6 +13,7 @@ import {
   isStrictlyDescendantCaseInsensitive,
   isStrictlyInsideRoot,
   pathsOverlapCaseInsensitive,
+  resolveCoverPath,
 } from '../../lib/path-safety';
 import { isStandaloneAudioRelativePath } from '../../lib/series-folder';
 import {
@@ -478,7 +479,10 @@ export async function executeSingleBookMove(deps: {
       };
     }
     const oldParentDir = dirname(srcAbs);
-    if (existsSync(dstAbs) && !isEmptyDir(dstAbs)) {
+    const isAlreadyInTargetDir =
+      srcFolderRoot === dstFolderRoot &&
+      (oldParentDir.toLowerCase() === dstAbs.toLowerCase() || isSameInode(oldParentDir, dstAbs));
+    if (!isAlreadyInTargetDir && existsSync(dstAbs) && !isEmptyDir(dstAbs)) {
       return { status: 'failed', message: 'Destination folder already exists and is not empty' };
     }
     await ensureAncestorDirCasing({
@@ -495,7 +499,9 @@ export async function executeSingleBookMove(deps: {
     const curTrack = curTracksById.get(onlyTrack.trackId) ?? onlyTrack;
     const dstTrackAbs = resolve(dstFolderRoot, onlyTrack.targetRelativePath);
     try {
-      await movePathSafe(srcAbs, dstTrackAbs, audioMoveOptions);
+      if (srcAbs !== dstTrackAbs) {
+        await movePathSafe(srcAbs, dstTrackAbs, audioMoveOptions);
+      }
 
       // Move and normalize sidecar metadata.json, .cue & cover.*
       const sidecarMeta = resolveSidecarMetadataPath(srcFolderRoot, currentRel);
@@ -968,11 +974,14 @@ export async function executeOrganizePlan(params: {
             movedBook?.coverPath &&
             !findExistingSidecarCoverPath(item.targetFolderFullPath, movedBook.relativePath)
           ) {
-            writeSidecarCoverFromBytesOrCache({
-              audiobooksDir: item.targetFolderFullPath,
-              bookRelativePath: movedBook.relativePath,
-              cachedCoverPath: join(coversDir, movedBook.coverPath),
-            });
+            const safeCachedCoverPath = resolveCoverPath(coversDir, movedBook.coverPath);
+            if (safeCachedCoverPath) {
+              writeSidecarCoverFromBytesOrCache({
+                audiobooksDir: item.targetFolderFullPath,
+                bookRelativePath: movedBook.relativePath,
+                cachedCoverPath: safeCachedCoverPath,
+              });
+            }
           }
         }
         if (item.libraryId) modifiedLibraryIds.add(item.libraryId);

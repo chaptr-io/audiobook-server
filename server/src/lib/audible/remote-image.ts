@@ -1,7 +1,7 @@
 import { ALLOWED_COVER_HOSTS, type FetchLike, MAX_REMOTE_COVER_BYTES } from '../audible';
 import { createAbortError } from '../ffprobe';
 import { BodyTooLargeError, readStreamWithLimit } from '../read-body';
-import { isPrivateOrReservedIp } from '../url-safety';
+import { type DnsLookupFn, isPrivateOrReservedIp, validateOutboundUrl } from '../url-safety';
 
 export function isAllowedAudibleCoverUrl(rawUrl: string): boolean {
   try {
@@ -151,7 +151,8 @@ export function isSafeRemoteImageUrl(rawUrl: string): boolean {
 export async function fetchRemoteImage(
   imageUrl: string,
   fetchFn: FetchLike = fetch,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  options?: { dnsLookupFn?: DnsLookupFn; skipDnsLookup?: boolean }
 ): Promise<{ bytes: Uint8Array; ext: '.jpg' | '.png' | '.webp' }> {
   if (signal?.aborted) {
     throw createAbortError('Image download cancelled');
@@ -159,6 +160,14 @@ export async function fetchRemoteImage(
   if (!isSafeRemoteImageUrl(imageUrl)) {
     throw new Error('Image URL must be a valid public HTTPS URL.');
   }
+  await validateOutboundUrl(imageUrl, {
+    allowedProtocols: ['https:'],
+    allowPrivate: false,
+    label: 'Image URL',
+    privateHint: '',
+    dnsLookupFn: options?.dnsLookupFn,
+    skipDnsLookup: options?.skipDnsLookup ?? (fetchFn !== fetch && !options?.dnsLookupFn),
+  });
 
   const controller = new AbortController();
   const onExternalAbort = () => controller.abort();

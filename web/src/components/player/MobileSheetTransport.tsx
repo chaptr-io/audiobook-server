@@ -12,13 +12,14 @@ import {
   Unlock,
   X,
 } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { usePlayerState } from '../../context/PlayerContext';
 import { formatSkipDurationShort } from '../../context/player/preferences';
 import { formatClock, formatDuration } from '../../lib/format';
 import { useLongPress } from '../../lib/useLongPress';
 import { useScrubberLock, useUndoSeek } from '../../lib/useScrubberGuard';
 import { ThumbOnlyScrubber } from './ThumbOnlyScrubber';
+import { useLongSkipFeedback } from './useLongSkipFeedback';
 import { usePlayerScrubber } from './usePlayerScrubber';
 
 export interface MobileSheetTransportProps {
@@ -40,8 +41,7 @@ export function MobileSheetTransport({
 }: MobileSheetTransportProps) {
   const player = usePlayerState();
   const { scrubber, nextChapterTarget, centerLabel } = usePlayerScrubber();
-  const [longSkipFeedback, setLongSkipFeedback] = useState<string | null>(null);
-  const longSkipTimerRef = useRef<number | null>(null);
+  const { longSkipFeedback, triggerLongSkip } = useLongSkipFeedback(player.skip);
   const [scrubPreviewValue, setScrubPreviewValue] = useState<number | null>(null);
   const { locked: scrubberLocked, toggleLocked: toggleScrubberLocked } = useScrubberLock();
   const {
@@ -50,32 +50,6 @@ export function MobileSheetTransport({
     undo: handleUndoSeek,
     dismiss: dismissUndoSeek,
   } = useUndoSeek(player.book?.id);
-
-  useEffect(
-    () => () => {
-      if (longSkipTimerRef.current !== null) {
-        window.clearTimeout(longSkipTimerRef.current);
-      }
-    },
-    []
-  );
-
-  const triggerLongSkip = useCallback(
-    (deltaSec: number) => {
-      player.skip(deltaSec);
-      setLongSkipFeedback(
-        `${deltaSec < 0 ? '-' : '+'}${formatSkipDurationShort(Math.abs(deltaSec))}`
-      );
-      if (longSkipTimerRef.current !== null) {
-        window.clearTimeout(longSkipTimerRef.current);
-      }
-      longSkipTimerRef.current = window.setTimeout(() => {
-        longSkipTimerRef.current = null;
-        setLongSkipFeedback(null);
-      }, 1200);
-    },
-    [player]
-  );
 
   const rewindLongPress = useLongPress({
     enabled: true,

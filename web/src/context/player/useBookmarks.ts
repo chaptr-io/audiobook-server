@@ -12,9 +12,10 @@ import {
   captureBookmarkReturnPosition,
 } from '../../lib/bookmark-return';
 import { resolveBookPosition } from '../../lib/chapters';
-import { getNativeBridge } from '../../lib/native-bridge';
+import { getNativeBridge, isNativeAndroid } from '../../lib/native-bridge';
 import type { BookDetail, Bookmark } from '../../types/api';
-import { sortBookmarksChronologically } from './preferences';
+import { PENDING_SYNC_CHANGED_EVENT } from '../DownloadsContext';
+import { resolveActivePositionSec, sortBookmarksChronologically } from './preferences';
 
 interface BookmarkPlayerActions {
   getCurrentOverallPos: () => number;
@@ -29,6 +30,8 @@ interface UseBookmarksParams {
   trackIndexRef: MutableRefObject<number>;
   currentTimeRef: MutableRefObject<number>;
   isPlayingRef: MutableRefObject<boolean>;
+  isStandbyBookRef: MutableRefObject<boolean>;
+  isPreviewOnlyRef: MutableRefObject<boolean>;
   hasUnsyncedLocalChangeRef: MutableRefObject<boolean>;
   lastLocalProgressMsRef: MutableRefObject<number | null>;
   loadOfflineDb: () => Promise<typeof import('../../lib/offline-db')>;
@@ -42,6 +45,8 @@ export function useBookmarks({
   trackIndexRef,
   currentTimeRef,
   isPlayingRef,
+  isStandbyBookRef,
+  isPreviewOnlyRef,
   hasUnsyncedLocalChangeRef,
   lastLocalProgressMsRef,
   loadOfflineDb,
@@ -93,10 +98,16 @@ export function useBookmarks({
     async (title?: string): Promise<Bookmark | null> => {
       const activeBook = bookRef.current;
       const audio = audioRef.current;
-      if (!activeBook || !audio) return null;
+      if (!activeBook) return null;
 
       const track = activeBook.tracks[trackIndexRef.current];
-      const posSec = Math.max(0, Number((audio.currentTime || 0).toFixed(2)));
+      const activePosSec = resolveActivePositionSec({
+        useNativeBridge: isNativeAndroid() && !isPreviewOnlyRef.current,
+        isStandbyBook: isStandbyBookRef.current,
+        audioCurrentTime: audio?.currentTime,
+        fallbackCurrentTime: currentTimeRef.current,
+      });
+      const posSec = Math.max(0, Number(activePosSec.toFixed(2)));
       const timeSec = Math.max(0, Number(actionsRef.current.getCurrentOverallPos().toFixed(2)));
       const trimmedTitle = title?.trim() || undefined;
 
@@ -142,10 +153,21 @@ export function useBookmarks({
           createdAt: now,
         });
         await updateOfflineBookBookmarks(activeBook.id, nextItems);
+        window.dispatchEvent(new CustomEvent(PENDING_SYNC_CHANGED_EVENT));
         return localBookmark;
       }
     },
-    [actionsRef, audioRef, bookRef, loadOfflineDb, syncBookmarksForBook, trackIndexRef]
+    [
+      actionsRef,
+      audioRef,
+      bookRef,
+      currentTimeRef,
+      isPreviewOnlyRef,
+      isStandbyBookRef,
+      loadOfflineDb,
+      syncBookmarksForBook,
+      trackIndexRef,
+    ]
   );
 
   const updateBookmark = useCallback(
@@ -187,6 +209,7 @@ export function useBookmarks({
           createdAt: now,
         });
         await updateOfflineBookBookmarks(activeBook.id, nextItems);
+        window.dispatchEvent(new CustomEvent(PENDING_SYNC_CHANGED_EVENT));
         return updated;
       }
     },
@@ -220,6 +243,7 @@ export function useBookmarks({
           createdAt: now,
         });
         await updateOfflineBookBookmarks(activeBook.id, nextItems);
+        window.dispatchEvent(new CustomEvent(PENDING_SYNC_CHANGED_EVENT));
       }
     },
     [bookRef, loadOfflineDb, syncBookmarksForBook]

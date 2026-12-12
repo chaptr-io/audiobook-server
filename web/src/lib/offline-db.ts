@@ -1,4 +1,4 @@
-import type { BookDetail, Bookmark, Progress } from '../types/api';
+import type { BookDetail, Bookmark, EqPreset, Progress } from '../types/api';
 
 const DB_NAME = 'audiobook_offline_v1';
 const DB_VERSION = 2;
@@ -27,7 +27,7 @@ export interface PendingProgressRecord {
   creditDuration?: boolean;
   playbackRate?: number | null;
   volumeBoostDb?: number | null;
-  eqPreset?: string | null;
+  eqPreset?: EqPreset | null;
   eqBands?: number[] | null;
   updatedAt: string;
 }

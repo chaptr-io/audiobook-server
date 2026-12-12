@@ -203,9 +203,7 @@ export function UserMenu({
                   <span
                     aria-hidden="true"
                     className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                      liveConnected
-                        ? 'bg-emerald-400 shadow-[0_0_6px_rgba(52,211,153,0.7)]'
-                        : 'bg-stone-600'
+                      liveConnected ? 'bg-emerald-400 ring-2 ring-emerald-400/35' : 'bg-stone-600'
                     }`}
                   />
                   <span>{liveConnected ? 'Live sync connected' : 'Live sync reconnecting'}</span>

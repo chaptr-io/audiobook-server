@@ -211,57 +211,37 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     async function hydrate() {
       try {
-        const res = await api.me();
+        const outcome = await resolveRefreshUserSession(() => api.me(), refreshAuthCookieDetailed);
         if (!active) return;
-        markSessionFresh();
-        writeCachedAuth(res.user, res.sessionId);
-        setIsOfflineAuth(false);
-        setUser(res.user);
-        setSessionId(res.sessionId);
-        if (!isNativeAndroid()) {
-          setSavedAccounts(listSavedWebAccounts());
-        }
-      } catch (err) {
-        const isUnauthorized = err instanceof ApiError && err.status === 401;
-        // Only attempt silent cookie refresh on 401; on network/timeout errors fall back
-        // immediately to cached offline auth instead of incurring a second full timeout.
-        const refreshResult = isUnauthorized
-          ? await refreshAuthCookieDetailed()
-          : ('transient_error' as const);
-        let retryError: unknown = null;
-        if (refreshResult === 'ok' && active) {
-          try {
-            const res = await api.me();
-            if (!active) return;
-            markSessionFresh();
-            writeCachedAuth(res.user, res.sessionId);
-            setIsOfflineAuth(false);
-            setUser(res.user);
-            setSessionId(res.sessionId);
-            if (!isNativeAndroid()) {
-              setSavedAccounts(listSavedWebAccounts());
-            }
-            return;
-          } catch (err2) {
-            retryError = err2;
+        if (outcome.status === 'ok') {
+          markSessionFresh();
+          writeCachedAuth(outcome.user, outcome.sessionId);
+          setIsOfflineAuth(false);
+          setUser(outcome.user);
+          setSessionId(outcome.sessionId);
+          if (!isNativeAndroid()) {
+            setSavedAccounts(listSavedWebAccounts());
           }
+          return;
         }
-        if (active) {
-          if (!isConfirmedUnauthorizedAfterHydrate({ refreshResult, retryError })) {
-            const cached = readCachedAuth();
-            if (cached) {
-              setUser(cached.user);
-              setSessionId(cached.sessionId);
-              setIsOfflineAuth(true);
-              return;
-            }
-          } else {
-            clearCachedAuth();
-          }
+        if (outcome.status === 'unauthorized') {
+          clearNativeAuth();
+          clearCachedAuth();
           setIsOfflineAuth(false);
           setUser(null);
           setSessionId(null);
+          return;
         }
+        const cached = readCachedAuth();
+        if (cached) {
+          setUser(cached.user);
+          setSessionId(cached.sessionId);
+          setIsOfflineAuth(true);
+          return;
+        }
+        setIsOfflineAuth(false);
+        setUser(null);
+        setSessionId(null);
       } finally {
         if (active) setLoading(false);
       }
@@ -283,37 +263,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!active || verifying) return;
       verifying = true;
       try {
-        const res = await api.me();
+        const outcome = await resolveRefreshUserSession(() => api.me(), refreshAuthCookieDetailed);
         if (!active) return;
-        markSessionFresh();
-        writeCachedAuth(res.user, res.sessionId);
-        setIsOfflineAuth(false);
-        setUser(res.user);
-        setSessionId(res.sessionId);
-      } catch (err) {
-        if (!active) return;
-        if (err instanceof ApiError && err.status === 401) {
-          const refreshResult = await refreshAuthCookieDetailed();
-          if (refreshResult === 'ok' && active) {
-            try {
-              const res = await api.me();
-              if (!active) return;
-              markSessionFresh();
-              writeCachedAuth(res.user, res.sessionId);
-              setIsOfflineAuth(false);
-              setUser(res.user);
-              setSessionId(res.sessionId);
-              return;
-            } catch {
-              // fall through
-            }
-          }
-          if (refreshResult === 'unauthorized') {
-            clearCachedAuth();
-            setIsOfflineAuth(false);
-            setUser(null);
-            setSessionId(null);
-          }
+        if (outcome.status === 'ok') {
+          markSessionFresh();
+          writeCachedAuth(outcome.user, outcome.sessionId);
+          setIsOfflineAuth(false);
+          setUser(outcome.user);
+          setSessionId(outcome.sessionId);
+        } else if (outcome.status === 'unauthorized') {
+          clearNativeAuth();
+          clearCachedAuth();
+          setIsOfflineAuth(false);
+          setUser(null);
+          setSessionId(null);
         }
       } finally {
         verifying = false;

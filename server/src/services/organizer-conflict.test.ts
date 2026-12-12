@@ -14,11 +14,12 @@ import { basename, dirname, join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import type { AppConfig } from '../config';
 import { createDatabase, type DatabaseConnection, runMigrations } from '../db';
-import { books, libraries, libraryFolders, tracks } from '../db/schema';
+import { books, bookVersions, libraries, libraryFolders, tracks } from '../db/schema';
 import type { MetadataEmbedder } from './embedder';
 import {
   describeBookPathConflict,
   ensureAncestorDirCasing,
+  evaluateBooksOrganizationStatus,
   evictStaleCifsDentry,
   executeOrganizePlan,
   planOrganization,
@@ -376,5 +377,317 @@ describe('ensureAncestorDirCasing', () => {
     expect(statSync(finalBookAbs).isDirectory()).toBe(true);
     expect(statSync(finalTrackAbs).isFile()).toBe(true);
     expect(readFileSync(finalTrackAbs, 'utf8')).toBe('fake-m4b-audio-payload');
+  });
+
+  test('ignores non-primary (recycled/alternate) version tracks in status evaluation and organize planning', async () => {
+    const now = new Date().toISOString();
+    const orgFolderRel = 'Sean Oswald/Draconic Core/Draconic Core 01 - Beginnings';
+    const primaryTrackRel = `${orgFolderRel}/Draconic Core 01 - Beginnings.m4b`;
+    const recycledTrackRel = `.recycle-bin/version-123/Draconic Core 01 - Beginnings.m4b`;
+
+    mkdirSync(join(folderRoot, orgFolderRel), { recursive: true });
+    writeFileSync(join(folderRoot, primaryTrackRel), 'opus-m4b-payload');
+
+    // Case 1: Organized folder book with a recycled non-primary version track
+    conn.db
+      .insert(books)
+      .values({
+        id: 'book-folder-converted',
+        libraryId: 'lib-1',
+        folderId: 'folder-1',
+        relativePath: orgFolderRel,
+        title: 'Beginnings',
+        author: 'Sean Oswald',
+        series: 'Draconic Core',
+        seriesIndex: '1',
+        isSingleFile: false,
+        durationSec: 120,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    conn.db
+      .insert(bookVersions)
+      .values([
+        {
+          id: 'ver-primary-1',
+          bookId: 'book-folder-converted',
+          label: 'Opus 48k',
+          format: 'm4b',
+          isPrimary: true,
+          trackCount: 1,
+          totalSizeBytes: 16,
+          durationSec: 120,
+          createdFrom: 'convert',
+          createdAt: now,
+          updatedAt: now,
+        },
+        {
+          id: 'ver-trashed-1',
+          bookId: 'book-folder-converted',
+          label: 'Original M4B',
+          format: 'm4b',
+          isPrimary: false,
+          trackCount: 1,
+          totalSizeBytes: 32,
+          durationSec: 120,
+          createdFrom: 'scan',
+          trashedAt: now,
+          trashedRecycleDir: '.recycle-bin/version-123',
+          createdAt: now,
+          updatedAt: now,
+        },
+      ])
+      .run();
+
+    conn.db
+      .insert(tracks)
+      .values([
+        {
+          id: 'track-primary-1',
+          bookId: 'book-folder-converted',
+          versionId: 'ver-primary-1',
+          folderId: 'folder-1',
+          relativePath: primaryTrackRel,
+          filename: 'Draconic Core 01 - Beginnings.m4b',
+          trackIndex: 0,
+          durationSec: 120,
+          sizeBytes: 16,
+          mtimeMs: Date.now(),
+          fingerprint: 'fp-primary-1',
+          mimeType: 'audio/mp4',
+          createdAt: now,
+          updatedAt: now,
+        },
+        {
+          id: 'track-trashed-1',
+          bookId: 'book-folder-converted',
+          versionId: 'ver-trashed-1',
+          folderId: 'folder-1',
+          relativePath: recycledTrackRel,
+          filename: 'Draconic Core 01 - Beginnings.m4b',
+          trackIndex: 0,
+          durationSec: 120,
+          sizeBytes: 32,
+          mtimeMs: Date.now(),
+          fingerprint: 'fp-trashed-1',
+          mimeType: 'audio/mp4',
+          createdAt: now,
+          updatedAt: now,
+        },
+      ])
+      .run();
+
+    // Case 2: Standalone single-file book with a recycled non-primary version track
+    const singleFileRel = 'Standalone Book.m4b';
+    writeFileSync(join(folderRoot, singleFileRel), 'standalone-opus-payload');
+
+    conn.db
+      .insert(books)
+      .values({
+        id: 'book-single-converted',
+        libraryId: 'lib-1',
+        folderId: 'folder-1',
+        relativePath: singleFileRel,
+        title: 'Standalone Book',
+        author: 'Jane Doe',
+        isSingleFile: true,
+        durationSec: 120,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    conn.db
+      .insert(bookVersions)
+      .values([
+        {
+          id: 'ver-primary-2',
+          bookId: 'book-single-converted',
+          label: 'Opus 48k',
+          format: 'm4b',
+          isPrimary: true,
+          trackCount: 1,
+          totalSizeBytes: 23,
+          durationSec: 120,
+          createdFrom: 'convert',
+          createdAt: now,
+          updatedAt: now,
+        },
+        {
+          id: 'ver-trashed-2',
+          bookId: 'book-single-converted',
+          label: 'Original M4B',
+          format: 'm4b',
+          isPrimary: false,
+          trackCount: 1,
+          totalSizeBytes: 40,
+          durationSec: 120,
+          createdFrom: 'scan',
+          trashedAt: now,
+          trashedRecycleDir: '.recycle-bin/version-456',
+          createdAt: now,
+          updatedAt: now,
+        },
+      ])
+      .run();
+
+    conn.db
+      .insert(tracks)
+      .values([
+        {
+          id: 'track-primary-2',
+          bookId: 'book-single-converted',
+          versionId: 'ver-primary-2',
+          folderId: 'folder-1',
+          relativePath: singleFileRel,
+          filename: 'Standalone Book.m4b',
+          trackIndex: 0,
+          durationSec: 120,
+          sizeBytes: 23,
+          mtimeMs: Date.now(),
+          fingerprint: 'fp-primary-2',
+          mimeType: 'audio/mp4',
+          createdAt: now,
+          updatedAt: now,
+        },
+        {
+          id: 'track-trashed-2',
+          bookId: 'book-single-converted',
+          versionId: 'ver-trashed-2',
+          folderId: 'folder-1',
+          relativePath: '.recycle-bin/version-456/Standalone Book.m4b',
+          filename: 'Standalone Book.m4b',
+          trackIndex: 0,
+          durationSec: 120,
+          sizeBytes: 40,
+          mtimeMs: Date.now(),
+          fingerprint: 'fp-trashed-2',
+          mimeType: 'audio/mp4',
+          createdAt: now,
+          updatedAt: now,
+        },
+      ])
+      .run();
+
+    const folderBookRow = conn.db
+      .select()
+      .from(books)
+      .where(eq(books.id, 'book-folder-converted'))
+      .get()!;
+    const statusMap = evaluateBooksOrganizationStatus(conn.db, [folderBookRow]);
+    expect(statusMap.get('book-folder-converted')).toBe(true);
+
+    const fakeConfig = { AUDIOBOOKS_DIR: folderRoot, DATA_DIR: tempDir } as AppConfig;
+    const fakeEmbedder = {
+      isBookActive: () => false,
+      getJob: () => null,
+    } as unknown as MetadataEmbedder;
+
+    const internalPlan = await planOrganization(
+      { db: conn.db, config: fakeConfig, embedder: fakeEmbedder },
+      { scope: 'books', bookIds: ['book-folder-converted', 'book-single-converted'] }
+    );
+
+    const folderItem = internalPlan.plan.items.find((i) => i.bookId === 'book-folder-converted')!;
+    expect(folderItem.status).toBe('unchanged');
+    expect(folderItem.tracks).toHaveLength(1);
+    expect(folderItem.tracks[0]!.trackId).toBe('track-primary-1');
+
+    const singleItem = internalPlan.plan.items.find((i) => i.bookId === 'book-single-converted')!;
+    expect(singleItem.currentPathKind).toBe('file');
+    expect(singleItem.status).toBe('move');
+    expect(singleItem.tracks).toHaveLength(1);
+    expect(singleItem.tracks[0]!.trackId).toBe('track-primary-2');
+  });
+
+  test('promotes a standalone file book already living inside its target folder without false conflict', async () => {
+    const now = new Date().toISOString();
+    const targetDirRel = 'Sean Oswald/Draconic Core/Draconic Core 01 - Beginnings';
+    const fileRel = `${targetDirRel}/Draconic Core 01 - Beginnings.m4b`;
+
+    mkdirSync(join(folderRoot, targetDirRel), { recursive: true });
+    writeFileSync(join(folderRoot, fileRel), 'opus-m4b-payload');
+    writeFileSync(join(folderRoot, targetDirRel, 'cover.jpg'), 'fake-cover');
+    writeFileSync(
+      join(folderRoot, targetDirRel, 'metadata.json'),
+      JSON.stringify({ title: 'Beginnings' })
+    );
+
+    conn.db
+      .insert(books)
+      .values({
+        id: 'book-standalone-in-target',
+        libraryId: 'lib-1',
+        folderId: 'folder-1',
+        relativePath: fileRel,
+        title: 'Beginnings',
+        author: 'Sean Oswald',
+        series: 'Draconic Core',
+        seriesIndex: '1',
+        isSingleFile: true,
+        durationSec: 120,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    conn.db
+      .insert(tracks)
+      .values({
+        id: 'track-standalone-in-target',
+        bookId: 'book-standalone-in-target',
+        folderId: 'folder-1',
+        relativePath: fileRel,
+        filename: 'Draconic Core 01 - Beginnings.m4b',
+        trackIndex: 0,
+        durationSec: 120,
+        sizeBytes: 16,
+        mtimeMs: Date.now(),
+        fingerprint: 'fp-standalone-in-target',
+        mimeType: 'audio/mp4',
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    const fakeConfig = { AUDIOBOOKS_DIR: folderRoot, DATA_DIR: tempDir } as AppConfig;
+    const fakeEmbedder = {
+      isBookActive: () => false,
+      getJob: () => null,
+    } as unknown as MetadataEmbedder;
+
+    const internalPlan = await planOrganization(
+      { db: conn.db, config: fakeConfig, embedder: fakeEmbedder },
+      { scope: 'book', bookId: 'book-standalone-in-target' }
+    );
+
+    expect(internalPlan.plan.items).toHaveLength(1);
+    const planItem = internalPlan.plan.items[0]!;
+    expect(planItem.currentPathKind).toBe('file');
+    expect(planItem.status).toBe('move');
+    expect(planItem.targetRelativePath).toBe(targetDirRel);
+
+    const execResult = await executeOrganizePlan({
+      db: conn.db,
+      sqlite: conn.sqlite,
+      embedder: fakeEmbedder,
+      internalPlan,
+      onStartBook: () => {},
+      onFinishBook: () => {},
+    });
+
+    expect(execResult.succeededCount).toBe(1);
+    const updatedBook = conn.db
+      .select()
+      .from(books)
+      .where(eq(books.id, 'book-standalone-in-target'))
+      .get()!;
+    expect(updatedBook.relativePath).toBe(targetDirRel);
+    expect(readFileSync(join(folderRoot, fileRel), 'utf8')).toBe('opus-m4b-payload');
+
+    const statusMap = evaluateBooksOrganizationStatus(conn.db, [updatedBook]);
+    expect(statusMap.get('book-standalone-in-target')).toBe(true);
   });
 });

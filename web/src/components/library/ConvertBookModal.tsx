@@ -33,13 +33,9 @@ interface ConvertBookModalProps {
 
 interface PreviewState {
   convertedUrl: string;
-  startOffsetSec: number;
   trackId: string;
   trackOffsetSec: number;
   previewDurationSec: number;
-  originalTotalBytes: number;
-  estimatedTotalBytes: number;
-  estimatedSavingsBytes: number;
 }
 
 interface ConvertSourceInfo {
@@ -365,13 +361,9 @@ export function ConvertBookModal({
       const convertedUrl = URL.createObjectURL(blob);
       setPreview({
         convertedUrl,
-        startOffsetSec: Number(res.headers.get('X-Preview-Start-Sec') || '0'),
         trackId: res.headers.get('X-Preview-Track-Id') || '',
         trackOffsetSec: Number(res.headers.get('X-Preview-Track-Offset-Sec') || '0'),
         previewDurationSec: Number(res.headers.get('X-Preview-Duration-Sec') || '30'),
-        originalTotalBytes: Number(res.headers.get('X-Original-Total-Bytes') || '0'),
-        estimatedTotalBytes: Number(res.headers.get('X-Estimated-Total-Bytes') || '0'),
-        estimatedSavingsBytes: Number(res.headers.get('X-Estimated-Savings-Bytes') || '0'),
       });
       setAbMode('converted');
     } catch (err) {

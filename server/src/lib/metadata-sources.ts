@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { basename, extname, join, relative, resolve, sep } from 'node:path';
+import { basename, extname, relative, resolve, sep } from 'node:path';
 import type { Book, Track } from '../db/schema';
 import type { BookRelationsDTO } from '../services/relations';
 import { splitNames } from '../services/relations';
@@ -18,6 +18,7 @@ import {
   inspectImageFile,
 } from './image-info';
 import { normalizeAuthorNames } from './metadata-utils';
+import { resolveCoverPath } from './path-safety';
 import { readSidecarMetadata, resolveSidecarMetadataPath } from './sidecar';
 
 export type { MetadataSnapshot };
@@ -74,8 +75,8 @@ export async function inspectBookMetadataSources(params: {
 
   // 1. Database Metadata Snapshot + Cached Cover Info
   let databaseCover: CoverImageInfo | null = null;
-  if (book.coverPath) {
-    const dbCoverAbs = join(coversDir, book.coverPath);
+  const dbCoverAbs = resolveCoverPath(coversDir, book.coverPath);
+  if (book.coverPath && dbCoverAbs) {
     const meta = inspectImageFile(dbCoverAbs);
     if (meta) {
       databaseCover = {

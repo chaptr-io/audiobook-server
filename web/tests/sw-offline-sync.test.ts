@@ -328,4 +328,75 @@ describe('Service Worker offline background sync (web/public/sw.js)', () => {
     expect(bodies[1]?.positionSec).toBe(450);
     expect(harness.idb.stores.get('pendingProgress')?.rows.has('book-stale')).toBe(false);
   });
+
+  test('precaches /theme-init.js and serves it from cache when offline (M11)', async () => {
+    const swSource = readFileSync(resolve(import.meta.dir, '../public/sw.js'), 'utf8');
+    const listeners = new Map<string, Array<(event: unknown) => void>>();
+    const cachedMap = new Map<string, Response>();
+    const precachedUrls: string[] = [];
+
+    const selfMock = {
+      location: { origin: 'https://books.example.com' },
+      skipWaiting: () => Promise.resolve(),
+      clients: { claim: () => Promise.resolve(), matchAll: async () => [] },
+      addEventListener: (type: string, fn: (event: unknown) => void) => {
+        const list = listeners.get(type) ?? [];
+        list.push(fn);
+        listeners.set(type, list);
+      },
+    };
+    const fakeCache = {
+      addAll: async (urls: string[]) => {
+        precachedUrls.push(...urls);
+        for (const u of urls) {
+          cachedMap.set(u, new Response(`/* cached ${u} */`, { status: 200 }));
+        }
+      },
+      add: async () => {},
+      keys: async () => [],
+      delete: async () => true,
+      match: async (req: Request | string) => {
+        const path = typeof req === 'string' ? req : new URL(req.url).pathname;
+        return cachedMap.get(path);
+      },
+      put: async (req: Request | string, res: Response) => {
+        const path = typeof req === 'string' ? req : new URL(req.url).pathname;
+        cachedMap.set(path, res);
+      },
+    };
+    const cachesMock = {
+      open: async () => fakeCache,
+      keys: async () => [],
+      delete: async () => true,
+    };
+
+    const runner = new Function('self', 'caches', 'indexedDB', 'fetch', swSource);
+    runner(selfMock, cachesMock, createFakeIndexedDb().indexedDB, async () => {
+      throw new TypeError('Offline');
+    });
+
+    // Trigger install -> verify /theme-init.js is precached
+    let installWait: Promise<unknown> | null = null;
+    for (const fn of listeners.get('install') ?? []) {
+      fn({ waitUntil: (p: Promise<unknown>) => (installWait = p) });
+    }
+    await installWait;
+    expect(precachedUrls).toContain('/theme-init.js');
+
+    // Trigger fetch for /theme-init.js while offline -> served from cache
+    let responsePromise: Promise<Response> | null = null;
+    const req = new Request('https://books.example.com/theme-init.js', { method: 'GET' });
+    for (const fn of listeners.get('fetch') ?? []) {
+      fn({
+        request: req,
+        respondWith: (p: Promise<Response>) => {
+          responsePromise = p;
+        },
+      });
+    }
+    expect(responsePromise).not.toBeNull();
+    const res = await responsePromise!;
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain('cached /theme-init.js');
+  });
 });

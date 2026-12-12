@@ -744,7 +744,6 @@ export function BackupsTab({
           onClose={() => {}}
           disableClose
           ariaLabel="Server restarting"
-          backdropClassName="bg-black/80"
           panelClassName="max-w-md rounded-2xl border border-stone-800 bg-stone-900 shadow-2xl"
         >
           <div className="overflow-y-auto p-6 text-center">

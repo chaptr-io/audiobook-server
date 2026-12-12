@@ -133,17 +133,13 @@ describe('async BatchDeleteModal and RecycleBinSection (H16)', () => {
     };
 
     const listSpy = spyOn(api, 'listRecycleBin').mockResolvedValue(emptyBin);
-    const syncRestoreSpy = spyOn(api, 'restoreRecycleBin').mockImplementation(() => {
-      throw new Error('sync restoreRecycleBin must not be called');
-    });
-    const syncDeleteSpy = spyOn(api, 'deleteRecycleBin').mockImplementation(() => {
-      throw new Error('sync deleteRecycleBin must not be called');
-    });
+    expect('restoreRecycleBin' in api).toBe(false);
+    expect('deleteRecycleBin' in api).toBe(false);
     const restoreJob = makeBatchJob('recycle_restore', 'restore-job-1');
     const deleteJob = makeBatchJob('recycle_delete', 'delete-job-1');
     const startRestoreSpy = spyOn(api, 'startRecycleRestore').mockResolvedValue(restoreJob);
     const startDeleteSpy = spyOn(api, 'startRecycleDelete').mockResolvedValue(deleteJob);
-    spies.push(listSpy, syncRestoreSpy, syncDeleteSpy, startRestoreSpy, startDeleteSpy);
+    spies.push(listSpy, startRestoreSpy, startDeleteSpy);
 
     const startedJobs: BatchJob[] = [];
     let libChangedCalls = 0;
@@ -177,7 +173,6 @@ describe('async BatchDeleteModal and RecycleBinSection (H16)', () => {
     });
 
     expect(startRestoreSpy).toHaveBeenCalledWith(['rec-1']);
-    expect(syncRestoreSpy).not.toHaveBeenCalled();
     expect(startedJobs).toEqual([restoreJob]);
 
     const initialListCalls = listSpy.mock.calls.length;
@@ -231,7 +226,6 @@ describe('async BatchDeleteModal and RecycleBinSection (H16)', () => {
     });
 
     expect(startDeleteSpy).toHaveBeenCalledWith({ libraryId: undefined });
-    expect(syncDeleteSpy).not.toHaveBeenCalled();
     expect(startedJobs).toEqual([restoreJob, deleteJob]);
   });
 });

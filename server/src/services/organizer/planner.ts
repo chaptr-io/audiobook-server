@@ -37,6 +37,7 @@ import {
   pathsOverlapCaseInsensitive,
 } from '../../lib/path-safety';
 import { isStandaloneFileBook } from '../../lib/series-folder';
+import { getNonPrimaryVersionIds } from '../book-versions';
 import type { MetadataEmbedder } from '../embedder';
 import {
   type BookRelationsDTO,
@@ -317,9 +318,11 @@ export function evaluateBooksOrganizationStatus(
     );
   }
 
+  const nonPrimaryVersionIds = getNonPrimaryVersionIds(db);
   const activeTracks = db
     .select({
       bookId: tracks.bookId,
+      versionId: tracks.versionId,
       relativePath: tracks.relativePath,
       filename: tracks.filename,
       title: tracks.title,
@@ -333,6 +336,7 @@ export function evaluateBooksOrganizationStatus(
 
   const tracksByBookId = new Map<string, typeof activeTracks>();
   for (const t of activeTracks) {
+    if (t.versionId && nonPrimaryVersionIds.has(t.versionId)) continue;
     const list = tracksByBookId.get(t.bookId) ?? [];
     list.push(t);
     tracksByBookId.set(t.bookId, list);
@@ -580,6 +584,7 @@ export async function planOrganization(
   // Load relations and active tracks for all target books
   const targetBookIds = targetBooks.map((b) => b.id);
   const relMap = loadBookRelationsMap(db, targetBookIds);
+  const nonPrimaryVersionIds = getNonPrimaryVersionIds(db);
   const allTargetTracks = db
     .select()
     .from(tracks)
@@ -588,6 +593,7 @@ export async function planOrganization(
     .all();
   const tracksByBookId = new Map<string, Track[]>();
   for (const t of allTargetTracks) {
+    if (t.versionId && nonPrimaryVersionIds.has(t.versionId)) continue;
     const list = tracksByBookId.get(t.bookId) ?? [];
     list.push(t);
     tracksByBookId.set(t.bookId, list);
@@ -1406,6 +1412,12 @@ export async function planOrganization(
             item.currentPathKind === 'folder' &&
             isStrictlyDescendantCaseInsensitive(item.targetRelativePath, item.currentRelativePath);
 
+          const isStandaloneAlreadyInTargetDir =
+            isSameRoot &&
+            item.currentPathKind === 'file' &&
+            (dirname(srcAbs).toLowerCase() === dstAbs.toLowerCase() ||
+              isSameInode(dirname(srcAbs), dstAbs));
+
           const folderMovers = movingItemsBySrcFolderKey.get(dstKey) ?? [];
           const occupiedByMovingBatchBook = folderMovers.some(
             (other) =>
@@ -1418,6 +1430,7 @@ export async function planOrganization(
             !isCaseOnlySelf &&
             !isSelfAncestor &&
             !isSelfDescendant &&
+            !isStandaloneAlreadyInTargetDir &&
             !occupiedByMovingBatchBook &&
             !isEmptyDir(dstAbs)
           ) {

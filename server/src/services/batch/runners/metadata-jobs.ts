@@ -1,4 +1,4 @@
-import { basename, join } from 'node:path';
+import { basename } from 'node:path';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import { books, tracks } from '../../../db/schema';
 import { detectSilenceChapters, type SilenceDetectOptions } from '../../../lib/chapters';
@@ -21,7 +21,7 @@ import {
   normalizeMatchTimestamp,
 } from '../../../lib/match-status';
 import { parseStringListJson } from '../../../lib/metadata-utils';
-import { resolvePathInsideRoot } from '../../../lib/path-safety';
+import { resolveCoverPath, resolvePathInsideRoot } from '../../../lib/path-safety';
 import { toCoverHashToken } from '../../../lib/serializers';
 import {
   readSidecarMetadataAsync,
@@ -801,10 +801,9 @@ export function startBatchCheckFileMetadata(
                       );
 
                       let nextCoverHash = book.coverHash;
-                      if (needsCoverHashBackfill && book.coverPath) {
-                        const cachedCoverMeta = inspectImageFile(
-                          join(host.config.coversDir, book.coverPath)
-                        );
+                      const safeCoverAbs = resolveCoverPath(host.config.coversDir, book.coverPath);
+                      if (needsCoverHashBackfill && safeCoverAbs) {
+                        const cachedCoverMeta = inspectImageFile(safeCoverAbs);
                         if (cachedCoverMeta?.sha256) {
                           nextCoverHash = toCoverHashToken(cachedCoverMeta.sha256);
                         }

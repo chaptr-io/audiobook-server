@@ -542,9 +542,12 @@ internal fun MainActivity.createConfiguredWebView(
         if (restored == null || restored.size == 0) {
             val restoreUrl = pendingRestoreUrl?.takeIf { it.isNotBlank() }
             pendingRestoreUrl = null
-            loadUrl(restoreUrl ?: serverUrl)
+            val targetUrl = restoreUrl ?: serverUrl
+            lastWebUrl = targetUrl
+            loadUrl(targetUrl)
         } else {
             pendingRestoreUrl = null
+            url?.takeIf { it.isNotBlank() }?.let { lastWebUrl = it }
         }
     }
 }

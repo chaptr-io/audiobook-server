@@ -477,4 +477,132 @@ class OfflineSyncStoreTest {
             ),
         )
     }
+
+    @Test
+    fun `queues, coalesces, and flushes offline bookmark ops and persists refreshed bookmarks (M18_3)`() = runTest {
+        val queueFile = tempFolder.newFile("offline_sync_bookmarks.json")
+        val downloadStore = DownloadStore(tempFolder.newFolder("downloads_bookmarks"))
+        downloadStore.saveDownloadedBook(
+            DownloadedBookRecord(
+                book = BookDetailDto(id = "book-bm", libraryId = "l1", title = "Bookmark Test"),
+                downloadedAt = "2026-12-01T00:00:00Z",
+                totalBytes = 100L,
+            )
+        )
+        val syncStore = OfflineSyncStore(queueFile)
+
+        // Create then rename local bookmark -> coalesces into single create with updated title
+        syncStore.recordBookmarkOp(
+            PendingBookmarkOp(
+                id = "op-1",
+                bookId = "book-bm",
+                op = "create",
+                bookmarkId = "local-bm-1",
+                trackId = "t1",
+                positionSec = 45.0,
+                timeSec = 45.0,
+                title = "Initial",
+                createdAt = "2026-12-01T00:00:00Z",
+            )
+        )
+        syncStore.recordBookmarkOp(
+            PendingBookmarkOp(
+                id = "op-2",
+                bookId = "book-bm",
+                op = "update",
+                bookmarkId = "local-bm-1",
+                title = "Renamed Offline",
+                createdAt = "2026-12-01T00:01:00Z",
+            )
+        )
+        // Create then delete another local bookmark -> cancels out completely
+        syncStore.recordBookmarkOp(
+            PendingBookmarkOp(
+                id = "op-3",
+                bookId = "book-bm",
+                op = "create",
+                bookmarkId = "local-bm-ephemeral",
+                trackId = "t1",
+                positionSec = 90.0,
+                timeSec = 90.0,
+                title = "Temp",
+                createdAt = "2026-12-01T00:02:00Z",
+            )
+        )
+        syncStore.recordBookmarkOp(
+            PendingBookmarkOp(
+                id = "op-4",
+                bookId = "book-bm",
+                op = "delete",
+                bookmarkId = "local-bm-ephemeral",
+                createdAt = "2026-12-01T00:03:00Z",
+            )
+        )
+
+        val pending = syncStore.getPendingBookmarkOps("book-bm")
+        assertEquals(1, pending.size)
+        assertEquals("create", pending.single().op)
+        assertEquals("Renamed Offline", pending.single().title)
+
+        val serverBookmark = BookmarkDto(
+            id = "srv-bm-1",
+            bookId = "book-bm",
+            trackId = "t1",
+            positionSec = 45.0,
+            timeSec = 45.0,
+            title = "Renamed Offline",
+        )
+        val api = mockk<ApiClient>()
+        coEvery { api.createBookmark("book-bm", "t1", 45.0, "Renamed Offline", 45.0) } returns serverBookmark
+        coEvery { api.getBookmarks("book-bm") } returns listOf(serverBookmark)
+
+        val remaining = syncStore.flushAll(api, downloadStore)
+        assertEquals(0, remaining)
+        assertEquals(listOf(serverBookmark), downloadStore.getDownloadedBook("book-bm")?.book?.bookmarks)
+    }
+
+    @Test
+    fun `flushForServer flushes a background server queue on the singleton store without disturbing active server (M18_4)`() = runTest {
+        val syncDir = tempFolder.newFolder("offline_sync_multi")
+        var activeServer = "srv-a"
+        val syncStore = OfflineSyncStore(
+            storagePath = syncDir,
+            activeServerIdProvider = { activeServer },
+        )
+
+        // Queue progress on srv-b
+        activeServer = "srv-b"
+        syncStore.recordProgress(
+            "book-b",
+            UpsertProgressRequest(
+                trackId = "tb",
+                positionSec = 77.0,
+                isFinished = false,
+                updatedAt = "2026-12-01T00:00:00Z",
+            ),
+        )
+        // Switch active server back to srv-a and queue progress there too
+        activeServer = "srv-a"
+        syncStore.recordProgress(
+            "book-a",
+            UpsertProgressRequest(
+                trackId = "ta",
+                positionSec = 33.0,
+                isFinished = false,
+                updatedAt = "2026-12-01T00:00:00Z",
+            ),
+        )
+
+        val apiB = mockk<ApiClient>()
+        coEvery { apiB.upsertProgress("book-b", any()) } returns UpsertProgressResponse(
+            applied = true,
+            progress = ProgressDto(bookId = "book-b", trackId = "tb", positionSec = 77.0),
+        )
+
+        val remainingB = syncStore.flushForServer("srv-b", apiB)
+        assertEquals(0, remainingB)
+        // Active server srv-a queue is still intact
+        assertEquals(1, syncStore.refreshPendingCount())
+        assertEquals(33.0, syncStore.getPendingProgress("book-a")?.request?.positionSec ?: 0.0, 0.01)
+    }
 }

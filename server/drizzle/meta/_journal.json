@@ -498,6 +498,13 @@
       "when": 1797041000000,
       "tag": "0071_track_sample_rate_channels",
       "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "6",
+      "when": 1797099600000,
+      "tag": "0072_fix_opus_m4b_version_format",
+      "breakpoints": true
     }
   ]
 }

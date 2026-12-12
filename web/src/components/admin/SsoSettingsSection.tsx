@@ -196,7 +196,6 @@ function SsoProviderModal({ editing, onClose, onSaved }: ProviderModalProps) {
     <Modal
       onClose={onClose}
       disableClose={saving}
-      backdropClassName="bg-black/70"
       panelClassName="max-w-xl rounded-2xl border border-stone-800 bg-stone-900 shadow-2xl"
     >
       <div className="flex shrink-0 items-center justify-between border-b border-stone-800 px-5 py-4">

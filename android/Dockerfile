@@ -1,6 +1,7 @@
-FROM eclipse-temurin:17-jdk-jammy
+FROM eclipse-temurin:17-jdk-jammy@sha256:8fa8154a51eb54bcc7d2579576ed1003beeb81e1efd6b9b2e2bee92d3e42ece3
 
 ENV ANDROID_HOME=/opt/android-sdk \
+    ANDROID_USER_HOME=/home/android/.android \
     GRADLE_USER_HOME=/gradle-cache \
     PATH="/opt/android-sdk/cmdline-tools/latest/bin:/opt/android-sdk/platform-tools:/opt/gradle/bin:${PATH}"
 
@@ -30,4 +31,10 @@ RUN curl -fsSL https://services.gradle.org/distributions/gradle-9.9.2-bin.zip -o
     && mv /opt/gradle-9.9.2 /opt/gradle \
     && rm /tmp/gradle.zip
 
+RUN groupadd --gid 1000 android \
+    && useradd --uid 1000 --gid 1000 --create-home --shell /bin/bash android \
+    && mkdir -p /home/android/.android /gradle-cache /app/android \
+    && chown -R android:android /home/android /gradle-cache /app /opt/android-sdk
+
+USER android
 WORKDIR /app/android

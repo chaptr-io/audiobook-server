@@ -467,4 +467,209 @@ describe('Audiobookshelf (/abs) compatibility layer', () => {
     expect(map.size).toBe(1);
     expect(map.has('fresh-2')).toBe(true);
   });
+
+  it('restricts ?token= query auth to file/download routes and enforces atomic refresh rotation + reuse revocation (M4)', async () => {
+    const { body } = await registerUser(ctx.app, 'admin', 'Password123!');
+
+    const loginRes = await ctx.app.request('/abs/login', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-return-tokens': 'true',
+      },
+      body: JSON.stringify({ username: 'admin', password: 'Password123!' }),
+    });
+    expect(loginRes.status).toBe(200);
+    const loginBody = (await loginRes.json()) as {
+      user: { accessToken: string; refreshToken: string };
+    };
+    const accessToken = loginBody.user.accessToken;
+    const refresh1 = loginBody.user.refreshToken;
+    expect(accessToken).toBeTruthy();
+    expect(refresh1).toBeTruthy();
+
+    // ?token= is rejected on normal API routes
+    const rejectedQuery = await ctx.app.request(
+      `/abs/api/libraries?token=${encodeURIComponent(accessToken)}`
+    );
+    expect(rejectedQuery.status).toBe(401);
+
+    // Bearer header works on normal API routes
+    const okHeader = await ctx.app.request('/abs/api/libraries', {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    });
+    expect(okHeader.status).toBe(200);
+
+    // Refresh rotation returns a new token pair
+    const r1Res = await ctx.app.request('/abs/auth/refresh', {
+      method: 'POST',
+      headers: { 'x-refresh-token': refresh1 },
+    });
+    expect(r1Res.status).toBe(200);
+    const r1Body = (await r1Res.json()) as {
+      user: { accessToken: string; refreshToken: string };
+    };
+    const refresh2 = r1Body.user.refreshToken;
+    expect(refresh2).toBeTruthy();
+    expect(refresh2).not.toBe(refresh1);
+
+    // Rotating again with refresh2 advances prevRefreshTokenHash to refresh2
+    const r2Res = await ctx.app.request('/abs/auth/refresh', {
+      method: 'POST',
+      headers: { 'x-refresh-token': refresh2 },
+    });
+    expect(r2Res.status).toBe(200);
+    const r2Body = (await r2Res.json()) as {
+      user: { accessToken: string; refreshToken: string };
+    };
+    const refresh3 = r2Body.user.refreshToken;
+    expect(refresh3).not.toBe(refresh2);
+
+    // Expire grace window for refresh2, then replay refresh2 -> revokes the session!
+    const { sessions } = await import('../src/db/schema');
+    ctx.deps.db
+      .update(sessions)
+      .set({ prevTokenGraceUntil: new Date(Date.now() - 60_000).toISOString() })
+      .run();
+
+    const replayRes = await ctx.app.request('/abs/auth/refresh', {
+      method: 'POST',
+      headers: { 'x-refresh-token': refresh2 },
+    });
+    expect(replayRes.status).toBe(401);
+
+    // Now even the latest refresh3 must fail because the session was revoked
+    const afterRevokeRes = await ctx.app.request('/abs/auth/refresh', {
+      method: 'POST',
+      headers: { 'x-refresh-token': refresh3 },
+    });
+    expect(afterRevokeRes.status).toBe(401);
+
+    // Unknown user login still rejects cleanly (timing-equalized)
+    const badLogin = await ctx.app.request('/abs/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'nobody-here', password: 'Password123!' }),
+    });
+    expect(badLogin.status).toBe(401);
+    expect(body.accessToken).toBeTruthy();
+  });
+
+  it('caps pagination, validates local-all batches/clamping, and hides restricted-only series/authors (M8)', async () => {
+    await registerUser(ctx.app, 'admin', 'Password123!');
+    const { body: listenerBody } = await registerUser(ctx.app, 'restricted_user', 'Password123!');
+    ctx.deps.db
+      .update(users)
+      .set({ canAccessExplicit: false })
+      .where(eq(users.id, listenerBody.user.id))
+      .run();
+
+    const { authors, bookAuthors, bookSeries, listeningSessions, series } = await import(
+      '../src/db/schema'
+    );
+    const lib = ctx.deps.db.select().from(libraries).all()[0]!;
+    const clean = seedBook({ title: 'Clean Book', explicit: false });
+    const explicitBook = seedBook({ title: 'Explicit Only Book', explicit: true });
+
+    const seriesId = randomUUID();
+    const authorId = randomUUID();
+    const nowIso = new Date().toISOString();
+    ctx.deps.db
+      .insert(series)
+      .values({
+        id: seriesId,
+        name: 'Restricted Series',
+        nameLower: 'restricted series',
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      })
+      .run();
+    ctx.deps.db
+      .insert(bookSeries)
+      .values({ bookId: explicitBook.bookId, seriesId, sequence: '1', position: 0 })
+      .run();
+    ctx.deps.db
+      .insert(authors)
+      .values({
+        id: authorId,
+        name: 'Restricted Author',
+        nameLower: 'restricted author',
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      })
+      .run();
+    ctx.deps.db
+      .insert(bookAuthors)
+      .values({ bookId: explicitBook.bookId, authorId, position: 0 })
+      .run();
+
+    const loginRes = await ctx.app.request('/abs/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: 'restricted_user', password: 'Password123!' }),
+    });
+    const token = ((await loginRes.json()) as { user: { token: string } }).user.token;
+    const headers = { Authorization: `Bearer ${token}` };
+
+    // NaN / negative pagination params are handled safely and limit is capped
+    const itemsRes = await ctx.app.request(`/abs/api/libraries/${lib.id}/items?limit=NaN&page=-5`, {
+      headers,
+    });
+    expect(itemsRes.status).toBe(200);
+    const itemsBody = (await itemsRes.json()) as {
+      results: unknown[];
+      limit: number;
+      page: number;
+    };
+    expect(itemsBody.page).toBe(0);
+    expect(itemsBody.limit).toBe(1000);
+    expect(itemsBody.results.length).toBe(1);
+
+    // Restricted-only series and author detail return 404
+    const seriesRes = await ctx.app.request(`/abs/api/series/${seriesId}`, { headers });
+    expect(seriesRes.status).toBe(404);
+    const authorRes = await ctx.app.request(`/abs/api/authors/${authorId}`, { headers });
+    expect(authorRes.status).toBe(404);
+
+    // local-all rejects null body and oversized batches (>200)
+    const nullRes = await ctx.app.request('/abs/api/session/local-all', {
+      method: 'POST',
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: 'null',
+    });
+    expect(nullRes.status).toBe(400);
+
+    const hugeSessions = Array.from({ length: 201 }, (_, i) => ({
+      id: `s-${i}`,
+      libraryItemId: clean.bookId,
+      currentTime: 10,
+      timeListening: 10,
+    }));
+    const oversizedRes = await ctx.app.request('/abs/api/session/local-all', {
+      method: 'POST',
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessions: hugeSessions }),
+    });
+    expect(oversizedRes.status).toBe(400);
+
+    // local-all clamps timeListening to 86400s
+    const clampRes = await ctx.app.request('/abs/api/session/local-all', {
+      method: 'POST',
+      headers: { ...headers, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        sessions: [
+          {
+            id: 'clamp-1',
+            libraryItemId: clean.bookId,
+            currentTime: 120,
+            timeListening: 9_999_999,
+          },
+        ],
+      }),
+    });
+    expect(clampRes.status).toBe(200);
+    const storedSessions = ctx.deps.db.select().from(listeningSessions).all();
+    expect(storedSessions.length).toBe(1);
+    expect(storedSessions[0]?.timeListeningSec).toBe(86_400);
+  });
 });

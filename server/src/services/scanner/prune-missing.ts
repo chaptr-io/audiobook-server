@@ -1,11 +1,11 @@
 import type { Database } from 'bun:sqlite';
 import { rmSync } from 'node:fs';
-import { join } from 'node:path';
 import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import type { AppConfig } from '../../config';
 import type { AppDatabase } from '../../db';
 import { books, tracks } from '../../db/schema';
 import { invalidateCoverThumbnail } from '../../lib/cover-thumbs';
+import { resolveCoverPath } from '../../lib/path-safety';
 import { archiveBooksUserData } from '../progress-archive';
 import { cleanupOrphanedEntities } from '../relations';
 
@@ -66,9 +66,10 @@ export function pruneMissingEntries(
 
   // Clean up cached cover files for pruned books
   for (const b of missingBooks) {
-    if (b.coverPath) {
+    const coverAbs = resolveCoverPath(ctx.config.coversDir, b.coverPath);
+    if (coverAbs) {
       try {
-        rmSync(join(ctx.config.coversDir, b.coverPath), { force: true });
+        rmSync(coverAbs, { force: true });
       } catch {
         // ignore cleanup failure
       }
@@ -131,9 +132,10 @@ export function pruneMissingSingleBook(
   });
   tx();
 
-  if (book.coverPath) {
+  const bookCoverAbs = resolveCoverPath(ctx.config.coversDir, book.coverPath);
+  if (bookCoverAbs) {
     try {
-      rmSync(join(ctx.config.coversDir, book.coverPath), { force: true });
+      rmSync(bookCoverAbs, { force: true });
     } catch {
       // ignore cleanup failure
     }

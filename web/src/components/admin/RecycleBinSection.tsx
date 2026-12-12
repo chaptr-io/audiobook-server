@@ -107,7 +107,6 @@ function RecycleBinConfirmModal({
         onClose={() => setConfirmStep(1)}
         disableClose={busy}
         ariaLabelledBy="recycle-bin-final-confirm-title"
-        backdropClassName="bg-black/80"
         panelClassName="max-w-md rounded-2xl border border-rose-500/60 bg-stone-900 shadow-2xl"
       >
         <div className="flex shrink-0 items-start justify-between gap-3 border-b border-stone-800 px-5 py-4">

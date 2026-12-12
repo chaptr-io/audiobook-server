@@ -23,17 +23,20 @@ class ApiClientRefreshTest {
         override var refreshToken: String? = "old-refresh"
         override var sessionId: String? = "sess-1"
         override var username: String? = "alice"
+        var role: String? = null
 
         override fun saveTokens(
             accessToken: String,
             refreshToken: String,
             sessionId: String?,
             username: String?,
+            role: String?,
         ) {
             this.accessToken = accessToken
             this.refreshToken = refreshToken
             this.sessionId = sessionId
             this.username = username
+            if (role != null) this.role = role
         }
 
         override fun clear() {
@@ -100,6 +103,7 @@ class ApiClientRefreshTest {
         assertEquals(1, cookieSyncCalls.get())
         assertEquals("new-access-1", tokenStore.accessToken)
         assertEquals("new-refresh-1", tokenStore.refreshToken)
+        assertEquals("admin", tokenStore.role)
     }
 
     @Test

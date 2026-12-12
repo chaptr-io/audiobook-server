@@ -1,5 +1,5 @@
 import type { AuthResponse, AuthStatus, Session, User } from '../../types/api';
-import { ApiError, apiRequest, parseErrorMessage } from './client';
+import { apiRequest } from './client';
 
 export const authApi = {
   authStatus: () => apiRequest<AuthStatus>('/api/auth/status', {}, { retryAuth: false }),
@@ -32,18 +32,16 @@ export const authApi = {
       { method: 'DELETE' },
       { retryAuth: false }
     ),
-  switchAccount: async (userId: string): Promise<AuthResponse> => {
-    const res = await fetch('/api/auth/refresh', {
-      method: 'POST',
-      credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ userId, setCookies: true }),
-    });
-    if (!res.ok) {
-      throw new ApiError(res.status, await parseErrorMessage(res));
-    }
-    return (await res.json()) as AuthResponse;
-  },
+  switchAccount: (userId: string): Promise<AuthResponse> =>
+    apiRequest<AuthResponse>(
+      '/api/auth/refresh',
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId, setCookies: true }),
+      },
+      { retryAuth: false, timeoutMs: 10_000 }
+    ),
   listSessions: () => apiRequest<{ sessions: Session[] }>('/api/auth/sessions'),
   revokeSession: (id: string) =>
     apiRequest<{ ok: boolean }>(`/api/auth/sessions/${id}`, { method: 'DELETE' }),

@@ -8,6 +8,8 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -79,6 +81,12 @@ data class AppVisualTheme(
     val accentSecondary: Color = VisualThemes.resolveSecondaryAccent(id, accent, isLight),
     val style: VisualThemeStyle = VisualThemeStyle(),
 ) {
+    fun cornerRadiusDp(baseDp: Int): Dp = when (style.radius) {
+        "sharp" -> (baseDp * 0.35f).dp
+        "rounded" -> (baseDp * 1.35f).dp
+        else -> baseDp.dp
+    }
+
     fun toMaterialColorScheme(): ColorScheme = if (isLight) {
         lightColorScheme(
             primary = accent,
@@ -110,4 +118,4 @@ data class AppVisualTheme(
     }
 }
 
-val LocalVisualTheme = staticCompositionLocalOf { VisualThemes.OledBlack }
+val LocalVisualTheme = staticCompositionLocalOf { VisualThemes.WarmStone }

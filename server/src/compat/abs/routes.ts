@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { join } from 'node:path';
 import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
 import type { Context, Hono } from 'hono';
 import {
@@ -25,7 +24,7 @@ import {
   users,
 } from '../../db/schema';
 import { getOrCreateCoverThumbnail } from '../../lib/cover-thumbs';
-import { resolvePathInsideRoot } from '../../lib/path-safety';
+import { resolveCoverPath, resolvePathInsideRoot } from '../../lib/path-safety';
 import {
   canAccessBook,
   canAccessLibrary,
@@ -154,6 +153,20 @@ function resolveActivePlaybackAccess(
   return { auth: freshAuth, book };
 }
 
+export const MAX_ABS_ITEMS_LIMIT = 1000;
+export const MAX_ABS_LOCAL_SESSIONS = 200;
+export const MAX_ABS_TIME_LISTENING_SEC = 86_400;
+const ABS_SQL_IN_CHUNK_SIZE = 400;
+
+function chunkIds<T>(items: T[], size = ABS_SQL_IN_CHUNK_SIZE): T[][] {
+  if (items.length <= size) return items.length > 0 ? [items] : [];
+  const chunks: T[][] = [];
+  for (let i = 0; i < items.length; i += size) {
+    chunks.push(items.slice(i, i + size));
+  }
+  return chunks;
+}
+
 function loadBookRelations(deps: AppDependencies, bookIds: string[]) {
   const tracksByBook = new Map<string, (typeof tracks.$inferSelect)[]>();
   const chaptersByBook = new Map<string, (typeof chapters.$inferSelect)[]>();
@@ -165,86 +178,113 @@ function loadBookRelations(deps: AppDependencies, bookIds: string[]) {
     return { tracksByBook, chaptersByBook, authorsByBook, narratorsByBook, seriesByBook };
   }
 
-  const nonPrimaryVersionIds = new Set(
-    deps.db
+  const bookIdChunks = chunkIds(bookIds);
+  const nonPrimaryVersionIds = new Set<string>();
+  for (const chunk of bookIdChunks) {
+    const rows = deps.db
       .select({ id: bookVersions.id })
       .from(bookVersions)
-      .where(and(inArray(bookVersions.bookId, bookIds), eq(bookVersions.isPrimary, false)))
-      .all()
-      .map((v) => v.id)
-  );
-
-  const allTracks = deps.db
-    .select()
-    .from(tracks)
-    .where(and(inArray(tracks.bookId, bookIds), isNull(tracks.missingAt)))
-    .all();
-  for (const t of allTracks) {
-    if (t.versionId && nonPrimaryVersionIds.has(t.versionId)) continue;
-    const list = tracksByBook.get(t.bookId) ?? [];
-    list.push(t);
-    tracksByBook.set(t.bookId, list);
+      .where(and(inArray(bookVersions.bookId, chunk), eq(bookVersions.isPrimary, false)))
+      .all();
+    for (const v of rows) nonPrimaryVersionIds.add(v.id);
   }
 
-  const allChapters = deps.db
-    .select()
-    .from(chapters)
-    .where(inArray(chapters.bookId, bookIds))
-    .all();
-  for (const ch of allChapters) {
-    const list = chaptersByBook.get(ch.bookId) ?? [];
-    list.push(ch);
-    chaptersByBook.set(ch.bookId, list);
+  for (const chunk of bookIdChunks) {
+    const allTracks = deps.db
+      .select()
+      .from(tracks)
+      .where(and(inArray(tracks.bookId, chunk), isNull(tracks.missingAt)))
+      .all();
+    for (const t of allTracks) {
+      if (t.versionId && nonPrimaryVersionIds.has(t.versionId)) continue;
+      const list = tracksByBook.get(t.bookId) ?? [];
+      list.push(t);
+      tracksByBook.set(t.bookId, list);
+    }
   }
 
-  const allAuthors = deps.db
-    .select({
-      bookId: bookAuthors.bookId,
-      id: authors.id,
-      name: authors.name,
-      position: bookAuthors.position,
-    })
-    .from(bookAuthors)
-    .innerJoin(authors, eq(bookAuthors.authorId, authors.id))
-    .where(inArray(bookAuthors.bookId, bookIds))
-    .all()
-    .sort((a, b) => a.position - b.position);
+  for (const chunk of bookIdChunks) {
+    const allChapters = deps.db
+      .select()
+      .from(chapters)
+      .where(inArray(chapters.bookId, chunk))
+      .all();
+    for (const ch of allChapters) {
+      const list = chaptersByBook.get(ch.bookId) ?? [];
+      list.push(ch);
+      chaptersByBook.set(ch.bookId, list);
+    }
+  }
+
+  const allAuthors: Array<{ bookId: string; id: string; name: string; position: number }> = [];
+  for (const chunk of bookIdChunks) {
+    allAuthors.push(
+      ...deps.db
+        .select({
+          bookId: bookAuthors.bookId,
+          id: authors.id,
+          name: authors.name,
+          position: bookAuthors.position,
+        })
+        .from(bookAuthors)
+        .innerJoin(authors, eq(bookAuthors.authorId, authors.id))
+        .where(inArray(bookAuthors.bookId, chunk))
+        .all()
+    );
+  }
+  allAuthors.sort((a, b) => a.position - b.position);
   for (const row of allAuthors) {
     const list = authorsByBook.get(row.bookId) ?? [];
     list.push({ id: row.id, name: row.name });
     authorsByBook.set(row.bookId, list);
   }
 
-  const allNarrators = deps.db
-    .select({
-      bookId: bookNarrators.bookId,
-      name: narrators.name,
-      position: bookNarrators.position,
-    })
-    .from(bookNarrators)
-    .innerJoin(narrators, eq(bookNarrators.narratorId, narrators.id))
-    .where(inArray(bookNarrators.bookId, bookIds))
-    .all()
-    .sort((a, b) => a.position - b.position);
+  const allNarrators: Array<{ bookId: string; name: string; position: number }> = [];
+  for (const chunk of bookIdChunks) {
+    allNarrators.push(
+      ...deps.db
+        .select({
+          bookId: bookNarrators.bookId,
+          name: narrators.name,
+          position: bookNarrators.position,
+        })
+        .from(bookNarrators)
+        .innerJoin(narrators, eq(bookNarrators.narratorId, narrators.id))
+        .where(inArray(bookNarrators.bookId, chunk))
+        .all()
+    );
+  }
+  allNarrators.sort((a, b) => a.position - b.position);
   for (const row of allNarrators) {
     const list = narratorsByBook.get(row.bookId) ?? [];
     list.push(row.name);
     narratorsByBook.set(row.bookId, list);
   }
 
-  const allSeries = deps.db
-    .select({
-      bookId: bookSeries.bookId,
-      id: series.id,
-      name: series.name,
-      sequence: bookSeries.sequence,
-      position: bookSeries.position,
-    })
-    .from(bookSeries)
-    .innerJoin(series, eq(bookSeries.seriesId, series.id))
-    .where(inArray(bookSeries.bookId, bookIds))
-    .all()
-    .sort((a, b) => a.position - b.position);
+  const allSeries: Array<{
+    bookId: string;
+    id: string;
+    name: string;
+    sequence: string | null;
+    position: number;
+  }> = [];
+  for (const chunk of bookIdChunks) {
+    allSeries.push(
+      ...deps.db
+        .select({
+          bookId: bookSeries.bookId,
+          id: series.id,
+          name: series.name,
+          sequence: bookSeries.sequence,
+          position: bookSeries.position,
+        })
+        .from(bookSeries)
+        .innerJoin(series, eq(bookSeries.seriesId, series.id))
+        .where(inArray(bookSeries.bookId, chunk))
+        .all()
+    );
+  }
+  allSeries.sort((a, b) => a.position - b.position);
   for (const row of allSeries) {
     const list = seriesByBook.get(row.bookId) ?? [];
     list.push({ id: row.id, name: row.name, sequence: row.sequence });
@@ -336,6 +376,7 @@ function upsertBookProgress(
     Number.isFinite(update.timeListened) &&
     update.timeListened > 0
   ) {
+    const clampedListened = Math.min(MAX_ABS_TIME_LISTENING_SEC, update.timeListened);
     deps.db
       .insert(listeningSessions)
       .values({
@@ -348,8 +389,8 @@ function upsertBookProgress(
         bookAuthor: book.author ?? null,
         startedAt: nowIso,
         endedAt: nowIso,
-        timeListeningSec: update.timeListened,
-        startPositionSec: Math.max(0, nextPosition - update.timeListened),
+        timeListeningSec: clampedListened,
+        startPositionSec: Math.max(0, nextPosition - clampedListened),
         endPositionSec: nextPosition,
         playbackRate: existing?.playbackRate ?? 1,
         createdAt: nowIso,
@@ -388,8 +429,8 @@ export function registerAbsApiRoutes(router: Hono<AbsEnv>, deps: AppDependencies
       return c.json({ error: 'Cover not found' }, 404);
     }
 
-    const fullCoverPath = join(deps.config.coversDir, book.coverPath);
-    if (!existsSync(fullCoverPath)) {
+    const fullCoverPath = resolveCoverPath(deps.config.coversDir, book.coverPath);
+    if (!fullCoverPath || !existsSync(fullCoverPath)) {
       return c.json({ error: 'Cover file missing' }, 404);
     }
 
@@ -622,10 +663,10 @@ export function registerAbsApiRoutes(router: Hono<AbsEnv>, deps: AppDependencies
     const bookIds = Array.from(
       new Set(yearSessions.map((s) => s.bookId).filter((id): id is string => Boolean(id)))
     );
-    const yearBooks =
-      bookIds.length > 0
-        ? deps.db.select().from(books).where(inArray(books.id, bookIds)).all()
-        : [];
+    const yearBooks: Array<typeof books.$inferSelect> = [];
+    for (const chunk of chunkIds(bookIds)) {
+      yearBooks.push(...deps.db.select().from(books).where(inArray(books.id, chunk)).all());
+    }
     const bookMap = new Map(yearBooks.map((b) => [b.id, b]));
 
     const progRows = userId
@@ -635,10 +676,10 @@ export function registerAbsApiRoutes(router: Hono<AbsEnv>, deps: AppDependencies
       (p) => p.isFinished && p.finishedAt?.startsWith(yearPrefix)
     );
     const finishedBookIds = Array.from(new Set(finishedThisYear.map((p) => p.bookId)));
-    const finishedBooks =
-      finishedBookIds.length > 0
-        ? deps.db.select().from(books).where(inArray(books.id, finishedBookIds)).all()
-        : [];
+    const finishedBooks: Array<typeof books.$inferSelect> = [];
+    for (const chunk of chunkIds(finishedBookIds)) {
+      finishedBooks.push(...deps.db.select().from(books).where(inArray(books.id, chunk)).all());
+    }
 
     let totalListeningTime = 0;
     const authorTime = new Map<string, number>();
@@ -960,8 +1001,13 @@ export function registerAbsApiRoutes(router: Hono<AbsEnv>, deps: AppDependencies
       return c.json({ error: 'Library not found' }, 404);
     }
 
-    const limit = Math.max(0, Number(c.req.query('limit') ?? 0));
-    const page = Math.max(0, Number(c.req.query('page') ?? 0));
+    const rawLimit = Number(c.req.query('limit') ?? 0);
+    const limit =
+      Number.isFinite(rawLimit) && rawLimit > 0
+        ? Math.min(Math.floor(rawLimit), MAX_ABS_ITEMS_LIMIT)
+        : MAX_ABS_ITEMS_LIMIT;
+    const rawPage = Number(c.req.query('page') ?? 0);
+    const page = Number.isFinite(rawPage) && rawPage >= 0 ? Math.floor(rawPage) : 0;
     const sort = c.req.query('sort') ?? 'media.metadata.title';
     const isDesc = c.req.query('desc') === '1' || c.req.query('desc') === 'true';
     const filterParam = c.req.query('filter')?.trim() ?? '';
@@ -1091,7 +1137,7 @@ export function registerAbsApiRoutes(router: Hono<AbsEnv>, deps: AppDependencies
     }
 
     const total = accessible.length;
-    const paged = limit > 0 ? accessible.slice(page * limit, (page + 1) * limit) : accessible;
+    const paged = accessible.slice(page * limit, (page + 1) * limit);
     const bookIds = paged.map((b) => b.id);
     const rels = loadBookRelations(deps, bookIds);
 
@@ -1278,6 +1324,10 @@ export function registerAbsApiRoutes(router: Hono<AbsEnv>, deps: AppDependencies
         return a.book.title.localeCompare(b.book.title);
       });
 
+    if (seriesBookRows.length === 0) {
+      return c.json({ error: 'Series not found' }, 404);
+    }
+
     const bookIds = seriesBookRows.map((r) => r.book.id);
     const rels = loadBookRelations(deps, bookIds);
 
@@ -1317,6 +1367,10 @@ export function registerAbsApiRoutes(router: Hono<AbsEnv>, deps: AppDependencies
       .where(and(eq(bookAuthors.authorId, authorId), isNull(books.trashedAt)))
       .all()
       .filter((r) => canAccessBook(auth, r.book));
+
+    if (authorBookRows.length === 0) {
+      return c.json({ error: 'Author not found' }, 404);
+    }
 
     const bookIds = authorBookRows.map((r) => r.book.id);
     const rels = loadBookRelations(deps, bookIds);
@@ -1400,16 +1454,18 @@ export function registerAbsApiRoutes(router: Hono<AbsEnv>, deps: AppDependencies
       .all();
 
     const colIds = userCols.map((col) => col.id);
-    const colBookRows =
-      colIds.length > 0
-        ? deps.db
-            .select({ collectionId: collectionBooks.collectionId, book: books })
-            .from(collectionBooks)
-            .innerJoin(books, eq(collectionBooks.bookId, books.id))
-            .where(and(inArray(collectionBooks.collectionId, colIds), isNull(books.trashedAt)))
-            .all()
-            .filter((r) => r.book.libraryId === libId && canAccessBook(auth, r.book))
-        : [];
+    const colBookRows: Array<{ collectionId: string; book: typeof books.$inferSelect }> = [];
+    for (const chunk of chunkIds(colIds)) {
+      colBookRows.push(
+        ...deps.db
+          .select({ collectionId: collectionBooks.collectionId, book: books })
+          .from(collectionBooks)
+          .innerJoin(books, eq(collectionBooks.bookId, books.id))
+          .where(and(inArray(collectionBooks.collectionId, chunk), isNull(books.trashedAt)))
+          .all()
+          .filter((r) => r.book.libraryId === libId && canAccessBook(auth, r.book))
+      );
+    }
 
     const allBookIds = Array.from(new Set(colBookRows.map((r) => r.book.id)));
     const rels = loadBookRelations(deps, allBookIds);
@@ -1808,41 +1864,65 @@ export function registerAbsApiRoutes(router: Hono<AbsEnv>, deps: AppDependencies
 
   router.post('/api/session/local-all', async (c) => {
     const auth = c.get('auth');
-    let body: {
-      sessions?: Array<{
-        id?: string;
-        libraryItemId?: string;
-        currentTime?: number;
-        timeListening?: number;
-      }>;
-    };
+    let rawBody: unknown;
     try {
-      body = (await c.req.json()) as typeof body;
+      rawBody = await c.req.json();
     } catch {
       return c.json({ error: 'Invalid JSON body' }, 400);
     }
-
-    const list = Array.isArray(body.sessions) ? body.sessions : [];
-    const results = [];
-    for (const s of list) {
-      const bookId = typeof s.libraryItemId === 'string' ? s.libraryItemId : '';
-      const book = bookId
-        ? deps.db
-            .select()
-            .from(books)
-            .where(and(eq(books.id, bookId), isNull(books.trashedAt)))
-            .get()
-        : null;
-      if (!book || !canAccessBook(auth, book)) {
-        results.push({ id: s.id ?? '', success: false, error: 'Item not found' });
-        continue;
-      }
-      upsertBookProgress(deps, auth.userId, bookId, {
-        currentTime: typeof s.currentTime === 'number' ? s.currentTime : undefined,
-        timeListened: typeof s.timeListening === 'number' ? s.timeListening : undefined,
-      });
-      results.push({ id: s.id ?? '', success: true, progressSynced: true });
+    if (!rawBody || typeof rawBody !== 'object' || Array.isArray(rawBody)) {
+      return c.json({ error: 'Invalid JSON body' }, 400);
     }
+    const body = rawBody as {
+      sessions?: unknown;
+    };
+
+    if (body.sessions !== undefined && !Array.isArray(body.sessions)) {
+      return c.json({ error: 'sessions must be an array' }, 400);
+    }
+    const list = Array.isArray(body.sessions) ? body.sessions : [];
+    if (list.length > MAX_ABS_LOCAL_SESSIONS) {
+      return c.json({ error: `Too many sessions in batch (max ${MAX_ABS_LOCAL_SESSIONS})` }, 400);
+    }
+
+    const results: Array<{
+      id: string;
+      success: boolean;
+      progressSynced?: boolean;
+      error?: string;
+    }> = [];
+    deps.sqlite.transaction(() => {
+      for (const rawItem of list) {
+        if (!rawItem || typeof rawItem !== 'object' || Array.isArray(rawItem)) {
+          results.push({ id: '', success: false, error: 'Invalid session entry' });
+          continue;
+        }
+        const s = rawItem as {
+          id?: unknown;
+          libraryItemId?: unknown;
+          currentTime?: unknown;
+          timeListening?: unknown;
+        };
+        const sessionId = typeof s.id === 'string' ? s.id : '';
+        const bookId = typeof s.libraryItemId === 'string' ? s.libraryItemId : '';
+        const book = bookId
+          ? deps.db
+              .select()
+              .from(books)
+              .where(and(eq(books.id, bookId), isNull(books.trashedAt)))
+              .get()
+          : null;
+        if (!book || !canAccessBook(auth, book)) {
+          results.push({ id: sessionId, success: false, error: 'Item not found' });
+          continue;
+        }
+        upsertBookProgress(deps, auth.userId, bookId, {
+          currentTime: typeof s.currentTime === 'number' ? s.currentTime : undefined,
+          timeListened: typeof s.timeListening === 'number' ? s.timeListening : undefined,
+        });
+        results.push({ id: sessionId, success: true, progressSynced: true });
+      }
+    })();
 
     return c.json({ results });
   });

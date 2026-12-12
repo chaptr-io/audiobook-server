@@ -1461,7 +1461,7 @@ object VisualThemes {
         style: VisualThemeStyle,
         hourOfDay: Int,
     ): String {
-        if (!style.circadianEnabled) return baseId?.trim()?.lowercase() ?: OledBlack.id
+        if (!style.circadianEnabled) return baseId?.trim()?.lowercase() ?: WarmStone.id
         val hour = hourOfDay.coerceIn(0, 23)
         val dayStart = style.circadianDayStartHour.coerceIn(0, 23)
         val nightStart = style.circadianNightStartHour.coerceIn(0, 23)
@@ -1514,16 +1514,21 @@ object VisualThemes {
     }
 
     fun fromId(id: String?): AppVisualTheme =
-        byId[id?.trim()?.lowercase()] ?: OledBlack
+        byId[id?.trim()?.lowercase()] ?: WarmStone
 
-    fun resolve(id: String?, customJson: String?, styleJson: String? = null): AppVisualTheme {
-        val normalized = id?.trim()?.lowercase()
-        val base = if (normalized == "custom") {
-            fromCustomJson(customJson) ?: OledBlack
-        } else {
-            fromId(normalized)
-        }
+    fun resolve(
+        id: String?,
+        customJson: String?,
+        styleJson: String? = null,
+        hourOfDay: Int = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY),
+    ): AppVisualTheme {
         val style = parseStyleJson(styleJson)
+        val effectiveId = resolveCircadianThemeId(id, style, hourOfDay)
+        val base = if (effectiveId == "custom") {
+            fromCustomJson(customJson) ?: WarmStone
+        } else {
+            fromId(effectiveId)
+        }
         return applyStyle(base, style)
     }
 }

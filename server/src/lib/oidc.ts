@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { eq } from 'drizzle-orm';
 import type { AppDatabase } from '../db';
 import { type SsoProviderRow, users } from '../db/schema';
+import { type DnsLookupFn, validateOutboundUrl } from './url-safety';
 
 export const SSO_PROVIDER_PRESETS = ['google', 'pocket_id', 'authentik', 'generic'] as const;
 export type SsoProviderPreset = (typeof SSO_PROVIDER_PRESETS)[number];
@@ -44,13 +45,65 @@ export type FetchLike = (input: string | URL | Request, init?: RequestInit) => P
 const DISCOVERY_CACHE_TTL_MS = 10 * 60 * 1000;
 const JWKS_CACHE_TTL_MS = 10 * 60 * 1000;
 const HTTP_TIMEOUT_MS = 10_000;
+export const MAX_OIDC_CACHE_ENTRIES = 100;
 
 const discoveryCache = new Map<string, { doc: OidcDiscoveryDocument; expiresAtMs: number }>();
 const jwksCache = new Map<string, { keys: JwkKey[]; expiresAtMs: number }>();
 
+function setBoundedCacheEntry<T extends { expiresAtMs: number }>(
+  cache: Map<string, T>,
+  key: string,
+  value: T,
+  nowMs: number,
+  maxEntries = MAX_OIDC_CACHE_ENTRIES
+): void {
+  if (cache.has(key)) {
+    cache.delete(key);
+  }
+  if (cache.size >= maxEntries) {
+    for (const [k, entry] of cache) {
+      if (entry.expiresAtMs <= nowMs) {
+        cache.delete(k);
+      }
+    }
+  }
+  while (cache.size >= maxEntries) {
+    const oldestKey = cache.keys().next().value;
+    if (oldestKey === undefined) break;
+    cache.delete(oldestKey);
+  }
+  cache.set(key, value);
+}
+
+export function getOidcCacheSizes(): { discovery: number; jwks: number } {
+  return { discovery: discoveryCache.size, jwks: jwksCache.size };
+}
+
 export function clearOidcCaches(): void {
   discoveryCache.clear();
   jwksCache.clear();
+}
+
+export interface OidcNetworkOptions {
+  dnsLookupFn?: DnsLookupFn;
+  skipDnsLookup?: boolean;
+}
+
+async function validateOidcEndpointUrl(
+  rawUrl: string,
+  label: string,
+  fetchFn: FetchLike,
+  options?: OidcNetworkOptions
+): Promise<string> {
+  const parsed = await validateOutboundUrl(rawUrl, {
+    allowedProtocols: ['https:', 'http:'],
+    allowPrivate: true,
+    label,
+    privateHint: '',
+    dnsLookupFn: options?.dnsLookupFn,
+    skipDnsLookup: options?.skipDnsLookup ?? (fetchFn !== fetch && !options?.dnsLookupFn),
+  });
+  return parsed.toString();
 }
 
 export function normalizeIssuerUrl(raw: string): string {
@@ -107,9 +160,11 @@ function createTimeoutSignal(timeoutMs = HTTP_TIMEOUT_MS): AbortSignal {
 export async function discoverOidcProvider(
   issuerUrl: string,
   fetchFn: FetchLike = fetch,
-  bypassCache = false
+  bypassCache = false,
+  networkOptions?: OidcNetworkOptions
 ): Promise<OidcDiscoveryDocument> {
   const normalized = normalizeIssuerUrl(issuerUrl);
+  await validateOidcEndpointUrl(normalized, 'OIDC issuer URL', fetchFn, networkOptions);
   const nowMs = Date.now();
   if (!bypassCache) {
     const cached = discoveryCache.get(normalized);
@@ -121,6 +176,7 @@ export async function discoverOidcProvider(
   const discoveryUrl = `${normalized}/.well-known/openid-configuration`;
   const response = await fetchFn(discoveryUrl, {
     headers: { Accept: 'application/json' },
+    redirect: 'error',
     signal: createTimeoutSignal(),
   });
   if (!response.ok) {
@@ -137,6 +193,36 @@ export async function discoverOidcProvider(
     throw new Error('OIDC discovery document is missing required endpoints');
   }
 
+  await validateOidcEndpointUrl(
+    json.authorization_endpoint,
+    'OIDC authorization_endpoint',
+    fetchFn,
+    networkOptions
+  );
+  await validateOidcEndpointUrl(
+    json.token_endpoint,
+    'OIDC token_endpoint',
+    fetchFn,
+    networkOptions
+  );
+  await validateOidcEndpointUrl(json.jwks_uri, 'OIDC jwks_uri', fetchFn, networkOptions);
+  if (typeof json.userinfo_endpoint === 'string') {
+    await validateOidcEndpointUrl(
+      json.userinfo_endpoint,
+      'OIDC userinfo_endpoint',
+      fetchFn,
+      networkOptions
+    );
+  }
+  if (typeof json.end_session_endpoint === 'string') {
+    await validateOidcEndpointUrl(
+      json.end_session_endpoint,
+      'OIDC end_session_endpoint',
+      fetchFn,
+      networkOptions
+    );
+  }
+
   const doc: OidcDiscoveryDocument = {
     issuer: json.issuer,
     authorization_endpoint: json.authorization_endpoint,
@@ -148,7 +234,15 @@ export async function discoverOidcProvider(
       typeof json.end_session_endpoint === 'string' ? json.end_session_endpoint : undefined,
   };
 
-  discoveryCache.set(normalized, { doc, expiresAtMs: nowMs + DISCOVERY_CACHE_TTL_MS });
+  setBoundedCacheEntry(
+    discoveryCache,
+    normalized,
+    {
+      doc,
+      expiresAtMs: nowMs + DISCOVERY_CACHE_TTL_MS,
+    },
+    nowMs
+  );
   return doc;
 }
 
@@ -162,6 +256,9 @@ export function buildAuthorizationUrl(params: {
   codeChallenge: string;
 }): string {
   const url = new URL(params.authorizationEndpoint);
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') {
+    throw new Error('OIDC authorization_endpoint must use http:// or https://');
+  }
   url.searchParams.set('response_type', 'code');
   url.searchParams.set('client_id', params.clientId);
   url.searchParams.set('redirect_uri', params.redirectUri);
@@ -188,8 +285,15 @@ export async function exchangeAuthorizationCode(
     clientSecret: string | null;
     codeVerifier: string;
   },
-  fetchFn: FetchLike = fetch
+  fetchFn: FetchLike = fetch,
+  networkOptions?: OidcNetworkOptions
 ): Promise<TokenExchangeResult> {
+  await validateOidcEndpointUrl(
+    params.tokenEndpoint,
+    'OIDC token_endpoint',
+    fetchFn,
+    networkOptions
+  );
   const body = new URLSearchParams({
     grant_type: 'authorization_code',
     code: params.code,
@@ -208,6 +312,7 @@ export async function exchangeAuthorizationCode(
       Accept: 'application/json',
     },
     body: body.toString(),
+    redirect: 'error',
     signal: createTimeoutSignal(),
   });
 
@@ -240,8 +345,10 @@ function decodeBase64UrlJson<T>(segment: string): T {
 async function fetchJwks(
   jwksUri: string,
   fetchFn: FetchLike = fetch,
-  bypassCache = false
+  bypassCache = false,
+  networkOptions?: OidcNetworkOptions
 ): Promise<JwkKey[]> {
+  await validateOidcEndpointUrl(jwksUri, 'OIDC jwks_uri', fetchFn, networkOptions);
   const nowMs = Date.now();
   if (!bypassCache) {
     const cached = jwksCache.get(jwksUri);
@@ -252,6 +359,7 @@ async function fetchJwks(
 
   const response = await fetchFn(jwksUri, {
     headers: { Accept: 'application/json' },
+    redirect: 'error',
     signal: createTimeoutSignal(),
   });
   if (!response.ok) {
@@ -260,7 +368,7 @@ async function fetchJwks(
 
   const json = (await response.json()) as { keys?: JwkKey[] };
   const keys = Array.isArray(json.keys) ? json.keys : [];
-  jwksCache.set(jwksUri, { keys, expiresAtMs: nowMs + JWKS_CACHE_TTL_MS });
+  setBoundedCacheEntry(jwksCache, jwksUri, { keys, expiresAtMs: nowMs + JWKS_CACHE_TTL_MS }, nowMs);
   return keys;
 }
 
@@ -436,14 +544,22 @@ export async function verifyIdToken(
 export async function fetchOidcUserInfo(
   userInfoEndpoint: string,
   accessToken: string,
-  fetchFn: FetchLike = fetch
+  fetchFn: FetchLike = fetch,
+  networkOptions?: OidcNetworkOptions
 ): Promise<Record<string, unknown> | null> {
   try {
+    await validateOidcEndpointUrl(
+      userInfoEndpoint,
+      'OIDC userinfo_endpoint',
+      fetchFn,
+      networkOptions
+    );
     const response = await fetchFn(userInfoEndpoint, {
       headers: {
         Authorization: `Bearer ${accessToken}`,
         Accept: 'application/json',
       },
+      redirect: 'error',
       signal: createTimeoutSignal(),
     });
     if (!response.ok) return null;

@@ -130,9 +130,7 @@ export function AppHeader({
                 <span
                   title={liveConnected ? 'Live sync connected' : 'Live sync reconnecting'}
                   className={`h-2 w-2 rounded-full transition ${
-                    liveConnected
-                      ? 'bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.7)]'
-                      : 'bg-stone-600'
+                    liveConnected ? 'bg-emerald-400 ring-2 ring-emerald-400/35' : 'bg-stone-600'
                   }`}
                 />
               </div>

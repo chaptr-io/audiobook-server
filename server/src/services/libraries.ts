@@ -1,6 +1,6 @@
 import type { Database } from 'bun:sqlite';
 import { rmSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import type { AppConfig } from '../config';
 import type { AppDatabase } from '../db';
@@ -19,6 +19,7 @@ import {
   type LibraryOrganizationConfig,
   parseLibraryOrganizationConfig,
 } from '../lib/organizer-template';
+import { resolveCoverPath } from '../lib/path-safety';
 import { archiveBooksUserData } from './progress-archive';
 import { cleanupOrphanedEntities } from './relations';
 
@@ -443,9 +444,10 @@ export function deleteLibraryWithCleanup(
   tx();
 
   for (const b of libBooks) {
-    if (b.coverPath) {
+    const coverAbs = resolveCoverPath(coversDir, b.coverPath);
+    if (coverAbs) {
       try {
-        rmSync(join(coversDir, b.coverPath), { force: true });
+        rmSync(coverAbs, { force: true });
       } catch {
         // ignore cover cleanup failure
       }
@@ -479,9 +481,10 @@ export function deleteLibraryFolderWithCleanup(
   tx();
 
   for (const b of folderBooks) {
-    if (b.coverPath) {
+    const coverAbs = resolveCoverPath(coversDir, b.coverPath);
+    if (coverAbs) {
       try {
-        rmSync(join(coversDir, b.coverPath), { force: true });
+        rmSync(coverAbs, { force: true });
       } catch {
         // ignore cover cleanup failure
       }

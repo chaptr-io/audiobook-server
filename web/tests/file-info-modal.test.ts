@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'bun:test';
+import { formatFileInfoSummary } from '../src/components/book-detail/BookFileInfoAccordion';
 import {
   formatBitrate,
   formatChannels,
@@ -43,5 +44,25 @@ describe('FileInfoModal formatters', () => {
     expect(formatCodec('aac')).toBe('AAC');
     expect(formatCodec(' mp3 ')).toBe('MP3');
     expect(formatCodec('')).toBeNull();
+  });
+
+  it('formats File Info accordion summary with container and codec', () => {
+    expect(formatFileInfoSummary({ container: 'm4b', codec: 'opus', bitrate: 56000 })).toBe(
+      'M4B · OPUS · 56 kbps'
+    );
+    expect(formatFileInfoSummary({ container: 'm4b', codec: 'aac', bitrate: 126000 })).toBe(
+      'M4B · AAC · 126 kbps'
+    );
+    expect(formatFileInfoSummary({ container: 'mp3', codec: 'mp3', bitrate: 128000 })).toBe(
+      'MP3 · 128 kbps'
+    );
+    expect(formatFileInfoSummary({ container: 'ogg', codec: 'opus', bitrate: 48000 })).toBe(
+      'OGG · OPUS · 48 kbps'
+    );
+    expect(formatFileInfoSummary({ container: 'm4b', codec: null, bitrate: null })).toBe('M4B');
+    expect(formatFileInfoSummary({ container: null, codec: 'opus', bitrate: 64000 })).toBe(
+      'OPUS · 64 kbps'
+    );
+    expect(formatFileInfoSummary({ container: null, codec: null, bitrate: null })).toBeNull();
   });
 });

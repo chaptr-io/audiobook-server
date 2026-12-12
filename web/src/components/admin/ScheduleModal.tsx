@@ -305,7 +305,6 @@ export function ScheduleModal({
     <Modal
       onClose={onClose}
       disableClose={saving}
-      backdropClassName="bg-black/70"
       panelClassName="max-w-lg rounded-2xl border border-stone-800 bg-stone-900 shadow-2xl"
     >
       <div className="flex shrink-0 items-center justify-between border-b border-stone-800 bg-stone-900/95 px-5 py-4">

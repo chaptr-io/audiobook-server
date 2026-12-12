@@ -17,6 +17,7 @@ import {
   generatePkcePair,
   verifyIdToken,
 } from '../lib/oidc';
+import { getClientIp } from '../lib/rate-limit';
 import { getRequestOrigin, isRequestSecure } from '../lib/request-security';
 import { recordActivity } from '../services/activity-log';
 import type { AppDependencies, HonoEnv } from '../types';
@@ -281,9 +282,11 @@ export function createSsoRoutes(deps: AppDependencies, fetchFn: FetchLike = fetc
       const policy = evaluateSsoAccessPolicy(provider, claims);
       if (!policy.allowed) {
         const ssoUa = c.req.header('user-agent')?.slice(0, 160);
+        const rawSsoIp = getClientIp(c, deps.config.TRUST_PROXY);
         const ssoIp =
-          c.req.header('x-forwarded-for')?.split(',')[0]?.trim() ||
-          c.req.header('x-real-ip')?.trim();
+          rawSsoIp && rawSsoIp !== 'unknown' && rawSsoIp !== 'direct'
+            ? rawSsoIp.slice(0, 64)
+            : undefined;
         recordActivity(deps.db, {
           category: 'auth',
           action: 'sso_login_denied',
@@ -416,8 +419,11 @@ export function createSsoRoutes(deps: AppDependencies, fetchFn: FetchLike = fetc
       );
 
       const ssoUa = c.req.header('user-agent')?.slice(0, 160);
+      const rawSsoIp = getClientIp(c, deps.config.TRUST_PROXY);
       const ssoIp =
-        c.req.header('x-forwarded-for')?.split(',')[0]?.trim() || c.req.header('x-real-ip')?.trim();
+        rawSsoIp && rawSsoIp !== 'unknown' && rawSsoIp !== 'direct'
+          ? rawSsoIp.slice(0, 64)
+          : undefined;
 
       if (!resolved.ok) {
         recordActivity(deps.db, {

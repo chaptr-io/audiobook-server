@@ -21,6 +21,7 @@ import {
 } from '../../lib/permissions';
 import { createAccountLockoutTracker, createRateLimiter, getClientIp } from '../../lib/rate-limit';
 import { ACCESS_COOKIE_NAME, invalidateAuthCacheForSession } from '../../middleware/auth';
+import { getDummyPasswordHash } from '../../routes/auth';
 import type { AppDependencies, AuthContext, HonoEnv } from '../../types';
 import {
   ABS_SERVER_VERSION,
@@ -36,6 +37,12 @@ export type AbsEnv = HonoEnv & {
   };
 };
 
+const ABS_QUERY_TOKEN_STREAM_PATH_RE = /\/api\/items\/[^/]+\/(?:file\/[^/]+|download)\/?$/;
+
+function isAbsQueryTokenAllowed(method: string, path: string): boolean {
+  return (method === 'GET' || method === 'HEAD') && ABS_QUERY_TOKEN_STREAM_PATH_RE.test(path);
+}
+
 export function createAbsAuthMiddleware(deps: AppDependencies) {
   return createMiddleware<AbsEnv>(async (c, next) => {
     let token: string | undefined;
@@ -44,7 +51,7 @@ export function createAbsAuthMiddleware(deps: AppDependencies) {
     if (authHeader?.toLowerCase().startsWith('bearer ')) {
       token = authHeader.slice(7).trim();
     }
-    if (!token) {
+    if (!token && isAbsQueryTokenAllowed(c.req.method, c.req.path)) {
       token = c.req.query('token')?.trim() || undefined;
     }
     if (!token) {
@@ -174,6 +181,10 @@ export function registerAbsAuthRoutes(router: Hono<AbsEnv>, deps: AppDependencie
     windowMs: 15 * 60_000,
     max: 20,
   });
+  const refreshLimiter = createRateLimiter({
+    windowMs: 15 * 60_000,
+    max: 60,
+  });
   const accountLockout = createAccountLockoutTracker();
 
   // Redirect /abs and /abs/ to the main web UI ("Go to Web Client" in ABS apps)
@@ -231,13 +242,9 @@ export function registerAbsAuthRoutes(router: Hono<AbsEnv>, deps: AppDependencie
       .where(eq(users.usernameLower, usernameLower))
       .get();
 
-    if (!userRow?.isActive || !userRow.passwordHash) {
-      accountLockout.recordFailure(usernameLower);
-      return c.json({ error: 'Invalid username or password' }, 401);
-    }
-
-    const valid = await Bun.password.verify(password, userRow.passwordHash);
-    if (!valid) {
+    const hashToVerify = userRow?.passwordHash ?? (await getDummyPasswordHash());
+    const valid = await Bun.password.verify(password, hashToVerify);
+    if (!valid || !userRow?.isActive || !userRow.passwordHash) {
       accountLockout.recordFailure(usernameLower);
       return c.json({ error: 'Invalid username or password' }, 401);
     }
@@ -314,6 +321,13 @@ export function registerAbsAuthRoutes(router: Hono<AbsEnv>, deps: AppDependencie
   });
 
   router.post('/auth/refresh', async (c: Context<AbsEnv>) => {
+    const clientIp = getClientIp(c, deps.config.TRUST_PROXY);
+    const rl = refreshLimiter.check(`abs-refresh:${clientIp}`);
+    if (!rl.allowed) {
+      c.header('Retry-After', String(rl.retryAfterSec));
+      return c.json({ error: 'Too many refresh attempts. Please try again later.' }, 429);
+    }
+
     const rawRefresh =
       c.req.header('x-refresh-token')?.trim() || getCookie(c, 'refresh_token') || '';
     if (!rawRefresh) {
@@ -323,11 +337,39 @@ export function registerAbsAuthRoutes(router: Hono<AbsEnv>, deps: AppDependencie
     const tokenHash = createHash('sha256').update(rawRefresh).digest('hex');
     const now = new Date();
     const nowIso = now.toISOString();
+    const ttlDays = Math.max(1, deps.config.REFRESH_TOKEN_TTL_DAYS);
+    const ttlSec = ttlDays * 86_400;
+    const expiresAt = new Date(now.getTime() + ttlSec * 1000).toISOString();
+    const graceMs = Math.max(0, deps.config.REFRESH_GRACE_SEC) * 1000;
 
+    const buildAuthContextForRow = (row: {
+      id: string;
+      userId: string;
+      username: string;
+      role: 'admin' | 'user';
+      canAccessAllLibraries: boolean;
+      canDownload: boolean;
+      canAccessExplicit: boolean;
+    }): AuthContext => {
+      const allowedLibraryIds =
+        row.role === 'admin' || row.canAccessAllLibraries
+          ? []
+          : loadUserAllowedLibraryIds(deps.db, row.userId);
+      return {
+        userId: row.userId,
+        username: row.username,
+        role: row.role,
+        sessionId: row.id,
+        permissions: resolveEffectivePermissions(row, allowedLibraryIds),
+      };
+    };
+
+    // 1. Active refresh token lookup
     const sessionRow = deps.db
       .select({
         id: sessions.id,
         expiresAt: sessions.expiresAt,
+        revokedAt: sessions.revokedAt,
         userId: users.id,
         username: users.username,
         role: users.role,
@@ -338,58 +380,159 @@ export function registerAbsAuthRoutes(router: Hono<AbsEnv>, deps: AppDependencie
       })
       .from(sessions)
       .innerJoin(users, eq(sessions.userId, users.id))
-      .where(and(eq(sessions.refreshTokenHash, tokenHash), isNull(sessions.revokedAt)))
+      .where(eq(sessions.refreshTokenHash, tokenHash))
       .get();
 
-    if (!sessionRow?.isActive || sessionRow.expiresAt <= nowIso) {
-      return c.json({ error: 'Invalid or expired refresh token' }, 401);
+    if (sessionRow) {
+      if (sessionRow.revokedAt !== null || !sessionRow.isActive || sessionRow.expiresAt <= nowIso) {
+        return c.json({ error: 'Invalid or expired refresh token' }, 401);
+      }
+
+      const newRefreshToken = randomBytes(32).toString('hex');
+      const newRefreshHash = createHash('sha256').update(newRefreshToken).digest('hex');
+      const prevTokenGraceUntil =
+        graceMs > 0 ? new Date(now.getTime() + graceMs).toISOString() : null;
+
+      const newAccessToken = await signAccessToken(
+        {
+          userId: sessionRow.userId,
+          sessionId: sessionRow.id,
+          username: sessionRow.username,
+          role: sessionRow.role as 'admin' | 'user',
+        },
+        deps.config.JWT_SECRET,
+        ttlSec
+      );
+
+      const updated = deps.db
+        .update(sessions)
+        .set({
+          refreshTokenHash: newRefreshHash,
+          prevRefreshTokenHash: tokenHash,
+          prevTokenGraceUntil,
+          lastUsedAt: nowIso,
+          expiresAt,
+        })
+        .where(
+          and(
+            eq(sessions.id, sessionRow.id),
+            eq(sessions.refreshTokenHash, tokenHash),
+            isNull(sessions.revokedAt)
+          )
+        )
+        .returning({ id: sessions.id })
+        .all();
+
+      const auth = buildAuthContextForRow(sessionRow);
+
+      if (updated.length === 0) {
+        const cached = deps.refreshGraceCache.get(tokenHash);
+        if (cached && cached.expiresAtMs > Date.now()) {
+          const payload = buildAbsLoginResponse(
+            deps,
+            auth,
+            cached.accessToken,
+            cached.refreshToken,
+            true
+          );
+          if (!payload) return c.json({ error: 'User not found' }, 404);
+          return c.json(payload);
+        }
+        return c.json({ error: 'Invalid or expired refresh token' }, 401);
+      }
+
+      if (graceMs > 0) {
+        deps.refreshGraceCache.set(tokenHash, {
+          accessToken: newAccessToken,
+          refreshToken: newRefreshToken,
+          expiresAtMs: now.getTime() + graceMs,
+        });
+      }
+
+      const payload = buildAbsLoginResponse(deps, auth, newAccessToken, newRefreshToken, true);
+      if (!payload) {
+        return c.json({ error: 'User not found' }, 404);
+      }
+      return c.json(payload);
     }
 
-    const ttlDays = Math.max(1, deps.config.REFRESH_TOKEN_TTL_DAYS);
-    const ttlSec = ttlDays * 86_400;
-    const expiresAt = new Date(now.getTime() + ttlSec * 1000).toISOString();
-    const newRefreshToken = randomBytes(32).toString('hex');
-    const newRefreshHash = createHash('sha256').update(newRefreshToken).digest('hex');
-
-    deps.db
-      .update(sessions)
-      .set({
-        refreshTokenHash: newRefreshHash,
-        lastUsedAt: nowIso,
-        expiresAt,
+    // 2. Previous refresh token lookup: honor grace window or revoke on reuse outside grace
+    const prevRow = deps.db
+      .select({
+        id: sessions.id,
+        expiresAt: sessions.expiresAt,
+        revokedAt: sessions.revokedAt,
+        prevTokenGraceUntil: sessions.prevTokenGraceUntil,
+        userId: users.id,
+        username: users.username,
+        role: users.role,
+        isActive: users.isActive,
+        canAccessAllLibraries: users.canAccessAllLibraries,
+        canDownload: users.canDownload,
+        canAccessExplicit: users.canAccessExplicit,
       })
-      .where(eq(sessions.id, sessionRow.id))
-      .run();
+      .from(sessions)
+      .innerJoin(users, eq(sessions.userId, users.id))
+      .where(eq(sessions.prevRefreshTokenHash, tokenHash))
+      .get();
 
-    const newAccessToken = await signAccessToken(
-      {
-        userId: sessionRow.userId,
-        sessionId: sessionRow.id,
-        username: sessionRow.username,
-        role: sessionRow.role as 'admin' | 'user',
-      },
-      deps.config.JWT_SECRET,
-      ttlSec
-    );
+    if (prevRow) {
+      if (prevRow.revokedAt !== null || prevRow.expiresAt <= nowIso) {
+        return c.json({ error: 'Session revoked or expired' }, 401);
+      }
+      const withinGrace =
+        prevRow.prevTokenGraceUntil !== null && prevRow.prevTokenGraceUntil >= nowIso;
+      if (!withinGrace) {
+        deps.db
+          .update(sessions)
+          .set({ revokedAt: nowIso })
+          .where(eq(sessions.id, prevRow.id))
+          .run();
+        invalidateAuthCacheForSession(prevRow.id);
+        return c.json({ error: 'Refresh token reuse detected; session revoked' }, 401);
+      }
+      if (!prevRow.isActive) {
+        return c.json({ error: 'Account is disabled' }, 403);
+      }
 
-    const allowedLibraryIds =
-      sessionRow.role === 'admin' || sessionRow.canAccessAllLibraries
-        ? []
-        : loadUserAllowedLibraryIds(deps.db, sessionRow.userId);
+      const auth = buildAuthContextForRow(prevRow);
+      const cached = deps.refreshGraceCache.get(tokenHash);
+      if (cached && cached.expiresAtMs > Date.now()) {
+        const payload = buildAbsLoginResponse(
+          deps,
+          auth,
+          cached.accessToken,
+          cached.refreshToken,
+          true
+        );
+        if (!payload) return c.json({ error: 'User not found' }, 404);
+        return c.json(payload);
+      }
 
-    const auth: AuthContext = {
-      userId: sessionRow.userId,
-      username: sessionRow.username,
-      role: sessionRow.role as 'admin' | 'user',
-      sessionId: sessionRow.id,
-      permissions: resolveEffectivePermissions(sessionRow, allowedLibraryIds),
-    };
-
-    const payload = buildAbsLoginResponse(deps, auth, newAccessToken, newRefreshToken, true);
-    if (!payload) {
-      return c.json({ error: 'User not found' }, 404);
+      // Fallback if server restarted during grace window
+      const fallbackRefresh = randomBytes(32).toString('hex');
+      const fallbackHash = createHash('sha256').update(fallbackRefresh).digest('hex');
+      deps.db
+        .update(sessions)
+        .set({ refreshTokenHash: fallbackHash, lastUsedAt: nowIso })
+        .where(eq(sessions.id, prevRow.id))
+        .run();
+      const fallbackAccess = await signAccessToken(
+        {
+          userId: prevRow.userId,
+          sessionId: prevRow.id,
+          username: prevRow.username,
+          role: prevRow.role as 'admin' | 'user',
+        },
+        deps.config.JWT_SECRET,
+        ttlSec
+      );
+      const payload = buildAbsLoginResponse(deps, auth, fallbackAccess, fallbackRefresh, true);
+      if (!payload) return c.json({ error: 'User not found' }, 404);
+      return c.json(payload);
     }
-    return c.json(payload);
+
+    return c.json({ error: 'Invalid or expired refresh token' }, 401);
   });
 
   router.post('/logout', requireAbsAuth, (c) => {

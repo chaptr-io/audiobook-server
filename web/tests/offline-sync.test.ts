@@ -405,6 +405,78 @@ describe('flushWebOfflineSyncQueueWithDeps', () => {
     expect(pendingProgress.map((p) => p.bookId)).toEqual(['transient-book']);
     expect(pendingSessions.map((s) => s.id)).toEqual(['sess-500']);
   });
+
+  it('forwards queued audio override fields (rate/boost/EQ) and skips offline overwrite when 400 retry detects newer local progress (M9)', async () => {
+    const sentPayloads: Array<Record<string, unknown>> = [];
+    let updatedOfflineCalls = 0;
+
+    await flushWebOfflineSyncQueueWithDeps({
+      listPendingProgress: async () => [
+        {
+          bookId: 'book-eq',
+          trackId: 'stale-track',
+          positionSec: 120,
+          isFinished: false,
+          playbackRate: 1.5,
+          volumeBoostDb: 6,
+          eqPreset: 'voice_clarity',
+          eqBands: [0, 1, 2, 1, 0],
+          updatedAt: '2026-12-01T00:00:00.000Z',
+        },
+      ],
+      putProgress: async (_bookId, data) => {
+        sentPayloads.push(data as Record<string, unknown>);
+        if (data.trackId !== null) {
+          throw new ApiError(400, 'Stale track');
+        }
+        return {
+          progress: {
+            bookId: 'book-eq',
+            trackId: null,
+            positionSec: 120,
+            isFinished: false,
+            finishedAt: null,
+            playbackRate: 1.5,
+            volumeBoostDb: 6,
+            eqPreset: 'voice_clarity',
+            eqBands: [0, 1, 2, 1, 0],
+            clientUpdatedAt: '2026-12-01T00:00:00.000Z',
+            serverUpdatedAt: '2026-12-01T00:00:01.000Z',
+          },
+        };
+      },
+      // Simulate newer local write during flight
+      deletePendingProgressIfUnchanged: async () => false,
+      updateOfflineBookProgress: async () => {
+        updatedOfflineCalls += 1;
+      },
+      listPendingSessions: async () => [],
+      upsertListeningSession: async () => ({
+        session: {
+          id: 'noop',
+          bookId: 'book-eq',
+          startedAt: '',
+          endedAt: '',
+          timeListeningSec: 0,
+          startPositionSec: 0,
+          endPositionSec: 0,
+          playbackRate: 1,
+        },
+      }),
+      deletePendingSession: async () => {},
+      countPendingSyncItems: async () => 1,
+    });
+
+    expect(sentPayloads).toHaveLength(2);
+    expect(sentPayloads[0]?.playbackRate).toBe(1.5);
+    expect(sentPayloads[0]?.volumeBoostDb).toBe(6);
+    expect(sentPayloads[0]?.eqPreset).toBe('voice_clarity');
+    expect(sentPayloads[0]?.eqBands).toEqual([0, 1, 2, 1, 0]);
+    expect(sentPayloads[1]?.trackId).toBeNull();
+    expect(sentPayloads[1]?.playbackRate).toBe(1.5);
+    expect(sentPayloads[1]?.eqPreset).toBe('voice_clarity');
+    expect(updatedOfflineCalls).toBe(0);
+  });
 });
 
 describe('reconcileNativeSyncStatuses', () => {

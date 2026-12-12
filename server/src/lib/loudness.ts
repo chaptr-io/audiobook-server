@@ -208,11 +208,16 @@ export function extractFfmpegErrorReason(stderr: string): string | null {
   return last.length > 140 ? `${last.slice(0, 137)}...` : last;
 }
 
-async function spawnFfmpegEbur128(
+export const DEFAULT_LOUDNESS_TIMEOUT_MS = 180_000;
+export const MAX_LOUDNESS_STDERR_BYTES = 512 * 1024;
+const LOUDNESS_KILL_ESCALATION_MS = 3_000;
+
+export async function spawnFfmpegEbur128(
   args: string[],
   stdinBlob?: Blob,
   signal?: AbortSignal,
-  onTimeSec?: (timeSec: number) => void
+  onTimeSec?: (timeSec: number) => void,
+  timeoutMs = DEFAULT_LOUDNESS_TIMEOUT_MS
 ): Promise<LoudnessAnalysisResult> {
   if (signal?.aborted) throw createAbortError('Loudness analysis cancelled');
 
@@ -222,18 +227,42 @@ async function spawnFfmpegEbur128(
     stderr: 'pipe',
   });
 
-  const onAbort = () => {
+  let timedOut = false;
+  let escalationTimer: ReturnType<typeof setTimeout> | null = null;
+  const terminate = () => {
     try {
-      proc.kill();
+      proc.kill('SIGTERM');
     } catch {
       // ignore
     }
+    if (!escalationTimer) {
+      escalationTimer = setTimeout(() => {
+        try {
+          proc.kill('SIGKILL');
+        } catch {
+          // ignore
+        }
+      }, LOUDNESS_KILL_ESCALATION_MS);
+      escalationTimer.unref?.();
+    }
   };
+
+  const onAbort = () => terminate();
   signal?.addEventListener('abort', onAbort, { once: true });
+  if (signal?.aborted) terminate();
+
+  const timeoutTimer =
+    timeoutMs > 0
+      ? setTimeout(() => {
+          timedOut = true;
+          terminate();
+        }, timeoutMs)
+      : null;
+  timeoutTimer?.unref?.();
 
   try {
     let stderr = '';
-    if (onTimeSec && proc.stderr) {
+    if (proc.stderr) {
       const reader = proc.stderr.getReader();
       const decoder = new TextDecoder();
       try {
@@ -242,20 +271,36 @@ async function spawnFfmpegEbur128(
           if (done) break;
           const chunk = decoder.decode(value, { stream: true });
           stderr += chunk;
-          const timeSec = parseFfmpegLoudnessTimeSec(chunk);
-          if (timeSec !== null) {
-            onTimeSec(timeSec);
+          // Retain a rolling tail so long ffmpeg outputs stay bounded while preserving the trailing Summary block
+          if (stderr.length > MAX_LOUDNESS_STDERR_BYTES) {
+            stderr = stderr.slice(stderr.length - MAX_LOUDNESS_STDERR_BYTES);
+          }
+          if (onTimeSec) {
+            const timeSec = parseFfmpegLoudnessTimeSec(chunk);
+            if (timeSec !== null) {
+              onTimeSec(timeSec);
+            }
           }
         }
-        stderr += decoder.decode();
+        const finalChunk = decoder.decode();
+        if (finalChunk) {
+          stderr += finalChunk;
+          if (stderr.length > MAX_LOUDNESS_STDERR_BYTES) {
+            stderr = stderr.slice(stderr.length - MAX_LOUDNESS_STDERR_BYTES);
+          }
+        }
       } finally {
         reader.releaseLock();
       }
-    } else {
-      stderr = await new Response(proc.stderr).text();
     }
     const exitCode = await proc.exited;
     if (signal?.aborted) throw createAbortError('Loudness analysis cancelled');
+    if (timedOut) {
+      return {
+        measurement: null,
+        error: `Loudness analysis timed out after ${Math.round(timeoutMs / 1000)}s`,
+      };
+    }
     if (exitCode !== 0 && !stderr.includes('Summary:')) {
       return {
         measurement: null,
@@ -271,6 +316,8 @@ async function spawnFfmpegEbur128(
     }
     return { measurement: parsed };
   } finally {
+    if (timeoutTimer) clearTimeout(timeoutTimer);
+    if (escalationTimer) clearTimeout(escalationTimer);
     signal?.removeEventListener('abort', onAbort);
   }
 }

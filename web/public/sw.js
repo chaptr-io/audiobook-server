@@ -6,6 +6,7 @@ const COVER_THUMB_PATH_RE = /^\/api\/books\/[^/]+\/cover$/;
 const PRECACHE_URLS = [
   '/',
   '/index.html',
+  '/theme-init.js',
   '/manifest.webmanifest',
   '/favicon.svg',
   '/apple-touch-icon.png',
@@ -160,8 +161,9 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Other static files (icons, manifest): stale-while-revalidate
+  // Other static files (theme bootstrap, icons, manifest): stale-while-revalidate
   if (
+    url.pathname === '/theme-init.js' ||
     url.pathname.endsWith('.svg') ||
     url.pathname.endsWith('.png') ||
     url.pathname.endsWith('.ico') ||

@@ -6,6 +6,7 @@ import { books, bookVersions, chapters, libraryFolders, progress, tracks } from 
 import { getRecycleBinRetentionDays } from '../lib/app-settings';
 import { generateId } from '../lib/crypto';
 import { isInsideRoot, resolvePathInsideRoot } from '../lib/path-safety';
+import { isStandaloneFileBook } from '../lib/series-folder';
 import { recordActivity } from './activity-log';
 import { type BookHistoryActor, recordBookHistory } from './book-history';
 import { RECYCLE_BIN_DIR_NAME } from './recycle-bin';
@@ -58,6 +59,17 @@ export function toPosixRel(rootDir: string, absPath: string): string {
   return sep === '/' ? rel : rel.split(sep).join(posix.sep);
 }
 
+function resolveBookDirRel(
+  folderFullPath: string,
+  book: { relativePath: string }
+): { bookDirRel: string; isStandalone: boolean } {
+  const normalizedRel = book.relativePath.replace(/\\/g, '/');
+  const absBookPath = resolvePathInsideRoot(folderFullPath, normalizedRel) ?? undefined;
+  const isStandalone = isStandaloneFileBook(normalizedRel, { absBookPath });
+  const bookDirRel = isStandalone ? posix.dirname(normalizedRel) : normalizedRel;
+  return { bookDirRel, isStandalone };
+}
+
 /**
  * Computes the directory where an alternate version's files live on disk.
  * - Folder-based books: `<libraryFolder>/<bookRelPath>/.versions/<versionId>`
@@ -65,10 +77,10 @@ export function toPosixRel(rootDir: string, absPath: string): string {
  */
 export function getAlternateVersionDir(
   folderFullPath: string,
-  book: { id: string; relativePath: string; isSingleFile: boolean },
+  book: { id: string; relativePath: string; isSingleFile?: boolean },
   versionId: string
 ): { absDir: string; relDir: string } {
-  const bookDirRel = book.isSingleFile ? dirname(book.relativePath) : book.relativePath;
+  const { bookDirRel } = resolveBookDirRel(folderFullPath, book);
   const isRootLevel = !bookDirRel || bookDirRel === '.';
   const relDir = isRootLevel
     ? posix.join(VERSIONS_DIR_NAME, book.id, versionId)
@@ -85,15 +97,15 @@ export function getAlternateVersionDir(
  */
 export function getPrimaryBookDir(
   folderFullPath: string,
-  book: { relativePath: string; isSingleFile: boolean }
-): { absDir: string; relDir: string } {
-  const bookDirRel = book.isSingleFile ? dirname(book.relativePath) : book.relativePath;
+  book: { relativePath: string; isSingleFile?: boolean }
+): { absDir: string; relDir: string; isStandalone: boolean } {
+  const { bookDirRel, isStandalone } = resolveBookDirRel(folderFullPath, book);
   const relDir = !bookDirRel || bookDirRel === '.' ? '' : bookDirRel;
   const absDir = relDir ? resolvePathInsideRoot(folderFullPath, relDir) : folderFullPath;
   if (!absDir) {
     throw new Error(`Invalid primary book directory: ${relDir}`);
   }
-  return { absDir, relDir };
+  return { absDir, relDir, isStandalone };
 }
 
 /**
@@ -511,9 +523,9 @@ export function promoteVersionToPrimary(
   }
 
   const now = new Date().toISOString();
-  const newIsSingleFile = book.isSingleFile && newPrimaryUpdates.length === 1;
+  const newIsSingleFile = newPrimaryUpdates.length === 1;
   const newBookRelPath =
-    book.isSingleFile && newPrimaryUpdates.length === 1
+    primaryDir.isStandalone && newPrimaryUpdates.length === 1
       ? newPrimaryUpdates[0]!.newRelPath
       : book.relativePath;
 
