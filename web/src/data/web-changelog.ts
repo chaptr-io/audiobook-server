@@ -7,6 +7,16 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.35.14',
+    date: '2026-12-12',
+    title: 'Audit Low Hygiene, Bundle Optimization & Test Coverage',
+    changes: [
+      'Lazy-load heavy toast and player modals to reduce initial JS bundle size, deduplicate playback position history recording, and add missing Content-Type header on convert requests',
+      'Harden server text-mode log redaction, refresh-only logout cache invalidation, /api/auth cookie scoping, cross-book version purge validation, ASIN DB index, and remote auto-sync query',
+      'Order Playwright E2E smoke tests ahead of auth-rbac, add CI failure artifact uploads, and expand safe-html and download toast test coverage',
+    ],
+  },
+  {
     version: '1.35.13',
     date: '2026-12-12',
     title: 'Fix Audio Conversion Output Directory',

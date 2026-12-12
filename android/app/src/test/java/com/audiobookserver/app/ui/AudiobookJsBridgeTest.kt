@@ -1,47 +1,76 @@
 package com.audiobookserver.app.ui
 
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionCommand
 import com.audiobookserver.app.data.ApiClient
 import com.audiobookserver.app.data.AuthTokenStore
 import com.audiobookserver.app.data.BookDownloadManager
 import com.audiobookserver.app.data.DownloadStore
 import com.audiobookserver.app.data.OfflineSyncStore
 import com.audiobookserver.app.data.ServerConfigStore
+import com.audiobookserver.app.data.TokenRefreshResult
+import com.audiobookserver.app.media.AudiobookMediaService
+import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.slot
 import io.mockk.verify
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class AudiobookJsBridgeTest {
+
+    private val testDispatcher = UnconfinedTestDispatcher()
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(testDispatcher)
+    }
+
+    @After
+    fun tearDown() {
+        Dispatchers.resetMain()
+    }
 
     private fun createBridge(
         authTokenStore: AuthTokenStore = mockk(relaxed = true),
+        apiClient: ApiClient = mockk(relaxed = true),
+        downloadManager: BookDownloadManager = mockk(relaxed = true),
+        downloadStore: DownloadStore = mockk(relaxed = true),
         offlineSyncStore: OfflineSyncStore = mockk(relaxed = true),
+        controller: MediaController? = null,
         serverConfigStore: ServerConfigStore? = null,
         onPreferencesUpdated: () -> Unit = {},
+        onOpenServerSettings: () -> Unit = {},
+        onStartSsoLogin: (String) -> Unit = {},
         currentPageUrlProvider: (() -> String?)? = null,
         expectedServerUrlProvider: (() -> String?)? = null,
     ): AudiobookJsBridge {
-        val apiClient = mockk<ApiClient>(relaxed = true)
-        val downloadManager = mockk<BookDownloadManager>(relaxed = true)
-        val downloadStore = mockk<DownloadStore>(relaxed = true)
         return AudiobookJsBridge(
-            scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
+            scope = CoroutineScope(SupervisorJob() + testDispatcher),
             webViewProvider = { null },
-            controllerProvider = { null },
+            controllerProvider = { controller },
             authTokenStoreProvider = { authTokenStore },
             apiClientProvider = { apiClient },
             downloadManagerProvider = { downloadManager },
             downloadStoreProvider = { downloadStore },
             offlineSyncStoreProvider = { offlineSyncStore },
-            onOpenServerSettings = {},
+            onOpenServerSettings = onOpenServerSettings,
             onRequestStateSync = {},
             onConsumePendingExpandPlayer = { null },
             activeServerIdProvider = { "server-1" },
+            onStartSsoLogin = onStartSsoLogin,
             onPreferencesUpdated = onPreferencesUpdated,
             serverConfigStoreProvider = serverConfigStore?.let { { it } },
             currentPageUrlProvider = currentPageUrlProvider,
@@ -163,5 +192,148 @@ class AudiobookJsBridgeTest {
             """{"accessToken":"acc-1","refreshToken":"ref-1","sessionId":"s1","username":"alice","role":"admin"}"""
         )
         verify(exactly = 1) { authStore.saveTokens("acc-1", "ref-1", "s1", "alice", "admin") }
+    }
+
+    @Test
+    fun `updatePreferences applies valid fields, explicit null tone resets, and notifies service`() {
+        val offlineSyncStore = mockk<OfflineSyncStore>(relaxed = true)
+        every { offlineSyncStore.getPendingPreferences() } returns null
+        val serverConfigStore = mockk<ServerConfigStore>(relaxed = true)
+        val controller = mockk<MediaController>(relaxed = true)
+        var updatedCount = 0
+        val bridge = createBridge(
+            offlineSyncStore = offlineSyncStore,
+            controller = controller,
+            serverConfigStore = serverConfigStore,
+            onPreferencesUpdated = { updatedCount++ },
+        )
+
+        bridge.updatePreferences(
+            """{
+                "defaultPlaybackRate": 1.25,
+                "rewindSec": 15,
+                "forwardSec": 45,
+                "defaultVolumeBoostDb": 6,
+                "autoNormalizeEnabled": false,
+                "drcEnabled": true,
+                "eqPreset": "custom",
+                "eqBands": [1.0, 2.0, 0.0, -1.0, 0.5],
+                "sleepTimerResetToneLoudness": null
+            }"""
+        )
+
+        verify(exactly = 1) { serverConfigStore.defaultPlaybackRate = 1.25f }
+        verify(exactly = 1) { serverConfigStore.rewindSec = 15 }
+        verify(exactly = 1) { serverConfigStore.forwardSec = 45 }
+        verify(exactly = 1) { serverConfigStore.defaultVolumeBoostDb = 6 }
+        verify(exactly = 1) { serverConfigStore.defaultAutoNormalizeEnabled = false }
+        verify(exactly = 1) { serverConfigStore.defaultDrcEnabled = true }
+        verify(exactly = 1) { serverConfigStore.defaultEqPreset = "custom" }
+        verify(exactly = 1) {
+            serverConfigStore.defaultEqBandsJson = "[1.0, 2.0, 0.0, -1.0, 0.5]"
+        }
+        verify(exactly = 1) { serverConfigStore.sleepTimerResetToneLoudness = null }
+        assertEquals(1, updatedCount)
+
+        val cmdSlot = slot<SessionCommand>()
+        verify(exactly = 1) { controller.sendCustomCommand(capture(cmdSlot), any()) }
+        assertEquals(AudiobookMediaService.CMD_UPDATE_PREFS, cmdSlot.captured.customAction)
+    }
+
+    @Test
+    fun `DSP controls clamp volume boost and dispatch MediaController custom commands`() {
+        val serverConfigStore = mockk<ServerConfigStore>(relaxed = true)
+        val controller = mockk<MediaController>(relaxed = true)
+        val bridge = createBridge(
+            controller = controller,
+            serverConfigStore = serverConfigStore,
+        )
+
+        bridge.setVolumeBoost(25)
+        verify(exactly = 1) { serverConfigStore.volumeBoostDb = 12 }
+
+        bridge.setAudioLeveling(true, -18.0, -1.0)
+        verify(exactly = 1) { serverConfigStore.autoNormalizeEnabled = true }
+
+        bridge.setDrcEnabled(true)
+        verify(exactly = 1) { serverConfigStore.drcEnabled = true }
+
+        bridge.setAudioEq("voice", "[0,1,2,1,0]")
+        verify(exactly = 1) { serverConfigStore.eqPreset = "voice" }
+
+        val actions = mutableListOf<SessionCommand>()
+        verify(exactly = 4) { controller.sendCustomCommand(capture(actions), any()) }
+        assertEquals(
+            listOf(
+                AudiobookMediaService.CMD_SET_VOLUME_BOOST,
+                AudiobookMediaService.CMD_SET_AUDIO_LEVELING,
+                AudiobookMediaService.CMD_SET_DRC_ENABLED,
+                AudiobookMediaService.CMD_SET_AUDIO_EQ,
+            ),
+            actions.map { it.customAction }
+        )
+    }
+
+    @Test
+    fun `transport and bookmark commands forward to MediaController`() {
+        val controller = mockk<MediaController>(relaxed = true)
+        val bridge = createBridge(controller = controller)
+
+        bridge.nextTrack()
+        bridge.prevTrack()
+        bridge.jumpToBookmark(1, 120.0, "Chapter 3", true)
+        bridge.returnFromBookmark()
+        bridge.stayAtBookmarkPosition()
+
+        verify(exactly = 1) { controller.seekToNextMediaItem() }
+        verify(exactly = 1) { controller.seekToPreviousMediaItem() }
+        val actions = mutableListOf<SessionCommand>()
+        verify(exactly = 3) { controller.sendCustomCommand(capture(actions), any()) }
+        assertEquals(
+            listOf(
+                AudiobookMediaService.CMD_JUMP_TO_BOOKMARK,
+                AudiobookMediaService.CMD_RETURN_FROM_BOOKMARK,
+                AudiobookMediaService.CMD_STAY_AT_BOOKMARK,
+            ),
+            actions.map { it.customAction }
+        )
+    }
+
+    @Test
+    fun `origin-guarded download, settings, SSO, and refreshAuth methods enforce origin check`() {
+        val apiClient = mockk<ApiClient>(relaxed = true)
+        coEvery { apiClient.refreshTokensDetailed(force = true) } returns TokenRefreshResult.OK
+        val downloadManager = mockk<BookDownloadManager>(relaxed = true)
+        var settingsOpened = 0
+        var ssoSlug: String? = null
+        var currentUrl: String? = "https://untrusted.example/page"
+
+        val bridge = createBridge(
+            apiClient = apiClient,
+            downloadManager = downloadManager,
+            onOpenServerSettings = { settingsOpened++ },
+            onStartSsoLogin = { ssoSlug = it },
+            currentPageUrlProvider = { currentUrl },
+            expectedServerUrlProvider = { "https://books.example.com" },
+        )
+
+        // Blocked on untrusted origin
+        bridge.deleteDownload("book-1")
+        bridge.openServerSettings()
+        bridge.startSsoLogin("authentik")
+        bridge.refreshAuth("req-1")
+        verify(exactly = 0) { downloadManager.deleteDownload(any()) }
+        assertEquals(0, settingsOpened)
+        assertEquals(null, ssoSlug)
+
+        // Allowed on trusted origin
+        currentUrl = "https://books.example.com/settings"
+        bridge.deleteDownload("book-1")
+        bridge.openServerSettings()
+        bridge.startSsoLogin("authentik")
+        bridge.refreshAuth("req-2")
+        verify(exactly = 1) { downloadManager.deleteDownload("book-1") }
+        assertEquals(1, settingsOpened)
+        assertEquals("authentik", ssoSlug)
     }
 }

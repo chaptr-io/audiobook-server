@@ -505,6 +505,13 @@
       "when": 1797099600000,
       "tag": "0072_fix_opus_m4b_version_format",
       "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "6",
+      "when": 1797150000000,
+      "tag": "0073_add_books_asin_index",
+      "breakpoints": true
     }
   ]
 }

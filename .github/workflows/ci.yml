@@ -91,7 +91,7 @@ jobs:
           echo "server=$(grep -qE '^server/' <<< "$CHANGED" && echo true || echo false)" >> "$GITHUB_OUTPUT"
           echo "web=$(grep -qE '^web/' <<< "$CHANGED" && echo true || echo false)" >> "$GITHUB_OUTPUT"
           echo "android=$(grep -qE '^android/' <<< "$CHANGED" && echo true || echo false)" >> "$GITHUB_OUTPUT"
-          echo "e2e=$(grep -qE '^(server/|web/|e2e/|Dockerfile$)' <<< "$CHANGED" && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          echo "e2e=$(grep -qE '^(server/|web/|e2e/|Dockerfile$|\.dockerignore$|dev$)' <<< "$CHANGED" && echo true || echo false)" >> "$GITHUB_OUTPUT"
 
   version-sync:
     name: Version & Changelog Sync
@@ -213,3 +213,11 @@ jobs:
           cache-to: type=gha,mode=max
       - name: Run Playwright smoke tests against isolated prod container
         run: ./dev e2e --skip-build
+      - name: Upload Playwright failure artifacts
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: e2e-test-results
+          path: e2e/test-results/
+          if-no-files-found: ignore
+          retention-days: 7

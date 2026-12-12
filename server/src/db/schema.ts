@@ -186,6 +186,7 @@ export const books = sqliteTable(
     index('idx_books_trashed_at').on(table.trashedAt),
     index('idx_books_title').on(table.title),
     index('idx_books_matched_at').on(table.matchedAt),
+    index('idx_books_asin').on(table.asin),
   ]
 );
 

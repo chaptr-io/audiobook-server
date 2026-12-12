@@ -1850,7 +1850,6 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
       updateActiveBookMetadata,
       updateBookmark,
       updatePreferences,
-      previewTone,
       volume,
       volumeBoostDb,
       defaultPlaybackRate,

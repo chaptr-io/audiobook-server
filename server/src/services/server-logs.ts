@@ -36,8 +36,8 @@ export function redactSecrets(input: string): string {
     .replace(/\bBearer\s+[A-Za-z0-9\-._~+/]+=*/gi, 'Bearer [REDACTED]')
     .replace(/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g, '[REDACTED_JWT]')
     .replace(
-      /\b(password|passwd|secret|access_token|refresh_token|api_key|apikey|authorization)(\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;]+)/gi,
-      '$1$2[REDACTED]'
+      /(["']?)\b(password|passwd|secret|access_token|accessToken|refresh_token|refreshToken|id_token|idToken|client_secret|clientSecret|jwt_secret|jwtSecret|private_key|privateKey|api_key|apiKey|api-key|x-api-key|apikey|authorization|set-cookie)\b(\1\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\s,;}\]]+)/gi,
+      '$1$2$3[REDACTED]'
     );
 }
 
@@ -162,9 +162,36 @@ export function getServerLogBuffer(): ServerLogBuffer {
   return globalLogBuffer;
 }
 
+export function createConsoleLogWrapper(
+  level: ServerLogLevel,
+  orig: (...args: unknown[]) => void,
+  outputFormat: 'text' | 'json' = 'text',
+  buffer: ServerLogBuffer = globalLogBuffer
+): (...args: unknown[]) => void {
+  return (...args: unknown[]) => {
+    let formattedMsg = '';
+    let entry: ServerLogEntry | null = null;
+    try {
+      formattedMsg = format(...args);
+      if (formattedMsg.trim().length > 0) {
+        entry = buffer.push(level, formattedMsg);
+      }
+    } catch {
+      // Never break console logging
+    }
+    if (outputFormat === 'json' && entry) {
+      orig(formatServerLogAsJson(entry));
+    } else if (formattedMsg.length > 0) {
+      orig(redactSecrets(formattedMsg));
+    } else {
+      orig(...args);
+    }
+  };
+}
+
 /**
  * Wraps console.debug/info/log/warn/error once so server logs are buffered for the Admin Log Viewer
- * while still writing to stdout/stderr (either raw text or structured JSON when format === 'json').
+ * while still writing redacted output to stdout/stderr (either text or structured JSON when format === 'json').
  */
 export function installConsoleLogCapture(options?: { format?: 'text' | 'json' }): void {
   if (consoleCaptureInstalled) return;
@@ -177,28 +204,9 @@ export function installConsoleLogCapture(options?: { format?: 'text' | 'json' })
   const origWarn = console.warn.bind(console);
   const origError = console.error.bind(console);
 
-  const wrap =
-    (level: ServerLogLevel, orig: (...args: unknown[]) => void) =>
-    (...args: unknown[]) => {
-      let entry: ServerLogEntry | null = null;
-      try {
-        const msg = format(...args);
-        if (msg.trim().length > 0) {
-          entry = globalLogBuffer.push(level, msg);
-        }
-      } catch {
-        // Never break console logging
-      }
-      if (outputFormat === 'json' && entry) {
-        orig(formatServerLogAsJson(entry));
-      } else {
-        orig(...args);
-      }
-    };
-
-  console.debug = wrap('debug', origDebug);
-  console.info = wrap('info', origInfo);
-  console.log = wrap('info', origLog);
-  console.warn = wrap('warn', origWarn);
-  console.error = wrap('error', origError);
+  console.debug = createConsoleLogWrapper('debug', origDebug, outputFormat);
+  console.info = createConsoleLogWrapper('info', origInfo, outputFormat);
+  console.log = createConsoleLogWrapper('info', origLog, outputFormat);
+  console.warn = createConsoleLogWrapper('warn', origWarn, outputFormat);
+  console.error = createConsoleLogWrapper('error', origError, outputFormat);
 }

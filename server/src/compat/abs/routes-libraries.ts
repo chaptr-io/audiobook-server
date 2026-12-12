@@ -1,0 +1,412 @@
+import { and, eq, isNull } from 'drizzle-orm';
+import type { Hono } from 'hono';
+import { books, libraries, libraryFolders, progress } from '../../db/schema';
+import { canAccessLibrary } from '../../lib/permissions';
+import type { AppDependencies } from '../../types';
+import type { AbsEnv } from './auth';
+import { mapAbsLibrary, mapAbsLibraryItem, parseJsonStringArray, toUnixMs } from './mappers';
+import { filterAccessibleBooks, loadBookRelations, MAX_ABS_ITEMS_LIMIT } from './routes-shared';
+
+export function registerAbsLibraryRoutes(router: Hono<AbsEnv>, deps: AppDependencies) {
+  router.get('/api/libraries', (c) => {
+    const auth = c.get('auth');
+    const allLibs = deps.db.select().from(libraries).all();
+    const accessible = allLibs
+      .filter((lib) => canAccessLibrary(auth, lib.id))
+      .sort((a, b) => a.displayOrder - b.displayOrder);
+
+    const folders = deps.db.select().from(libraryFolders).all();
+    const foldersByLib = new Map<string, (typeof libraryFolders.$inferSelect)[]>();
+    for (const f of folders) {
+      const list = foldersByLib.get(f.libraryId) ?? [];
+      list.push(f);
+      foldersByLib.set(f.libraryId, list);
+    }
+
+    return c.json({
+      libraries: accessible.map((lib) => mapAbsLibrary(lib, foldersByLib.get(lib.id) ?? [])),
+    });
+  });
+
+  router.get('/api/libraries/:id', (c) => {
+    const auth = c.get('auth');
+    const libId = c.req.param('id');
+    if (!canAccessLibrary(auth, libId)) {
+      return c.json({ error: 'Library not found' }, 404);
+    }
+    const lib = deps.db.select().from(libraries).where(eq(libraries.id, libId)).get();
+    if (!lib) return c.json({ error: 'Library not found' }, 404);
+    const folders = deps.db
+      .select()
+      .from(libraryFolders)
+      .where(eq(libraryFolders.libraryId, libId))
+      .all();
+    const mappedLib = mapAbsLibrary(lib, folders);
+
+    const include = (c.req.query('include') ?? '').split(',').map((s) => s.trim());
+    if (include.includes('filterdata')) {
+      const libBooks = filterAccessibleBooks(
+        auth,
+        deps.db
+          .select()
+          .from(books)
+          .where(and(eq(books.libraryId, libId), isNull(books.trashedAt)))
+          .all()
+      );
+      const bookIds = libBooks.map((b) => b.id);
+      const rels = loadBookRelations(deps, bookIds);
+
+      const authorsMap = new Map<string, string>();
+      const seriesMap = new Map<string, string>();
+      const genresSet = new Set<string>();
+      const tagsSet = new Set<string>();
+      const narratorsSet = new Set<string>();
+      const languagesSet = new Set<string>();
+
+      for (const b of libBooks) {
+        for (const a of rels.authorsByBook.get(b.id) ?? []) {
+          authorsMap.set(a.id, a.name);
+        }
+        for (const s of rels.seriesByBook.get(b.id) ?? []) {
+          seriesMap.set(s.id, s.name);
+        }
+        for (const g of parseJsonStringArray(b.genresJson)) {
+          genresSet.add(g);
+        }
+        for (const t of parseJsonStringArray(b.tagsJson)) {
+          tagsSet.add(t);
+        }
+        for (const n of rels.narratorsByBook.get(b.id) ?? []) {
+          narratorsSet.add(n);
+        }
+        if (b.narrator) {
+          narratorsSet.add(b.narrator);
+        }
+        if (b.language) {
+          languagesSet.add(b.language);
+        }
+      }
+
+      return c.json({
+        library: mappedLib,
+        filterdata: {
+          authors: Array.from(authorsMap.entries())
+            .map(([id, name]) => ({ id, name }))
+            .sort((a, b) => a.name.localeCompare(b.name)),
+          genres: Array.from(genresSet).sort((a, b) => a.localeCompare(b)),
+          tags: Array.from(tagsSet).sort((a, b) => a.localeCompare(b)),
+          series: Array.from(seriesMap.entries())
+            .map(([id, name]) => ({ id, name }))
+            .sort((a, b) => a.name.localeCompare(b.name)),
+          narrators: Array.from(narratorsSet).sort((a, b) => a.localeCompare(b)),
+          languages: Array.from(languagesSet).sort((a, b) => a.localeCompare(b)),
+        },
+        issues: 0,
+        numUserPlaylists: 0,
+      });
+    }
+
+    return c.json(mappedLib);
+  });
+
+  router.get('/api/libraries/:id/items', (c) => {
+    const auth = c.get('auth');
+    const libId = c.req.param('id');
+    if (!canAccessLibrary(auth, libId)) {
+      return c.json({ error: 'Library not found' }, 404);
+    }
+
+    const rawLimit = Number(c.req.query('limit') ?? 0);
+    const limit =
+      Number.isFinite(rawLimit) && rawLimit > 0
+        ? Math.min(Math.floor(rawLimit), MAX_ABS_ITEMS_LIMIT)
+        : MAX_ABS_ITEMS_LIMIT;
+    const rawPage = Number(c.req.query('page') ?? 0);
+    const page = Number.isFinite(rawPage) && rawPage >= 0 ? Math.floor(rawPage) : 0;
+    const sort = c.req.query('sort') ?? 'media.metadata.title';
+    const isDesc = c.req.query('desc') === '1' || c.req.query('desc') === 'true';
+    const filterParam = c.req.query('filter')?.trim() ?? '';
+
+    const rawBooks = deps.db
+      .select()
+      .from(books)
+      .where(and(eq(books.libraryId, libId), isNull(books.trashedAt)))
+      .all();
+
+    let accessible = filterAccessibleBooks(auth, rawBooks);
+
+    if (filterParam) {
+      const dotIdx = filterParam.indexOf('.');
+      const group = dotIdx >= 0 ? filterParam.slice(0, dotIdx) : filterParam;
+      const encodedVal = dotIdx >= 0 ? filterParam.slice(dotIdx + 1) : '';
+      let filterVal = '';
+      if (encodedVal) {
+        try {
+          filterVal = Buffer.from(decodeURIComponent(encodedVal), 'base64').toString('utf8');
+        } catch {
+          filterVal = encodedVal;
+        }
+      }
+      const filterLower = filterVal.toLowerCase();
+
+      if (filterVal) {
+        if (group === 'genres') {
+          accessible = accessible.filter((b) =>
+            parseJsonStringArray(b.genresJson).some((g) => g.toLowerCase() === filterLower)
+          );
+        } else if (group === 'tags') {
+          accessible = accessible.filter((b) =>
+            parseJsonStringArray(b.tagsJson).some((t) => t.toLowerCase() === filterLower)
+          );
+        } else if (group === 'languages') {
+          accessible = accessible.filter((b) => (b.language ?? '').toLowerCase() === filterLower);
+        } else if (group === 'authors' || group === 'series' || group === 'narrators') {
+          const allIds = accessible.map((b) => b.id);
+          const filterRels = loadBookRelations(deps, allIds);
+          if (group === 'authors') {
+            accessible = accessible.filter((b) =>
+              (filterRels.authorsByBook.get(b.id) ?? []).some(
+                (a) => a.id === filterVal || a.name.toLowerCase() === filterLower
+              )
+            );
+          } else if (group === 'series') {
+            accessible = accessible.filter((b) =>
+              (filterRels.seriesByBook.get(b.id) ?? []).some(
+                (s) => s.id === filterVal || s.name.toLowerCase() === filterLower
+              )
+            );
+          } else if (group === 'narrators') {
+            accessible = accessible.filter(
+              (b) =>
+                (b.narrator ?? '').toLowerCase() === filterLower ||
+                (filterRels.narratorsByBook.get(b.id) ?? []).some(
+                  (n) => n.toLowerCase() === filterLower
+                )
+            );
+          }
+        } else if (group === 'progress') {
+          const progRows = deps.db
+            .select()
+            .from(progress)
+            .where(eq(progress.userId, auth.userId))
+            .all();
+          const progByBook = new Map(progRows.map((p) => [p.bookId, p]));
+          accessible = accessible.filter((b) => {
+            const p = progByBook.get(b.id);
+            if (filterLower === 'finished') return Boolean(p?.isFinished);
+            if (filterLower === 'not-finished') return !p?.isFinished;
+            if (filterLower === 'in-progress')
+              return Boolean(p && !p.isFinished && p.positionSec > 0);
+            if (filterLower === 'not-started') return !p || (!p.isFinished && p.positionSec <= 0);
+            return true;
+          });
+        }
+      }
+    }
+
+    if (sort === 'random') {
+      for (let i = accessible.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        const tmp = accessible[i]!;
+        accessible[i] = accessible[j]!;
+        accessible[j] = tmp;
+      }
+    } else {
+      const progByBook =
+        sort === 'progress' || sort === 'progress.createdAt' || sort === 'progress.finishedAt'
+          ? new Map(
+              deps.db
+                .select()
+                .from(progress)
+                .where(eq(progress.userId, auth.userId))
+                .all()
+                .map((p) => [p.bookId, p])
+            )
+          : null;
+
+      accessible.sort((a, b) => {
+        let cmp = 0;
+        if (sort === 'addedAt' || sort === 'birthtimeMs') {
+          cmp = toUnixMs(a.createdAt) - toUnixMs(b.createdAt);
+        } else if (sort === 'mtimeMs') {
+          cmp = toUnixMs(a.updatedAt) - toUnixMs(b.updatedAt);
+        } else if (sort === 'media.metadata.publishedYear') {
+          cmp = (a.publishedYear ?? 0) - (b.publishedYear ?? 0);
+        } else if (sort === 'media.metadata.authorName' || sort === 'media.metadata.authorNameLF') {
+          cmp = (a.author ?? '').localeCompare(b.author ?? '');
+        } else if (sort === 'media.duration') {
+          cmp = (a.durationSec ?? 0) - (b.durationSec ?? 0);
+        } else if (sort === 'progress' || sort === 'progress.createdAt') {
+          cmp =
+            toUnixMs(progByBook?.get(a.id)?.serverUpdatedAt) -
+            toUnixMs(progByBook?.get(b.id)?.serverUpdatedAt);
+        } else if (sort === 'progress.finishedAt') {
+          cmp =
+            toUnixMs(progByBook?.get(a.id)?.finishedAt) -
+            toUnixMs(progByBook?.get(b.id)?.finishedAt);
+        } else {
+          cmp = a.title.localeCompare(b.title);
+        }
+        return isDesc ? -cmp : cmp;
+      });
+    }
+
+    const total = accessible.length;
+    const paged = accessible.slice(page * limit, (page + 1) * limit);
+    const bookIds = paged.map((b) => b.id);
+    const rels = loadBookRelations(deps, bookIds);
+
+    const results = paged.map((b) =>
+      mapAbsLibraryItem({
+        book: b,
+        tracks: rels.tracksByBook.get(b.id) ?? [],
+        chapters: rels.chaptersByBook.get(b.id) ?? [],
+        authors: rels.authorsByBook.get(b.id),
+        narrators: rels.narratorsByBook.get(b.id),
+        series: rels.seriesByBook.get(b.id),
+      })
+    );
+
+    return c.json({
+      results,
+      total,
+      limit,
+      page,
+      sortBy: sort,
+      sortDesc: isDesc,
+      minified: c.req.query('minified') === '1',
+      collapseseries: false,
+      include: '',
+    });
+  });
+
+  router.get('/api/libraries/:id/personalized', (c) => {
+    const auth = c.get('auth');
+    const libId = c.req.param('id');
+    if (!canAccessLibrary(auth, libId)) {
+      return c.json({ error: 'Library not found' }, 404);
+    }
+
+    const limit = Math.min(50, Math.max(1, Number(c.req.query('limit') ?? 10)));
+    const libBooks = filterAccessibleBooks(
+      auth,
+      deps.db
+        .select()
+        .from(books)
+        .where(and(eq(books.libraryId, libId), isNull(books.trashedAt)))
+        .all()
+    );
+
+    const progRows = deps.db.select().from(progress).where(eq(progress.userId, auth.userId)).all();
+    const progByBook = new Map(progRows.map((p) => [p.bookId, p]));
+
+    const continueListeningBooks = libBooks
+      .filter((b) => {
+        const p = progByBook.get(b.id);
+        return p && !p.isFinished && p.positionSec > 0;
+      })
+      .sort(
+        (a, b) =>
+          toUnixMs(progByBook.get(b.id)?.serverUpdatedAt) -
+          toUnixMs(progByBook.get(a.id)?.serverUpdatedAt)
+      )
+      .slice(0, limit);
+
+    const recentlyAddedBooks = [...libBooks]
+      .sort((a, b) => toUnixMs(b.createdAt) - toUnixMs(a.createdAt))
+      .slice(0, limit);
+
+    const neededIds = Array.from(
+      new Set([...continueListeningBooks.map((b) => b.id), ...recentlyAddedBooks.map((b) => b.id)])
+    );
+    const rels = loadBookRelations(deps, neededIds);
+
+    const mapShelfBook = (b: typeof books.$inferSelect) =>
+      mapAbsLibraryItem({
+        book: b,
+        tracks: rels.tracksByBook.get(b.id) ?? [],
+        chapters: rels.chaptersByBook.get(b.id) ?? [],
+        authors: rels.authorsByBook.get(b.id),
+        narrators: rels.narratorsByBook.get(b.id),
+        series: rels.seriesByBook.get(b.id),
+        progress: progByBook.get(b.id) ?? null,
+      });
+
+    const shelves = [];
+    if (continueListeningBooks.length > 0) {
+      shelves.push({
+        id: 'continue-listening',
+        label: 'Continue Listening',
+        labelStringKey: 'LabelContinueListening',
+        type: 'book',
+        entities: continueListeningBooks.map(mapShelfBook),
+        total: continueListeningBooks.length,
+      });
+    }
+    shelves.push({
+      id: 'recently-added',
+      label: 'Recently Added',
+      labelStringKey: 'LabelRecentlyAdded',
+      type: 'book',
+      entities: recentlyAddedBooks.map(mapShelfBook),
+      total: recentlyAddedBooks.length,
+    });
+
+    return c.json(shelves);
+  });
+
+  router.get('/api/libraries/:id/search', (c) => {
+    const auth = c.get('auth');
+    const libId = c.req.param('id');
+    if (!canAccessLibrary(auth, libId)) {
+      return c.json({ error: 'Library not found' }, 404);
+    }
+
+    const q = (c.req.query('q') ?? '').trim().toLowerCase();
+    if (!q) {
+      return c.json({ book: [], authors: [], series: [], tags: [], narrators: [] });
+    }
+
+    const libBooks = filterAccessibleBooks(
+      auth,
+      deps.db
+        .select()
+        .from(books)
+        .where(and(eq(books.libraryId, libId), isNull(books.trashedAt)))
+        .all()
+    );
+
+    const matchedBooks = libBooks
+      .filter(
+        (b) =>
+          b.title.toLowerCase().includes(q) ||
+          (b.author ?? '').toLowerCase().includes(q) ||
+          (b.series ?? '').toLowerCase().includes(q)
+      )
+      .slice(0, 25);
+
+    const rels = loadBookRelations(
+      deps,
+      matchedBooks.map((b) => b.id)
+    );
+
+    return c.json({
+      book: matchedBooks.map((b) => ({
+        libraryItem: mapAbsLibraryItem({
+          book: b,
+          tracks: rels.tracksByBook.get(b.id) ?? [],
+          chapters: rels.chaptersByBook.get(b.id) ?? [],
+          authors: rels.authorsByBook.get(b.id),
+          narrators: rels.narratorsByBook.get(b.id),
+          series: rels.seriesByBook.get(b.id),
+        }),
+        matchKey: 'title',
+        matchText: b.title,
+      })),
+      authors: [],
+      series: [],
+      tags: [],
+      narrators: [],
+    });
+  });
+}

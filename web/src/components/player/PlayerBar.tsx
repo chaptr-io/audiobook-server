@@ -47,8 +47,6 @@ import { useLongPress } from '../../lib/useLongPress';
 import { DESKTOP_MEDIA_QUERY, useMediaQuery } from '../../lib/useMediaQuery';
 import { usePopoverPosition } from '../../lib/usePopoverPosition';
 import { BookCover } from '../library/BookCover';
-import { BookmarksModal } from './BookmarksModal';
-import { ChaptersModal } from './ChaptersModal';
 import { AudioBoostEqPanel } from './controls/AudioBoostEqPanel';
 import { PlayerDownloadChip } from './controls/PlayerDownloadChip';
 import { SleepTimerPanel } from './controls/SleepTimerPanel';
@@ -56,7 +54,6 @@ import { SpeedControlPanel } from './controls/SpeedControlPanel';
 import { DesktopPlayerScrubber } from './DesktopPlayerScrubber';
 import { MobileMiniPlayer } from './MobileMiniPlayer';
 import type { ActivePlayerModal } from './MobileNowPlayingSheet';
-import { PlaybackHistoryModal } from './PlaybackHistoryModal';
 import {
   formatRate,
   isMobilePlayerExpandedState,
@@ -68,6 +65,9 @@ import { usePlayerScrubber } from './usePlayerScrubber';
 const loadMobileNowPlayingSheet = createMemoizedLoader(() => import('./MobileNowPlayingSheet'));
 const loadPlayerSettingsModal = createMemoizedLoader(() => import('./PlayerSettingsModal'));
 const loadFileInfoModal = createMemoizedLoader(() => import('./FileInfoModal'));
+const loadBookmarksModal = createMemoizedLoader(() => import('./BookmarksModal'));
+const loadChaptersModal = createMemoizedLoader(() => import('./ChaptersModal'));
+const loadPlaybackHistoryModal = createMemoizedLoader(() => import('./PlaybackHistoryModal'));
 
 const MobileNowPlayingSheet = lazy(() =>
   loadMobileNowPlayingSheet().then((m) => ({ default: m.MobileNowPlayingSheet }))
@@ -76,6 +76,13 @@ const PlayerSettingsModal = lazy(() =>
   loadPlayerSettingsModal().then((m) => ({ default: m.PlayerSettingsModal }))
 );
 const FileInfoModal = lazy(() => loadFileInfoModal().then((m) => ({ default: m.FileInfoModal })));
+const BookmarksModal = lazy(() =>
+  loadBookmarksModal().then((m) => ({ default: m.BookmarksModal }))
+);
+const ChaptersModal = lazy(() => loadChaptersModal().then((m) => ({ default: m.ChaptersModal })));
+const PlaybackHistoryModal = lazy(() =>
+  loadPlaybackHistoryModal().then((m) => ({ default: m.PlaybackHistoryModal }))
+);
 
 export { formatRate };
 

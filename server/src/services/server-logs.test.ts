@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import {
+  createConsoleLogWrapper,
   extractLogScope,
   formatServerLogAsJson,
   formatServerLogsAsText,
@@ -18,6 +19,38 @@ describe('server-logs', () => {
     expect(redacted).not.toContain('abc123');
     expect(redacted).toContain('Bearer [REDACTED]');
     expect(redacted).toContain('[REDACTED_JWT]');
+  });
+
+  test('redactSecrets scrubs camelCase and JSON-quoted secret keys', () => {
+    const jsonLog = JSON.stringify({
+      refreshToken: 'rt_super_secret',
+      accessToken: 'at_super_secret',
+      clientSecret: 'cs_super_secret',
+      idToken: 'id_super_secret',
+      apiKey: 'ak_super_secret',
+      safeField: 'keep_me',
+    });
+    const redacted = redactSecrets(jsonLog);
+    expect(redacted).not.toContain('rt_super_secret');
+    expect(redacted).not.toContain('at_super_secret');
+    expect(redacted).not.toContain('cs_super_secret');
+    expect(redacted).not.toContain('id_super_secret');
+    expect(redacted).not.toContain('ak_super_secret');
+    expect(redacted).toContain('keep_me');
+  });
+
+  test('createConsoleLogWrapper redacts secrets in text mode stdout output', () => {
+    const emitted: unknown[][] = [];
+    const buf = new ServerLogBuffer(20);
+    const wrapped = createConsoleLogWrapper('info', (...args) => emitted.push(args), 'text', buf);
+    wrapped('[Auth] Login failed:', { refreshToken: 'tok_secret_999', clientSecret: 'sec_abc' });
+    expect(emitted).toHaveLength(1);
+    const printed = String(emitted[0]?.[0] ?? '');
+    expect(printed).toContain('[Auth]');
+    expect(printed).not.toContain('tok_secret_999');
+    expect(printed).not.toContain('sec_abc');
+    expect(printed).toContain('[REDACTED]');
+    expect(buf.getAll()[0]?.message).not.toContain('tok_secret_999');
   });
 
   test('extractLogScope parses leading bracketed scope tags', () => {

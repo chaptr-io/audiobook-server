@@ -19,7 +19,14 @@ export default defineConfig({
   },
   projects: [
     {
-      name: 'chromium',
+      name: 'smoke',
+      testMatch: /smoke\.spec\.ts/,
+      use: { ...devices['Desktop Chrome'] },
+    },
+    {
+      name: 'auth-rbac',
+      testIgnore: /smoke\.spec\.ts/,
+      dependencies: ['smoke'],
       use: { ...devices['Desktop Chrome'] },
     },
   ],

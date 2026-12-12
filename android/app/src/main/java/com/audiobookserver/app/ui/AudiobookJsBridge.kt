@@ -234,7 +234,7 @@ class AudiobookJsBridge(
 
     @JavascriptInterface
     fun togglePlay() {
-        sendCommand(AudiobookMediaService.CMD_TOGGLE_PLAY, Bundle.EMPTY)
+        sendCommand(AudiobookMediaService.CMD_TOGGLE_PLAY, emptyBundle())
     }
 
     @JavascriptInterface
@@ -309,12 +309,12 @@ class AudiobookJsBridge(
 
     @JavascriptInterface
     fun returnFromBookmark() {
-        sendCommand(AudiobookMediaService.CMD_RETURN_FROM_BOOKMARK, android.os.Bundle.EMPTY)
+        sendCommand(AudiobookMediaService.CMD_RETURN_FROM_BOOKMARK, emptyBundle())
     }
 
     @JavascriptInterface
     fun stayAtBookmarkPosition() {
-        sendCommand(AudiobookMediaService.CMD_STAY_AT_BOOKMARK, android.os.Bundle.EMPTY)
+        sendCommand(AudiobookMediaService.CMD_STAY_AT_BOOKMARK, emptyBundle())
     }
 
     @JavascriptInterface
@@ -333,12 +333,12 @@ class AudiobookJsBridge(
 
     @JavascriptInterface
     fun nextChapter() {
-        sendCommand(AudiobookMediaService.CMD_NEXT_CHAPTER, Bundle.EMPTY)
+        sendCommand(AudiobookMediaService.CMD_NEXT_CHAPTER, emptyBundle())
     }
 
     @JavascriptInterface
     fun prevChapter() {
-        sendCommand(AudiobookMediaService.CMD_PREV_CHAPTER, Bundle.EMPTY)
+        sendCommand(AudiobookMediaService.CMD_PREV_CHAPTER, emptyBundle())
     }
 
     @JavascriptInterface
@@ -423,7 +423,7 @@ class AudiobookJsBridge(
 
     @JavascriptInterface
     fun setSleepEndOfChapter() {
-        sendCommand(AudiobookMediaService.CMD_SET_SLEEP_EOC, Bundle.EMPTY)
+        sendCommand(AudiobookMediaService.CMD_SET_SLEEP_EOC, emptyBundle())
     }
 
     @JavascriptInterface
@@ -486,7 +486,7 @@ class AudiobookJsBridge(
                 prefs.headsetRewindToneDuckPercent?.let { store.headsetRewindToneDuckPercent = it }
                 prefs.appIcon?.let { store.appIconId = AppIconManager.normalizeIconId(it) }
             }
-            sendCommand(AudiobookMediaService.CMD_UPDATE_PREFS, Bundle.EMPTY)
+            sendCommand(AudiobookMediaService.CMD_UPDATE_PREFS, emptyBundle())
             onPreferencesUpdated()
         }.onFailure { err ->
             Log.w("AudiobookJsBridge", "Failed to parse/apply preferences from WebView", err)
@@ -513,7 +513,7 @@ class AudiobookJsBridge(
 
     @JavascriptInterface
     fun closePlayer() {
-        sendCommand(AudiobookMediaService.CMD_CLOSE_PLAYER, Bundle.EMPTY)
+        sendCommand(AudiobookMediaService.CMD_CLOSE_PLAYER, emptyBundle())
     }
 
     @JavascriptInterface
@@ -620,7 +620,7 @@ class AudiobookJsBridge(
     @JavascriptInterface
     fun syncRemoteProgress() {
         if (!requireTrustedOrigin("syncRemoteProgress")) return
-        sendCommand(AudiobookMediaService.CMD_SYNC_REMOTE_PROGRESS, Bundle.EMPTY)
+        sendCommand(AudiobookMediaService.CMD_SYNC_REMOTE_PROGRESS, emptyBundle())
     }
 
     @JavascriptInterface
@@ -646,9 +646,11 @@ class AudiobookJsBridge(
         )
     }
 
+    private fun emptyBundle(): Bundle = Bundle.EMPTY ?: Bundle()
+
     private fun sendCommand(action: String, args: Bundle) {
         scope.launch(Dispatchers.Main) {
-            controllerProvider()?.sendCustomCommand(SessionCommand(action, Bundle.EMPTY), args)
+            controllerProvider()?.sendCustomCommand(SessionCommand(action, emptyBundle()), args)
         }
     }
 

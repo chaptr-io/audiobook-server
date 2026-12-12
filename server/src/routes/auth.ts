@@ -526,6 +526,12 @@ export function createAuthRoutes(deps: AppDependencies) {
     const body = c.req.valid('json');
     const usernameLower = body.username.toLowerCase();
 
+    // Fast-fail before burning Argon2 CPU when registration is closed (re-checked atomically inside transaction)
+    const preTotalRow = deps.db.select({ value: count() }).from(users).get();
+    if ((preTotalRow?.value ?? 0) > 0 && !getAllowRegistration(deps.db, deps.config)) {
+      return c.json({ error: 'User registration is disabled' }, 403);
+    }
+
     const passwordHash = await Bun.password.hash(body.password);
     const nowIso = new Date().toISOString();
 
@@ -969,7 +975,7 @@ export function createAuthRoutes(deps: AppDependencies) {
       if (rawRefresh) {
         const hash = sha256Hex(rawRefresh);
         const sessionRow = deps.db
-          .select({ userId: sessions.userId })
+          .select({ id: sessions.id, userId: sessions.userId })
           .from(sessions)
           .where(eq(sessions.refreshTokenHash, hash))
           .get();
@@ -981,6 +987,9 @@ export function createAuthRoutes(deps: AppDependencies) {
           .set({ revokedAt: nowIso })
           .where(and(eq(sessions.refreshTokenHash, hash), isNull(sessions.revokedAt)))
           .run();
+        if (sessionRow) {
+          invalidateAuthCacheForSession(sessionRow.id);
+        }
       }
     }
 

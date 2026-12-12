@@ -1302,15 +1302,23 @@ export function createBookRoutes(deps: AppDependencies) {
 
   router.delete('/:id/versions/:versionId/purge', requireAdmin, (c) => {
     const auth = c.get('auth');
+    const id = c.req.param('id');
     const versionId = c.req.param('versionId');
     try {
-      const result = purgeBookVersion(deps.db, versionId, {
-        userId: auth.userId,
-        username: auth.username,
-      });
+      const result = purgeBookVersion(
+        deps.db,
+        versionId,
+        {
+          userId: auth.userId,
+          username: auth.username,
+        },
+        id
+      );
       return c.json(result, 200);
     } catch (err) {
-      return c.json({ error: err instanceof Error ? err.message : 'Purge failed' }, 400);
+      const message = err instanceof Error ? err.message : 'Purge failed';
+      const status = message === 'Recycled version not found' ? 404 : 400;
+      return c.json({ error: message }, status);
     }
   });
 

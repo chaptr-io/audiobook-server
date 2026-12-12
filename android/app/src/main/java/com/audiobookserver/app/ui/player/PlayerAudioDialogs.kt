@@ -304,7 +304,7 @@ internal fun OfflineVolumeBoostDialog(
             }
     }
     fun encodeBands(bands: List<Float>): String =
-        bands.joinToString(prefix = "[", postfix = "]") { ((it * 2f).toInt() / 2f).toString() }
+        bands.joinToString(prefix = "[", postfix = "]") { ((it * 2f).roundToInt() / 2f).toString() }
 
     Surface(
         color = theme.bg,

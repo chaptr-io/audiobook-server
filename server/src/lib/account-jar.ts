@@ -72,17 +72,21 @@ export function writeSavedAccountJar(
   deps: AppDependencies,
   jar: SavedAccountJar
 ): void {
+  const secure = isRequestSecure(c, deps.config);
   const keys = Object.keys(jar);
   if (keys.length === 0) {
-    deleteCookie(c, SAVED_ACCOUNTS_COOKIE_NAME, { path: '/' });
+    deleteCookie(c, SAVED_ACCOUNTS_COOKIE_NAME, { path: '/api/auth', secure, sameSite: 'Lax' });
+    deleteCookie(c, SAVED_ACCOUNTS_COOKIE_NAME, { path: '/', secure, sameSite: 'Lax' });
     return;
   }
+  // Clear any legacy root-scoped cookie before setting the /api/auth-scoped cookie
+  deleteCookie(c, SAVED_ACCOUNTS_COOKIE_NAME, { path: '/', secure, sameSite: 'Lax' });
   const encrypted = encryptAccountJar(jar, deps.config.JWT_SECRET);
   setCookie(c, SAVED_ACCOUNTS_COOKIE_NAME, encrypted, {
     httpOnly: true,
-    secure: isRequestSecure(c, deps.config),
+    secure,
     sameSite: 'Lax',
-    path: '/',
+    path: '/api/auth',
     maxAge: deps.config.REFRESH_TOKEN_TTL_DAYS * 86400,
   });
 }

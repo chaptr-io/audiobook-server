@@ -1,4 +1,4 @@
-import { and, eq, isNotNull, lte, or } from 'drizzle-orm';
+import { and, eq, isNotNull, isNull, lte, or } from 'drizzle-orm';
 import { z } from 'zod';
 import { type UserRemoteSyncSettingsRow, userRemoteSyncSettings, users } from '../db/schema';
 import { decryptSecret, encryptSecret } from '../lib/crypto';
@@ -958,7 +958,7 @@ export class UserRemoteSyncService {
     let processed = 0;
     try {
       const nowIso = new Date(nowMs).toISOString();
-      const dueRows = this.deps.db
+      const queue = this.deps.db
         .select({
           userId: userRemoteSyncSettings.userId,
           username: users.username,
@@ -967,52 +967,17 @@ export class UserRemoteSyncService {
         .innerJoin(users, eq(users.id, userRemoteSyncSettings.userId))
         .where(
           and(
+            eq(users.isActive, true),
             eq(userRemoteSyncSettings.autoSyncEnabled, true),
             isNotNull(userRemoteSyncSettings.encryptedRefreshToken),
             or(
+              isNull(userRemoteSyncSettings.nextSyncAt),
               eq(userRemoteSyncSettings.nextSyncAt, ''),
               lte(userRemoteSyncSettings.nextSyncAt, nowIso)
             )
           )
         )
         .all();
-
-      // Also include rows where nextSyncAt IS NULL
-      const nullNextRows = this.deps.db
-        .select({
-          userId: userRemoteSyncSettings.userId,
-          username: users.username,
-        })
-        .from(userRemoteSyncSettings)
-        .innerJoin(users, eq(users.id, userRemoteSyncSettings.userId))
-        .where(
-          and(
-            eq(userRemoteSyncSettings.autoSyncEnabled, true),
-            isNotNull(userRemoteSyncSettings.encryptedRefreshToken)
-          )
-        )
-        .all();
-
-      const seen = new Set<string>();
-      const queue: Array<{ userId: string; username: string }> = [];
-      for (const r of dueRows) {
-        if (!seen.has(r.userId)) {
-          seen.add(r.userId);
-          queue.push(r);
-        }
-      }
-      for (const r of nullNextRows) {
-        if (seen.has(r.userId)) continue;
-        const full = this.deps.db
-          .select({ nextSyncAt: userRemoteSyncSettings.nextSyncAt })
-          .from(userRemoteSyncSettings)
-          .where(eq(userRemoteSyncSettings.userId, r.userId))
-          .get();
-        if (!full?.nextSyncAt) {
-          seen.add(r.userId);
-          queue.push(r);
-        }
-      }
 
       for (const item of queue) {
         if (this.inFlightUsers.has(item.userId)) continue;

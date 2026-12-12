@@ -21,6 +21,7 @@ export function createBrowseRoutes(deps: AppDependencies) {
     '/authors/batch/match',
     '/authors/batch/check-audible',
     '/authors/merge',
+    '/authors/normalize-roles',
     '/authors/:id',
     '/authors/:id/audible-missing',
     '/authors/:id/image',
@@ -50,10 +51,12 @@ export function createBrowseRoutes(deps: AppDependencies) {
       return next();
     });
   }
+  router.use('/series/batch/check-audible', requireAdmin);
   router.use('/authors/audnexus/search', requireAdmin);
   router.use('/authors/batch/match', requireAdmin);
   router.use('/authors/batch/check-audible', requireAdmin);
   router.use('/authors/merge', requireAdmin);
+  router.use('/authors/normalize-roles', requireAdmin);
   router.use('/narrators/merge', requireAdmin);
   router.use('/authors/:id/audnexus/apply', requireAdmin);
   router.use('/authors/:id/image', async (c, next) => {

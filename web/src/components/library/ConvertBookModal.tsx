@@ -484,6 +484,7 @@ export function ConvertBookModal({
       await releasePlayerIfTargetingBooks(player, bookIds);
       const job = await apiRequest<BatchJob>('/api/books/batch/convert', {
         method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           bookIds,
           format,

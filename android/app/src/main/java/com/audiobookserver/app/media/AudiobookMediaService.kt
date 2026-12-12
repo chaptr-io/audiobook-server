@@ -123,6 +123,8 @@ fun shouldPauseOnTogglePlay(
     playbackState: Int,
 ): Boolean = isResuming || computeEffectiveIsPlaying(hasActiveBook, isPlaying, playWhenReady, playbackState)
 
+internal const val MAX_SEARCH_CACHE_ENTRIES = 50
+
 @OptIn(UnstableApi::class)
 class AudiobookMediaService : MediaLibraryService() {
 
@@ -195,7 +197,11 @@ class AudiobookMediaService : MediaLibraryService() {
     @Volatile
     internal var lastServerUnreachableMs: Long = 0L
 
-    internal val searchCache = HashMap<String, List<MediaItem>>()
+    internal val searchCache: MutableMap<String, List<MediaItem>> =
+        object : LinkedHashMap<String, List<MediaItem>>(16, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<MediaItem>>?): Boolean =
+                size > MAX_SEARCH_CACHE_ENTRIES
+        }
 
     override fun onCreate() {
         super.onCreate()
@@ -352,6 +358,7 @@ class AudiobookMediaService : MediaLibraryService() {
         session.release()
         player.release()
         _sharedStateFlow.value = NativePlayerStateSnapshot()
+        searchCache.clear()
         _widgetPlaybackStateFlow.value = WidgetPlaybackState()
         WidgetUpdater.requestUpdate(this)
         serviceScope.cancel()

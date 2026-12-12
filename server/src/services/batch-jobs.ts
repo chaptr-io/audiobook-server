@@ -571,7 +571,23 @@ export class BatchJobManager {
       job.currentBookTitle = initialCurrent.bookTitle;
     }
     const abortController = new AbortController();
-    const promise = Promise.resolve().then(() => runner(job.jobId, abortController.signal));
+    const promise = Promise.resolve()
+      .then(() => runner(job.jobId, abortController.signal))
+      .catch((err): BatchJobState => {
+        const failed = this.jobs.get(job.jobId);
+        this.activeJobs.delete(job.jobId);
+        this.lastTelemetryEmitMs.delete(job.jobId);
+        if (failed && failed.status === 'running') {
+          failed.status = 'failed';
+          failed.currentBookId = null;
+          failed.currentBookTitle = null;
+          failed.error = err instanceof Error ? err.message : String(err);
+          failed.finishedAt = new Date().toISOString();
+          this.events.emitBatchProgress(failed);
+          return this.cloneJob(failed);
+        }
+        return this.cloneJob(job);
+      });
     this.activeJobs.set(job.jobId, {
       kind,
       promise,
@@ -681,6 +697,7 @@ export class BatchJobManager {
       return this.cloneJob(failed);
     } finally {
       this.activeJobs.delete(jobId);
+      this.lastTelemetryEmitMs.delete(jobId);
     }
   }
 
@@ -782,6 +799,7 @@ export class BatchJobManager {
       return this.cloneJob(failed);
     } finally {
       this.activeJobs.delete(jobId);
+      this.lastTelemetryEmitMs.delete(jobId);
     }
   }
 

@@ -1,0 +1,389 @@
+import { randomUUID } from 'node:crypto';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
+import {
+  authors,
+  bookAuthors,
+  bookNarrators,
+  bookSeries,
+  books,
+  bookVersions,
+  chapters,
+  listeningSessions,
+  narrators,
+  progress,
+  series,
+  sessions,
+  tracks,
+  users,
+} from '../../db/schema';
+import {
+  canAccessBook,
+  loadUserAllowedLibraryIds,
+  resolveEffectivePermissions,
+} from '../../lib/permissions';
+import { getNonPrimaryVersionIds } from '../../services/book-versions';
+import type { AppDependencies, AuthContext } from '../../types';
+import { type BookAuthorEntry, type BookSeriesEntry, mapAbsMediaProgress } from './mappers';
+
+export const ABS_PLAYBACK_SESSION_IDLE_TTL_MS = 12 * 60 * 60 * 1000;
+export const ABS_PLAYBACK_SESSION_MAX_TTL_MS = 24 * 60 * 60 * 1000;
+export const MAX_ACTIVE_ABS_PLAYBACK_SESSIONS = 10_000;
+
+export interface ActiveAbsPlaybackSession {
+  id: string;
+  userId: string;
+  authSessionId: string;
+  bookId: string;
+  startedAtMs: number;
+  lastUpdatedAtMs: number;
+}
+
+export function isAbsPlaybackSessionExpired(
+  session: Pick<ActiveAbsPlaybackSession, 'startedAtMs' | 'lastUpdatedAtMs'>,
+  nowMs = Date.now()
+): boolean {
+  return (
+    nowMs - session.lastUpdatedAtMs > ABS_PLAYBACK_SESSION_IDLE_TTL_MS ||
+    nowMs - session.startedAtMs > ABS_PLAYBACK_SESSION_MAX_TTL_MS
+  );
+}
+
+export function pruneAbsPlaybackSessions(
+  map: Map<string, ActiveAbsPlaybackSession>,
+  nowMs = Date.now(),
+  maxEntries = MAX_ACTIVE_ABS_PLAYBACK_SESSIONS
+): void {
+  for (const [key, session] of map) {
+    if (isAbsPlaybackSessionExpired(session, nowMs)) {
+      map.delete(key);
+    }
+  }
+  const effectiveMax = Math.max(1, maxEntries);
+  while (map.size >= effectiveMax) {
+    const oldest = map.keys().next().value;
+    if (oldest === undefined) break;
+    map.delete(oldest);
+  }
+}
+
+export function resolveActivePlaybackAccess(
+  deps: AppDependencies,
+  active: ActiveAbsPlaybackSession,
+  nowMs: number
+): { auth: AuthContext; book: typeof books.$inferSelect } | null {
+  if (isAbsPlaybackSessionExpired(active, nowMs)) {
+    return null;
+  }
+
+  const nowIso = new Date(nowMs).toISOString();
+  const sessionRow = deps.db
+    .select({
+      id: sessions.id,
+      expiresAt: sessions.expiresAt,
+      revokedAt: sessions.revokedAt,
+      userId: users.id,
+      username: users.username,
+      role: users.role,
+      isActive: users.isActive,
+      canAccessAllLibraries: users.canAccessAllLibraries,
+      canDownload: users.canDownload,
+      canAccessExplicit: users.canAccessExplicit,
+    })
+    .from(sessions)
+    .innerJoin(users, eq(sessions.userId, users.id))
+    .where(
+      and(
+        eq(sessions.id, active.authSessionId),
+        eq(sessions.userId, active.userId),
+        isNull(sessions.revokedAt)
+      )
+    )
+    .get();
+
+  if (!sessionRow?.isActive || sessionRow.expiresAt <= nowIso) {
+    return null;
+  }
+
+  const allowedLibraryIds =
+    sessionRow.role === 'admin' || sessionRow.canAccessAllLibraries
+      ? []
+      : loadUserAllowedLibraryIds(deps.db, sessionRow.userId);
+  const freshAuth: AuthContext = {
+    userId: sessionRow.userId,
+    username: sessionRow.username,
+    role: sessionRow.role as 'admin' | 'user',
+    sessionId: sessionRow.id,
+    permissions: resolveEffectivePermissions(sessionRow, allowedLibraryIds),
+  };
+
+  const book = deps.db
+    .select()
+    .from(books)
+    .where(and(eq(books.id, active.bookId), isNull(books.trashedAt)))
+    .get();
+
+  if (!book || !canAccessBook(freshAuth, book)) {
+    return null;
+  }
+
+  return { auth: freshAuth, book };
+}
+
+export const MAX_ABS_ITEMS_LIMIT = 1000;
+export const MAX_ABS_LOCAL_SESSIONS = 200;
+export const MAX_ABS_TIME_LISTENING_SEC = 86_400;
+const ABS_SQL_IN_CHUNK_SIZE = 400;
+
+export function chunkIds<T>(items: T[], size = ABS_SQL_IN_CHUNK_SIZE): T[][] {
+  if (items.length <= size) return items.length > 0 ? [items] : [];
+  const chunks: T[][] = [];
+  for (let i = 0; i < items.length; i += size) {
+    chunks.push(items.slice(i, i + size));
+  }
+  return chunks;
+}
+
+export function loadBookRelations(deps: AppDependencies, bookIds: string[]) {
+  const tracksByBook = new Map<string, (typeof tracks.$inferSelect)[]>();
+  const chaptersByBook = new Map<string, (typeof chapters.$inferSelect)[]>();
+  const authorsByBook = new Map<string, BookAuthorEntry[]>();
+  const narratorsByBook = new Map<string, string[]>();
+  const seriesByBook = new Map<string, BookSeriesEntry[]>();
+
+  if (bookIds.length === 0) {
+    return { tracksByBook, chaptersByBook, authorsByBook, narratorsByBook, seriesByBook };
+  }
+
+  const bookIdChunks = chunkIds(bookIds);
+  const nonPrimaryVersionIds = new Set<string>();
+  for (const chunk of bookIdChunks) {
+    const rows = deps.db
+      .select({ id: bookVersions.id })
+      .from(bookVersions)
+      .where(and(inArray(bookVersions.bookId, chunk), eq(bookVersions.isPrimary, false)))
+      .all();
+    for (const v of rows) nonPrimaryVersionIds.add(v.id);
+  }
+
+  for (const chunk of bookIdChunks) {
+    const allTracks = deps.db
+      .select()
+      .from(tracks)
+      .where(and(inArray(tracks.bookId, chunk), isNull(tracks.missingAt)))
+      .all();
+    for (const t of allTracks) {
+      if (t.versionId && nonPrimaryVersionIds.has(t.versionId)) continue;
+      const list = tracksByBook.get(t.bookId) ?? [];
+      list.push(t);
+      tracksByBook.set(t.bookId, list);
+    }
+  }
+
+  for (const chunk of bookIdChunks) {
+    const allChapters = deps.db
+      .select()
+      .from(chapters)
+      .where(inArray(chapters.bookId, chunk))
+      .all();
+    for (const ch of allChapters) {
+      const list = chaptersByBook.get(ch.bookId) ?? [];
+      list.push(ch);
+      chaptersByBook.set(ch.bookId, list);
+    }
+  }
+
+  const allAuthors: Array<{ bookId: string; id: string; name: string; position: number }> = [];
+  for (const chunk of bookIdChunks) {
+    allAuthors.push(
+      ...deps.db
+        .select({
+          bookId: bookAuthors.bookId,
+          id: authors.id,
+          name: authors.name,
+          position: bookAuthors.position,
+        })
+        .from(bookAuthors)
+        .innerJoin(authors, eq(bookAuthors.authorId, authors.id))
+        .where(inArray(bookAuthors.bookId, chunk))
+        .all()
+    );
+  }
+  allAuthors.sort((a, b) => a.position - b.position);
+  for (const row of allAuthors) {
+    const list = authorsByBook.get(row.bookId) ?? [];
+    list.push({ id: row.id, name: row.name });
+    authorsByBook.set(row.bookId, list);
+  }
+
+  const allNarrators: Array<{ bookId: string; name: string; position: number }> = [];
+  for (const chunk of bookIdChunks) {
+    allNarrators.push(
+      ...deps.db
+        .select({
+          bookId: bookNarrators.bookId,
+          name: narrators.name,
+          position: bookNarrators.position,
+        })
+        .from(bookNarrators)
+        .innerJoin(narrators, eq(bookNarrators.narratorId, narrators.id))
+        .where(inArray(bookNarrators.bookId, chunk))
+        .all()
+    );
+  }
+  allNarrators.sort((a, b) => a.position - b.position);
+  for (const row of allNarrators) {
+    const list = narratorsByBook.get(row.bookId) ?? [];
+    list.push(row.name);
+    narratorsByBook.set(row.bookId, list);
+  }
+
+  const allSeries: Array<{
+    bookId: string;
+    id: string;
+    name: string;
+    sequence: string | null;
+    position: number;
+  }> = [];
+  for (const chunk of bookIdChunks) {
+    allSeries.push(
+      ...deps.db
+        .select({
+          bookId: bookSeries.bookId,
+          id: series.id,
+          name: series.name,
+          sequence: bookSeries.sequence,
+          position: bookSeries.position,
+        })
+        .from(bookSeries)
+        .innerJoin(series, eq(bookSeries.seriesId, series.id))
+        .where(inArray(bookSeries.bookId, chunk))
+        .all()
+    );
+  }
+  allSeries.sort((a, b) => a.position - b.position);
+  for (const row of allSeries) {
+    const list = seriesByBook.get(row.bookId) ?? [];
+    list.push({ id: row.id, name: row.name, sequence: row.sequence });
+    seriesByBook.set(row.bookId, list);
+  }
+
+  return { tracksByBook, chaptersByBook, authorsByBook, narratorsByBook, seriesByBook };
+}
+
+export function upsertBookProgress(
+  deps: AppDependencies,
+  userId: string,
+  bookId: string,
+  update: {
+    currentTime?: number;
+    isFinished?: boolean;
+    timeListened?: number;
+  }
+) {
+  const book = deps.db
+    .select()
+    .from(books)
+    .where(and(eq(books.id, bookId), isNull(books.trashedAt)))
+    .get();
+  if (!book) return null;
+
+  const existing = deps.db
+    .select()
+    .from(progress)
+    .where(and(eq(progress.userId, userId), eq(progress.bookId, bookId)))
+    .get();
+
+  const nowIso = new Date().toISOString();
+  const nextPosition =
+    typeof update.currentTime === 'number' && Number.isFinite(update.currentTime)
+      ? Math.max(0, update.currentTime)
+      : (existing?.positionSec ?? 0);
+
+  const duration = Math.max(0, book.durationSec ?? 0);
+  const nextFinished =
+    typeof update.isFinished === 'boolean'
+      ? update.isFinished
+      : duration > 0 && nextPosition >= duration - 1
+        ? true
+        : (existing?.isFinished ?? false);
+
+  const nextFinishedAt = nextFinished ? (existing?.finishedAt ?? nowIso) : null;
+
+  const nonPrimaryVersionIds = getNonPrimaryVersionIds(deps.db, bookId);
+  const firstTrack = deps.db
+    .select({ id: tracks.id, versionId: tracks.versionId })
+    .from(tracks)
+    .where(and(eq(tracks.bookId, bookId), isNull(tracks.missingAt)))
+    .all()
+    .filter((t) => !t.versionId || !nonPrimaryVersionIds.has(t.versionId))
+    .sort((a, b) => a.id.localeCompare(b.id))[0];
+
+  if (existing) {
+    deps.db
+      .update(progress)
+      .set({
+        positionSec: nextPosition,
+        isFinished: nextFinished,
+        finishedAt: nextFinishedAt,
+        clientUpdatedAt: nowIso,
+        serverUpdatedAt: nowIso,
+      })
+      .where(and(eq(progress.userId, userId), eq(progress.bookId, bookId)))
+      .run();
+  } else {
+    deps.db
+      .insert(progress)
+      .values({
+        userId,
+        bookId,
+        trackId: firstTrack?.id ?? null,
+        positionSec: nextPosition,
+        isFinished: nextFinished,
+        finishedAt: nextFinishedAt,
+        playbackRate: 1,
+        clientUpdatedAt: nowIso,
+        serverUpdatedAt: nowIso,
+      })
+      .run();
+  }
+
+  if (
+    typeof update.timeListened === 'number' &&
+    Number.isFinite(update.timeListened) &&
+    update.timeListened > 0
+  ) {
+    const clampedListened = Math.min(MAX_ABS_TIME_LISTENING_SEC, update.timeListened);
+    deps.db
+      .insert(listeningSessions)
+      .values({
+        id: randomUUID(),
+        userId,
+        bookId,
+        libraryId: book.libraryId ?? null,
+        deviceSessionId: null,
+        bookTitle: book.title,
+        bookAuthor: book.author ?? null,
+        startedAt: nowIso,
+        endedAt: nowIso,
+        timeListeningSec: clampedListened,
+        startPositionSec: Math.max(0, nextPosition - clampedListened),
+        endPositionSec: nextPosition,
+        playbackRate: existing?.playbackRate ?? 1,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      })
+      .run();
+  }
+
+  const saved = deps.db
+    .select()
+    .from(progress)
+    .where(and(eq(progress.userId, userId), eq(progress.bookId, bookId)))
+    .get();
+
+  return saved ? mapAbsMediaProgress(saved, book) : null;
+}
+
+export function filterAccessibleBooks(auth: AuthContext, rows: (typeof books.$inferSelect)[]) {
+  return rows.filter((b) => canAccessBook(auth, b));
+}

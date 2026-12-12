@@ -1,0 +1,333 @@
+import type { OpenAPIHono } from '@hono/zod-openapi';
+import { and, asc, eq, isNotNull, isNull, or } from 'drizzle-orm';
+import { books } from '../../db/schema';
+import { requireAdmin } from '../../middleware/auth';
+import { BatchJobConflictError } from '../../services/batch/types';
+import type { AppDependencies, HonoEnv } from '../../types';
+import {
+  batchAnalyzeLoudnessRoute,
+  batchCheckFileMetadataRoute,
+  batchEmbedRoute,
+  batchImportFileMetadataRoute,
+  batchQuickMatchRoute,
+  batchRescanRoute,
+  batchSyncSidecarsRoute,
+  cancelBatchJobRoute,
+  getBatchJobRoute,
+  listBatchJobsRoute,
+} from './schemas';
+
+export function registerBatchJobRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDependencies) {
+  // 4. Batch Quick Embed Metadata (Admin only)
+  router.openapi(batchEmbedRoute, (c) => {
+    const body = c.req.valid('json');
+    const job = deps.batchJobs.startBatchEmbed(body.bookIds, {
+      embedCover: body.embedCover,
+    });
+    return c.json(job, 202);
+  });
+
+  // 5. Batch Quick Match (Admin only)
+  router.openapi(batchQuickMatchRoute, (c) => {
+    const body = c.req.valid('json');
+    const job = deps.batchJobs.startBatchQuickMatch(body.bookIds, {
+      region: body.region,
+      provider: body.provider,
+      overwriteFields: body.overwriteFields,
+      overwriteFieldList: body.overwriteFieldList,
+      overwriteCover: body.overwriteCover,
+      skipMatched: body.skipMatched,
+      skipIfAsin: body.skipIfAsin,
+      writeSidecar: body.writeSidecar,
+      excludeTranslators: body.excludeTranslators,
+    });
+    return c.json(job, 202);
+  });
+
+  // 6. Batch Re-Scan (Admin only)
+  router.openapi(batchRescanRoute, (c) => {
+    const body = c.req.valid('json');
+    const job = deps.batchJobs.startBatchRescan(body.bookIds, {
+      rescanMetadata: body.rescanMetadata,
+    });
+    return c.json(job, 202);
+  });
+
+  // 6b. Batch Import from Embedded Audio File Metadata (Admin only)
+  router.openapi(batchImportFileMetadataRoute, (c) => {
+    const body = c.req.valid('json');
+    let targetBookIds: string[];
+
+    if (body.bookIds && body.bookIds.length > 0) {
+      targetBookIds = body.bookIds;
+    } else if (body.libraryId) {
+      targetBookIds = deps.db
+        .select({ id: books.id })
+        .from(books)
+        .where(and(eq(books.libraryId, body.libraryId), isNull(books.missingAt)))
+        .orderBy(asc(books.title))
+        .all()
+        .map((b) => b.id);
+    } else {
+      targetBookIds = [];
+    }
+
+    if (targetBookIds.length === 0) {
+      return c.json({ error: 'No active audiobooks found to import metadata for' }, 400);
+    }
+
+    const job = deps.batchJobs.startBatchImportFileMetadata(targetBookIds, {
+      writeSidecar: body.writeSidecar,
+      importCover: body.importCover,
+    });
+    return c.json(job, 202);
+  });
+
+  // 6c. Batch Check Embedded Audio File Metadata Sync (Admin only)
+  router.openapi(batchCheckFileMetadataRoute, (c) => {
+    const body = c.req.valid('json');
+    let targetBookIds: string[];
+
+    if (body.bookIds && body.bookIds.length > 0) {
+      targetBookIds = body.bookIds;
+    } else if (body.libraryId) {
+      targetBookIds = deps.db
+        .select({ id: books.id })
+        .from(books)
+        .where(and(eq(books.libraryId, body.libraryId), isNull(books.missingAt)))
+        .orderBy(asc(books.title))
+        .all()
+        .map((b) => b.id);
+    } else {
+      targetBookIds = [];
+    }
+
+    if (targetBookIds.length === 0) {
+      return c.json({ error: 'No active audiobooks found to check metadata for' }, 400);
+    }
+
+    const job = deps.batchJobs.startBatchCheckFileMetadata(targetBookIds, {
+      onlyUnchecked: body.onlyUnchecked,
+    });
+    return c.json(job, 202);
+  });
+
+  // 6c-2. Batch Sync metadata.json Sidecars (Admin only)
+  router.openapi(batchSyncSidecarsRoute, (c) => {
+    const body = c.req.valid('json') ?? { skipUpToDate: true };
+    const scope =
+      body.scope ??
+      (body.onlyMatched === false
+        ? 'all'
+        : body.onlyMatched === true
+          ? 'matched'
+          : 'matched_or_analyzed');
+    const skipUpToDate = body.skipUpToDate ?? true;
+    let targetBookIds: string[];
+
+    if (body.bookIds && body.bookIds.length > 0) {
+      targetBookIds = body.bookIds;
+    } else {
+      const conditions = [isNull(books.missingAt), isNull(books.trashedAt)];
+      if (body.libraryId) {
+        conditions.push(eq(books.libraryId, body.libraryId));
+      }
+      if (scope === 'matched') {
+        conditions.push(or(isNotNull(books.matchedSource), isNotNull(books.matchedAt))!);
+      } else if (scope === 'matched_or_analyzed') {
+        conditions.push(
+          or(
+            isNotNull(books.matchedSource),
+            isNotNull(books.matchedAt),
+            isNotNull(books.loudnessI)
+          )!
+        );
+      }
+      targetBookIds = deps.db
+        .select({ id: books.id })
+        .from(books)
+        .where(and(...conditions))
+        .orderBy(asc(books.title))
+        .all()
+        .map((b) => b.id);
+    }
+
+    if (targetBookIds.length === 0) {
+      return c.json(
+        {
+          error:
+            scope === 'matched'
+              ? 'No matched audiobooks found to sync metadata.json for'
+              : scope === 'matched_or_analyzed'
+                ? 'No matched or loudness-analyzed audiobooks found to sync metadata.json for'
+                : 'No active audiobooks found to sync metadata.json for',
+        },
+        400
+      );
+    }
+
+    const job = deps.batchJobs.startBatchSyncSidecars(targetBookIds, {
+      scope,
+      skipUpToDate,
+    });
+    return c.json(job, 202);
+  });
+
+  // 6d. Batch Analyze Loudness (Admin only)
+  router.openapi(batchAnalyzeLoudnessRoute, (c) => {
+    const body = c.req.valid('json') ?? {};
+    let targetBookIds: string[];
+
+    if (body.bookIds && body.bookIds.length > 0) {
+      targetBookIds = body.bookIds;
+    } else if (body.libraryId) {
+      targetBookIds = deps.db
+        .select({ id: books.id })
+        .from(books)
+        .where(
+          and(eq(books.libraryId, body.libraryId), isNull(books.missingAt), isNull(books.trashedAt))
+        )
+        .orderBy(asc(books.title))
+        .all()
+        .map((b) => b.id);
+    } else {
+      targetBookIds = deps.db
+        .select({ id: books.id })
+        .from(books)
+        .where(and(isNull(books.missingAt), isNull(books.trashedAt)))
+        .orderBy(asc(books.title))
+        .all()
+        .map((b) => b.id);
+    }
+
+    if (targetBookIds.length === 0) {
+      return c.json({ error: 'No active audiobooks found to analyze loudness for' }, 400);
+    }
+
+    const job = deps.batchJobs.startBatchAnalyzeLoudness(targetBookIds, {
+      force: body.force,
+    });
+    return c.json(job, 202);
+  });
+
+  // 7. Batch Jobs status (Admin sees global jobs + own user-scoped jobs; non-admin sees only own user-scoped jobs)
+  router.post('/convert', requireAdmin, async (c) => {
+    const auth = c.get('auth');
+    const body = (await c.req.json().catch(() => null)) as {
+      bookIds?: unknown;
+      format?: unknown;
+      bitrate?: unknown;
+      mono?: unknown;
+      sourceVersionId?: unknown;
+      originalHandling?: unknown;
+    } | null;
+
+    if (!body || !Array.isArray(body.bookIds) || body.bookIds.length === 0) {
+      return c.json({ error: 'bookIds must be a non-empty array' }, 400);
+    }
+    const bookIds = body.bookIds.filter(
+      (id): id is string => typeof id === 'string' && id.length > 0
+    );
+    if (bookIds.length === 0) {
+      return c.json({ error: 'bookIds must contain valid book IDs' }, 400);
+    }
+    if (body.format !== 'm4b' && body.format !== 'opus') {
+      return c.json({ error: 'format must be "m4b" or "opus"' }, 400);
+    }
+    const validBitrates =
+      body.format === 'm4b' ? ['auto', '64k', '96k', '128k'] : ['auto', '32k', '48k', '64k'];
+    const bitrate =
+      typeof body.bitrate === 'string' && validBitrates.includes(body.bitrate)
+        ? (body.bitrate as 'auto' | '32k' | '48k' | '64k' | '96k' | '128k')
+        : body.format === 'm4b'
+          ? 'auto'
+          : '48k';
+
+    const sourceVersionId =
+      typeof body.sourceVersionId === 'string' && body.sourceVersionId.length > 0
+        ? body.sourceVersionId
+        : undefined;
+    const originalHandling =
+      body.originalHandling === 'keep' || body.originalHandling === 'recycle'
+        ? body.originalHandling
+        : 'keep';
+
+    try {
+      const job = deps.batchJobs.startBatchConvert(bookIds, {
+        format: body.format,
+        bitrate,
+        mono: Boolean(body.mono && body.format === 'opus'),
+        sourceVersionId,
+        originalHandling,
+        actor: { userId: auth.userId, username: auth.username },
+      });
+      return c.json(job, 202);
+    } catch (err) {
+      if (err instanceof BatchJobConflictError) {
+        return c.json({ error: err.message }, 409);
+      }
+      throw err;
+    }
+  });
+
+  router.openapi(listBatchJobsRoute, (c) => {
+    const auth = c.get('auth');
+    const all = deps.batchJobs.listJobs();
+    const visible = all.filter((j) =>
+      j.ownerUserId ? j.ownerUserId === auth.userId : auth.role === 'admin'
+    );
+    return c.json({ items: visible }, 200);
+  });
+
+  router.openapi(getBatchJobRoute, (c) => {
+    const auth = c.get('auth');
+    const { jobId } = c.req.valid('param');
+    const job = deps.batchJobs.getJob(jobId);
+    if (!job) {
+      if (auth.role !== 'admin') {
+        return c.json({ error: 'Admin access required' }, 403);
+      }
+      return c.json({ error: 'Batch job not found' }, 404);
+    }
+    const allowed = job.ownerUserId ? job.ownerUserId === auth.userId : auth.role === 'admin';
+    if (!allowed) {
+      return c.json({ error: 'Forbidden' }, 403);
+    }
+    return c.json(job, 200);
+  });
+
+  router.openapi(cancelBatchJobRoute, async (c) => {
+    const auth = c.get('auth');
+    const { jobId } = c.req.valid('param');
+    const existing = deps.batchJobs.getJob(jobId);
+    if (!existing) {
+      if (auth.role !== 'admin') {
+        return c.json({ error: 'Admin access required' }, 403);
+      }
+      return c.json({ error: 'Batch job not found' }, 404);
+    }
+    const allowed = existing.ownerUserId
+      ? existing.ownerUserId === auth.userId
+      : auth.role === 'admin';
+    if (!allowed) {
+      return c.json({ error: 'Forbidden' }, 403);
+    }
+    const result = await deps.batchJobs.cancelJob(jobId);
+    if (result.outcome === 'not_found') {
+      return c.json({ error: 'Batch job not found' }, 404);
+    }
+    if (result.outcome === 'not_running') {
+      return c.json(
+        {
+          error: 'Batch job is not currently running',
+          job: result.job,
+        },
+        409
+      );
+    }
+    if (result.outcome === 'cancelling') {
+      return c.json(result.job, 202);
+    }
+    return c.json(result.job, 200);
+  });
+}

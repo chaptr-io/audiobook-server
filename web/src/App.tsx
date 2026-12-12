@@ -13,8 +13,6 @@ import {
 } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { AppErrorBoundary } from './components/AppErrorBoundary';
-import { ScanModeModal } from './components/admin/ScanModeModal';
-import { BatchJobToast } from './components/batch/BatchJobToast';
 import type { SelectionBatchActions } from './components/batch/SelectionManageMenu';
 import { AppHeader } from './components/layout/AppHeader';
 import { HeaderTasksButton } from './components/layout/HeaderTasksButton';
@@ -37,9 +35,7 @@ import {
   WorkspaceModals,
 } from './components/layout/WorkspaceModals';
 import { WorkspaceRoutes } from './components/layout/WorkspaceRoutes';
-import { SeriesDownloadModal } from './components/library/SeriesDownloadModal';
 import { PlayerBar } from './components/player/PlayerBar';
-import { ReloadDiagnosticToast } from './components/ui/ReloadDiagnosticToast';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import {
   DownloadsProvider,
@@ -84,8 +80,24 @@ import { HomePage } from './pages/HomePage';
 import type { BookSummary, LibrarySummary } from './types/api';
 
 const loadAuthScreen = createMemoizedLoader(() => import('./components/auth/AuthScreen'));
+const loadBatchJobToast = createMemoizedLoader(() => import('./components/batch/BatchJobToast'));
+const loadSeriesDownloadModal = createMemoizedLoader(
+  () => import('./components/library/SeriesDownloadModal')
+);
+const loadScanModeModal = createMemoizedLoader(() => import('./components/admin/ScanModeModal'));
+const loadReloadDiagnosticToast = createMemoizedLoader(
+  () => import('./components/ui/ReloadDiagnosticToast')
+);
 
 const AuthScreen = lazy(() => loadAuthScreen().then((m) => ({ default: m.AuthScreen })));
+const BatchJobToast = lazy(() => loadBatchJobToast().then((m) => ({ default: m.BatchJobToast })));
+const SeriesDownloadModal = lazy(() =>
+  loadSeriesDownloadModal().then((m) => ({ default: m.SeriesDownloadModal }))
+);
+const ScanModeModal = lazy(() => loadScanModeModal().then((m) => ({ default: m.ScanModeModal })));
+const ReloadDiagnosticToast = lazy(() =>
+  loadReloadDiagnosticToast().then((m) => ({ default: m.ReloadDiagnosticToast }))
+);
 
 const SIDEBAR_COLLAPSED_STORAGE_KEY = 'audiobook_sidebar_collapsed';
 
@@ -955,16 +967,18 @@ function LibraryWorkspace() {
                 summaryParams={toastTraySummaryParams}
                 isDocked={floatingToasts.hasDocked}
               >
-                <BatchJobToast
-                  {...sharedBatchJobToastProps}
-                  mode="tray"
-                  isDocked={floatingToasts.hasDocked}
-                  onUndock={() => {
-                    setDockedToastIds(new Set());
-                    closeTasksTray();
-                  }}
-                  onCloseTray={closeTasksTray}
-                />
+                <Suspense fallback={null}>
+                  <BatchJobToast
+                    {...sharedBatchJobToastProps}
+                    mode="tray"
+                    isDocked={floatingToasts.hasDocked}
+                    onUndock={() => {
+                      setDockedToastIds(new Set());
+                      closeTasksTray();
+                    }}
+                    onCloseTray={closeTasksTray}
+                  />
+                </Suspense>
               </ConnectedHeaderTasksButton>
             ) : undefined
           }
@@ -1199,44 +1213,50 @@ function LibraryWorkspace() {
       <PlayerBar mobileDockSlot={mobilePlayerDockSlot} />
 
       {/* Optional Reload / Blink Diagnostics Toast */}
-      <ReloadDiagnosticToast />
+      <Suspense fallback={null}>
+        <ReloadDiagnosticToast />
+      </Suspense>
 
       {/* Live Scan, Embed & Batch Job Progress Stack */}
       {floatingToasts.hasFloating && (
         <FloatingTasksGate>
-          <BatchJobToast
-            {...sharedBatchJobToastProps}
-            jobs={floatingToasts.jobs}
-            scans={floatingToasts.scans}
-            embeds={floatingToasts.embeds}
-            downloadSummary={floatingToasts.downloadSummary}
-            uploadSummary={floatingToasts.uploadSummary}
-            onDismissAll={floatingToasts.hasDocked ? undefined : handleDismissAllToasts}
-            mode="floating"
-            onMinimize={() =>
-              setDockedToastIds((prev) => {
-                const next = new Set(prev);
-                for (const key of floatingToasts.floatingKeys) {
-                  next.add(key);
-                }
-                return next;
-              })
-            }
-          />
+          <Suspense fallback={null}>
+            <BatchJobToast
+              {...sharedBatchJobToastProps}
+              jobs={floatingToasts.jobs}
+              scans={floatingToasts.scans}
+              embeds={floatingToasts.embeds}
+              downloadSummary={floatingToasts.downloadSummary}
+              uploadSummary={floatingToasts.uploadSummary}
+              onDismissAll={floatingToasts.hasDocked ? undefined : handleDismissAllToasts}
+              mode="floating"
+              onMinimize={() =>
+                setDockedToastIds((prev) => {
+                  const next = new Set(prev);
+                  for (const key of floatingToasts.floatingKeys) {
+                    next.add(key);
+                  }
+                  return next;
+                })
+              }
+            />
+          </Suspense>
         </FloatingTasksGate>
       )}
 
       {showSelectionDownloadModal && selectedBooks.length > 0 && (
-        <SeriesDownloadModal
-          entityLabel="Selection"
-          seriesName={
-            selectedBooks.length === 1
-              ? selectedBooks[0]!.title
-              : `${selectedBooks.length} Selected Books`
-          }
-          books={selectedBooks}
-          onClose={() => setShowSelectionDownloadModal(false)}
-        />
+        <Suspense fallback={null}>
+          <SeriesDownloadModal
+            entityLabel="Selection"
+            seriesName={
+              selectedBooks.length === 1
+                ? selectedBooks[0]!.title
+                : `${selectedBooks.length} Selected Books`
+            }
+            books={selectedBooks}
+            onClose={() => setShowSelectionDownloadModal(false)}
+          />
+        </Suspense>
       )}
 
       <WorkspaceModals
@@ -1389,23 +1409,26 @@ function LibraryWorkspace() {
         }}
       />
 
-      <ScanModeModal
-        isOpen={scanModalLibrary !== null}
-        scopeLabel={scanModalLibrary ? `"${scanModalLibrary.name}"` : 'Library'}
-        isBusy={
-          scanModalLibrary !== null &&
-          (scanningLibraryIds.has(scanModalLibrary.id) ||
-            (scanModalLibrary.id === activeLibrary?.id && quickScanning))
-        }
-        onClose={() => setScanModalLibrary(null)}
-        onConfirm={() => {
-          const target = scanModalLibrary;
-          setScanModalLibrary(null);
-          if (target) {
-            void handleScanLibrary(target);
-          }
-        }}
-      />
+      {scanModalLibrary !== null && (
+        <Suspense fallback={null}>
+          <ScanModeModal
+            isOpen={true}
+            scopeLabel={`"${scanModalLibrary.name}"`}
+            isBusy={
+              scanningLibraryIds.has(scanModalLibrary.id) ||
+              (scanModalLibrary.id === activeLibrary?.id && quickScanning)
+            }
+            onClose={() => setScanModalLibrary(null)}
+            onConfirm={() => {
+              const target = scanModalLibrary;
+              setScanModalLibrary(null);
+              if (target) {
+                void handleScanLibrary(target);
+              }
+            }}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

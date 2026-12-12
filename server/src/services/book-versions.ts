@@ -869,14 +869,17 @@ export function restoreBookVersion(
 export function purgeBookVersion(
   db: AppDatabase,
   versionId: string,
-  actor?: BookHistoryActor
+  actor?: BookHistoryActor,
+  expectedBookId?: string
 ): { deletedFiles: boolean; sizeBytes: number } {
   const version = db
     .select()
     .from(bookVersions)
     .where(and(eq(bookVersions.id, versionId), isNotNull(bookVersions.trashedAt)))
     .get();
-  if (!version) throw new Error('Recycled version not found');
+  if (!version || (expectedBookId && version.bookId !== expectedBookId)) {
+    throw new Error('Recycled version not found');
+  }
 
   const book = db.select().from(books).where(eq(books.id, version.bookId)).get();
   let deletedFiles = false;

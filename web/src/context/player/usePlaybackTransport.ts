@@ -344,9 +344,11 @@ export function usePlaybackTransport({
   ]);
 
   const seek = useCallback(
-    (seconds: number) => {
+    (seconds: number, options?: { skipHistory?: boolean }) => {
       resumeGenRef.current += 1;
-      recordPositionHistoryRef.current('seek');
+      if (!options?.skipHistory) {
+        recordPositionHistoryRef.current('seek');
+      }
       if (audioRef.current?.paused) {
         manualSeekSincePauseRef.current = true;
       }
@@ -434,8 +436,10 @@ export function usePlaybackTransport({
   );
 
   const seekOverall = useCallback(
-    (overallSeconds: number) => {
-      recordPositionHistoryRef.current('seek');
+    (overallSeconds: number, options?: { skipHistory?: boolean }) => {
+      if (!options?.skipHistory) {
+        recordPositionHistoryRef.current('seek');
+      }
       if (isStandbyBookRef.current && bookRef.current) {
         const activeBook = bookRef.current;
         const resolved = resolveBookPosition(
@@ -472,7 +476,7 @@ export function usePlaybackTransport({
       if (!resolved) return;
 
       if (resolved.trackIndex === trackIndexRef.current) {
-        seek(resolved.trackPositionSec);
+        seek(resolved.trackPositionSec, { skipHistory: true });
       } else {
         const wasPlaying = !audio.paused;
         void selectTrack(resolved.trackIndex, resolved.trackPositionSec, wasPlaying);
@@ -485,7 +489,7 @@ export function usePlaybackTransport({
     (deltaSeconds: number) => {
       recordPositionHistoryRef.current('skip');
       if (isStandbyBookRef.current && bookRef.current) {
-        seekOverall(Math.max(0, getCurrentOverallPos() + deltaSeconds));
+        seekOverall(Math.max(0, getCurrentOverallPos() + deltaSeconds), { skipHistory: true });
         return;
       }
       const nativeBridge = getNativeBridge();
@@ -497,9 +501,9 @@ export function usePlaybackTransport({
       const activeBook = bookRef.current;
       if (!audio || !activeBook) return;
       if (activeBook.tracks.length > 1) {
-        seekOverall(getCurrentOverallPos() + deltaSeconds);
+        seekOverall(getCurrentOverallPos() + deltaSeconds, { skipHistory: true });
       } else {
-        seek(audio.currentTime + deltaSeconds);
+        seek(audio.currentTime + deltaSeconds, { skipHistory: true });
       }
     },
     [getCurrentOverallPos, seek, seekOverall]
@@ -598,7 +602,7 @@ export function usePlaybackTransport({
     if (!target) return;
 
     if (target.trackIndex === trackIndexRef.current) {
-      seek(target.trackStartSec);
+      seek(target.trackStartSec, { skipHistory: true });
     } else {
       const wasPlaying = !audio.paused;
       await selectTrack(target.trackIndex, target.trackStartSec, wasPlaying);
@@ -631,7 +635,7 @@ export function usePlaybackTransport({
     if (!activeBook || !audio) return;
     const tl = timelineRef.current;
     if (tl.chapters.length === 0) {
-      seek(0);
+      seek(0, { skipHistory: true });
       return;
     }
     const track = activeBook.tracks[trackIndexRef.current];
@@ -640,7 +644,7 @@ export function usePlaybackTransport({
     if (!target) return;
 
     if (target.chapter.trackIndex === trackIndexRef.current) {
-      seek(target.chapter.trackStartSec);
+      seek(target.chapter.trackStartSec, { skipHistory: true });
     } else {
       const wasPlaying = !audio.paused;
       await selectTrack(target.chapter.trackIndex, target.chapter.trackStartSec, wasPlaying);

@@ -9,6 +9,15 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.12.7',
+    date: '2026-12-12',
+    title: 'Audit Low Hygiene, Shared HTTP Pool & Bridge Tests',
+    changes: [
+      'Share ApiClient OkHttpClient pool for authenticated media streaming with unbounded call timeout, fix EQ band rounding, and bound Android Auto search cache',
+      'Sync NativePlayerStateSnapshot fields, prune stale Tink and blanket Media3 ProGuard rules, and expand AudiobookJsBridge unit test coverage',
+    ],
+  },
+  {
     version: '1.12.6',
     date: '2026-12-12',
     title: 'Offline bookmarks, security, theming & player parity',

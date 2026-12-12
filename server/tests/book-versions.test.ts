@@ -195,9 +195,12 @@ describe('book-versions service', () => {
     expect(existsSync(join(tempDir, `Author/My Book/.versions/${primaryId}/01.mp3`))).toBe(true);
     expect(existsSync(join(tempDir, 'Author/My Book/My Book.m4b'))).toBe(true);
 
-    // Trash again and permanently purge
+    // Trash again and verify cross-book purge is rejected before permanently purging
     trashBookVersion(db, 'book-1', primaryId!);
-    const purged = purgeBookVersion(db, primaryId!);
+    expect(() => purgeBookVersion(db, primaryId!, undefined, 'other-book-id')).toThrow(
+      'Recycled version not found'
+    );
+    const purged = purgeBookVersion(db, primaryId!, undefined, 'book-1');
     expect(purged.deletedFiles).toBe(true);
     const remaining = listBookVersions(db, 'book-1', { includeTrashed: true });
     expect(remaining.length).toBe(1);

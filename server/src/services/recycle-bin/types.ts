@@ -1,0 +1,77 @@
+export const RECYCLE_BIN_DIR_NAME = '.recycle-bin';
+
+export const SIDECAR_COVER_EXTS = ['.jpg', '.png', '.webp'] as const;
+
+export const RECYCLED_INBOX_AUDIO_MIME_TYPES: Record<string, string> = {
+  '.mp3': 'audio/mpeg',
+  '.m4b': 'audio/mp4',
+  '.m4a': 'audio/mp4',
+  '.flac': 'audio/flac',
+  '.ogg': 'audio/ogg',
+  '.opus': 'audio/opus',
+  '.aac': 'audio/aac',
+  '.wav': 'audio/wav',
+  '.wma': 'audio/x-ms-wma',
+};
+
+export type RecycleBinSource = 'library' | 'inbox' | 'version';
+
+export interface RecycleBinFilter {
+  libraryId?: string;
+  source?: RecycleBinSource;
+}
+
+export interface RecycleMoveResult {
+  trashedCount: number;
+  filesMovedCount: number;
+  trashedBookIds: string[];
+  warnings: string[];
+}
+
+export interface RecycleRestoreResult {
+  restoredCount: number;
+  restoredBookIds: string[];
+  conflicts: Array<{ bookId: string; title: string; reason: string }>;
+  warnings: string[];
+}
+
+export interface RecyclePurgeResult {
+  deletedCount: number;
+  filesDeletedCount: number;
+  deletedBookIds: string[];
+  warnings: string[];
+}
+
+export interface RecycledBookItem {
+  id: string;
+  source: RecycleBinSource;
+  sourceKind: 'folder' | 'file' | null;
+  libraryId: string | null;
+  libraryName: string | null;
+  bookId?: string | null;
+  bookTrashed?: boolean;
+  versionLabel?: string | null;
+  versionFormat?: string | null;
+  versionTrackCount?: number | null;
+  title: string;
+  author: string | null;
+  series: string | null;
+  seriesIndex: string | null;
+  durationSec: number;
+  hasCover: boolean;
+  coverHash: string | null;
+  originalRelativePath: string;
+  trashedAt: string;
+  trashedByUserId: string | null;
+  trashedByUsername: string | null;
+  filesMoved: boolean;
+  sizeBytes: number | null;
+  expiresAt: string | null;
+}
+
+export interface RecycledInboxAudioFile {
+  filePath: string;
+  mimeType: string;
+  filename: string;
+  sizeBytes: number;
+}

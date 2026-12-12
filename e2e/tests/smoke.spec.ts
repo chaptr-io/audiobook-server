@@ -3,12 +3,12 @@ import { expect, test } from '@playwright/test';
 test.describe.serial('Audiobook Server E2E Smoke', () => {
   test('registers first admin, scans seeded audiobook, searches via FTS5, plays audio, and verifies Admin Backups + modal Back button', async ({
     page,
-  }) => {
-    // 1. First-user registration on fresh ephemeral DB (or sign-in if retrying against same container)
+  }, testInfo) => {
+    // 1. First-user registration on fresh ephemeral DB (allow sign-in only on Playwright retries)
     await page.goto('/');
     const authSubmitBtn = page
       .locator('form')
-      .getByRole('button', { name: /create account|sign in/i });
+      .getByRole('button', { name: testInfo.retry === 0 ? /create account/i : /create account|sign in/i });
     await expect(authSubmitBtn).toBeVisible();
 
     await page.getByRole('textbox', { name: 'Username' }).fill('e2eadmin');

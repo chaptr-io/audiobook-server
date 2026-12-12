@@ -563,4 +563,47 @@ describe('Multi-device Auth & Sessions', () => {
     });
     expect(meAfter.status).toBe(401);
   });
+
+  it('invalidates authCache on refresh-only logout and scopes ab_saved_accounts cookie to /api/auth', async () => {
+    ctx = createTestContext();
+    const regRes = await ctx.app.request('/api/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        username: 'cookieuser',
+        password: 'password1234',
+        deviceName: 'Web Browser',
+        setCookies: true,
+      }),
+    });
+    expect(regRes.status).toBe(201);
+    const setCookies = regRes.headers.getSetCookie?.() ?? [regRes.headers.get('set-cookie') ?? ''];
+    const jarCookie = setCookies.find(
+      (c) => c.startsWith('ab_saved_accounts=') && !c.includes('Max-Age=0')
+    );
+    expect(jarCookie).toBeTruthy();
+    expect(jarCookie).toContain('Path=/api/auth');
+
+    const regBody = (await regRes.json()) as { accessToken: string; refreshToken: string };
+
+    // Populate the 5s authCache
+    const meBefore = await ctx.app.request('/api/auth/me', {
+      headers: { Authorization: `Bearer ${regBody.accessToken}` },
+    });
+    expect(meBefore.status).toBe(200);
+
+    // Logout using only the refresh token (no Authorization header / access cookie)
+    const logoutRes = await ctx.app.request('/api/auth/logout', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken: regBody.refreshToken }),
+    });
+    expect(logoutRes.status).toBe(200);
+
+    // Cached access token must be invalidated immediately
+    const meAfter = await ctx.app.request('/api/auth/me', {
+      headers: { Authorization: `Bearer ${regBody.accessToken}` },
+    });
+    expect(meAfter.status).toBe(401);
+  });
 });

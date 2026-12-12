@@ -15,9 +15,10 @@ class AuthenticatedDataSourceFactory(
     private val apiClient: ApiClient,
 ) : DataSource.Factory {
 
-    private val streamingClient: OkHttpClient = OkHttpClient.Builder()
+    private val streamingClient: OkHttpClient = apiClient.sharedHttpClient.newBuilder()
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
+        .callTimeout(0, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
         .addInterceptor { chain ->
             val original = chain.request()

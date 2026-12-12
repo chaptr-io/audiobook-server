@@ -11,12 +11,18 @@ export interface NativePlayerStateSnapshot {
   isPlaying: boolean;
   isBuffering: boolean;
   playbackRate: number;
+  defaultPlaybackRate?: number;
   volumeBoostDb?: number;
+  defaultVolumeBoostDb?: number;
   autoNormalizeEnabled?: boolean;
+  defaultAutoNormalizeEnabled?: boolean;
   drcEnabled?: boolean;
+  defaultDrcEnabled?: boolean;
   bookLoudnessLufs?: number | null;
   eqPreset?: string;
   eqBands?: number[];
+  defaultEqPreset?: string;
+  defaultEqBands?: number[];
   sleepTimerKind: 'off' | 'minutes' | 'end_of_chapter';
   sleepRemainingSec: number | null;
   sleepDurationSec?: number | null;
@@ -24,11 +30,12 @@ export interface NativePlayerStateSnapshot {
   forwardSec: number;
   longRewindSec?: number;
   longForwardSec?: number;
-  smartRewindEnabled: boolean;
-  smartRewindMaxSec: number;
+  useChapterTrack?: boolean;
+  isPlayingLocal?: boolean;
   progress?: Progress | null;
   bookmarkReturnOverallSec?: number | null;
   bookmarkReturnTitle?: string | null;
+  playbackError?: string | null;
 }
 
 export type NativeDownloadStatus = 'queued' | 'downloading' | 'downloaded' | 'failed';

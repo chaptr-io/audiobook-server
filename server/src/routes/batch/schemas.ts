@@ -1,0 +1,559 @@
+import { createRoute, z } from '@hono/zod-openapi';
+import { QUICK_MATCH_OVERWRITE_FIELDS } from '../../services/batch-jobs';
+import {
+  AudibleRegionSchema,
+  BatchJobSchema,
+  BookSummarySchema,
+  ErrorSchema,
+  ProgressSchema,
+  QuickMatchProviderSchema,
+} from '../schemas';
+
+export const BatchBookIdsSchema = z.array(z.string().uuid()).min(1).max(5000);
+
+export const ListPatchModeSchema = z.enum(['replace', 'add', 'remove']);
+
+export const StringListPatchSchema = z.object({
+  mode: ListPatchModeSchema,
+  values: z.array(z.string().trim().min(1).max(200)),
+});
+
+export const SeriesPatchSchema = z.object({
+  mode: ListPatchModeSchema,
+  name: z.string().trim().max(300).nullable(),
+});
+
+export const BatchProgressBodySchema = z
+  .object({
+    bookIds: BatchBookIdsSchema,
+    isFinished: z.boolean(),
+    finishedAt: z.string().datetime({ offset: true }).nullable().optional(),
+  })
+  .openapi('BatchProgressRequest');
+
+export const BatchMetadataBodySchema = z
+  .object({
+    bookIds: BatchBookIdsSchema,
+    fields: z.object({
+      authors: StringListPatchSchema.optional(),
+      narrators: StringListPatchSchema.optional(),
+      series: SeriesPatchSchema.optional(),
+      publisher: z.string().trim().max(300).nullable().optional(),
+      publishedYear: z.number().int().min(1000).max(2999).nullable().optional(),
+      publishedDate: z
+        .string()
+        .trim()
+        .regex(/^\d{4}(-\d{2}(-\d{2})?)?$/, 'Use YYYY-MM-DD or YYYY-MM format')
+        .nullable()
+        .optional(),
+      language: z.string().trim().max(100).nullable().optional(),
+      genres: StringListPatchSchema.optional(),
+      tags: StringListPatchSchema.optional(),
+      explicit: z.boolean().optional(),
+      abridged: z.boolean().optional(),
+    }),
+    writeSidecar: z.boolean().optional().default(true),
+  })
+  .openapi('BatchMetadataRequest');
+
+export const BatchDeleteBodySchema = z
+  .object({
+    bookIds: BatchBookIdsSchema,
+    deleteFiles: z.boolean().optional().default(false),
+    mode: z.enum(['recycle_bin', 'permanent', 'db_only']).optional(),
+  })
+  .openapi('BatchDeleteRequest');
+
+export const BatchEmbedBodySchema = z
+  .object({
+    bookIds: BatchBookIdsSchema,
+    embedCover: z.boolean().optional().default(true),
+  })
+  .openapi('BatchEmbedRequest');
+
+export const QuickMatchOverwriteFieldSchema = z.enum(QUICK_MATCH_OVERWRITE_FIELDS);
+
+export const BatchQuickMatchBodySchema = z
+  .object({
+    bookIds: BatchBookIdsSchema,
+    region: AudibleRegionSchema.optional().default('us'),
+    provider: QuickMatchProviderSchema.optional().default('auto'),
+    overwriteFields: z.boolean().optional().default(false),
+    overwriteFieldList: z.array(QuickMatchOverwriteFieldSchema).optional(),
+    overwriteCover: z.boolean().optional().default(false),
+    skipMatched: z.boolean().optional().default(true),
+    skipIfAsin: z.boolean().optional().default(false),
+    writeSidecar: z.boolean().optional().default(true),
+    excludeTranslators: z.boolean().optional().default(true),
+  })
+  .openapi('BatchQuickMatchRequest');
+
+export const BatchRescanBodySchema = z
+  .object({
+    bookIds: BatchBookIdsSchema,
+    rescanMetadata: z.boolean().optional().default(true),
+  })
+  .openapi('BatchRescanRequest');
+
+export const BatchImportFileMetadataBodySchema = z
+  .object({
+    bookIds: BatchBookIdsSchema.optional(),
+    libraryId: z.string().uuid().optional(),
+    writeSidecar: z.boolean().optional().default(true),
+    importCover: z.boolean().optional().default(false),
+  })
+  .refine((v) => Boolean((v.bookIds && v.bookIds.length > 0) || v.libraryId), {
+    message: 'Provide either bookIds or libraryId',
+  })
+  .openapi('BatchImportFileMetadataRequest');
+
+export const BatchCheckFileMetadataBodySchema = z
+  .object({
+    bookIds: BatchBookIdsSchema.optional(),
+    libraryId: z.string().uuid().optional(),
+    onlyUnchecked: z.boolean().optional().default(false),
+  })
+  .refine((v) => Boolean((v.bookIds && v.bookIds.length > 0) || v.libraryId), {
+    message: 'Provide either bookIds or libraryId',
+  })
+  .openapi('BatchCheckFileMetadataRequest');
+
+export const BatchSyncSidecarsBodySchema = z
+  .object({
+    bookIds: z.array(z.string().uuid()).min(1).max(2000).optional(),
+    libraryId: z.string().uuid().optional(),
+    scope: z.enum(['matched_or_analyzed', 'matched', 'all']).optional(),
+    onlyMatched: z.boolean().optional(),
+    skipUpToDate: z.boolean().optional().default(true),
+  })
+  .openapi('BatchSyncSidecarsRequest');
+
+export const BatchAnalyzeLoudnessBodySchema = z
+  .object({
+    bookIds: z.array(z.string().uuid()).min(1).max(2000).optional(),
+    libraryId: z.string().uuid().optional(),
+    force: z.boolean().optional(),
+  })
+  .openapi('BatchAnalyzeLoudnessRequest');
+
+export const batchProgressRoute = createRoute({
+  method: 'post',
+  path: '/progress',
+  tags: ['Batch Operations'],
+  summary: 'Mark multiple audiobooks as finished or unfinished for the current user',
+  security: [{ BearerAuth: [] }],
+  request: {
+    body: {
+      content: { 'application/json': { schema: BatchProgressBodySchema } },
+      required: true,
+    },
+  },
+  responses: {
+    200: {
+      description: 'Updated progress entries',
+      content: {
+        'application/json': {
+          schema: z.object({
+            updatedCount: z.number().int().nonnegative(),
+            items: z.array(ProgressSchema),
+          }),
+        },
+      },
+    },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+  },
+});
+
+export const batchMetadataRoute = createRoute({
+  method: 'patch',
+  path: '/metadata',
+  tags: ['Batch Operations'],
+  summary: 'Batch edit metadata across multiple audiobooks (admin only)',
+  security: [{ BearerAuth: [] }],
+  request: {
+    body: {
+      content: { 'application/json': { schema: BatchMetadataBodySchema } },
+      required: true,
+    },
+  },
+  responses: {
+    200: {
+      description: 'Updated audiobooks',
+      content: {
+        'application/json': {
+          schema: z.object({
+            updatedCount: z.number().int().nonnegative(),
+            sidecarsWritten: z.number().int().nonnegative(),
+            items: z.array(BookSummarySchema),
+          }),
+        },
+      },
+    },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+export const batchDeleteRoute = createRoute({
+  method: 'post',
+  path: '/delete',
+  tags: ['Batch Operations'],
+  summary: 'Delete multiple audiobooks from the database and optionally from disk (admin only)',
+  security: [{ BearerAuth: [] }],
+  request: {
+    body: {
+      content: { 'application/json': { schema: BatchDeleteBodySchema } },
+      required: true,
+    },
+  },
+  responses: {
+    200: {
+      description: 'Deleted audiobooks summary',
+      content: {
+        'application/json': {
+          schema: z.object({
+            deletedCount: z.number().int().nonnegative(),
+            trashedCount: z.number().int().nonnegative(),
+            filesDeletedCount: z.number().int().nonnegative(),
+            deletedBookIds: z.array(z.string().uuid()),
+            warnings: z.array(z.string()),
+          }),
+        },
+      },
+    },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+export const batchDeleteStartRoute = createRoute({
+  method: 'post',
+  path: '/delete/start',
+  tags: ['Batch'],
+  summary: 'Start an asynchronous batch delete/trash job (admin only)',
+  security: [{ BearerAuth: [] }],
+  request: {
+    body: {
+      content: {
+        'application/json': {
+          schema: z.object({
+            bookIds: z.array(z.string().uuid()).min(1).max(2000),
+            mode: z.enum(['recycle_bin', 'db_only', 'delete_files']).optional(),
+            deleteFiles: z.boolean().optional(),
+          }),
+        },
+      },
+    },
+  },
+  responses: {
+    202: {
+      description: 'Batch delete job started',
+      content: { 'application/json': { schema: BatchJobSchema } },
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+export const batchEmbedRoute = createRoute({
+  method: 'post',
+  path: '/embed',
+  tags: ['Batch Operations'],
+  summary: 'Queue sequential metadata embedding for multiple audiobooks (admin only)',
+  security: [{ BearerAuth: [] }],
+  request: {
+    body: {
+      content: { 'application/json': { schema: BatchEmbedBodySchema } },
+      required: true,
+    },
+  },
+  responses: {
+    202: {
+      description: 'Batch embed job started',
+      content: { 'application/json': { schema: BatchJobSchema } },
+    },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+export const batchQuickMatchRoute = createRoute({
+  method: 'post',
+  path: '/quick-match',
+  tags: ['Batch Operations'],
+  summary: 'Queue sequential Audible Quick Match for multiple audiobooks (admin only)',
+  security: [{ BearerAuth: [] }],
+  request: {
+    body: {
+      content: { 'application/json': { schema: BatchQuickMatchBodySchema } },
+      required: true,
+    },
+  },
+  responses: {
+    202: {
+      description: 'Batch Quick Match job started',
+      content: { 'application/json': { schema: BatchJobSchema } },
+    },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+export const batchRescanRoute = createRoute({
+  method: 'post',
+  path: '/rescan',
+  tags: ['Batch Operations'],
+  summary: 'Queue sequential targeted re-scan for multiple audiobooks (admin only)',
+  security: [{ BearerAuth: [] }],
+  request: {
+    body: {
+      content: { 'application/json': { schema: BatchRescanBodySchema } },
+      required: true,
+    },
+  },
+  responses: {
+    202: {
+      description: 'Batch re-scan job started',
+      content: { 'application/json': { schema: BatchJobSchema } },
+    },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+export const batchImportFileMetadataRoute = createRoute({
+  method: 'post',
+  path: '/import-file-metadata',
+  tags: ['Batch Operations'],
+  summary:
+    'Queue sequential import of embedded audio file metadata (and optional sidecar metadata.json update) for selected books or an entire library (admin only)',
+  security: [{ BearerAuth: [] }],
+  request: {
+    body: {
+      content: { 'application/json': { schema: BatchImportFileMetadataBodySchema } },
+      required: true,
+    },
+  },
+  responses: {
+    202: {
+      description: 'Batch file metadata import job started',
+      content: { 'application/json': { schema: BatchJobSchema } },
+    },
+    400: {
+      description: 'No matching books found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+export const batchCheckFileMetadataRoute = createRoute({
+  method: 'post',
+  path: '/check-file-metadata',
+  tags: ['Batch Operations'],
+  summary:
+    'Queue a read-only check comparing embedded audio file metadata against database metadata for selected books or an entire library (admin only)',
+  security: [{ BearerAuth: [] }],
+  request: {
+    body: {
+      content: { 'application/json': { schema: BatchCheckFileMetadataBodySchema } },
+      required: true,
+    },
+  },
+  responses: {
+    202: {
+      description: 'Batch file metadata check job started',
+      content: { 'application/json': { schema: BatchJobSchema } },
+    },
+    400: {
+      description: 'No matching books found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+export const batchSyncSidecarsRoute = createRoute({
+  method: 'post',
+  path: '/sync-sidecars',
+  tags: ['Batch Operations'],
+  summary:
+    'Queue background write/backfill of metadata.json sidecars (including match status) for matched books or a library (admin only)',
+  security: [{ BearerAuth: [] }],
+  request: {
+    body: {
+      content: { 'application/json': { schema: BatchSyncSidecarsBodySchema } },
+      required: false,
+    },
+  },
+  responses: {
+    202: {
+      description: 'Batch sidecar sync job started',
+      content: { 'application/json': { schema: BatchJobSchema } },
+    },
+    400: {
+      description: 'No matching books found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+export const batchAnalyzeLoudnessRoute = createRoute({
+  method: 'post',
+  path: '/analyze-loudness',
+  tags: ['Batch Operations'],
+  summary:
+    'Queue background EBU R128 loudness analysis for unanalyzed or selected books (admin only)',
+  security: [{ BearerAuth: [] }],
+  request: {
+    body: {
+      content: { 'application/json': { schema: BatchAnalyzeLoudnessBodySchema } },
+      required: false,
+    },
+  },
+  responses: {
+    202: {
+      description: 'Batch loudness analysis job started',
+      content: { 'application/json': { schema: BatchJobSchema } },
+    },
+    400: {
+      description: 'No matching books found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+export const listBatchJobsRoute = createRoute({
+  method: 'get',
+  path: '/jobs',
+  tags: ['Batch Operations'],
+  summary: 'List active and recent batch jobs (admin only)',
+  security: [{ BearerAuth: [] }],
+  responses: {
+    200: {
+      description: 'Batch jobs list',
+      content: {
+        'application/json': {
+          schema: z.object({
+            items: z.array(BatchJobSchema),
+          }),
+        },
+      },
+    },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+export const getBatchJobRoute = createRoute({
+  method: 'get',
+  path: '/jobs/{jobId}',
+  tags: ['Batch Operations'],
+  summary: 'Get status of a batch job (admin only)',
+  security: [{ BearerAuth: [] }],
+  request: {
+    params: z.object({
+      jobId: z.string().uuid(),
+    }),
+  },
+  responses: {
+    200: {
+      description: 'Batch job state',
+      content: { 'application/json': { schema: BatchJobSchema } },
+    },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    404: {
+      description: 'Batch job not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+export const cancelBatchJobRoute = createRoute({
+  method: 'post',
+  path: '/jobs/{jobId}/cancel',
+  tags: ['Batch Operations'],
+  summary: 'Cancel an in-progress batch job (admin only)',
+  security: [{ BearerAuth: [] }],
+  request: {
+    params: z.object({
+      jobId: z.string().uuid(),
+    }),
+  },
+  responses: {
+    200: {
+      description: 'Batch job cancelled',
+      content: { 'application/json': { schema: BatchJobSchema } },
+    },
+    202: {
+      description: 'Batch job cancellation requested and stopping',
+      content: { 'application/json': { schema: BatchJobSchema } },
+    },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    404: {
+      description: 'Batch job not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    409: {
+      description: 'Batch job is not currently running',
+      content: {
+        'application/json': {
+          schema: z.object({
+            error: z.string(),
+            job: BatchJobSchema,
+          }),
+        },
+      },
+    },
+  },
+});

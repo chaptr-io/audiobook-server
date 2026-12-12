@@ -1,0 +1,303 @@
+import { createWriteStream, mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { Readable, Transform } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { createGzip } from 'node:zlib';
+import { createAbortError, isAbortError } from '../../lib/ffprobe';
+import { isInsideRoot } from '../../lib/path-safety';
+import { BodyTooLargeError, readStreamWithLimit } from '../../lib/read-body';
+import { BACKUP_FILENAME_RE, type BackupProgressUpdate, type BackupTrigger } from './types';
+
+export function formatBackupTimestamp(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return [
+    date.getUTCFullYear(),
+    pad(date.getUTCMonth() + 1),
+    pad(date.getUTCDate()),
+    '-',
+    pad(date.getUTCHours()),
+    pad(date.getUTCMinutes()),
+    pad(date.getUTCSeconds()),
+  ].join('');
+}
+
+export function inferTriggerFromFilename(filename: string): BackupTrigger {
+  if (filename.includes('-pre-restore')) return 'pre-restore';
+  if (filename.includes('-scheduled')) return 'scheduled';
+  return 'manual';
+}
+
+export function uniqueTempDir(backupsDir: string, prefix: string): string {
+  mkdirSync(backupsDir, { recursive: true });
+  const suffix = `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  const dir = join(backupsDir, `.${prefix}-${suffix}`);
+  mkdirSync(dir, { recursive: true });
+  return dir;
+}
+
+export function resolveBackupFilePath(backupsDir: string, filename: string): string {
+  const trimmed = filename.trim();
+  if (!trimmed || !BACKUP_FILENAME_RE.test(trimmed) || trimmed.startsWith('.')) {
+    throw new Error('Invalid backup filename');
+  }
+  const fullPath = join(backupsDir, trimmed);
+  if (!isInsideRoot(backupsDir, fullPath)) {
+    throw new Error('Invalid backup filename');
+  }
+  return fullPath;
+}
+
+const DEFAULT_TAR_TIMEOUT_MS = 10 * 60 * 1000;
+const MAX_TAR_STDOUT_BYTES = 32 * 1024 * 1024; // 32 MiB
+const MAX_TAR_STDERR_BYTES = 256 * 1024; // 256 KiB
+
+export interface RunTarOptions {
+  signal?: AbortSignal;
+  timeoutMs?: number;
+  maxStdoutBytes?: number;
+  maxStderrBytes?: number;
+}
+
+async function readBoundedTextStream(
+  stream: ReadableStream<Uint8Array>,
+  maxBytes: number,
+  signal: AbortSignal
+): Promise<string> {
+  const bytes = await readStreamWithLimit(stream, maxBytes, signal);
+  return new TextDecoder().decode(bytes);
+}
+
+export async function runTar(
+  args: string[],
+  signalOrOptions?: AbortSignal | RunTarOptions
+): Promise<{ stdout: string; stderr: string }> {
+  const opts: RunTarOptions =
+    signalOrOptions && 'aborted' in signalOrOptions
+      ? { signal: signalOrOptions }
+      : (signalOrOptions ?? {});
+  const externalSignal = opts.signal;
+  const timeoutMs = opts.timeoutMs ?? DEFAULT_TAR_TIMEOUT_MS;
+  const maxStdoutBytes = opts.maxStdoutBytes ?? MAX_TAR_STDOUT_BYTES;
+  const maxStderrBytes = opts.maxStderrBytes ?? MAX_TAR_STDERR_BYTES;
+
+  if (externalSignal?.aborted) {
+    throw createAbortError('Backup cancelled');
+  }
+  const proc = Bun.spawn(['tar', ...args], {
+    stdout: 'pipe',
+    stderr: 'pipe',
+  });
+  const controller = new AbortController();
+  let killTimer: ReturnType<typeof setTimeout> | null = null;
+  let timedOut = false;
+
+  const terminateProc = () => {
+    controller.abort();
+    try {
+      proc.kill('SIGTERM');
+    } catch {
+      // ignore if already exited
+    }
+    if (!killTimer) {
+      killTimer = setTimeout(() => {
+        try {
+          proc.kill('SIGKILL');
+        } catch {
+          // ignore if already exited
+        }
+      }, 3000);
+    }
+  };
+
+  const onExternalAbort = () => terminateProc();
+  externalSignal?.addEventListener('abort', onExternalAbort, { once: true });
+  const timeoutTimer =
+    timeoutMs > 0
+      ? setTimeout(() => {
+          timedOut = true;
+          terminateProc();
+        }, timeoutMs)
+      : null;
+
+  try {
+    const [stdout, stderr, exitCode] = await Promise.all([
+      readBoundedTextStream(proc.stdout, maxStdoutBytes, controller.signal).catch((err) => {
+        if (err instanceof BodyTooLargeError) {
+          terminateProc();
+          throw new Error(`tar ${args[0] ?? ''} output exceeded ${maxStdoutBytes} bytes`);
+        }
+        if (controller.signal.aborted) return '';
+        throw err;
+      }),
+      readBoundedTextStream(proc.stderr, maxStderrBytes, controller.signal).catch((err) => {
+        if (err instanceof BodyTooLargeError) {
+          return '[stderr truncated]';
+        }
+        if (controller.signal.aborted) return '';
+        throw err;
+      }),
+      proc.exited,
+    ]);
+    if (externalSignal?.aborted) {
+      throw createAbortError('Backup cancelled');
+    }
+    if (timedOut) {
+      throw new Error(`tar ${args[0] ?? ''} timed out after ${timeoutMs}ms`);
+    }
+    if (exitCode !== 0) {
+      throw new Error(
+        `tar ${args[0] ?? ''} failed (exit ${exitCode}): ${stderr.trim() || stdout.trim()}`
+      );
+    }
+    return { stdout, stderr };
+  } finally {
+    if (timeoutTimer) clearTimeout(timeoutTimer);
+    if (killTimer) clearTimeout(killTimer);
+    externalSignal?.removeEventListener('abort', onExternalAbort);
+  }
+}
+
+const TAR_BLOCK_BYTES = 512;
+const TAR_EOF_BYTES = TAR_BLOCK_BYTES * 2;
+
+export function estimateTarStreamBytes(fileSizes: readonly number[], dirCount = 0): number {
+  let total = Math.max(0, dirCount) * TAR_BLOCK_BYTES + TAR_EOF_BYTES;
+  for (const rawSize of fileSizes) {
+    const size = Math.max(0, Number.isFinite(rawSize) ? rawSize : 0);
+    const paddedPayload = Math.ceil(size / TAR_BLOCK_BYTES) * TAR_BLOCK_BYTES;
+    total += TAR_BLOCK_BYTES + paddedPayload;
+  }
+  return total;
+}
+
+function formatCompactArchiveBytes(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+  if (bytes < 1024) return `${Math.round(bytes)} B`;
+  const kb = bytes / 1024;
+  if (kb < 1024) return `${kb.toFixed(1)} KB`;
+  const mb = kb / 1024;
+  if (mb < 1024) return `${mb.toFixed(1)} MB`;
+  return `${(mb / 1024).toFixed(2)} GB`;
+}
+
+export async function createTarGzArchiveWithProgress(params: {
+  stageDir: string;
+  entries: string[];
+  outputPath: string;
+  expectedUncompressedBytes: number;
+  percentStart: number;
+  percentEnd: number;
+  signal?: AbortSignal;
+  onProgress?: (update: BackupProgressUpdate) => void;
+}): Promise<void> {
+  const {
+    stageDir,
+    entries,
+    outputPath,
+    expectedUncompressedBytes,
+    percentStart,
+    percentEnd,
+    signal,
+    onProgress,
+  } = params;
+
+  if (signal?.aborted) {
+    throw createAbortError('Backup cancelled');
+  }
+
+  const proc = Bun.spawn(['tar', '-cf', '-', '-C', stageDir, ...entries], {
+    stdout: 'pipe',
+    stderr: 'pipe',
+  });
+  const stderrPromise = new Response(proc.stderr).text();
+
+  const onAbort = () => {
+    try {
+      proc.kill();
+    } catch {
+      // ignore if already exited
+    }
+  };
+  signal?.addEventListener('abort', onAbort, { once: true });
+
+  const startedAtMs = Date.now();
+  let uncompressedBytes = 0;
+  let compressedBytes = 0;
+  let lastEmitMs = 0;
+
+  const emitProgress = (force = false) => {
+    if (!onProgress) return;
+    const nowMs = Date.now();
+    if (!force && nowMs - lastEmitMs < 150) return;
+    lastEmitMs = nowMs;
+
+    const totalBytes = Math.max(expectedUncompressedBytes, uncompressedBytes, 1);
+    const ratio = Math.min(1, uncompressedBytes / totalBytes);
+    const percent = Math.min(
+      percentEnd,
+      Math.max(percentStart, Math.round(percentStart + ratio * (percentEnd - percentStart)))
+    );
+    const elapsedMs = nowMs - startedAtMs;
+    const transferBytesPerSec =
+      elapsedMs >= 150 && uncompressedBytes > 0
+        ? Math.round((uncompressedBytes * 1000) / elapsedMs)
+        : null;
+
+    onProgress({
+      stage: 'Compressing archive…',
+      percent,
+      transferredBytes: uncompressedBytes,
+      totalBytes,
+      transferBytesPerSec,
+      currentFile:
+        compressedBytes > 0 ? `${formatCompactArchiveBytes(compressedBytes)} archive` : null,
+    });
+  };
+
+  emitProgress(true);
+
+  const inputCounter = new Transform({
+    transform(chunk: Buffer, _encoding, callback) {
+      uncompressedBytes += chunk.length;
+      emitProgress(false);
+      callback(null, chunk);
+    },
+  });
+
+  const outputCounter = new Transform({
+    transform(chunk: Buffer, _encoding, callback) {
+      compressedBytes += chunk.length;
+      callback(null, chunk);
+    },
+  });
+
+  try {
+    const sourceStream = Readable.from(proc.stdout);
+    await pipeline(
+      sourceStream,
+      inputCounter,
+      createGzip(),
+      outputCounter,
+      createWriteStream(outputPath),
+      ...(signal ? [{ signal }] : [])
+    );
+
+    const [stderr, exitCode] = await Promise.all([stderrPromise, proc.exited]);
+    if (signal?.aborted) {
+      throw createAbortError('Backup cancelled');
+    }
+    if (exitCode !== 0) {
+      throw new Error(`tar -cf failed (exit ${exitCode}): ${stderr.trim()}`);
+    }
+    emitProgress(true);
+  } catch (err) {
+    onAbort();
+    await Promise.allSettled([stderrPromise, proc.exited]);
+    if (signal?.aborted || isAbortError(err)) {
+      throw createAbortError('Backup cancelled');
+    }
+    throw err;
+  } finally {
+    signal?.removeEventListener('abort', onAbort);
+  }
+}

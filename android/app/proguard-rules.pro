@@ -19,20 +19,16 @@
     *** Companion;
 }
 
-# Keep BuildConfig and reflection-instantiated Media3 / Tink classes
+# Keep BuildConfig
 -keep class com.audiobookserver.app.BuildConfig { *; }
--keep class com.google.crypto.tink.** { *; }
--keep class androidx.media3.** { *; }
 
-# Suppress optional desktop/JVM warnings from OkHttp / Tink / BouncyCastle
+# Suppress optional desktop/JVM warnings from OkHttp / BouncyCastle
 -dontwarn org.conscrypt.**
 -dontwarn org.bouncycastle.**
 -dontwarn org.openjsse.**
 -dontwarn okhttp3.internal.platform.**
 -dontwarn javax.annotation.**
 -dontwarn com.google.errorprone.annotations.**
--dontwarn com.google.api.client.http.**
--dontwarn org.joda.time.Instant
 
 # Keep constructors stripped by AGP 9 strictFullModeForKeepRules on legacy AndroidX bare -keep rules
 -keep class * extends androidx.room.RoomDatabase {

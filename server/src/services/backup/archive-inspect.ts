@@ -1,0 +1,178 @@
+import { posix } from 'node:path';
+import { runTar } from './tar';
+import {
+  type BackupManifest,
+  MAX_RESTORE_ARCHIVE_ENTRIES,
+  MAX_RESTORE_UNCOMPRESSED_BYTES,
+} from './types';
+
+function normalizeArchiveEntry(raw: string): string {
+  return raw.trim().replace(/^\.\//, '');
+}
+
+function parseTarVerboseLine(
+  rawLine: string
+): { typeChar: string; size: number; rawPath: string } | null {
+  const line = rawLine.trim();
+  if (!line) return null;
+  const typeChar = line[0] ?? '';
+  const parts = line.split(/\s+/);
+  if (parts.length < 6) return null;
+  const isGnuFormat = parts[1]?.includes('/') ?? false;
+  if (!isGnuFormat && parts.length < 9) return null;
+  const size = Number(isGnuFormat ? parts[2] : parts[4]);
+  const rawPath = (isGnuFormat ? parts.slice(5) : parts.slice(8)).join(' ');
+  if (!Number.isFinite(size) || size < 0 || !rawPath) return null;
+  return { typeChar, size, rawPath };
+}
+
+async function tryExtractManifest(
+  archivePath: string,
+  memberName: string
+): Promise<BackupManifest | null> {
+  try {
+    const { stdout } = await runTar(['--occurrence=1', '-xOzf', archivePath, memberName]);
+    const parsed = JSON.parse(stdout) as BackupManifest;
+    return parsed && parsed.version === 1 ? parsed : null;
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (/unrecognized option|unknown option|illegal option/i.test(msg)) {
+      const { stdout } = await runTar(['-xOzf', archivePath, memberName]);
+      const parsed = JSON.parse(stdout) as BackupManifest;
+      return parsed && parsed.version === 1 ? parsed : null;
+    }
+    throw err;
+  }
+}
+
+export async function readManifestFromArchive(archivePath: string): Promise<BackupManifest | null> {
+  // New archives pack manifest.json as the very first member without a leading ./
+  try {
+    const manifest = await tryExtractManifest(archivePath, 'manifest.json');
+    if (manifest) return manifest;
+  } catch {
+    // Fallback for legacy archives created with `tar -czf ... -C stageDir .`
+    try {
+      const manifest = await tryExtractManifest(archivePath, './manifest.json');
+      if (manifest) return manifest;
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+export async function inspectArchiveSizes(archivePath: string): Promise<{
+  dbSizeBytes: number;
+  coversSizeBytes: number;
+  coverCount: number;
+  manifestSizeBytes: number;
+}> {
+  let dbSizeBytes = 0;
+  let coversSizeBytes = 0;
+  let coverCount = 0;
+  let manifestSizeBytes = 0;
+  try {
+    const { stdout } = await runTar(['-tvzf', archivePath]);
+    for (const rawLine of stdout.split('\n')) {
+      const parsed = parseTarVerboseLine(rawLine);
+      if (parsed?.typeChar !== '-') continue;
+      const normalized = normalizeArchiveEntry(parsed.rawPath);
+      if (normalized === 'audiobooks.sqlite') {
+        dbSizeBytes += parsed.size;
+      } else if (normalized === 'manifest.json') {
+        manifestSizeBytes += parsed.size;
+      } else if (normalized.startsWith('covers/') && !normalized.endsWith('/')) {
+        coversSizeBytes += parsed.size;
+        coverCount += 1;
+      }
+    }
+  } catch {
+    // Best-effort inspection for legacy/partial archives
+  }
+  return { dbSizeBytes, coversSizeBytes, coverCount, manifestSizeBytes };
+}
+
+export async function validateBackupArchiveEntries(
+  archivePath: string,
+  options?: {
+    signal?: AbortSignal;
+    maxEntries?: number;
+    maxUncompressedBytes?: number;
+  }
+): Promise<void> {
+  const maxEntries = options?.maxEntries ?? MAX_RESTORE_ARCHIVE_ENTRIES;
+  const maxUncompressedBytes = options?.maxUncompressedBytes ?? MAX_RESTORE_UNCOMPRESSED_BYTES;
+  // Use verbose listing (-tvzf) to reject symlinks/hardlinks/devices and tar bombs before extraction
+  const { stdout } = await runTar(['-tvzf', archivePath], { signal: options?.signal });
+  const lines = stdout
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  if (lines.length === 0) {
+    throw new Error('Backup archive is empty');
+  }
+
+  let hasDatabase = false;
+  let entryCount = 0;
+  let totalUncompressedBytes = 0;
+  for (const line of lines) {
+    entryCount += 1;
+    if (entryCount > maxEntries) {
+      throw new Error(`Backup archive exceeds maximum allowed entry count (${maxEntries})`);
+    }
+    const typeChar = line[0];
+    if (typeChar !== '-' && typeChar !== 'd') {
+      throw new Error(
+        'Backup archive contains unsupported entry type (symlinks/special files are not allowed)'
+      );
+    }
+    const parsed = parseTarVerboseLine(line);
+    if (!parsed) {
+      throw new Error('Unable to parse backup archive listing');
+    }
+    const { rawPath, size } = parsed;
+    if (typeChar === '-') {
+      totalUncompressedBytes += size;
+      if (totalUncompressedBytes > maxUncompressedBytes) {
+        throw new Error(
+          `Backup archive exceeds maximum allowed uncompressed size (${maxUncompressedBytes} bytes)`
+        );
+      }
+    }
+    if (rawPath.startsWith('/') || rawPath.includes('\\')) {
+      throw new Error(`Unsafe path in backup archive: ${rawPath}`);
+    }
+    const normalized = normalizeArchiveEntry(rawPath).replace(/\/+$/, '');
+    if (!normalized || normalized === '.') continue;
+    const segments = normalized.split('/');
+    if (segments.some((seg) => seg === '..' || seg === '')) {
+      throw new Error(`Unsafe path traversal in backup archive: ${rawPath}`);
+    }
+    if (normalized === 'audiobooks.sqlite') {
+      if (typeChar !== '-') throw new Error('audiobooks.sqlite must be a regular file');
+      hasDatabase = true;
+      continue;
+    }
+    if (normalized === 'manifest.json') {
+      if (typeChar !== '-') throw new Error('manifest.json must be a regular file');
+      continue;
+    }
+    if (normalized === 'covers') {
+      continue;
+    }
+    if (normalized.startsWith('covers/')) {
+      const relCover = posix.relative('covers', normalized);
+      if (relCover.includes('/') || relCover.startsWith('.')) {
+        throw new Error(`Unexpected nested cover path in backup archive: ${rawPath}`);
+      }
+      continue;
+    }
+    throw new Error(`Unexpected file in backup archive: ${rawPath}`);
+  }
+
+  if (!hasDatabase) {
+    throw new Error('Backup archive is missing audiobooks.sqlite');
+  }
+}
