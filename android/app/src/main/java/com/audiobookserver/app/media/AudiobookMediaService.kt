@@ -219,14 +219,7 @@ class AudiobookMediaService : MediaLibraryService() {
             .setContentType(C.AUDIO_CONTENT_TYPE_SPEECH)
             .build()
 
-        val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(
-                /* minBufferMs = */ 60_000,
-                /* maxBufferMs = */ 150_000,
-                /* bufferForPlaybackMs = */ 2_500,
-                /* bufferForPlaybackAfterRebufferMs = */ 5_000,
-            )
-            .build()
+        val loadControl = buildPlaybackLoadControl()
 
         val renderersFactory = object : DefaultRenderersFactory(this) {
             override fun buildAudioSink(
@@ -1454,5 +1447,21 @@ class AudiobookMediaService : MediaLibraryService() {
                 putDouble(ARG_POSITION_SEC, positionSec)
                 putBoolean(ARG_AUTOPLAY, autoplay)
             }
+
+        internal const val BACK_BUFFER_DURATION_MS = 120_000
+
+        internal fun buildPlaybackLoadControl(): DefaultLoadControl =
+            DefaultLoadControl.Builder()
+                .setBufferDurationsMs(
+                    /* minBufferMs = */ 60_000,
+                    /* maxBufferMs = */ 150_000,
+                    /* bufferForPlaybackMs = */ 2_500,
+                    /* bufferForPlaybackAfterRebufferMs = */ 5_000,
+                )
+                .setBackBuffer(
+                    /* backBufferDurationMs = */ BACK_BUFFER_DURATION_MS,
+                    /* retainBackBufferFromKeyframe = */ true,
+                )
+                .build()
     }
 }

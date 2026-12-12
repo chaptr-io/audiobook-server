@@ -1,9 +1,13 @@
 import { afterEach, describe, expect, it, mock, spyOn } from 'bun:test';
+import { act, cleanup, render } from '@testing-library/react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { useBookLifecycle } from '../src/context/player/useBookLifecycle';
+import { useNativeAndroidSync } from '../src/context/player/useNativeAndroidSync';
 import { api } from '../src/lib/api';
+import { NATIVE_STATE_EVENT, type NativePlayerStateSnapshot } from '../src/lib/native-bridge';
 import type { TimeUpdateGate } from '../src/lib/player-time-gate';
 import type { BookDetail, PlaybackSource } from '../src/types/api';
+import { setupDomEnvironment } from './helpers/dom-setup';
 
 function makeBook(id: string, title: string, trackId = `track-${id}`): BookDetail {
   return {
@@ -64,25 +68,35 @@ function makeBook(id: string, title: string, trackId = `track-${id}`): BookDetai
 
 interface HarnessControls {
   playBook: (bookId: string, options?: { trackId?: string; positionSec?: number }) => Promise<void>;
+  playPreviewBook: (book: BookDetail, options?: { autoplay?: boolean }) => Promise<void>;
   getBookState: () => BookDetail | null;
   getSourceState: () => PlaybackSource;
+  getIsPreviewOnly: () => boolean;
+  getPreviewPausePending: () => { untilMs: number } | null;
+  getStopPreviewCalls: () => number;
+  setIsPlaying: (playing: boolean) => void;
 }
 
 function LifecycleHarness({ onReady }: { onReady: (controls: HarnessControls) => void }) {
   const bookRef = { current: null as BookDetail | null };
+  const isPlayingRef = { current: false };
+  const isPreviewOnlyRef = { current: false };
+  const previewNativePausePendingRef = { current: null as { untilMs: number } | null };
   let sourceState: PlaybackSource = 'stream';
+  let stopPreviewCalls = 0;
 
   const lifecycle = useBookLifecycle({
     audioRef: { current: null },
     bookRef,
     trackIndexRef: { current: 0 },
     currentTimeRef: { current: 0 },
-    isPlayingRef: { current: false },
+    isPlayingRef,
     prefsRef: { current: {} as never },
     timeGateRef: { current: { clearPendingTime: () => {} } as unknown as TimeUpdateGate },
     audioLoadGenRef: { current: 0 },
     playBookGenRef: { current: 0 },
-    isPreviewOnlyRef: { current: false },
+    isPreviewOnlyRef,
+    previewNativePausePendingRef,
     isStandbyBookRef: { current: false },
     isCachedStandbyRef: { current: false },
     lastPausedAtMsRef: { current: null },
@@ -103,7 +117,9 @@ function LifecycleHarness({ onReady }: { onReady: (controls: HarnessControls) =>
     setCurrentTrackIndex: () => {},
     setCurrentTime: () => {},
     setDuration: () => {},
-    setIsPlaying: () => {},
+    setIsPlaying: (next) => {
+      isPlayingRef.current = typeof next === 'function' ? next(isPlayingRef.current) : next;
+    },
     setIsBuffering: () => {},
     setIsPreviewOnly: () => {},
     setPlaybackError: () => {},
@@ -119,8 +135,16 @@ function LifecycleHarness({ onReady }: { onReady: (controls: HarnessControls) =>
     loadWebDownloads: async () => ({}) as never,
     cancelStreamRecovery: () => {},
     flushListeningSession: async () => {},
-    loadTrackIntoAudio: async () => {},
+    loadTrackIntoAudio: async (targetBook, _trackIndex, _startSec, autoplay) => {
+      bookRef.current = targetBook;
+      isPlayingRef.current = autoplay;
+    },
     revokeActiveObjectUrl: () => {},
+    stopPreviewAudio: () => {
+      stopPreviewCalls += 1;
+      previewNativePausePendingRef.current = null;
+      isPreviewOnlyRef.current = false;
+    },
     syncBookmarksForBook: () => {},
     syncProgressNow: async () => {},
     unlockAudioForGesture: () => {},
@@ -128,8 +152,15 @@ function LifecycleHarness({ onReady }: { onReady: (controls: HarnessControls) =>
 
   onReady({
     playBook: lifecycle.playBook,
+    playPreviewBook: lifecycle.playPreviewBook,
     getBookState: () => bookRef.current,
     getSourceState: () => sourceState,
+    getIsPreviewOnly: () => isPreviewOnlyRef.current,
+    getPreviewPausePending: () => previewNativePausePendingRef.current,
+    getStopPreviewCalls: () => stopPreviewCalls,
+    setIsPlaying: (playing: boolean) => {
+      isPlayingRef.current = playing;
+    },
   });
   return null;
 }
@@ -234,5 +265,228 @@ describe('useBookLifecycle native playback fast-path (H14)', () => {
     await new Promise((r) => setTimeout(r, 0));
     expect(controls!.getBookState()?.id).toBe('book-2');
     expect(controls!.getBookState()?.title).toBe('Book 2');
+  });
+
+  it('pauses native playback once when starting a preview, does not unpause native when switching previews, and stops preview on playBook', async () => {
+    const libraryBook = makeBook('book-lib', 'A Darker Magic');
+    const opus1 = makeBook('version-1', 'Beginnings (OPUS 1)');
+    const opus2 = makeBook('version-2', 'Beginnings (OPUS 2)');
+    let togglePlayCalls = 0;
+    const playCalls: string[] = [];
+
+    (globalThis as { window?: unknown }).window = {
+      AudiobookNative: {
+        isAndroid: () => true,
+        getDownloadedBookJson: (id: string) =>
+          id === 'book-lib' ? JSON.stringify(libraryBook) : null,
+        togglePlay: mock(() => {
+          togglePlayCalls += 1;
+        }),
+        playBook: mock((bookId: string) => {
+          playCalls.push(bookId);
+        }),
+      },
+    };
+
+    const getBookSpy = spyOn(api, 'getBook').mockResolvedValue(libraryBook);
+    spies.push(getBookSpy);
+
+    let controls: HarnessControls | null = null;
+    renderToStaticMarkup(<LifecycleHarness onReady={(c) => (controls = c)} />);
+    expect(controls).not.toBeNull();
+
+    // Library book is playing in native ExoPlayer
+    await controls!.playBook('book-lib');
+    controls!.setIsPlaying(true);
+
+    // Starting first preview pauses native once and arms pause grace window
+    await controls!.playPreviewBook(opus1, { autoplay: true });
+    expect(togglePlayCalls).toBe(1);
+    expect(controls!.getIsPreviewOnly()).toBe(true);
+    expect(controls!.getBookState()?.id).toBe('version-1');
+    expect(controls!.getPreviewPausePending()).not.toBeNull();
+
+    // Switching to second preview while first preview is playing must NOT toggle native again
+    await controls!.playPreviewBook(opus2, { autoplay: true });
+    expect(togglePlayCalls).toBe(1);
+    expect(controls!.getBookState()?.id).toBe('version-2');
+    expect(controls!.getPreviewPausePending()).toBeNull();
+
+    // Switching back to a library book stops the HTML5 preview cleanly
+    await controls!.playBook('book-lib');
+    expect(controls!.getStopPreviewCalls()).toBe(1);
+    expect(controls!.getIsPreviewOnly()).toBe(false);
+    expect(playCalls).toEqual(['book-lib', 'book-lib']);
+  });
+});
+
+function makeNativeSnapshot(
+  overrides: Partial<NativePlayerStateSnapshot> = {}
+): NativePlayerStateSnapshot {
+  return {
+    bookId: 'book-lib',
+    trackIndex: 0,
+    currentTime: 12,
+    duration: 19,
+    isPlaying: false,
+    isBuffering: false,
+    playbackRate: 1,
+    volumeBoostDb: 0,
+    sleepTimerKind: 'off',
+    sleepRemainingSec: null,
+    progress: null,
+    ...overrides,
+  };
+}
+
+function NativeSyncProbe({ params }: { params: Parameters<typeof useNativeAndroidSync>[0] }) {
+  useNativeAndroidSync(params);
+  return null;
+}
+
+describe('useNativeAndroidSync preview isolation', () => {
+  const spies: Array<{ mockRestore: () => void }> = [];
+
+  afterEach(() => {
+    while (spies.length > 0) {
+      spies.pop()?.mockRestore();
+    }
+    cleanup();
+  });
+
+  it('ignores paused/idle native snapshots and in-flight playing ticks while previewing, then yields when native resumes', async () => {
+    const dom = setupDomEnvironment();
+    try {
+      const libraryBook = makeBook('book-lib', 'A Darker Magic');
+      const opusPreview = makeBook('version-opus-1', 'Beginnings (OPUS · 48k · Mono)');
+      const getBookSpy = spyOn(api, 'getBook').mockResolvedValue(libraryBook);
+      spies.push(getBookSpy);
+
+      (window as unknown as { AudiobookNative: Record<string, unknown> }).AudiobookNative = {
+        isAndroid: () => true,
+        requestStateSync: () => {},
+        getDownloadedBookJson: () => null,
+      };
+
+      const bookRef = { current: opusPreview as BookDetail | null };
+      const isPreviewOnlyRef = { current: true };
+      const previewNativePausePendingRef = {
+        current: { untilMs: Date.now() + 2000 } as { untilMs: number } | null,
+      };
+      let isPlayingState = true;
+      let stopPreviewCalls = 0;
+
+      render(
+        <NativeSyncProbe
+          params={{
+            bookRef,
+            isPreviewOnlyRef,
+            previewNativePausePendingRef,
+            isStandbyBookRef: { current: false },
+            isCachedStandbyRef: { current: false },
+            nativeHadActiveBookRef: { current: true },
+            pendingNativeBookRef: { current: null },
+            prefsRef: {
+              current: {
+                sleepTimerDefaultMinutes: 15,
+                sleepTimerMode: 'off',
+                autoNormalizeEnabled: false,
+                drcEnabled: false,
+              } as never,
+            },
+            timeGateRef: {
+              current: {
+                clearPending: () => {},
+                pushTime: () => {},
+                pushSleepRemaining: () => {},
+              } as unknown as TimeUpdateGate,
+            },
+            trackIndexRef: { current: 0 },
+            currentTimeRef: { current: 0 },
+            defaultPlaybackRateRef: { current: 1 },
+            defaultVolumeBoostDbRef: { current: 0 },
+            lastNativeAudioRef: { current: null },
+            lastNativeEqRef: { current: null },
+            eqDiffersFromDefaultRef: { current: () => false },
+            bookmarkReturnPositionRef: { current: null },
+            setBook: (next) => {
+              bookRef.current = typeof next === 'function' ? next(bookRef.current) : next;
+            },
+            setIsPlaying: (next) => {
+              isPlayingState = typeof next === 'function' ? next(isPlayingState) : next;
+            },
+            setIsBuffering: () => {},
+            setCurrentTime: () => {},
+            setDuration: () => {},
+            setSleepTimer: () => {},
+            setSleepRemainingSec: () => {},
+            setUserClosed: () => {},
+            setCurrentTrackIndex: () => {},
+            setPlaybackRateState: () => {},
+            setHasBookRateOverride: () => {},
+            setVolumeBoostDbState: () => {},
+            setHasBookBoostOverride: () => {},
+            setAutoNormalizeEnabledState: () => {},
+            setHasBookAutoNormalizeOverride: () => {},
+            setDrcEnabledState: () => {},
+            setHasBookDrcOverride: () => {},
+            setEqPresetState: () => {},
+            setEqBandsState: () => {},
+            setHasBookEqOverride: () => {},
+            setBookmarkReturnPosition: () => {},
+            stopPreviewAudio: () => {
+              stopPreviewCalls += 1;
+              previewNativePausePendingRef.current = null;
+              isPreviewOnlyRef.current = false;
+            },
+            notifyProgressListeners: () => {},
+            syncBookmarksForBook: () => {},
+          }}
+        />
+      );
+
+      // 1. In-flight playing tick from native before pause settles must be ignored
+      act(() => {
+        window.dispatchEvent(
+          new window.CustomEvent<NativePlayerStateSnapshot>(NATIVE_STATE_EVENT, {
+            detail: makeNativeSnapshot({ isPlaying: true }),
+          })
+        );
+      });
+      expect(bookRef.current?.id).toBe('version-opus-1');
+      expect(isPlayingState).toBe(true);
+      expect(stopPreviewCalls).toBe(0);
+
+      // 2. Paused native snapshot (echo after pausing native) must be ignored and clear pending grace window
+      act(() => {
+        window.dispatchEvent(
+          new window.CustomEvent<NativePlayerStateSnapshot>(NATIVE_STATE_EVENT, {
+            detail: makeNativeSnapshot({ isPlaying: false }),
+          })
+        );
+      });
+      expect(bookRef.current?.id).toBe('version-opus-1');
+      expect(isPlayingState).toBe(true);
+      expect(previewNativePausePendingRef.current).toBeNull();
+      expect(stopPreviewCalls).toBe(0);
+      expect(getBookSpy).not.toHaveBeenCalled();
+
+      // 3. Explicit external native resume stops preview and hands state back to native
+      await act(async () => {
+        window.dispatchEvent(
+          new window.CustomEvent<NativePlayerStateSnapshot>(NATIVE_STATE_EVENT, {
+            detail: makeNativeSnapshot({ isPlaying: true }),
+          })
+        );
+        await Promise.resolve();
+      });
+      expect(stopPreviewCalls).toBe(1);
+      expect(isPreviewOnlyRef.current).toBe(false);
+      expect(bookRef.current?.id).toBe('book-lib');
+      expect(isPlayingState).toBe(true);
+    } finally {
+      cleanup();
+      dom.cleanup();
+    }
   });
 });

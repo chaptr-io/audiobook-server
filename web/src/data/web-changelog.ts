@@ -7,6 +7,15 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.35.8',
+    date: '2026-12-12',
+    title: 'Fix Recycled Audio Version Preview Play/Pause State on Android',
+    changes: [
+      'Keep the Play button synced as Pause when previewing recycled audio versions (such as OPUS files) or inbox items inside the Android app by preventing native ExoPlayer state snapshots from overwriting active WebView preview playback.',
+      'Prevent switching between preview items from unpausing native playback and stop active preview audio cleanly when resuming a library book.',
+    ],
+  },
+  {
     version: '1.35.7',
     date: '2026-12-12',
     title: 'Play Preview for Recycled Audio Versions',

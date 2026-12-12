@@ -185,7 +185,7 @@ export function BookVersionsSection({
                     </div>
                   </button>
 
-                  <div className="flex flex-wrap items-center gap-1.5 sm:shrink-0">
+                  <div className="flex flex-wrap items-center justify-end gap-1.5 sm:shrink-0">
                     <button
                       type="button"
                       disabled={isBusy}
@@ -300,7 +300,7 @@ export function BookVersionsSection({
                           )}
                         </div>
                       </div>
-                      <div className="flex flex-wrap items-center gap-1.5 sm:shrink-0">
+                      <div className="flex flex-wrap items-center justify-end gap-1.5 sm:shrink-0">
                         <button
                           type="button"
                           disabled={isBusy || isLoadingPreview}

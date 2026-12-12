@@ -284,6 +284,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   const isCachedStandbyRef = useRef(Boolean(initialStandby));
   const isPreviewOnlyRef = useRef(false);
   const [isPreviewOnly, setIsPreviewOnly] = useState(false);
+  const previewNativePausePendingRef = useRef<{ untilMs: number } | null>(null);
   const userClosedRef = useRef(Boolean(initialUserClosedRef.current));
   const setUserClosed = useCallback((closed: boolean) => {
     userClosedRef.current = closed;
@@ -874,6 +875,28 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     };
   }, [cancelStreamRecovery]);
 
+  const stopPreviewAudio = useCallback(() => {
+    previewNativePausePendingRef.current = null;
+    isPreviewOnlyRef.current = false;
+    setIsPreviewOnly(false);
+    audioLoadGenRef.current += 1;
+    clearStallTimer();
+    cancelStreamRecovery();
+    bufferingControllerRef.current?.clear();
+    const audio = audioRef.current;
+    if (audio) {
+      if (!audio.paused) {
+        suppressNextPauseHistoryRef.current = true;
+        audio.pause();
+      }
+      loadedStreamUrlRef.current = null;
+      pendingSeekRef.current = null;
+      audio.removeAttribute('src');
+      audio.load();
+    }
+    revokeActiveObjectUrl();
+  }, [cancelStreamRecovery, clearStallTimer, revokeActiveObjectUrl]);
+
   const {
     playBook,
     playPreviewBook,
@@ -894,6 +917,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     audioLoadGenRef,
     playBookGenRef,
     isPreviewOnlyRef,
+    previewNativePausePendingRef,
     isStandbyBookRef,
     isCachedStandbyRef,
     lastPausedAtMsRef,
@@ -928,6 +952,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     flushListeningSession,
     loadTrackIntoAudio,
     revokeActiveObjectUrl,
+    stopPreviewAudio,
     syncBookmarksForBook,
     syncProgressNow,
     unlockAudioForGesture,
@@ -1464,6 +1489,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   // Sync state from native Android Media3 service when running inside the Android WebView
   useNativeAndroidSync({
     bookRef,
+    isPreviewOnlyRef,
+    previewNativePausePendingRef,
     isStandbyBookRef,
     isCachedStandbyRef,
     nativeHadActiveBookRef,
@@ -1499,6 +1526,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     setEqBandsState,
     setHasBookEqOverride,
     setBookmarkReturnPosition,
+    stopPreviewAudio,
     notifyProgressListeners,
     syncBookmarksForBook,
   });

@@ -622,7 +622,7 @@ export function usePlaybackTransport({
       return;
     }
     const nativeBridge = getNativeBridge();
-    if (nativeBridge) {
+    if (nativeBridge && !isPreviewOnlyRef.current) {
       nativeBridge.prevChapter();
       return;
     }

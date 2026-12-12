@@ -43,6 +43,8 @@ export interface NativeEqSnapshotRef {
 
 export interface UseNativeAndroidSyncParams {
   bookRef: MutableRefObject<BookDetail | null>;
+  isPreviewOnlyRef: MutableRefObject<boolean>;
+  previewNativePausePendingRef: MutableRefObject<{ untilMs: number } | null>;
   isStandbyBookRef: MutableRefObject<boolean>;
   isCachedStandbyRef: MutableRefObject<boolean>;
   nativeHadActiveBookRef: MutableRefObject<boolean>;
@@ -78,6 +80,7 @@ export interface UseNativeAndroidSyncParams {
   setEqBandsState: Dispatch<SetStateAction<EqBands>>;
   setHasBookEqOverride: Dispatch<SetStateAction<boolean>>;
   setBookmarkReturnPosition: (next: BookmarkReturnPosition | null) => void;
+  stopPreviewAudio: () => void;
   notifyProgressListeners: (progress: Progress) => void;
   syncBookmarksForBook: (bookId: string, items: Bookmark[]) => void;
 }
@@ -85,6 +88,8 @@ export interface UseNativeAndroidSyncParams {
 export function useNativeAndroidSync(params: UseNativeAndroidSyncParams): void {
   const {
     bookRef,
+    isPreviewOnlyRef,
+    previewNativePausePendingRef,
     isStandbyBookRef,
     isCachedStandbyRef,
     nativeHadActiveBookRef,
@@ -120,6 +125,7 @@ export function useNativeAndroidSync(params: UseNativeAndroidSyncParams): void {
     setEqBandsState,
     setHasBookEqOverride,
     setBookmarkReturnPosition,
+    stopPreviewAudio,
     notifyProgressListeners,
     syncBookmarksForBook,
   } = params;
@@ -131,6 +137,27 @@ export function useNativeAndroidSync(params: UseNativeAndroidSyncParams): void {
     const onNativeState = (ev: Event) => {
       const snap = (ev as CustomEvent<NativePlayerStateSnapshot>).detail;
       if (!snap) return;
+
+      // Preview-only items (recycled audio versions, recycled inbox items) play in the WebView
+      // HTML5 <audio> element rather than native ExoPlayer. Do not let paused/idle native state
+      // snapshots (including the pause echo right after playPreviewBook pauses native) overwrite
+      // the active preview book or isPlaying state.
+      if (isPreviewOnlyRef.current) {
+        if (!snap.bookId || !snap.isPlaying) {
+          previewNativePausePendingRef.current = null;
+          return;
+        }
+        // Ignore in-flight playing ticks while native finishes pausing after playPreviewBook.
+        if (
+          previewNativePausePendingRef.current &&
+          Date.now() < previewNativePausePendingRef.current.untilMs
+        ) {
+          return;
+        }
+        // Native playback was explicitly resumed externally (native mini-player, notification,
+        // Bluetooth, or Android Auto): stop the HTML5 preview and hand control back to native.
+        stopPreviewAudio();
+      }
 
       if (!snap.bookId) {
         if (
@@ -384,6 +411,8 @@ export function useNativeAndroidSync(params: UseNativeAndroidSyncParams): void {
     };
   }, [
     bookRef,
+    isPreviewOnlyRef,
+    previewNativePausePendingRef,
     bookmarkReturnPositionRef,
     currentTimeRef,
     defaultPlaybackRateRef,
@@ -418,6 +447,7 @@ export function useNativeAndroidSync(params: UseNativeAndroidSyncParams): void {
     setSleepTimer,
     setUserClosed,
     setVolumeBoostDbState,
+    stopPreviewAudio,
     syncBookmarksForBook,
     timeGateRef,
     trackIndexRef,

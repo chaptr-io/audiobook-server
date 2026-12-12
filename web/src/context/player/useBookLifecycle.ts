@@ -73,6 +73,7 @@ export interface UseBookLifecycleParams {
   audioLoadGenRef: MutableRefObject<number>;
   playBookGenRef: MutableRefObject<number>;
   isPreviewOnlyRef: MutableRefObject<boolean>;
+  previewNativePausePendingRef: MutableRefObject<{ untilMs: number } | null>;
   isStandbyBookRef: MutableRefObject<boolean>;
   isCachedStandbyRef: MutableRefObject<boolean>;
   lastPausedAtMsRef: MutableRefObject<number | null>;
@@ -113,6 +114,7 @@ export interface UseBookLifecycleParams {
     opts?: { forceStream?: boolean; suppressPlayPauseHistory?: boolean }
   ) => Promise<void>;
   revokeActiveObjectUrl: () => void;
+  stopPreviewAudio: () => void;
   syncBookmarksForBook: (bookId: string, items: Bookmark[]) => void;
   syncProgressNow: (opts?: { requireActiveOrDirty?: boolean }) => Promise<void>;
   unlockAudioForGesture: () => void;
@@ -129,6 +131,7 @@ export function useBookLifecycle({
   audioLoadGenRef,
   playBookGenRef,
   isPreviewOnlyRef,
+  previewNativePausePendingRef,
   isStandbyBookRef,
   isCachedStandbyRef,
   lastPausedAtMsRef,
@@ -163,6 +166,7 @@ export function useBookLifecycle({
   flushListeningSession,
   loadTrackIntoAudio,
   revokeActiveObjectUrl,
+  stopPreviewAudio,
   syncBookmarksForBook,
   syncProgressNow,
   unlockAudioForGesture,
@@ -172,13 +176,19 @@ export function useBookLifecycle({
       const playGen = ++playBookGenRef.current;
       cancelStreamRecovery();
       const wasStandby = isStandbyBookRef.current;
+      const wasPreview = isPreviewOnlyRef.current;
       isStandbyBookRef.current = false;
-      isPreviewOnlyRef.current = false;
-      setIsPreviewOnly(false);
+      const nativeBridge = getNativeBridge();
+      if (wasPreview && nativeBridge) {
+        stopPreviewAudio();
+      } else {
+        previewNativePausePendingRef.current = null;
+        isPreviewOnlyRef.current = false;
+        setIsPreviewOnly(false);
+      }
       isCachedStandbyRef.current = false;
       setUserClosed(false);
       setPlaybackError(null);
-      const nativeBridge = getNativeBridge();
       if (nativeBridge) {
         const applyNativeBookSelection = (
           targetBook: BookDetail,
@@ -416,7 +426,9 @@ export function useBookLifecycle({
     [
       flushListeningSession,
       loadTrackIntoAudio,
+      previewNativePausePendingRef,
       setUserClosed,
+      stopPreviewAudio,
       syncBookmarksForBook,
       syncProgressNow,
     ]
@@ -428,26 +440,32 @@ export function useBookLifecycle({
       playBookGenRef.current += 1;
 
       const wasStandby = isStandbyBookRef.current;
+      const wasPreview = isPreviewOnlyRef.current;
       isStandbyBookRef.current = false;
       isCachedStandbyRef.current = false;
       setUserClosed(false);
       setBookmarkReturnPosition(null);
 
       // Flush any previous library book's progress & listening session before switching to preview
-      if (bookRef.current && !isPreviewOnlyRef.current && !wasStandby) {
+      if (bookRef.current && !wasPreview && !wasStandby) {
         await flushListeningSession({ force: true, clearAfter: true });
         await syncProgressNow({ requireActiveOrDirty: true });
       }
 
-      // Pause native Android player if it was playing a library book
+      // Pause native Android player if it was playing a library book (do not toggle native when
+      // switching from one HTML5 preview item to another, which would unpause native playback).
       const nativeBridge = getNativeBridge();
-      if (nativeBridge && isPlayingRef.current) {
+      const shouldPauseNative = Boolean(nativeBridge && !wasPreview && isPlayingRef.current);
+      if (shouldPauseNative) {
         try {
-          nativeBridge.togglePlay();
+          nativeBridge!.togglePlay();
         } catch {
           // ignore
         }
       }
+      previewNativePausePendingRef.current = shouldPauseNative
+        ? { untilMs: Date.now() + 2000 }
+        : null;
 
       isPreviewOnlyRef.current = true;
       setIsPreviewOnly(true);
@@ -458,7 +476,13 @@ export function useBookLifecycle({
 
       await loadTrackIntoAudio(previewBook, 0, 0, options.autoplay ?? true);
     },
-    [flushListeningSession, loadTrackIntoAudio, setUserClosed, syncProgressNow]
+    [
+      flushListeningSession,
+      loadTrackIntoAudio,
+      previewNativePausePendingRef,
+      setUserClosed,
+      syncProgressNow,
+    ]
   );
 
   const activateStandbyBook = useCallback(
@@ -487,6 +511,7 @@ export function useBookLifecycle({
     const wasPreview = isPreviewOnlyRef.current;
     isStandbyBookRef.current = false;
     isCachedStandbyRef.current = false;
+    previewNativePausePendingRef.current = null;
     isPreviewOnlyRef.current = false;
     setIsPreviewOnly(false);
     setUserClosed(true);
@@ -552,6 +577,7 @@ export function useBookLifecycle({
       cancelStreamRecovery();
       isStandbyBookRef.current = false;
       isCachedStandbyRef.current = false;
+      previewNativePausePendingRef.current = null;
       isPreviewOnlyRef.current = false;
       setIsPreviewOnly(false);
       setUserClosed(true);

@@ -9,6 +9,14 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.12.5',
+    date: '2026-12-12',
+    title: 'Instant streaming rewinds',
+    changes: [
+      'Retain a 2-minute ExoPlayer back-buffer so rewinding while streaming resumes immediately without rebuffering',
+    ],
+  },
+  {
     version: '1.12.4',
     date: '2026-12-12',
     title: 'Audio leveling, download resilience, and sync hardening',
