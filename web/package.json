@@ -16,7 +16,7 @@
   },
   "dependencies": {
     "@fontsource-variable/inter": "^5.3.1",
-    "@tiptap/extensions": "^3.35.1",
+    "@tiptap/extensions": "^3.35.2",
     "@tiptap/react": "^3.35.1",
     "@tiptap/starter-kit": "^3.35.1",
     "lucide-react": "^1.88.0",
