@@ -307,6 +307,7 @@ export function createUserDataSyncRoutes(deps: AppDependencies) {
       mode: body.mode,
       categories: body.categories,
       dryRun: body.dryRun,
+      auth,
       sessionId: auth.sessionId,
       actorUsername: auth.username,
       sourceLabel: `JSON (${body.snapshot.source.username})`,

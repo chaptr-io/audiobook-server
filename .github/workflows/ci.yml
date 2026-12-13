@@ -138,6 +138,9 @@ jobs:
       - name: Server tests
         working-directory: server
         run: bun test
+      - name: Server dependency audit
+        working-directory: server
+        run: bun audit --audit-level=high
 
   web:
     name: Web (Tests & Build)
@@ -169,6 +172,9 @@ jobs:
       - name: Web typecheck & build
         working-directory: web
         run: bun run build
+      - name: Web dependency audit
+        working-directory: web
+        run: bun audit --audit-level=high
 
   android:
     name: Android (Unit Tests & Debug Build)

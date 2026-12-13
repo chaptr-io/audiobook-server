@@ -7,6 +7,16 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.35.15',
+    date: '2026-12-12',
+    title: 'Harden security, production Docker packaging, offline sync, and theming',
+    changes: [
+      'Bundle server/scripts in production Docker image so metadata embedding works in production',
+      'Clear web offline IndexedDB and cover caches on sign-out/account switch and populate missing --theme-* CSS variables on 21 built-in themes',
+      'Fix server user-data-sync RBAC, dangling-symlink checks, inbox path validation, backup author portraits, ABS multi-track progress, and recycled-version isolation',
+    ],
+  },
+  {
     version: '1.35.14',
     date: '2026-12-12',
     title: 'Audit Low Hygiene, Bundle Optimization & Test Coverage',

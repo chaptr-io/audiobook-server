@@ -438,6 +438,8 @@ export function useBookLifecycle({
     async (previewBook: BookDetail, options: { autoplay?: boolean } = {}) => {
       if (previewBook.tracks.length === 0) return;
       playBookGenRef.current += 1;
+      const playGen = playBookGenRef.current;
+      cancelStreamRecovery();
 
       const wasStandby = isStandbyBookRef.current;
       const wasPreview = isPreviewOnlyRef.current;
@@ -448,9 +450,16 @@ export function useBookLifecycle({
 
       // Flush any previous library book's progress & listening session before switching to preview
       if (bookRef.current && !wasPreview && !wasStandby) {
-        await flushListeningSession({ force: true, clearAfter: true });
-        await syncProgressNow({ requireActiveOrDirty: true });
+        await Promise.race([
+          (async () => {
+            await flushListeningSession({ force: true, clearAfter: true });
+            await syncProgressNow({ requireActiveOrDirty: true });
+          })(),
+          new Promise<void>((r) => globalThis.setTimeout(r, 1500)),
+        ]);
       }
+
+      if (playBookGenRef.current !== playGen) return;
 
       // Pause native Android player if it was playing a library book (do not toggle native when
       // switching from one HTML5 preview item to another, which would unpause native playback).

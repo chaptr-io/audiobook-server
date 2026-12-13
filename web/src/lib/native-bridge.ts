@@ -682,6 +682,7 @@ function normalizeNativeOfflineBookDetail(raw: Partial<BookDetail> & { id: strin
     tracks,
     chapters,
     bookmarks: Array.isArray(raw.bookmarks) ? raw.bookmarks : [],
+    loudness: raw.loudness ?? null,
   };
 }
 

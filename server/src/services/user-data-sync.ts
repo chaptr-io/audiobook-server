@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNotNull } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import {
   bookmarks,
   books,
@@ -14,12 +14,13 @@ import {
   users,
 } from '../db/schema';
 import { generateId } from '../lib/crypto';
+import { canAccessBook, loadUserAllowedLibraryIds } from '../lib/permissions';
 import {
   buildPreferencesRow,
   serializePreferences,
   type UpdatePreferencesBody,
 } from '../routes/preferences';
-import type { AppDependencies } from '../types';
+import type { AppDependencies, AuthContext } from '../types';
 import { recordActivity } from './activity-log';
 
 import {
@@ -661,6 +662,7 @@ export interface ImportUserDataOptions {
   categories?: UserDataSyncCategory[];
   dryRun?: boolean;
   skipActivityLog?: boolean;
+  auth?: AuthContext;
   sessionId?: string | null;
   actorUsername?: string | null;
   sourceLabel?: string;
@@ -700,7 +702,30 @@ export function importUserData(
     }
   };
 
-  // Load all target books & tracks once (no N+1)
+  // Resolve caller access permissions so restricted/non-admin users cannot enumerate
+  // inaccessible books or escalate collections to isShared = true.
+  const effectiveAuth = (() => {
+    if (options.auth) return options.auth;
+    const u = deps.db.select().from(users).where(eq(users.id, userId)).get();
+    const role: 'admin' | 'user' = u?.role === 'admin' ? 'admin' : 'user';
+    const isAdminUser = role === 'admin';
+    const allowedLibraryIds = isAdminUser ? [] : loadUserAllowedLibraryIds(deps.db, userId);
+    return {
+      userId,
+      username: u?.username ?? '',
+      role,
+      sessionId: options.sessionId ?? '',
+      permissions: {
+        canAccessAllLibraries: isAdminUser ? true : Boolean(u?.canAccessAllLibraries ?? true),
+        canDownload: isAdminUser ? true : Boolean(u?.canDownload ?? true),
+        canAccessExplicit: isAdminUser ? true : Boolean(u?.canAccessExplicit ?? true),
+        allowedLibraryIds,
+      },
+    } satisfies AuthContext;
+  })();
+  const isAdmin = effectiveAuth.role === 'admin';
+
+  // Load accessible non-trashed target books & tracks once (no N+1)
   const targetBooks = deps.db
     .select({
       id: books.id,
@@ -711,11 +736,14 @@ export function importUserData(
       title: books.title,
       author: books.author,
       durationSec: books.durationSec,
+      explicit: books.explicit,
       missingAt: books.missingAt,
       trashedAt: books.trashedAt,
     })
     .from(books)
-    .all();
+    .where(isNull(books.trashedAt))
+    .all()
+    .filter((b) => canAccessBook(effectiveAuth, b));
 
   const targetTracks = deps.db
     .select({
@@ -831,7 +859,7 @@ export function importUserData(
                 userId,
                 name: srcCol.name.trim(),
                 description: srcCol.description ?? null,
-                isShared: Boolean(srcCol.isShared),
+                isShared: isAdmin ? Boolean(srcCol.isShared) : false,
                 createdAt: srcCol.createdAt,
                 updatedAt: srcCol.updatedAt,
               })
@@ -867,7 +895,7 @@ export function importUserData(
                 .set({
                   name: srcCol.name.trim(),
                   description: srcCol.description ?? null,
-                  isShared: Boolean(srcCol.isShared),
+                  isShared: isAdmin ? Boolean(srcCol.isShared) : false,
                   updatedAt: nowIso,
                 })
                 .where(eq(collections.id, existing.id))

@@ -175,6 +175,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const handleAuthExpired = () => {
       clearNativeAuth();
       clearCachedAuth();
+      void import('../lib/offline-db').then(({ clearAllOfflineData }) => clearAllOfflineData());
       setIsOfflineAuth(false);
       setUser(null);
       setSessionId(null);
@@ -366,6 +367,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } finally {
       clearNativeAuth();
       clearCachedAuth();
+      await import('../lib/offline-db')
+        .then(({ clearAllOfflineData }) => clearAllOfflineData())
+        .catch(() => {});
       if (!isNativeAndroid() && currentUserId) {
         setSavedAccounts(removeSavedWebAccount(currentUserId));
       }
@@ -404,7 +408,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         throw new ApiError(401, 'Saved session not found. Please sign in again.');
       }
 
-      const applySwitchedSession = (res: Awaited<ReturnType<typeof api.switchAccount>>) => {
+      const applySwitchedSession = async (res: Awaited<ReturnType<typeof api.switchAccount>>) => {
+        await import('../lib/offline-db')
+          .then(({ clearAllOfflineData }) => clearAllOfflineData())
+          .catch(() => {});
         setSavedAccounts(
           upsertSavedWebAccount({
             user: res.user,
@@ -419,7 +426,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       try {
         const res = await api.switchAccount(userId);
-        applySwitchedSession(res);
+        await applySwitchedSession(res);
       } catch (err) {
         if (err instanceof ApiError && (err.status === 401 || err.status === 403)) {
           setSavedAccounts(removeSavedWebAccount(userId));
@@ -436,6 +443,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await syncOutgoingAccountBeforeSwitch();
       const resolvedDevice = deviceName?.trim() || detectDeviceName();
       const res = await api.login(username, password, resolvedDevice);
+      await import('../lib/offline-db')
+        .then(({ clearAllOfflineData }) => clearAllOfflineData())
+        .catch(() => {});
       setSavedAccounts(
         upsertSavedWebAccount({
           user: res.user,

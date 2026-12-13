@@ -348,7 +348,10 @@ internal fun AudiobookMediaService.setAudioLeveling(
     bookLoudnessLufs: Double?,
 ) {
     app.serverConfigStore.autoNormalizeEnabled = autoNormalizeEnabled
-    activeBookLoudnessLufs = SpeechAudioProcessor.sanitizeNullableBookLoudnessLufs(bookLoudnessLufs)
+    val sanitizedLufs = SpeechAudioProcessor.sanitizeNullableBookLoudnessLufs(bookLoudnessLufs)
+    if (sanitizedLufs != null) {
+        activeBookLoudnessLufs = sanitizedLufs
+    }
     activeBook?.id?.let { bookId ->
         app.serverConfigStore.updateBookAudioOverride(bookId) {
             it.copy(autoNormalizeEnabled = autoNormalizeEnabled)

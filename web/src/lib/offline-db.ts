@@ -90,7 +90,20 @@ function openDb(): Promise<IDBDatabase> {
         db.createObjectStore(STORE_PENDING_BOOKMARKS, { keyPath: 'id' });
       }
     };
-    req.onsuccess = () => resolve(req.result);
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onclose = () => {
+        dbPromise = null;
+      };
+      db.onversionchange = () => {
+        db.close();
+        dbPromise = null;
+      };
+      resolve(db);
+    };
+    req.onblocked = () => {
+      dbPromise = null;
+    };
     req.onerror = () => {
       dbPromise = null;
       reject(req.error ?? new Error('Failed to open offline database'));
@@ -666,4 +679,40 @@ export function reconcileBookProgress(
   }
 
   return serverProgress;
+}
+
+export async function clearAllOfflineData(): Promise<void> {
+  try {
+    const db = await openDb();
+    const tx = db.transaction(
+      [
+        STORE_BOOKS,
+        STORE_TRACK_BLOBS,
+        STORE_PENDING_PROGRESS,
+        STORE_PENDING_SESSIONS,
+        STORE_PENDING_BOOKMARKS,
+      ],
+      'readwrite'
+    );
+    tx.objectStore(STORE_BOOKS).clear();
+    tx.objectStore(STORE_TRACK_BLOBS).clear();
+    tx.objectStore(STORE_PENDING_PROGRESS).clear();
+    tx.objectStore(STORE_PENDING_SESSIONS).clear();
+    tx.objectStore(STORE_PENDING_BOOKMARKS).clear();
+    await new Promise<void>((resolve, reject) => {
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error);
+    });
+  } catch {
+    // ignore
+  }
+  if (typeof caches !== 'undefined') {
+    try {
+      await caches.delete(AUDIO_CACHE_NAME);
+      await caches.delete('audiobook-cover-thumbs-v1');
+    } catch {
+      // ignore
+    }
+  }
 }

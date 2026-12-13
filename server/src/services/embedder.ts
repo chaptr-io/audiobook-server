@@ -28,6 +28,7 @@ import { parseStringListJson } from '../lib/metadata-utils';
 import { resolveCoverPath, resolvePathInsideRoot } from '../lib/path-safety';
 import { EMBED_TMP_PREFIX } from '../lib/temp-names';
 import { recordBookHistory } from './book-history';
+import { getNonPrimaryVersionIds } from './book-versions';
 import type { EmbedJobState, EventBus } from './events';
 import { getBookRootDir, getTrackRootDir } from './libraries';
 import { loadBookRelationsMap, type SeriesEntryInput } from './relations';
@@ -642,12 +643,14 @@ export class MetadataEmbedder {
       return { status: 'not_found' };
     }
 
+    const nonPrimaryVersionIds = getNonPrimaryVersionIds(this.db, bookId);
     const bookTracks = this.db
       .select()
       .from(tracks)
       .where(and(eq(tracks.bookId, bookId), isNull(tracks.missingAt)))
       .orderBy(asc(tracks.trackIndex))
-      .all();
+      .all()
+      .filter((t) => !t.versionId || !nonPrimaryVersionIds.has(t.versionId));
 
     if (bookTracks.length === 0) {
       return { status: 'no_tracks' };

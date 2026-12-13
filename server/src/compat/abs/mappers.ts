@@ -88,9 +88,13 @@ export function mapAbsLibrary(lib: Library, folders: LibraryFolder[]) {
   };
 }
 
-export function mapAbsMediaProgress(prog: Progress, book: Pick<Book, 'id' | 'durationSec'>) {
+export function mapAbsMediaProgress(
+  prog: Progress,
+  book: Pick<Book, 'id' | 'durationSec'>,
+  overallPositionSec?: number
+) {
   const duration = Math.max(0, book.durationSec ?? 0);
-  const currentTime = Math.max(0, prog.positionSec ?? 0);
+  const currentTime = Math.max(0, overallPositionSec ?? prog.positionSec ?? 0);
   const progressRatio = prog.isFinished
     ? 1
     : duration > 0

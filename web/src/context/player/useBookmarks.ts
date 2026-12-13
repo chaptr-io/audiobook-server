@@ -224,7 +224,18 @@ export function useBookmarks({
       const nextItems = currentItems.filter((bm) => bm.id !== bookmarkId);
       try {
         if (bookmarkId.startsWith('local-bm-')) {
-          throw new Error('offline_local_bookmark');
+          syncBookmarksForBook(activeBook.id, nextItems);
+          const { deletePendingBookmarkOp, listPendingBookmarkOps, updateOfflineBookBookmarks } =
+            await loadOfflineDb();
+          const pending = await listPendingBookmarkOps();
+          for (const op of pending) {
+            if (op.bookmarkId === bookmarkId) {
+              await deletePendingBookmarkOp(op.id);
+            }
+          }
+          await updateOfflineBookBookmarks(activeBook.id, nextItems);
+          window.dispatchEvent(new CustomEvent(PENDING_SYNC_CHANGED_EVENT));
+          return;
         }
         await api.deleteBookmark(activeBook.id, bookmarkId);
         syncBookmarksForBook(activeBook.id, nextItems);

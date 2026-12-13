@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { and, eq, isNull } from 'drizzle-orm';
 import type { Context, Hono } from 'hono';
-import { books, progress, tracks } from '../../db/schema';
+import { books, bookVersions, progress, tracks } from '../../db/schema';
 import { getOrCreateCoverThumbnail } from '../../lib/cover-thumbs';
 import { resolveCoverPath, resolvePathInsideRoot } from '../../lib/path-safety';
 import { canAccessBook, canUserDownload } from '../../lib/permissions';
@@ -177,13 +177,23 @@ export function registerAbsPlaybackRoutes(router: Hono<AbsEnv>, deps: AppDepende
     }
 
     const row = deps.db
-      .select({ track: tracks, book: books })
+      .select({
+        track: tracks,
+        book: books,
+        versionTrashedAt: bookVersions.trashedAt,
+      })
       .from(tracks)
       .innerJoin(books, eq(tracks.bookId, books.id))
+      .leftJoin(bookVersions, eq(tracks.versionId, bookVersions.id))
       .where(and(eq(tracks.id, trackId), eq(tracks.bookId, bookId), isNull(books.trashedAt)))
       .get();
 
-    if (!row || !canAccessBook(auth, row.book) || row.track.missingAt !== null) {
+    if (
+      !row ||
+      !canAccessBook(auth, row.book) ||
+      row.track.missingAt !== null ||
+      row.versionTrashedAt !== null
+    ) {
       return c.json({ error: 'File not found' }, 404);
     }
 

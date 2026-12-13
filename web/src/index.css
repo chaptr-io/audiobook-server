@@ -2203,6 +2203,16 @@ html[data-theme="walkman-sport"] {
   --color-amber-900: #f4c042;
   --color-amber-950: #f6cd47;
   --theme-accent: #e85d1a;
+  --theme-bg: #f7d94c;
+  --theme-bg-rgb: 247 217 76;
+  --theme-fg: #2e2a1c;
+  --theme-thumb-ring: rgba(247, 217, 76, 0.95);
+  --theme-thumb-border: #f7d94c;
+  --theme-strong: #1c1b18;
+  --theme-quote-border: #bca02c;
+  --theme-quote-fg: #59533f;
+  --theme-code-bg: rgba(214, 182, 47, 0.65);
+  --theme-code-fg: #2e2a1c;
 }
 
 html[data-theme="hifi-vinyl"] {
@@ -2229,6 +2239,16 @@ html[data-theme="hifi-vinyl"] {
   --color-amber-900: #523d16;
   --color-amber-950: #2e220c;
   --theme-accent: #e5a93c;
+  --theme-bg: #16110d;
+  --theme-bg-rgb: 22 17 13;
+  --theme-fg: #e7ddd0;
+  --theme-thumb-ring: rgba(22, 17, 13, 0.95);
+  --theme-thumb-border: #16110d;
+  --theme-strong: #f4eadc;
+  --theme-quote-border: #5a4e42;
+  --theme-quote-fg: #b5a38e;
+  --theme-code-bg: rgba(61, 48, 37, 0.65);
+  --theme-code-fg: #e7ddd0;
 }
 
 html[data-theme="teenage-op1"] {
@@ -2255,6 +2275,16 @@ html[data-theme="teenage-op1"] {
   --color-amber-900: #f3d1bd;
   --color-amber-950: #f2e1d4;
   --theme-accent: #ff5500;
+  --theme-bg: #f0f0ec;
+  --theme-bg-rgb: 240 240 236;
+  --theme-fg: #2c2d2e;
+  --theme-thumb-ring: rgba(240, 240, 236, 0.95);
+  --theme-thumb-border: #f0f0ec;
+  --theme-strong: #1b1c1e;
+  --theme-quote-border: #babab5;
+  --theme-quote-fg: #66686e;
+  --theme-code-bg: rgba(212, 212, 206, 0.65);
+  --theme-code-fg: #2c2d2e;
 }
 
 html[data-theme="eink-paper"] {
@@ -2281,6 +2311,16 @@ html[data-theme="eink-paper"] {
   --color-amber-900: #cbcac7;
   --color-amber-950: #dfdfdb;
   --theme-accent: #262626;
+  --theme-bg: #f4f3ef;
+  --theme-bg-rgb: 244 243 239;
+  --theme-fg: #262626;
+  --theme-thumb-ring: rgba(244, 243, 239, 0.95);
+  --theme-thumb-border: #f4f3ef;
+  --theme-strong: #141414;
+  --theme-quote-border: #b5b4af;
+  --theme-quote-fg: #575754;
+  --theme-code-bg: rgba(207, 206, 200, 0.65);
+  --theme-code-fg: #262626;
 }
 
 html[data-theme="blueprint"] {
@@ -2307,6 +2347,16 @@ html[data-theme="blueprint"] {
   --color-amber-900: #1f465c;
   --color-amber-950: #112733;
   --theme-accent: #56c2ff;
+  --theme-bg: #0c2340;
+  --theme-bg-rgb: 12 35 64;
+  --theme-fg: #e0e9f4;
+  --theme-thumb-ring: rgba(12, 35, 64, 0.95);
+  --theme-thumb-border: #0c2340;
+  --theme-strong: #eef6ff;
+  --theme-quote-border: #446a96;
+  --theme-quote-fg: #8eb4db;
+  --theme-code-bg: rgba(36, 79, 130, 0.65);
+  --theme-code-fg: #e0e9f4;
 }
 
 html[data-theme="risograph"] {
@@ -2333,6 +2383,16 @@ html[data-theme="risograph"] {
   --color-amber-900: #fbd1d9;
   --color-amber-950: #fbe3e4;
   --theme-accent: #ff3b7f;
+  --theme-bg: #faf6ef;
+  --theme-bg-rgb: 250 246 239;
+  --theme-fg: #2f3860;
+  --theme-thumb-ring: rgba(250, 246, 239, 0.95);
+  --theme-thumb-border: #faf6ef;
+  --theme-strong: #1d2754;
+  --theme-quote-border: #c6c0ba;
+  --theme-quote-fg: #5e6894;
+  --theme-code-bg: rgba(226, 217, 203, 0.65);
+  --theme-code-fg: #2f3860;
 }
 
 html[data-theme="chalkboard"] {
@@ -2359,6 +2419,16 @@ html[data-theme="chalkboard"] {
   --color-amber-900: #584d28;
   --color-amber-950: #312b16;
   --theme-accent: #f5d76e;
+  --theme-bg: #1b2b24;
+  --theme-bg-rgb: 27 43 36;
+  --theme-fg: #e5e9e4;
+  --theme-thumb-ring: rgba(27, 43, 36, 0.95);
+  --theme-thumb-border: #1b2b24;
+  --theme-strong: #f2f5f0;
+  --theme-quote-border: #556c61;
+  --theme-quote-fg: #a4b8ae;
+  --theme-code-bg: rgba(55, 82, 70, 0.65);
+  --theme-code-fg: #e5e9e4;
 }
 
 html[data-theme="manuscript"] {
@@ -2385,6 +2455,16 @@ html[data-theme="manuscript"] {
   --color-amber-900: #e2c4b5;
   --color-amber-950: #ebd7c7;
   --theme-accent: #9e2a2b;
+  --theme-bg: #f3ead8;
+  --theme-bg-rgb: 243 234 216;
+  --theme-fg: #3e2b27;
+  --theme-thumb-ring: rgba(243, 234, 216, 0.95);
+  --theme-thumb-border: #f3ead8;
+  --theme-strong: #2e1a18;
+  --theme-quote-border: #c1b29b;
+  --theme-quote-fg: #73574e;
+  --theme-code-bg: rgba(217, 203, 176, 0.65);
+  --theme-code-fg: #3e2b27;
 }
 
 html[data-theme="lcars"] {
@@ -2411,6 +2491,16 @@ html[data-theme="lcars"] {
   --color-amber-900: #5c3712;
   --color-amber-950: #331f0a;
   --theme-accent: #ff9933;
+  --theme-bg: #050508;
+  --theme-bg-rgb: 5 5 8;
+  --theme-fg: #e7e4dd;
+  --theme-thumb-ring: rgba(5, 5, 8, 0.95);
+  --theme-thumb-border: #050508;
+  --theme-strong: #f5f2eb;
+  --theme-quote-border: #4a485b;
+  --theme-quote-fg: #9b96c4;
+  --theme-code-bg: rgba(42, 40, 64, 0.65);
+  --theme-code-fg: #e7e4dd;
 }
 
 html[data-theme="nostromo"] {
@@ -2437,6 +2527,16 @@ html[data-theme="nostromo"] {
   --color-amber-900: #583904;
   --color-amber-950: #312002;
   --theme-accent: #f59e0b;
+  --theme-bg: #06110e;
+  --theme-bg-rgb: 6 17 14;
+  --theme-fg: #cae7dd;
+  --theme-thumb-ring: rgba(6, 17, 14, 0.95);
+  --theme-thumb-border: #06110e;
+  --theme-strong: #d6f5ea;
+  --theme-quote-border: #3a594f;
+  --theme-quote-fg: #6fa695;
+  --theme-code-bg: rgba(28, 59, 50, 0.65);
+  --theme-code-fg: #cae7dd;
 }
 
 html[data-theme="arrakis"] {
@@ -2463,6 +2563,16 @@ html[data-theme="arrakis"] {
   --color-amber-900: #15395c;
   --color-amber-950: #0c2033;
   --theme-accent: #3b9eff;
+  --theme-bg: #120d09;
+  --theme-bg-rgb: 18 13 9;
+  --theme-fg: #e7ddce;
+  --theme-thumb-ring: rgba(18, 13, 9, 0.95);
+  --theme-thumb-border: #120d09;
+  --theme-strong: #f5eadb;
+  --theme-quote-border: #584a3b;
+  --theme-quote-fg: #b59c82;
+  --theme-code-bg: rgba(58, 43, 29, 0.65);
+  --theme-code-fg: #e7ddce;
 }
 
 html[data-theme="ghibli-meadow"] {
@@ -2489,6 +2599,16 @@ html[data-theme="ghibli-meadow"] {
   --color-amber-900: #eedbcc;
   --color-amber-950: #f0e9dd;
   --theme-accent: #d96b43;
+  --theme-bg: #f3f7ee;
+  --theme-bg-rgb: 243 247 238;
+  --theme-fg: #334036;
+  --theme-thumb-ring: rgba(243, 247, 238, 0.95);
+  --theme-thumb-border: #f3f7ee;
+  --theme-strong: #223026;
+  --theme-quote-border: #b9c7b0;
+  --theme-quote-fg: #5c7061;
+  --theme-code-bg: rgba(210, 223, 198, 0.65);
+  --theme-code-fg: #334036;
 }
 
 html[data-theme="oled-pitch"] {
@@ -2515,6 +2635,16 @@ html[data-theme="oled-pitch"] {
   --color-amber-900: #144459;
   --color-amber-950: #0b2632;
   --theme-accent: #38bdf8;
+  --theme-bg: #000000;
+  --theme-bg-rgb: 0 0 0;
+  --theme-fg: #ebebeb;
+  --theme-thumb-ring: rgba(0, 0, 0, 0.95);
+  --theme-thumb-border: #000000;
+  --theme-strong: #fafafa;
+  --theme-quote-border: #424242;
+  --theme-quote-fg: #999999;
+  --theme-code-bg: rgba(31, 31, 31, 0.65);
+  --theme-code-fg: #ebebeb;
 }
 
 html[data-theme="high-contrast-dark"] {
@@ -2541,6 +2671,16 @@ html[data-theme="high-contrast-dark"] {
   --color-amber-900: #5c4d04;
   --color-amber-950: #332b02;
   --theme-accent: #ffd60a;
+  --theme-bg: #000000;
+  --theme-bg-rgb: 0 0 0;
+  --theme-fg: #f0f0f0;
+  --theme-thumb-ring: rgba(0, 0, 0, 0.95);
+  --theme-thumb-border: #000000;
+  --theme-strong: #ffffff;
+  --theme-quote-border: #6e6e6e;
+  --theme-quote-fg: #d4d4d4;
+  --theme-code-bg: rgba(82, 82, 82, 0.65);
+  --theme-code-fg: #f0f0f0;
 }
 
 html[data-theme="high-contrast-light"] {
@@ -2567,6 +2707,16 @@ html[data-theme="high-contrast-light"] {
   --color-amber-900: #ccdaf5;
   --color-amber-950: #e6ecfa;
   --theme-accent: #0044cc;
+  --theme-bg: #ffffff;
+  --theme-bg-rgb: 255 255 255;
+  --theme-fg: #141414;
+  --theme-thumb-ring: rgba(255, 255, 255, 0.95);
+  --theme-thumb-border: #ffffff;
+  --theme-strong: #000000;
+  --theme-quote-border: #474747;
+  --theme-quote-fg: #333333;
+  --theme-code-bg: rgba(82, 82, 82, 0.65);
+  --theme-code-fg: #141414;
 }
 
 html[data-theme="cupertino-light"] {
@@ -2593,6 +2743,16 @@ html[data-theme="cupertino-light"] {
   --color-amber-900: #cce4ff;
   --color-amber-950: #e6f2ff;
   --theme-accent: #007aff;
+  --theme-bg: #f5f5f7;
+  --theme-bg-rgb: 245 245 247;
+  --theme-fg: #2c2c2e;
+  --theme-thumb-ring: rgba(245, 245, 247, 0.95);
+  --theme-thumb-border: #f5f5f7;
+  --theme-strong: #1d1d1f;
+  --theme-quote-border: #bdbdc4;
+  --theme-quote-fg: #6e6e73;
+  --theme-code-bg: rgba(210, 210, 215, 0.65);
+  --theme-code-fg: #2c2c2e;
 }
 
 html[data-theme="cupertino-dark"] {
@@ -2619,6 +2779,16 @@ html[data-theme="cupertino-dark"] {
   --color-amber-900: #04305c;
   --color-amber-950: #021a33;
   --theme-accent: #0a84ff;
+  --theme-bg: #1c1c1e;
+  --theme-bg-rgb: 28 28 30;
+  --theme-fg: #e5e5ea;
+  --theme-thumb-ring: rgba(28, 28, 30, 0.95);
+  --theme-thumb-border: #1c1c1e;
+  --theme-strong: #f5f5f7;
+  --theme-quote-border: #48484a;
+  --theme-quote-fg: #98989d;
+  --theme-code-bg: rgba(58, 58, 60, 0.65);
+  --theme-code-fg: #e5e5ea;
 }
 
 html[data-theme="space-black"] {
@@ -2645,6 +2815,16 @@ html[data-theme="space-black"] {
   --color-amber-900: #5c2700;
   --color-amber-950: #331500;
   --theme-accent: #ff6b00;
+  --theme-bg: #0d0d0f;
+  --theme-bg-rgb: 13 13 15;
+  --theme-fg: #e5e5ea;
+  --theme-thumb-ring: rgba(13, 13, 15, 0.95);
+  --theme-thumb-border: #0d0d0f;
+  --theme-strong: #f5f5f7;
+  --theme-quote-border: #3c3c44;
+  --theme-quote-fg: #8e8e93;
+  --theme-code-bg: rgba(42, 42, 48, 0.65);
+  --theme-code-fg: #e5e5ea;
 }
 
 html[data-theme="mac-aqua"] {
@@ -2671,6 +2851,16 @@ html[data-theme="mac-aqua"] {
   --color-amber-900: #cce3fc;
   --color-amber-950: #e6f1fe;
   --theme-accent: #0077ed;
+  --theme-bg: #eef3f8;
+  --theme-bg-rgb: 238 243 248;
+  --theme-fg: #283445;
+  --theme-thumb-ring: rgba(238, 243, 248, 0.95);
+  --theme-thumb-border: #eef3f8;
+  --theme-strong: #1a2330;
+  --theme-quote-border: #b0c0d1;
+  --theme-quote-fg: #5c6b7a;
+  --theme-code-bg: rgba(197, 210, 224, 0.65);
+  --theme-code-fg: #283445;
 }
 
 html[data-theme="ipod-classic"] {
@@ -2697,6 +2887,16 @@ html[data-theme="ipod-classic"] {
   --color-amber-900: #d3e0fb;
   --color-amber-950: #e9effd;
   --theme-accent: #2563eb;
+  --theme-bg: #f4f5f7;
+  --theme-bg-rgb: 244 245 247;
+  --theme-fg: #2a3037;
+  --theme-thumb-ring: rgba(244, 245, 247, 0.95);
+  --theme-thumb-border: #f4f5f7;
+  --theme-strong: #1b1f24;
+  --theme-quote-border: #b2b8c2;
+  --theme-quote-fg: #5f6670;
+  --theme-code-bg: rgba(201, 205, 212, 0.65);
+  --theme-code-fg: #2a3037;
 }
 
 html[data-theme="mac-classic"] {
@@ -2723,6 +2923,16 @@ html[data-theme="mac-classic"] {
   --color-amber-900: #d2dcf7;
   --color-amber-950: #e8edfb;
   --theme-accent: #1d4ed8;
+  --theme-bg: #e6e5df;
+  --theme-bg-rgb: 230 229 223;
+  --theme-fg: #262624;
+  --theme-thumb-ring: rgba(230, 229, 223, 0.95);
+  --theme-thumb-border: #e6e5df;
+  --theme-strong: #141413;
+  --theme-quote-border: #7f7e78;
+  --theme-quote-fg: #55544e;
+  --theme-code-bg: rgba(140, 139, 133, 0.65);
+  --theme-code-fg: #262624;
 }
 
 html.light {

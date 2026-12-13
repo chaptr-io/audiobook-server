@@ -1,4 +1,4 @@
-import { readdirSync, realpathSync, statSync } from 'node:fs';
+import { lstatSync, readdirSync, realpathSync, statSync } from 'node:fs';
 import { dirname, resolve, sep } from 'node:path';
 
 export function normalizeRelPosix(relPath: string): string {
@@ -87,6 +87,14 @@ export function isRealPathInsideAnyRoot(roots: Iterable<string>, targetPath: str
       const code = (err as NodeJS.ErrnoException | null)?.code;
       if (code !== 'ENOENT') {
         return false;
+      }
+      // Reject dangling symlinks inside the root that point to a non-existent path outside the root
+      try {
+        if (lstatSync(probe).isSymbolicLink()) {
+          return false;
+        }
+      } catch {
+        // Path truly does not exist yet; continue checking nearest existing ancestor
       }
       const parent = dirname(probe);
       if (parent === probe) {

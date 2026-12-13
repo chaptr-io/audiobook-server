@@ -86,11 +86,19 @@ const UpdateInboxConfigRequestSchema = z
   })
   .openapi('UpdateInboxConfigRequest');
 
+const SafeSingleFilenameSchema = z
+  .string()
+  .min(1)
+  .refine(
+    (v) => v !== '.' && v !== '..' && !v.includes('/') && !v.includes('\\') && !v.includes('\0'),
+    'Filename must not contain path separators or traversal segments'
+  );
+
 const InboxTrackInfoSchema = z
   .object({
-    filename: z.string(),
+    filename: SafeSingleFilenameSchema,
     sourceRelativePath: z.string(),
-    targetFilename: z.string(),
+    targetFilename: SafeSingleFilenameSchema,
     title: z.string().nullable(),
     discNumber: z.number().int().nullable(),
     trackNumber: z.number().int().nullable(),

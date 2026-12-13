@@ -390,6 +390,8 @@ export function usePlaybackTransport({
       }
       hasUnsyncedLocalChangeRef.current = true;
       lastLocalProgressMsRef.current = Date.now();
+      const seekBookId = activeBook?.id ?? null;
+      const seekTrackId = track?.id ?? null;
       pendingSeekSyncPositionRef.current = clamped;
       if (seekSyncTimerRef.current !== null) {
         globalThis.clearTimeout(seekSyncTimerRef.current);
@@ -398,7 +400,11 @@ export function usePlaybackTransport({
         seekSyncTimerRef.current = null;
         const pos = pendingSeekSyncPositionRef.current;
         pendingSeekSyncPositionRef.current = null;
-        if (pos !== null) {
+        if (
+          pos !== null &&
+          (!seekBookId || bookRef.current?.id === seekBookId) &&
+          (!seekTrackId || bookRef.current?.tracks[trackIndexRef.current]?.id === seekTrackId)
+        ) {
           void syncProgressNow({ overridePosition: pos });
         }
       }, SEEK_SYNC_DEBOUNCE_MS);
@@ -422,9 +428,13 @@ export function usePlaybackTransport({
       const activeBook = bookRef.current;
       if (!activeBook || trackIndex < 0 || trackIndex >= activeBook.tracks.length) return;
       cancelStreamRecovery();
+      const loadGenBefore = audioLoadGenRef.current;
       await loadTrackIntoAudio(activeBook, trackIndex, startSec, autoplay, {
         suppressPlayPauseHistory: true,
       });
+      if (bookRef.current?.id !== activeBook.id || audioLoadGenRef.current !== loadGenBefore + 1) {
+        return;
+      }
       const track = activeBook.tracks[trackIndex];
       if (track) {
         hasUnsyncedLocalChangeRef.current = true;

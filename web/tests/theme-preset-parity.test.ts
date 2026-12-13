@@ -43,3 +43,28 @@ describe('Cross-platform visual theme preset parity', () => {
     expect(androidIds.size).toBe(webIds.size);
   });
 });
+
+test('H8: every built-in theme block in index.css defines all 10 --theme-* semantic CSS variables', () => {
+  const { readFileSync } = require('node:fs') as typeof import('node:fs');
+  const { resolve } = require('node:path') as typeof import('node:path');
+  const css = readFileSync(resolve(import.meta.dir, '../src/index.css'), 'utf8');
+  const requiredVars = [
+    '--theme-bg:',
+    '--theme-bg-rgb:',
+    '--theme-fg:',
+    '--theme-thumb-ring:',
+    '--theme-thumb-border:',
+    '--theme-strong:',
+    '--theme-quote-border:',
+    '--theme-quote-fg:',
+    '--theme-code-bg:',
+    '--theme-code-fg:',
+  ];
+  const blocks = [...css.matchAll(/html\[data-theme="([^"]+)"\]\s*\{([^}]+)\}/g)];
+  expect(blocks.length).toBeGreaterThanOrEqual(78);
+  for (const [, name, body] of blocks) {
+    for (const v of requiredVars) {
+      expect(body, `Theme ${name} missing ${v}`).toContain(v);
+    }
+  }
+});

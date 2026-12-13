@@ -58,11 +58,30 @@ class AuthTokenStore(
         prefs.edit().putString(key, encrypted).apply()
     }
 
-    private fun encryptWithRecovery(key: String, value: String): String? {
+    private val lock = Any()
+
+    private fun isPermanentKeystoreInvalidation(t: Throwable): Boolean {
+        var cur: Throwable? = t
+        while (cur != null) {
+            if (
+                cur is android.security.keystore.KeyPermanentlyInvalidatedException ||
+                cur is java.security.UnrecoverableKeyException
+            ) {
+                return true
+            }
+            cur = cur.cause
+        }
+        return false
+    }
+
+    private fun encryptWithRecovery(key: String, value: String): String? = synchronized(lock) {
         return runCatching {
             AesGcmTokenCipher.encrypt(getOrCreateSecretKey(), value, associatedData = key)
-        }.getOrElse {
-            // Recover from Keystore corruption/invalidation by resetting the key and clearing stale entries.
+        }.getOrElse { err ->
+            if (!isPermanentKeystoreInvalidation(err)) {
+                return@synchronized null
+            }
+            // Recover from permanent Keystore invalidation by resetting the key and clearing stale entries.
             runCatching {
                 resetSecretKey()
                 prefs.edit().clear().apply()
@@ -102,17 +121,22 @@ class AuthTokenStore(
             if (username != null) add(scopedKey(serverId, KEY_USERNAME) to username)
             if (role != null) add(scopedKey(serverId, KEY_ROLE) to role)
         }
-        val encrypted = runCatching {
-            val secretKey = getOrCreateSecretKey()
-            entries.map { (k, v) -> k to AesGcmTokenCipher.encrypt(secretKey, v, associatedData = k) }
-        }.getOrElse {
+        val encrypted = synchronized(lock) {
             runCatching {
-                resetSecretKey()
-                prefs.edit().clear().apply()
                 val secretKey = getOrCreateSecretKey()
                 entries.map { (k, v) -> k to AesGcmTokenCipher.encrypt(secretKey, v, associatedData = k) }
-            }.getOrNull() ?: return
-        }
+            }.getOrElse { err ->
+                if (!isPermanentKeystoreInvalidation(err)) {
+                    return@synchronized null
+                }
+                runCatching {
+                    resetSecretKey()
+                    prefs.edit().clear().apply()
+                    val secretKey = getOrCreateSecretKey()
+                    entries.map { (k, v) -> k to AesGcmTokenCipher.encrypt(secretKey, v, associatedData = k) }
+                }.getOrNull()
+            }
+        } ?: return
         prefs.edit().apply {
             for ((k, v) in encrypted) {
                 putString(k, v)

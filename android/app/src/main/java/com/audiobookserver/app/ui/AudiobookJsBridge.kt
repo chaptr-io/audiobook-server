@@ -71,7 +71,7 @@ class AudiobookJsBridge(
     private val json get() = AppJson.instance
 
     internal fun isCurrentOriginTrusted(): Boolean {
-        val expectedUrl = expectedServerUrlProvider?.invoke()?.takeIf { it.isNotBlank() } ?: return true
+        val expectedUrl = expectedServerUrlProvider?.invoke()?.takeIf { it.isNotBlank() } ?: return false
         val pageUrl = currentPageUrlProvider?.invoke()?.takeIf { it.isNotBlank() } ?: return false
         return isTrustedServerOrigin(pageUrl, expectedUrl)
     }
@@ -562,6 +562,7 @@ class AudiobookJsBridge(
 
     @JavascriptInterface
     fun openImageExternally(imageUrl: String, title: String? = null) {
+        if (!requireTrustedOrigin("openImageExternally")) return
         if (imageUrl.isBlank()) return
         scope.launch(Dispatchers.Main) {
             onOpenImageExternally(imageUrl, title)
@@ -570,11 +571,13 @@ class AudiobookJsBridge(
 
     @JavascriptInterface
     fun getDownloadsJson(): String {
+        if (!requireTrustedOrigin("getDownloadsJson")) return "{}"
         return json.encodeToString(downloadManager.getSnapshot())
     }
 
     @JavascriptInterface
     fun getDownloadedBookJson(bookId: String): String {
+        if (!requireTrustedOrigin("getDownloadedBookJson")) return ""
         if (bookId.isBlank()) return ""
         val book = downloadStore.getDownloadedBook(bookId)?.book ?: return ""
         return runCatching { json.encodeToString(book) }.getOrDefault("")
@@ -582,23 +585,27 @@ class AudiobookJsBridge(
 
     @JavascriptInterface
     fun downloadBook(bookId: String) {
+        if (!requireTrustedOrigin("downloadBook")) return
         downloadManager.enqueueDownload(bookId)
     }
 
     @JavascriptInterface
     fun redownloadBook(bookId: String) {
+        if (!requireTrustedOrigin("redownloadBook")) return
         if (bookId.isBlank()) return
         downloadManager.redownloadBook(bookId)
     }
 
     @JavascriptInterface
     fun refreshDownloadedMetadata(bookId: String) {
+        if (!requireTrustedOrigin("refreshDownloadedMetadata")) return
         if (bookId.isBlank()) return
         downloadManager.refreshDownloadedMetadata(bookId)
     }
 
     @JavascriptInterface
     fun cancelDownload(bookId: String) {
+        if (!requireTrustedOrigin("cancelDownload")) return
         downloadManager.cancelDownload(bookId)
     }
 

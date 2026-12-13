@@ -54,8 +54,8 @@ class AudiobookJsBridgeTest {
         onPreferencesUpdated: () -> Unit = {},
         onOpenServerSettings: () -> Unit = {},
         onStartSsoLogin: (String) -> Unit = {},
-        currentPageUrlProvider: (() -> String?)? = null,
-        expectedServerUrlProvider: (() -> String?)? = null,
+        currentPageUrlProvider: (() -> String?)? = { "https://books.example.com/" },
+        expectedServerUrlProvider: (() -> String?)? = { "https://books.example.com" },
     ): AudiobookJsBridge {
         return AudiobookJsBridge(
             scope = CoroutineScope(SupervisorJob() + testDispatcher),
@@ -119,6 +119,17 @@ class AudiobookJsBridgeTest {
         bridge.clearAuth()
 
         verify(exactly = 1) { authStore.clear() }
+    }
+
+    @Test
+    fun `H19 isCurrentOriginTrusted fails closed when expectedServerUrlProvider is missing`() {
+        val bridge = createBridge(
+            currentPageUrlProvider = { "https://evil.example.com/" },
+            expectedServerUrlProvider = null,
+        )
+        assertTrue(!bridge.isCurrentOriginTrusted())
+        assertEquals("{}", bridge.getDownloadsJson())
+        assertEquals("", bridge.getDownloadedBookJson("book-1"))
     }
 
     @Test

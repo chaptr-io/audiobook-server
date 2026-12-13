@@ -6,7 +6,7 @@ import {
   getPresetBands,
   isEqActive,
 } from '../../lib/audio-eq';
-import { getNativeBridge, syncNativeAudioLeveling } from '../../lib/native-bridge';
+import { getNativeBridge } from '../../lib/native-bridge';
 import {
   computeAutoNormalizeGainDb,
   computeEffectiveGainDb,
@@ -229,12 +229,8 @@ export function useWebAudioPipeline({
   useEffect(() => {
     const nativeBridge = getNativeBridge();
     if (nativeBridge?.setAudioLeveling) {
-      syncNativeAudioLeveling(
-        autoNormalizeEnabled,
-        book?.loudness?.integratedLufs ?? null,
-        book?.loudness?.truePeakDb ?? null
-      );
-      nativeBridge.setDrcEnabled?.(drcEnabled);
+      // Native Android manages leveling/DRC directly; avoid overwriting per-book overrides
+      // or wiping cached loudness on passive play/pause/EQ/boost effect re-runs.
       return;
     }
     const effectiveDb = computeEffectiveGainDb({

@@ -179,9 +179,13 @@ export async function downloadBookToWeb(
         continue;
       }
 
-      const fetchTrackWithRetry = async (): Promise<Response> => {
+      const fetchTrackWithRetry = async (): Promise<{
+        response: Response;
+        cleanupAbort: () => void;
+      }> => {
         const retryDelays = [1000, 2500];
         let attempt = 0;
+        let authRefreshed = false;
         while (true) {
           const reqController = new AbortController();
           const callerSignal = options.signal;
@@ -190,6 +194,9 @@ export async function downloadBookToWeb(
             reqController.abort(callerSignal.reason);
           }
           callerSignal?.addEventListener('abort', onCallerAbort, { once: true });
+          const cleanupAbort = () => {
+            callerSignal?.removeEventListener('abort', onCallerAbort);
+          };
           const reqTimer = globalThis.setTimeout(() => {
             reqController.abort(new DOMException('Track download timed out', 'TimeoutError'));
           }, 30_000);
@@ -200,22 +207,32 @@ export async function downloadBookToWeb(
               signal: reqController.signal,
             });
             globalThis.clearTimeout(reqTimer);
-            callerSignal?.removeEventListener('abort', onCallerAbort);
+            if (response.status === 401 && !authRefreshed && !options.signal?.aborted) {
+              cleanupAbort();
+              authRefreshed = true;
+              const { refreshAuthCookieDetailed } = await import('./api/client');
+              const refreshed = await refreshAuthCookieDetailed();
+              if (refreshed === 'ok') {
+                continue;
+              }
+              return { response, cleanupAbort: () => {} };
+            }
             if (
               !response.ok &&
               (response.status === 502 || response.status === 503 || response.status === 504) &&
               attempt < retryDelays.length &&
               !options.signal?.aborted
             ) {
+              cleanupAbort();
               const delay = retryDelays[attempt]!;
               attempt += 1;
               await new Promise((r) => globalThis.setTimeout(r, delay));
               continue;
             }
-            return response;
+            return { response, cleanupAbort };
           } catch (err) {
             globalThis.clearTimeout(reqTimer);
-            callerSignal?.removeEventListener('abort', onCallerAbort);
+            cleanupAbort();
             if (options.signal?.aborted || attempt >= retryDelays.length) {
               throw err;
             }
@@ -226,8 +243,9 @@ export async function downloadBookToWeb(
         }
       };
 
-      const res = await fetchTrackWithRetry();
+      const { response: res, cleanupAbort } = await fetchTrackWithRetry();
       if (!res.ok) {
+        cleanupAbort();
         throw new Error(`Failed to download track (${res.status})`);
       }
 
@@ -266,7 +284,11 @@ export async function downloadBookToWeb(
         });
         savePromise.catch(() => {});
         pendingStreamSaves.push(savePromise);
-        await Promise.race([streamEnded, savePromise]);
+        try {
+          await Promise.race([streamEnded, savePromise]);
+        } finally {
+          cleanupAbort();
+        }
         if (isLastTrack) {
           phase = 'saving';
           emitProgress(true);
@@ -278,24 +300,28 @@ export async function downloadBookToWeb(
       }
 
       let blob: Blob;
-      if (res.body && typeof res.body.getReader === 'function') {
-        const reader = res.body.getReader();
-        const chunks: BlobPart[] = [];
-        while (true) {
-          const { done, value } = await readChunkWithTimeout(reader);
-          if (done) break;
-          if (value) {
-            chunks.push(value);
-            bytesDownloaded += value.byteLength;
-            emitProgress();
+      try {
+        if (res.body && typeof res.body.getReader === 'function') {
+          const reader = res.body.getReader();
+          const chunks: BlobPart[] = [];
+          while (true) {
+            const { done, value } = await readChunkWithTimeout(reader);
+            if (done) break;
+            if (value) {
+              chunks.push(value);
+              bytesDownloaded += value.byteLength;
+              emitProgress();
+            }
           }
+          blob = new Blob(chunks, { type: track.mimeType || 'audio/mpeg' });
+        } else {
+          const buf = await res.arrayBuffer();
+          bytesDownloaded += buf.byteLength;
+          emitProgress();
+          blob = new Blob([buf], { type: track.mimeType || 'audio/mpeg' });
         }
-        blob = new Blob(chunks, { type: track.mimeType || 'audio/mpeg' });
-      } else {
-        const buf = await res.arrayBuffer();
-        bytesDownloaded += buf.byteLength;
-        emitProgress();
-        blob = new Blob([buf], { type: track.mimeType || 'audio/mpeg' });
+      } finally {
+        cleanupAbort();
       }
 
       if (isLastTrack) {
@@ -590,6 +616,7 @@ export async function flushWebOfflineSyncQueueWithDeps(deps: OfflineSyncFlushDep
   ) {
     const pendingBookmarks = await deps.listPendingBookmarkOps();
     const localToServerId = new Map<string, string>();
+    const failedLocalCreateIds = new Set<string>();
     for (const op of pendingBookmarks) {
       const targetId = localToServerId.get(op.bookmarkId) ?? op.bookmarkId;
       try {
@@ -604,15 +631,20 @@ export async function flushWebOfflineSyncQueueWithDeps(deps: OfflineSyncFlushDep
           await deps.deletePendingBookmarkOp(op.id);
         } else if (op.op === 'update') {
           if (targetId.startsWith('local-bm-')) {
-            // Prior create failed transiently; keep queued
+            if (!failedLocalCreateIds.has(op.bookmarkId)) {
+              // Orphaned local update with no pending create; drop so queue does not stick forever
+              await deps.deletePendingBookmarkOp(op.id);
+            }
             continue;
           }
           await deps.updateBookmark(op.bookId, targetId, { title: op.title ?? 'Bookmark' });
           await deps.deletePendingBookmarkOp(op.id);
         } else if (op.op === 'delete') {
           if (targetId.startsWith('local-bm-')) {
-            // Local bookmark never reached server; drop op
-            await deps.deletePendingBookmarkOp(op.id);
+            // Only drop if the matching create is not still pending/failed
+            if (!failedLocalCreateIds.has(op.bookmarkId)) {
+              await deps.deletePendingBookmarkOp(op.id);
+            }
             continue;
           }
           await deps.deleteBookmark(op.bookId, targetId);
@@ -622,9 +654,14 @@ export async function flushWebOfflineSyncQueueWithDeps(deps: OfflineSyncFlushDep
         const status = getSyncErrorStatus(err);
         if (status !== null && isPermanentSyncHttpStatus(status)) {
           await deps.deletePendingBookmarkOp(op.id);
-        } else if (isNetworkOrOfflineSyncError(status)) {
-          networkFailed = true;
-          break;
+        } else {
+          if (op.op === 'create' && op.bookmarkId.startsWith('local-bm-')) {
+            failedLocalCreateIds.add(op.bookmarkId);
+          }
+          if (isNetworkOrOfflineSyncError(status)) {
+            networkFailed = true;
+            break;
+          }
         }
       }
     }

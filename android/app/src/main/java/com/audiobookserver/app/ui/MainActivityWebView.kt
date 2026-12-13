@@ -352,7 +352,8 @@ internal fun MainActivity.createConfiguredWebView(
                     return true
                 }
                 if (shouldOpenInExternalBrowser(uri.toString(), serverUrl, request.isForMainFrame)) {
-                    return openExternalUrl(uri)
+                    openExternalUrl(uri)
+                    return true
                 }
                 return false
             }

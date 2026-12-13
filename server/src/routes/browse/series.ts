@@ -716,17 +716,19 @@ export function registerSeriesBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
     const unmonitoredKeys = loadUnmonitoredMissingKeySet(deps.db);
     const releasedCount = countMonitoredReleasedMissingBooks(missing, unmonitoredKeys);
     const now = new Date().toISOString();
-    deps.db
-      .update(series)
-      .set({
-        audibleMissingCount: releasedCount,
-        audibleMissingJson: JSON.stringify(missing),
-        audibleCheckedAt: now,
-        audibleCheckedRegion: region,
-        updatedAt: now,
-      })
-      .where(eq(series.id, s.id))
-      .run();
+    if (auth.role === 'admin' && !libraryId) {
+      deps.db
+        .update(series)
+        .set({
+          audibleMissingCount: releasedCount,
+          audibleMissingJson: JSON.stringify(missing),
+          audibleCheckedAt: now,
+          audibleCheckedRegion: region,
+          updatedAt: now,
+        })
+        .where(eq(series.id, s.id))
+        .run();
+    }
 
     return c.json(
       {

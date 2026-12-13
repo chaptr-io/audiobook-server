@@ -101,6 +101,43 @@ test.describe.serial('Audiobook Server E2E Smoke', () => {
     await expect(page.getByRole('button', { name: '1x' })).toBeVisible();
     await expect(page.getByText(/audio file could not be loaded/i)).toHaveCount(0);
 
+    // 5b. Verify metadata embedding (server/scripts/mutagen_tag.py) succeeds in the production container
+    const embedJobId = await page.evaluate(async (bookId) => {
+      const res = await fetch(`/api/books/${encodeURIComponent(bookId)}/embed`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({}),
+      });
+      if (!res.ok) {
+        throw new Error(`Embed start failed: ${res.status} ${await res.text()}`);
+      }
+      const data = (await res.json()) as { jobId?: string };
+      if (!data.jobId) throw new Error(`Missing jobId in embed response: ${JSON.stringify(data)}`);
+      return data.jobId;
+    }, scanResult.book.id);
+
+    await expect
+      .poll(
+        async () =>
+          page.evaluate(async (bookId) => {
+            const res = await fetch(`/api/books/${encodeURIComponent(bookId)}/embed`, {
+              credentials: 'include',
+            });
+            if (!res.ok) return `http_${res.status}`;
+            const data = (await res.json()) as {
+              job?: { status?: string; error?: string };
+              status?: string;
+              error?: string;
+            };
+            const status = data.job?.status ?? data.status;
+            const error = data.job?.error ?? data.error;
+            return status === 'failed' ? `failed:${error ?? 'unknown'}` : status;
+          }, scanResult.book.id),
+        { timeout: 15_000, intervals: [300] }
+      )
+      .toBe('completed');
+
     // 6. Navigate to Admin → Backups, expand Create Backup, create a backup, and verify Back button closes ConfirmModal
     await page.goto('/admin?tab=backups');
     await page.getByRole('button', { name: /^create backup/i }).click();

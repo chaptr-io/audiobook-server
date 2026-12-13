@@ -93,21 +93,39 @@ export async function createBackup(
       const coverEntries = (await readdir(config.coversDir, { withFileTypes: true })).filter(
         (entry) => entry.isFile() && !entry.name.startsWith('.')
       );
+      const authorCoversDir = join(config.coversDir, 'authors');
+      const authorCoverEntries = existsSync(authorCoversDir)
+        ? (await readdir(authorCoversDir, { withFileTypes: true })).filter(
+            (entry) => entry.isFile() && !entry.name.startsWith('.')
+          )
+        : [];
+      const allCoverSources: Array<{ name: string; srcPath: string }> = [
+        ...coverEntries.map((entry) => ({
+          name: entry.name,
+          srcPath: join(config.coversDir, entry.name),
+        })),
+        ...authorCoverEntries.map((entry) => ({
+          name: `authors/${entry.name}`,
+          srcPath: join(authorCoversDir, entry.name),
+        })),
+      ];
+      if (authorCoverEntries.length > 0) {
+        mkdirSync(join(stageCoversDir, 'authors'), { recursive: true });
+      }
       const coverFiles: Array<{ name: string; srcPath: string; size: number }> = [];
       let totalCoversBytes = 0;
       const COVER_CONCURRENCY = 6;
 
       let statIdx = 0;
       const statWorkers = Array.from(
-        { length: Math.min(COVER_CONCURRENCY, coverEntries.length) },
+        { length: Math.min(COVER_CONCURRENCY, allCoverSources.length) },
         async () => {
-          while (statIdx < coverEntries.length) {
+          while (statIdx < allCoverSources.length) {
             checkAborted();
-            const entry = coverEntries[statIdx++]!;
-            const srcPath = join(config.coversDir, entry.name);
+            const entry = allCoverSources[statIdx++]!;
             try {
-              const st = await stat(srcPath);
-              coverFiles.push({ name: entry.name, srcPath, size: st.size });
+              const st = await stat(entry.srcPath);
+              coverFiles.push({ name: entry.name, srcPath: entry.srcPath, size: st.size });
               totalCoversBytes += st.size;
             } catch {
               // Skip unreadable/vanished cover file

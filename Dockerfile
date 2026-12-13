@@ -42,6 +42,7 @@ COPY --from=prod-deps /app/server/node_modules ./node_modules
 COPY server/package.json ./
 COPY server/src ./src
 COPY server/drizzle ./drizzle
+COPY server/scripts ./scripts
 COPY --from=web-build /app/web/dist /app/web/dist
 RUN mkdir -p /data/covers /audiobooks /android-apk && chown -R bun:bun /data
 COPY .dockerignore android-apk* /tmp/apk-stage/

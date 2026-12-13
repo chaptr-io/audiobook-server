@@ -1,5 +1,5 @@
 import type { Database } from 'bun:sqlite';
-import { and, asc, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import type { AppDatabase } from '../db';
 import {
   authors,
@@ -7,6 +7,7 @@ import {
   bookNarrators,
   bookSeries,
   books,
+  bookVersions,
   chapters,
   narrators,
   series,
@@ -742,6 +743,10 @@ export function loadBookRelationsMap(
     ensure(r.bookId).seriesList.push({ id: r.id, name: r.name, sequence: r.sequence });
   }
 
+  const primaryTrackCond = or(
+    isNull(tracks.versionId),
+    and(eq(bookVersions.isPrimary, true), isNull(bookVersions.trashedAt))
+  );
   const sizeRows = bookIds
     ? db
         .select({
@@ -749,7 +754,8 @@ export function loadBookRelationsMap(
           totalSize: sql<number>`coalesce(sum(${tracks.sizeBytes}), 0)`,
         })
         .from(tracks)
-        .where(and(inArray(tracks.bookId, bookIds), isNull(tracks.missingAt)))
+        .leftJoin(bookVersions, eq(tracks.versionId, bookVersions.id))
+        .where(and(inArray(tracks.bookId, bookIds), isNull(tracks.missingAt), primaryTrackCond))
         .groupBy(tracks.bookId)
         .all()
     : db
@@ -758,7 +764,8 @@ export function loadBookRelationsMap(
           totalSize: sql<number>`coalesce(sum(${tracks.sizeBytes}), 0)`,
         })
         .from(tracks)
-        .where(isNull(tracks.missingAt))
+        .leftJoin(bookVersions, eq(tracks.versionId, bookVersions.id))
+        .where(and(isNull(tracks.missingAt), primaryTrackCond))
         .groupBy(tracks.bookId)
         .all();
 

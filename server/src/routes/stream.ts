@@ -1,7 +1,7 @@
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import { eq } from 'drizzle-orm';
 import type { Context } from 'hono';
-import { books, tracks } from '../db/schema';
+import { books, bookVersions, tracks } from '../db/schema';
 import { canAccessBook, canUserDownload } from '../lib/permissions';
 import { serveAudioFile } from '../lib/range';
 import { createAuthMiddleware } from '../middleware/auth';
@@ -89,6 +89,7 @@ export function createStreamRoutes(deps: AppDependencies) {
     const row = deps.db
       .select({
         track: tracks,
+        versionTrashedAt: bookVersions.trashedAt,
         book: {
           libraryId: books.libraryId,
           explicit: books.explicit,
@@ -99,19 +100,21 @@ export function createStreamRoutes(deps: AppDependencies) {
       })
       .from(tracks)
       .innerJoin(books, eq(tracks.bookId, books.id))
+      .leftJoin(bookVersions, eq(tracks.versionId, bookVersions.id))
       .where(eq(tracks.id, id))
       .get();
 
     const isAdminRecycledTrack =
       row !== undefined &&
-      row.book.trashedAt !== null &&
-      row.book.trashedFilesMoved &&
-      auth.role === 'admin';
+      auth.role === 'admin' &&
+      ((row.book.trashedAt !== null && row.book.trashedFilesMoved) ||
+        row.versionTrashedAt !== null);
 
     if (
       !row ||
       !canAccessBook(auth, row.book) ||
-      (row.track.missingAt !== null && !isAdminRecycledTrack)
+      (row.track.missingAt !== null && !isAdminRecycledTrack) ||
+      (row.versionTrashedAt !== null && auth.role !== 'admin')
     ) {
       return c.json({ error: 'Track not found' }, 404);
     }

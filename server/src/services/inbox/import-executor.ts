@@ -8,7 +8,12 @@ import { createAbortError, isAbortError } from '../../lib/ffprobe';
 import type { FileTransferProgress } from '../../lib/file-transfer';
 import { validateAndNormalizeManualFolderPath } from '../../lib/organizer-template';
 import { normalizeForMatch } from '../../lib/path-metadata';
-import { isEmptyDir, isStrictlyInsideRoot, normalizeRelPosix } from '../../lib/path-safety';
+import {
+  isEmptyDir,
+  isRealPathInsideAnyRoot,
+  isStrictlyInsideRoot,
+  normalizeRelPosix,
+} from '../../lib/path-safety';
 import {
   resolveSidecarCoverPath,
   resolveSidecarCuePath,
@@ -138,7 +143,11 @@ export async function executeInboxImportItem(
   const trackSizes: number[] = [];
   for (const t of item.tracks) {
     const srcTrackAbs = resolve(inboxRoot, normalizeRelPosix(t.sourceRelativePath));
-    if (!isStrictlyInsideRoot(inboxRoot, srcTrackAbs) || !existsSync(srcTrackAbs)) {
+    if (
+      !isStrictlyInsideRoot(inboxRoot, srcTrackAbs) ||
+      !isRealPathInsideAnyRoot([inboxRoot], srcTrackAbs) ||
+      !existsSync(srcTrackAbs)
+    ) {
       return {
         status: 'failed',
         libraryId: item.targetLibraryId,
@@ -193,7 +202,23 @@ export async function executeInboxImportItem(
       const t = item.tracks[i]!;
       const trackSize = trackSizes[i] ?? 0;
       const srcTrackAbs = resolve(inboxRoot, normalizeRelPosix(t.sourceRelativePath));
+      if (
+        !t.targetFilename ||
+        t.targetFilename === '.' ||
+        t.targetFilename === '..' ||
+        t.targetFilename.includes('/') ||
+        t.targetFilename.includes('\\') ||
+        t.targetFilename.includes('\0')
+      ) {
+        throw new Error(`Invalid target track filename: ${t.targetFilename}`);
+      }
       const dstTrackAbs = join(targetAbs, t.targetFilename);
+      if (
+        !isStrictlyInsideRoot(targetAbs, dstTrackAbs) ||
+        !isRealPathInsideAnyRoot([targetRoot], dstTrackAbs)
+      ) {
+        throw new Error(`Target track path escapes book folder: ${t.targetFilename}`);
+      }
       movedTrackParents.push(dirname(srcTrackAbs));
       onProgress?.({
         stage: 'Moving files',

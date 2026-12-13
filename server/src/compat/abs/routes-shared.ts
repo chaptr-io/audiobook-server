@@ -310,70 +310,94 @@ export function upsertBookProgress(
   const nextFinishedAt = nextFinished ? (existing?.finishedAt ?? nowIso) : null;
 
   const nonPrimaryVersionIds = getNonPrimaryVersionIds(deps.db, bookId);
-  const firstTrack = deps.db
-    .select({ id: tracks.id, versionId: tracks.versionId })
+  const primaryTracks = deps.db
+    .select({
+      id: tracks.id,
+      versionId: tracks.versionId,
+      trackIndex: tracks.trackIndex,
+      durationSec: tracks.durationSec,
+    })
     .from(tracks)
     .where(and(eq(tracks.bookId, bookId), isNull(tracks.missingAt)))
     .all()
     .filter((t) => !t.versionId || !nonPrimaryVersionIds.has(t.versionId))
-    .sort((a, b) => a.id.localeCompare(b.id))[0];
+    .sort((a, b) => a.trackIndex - b.trackIndex);
 
-  if (existing) {
-    deps.db
-      .update(progress)
-      .set({
-        positionSec: nextPosition,
-        isFinished: nextFinished,
-        finishedAt: nextFinishedAt,
-        clientUpdatedAt: nowIso,
-        serverUpdatedAt: nowIso,
-      })
-      .where(and(eq(progress.userId, userId), eq(progress.bookId, bookId)))
-      .run();
-  } else {
-    deps.db
-      .insert(progress)
-      .values({
-        userId,
-        bookId,
-        trackId: firstTrack?.id ?? null,
-        positionSec: nextPosition,
-        isFinished: nextFinished,
-        finishedAt: nextFinishedAt,
-        playbackRate: 1,
-        clientUpdatedAt: nowIso,
-        serverUpdatedAt: nowIso,
-      })
-      .run();
+  // Convert ABS book-overall currentTime to per-track { trackId, positionSec }
+  let resolvedTrackId: string | null = primaryTracks[0]?.id ?? existing?.trackId ?? null;
+  let resolvedPositionSec = nextPosition;
+  if (primaryTracks.length > 0) {
+    let remaining = Math.max(0, nextPosition);
+    for (const t of primaryTracks) {
+      const dur = Math.max(0, t.durationSec ?? 0);
+      if (remaining < dur || t === primaryTracks[primaryTracks.length - 1]) {
+        resolvedTrackId = t.id;
+        resolvedPositionSec = dur > 0 ? Math.min(remaining, dur) : remaining;
+        break;
+      }
+      remaining -= dur;
+    }
   }
 
-  if (
-    typeof update.timeListened === 'number' &&
-    Number.isFinite(update.timeListened) &&
-    update.timeListened > 0
-  ) {
-    const clampedListened = Math.min(MAX_ABS_TIME_LISTENING_SEC, update.timeListened);
-    deps.db
-      .insert(listeningSessions)
-      .values({
-        id: randomUUID(),
-        userId,
-        bookId,
-        libraryId: book.libraryId ?? null,
-        deviceSessionId: null,
-        bookTitle: book.title,
-        bookAuthor: book.author ?? null,
-        startedAt: nowIso,
-        endedAt: nowIso,
-        timeListeningSec: clampedListened,
-        startPositionSec: Math.max(0, nextPosition - clampedListened),
-        endPositionSec: nextPosition,
-        playbackRate: existing?.playbackRate ?? 1,
-        createdAt: nowIso,
-        updatedAt: nowIso,
-      })
-      .run();
-  }
+  deps.sqlite.transaction(() => {
+    if (existing) {
+      deps.db
+        .update(progress)
+        .set({
+          trackId: resolvedTrackId,
+          positionSec: resolvedPositionSec,
+          isFinished: nextFinished,
+          finishedAt: nextFinishedAt,
+          clientUpdatedAt: nowIso,
+          serverUpdatedAt: nowIso,
+        })
+        .where(and(eq(progress.userId, userId), eq(progress.bookId, bookId)))
+        .run();
+    } else {
+      deps.db
+        .insert(progress)
+        .values({
+          userId,
+          bookId,
+          trackId: resolvedTrackId,
+          positionSec: resolvedPositionSec,
+          isFinished: nextFinished,
+          finishedAt: nextFinishedAt,
+          playbackRate: 1,
+          clientUpdatedAt: nowIso,
+          serverUpdatedAt: nowIso,
+        })
+        .run();
+    }
+
+    if (
+      typeof update.timeListened === 'number' &&
+      Number.isFinite(update.timeListened) &&
+      update.timeListened > 0
+    ) {
+      const clampedListened = Math.min(MAX_ABS_TIME_LISTENING_SEC, update.timeListened);
+      deps.db
+        .insert(listeningSessions)
+        .values({
+          id: randomUUID(),
+          userId,
+          bookId,
+          libraryId: book.libraryId ?? null,
+          deviceSessionId: null,
+          bookTitle: book.title,
+          bookAuthor: book.author ?? null,
+          startedAt: nowIso,
+          endedAt: nowIso,
+          timeListeningSec: clampedListened,
+          startPositionSec: Math.max(0, nextPosition - clampedListened),
+          endPositionSec: nextPosition,
+          playbackRate: existing?.playbackRate ?? 1,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        })
+        .run();
+    }
+  })();
 
   const saved = deps.db
     .select()
@@ -381,7 +405,7 @@ export function upsertBookProgress(
     .where(and(eq(progress.userId, userId), eq(progress.bookId, bookId)))
     .get();
 
-  return saved ? mapAbsMediaProgress(saved, book) : null;
+  return saved ? mapAbsMediaProgress(saved, book, nextPosition) : null;
 }
 
 export function filterAccessibleBooks(auth: AuthContext, rows: (typeof books.$inferSelect)[]) {

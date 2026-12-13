@@ -509,7 +509,9 @@ export function DownloadsProvider({ children }: { children: ReactNode }) {
         }
       } finally {
         speedTrackerRef.current.clear(bookId);
-        abortControllersRef.current.delete(bookId);
+        if (abortControllersRef.current.get(bookId) === controller) {
+          abortControllersRef.current.delete(bookId);
+        }
       }
     },
     [refreshWebState]

@@ -1227,13 +1227,15 @@ class AudiobookMediaService : MediaLibraryService() {
             val isLocalPlayback =
                 player.currentMediaItem?.localConfiguration?.uri?.scheme == "file" ||
                     activeBook?.let { app.downloadStore.isBookDownloaded(it.id) } == true
-            val canRecover = isRecoverableErrorCode(error.errorCode) && (isLocalPlayback || hasActiveNetwork())
+            val canRecover = isRecoverableErrorCode(error.errorCode)
+            val hasNetworkForRecovery = isLocalPlayback || hasActiveNetwork()
 
             val delayMs = recoveryManager.onError(
                 trackIndex = trackIdx,
                 positionMs = posMs,
                 shouldPlay = shouldPlay,
                 isRecoverable = canRecover,
+                hasNetwork = hasNetworkForRecovery,
             )
             val savedTarget = recoveryManager.savedTarget
             if (savedTarget != null && (savedTarget.positionMs > 0L || savedTarget.trackIndex > 0)) {

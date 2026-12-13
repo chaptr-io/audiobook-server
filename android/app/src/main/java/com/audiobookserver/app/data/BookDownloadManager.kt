@@ -220,8 +220,15 @@ class BookDownloadManager(
         DownloadForegroundService.stop(context)
         emitSnapshot()
         if (allIds.isNotEmpty()) {
+            val serverIdAtCancel = activeServerIdProvider()
             scope.launch {
+                if (activeServerIdProvider() != serverIdAtCancel) {
+                    return@launch
+                }
                 for (bookId in allIds) {
+                    if (activeServerIdProvider() != serverIdAtCancel) {
+                        break
+                    }
                     if (downloadStore.getDownloadedBook(bookId) != null) {
                         downloadStore.cleanupStagedUpdateFiles(bookId)
                     } else {
@@ -382,6 +389,10 @@ class BookDownloadManager(
                 trackFiles[track.id] = dest.name
             }
 
+            if (activeServerIdProvider() != serverIdAtStart) {
+                return
+            }
+
             for ((staged, dest) in stagedFiles) {
                 if (dest.exists()) {
                     dest.delete()
@@ -395,7 +406,7 @@ class BookDownloadManager(
             if (detail.coverUrl != null) {
                 runCatching {
                     val coverBytes = apiClient.fetchCoverBytes(detail.id, 512)
-                    if (coverBytes != null && coverBytes.isNotEmpty()) {
+                    if (coverBytes != null && coverBytes.isNotEmpty() && activeServerIdProvider() == serverIdAtStart) {
                         val coverFile = downloadStore.coverFileFor(detail.id)
                         coverFile.parentFile?.mkdirs()
                         coverFile.writeBytes(coverBytes)

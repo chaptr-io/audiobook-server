@@ -30,6 +30,7 @@ import {
   writeSidecarLoudness,
   writeSidecarMetadata,
 } from '../../../lib/sidecar';
+import { getNonPrimaryVersionIds } from '../../book-versions';
 import type { BatchJobItemResult, BatchJobState, EmbedJobState } from '../../events';
 import { importFileMetadataForBook } from '../../file-metadata-import';
 import { getBookRootDir, getTrackRootDir } from '../../libraries';
@@ -486,12 +487,14 @@ export function startBatchAnalyzeLoudness(
                 };
               } else {
                 host.events.emitBatchProgress(current);
+                const nonPrimaryVersionIds = getNonPrimaryVersionIds(host.db, book.id);
                 const activeTracks = host.db
                   .select()
                   .from(tracks)
                   .where(and(eq(tracks.bookId, book.id), isNull(tracks.missingAt)))
                   .orderBy(asc(tracks.trackIndex))
-                  .all();
+                  .all()
+                  .filter((t) => !t.versionId || !nonPrimaryVersionIds.has(t.versionId));
 
                 if (activeTracks.length === 0) {
                   itemResult = {
@@ -743,13 +746,14 @@ export function startBatchCheckFileMetadata(
                   message: 'Book not found or missing',
                 };
               } else {
+                const nonPrimaryVersionIds = getNonPrimaryVersionIds(host.db, book.id);
                 const primaryTrack = host.db
                   .select()
                   .from(tracks)
                   .where(and(eq(tracks.bookId, book.id), isNull(tracks.missingAt)))
                   .orderBy(asc(tracks.trackIndex))
-                  .limit(1)
-                  .get();
+                  .all()
+                  .find((t) => !t.versionId || !nonPrimaryVersionIds.has(t.versionId));
 
                 if (!primaryTrack) {
                   itemResult = {

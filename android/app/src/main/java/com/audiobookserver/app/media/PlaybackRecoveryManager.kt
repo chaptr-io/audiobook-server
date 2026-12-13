@@ -25,6 +25,7 @@ class PlaybackRecoveryManager(
         positionMs: Long,
         shouldPlay: Boolean,
         isRecoverable: Boolean,
+        hasNetwork: Boolean = true,
     ): Long? {
         if (!isRecoverable) {
             reset()
@@ -42,6 +43,15 @@ class PlaybackRecoveryManager(
             existing.trackIndex
         } else {
             trackIndex.coerceAtLeast(0)
+        }
+        savedTarget = RecoveryTarget(
+            trackIndex = safeTrackIndex,
+            positionMs = safePositionMs,
+            shouldPlay = preservedShouldPlay,
+        )
+        if (!hasNetwork) {
+            waitingForNetwork = true
+            return null
         }
 
         savedTarget = RecoveryTarget(

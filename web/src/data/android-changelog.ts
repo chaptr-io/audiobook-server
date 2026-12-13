@@ -9,6 +9,15 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.12.8',
+    date: '2026-12-12',
+    title: 'Harden WebView bridge, ExoPlayer network recovery, and multi-server downloads',
+    changes: [
+      'Enforce fail-closed origin checks on Android JS bridge and prevent transient Keystore errors from wiping all saved server tokens',
+      'Fix ExoPlayer offline network recovery, audio leveling sync, server-switch download cleanup race, and local file info inspection',
+    ],
+  },
+  {
     version: '1.12.7',
     date: '2026-12-12',
     title: 'Audit Low Hygiene, Shared HTTP Pool & Bridge Tests',

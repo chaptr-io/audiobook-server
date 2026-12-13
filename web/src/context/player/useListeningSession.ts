@@ -80,16 +80,31 @@ export function useListeningSession({
         s.lastFlushedSec = totalSec;
 
         if (opts?.keepalive) {
-          try {
+          const queueOffline = async () => {
+            try {
+              const { savePendingSession } = await loadOfflineDb();
+              await savePendingSession({ id: s.id, ...payload });
+              window.dispatchEvent(new CustomEvent(PENDING_SYNC_CHANGED_EVENT));
+            } catch {
+              // ignore
+            }
+          };
+          if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+            void queueOffline();
+          } else {
             void fetch(`/api/stats/sessions/${s.id}`, {
               method: 'PUT',
               credentials: 'include',
               keepalive: true,
               headers: { 'Content-Type': 'application/json' },
               body: JSON.stringify(payload),
-            });
-          } catch {
-            // ignore
+            })
+              .then((res) => {
+                if (!res.ok) void queueOffline();
+              })
+              .catch(() => {
+                void queueOffline();
+              });
           }
         } else {
           try {
@@ -102,7 +117,7 @@ export function useListeningSession({
         }
       }
 
-      if (opts?.clearAfter) {
+      if (opts?.clearAfter && listeningSessionRef.current === s) {
         listeningSessionRef.current = null;
       }
     },

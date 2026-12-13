@@ -367,17 +367,19 @@ export function registerAuthorAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: 
     const releasedCount = countMonitoredReleasedMissingBooks(missing, unmonitoredKeys);
     const checkedAt = new Date().toISOString();
 
-    deps.db
-      .update(authors)
-      .set({
-        audibleMissingCount: releasedCount,
-        audibleMissingJson: JSON.stringify(missing),
-        audibleCheckedAt: checkedAt,
-        audibleCheckedRegion: region,
-        updatedAt: checkedAt,
-      })
-      .where(eq(authors.id, id))
-      .run();
+    if (auth.role === 'admin' && !libraryId) {
+      deps.db
+        .update(authors)
+        .set({
+          audibleMissingCount: releasedCount,
+          audibleMissingJson: JSON.stringify(missing),
+          audibleCheckedAt: checkedAt,
+          audibleCheckedRegion: region,
+          updatedAt: checkedAt,
+        })
+        .where(eq(authors.id, id))
+        .run();
+    }
 
     return c.json(
       {

@@ -6,6 +6,7 @@ import type { AppDatabase } from '../../db';
 import { books, tracks } from '../../db/schema';
 import { invalidateCoverThumbnail } from '../../lib/cover-thumbs';
 import { resolveCoverPath } from '../../lib/path-safety';
+import { getNonPrimaryVersionIds } from '../book-versions';
 import { archiveBooksUserData } from '../progress-archive';
 import { cleanupOrphanedEntities } from '../relations';
 
@@ -88,7 +89,13 @@ export function pruneMissingEntries(
     )
     .all();
   for (const b of activeBooks) {
-    const activeTracks = ctx.db.select().from(tracks).where(eq(tracks.bookId, b.id)).all();
+    const nonPrimaryVersionIds = getNonPrimaryVersionIds(ctx.db, b.id);
+    const activeTracks = ctx.db
+      .select()
+      .from(tracks)
+      .where(and(eq(tracks.bookId, b.id), isNull(tracks.missingAt)))
+      .all()
+      .filter((t) => !t.versionId || !nonPrimaryVersionIds.has(t.versionId));
     const total = activeTracks.reduce((sum, t) => sum + t.durationSec, 0);
     if (Math.abs(total - b.durationSec) > 0.01) {
       ctx.db

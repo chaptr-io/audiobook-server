@@ -159,7 +159,14 @@ export async function validateBackupArchiveEntries(
       if (typeChar !== '-') throw new Error('manifest.json must be a regular file');
       continue;
     }
-    if (normalized === 'covers') {
+    if (normalized === 'covers' || normalized === 'covers/authors') {
+      continue;
+    }
+    if (normalized.startsWith('covers/authors/')) {
+      const relAuthorCover = posix.relative('covers/authors', normalized);
+      if (!relAuthorCover || relAuthorCover.includes('/') || relAuthorCover.startsWith('.')) {
+        throw new Error(`Unexpected nested author cover path in backup archive: ${rawPath}`);
+      }
       continue;
     }
     if (normalized.startsWith('covers/')) {

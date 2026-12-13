@@ -235,6 +235,15 @@ export function applyPendingRestoreIfPresent(config: AppConfig): boolean {
       if (!entry.isFile()) continue;
       renameSync(join(pendingCoversDir, entry.name), join(config.coversDir, entry.name));
     }
+    const pendingAuthorsDir = join(pendingCoversDir, 'authors');
+    if (existsSync(pendingAuthorsDir)) {
+      const targetAuthorsDir = join(config.coversDir, 'authors');
+      mkdirSync(targetAuthorsDir, { recursive: true });
+      for (const entry of readdirSync(pendingAuthorsDir, { withFileTypes: true })) {
+        if (!entry.isFile()) continue;
+        renameSync(join(pendingAuthorsDir, entry.name), join(targetAuthorsDir, entry.name));
+      }
+    }
     mkdirSync(config.coverThumbsDir, { recursive: true });
   } else {
     // Even on DB-only restore, clear stale thumbnails so they regenerate on demand

@@ -21,10 +21,13 @@ jobs:
     steps:
       - name: Guard manual dispatch target branch
         if: github.event_name == 'workflow_dispatch'
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          CURRENT_REF: ${{ github.ref }}
         run: |
-          DEFAULT_REF="refs/heads/${{ github.event.repository.default_branch }}"
-          if [[ "${{ github.ref }}" != "$DEFAULT_REF" && "${{ github.ref }}" != refs/tags/v* ]]; then
-            echo "::error::Manual docker-publish dispatch must target the default branch ($DEFAULT_REF) or a v* tag (got ${{ github.ref }})."
+          DEFAULT_REF="refs/heads/${DEFAULT_BRANCH}"
+          if [[ "$CURRENT_REF" != "$DEFAULT_REF" && "$CURRENT_REF" != refs/tags/v* ]]; then
+            echo "::error::Manual docker-publish dispatch must target the default branch ($DEFAULT_REF) or a v* tag (got $CURRENT_REF)."
             exit 1
           fi
       - name: Checkout repository
@@ -58,6 +61,7 @@ jobs:
           bun run check
           bun run typecheck
           bun test
+          bun audit --audit-level=high
 
       - name: Check & test web
         working-directory: web
@@ -66,6 +70,7 @@ jobs:
           bun run check
           bun run typecheck
           bun test
+          bun audit --audit-level=high
 
   android-apk:
     name: Build Android APK
@@ -97,10 +102,21 @@ jobs:
           RELEASE_KEY_ALIAS: ${{ secrets.ANDROID_RELEASE_KEY_ALIAS }}
           RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
           DEBUG_KEYSTORE_B64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
+          CURRENT_REF: ${{ github.ref }}
         run: |
-          if [ -n "$RELEASE_KEYSTORE_B64" ] && [ -n "$RELEASE_KEYSTORE_PASSWORD" ] && [ -n "$RELEASE_KEY_ALIAS" ] && [ -n "$RELEASE_KEY_PASSWORD" ]; then
+          RELEASE_SET_COUNT=0
+          [ -n "$RELEASE_KEYSTORE_B64" ] && RELEASE_SET_COUNT=$((RELEASE_SET_COUNT + 1))
+          [ -n "$RELEASE_KEYSTORE_PASSWORD" ] && RELEASE_SET_COUNT=$((RELEASE_SET_COUNT + 1))
+          [ -n "$RELEASE_KEY_ALIAS" ] && RELEASE_SET_COUNT=$((RELEASE_SET_COUNT + 1))
+          [ -n "$RELEASE_KEY_PASSWORD" ] && RELEASE_SET_COUNT=$((RELEASE_SET_COUNT + 1))
+          if [ "$RELEASE_SET_COUNT" -gt 0 ] && [ "$RELEASE_SET_COUNT" -lt 4 ]; then
+            echo "::error::Partial ANDROID_RELEASE_KEYSTORE_* configuration ($RELEASE_SET_COUNT/4 secrets set). Refusing to fall back to debug signing."
+            exit 1
+          fi
+          if [ "$RELEASE_SET_COUNT" -eq 4 ]; then
             KEYSTORE_PATH="$RUNNER_TEMP/release.keystore"
             printf '%s' "$RELEASE_KEYSTORE_B64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE_PATH"
+            chmod 600 "$KEYSTORE_PATH"
             EXPECTED_SHA256="$(keytool -list -v -keystore "$KEYSTORE_PATH" -storepass:env RELEASE_KEYSTORE_PASSWORD -alias "$RELEASE_KEY_ALIAS" | awk '/SHA256:/ {gsub(/:/, "", $2); print tolower($2); exit}')"
             if [ -z "$EXPECTED_SHA256" ]; then
               echo "::error::Failed to read SHA256 for alias $RELEASE_KEY_ALIAS from release keystore"
@@ -110,12 +126,17 @@ jobs:
             echo "EXPECTED_APK_SHA256=$EXPECTED_SHA256" >> "$GITHUB_ENV"
             echo "Using release signing keystore ($RELEASE_KEY_ALIAS)"
           else
+            if [[ "$CURRENT_REF" == refs/tags/v* ]]; then
+              echo "::error::ANDROID_RELEASE_KEYSTORE_* secrets are required for v* tag releases."
+              exit 1
+            fi
             if [ -z "$DEBUG_KEYSTORE_B64" ]; then
               echo "::error::Neither ANDROID_RELEASE_KEYSTORE_* nor ANDROID_DEBUG_KEYSTORE_BASE64 secrets are set"
               exit 1
             fi
             KEYSTORE_PATH="$RUNNER_TEMP/debug.keystore"
             printf '%s' "$DEBUG_KEYSTORE_B64" | tr -d '[:space:]' | base64 --decode > "$KEYSTORE_PATH"
+            chmod 600 "$KEYSTORE_PATH"
             EXPECTED_SHA256="$(keytool -list -v -keystore "$KEYSTORE_PATH" -storepass android -alias androiddebugkey | awk '/SHA256:/ {gsub(/:/, "", $2); print tolower($2); exit}')"
             if [ -z "$EXPECTED_SHA256" ]; then
               echo "::error::Failed to read androiddebugkey SHA256 from decoded keystore"
@@ -161,9 +182,41 @@ jobs:
           path: android-apk/
           retention-days: 1
 
+  verify-prod-image:
+    name: Verify Production Container (E2E Smoke)
+    needs: android-apk
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Download Android APK artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: android-apk
+          path: android-apk
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+
+      - name: Build production Docker image for E2E verification
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
+        with:
+          context: .
+          file: ./Dockerfile
+          target: prod
+          load: true
+          tags: audiobook-server:e2e
+          cache-from: type=gha,scope=prod-amd64
+          cache-to: type=gha,mode=max,scope=prod-amd64
+
+      - name: Run Playwright E2E smoke tests against production image
+        run: ./dev e2e --skip-build
+
   build:
     name: Build (${{ matrix.platform }})
-    needs: android-apk
+    needs: verify-prod-image
     permissions:
       contents: read
       packages: write
@@ -220,10 +273,12 @@ jobs:
 
       - name: Export digest
         shell: bash
+        env:
+          BUILD_DIGEST: ${{ steps.build.outputs.digest }}
         run: |
           set -euo pipefail
           mkdir -p /tmp/digests
-          digest="${{ steps.build.outputs.digest }}"
+          digest="$BUILD_DIGEST"
           if [[ ! "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]; then
             echo "::error::Unexpected build digest format: '$digest'"
             exit 1
@@ -273,7 +328,7 @@ jobs:
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}
             type=raw,value=latest,enable={{is_default_branch}}
-            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-') }}
 
       - name: Create and push manifest list
         working-directory: /tmp/digests

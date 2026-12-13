@@ -151,7 +151,10 @@ internal fun PlayerFileInfoDialog(
         val bookId = bookDetail?.id ?: return@LaunchedEffect
         val trackId = activeTrack?.id ?: return@LaunchedEffect
         val localPath = withContext(Dispatchers.IO) {
-            DownloadStore(context.filesDir).getLocalTrackFile(bookId, trackId)?.absolutePath
+            (context.applicationContext as? com.audiobookserver.app.AudiobookApplication)
+                ?.downloadStore
+                ?.getLocalTrackFile(bookId, trackId)
+                ?.absolutePath
         }
         if (localPath != null) {
             localMeta = LocalAudioInspector.inspect(localPath)
