@@ -20,7 +20,7 @@
     "@scalar/hono-api-reference": "^0.12.30",
     "drizzle-orm": "^0.45.4",
     "hono": "^4.13.23",
-    "music-metadata": "^13.0.5",
+    "music-metadata": "^13.2.2",
     "zod": "^4.6.7"
   },
   "devDependencies": {
