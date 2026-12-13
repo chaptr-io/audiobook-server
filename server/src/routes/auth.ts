@@ -757,7 +757,13 @@ export function createAuthRoutes(deps: AppDependencies) {
           lastUsedAt: nowIso,
           expiresAt: newExpiresAt,
         })
-        .where(and(eq(sessions.id, currentSession.id), eq(sessions.refreshTokenHash, tokenHash)))
+        .where(
+          and(
+            eq(sessions.id, currentSession.id),
+            eq(sessions.refreshTokenHash, tokenHash),
+            isNull(sessions.revokedAt)
+          )
+        )
         .returning({ id: sessions.id })
         .all();
 

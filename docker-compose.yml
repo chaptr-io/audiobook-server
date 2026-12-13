@@ -73,7 +73,7 @@ services:
     ports:
       - "${WEB_PORT:-5173}:5173"
     environment:
-      VITE_API_PROXY_TARGET: http://api:3000
+      VITE_API_PROXY_TARGET: ${VITE_API_PROXY_TARGET:-http://api:3000}
     volumes:
       - ./web:/app/web
       - web_node_modules:/app/web/node_modules

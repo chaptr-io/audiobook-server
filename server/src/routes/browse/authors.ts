@@ -35,6 +35,7 @@ import {
   getUserProgressMap,
   idParam,
   libraryFilterQuery,
+  resolveAuthorImageFullPath,
   searchQuery,
   syncBookSidecars,
 } from './shared';
@@ -644,8 +645,10 @@ export function registerAuthorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
 
     // Clean up any unused image files from deleted source authors
     for (const imgPath of unusedImagePaths) {
+      const fullImgPath = resolveAuthorImageFullPath(deps.config.coversDir, imgPath);
+      if (!fullImgPath) continue;
       try {
-        rmSync(imgPath, { force: true });
+        rmSync(fullImgPath, { force: true });
       } catch {
         // ignore cleanup errors
       }
@@ -945,8 +948,10 @@ export function registerAuthorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
     syncBookSidecars(deps, affectedBookIds);
 
     for (const imgPath of unusedImagePaths) {
+      const fullImgPath = resolveAuthorImageFullPath(deps.config.coversDir, imgPath);
+      if (!fullImgPath) continue;
       try {
-        rmSync(imgPath, { force: true });
+        rmSync(fullImgPath, { force: true });
       } catch {
         // ignore cleanup errors
       }

@@ -360,8 +360,8 @@ export function attachActivityEventRecorder(db: AppDatabase, events: EventBus): 
       if (j.status !== 'completed' && j.status !== 'failed' && j.status !== 'cancelled') {
         return;
       }
-      if (j.kind === 'backup') {
-        // Backup service already records a richer `backup.create` activity entry
+      if (j.kind === 'backup' || j.kind === 'backup_restore') {
+        // Backup/restore services already record richer dedicated activity entries
         return;
       }
       if (!markOnce(`batch:${j.jobId}:${j.status}`)) return;

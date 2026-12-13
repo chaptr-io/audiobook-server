@@ -7,6 +7,15 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.35.16',
+    date: '2026-12-12',
+    title: 'Harden auth/session, FTS5, ABS covers, hotkeys, and client job toasts',
+    changes: [
+      'Revoke active sessions on admin password reset, fix FTS5 schema version tracking, validate preferredVersionId, and harden OIDC/activity/author-image handling',
+      'Fix CoverLightbox contrast in light themes, prevent player hotkeys from hijacking browser/button shortcuts, and fix client-only backup upload toast tracking',
+    ],
+  },
+  {
     version: '1.35.15',
     date: '2026-12-12',
     title: 'Harden security, production Docker packaging, offline sync, and theming',

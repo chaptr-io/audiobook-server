@@ -38,13 +38,15 @@ FROM base AS prod
 LABEL org.opencontainers.image.licenses="PolyForm-Noncommercial-1.0.0"
 ENV NODE_ENV=production
 ENV WEB_DIST_DIR=/app/web/dist
+ENV HOME=/tmp
+ENV PYTHONDONTWRITEBYTECODE=1
 COPY --from=prod-deps /app/server/node_modules ./node_modules
 COPY server/package.json ./
 COPY server/src ./src
 COPY server/drizzle ./drizzle
 COPY server/scripts ./scripts
 COPY --from=web-build /app/web/dist /app/web/dist
-RUN mkdir -p /data/covers /audiobooks /android-apk && chown -R bun:bun /data
+RUN mkdir -p /data/covers /audiobooks /android-apk && chown -R bun:bun /data /audiobooks
 COPY .dockerignore android-apk* /tmp/apk-stage/
 RUN cp /tmp/apk-stage/*.apk /tmp/apk-stage/output-metadata.json /android-apk/ 2>/dev/null || true && rm -rf /tmp/apk-stage
 USER bun

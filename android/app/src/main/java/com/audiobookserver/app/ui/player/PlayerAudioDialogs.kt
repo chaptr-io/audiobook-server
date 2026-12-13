@@ -688,11 +688,16 @@ internal fun OfflineVolumeBoostDialog(
                                     inactiveTrackColor = theme.surfaceElevated,
                                 ),
                             )
+                            val formattedDb = if (db % 1f == 0f) {
+                                if (db > 0f) "+${db.toInt()}" else "${db.toInt()}"
+                            } else {
+                                if (db > 0f) "+${"%.1f".format(db)}" else "%.1f".format(db)
+                            }
                             Text(
-                                text = if (db > 0f) "+${db.toInt()}" else "${db.toInt()}",
+                                text = formattedDb,
                                 style = MaterialTheme.typography.labelMedium,
                                 color = theme.textSecondary,
-                                modifier = Modifier.width(32.dp),
+                                modifier = Modifier.width(36.dp),
                             )
                         }
                     }

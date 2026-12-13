@@ -317,7 +317,7 @@ export function HistoryPage() {
                     onChange={(e) => setSearchInput(e.target.value)}
                     onClear={() => {
                       setSearchInput('');
-                      updateParam('search', null);
+                      updateParam('q', null);
                     }}
                     clearLabel="Clear search"
                     placeholder="Search summary, book, user, action..."
@@ -337,6 +337,7 @@ export function HistoryPage() {
                   >
                     <option value="">All statuses</option>
                     <option value="completed">Completed</option>
+                    <option value="info">Info</option>
                     <option value="failed">Failed</option>
                     <option value="cancelled">Cancelled</option>
                   </select>

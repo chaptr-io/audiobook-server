@@ -9,6 +9,14 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.12.9',
+    date: '2026-12-12',
+    title: 'Polish audio dialogs, theme corner radius, and sleep fade reset',
+    changes: [
+      'Synchronize BookAudioOverrideStore, reset sleep fade volume on player close, fix half-dB EQ labels, and align cover border radius with theme corner preset',
+    ],
+  },
+  {
     version: '1.12.8',
     date: '2026-12-12',
     title: 'Harden WebView bridge, ExoPlayer network recovery, and multi-server downloads',

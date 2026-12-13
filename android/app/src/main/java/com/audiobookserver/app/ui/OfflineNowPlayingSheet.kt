@@ -341,7 +341,7 @@ fun OfflineNowPlayingSheet(
                             .aspectRatio(1f)
                             .clip(RoundedCornerShape(theme.cornerRadiusDp(18)))
                             .background(theme.surface)
-                            .border(1.dp, theme.border, RoundedCornerShape(18.dp))
+                            .border(1.dp, theme.border, RoundedCornerShape(theme.cornerRadiusDp(18)))
                             .then(
                                 if (onOpenBookDetail != null) {
                                     Modifier.clickable(onClick = onOpenBookDetail)

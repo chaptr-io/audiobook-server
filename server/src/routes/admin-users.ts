@@ -472,7 +472,7 @@ export function registerAdminUserRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
         }
       }
 
-      if (!nextIsActive) {
+      if (!nextIsActive || body.password || body.clearPassword) {
         deps.db
           .update(sessions)
           .set({ revokedAt: nowIso })

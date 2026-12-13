@@ -1,6 +1,6 @@
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
 import { and, asc, eq, gt } from 'drizzle-orm';
-import { books, type Progress, progress, tracks } from '../db/schema';
+import { books, bookVersions, type Progress, progress, tracks } from '../db/schema';
 import { canAccessBook, isContentRestricted } from '../lib/permissions';
 import {
   computeProgressTrackOffsets,
@@ -250,6 +250,17 @@ export function createProgressRoutes(deps: AppDependencies) {
           ? null
           : JSON.stringify(body.eqBands)
         : (existing?.eqBands ?? null);
+
+    if (body.preferredVersionId !== undefined && body.preferredVersionId !== null) {
+      const versionRow = deps.db
+        .select({ id: bookVersions.id, trashedAt: bookVersions.trashedAt })
+        .from(bookVersions)
+        .where(and(eq(bookVersions.id, body.preferredVersionId), eq(bookVersions.bookId, bookId)))
+        .get();
+      if (!versionRow || versionRow.trashedAt !== null) {
+        return c.json({ error: 'Invalid preferredVersionId for this book' }, 400);
+      }
+    }
 
     const nextPreferredVersionId =
       body.preferredVersionId !== undefined

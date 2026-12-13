@@ -1,6 +1,6 @@
 import { existsSync, rmSync, statSync } from 'node:fs';
 import { extname, resolve } from 'node:path';
-import { eq, inArray, isNull } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull } from 'drizzle-orm';
 import { books, tracks } from '../../../db/schema';
 import { AUDIO_EXTENSIONS } from '../../../lib/audio-formats';
 import { invalidateCoverThumbnail } from '../../../lib/cover-thumbs';
@@ -633,7 +633,11 @@ export function startPruneMissingJob(host: BatchJobHost, libraryId?: string): Ba
   const missingBooks = host.db
     .select({ id: books.id, title: books.title })
     .from(books)
-    .where(libraryId ? eq(books.libraryId, libraryId) : isNull(books.trashedAt))
+    .where(
+      libraryId
+        ? and(eq(books.libraryId, libraryId), isNotNull(books.missingAt), isNull(books.trashedAt))
+        : and(isNotNull(books.missingAt), isNull(books.trashedAt))
+    )
     .all();
 
   return host.launchJob('prune_missing', Math.max(1, missingBooks.length), async (jobId) => {

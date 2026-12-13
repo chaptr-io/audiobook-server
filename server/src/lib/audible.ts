@@ -1006,9 +1006,11 @@ export async function fetchAudibleChapters(
   }
 
   const url = `https://api.audnex.us/books/${encodeURIComponent(cleanAsin)}/chapters?region=${encodeURIComponent(region)}`;
+  const timeoutSignal = AbortSignal.timeout(15_000);
+  const combinedSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
   const res = await fetchFn(url, {
     headers: { Accept: 'application/json' },
-    signal,
+    signal: combinedSignal,
   });
 
   if (res.status === 404) {

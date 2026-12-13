@@ -28,7 +28,7 @@ export function registerAbsPublicCoverRoute(router: Hono<AbsEnv>, deps: AppDepen
     const book = deps.db
       .select()
       .from(books)
-      .where(and(eq(books.id, bookId), isNull(books.trashedAt)))
+      .where(and(eq(books.id, bookId), isNull(books.trashedAt), isNull(books.missingAt)))
       .get();
 
     if (!book?.coverPath) {
@@ -78,7 +78,7 @@ export function registerAbsPlaybackRoutes(router: Hono<AbsEnv>, deps: AppDepende
     const book = deps.db
       .select()
       .from(books)
-      .where(and(eq(books.id, bookId), isNull(books.trashedAt)))
+      .where(and(eq(books.id, bookId), isNull(books.trashedAt), isNull(books.missingAt)))
       .get();
 
     if (!book || !canAccessBook(auth, book)) {
@@ -116,7 +116,7 @@ export function registerAbsPlaybackRoutes(router: Hono<AbsEnv>, deps: AppDepende
     const book = deps.db
       .select()
       .from(books)
-      .where(and(eq(books.id, bookId), isNull(books.trashedAt)))
+      .where(and(eq(books.id, bookId), isNull(books.trashedAt), isNull(books.missingAt)))
       .get();
 
     if (!book || !canAccessBook(auth, book)) {
@@ -370,7 +370,7 @@ export function registerAbsPlaybackRoutes(router: Hono<AbsEnv>, deps: AppDepende
     const book = deps.db
       .select()
       .from(books)
-      .where(and(eq(books.id, bookId), isNull(books.trashedAt)))
+      .where(and(eq(books.id, bookId), isNull(books.trashedAt), isNull(books.missingAt)))
       .get();
     if (!book || !canAccessBook(auth, book)) {
       return c.json({ error: 'Item not found' }, 404);

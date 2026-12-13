@@ -100,9 +100,9 @@ export function CoverLightbox({ src, title, subtitle, onClose }: CoverLightboxPr
       {/* Top bar */}
       <div className="flex shrink-0 items-center justify-between gap-4 px-4 py-3 sm:px-6 sm:py-4">
         <div onClick={(e) => e.stopPropagation()} className="min-w-0">
-          <h2 className="truncate text-sm font-semibold text-stone-100 sm:text-base">{title}</h2>
+          <h2 className="truncate text-sm font-semibold text-white sm:text-base">{title}</h2>
           {metaParts.length > 0 && (
-            <p className="truncate text-xs text-stone-400">{metaParts.join(' • ')}</p>
+            <p className="truncate text-xs text-white/75">{metaParts.join(' • ')}</p>
           )}
         </div>
 

@@ -334,8 +334,8 @@ export function createActivityRoutes(deps: AppDependencies) {
         sleepTimerLabel: body.sleepTimerLabel ?? undefined,
         remainingSecBeforeReset: body.remainingSecBeforeReset ?? undefined,
         device: body.device ?? undefined,
+        clientOccurredAt: body.occurredAt ?? undefined,
       },
-      createdAt: body.occurredAt,
     });
 
     return c.json({ recorded: true }, 201);

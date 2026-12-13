@@ -30,7 +30,8 @@ const CLIENT_ONLY_BATCH_JOB_KINDS: ReadonlySet<BatchJobKind> = new Set([
   'merge_narrators',
 ]);
 
-export function isServerBackedBatchJob(kind: BatchJobKind): boolean {
+export function isServerBackedBatchJob(kind: BatchJobKind, jobId?: string): boolean {
+  if (jobId?.startsWith('client-')) return false;
   return !CLIENT_ONLY_BATCH_JOB_KINDS.has(kind);
 }
 

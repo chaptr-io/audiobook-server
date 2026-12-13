@@ -117,9 +117,10 @@ export function ensureBooksFts(sqlite: Database): void {
   if (!needsRebuild) {
     try {
       const row = sqlite
-        .query("SELECT value FROM app_settings WHERE key = 'fts_schema_version'")
-        .get() as { value?: string } | null;
-      if (row?.value !== FTS_SCHEMA_VERSION) {
+        .query("SELECT value_json FROM app_settings WHERE key = 'fts_schema_version'")
+        .get() as { value_json?: string } | null;
+      const storedVersion = row?.value_json ? JSON.parse(row.value_json) : null;
+      if (storedVersion !== FTS_SCHEMA_VERSION) {
         needsRebuild = true;
       }
     } catch {
@@ -132,9 +133,9 @@ export function ensureBooksFts(sqlite: Database): void {
     try {
       sqlite
         .query(
-          "INSERT INTO app_settings (key, value, updated_at) VALUES ('fts_schema_version', ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at"
+          "INSERT INTO app_settings (key, value_json, updated_at) VALUES ('fts_schema_version', ?, ?) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = excluded.updated_at"
         )
-        .run(FTS_SCHEMA_VERSION, new Date().toISOString());
+        .run(JSON.stringify(FTS_SCHEMA_VERSION), new Date().toISOString());
     } catch {
       // ignore if app_settings is unavailable
     }

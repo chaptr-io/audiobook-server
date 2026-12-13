@@ -351,6 +351,8 @@ internal fun AudiobookMediaService.createSessionCallback(): MediaLibrarySession.
                 player.stop()
                 player.clearMediaItems()
                 sleepTimer.onPlayStateChanged(false)
+                sleepFadeMultiplier = 1.0f
+                applyEffectivePlayerVolume()
                 updateShakeDetectorState()
                 emitSnapshot()
                 WidgetUpdater.requestUpdate(service)

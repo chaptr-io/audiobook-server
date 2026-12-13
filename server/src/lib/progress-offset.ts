@@ -1,4 +1,4 @@
-import { asc, inArray } from 'drizzle-orm';
+import { and, asc, inArray, isNull } from 'drizzle-orm';
 import type { AppDatabase } from '../db';
 import { type Progress, tracks } from '../db/schema';
 
@@ -33,7 +33,7 @@ export function computeProgressTrackOffsets(
       durationSec: tracks.durationSec,
     })
     .from(tracks)
-    .where(inArray(tracks.bookId, bookIds))
+    .where(and(inArray(tracks.bookId, bookIds), isNull(tracks.missingAt)))
     .orderBy(asc(tracks.bookId), asc(tracks.trackIndex))
     .all();
 

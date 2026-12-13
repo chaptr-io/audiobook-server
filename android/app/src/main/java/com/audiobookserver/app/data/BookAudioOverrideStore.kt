@@ -57,7 +57,9 @@ class BookAudioOverrideStore(
         prefs.edit().putString(KEY_BOOK_AUDIO_OVERRIDES, json.encodeToString(map)).apply()
     }
 
-    fun get(bookId: String): BookAudioOverride {
+    private val lock = Any()
+
+    fun get(bookId: String): BookAudioOverride = synchronized(lock) {
         if (bookId.isBlank()) return BookAudioOverride()
         return readAll()[bookId] ?: BookAudioOverride()
     }
@@ -65,7 +67,7 @@ class BookAudioOverrideStore(
     fun update(
         bookId: String,
         transform: (BookAudioOverride) -> BookAudioOverride,
-    ): BookAudioOverride {
+    ): BookAudioOverride = synchronized(lock) {
         if (bookId.isBlank()) return BookAudioOverride()
         val map = readAll()
         val current = map[bookId] ?: BookAudioOverride()

@@ -135,7 +135,7 @@ export function useJobToastTracker({
       });
 
       if (isActive(incoming.status)) {
-        if (isServerBackedBatchJob(incoming.kind) && !liveConnectedRef.current) {
+        if (isServerBackedBatchJob(incoming.kind, incoming.jobId) && !liveConnectedRef.current) {
           requestServerEventsReconnect();
         }
       } else {
@@ -162,7 +162,7 @@ export function useJobToastTracker({
 
   const refreshRunningBatchJobs = useCallback(() => {
     const activeTracked = batchJobsRef.current.filter(
-      (j) => isBatchJobRunning(j.status) && isServerBackedBatchJob(j.kind)
+      (j) => isBatchJobRunning(j.status) && isServerBackedBatchJob(j.kind, j.jobId)
     );
     if (activeTracked.length === 0) return;
     if (batchPollInFlightRef.current) return;
@@ -758,7 +758,9 @@ export function useJobToastTracker({
   const runningServerBatchJobIdsKey = useMemo(
     () =>
       batchJobs
-        .filter((job) => isBatchJobRunning(job.status) && isServerBackedBatchJob(job.kind))
+        .filter(
+          (job) => isBatchJobRunning(job.status) && isServerBackedBatchJob(job.kind, job.jobId)
+        )
         .map((job) => job.jobId)
         .sort()
         .join(','),

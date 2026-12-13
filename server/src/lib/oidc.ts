@@ -592,36 +592,41 @@ export function extractOidcClaims(
   groupsClaim = 'groups'
 ): OidcVerifiedClaims {
   const subject = String(idTokenPayload.sub).trim();
+  const safeUserInfo =
+    userInfoPayload &&
+    (userInfoPayload.sub === undefined || String(userInfoPayload.sub).trim() === subject)
+      ? userInfoPayload
+      : null;
 
   const rawEmail =
     typeof idTokenPayload.email === 'string' && idTokenPayload.email.trim()
       ? idTokenPayload.email.trim()
-      : typeof userInfoPayload?.email === 'string' && userInfoPayload.email.trim()
-        ? userInfoPayload.email.trim()
+      : typeof safeUserInfo?.email === 'string' && safeUserInfo.email.trim()
+        ? safeUserInfo.email.trim()
         : null;
 
   const emailVerified =
     idTokenPayload.email_verified === true ||
     idTokenPayload.email_verified === 'true' ||
-    userInfoPayload?.email_verified === true ||
-    userInfoPayload?.email_verified === 'true';
+    safeUserInfo?.email_verified === true ||
+    safeUserInfo?.email_verified === 'true';
 
   const preferred =
     typeof idTokenPayload.preferred_username === 'string' &&
     idTokenPayload.preferred_username.trim()
       ? idTokenPayload.preferred_username.trim()
-      : typeof userInfoPayload?.preferred_username === 'string' &&
-          userInfoPayload.preferred_username.trim()
-        ? userInfoPayload.preferred_username.trim()
+      : typeof safeUserInfo?.preferred_username === 'string' &&
+          safeUserInfo.preferred_username.trim()
+        ? safeUserInfo.preferred_username.trim()
         : typeof idTokenPayload.name === 'string' && idTokenPayload.name.trim()
           ? idTokenPayload.name.trim()
-          : typeof userInfoPayload?.name === 'string' && userInfoPayload.name.trim()
-            ? userInfoPayload.name.trim()
+          : typeof safeUserInfo?.name === 'string' && safeUserInfo.name.trim()
+            ? safeUserInfo.name.trim()
             : null;
 
   const groupsSet = new Set<string>([
     ...readClaimGroups(idTokenPayload, groupsClaim),
-    ...readClaimGroups(userInfoPayload, groupsClaim),
+    ...readClaimGroups(safeUserInfo, groupsClaim),
   ]);
 
   return {

@@ -83,9 +83,18 @@ export function useMediaSessionAndHotkeys({
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (!bookRef.current) return;
+      if (e.altKey || e.ctrlKey || e.metaKey) return;
       const target = e.target as HTMLElement | null;
       const tag = target?.tagName?.toLowerCase();
-      if (tag === 'input' || tag === 'textarea' || tag === 'select' || target?.isContentEditable) {
+      if (
+        tag === 'input' ||
+        tag === 'textarea' ||
+        tag === 'select' ||
+        target?.isContentEditable ||
+        target?.closest(
+          'button, a, summary, [role="button"], [role="slider"], [role="tab"], [role="menuitem"], [role="switch"], [role="checkbox"], [role="listbox"]'
+        )
+      ) {
         return;
       }
 

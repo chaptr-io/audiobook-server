@@ -50,7 +50,7 @@ services:
       # - audiobook_tmp:/tmp
       - ${AUDIOBOOKS_HOST_DIR:-./audiobooks}:/audiobooks
       # Optional: override the APK baked into the production image with a local build directory.
-      # - ./android/app/build/outputs/apk/debug:/android-apk:ro
+      # - ./android/app/build/outputs/apk/release:/android-apk:ro
 
 volumes:
   audiobook_data:
