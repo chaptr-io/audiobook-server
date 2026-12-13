@@ -10,7 +10,6 @@ import {
   Laptop,
   Loader2,
   Palette,
-  RefreshCw,
   Search,
   SlidersHorizontal,
   Smartphone,
@@ -23,7 +22,6 @@ import { ConnectedAudioSettingsSection } from '../components/admin/AudioSettings
 import { CustomSearchLinksSection } from '../components/admin/CustomSearchLinksSection';
 import { ConnectedPlaybackSettingsSection } from '../components/admin/PlaybackSettingsSection';
 import { ConnectedToneSettingsSection } from '../components/admin/ToneSettingsSection';
-import { DataSyncSettingsTab } from '../components/settings/DataSyncSettingsTab';
 import { HardcoverSettingsTab } from '../components/settings/HardcoverSettingsTab';
 import { SettingsPanel } from '../components/settings/SettingsPanel';
 import { SegmentedTabs } from '../components/ui/SegmentedTabs';
@@ -53,7 +51,6 @@ export type SettingsTab =
   | 'display'
   | 'search-links'
   | 'hardcover'
-  | 'data-sync'
   | 'devices'
   | 'password';
 
@@ -65,7 +62,6 @@ function parseSettingsTab(raw: string | null): SettingsTab {
     raw === 'display' ||
     raw === 'search-links' ||
     raw === 'hardcover' ||
-    raw === 'data-sync' ||
     raw === 'devices' ||
     raw === 'password'
   ) {
@@ -360,11 +356,6 @@ export function SettingsPage({
               icon: <BookOpen className="h-3.5 w-3.5 shrink-0 text-amber-400" />,
             },
             {
-              id: 'data-sync',
-              label: 'Data Sync',
-              icon: <RefreshCw className="h-3.5 w-3.5 shrink-0 text-amber-400" />,
-            },
-            {
               id: 'devices',
               label: 'Devices',
               icon: <Laptop className="h-3.5 w-3.5 shrink-0 text-amber-400" />,
@@ -391,8 +382,6 @@ export function SettingsPage({
           />
         ) : activeTab === 'hardcover' ? (
           <HardcoverSettingsTab />
-        ) : activeTab === 'data-sync' ? (
-          <DataSyncSettingsTab />
         ) : activeTab === 'display' ? (
           <div className="space-y-4">
             <SettingsPanel

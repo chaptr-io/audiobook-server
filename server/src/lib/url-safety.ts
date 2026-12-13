@@ -293,8 +293,7 @@ export async function validateOutboundUrl(
   options: ValidateOutboundUrlOptions = {}
 ): Promise<URL> {
   const label = options.label ?? 'Remote server URL';
-  const privateHint =
-    options.privateHint ?? ' (enable ALLOW_PRIVATE_REMOTE_SYNC to allow LAN sync)';
+  const privateHint = options.privateHint ?? '';
   const trimmed = rawUrl.trim();
   if (!trimmed) {
     throw new OutboundUrlError(`${label} is required.`, 'INVALID_URL');

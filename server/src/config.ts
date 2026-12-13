@@ -43,7 +43,6 @@ const envSchema = z.object({
         .filter(Boolean)
     ),
   TRUST_PROXY: boolString.default(false),
-  ALLOW_PRIVATE_REMOTE_SYNC: boolString.default(false),
   PUBLIC_URL: z
     .string()
     .optional()

@@ -1,5 +1,5 @@
 import { createRoute, OpenAPIHono, z } from '@hono/zod-openapi';
-import { createAuthMiddleware } from '../middleware/auth';
+import { createAuthMiddleware, requireAdmin } from '../middleware/auth';
 import { recordActivity } from '../services/activity-log';
 import {
   exportUserData,
@@ -279,7 +279,7 @@ export function createUserDataSyncRoutes(deps: AppDependencies) {
     return deps.userRemoteSync;
   };
 
-  router.use('*', requireAuth);
+  router.use('*', requireAuth, requireAdmin);
 
   router.openapi(exportRoute, (c) => {
     const auth = c.get('auth');

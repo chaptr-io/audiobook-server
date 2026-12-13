@@ -1,4 +1,12 @@
-import { CalendarClock, DatabaseBackup, FolderKanban, Terminal, Trash2, Users } from 'lucide-react';
+import {
+  CalendarClock,
+  DatabaseBackup,
+  FolderKanban,
+  RefreshCw,
+  Terminal,
+  Trash2,
+  Users,
+} from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { AdminLibrariesTab } from '../components/admin/AdminLibrariesTab';
@@ -8,13 +16,21 @@ import { RecycleBinSection } from '../components/admin/RecycleBinSection';
 import { SchedulesTab } from '../components/admin/SchedulesTab';
 import { ServerLogViewer } from '../components/admin/ServerLogViewer';
 import { SystemMemoryCard } from '../components/admin/SystemMemoryCard';
+import { DataSyncSettingsTab } from '../components/settings/DataSyncSettingsTab';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { SegmentedTabs } from '../components/ui/SegmentedTabs';
 import { StickyToolbar } from '../components/ui/StickyToolbar';
 import { ApiError, api } from '../lib/api';
 import type { BatchJob, LibrarySummary, User } from '../types/api';
 
-export type AdminTab = 'libraries' | 'schedules' | 'backups' | 'users' | 'recycle-bin' | 'system';
+export type AdminTab =
+  | 'libraries'
+  | 'schedules'
+  | 'backups'
+  | 'data-sync'
+  | 'users'
+  | 'recycle-bin'
+  | 'system';
 
 export function parseAdminTab(raw: string | null): AdminTab {
   if (raw === 'helpers') return 'libraries';
@@ -22,6 +38,7 @@ export function parseAdminTab(raw: string | null): AdminTab {
   if (
     raw === 'schedules' ||
     raw === 'backups' ||
+    raw === 'data-sync' ||
     raw === 'users' ||
     raw === 'recycle-bin' ||
     raw === 'system'
@@ -252,6 +269,12 @@ export function AdminPage({
               icon: <DatabaseBackup className="h-3.5 w-3.5 shrink-0 text-amber-400" />,
             },
             {
+              id: 'data-sync',
+              label: 'Data Sync',
+              className: 'sm:px-2 md:px-3',
+              icon: <RefreshCw className="h-3.5 w-3.5 shrink-0 text-amber-400" />,
+            },
+            {
               id: 'users',
               label: 'Users',
               className: 'sm:px-2 md:px-3',
@@ -320,6 +343,8 @@ export function AdminPage({
         {activeTab === 'schedules' && (
           <SchedulesTab libraries={libraries} defaultOpen onBatchJobStarted={onBatchJobStarted} />
         )}
+
+        {activeTab === 'data-sync' && <DataSyncSettingsTab />}
 
         {activeTab === 'users' && (
           <AdminUsersTab

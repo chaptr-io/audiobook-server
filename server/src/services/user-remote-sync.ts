@@ -72,7 +72,7 @@ export async function validateRemoteSyncBaseUrl(
   let parsed: URL;
   try {
     parsed = await validateOutboundUrl(rawUrl, {
-      allowPrivate: deps.config.ALLOW_PRIVATE_REMOTE_SYNC,
+      allowPrivate: true,
       dnsLookupFn: deps.dnsLookupFn,
       skipDnsLookup: Boolean(deps.fetchFn && !deps.dnsLookupFn),
     });
@@ -968,6 +968,7 @@ export class UserRemoteSyncService {
         .where(
           and(
             eq(users.isActive, true),
+            eq(users.role, 'admin'),
             eq(userRemoteSyncSettings.autoSyncEnabled, true),
             isNotNull(userRemoteSyncSettings.encryptedRefreshToken),
             or(

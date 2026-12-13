@@ -752,15 +752,13 @@ describe('user-data-sync service & routes', () => {
         }),
       });
 
-    // Loopback, metadata, IPv6-mapped loopback, and private LAN URLs are blocked by default
+    // Loopback, metadata, and IPv6-mapped loopback URLs are always blocked
     for (const blockedUrl of [
       'http://127.0.0.1:3000',
       'http://localhost:3000',
       'http://169.254.169.254/latest/meta-data/',
       'http://[::1]:3000',
       'http://[::ffff:127.0.0.1]:3000',
-      'http://192.168.1.50:3000',
-      'http://dev-server.local:3000',
     ]) {
       const res = await sendRemoteSync(blockedUrl);
       expect(res.status).toBe(400);
@@ -798,8 +796,7 @@ describe('user-data-sync service & routes', () => {
     const oversizedBody = (await oversizedRes.json()) as { error: string };
     expect(oversizedBody.error).toContain('maximum allowed size');
 
-    // Enabling ALLOW_PRIVATE_REMOTE_SYNC permits RFC1918 LAN sync while still blocking loopback/metadata
-    ctx.deps.config.ALLOW_PRIVATE_REMOTE_SYNC = true;
+    // RFC1918 LAN sync is permitted for admins by default while still blocking loopback/metadata
     ctx.deps.dnsLookupFn = async () => ['192.168.1.50'];
     ctx.deps.fetchFn = async () =>
       new Response(JSON.stringify({ error: 'Invalid credentials' }), {
@@ -811,6 +808,38 @@ describe('user-data-sync service & routes', () => {
 
     const loopbackStillBlocked = await sendRemoteSync('http://127.0.0.1:3000');
     expect(loopbackStillBlocked.status).toBe(400);
+  });
+
+  it('restricts all user-data sync endpoints to admin users only', async () => {
+    const ctx = makeCtx();
+    ctx.deps.config.ALLOW_REGISTRATION = true;
+    // First registered user is admin; second is a regular non-admin user
+    await registerUser(ctx.app, 'adminuser', 'AdminPass123!');
+    const regularUser = await registerUser(ctx.app, 'regularuser', 'RegularPass123!');
+    const headers = {
+      authorization: `Bearer ${regularUser.body.accessToken}`,
+      'content-type': 'application/json',
+    };
+
+    const exportRes = await ctx.app.request('/api/user-data/export', { headers });
+    expect(exportRes.status).toBe(403);
+
+    const importRes = await ctx.app.request('/api/user-data/import', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({}),
+    });
+    expect(importRes.status).toBe(403);
+
+    const remoteSyncRes = await ctx.app.request('/api/user-data/remote-sync', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({}),
+    });
+    expect(remoteSyncRes.status).toBe(403);
+
+    const autoSyncGetRes = await ctx.app.request('/api/user-data/auto-sync', { headers });
+    expect(autoSyncGetRes.status).toBe(403);
   });
 
   it('excludes trashed (recycle-bin) books from export while keeping detached listening sessions', async () => {
