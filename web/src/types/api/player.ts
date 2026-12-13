@@ -168,6 +168,7 @@ export interface CustomSearchLink {
 export interface HomeSectionItem {
   id: string;
   visible: boolean;
+  allLibraries?: boolean;
 }
 
 export interface PlayerPreferences {

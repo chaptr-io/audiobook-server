@@ -991,7 +991,13 @@ export function importUserData(
             }
             if (seen.has(nextId)) continue;
             seen.add(nextId);
-            remapped.push({ id: nextId, visible: item.visible });
+            remapped.push({
+              id: nextId,
+              visible: item.visible,
+              ...(nextId === 'more_in_progress' && item.allLibraries === true
+                ? { allLibraries: true }
+                : {}),
+            });
           }
           prefPatch.homeLayout = remapped.length > 0 ? remapped : null;
         }

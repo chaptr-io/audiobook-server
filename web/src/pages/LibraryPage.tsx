@@ -19,7 +19,11 @@ import {
   LibraryAlphaRail,
 } from '../components/library/LibraryAlphaRail';
 import { type LibraryListRow, LibraryListTable } from '../components/library/LibraryListTable';
-import { type AuthorMissingActions, LibraryToolbar } from '../components/library/LibraryToolbar';
+import {
+  type AuthorMissingActions,
+  type CustomManageMenuConfig,
+  LibraryToolbar,
+} from '../components/library/LibraryToolbar';
 import { MissingSeriesBookCard } from '../components/library/MissingSeriesBookCard';
 import { RecentUpcomingReleasesView } from '../components/library/RecentUpcomingReleasesView';
 import { useLibraryFiltering } from '../components/library/useLibraryFiltering';
@@ -118,7 +122,7 @@ interface LibraryPageProps {
   headerLeading?: ReactNode;
   headerTitleSuffix?: ReactNode;
   beforeContent?: ReactNode;
-  customManageMenu?: ReactNode;
+  customManageMenu?: CustomManageMenuConfig;
   authorMissingActions?: AuthorMissingActions;
   onBatchJobStarted?: (job: BatchJob) => void;
   emptyMessage?: string;
@@ -134,7 +138,6 @@ export function LibraryPage({
   coverVersions,
   activeBookId,
   isPlaying,
-  onQuickPlay,
   selectedIds,
   selectionMode: selectionModeProp,
   selectionBatchActions,
@@ -320,7 +323,6 @@ export function LibraryPage({
   // Lazily fetch authors (for author-level Audible missing/upcoming books) only when Recent & Upcoming is active
   const [authorsForReleases, setAuthorsForReleases] = useState<AuthorSummary[] | null>(null);
   const loadedAuthorsLibraryIdRef = useRef<string | null>(null);
-  const [loadingAuthorsForReleases, setLoadingAuthorsForReleases] = useState(false);
 
   // Lazily fetch windowed all-libraries releases when libraryScope === 'all'
   const [allLibrariesReleaseWindow, setAllLibrariesReleaseWindow] = useState<{
@@ -339,26 +341,22 @@ export function LibraryPage({
     }>;
     libraryNames: Record<string, string>;
   } | null>(null);
-  const [loadingAllLibraries, setLoadingAllLibraries] = useState(false);
 
   useEffect(() => {
     if (!isShowingRecentUpcoming || !libraryId || releaseLibraryScope !== 'current') return;
     if (loadedAuthorsLibraryIdRef.current === libraryId) return;
     let cancelled = false;
-    setLoadingAuthorsForReleases(true);
     api
       .listAuthors(libraryId)
       .then((res) => {
         if (cancelled) return;
         loadedAuthorsLibraryIdRef.current = libraryId;
         setAuthorsForReleases(res.items);
-        setLoadingAuthorsForReleases(false);
       })
       .catch(() => {
         if (cancelled) return;
         loadedAuthorsLibraryIdRef.current = libraryId;
         setAuthorsForReleases([]);
-        setLoadingAuthorsForReleases(false);
       });
     return () => {
       cancelled = true;
@@ -368,7 +366,6 @@ export function LibraryPage({
   useEffect(() => {
     if (!isShowingRecentUpcoming || releaseLibraryScope !== 'all') return;
     const controller = new AbortController();
-    setLoadingAllLibraries(true);
     api
       .getReleaseWindow(
         { pastDays: releasePastDays, futureDays: releaseFutureDays },
@@ -377,7 +374,6 @@ export function LibraryPage({
       .then((res) => {
         if (controller.signal.aborted) return;
         setAllLibrariesReleaseWindow(res);
-        setLoadingAllLibraries(false);
       })
       .catch(() => {
         if (controller.signal.aborted) return;
@@ -387,7 +383,6 @@ export function LibraryPage({
           authorMissing: [],
           libraryNames: {},
         });
-        setLoadingAllLibraries(false);
       });
     return () => {
       controller.abort();
@@ -892,9 +887,6 @@ export function LibraryPage({
           libraryNamesById={
             releaseLibraryScope === 'all' ? allLibrariesReleaseWindow?.libraryNames : undefined
           }
-          loadingExtra={
-            releaseLibraryScope === 'all' ? loadingAllLibraries : loadingAuthorsForReleases
-          }
           pastDays={releasePastDays}
           onPastDaysChange={handleReleasePastDaysChange}
           futureDays={releaseFutureDays}
@@ -1321,7 +1313,6 @@ export function LibraryPage({
                 selectionMode={selectionMode}
                 coverVersions={coverVersions}
                 paths={paths}
-                onQuickPlay={onQuickPlay}
                 onToggleSelect={onToggleSelect}
                 onToggleSelectBooks={onToggleSelectBooks}
                 onToggleSeriesExpanded={handleToggleSeriesExpanded}

@@ -40,7 +40,6 @@ interface RecentUpcomingReleasesViewProps {
   seriesMissing: readonly SeriesMissingReleaseInput[];
   authorMissing: readonly AuthorMissingReleaseInput[];
   libraryNamesById?: Readonly<Record<string, string>>;
-  loadingExtra: boolean;
   pastDays: ReleaseWindowDays;
   onPastDaysChange: (days: ReleaseWindowDays) => void;
   futureDays: UpcomingReleaseWindowDays;
@@ -195,39 +194,108 @@ function ReleaseSectionContent({
   }
 
   return (
-    <div className="overflow-hidden rounded-2xl border border-stone-800/80 bg-stone-900/40">
-      <table className="w-full table-fixed text-left text-sm">
-        <thead>
-          <tr className="border-b border-stone-800/80 bg-stone-900/70 text-[11px] font-semibold uppercase tracking-wider text-stone-400">
-            <th className="py-2.5 pl-4 pr-3">Title</th>
-            <th className="hidden w-40 px-3 py-2.5 sm:table-cell">Author</th>
-            <th className="hidden w-36 px-3 py-2.5 md:table-cell">Series</th>
-            {showLibrary && <th className="hidden w-32 px-3 py-2.5 lg:table-cell">Library</th>}
-            <th className="w-28 whitespace-nowrap px-3 py-2.5">Release Date</th>
-            <th className="hidden w-24 px-3 py-2.5 lg:table-cell">Length</th>
-            <th className="w-24 py-2.5 pl-3 pr-4 text-right">Status</th>
-          </tr>
-        </thead>
-        <tbody>
-          {entries.map((entry) => {
-            if (entry.kind === 'owned') {
-              const b = entry.book;
-              const releaseLabel = formatPublishedDate(b.publishedDate, b.publishedYear);
+    <div className="max-w-full overflow-hidden rounded-2xl border border-stone-800/80 bg-stone-900/40">
+      <div className="w-full overflow-x-auto">
+        <table
+          className={`w-full table-fixed text-left text-sm ${
+            showLibrary ? 'min-w-[840px]' : 'min-w-[720px]'
+          }`}
+        >
+          <thead>
+            <tr className="border-b border-stone-800/80 bg-stone-900/70 text-[11px] font-semibold uppercase tracking-wider text-stone-400">
+              <th className="w-[220px] py-2.5 pl-4 pr-3 sm:w-auto">Title</th>
+              <th className="w-28 whitespace-nowrap px-3 py-2.5">Release Date</th>
+              <th className="w-36 px-3 py-2.5">Status</th>
+              <th className="w-36 px-3 py-2.5 sm:w-40">Author</th>
+              <th className="w-36 px-3 py-2.5">Series</th>
+              {showLibrary && <th className="w-28 px-3 py-2.5 lg:w-32">Library</th>}
+              <th className="w-24 py-2.5 pl-3 pr-4">Length</th>
+            </tr>
+          </thead>
+          <tbody>
+            {entries.map((entry) => {
+              if (entry.kind === 'owned') {
+                const b = entry.book;
+                const releaseLabel = formatPublishedDate(b.publishedDate, b.publishedYear);
+                return (
+                  <tr
+                    key={entry.key}
+                    className="border-b border-stone-800/70 transition last:border-b-0 hover:bg-stone-900/60"
+                  >
+                    <td className="py-2.5 pl-4 pr-3">
+                      <Link to={`/books/${b.id}`} className="group flex min-w-0 items-center gap-3">
+                        <div className="relative h-11 w-11 shrink-0 overflow-hidden rounded-lg border border-stone-800 bg-stone-950/80">
+                          {b.hasCover ? (
+                            <img
+                              src={`/api/books/${b.id}/cover${coverVersions[b.id] ? `?v=${coverVersions[b.id]}` : ''}`}
+                              alt=""
+                              loading="lazy"
+                              decoding="async"
+                              className="h-full w-full object-cover"
+                            />
+                          ) : (
+                            <div className="flex h-full w-full items-center justify-center text-stone-500">
+                              <BookDashed className="h-4 w-4" />
+                            </div>
+                          )}
+                        </div>
+                        <span className="truncate font-medium text-stone-100 transition group-hover:text-amber-300">
+                          {b.title}
+                        </span>
+                      </Link>
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2.5 text-xs text-stone-300">
+                      {releaseLabel ?? entry.publishedDate}
+                    </td>
+                    <td className="px-3 py-2.5">
+                      <span className="inline-flex items-center rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-300 ring-1 ring-amber-500/30">
+                        In Library
+                      </span>
+                    </td>
+                    <td className="truncate px-3 py-2.5 text-stone-300">
+                      {entry.authorLabel ?? '—'}
+                    </td>
+                    <td className="truncate px-3 py-2.5 text-stone-400">
+                      {entry.seriesName ?? '—'}
+                    </td>
+                    {showLibrary && (
+                      <td
+                        className="truncate px-3 py-2.5 text-xs text-stone-300"
+                        title={entry.libraryNames.join(', ') || undefined}
+                      >
+                        {entry.libraryNames.length > 0 ? entry.libraryNames.join(', ') : '—'}
+                      </td>
+                    )}
+                    <td className="whitespace-nowrap py-2.5 pl-3 pr-4 text-xs text-stone-400">
+                      {b.durationSec ? formatDuration(b.durationSec) : '—'}
+                    </td>
+                  </tr>
+                );
+              }
+
+              const { missing } = entry;
+              const releaseLabel = formatPublishedDate(
+                missing.publishedDate,
+                missing.publishedYear
+              );
+              const unmonitorKey = getMissingBookUnmonitorKey(missing, entry.seriesId);
+              const isToggling = togglingKey === unmonitorKey;
+
               return (
                 <tr
                   key={entry.key}
                   className="border-b border-stone-800/70 transition last:border-b-0 hover:bg-stone-900/60"
                 >
                   <td className="py-2.5 pl-4 pr-3">
-                    <Link to={`/books/${b.id}`} className="group flex min-w-0 items-center gap-3">
-                      <div className="relative h-11 w-11 shrink-0 overflow-hidden rounded-lg border border-stone-800 bg-stone-950/80">
-                        {b.hasCover ? (
+                    <div className="flex min-w-0 items-center gap-3">
+                      <div className="relative h-11 w-11 shrink-0 overflow-hidden rounded-lg border border-dashed border-amber-500/40 bg-stone-950/80">
+                        {missing.coverUrl ? (
                           <img
-                            src={`/api/books/${b.id}/cover${coverVersions[b.id] ? `?v=${coverVersions[b.id]}` : ''}`}
+                            src={missing.coverUrl}
                             alt=""
                             loading="lazy"
                             decoding="async"
-                            className="h-full w-full object-cover"
+                            className="h-full w-full object-cover opacity-85"
                           />
                         ) : (
                           <div className="flex h-full w-full items-center justify-center text-stone-500">
@@ -235,140 +303,80 @@ function ReleaseSectionContent({
                           </div>
                         )}
                       </div>
-                      <span className="truncate font-medium text-stone-100 transition group-hover:text-amber-300">
-                        {b.title}
-                      </span>
-                    </Link>
+                      <span className="truncate font-medium text-stone-200">{missing.title}</span>
+                    </div>
                   </td>
-                  <td className="hidden truncate px-3 py-2.5 text-stone-300 sm:table-cell">
+                  <td className="whitespace-nowrap px-3 py-2.5 text-xs text-stone-300">
+                    {releaseLabel ?? entry.publishedDate}
+                  </td>
+                  <td className="px-3 py-2.5">
+                    <div className="inline-flex items-center gap-1.5">
+                      <a
+                        href={missing.audibleUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title="View on Audible"
+                        className="inline-flex items-center gap-1 rounded-lg border border-stone-700/80 bg-stone-900/80 px-2 py-1 text-[11px] font-medium text-stone-200 transition hover:border-amber-500/50 hover:text-amber-300"
+                      >
+                        <span>Audible</span>
+                        <ExternalLink className="h-3 w-3" />
+                      </a>
+                      {isAdmin && (
+                        <button
+                          type="button"
+                          disabled={isToggling}
+                          onClick={() =>
+                            onToggleUnmonitor(missing, {
+                              seriesId: entry.seriesId,
+                              seriesName: entry.seriesName,
+                            })
+                          }
+                          title={entry.isUnmonitored ? 'Monitor book' : 'Ignore / unmonitor book'}
+                          className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-stone-700/80 bg-stone-900/80 text-stone-400 transition hover:border-stone-500 hover:text-stone-100 disabled:opacity-50"
+                        >
+                          {isToggling ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : entry.isUnmonitored ? (
+                            <Eye className="h-3.5 w-3.5" />
+                          ) : (
+                            <EyeOff className="h-3.5 w-3.5" />
+                          )}
+                        </button>
+                      )}
+                    </div>
+                  </td>
+                  <td className="truncate px-3 py-2.5 text-stone-300">
                     {entry.authorLabel ?? '—'}
                   </td>
-                  <td className="hidden truncate px-3 py-2.5 text-stone-400 md:table-cell">
-                    {entry.seriesName ?? '—'}
+                  <td className="truncate px-3 py-2.5 text-stone-400">
+                    {entry.seriesName && entry.seriesHref ? (
+                      <Link
+                        to={entry.seriesHref}
+                        className="truncate text-stone-300 transition hover:text-amber-300"
+                      >
+                        {entry.seriesName}
+                      </Link>
+                    ) : (
+                      (entry.seriesName ?? '—')
+                    )}
                   </td>
                   {showLibrary && (
                     <td
-                      className="hidden truncate px-3 py-2.5 text-xs text-stone-300 lg:table-cell"
+                      className="truncate px-3 py-2.5 text-xs text-stone-300"
                       title={entry.libraryNames.join(', ') || undefined}
                     >
                       {entry.libraryNames.length > 0 ? entry.libraryNames.join(', ') : '—'}
                     </td>
                   )}
-                  <td className="whitespace-nowrap px-3 py-2.5 text-xs text-stone-300">
-                    {releaseLabel ?? entry.publishedDate}
-                  </td>
-                  <td className="hidden whitespace-nowrap px-3 py-2.5 text-xs text-stone-400 lg:table-cell">
-                    {b.durationSec ? formatDuration(b.durationSec) : '—'}
-                  </td>
-                  <td className="py-2.5 pl-3 pr-4 text-right">
-                    <span className="inline-flex items-center rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-300 ring-1 ring-amber-500/30">
-                      In Library
-                    </span>
+                  <td className="whitespace-nowrap py-2.5 pl-3 pr-4 text-xs text-stone-400">
+                    {missing.durationSec ? formatDuration(missing.durationSec) : '—'}
                   </td>
                 </tr>
               );
-            }
-
-            const { missing } = entry;
-            const releaseLabel = formatPublishedDate(missing.publishedDate, missing.publishedYear);
-            const unmonitorKey = getMissingBookUnmonitorKey(missing, entry.seriesId);
-            const isToggling = togglingKey === unmonitorKey;
-
-            return (
-              <tr
-                key={entry.key}
-                className="border-b border-stone-800/70 transition last:border-b-0 hover:bg-stone-900/60"
-              >
-                <td className="py-2.5 pl-4 pr-3">
-                  <div className="flex min-w-0 items-center gap-3">
-                    <div className="relative h-11 w-11 shrink-0 overflow-hidden rounded-lg border border-dashed border-amber-500/40 bg-stone-950/80">
-                      {missing.coverUrl ? (
-                        <img
-                          src={missing.coverUrl}
-                          alt=""
-                          loading="lazy"
-                          decoding="async"
-                          className="h-full w-full object-cover opacity-85"
-                        />
-                      ) : (
-                        <div className="flex h-full w-full items-center justify-center text-stone-500">
-                          <BookDashed className="h-4 w-4" />
-                        </div>
-                      )}
-                    </div>
-                    <span className="truncate font-medium text-stone-200">{missing.title}</span>
-                  </div>
-                </td>
-                <td className="hidden truncate px-3 py-2.5 text-stone-300 sm:table-cell">
-                  {entry.authorLabel ?? '—'}
-                </td>
-                <td className="hidden truncate px-3 py-2.5 text-stone-400 md:table-cell">
-                  {entry.seriesName && entry.seriesHref ? (
-                    <Link
-                      to={entry.seriesHref}
-                      className="truncate text-stone-300 transition hover:text-amber-300"
-                    >
-                      {entry.seriesName}
-                    </Link>
-                  ) : (
-                    (entry.seriesName ?? '—')
-                  )}
-                </td>
-                {showLibrary && (
-                  <td
-                    className="hidden truncate px-3 py-2.5 text-xs text-stone-300 lg:table-cell"
-                    title={entry.libraryNames.join(', ') || undefined}
-                  >
-                    {entry.libraryNames.length > 0 ? entry.libraryNames.join(', ') : '—'}
-                  </td>
-                )}
-                <td className="whitespace-nowrap px-3 py-2.5 text-xs text-stone-300">
-                  {releaseLabel ?? entry.publishedDate}
-                </td>
-                <td className="hidden whitespace-nowrap px-3 py-2.5 text-xs text-stone-400 lg:table-cell">
-                  {missing.durationSec ? formatDuration(missing.durationSec) : '—'}
-                </td>
-                <td className="py-2.5 pl-3 pr-4 text-right">
-                  <div className="inline-flex items-center justify-end gap-1.5">
-                    <a
-                      href={missing.audibleUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      title="View on Audible"
-                      className="inline-flex items-center gap-1 rounded-lg border border-stone-700/80 bg-stone-900/80 px-2 py-1 text-[11px] font-medium text-stone-200 transition hover:border-amber-500/50 hover:text-amber-300"
-                    >
-                      <span>Audible</span>
-                      <ExternalLink className="h-3 w-3" />
-                    </a>
-                    {isAdmin && (
-                      <button
-                        type="button"
-                        disabled={isToggling}
-                        onClick={() =>
-                          onToggleUnmonitor(missing, {
-                            seriesId: entry.seriesId,
-                            seriesName: entry.seriesName,
-                          })
-                        }
-                        title={entry.isUnmonitored ? 'Monitor book' : 'Ignore / unmonitor book'}
-                        className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-stone-700/80 bg-stone-900/80 text-stone-400 transition hover:border-stone-500 hover:text-stone-100 disabled:opacity-50"
-                      >
-                        {isToggling ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : entry.isUnmonitored ? (
-                          <Eye className="h-3.5 w-3.5" />
-                        ) : (
-                          <EyeOff className="h-3.5 w-3.5" />
-                        )}
-                      </button>
-                    )}
-                  </div>
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+            })}
+          </tbody>
+        </table>
+      </div>
     </div>
   );
 }
@@ -378,7 +386,6 @@ export function RecentUpcomingReleasesView({
   seriesMissing,
   authorMissing,
   libraryNamesById,
-  loadingExtra,
   pastDays,
   onPastDaysChange,
   futureDays,
@@ -503,7 +510,7 @@ export function RecentUpcomingReleasesView({
       </div>
 
       {/* Controls bar */}
-      <div className="theme-card-elevation flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-stone-800/80 bg-stone-900/60 px-4 py-3">
+      <div className="theme-card-elevation relative flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-stone-800/80 bg-stone-900/60 px-4 py-3">
         <div className="flex flex-wrap items-center gap-4">
           {/* Active tab date window toggle */}
           {activeTab === 'recent' ? (
@@ -593,14 +600,8 @@ export function RecentUpcomingReleasesView({
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
-          {loadingExtra && (
-            <span className="inline-flex items-center gap-1.5 text-xs text-stone-400">
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              Loading releases…
-            </span>
-          )}
-          {unmonitoredInWindowCount > 0 && (
+        {unmonitoredInWindowCount > 0 && (
+          <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={onToggleShowUnmonitored}
@@ -615,8 +616,8 @@ export function RecentUpcomingReleasesView({
                 {showUnmonitoredMissing ? 'Hide' : 'Show'} unmonitored ({unmonitoredInWindowCount})
               </span>
             </button>
-          )}
-        </div>
+          </div>
+        )}
       </div>
 
       {/* Active Tab Content */}

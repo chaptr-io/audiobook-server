@@ -321,28 +321,13 @@ export function HomeHeroSection({
 
         {/* Header details (beside cover on mobile & desktop) */}
         <div className="min-w-0 space-y-1.5 self-center sm:col-start-2">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-            <span
-              className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-wider ${
-                heroIsPlaying
-                  ? 'theme-accent-2-pill'
-                  : 'bg-amber-500/15 text-amber-300 ring-1 ring-amber-500/30'
-              }`}
-            >
-              <span
-                className={`h-1.5 w-1.5 rounded-full ${
-                  heroIsPlaying ? 'animate-pulse theme-accent-2-bar' : 'bg-amber-400'
-                }`}
-              />
-              {heroIsPlaying ? 'Now Playing' : 'Continue Listening'}
-            </span>
-
-            {heroLastPlayed && (
+          {heroLastPlayed && (
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
               <span className="text-stone-400">
                 Last played {formatRelativeTime(heroLastPlayed)}
               </span>
-            )}
-          </div>
+            </div>
+          )}
 
           <Link
             to={`/books/${heroBook.id}`}
@@ -356,31 +341,31 @@ export function HomeHeroSection({
             onClick={handleHeroLinkClick}
             className="block"
           >
-            <h2 className="line-clamp-2 text-lg font-bold tracking-tight text-stone-50 transition hover:text-amber-300 sm:text-2xl">
+            <h2 className="line-clamp-2 text-lg font-bold leading-snug tracking-tight text-stone-50 transition hover:text-amber-300 sm:text-2xl">
               {heroBook.title}
             </h2>
           </Link>
 
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-stone-300">
+          <div className="flex flex-col items-start gap-1.5 text-sm leading-snug text-stone-300 sm:flex-row sm:flex-wrap sm:items-center sm:gap-x-2 sm:gap-y-1.5">
             {heroPrimaryAuthor ? (
               <Link
                 to={paths.authorDetail(heroPrimaryAuthor.id)}
                 onClick={handleHeroLinkClick}
                 tabIndex={heroSelectionLocked ? -1 : undefined}
                 aria-disabled={heroSelectionLocked || undefined}
-                className={`truncate transition ${
+                className={`max-w-full truncate transition ${
                   heroSelectionLocked ? 'pointer-events-none opacity-60' : 'hover:text-amber-300'
                 }`}
               >
                 {heroBook.author ?? heroPrimaryAuthor.name}
               </Link>
             ) : heroBook.author ? (
-              <span className="truncate">{heroBook.author}</span>
+              <span className="max-w-full truncate">{heroBook.author}</span>
             ) : null}
 
             {heroPrimarySeries && (
               <>
-                {heroBook.author && <span className="text-stone-600">•</span>}
+                {heroBook.author && <span className="hidden text-stone-600 sm:inline">•</span>}
                 <Link
                   to={paths.seriesDetail(heroPrimarySeries.id)}
                   onClick={handleHeroLinkClick}

@@ -48,23 +48,15 @@ function renderOrganizeRow(item: OrganizeBookPlanItem): string {
         item={item}
         isChecked={false}
         tracksExpanded={false}
-        isEditing={false}
         isPinning={false}
         loading={false}
         starting={false}
-        applyingEditor={false}
-        itemLibrary={null}
         libraryNameById={new Map()}
         onToggleChecked={noop}
         onToggleTracksExpanded={noop}
-        onStartEdit={noop}
-        onCancelEdit={noop}
-        onApplyOverride={noop}
-        onResetOverride={noop}
         onTogglePin={noop}
-        onOpenTitleFilters={noop}
+        onEditMetadata={noop}
         onOpenConflictBook={noop}
-        onOpenCoverLightbox={noop}
       />
     </MemoryRouter>
   );
@@ -78,10 +70,6 @@ describe('FilePathsPreviewPanel', () => {
           rootPrefix: '/audiobooks/_litrpg/',
           relativePath: '',
           firstFilename: 'Book.m4b',
-          editInputId: 'dest-edit',
-          editValue: '',
-          onEditValueChange: () => {},
-          onToggleEdit: () => {},
         }}
         source={{
           rootPrefix: '/audiobooks/_litrpg/',

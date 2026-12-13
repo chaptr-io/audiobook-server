@@ -24,11 +24,10 @@ import type { SeriesDownloadSummary } from '../../lib/series-downloads';
 import type { LibrarySort, SortDirection } from '../../lib/sort';
 import type { BatchJob } from '../../types/api';
 import { type SelectionBatchActions, SelectionManageMenu } from '../batch/SelectionManageMenu';
-import { CardSizeStepper } from '../ui/CardSizeStepper';
 import { SortDropdown, type SortDropdownOption } from '../ui/SortDropdown';
 import { StickyToolbar } from '../ui/StickyToolbar';
+import { ToolbarDisplaySection } from '../ui/ToolbarDisplaySection';
 import { ToolbarMenu, ToolbarMenuSection } from '../ui/ToolbarMenu';
-import { ViewModeToggle } from '../ui/ViewModeToggle';
 import { type CheckAudibleScope, CheckAudibleScopeModal } from './CheckAudibleScopeModal';
 import {
   type FilterOptionCount,
@@ -68,6 +67,15 @@ export interface AuthorMissingActions {
   onCancelDownloads?: () => void;
 }
 
+export interface CustomManageMenuConfig {
+  label?: string;
+  ariaLabel?: string;
+  title?: string;
+  busy?: boolean;
+  active?: boolean;
+  renderItems: (closeMenu: () => void) => ReactNode;
+}
+
 interface LibraryToolbarProps {
   heading: string;
   headerLeading?: ReactNode;
@@ -102,7 +110,7 @@ interface LibraryToolbarProps {
   // Manage menu
   selectionBatchActions?: SelectionBatchActions;
   onBatchJobStarted?: (job: BatchJob) => void;
-  customManageMenu?: ReactNode;
+  customManageMenu?: CustomManageMenuConfig;
   authorMissingActions?: AuthorMissingActions;
   // Filter state & options
   hideAuthorFilter: boolean;
@@ -277,381 +285,387 @@ export function LibraryToolbar({
         }
         controls={
           <>
-            <ViewModeToggle value={viewMode} onChange={onViewModeChange} />
-
-            {viewMode === 'grid' && (
-              <CardSizeStepper
-                value={cardSizePx}
-                canShrink={canShrink}
-                canGrow={canGrow}
-                onShrink={() => onCardSizeChange(stepCardSize(cardSizePx, -1))}
-                onGrow={() => onCardSizeChange(stepCardSize(cardSizePx, 1))}
-                itemLabel="book"
-              />
-            )}
-
-            {(isShowingMissingBooks
-              ? filteredMissingCount > 0
-              : hasCollapsibleSeries || selectedType === 'series') && (
-              <button
-                type="button"
-                onClick={onToggleGroupSeries}
-                aria-pressed={groupSeries}
-                aria-label={groupSeries ? 'Ungroup series into individual books' : 'Group series'}
-                title={
-                  groupSeries
-                    ? 'Series are grouped (click to show individual books)'
-                    : 'Showing individual books (click to group series)'
-                }
-                className={`inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border px-2 py-2 text-xs font-medium transition sm:px-3 sm:py-1.5 ${
-                  groupSeries
-                    ? 'border-amber-500/40 bg-amber-500/15 text-amber-200 hover:bg-amber-500/20'
-                    : 'border-stone-800 bg-stone-900 text-stone-300 hover:border-stone-700 hover:bg-stone-800/80 hover:text-stone-100'
-                }`}
-              >
-                <Layers
-                  className={`h-3.5 w-3.5 shrink-0 ${groupSeries ? 'text-amber-400' : 'text-stone-400'}`}
-                />
-                <span className="hidden sm:inline">Group Series</span>
-              </button>
-            )}
-
             {/* Manage dropdown: switches to batch selection actions when items are selected */}
             {selectionBatchActions && selectionBatchActions.selectedCount > 0 ? (
               <SelectionManageMenu actions={selectionBatchActions} size="sm" />
-            ) : customManageMenu !== undefined ? (
-              customManageMenu
             ) : (
               <ToolbarMenu
                 open={manageMenuOpen}
                 onOpenChange={setManageMenuOpen}
                 label={
-                  startingAudibleCheck || authorMissingActions?.checking
+                  customManageMenu?.label ??
+                  (startingAudibleCheck || authorMissingActions?.checking
                     ? 'Checking…'
                     : authorMissingActions?.downloadSummary?.isDownloading
                       ? `Downloading ${authorMissingActions.downloadSummary.activePercent}%`
-                      : 'Manage'
+                      : 'Manage')
                 }
                 ariaLabel={
-                  startingAudibleCheck || authorMissingActions?.checking
+                  customManageMenu?.ariaLabel ??
+                  (startingAudibleCheck || authorMissingActions?.checking
                     ? 'Checking Audible'
                     : authorMissingActions?.downloadSummary?.isDownloading
                       ? 'Downloading'
-                      : 'Manage'
+                      : 'Manage')
                 }
-                title="Manage"
+                title={customManageMenu?.title ?? 'Manage & View Options'}
                 busy={Boolean(
-                  startingAudibleCheck ||
+                  customManageMenu?.busy ||
+                    startingAudibleCheck ||
                     authorMissingActions?.checking ||
                     authorMissingActions?.downloadSummary?.isDownloading
                 )}
+                active={Boolean(customManageMenu?.active)}
               >
-                {authorMissingActions && (
+                <ToolbarDisplaySection
+                  viewMode={viewMode}
+                  onViewModeChange={onViewModeChange}
+                  cardSizePx={cardSizePx}
+                  canShrink={canShrink}
+                  canGrow={canGrow}
+                  onShrink={() => onCardSizeChange(stepCardSize(cardSizePx, -1))}
+                  onGrow={() => onCardSizeChange(stepCardSize(cardSizePx, 1))}
+                  itemLabel="book"
+                />
+                {(isShowingMissingBooks
+                  ? filteredMissingCount > 0
+                  : hasCollapsibleSeries || selectedType === 'series') && (
+                  <button
+                    type="button"
+                    role="menuitemcheckbox"
+                    aria-checked={groupSeries}
+                    onClick={onToggleGroupSeries}
+                    className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ring-1 ${
+                        groupSeries
+                          ? 'bg-amber-500/20 text-amber-300 ring-amber-500/40'
+                          : 'bg-stone-800/80 text-stone-400 ring-stone-700/80'
+                      }`}
+                    >
+                      <Layers className="h-3.5 w-3.5" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200">
+                        Group Series
+                      </span>
+                      <span className="block truncate text-[11px] text-stone-400">
+                        {groupSeries ? 'Series are grouped together' : 'Showing individual books'}
+                      </span>
+                    </span>
+                    <span
+                      className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+                        groupSeries
+                          ? 'bg-amber-500/15 text-amber-300 ring-1 ring-amber-500/30'
+                          : 'bg-stone-800 text-stone-400'
+                      }`}
+                    >
+                      {groupSeries ? 'On' : 'Off'}
+                    </span>
+                  </button>
+                )}
+
+                {customManageMenu ? (
+                  customManageMenu.renderItems(() => setManageMenuOpen(false))
+                ) : (
                   <>
-                    {authorMissingActions.downloadSummary &&
-                      authorMissingActions.onOpenDownloadModal &&
-                      authorMissingActions.onCancelDownloads &&
-                      hasOfflineDownloadAction(
-                        authorMissingActions.downloadSummary,
-                        totalBookCount,
-                        Boolean(authorMissingActions.canDownload)
-                      ) && (
-                        <>
-                          <ToolbarMenuSection label="Downloads" first />
-                          <OfflineDownloadMenuItem
-                            summary={authorMissingActions.downloadSummary}
-                            isOnline={isOnline}
-                            canDownload={Boolean(authorMissingActions.canDownload)}
-                            entityLabel="Author"
-                            onOpenModal={authorMissingActions.onOpenDownloadModal}
-                            onCancelDownloads={authorMissingActions.onCancelDownloads}
-                            onCloseMenu={() => setManageMenuOpen(false)}
-                          />
-                          <DownloadZipMenuItem
-                            availableBookIds={authorMissingActions.downloadSummary.availableBooks.map(
-                              (b) => b.id
-                            )}
-                            isOnline={isOnline}
-                            canDownload={Boolean(authorMissingActions.canDownload)}
-                            onCloseMenu={() => setManageMenuOpen(false)}
-                          />
-                        </>
-                      )}
-                    <ToolbarMenuSection
-                      label="Metadata & Matching"
-                      first={
-                        !(
-                          authorMissingActions.downloadSummary &&
+                    {authorMissingActions && (
+                      <>
+                        {authorMissingActions.downloadSummary &&
                           authorMissingActions.onOpenDownloadModal &&
                           authorMissingActions.onCancelDownloads &&
                           hasOfflineDownloadAction(
                             authorMissingActions.downloadSummary,
                             totalBookCount,
                             Boolean(authorMissingActions.canDownload)
-                          )
-                        )
-                      }
-                    />
-                    <button
-                      type="button"
-                      role="menuitem"
-                      disabled={authorMissingActions.checking || !isOnline}
-                      onClick={() => {
-                        setManageMenuOpen(false);
-                        authorMissingActions.onCheckAudible();
-                      }}
-                      className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
-                    >
-                      <span
-                        aria-hidden="true"
-                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/25"
-                      >
-                        {authorMissingActions.checking ? (
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                        ) : authorMissingActions.checkedAt ? (
-                          <RefreshCw className="h-3.5 w-3.5" />
-                        ) : (
-                          <BookDashed className="h-3.5 w-3.5" />
-                        )}
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200">
-                          {authorMissingActions.checking
-                            ? 'Checking Audible…'
-                            : authorMissingActions.checkedAt
-                              ? 'Refresh Missing Books'
-                              : 'Check Audible for Missing'}
-                        </span>
-                        <span className="block truncate text-[11px] text-stone-400">
-                          {!isOnline
-                            ? 'Reconnect to check Audible'
-                            : authorMissingActions.checkedAt
-                              ? `Last checked ${new Date(authorMissingActions.checkedAt).toLocaleDateString()}`
-                              : 'Find missing series & standalone books'}
-                        </span>
-                      </span>
-                    </button>
-
-                    {(authorMissingActions.missingCount > 0 ||
-                      (authorMissingActions.upcomingCount ?? 0) > 0) && (
-                      <button
-                        type="button"
-                        role="menuitemcheckbox"
-                        aria-checked={authorMissingActions.showMissing}
-                        onClick={() => {
-                          setManageMenuOpen(false);
-                          authorMissingActions.onToggleShowMissing();
-                        }}
-                        className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none"
-                      >
-                        <span
-                          aria-hidden="true"
-                          className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ring-1 ${
-                            authorMissingActions.showMissing
-                              ? 'bg-amber-500/20 text-amber-300 ring-amber-500/40'
-                              : 'bg-stone-800/80 text-stone-400 ring-stone-700/80'
-                          }`}
-                        >
-                          <BookDashed className="h-3.5 w-3.5" />
-                        </span>
-                        <span className="min-w-0 flex-1">
-                          <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200">
-                            {(() => {
-                              const total =
-                                authorMissingActions.missingCount +
-                                (authorMissingActions.upcomingCount ?? 0);
-                              const label =
-                                authorMissingActions.missingCount > 0 ? 'Missing' : 'Upcoming';
-                              return authorMissingActions.showMissing
-                                ? `Hide ${label} (${total})`
-                                : `Show ${label} (${total})`;
-                            })()}
-                          </span>
-                          <span className="block truncate text-[11px] text-stone-400">
-                            {authorMissingActions.showMissing
-                              ? 'Currently showing missing & upcoming books below'
-                              : 'Display cached missing & upcoming books on this page'}
-                          </span>
-                        </span>
-                      </button>
-                    )}
-
-                    {(authorMissingActions.onToggleEdit || authorMissingActions.onToggleMatch) && (
-                      <>
-                        <div className="my-1 border-t border-stone-800/80" />
-                        {authorMissingActions.onToggleEdit && (
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() => {
-                              setManageMenuOpen(false);
-                              authorMissingActions.onToggleEdit?.();
-                            }}
-                            className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none"
-                          >
-                            <span
-                              aria-hidden="true"
-                              className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ring-1 ${
-                                authorMissingActions.editing
-                                  ? 'bg-amber-500/20 text-amber-300 ring-amber-500/40'
-                                  : 'bg-stone-800/80 text-stone-300 ring-stone-700/80'
-                              }`}
-                            >
-                              <Pencil className="h-3.5 w-3.5" />
-                            </span>
-                            <span className="min-w-0 flex-1">
-                              <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200">
-                                {authorMissingActions.editing
-                                  ? 'Close Author Editor'
-                                  : 'Edit Author'}
-                              </span>
-                              <span className="block truncate text-[11px] text-stone-400">
-                                Edit name, bio, or portrait photo
-                              </span>
-                            </span>
-                          </button>
-                        )}
-                        {authorMissingActions.onToggleMatch && (
-                          <button
-                            type="button"
-                            role="menuitem"
-                            onClick={() => {
-                              setManageMenuOpen(false);
-                              authorMissingActions.onToggleMatch?.();
-                            }}
-                            className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none"
-                          >
-                            <span
-                              aria-hidden="true"
-                              className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ring-1 ${
-                                authorMissingActions.matching
-                                  ? 'bg-amber-500/20 text-amber-300 ring-amber-500/40'
-                                  : 'bg-stone-800/80 text-stone-300 ring-stone-700/80'
-                              }`}
-                            >
-                              <Sparkles className="h-3.5 w-3.5" />
-                            </span>
-                            <span className="min-w-0 flex-1">
-                              <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200">
-                                {authorMissingActions.matching
-                                  ? 'Close Audnexus Match'
-                                  : 'Match Author'}
-                              </span>
-                              <span className="block truncate text-[11px] text-stone-400">
-                                Fetch photo &amp; bio from Audnexus
-                              </span>
-                            </span>
-                          </button>
-                        )}
-                      </>
-                    )}
-                  </>
-                )}
-                {!authorMissingActions && (
-                  <>
-                    <ToolbarMenuSection label="Releases" first />
-                    <button
-                      type="button"
-                      role="menuitemcheckbox"
-                      aria-checked={selectedIssue === 'recent_upcoming'}
-                      onClick={() => {
-                        setManageMenuOpen(false);
-                        if (selectedIssue === 'recent_upcoming') {
-                          onUpdateQueryParam('issue', null);
-                        } else {
-                          onApplyExclusiveManageFilters({
-                            issue: 'recent_upcoming',
-                          });
-                        }
-                      }}
-                      className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none"
-                    >
-                      <span
-                        aria-hidden="true"
-                        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg theme-accent-2-pill"
-                      >
-                        <CalendarRange className="h-3.5 w-3.5" />
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200">
-                          Recent & Upcoming Releases
-                        </span>
-                        <span className="block truncate text-[11px] text-stone-400">
-                          {selectedIssue === 'recent_upcoming'
-                            ? 'Showing recent & upcoming books (click to clear)'
-                            : 'View recently released & upcoming books'}
-                        </span>
-                      </span>
-                    </button>
-                    {isAdmin && seriesCount > 0 && (
-                      <>
+                          ) && (
+                            <>
+                              <ToolbarMenuSection label="Downloads" />
+                              <OfflineDownloadMenuItem
+                                summary={authorMissingActions.downloadSummary}
+                                isOnline={isOnline}
+                                canDownload={Boolean(authorMissingActions.canDownload)}
+                                entityLabel="Author"
+                                onOpenModal={authorMissingActions.onOpenDownloadModal}
+                                onCancelDownloads={authorMissingActions.onCancelDownloads}
+                                onCloseMenu={() => setManageMenuOpen(false)}
+                              />
+                              <DownloadZipMenuItem
+                                availableBookIds={authorMissingActions.downloadSummary.availableBooks.map(
+                                  (b) => b.id
+                                )}
+                                isOnline={isOnline}
+                                canDownload={Boolean(authorMissingActions.canDownload)}
+                                onCloseMenu={() => setManageMenuOpen(false)}
+                              />
+                            </>
+                          )}
                         <ToolbarMenuSection label="Metadata & Matching" />
                         <button
                           type="button"
                           role="menuitem"
-                          disabled={startingAudibleCheck || !isOnline}
-                          title={
-                            !isOnline
-                              ? 'Reconnect to check series on Audible'
-                              : 'Check all series on Audible for missing released books'
-                          }
+                          disabled={authorMissingActions.checking || !isOnline}
                           onClick={() => {
                             setManageMenuOpen(false);
-                            setAudibleScopeModalOpen(true);
+                            authorMissingActions.onCheckAudible();
                           }}
-                          className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
+                          className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
                         >
                           <span
                             aria-hidden="true"
                             className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/25"
                           >
-                            {startingAudibleCheck ? (
+                            {authorMissingActions.checking ? (
                               <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : authorMissingActions.checkedAt ? (
+                              <RefreshCw className="h-3.5 w-3.5" />
                             ) : (
-                              <Search className="h-3.5 w-3.5" />
+                              <BookDashed className="h-3.5 w-3.5" />
                             )}
                           </span>
                           <span className="min-w-0 flex-1">
-                            <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200 group-disabled:text-stone-300">
-                              {startingAudibleCheck ? 'Checking Audible…' : 'Check Audible'}
+                            <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200">
+                              {authorMissingActions.checking
+                                ? 'Checking Audible…'
+                                : authorMissingActions.checkedAt
+                                  ? 'Refresh Missing Books'
+                                  : 'Check Audible for Missing'}
                             </span>
                             <span className="block truncate text-[11px] text-stone-400">
                               {!isOnline
                                 ? 'Reconnect to check Audible'
-                                : 'Find missing & newer books across all series'}
+                                : authorMissingActions.checkedAt
+                                  ? `Last checked ${new Date(authorMissingActions.checkedAt).toLocaleDateString()}`
+                                  : 'Find missing series & standalone books'}
                             </span>
                           </span>
                         </button>
+
+                        {(authorMissingActions.missingCount > 0 ||
+                          (authorMissingActions.upcomingCount ?? 0) > 0) && (
+                          <button
+                            type="button"
+                            role="menuitemcheckbox"
+                            aria-checked={authorMissingActions.showMissing}
+                            onClick={() => {
+                              setManageMenuOpen(false);
+                              authorMissingActions.onToggleShowMissing();
+                            }}
+                            className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none"
+                          >
+                            <span
+                              aria-hidden="true"
+                              className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ring-1 ${
+                                authorMissingActions.showMissing
+                                  ? 'bg-amber-500/20 text-amber-300 ring-amber-500/40'
+                                  : 'bg-stone-800/80 text-stone-400 ring-stone-700/80'
+                              }`}
+                            >
+                              <BookDashed className="h-3.5 w-3.5" />
+                            </span>
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200">
+                                {(() => {
+                                  const total =
+                                    authorMissingActions.missingCount +
+                                    (authorMissingActions.upcomingCount ?? 0);
+                                  const label =
+                                    authorMissingActions.missingCount > 0 ? 'Missing' : 'Upcoming';
+                                  return authorMissingActions.showMissing
+                                    ? `Hide ${label} (${total})`
+                                    : `Show ${label} (${total})`;
+                                })()}
+                              </span>
+                              <span className="block truncate text-[11px] text-stone-400">
+                                {authorMissingActions.showMissing
+                                  ? 'Currently showing missing & upcoming books below'
+                                  : 'Display cached missing & upcoming books on this page'}
+                              </span>
+                            </span>
+                          </button>
+                        )}
+
+                        {(authorMissingActions.onToggleEdit ||
+                          authorMissingActions.onToggleMatch) && (
+                          <>
+                            <div className="my-1 border-t border-stone-800/80" />
+                            {authorMissingActions.onToggleEdit && (
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  setManageMenuOpen(false);
+                                  authorMissingActions.onToggleEdit?.();
+                                }}
+                                className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none"
+                              >
+                                <span
+                                  aria-hidden="true"
+                                  className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ring-1 ${
+                                    authorMissingActions.editing
+                                      ? 'bg-amber-500/20 text-amber-300 ring-amber-500/40'
+                                      : 'bg-stone-800/80 text-stone-300 ring-stone-700/80'
+                                  }`}
+                                >
+                                  <Pencil className="h-3.5 w-3.5" />
+                                </span>
+                                <span className="min-w-0 flex-1">
+                                  <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200">
+                                    {authorMissingActions.editing
+                                      ? 'Close Author Editor'
+                                      : 'Edit Author'}
+                                  </span>
+                                  <span className="block truncate text-[11px] text-stone-400">
+                                    Edit name, bio, or portrait photo
+                                  </span>
+                                </span>
+                              </button>
+                            )}
+                            {authorMissingActions.onToggleMatch && (
+                              <button
+                                type="button"
+                                role="menuitem"
+                                onClick={() => {
+                                  setManageMenuOpen(false);
+                                  authorMissingActions.onToggleMatch?.();
+                                }}
+                                className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none"
+                              >
+                                <span
+                                  aria-hidden="true"
+                                  className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ring-1 ${
+                                    authorMissingActions.matching
+                                      ? 'bg-amber-500/20 text-amber-300 ring-amber-500/40'
+                                      : 'bg-stone-800/80 text-stone-300 ring-stone-700/80'
+                                  }`}
+                                >
+                                  <Sparkles className="h-3.5 w-3.5" />
+                                </span>
+                                <span className="min-w-0 flex-1">
+                                  <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200">
+                                    {authorMissingActions.matching
+                                      ? 'Close Audnexus Match'
+                                      : 'Match Author'}
+                                  </span>
+                                  <span className="block truncate text-[11px] text-stone-400">
+                                    Fetch photo &amp; bio from Audnexus
+                                  </span>
+                                </span>
+                              </button>
+                            )}
+                          </>
+                        )}
                       </>
                     )}
-                    {isAdmin && (
+                    {!authorMissingActions && (
                       <>
-                        <ToolbarMenuSection label="Files" />
-                        <Link
-                          to={
-                            libraryId
-                              ? `/organize?scope=library&libraryId=${encodeURIComponent(libraryId)}`
-                              : '/organize'
-                          }
-                          role="menuitem"
-                          onClick={() => setManageMenuOpen(false)}
+                        <ToolbarMenuSection label="Releases" />
+                        <button
+                          type="button"
+                          role="menuitemcheckbox"
+                          aria-checked={selectedIssue === 'recent_upcoming'}
+                          onClick={() => {
+                            setManageMenuOpen(false);
+                            if (selectedIssue === 'recent_upcoming') {
+                              onUpdateQueryParam('issue', null);
+                            } else {
+                              onApplyExclusiveManageFilters({
+                                issue: 'recent_upcoming',
+                              });
+                            }
+                          }}
                           className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none"
                         >
                           <span
                             aria-hidden="true"
-                            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/25"
+                            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg theme-accent-2-pill"
                           >
-                            <FolderSync className="h-3.5 w-3.5" />
+                            <CalendarRange className="h-3.5 w-3.5" />
                           </span>
                           <span className="min-w-0 flex-1">
                             <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200">
-                              Organize Files
+                              Recent & Upcoming Releases
                             </span>
                             <span className="block truncate text-[11px] text-stone-400">
-                              Preview &amp; organize folders and audio files on disk
+                              {selectedIssue === 'recent_upcoming'
+                                ? 'Showing recent & upcoming books (click to clear)'
+                                : 'View recently released & upcoming books'}
                             </span>
                           </span>
-                        </Link>
+                        </button>
+                        {isAdmin && seriesCount > 0 && (
+                          <>
+                            <ToolbarMenuSection label="Metadata & Matching" />
+                            <button
+                              type="button"
+                              role="menuitem"
+                              disabled={startingAudibleCheck || !isOnline}
+                              title={
+                                !isOnline
+                                  ? 'Reconnect to check series on Audible'
+                                  : 'Check all series on Audible for missing released books'
+                              }
+                              onClick={() => {
+                                setManageMenuOpen(false);
+                                setAudibleScopeModalOpen(true);
+                              }}
+                              className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
+                            >
+                              <span
+                                aria-hidden="true"
+                                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/25"
+                              >
+                                {startingAudibleCheck ? (
+                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                ) : (
+                                  <Search className="h-3.5 w-3.5" />
+                                )}
+                              </span>
+                              <span className="min-w-0 flex-1">
+                                <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200 group-disabled:text-stone-300">
+                                  {startingAudibleCheck ? 'Checking Audible…' : 'Check Audible'}
+                                </span>
+                                <span className="block truncate text-[11px] text-stone-400">
+                                  {!isOnline
+                                    ? 'Reconnect to check Audible'
+                                    : 'Find missing & newer books across all series'}
+                                </span>
+                              </span>
+                            </button>
+                          </>
+                        )}
+                        {isAdmin && (
+                          <>
+                            <ToolbarMenuSection label="Files" />
+                            <Link
+                              to={
+                                libraryId
+                                  ? `/organize?scope=library&libraryId=${encodeURIComponent(libraryId)}`
+                                  : '/organize'
+                              }
+                              role="menuitem"
+                              onClick={() => setManageMenuOpen(false)}
+                              className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none"
+                            >
+                              <span
+                                aria-hidden="true"
+                                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/25"
+                              >
+                                <FolderSync className="h-3.5 w-3.5" />
+                              </span>
+                              <span className="min-w-0 flex-1">
+                                <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200">
+                                  Organize Files
+                                </span>
+                                <span className="block truncate text-[11px] text-stone-400">
+                                  Preview &amp; organize folders and audio files on disk
+                                </span>
+                              </span>
+                            </Link>
+                          </>
+                        )}
                       </>
                     )}
                   </>

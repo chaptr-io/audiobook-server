@@ -375,6 +375,7 @@ export const HomeSectionItemSchema = z
   .object({
     id: z.string().min(1).max(120),
     visible: z.boolean(),
+    allLibraries: z.boolean().optional(),
   })
   .openapi('HomeSectionItem');
 

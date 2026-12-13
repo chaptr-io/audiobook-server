@@ -9,7 +9,6 @@ import {
   mergeLibraryOrganizationConfig,
   parseLibraryOrganizationConfig,
   serializeLibraryOrganizationConfig,
-  validateDistinctTitleFilters,
   validateLibraryOrganizationConfig,
 } from '../lib/organizer-template';
 import { canAccessLibrary, getAccessScopeEtagKey } from '../lib/permissions';
@@ -447,10 +446,6 @@ export function createLibraryRoutes(deps: AppDependencies) {
 
     let organizationConfigJson: string | null = null;
     if (body.organization !== undefined) {
-      const filterErr = validateDistinctTitleFilters(body.organization.distinctTitleFilters);
-      if (filterErr) {
-        return c.json({ error: `Distinct title filters: ${filterErr}` }, 400);
-      }
       const mergedOrg = mergeLibraryOrganizationConfig(
         DEFAULT_LIBRARY_ORGANIZATION_CONFIG,
         body.organization
@@ -552,10 +547,6 @@ export function createLibraryRoutes(deps: AppDependencies) {
 
     let nextOrganizationConfigJson = existing.organizationConfigJson;
     if (body.organization !== undefined) {
-      const filterErr = validateDistinctTitleFilters(body.organization.distinctTitleFilters);
-      if (filterErr) {
-        return c.json({ error: `Distinct title filters: ${filterErr}` }, 400);
-      }
       const currentOrg = parseLibraryOrganizationConfig(existing.organizationConfigJson);
       const mergedOrg = mergeLibraryOrganizationConfig(currentOrg, body.organization);
       const orgErr = validateLibraryOrganizationConfig(mergedOrg);

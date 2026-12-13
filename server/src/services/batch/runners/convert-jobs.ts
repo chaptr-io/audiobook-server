@@ -193,6 +193,7 @@ export function startBatchConvertJob(
             mono: options.mono,
             sourceVersionId: options.sourceVersionId,
             originalHandling: options.originalHandling,
+            coversDir: host.config.coversDir,
             actor: options.actor,
             signal,
             onProgress: (p) => {

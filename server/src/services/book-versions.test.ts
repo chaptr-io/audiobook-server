@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { createDatabase, type DatabaseConnection, runMigrations } from '../db';
 import { books, bookVersions, libraries, libraryFolders, tracks } from '../db/schema';
+import { probeAudioFile } from '../lib/ffprobe';
 import { convertBookAudio } from './audio-converter';
 import {
   getAlternateVersionDir,
@@ -153,6 +154,10 @@ describe('convertBookAudio and promoteVersionToPrimary for folder-based single-f
         series: 'The Ten Realms',
         seriesIndex: '1',
         relativePath: bookRel,
+        narrator: 'Todd Menesses',
+        publisher: 'Mountaindale Press',
+        asin: 'B07H2R4M9V',
+        description: 'Two friends enter the Ten Realms.',
         durationSec: 2,
         isSingleFile: true,
         createdAt: now,
@@ -192,6 +197,14 @@ describe('convertBookAudio and promoteVersionToPrimary for folder-based single-f
     expect(result.outputRelativePath).toBe(trackRel);
     expect(existsSync(join(libraryRoot, trackRel))).toBe(true);
     expect(existsSync(join(libraryRoot, seriesRel, filename))).toBe(false);
+
+    // Converted M4B must have full database metadata embedded (not just title/artist/album)
+    const probed = await probeAudioFile(join(libraryRoot, trackRel));
+    expect(probed.narrator).toBe('Todd Menesses');
+    expect(probed.publisher).toBe('Mountaindale Press');
+    expect(probed.asin).toBe('B07H2R4M9V');
+    expect(probed.series).toBe('The Ten Realms');
+    expect(probed.description).toBe('Two friends enter the Ten Realms.');
 
     // Original version must be stored inside <bookFolder>/.versions/<sourceVersionId>/, NOT <seriesFolder>/.versions/
     const altOrigRel = `${bookRel}/.versions/${result.sourceVersionId}/${filename}`;

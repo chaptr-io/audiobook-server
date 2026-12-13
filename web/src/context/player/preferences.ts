@@ -323,7 +323,13 @@ export function normalizePreferences(
               typeof (item as HomeSectionItem).id === 'string' &&
               typeof (item as HomeSectionItem).visible === 'boolean'
           )
-          .map((item) => ({ id: item.id, visible: item.visible }))
+          .map((item) => ({
+            id: item.id,
+            visible: item.visible,
+            ...(item.id === 'more_in_progress' && item.allLibraries === true
+              ? { allLibraries: true }
+              : {}),
+          }))
       : null,
   };
 }

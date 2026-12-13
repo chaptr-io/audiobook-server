@@ -111,4 +111,31 @@ describe('computeUpNextInSeries', () => {
     const result = computeUpNextInSeries(series, bookById);
     expect(result.map((r) => r.book.id)).toEqual(['c2', 'a2']);
   });
+
+  it('excludes series while another book in the series is still in progress', () => {
+    const b1 = makeBook('b1', { isFinished: true, finishedAt: '2026-02-01T00:00:00Z' });
+    const b2InProgress = makeBook('b2', { positionSec: 3000, durationSec: 3600 });
+    const b3 = makeBook('b3');
+    const bookById = new Map([b1, b2InProgress, b3].map((b) => [b.id, b]));
+    const series = [
+      makeSeries('s1', 'Undying Mercenaries', [
+        { id: 'b1', sequence: '1' },
+        { id: 'b2', sequence: '2' },
+        { id: 'b3', sequence: '3' },
+      ]),
+    ];
+
+    expect(computeUpNextInSeries(series, bookById)).toEqual([]);
+
+    // Also excluded when in-progress state comes from inProgressIds
+    const b2Unstarted = makeBook('b2');
+    const bookById2 = new Map([b1, b2Unstarted, b3].map((b) => [b.id, b]));
+    expect(computeUpNextInSeries(series, bookById2, new Set(['b2']))).toEqual([]);
+
+    // Once book #2 is 100% finished, book #3 appears as Up Next
+    const b2Finished = makeBook('b2', { isFinished: true, finishedAt: '2026-02-10T00:00:00Z' });
+    const bookById3 = new Map([b1, b2Finished, b3].map((b) => [b.id, b]));
+    const result = computeUpNextInSeries(series, bookById3);
+    expect(result.map((r) => r.book.id)).toEqual(['b3']);
+  });
 });

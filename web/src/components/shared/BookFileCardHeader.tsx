@@ -17,7 +17,8 @@ export interface BookFileCardHeaderProps {
     subtitle?: string | null;
     fallbackLabel?: string;
     lazy?: boolean;
-    onOpenLightbox: (cover: { src: string; title: string; subtitle?: string | null }) => void;
+    to?: string;
+    onOpenLightbox?: (cover: { src: string; title: string; subtitle?: string | null }) => void;
   };
   title: string;
   titleTo?: string;
@@ -55,11 +56,32 @@ export function BookFileCardHeader({
 
       {cover && (
         <div className="relative h-20 w-20 shrink-0 overflow-hidden rounded-xl border border-stone-800 bg-stone-950 sm:h-24 sm:w-24">
-          {showCoverImage && lightboxSrc ? (
+          {cover.to ? (
+            <Link
+              to={cover.to}
+              aria-label={`Open ${title}`}
+              className="group/cover relative block h-full w-full overflow-hidden rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-400"
+            >
+              {showCoverImage ? (
+                <img
+                  src={cover.thumbSrc!}
+                  alt={cover.alt}
+                  loading={cover.lazy ? 'lazy' : undefined}
+                  onError={() => setCoverFailed(true)}
+                  className="h-full w-full object-cover transition-transform duration-200 group-hover/cover:scale-[1.03]"
+                />
+              ) : (
+                <div className="flex h-full w-full flex-col items-center justify-center gap-1 text-stone-600">
+                  <BookOpen className="h-6 w-6" />
+                  <span className="text-[10px]">{cover.fallbackLabel ?? 'No cover'}</span>
+                </div>
+              )}
+            </Link>
+          ) : showCoverImage && lightboxSrc && cover.onOpenLightbox ? (
             <button
               type="button"
               onClick={() =>
-                cover.onOpenLightbox({
+                cover.onOpenLightbox?.({
                   src: lightboxSrc,
                   title,
                   subtitle: cover.subtitle ?? null,

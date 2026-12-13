@@ -31,8 +31,10 @@ import {
   ensureAncestorDirCasing,
   evictStaleCifsDentry,
   hasExactOnDiskPath,
+  isCompanionOnlyDir,
   isSameInode,
   type MovePathSafeOptions,
+  mergeCompanionFilesFromStagedDir,
   movePathSafe,
   rewriteCueFilesInDirs,
   toPosix,
@@ -200,6 +202,34 @@ function updateBookAndTracksInDb(
         })
         .where(eq(tracks.id, u.trackId))
         .run();
+    }
+
+    // Rewrite relativePath (and folderId) for any non-primary tracks (e.g. `.versions/<versionId>/...`)
+    // that moved on disk along with the book folder.
+    if (
+      beforeBook &&
+      (beforeBook.relativePath !== targetBookRelPath || targetLocation?.folderChanged)
+    ) {
+      const updatedTrackIds = new Set(trackUpdates.map((u) => u.trackId));
+      const oldPrefix = `${beforeBook.relativePath}/`;
+      const otherBookTracks = db
+        .select({ id: tracks.id, relativePath: tracks.relativePath })
+        .from(tracks)
+        .where(eq(tracks.bookId, bookId))
+        .all();
+      for (const t of otherBookTracks) {
+        if (updatedTrackIds.has(t.id)) continue;
+        if (!t.relativePath.startsWith(oldPrefix)) continue;
+        const rewrittenRel = `${targetBookRelPath}/${t.relativePath.slice(oldPrefix.length)}`;
+        db.update(tracks)
+          .set({
+            relativePath: rewrittenRel,
+            ...(targetLocation?.folderChanged ? { folderId: targetLocation.folderId } : {}),
+            updatedAt: nowIso,
+          })
+          .where(eq(tracks.id, t.id))
+          .run();
+      }
     }
 
     if (targetLocation?.libraryChanged) {
@@ -688,6 +718,7 @@ export async function executeSingleBookMove(deps: {
     } else if (isCaseOnlyRename || isDstInsideSrc || isSrcInsideDst) {
       const tempDirAbs = resolve(srcFolderRoot, `${ORG_DIR_TMP_PREFIX}${generateId()}`);
       await movePathSafe(srcAbs, tempDirAbs, audioMoveOptions);
+      let stagedCompanionDirAbs: string | null = null;
       try {
         if (isSrcInsideDst) {
           cleanupEmptyAncestorDirs(dirname(srcAbs), srcFolderRoot);
@@ -695,14 +726,30 @@ export async function executeSingleBookMove(deps: {
         if (isCaseOnlyRename) {
           evictStaleCifsDentry(dstAbs, 'dir');
         }
-        if (existsSync(dstAbs) && isEmptyDir(dstAbs)) {
-          rmdirSync(dstAbs);
+        if (existsSync(dstAbs)) {
+          if (isEmptyDir(dstAbs)) {
+            rmdirSync(dstAbs);
+          } else if (isCompanionOnlyDir(dstAbs)) {
+            stagedCompanionDirAbs = resolve(dstFolderRoot, `${ORG_DIR_TMP_PREFIX}${generateId()}`);
+            await movePathSafe(dstAbs, stagedCompanionDirAbs, effectiveMoveOptions);
+          }
         }
         mkdirSync(dirname(dstAbs), { recursive: true });
         await movePathSafe(tempDirAbs, dstAbs, audioMoveOptions);
+        if (stagedCompanionDirAbs) {
+          await mergeCompanionFilesFromStagedDir(
+            stagedCompanionDirAbs,
+            dstAbs,
+            effectiveMoveOptions
+          );
+        }
       } catch (err) {
         // Attempt rollback of folder move
         try {
+          if (stagedCompanionDirAbs && existsSync(stagedCompanionDirAbs) && !existsSync(dstAbs)) {
+            mkdirSync(dirname(dstAbs), { recursive: true });
+            await movePathSafe(stagedCompanionDirAbs, dstAbs, rollbackMoveOptions);
+          }
           if (existsSync(tempDirAbs) && !existsSync(srcAbs)) {
             mkdirSync(dirname(srcAbs), { recursive: true });
             await movePathSafe(tempDirAbs, srcAbs, rollbackMoveOptions);
@@ -714,9 +761,13 @@ export async function executeSingleBookMove(deps: {
         throw err;
       }
     } else {
+      let stagedCompanionDirAbs: string | null = null;
       if (existsSync(dstAbs)) {
         if (isEmptyDir(dstAbs)) {
           rmdirSync(dstAbs);
+        } else if (isCompanionOnlyDir(dstAbs)) {
+          stagedCompanionDirAbs = resolve(dstFolderRoot, `${ORG_DIR_TMP_PREFIX}${generateId()}`);
+          await movePathSafe(dstAbs, stagedCompanionDirAbs, effectiveMoveOptions);
         } else {
           return {
             status: 'failed',
@@ -727,7 +778,22 @@ export async function executeSingleBookMove(deps: {
       try {
         mkdirSync(dirname(dstAbs), { recursive: true });
         await movePathSafe(srcAbs, dstAbs, audioMoveOptions);
+        if (stagedCompanionDirAbs) {
+          await mergeCompanionFilesFromStagedDir(
+            stagedCompanionDirAbs,
+            dstAbs,
+            effectiveMoveOptions
+          );
+        }
       } catch (err) {
+        if (stagedCompanionDirAbs && existsSync(stagedCompanionDirAbs) && !existsSync(dstAbs)) {
+          try {
+            mkdirSync(dirname(dstAbs), { recursive: true });
+            await movePathSafe(stagedCompanionDirAbs, dstAbs, rollbackMoveOptions);
+          } catch {
+            // best-effort rollback
+          }
+        }
         cleanupEmptyAncestorDirs(dirname(dstAbs), dstFolderRoot);
         throw err;
       }

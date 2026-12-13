@@ -1,8 +1,8 @@
-import { Pencil, Pin, RefreshCw, Search } from 'lucide-react';
+import { Pin, Search } from 'lucide-react';
 import type { LibrarySummary, OrganizePlan } from '../../../types/api';
 import { ClearableInput } from '../../ui/ClearableInput';
 
-export type PreviewFilter = 'changes' | 'conflicts' | 'pinned' | 'unchanged' | 'all';
+export type PreviewFilter = 'changes' | 'conflicts' | 'pinned' | 'unchanged';
 export type MatchFilter = 'all' | 'matched' | 'unmatched';
 export type OrganizeSortBy = 'series' | 'author' | 'title';
 
@@ -23,11 +23,8 @@ interface OrganizeOptionsStripProps {
   onChangeRenameAudioFiles: (checked: boolean) => void;
   onChangeCleanEmptyFolders: (checked: boolean) => void;
   onChangeMatchFilter: (next: MatchFilter) => void;
-  manualOverrideCount: number;
-  onClearAllOverrides: () => void;
   loading: boolean;
   starting: boolean;
-  onRefreshPreview: () => void;
   plan: OrganizePlan | null;
   filter: PreviewFilter;
   onChangeFilter: (next: PreviewFilter) => void;
@@ -54,11 +51,8 @@ export function OrganizeOptionsStrip({
   onChangeRenameAudioFiles,
   onChangeCleanEmptyFolders,
   onChangeMatchFilter,
-  manualOverrideCount,
-  onClearAllOverrides,
   loading,
   starting,
-  onRefreshPreview,
   plan,
   filter,
   onChangeFilter,
@@ -176,32 +170,6 @@ export function OrganizeOptionsStrip({
             </button>
           </div>
         </div>
-
-        <div className="flex items-center gap-2">
-          {manualOverrideCount > 0 && (
-            <span className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-[11px] font-medium text-amber-200">
-              <Pencil className="h-3 w-3 text-amber-400" />
-              {manualOverrideCount} manual {manualOverrideCount === 1 ? 'override' : 'overrides'}
-              <button
-                type="button"
-                disabled={loading || starting}
-                onClick={onClearAllOverrides}
-                className="ml-0.5 text-[10px] font-semibold text-amber-300 transition hover:text-amber-100 disabled:opacity-50"
-              >
-                Clear
-              </button>
-            </span>
-          )}
-          <button
-            type="button"
-            disabled={loading || starting}
-            onClick={onRefreshPreview}
-            className="inline-flex items-center gap-1 rounded-lg border border-stone-800 bg-stone-950/70 px-2.5 py-1 text-[11px] font-medium text-stone-300 transition hover:border-stone-700 hover:text-stone-100 disabled:opacity-50"
-          >
-            <RefreshCw className={`h-3 w-3 ${loading ? 'animate-spin text-amber-400' : ''}`} />
-            Refresh Preview
-          </button>
-        </div>
       </div>
 
       {plan && (
@@ -228,7 +196,7 @@ export function OrganizeOptionsStrip({
                     : 'bg-stone-900 text-stone-400 hover:text-stone-200'
                 }`}
               >
-                Conflicts / Skipped ({plan.conflictCount + plan.skippedCount})
+                Conflicts ({plan.conflictCount + plan.skippedCount})
               </button>
             )}
             {plan.pinnedCount > 0 && (
@@ -255,17 +223,6 @@ export function OrganizeOptionsStrip({
               }`}
             >
               Organized ({plan.unchangedCount})
-            </button>
-            <button
-              type="button"
-              onClick={() => onChangeFilter('all')}
-              className={`rounded-lg px-2.5 py-1 text-[11px] font-medium transition ${
-                filter === 'all'
-                  ? 'bg-stone-800 text-stone-100 ring-1 ring-stone-700'
-                  : 'bg-stone-900 text-stone-400 hover:text-stone-200'
-              }`}
-            >
-              All ({plan.totalBooks})
             </button>
           </div>
 

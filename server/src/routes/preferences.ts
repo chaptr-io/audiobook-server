@@ -101,10 +101,14 @@ function normalizeHomeLayout(raw: unknown): HomeSectionItem[] | null {
     if (!id || seen.has(id)) continue;
     if (!VALID_HOME_BUILTIN_SECTIONS.has(id) && !HOME_COLLECTION_SECTION_RE.test(id)) continue;
     seen.add(id);
-    result.push({
+    const entry: HomeSectionItem = {
       id,
       visible: typeof rec.visible === 'boolean' ? rec.visible : true,
-    });
+    };
+    if (id === 'more_in_progress' && rec.allLibraries === true) {
+      entry.allLibraries = true;
+    }
+    result.push(entry);
     if (result.length >= MAX_HOME_LAYOUT_ITEMS) break;
   }
   return result.length > 0 ? result : null;

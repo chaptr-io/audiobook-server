@@ -5,7 +5,6 @@ import {
   ChevronLeft,
   ChevronRight,
   ExternalLink,
-  Filter,
   FolderInput,
   FolderSync,
   Loader2,
@@ -13,7 +12,6 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import type { DistinctTitleTestSample } from '../components/admin/DistinctTitleFiltersEditor';
 import {
   type MatchFilter,
   OrganizeOptionsStrip,
@@ -21,20 +19,18 @@ import {
   type PreviewFilter,
 } from '../components/batch/organize/OrganizeOptionsStrip';
 import { OrganizePlanItemRow } from '../components/batch/organize/OrganizePlanItemRow';
-import { SmartTitleFiltersModal } from '../components/batch/SmartTitleFiltersModal';
-import { CoverLightbox } from '../components/ui/CoverLightbox';
+import {
+  QuickEditBookMetadataModal,
+  type QuickEditBookTarget,
+} from '../components/batch/organize/QuickEditBookMetadataModal';
 import { usePlayerActions, usePlayerState } from '../context/PlayerContext';
 import { releasePlayerIfTargetingBooks } from '../context/player/release-audio-handle';
 import { ApiError, api } from '../lib/api';
 import { parseOrganizeSearchParams } from '../lib/organize-route';
-import {
-  DEFAULT_ORGANIZATION_CONFIG,
-  normalizeDistinctTitleFiltersClient,
-} from '../lib/organizer-preview';
+import { DEFAULT_ORGANIZATION_CONFIG } from '../lib/organizer-preview';
 import type {
   BatchJob,
   LibrarySummary,
-  OrganizeBookOverride,
   OrganizeBookPlanItem,
   OrganizeConflictBookRef,
   OrganizePlan,
@@ -54,12 +50,11 @@ export function OrganizeFilesPage({
   libraries,
   activeLibraryId,
   onEditLibrarySchema,
-  onLibraryUpdated,
   onBooksChanged,
   onStarted,
 }: OrganizeFilesPageProps) {
   const navigate = useNavigate();
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams] = useSearchParams();
   const { book: activePlayerBook } = usePlayerState();
   const { closePlayer } = usePlayerActions();
   const player = useMemo(
@@ -148,23 +143,6 @@ export function OrganizeFilesPage({
 
   const baseOrgConfig = singleLibrary?.organization ?? DEFAULT_ORGANIZATION_CONFIG;
   const orgConfigKey = useMemo(() => JSON.stringify(baseOrgConfig), [baseOrgConfig]);
-  const activeTitleFilterCount = useMemo(() => {
-    const f = normalizeDistinctTitleFiltersClient(baseOrgConfig.distinctTitleFilters);
-    return f.ignoredPhrases.length + f.extraGenreKeywords.length;
-  }, [baseOrgConfig.distinctTitleFilters]);
-  const [titleFiltersModalState, setTitleFiltersModalState] = useState<{
-    libraryId: string;
-    fallbackLibrary: LibrarySummary;
-    testSample?: DistinctTitleTestSample;
-  } | null>(null);
-  const showTitleFiltersModal = titleFiltersModalState !== null;
-  const activeTitleFiltersLibrary = useMemo(() => {
-    if (!titleFiltersModalState) return null;
-    return (
-      libraries.find((l) => l.id === titleFiltersModalState.libraryId) ??
-      titleFiltersModalState.fallbackLibrary
-    );
-  }, [libraries, titleFiltersModalState]);
 
   const [renameAudioFiles, setRenameAudioFiles] = useState<boolean>(baseOrgConfig.renameAudioFiles);
   const [cleanEmptyFolders, setCleanEmptyFolders] = useState<boolean>(
@@ -192,10 +170,7 @@ export function OrganizeFilesPage({
   const [checkedBookIds, setCheckedBookIds] = useState<Set<string>>(() => new Set());
   const [expandedTrackBookIds, setExpandedTrackBookIds] = useState<Set<string>>(() => new Set());
 
-  // Manual path & filename overrides keyed by bookId
-  const [bookOverrides, setBookOverrides] = useState<Record<string, OrganizeBookOverride>>({});
-  const [editingBookId, setEditingBookId] = useState<string | null>(null);
-  const [applyingEditor, setApplyingEditor] = useState(false);
+  const [editingMetadataBook, setEditingMetadataBook] = useState<QuickEditBookTarget | null>(null);
   const [pinningBookId, setPinningBookId] = useState<string | null>(null);
 
   const hasLoadedOnceRef = useRef(false);
@@ -203,81 +178,63 @@ export function OrganizeFilesPage({
   const skipNextEffectPreviewRef = useRef(false);
   const previewAbortRef = useRef<AbortController | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
-  const [coverLightbox, setCoverLightbox] = useState<{
-    src: string;
-    title: string;
-    subtitle?: string | null;
-  } | null>(null);
 
-  const manualOverrideCount = useMemo(() => Object.keys(bookOverrides).length, [bookOverrides]);
-
-  const buildRequestPayload = useCallback(
-    (
-      overridesParam: Record<string, OrganizeBookOverride> = bookOverrides
-    ): OrganizeRequestInput => {
-      const options =
-        singleLibrary || overridesDirty
-          ? {
-              renameAudioFiles,
-              cleanEmptyFolders,
-            }
-          : undefined;
-
-      const activeOverrides = Object.keys(overridesParam).length > 0 ? overridesParam : undefined;
-      const targetLocationParams = selectedTargetLibraryId
+  const buildRequestPayload = useCallback((): OrganizeRequestInput => {
+    const options =
+      singleLibrary || overridesDirty
         ? {
-            targetLibraryId: selectedTargetLibraryId,
-            ...(selectedTargetFolderId ? { targetFolderId: selectedTargetFolderId } : {}),
+            renameAudioFiles,
+            cleanEmptyFolders,
           }
-        : {};
+        : undefined;
 
-      if (parsedScope.mode === 'library') {
-        return {
-          scope: 'library',
-          libraryId: resolvedLibraryId ?? '',
-          options,
-          bookOverrides: activeOverrides,
-        };
-      }
-      if (parsedScope.mode === 'series') {
-        return {
-          scope: 'series',
-          seriesId: parsedScope.seriesId,
-          libraryId: parsedScope.libraryId,
-          ...targetLocationParams,
-          options,
-          bookOverrides: activeOverrides,
-        };
-      }
-      if (parsedScope.mode === 'book') {
-        return {
-          scope: 'book',
-          bookId: parsedScope.bookId,
-          ...targetLocationParams,
-          options,
-          bookOverrides: activeOverrides,
-        };
-      }
+    const targetLocationParams = selectedTargetLibraryId
+      ? {
+          targetLibraryId: selectedTargetLibraryId,
+          ...(selectedTargetFolderId ? { targetFolderId: selectedTargetFolderId } : {}),
+        }
+      : {};
+
+    if (parsedScope.mode === 'library') {
       return {
-        scope: 'books',
-        bookIds: parsedScope.bookIds,
+        scope: 'library',
+        libraryId: resolvedLibraryId ?? '',
+        options,
+      };
+    }
+    if (parsedScope.mode === 'series') {
+      return {
+        scope: 'series',
+        seriesId: parsedScope.seriesId,
+        libraryId: parsedScope.libraryId,
         ...targetLocationParams,
         options,
-        bookOverrides: activeOverrides,
       };
-    },
-    [
-      bookOverrides,
-      cleanEmptyFolders,
-      overridesDirty,
-      parsedScope,
-      renameAudioFiles,
-      resolvedLibraryId,
-      selectedTargetFolderId,
-      selectedTargetLibraryId,
-      singleLibrary,
-    ]
-  );
+    }
+    if (parsedScope.mode === 'book') {
+      return {
+        scope: 'book',
+        bookId: parsedScope.bookId,
+        ...targetLocationParams,
+        options,
+      };
+    }
+    return {
+      scope: 'books',
+      bookIds: parsedScope.bookIds,
+      ...targetLocationParams,
+      options,
+    };
+  }, [
+    cleanEmptyFolders,
+    overridesDirty,
+    parsedScope,
+    renameAudioFiles,
+    resolvedLibraryId,
+    selectedTargetFolderId,
+    selectedTargetLibraryId,
+    singleLibrary,
+  ]);
 
   const applyPreviewResult = useCallback(
     (result: OrganizePlan) => {
@@ -320,9 +277,9 @@ export function OrganizeFilesPage({
 
       const pickDefaultTab = (): PreviewFilter => {
         if (result.willMoveCount > 0) return 'changes';
-        if (result.conflictCount > 0) return 'conflicts';
+        if (result.conflictCount + result.skippedCount > 0) return 'conflicts';
         if (result.pinnedCount > 0 && result.totalBooks === result.pinnedCount) return 'pinned';
-        return 'all';
+        return 'unchanged';
       };
 
       if (!hasLoadedOnceRef.current) {
@@ -393,37 +350,7 @@ export function OrganizeFilesPage({
     void loadPreview();
   }, [loadPreview, orgConfigKey]);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || starting || showTitleFiltersModal) return;
-      if (editingBookId !== null && !applyingEditor) {
-        e.preventDefault();
-        setEditingBookId(null);
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [applyingEditor, editingBookId, showTitleFiltersModal, starting]);
-
-  const sampleTestBook = useMemo(() => {
-    const firstCandidate =
-      plan?.items.find((item) => item.status === 'move') ?? plan?.items[0] ?? null;
-    if (firstCandidate) {
-      return {
-        title: firstCandidate.title,
-        series: firstCandidate.series,
-        bookNumber: firstCandidate.seriesIndex,
-      };
-    }
-    return undefined;
-  }, [plan]);
-
   const libraryNameById = useMemo(() => new Map(libraries.map((l) => [l.id, l.name])), [libraries]);
-  const libraryById = useMemo(() => new Map(libraries.map((l) => [l.id, l])), [libraries]);
-
-  const handleCancelEdit = useCallback(() => {
-    setEditingBookId(null);
-  }, []);
 
   const isCrossLibraryMove = useMemo(() => {
     if (selectedTargetLibraryId && selectedTargetLibraryId !== sourceLibraryId) {
@@ -436,15 +363,11 @@ export function OrganizeFilesPage({
     const nextLib = nextLibId ? libraries.find((l) => l.id === nextLibId) : undefined;
     setSelectedTargetLibraryId(nextLibId);
     setSelectedTargetFolderId(nextLib?.folders[0]?.id ?? '');
-    setEditingBookId(null);
-    setBookOverrides({});
     setOverridesDirty(false);
   };
 
   const handleChangeTargetFolder = (nextFolderId: string) => {
     setSelectedTargetFolderId(nextFolderId);
-    setEditingBookId(null);
-    setBookOverrides({});
   };
 
   const scopeTitle = useMemo(() => {
@@ -638,92 +561,12 @@ export function OrganizeFilesPage({
     try {
       await api.setOrganizePathPinned(item.bookId, nextPinned);
       onBooksChanged?.();
-      if (editingBookId === item.bookId) {
-        setEditingBookId(null);
-      }
-      if (item.bookId in bookOverrides) {
-        setBookOverrides((prev) => {
-          const next = { ...prev };
-          delete next[item.bookId];
-          return next;
-        });
-      } else {
-        await loadPreview();
-      }
+      await loadPreview();
     } catch (err) {
       setError(err instanceof ApiError ? err.message : 'Failed to update pinned path status');
     } finally {
       setPinningBookId(null);
     }
-  };
-
-  const handleApplyEditor = async (
-    item: OrganizeBookPlanItem,
-    nextOverride: OrganizeBookOverride
-  ) => {
-    if (applyingEditor) return;
-
-    const pinPath = nextOverride.pinPath ?? true;
-    const nextOverrides: Record<string, OrganizeBookOverride> = {
-      ...bookOverrides,
-      [item.bookId]: nextOverride,
-    };
-
-    setApplyingEditor(true);
-    setError(null);
-    try {
-      // Let the server authoritatively evaluate folder + track templates for this override
-      const previewResult = await api.previewOrganize(buildRequestPayload(nextOverrides));
-      const updatedItem = previewResult.items.find((i) => i.bookId === item.bookId);
-
-      // If no folder move or audio file rename is needed on disk, persist pin/unpin directly in place
-      if (updatedItem && (updatedItem.status === 'unchanged' || updatedItem.status === 'pinned')) {
-        if (pinPath !== updatedItem.isPathPinned) {
-          await api.setOrganizePathPinned(item.bookId, pinPath);
-          onBooksChanged?.();
-        }
-
-        const cleanedOverrides = { ...bookOverrides };
-        const hadExistingOverride = item.bookId in cleanedOverrides;
-        delete cleanedOverrides[item.bookId];
-
-        const refreshed = await api.previewOrganize(buildRequestPayload(cleanedOverrides));
-        setEditingBookId(null);
-        applyPreviewResult(refreshed);
-        if (hadExistingOverride) {
-          skipNextEffectPreviewRef.current = true;
-          setBookOverrides(cleanedOverrides);
-        }
-        return;
-      }
-
-      // Otherwise keep the manual override for preview/execution (move or conflict)
-      setEditingBookId(null);
-      applyPreviewResult(previewResult);
-      skipNextEffectPreviewRef.current = true;
-      setBookOverrides(nextOverrides);
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : 'Failed to apply manual path');
-    } finally {
-      setApplyingEditor(false);
-    }
-  };
-
-  const handleResetBookOverride = (bookId: string) => {
-    if (editingBookId === bookId) {
-      setEditingBookId(null);
-    }
-    setBookOverrides((prev) => {
-      if (!(bookId in prev)) return prev;
-      const next = { ...prev };
-      delete next[bookId];
-      return next;
-    });
-  };
-
-  const handleClearAllOverrides = () => {
-    setEditingBookId(null);
-    setBookOverrides({});
   };
 
   const toggleBookChecked = (bookId: string) => {
@@ -764,20 +607,15 @@ export function OrganizeFilesPage({
     });
   };
 
-  const handleOpenItemTitleFilters = useCallback(
-    (library: LibrarySummary, item: OrganizeBookPlanItem) => {
-      setTitleFiltersModalState({
-        libraryId: library.id,
-        fallbackLibrary: library,
-        testSample: {
-          title: item.title,
-          series: item.series,
-          bookNumber: item.seriesIndex,
-        },
-      });
-    },
-    []
-  );
+  const handleEditMetadata = useCallback((item: OrganizeBookPlanItem) => {
+    setEditingMetadataBook({
+      bookId: item.bookId,
+      title: item.title,
+      author: item.author,
+      series: item.series,
+      seriesIndex: item.seriesIndex,
+    });
+  }, []);
 
   const handleExecute = async () => {
     if (!plan || selectedMovableCount === 0) return;
@@ -812,127 +650,74 @@ export function OrganizeFilesPage({
   return (
     <>
       <div className="space-y-4 pb-8">
-        {/* Sticky Page Header */}
+        {/* Sticky Page Header + Action Bar */}
         <div
-          className="sticky z-[25] -mx-4 -mt-6 flex items-center gap-2.5 border-b border-stone-800/60 bg-stone-950/90 px-4 py-2.5 backdrop-blur-md sm:-mx-6 sm:px-6 lg:-mx-8 lg:px-8"
+          className="sticky z-[25] -mx-4 -mt-6 border-b border-stone-800/60 bg-stone-950/90 backdrop-blur-md sm:-mx-6 lg:-mx-8"
           style={{ top: 'var(--app-sticky-top, 65px)' }}
         >
-          <button
-            type="button"
-            disabled={starting}
-            onClick={handleBack}
-            aria-label="Go back"
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-stone-400 transition hover:bg-stone-800 hover:text-stone-100 disabled:opacity-50"
-          >
-            <ArrowLeft className="h-4 w-4" />
-          </button>
-          <div className="min-w-0">
-            <h1 className="truncate text-sm font-semibold text-stone-100 sm:text-base">
-              {isCrossLibraryMove ? 'Move to Library' : 'Organize Files'}
-            </h1>
-            <p className="truncate text-[11px] text-stone-400" title={scopeTitle}>
-              {scopeTitle}
-            </p>
+          {/* Primary Header */}
+          <div className="flex items-center gap-2.5 border-b border-stone-800/60 px-4 py-2.5 sm:px-6 lg:px-8">
+            <button
+              type="button"
+              disabled={starting}
+              onClick={handleBack}
+              aria-label="Go back"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-stone-400 transition hover:bg-stone-800 hover:text-stone-100 disabled:opacity-50"
+            >
+              <ArrowLeft className="h-4 w-4" />
+            </button>
+            <div className="min-w-0">
+              <h1 className="truncate text-sm font-semibold text-stone-100 sm:text-base">
+                {isCrossLibraryMove ? 'Move to Library' : 'Organize Files'}
+              </h1>
+              <p className="truncate text-[11px] text-stone-400" title={scopeTitle}>
+                {scopeTitle}
+              </p>
+            </div>
           </div>
-        </div>
 
-        {/* Action Controls */}
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {parsedScope.mode === 'library' && libraries.length > 1 && (
-              <select
-                id="organize-library-select"
-                name="organizeLibraryId"
-                aria-label="Select library to organize"
-                value={resolvedLibraryId ?? ''}
-                disabled={starting}
-                onChange={(e) => {
-                  const nextId = e.target.value;
-                  if (!nextId || nextId === resolvedLibraryId) return;
-                  hasLoadedOnceRef.current = false;
-                  setPlan(null);
-                  setLoading(true);
-                  setError(null);
-                  setCheckedBookIds(new Set());
-                  setExpandedTrackBookIds(new Set());
-                  setBookOverrides({});
-                  setEditingBookId(null);
-                  setOverridesDirty(false);
-                  setSearchQuery('');
-                  setSearchParams({ scope: 'library', libraryId: nextId }, { replace: true });
-                }}
-                className="rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1.5 text-xs font-medium text-stone-200 outline-none focus:border-amber-500/50 disabled:opacity-50"
-              >
-                {libraries.map((lib) => (
-                  <option key={lib.id} value={lib.id}>
-                    {lib.name}
-                  </option>
-                ))}
-              </select>
-            )}
-            {singleLibrary && (
-              <>
+          {/* Secondary Sticky Action Header */}
+          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 sm:px-6 lg:px-8">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {singleLibrary && onEditLibrarySchema && (
                 <button
                   type="button"
                   disabled={starting}
-                  onClick={() =>
-                    setTitleFiltersModalState({
-                      libraryId: singleLibrary.id,
-                      fallbackLibrary: singleLibrary,
-                      testSample: sampleTestBook,
-                    })
-                  }
-                  title="Edit this library's smart title filters (ignored phrases & genre keywords)"
+                  onClick={() => onEditLibrarySchema(singleLibrary)}
+                  title="Edit library organization schema"
                   className="inline-flex items-center gap-1.5 rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1.5 text-xs font-medium text-stone-200 transition hover:border-amber-500/40 hover:text-amber-300 disabled:opacity-50"
                 >
-                  <Filter className="h-3.5 w-3.5 text-amber-400" />
-                  <span>Title Filters</span>
-                  {activeTitleFilterCount > 0 && (
-                    <span className="rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-amber-300">
-                      {activeTitleFilterCount}
-                    </span>
-                  )}
+                  <Settings2 className="h-3.5 w-3.5 text-amber-400" />
+                  <span>Edit Schema</span>
                 </button>
-                {onEditLibrarySchema && (
-                  <button
-                    type="button"
-                    disabled={starting}
-                    onClick={() => onEditLibrarySchema(singleLibrary)}
-                    title="Edit library organization schema"
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1.5 text-xs font-medium text-stone-200 transition hover:border-amber-500/40 hover:text-amber-300 disabled:opacity-50"
-                  >
-                    <Settings2 className="h-3.5 w-3.5 text-amber-400" />
-                    <span>Edit Schema</span>
-                  </button>
-                )}
-              </>
-            )}
+              )}
+            </div>
+            <button
+              type="button"
+              disabled={loading || starting || selectedMovableCount === 0}
+              onClick={() => void handleExecute()}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              {starting ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : isCrossLibraryMove ? (
+                <FolderInput className="h-3.5 w-3.5" />
+              ) : (
+                <FolderSync className="h-3.5 w-3.5" />
+              )}
+              {starting
+                ? 'Starting…'
+                : selectedMovableCount === 0
+                  ? isCrossLibraryMove
+                    ? 'Nothing to Move'
+                    : 'Nothing to Organize'
+                  : isCrossLibraryMove && selectedTargetLibrary
+                    ? `Move ${selectedMovableCount} to ${selectedTargetLibrary.name}`
+                    : isCrossLibraryMove
+                      ? `Move ${selectedMovableCount}`
+                      : `Organize ${selectedMovableCount}`}
+            </button>
           </div>
-          <button
-            type="button"
-            disabled={loading || starting || selectedMovableCount === 0}
-            onClick={() => void handleExecute()}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-45"
-          >
-            {starting ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : isCrossLibraryMove ? (
-              <FolderInput className="h-3.5 w-3.5" />
-            ) : (
-              <FolderSync className="h-3.5 w-3.5" />
-            )}
-            {starting
-              ? 'Starting…'
-              : selectedMovableCount === 0
-                ? isCrossLibraryMove
-                  ? 'Nothing to Move'
-                  : 'Nothing to Organize'
-                : isCrossLibraryMove && selectedTargetLibrary
-                  ? `Move ${selectedMovableCount} to ${selectedTargetLibrary.name}`
-                  : isCrossLibraryMove
-                    ? `Move ${selectedMovableCount}`
-                    : `Organize ${selectedMovableCount}`}
-          </button>
         </div>
 
         {/* Options Strip */}
@@ -960,11 +745,8 @@ export function OrganizeFilesPage({
               setCleanEmptyFolders(checked);
             }}
             onChangeMatchFilter={setMatchFilter}
-            manualOverrideCount={manualOverrideCount}
-            onClearAllOverrides={handleClearAllOverrides}
             loading={loading}
             starting={starting}
-            onRefreshPreview={() => void loadPreview()}
             plan={effectivePlan}
             filter={filter}
             onChangeFilter={setFilter}
@@ -978,9 +760,19 @@ export function OrganizeFilesPage({
         {/* Body */}
         <div>
           {error && (
-            <div className="mb-4 flex items-start gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-xs text-rose-300">
-              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-              <span>{error}</span>
+            <div className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-3 text-xs text-rose-300">
+              <div className="flex items-start gap-2">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{error}</span>
+              </div>
+              <button
+                type="button"
+                disabled={loading || starting}
+                onClick={() => void loadPreview()}
+                className="shrink-0 rounded-lg border border-rose-500/40 bg-rose-500/15 px-2.5 py-1 text-[11px] font-medium text-rose-200 transition hover:bg-rose-500/25 disabled:opacity-50"
+              >
+                Retry
+              </button>
             </div>
           )}
 
@@ -1027,7 +819,7 @@ export function OrganizeFilesPage({
             </div>
           ) : (
             <div className="space-y-2.5">
-              {pageMovableItems.length > 0 && (filter === 'changes' || filter === 'all') && (
+              {pageMovableItems.length > 0 && filter === 'changes' && (
                 <div className="flex flex-wrap items-center justify-between gap-2 pb-1 text-[11px] text-stone-400">
                   <div className="flex items-center gap-3">
                     <button
@@ -1057,77 +849,60 @@ export function OrganizeFilesPage({
                 </div>
               )}
 
-              {sharedConflictBlockers.length > 0 &&
-                (filter === 'conflicts' || filter === 'all') && (
-                  <div className="space-y-2">
-                    {sharedConflictBlockers.map(({ book, count }) => (
-                      <div
-                        key={book.id}
-                        className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-rose-500/35 bg-rose-950/30 px-3.5 py-2.5 text-xs text-rose-200"
-                      >
-                        <div className="flex min-w-0 flex-1 items-start gap-2">
-                          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
-                          <div className="min-w-0 space-y-0.5">
-                            <p className="font-medium text-rose-100">
-                              {count} books are blocked by &ldquo;{book.title}&rdquo;
-                            </p>
-                            <p className="break-words text-[11px] text-rose-200/80">
-                              {book.missing
-                                ? `Missing book at "${book.relativePath}" reserves this path — prune missing books first.`
-                                : book.relation === 'ancestor'
-                                  ? `Their target paths are inside "${book.title}"'s folder (${book.relativePath}). Organize or move "${book.title}" into its own subfolder first.`
-                                  : `Folder "${book.relativePath}" overlaps with these target paths.`}
-                            </p>
-                          </div>
+              {sharedConflictBlockers.length > 0 && filter === 'conflicts' && (
+                <div className="space-y-2">
+                  {sharedConflictBlockers.map(({ book, count }) => (
+                    <div
+                      key={book.id}
+                      className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-rose-500/35 bg-rose-950/30 px-3.5 py-2.5 text-xs text-rose-200"
+                    >
+                      <div className="flex min-w-0 flex-1 items-start gap-2">
+                        <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+                        <div className="min-w-0 space-y-0.5">
+                          <p className="font-medium text-rose-100">
+                            {count} books are blocked by &ldquo;{book.title}&rdquo;
+                          </p>
+                          <p className="break-words text-[11px] text-rose-200/80">
+                            {book.missing
+                              ? `Missing book at "${book.relativePath}" reserves this path — prune missing books first.`
+                              : book.relation === 'ancestor'
+                                ? `Their target paths are inside "${book.title}"'s folder (${book.relativePath}). Organize or move "${book.title}" into its own subfolder first.`
+                                : `Folder "${book.relativePath}" overlaps with these target paths.`}
+                          </p>
                         </div>
-                        {!book.missing && (
-                          <button
-                            type="button"
-                            onClick={() => handleOpenConflictBook(book.id)}
-                            className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg border border-rose-400/40 bg-rose-500/15 px-3 py-1.5 text-[11px] font-medium text-rose-100 transition hover:bg-rose-500/25"
-                          >
-                            <ExternalLink className="h-3.5 w-3.5" />
-                            Open &ldquo;{book.title}&rdquo;
-                          </button>
-                        )}
                       </div>
-                    ))}
-                  </div>
-                )}
+                      {!book.missing && (
+                        <button
+                          type="button"
+                          onClick={() => handleOpenConflictBook(book.id)}
+                          className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg border border-rose-400/40 bg-rose-500/15 px-3 py-1.5 text-[11px] font-medium text-rose-100 transition hover:bg-rose-500/25"
+                        >
+                          <ExternalLink className="h-3.5 w-3.5" />
+                          Open &ldquo;{book.title}&rdquo;
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
 
-              {visibleItems.map((item) => {
-                const itemLibrary =
-                  (item.targetLibraryId ? libraryById.get(item.targetLibraryId) : undefined) ??
-                  (item.libraryId ? libraryById.get(item.libraryId) : undefined) ??
-                  singleLibrary;
-
-                return (
-                  <OrganizePlanItemRow
-                    key={item.bookId}
-                    item={item}
-                    isChecked={item.status === 'move' && checkedBookIds.has(item.bookId)}
-                    tracksExpanded={expandedTrackBookIds.has(item.bookId)}
-                    isEditing={editingBookId === item.bookId}
-                    isPinning={pinningBookId === item.bookId}
-                    loading={loading}
-                    starting={starting}
-                    applyingEditor={applyingEditor}
-                    existingOverride={bookOverrides[item.bookId]}
-                    itemLibrary={itemLibrary}
-                    libraryNameById={libraryNameById}
-                    onToggleChecked={toggleBookChecked}
-                    onToggleTracksExpanded={toggleTracksExpanded}
-                    onStartEdit={setEditingBookId}
-                    onCancelEdit={handleCancelEdit}
-                    onApplyOverride={handleApplyEditor}
-                    onResetOverride={handleResetBookOverride}
-                    onTogglePin={handleTogglePin}
-                    onOpenTitleFilters={handleOpenItemTitleFilters}
-                    onOpenConflictBook={handleOpenConflictBook}
-                    onOpenCoverLightbox={setCoverLightbox}
-                  />
-                );
-              })}
+              {visibleItems.map((item) => (
+                <OrganizePlanItemRow
+                  key={item.bookId}
+                  item={item}
+                  isChecked={item.status === 'move' && checkedBookIds.has(item.bookId)}
+                  tracksExpanded={expandedTrackBookIds.has(item.bookId)}
+                  isPinning={pinningBookId === item.bookId}
+                  loading={loading}
+                  starting={starting}
+                  libraryNameById={libraryNameById}
+                  onToggleChecked={toggleBookChecked}
+                  onToggleTracksExpanded={toggleTracksExpanded}
+                  onTogglePin={handleTogglePin}
+                  onEditMetadata={handleEditMetadata}
+                  onOpenConflictBook={handleOpenConflictBook}
+                />
+              ))}
 
               {totalPages > 1 && (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-stone-800/80 bg-stone-900/50 px-3 py-2.5">
@@ -1166,27 +941,15 @@ export function OrganizeFilesPage({
         </div>
       </div>
 
-      {titleFiltersModalState && activeTitleFiltersLibrary && (
-        <SmartTitleFiltersModal
-          library={activeTitleFiltersLibrary}
-          initialTestSample={titleFiltersModalState.testSample}
-          onClose={() => setTitleFiltersModalState(null)}
-          onSaved={(updated) => {
-            setTitleFiltersModalState(null);
-            if (onLibraryUpdated) {
-              onLibraryUpdated(updated);
-            } else {
-              void loadPreview();
-            }
+      {editingMetadataBook && (
+        <QuickEditBookMetadataModal
+          book={editingMetadataBook}
+          onClose={() => setEditingMetadataBook(null)}
+          onSaved={() => {
+            setEditingMetadataBook(null);
+            onBooksChanged?.();
+            void loadPreview();
           }}
-        />
-      )}
-      {coverLightbox && (
-        <CoverLightbox
-          src={coverLightbox.src}
-          title={coverLightbox.title}
-          subtitle={coverLightbox.subtitle}
-          onClose={() => setCoverLightbox(null)}
         />
       )}
     </>

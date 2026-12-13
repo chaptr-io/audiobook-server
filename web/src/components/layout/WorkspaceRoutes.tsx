@@ -42,7 +42,6 @@ import type { BookSelectionProps } from '../library/BrowseViews';
 import type {
   EmbedSeriesTarget,
   ImportFileMetadataTarget,
-  LibraryFormState,
   QuickMatchTarget,
 } from './WorkspaceModals';
 
@@ -81,6 +80,9 @@ const CollectionsPage = lazy(() =>
 );
 const OrganizeFilesPage = lazy(() =>
   import('../../pages/OrganizeFilesPage').then((m) => ({ default: m.OrganizeFilesPage }))
+);
+const LibraryFormPage = lazy(() =>
+  import('../../pages/LibraryFormPage').then((m) => ({ default: m.LibraryFormPage }))
 );
 const CollectionDetailPage = lazy(() =>
   import('../../pages/CollectionDetailPage').then((m) => ({ default: m.CollectionDetailPage }))
@@ -162,7 +164,9 @@ export interface WorkspaceRoutesProps {
   onInboxCountChanged: (count?: number) => void;
   onForceRefreshAndroidApk?: () => void;
   onSelectLibrary: (libraryId: string) => void;
-  onSetLibraryFormState: (state: LibraryFormState) => void;
+  onAddLibrary: () => void;
+  onEditLibrary: (library: LibrarySummary) => void;
+  onLibrarySaved: (saved: LibrarySummary, isNew: boolean) => void;
   onLibrariesUpdated: (updatedLibs: LibrarySummary[]) => void;
   onScanLibrary: (lib: LibrarySummary) => void;
   onCancelScanLibrary: (lib: LibrarySummary) => void;
@@ -241,7 +245,9 @@ export function WorkspaceRoutes({
   onInboxCountChanged,
   onForceRefreshAndroidApk,
   onSelectLibrary,
-  onSetLibraryFormState,
+  onAddLibrary,
+  onEditLibrary,
+  onLibrarySaved,
   onLibrariesUpdated,
   onScanLibrary,
   onCancelScanLibrary,
@@ -626,8 +632,8 @@ export function WorkspaceRoutes({
               scanningLibraryIds={scanningLibraryIds}
               cancellingLibraryIds={cancellingLibraryIds}
               onSelectLibrary={onSelectLibrary}
-              onAddLibrary={() => onSetLibraryFormState({ open: true, library: null })}
-              onEditLibrary={(lib) => onSetLibraryFormState({ open: true, library: lib })}
+              onAddLibrary={onAddLibrary}
+              onEditLibrary={onEditLibrary}
               onLibrariesUpdated={onLibrariesUpdated}
               onScanLibrary={onScanLibrary}
               onCancelScanLibrary={onCancelScanLibrary}
@@ -661,6 +667,28 @@ export function WorkspaceRoutes({
               onBooksChanged={onOrganizeBooksChanged}
               onStarted={onOrganizeStarted}
             />
+          ) : (
+            <Navigate to={paths.home} replace />
+          )
+        }
+      />
+
+      <Route
+        path="/libraries/new"
+        element={
+          isAdmin ? (
+            <LibraryFormPage libraries={libraries} onSaved={onLibrarySaved} />
+          ) : (
+            <Navigate to={paths.home} replace />
+          )
+        }
+      />
+
+      <Route
+        path="/libraries/:libraryId/edit"
+        element={
+          isAdmin ? (
+            <LibraryFormPage libraries={libraries} onSaved={onLibrarySaved} />
           ) : (
             <Navigate to={paths.home} replace />
           )

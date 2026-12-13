@@ -1,4 +1,4 @@
-import { Headphones, RefreshCw, Search, StickyNote, X } from 'lucide-react';
+import { Headphones, Search, StickyNote, X } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { WEB_APP_VERSION } from '../../lib/app-version';
@@ -259,30 +259,6 @@ export function AppHeader({
             <StickyNote className="h-4 w-4 shrink-0 sm:h-3.5 sm:w-3.5" />
             <span className="hidden sm:inline">Notes</span>
           </Link>
-          {isAdmin && (
-            <button
-              type="button"
-              disabled={quickScanning || !activeLibrary}
-              onClick={onQuickScan}
-              aria-label={
-                activeLibrary
-                  ? `Quick incremental scan of ${activeLibrary.name}`
-                  : 'Select a library to scan'
-              }
-              title={
-                activeLibrary
-                  ? `Quick incremental scan of "${activeLibrary.name}"`
-                  : 'Select a library to scan'
-              }
-              className="inline-flex h-9 w-9 items-center justify-center gap-1.5 rounded-xl border border-stone-800 bg-stone-900 text-xs font-medium text-stone-200 transition hover:border-amber-500/40 hover:text-amber-300 disabled:opacity-50 md:w-auto md:px-3"
-            >
-              <RefreshCw
-                className={`h-3.5 w-3.5 shrink-0 ${quickScanning ? 'animate-spin' : ''}`}
-              />
-              <span className="hidden md:inline">Scan</span>
-            </button>
-          )}
-
           {tasksSlot}
 
           {user && (
@@ -298,11 +274,13 @@ export function AppHeader({
               isSettingsActive={pathname === '/settings'}
               isThemesActive={pathname === '/themes'}
               isChangelogActive={pathname === '/changelog'}
+              isScanning={quickScanning || scanningLibraryIds.size > 0}
               switchableAccounts={switchableAccounts}
               onSwitchAccount={onSwitchAccount}
               onAddAccount={onAddAccount}
               onRemoveSavedAccount={onRemoveSavedAccount}
               onOpenAdmin={onOpenAdmin}
+              onOpenScan={onQuickScan}
               onOpenChangelog={onOpenChangelog}
               onOpenSettings={onOpenSettings}
               onOpenThemes={onOpenThemes}

@@ -29,7 +29,6 @@ import {
   type AddAccountState,
   type EmbedSeriesTarget,
   type ImportFileMetadataTarget,
-  type LibraryFormState,
   type PendingRemoveAccount,
   type QuickMatchTarget,
   WorkspaceModals,
@@ -85,6 +84,9 @@ const loadSeriesDownloadModal = createMemoizedLoader(
   () => import('./components/library/SeriesDownloadModal')
 );
 const loadScanModeModal = createMemoizedLoader(() => import('./components/admin/ScanModeModal'));
+const loadScanLibrariesModal = createMemoizedLoader(
+  () => import('./components/admin/ScanLibrariesModal')
+);
 const loadReloadDiagnosticToast = createMemoizedLoader(
   () => import('./components/ui/ReloadDiagnosticToast')
 );
@@ -95,6 +97,9 @@ const SeriesDownloadModal = lazy(() =>
   loadSeriesDownloadModal().then((m) => ({ default: m.SeriesDownloadModal }))
 );
 const ScanModeModal = lazy(() => loadScanModeModal().then((m) => ({ default: m.ScanModeModal })));
+const ScanLibrariesModal = lazy(() =>
+  loadScanLibrariesModal().then((m) => ({ default: m.ScanLibrariesModal }))
+);
 const ReloadDiagnosticToast = lazy(() =>
   loadReloadDiagnosticToast().then((m) => ({ default: m.ReloadDiagnosticToast }))
 );
@@ -217,6 +222,8 @@ function LibraryWorkspace() {
   const topBarRef = useRef<HTMLDivElement | null>(null);
   const mainRef = useRef<HTMLElement | null>(null);
   useElementHeightVar(topBarRef, '--app-header-height', undefined, '65px');
+
+  const [showScanLibrariesModal, setShowScanLibrariesModal] = useState(false);
 
   const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
     try {
@@ -374,10 +381,6 @@ function LibraryWorkspace() {
   };
 
   // UI & modal states
-  const [libraryFormState, setLibraryFormState] = useState<LibraryFormState>({
-    open: false,
-    library: null,
-  });
   const [scanModalLibrary, setScanModalLibrary] = useState<LibrarySummary | null>(null);
   const [mobilePlayerDockSlot, setMobilePlayerDockSlot] = useState<HTMLDivElement | null>(null);
   const [showSignOutConfirm, setShowSignOutConfirm] = useState(false);
@@ -496,7 +499,13 @@ function LibraryWorkspace() {
     [location.pathname, location.search, navigate, persistActiveLibraryId]
   );
 
-  const { handleScanLibrary, handleCancelScan, handleCancelLibraryScan } = useScanActions({
+  const {
+    handleScanLibrary,
+    handleScanAllLibraries,
+    handleScanLibraries,
+    handleCancelScan,
+    handleCancelLibraryScan,
+  } = useScanActions({
     activeLibrary,
     liveConnectedRef,
     scanProgressListRef,
@@ -790,7 +799,7 @@ function LibraryWorkspace() {
       onQuickScan={() => {
         if (activeLibrary) setScanModalLibrary(activeLibrary);
       }}
-      onOpenAddLibrary={() => setLibraryFormState({ open: true, library: null })}
+      onOpenAddLibrary={() => navigate('/libraries/new')}
       selectedIds={selectedIds}
       selectionMode={selectionMode}
       selectionBatchActions={selectionBatchActions}
@@ -853,7 +862,7 @@ function LibraryWorkspace() {
           scanningLibraryIds={scanningLibraryIds}
           onSelectLibrary={handleSelectLibrary}
           onManageLibraries={() => navigate('/admin?tab=libraries')}
-          onAddLibrary={() => setLibraryFormState({ open: true, library: null })}
+          onAddLibrary={() => navigate('/libraries/new')}
           showMobileSearch={showMobileSearch}
           autoFocusMobileSearch={mobileSearchOpen}
           onOpenMobileSearch={() => {
@@ -873,9 +882,7 @@ function LibraryWorkspace() {
           androidApkVersion={androidApk?.version ?? null}
           latestWebVersion={latestWebVersion}
           quickScanning={quickScanning}
-          onQuickScan={() => {
-            if (activeLibrary) setScanModalLibrary(activeLibrary);
-          }}
+          onQuickScan={() => setShowScanLibrariesModal(true)}
           user={user}
           switchableAccounts={
             isNativeAndroid()
@@ -999,7 +1006,7 @@ function LibraryWorkspace() {
 
         <main
           ref={mainRef}
-          className="relative min-w-0 flex-1 px-4 pt-6 sm:px-6 lg:px-8"
+          className="relative min-w-0 flex-1 overflow-x-clip px-4 pt-6 sm:px-6 lg:px-8"
           style={{
             paddingBottom: player.book
               ? 'calc(var(--app-bottom-nav-height, 0px) + var(--app-player-height, 132px) + 1.5rem)'
@@ -1090,7 +1097,7 @@ function LibraryWorkspace() {
                     onSetEmbedSeriesTarget={setEmbedSeriesTarget}
                     onOpenOrganize={openOrganize}
                     onEditLibrarySchema={(lib) =>
-                      setLibraryFormState({ open: true, library: lib, expandOrganization: true })
+                      navigate(`/libraries/${encodeURIComponent(lib.id)}/edit?section=schema`)
                     }
                     onOrganizeLibraryUpdated={(saved) => {
                       invalidatePendingLibrariesLoad();
@@ -1178,7 +1185,34 @@ function LibraryWorkspace() {
                     onInboxCountChanged={handleInboxCountChanged}
                     onForceRefreshAndroidApk={forceRefreshAndroidApk}
                     onSelectLibrary={handleSelectLibrary}
-                    onSetLibraryFormState={setLibraryFormState}
+                    onAddLibrary={() => navigate('/libraries/new')}
+                    onEditLibrary={(lib) =>
+                      navigate(`/libraries/${encodeURIComponent(lib.id)}/edit`)
+                    }
+                    onLibrarySaved={(saved, isNew) => {
+                      invalidatePendingLibrariesLoad();
+                      setLibraries((prev) => {
+                        const exists = prev.some((l) => l.id === saved.id);
+                        return exists
+                          ? prev.map((l) => (l.id === saved.id ? saved : l))
+                          : [...prev, saved];
+                      });
+                      if (isNew) {
+                        persistActiveLibraryId(saved.id);
+                        navigate(libraryPaths(saved.id).home, { replace: true });
+                      } else {
+                        if (saved.id === activeLibraryId) {
+                          void loadAll();
+                        }
+                        if (window.history.length > 1) {
+                          navigate(-1);
+                        } else {
+                          navigate('/admin', { replace: true });
+                        }
+                      }
+                      void loadLibraries();
+                      bumpRefreshKey();
+                    }}
                     onLibrariesUpdated={(updatedLibs) => {
                       const byId = new Map(updatedLibs.map((l) => [l.id, l]));
                       invalidatePendingLibrariesLoad();
@@ -1382,31 +1416,6 @@ function LibraryWorkspace() {
             removeSavedAccount(target.id);
           }
         }}
-        libraryFormState={libraryFormState}
-        onCloseLibraryForm={() => setLibraryFormState({ open: false, library: null })}
-        onLibraryFormSaved={(saved, isNew) => {
-          setLibraryFormState({ open: false, library: null });
-          invalidatePendingLibrariesLoad();
-          setLibraries((prev) => {
-            const exists = prev.some((l) => l.id === saved.id);
-            return exists ? prev.map((l) => (l.id === saved.id ? saved : l)) : [...prev, saved];
-          });
-          if (isNew) {
-            persistActiveLibraryId(saved.id);
-            if (
-              !location.pathname.startsWith('/admin') &&
-              !location.pathname.startsWith('/settings/libraries')
-            ) {
-              navigate(libraryPaths(saved.id).home);
-            }
-          } else {
-            if (saved.id === activeLibraryId) {
-              void loadAll();
-            }
-          }
-          void loadLibraries();
-          bumpRefreshKey();
-        }}
       />
 
       {scanModalLibrary !== null && (
@@ -1424,6 +1433,34 @@ function LibraryWorkspace() {
               setScanModalLibrary(null);
               if (target) {
                 void handleScanLibrary(target);
+              }
+            }}
+          />
+        </Suspense>
+      )}
+
+      {showScanLibrariesModal && (
+        <Suspense fallback={null}>
+          <ScanLibrariesModal
+            isOpen={true}
+            libraries={libraries}
+            activeLibraryId={activeLibraryId}
+            scanningLibraryIds={scanningLibraryIds}
+            isAllScanning={scanProgressList.some(
+              (s) =>
+                s.libraryId === null &&
+                (s.phase === 'discovering' || s.phase === 'scanning' || s.phase === 'finalizing')
+            )}
+            onClose={() => setShowScanLibrariesModal(false)}
+            onConfirm={({ all, libraries: selected }) => {
+              setShowScanLibrariesModal(false);
+              if (all) {
+                void handleScanAllLibraries(libraries.map((lib) => lib.id));
+              } else {
+                const toScan = selected.filter((lib) => !scanningLibraryIds.has(lib.id));
+                if (toScan.length > 0) {
+                  void handleScanLibraries(toScan);
+                }
               }
             }}
           />

@@ -21,6 +21,7 @@ import {
   bookNarrators,
   bookSeries,
   books,
+  bookVersions,
   chapters,
   libraries,
   type Progress,
@@ -107,6 +108,7 @@ const listBooksRoute = createRoute({
       genre: z.string().trim().optional(),
       matched: z.enum(['true', 'false']).optional(),
       organized: z.enum(['true', 'false']).optional(),
+      inProgress: z.enum(['true', 'false']).optional(),
       fileMetadataSync: z.enum(['synced', 'out_of_sync', 'unchecked']).optional(),
       sort: z
         .enum(['title', 'author', 'series', 'recent', 'duration', 'duration_asc', 'relevance'])
@@ -327,6 +329,7 @@ export function createBookRoutes(deps: AppDependencies) {
       query.genre,
       query.matched,
       query.organized,
+      query.inProgress,
       query.fileMetadataSync,
       query.sort,
       includeMissing,
@@ -388,6 +391,23 @@ export function createBookRoutes(deps: AppDependencies) {
         .from(bookSeries)
         .where(eq(bookSeries.seriesId, query.seriesId))
         .all();
+      intersectIds(rows.map((r) => r.bookId));
+    }
+    let inProgressRankMap: Map<string, number> | null = null;
+    if (query.inProgress === 'true') {
+      const rows = deps.db
+        .select({ bookId: progress.bookId })
+        .from(progress)
+        .where(
+          and(
+            eq(progress.userId, auth.userId),
+            eq(progress.isFinished, false),
+            or(sql`${progress.positionSec} > 0`, isNotNull(progress.trackId))
+          )
+        )
+        .orderBy(desc(progress.serverUpdatedAt))
+        .all();
+      inProgressRankMap = new Map(rows.map((r, idx) => [r.bookId, idx]));
       intersectIds(rows.map((r) => r.bookId));
     }
 
@@ -475,7 +495,8 @@ export function createBookRoutes(deps: AppDependencies) {
       !query.tag &&
       !query.genre &&
       query.organized === undefined &&
-      query.fileMetadataSync === undefined;
+      query.fileMetadataSync === undefined &&
+      query.inProgress !== 'true';
 
     let total: number;
     let paged: Array<typeof books.$inferSelect>;
@@ -505,7 +526,13 @@ export function createBookRoutes(deps: AppDependencies) {
         .orderBy(orderBy, asc(books.title))
         .all();
 
-      if (effectiveSort === 'relevance' && ftsRankMap) {
+      if (query.inProgress === 'true' && !query.sort && inProgressRankMap) {
+        allMatched.sort(
+          (a, b) =>
+            (inProgressRankMap!.get(a.id) ?? Number.MAX_SAFE_INTEGER) -
+            (inProgressRankMap!.get(b.id) ?? Number.MAX_SAFE_INTEGER)
+        );
+      } else if (effectiveSort === 'relevance' && ftsRankMap) {
         allMatched.sort(
           (a, b) =>
             (ftsRankMap!.get(a.id) ?? Number.MAX_SAFE_INTEGER) -
@@ -688,10 +715,52 @@ export function createBookRoutes(deps: AppDependencies) {
     const bookRows = deps.db.select().from(books).where(inArray(books.id, uniqueIds)).all();
     const bookById = new Map(bookRows.map((b) => [b.id, b]));
 
+    const userProgressRows = deps.db
+      .select({
+        bookId: progress.bookId,
+        preferredVersionId: progress.preferredVersionId,
+      })
+      .from(progress)
+      .where(and(eq(progress.userId, auth.userId), inArray(progress.bookId, uniqueIds)))
+      .all();
+    const preferredVersionByBookId = new Map(
+      userProgressRows.map((p) => [p.bookId, p.preferredVersionId ?? null])
+    );
+
+    const activeVersionRows = deps.db
+      .select({
+        id: bookVersions.id,
+        bookId: bookVersions.bookId,
+        isPrimary: bookVersions.isPrimary,
+      })
+      .from(bookVersions)
+      .where(and(inArray(bookVersions.bookId, uniqueIds), isNull(bookVersions.trashedAt)))
+      .orderBy(desc(bookVersions.isPrimary), asc(bookVersions.createdAt))
+      .all();
+    const versionsByBookId = new Map<string, Array<{ id: string; isPrimary: boolean }>>();
+    for (const v of activeVersionRows) {
+      const list = versionsByBookId.get(v.bookId) ?? [];
+      list.push({ id: v.id, isPrimary: v.isPrimary });
+      versionsByBookId.set(v.bookId, list);
+    }
+    const activeVersionIdByBookId = new Map<string, string | null>();
+    for (const id of uniqueIds) {
+      const versions = versionsByBookId.get(id) ?? [];
+      if (versions.length === 0) {
+        activeVersionIdByBookId.set(id, null);
+        continue;
+      }
+      const preferredId = preferredVersionByBookId.get(id) ?? null;
+      const preferredMatch = preferredId ? versions.find((v) => v.id === preferredId) : undefined;
+      const resolved = preferredMatch ?? versions.find((v) => v.isPrimary) ?? versions[0]!;
+      activeVersionIdByBookId.set(id, resolved.id);
+    }
+
     const activeTrackRows = deps.db
       .select({
         id: tracks.id,
         bookId: tracks.bookId,
+        versionId: tracks.versionId,
         fingerprint: tracks.fingerprint,
         sizeBytes: tracks.sizeBytes,
         durationSec: tracks.durationSec,
@@ -711,6 +780,10 @@ export function createBookRoutes(deps: AppDependencies) {
       }>
     >();
     for (const t of activeTrackRows) {
+      const activeVersionId = activeVersionIdByBookId.get(t.bookId) ?? null;
+      if (activeVersionId && t.versionId !== activeVersionId) {
+        continue;
+      }
       const list = tracksByBookId.get(t.bookId) ?? [];
       list.push({
         id: t.id,

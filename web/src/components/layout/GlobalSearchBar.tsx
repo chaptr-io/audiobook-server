@@ -39,7 +39,6 @@ import type {
   SeriesSummary,
 } from '../../types/api';
 import { BookCover } from '../library/BookCover';
-import { SeriesCoverGrid } from '../library/SeriesCard';
 import { ClearableInput, type ClearableInputElement } from '../ui/ClearableInput';
 
 const DROPDOWN_LIMIT_PER_GROUP = 4;
@@ -322,12 +321,6 @@ export function GlobalSearchBar({
     for (const book of results.books) {
       items.push({ key: `book:${book.id}`, to: `/books/${book.id}` });
     }
-    for (const entry of results.upcomingBooks) {
-      items.push({ key: `upcoming:${entry.key}`, to: resolveMissingEntryHref(entry) });
-    }
-    for (const entry of results.missingBooks) {
-      items.push({ key: `missing:${entry.key}`, to: resolveMissingEntryHref(entry) });
-    }
     for (const series of results.series) {
       items.push({ key: `series:${series.id}`, to: resolveSeriesHref(series.id) });
     }
@@ -336,6 +329,12 @@ export function GlobalSearchBar({
     }
     for (const narrator of results.narrators) {
       items.push({ key: `narrator:${narrator.id}`, to: resolveNarratorHref(narrator.id) });
+    }
+    for (const entry of results.upcomingBooks) {
+      items.push({ key: `upcoming:${entry.key}`, to: resolveMissingEntryHref(entry) });
+    }
+    for (const entry of results.missingBooks) {
+      items.push({ key: `missing:${entry.key}`, to: resolveMissingEntryHref(entry) });
     }
     if (results.totalCount > 0) {
       items.push({ key: 'see-all', to: searchResultsUrl });
@@ -589,6 +588,164 @@ export function GlobalSearchBar({
                 </div>
               )}
 
+              {/* Series section */}
+              {results.series.length > 0 && (
+                <div className="py-1.5">
+                  <div className="flex items-center justify-between px-3 py-1">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-stone-400">
+                      <Layers className="h-3 w-3 text-amber-400/80" aria-hidden="true" />
+                      Series
+                    </span>
+                    <span className="text-[11px] text-stone-500">{results.totalSeries}</span>
+                  </div>
+                  {results.series.map((series) => {
+                    const idx = runningIndex++;
+                    const active = idx === highlightedIndex;
+                    const firstBook = series.books[0] ?? null;
+                    return (
+                      <button
+                        key={series.id}
+                        type="button"
+                        role="option"
+                        aria-selected={active}
+                        onMouseEnter={() => setHighlightedIndex(idx)}
+                        onClick={() => navigateToResult(resolveSeriesHref(series.id))}
+                        className={`flex w-full items-center gap-3 px-3 py-2 text-left transition ${
+                          active
+                            ? 'bg-stone-800/90 text-stone-100'
+                            : 'text-stone-200 hover:bg-stone-900'
+                        }`}
+                      >
+                        <div className="h-10 w-10 shrink-0 overflow-hidden rounded-lg border border-stone-800 bg-stone-900">
+                          {firstBook ? (
+                            <BookCover
+                              bookId={firstBook.id}
+                              title={firstBook.title}
+                              coverUrl={firstBook.coverUrl}
+                              coverVersion={coverVersions[firstBook.id] ?? 0}
+                              size="small"
+                              priority
+                              decorative
+                              className="h-full w-full"
+                            />
+                          ) : (
+                            <div className="flex h-full w-full items-center justify-center bg-stone-900 text-stone-600">
+                              <Layers className="h-5 w-5" aria-hidden="true" />
+                            </div>
+                          )}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-medium text-stone-100">
+                            {series.name}
+                          </p>
+                          <p className="truncate text-xs text-stone-400">
+                            {series.bookCount} {series.bookCount === 1 ? 'book' : 'books'}
+                          </p>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Authors section */}
+              {results.authors.length > 0 && (
+                <div className="py-1.5">
+                  <div className="flex items-center justify-between px-3 py-1">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-stone-400">
+                      <UserRound className="h-3 w-3 text-amber-400/80" aria-hidden="true" />
+                      Authors
+                    </span>
+                    <span className="text-[11px] text-stone-500">{results.totalAuthors}</span>
+                  </div>
+                  {results.authors.map((author) => {
+                    const idx = runningIndex++;
+                    const active = idx === highlightedIndex;
+                    return (
+                      <button
+                        key={author.id}
+                        type="button"
+                        role="option"
+                        aria-selected={active}
+                        onMouseEnter={() => setHighlightedIndex(idx)}
+                        onClick={() => navigateToResult(resolveAuthorHref(author.id))}
+                        className={`flex w-full items-center gap-3 px-3 py-2 text-left transition ${
+                          active
+                            ? 'bg-stone-800/90 text-stone-100'
+                            : 'text-stone-200 hover:bg-stone-900'
+                        }`}
+                      >
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full border border-stone-800 bg-stone-900 text-stone-400">
+                          {author.imageUrl ? (
+                            <img
+                              src={author.imageUrl}
+                              alt=""
+                              loading="lazy"
+                              decoding="async"
+                              className="h-full w-full object-cover"
+                            />
+                          ) : (
+                            <UserRound className="h-4 w-4" aria-hidden="true" />
+                          )}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-medium text-stone-100">
+                            {author.name}
+                          </p>
+                          <p className="truncate text-xs text-stone-400">
+                            {author.bookCount} {author.bookCount === 1 ? 'book' : 'books'}
+                          </p>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* Narrators section */}
+              {results.narrators.length > 0 && (
+                <div className="py-1.5">
+                  <div className="flex items-center justify-between px-3 py-1">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-stone-400">
+                      <Mic className="h-3 w-3 text-amber-400/80" aria-hidden="true" />
+                      Narrators
+                    </span>
+                    <span className="text-[11px] text-stone-500">{results.totalNarrators}</span>
+                  </div>
+                  {results.narrators.map((narrator) => {
+                    const idx = runningIndex++;
+                    const active = idx === highlightedIndex;
+                    return (
+                      <button
+                        key={narrator.id}
+                        type="button"
+                        role="option"
+                        aria-selected={active}
+                        onMouseEnter={() => setHighlightedIndex(idx)}
+                        onClick={() => navigateToResult(resolveNarratorHref(narrator.id))}
+                        className={`flex w-full items-center gap-3 px-3 py-2 text-left transition ${
+                          active
+                            ? 'bg-stone-800/90 text-stone-100'
+                            : 'text-stone-200 hover:bg-stone-900'
+                        }`}
+                      >
+                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-stone-800 bg-stone-900 text-stone-400">
+                          <Mic className="h-4 w-4" aria-hidden="true" />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-medium text-stone-100">
+                            {narrator.name}
+                          </p>
+                          <p className="truncate text-xs text-stone-400">
+                            {narrator.bookCount} {narrator.bookCount === 1 ? 'book' : 'books'}
+                          </p>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
               {/* Upcoming books section */}
               {results.upcomingBooks.length > 0 && (
                 <div className="py-1.5">
@@ -727,153 +884,6 @@ export function GlobalSearchBar({
                               {subtitleParts.join(' · ')}
                             </p>
                           )}
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-
-              {/* Series section */}
-              {results.series.length > 0 && (
-                <div className="py-1.5">
-                  <div className="flex items-center justify-between px-3 py-1">
-                    <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-stone-400">
-                      <Layers className="h-3 w-3 text-amber-400/80" aria-hidden="true" />
-                      Series
-                    </span>
-                    <span className="text-[11px] text-stone-500">{results.totalSeries}</span>
-                  </div>
-                  {results.series.map((series) => {
-                    const idx = runningIndex++;
-                    const active = idx === highlightedIndex;
-                    return (
-                      <button
-                        key={series.id}
-                        type="button"
-                        role="option"
-                        aria-selected={active}
-                        onMouseEnter={() => setHighlightedIndex(idx)}
-                        onClick={() => navigateToResult(resolveSeriesHref(series.id))}
-                        className={`flex w-full items-center gap-3 px-3 py-2 text-left transition ${
-                          active
-                            ? 'bg-stone-800/90 text-stone-100'
-                            : 'text-stone-200 hover:bg-stone-900'
-                        }`}
-                      >
-                        <div className="h-10 w-10 shrink-0 overflow-hidden rounded-lg border border-stone-800 bg-stone-900">
-                          <SeriesCoverGrid
-                            books={series.books}
-                            coverVersions={coverVersions}
-                            compact
-                            priority
-                          />
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate text-sm font-medium text-stone-100">
-                            {series.name}
-                          </p>
-                          <p className="truncate text-xs text-stone-400">
-                            {series.bookCount} {series.bookCount === 1 ? 'book' : 'books'}
-                          </p>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-
-              {/* Authors section */}
-              {results.authors.length > 0 && (
-                <div className="py-1.5">
-                  <div className="flex items-center justify-between px-3 py-1">
-                    <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-stone-400">
-                      <UserRound className="h-3 w-3 text-amber-400/80" aria-hidden="true" />
-                      Authors
-                    </span>
-                    <span className="text-[11px] text-stone-500">{results.totalAuthors}</span>
-                  </div>
-                  {results.authors.map((author) => {
-                    const idx = runningIndex++;
-                    const active = idx === highlightedIndex;
-                    return (
-                      <button
-                        key={author.id}
-                        type="button"
-                        role="option"
-                        aria-selected={active}
-                        onMouseEnter={() => setHighlightedIndex(idx)}
-                        onClick={() => navigateToResult(resolveAuthorHref(author.id))}
-                        className={`flex w-full items-center gap-3 px-3 py-2 text-left transition ${
-                          active
-                            ? 'bg-stone-800/90 text-stone-100'
-                            : 'text-stone-200 hover:bg-stone-900'
-                        }`}
-                      >
-                        <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full border border-stone-800 bg-stone-900 text-stone-400">
-                          {author.imageUrl ? (
-                            <img
-                              src={author.imageUrl}
-                              alt=""
-                              loading="lazy"
-                              decoding="async"
-                              className="h-full w-full object-cover"
-                            />
-                          ) : (
-                            <UserRound className="h-4 w-4" aria-hidden="true" />
-                          )}
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate text-sm font-medium text-stone-100">
-                            {author.name}
-                          </p>
-                          <p className="truncate text-xs text-stone-400">
-                            {author.bookCount} {author.bookCount === 1 ? 'book' : 'books'}
-                          </p>
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-
-              {/* Narrators section */}
-              {results.narrators.length > 0 && (
-                <div className="py-1.5">
-                  <div className="flex items-center justify-between px-3 py-1">
-                    <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-stone-400">
-                      <Mic className="h-3 w-3 text-amber-400/80" aria-hidden="true" />
-                      Narrators
-                    </span>
-                    <span className="text-[11px] text-stone-500">{results.totalNarrators}</span>
-                  </div>
-                  {results.narrators.map((narrator) => {
-                    const idx = runningIndex++;
-                    const active = idx === highlightedIndex;
-                    return (
-                      <button
-                        key={narrator.id}
-                        type="button"
-                        role="option"
-                        aria-selected={active}
-                        onMouseEnter={() => setHighlightedIndex(idx)}
-                        onClick={() => navigateToResult(resolveNarratorHref(narrator.id))}
-                        className={`flex w-full items-center gap-3 px-3 py-2 text-left transition ${
-                          active
-                            ? 'bg-stone-800/90 text-stone-100'
-                            : 'text-stone-200 hover:bg-stone-900'
-                        }`}
-                      >
-                        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-stone-800 bg-stone-900 text-stone-400">
-                          <Mic className="h-4 w-4" aria-hidden="true" />
-                        </div>
-                        <div className="min-w-0 flex-1">
-                          <p className="truncate text-sm font-medium text-stone-100">
-                            {narrator.name}
-                          </p>
-                          <p className="truncate text-xs text-stone-400">
-                            {narrator.bookCount} {narrator.bookCount === 1 ? 'book' : 'books'}
-                          </p>
                         </div>
                       </button>
                     );

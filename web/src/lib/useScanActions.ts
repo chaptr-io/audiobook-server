@@ -121,6 +121,91 @@ export function useScanActions({
     await handleScanLibrary(activeLibrary);
   };
 
+  const handleScanAllLibraries = useCallback(
+    async (allLibraryIds: string[]) => {
+      const useAsync = liveConnectedRef.current;
+      setScanningLibraryIds((prev) => {
+        const next = new Set(prev);
+        for (const id of allLibraryIds) {
+          next.add(id);
+        }
+        return next;
+      });
+      try {
+        const run = await api.triggerScan(false, undefined, useAsync);
+        if (useAsync && run.status === 'running') {
+          return;
+        }
+        await loadLibraries();
+        await reloadActiveLibrary();
+        bumpRefreshKey();
+        const totalChanges = run.booksAdded + run.booksUpdated + run.booksMissing;
+        let changedBooks: ScanChangedBook[] | undefined;
+        if (totalChanges > 0) {
+          try {
+            const itemsRes = await api.getScanRunItems(run.id);
+            changedBooks = itemsRes.items;
+          } catch {
+            // Fall back to loading lazily on expand
+          }
+        }
+        const completedProgress: ScanProgress = {
+          runId: run.id,
+          libraryId: null,
+          libraryName: 'All Libraries',
+          phase:
+            run.status === 'completed'
+              ? 'completed'
+              : run.status === 'cancelled'
+                ? 'cancelled'
+                : run.status === 'aborted'
+                  ? 'aborted'
+                  : 'failed',
+          processedBooks: 0,
+          totalBooks: 0,
+          booksAdded: run.booksAdded,
+          booksUpdated: run.booksUpdated,
+          booksMissing: run.booksMissing,
+          tracksScanned: run.tracksScanned,
+          tracksSkipped: run.tracksSkipped,
+          tracksMoved: run.tracksMoved,
+          currentBookTitle: null,
+          percent: 100,
+          startedAt: run.startedAt,
+          finishedAt: run.finishedAt,
+          error: run.error,
+          changedBooks,
+          changedBooksTruncated: false,
+        };
+        setScanProgressList((prev) => {
+          const exists = prev.some((s) => s.runId === completedProgress.runId);
+          const next = exists
+            ? prev.map((s) => (s.runId === completedProgress.runId ? completedProgress : s))
+            : [completedProgress, ...prev];
+          return next.slice(0, 5);
+        });
+        setScanningLibraryIds(new Set());
+      } catch {
+        setScanningLibraryIds(new Set());
+      }
+    },
+    [
+      bumpRefreshKey,
+      liveConnectedRef,
+      loadLibraries,
+      reloadActiveLibrary,
+      setScanProgressList,
+      setScanningLibraryIds,
+    ]
+  );
+
+  const handleScanLibraries = useCallback(
+    async (librariesToScan: LibrarySummary[]) => {
+      await Promise.all(librariesToScan.map((lib) => handleScanLibrary(lib)));
+    },
+    [handleScanLibrary]
+  );
+
   const handleCancelScan = useCallback(
     async (runId: string) => {
       setCancellingScanRunIds((prev) => {
@@ -267,6 +352,8 @@ export function useScanActions({
 
   return {
     handleScanLibrary,
+    handleScanAllLibraries,
+    handleScanLibraries,
     handleQuickScan,
     handleCancelScan,
     handleCancelLibraryScan,

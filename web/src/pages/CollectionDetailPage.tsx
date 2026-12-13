@@ -12,11 +12,10 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
-import { CardSizeStepper } from '../components/ui/CardSizeStepper';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { StickyToolbar } from '../components/ui/StickyToolbar';
+import { ToolbarDisplaySection } from '../components/ui/ToolbarDisplaySection';
 import { ToolbarMenu, ToolbarMenuSection } from '../components/ui/ToolbarMenu';
-import { ViewModeToggle } from '../components/ui/ViewModeToggle';
 import { usePlayerState } from '../context/PlayerContext';
 import { ApiError, api } from '../lib/api';
 import { useAppRefresh } from '../lib/app-refresh';
@@ -209,94 +208,92 @@ export function CollectionDetailPage({ onPlayBookId }: CollectionDetailPageProps
           </>
         }
         controls={
-          <>
+          <ToolbarMenu
+            open={manageMenuOpen}
+            onOpenChange={setManageMenuOpen}
+            ariaLabel="Manage collection"
+            title="Manage & View Options"
+          >
             {collection.books.length > 0 && (
-              <ViewModeToggle value={viewMode} onChange={handleViewModeChange} />
-            )}
-            {collection.books.length > 0 && viewMode === 'grid' && (
-              <CardSizeStepper
-                value={cardSizePx}
+              <ToolbarDisplaySection
+                viewMode={viewMode}
+                onViewModeChange={handleViewModeChange}
+                cardSizePx={cardSizePx}
                 canShrink={canShrink}
                 canGrow={canGrow}
                 onShrink={() => handleCardSizeChange(stepCardSize(cardSizePx, -1))}
                 onGrow={() => handleCardSizeChange(stepCardSize(cardSizePx, 1))}
+                itemLabel="book"
               />
             )}
-            <ToolbarMenu
-              open={manageMenuOpen}
-              onOpenChange={setManageMenuOpen}
-              ariaLabel="Manage collection"
-              title="Manage collection"
+            <ToolbarMenuSection label="Home" first={collection.books.length === 0} />
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setManageMenuOpen(false);
+                if (pinned) {
+                  setUnpinOpen(true);
+                } else {
+                  updatePreferences({
+                    homeLayout: toggleCollectionPin(homeLayout, collection.id),
+                  });
+                }
+              }}
+              className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none"
             >
-              <ToolbarMenuSection label="Home" first />
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setManageMenuOpen(false);
-                  if (pinned) {
-                    setUnpinOpen(true);
-                  } else {
-                    updatePreferences({
-                      homeLayout: toggleCollectionPin(homeLayout, collection.id),
-                    });
-                  }
-                }}
-                className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none"
+              <span
+                aria-hidden="true"
+                className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ring-1 ${
+                  pinned
+                    ? 'bg-amber-500/15 text-amber-400 ring-amber-500/25'
+                    : 'bg-stone-800/80 text-stone-300 ring-stone-700/80'
+                }`}
               >
-                <span
-                  aria-hidden="true"
-                  className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ring-1 ${
-                    pinned
-                      ? 'bg-amber-500/15 text-amber-400 ring-amber-500/25'
-                      : 'bg-stone-800/80 text-stone-300 ring-stone-700/80'
-                  }`}
-                >
-                  {pinned ? <PinOff className="h-3.5 w-3.5" /> : <Pin className="h-3.5 w-3.5" />}
+                {pinned ? <PinOff className="h-3.5 w-3.5" /> : <Pin className="h-3.5 w-3.5" />}
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200">
+                  {pinned ? 'Unpin from Home' : 'Pin to Home'}
                 </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200">
-                    {pinned ? 'Unpin from Home' : 'Pin to Home'}
-                  </span>
-                  <span className="block truncate text-[11px] text-stone-400">
-                    {pinned
-                      ? 'Remove this shelf from your Home page'
-                      : 'Show this collection on your Home page'}
-                  </span>
+                <span className="block truncate text-[11px] text-stone-400">
+                  {pinned
+                    ? 'Remove this shelf from your Home page'
+                    : 'Show this collection on your Home page'}
                 </span>
-              </button>
+              </span>
+            </button>
 
-              {collection.canEdit && (
-                <>
-                  <ToolbarMenuSection label="Danger Zone" danger />
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setManageMenuOpen(false);
-                      setDeleteOpen(true);
-                    }}
-                    className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-rose-500/10 focus:bg-rose-500/10 focus:outline-none"
+            {collection.canEdit && (
+              <>
+                <ToolbarMenuSection label="Danger Zone" danger />
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setManageMenuOpen(false);
+                    setDeleteOpen(true);
+                  }}
+                  className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-rose-500/10 focus:bg-rose-500/10 focus:outline-none"
+                >
+                  <span
+                    aria-hidden="true"
+                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-rose-500/15 text-rose-400 ring-1 ring-rose-500/25"
                   >
-                    <span
-                      aria-hidden="true"
-                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-rose-500/15 text-rose-400 ring-1 ring-rose-500/25"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-xs font-medium text-rose-300 transition group-hover:text-rose-200">
+                      Delete Collection
                     </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-xs font-medium text-rose-300 transition group-hover:text-rose-200">
-                        Delete Collection
-                      </span>
-                      <span className="block truncate text-[11px] text-stone-400">
-                        Remove this collection without deleting books
-                      </span>
+                    <span className="block truncate text-[11px] text-stone-400">
+                      Remove this collection without deleting books
                     </span>
-                  </button>
-                </>
-              )}
-            </ToolbarMenu>
-          </>
+                  </span>
+                </button>
+              </>
+            )}
+          </ToolbarMenu>
         }
       />
 

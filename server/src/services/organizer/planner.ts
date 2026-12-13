@@ -26,7 +26,6 @@ import {
   renderTrackFilename,
   validateAndNormalizeManualFolderPath,
   validateAndNormalizeManualTrackFilename,
-  validateDistinctTitleFilters,
   validateLibraryOrganizationConfig,
 } from '../../lib/organizer-template';
 import {
@@ -45,7 +44,7 @@ import {
   loadBookRelationsMap,
   splitNames,
 } from '../relations';
-import { ancestorContainsOnlyDescendantChain, isSameInode } from './fs-ops';
+import { ancestorContainsOnlyDescendantChain, isCompanionOnlyDir, isSameInode } from './fs-ops';
 import { computeLibrarySeriesStats } from './series-stats';
 import {
   type InternalOrganizePlan,
@@ -222,10 +221,6 @@ function getEffectiveLibraryConfig(
   lib: Library | undefined,
   options: OrganizeRequest['options']
 ): LibraryOrganizationConfig {
-  const filterErr = validateDistinctTitleFilters(options?.configOverride?.distinctTitleFilters);
-  if (filterErr) {
-    throw new OrganizeValidationError(`Distinct title filters: ${filterErr}`, 400);
-  }
   const base = parseLibraryOrganizationConfig(lib?.organizationConfigJson);
   const patch: Partial<LibraryOrganizationConfig> = {
     ...(options?.configOverride ?? {}),
@@ -1434,9 +1429,17 @@ export async function planOrganization(
             !occupiedByMovingBatchBook &&
             !isEmptyDir(dstAbs)
           ) {
-            item.status = 'conflict';
-            item.reason = 'Destination path already exists on disk and is not empty';
-            changed = true;
+            if (isCompanionOnlyDir(dstAbs)) {
+              const mergeWarning =
+                'Destination folder already exists with leftover non-audio files; existing companion files will be merged (source files take precedence)';
+              if (!item.warnings.includes(mergeWarning)) {
+                item.warnings.push(mergeWarning);
+              }
+            } else {
+              item.status = 'conflict';
+              item.reason = 'Destination path already exists on disk and is not empty';
+              changed = true;
+            }
           }
         }
       }

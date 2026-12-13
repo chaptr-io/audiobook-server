@@ -52,7 +52,6 @@ interface InboxStagedItemCardProps {
   linksRegionOverride: AudibleRegion | null;
   customSearchLinks: CustomSearchLink[];
   tracksExpanded: boolean;
-  editingPath: boolean;
   seriesEditSession: SeriesEditSession | null;
   previewItemId: string | null;
   previewPlaying: boolean;
@@ -71,7 +70,6 @@ interface InboxStagedItemCardProps {
   ) => void;
   onSeriesEditSessionChange: Dispatch<SetStateAction<SeriesEditSession | null>>;
   onToggleTracksExpanded: (id: string) => void;
-  onToggleEditingPath: (id: string) => void;
   onToggleItemPreview: (item: InboxStagedItem) => void;
   onOpenAudibleSearchModal: (item: InboxStagedItem) => void;
   onOpenDeleteModal: (item: InboxStagedItem) => void;
@@ -90,7 +88,6 @@ export function InboxStagedItemCard({
   linksRegionOverride,
   customSearchLinks,
   tracksExpanded,
-  editingPath,
   seriesEditSession,
   previewItemId,
   previewPlaying,
@@ -102,7 +99,6 @@ export function InboxStagedItemCard({
   onUpdateItemsAndPreview,
   onSeriesEditSessionChange,
   onToggleTracksExpanded,
-  onToggleEditingPath,
   onToggleItemPreview,
   onOpenAudibleSearchModal,
   onOpenDeleteModal,
@@ -114,7 +110,7 @@ export function InboxStagedItemCard({
   const [metadataExpanded, setMetadataExpanded] = useState(defaultExpansion.metadata);
   const [filesExpanded, setFilesExpanded] = useState(defaultExpansion.files);
 
-  const isFilesOpen = filesExpanded || editingPath;
+  const isFilesOpen = filesExpanded;
 
   const targetLib = libraryById.get(item.targetLibraryId);
   const targetFolders = targetLib?.folders ?? [];
@@ -388,12 +384,7 @@ export function InboxStagedItemCard({
             type="button"
             aria-expanded={isFilesOpen}
             aria-controls={filesSectionId}
-            onClick={() => {
-              if (editingPath) {
-                onToggleEditingPath(item.id);
-              }
-              setFilesExpanded((prev) => !prev);
-            }}
+            onClick={() => setFilesExpanded((prev) => !prev)}
             className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition ${
               isFilesOpen
                 ? 'border-amber-500/40 bg-amber-500/10 text-amber-300'
@@ -407,14 +398,6 @@ export function InboxStagedItemCard({
             )}
             <Folder className="h-3 w-3" />
             <span>Files &amp; paths</span>
-            {item.manualTargetRelativePath && (
-              <span
-                className="rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-medium text-amber-300"
-                title="Custom destination path override active"
-              >
-                Custom
-              </span>
-            )}
           </button>
         </div>
 
@@ -566,24 +549,6 @@ export function InboxStagedItemCard({
               relativePath: item.targetRelativePath,
               firstFilename: firstTargetFilename,
               extraCount: extraTargetFileCount,
-              canEdit: true,
-              isEditing: editingPath,
-              hasManualOverride: Boolean(item.manualTargetRelativePath),
-              editInputId: `inbox-manual-path-${item.id}`,
-              editValue: item.manualTargetRelativePath ?? item.targetRelativePath,
-              editPlaceholder: item.schemaTargetRelativePath,
-              onEditValueChange: (val) =>
-                onUpdateItemAndPreview(
-                  item.id,
-                  (cur) => ({ ...cur, manualTargetRelativePath: val }),
-                  350
-                ),
-              onToggleEdit: () => onToggleEditingPath(item.id),
-              onResetOverride: () =>
-                onUpdateItemAndPreview(item.id, (cur) => ({
-                  ...cur,
-                  manualTargetRelativePath: null,
-                })),
             }}
             source={{
               rootPrefix: sourceInfo.pathPrefix,

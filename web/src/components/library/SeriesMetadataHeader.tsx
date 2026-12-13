@@ -40,11 +40,9 @@ import type {
   SeriesDetail,
 } from '../../types/api';
 import { type SelectionBatchActions, SelectionManageMenu } from '../batch/SelectionManageMenu';
-import { CardSizeStepper } from '../ui/CardSizeStepper';
 import { ClearableInput } from '../ui/ClearableInput';
 import { LazyRichTextEditor } from '../ui/LazyRichTextEditor';
 import { StickyToolbar } from '../ui/StickyToolbar';
-import { ViewModeToggle } from '../ui/ViewModeToggle';
 import { SeriesExternalLinksMenu } from './BookExternalLinksMenu';
 import { hasOfflineDownloadAction } from './OfflineDownloadMenuItem';
 import { CollapsibleStatusBookList } from './SeriesBooksSection';
@@ -312,28 +310,24 @@ export function SeriesMetadataHeader({
         controlsClassName="flex shrink-0 items-center gap-1.5 sm:gap-2"
         controls={
           <>
-            <ViewModeToggle value={viewMode} onChange={onViewModeChange} />
-            {viewMode === 'grid' && (
-              <CardSizeStepper
-                value={cardSizePx}
-                canShrink={canShrinkCardSize}
-                canGrow={canGrowCardSize}
-                onShrink={onShrinkCardSize}
-                onGrow={onGrowCardSize}
-              />
-            )}
             {selectionBatchActions && selectionBatchActions.selectedCount > 0 ? (
               <SelectionManageMenu
                 actions={selectionBatchActions}
                 size="sm"
                 iconOnlyOnMobile={collapseManageLabel}
               />
-            ) : isAdmin ||
-              hasOfflineDownloadAction(downloadSummary, detail.books.length, canDownload) ? (
+            ) : (
               <SeriesManageMenu
                 seriesId={detail.id}
                 seriesName={detail.name}
                 bookCount={detail.books.length}
+                viewMode={viewMode}
+                onViewModeChange={onViewModeChange}
+                cardSizePx={cardSizePx}
+                canShrinkCardSize={canShrinkCardSize}
+                canGrowCardSize={canGrowCardSize}
+                onShrinkCardSize={onShrinkCardSize}
+                onGrowCardSize={onGrowCardSize}
                 editing={editing}
                 downloadSummary={downloadSummary}
                 canDownload={canDownload}
@@ -379,7 +373,7 @@ export function SeriesMetadataHeader({
                 onOpenClientFolderSetup={isAdmin ? onOpenClientFolderSetup : undefined}
                 iconOnlyOnMobile={collapseManageLabel}
               />
-            ) : null}
+            )}
             <SeriesExternalLinksMenu
               series={{ id: detail.id, name: detail.name, authors: seriesAuthors }}
               missingSequences={missingSequences}

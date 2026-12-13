@@ -417,3 +417,72 @@ export function rewriteCueFilesInDirs(
     }
   }
 }
+
+const COMPANION_ONLY_EXTENSIONS = new Set([
+  '.jpg',
+  '.jpeg',
+  '.png',
+  '.webp',
+  '.gif',
+  '.bmp',
+  '.json',
+  '.nfo',
+  '.cue',
+  '.xml',
+  '.opf',
+  '.desc',
+  '.sfv',
+  '.md5',
+]);
+
+const COMPANION_ONLY_FILENAMES = new Set(['.ds_store', 'thumbs.db', 'desktop.ini']);
+
+/**
+ * Returns true when `dirAbs` is a non-empty directory that contains ONLY known
+ * non-audio companion/metadata/OS-junk files (and optionally empty subdirectories),
+ * with no audio files, `.versions`/`.recycle-bin` folders, or unrecognized user files.
+ */
+export function isCompanionOnlyDir(dirAbs: string): boolean {
+  try {
+    if (!statSync(dirAbs).isDirectory()) return false;
+    const entries = readdirSync(dirAbs, { withFileTypes: true });
+    if (entries.length === 0) return false;
+    for (const entry of entries) {
+      const lowerName = entry.name.toLowerCase();
+      if (entry.isDirectory()) {
+        if (lowerName === '.versions' || lowerName === '.recycle-bin') return false;
+        const childEntries = readdirSync(join(dirAbs, entry.name));
+        if (childEntries.length > 0) return false;
+        continue;
+      }
+      if (!entry.isFile()) return false;
+      if (COMPANION_ONLY_FILENAMES.has(lowerName)) continue;
+      const ext = extname(lowerName);
+      if (!ext || !COMPANION_ONLY_EXTENSIONS.has(ext)) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Merges any non-colliding companion files from a staged leftover destination directory
+ * into `dstAbs` (source files in `dstAbs` take precedence on case-insensitive name match),
+ * then removes `stagedDirAbs`.
+ */
+export async function mergeCompanionFilesFromStagedDir(
+  stagedDirAbs: string,
+  dstAbs: string,
+  options?: MovePathSafeOptions
+): Promise<void> {
+  const existingLower = new Set(readdirSync(dstAbs).map((name) => name.toLowerCase()));
+  const stagedEntries = readdirSync(stagedDirAbs, { withFileTypes: true });
+  for (const entry of stagedEntries) {
+    if (!entry.isFile()) continue;
+    if (existingLower.has(entry.name.toLowerCase())) continue;
+    await movePathSafe(join(stagedDirAbs, entry.name), join(dstAbs, entry.name), options);
+    existingLower.add(entry.name.toLowerCase());
+  }
+  rmSync(stagedDirAbs, { recursive: true, force: true });
+}

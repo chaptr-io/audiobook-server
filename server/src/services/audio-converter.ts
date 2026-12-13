@@ -15,9 +15,10 @@ import type { AppDatabase } from '../db';
 import { books, bookVersions, chapters, libraryFolders, progress, tracks } from '../db/schema';
 import { getMimeTypeForExt } from '../lib/audio-formats';
 import { computeFileFingerprint, generateId } from '../lib/crypto';
-import { createAbortError, probeAudioFile } from '../lib/ffprobe';
+import { createAbortError, isAbortError, probeAudioFile } from '../lib/ffprobe';
 import { copyFileWithProgress } from '../lib/file-transfer';
-import { isInsideRoot, resolvePathInsideRoot } from '../lib/path-safety';
+import { findExistingSidecarCoverPath } from '../lib/image-info';
+import { isInsideRoot, resolveCoverPath, resolvePathInsideRoot } from '../lib/path-safety';
 import { type BookHistoryActor, recordBookHistory } from './book-history';
 import {
   computeOverallPositionForTrack,
@@ -29,8 +30,10 @@ import {
   resolveBookVersion,
   toPosixRel,
 } from './book-versions';
+import { buildMutagenTagPayload, runMutagenTag } from './embedder';
 import type { BatchConvertTelemetry } from './events';
 import { RECYCLE_BIN_DIR_NAME } from './recycle-bin';
+import { loadBookRelationsMap } from './relations';
 
 export type ConvertTargetFormat = 'm4b' | 'opus';
 export type M4bBitratePreset = 'auto' | '64k' | '96k' | '128k';
@@ -56,6 +59,7 @@ export interface ConvertBookOptions {
   sourceVersionId?: string;
   originalHandling?: ConvertOriginalHandling;
   makePrimary?: boolean;
+  coversDir?: string;
   actor?: BookHistoryActor;
   signal?: AbortSignal;
   onProgress?: (progress: ConvertBookProgress) => void;
@@ -1317,6 +1321,53 @@ export async function convertBookAudio(
           });
         },
       });
+    }
+
+    // Embed full database metadata & cover art into the converted M4B while still in local /tmp
+    if (!opts.signal?.aborted) {
+      try {
+        const relMap = loadBookRelationsMap(db, [book.id]);
+        const bookRel = relMap.get(book.id);
+        const seriesList =
+          bookRel && bookRel.seriesList.length > 0
+            ? bookRel.seriesList.map((s) => ({ name: s.name, sequence: s.sequence ?? null }))
+            : book.series
+              ? [{ name: book.series, sequence: book.seriesIndex ?? null }]
+              : [];
+
+        let coverAbsPath: string | null = null;
+        const sidecarCover = findExistingSidecarCoverPath(folder.fullPath, book.relativePath);
+        if (sidecarCover && existsSync(sidecarCover)) {
+          coverAbsPath = sidecarCover;
+        } else if (book.coverPath && opts.coversDir) {
+          const candidate = resolveCoverPath(opts.coversDir, book.coverPath);
+          if (candidate && existsSync(candidate)) {
+            coverAbsPath = candidate;
+          }
+        }
+
+        const tagPayload = buildMutagenTagPayload({
+          filePath: tempOutPath,
+          ext: outExt,
+          book,
+          seriesList,
+          track: null,
+          isMultiTrack: false,
+          coverAbsPath,
+        });
+        const tagResult = await runMutagenTag(tagPayload, { signal: opts.signal });
+        if (tagResult.exitCode !== 0 && !tagResult.unchanged) {
+          console.warn(
+            `[audio-converter] mutagen metadata embed exited ${tagResult.exitCode} for book ${book.id}: ${tagResult.stderr.trim()}`
+          );
+        }
+      } catch (err) {
+        if (isAbortError(err)) throw err;
+        console.warn(
+          `[audio-converter] Failed to embed full metadata into converted file for book ${book.id}:`,
+          err
+        );
+      }
     }
 
     const outStat = statSync(tempOutPath);

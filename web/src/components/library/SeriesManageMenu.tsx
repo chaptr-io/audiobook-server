@@ -19,6 +19,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { SeriesDownloadSummary } from '../../lib/series-downloads';
 import { usePopoverDismiss } from '../../lib/usePopoverDismiss';
 import { usePopoverPosition } from '../../lib/usePopoverPosition';
+import { ToolbarDisplaySection } from '../ui/ToolbarDisplaySection';
 import { ToolbarMenuSection } from '../ui/ToolbarMenu';
 import {
   DownloadZipMenuItem,
@@ -30,6 +31,13 @@ export interface SeriesManageMenuProps {
   seriesId: string;
   seriesName: string;
   bookCount: number;
+  viewMode: 'grid' | 'list';
+  onViewModeChange: (mode: 'grid' | 'list') => void;
+  cardSizePx: number;
+  canShrinkCardSize: boolean;
+  canGrowCardSize: boolean;
+  onShrinkCardSize: () => void;
+  onGrowCardSize: () => void;
   editing: boolean;
   onToggleEdit?: () => void;
   downloadSummary?: SeriesDownloadSummary | null;
@@ -68,6 +76,13 @@ export function SeriesManageMenu({
   seriesId,
   seriesName,
   bookCount,
+  viewMode,
+  onViewModeChange,
+  cardSizePx,
+  canShrinkCardSize,
+  canGrowCardSize,
+  onShrinkCardSize,
+  onGrowCardSize,
   editing,
   onToggleEdit,
   downloadSummary = null,
@@ -212,9 +227,19 @@ export function SeriesManageMenu({
             style={popoverStyle}
             className="absolute z-40 w-72 max-w-[90vw] overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 py-1.5 theme-popover-shadow backdrop-blur-xl"
           >
+            <ToolbarDisplaySection
+              viewMode={viewMode}
+              onViewModeChange={onViewModeChange}
+              cardSizePx={cardSizePx}
+              canShrink={canShrinkCardSize}
+              canGrow={canGrowCardSize}
+              onShrink={onShrinkCardSize}
+              onGrow={onGrowCardSize}
+              itemLabel="book"
+            />
             {showDownloadItem && downloadSummary && onOpenDownloadModal && onCancelDownloads && (
               <>
-                <ToolbarMenuSection label="Downloads" first />
+                <ToolbarMenuSection label="Downloads" />
                 <OfflineDownloadMenuItem
                   summary={downloadSummary}
                   isOnline={isOnline}

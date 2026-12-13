@@ -4,19 +4,15 @@ import {
   ArrowRight,
   CheckCircle2,
   ExternalLink,
-  Filter,
   Loader2,
+  Pencil,
   Pin,
   PinOff,
 } from 'lucide-react';
-import { memo, useState } from 'react';
+import { memo } from 'react';
 import { buildCoverUrl } from '../../../lib/cover-url';
 import { splitFilePath } from '../../../lib/format';
-import type {
-  LibrarySummary,
-  OrganizeBookOverride,
-  OrganizeBookPlanItem,
-} from '../../../types/api';
+import type { OrganizeBookPlanItem } from '../../../types/api';
 import { BookFileCardHeader } from '../../shared/BookFileCardHeader';
 import { FilePathsPreviewPanel } from '../../shared/FilePathsPreviewPanel';
 
@@ -76,80 +72,32 @@ interface OrganizePlanItemRowProps {
   item: OrganizeBookPlanItem;
   isChecked: boolean;
   tracksExpanded: boolean;
-  isEditing: boolean;
   isPinning: boolean;
   loading: boolean;
   starting: boolean;
-  applyingEditor: boolean;
-  existingOverride?: OrganizeBookOverride;
-  itemLibrary: LibrarySummary | null;
   libraryNameById: Map<string, string>;
   onToggleChecked: (bookId: string) => void;
   onToggleTracksExpanded: (bookId: string) => void;
-  onStartEdit: (bookId: string) => void;
-  onCancelEdit: () => void;
-  onApplyOverride: (
-    item: OrganizeBookPlanItem,
-    override: OrganizeBookOverride
-  ) => Promise<void> | void;
-  onResetOverride: (bookId: string) => void;
   onTogglePin: (item: OrganizeBookPlanItem, nextPinned: boolean) => void;
-  onOpenTitleFilters: (library: LibrarySummary, item: OrganizeBookPlanItem) => void;
+  onEditMetadata: (item: OrganizeBookPlanItem) => void;
   onOpenConflictBook: (bookId: string) => void;
-  onOpenCoverLightbox: (cover: { src: string; title: string; subtitle?: string | null }) => void;
 }
 
 export const OrganizePlanItemRow = memo(function OrganizePlanItemRow({
   item,
   isChecked,
   tracksExpanded,
-  isEditing,
   isPinning,
   loading,
   starting,
-  applyingEditor,
-  existingOverride,
-  itemLibrary,
   libraryNameById,
   onToggleChecked,
   onToggleTracksExpanded,
-  onStartEdit,
-  onCancelEdit,
-  onApplyOverride,
-  onResetOverride,
   onTogglePin,
-  onOpenTitleFilters,
+  onEditMetadata,
   onOpenConflictBook,
-  onOpenCoverLightbox,
 }: OrganizePlanItemRowProps) {
-  const [draftPath, setDraftPath] = useState('');
   const isMovable = item.status === 'move';
-  const canEditPath = item.status !== 'skipped';
-
-  const handleToggleEditPath = () => {
-    if (!isEditing) {
-      setDraftPath(existingOverride?.targetRelativePath ?? item.targetRelativePath ?? '');
-      onStartEdit(item.bookId);
-      return;
-    }
-    const trimmed = draftPath.trim();
-    const currentTarget = existingOverride?.targetRelativePath ?? item.targetRelativePath ?? '';
-    if (!trimmed) {
-      if (item.hasManualOverride) {
-        onResetOverride(item.bookId);
-      }
-      onCancelEdit();
-      return;
-    }
-    if (trimmed === currentTarget) {
-      onCancelEdit();
-      return;
-    }
-    void onApplyOverride(item, {
-      ...existingOverride,
-      targetRelativePath: trimmed,
-    });
-  };
   const coverBaseUrl = `/api/books/${encodeURIComponent(item.bookId)}/cover`;
   const coverThumbUrl = buildCoverUrl(coverBaseUrl, { size: 'thumb' }) ?? coverBaseUrl;
   const displaySeries = item.series
@@ -182,17 +130,15 @@ export const OrganizePlanItemRow = memo(function OrganizePlanItemRow({
   return (
     <div
       className={`rounded-2xl border p-3.5 transition sm:p-4 ${
-        isEditing
-          ? 'border-amber-500/50 bg-stone-900/90'
-          : item.status === 'conflict'
-            ? 'border-rose-500/40 bg-rose-950/15'
-            : item.status === 'pinned'
-              ? 'border-stone-700/80 bg-stone-900/60'
-              : item.status === 'move'
-                ? isChecked
-                  ? 'border-stone-700 bg-stone-900/75'
-                  : 'border-stone-800/80 bg-stone-900/40 opacity-75'
-                : 'border-stone-800/80 bg-stone-900/50'
+        item.status === 'conflict'
+          ? 'border-rose-500/40 bg-rose-950/15'
+          : item.status === 'pinned'
+            ? 'border-stone-700/80 bg-stone-900/60'
+            : item.status === 'move'
+              ? isChecked
+                ? 'border-stone-700 bg-stone-900/75'
+                : 'border-stone-800/80 bg-stone-900/40 opacity-75'
+              : 'border-stone-800/80 bg-stone-900/50'
       }`}
     >
       <div className="space-y-3">
@@ -215,7 +161,7 @@ export const OrganizePlanItemRow = memo(function OrganizePlanItemRow({
             alt: item.title,
             subtitle: item.author || null,
             lazy: true,
-            onOpenLightbox: onOpenCoverLightbox,
+            to: `/books/${encodeURIComponent(item.bookId)}`,
           }}
           title={item.title}
           titleTo={`/books/${encodeURIComponent(item.bookId)}`}
@@ -268,38 +214,34 @@ export const OrganizePlanItemRow = memo(function OrganizePlanItemRow({
         />
 
         {/* Organize Actions Row */}
-        {(itemLibrary || (canEditPath && item.isPathPinned)) && (
-          <div className="flex flex-wrap items-center gap-1.5">
-            {itemLibrary && (
-              <button
-                type="button"
-                disabled={loading || starting}
-                onClick={() => onOpenTitleFilters(itemLibrary, item)}
-                title={`Test "${item.title}" in Smart Title Filters`}
-                className="inline-flex items-center gap-1 rounded-lg border border-stone-700/90 bg-stone-900 px-2.5 py-1 text-[11px] font-medium text-stone-300 transition hover:border-amber-500/40 hover:text-amber-300 disabled:opacity-50"
-              >
-                <Filter className="h-3 w-3 text-amber-400" />
-                Filter
-              </button>
-            )}
-            {canEditPath && item.isPathPinned && (
-              <button
-                type="button"
-                disabled={loading || starting || isPinning}
-                onClick={() => onTogglePin(item, false)}
-                title="Unpin custom path so future Organize runs follow the library schema"
-                className="inline-flex items-center gap-1 rounded-lg border theme-accent-2-button px-2.5 py-1 text-[11px] font-medium transition hover:brightness-110 disabled:opacity-50"
-              >
-                {isPinning ? (
-                  <Loader2 className="h-3 w-3 animate-spin" />
-                ) : (
-                  <PinOff className="h-3 w-3" />
-                )}
-                Unpin
-              </button>
-            )}
-          </div>
-        )}
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button
+            type="button"
+            disabled={loading || starting}
+            onClick={() => onEditMetadata(item)}
+            title={`Edit title, author, or series for "${item.title}"`}
+            className="inline-flex items-center gap-1 rounded-lg border border-stone-700/90 bg-stone-900 px-2.5 py-1 text-[11px] font-medium text-stone-300 transition hover:border-amber-500/40 hover:text-amber-300 disabled:opacity-50"
+          >
+            <Pencil className="h-3 w-3 text-amber-400" />
+            Edit Metadata
+          </button>
+          {item.status !== 'skipped' && item.isPathPinned && (
+            <button
+              type="button"
+              disabled={loading || starting || isPinning}
+              onClick={() => onTogglePin(item, false)}
+              title="Unpin custom path so future Organize runs follow the library schema"
+              className="inline-flex items-center gap-1 rounded-lg border theme-accent-2-button px-2.5 py-1 text-[11px] font-medium transition hover:brightness-110 disabled:opacity-50"
+            >
+              {isPinning ? (
+                <Loader2 className="h-3 w-3 animate-spin" />
+              ) : (
+                <PinOff className="h-3 w-3" />
+              )}
+              Unpin
+            </button>
+          )}
+        </div>
 
         <div className="min-w-0 space-y-2.5">
           {/* Destination & Source Files/Paths */}
@@ -309,26 +251,6 @@ export const OrganizePlanItemRow = memo(function OrganizePlanItemRow({
               relativePath: targetRelativePath,
               firstFilename: firstTargetFilename,
               extraCount: extraTrackCount,
-              canEdit: canEditPath,
-              isEditing,
-              isSaving: applyingEditor,
-              disabled: loading || starting || isPinning,
-              hasManualOverride: item.hasManualOverride,
-              editInputId: `organize-manual-path-${item.bookId}`,
-              editValue: draftPath,
-              editPlaceholder: item.schemaTargetRelativePath ?? item.targetRelativePath ?? '',
-              onEditValueChange: setDraftPath,
-              onEditKeyDown: (e) => {
-                if (e.key === 'Enter') {
-                  e.preventDefault();
-                  handleToggleEditPath();
-                } else if (e.key === 'Escape') {
-                  e.preventDefault();
-                  onCancelEdit();
-                }
-              },
-              onToggleEdit: handleToggleEditPath,
-              onResetOverride: () => onResetOverride(item.bookId),
             }}
             source={{
               rootPrefix: sourceRootPrefix ? `${sourceRootPrefix}/` : null,
@@ -354,16 +276,12 @@ export const OrganizePlanItemRow = memo(function OrganizePlanItemRow({
                   </p>
                 ) : undefined,
             }}
-            tracks={
-              !isEditing
-                ? item.tracks.map((t) => ({
-                    key: t.trackId,
-                    currentFilename: t.currentFilename,
-                    targetFilename: t.targetFilename,
-                    isManual: t.hasManualOverride,
-                  }))
-                : []
-            }
+            tracks={item.tracks.map((t) => ({
+              key: t.trackId,
+              currentFilename: t.currentFilename,
+              targetFilename: t.targetFilename,
+              isManual: t.hasManualOverride,
+            }))}
             tracksExpanded={tracksExpanded}
             onToggleTracksExpanded={() => onToggleTracksExpanded(item.bookId)}
           />

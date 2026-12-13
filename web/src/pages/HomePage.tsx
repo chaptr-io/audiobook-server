@@ -40,8 +40,10 @@ import { usePlayerState } from '../context/PlayerContext';
 import { api } from '../lib/api';
 import { formatDuration, formatRelativeTime } from '../lib/format';
 import {
+  readCachedHomeAllInProgress,
   readCachedHomeCollections,
   readCachedHomeStats,
+  writeCachedHomeAllInProgress,
   writeCachedHomeCollections,
   writeCachedHomeStats,
 } from '../lib/home-cache';
@@ -152,7 +154,7 @@ export function HomePage({
   startupReady = true,
 }: HomePageProps) {
   const navigate = useNavigate();
-  const { homeLayout, updatePreferences } = usePlayerState();
+  const { homeLayout, updatePreferences, subscribeProgress } = usePlayerState();
   const paths = useMemo(() => libraryPaths(activeLibraryId), [activeLibraryId]);
   const {
     unmonitoredKeys,
@@ -183,6 +185,9 @@ export function HomePage({
   const [collections, setCollections] = useState<CollectionSummary[]>(() =>
     readCachedHomeCollections()
   );
+  const [allLibrariesInProgressBooks, setAllLibrariesInProgressBooks] = useState<
+    BookSummary[] | undefined
+  >(() => readCachedHomeAllInProgress());
   const [customizeOpen, setCustomizeOpen] = useState(false);
   const headerRowRef = useRef<HTMLDivElement | null>(null);
   const headerLeftRef = useRef<HTMLDivElement | null>(null);
@@ -267,6 +272,7 @@ export function HomePage({
 
   const {
     resolvedLayout,
+    moreInProgressAllLibraries,
     collectionsById,
     pinnedCollectionBooksMap,
     heroBook,
@@ -291,7 +297,47 @@ export function HomePage({
     activeBook,
     isPlaying,
     seriesShuffleSeed,
+    allLibrariesInProgressBooks,
   });
+
+  useEffect(() => {
+    if (!moreInProgressAllLibraries) return;
+    return subscribeProgress((updated) => {
+      setAllLibrariesInProgressBooks((prev) =>
+        prev ? prev.map((b) => (b.id === updated.bookId ? { ...b, progress: updated } : b)) : prev
+      );
+    });
+  }, [moreInProgressAllLibraries, subscribeProgress]);
+
+  useEffect(() => {
+    if (!moreInProgressAllLibraries || !startupReady) return;
+    let active = true;
+    const controller = new AbortController();
+    api
+      .listBooks(
+        {
+          inProgress: true,
+          compact: true,
+          includeOrgStatus: false,
+          limit: 50,
+          noCache: true,
+        },
+        controller.signal
+      )
+      .then((res) => {
+        if (active) {
+          setAllLibrariesInProgressBooks(res.items);
+          writeCachedHomeAllInProgress(res.items);
+        }
+      })
+      .catch(() => {
+        // Keep previous cross-library in-progress list on transient network errors
+      });
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [moreInProgressAllLibraries, refreshKey, startupReady, activeBookId]);
 
   useEffect(() => {
     onVisibleBooksChange(homeVisibleBooks);
@@ -428,6 +474,18 @@ export function HomePage({
       otherContinueListening.length > 0 ? (
         <HorizontalShelf
           title="More In Progress"
+          heading={
+            moreInProgressAllLibraries ? (
+              <div className="flex min-w-0 items-center gap-2">
+                <h2 className="truncate text-sm font-semibold uppercase tracking-wider text-stone-300">
+                  More In Progress
+                </h2>
+                <span className="shrink-0 rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] font-medium text-amber-300">
+                  All libraries
+                </span>
+              </div>
+            ) : undefined
+          }
           itemCount={otherContinueListening.length}
           layoutKey={cardSizePx}
           action={

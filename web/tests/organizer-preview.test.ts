@@ -93,30 +93,6 @@ describe('Organizer Client Preview & Validation', () => {
       'A Game of Thrones'
     );
 
-    const customFilters = {
-      ignoredPhrases: ['A * LitRPG', 'Dramatized Adaptation'],
-      extraGenreKeywords: ['deckbuilding'],
-    };
-    expect(
-      resolveDistinctTitleClient(
-        'Path of the Deathless Book 4: A Deckbuilding Fantasy',
-        'Path of the Deathless',
-        '4',
-        customFilters
-      )
-    ).toBe('');
-    expect(
-      resolveDistinctTitleClient(
-        'Path of the Deathless Book 4: A Card-Based LitRPG',
-        'Path of the Deathless',
-        '4',
-        customFilters
-      )
-    ).toBe('');
-    expect(
-      resolveDistinctTitleClient('Unsouled (Dramatized Adaptation)', 'Cradle', '1', customFilters)
-    ).toBe('Unsouled');
-
     // Optional trailing "Series"/"Trilogy" suffix in series matching
     expect(
       resolveDistinctTitleClient(
@@ -128,13 +104,6 @@ describe('Organizer Client Preview & Validation', () => {
     expect(
       resolveDistinctTitleClient('The Final Empire (Mistborn, Book 1)', 'Mistborn Trilogy', '1')
     ).toBe('The Final Empire');
-
-    // Path-sanitized punctuation tolerance in ignored phrases
-    expect(
-      resolveDistinctTitleClient('Book 3: Special: Bonus Story?', 'My Saga', '3', {
-        ignoredPhrases: ['Special Bonus Story'],
-      })
-    ).toBe('');
   });
 
   it('validates client templates identically to server rules', () => {

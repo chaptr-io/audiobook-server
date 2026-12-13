@@ -26,6 +26,7 @@ import {
 } from '../lib/sidecar';
 import { requireAdmin } from '../middleware/auth';
 import { recordBookDiff } from '../services/book-history';
+import { getNonPrimaryVersionIds } from '../services/book-versions';
 import { importFileMetadataForBook } from '../services/file-metadata-import';
 import { getBookRootDir, getTrackRootDir } from '../services/libraries';
 import { evaluateBooksOrganizationStatus } from '../services/organizer';
@@ -189,15 +190,19 @@ export function registerBookMetadataSourceRoutes(
       return c.json({ error: 'Book not found' }, 404);
     }
 
-    const bookTracks = deps.db
+    const nonPrimaryVersionIds = getNonPrimaryVersionIds(deps.db, book.id);
+    const allBookTracks = deps.db
       .select()
       .from(tracks)
       .where(and(eq(tracks.bookId, book.id), isNull(tracks.missingAt)))
       .orderBy(asc(tracks.trackIndex))
       .all();
+    const bookTracks = allBookTracks.filter(
+      (t) => !t.versionId || !nonPrimaryVersionIds.has(t.versionId)
+    );
 
     const selectedTrack =
-      (trackId ? bookTracks.find((t) => t.id === trackId) : undefined) ?? bookTracks[0] ?? null;
+      (trackId ? allBookTracks.find((t) => t.id === trackId) : undefined) ?? bookTracks[0] ?? null;
 
     const relMap = loadBookRelationsMap(deps.db, [book.id]);
     const bookRootDir = getBookRootDir(deps.db, deps.config, book);
@@ -275,14 +280,18 @@ export function registerBookMetadataSourceRoutes(
     }
 
     // source === 'file'
-    const bookTracks = deps.db
+    const nonPrimaryVersionIds = getNonPrimaryVersionIds(deps.db, book.id);
+    const allBookTracks = deps.db
       .select()
       .from(tracks)
       .where(and(eq(tracks.bookId, book.id), isNull(tracks.missingAt)))
       .orderBy(asc(tracks.trackIndex))
       .all();
+    const bookTracks = allBookTracks.filter(
+      (t) => !t.versionId || !nonPrimaryVersionIds.has(t.versionId)
+    );
     const selectedTrack =
-      (trackId ? bookTracks.find((t) => t.id === trackId) : undefined) ?? bookTracks[0] ?? null;
+      (trackId ? allBookTracks.find((t) => t.id === trackId) : undefined) ?? bookTracks[0] ?? null;
     if (!selectedTrack) {
       return c.json({ error: 'Audio track not found' }, 404);
     }

@@ -12,8 +12,8 @@ export interface UpNextSeriesBook {
 
 /**
  * Computes the next unstarted book for every series where the user has finished
- * at least one book and the series is not yet complete, sorted by most recent
- * finish/play activity.
+ * at least one book, has no book currently in progress, and the series is not
+ * yet complete, sorted by most recent finish/play activity.
  */
 export function computeUpNextInSeries(
   seriesList: SeriesSummary[],
@@ -26,6 +26,7 @@ export function computeUpNextInSeries(
   for (const s of seriesList) {
     let fullCount = 0;
     let completedCount = 0;
+    let hasInProgress = false;
     let lastPlayedAt: string | null = null;
     let lastFinishedAt: string | null = null;
     let firstUnstartedBook: { book: BookSummary; sequence: string | null } | null = null;
@@ -41,7 +42,7 @@ export function computeUpNextInSeries(
       }
 
       const isFinished = isBookFinished(full);
-      const isStarted = isBookInProgress(full);
+      const isStarted = isBookInProgress(full) || Boolean(inProgressIds?.has(full.id));
 
       if (isFinished) {
         completedCount++;
@@ -49,7 +50,9 @@ export function computeUpNextInSeries(
         if (finTs && (!lastFinishedAt || finTs > lastFinishedAt)) {
           lastFinishedAt = finTs;
         }
-      } else if (!isStarted && !firstUnstartedBook && !inProgressIds?.has(full.id)) {
+      } else if (isStarted) {
+        hasInProgress = true;
+      } else if (!firstUnstartedBook) {
         firstUnstartedBook = { book: full, sequence: preview.sequence ?? null };
       }
     }
@@ -59,6 +62,7 @@ export function computeUpNextInSeries(
 
     if (
       completedCount > 0 &&
+      !hasInProgress &&
       !isComplete &&
       firstUnstartedBook &&
       !seenUpNextBookIds.has(firstUnstartedBook.book.id)

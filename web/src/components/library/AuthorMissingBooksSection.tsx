@@ -28,6 +28,44 @@ interface AuthorMissingBooksSectionProps {
   ) => Promise<void>;
 }
 
+function MissingBookFindLinks({
+  item,
+  align = 'start',
+}: {
+  item: MissingSeriesBookItem;
+  align?: 'start' | 'end';
+}) {
+  return (
+    <div
+      className={`flex flex-wrap items-center gap-1.5 ${
+        align === 'end' ? 'justify-end' : 'justify-start'
+      }`}
+    >
+      <a
+        href={item.audibleUrl}
+        target="_blank"
+        rel="noopener noreferrer"
+        className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-amber-500/40 bg-stone-950/80 px-2.5 py-0.5 text-xs font-medium text-amber-300 transition hover:bg-amber-500/20"
+      >
+        <span>Audible</span>
+        <ExternalLink className="h-3 w-3 shrink-0" />
+      </a>
+      {item.customSearchLinks.map((custom) => (
+        <a
+          key={custom.id}
+          href={custom.href}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex max-w-[8rem] items-center gap-1 whitespace-nowrap rounded-full border border-stone-600/70 bg-stone-950/80 px-2.5 py-0.5 text-xs font-medium text-stone-200 transition hover:border-stone-400 hover:bg-stone-800 hover:text-stone-50"
+        >
+          <span className="truncate">{custom.label}</span>
+          <ExternalLink className="h-3 w-3 shrink-0" />
+        </a>
+      ))}
+    </div>
+  );
+}
+
 export function AuthorMissingBooksSection({
   authorMissingBooks,
   search,
@@ -337,14 +375,156 @@ export function AuthorMissingBooksSection({
         </div>
       ) : (
         <div className="overflow-hidden rounded-2xl border border-dashed border-amber-500/30 bg-stone-900/30">
-          <table className="w-full table-fixed text-left text-sm">
+          {/* Mobile stacked list view */}
+          <div className="divide-y divide-stone-800/70 sm:hidden">
+            {authorMissingCollapsed.groups.map((group) => {
+              const isExpanded = expandedMissingSeriesKeys.has(group.key);
+              return (
+                <div key={`mobile-group-${group.key}`}>
+                  <div
+                    role="button"
+                    tabIndex={0}
+                    aria-expanded={isExpanded}
+                    onClick={() => toggleMissingSeriesExpanded(group.key)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        toggleMissingSeriesExpanded(group.key);
+                      }
+                    }}
+                    className="flex cursor-pointer items-center justify-between gap-2 bg-stone-900/50 px-3.5 py-2.5 transition hover:bg-stone-800/60"
+                  >
+                    <div className="flex min-w-0 flex-1 items-center gap-2">
+                      {isExpanded ? (
+                        <ChevronDown className="h-4 w-4 shrink-0 text-amber-400" />
+                      ) : (
+                        <ChevronRight className="h-4 w-4 shrink-0 text-amber-400" />
+                      )}
+                      <span className="truncate text-sm font-semibold text-amber-200">
+                        {group.seriesName}
+                      </span>
+                      <span className="shrink-0 whitespace-nowrap rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-300">
+                        {group.items.length} missing
+                      </span>
+                    </div>
+                    <div className="shrink-0 whitespace-nowrap text-xs text-stone-400">
+                      {group.seriesId ? (
+                        <Link
+                          to={paths.seriesDetail(group.seriesId)}
+                          onClick={(e) => e.stopPropagation()}
+                          className="font-medium text-amber-400 transition hover:text-amber-300"
+                        >
+                          Series →
+                        </Link>
+                      ) : (
+                        <span className="text-stone-500">Not in library</span>
+                      )}
+                    </div>
+                  </div>
+
+                  {isExpanded && (
+                    <div className="divide-y divide-stone-800/50 border-t border-stone-800/50 bg-stone-950/30">
+                      {group.items.map((entry) => {
+                        const releaseDateLabel = formatPublishedDate(
+                          entry.missing.publishedDate,
+                          entry.missing.publishedYear
+                        );
+                        const durationLabel = entry.missing.durationSec
+                          ? formatDuration(entry.missing.durationSec)
+                          : null;
+                        return (
+                          <div
+                            key={`mobile-group-item-${entry.key}`}
+                            className="py-2.5 pl-9 pr-3.5"
+                          >
+                            <div className="text-sm font-medium leading-snug text-stone-100">
+                              {entry.missing.title}
+                            </div>
+                            <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-stone-400">
+                              {entry.missing.sequence && (
+                                <span className="font-mono text-stone-400">
+                                  #{entry.missing.sequence}
+                                </span>
+                              )}
+                              {releaseDateLabel && (
+                                <span
+                                  className={`tabular-nums ${
+                                    entry.missing.isUpcoming
+                                      ? 'theme-accent-2-text'
+                                      : 'text-stone-400'
+                                  }`}
+                                >
+                                  {entry.missing.sequence ? '· ' : ''}
+                                  {releaseDateLabel}
+                                </span>
+                              )}
+                              {durationLabel && (
+                                <span className="tabular-nums text-stone-500">
+                                  {entry.missing.sequence || releaseDateLabel ? '· ' : ''}
+                                  {durationLabel}
+                                </span>
+                              )}
+                            </div>
+                            <div className="mt-2">
+                              <MissingBookFindLinks item={entry.missing} />
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+
+            {authorMissingCollapsed.standalones.map((entry) => {
+              const releaseDateLabel = formatPublishedDate(
+                entry.missing.publishedDate,
+                entry.missing.publishedYear
+              );
+              const durationLabel = entry.missing.durationSec
+                ? formatDuration(entry.missing.durationSec)
+                : null;
+              const seriesLabel = entry.seriesName
+                ? `${entry.seriesName}${entry.missing.sequence ? ` #${entry.missing.sequence}` : ''}`
+                : 'Standalone';
+              return (
+                <div key={`mobile-standalone-${entry.key}`} className="px-3.5 py-2.5">
+                  <div className="text-sm font-medium leading-snug text-stone-100">
+                    {entry.missing.title}
+                  </div>
+                  <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-stone-400">
+                    <span>{seriesLabel}</span>
+                    {releaseDateLabel && (
+                      <span
+                        className={`tabular-nums ${
+                          entry.missing.isUpcoming ? 'theme-accent-2-text' : 'text-stone-400'
+                        }`}
+                      >
+                        · {releaseDateLabel}
+                      </span>
+                    )}
+                    {durationLabel && (
+                      <span className="tabular-nums text-stone-500">· {durationLabel}</span>
+                    )}
+                  </div>
+                  <div className="mt-2">
+                    <MissingBookFindLinks item={entry.missing} />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          {/* Desktop / tablet table view */}
+          <table className="hidden w-full table-fixed text-left text-sm sm:table">
             <thead>
               <tr className="border-b border-stone-800/80 bg-stone-900/70 text-[11px] font-semibold uppercase tracking-wider text-stone-400">
                 <th className="py-2.5 pl-4 pr-3">Title</th>
-                <th className="hidden w-28 px-3 py-2.5 sm:table-cell">Series</th>
+                <th className="w-28 px-3 py-2.5">Series</th>
                 <th className="w-28 whitespace-nowrap px-3 py-2.5">Release Date</th>
                 <th className="hidden w-24 px-3 py-2.5 lg:table-cell">Length</th>
-                <th className="w-20 py-2.5 pl-3 pr-4 text-right">Find</th>
+                <th className="w-56 py-2.5 pl-3 pr-4 text-right">Find</th>
               </tr>
             </thead>
             <tbody>
@@ -356,23 +536,21 @@ export function AuthorMissingBooksSection({
                     onClick={() => toggleMissingSeriesExpanded(group.key)}
                     className="cursor-pointer border-b border-stone-800/70 bg-stone-900/50 transition hover:bg-stone-800/60"
                   >
-                    <td className="py-2.5 pl-4 pr-3 font-semibold text-amber-200">
-                      <span className="inline-flex items-center gap-2">
+                    <td colSpan={3} className="py-2.5 pl-4 pr-3 font-semibold text-amber-200">
+                      <span className="inline-flex max-w-full items-center gap-2">
                         {isExpanded ? (
-                          <ChevronDown className="h-4 w-4 text-amber-400" />
+                          <ChevronDown className="h-4 w-4 shrink-0 text-amber-400" />
                         ) : (
-                          <ChevronRight className="h-4 w-4 text-amber-400" />
+                          <ChevronRight className="h-4 w-4 shrink-0 text-amber-400" />
                         )}
-                        <span>{group.seriesName}</span>
-                        <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-300">
+                        <span className="truncate">{group.seriesName}</span>
+                        <span className="shrink-0 whitespace-nowrap rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-300">
                           {group.items.length} missing
                         </span>
                       </span>
                     </td>
-                    <td className="hidden px-3 py-2.5 sm:table-cell" />
-                    <td className="px-3 py-2.5" />
-                    <td className="hidden px-3 py-2.5 lg:table-cell" />
-                    <td className="py-2.5 pl-3 pr-4 text-right text-xs text-stone-400">
+                    <td className="hidden lg:table-cell" />
+                    <td className="whitespace-nowrap py-2.5 pl-3 pr-4 text-right text-xs text-stone-400">
                       {group.seriesId ? (
                         <Link
                           to={paths.seriesDetail(group.seriesId)}
@@ -399,13 +577,8 @@ export function AuthorMissingBooksSection({
                           >
                             <td className="min-w-0 py-2 pl-10 pr-3 text-stone-200">
                               <div className="min-w-0 truncate">{entry.missing.title}</div>
-                              {entry.missing.sequence && (
-                                <div className="truncate text-[11px] text-stone-400 sm:hidden">
-                                  #{entry.missing.sequence}
-                                </div>
-                              )}
                             </td>
-                            <td className="hidden px-3 py-2 text-xs text-stone-400 sm:table-cell">
+                            <td className="px-3 py-2 text-xs text-stone-400">
                               {entry.missing.sequence ? `#${entry.missing.sequence}` : '—'}
                             </td>
                             <td
@@ -417,35 +590,13 @@ export function AuthorMissingBooksSection({
                             >
                               {releaseDateLabel ?? '—'}
                             </td>
-                            <td className="hidden px-3 py-2 text-xs text-stone-400 lg:table-cell">
+                            <td className="hidden px-3 py-2 text-xs tabular-nums text-stone-400 lg:table-cell">
                               {entry.missing.durationSec
                                 ? formatDuration(entry.missing.durationSec)
                                 : '—'}
                             </td>
                             <td className="py-2 pl-3 pr-4 text-right">
-                              <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
-                                <a
-                                  href={entry.missing.audibleUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-stone-950/80 px-2.5 py-0.5 text-xs font-medium text-amber-300 hover:bg-amber-500/20"
-                                >
-                                  <span>Audible</span>
-                                  <ExternalLink className="h-3 w-3" />
-                                </a>
-                                {entry.missing.customSearchLinks.map((custom) => (
-                                  <a
-                                    key={custom.id}
-                                    href={custom.href}
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="inline-flex max-w-[8rem] items-center gap-1 rounded-full border border-stone-600/70 bg-stone-950/80 px-2.5 py-0.5 text-xs font-medium text-stone-200 hover:border-stone-400 hover:bg-stone-800 hover:text-stone-50"
-                                  >
-                                    <span className="truncate">{custom.label}</span>
-                                    <ExternalLink className="h-3 w-3 shrink-0" />
-                                  </a>
-                                ))}
-                              </div>
+                              <MissingBookFindLinks item={entry.missing} align="end" />
                             </td>
                           </tr>
                         );
@@ -467,15 +618,10 @@ export function AuthorMissingBooksSection({
                     key={`missing-row-${entry.key}`}
                     className="border-b border-stone-800/70 transition last:border-b-0 hover:bg-stone-900/60"
                   >
-                    <td className="py-2.5 pl-4 pr-3 font-medium text-stone-200">
-                      <div>{entry.missing.title}</div>
-                      <div className="text-[11px] font-normal text-stone-400 sm:hidden">
-                        {seriesLabel}
-                      </div>
+                    <td className="min-w-0 py-2.5 pl-4 pr-3 font-medium text-stone-200">
+                      <div className="truncate">{entry.missing.title}</div>
                     </td>
-                    <td className="hidden px-3 py-2.5 text-xs text-stone-400 sm:table-cell">
-                      {seriesLabel}
-                    </td>
+                    <td className="truncate px-3 py-2.5 text-xs text-stone-400">{seriesLabel}</td>
                     <td
                       className={`whitespace-nowrap px-3 py-2.5 text-xs tabular-nums ${
                         entry.missing.isUpcoming && releaseDateLabel
@@ -485,33 +631,11 @@ export function AuthorMissingBooksSection({
                     >
                       {releaseDateLabel ?? '—'}
                     </td>
-                    <td className="hidden px-3 py-2.5 text-xs text-stone-400 lg:table-cell">
+                    <td className="hidden px-3 py-2.5 text-xs tabular-nums text-stone-400 lg:table-cell">
                       {entry.missing.durationSec ? formatDuration(entry.missing.durationSec) : '—'}
                     </td>
                     <td className="py-2.5 pl-3 pr-4 text-right">
-                      <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
-                        <a
-                          href={entry.missing.audibleUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 rounded-full border border-amber-500/40 bg-stone-950/80 px-2.5 py-0.5 text-xs font-medium text-amber-300 hover:bg-amber-500/20"
-                        >
-                          <span>Audible</span>
-                          <ExternalLink className="h-3 w-3" />
-                        </a>
-                        {entry.missing.customSearchLinks.map((custom) => (
-                          <a
-                            key={custom.id}
-                            href={custom.href}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="inline-flex max-w-[8rem] items-center gap-1 rounded-full border border-stone-600/70 bg-stone-950/80 px-2.5 py-0.5 text-xs font-medium text-stone-200 hover:border-stone-400 hover:bg-stone-800 hover:text-stone-50"
-                          >
-                            <span className="truncate">{custom.label}</span>
-                            <ExternalLink className="h-3 w-3 shrink-0" />
-                          </a>
-                        ))}
-                      </div>
+                      <MissingBookFindLinks item={entry.missing} align="end" />
                     </td>
                   </tr>
                 );

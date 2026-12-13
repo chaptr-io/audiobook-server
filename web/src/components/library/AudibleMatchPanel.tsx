@@ -309,32 +309,6 @@ export function AudibleMatchPanel({
     setSelectedFields((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
-  const setAllFields = (checked: boolean) => {
-    if (!selectedMatch) return;
-    if (checked) {
-      setSelectedFields(defaultSelectionForMatch(selectedMatch));
-    } else {
-      setSelectedFields({
-        cover: false,
-        title: false,
-        subtitle: false,
-        authors: false,
-        narrators: false,
-        series: false,
-        publisher: false,
-        published: false,
-        genres: false,
-        tags: false,
-        language: false,
-        asin: false,
-        isbn: false,
-        explicit: false,
-        abridged: false,
-        description: false,
-      });
-    }
-  };
-
   const effectiveMatchAuthors = useMemo(() => {
     if (!selectedMatch) return [];
     const normalized = normalizeAuthorNames(selectedMatch.authors);
@@ -1028,9 +1002,9 @@ export function AudibleMatchPanel({
       {/* Field-by-field Preview & Selective Apply */}
       {selectedMatch && (
         <div className="space-y-4">
-          {/* Sticky Top Action Bar: Navigation, Apply CTA, Save Options & Selection */}
+          {/* Sticky Top Action Bar: Navigation & Apply CTA */}
           <div
-            className="sticky z-20 space-y-2.5 rounded-xl border border-amber-500/25 bg-stone-950/95 px-3 py-2 shadow-lg shadow-black/40 backdrop-blur-md sm:px-3.5 sm:py-2.5"
+            className="sticky z-20 rounded-xl border border-amber-500/25 bg-stone-950/95 px-3 py-2 shadow-lg shadow-black/40 backdrop-blur-md sm:px-3.5 sm:py-2.5"
             style={{
               top: `calc(var(--app-sticky-top, 65px) + ${stickyTopOffset}px + 0.5rem)`,
             }}
@@ -1060,66 +1034,49 @@ export function AudibleMatchPanel({
                 {selectedCount > 0 ? ` (${selectedCount})` : ''}
               </button>
             </div>
+          </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-stone-800/80 pt-2.5">
-              <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5">
-                <label className="flex cursor-pointer items-center gap-2 text-xs text-stone-200">
-                  <input
-                    id="audible-match-write-sidecar"
-                    name="writeSidecar"
-                    type="checkbox"
-                    checked={writeSidecar}
-                    onChange={(e) => setWriteSidecar(e.target.checked)}
-                    className="h-3.5 w-3.5 rounded border-stone-700 bg-stone-950 accent-amber-500"
-                  />
-                  Also save sidecar <code className="text-amber-300">metadata.json</code>
-                </label>
-                <label className="flex cursor-pointer items-center gap-2 text-xs text-stone-200">
-                  <input
-                    id="audible-match-embed-audio"
-                    name="embedAudio"
-                    type="checkbox"
-                    checked={embedAudio}
-                    onChange={(e) => setEmbedAudio(e.target.checked)}
-                    className="h-3.5 w-3.5 rounded border-stone-700 bg-stone-950 accent-amber-500"
-                  />
-                  Also embed into audio {detail.tracks.length === 1 ? 'file' : 'files'} with{' '}
-                  <code className="text-amber-300">mutagen</code>
-                </label>
-                <label className="flex cursor-pointer items-center gap-2 text-xs text-stone-200">
-                  <input
-                    id="audible-match-exclude-translators"
-                    name="excludeTranslators"
-                    type="checkbox"
-                    checked={excludeTranslators}
-                    onChange={(e) => {
-                      const next = e.target.checked;
-                      setExcludeTranslators(next);
-                      writeStoredExcludeTranslators(next);
-                    }}
-                    className="h-3.5 w-3.5 rounded border-stone-700 bg-stone-950 accent-amber-500"
-                  />
-                  Exclude translators from authors
-                </label>
-              </div>
-
-              <div className="flex items-center gap-2 text-xs">
-                <button
-                  type="button"
-                  onClick={() => setAllFields(true)}
-                  className="text-amber-300 transition hover:text-amber-200"
-                >
-                  Select all
-                </button>
-                <span className="text-stone-600">•</span>
-                <button
-                  type="button"
-                  onClick={() => setAllFields(false)}
-                  className="text-stone-400 transition hover:text-stone-200"
-                >
-                  Select none
-                </button>
-              </div>
+          {/* Save & Author Filter Options */}
+          <div className="rounded-xl border border-stone-800 bg-stone-950/60 px-3 py-2.5 sm:px-3.5">
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5">
+              <label className="flex cursor-pointer items-center gap-2 text-xs text-stone-200">
+                <input
+                  id="audible-match-write-sidecar"
+                  name="writeSidecar"
+                  type="checkbox"
+                  checked={writeSidecar}
+                  onChange={(e) => setWriteSidecar(e.target.checked)}
+                  className="h-3.5 w-3.5 rounded border-stone-700 bg-stone-950 accent-amber-500"
+                />
+                Also save sidecar <code className="text-amber-300">metadata.json</code>
+              </label>
+              <label className="flex cursor-pointer items-center gap-2 text-xs text-stone-200">
+                <input
+                  id="audible-match-embed-audio"
+                  name="embedAudio"
+                  type="checkbox"
+                  checked={embedAudio}
+                  onChange={(e) => setEmbedAudio(e.target.checked)}
+                  className="h-3.5 w-3.5 rounded border-stone-700 bg-stone-950 accent-amber-500"
+                />
+                Also embed into audio {detail.tracks.length === 1 ? 'file' : 'files'} with{' '}
+                <code className="text-amber-300">mutagen</code>
+              </label>
+              <label className="flex cursor-pointer items-center gap-2 text-xs text-stone-200">
+                <input
+                  id="audible-match-exclude-translators"
+                  name="excludeTranslators"
+                  type="checkbox"
+                  checked={excludeTranslators}
+                  onChange={(e) => {
+                    const next = e.target.checked;
+                    setExcludeTranslators(next);
+                    writeStoredExcludeTranslators(next);
+                  }}
+                  className="h-3.5 w-3.5 rounded border-stone-700 bg-stone-950 accent-amber-500"
+                />
+                Exclude translators from authors
+              </label>
             </div>
           </div>
 

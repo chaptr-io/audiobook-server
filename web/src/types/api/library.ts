@@ -68,11 +68,6 @@ export interface FolderLocation {
 
 export type BookNumberPadding = 'auto' | '2' | '3' | 'none';
 
-export interface DistinctTitleFilters {
-  ignoredPhrases: string[];
-  extraGenreKeywords: string[];
-}
-
 export interface LibraryOrganizationConfig {
   seriesFolderTemplate: string;
   standaloneFolderTemplate: string;
@@ -82,7 +77,6 @@ export interface LibraryOrganizationConfig {
   bookNumberPadding: BookNumberPadding;
   groupMultiAuthorSeries: boolean;
   cleanEmptyFolders: boolean;
-  distinctTitleFilters?: DistinctTitleFilters;
 }
 
 export interface LibrarySummary {

@@ -420,7 +420,7 @@ async function fetchAudibleProductByAsin(
   signal?: AbortSignal
 ): Promise<AudibleBookMatch | null> {
   const tld = REGION_TLD[region];
-  const url = `https://api.audible.${tld}/1.0/catalog/products/${encodeURIComponent(asin)}?response_groups=${AUDIBLE_RESPONSE_GROUPS}&image_sizes=500,1024`;
+  const url = `https://api.audible.${tld}/1.0/catalog/products/${encodeURIComponent(asin)}?response_groups=${AUDIBLE_RESPONSE_GROUPS}&image_sizes=500,1024,2400`;
   const raw = await fetchJsonWithTimeout<{ product?: RawAudibleProduct }>(
     url,
     8000,
@@ -771,7 +771,7 @@ export async function searchAudibleCatalog(
       num_results: String(limit),
       products_sort_by: 'Relevance',
       response_groups: AUDIBLE_RESPONSE_GROUPS,
-      image_sizes: '500,1024',
+      image_sizes: '500,1024,2400',
     });
     if (step.useKeywords) {
       qs.set('keywords', [step.title, step.author].filter(Boolean).join(' '));

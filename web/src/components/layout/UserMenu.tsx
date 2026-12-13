@@ -6,6 +6,7 @@ import {
   History,
   LogOut,
   Palette,
+  RefreshCw,
   Server,
   Settings,
   Shield,
@@ -33,11 +34,13 @@ export interface UserMenuProps {
   isSettingsActive?: boolean;
   isThemesActive?: boolean;
   isChangelogActive?: boolean;
+  isScanning?: boolean;
   switchableAccounts?: SwitchableAccount[];
   onSwitchAccount?: (accountId: string) => void;
   onAddAccount?: () => void;
   onRemoveSavedAccount?: (accountId: string) => void;
   onOpenAdmin: () => void;
+  onOpenScan?: () => void;
   onOpenSettings: () => void;
   onOpenThemes: () => void;
   onOpenChangelog?: () => void;
@@ -55,11 +58,13 @@ export function UserMenu({
   isSettingsActive = false,
   isThemesActive = false,
   isChangelogActive = false,
+  isScanning = false,
   switchableAccounts,
   onSwitchAccount,
   onAddAccount,
   onRemoveSavedAccount,
   onOpenAdmin,
+  onOpenScan,
   onOpenSettings,
   onOpenThemes,
   onOpenChangelog,
@@ -252,22 +257,39 @@ export function UserMenu({
                   <span>Themes</span>
                 </button>
                 {isAdmin && (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => runAction(onOpenAdmin)}
-                    className={`relative flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs transition ${
-                      isAdminActive
-                        ? 'bg-amber-500/12 font-semibold text-amber-200'
-                        : 'text-stone-300 hover:bg-stone-900 hover:text-stone-100'
-                    }`}
-                  >
-                    {isAdminActive && (
-                      <span className="absolute inset-y-1 left-0 w-0.5 rounded-r bg-amber-400" />
+                  <>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => runAction(onOpenAdmin)}
+                      className={`relative flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs transition ${
+                        isAdminActive
+                          ? 'bg-amber-500/12 font-semibold text-amber-200'
+                          : 'text-stone-300 hover:bg-stone-900 hover:text-stone-100'
+                      }`}
+                    >
+                      {isAdminActive && (
+                        <span className="absolute inset-y-1 left-0 w-0.5 rounded-r bg-amber-400" />
+                      )}
+                      <Shield className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                      <span>Admin</span>
+                    </button>
+                    {onOpenScan && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        onClick={() => runAction(onOpenScan)}
+                        className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs text-stone-300 transition hover:bg-stone-900 hover:text-stone-100"
+                      >
+                        <RefreshCw
+                          className={`h-3.5 w-3.5 shrink-0 text-amber-400 ${
+                            isScanning ? 'animate-spin' : ''
+                          }`}
+                        />
+                        <span>Scan Libraries</span>
+                      </button>
                     )}
-                    <Shield className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-                    <span>Admin</span>
-                  </button>
+                  </>
                 )}
               </div>
 

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import {
+  existsSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -689,5 +690,303 @@ describe('ensureAncestorDirCasing', () => {
 
     const statusMap = evaluateBooksOrganizationStatus(conn.db, [updatedBook]);
     expect(statusMap.get('book-standalone-in-target')).toBe(true);
+  });
+
+  test('merges destination folder when it only contains leftover non-audio companion files', async () => {
+    const now = new Date().toISOString();
+    const srcDirRel = "Glynn Stewart/Peacekeepers of Sol 01 - Raven's Peace";
+    const srcTrackRel = `${srcDirRel}/Peacekeepers of Sol 01 - Raven's Peace.m4b`;
+    const dstDirRel = "Glynn Stewart/Peacekeepers of Sol/Peacekeepers of Sol 01 - Raven's Peace";
+    const dstTrackRel = `${dstDirRel}/Peacekeepers of Sol 01 - Raven's Peace.m4b`;
+
+    mkdirSync(join(folderRoot, srcDirRel), { recursive: true });
+    writeFileSync(join(folderRoot, srcTrackRel), 'primary-audio-payload');
+    writeFileSync(join(folderRoot, srcDirRel, 'cover.jpg'), 'source-cover');
+
+    // Leftover companion-only destination folder
+    mkdirSync(join(folderRoot, dstDirRel), { recursive: true });
+    writeFileSync(join(folderRoot, dstDirRel, 'cover.jpg'), 'stale-dest-cover');
+    writeFileSync(join(folderRoot, dstDirRel, 'metadata.json'), '{"stale":true}');
+    writeFileSync(join(folderRoot, dstDirRel, "Raven's Peace.nfo"), '<nfo/>');
+    writeFileSync(join(folderRoot, dstDirRel, "Raven's Peace.cue"), 'TITLE "Raven"');
+
+    conn.db
+      .insert(books)
+      .values({
+        id: 'book-companion-dst',
+        libraryId: 'lib-1',
+        folderId: 'folder-1',
+        relativePath: srcDirRel,
+        title: "Raven's Peace",
+        author: 'Glynn Stewart',
+        series: 'Peacekeepers of Sol',
+        seriesIndex: '1',
+        isSingleFile: false,
+        durationSec: 120,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    conn.db
+      .insert(tracks)
+      .values({
+        id: 'track-companion-dst',
+        bookId: 'book-companion-dst',
+        folderId: 'folder-1',
+        relativePath: srcTrackRel,
+        filename: "Peacekeepers of Sol 01 - Raven's Peace.m4b",
+        trackIndex: 0,
+        durationSec: 120,
+        sizeBytes: 21,
+        mtimeMs: Date.now(),
+        fingerprint: 'fp-companion-dst',
+        mimeType: 'audio/mp4',
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    const fakeConfig = { AUDIOBOOKS_DIR: folderRoot, DATA_DIR: tempDir } as AppConfig;
+    const fakeEmbedder = {
+      isBookActive: () => false,
+      getJob: () => null,
+    } as unknown as MetadataEmbedder;
+
+    const internalPlan = await planOrganization(
+      { db: conn.db, config: fakeConfig, embedder: fakeEmbedder },
+      { scope: 'book', bookId: 'book-companion-dst' }
+    );
+
+    expect(internalPlan.plan.items).toHaveLength(1);
+    const planItem = internalPlan.plan.items[0]!;
+    expect(planItem.status).toBe('move');
+    expect(planItem.targetRelativePath).toBe(dstDirRel);
+    expect(planItem.warnings.some((w) => w.includes('leftover non-audio files'))).toBe(true);
+
+    const execResult = await executeOrganizePlan({
+      db: conn.db,
+      sqlite: conn.sqlite,
+      embedder: fakeEmbedder,
+      internalPlan,
+      onStartBook: () => {},
+      onFinishBook: () => {},
+    });
+
+    expect(execResult.succeededCount).toBe(1);
+    expect(existsSync(join(folderRoot, srcDirRel))).toBe(false);
+    expect(readFileSync(join(folderRoot, dstTrackRel), 'utf8')).toBe('primary-audio-payload');
+    // Source file wins on collision
+    expect(readFileSync(join(folderRoot, dstDirRel, 'cover.jpg'), 'utf8')).toBe('source-cover');
+    // Non-colliding companion files from destination are preserved
+    expect(readFileSync(join(folderRoot, dstDirRel, "Raven's Peace.nfo"), 'utf8')).toBe('<nfo/>');
+    expect(readFileSync(join(folderRoot, dstDirRel, 'metadata.json'), 'utf8')).toBe(
+      '{"stale":true}'
+    );
+  });
+
+  test('still conflicts when destination folder contains an audio file or unrecognized file', async () => {
+    const now = new Date().toISOString();
+    const srcDirRel = 'Glynn Stewart/Unorganized Book';
+    const srcTrackRel = `${srcDirRel}/Unorganized Book.m4b`;
+    const dstDirRel = 'Glynn Stewart/Some Series/Some Series 01 - Unorganized Book';
+
+    mkdirSync(join(folderRoot, srcDirRel), { recursive: true });
+    writeFileSync(join(folderRoot, srcTrackRel), 'primary-audio-payload');
+
+    mkdirSync(join(folderRoot, dstDirRel), { recursive: true });
+    writeFileSync(join(folderRoot, dstDirRel, 'other-audio.m4b'), 'existing-audio');
+
+    conn.db
+      .insert(books)
+      .values({
+        id: 'book-conflict-audio-dst',
+        libraryId: 'lib-1',
+        folderId: 'folder-1',
+        relativePath: srcDirRel,
+        title: 'Unorganized Book',
+        author: 'Glynn Stewart',
+        series: 'Some Series',
+        seriesIndex: '1',
+        isSingleFile: false,
+        durationSec: 120,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    conn.db
+      .insert(tracks)
+      .values({
+        id: 'track-conflict-audio-dst',
+        bookId: 'book-conflict-audio-dst',
+        folderId: 'folder-1',
+        relativePath: srcTrackRel,
+        filename: 'Unorganized Book.m4b',
+        trackIndex: 0,
+        durationSec: 120,
+        sizeBytes: 21,
+        mtimeMs: Date.now(),
+        fingerprint: 'fp-conflict-audio-dst',
+        mimeType: 'audio/mp4',
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    const fakeConfig = { AUDIOBOOKS_DIR: folderRoot, DATA_DIR: tempDir } as AppConfig;
+    const fakeEmbedder = {
+      isBookActive: () => false,
+      getJob: () => null,
+    } as unknown as MetadataEmbedder;
+
+    const audioPlan = await planOrganization(
+      { db: conn.db, config: fakeConfig, embedder: fakeEmbedder },
+      { scope: 'book', bookId: 'book-conflict-audio-dst' }
+    );
+    expect(audioPlan.plan.items[0]!.status).toBe('conflict');
+    expect(audioPlan.plan.items[0]!.reason).toContain('not empty');
+
+    // Replace audio file with an unrecognized user file (.epub) -> still conflict
+    rmSync(join(folderRoot, dstDirRel, 'other-audio.m4b'));
+    writeFileSync(join(folderRoot, dstDirRel, 'book.epub'), 'ebook-bytes');
+
+    const epubPlan = await planOrganization(
+      { db: conn.db, config: fakeConfig, embedder: fakeEmbedder },
+      { scope: 'book', bookId: 'book-conflict-audio-dst' }
+    );
+    expect(epubPlan.plan.items[0]!.status).toBe('conflict');
+    expect(epubPlan.plan.items[0]!.reason).toContain('not empty');
+  });
+
+  test('rewrites non-primary .versions track relativePath in SQLite when organizing a folder book', async () => {
+    const now = new Date().toISOString();
+    const srcDirRel = "Glynn Stewart/Peacekeepers of Sol 01 - Raven's Peace";
+    const srcPrimaryRel = `${srcDirRel}/Peacekeepers of Sol 01 - Raven's Peace.m4b`;
+    const srcAltRel = `${srcDirRel}/.versions/ver-alt-1/Peacekeepers of Sol 01 - Raven's Peace.m4b`;
+    const dstDirRel = "Glynn Stewart/Peacekeepers of Sol/Peacekeepers of Sol 01 - Raven's Peace";
+    const dstAltRel = `${dstDirRel}/.versions/ver-alt-1/Peacekeepers of Sol 01 - Raven's Peace.m4b`;
+
+    mkdirSync(join(folderRoot, srcDirRel, '.versions', 'ver-alt-1'), { recursive: true });
+    writeFileSync(join(folderRoot, srcPrimaryRel), 'primary-opus-payload');
+    writeFileSync(join(folderRoot, srcAltRel), 'original-aac-payload');
+
+    conn.db
+      .insert(books)
+      .values({
+        id: 'book-multiver-move',
+        libraryId: 'lib-1',
+        folderId: 'folder-1',
+        relativePath: srcDirRel,
+        title: "Raven's Peace",
+        author: 'Glynn Stewart',
+        series: 'Peacekeepers of Sol',
+        seriesIndex: '1',
+        isSingleFile: false,
+        durationSec: 120,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .run();
+
+    conn.db
+      .insert(bookVersions)
+      .values([
+        {
+          id: 'ver-prim-move',
+          bookId: 'book-multiver-move',
+          label: 'OPUS 48k',
+          format: 'm4b',
+          isPrimary: true,
+          trackCount: 1,
+          totalSizeBytes: 20,
+          durationSec: 120,
+          createdFrom: 'convert',
+          createdAt: now,
+          updatedAt: now,
+        },
+        {
+          id: 'ver-alt-1',
+          bookId: 'book-multiver-move',
+          label: 'Original',
+          format: 'm4b',
+          isPrimary: false,
+          trackCount: 1,
+          totalSizeBytes: 20,
+          durationSec: 120,
+          createdFrom: 'scan',
+          createdAt: now,
+          updatedAt: now,
+        },
+      ])
+      .run();
+
+    conn.db
+      .insert(tracks)
+      .values([
+        {
+          id: 'track-prim-move',
+          bookId: 'book-multiver-move',
+          versionId: 'ver-prim-move',
+          folderId: 'folder-1',
+          relativePath: srcPrimaryRel,
+          filename: "Peacekeepers of Sol 01 - Raven's Peace.m4b",
+          trackIndex: 0,
+          durationSec: 120,
+          sizeBytes: 20,
+          mtimeMs: Date.now(),
+          fingerprint: 'fp-prim-move',
+          mimeType: 'audio/mp4',
+          createdAt: now,
+          updatedAt: now,
+        },
+        {
+          id: 'track-alt-move',
+          bookId: 'book-multiver-move',
+          versionId: 'ver-alt-1',
+          folderId: 'folder-1',
+          relativePath: srcAltRel,
+          filename: "Peacekeepers of Sol 01 - Raven's Peace.m4b",
+          trackIndex: 0,
+          durationSec: 120,
+          sizeBytes: 20,
+          mtimeMs: Date.now(),
+          fingerprint: 'fp-alt-move',
+          mimeType: 'audio/mp4',
+          createdAt: now,
+          updatedAt: now,
+        },
+      ])
+      .run();
+
+    const fakeConfig = { AUDIOBOOKS_DIR: folderRoot, DATA_DIR: tempDir } as AppConfig;
+    const fakeEmbedder = {
+      isBookActive: () => false,
+      getJob: () => null,
+    } as unknown as MetadataEmbedder;
+
+    const internalPlan = await planOrganization(
+      { db: conn.db, config: fakeConfig, embedder: fakeEmbedder },
+      { scope: 'book', bookId: 'book-multiver-move' }
+    );
+    expect(internalPlan.plan.items[0]!.status).toBe('move');
+
+    const execResult = await executeOrganizePlan({
+      db: conn.db,
+      sqlite: conn.sqlite,
+      embedder: fakeEmbedder,
+      internalPlan,
+      onStartBook: () => {},
+      onFinishBook: () => {},
+    });
+    expect(execResult.succeededCount).toBe(1);
+
+    const altTrackAfter = conn.db
+      .select()
+      .from(tracks)
+      .where(eq(tracks.id, 'track-alt-move'))
+      .get()!;
+    expect(altTrackAfter.relativePath).toBe(dstAltRel);
+    expect(readFileSync(join(folderRoot, dstAltRel), 'utf8')).toBe('original-aac-payload');
   });
 });

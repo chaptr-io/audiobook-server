@@ -33,7 +33,6 @@ const loadBatchImportFileMetadataModal = createMemoizedLoader(
 const loadBatchQuickMatchModal = createMemoizedLoader(
   () => import('../batch/BatchQuickMatchModal')
 );
-const loadLibraryFormModal = createMemoizedLoader(() => import('../admin/LibraryFormModal'));
 
 const BatchEditModal = lazy(() =>
   loadBatchEditModal().then((m) => ({ default: m.BatchEditModal }))
@@ -50,9 +49,6 @@ const BatchImportFileMetadataModal = lazy(() =>
 );
 const BatchQuickMatchModal = lazy(() =>
   loadBatchQuickMatchModal().then((m) => ({ default: m.BatchQuickMatchModal }))
-);
-const LibraryFormModal = lazy(() =>
-  loadLibraryFormModal().then((m) => ({ default: m.LibraryFormModal }))
 );
 
 function ModalLoadingFallback() {
@@ -83,12 +79,6 @@ export interface EmbedSeriesTarget {
   seriesId: string;
   seriesName: string;
   books: BookSummary[];
-}
-
-export interface LibraryFormState {
-  open: boolean;
-  library: LibrarySummary | null;
-  expandOrganization?: boolean;
 }
 
 export interface AddAccountState {
@@ -148,10 +138,6 @@ export interface WorkspaceModalsProps {
   pendingRemoveAccount: PendingRemoveAccount | null;
   onCloseRemoveAccount: () => void;
   onConfirmRemoveAccount: () => void;
-
-  libraryFormState: LibraryFormState;
-  onCloseLibraryForm: () => void;
-  onLibraryFormSaved: (saved: LibrarySummary, isNew: boolean) => void;
 }
 
 export function WorkspaceModals({
@@ -191,9 +177,6 @@ export function WorkspaceModals({
   pendingRemoveAccount,
   onCloseRemoveAccount,
   onConfirmRemoveAccount,
-  libraryFormState,
-  onCloseLibraryForm,
-  onLibraryFormSaved,
 }: WorkspaceModalsProps) {
   const hasSelection = selectedBooks.length > 0;
 
@@ -310,15 +293,6 @@ export function WorkspaceModals({
             onClose={onCloseEmbedSeries}
             onStarted={onEmbedSeriesStarted}
             onCheckStarted={onEmbedCheckStarted}
-          />
-        )}
-
-        {libraryFormState.open && (
-          <LibraryFormModal
-            library={libraryFormState.library}
-            initialExpandOrganization={libraryFormState.expandOrganization}
-            onClose={onCloseLibraryForm}
-            onSaved={onLibraryFormSaved}
           />
         )}
       </Suspense>

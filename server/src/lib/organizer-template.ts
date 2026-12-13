@@ -4,21 +4,6 @@ import { isStandaloneAudioRelativePath } from './series-folder';
 export const BOOK_NUMBER_PADDING_VALUES = ['auto', '2', '3', 'none'] as const;
 export type BookNumberPadding = (typeof BOOK_NUMBER_PADDING_VALUES)[number];
 
-export interface DistinctTitleFilters {
-  ignoredPhrases: string[];
-  extraGenreKeywords: string[];
-}
-
-export const DEFAULT_DISTINCT_TITLE_FILTERS: DistinctTitleFilters = {
-  ignoredPhrases: [],
-  extraGenreKeywords: [],
-};
-
-export const MAX_IGNORED_PHRASES = 200;
-export const MAX_IGNORED_PHRASE_LENGTH = 120;
-export const MAX_EXTRA_GENRE_KEYWORDS = 200;
-export const MAX_EXTRA_GENRE_KEYWORD_LENGTH = 40;
-
 export interface LibraryOrganizationConfig {
   seriesFolderTemplate: string;
   standaloneFolderTemplate: string;
@@ -28,7 +13,6 @@ export interface LibraryOrganizationConfig {
   bookNumberPadding: BookNumberPadding;
   groupMultiAuthorSeries: boolean;
   cleanEmptyFolders: boolean;
-  distinctTitleFilters: DistinctTitleFilters;
 }
 
 export const DEFAULT_LIBRARY_ORGANIZATION_CONFIG: LibraryOrganizationConfig = {
@@ -40,10 +24,6 @@ export const DEFAULT_LIBRARY_ORGANIZATION_CONFIG: LibraryOrganizationConfig = {
   bookNumberPadding: 'auto',
   groupMultiAuthorSeries: true,
   cleanEmptyFolders: true,
-  distinctTitleFilters: {
-    ignoredPhrases: [],
-    extraGenreKeywords: [],
-  },
 };
 
 export type FolderTemplateToken =
@@ -330,107 +310,6 @@ export function validateTemplateString(template: string, kind: TemplateKind): st
   return null;
 }
 
-export function normalizeDistinctTitleFilters(
-  raw?: Partial<DistinctTitleFilters> | null
-): DistinctTitleFilters {
-  const seenPhrases = new Set<string>();
-  const ignoredPhrases: string[] = [];
-  if (Array.isArray(raw?.ignoredPhrases)) {
-    for (const item of raw.ignoredPhrases) {
-      if (typeof item !== 'string') continue;
-      const cleaned = item.trim().replace(/\s+/g, ' ');
-      if (!cleaned || cleaned.length > MAX_IGNORED_PHRASE_LENGTH) continue;
-      const key = cleaned.toLowerCase();
-      if (seenPhrases.has(key)) continue;
-      seenPhrases.add(key);
-      ignoredPhrases.push(cleaned);
-      if (ignoredPhrases.length >= MAX_IGNORED_PHRASES) break;
-    }
-  }
-
-  const seenKeywords = new Set<string>();
-  const extraGenreKeywords: string[] = [];
-  if (Array.isArray(raw?.extraGenreKeywords)) {
-    for (const item of raw.extraGenreKeywords) {
-      if (typeof item !== 'string') continue;
-      const cleaned = item
-        .trim()
-        .toLowerCase()
-        .replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, '');
-      if (
-        !cleaned ||
-        cleaned.length > MAX_EXTRA_GENRE_KEYWORD_LENGTH ||
-        !/^[a-z0-9-]+$/.test(cleaned)
-      ) {
-        continue;
-      }
-      if (seenKeywords.has(cleaned)) continue;
-      seenKeywords.add(cleaned);
-      extraGenreKeywords.push(cleaned);
-      if (extraGenreKeywords.length >= MAX_EXTRA_GENRE_KEYWORDS) break;
-    }
-  }
-
-  return { ignoredPhrases, extraGenreKeywords };
-}
-
-export function validateDistinctTitleFilters(
-  raw?: Partial<DistinctTitleFilters> | null
-): string | null {
-  if (!raw) return null;
-  if (raw.ignoredPhrases !== undefined) {
-    if (!Array.isArray(raw.ignoredPhrases)) {
-      return 'Ignored phrases must be an array of strings';
-    }
-    if (raw.ignoredPhrases.length > MAX_IGNORED_PHRASES) {
-      return `Too many ignored phrases (maximum ${MAX_IGNORED_PHRASES})`;
-    }
-    for (const item of raw.ignoredPhrases) {
-      if (typeof item !== 'string') return 'Each ignored phrase must be a string';
-      const cleaned = item.trim();
-      if (cleaned.length > MAX_IGNORED_PHRASE_LENGTH) {
-        return `Ignored phrase exceeds ${MAX_IGNORED_PHRASE_LENGTH} characters`;
-      }
-    }
-  }
-  if (raw.extraGenreKeywords !== undefined) {
-    if (!Array.isArray(raw.extraGenreKeywords)) {
-      return 'Extra genre keywords must be an array of strings';
-    }
-    if (raw.extraGenreKeywords.length > MAX_EXTRA_GENRE_KEYWORDS) {
-      return `Too many extra genre keywords (maximum ${MAX_EXTRA_GENRE_KEYWORDS})`;
-    }
-    for (const item of raw.extraGenreKeywords) {
-      if (typeof item !== 'string') return 'Each genre keyword must be a string';
-      const cleaned = item
-        .trim()
-        .toLowerCase()
-        .replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, '');
-      if (!cleaned) continue;
-      if (cleaned.length > MAX_EXTRA_GENRE_KEYWORD_LENGTH) {
-        return `Genre keyword "${cleaned}" exceeds ${MAX_EXTRA_GENRE_KEYWORD_LENGTH} characters`;
-      }
-      if (!/^[a-z0-9-]+$/.test(cleaned)) {
-        return `Genre keyword "${item.trim()}" must be a single word (letters, numbers, or hyphens)`;
-      }
-    }
-  }
-  return null;
-}
-
-export function mergeDistinctTitleFilters(
-  ...sources: Array<Partial<DistinctTitleFilters> | null | undefined>
-): DistinctTitleFilters {
-  const ignoredPhrases: string[] = [];
-  const extraGenreKeywords: string[] = [];
-  for (const src of sources) {
-    if (!src) continue;
-    if (Array.isArray(src.ignoredPhrases)) ignoredPhrases.push(...src.ignoredPhrases);
-    if (Array.isArray(src.extraGenreKeywords)) extraGenreKeywords.push(...src.extraGenreKeywords);
-  }
-  return normalizeDistinctTitleFilters({ ignoredPhrases, extraGenreKeywords });
-}
-
 export function validateLibraryOrganizationConfig(
   config: LibraryOrganizationConfig
 ): string | null {
@@ -450,9 +329,6 @@ export function validateLibraryOrganizationConfig(
   const multiErr = validateTemplateString(config.multiFileTemplate, 'multi_file');
   if (multiErr) return `Multi-file track template: ${multiErr}`;
 
-  const filterErr = validateDistinctTitleFilters(config.distinctTitleFilters);
-  if (filterErr) return `Distinct title filters: ${filterErr}`;
-
   return null;
 }
 
@@ -460,12 +336,8 @@ export function mergeLibraryOrganizationConfig(
   base: LibraryOrganizationConfig,
   patch?: Partial<LibraryOrganizationConfig> | null
 ): LibraryOrganizationConfig {
-  const baseFilters = normalizeDistinctTitleFilters(base.distinctTitleFilters);
   if (!patch) {
-    return {
-      ...base,
-      distinctTitleFilters: baseFilters,
-    };
+    return { ...base };
   }
   return {
     seriesFolderTemplate:
@@ -498,14 +370,6 @@ export function mergeLibraryOrganizationConfig(
       typeof patch.cleanEmptyFolders === 'boolean'
         ? patch.cleanEmptyFolders
         : base.cleanEmptyFolders,
-    distinctTitleFilters:
-      patch.distinctTitleFilters !== undefined
-        ? normalizeDistinctTitleFilters({
-            ignoredPhrases: patch.distinctTitleFilters.ignoredPhrases ?? baseFilters.ignoredPhrases,
-            extraGenreKeywords:
-              patch.distinctTitleFilters.extraGenreKeywords ?? baseFilters.extraGenreKeywords,
-          })
-        : baseFilters,
   };
 }
 
@@ -726,24 +590,7 @@ const GENERIC_TAGLINE_WORDS = new Set<string>([
   'harem',
 ]);
 
-function compileWildcardPhraseRegex(phrase: string): RegExp | null {
-  const cleaned = phrase
-    .trim()
-    .replace(/^[\s,:\-–—|.]+|[\s,:\-–—|.!]+$/g, '')
-    .replace(/\s+/g, ' ');
-  if (!cleaned) return null;
-  const escaped = cleaned
-    .split('*')
-    .map((part) => escapeRegexLiteral(part))
-    .join('.*');
-  return new RegExp(`^${escaped}$`, 'i');
-}
-
-function isGenericTagline(
-  raw: string,
-  extraKeywords?: ReadonlySet<string>,
-  ignoredPhraseRegexes?: readonly RegExp[]
-): boolean {
+function isGenericTagline(raw: string): boolean {
   const cleaned = raw
     .trim()
     .replace(/^[\s,:\-–—|.]+|[\s,:\-–—|.!]+$/g, '')
@@ -751,18 +598,6 @@ function isGenericTagline(
     .toLowerCase();
   if (!cleaned) return false;
   if (STANDALONE_GENERIC_TAGLINES.has(cleaned)) return true;
-
-  if (ignoredPhraseRegexes && ignoredPhraseRegexes.length > 0) {
-    const sanitizedForMatch = cleaned
-      .replace(/[<>:"/\\|?*]/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim();
-    for (const re of ignoredPhraseRegexes) {
-      if (re.test(cleaned) || (sanitizedForMatch !== cleaned && re.test(sanitizedForMatch))) {
-        return true;
-      }
-    }
-  }
 
   const articleMatch = cleaned.match(/^(?:a|an)\s+(.+)$/);
   if (!articleMatch?.[1]) return false;
@@ -774,9 +609,9 @@ function isGenericTagline(
   if (tokens.length === 0 || tokens.length > 6) return false;
 
   const last = tokens[tokens.length - 1]!;
-  if (!GENERIC_TAGLINE_NOUNS.has(last) && !extraKeywords?.has(last)) return false;
+  if (!GENERIC_TAGLINE_NOUNS.has(last)) return false;
 
-  return tokens.every((t) => GENERIC_TAGLINE_WORDS.has(t) || Boolean(extraKeywords?.has(t)));
+  return tokens.every((t) => GENERIC_TAGLINE_WORDS.has(t));
 }
 
 function escapeRegexLiteral(s: string): string {
@@ -915,8 +750,7 @@ function isMatchingBookNumberMarker(
 export function resolveDistinctTitle(
   rawTitle: string,
   rawSeries?: string | null,
-  rawBookNumber?: string | null,
-  customFilters?: Partial<DistinctTitleFilters> | null
+  rawBookNumber?: string | null
 ): string {
   const initial = rawTitle.trim();
   if (!initial) return '';
@@ -925,23 +759,7 @@ export function resolveDistinctTitle(
   const seriesSource = buildSeriesRegexSource(rawSeries);
   if (!seriesSource) return initial;
 
-  const normalizedFilters = customFilters ? normalizeDistinctTitleFilters(customFilters) : null;
-  const extraKeywordSet =
-    normalizedFilters && normalizedFilters.extraGenreKeywords.length > 0
-      ? new Set(
-          normalizedFilters.extraGenreKeywords.flatMap((kw) =>
-            kw.includes('-') ? [kw, ...kw.split('-').filter(Boolean)] : [kw]
-          )
-        )
-      : undefined;
-  const ignoredPhraseRegexes =
-    normalizedFilters && normalizedFilters.ignoredPhrases.length > 0
-      ? normalizedFilters.ignoredPhrases
-          .map(compileWildcardPhraseRegex)
-          .filter((re): re is RegExp => re !== null)
-      : undefined;
-  const isTaglineOrIgnored = (s: string) =>
-    isGenericTagline(s, extraKeywordSet, ignoredPhraseRegexes);
+  const isTaglineOrIgnored = (s: string) => isGenericTagline(s);
 
   const targetNormNum = normalizeBookNumberForComparison(rawBookNumber);
   const exactSeriesRe = new RegExp(`^${seriesSource}$`, 'i');
@@ -1324,12 +1142,7 @@ function buildBookTokenMap(
     book_number_raw: sanitizeTokenValue(rawBookNumber),
     title: sanitizeTokenValue(ctx.title || 'Untitled'),
     distinct_title: sanitizeTokenValue(
-      resolveDistinctTitle(
-        ctx.title || 'Untitled',
-        ctx.series,
-        ctx.seriesIndex,
-        config.distinctTitleFilters
-      )
+      resolveDistinctTitle(ctx.title || 'Untitled', ctx.series, ctx.seriesIndex)
     ),
     subtitle: sanitizeTokenValue(ctx.subtitle ?? ''),
     year: sanitizeTokenValue(resolveBookYear(ctx)),

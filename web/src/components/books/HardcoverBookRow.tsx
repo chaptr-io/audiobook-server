@@ -1,6 +1,16 @@
-import { AlertCircle, ExternalLink, Link2, Loader2, RefreshCw, Unlink } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import {
+  AlertCircle,
+  ExternalLink,
+  Link2,
+  Loader2,
+  MoreHorizontal,
+  RefreshCw,
+  Unlink,
+} from 'lucide-react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { ApiError, api } from '../../lib/api';
+import { usePopoverDismiss } from '../../lib/usePopoverDismiss';
+import { usePopoverPosition } from '../../lib/usePopoverPosition';
 import type { HardcoverBookMapping } from '../../types/api';
 import { ConfirmModal } from '../ui/ConfirmModal';
 import { HardcoverMatchModal } from './HardcoverMatchModal';
@@ -16,9 +26,32 @@ export function HardcoverBookRow({ bookId, bookTitle, bookAuthor }: HardcoverBoo
   const [mapping, setMapping] = useState<HardcoverBookMapping | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [unlinking, setUnlinking] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [matchModalOpen, setMatchModalOpen] = useState(false);
   const [unlinkModalOpen, setUnlinkModalOpen] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'error'; text: string } | null>(null);
+
+  const menuContainerRef = useRef<HTMLDivElement | null>(null);
+  const menuTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const menuPanelRef = useRef<HTMLDivElement | null>(null);
+  const menuId = useId();
+
+  const popoverStyle = usePopoverPosition({
+    open: menuOpen,
+    anchorRef: menuContainerRef,
+    panelRef: menuPanelRef,
+    align: 'right',
+    side: 'bottom',
+    offset: 6,
+  });
+
+  const closeMenu = useCallback(() => setMenuOpen(false), []);
+  usePopoverDismiss({
+    open: menuOpen,
+    containerRef: menuContainerRef,
+    onClose: closeMenu,
+    returnFocusRef: menuTriggerRef,
+  });
 
   const load = useCallback(async () => {
     try {
@@ -78,74 +111,126 @@ export function HardcoverBookRow({ bookId, bookTitle, bookAuthor }: HardcoverBoo
   return (
     <>
       <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">Hardcover</dt>
-      <dd className="min-w-0 space-y-1.5 text-stone-200">
-        <div className="flex flex-wrap items-center gap-2">
+      <dd className="min-w-0 space-y-1 text-stone-200">
+        <div className="flex min-w-0 items-center gap-1.5">
           {mapping ? (
             <>
               <a
                 href={mapping.hardcoverUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-amber-300/90 transition hover:text-amber-200"
+                className="group/hc inline-flex min-w-0 items-center gap-1.5 text-amber-300/90 transition hover:text-amber-200"
               >
-                <span className="max-w-[220px] truncate">
+                <span className="truncate">
                   {mapping.hardcoverTitle || `Book #${mapping.hardcoverBookId}`}
                 </span>
-                <ExternalLink aria-hidden="true" className="h-3 w-3 shrink-0" />
+                <ExternalLink
+                  aria-hidden="true"
+                  className="h-3 w-3 shrink-0 text-amber-400/70 transition group-hover/hc:text-amber-200"
+                />
               </a>
-              <button
-                type="button"
-                onClick={() => void handleSyncNow()}
-                disabled={syncing}
-                className="inline-flex items-center gap-1 rounded-md border border-stone-700 bg-stone-800/80 px-2 py-0.5 text-[11px] font-medium text-stone-200 transition hover:bg-stone-700 disabled:opacity-50"
-              >
-                {syncing ? (
-                  <Loader2 className="h-3 w-3 animate-spin" />
-                ) : (
-                  <RefreshCw className="h-3 w-3" />
+
+              <div ref={menuContainerRef} className="relative shrink-0">
+                <button
+                  ref={menuTriggerRef}
+                  type="button"
+                  disabled={syncing}
+                  aria-haspopup="menu"
+                  aria-expanded={menuOpen}
+                  aria-controls={menuOpen ? menuId : undefined}
+                  aria-label="Hardcover actions"
+                  title={syncing ? 'Syncing to Hardcover…' : 'Hardcover actions'}
+                  onClick={() => setMenuOpen((prev) => !prev)}
+                  className={`inline-flex h-6 w-6 items-center justify-center rounded-md transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 disabled:opacity-60 ${
+                    menuOpen
+                      ? 'bg-stone-800 text-stone-100'
+                      : 'text-stone-400 hover:bg-stone-800/80 hover:text-stone-200'
+                  }`}
+                >
+                  {syncing ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-400" />
+                  ) : (
+                    <MoreHorizontal className="h-3.5 w-3.5" />
+                  )}
+                </button>
+
+                {menuOpen && (
+                  <div
+                    id={menuId}
+                    ref={menuPanelRef}
+                    role="menu"
+                    aria-label="Hardcover actions"
+                    style={popoverStyle}
+                    className="animate-popover-in theme-popover-shadow absolute z-40 w-44 rounded-xl border border-stone-700/80 bg-stone-900/95 py-1 backdrop-blur-xl"
+                  >
+                    <button
+                      type="button"
+                      role="menuitem"
+                      disabled={syncing}
+                      onClick={() => {
+                        setMenuOpen(false);
+                        void handleSyncNow();
+                      }}
+                      className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs font-medium text-stone-200 transition hover:bg-stone-800/80 disabled:opacity-50"
+                    >
+                      <RefreshCw className="h-3.5 w-3.5 shrink-0 text-stone-400" />
+                      <span>Sync now</span>
+                    </button>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        setMatchModalOpen(true);
+                      }}
+                      className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs font-medium text-stone-200 transition hover:bg-stone-800/80"
+                    >
+                      <Link2 className="h-3.5 w-3.5 shrink-0 text-stone-400" />
+                      <span>Change match</span>
+                    </button>
+                    <div role="separator" className="my-1 border-t border-stone-800/90" />
+                    <button
+                      type="button"
+                      role="menuitem"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        setUnlinkModalOpen(true);
+                      }}
+                      className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-xs font-medium text-rose-300 transition hover:bg-rose-500/10"
+                    >
+                      <Unlink className="h-3.5 w-3.5 shrink-0" />
+                      <span>Unlink</span>
+                    </button>
+                  </div>
                 )}
-                Sync
-              </button>
-              <button
-                type="button"
-                onClick={() => setMatchModalOpen(true)}
-                className="inline-flex items-center gap-1 rounded-md border border-stone-700 bg-stone-800/80 px-2 py-0.5 text-[11px] font-medium text-stone-300 transition hover:bg-stone-700"
-              >
-                <Link2 className="h-3 w-3" />
-                Change
-              </button>
-              <button
-                type="button"
-                onClick={() => setUnlinkModalOpen(true)}
-                aria-label="Unlink Hardcover book"
-                className="inline-flex items-center gap-1 rounded-md border border-stone-800 bg-stone-900 px-1.5 py-0.5 text-[11px] text-stone-400 transition hover:border-rose-500/40 hover:text-rose-300"
-              >
-                <Unlink className="h-3 w-3" />
-              </button>
+              </div>
             </>
           ) : (
             <>
-              <span className="text-xs text-stone-400">Not linked</span>
+              <span className="text-stone-500">Not linked</span>
+              <span aria-hidden="true" className="text-stone-600">
+                ·
+              </span>
               <button
                 type="button"
                 onClick={() => setMatchModalOpen(true)}
-                className="inline-flex items-center gap-1 rounded-md border border-stone-700 bg-stone-800/80 px-2 py-0.5 text-[11px] font-medium text-amber-300 transition hover:bg-stone-700"
+                className="text-xs font-medium text-amber-300/90 transition hover:text-amber-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60"
               >
-                <Link2 className="h-3 w-3" />
                 Match
               </button>
               <button
                 type="button"
                 onClick={() => void handleSyncNow()}
                 disabled={syncing}
-                className="inline-flex items-center gap-1 rounded-md border border-stone-700 bg-stone-800/80 px-2 py-0.5 text-[11px] font-medium text-stone-200 transition hover:bg-stone-700 disabled:opacity-50"
+                aria-label="Auto-sync to Hardcover"
+                title={syncing ? 'Syncing to Hardcover…' : 'Auto-sync to Hardcover'}
+                className="inline-flex h-6 w-6 items-center justify-center rounded-md text-stone-400 transition hover:bg-stone-800/80 hover:text-stone-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 disabled:opacity-50"
               >
                 {syncing ? (
-                  <Loader2 className="h-3 w-3 animate-spin" />
+                  <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-400" />
                 ) : (
-                  <RefreshCw className="h-3 w-3" />
+                  <RefreshCw className="h-3.5 w-3.5" />
                 )}
-                Auto-Sync
               </button>
             </>
           )}

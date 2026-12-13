@@ -1235,122 +1235,7 @@ describe('File System Organizer', () => {
     expect(afterTemplateChange.items[0]!.title).toBe('Pinned Book');
   });
 
-  it('persists per-library distinct_title filters and applies them in preview & organization status', async () => {
-    ctx = createTestContext();
-    const admin = await registerUser(ctx.app, 'admin');
-    const adminHeaders = {
-      Authorization: `Bearer ${admin.body.accessToken}`,
-      'Content-Type': 'application/json',
-    };
-
-    // Create two series books with custom taglines already located in clean folders
-    const dir1 = join(ctx.audiobooksDir, 'Author A', 'Card World', 'Card World 01');
-    await createMp3Fixture(join(dir1, 'Card World 01.mp3'), {
-      title: 'Card World 1: A Deckbuilding Fantasy',
-      album: 'Card World 1: A Deckbuilding Fantasy',
-      artist: 'Author A',
-    });
-    writeFileSync(
-      join(dir1, 'metadata.json'),
-      JSON.stringify({
-        title: 'Card World 1: A Deckbuilding Fantasy',
-        author: 'Author A',
-        series: 'Card World',
-        seriesIndex: '1',
-      })
-    );
-
-    const dir2 = join(ctx.audiobooksDir, 'Author A', 'Card World', 'Card World 02');
-    await createMp3Fixture(join(dir2, 'Card World 02.mp3'), {
-      title: 'Card World 2: Dramatized Adaptation',
-      album: 'Card World 2: Dramatized Adaptation',
-      artist: 'Author A',
-    });
-    writeFileSync(
-      join(dir2, 'metadata.json'),
-      JSON.stringify({
-        title: 'Card World 2: Dramatized Adaptation',
-        author: 'Author A',
-        series: 'Card World',
-        seriesIndex: '2',
-      })
-    );
-
-    const libsRes = await ctx.app.request('/api/libraries', { headers: adminHeaders });
-    const libId = ((await libsRes.json()) as { items: Array<{ id: string }> }).items[0]!.id;
-    await ctx.app.request(`/api/libraries/${libId}/scan`, {
-      method: 'POST',
-      headers: adminHeaders,
-    });
-
-    // Before custom filters, both books want to append their taglines -> willMoveCount === 2
-    const previewBefore = (await (
-      await ctx.app.request('/api/organize/preview', {
-        method: 'POST',
-        headers: adminHeaders,
-        body: JSON.stringify({ scope: 'library', libraryId: libId }),
-      })
-    ).json()) as { willMoveCount: number; unchangedCount: number };
-    expect(previewBefore.willMoveCount).toBe(2);
-
-    // Reject invalid multi-word keyword on PATCH /api/libraries/:id
-    const badPatch = await ctx.app.request(`/api/libraries/${libId}`, {
-      method: 'PATCH',
-      headers: adminHeaders,
-      body: JSON.stringify({
-        organization: {
-          distinctTitleFilters: {
-            ignoredPhrases: [],
-            extraGenreKeywords: ['two words'],
-          },
-        },
-      }),
-    });
-    expect(badPatch.status).toBe(400);
-
-    // Save per-library extraGenreKeywords + wildcard ignoredPhrases -> both books become unchanged!
-    const patchLib = await ctx.app.request(`/api/libraries/${libId}`, {
-      method: 'PATCH',
-      headers: adminHeaders,
-      body: JSON.stringify({
-        organization: {
-          distinctTitleFilters: {
-            ignoredPhrases: ['Dramatized *'],
-            extraGenreKeywords: ['Deckbuilding'],
-          },
-        },
-      }),
-    });
-    expect(patchLib.status).toBe(200);
-    const updatedLib = (await patchLib.json()) as {
-      organization: {
-        distinctTitleFilters?: { ignoredPhrases: string[]; extraGenreKeywords: string[] };
-      };
-    };
-    expect(updatedLib.organization.distinctTitleFilters).toEqual({
-      ignoredPhrases: ['Dramatized *'],
-      extraGenreKeywords: ['deckbuilding'],
-    });
-
-    // Preview now reports both books already organized (0 moves, 2 unchanged)
-    const previewAfter = (await (
-      await ctx.app.request('/api/organize/preview', {
-        method: 'POST',
-        headers: adminHeaders,
-        body: JSON.stringify({ scope: 'library', libraryId: libId }),
-      })
-    ).json()) as { willMoveCount: number; unchangedCount: number };
-    expect(previewAfter.willMoveCount).toBe(0);
-    expect(previewAfter.unchangedCount).toBe(2);
-
-    // GET /api/books?organized=true also reflects the per-library filters
-    const organizedBooks = (await (
-      await ctx.app.request('/api/books?organized=true', { headers: adminHeaders })
-    ).json()) as { total: number };
-    expect(organizedBooks.total).toBe(2);
-  });
-
-  it('returns accurate isOrganized on book/batch mutations and broadcasts library_updated on library filter updates', async () => {
+  it('returns accurate isOrganized on book/batch mutations and broadcasts library_updated on library organization updates', async () => {
     ctx = createTestContext();
     const admin = await registerUser(ctx.app, 'admin');
     const jsonHeaders = {
@@ -1417,7 +1302,7 @@ describe('File System Organizer', () => {
     };
     expect(batchDirtyBody.items[0]!.isOrganized).toBe(false);
 
-    // PATCH /api/libraries/:id updating per-library distinctTitleFilters should broadcast library_updated ('libraries_changed')
+    // PATCH /api/libraries/:id updating library organization should broadcast library_updated ('libraries_changed')
     const emittedReasons: string[] = [];
     const unsubscribe = ctx.deps.events.subscribe((ev) => {
       if (ev.type === 'library_updated') {
@@ -1425,19 +1310,16 @@ describe('File System Organizer', () => {
       }
     });
     try {
-      const patchFilters = await ctx.app.request(`/api/libraries/${libId}`, {
+      const patchOrg = await ctx.app.request(`/api/libraries/${libId}`, {
         method: 'PATCH',
         headers: jsonHeaders,
         body: JSON.stringify({
           organization: {
-            distinctTitleFilters: {
-              ignoredPhrases: ['Bonus Edition'],
-              extraGenreKeywords: [],
-            },
+            bookNumberPadding: '3',
           },
         }),
       });
-      expect(patchFilters.status).toBe(200);
+      expect(patchOrg.status).toBe(200);
       expect(emittedReasons).toContain('libraries_changed');
     } finally {
       unsubscribe();

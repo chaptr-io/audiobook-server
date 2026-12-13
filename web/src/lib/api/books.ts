@@ -25,6 +25,7 @@ export const booksApi = {
       search?: string;
       matched?: boolean;
       organized?: boolean;
+      inProgress?: boolean;
       fileMetadataSync?: 'synced' | 'out_of_sync' | 'unchecked';
       sort?: 'title' | 'author' | 'series' | 'recent' | 'duration' | 'duration_asc' | 'relevance';
       includeMissing?: boolean;
@@ -32,6 +33,7 @@ export const booksApi = {
       includeOrgStatus?: boolean;
       limit?: number;
       offset?: number;
+      noCache?: boolean;
     },
     signal?: AbortSignal
   ) => {
@@ -40,6 +42,8 @@ export const booksApi = {
     if (params?.search) qs.set('search', params.search);
     if (params?.matched !== undefined) qs.set('matched', params.matched ? 'true' : 'false');
     if (params?.organized !== undefined) qs.set('organized', params.organized ? 'true' : 'false');
+    if (params?.inProgress !== undefined)
+      qs.set('inProgress', params.inProgress ? 'true' : 'false');
     if (params?.fileMetadataSync) qs.set('fileMetadataSync', params.fileMetadataSync);
     if (params?.sort) qs.set('sort', params.sort);
     if (params?.includeMissing) qs.set('includeMissing', 'true');
@@ -56,7 +60,7 @@ export const booksApi = {
           url,
           signal ? { signal } : {}
         ),
-      { signal }
+      { signal, ttlMs: params?.noCache ? 0 : undefined }
     );
   },
   listAllBooks: async (

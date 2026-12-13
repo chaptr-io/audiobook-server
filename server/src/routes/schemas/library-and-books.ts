@@ -55,13 +55,6 @@ export const BookNumberPaddingSchema = z
   .enum(['auto', '2', '3', 'none'])
   .openapi('BookNumberPadding');
 
-export const DistinctTitleFiltersSchema = z
-  .object({
-    ignoredPhrases: z.array(z.string().max(120)).max(200),
-    extraGenreKeywords: z.array(z.string().max(40)).max(200),
-  })
-  .openapi('DistinctTitleFilters');
-
 export const LibraryOrganizationConfigSchema = z
   .object({
     seriesFolderTemplate: z.string().trim().min(1).max(500),
@@ -72,7 +65,6 @@ export const LibraryOrganizationConfigSchema = z
     bookNumberPadding: BookNumberPaddingSchema,
     groupMultiAuthorSeries: z.boolean(),
     cleanEmptyFolders: z.boolean(),
-    distinctTitleFilters: DistinctTitleFiltersSchema.optional(),
   })
   .openapi('LibraryOrganizationConfig');
 

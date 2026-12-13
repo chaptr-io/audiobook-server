@@ -1,13 +1,4 @@
-import type {
-  BookNumberPadding,
-  DistinctTitleFilters,
-  LibraryOrganizationConfig,
-} from '../types/api';
-
-export const DEFAULT_DISTINCT_TITLE_FILTERS: DistinctTitleFilters = {
-  ignoredPhrases: [],
-  extraGenreKeywords: [],
-};
+import type { BookNumberPadding, LibraryOrganizationConfig } from '../types/api';
 
 export const DEFAULT_ORGANIZATION_CONFIG: LibraryOrganizationConfig = {
   seriesFolderTemplate: '{author}/{series}/[{series} {book_number}][ - {distinct_title}]',
@@ -18,10 +9,6 @@ export const DEFAULT_ORGANIZATION_CONFIG: LibraryOrganizationConfig = {
   bookNumberPadding: 'auto',
   groupMultiAuthorSeries: true,
   cleanEmptyFolders: true,
-  distinctTitleFilters: {
-    ignoredPhrases: [],
-    extraGenreKeywords: [],
-  },
 };
 
 export interface OrganizationPreset {
@@ -368,59 +355,7 @@ export function detectMatchingPresetId(config: LibraryOrganizationConfig): strin
   return match?.id ?? 'custom';
 }
 
-export function normalizeDistinctTitleFiltersClient(
-  raw?: Partial<DistinctTitleFilters> | null
-): DistinctTitleFilters {
-  const seenPhrases = new Set<string>();
-  const ignoredPhrases: string[] = [];
-  if (Array.isArray(raw?.ignoredPhrases)) {
-    for (const item of raw.ignoredPhrases) {
-      if (typeof item !== 'string') continue;
-      const cleaned = item.trim().replace(/\s+/g, ' ');
-      if (!cleaned || cleaned.length > 120) continue;
-      const key = cleaned.toLowerCase();
-      if (seenPhrases.has(key)) continue;
-      seenPhrases.add(key);
-      ignoredPhrases.push(cleaned);
-      if (ignoredPhrases.length >= 200) break;
-    }
-  }
-
-  const seenKeywords = new Set<string>();
-  const extraGenreKeywords: string[] = [];
-  if (Array.isArray(raw?.extraGenreKeywords)) {
-    for (const item of raw.extraGenreKeywords) {
-      if (typeof item !== 'string') continue;
-      const cleaned = item
-        .trim()
-        .toLowerCase()
-        .replace(/^[^a-z0-9]+|[^a-z0-9]+$/g, '');
-      if (!cleaned || cleaned.length > 40 || !/^[a-z0-9-]+$/.test(cleaned)) continue;
-      if (seenKeywords.has(cleaned)) continue;
-      seenKeywords.add(cleaned);
-      extraGenreKeywords.push(cleaned);
-      if (extraGenreKeywords.length >= 200) break;
-    }
-  }
-
-  return { ignoredPhrases, extraGenreKeywords };
-}
-
-export function mergeDistinctTitleFiltersClient(
-  ...sources: Array<Partial<DistinctTitleFilters> | null | undefined>
-): DistinctTitleFilters {
-  const ignoredPhrases: string[] = [];
-  const extraGenreKeywords: string[] = [];
-  for (const src of sources) {
-    if (!src) continue;
-    if (Array.isArray(src.ignoredPhrases)) ignoredPhrases.push(...src.ignoredPhrases);
-    if (Array.isArray(src.extraGenreKeywords)) extraGenreKeywords.push(...src.extraGenreKeywords);
-  }
-  return normalizeDistinctTitleFiltersClient({ ignoredPhrases, extraGenreKeywords });
-}
-
 export function isCustomOrganizationConfig(config: LibraryOrganizationConfig): boolean {
-  const filters = normalizeDistinctTitleFiltersClient(config.distinctTitleFilters);
   return (
     config.seriesFolderTemplate !== DEFAULT_ORGANIZATION_CONFIG.seriesFolderTemplate ||
     config.standaloneFolderTemplate !== DEFAULT_ORGANIZATION_CONFIG.standaloneFolderTemplate ||
@@ -429,9 +364,7 @@ export function isCustomOrganizationConfig(config: LibraryOrganizationConfig): b
     config.multiFileTemplate !== DEFAULT_ORGANIZATION_CONFIG.multiFileTemplate ||
     config.bookNumberPadding !== DEFAULT_ORGANIZATION_CONFIG.bookNumberPadding ||
     config.groupMultiAuthorSeries !== DEFAULT_ORGANIZATION_CONFIG.groupMultiAuthorSeries ||
-    config.cleanEmptyFolders !== DEFAULT_ORGANIZATION_CONFIG.cleanEmptyFolders ||
-    filters.ignoredPhrases.length > 0 ||
-    filters.extraGenreKeywords.length > 0
+    config.cleanEmptyFolders !== DEFAULT_ORGANIZATION_CONFIG.cleanEmptyFolders
   );
 }
 
@@ -651,24 +584,7 @@ const GENERIC_TAGLINE_WORDS = new Set<string>([
   'harem',
 ]);
 
-function compileWildcardPhraseRegex(phrase: string): RegExp | null {
-  const cleaned = phrase
-    .trim()
-    .replace(/^[\s,:\-–—|.]+|[\s,:\-–—|.!]+$/g, '')
-    .replace(/\s+/g, ' ');
-  if (!cleaned) return null;
-  const escaped = cleaned
-    .split('*')
-    .map((part) => escapeRegexLiteral(part))
-    .join('.*');
-  return new RegExp(`^${escaped}$`, 'i');
-}
-
-function isGenericTagline(
-  raw: string,
-  extraKeywords?: ReadonlySet<string>,
-  ignoredPhraseRegexes?: readonly RegExp[]
-): boolean {
+function isGenericTagline(raw: string): boolean {
   const cleaned = raw
     .trim()
     .replace(/^[\s,:\-–—|.]+|[\s,:\-–—|.!]+$/g, '')
@@ -676,18 +592,6 @@ function isGenericTagline(
     .toLowerCase();
   if (!cleaned) return false;
   if (STANDALONE_GENERIC_TAGLINES.has(cleaned)) return true;
-
-  if (ignoredPhraseRegexes && ignoredPhraseRegexes.length > 0) {
-    const sanitizedForMatch = cleaned
-      .replace(/[<>:"/\\|?*]/g, ' ')
-      .replace(/\s+/g, ' ')
-      .trim();
-    for (const re of ignoredPhraseRegexes) {
-      if (re.test(cleaned) || (sanitizedForMatch !== cleaned && re.test(sanitizedForMatch))) {
-        return true;
-      }
-    }
-  }
 
   const articleMatch = cleaned.match(/^(?:a|an)\s+(.+)$/);
   if (!articleMatch?.[1]) return false;
@@ -699,9 +603,9 @@ function isGenericTagline(
   if (tokens.length === 0 || tokens.length > 6) return false;
 
   const last = tokens[tokens.length - 1]!;
-  if (!GENERIC_TAGLINE_NOUNS.has(last) && !extraKeywords?.has(last)) return false;
+  if (!GENERIC_TAGLINE_NOUNS.has(last)) return false;
 
-  return tokens.every((t) => GENERIC_TAGLINE_WORDS.has(t) || Boolean(extraKeywords?.has(t)));
+  return tokens.every((t) => GENERIC_TAGLINE_WORDS.has(t));
 }
 
 function escapeRegexLiteral(s: string): string {
@@ -829,8 +733,7 @@ function isMatchingBookNumberMarker(
 export function resolveDistinctTitleClient(
   rawTitle: string,
   rawSeries?: string | null,
-  rawBookNumber?: string | null,
-  customFilters?: Partial<DistinctTitleFilters> | null
+  rawBookNumber?: string | null
 ): string {
   const initial = rawTitle.trim();
   if (!initial) return '';
@@ -839,25 +742,7 @@ export function resolveDistinctTitleClient(
   const seriesSource = buildSeriesRegexSource(rawSeries);
   if (!seriesSource) return initial;
 
-  const normalizedFilters = customFilters
-    ? normalizeDistinctTitleFiltersClient(customFilters)
-    : null;
-  const extraKeywordSet =
-    normalizedFilters && normalizedFilters.extraGenreKeywords.length > 0
-      ? new Set(
-          normalizedFilters.extraGenreKeywords.flatMap((kw) =>
-            kw.includes('-') ? [kw, ...kw.split('-').filter(Boolean)] : [kw]
-          )
-        )
-      : undefined;
-  const ignoredPhraseRegexes =
-    normalizedFilters && normalizedFilters.ignoredPhrases.length > 0
-      ? normalizedFilters.ignoredPhrases
-          .map(compileWildcardPhraseRegex)
-          .filter((re): re is RegExp => re !== null)
-      : undefined;
-  const isTaglineOrIgnored = (s: string) =>
-    isGenericTagline(s, extraKeywordSet, ignoredPhraseRegexes);
+  const isTaglineOrIgnored = (s: string) => isGenericTagline(s);
 
   const targetNormNum = normalizeBookNumberForComparison(rawBookNumber);
   const exactSeriesRe = new RegExp(`^${seriesSource}$`, 'i');
@@ -1092,7 +977,6 @@ export function buildOrganizationExamples(
   config: LibraryOrganizationConfig,
   libraryName = 'Audiobooks'
 ): OrganizationExamplePreview[] {
-  const effectiveFilters = normalizeDistinctTitleFiltersClient(config.distinctTitleFilters);
   const makeValues = (opts: {
     author: string;
     authorSort: string;
@@ -1113,9 +997,7 @@ export function buildOrganizationExamples(
     book_number: sanitizeVal(formatNum(opts.seq, config.bookNumberPadding, 10)),
     book_number_raw: sanitizeVal(formatNum(opts.seq, 'none', 10)),
     title: sanitizeVal(opts.title),
-    distinct_title: sanitizeVal(
-      resolveDistinctTitleClient(opts.title, opts.series, opts.seq, effectiveFilters)
-    ),
+    distinct_title: sanitizeVal(resolveDistinctTitleClient(opts.title, opts.series, opts.seq)),
     subtitle: sanitizeVal(opts.subtitle),
     year: opts.year,
     narrator: sanitizeVal(opts.narrator),

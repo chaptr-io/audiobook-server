@@ -5,8 +5,6 @@ import {
   formatAuthorSort,
   formatBookNumber,
   type LibraryOrganizationConfig,
-  mergeDistinctTitleFilters,
-  normalizeDistinctTitleFilters,
   parseLibraryOrganizationConfig,
   renderBookFolderPath,
   renderTrackFilename,
@@ -14,7 +12,6 @@ import {
   sanitizePathSegment,
   validateAndNormalizeManualFolderPath,
   validateAndNormalizeManualTrackFilename,
-  validateDistinctTitleFilters,
   validateLibraryOrganizationConfig,
   validateTemplateString,
 } from '../src/lib/organizer-template';
@@ -334,83 +331,7 @@ describe('Organizer Template Engine', () => {
       ).toBe('OstensibleMammal/Path of the Deathless/Path of the Deathless 04');
     });
 
-    it('supports custom ignored phrases (with * wildcards), extra genre keywords, merging, and validation', () => {
-      const globalFilters = normalizeDistinctTitleFilters({
-        ignoredPhrases: ['Dramatized Adaptation', 'A * LitRPG', '  dramatized adaptation  '],
-        extraGenreKeywords: ['Deckbuilding', 'regressor', 'deckbuilding'],
-      });
-      expect(globalFilters.ignoredPhrases).toEqual(['Dramatized Adaptation', 'A * LitRPG']);
-      expect(globalFilters.extraGenreKeywords).toEqual(['deckbuilding', 'regressor']);
-
-      const merged = mergeDistinctTitleFilters(globalFilters, {
-        ignoredPhrases: ['* Edition'],
-        extraGenreKeywords: ['tower'],
-      });
-      expect(merged.ignoredPhrases).toEqual(['Dramatized Adaptation', 'A * LitRPG', '* Edition']);
-      expect(merged.extraGenreKeywords).toEqual(['deckbuilding', 'regressor', 'tower']);
-
-      // Exact ignored phrase in parenthetical or suffix
-      expect(resolveDistinctTitle('Unsouled (Dramatized Adaptation)', 'Cradle', '1', merged)).toBe(
-        'Unsouled'
-      );
-      expect(
-        resolveDistinctTitle(
-          'Path of the Deathless Book 4: Dramatized Adaptation',
-          'Path of the Deathless',
-          '4',
-          merged
-        )
-      ).toBe('');
-
-      // Wildcard phrase
-      expect(
-        resolveDistinctTitle(
-          'Path of the Deathless Book 4: A Card-Based LitRPG',
-          'Path of the Deathless',
-          '4',
-          merged
-        )
-      ).toBe('');
-      expect(
-        resolveDistinctTitle(
-          'The Way of Kings (GraphicAudio Edition)',
-          'The Stormlight Archive',
-          '1',
-          merged
-        )
-      ).toBe('The Way of Kings');
-
-      // Extra genre keyword works inside A/An ... taglines
-      expect(
-        resolveDistinctTitle(
-          'Path of the Deathless Book 4: A Deckbuilding Fantasy',
-          'Path of the Deathless',
-          '4',
-          merged
-        )
-      ).toBe('');
-      expect(
-        resolveDistinctTitle(
-          'Path of the Deathless Book 4: A Regressor Tower Adventure',
-          'Path of the Deathless',
-          '4',
-          merged
-        )
-      ).toBe('');
-
-      // Real titles remain safe
-      expect(resolveDistinctTitle('A Game of Thrones', 'A Song of Ice and Fire', '1', merged)).toBe(
-        'A Game of Thrones'
-      );
-
-      // Validation rejects multi-word genre keywords
-      expect(validateDistinctTitleFilters({ extraGenreKeywords: ['two words'] })).toContain(
-        'single word'
-      );
-      expect(validateDistinctTitleFilters(merged)).toBeNull();
-    });
-
-    it('treats trailing Series/Trilogy words as optional when matching series names and tolerates path-sanitized punctuation in ignored phrases', () => {
+    it('treats trailing Series/Trilogy words as optional when matching series names', () => {
       // Series named "System Universe Series" matches "(System Universe Book 9)" and then strips ": A LitRPG Adventure"
       expect(
         resolveDistinctTitle(
@@ -427,18 +348,6 @@ describe('Organizer Template Engine', () => {
 
       // Does not strip "Series" when it is the only core word
       expect(resolveDistinctTitle('The Series Book 1: Opening', 'The Series', '1')).toBe('Opening');
-
-      // Ignored phrase copied from sanitized path (without colon or question mark) still matches
-      expect(
-        resolveDistinctTitle('Book 3: Special: Bonus Story?', 'My Saga', '3', {
-          ignoredPhrases: ['Special Bonus Story'],
-        })
-      ).toBe('');
-      expect(
-        resolveDistinctTitle('Hero Rising: Part One (Bonus: Director Cut)', 'My Saga', '2', {
-          ignoredPhrases: ['Bonus Director Cut'],
-        })
-      ).toBe('Hero Rising: Part One');
     });
 
     it('preserves non-delimited titles, mismatched book numbers, unnumbered titles, and standalone books', () => {

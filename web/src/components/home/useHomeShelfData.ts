@@ -42,10 +42,12 @@ export interface UseHomeShelfDataParams {
   activeBook: BookSummary | null;
   isPlaying: boolean;
   seriesShuffleSeed: number;
+  allLibrariesInProgressBooks?: BookSummary[];
 }
 
 export interface HomeShelfData {
   resolvedLayout: HomeSectionItem[];
+  moreInProgressAllLibraries: boolean;
   collectionsById: Map<string, CollectionSummary>;
   pinnedCollectionBooksMap: Map<string, BookSummary[]>;
   inProgressBooks: BookSummary[];
@@ -73,10 +75,17 @@ export function useHomeShelfData({
   activeBook,
   isPlaying,
   seriesShuffleSeed,
+  allLibrariesInProgressBooks,
 }: UseHomeShelfDataParams): HomeShelfData {
   const resolvedLayout = useMemo(
     () => resolveHomeLayout(homeLayout, collections),
     [homeLayout, collections]
+  );
+
+  const moreInProgressAllLibraries = useMemo(
+    () =>
+      resolvedLayout.some((item) => item.id === 'more_in_progress' && item.allLibraries === true),
+    [resolvedLayout]
   );
 
   const bookById = useMemo(() => {
@@ -118,7 +127,11 @@ export function useHomeShelfData({
     [books]
   );
 
-  const { heroBook, otherContinueListening, inProgressCount } = useMemo(
+  const {
+    heroBook,
+    otherContinueListening: localOtherContinueListening,
+    inProgressCount: localInProgressCount,
+  } = useMemo(
     () =>
       resolveHomeHero({
         activeBook,
@@ -128,6 +141,45 @@ export function useHomeShelfData({
       }),
     [activeBook, bookById, inProgressBooks, isPlaying]
   );
+
+  const { otherContinueListening, inProgressCount } = useMemo(() => {
+    if (!moreInProgressAllLibraries || !allLibrariesInProgressBooks) {
+      return {
+        otherContinueListening: localOtherContinueListening,
+        inProgressCount: localInProgressCount,
+      };
+    }
+
+    const mergedById = new Map<string, BookSummary>();
+    for (const b of allLibrariesInProgressBooks) {
+      const candidate = bookById.get(b.id) ?? b;
+      if (isBookInProgress(candidate)) {
+        mergedById.set(candidate.id, candidate);
+      }
+    }
+    for (const b of inProgressBooks) {
+      mergedById.set(b.id, b);
+    }
+
+    const sortedAll = Array.from(mergedById.values()).sort((a, b) =>
+      (b.progress?.serverUpdatedAt ?? '').localeCompare(a.progress?.serverUpdatedAt ?? '')
+    );
+    const excludeId = heroBook?.id ?? null;
+    const filtered = excludeId ? sortedAll.filter((b) => b.id !== excludeId) : sortedAll;
+
+    return {
+      otherContinueListening: filtered.slice(0, 12),
+      inProgressCount: sortedAll.length,
+    };
+  }, [
+    allLibrariesInProgressBooks,
+    bookById,
+    heroBook?.id,
+    inProgressBooks,
+    localInProgressCount,
+    localOtherContinueListening,
+    moreInProgressAllLibraries,
+  ]);
 
   // Unread pool & library summary stats
   const { unreadBooks, finishedCount, totalLibraryDurationSec } = useMemo(() => {
@@ -327,6 +379,7 @@ export function useHomeShelfData({
 
   return {
     resolvedLayout,
+    moreInProgressAllLibraries,
     collectionsById,
     pinnedCollectionBooksMap,
     inProgressBooks,

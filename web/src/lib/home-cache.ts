@@ -12,6 +12,7 @@ import { getBookLastPlayedKey } from './sort';
 const HOME_SNAPSHOT_PREFIX = 'audiobook_home_snapshot_v1:';
 const HOME_STATS_PREFIX = 'audiobook_home_stats_v1:';
 const HOME_COLLECTIONS_KEY = 'audiobook_home_collections_v1';
+const HOME_ALL_IN_PROGRESS_KEY = 'audiobook_home_all_in_progress_v1';
 const BROWSE_LISTS_PREFIX = 'audiobook_browse_lists_v1:';
 const MAX_CACHED_BROWSE_ITEMS = 500;
 const FULL_LIBRARY_CACHE_LIMIT = 200;
@@ -117,6 +118,7 @@ export function writeCachedHomeSnapshot(
       for (const s of seriesList) {
         let completedCount = 0;
         let fullBookCount = 0;
+        let hasInProgress = false;
         let lastPlayedAt: string | null = null;
         let lastFinishedAt: string | null = null;
         let lastFinishedBook: BookSummary | null = null;
@@ -139,11 +141,9 @@ export function writeCachedHomeSnapshot(
               lastFinishedAt = finTs || lastFinishedAt;
               lastFinishedBook = full;
             }
-          } else if (
-            !isBookInProgress(full) &&
-            !firstUnstartedBook &&
-            !inProgressIds.has(full.id)
-          ) {
+          } else if (isBookInProgress(full) || inProgressIds.has(full.id)) {
+            hasInProgress = true;
+          } else if (!firstUnstartedBook) {
             firstUnstartedBook = full;
           }
         }
@@ -152,6 +152,7 @@ export function writeCachedHomeSnapshot(
         const isComplete = bookCount > 0 && completedCount >= bookCount;
         if (
           completedCount > 0 &&
+          !hasInProgress &&
           !isComplete &&
           lastFinishedBook &&
           firstUnstartedBook &&
@@ -267,6 +268,31 @@ export function writeCachedHomeCollections(collections: CollectionSummary[]): vo
   }
 }
 
+export function readCachedHomeAllInProgress(): BookSummary[] | undefined {
+  if (typeof localStorage === 'undefined') return undefined;
+  try {
+    const raw = localStorage.getItem(HOME_ALL_IN_PROGRESS_KEY);
+    if (!raw) return undefined;
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return undefined;
+    return parsed as BookSummary[];
+  } catch {
+    return undefined;
+  }
+}
+
+export function writeCachedHomeAllInProgress(books: BookSummary[]): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    localStorage.setItem(
+      HOME_ALL_IN_PROGRESS_KEY,
+      JSON.stringify(books.slice(0, 50).map(stripBookForHomeCache))
+    );
+  } catch {
+    // Ignore storage errors
+  }
+}
+
 export interface CachedBrowseLists {
   libraryId: string;
   authors: AuthorSummary[];
@@ -336,6 +362,7 @@ export function clearHomeCaches(): void {
         (key.startsWith(HOME_SNAPSHOT_PREFIX) ||
           key.startsWith(HOME_STATS_PREFIX) ||
           key === HOME_COLLECTIONS_KEY ||
+          key === HOME_ALL_IN_PROGRESS_KEY ||
           key.startsWith(BROWSE_LISTS_PREFIX))
       ) {
         keysToRemove.push(key);

@@ -117,7 +117,11 @@ export function resolveHomeLayout(
       resolved.push({ id: item.id, visible: Boolean(item.visible) });
     } else if (HOME_BUILTIN_SECTION_IDS.has(item.id)) {
       seen.add(item.id);
-      resolved.push({ id: item.id, visible: Boolean(item.visible) });
+      const entry: HomeSectionItem = { id: item.id, visible: Boolean(item.visible) };
+      if (item.id === 'more_in_progress' && item.allLibraries === true) {
+        entry.allLibraries = true;
+      }
+      resolved.push(entry);
     }
   }
 

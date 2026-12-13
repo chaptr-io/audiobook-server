@@ -174,17 +174,17 @@ export interface MutagenTagPayload {
   coverPath: string | null;
 }
 
-function buildMutagenTagPayload(params: {
+export function buildMutagenTagPayload(params: {
   filePath: string;
   ext: string;
   book: Book;
   seriesList: SeriesEntryInput[];
-  track: Track;
+  track?: Pick<Track, 'title'> | null;
   isMultiTrack: boolean;
   coverAbsPath: string | null;
 }): MutagenTagPayload {
   const { filePath, ext, book, seriesList, track, isMultiTrack, coverAbsPath } = params;
-  const trackTitle = isMultiTrack ? track.title || book.title : book.title;
+  const trackTitle = isMultiTrack ? track?.title || book.title : book.title;
 
   return {
     filePath,

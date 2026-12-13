@@ -42,13 +42,12 @@ import type {
 } from '../../types/api';
 import type { SelectionBatchActions } from '../batch/SelectionManageMenu';
 import { PageLoadingPlaceholder } from '../layout/PageLoadingBar';
-import { CardSizeStepper } from '../ui/CardSizeStepper';
 import { ClearableInput } from '../ui/ClearableInput';
 import { FilterDropdown, type FilterDropdownOption } from '../ui/FilterDropdown';
 import { SortDropdown, type SortDropdownOption } from '../ui/SortDropdown';
 import { StickyToolbar } from '../ui/StickyToolbar';
+import { ToolbarDisplaySection } from '../ui/ToolbarDisplaySection';
 import { ToolbarMenu, ToolbarMenuSection } from '../ui/ToolbarMenu';
-import { ViewModeToggle } from '../ui/ViewModeToggle';
 import { BookCover } from './BookCover';
 import {
   findDuplicateNarratorGroups,
@@ -431,71 +430,69 @@ export function NarratorsGridView({
         left={<h1 className="truncate text-lg font-bold text-stone-100">Narrators</h1>}
         controls={
           <>
-            <ViewModeToggle value={viewMode} onChange={setViewMode} />
-
-            {viewMode === 'grid' && (
-              <CardSizeStepper
-                value={cardSizePx}
+            <ToolbarMenu
+              open={manageMenuOpen}
+              onOpenChange={setManageMenuOpen}
+              ariaLabel="Manage narrators"
+              title="Manage & View Options"
+            >
+              <ToolbarDisplaySection
+                viewMode={viewMode}
+                onViewModeChange={setViewMode}
+                cardSizePx={cardSizePx}
                 canShrink={canShrink}
                 canGrow={canGrow}
                 onShrink={() => setCardSizePx((prev) => stepCardSize(prev, -1))}
                 onGrow={() => setCardSizePx((prev) => stepCardSize(prev, 1))}
                 itemLabel="narrator"
               />
-            )}
-
-            {/* Admin Manage dropdown */}
-            {isAdmin && duplicateSourceNarrators.length > 0 && (
-              <ToolbarMenu
-                open={manageMenuOpen}
-                onOpenChange={setManageMenuOpen}
-                ariaLabel="Manage narrators"
-                title="Manage narrators"
-              >
-                <ToolbarMenuSection label="Cleanup" first />
-                <button
-                  type="button"
-                  role="menuitem"
-                  disabled={!downloads.isOnline}
-                  title={
-                    !downloads.isOnline
-                      ? 'Reconnect to merge duplicate narrators'
-                      : 'Find and merge near-duplicate narrator names'
-                  }
-                  onClick={() => {
-                    setManageMenuOpen(false);
-                    setShowMergeDuplicates(true);
-                  }}
-                  className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
-                >
-                  <span
-                    aria-hidden="true"
-                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-stone-800/80 text-stone-300 ring-1 ring-stone-700/80"
+              {isAdmin && duplicateSourceNarrators.length > 0 && (
+                <>
+                  <ToolbarMenuSection label="Cleanup" />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    disabled={!downloads.isOnline}
+                    title={
+                      !downloads.isOnline
+                        ? 'Reconnect to merge duplicate narrators'
+                        : 'Find and merge near-duplicate narrator names'
+                    }
+                    onClick={() => {
+                      setManageMenuOpen(false);
+                      setShowMergeDuplicates(true);
+                    }}
+                    className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
                   >
-                    <GitMerge className="h-3.5 w-3.5" />
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="flex items-center justify-between gap-2">
-                      <span className="truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200 group-disabled:text-stone-300">
-                        Find / Merge Duplicates
-                      </span>
-                      {duplicateGroups.length > 0 && (
-                        <span className="shrink-0 rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
-                          {duplicateGroups.length}
+                    <span
+                      aria-hidden="true"
+                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-stone-800/80 text-stone-300 ring-1 ring-stone-700/80"
+                    >
+                      <GitMerge className="h-3.5 w-3.5" />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="flex items-center justify-between gap-2">
+                        <span className="truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200 group-disabled:text-stone-300">
+                          Find / Merge Duplicates
                         </span>
-                      )}
+                        {duplicateGroups.length > 0 && (
+                          <span className="shrink-0 rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
+                            {duplicateGroups.length}
+                          </span>
+                        )}
+                      </span>
+                      <span className="block truncate text-[11px] text-stone-400">
+                        {!downloads.isOnline
+                          ? 'Reconnect to merge narrators'
+                          : duplicateGroups.length > 0
+                            ? `${duplicateGroups.length} potential duplicate ${duplicateGroups.length === 1 ? 'group' : 'groups'} found`
+                            : 'Combine near-duplicate narrator names'}
+                      </span>
                     </span>
-                    <span className="block truncate text-[11px] text-stone-400">
-                      {!downloads.isOnline
-                        ? 'Reconnect to merge narrators'
-                        : duplicateGroups.length > 0
-                          ? `${duplicateGroups.length} potential duplicate ${duplicateGroups.length === 1 ? 'group' : 'groups'} found`
-                          : 'Combine near-duplicate narrator names'}
-                    </span>
-                  </span>
-                </button>
-              </ToolbarMenu>
-            )}
+                  </button>
+                </>
+              )}
+            </ToolbarMenu>
 
             {items.length > 0 && (
               <FilterDropdown
@@ -782,7 +779,6 @@ export function NarratorDetailView({
   const downloads = useDownloads();
   const canDownload = canUserDownload(user);
   const [showDownloadModal, setShowDownloadModal] = useState(false);
-  const [manageMenuOpen, setManageMenuOpen] = useState(false);
 
   const downloadSummary = useMemo(
     () =>
@@ -791,10 +787,6 @@ export function NarratorDetailView({
         : null,
     [detail, downloads]
   );
-
-  useEffect(() => {
-    setManageMenuOpen(false);
-  }, [narratorId]);
 
   const handleSave = async (e: FormEvent) => {
     e.preventDefault();
@@ -831,103 +823,96 @@ export function NarratorDetailView({
   const showManageMenu =
     isAdmin || hasOfflineDownloadAction(downloadSummary, detail.books.length, canDownload);
 
-  const narratorManageMenu = showManageMenu ? (
-    <ToolbarMenu
-      open={manageMenuOpen}
-      onOpenChange={setManageMenuOpen}
-      label={
-        downloadSummary?.isDownloading ? `Downloading ${downloadSummary.activePercent}%` : 'Manage'
-      }
-      menuAriaLabel={`Manage ${detail.name}`}
-      title="Manage narrator"
-      busy={Boolean(downloadSummary?.isDownloading)}
-      active={editing}
-    >
-      {downloadSummary &&
-        hasOfflineDownloadAction(downloadSummary, detail.books.length, canDownload) && (
+  const narratorManageMenu = showManageMenu
+    ? {
+        label: downloadSummary?.isDownloading
+          ? `Downloading ${downloadSummary.activePercent}%`
+          : 'Manage',
+        ariaLabel: `Manage ${detail.name}`,
+        title: 'Manage narrator',
+        busy: Boolean(downloadSummary?.isDownloading),
+        active: editing,
+        renderItems: (closeMenu: () => void) => (
           <>
-            <ToolbarMenuSection label="Downloads" first />
-            <OfflineDownloadMenuItem
-              summary={downloadSummary}
-              isOnline={downloads.isOnline}
-              canDownload={canDownload}
-              entityLabel="Narrator"
-              onOpenModal={() => setShowDownloadModal(true)}
-              onCancelDownloads={() =>
-                void downloads.cancelDownloads(downloadSummary.activeBooks.map((b) => b.id))
-              }
-              onCloseMenu={() => setManageMenuOpen(false)}
-            />
-            <DownloadZipMenuItem
-              availableBookIds={downloadSummary.availableBooks.map((b) => b.id)}
-              isOnline={downloads.isOnline}
-              canDownload={canDownload}
-              onCloseMenu={() => setManageMenuOpen(false)}
-            />
-          </>
-        )}
+            {downloadSummary &&
+              hasOfflineDownloadAction(downloadSummary, detail.books.length, canDownload) && (
+                <>
+                  <ToolbarMenuSection label="Downloads" />
+                  <OfflineDownloadMenuItem
+                    summary={downloadSummary}
+                    isOnline={downloads.isOnline}
+                    canDownload={canDownload}
+                    entityLabel="Narrator"
+                    onOpenModal={() => setShowDownloadModal(true)}
+                    onCancelDownloads={() =>
+                      void downloads.cancelDownloads(downloadSummary.activeBooks.map((b) => b.id))
+                    }
+                    onCloseMenu={closeMenu}
+                  />
+                  <DownloadZipMenuItem
+                    availableBookIds={downloadSummary.availableBooks.map((b) => b.id)}
+                    isOnline={downloads.isOnline}
+                    canDownload={canDownload}
+                    onCloseMenu={closeMenu}
+                  />
+                </>
+              )}
 
-      {isAdmin && (
-        <>
-          <ToolbarMenuSection
-            label="Metadata & Matching"
-            first={
-              !(
-                downloadSummary &&
-                hasOfflineDownloadAction(downloadSummary, detail.books.length, canDownload)
-              )
-            }
-          />
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => {
-              setManageMenuOpen(false);
-              if (editing) {
-                setName(detail.name);
-              }
-              setEditing((v) => !v);
-            }}
-            className={`group flex w-full items-center gap-2.5 px-3 py-2 text-left transition focus:outline-none ${
-              editing
-                ? 'bg-amber-500/10 hover:bg-amber-500/15 focus:bg-amber-500/15'
-                : 'hover:bg-stone-800/90 focus:bg-stone-800/90'
-            }`}
-          >
-            <span
-              aria-hidden="true"
-              className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ring-1 ${
-                editing
-                  ? 'bg-amber-500/15 text-amber-300 ring-amber-500/30'
-                  : 'bg-stone-800 text-stone-300 ring-stone-700/80'
-              }`}
-            >
-              <Pencil className="h-3.5 w-3.5" />
-            </span>
-            <span className="min-w-0 flex-1">
-              <span
-                className={`block truncate text-xs font-medium transition ${
-                  editing ? 'text-amber-200' : 'text-stone-100 group-hover:text-amber-200'
-                }`}
-              >
-                {editing ? 'Close Editor' : 'Rename Narrator'}
-              </span>
-              <span className="block truncate text-[11px] text-stone-400">
-                {editing
-                  ? 'Close the inline narrator rename form'
-                  : 'Rename this narrator globally'}
-              </span>
-            </span>
-            {editing && (
-              <span className="shrink-0 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300 ring-1 ring-amber-500/30">
-                Open
-              </span>
+            {isAdmin && (
+              <>
+                <ToolbarMenuSection label="Metadata & Matching" />
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    closeMenu();
+                    if (editing) {
+                      setName(detail.name);
+                    }
+                    setEditing((v) => !v);
+                  }}
+                  className={`group flex w-full items-center gap-2.5 px-3 py-2 text-left transition focus:outline-none ${
+                    editing
+                      ? 'bg-amber-500/10 hover:bg-amber-500/15 focus:bg-amber-500/15'
+                      : 'hover:bg-stone-800/90 focus:bg-stone-800/90'
+                  }`}
+                >
+                  <span
+                    aria-hidden="true"
+                    className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ring-1 ${
+                      editing
+                        ? 'bg-amber-500/15 text-amber-300 ring-amber-500/30'
+                        : 'bg-stone-800 text-stone-300 ring-stone-700/80'
+                    }`}
+                  >
+                    <Pencil className="h-3.5 w-3.5" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span
+                      className={`block truncate text-xs font-medium transition ${
+                        editing ? 'text-amber-200' : 'text-stone-100 group-hover:text-amber-200'
+                      }`}
+                    >
+                      {editing ? 'Close Editor' : 'Rename Narrator'}
+                    </span>
+                    <span className="block truncate text-[11px] text-stone-400">
+                      {editing
+                        ? 'Close the inline narrator rename form'
+                        : 'Rename this narrator globally'}
+                    </span>
+                  </span>
+                  {editing && (
+                    <span className="shrink-0 rounded-full bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300 ring-1 ring-amber-500/30">
+                      Open
+                    </span>
+                  )}
+                </button>
+              </>
             )}
-          </button>
-        </>
-      )}
-    </ToolbarMenu>
-  ) : null;
+          </>
+        ),
+      }
+    : undefined;
 
   const narratorBeforeContent =
     error || (isAdmin && editing) ? (

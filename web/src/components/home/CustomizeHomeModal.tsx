@@ -4,6 +4,7 @@ import {
   Eye,
   EyeOff,
   FolderHeart,
+  Globe,
   GripVertical,
   Pin,
   PinOff,
@@ -77,6 +78,19 @@ export function CustomizeHomeModal({
     onSaveLayout(next);
   };
 
+  const handleToggleAllLibraries = (index: number) => {
+    const next = items.map((item, i) => {
+      if (i !== index) return item;
+      const nextAllLibraries = !item.allLibraries;
+      if (nextAllLibraries) {
+        return { ...item, allLibraries: true };
+      }
+      const { allLibraries: _removed, ...rest } = item;
+      return rest;
+    });
+    onSaveLayout(next);
+  };
+
   const handleMove = (fromIndex: number, toIndex: number) => {
     const next = moveHomeSection(items, fromIndex, toIndex);
     onSaveLayout(next);
@@ -100,7 +114,10 @@ export function CustomizeHomeModal({
   const isDefault =
     !savedLayout ||
     (items.length === DEFAULT_HOME_LAYOUT.length &&
-      items.every((item, idx) => item.id === DEFAULT_HOME_LAYOUT[idx]?.id && item.visible));
+      items.every(
+        (item, idx) =>
+          item.id === DEFAULT_HOME_LAYOUT[idx]?.id && item.visible && !item.allLibraries
+      ));
 
   const handlePointerDown = (e: PointerEvent<HTMLButtonElement>, index: number) => {
     e.preventDefault();
@@ -253,6 +270,22 @@ export function CustomizeHomeModal({
                       </div>
                       {subtitle && (
                         <p className="truncate text-[11px] text-stone-500">{subtitle}</p>
+                      )}
+                      {item.id === 'more_in_progress' && (
+                        <button
+                          type="button"
+                          onClick={() => handleToggleAllLibraries(index)}
+                          aria-pressed={Boolean(item.allLibraries)}
+                          title="Show in-progress audiobooks from all libraries instead of only the current library"
+                          className={`mt-1.5 inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium transition ${
+                            item.allLibraries
+                              ? 'border-amber-500/50 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'
+                              : 'border-stone-700/80 bg-stone-900/80 text-stone-400 hover:border-stone-600 hover:text-stone-200'
+                          }`}
+                        >
+                          <Globe className="h-3 w-3 shrink-0" />
+                          <span>All libraries</span>
+                        </button>
                       )}
                     </div>
 

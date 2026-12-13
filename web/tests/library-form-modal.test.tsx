@@ -4,9 +4,10 @@ import { join } from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
 import {
   getSchemaSummarySubtitle,
-  hasCustomTemplatesOrFilters,
+  hasCustomTemplates,
   LibraryOrganizationSchemaSection,
 } from '../src/components/admin/LibraryOrganizationSchemaSection';
+import { LibraryOrganizationTemplatesPanel } from '../src/components/admin/LibraryOrganizationTemplatesPanel';
 import { DEFAULT_ORGANIZATION_CONFIG, ORGANIZATION_PRESETS } from '../src/lib/organizer-preview';
 
 describe('LibraryOrganizationSchemaSection', () => {
@@ -25,23 +26,13 @@ describe('LibraryOrganizationSchemaSection', () => {
     );
   });
 
-  it('detects custom templates or active distinct title filters', () => {
-    expect(hasCustomTemplatesOrFilters(DEFAULT_ORGANIZATION_CONFIG)).toBe(false);
+  it('detects custom templates', () => {
+    expect(hasCustomTemplates(DEFAULT_ORGANIZATION_CONFIG)).toBe(false);
 
     expect(
-      hasCustomTemplatesOrFilters({
+      hasCustomTemplates({
         ...DEFAULT_ORGANIZATION_CONFIG,
         seriesFolderTemplate: '{author}/{title}',
-      })
-    ).toBe(true);
-
-    expect(
-      hasCustomTemplatesOrFilters({
-        ...DEFAULT_ORGANIZATION_CONFIG,
-        distinctTitleFilters: {
-          ignoredPhrases: ['A LitRPG Adventure'],
-          extraGenreKeywords: [],
-        },
       })
     ).toBe(true);
   });
@@ -82,47 +73,40 @@ describe('LibraryOrganizationSchemaSection', () => {
     expect(html).toContain('Series Book #1');
     expect(html).toContain('Standalone Book');
     expect(html).toContain('Book Number Leading Zeros');
-    expect(html).toContain('Customize Templates &amp; Filters');
-    // Raw template inputs should be collapsed until user expands Customize Templates
+    expect(html).not.toContain('Customize Templates');
+    expect(html).not.toContain('Smart Title Filters');
     expect(html).not.toContain('library-form-series-folder-template');
-    expect(html).not.toContain('Insert variable');
   });
 
-  it('auto-expands Customize Templates when a custom template or validation error is present', () => {
+  it('auto-expands LibraryOrganizationTemplatesPanel when a validation error is present', () => {
     const customConfig = {
       ...DEFAULT_ORGANIZATION_CONFIG,
       seriesFolderTemplate: '{author}/{series}/{title}',
     };
     const html = renderToStaticMarkup(
-      <LibraryOrganizationSchemaSection
+      <LibraryOrganizationTemplatesPanel
         organization={customConfig}
         onChange={() => {}}
-        expanded={true}
+        expanded={false}
         onToggleExpanded={() => {}}
-        libraryNamePreview="Sci-Fi"
         validationError="Series folder: invalid"
       />
     );
 
+    expect(html).toContain('Customize Templates');
     expect(html).toContain('Series folder: invalid');
     expect(html).toContain('library-form-series-folder-template');
     expect(html).toContain('Insert variable');
+    expect(html).not.toContain('Smart Title Filters');
   });
 });
 
-describe('LibraryFormModal layout and backdrop behavior', () => {
-  it('uses wider max-w-3xl container and does not close on backdrop click', () => {
-    const source = readFileSync(
-      join(import.meta.dir, '../src/components/admin/LibraryFormModal.tsx'),
-      'utf8'
-    );
+describe('LibraryFormPage layout', () => {
+  it('renders as a dedicated full-screen page with max-w-3xl container and no Modal wrapper', () => {
+    const source = readFileSync(join(import.meta.dir, '../src/pages/LibraryFormPage.tsx'), 'utf8');
 
     expect(source).toContain('max-w-3xl');
     expect(source).not.toContain('max-w-2xl');
-
-    // Outer dialog backdrop must not close on backdrop click
-    const modalMatch = source.match(/<Modal[\s\S]*?>/);
-    expect(modalMatch).not.toBeNull();
-    expect(modalMatch?.[0]).toContain('closeOnBackdropClick={false}');
+    expect(source).not.toContain('<Modal');
   });
 });

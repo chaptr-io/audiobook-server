@@ -136,7 +136,6 @@ export function InboxPage({
 
   // Track rename drawers & manual path edit per item
   const [expandedTracksById, setExpandedTracksById] = useState<Set<string>>(() => new Set());
-  const [editingPathById, setEditingPathById] = useState<Set<string>>(() => new Set());
 
   // Series edit sync session (captured on focus so sibling books stay linked even if cleared)
   const [seriesEditSession, setSeriesEditSession] = useState<SeriesEditSession | null>(null);
@@ -352,7 +351,6 @@ export function InboxPage({
               setItems(sortInboxStagedItemsByDestination(res.items, libraryByIdRef.current));
               setScannedAt(res.scannedAt);
               setExpandedTracksById(new Set());
-              setEditingPathById(new Set());
               setScanError(null);
               setLiveInboxCount(res.items.length);
               onInboxCountChanged?.(res.items.length);
@@ -667,15 +665,6 @@ export function InboxPage({
     });
   };
 
-  const toggleEditingPath = (id: string) => {
-    setEditingPathById((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  };
-
   useModalBackHandler(
     () => {
       setDeleteTargets(null);
@@ -946,22 +935,6 @@ export function InboxPage({
         </div>
       )}
 
-      {activeImportJob && (
-        <div className="flex items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-3 text-sm text-amber-200">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <Loader2 className="h-4 w-4 shrink-0 animate-spin text-amber-400" />
-            <span className="truncate">
-              Importing audiobooks ({activeImportJob.completedBooks}/{activeImportJob.totalBooks})
-              {activeImportJob.currentBookTitle ? ` — ${activeImportJob.currentBookTitle}` : ''}
-              {activeImportJob.stage ? ` · ${activeImportJob.stage}` : ''}
-            </span>
-          </div>
-          <span className="shrink-0 font-mono text-xs font-semibold text-amber-300">
-            {activeImportJob.percent}%
-          </span>
-        </div>
-      )}
-
       {/* Empty / Scanning / Waiting State */}
       {!loadingConfig && items.length === 0 && (
         <div className="rounded-2xl border border-dashed border-stone-800 bg-stone-900/40 px-6 py-12 text-center">
@@ -1011,7 +984,7 @@ export function InboxPage({
               </h3>
               <p className="mx-auto mt-1 max-w-md text-sm text-stone-400">
                 {config?.valid
-                  ? `Drop .m4b, .mp3, .opus, or .ogg audiobook files or folders into ${config.inboxPath} and click "Scan Inbox" to review and organize them.`
+                  ? `Drop .m4b, .mp3, .m4a, .opus, .ogg, or audio-only .mp4 audiobook files or folders into ${config.inboxPath} and click "Scan Inbox" to review and organize them.`
                   : 'Configure a valid inbox directory above to get started.'}
               </p>
             </>
@@ -1033,7 +1006,6 @@ export function InboxPage({
             linksRegionOverride={linksRegionOverride}
             customSearchLinks={customSearchLinks}
             tracksExpanded={expandedTracksById.has(item.id)}
-            editingPath={editingPathById.has(item.id)}
             seriesEditSession={seriesEditSession}
             previewItemId={previewItemId}
             previewPlaying={previewPlaying}
@@ -1045,7 +1017,6 @@ export function InboxPage({
             onUpdateItemsAndPreview={updateItemsAndPreview}
             onSeriesEditSessionChange={setSeriesEditSession}
             onToggleTracksExpanded={toggleTracksExpanded}
-            onToggleEditingPath={toggleEditingPath}
             onToggleItemPreview={(target) => void handleToggleItemPreview(target)}
             onOpenAudibleSearchModal={openAudibleSearchModal}
             onOpenDeleteModal={(target) => openDeleteModal([target])}
