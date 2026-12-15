@@ -7,6 +7,12 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.36.0',
+    date: '2026-12-14',
+    title: 'Active Android Client Tracking',
+    changes: ['Track active Android app versions server-side and display them in Admin → System'],
+  },
+  {
     version: '1.35.16',
     date: '2026-12-12',
     title: 'Harden auth/session, FTS5, ABS covers, hotkeys, and client job toasts',

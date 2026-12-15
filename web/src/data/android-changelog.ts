@@ -9,6 +9,14 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.12.14',
+    date: '2026-12-14',
+    title: 'App Version Request Header',
+    changes: [
+      'Send X-App-Version and User-Agent on native Android HTTP requests for server-side version tracking',
+    ],
+  },
+  {
     version: '1.12.13',
     date: '2026-12-13',
     title: 'Format numeric chapter titles in playback history',

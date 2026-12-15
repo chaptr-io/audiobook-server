@@ -11,6 +11,7 @@ import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { AdminLibrariesTab } from '../components/admin/AdminLibrariesTab';
 import { AdminUsersTab } from '../components/admin/AdminUsersTab';
+import { AndroidClientsCard } from '../components/admin/AndroidClientsCard';
 import { BackupsTab } from '../components/admin/BackupsTab';
 import { RecycleBinSection } from '../components/admin/RecycleBinSection';
 import { SchedulesTab } from '../components/admin/SchedulesTab';
@@ -380,6 +381,7 @@ export function AdminPage({
         {activeTab === 'system' && (
           <div className="space-y-4">
             <SystemMemoryCard />
+            <AndroidClientsCard />
             <ServerLogViewer />
           </div>
         )}

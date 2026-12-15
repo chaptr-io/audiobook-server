@@ -1,4 +1,5 @@
 import type {
+  AdminAndroidClientsResponse,
   AdminSettings,
   AdminSsoProvider,
   AdminSystemDiagnostics,
@@ -339,4 +340,6 @@ export const adminApi = {
     }),
   getSystemDiagnostics: () =>
     apiRequest<AdminSystemDiagnostics>('/api/admin/system', { cache: 'no-store' }),
+  getAdminAndroidClients: () =>
+    apiRequest<AdminAndroidClientsResponse>('/api/admin/android-clients', { cache: 'no-store' }),
 };

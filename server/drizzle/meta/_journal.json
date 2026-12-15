@@ -533,6 +533,13 @@
       "when": 1797312800000,
       "tag": "0076_hardcover_match_confidence",
       "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "6",
+      "when": 1797399200000,
+      "tag": "0077_session_android_app_version",
+      "breakpoints": true
     }
   ]
 }

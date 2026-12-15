@@ -87,6 +87,8 @@ export const sessions = sqliteTable(
     prevTokenGraceUntil: text('prev_token_grace_until'),
     deviceName: text('device_name'),
     userAgent: text('user_agent'),
+    androidAppVersion: text('android_app_version'),
+    androidAppLastSeenAt: text('android_app_last_seen_at'),
     createdAt: text('created_at').notNull(),
     lastUsedAt: text('last_used_at').notNull(),
     expiresAt: text('expires_at').notNull(),

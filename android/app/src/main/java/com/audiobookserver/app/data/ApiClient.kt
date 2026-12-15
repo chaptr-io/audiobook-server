@@ -1,6 +1,7 @@
 package com.audiobookserver.app.data
 
 import android.util.Log
+import com.audiobookserver.app.BuildConfig
 import kotlinx.coroutines.CancellationException
 
 import android.webkit.CookieManager
@@ -80,6 +81,15 @@ class ApiClient(
         .readTimeout(30, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
         .callTimeout(45, TimeUnit.SECONDS)
+        .addInterceptor { chain ->
+            val original = chain.request()
+            val builder = original.newBuilder()
+                .header("X-App-Version", BuildConfig.VERSION_NAME)
+            if (original.header("User-Agent") == null) {
+                builder.header("User-Agent", "AudiobookServerAndroid/${BuildConfig.VERSION_NAME}")
+            }
+            chain.proceed(builder.build())
+        }
         .build(),
     private val overrideBaseUrl: String? = null,
 ) {

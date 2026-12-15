@@ -1,8 +1,10 @@
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
-import { count, eq } from 'drizzle-orm';
-import { libraryFolders, ssoProviders } from '../db/schema';
+import { and, count, eq, gt, isNotNull, isNull } from 'drizzle-orm';
+import { libraryFolders, sessions, ssoProviders, users } from '../db/schema';
+import { resolveAndroidApkInfo } from '../lib/android-apk';
+import { compareSemver } from '../lib/android-client-version';
 import {
   getAllowRegistration,
   getAutoMatchSettings,
@@ -592,5 +594,136 @@ export function registerAdminSystemRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
     }
     const updated = setAutoMatchSettings(deps.db, body);
     return c.json(updated, 200);
+  });
+
+  const AndroidClientVersionSummarySchema = z.object({
+    version: z.string(),
+    sessionCount: z.number().int(),
+    userCount: z.number().int(),
+    lastSeenAt: z.string(),
+    isOutdated: z.boolean(),
+  });
+
+  const AndroidClientEntrySchema = z.object({
+    sessionId: z.string(),
+    username: z.string(),
+    deviceName: z.string().nullable(),
+    appVersion: z.string(),
+    lastSeenAt: z.string(),
+    isOutdated: z.boolean(),
+  });
+
+  const getAndroidClientsRoute = createRoute({
+    method: 'get',
+    path: '/android-clients',
+    tags: ['Admin'],
+    summary: 'List active Android app versions and devices seen by the server (admin only)',
+    security: [{ BearerAuth: [] }],
+    responses: {
+      200: {
+        description: 'Active Android app versions and client sessions',
+        content: {
+          'application/json': {
+            schema: z.object({
+              latestApkVersion: z.string().nullable(),
+              versions: z.array(AndroidClientVersionSummarySchema),
+              clients: z.array(AndroidClientEntrySchema),
+            }),
+          },
+        },
+      },
+      401: {
+        description: 'Unauthorized',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      403: {
+        description: 'Admin privileges required',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+    },
+  });
+
+  router.openapi(getAndroidClientsRoute, (c) => {
+    const nowIso = new Date().toISOString();
+    const apkInfo = resolveAndroidApkInfo(deps.config.ANDROID_APK_PATH);
+    const latestApkVersion = apkInfo.version;
+
+    const rows = deps.db
+      .select({
+        sessionId: sessions.id,
+        userId: sessions.userId,
+        username: users.username,
+        deviceName: sessions.deviceName,
+        appVersion: sessions.androidAppVersion,
+        lastSeenAt: sessions.androidAppLastSeenAt,
+        fallbackLastUsedAt: sessions.lastUsedAt,
+      })
+      .from(sessions)
+      .innerJoin(users, eq(sessions.userId, users.id))
+      .where(
+        and(
+          isNull(sessions.revokedAt),
+          gt(sessions.expiresAt, nowIso),
+          isNotNull(sessions.androidAppVersion)
+        )
+      )
+      .all();
+
+    const versionBuckets = new Map<
+      string,
+      { sessionCount: number; userIds: Set<string>; lastSeenAt: string }
+    >();
+
+    const clients = rows
+      .filter((r): r is typeof r & { appVersion: string } => Boolean(r.appVersion))
+      .map((row) => {
+        const lastSeenAt = row.lastSeenAt ?? row.fallbackLastUsedAt;
+        const isOutdated =
+          latestApkVersion !== null && compareSemver(row.appVersion, latestApkVersion) < 0;
+
+        const bucket = versionBuckets.get(row.appVersion);
+        if (bucket) {
+          bucket.sessionCount += 1;
+          bucket.userIds.add(row.userId);
+          if (lastSeenAt > bucket.lastSeenAt) {
+            bucket.lastSeenAt = lastSeenAt;
+          }
+        } else {
+          versionBuckets.set(row.appVersion, {
+            sessionCount: 1,
+            userIds: new Set([row.userId]),
+            lastSeenAt,
+          });
+        }
+
+        return {
+          sessionId: row.sessionId,
+          username: row.username,
+          deviceName: row.deviceName,
+          appVersion: row.appVersion,
+          lastSeenAt,
+          isOutdated,
+        };
+      })
+      .sort((a, b) => b.lastSeenAt.localeCompare(a.lastSeenAt));
+
+    const versions = Array.from(versionBuckets.entries())
+      .map(([version, bucket]) => ({
+        version,
+        sessionCount: bucket.sessionCount,
+        userCount: bucket.userIds.size,
+        lastSeenAt: bucket.lastSeenAt,
+        isOutdated: latestApkVersion !== null && compareSemver(version, latestApkVersion) < 0,
+      }))
+      .sort((a, b) => compareSemver(b.version, a.version));
+
+    return c.json(
+      {
+        latestApkVersion,
+        versions,
+        clients,
+      },
+      200
+    );
   });
 }

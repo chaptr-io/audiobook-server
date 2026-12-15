@@ -2,6 +2,7 @@ import { and, eq, isNull } from 'drizzle-orm';
 import { getCookie } from 'hono/cookie';
 import { createMiddleware } from 'hono/factory';
 import { sessions, users } from '../db/schema';
+import { recordAndroidClientVersion } from '../lib/android-client-version';
 import { verifyAccessToken } from '../lib/jwt';
 import {
   canUserDownload,
@@ -92,8 +93,11 @@ export function createAuthMiddleware(deps: AppDependencies) {
     }
 
     const nowMs = Date.now();
+    const userAgent = c.req.header('user-agent');
+    const appVersionHeader = c.req.header('x-app-version');
     const cachedAuth = getCachedAuth(token, nowMs);
     if (cachedAuth) {
+      recordAndroidClientVersion(deps.db, cachedAuth.sessionId, userAgent, appVersionHeader, nowMs);
       c.set('auth', cachedAuth);
       await next();
       return;
@@ -151,6 +155,7 @@ export function createAuthMiddleware(deps: AppDependencies) {
       permissions: resolveEffectivePermissions(sessionRow, allowedLibraryIds),
     };
     setCachedAuth(token, authContext, sessionRow.expiresAt, nowMs);
+    recordAndroidClientVersion(deps.db, authContext.sessionId, userAgent, appVersionHeader, nowMs);
     c.set('auth', authContext);
 
     await next();

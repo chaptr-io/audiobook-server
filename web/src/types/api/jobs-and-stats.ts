@@ -1008,3 +1008,26 @@ export interface AdminSystemDiagnostics {
   };
   history: AdminMemorySample[];
 }
+
+export interface AdminAndroidClientVersionSummary {
+  version: string;
+  sessionCount: number;
+  userCount: number;
+  lastSeenAt: string;
+  isOutdated: boolean;
+}
+
+export interface AdminAndroidClientEntry {
+  sessionId: string;
+  username: string;
+  deviceName: string | null;
+  appVersion: string;
+  lastSeenAt: string;
+  isOutdated: boolean;
+}
+
+export interface AdminAndroidClientsResponse {
+  latestApkVersion: string | null;
+  versions: AdminAndroidClientVersionSummary[];
+  clients: AdminAndroidClientEntry[];
+}
