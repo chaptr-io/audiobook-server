@@ -1,9 +1,9 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'bun:test';
 import { cleanup, fireEvent, render } from '@testing-library/react';
-import { Window } from 'happy-dom';
 import { MemoryRouter } from 'react-router-dom';
 import { ServerBatchJobToastCard } from '../src/components/batch/toasts/ServerBatchJobToastCard';
 import type { BatchJob } from '../src/types/api';
+import { type DomTestEnvironment, setupDomEnvironment } from './helpers/dom-setup';
 
 function makeLargeRefreshRatingsJob(total = 2463): BatchJob {
   const results: BatchJob['results'] = Array.from({ length: total }, (_, idx) => {
@@ -36,17 +36,10 @@ function makeLargeRefreshRatingsJob(total = 2463): BatchJob {
 }
 
 describe('ServerBatchJobToastCard', () => {
-  let happyWindow: Window;
+  let dom: DomTestEnvironment;
 
   beforeAll(() => {
-    happyWindow = new Window();
-    Object.assign(globalThis, {
-      window: happyWindow,
-      document: happyWindow.document,
-      HTMLElement: happyWindow.HTMLElement,
-      Node: happyWindow.Node,
-      navigator: happyWindow.navigator,
-    });
+    dom = setupDomEnvironment();
   });
 
   afterEach(() => {
@@ -54,7 +47,7 @@ describe('ServerBatchJobToastCard', () => {
   });
 
   afterAll(() => {
-    happyWindow.close();
+    dom.cleanup();
   });
 
   it('virtualizes large result lists so only a small window of rows is mounted', () => {
