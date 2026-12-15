@@ -1,11 +1,5 @@
 export type LibrarySection =
-  | 'home'
-  | 'books'
-  | 'series'
-  | 'authors'
-  | 'narrators'
-  | 'issues'
-  | 'search';
+  'home' | 'books' | 'series' | 'authors' | 'narrators' | 'issues' | 'search';
 
 export function extractLibraryIdFromPath(pathname: string): string | null {
   const match = pathname.match(/^\/library\/([^/]+)(?:\/|$)/);

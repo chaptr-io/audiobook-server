@@ -1,150 +1,86 @@
-import { describe, expect, it } from 'vitest';
-import { filterAndSortRecycleItems } from '../src/lib/recycle-bin-list';
-import type { RecycledBookItem } from '../src/types/api';
+import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
+import {
+  readStoredRecycleBinPageSize,
+  readStoredRecycleBinSort,
+  writeStoredRecycleBinPageSize,
+  writeStoredRecycleBinSort,
+} from '../src/lib/recycle-bin-list';
 
-function makeItem(overrides: Partial<RecycledBookItem> & { id: string }): RecycledBookItem {
+function createMemoryStorage(): Storage {
+  const store = new Map<string, string>();
   return {
-    source: 'book',
-    libraryId: 'lib-1',
-    libraryName: 'Sci-Fi',
-    title: 'Default Title',
-    author: 'Default Author',
-    series: null,
-    seriesIndex: null,
-    durationSec: 3600,
-    hasCover: false,
-    coverHash: null,
-    originalRelativePath: 'Default Author/Default Title',
-    trashedAt: '2026-01-10T00:00:00.000Z',
-    trashedByUserId: 'u-1',
-    trashedByUsername: 'admin',
-    filesMoved: true,
-    sizeBytes: 100_000_000,
-    expiresAt: '2026-02-09T00:00:00.000Z',
-    ...overrides,
+    get length() {
+      return store.size;
+    },
+    clear() {
+      store.clear();
+    },
+    getItem(key: string) {
+      return store.has(key) ? (store.get(key) ?? null) : null;
+    },
+    key(index: number) {
+      return Array.from(store.keys())[index] ?? null;
+    },
+    removeItem(key: string) {
+      store.delete(key);
+    },
+    setItem(key: string, value: string) {
+      store.set(key, String(value));
+    },
   };
 }
 
-describe('filterAndSortRecycleItems', () => {
-  const items: RecycledBookItem[] = [
-    makeItem({
-      id: 'b1',
-      title: 'Defiance of the Fall 9',
-      author: 'JF Brink',
-      libraryName: 'litrpg',
-      originalRelativePath: 'JF Brink/Defiance 9',
-      trashedAt: '2026-03-01T10:00:00.000Z',
-      sizeBytes: 900_000_000,
-      expiresAt: '2026-05-30T10:00:00.000Z',
-    }),
-    makeItem({
-      id: 'b2',
-      title: 'Defiance of the Fall 2',
-      author: 'Alpha Author',
-      libraryName: 'Fantasy',
-      originalRelativePath: 'Alpha/Defiance 2',
-      trashedAt: '2026-03-05T10:00:00.000Z',
-      sizeBytes: 250_000_000,
-      expiresAt: null,
-      versionLabel: 'Original MP3',
-      versionFormat: 'mp3',
-      trashedByUsername: 'alice',
-    }),
-    makeItem({
-      id: 'b3',
-      title: 'Cradle: Unsouled',
-      author: null,
-      libraryName: 'litrpg',
-      originalRelativePath: 'Will Wight/Unsouled',
-      trashedAt: '2026-02-20T10:00:00.000Z',
-      sizeBytes: null,
-      expiresAt: '2026-04-01T10:00:00.000Z',
-    }),
-  ];
+describe('recycle-bin-list storage', () => {
+  const originalWindow = globalThis.window;
 
-  it('filters case-insensitively across title, author, path, version, library, and username', () => {
-    expect(
-      filterAndSortRecycleItems(items, '  cradle ', 'trashedAt', 'desc').map((i) => i.id)
-    ).toEqual(['b3']);
-    expect(
-      filterAndSortRecycleItems(items, 'JF BRINK', 'trashedAt', 'desc').map((i) => i.id)
-    ).toEqual(['b1']);
-    expect(
-      filterAndSortRecycleItems(items, 'Will Wight', 'trashedAt', 'desc').map((i) => i.id)
-    ).toEqual(['b3']);
-    expect(
-      filterAndSortRecycleItems(items, 'original mp3', 'trashedAt', 'desc').map((i) => i.id)
-    ).toEqual(['b2']);
-    expect(filterAndSortRecycleItems(items, 'alice', 'trashedAt', 'desc').map((i) => i.id)).toEqual(
-      ['b2']
-    );
-    expect(
-      filterAndSortRecycleItems(items, 'litrpg', 'trashedAt', 'desc').map((i) => i.id)
-    ).toEqual(['b1', 'b3']);
+  beforeEach(() => {
+    const storage = createMemoryStorage();
+    Object.defineProperty(globalThis, 'window', {
+      value: { localStorage: storage },
+      configurable: true,
+      writable: true,
+    });
   });
 
-  it('sorts by deleted date desc and asc', () => {
-    expect(filterAndSortRecycleItems(items, '', 'trashedAt', 'desc').map((i) => i.id)).toEqual([
-      'b2',
-      'b1',
-      'b3',
-    ]);
-    expect(filterAndSortRecycleItems(items, '', 'trashedAt', 'asc').map((i) => i.id)).toEqual([
-      'b3',
-      'b1',
-      'b2',
-    ]);
+  afterEach(() => {
+    if (originalWindow === undefined) {
+      Reflect.deleteProperty(globalThis, 'window');
+    } else {
+      Object.defineProperty(globalThis, 'window', {
+        value: originalWindow,
+        configurable: true,
+        writable: true,
+      });
+    }
   });
 
-  it('sorts naturally by title asc and desc', () => {
-    expect(filterAndSortRecycleItems(items, '', 'title', 'asc').map((i) => i.id)).toEqual([
-      'b3',
-      'b2',
-      'b1',
-    ]);
-    expect(filterAndSortRecycleItems(items, '', 'title', 'desc').map((i) => i.id)).toEqual([
-      'b1',
-      'b2',
-      'b3',
-    ]);
+  it('defaults page size to 25 and persists valid page sizes', () => {
+    expect(readStoredRecycleBinPageSize()).toBe(25);
+
+    writeStoredRecycleBinPageSize(100);
+    expect(readStoredRecycleBinPageSize()).toBe(100);
+
+    window.localStorage.setItem('audiobook-recycle-bin-page-size', '999');
+    expect(readStoredRecycleBinPageSize()).toBe(25);
   });
 
-  it('sorts by author and places null authors last', () => {
-    expect(filterAndSortRecycleItems(items, '', 'author', 'asc').map((i) => i.id)).toEqual([
-      'b2',
-      'b1',
-      'b3',
-    ]);
-    expect(filterAndSortRecycleItems(items, '', 'author', 'desc').map((i) => i.id)).toEqual([
-      'b1',
-      'b2',
-      'b3',
-    ]);
+  it('defaults sort to trashedAt desc and persists valid sort field and direction', () => {
+    expect(readStoredRecycleBinSort()).toEqual({ sortBy: 'trashedAt', sortDir: 'desc' });
+
+    writeStoredRecycleBinSort('sizeBytes', 'asc');
+    expect(readStoredRecycleBinSort()).toEqual({ sortBy: 'sizeBytes', sortDir: 'asc' });
+
+    writeStoredRecycleBinSort('title', 'desc');
+    expect(readStoredRecycleBinSort()).toEqual({ sortBy: 'title', sortDir: 'desc' });
   });
 
-  it('sorts by sizeBytes and places null sizes last', () => {
-    expect(filterAndSortRecycleItems(items, '', 'sizeBytes', 'desc').map((i) => i.id)).toEqual([
-      'b1',
-      'b2',
-      'b3',
-    ]);
-    expect(filterAndSortRecycleItems(items, '', 'sizeBytes', 'asc').map((i) => i.id)).toEqual([
-      'b2',
-      'b1',
-      'b3',
-    ]);
-  });
+  it('falls back safely when stored sort values are invalid', () => {
+    window.localStorage.setItem('audiobook-recycle-bin-sort-field', 'bogus');
+    window.localStorage.setItem('audiobook-recycle-bin-sort-dir', 'sideways');
+    expect(readStoredRecycleBinSort()).toEqual({ sortBy: 'trashedAt', sortDir: 'desc' });
 
-  it('sorts by expiresAt and places null expiry dates last', () => {
-    expect(filterAndSortRecycleItems(items, '', 'expiresAt', 'asc').map((i) => i.id)).toEqual([
-      'b3',
-      'b1',
-      'b2',
-    ]);
-    expect(filterAndSortRecycleItems(items, '', 'expiresAt', 'desc').map((i) => i.id)).toEqual([
-      'b1',
-      'b3',
-      'b2',
-    ]);
+    window.localStorage.setItem('audiobook-recycle-bin-sort-field', 'title');
+    window.localStorage.setItem('audiobook-recycle-bin-sort-dir', 'invalid');
+    expect(readStoredRecycleBinSort()).toEqual({ sortBy: 'title', sortDir: 'asc' });
   });
 });

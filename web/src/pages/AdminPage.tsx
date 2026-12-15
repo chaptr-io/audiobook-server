@@ -25,13 +25,7 @@ import { ApiError, api } from '../lib/api';
 import type { BatchJob, LibrarySummary, User } from '../types/api';
 
 export type AdminTab =
-  | 'libraries'
-  | 'schedules'
-  | 'backups'
-  | 'data-sync'
-  | 'users'
-  | 'recycle-bin'
-  | 'system';
+  'libraries' | 'schedules' | 'backups' | 'data-sync' | 'users' | 'recycle-bin' | 'system';
 
 export function parseAdminTab(raw: string | null): AdminTab {
   if (raw === 'helpers') return 'libraries';

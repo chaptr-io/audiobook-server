@@ -30,7 +30,9 @@ import {
   type RecycleBinPageSize,
   type RecycleBinSortField,
   readStoredRecycleBinPageSize,
+  readStoredRecycleBinSort,
   writeStoredRecycleBinPageSize,
+  writeStoredRecycleBinSort,
 } from '../../lib/recycle-bin-list';
 import type { SortDirection } from '../../lib/sort';
 import { isBatchJobRunning } from '../../lib/toast-stack';
@@ -400,8 +402,10 @@ export function RecycleBinSection({
   const [retentionDays, setRetentionDays] = useState(30);
   const [libraryFilter, setLibraryFilter] = useState<string>('');
   const [searchQuery, setSearchQuery] = useState('');
-  const [sortBy, setSortBy] = useState<RecycleBinSortField>('trashedAt');
-  const [sortDir, setSortDir] = useState<SortDirection>('desc');
+  const [sortBy, setSortBy] = useState<RecycleBinSortField>(
+    () => readStoredRecycleBinSort().sortBy
+  );
+  const [sortDir, setSortDir] = useState<SortDirection>(() => readStoredRecycleBinSort().sortDir);
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSizeState] = useState<RecycleBinPageSize>(readStoredRecycleBinPageSize);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
@@ -908,6 +912,7 @@ export function RecycleBinSection({
                 onChange={(nextField, nextDir) => {
                   setSortBy(nextField);
                   setSortDir(nextDir);
+                  writeStoredRecycleBinSort(nextField, nextDir);
                   setCurrentPage(1);
                 }}
                 ariaLabel="Sort items"

@@ -54,12 +54,7 @@ export interface InboxTrackInfo {
 }
 
 export type InboxSuggestionMatchType =
-  | 'subfolder'
-  | 'rule'
-  | 'series'
-  | 'author'
-  | 'genre'
-  | 'default';
+  'subfolder' | 'rule' | 'series' | 'author' | 'genre' | 'default';
 
 export interface InboxLibrarySuggestion {
   libraryId: string;

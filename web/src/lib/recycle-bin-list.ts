@@ -18,6 +18,47 @@ export type RecycleBinPageSize = (typeof RECYCLE_BIN_PAGE_SIZES)[number];
 const PAGE_SIZE_STORAGE_KEY = 'audiobook-recycle-bin-page-size';
 const DEFAULT_PAGE_SIZE: RecycleBinPageSize = 25;
 
+const SORT_FIELD_STORAGE_KEY = 'audiobook-recycle-bin-sort-field';
+const SORT_DIR_STORAGE_KEY = 'audiobook-recycle-bin-sort-dir';
+const DEFAULT_SORT_FIELD: RecycleBinSortField = 'trashedAt';
+const DEFAULT_SORT_DIR: SortDirection = 'desc';
+
+const VALID_SORT_FIELDS = new Set<string>(RECYCLE_BIN_SORT_OPTIONS.map((o) => o.value));
+
+export function readStoredRecycleBinSort(): {
+  sortBy: RecycleBinSortField;
+  sortDir: SortDirection;
+} {
+  try {
+    const rawField = window.localStorage.getItem(SORT_FIELD_STORAGE_KEY);
+    const rawDir = window.localStorage.getItem(SORT_DIR_STORAGE_KEY);
+    const sortBy: RecycleBinSortField =
+      rawField && VALID_SORT_FIELDS.has(rawField)
+        ? (rawField as RecycleBinSortField)
+        : DEFAULT_SORT_FIELD;
+    const defaultDirForField =
+      RECYCLE_BIN_SORT_OPTIONS.find((o) => o.value === sortBy)?.defaultDirection ??
+      DEFAULT_SORT_DIR;
+    const sortDir: SortDirection =
+      rawDir === 'asc' || rawDir === 'desc' ? rawDir : defaultDirForField;
+    return { sortBy, sortDir };
+  } catch {
+    return { sortBy: DEFAULT_SORT_FIELD, sortDir: DEFAULT_SORT_DIR };
+  }
+}
+
+export function writeStoredRecycleBinSort(
+  sortBy: RecycleBinSortField,
+  sortDir: SortDirection
+): void {
+  try {
+    window.localStorage.setItem(SORT_FIELD_STORAGE_KEY, sortBy);
+    window.localStorage.setItem(SORT_DIR_STORAGE_KEY, sortDir);
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export function readStoredRecycleBinPageSize(): RecycleBinPageSize {
   try {
     const raw = window.localStorage.getItem(PAGE_SIZE_STORAGE_KEY);

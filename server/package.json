@@ -17,14 +17,14 @@
   },
   "dependencies": {
     "@hono/zod-openapi": "^1.6.4",
-    "@scalar/hono-api-reference": "^0.12.30",
+    "@scalar/hono-api-reference": "^0.12.31",
     "drizzle-orm": "^0.45.4",
-    "hono": "^4.13.23",
-    "music-metadata": "^13.0.5",
+    "hono": "^5.0.3",
+    "music-metadata": "^13.5.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@biomejs/biome": "^2.6.10",
+    "@biomejs/biome": "^2.6.11",
     "@types/bun": "^1.4.5",
     "drizzle-kit": "^0.31.11",
     "typescript": "^7.0.2"

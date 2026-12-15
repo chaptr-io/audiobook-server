@@ -4,8 +4,7 @@ const MAX_MP4_META_BYTES = 32 * 1024 * 1024; // 32 MB safety limit
 const MAX_BOX_ITERATIONS = 4096;
 
 export type Mp4CoverExtractionResult =
-  | { status: 'found'; bytes: Uint8Array }
-  | { status: 'fallback' };
+  { status: 'found'; bytes: Uint8Array } | { status: 'fallback' };
 
 interface Mp4Box {
   type: string;

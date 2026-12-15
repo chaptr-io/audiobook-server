@@ -441,8 +441,7 @@ export interface ReleaseSeriesGroup {
 }
 
 export type ReleaseDisplayItem =
-  | { kind: 'entry'; entry: ReleaseEntry }
-  | { kind: 'series-group'; group: ReleaseSeriesGroup };
+  { kind: 'entry'; entry: ReleaseEntry } | { kind: 'series-group'; group: ReleaseSeriesGroup };
 
 function getEntrySeriesInfo(entry: ReleaseEntry): {
   groupKey: string | null;

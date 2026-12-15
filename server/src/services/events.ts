@@ -249,12 +249,7 @@ export interface BatchJobState {
 }
 
 export type LibraryUpdateReason =
-  | 'scan'
-  | 'prune'
-  | 'book_updated'
-  | 'cover_updated'
-  | 'entity_updated'
-  | 'libraries_changed';
+  'scan' | 'prune' | 'book_updated' | 'cover_updated' | 'entity_updated' | 'libraries_changed';
 
 export type ServerEvent =
   | {

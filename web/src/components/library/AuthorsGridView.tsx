@@ -84,8 +84,7 @@ export function AuthorPortrait({
 }
 
 type AuthorTile =
-  | { kind: 'portrait'; src: string; alt: string }
-  | { kind: 'book'; book: PreviewBook };
+  { kind: 'portrait'; src: string; alt: string } | { kind: 'book'; book: PreviewBook };
 
 function AuthorPanelMosaic({
   authorName,
