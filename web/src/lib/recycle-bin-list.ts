@@ -1,0 +1,133 @@
+import type { SortDropdownOption } from '../components/ui/SortDropdown';
+import type { RecycledBookItem } from '../types/api';
+import type { SortDirection } from './sort';
+
+export type RecycleBinSortField = 'trashedAt' | 'title' | 'author' | 'sizeBytes' | 'expiresAt';
+
+export const RECYCLE_BIN_SORT_OPTIONS: Array<SortDropdownOption<RecycleBinSortField>> = [
+  { value: 'trashedAt', label: 'Deleted date', defaultDirection: 'desc' },
+  { value: 'title', label: 'Title', defaultDirection: 'asc' },
+  { value: 'author', label: 'Author', defaultDirection: 'asc' },
+  { value: 'sizeBytes', label: 'File size', defaultDirection: 'desc' },
+  { value: 'expiresAt', label: 'Auto-purge date', defaultDirection: 'asc' },
+];
+
+export const RECYCLE_BIN_PAGE_SIZES = [10, 25, 50, 100] as const;
+export type RecycleBinPageSize = (typeof RECYCLE_BIN_PAGE_SIZES)[number];
+
+const PAGE_SIZE_STORAGE_KEY = 'audiobook-recycle-bin-page-size';
+const DEFAULT_PAGE_SIZE: RecycleBinPageSize = 25;
+
+export function readStoredRecycleBinPageSize(): RecycleBinPageSize {
+  try {
+    const raw = window.localStorage.getItem(PAGE_SIZE_STORAGE_KEY);
+    const parsed = raw ? Number(raw) : NaN;
+    if ((RECYCLE_BIN_PAGE_SIZES as readonly number[]).includes(parsed)) {
+      return parsed as RecycleBinPageSize;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return DEFAULT_PAGE_SIZE;
+}
+
+export function writeStoredRecycleBinPageSize(size: RecycleBinPageSize): void {
+  try {
+    window.localStorage.setItem(PAGE_SIZE_STORAGE_KEY, String(size));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function compareNullableNumber(
+  a: number | null,
+  b: number | null,
+  direction: SortDirection
+): number {
+  const aValid = a !== null && Number.isFinite(a);
+  const bValid = b !== null && Number.isFinite(b);
+  if (!aValid && !bValid) return 0;
+  if (!aValid) return 1;
+  if (!bValid) return -1;
+  return direction === 'asc' ? a - b : b - a;
+}
+
+function compareNullableString(
+  a: string | null,
+  b: string | null,
+  direction: SortDirection
+): number {
+  const aText = a?.trim() ?? '';
+  const bText = b?.trim() ?? '';
+  if (!aText && !bText) return 0;
+  if (!aText) return 1;
+  if (!bText) return -1;
+  const cmp = aText.localeCompare(bText, undefined, { numeric: true, sensitivity: 'base' });
+  return direction === 'asc' ? cmp : -cmp;
+}
+
+function parseTimestamp(iso: string | null): number | null {
+  if (!iso) return null;
+  const ms = Date.parse(iso);
+  return Number.isFinite(ms) ? ms : null;
+}
+
+export function matchesRecycleBinQuery(item: RecycledBookItem, normalizedQuery: string): boolean {
+  if (!normalizedQuery) return true;
+  const fields = [
+    item.title,
+    item.author,
+    item.series,
+    item.originalRelativePath,
+    item.libraryName,
+    item.versionLabel,
+    item.versionFormat,
+    item.trashedByUsername,
+  ];
+  return fields.some((field) => field?.toLowerCase().includes(normalizedQuery));
+}
+
+export function filterAndSortRecycleItems(
+  items: RecycledBookItem[],
+  query: string,
+  sortBy: RecycleBinSortField,
+  sortDir: SortDirection
+): RecycledBookItem[] {
+  const normalizedQuery = query.trim().toLowerCase();
+  const filtered = normalizedQuery
+    ? items.filter((item) => matchesRecycleBinQuery(item, normalizedQuery))
+    : items.slice();
+
+  filtered.sort((a, b) => {
+    let cmp = 0;
+    switch (sortBy) {
+      case 'trashedAt':
+        cmp = compareNullableNumber(
+          parseTimestamp(a.trashedAt),
+          parseTimestamp(b.trashedAt),
+          sortDir
+        );
+        break;
+      case 'title':
+        cmp = compareNullableString(a.title, b.title, sortDir);
+        break;
+      case 'author':
+        cmp = compareNullableString(a.author, b.author, sortDir);
+        break;
+      case 'sizeBytes':
+        cmp = compareNullableNumber(a.sizeBytes, b.sizeBytes, sortDir);
+        break;
+      case 'expiresAt':
+        cmp = compareNullableNumber(
+          parseTimestamp(a.expiresAt),
+          parseTimestamp(b.expiresAt),
+          sortDir
+        );
+        break;
+    }
+    if (cmp !== 0) return cmp;
+    return a.title.localeCompare(b.title, undefined, { numeric: true, sensitivity: 'base' });
+  });
+
+  return filtered;
+}

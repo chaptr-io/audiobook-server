@@ -22,7 +22,19 @@ export type PlaybackPositionHistoryReason =
   | 'chapter'
   | 'skip'
   | 'pause'
+  | 'pause_noisy'
+  | 'pause_audio_focus'
+  | 'pause_media_button'
+  | 'pause_sleep_timer'
+  | 'pause_remote'
+  | 'pause_keyboard'
   | 'resume'
+  | 'resume_media_button'
+  | 'resume_audio_focus'
+  | 'resume_remote'
+  | 'resume_keyboard'
+  | 'sleep_timer_shake_reset'
+  | 'sleep_timer_warning'
   | 'history_jump';
 
 export interface PlaybackPositionHistoryEntry {

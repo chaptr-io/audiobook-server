@@ -139,7 +139,6 @@ interface LibraryToolbarProps {
     label: string;
     count: number;
   }>;
-  matchedUnorganizedCount: number;
   fileMetadataOptions: Array<{
     value: Exclude<LibraryFileMetadataFilter, ''>;
     label: string;
@@ -150,7 +149,6 @@ interface LibraryToolbarProps {
   isCheckingFileMetadata: boolean;
   onCheckFileMetadata?: (onlyUnchecked: boolean) => void;
   onUpdateQueryParam: (key: string, value: string | null) => void;
-  onUpdateQueryParams: (updates: Record<string, string | null>) => void;
   onApplyExclusiveManageFilters: (updates: Record<string, string>) => void;
   onClearSecondaryFilters: () => void;
   // Sort state
@@ -214,14 +212,12 @@ export function LibraryToolbar({
   narratorOptions,
   matchOptions,
   organizationOptions,
-  matchedUnorganizedCount,
   fileMetadataOptions,
   uncheckedFileMetadataCount,
   issueOptions,
   isCheckingFileMetadata,
   onCheckFileMetadata,
   onUpdateQueryParam,
-  onUpdateQueryParams,
   onApplyExclusiveManageFilters,
   onClearSecondaryFilters,
   sortOptions,
@@ -676,44 +672,19 @@ export function LibraryToolbar({
             {/* Unified custom Filter popover */}
             <LibraryFilterPopover
               quickFilters={
-                isAdmin
+                isAdmin && seriesCount > 0
                   ? [
-                      ...(seriesCount > 0
-                        ? [
-                            {
-                              id: 'missing_released',
-                              label: 'Missing Released Books',
-                              count:
-                                issueOptions.find((opt) => opt.value === 'missing_released')
-                                  ?.count ?? 0,
-                              active: selectedIssue === 'missing_released',
-                              onToggle: () => {
-                                if (selectedIssue === 'missing_released') {
-                                  onUpdateQueryParam('issue', null);
-                                } else {
-                                  onApplyExclusiveManageFilters({ issue: 'missing_released' });
-                                }
-                              },
-                            },
-                          ]
-                        : []),
                       {
-                        id: 'organize_matched',
-                        label: 'Organize Matched Books',
-                        count: matchedUnorganizedCount,
-                        active:
-                          selectedMatch === 'matched' && selectedOrganization === 'unorganized',
+                        id: 'missing_released',
+                        label: 'Missing Released Books',
+                        count:
+                          issueOptions.find((opt) => opt.value === 'missing_released')?.count ?? 0,
+                        active: selectedIssue === 'missing_released',
                         onToggle: () => {
-                          if (
-                            selectedMatch === 'matched' &&
-                            selectedOrganization === 'unorganized'
-                          ) {
-                            onUpdateQueryParams({ matched: null, organized: null });
+                          if (selectedIssue === 'missing_released') {
+                            onUpdateQueryParam('issue', null);
                           } else {
-                            onApplyExclusiveManageFilters({
-                              matched: 'matched',
-                              organized: 'unorganized',
-                            });
+                            onApplyExclusiveManageFilters({ issue: 'missing_released' });
                           }
                         },
                       },

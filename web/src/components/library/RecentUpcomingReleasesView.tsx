@@ -5,18 +5,23 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  Headphones,
   Loader2,
+  Search,
 } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { formatDuration, formatPublishedDate } from '../../lib/format';
 import {
   type AuthorMissingReleaseInput,
   buildReleaseWindowEntries,
+  groupReleaseEntriesBySeries,
   loadReleaseViewSettings,
   RELEASE_WINDOW_OPTIONS,
+  type ReleaseDisplayItem,
   type ReleaseEntry,
   type ReleaseLibraryScope,
+  type ReleaseSeriesGroup,
   type ReleaseSourceFilter,
   type ReleaseViewTab,
   type ReleaseWindowDays,
@@ -26,6 +31,8 @@ import {
   type UpcomingReleaseWindowDays,
 } from '../../lib/release-window';
 import { getMissingBookUnmonitorKey, type MissingSeriesBookItem } from '../../lib/series-missing';
+import { usePopoverDismiss } from '../../lib/usePopoverDismiss';
+import { usePopoverPosition } from '../../lib/usePopoverPosition';
 import {
   computeGridColumnCount,
   useContainerWidth,
@@ -34,6 +41,7 @@ import {
 import type { BookSummary } from '../../types/api';
 import { BookCard } from './BookCard';
 import { MissingSeriesBookCard } from './MissingSeriesBookCard';
+import { SeriesBookCountBadge, SeriesCoverGrid } from './SeriesCard';
 
 interface RecentUpcomingReleasesViewProps {
   books: readonly BookSummary[];
@@ -74,10 +82,279 @@ const LIBRARY_SCOPE_OPTIONS: Array<{ value: ReleaseLibraryScope; label: string }
   { value: 'all', label: 'All Libraries' },
 ];
 
+const GROUP_MODE_OPTIONS: Array<{ value: boolean; label: string }> = [
+  { value: false, label: 'Books' },
+  { value: true, label: 'Series' },
+];
+
+interface GroupedReleaseSeriesCardProps {
+  group: ReleaseSeriesGroup;
+  coverVersions: Record<string, number>;
+  libraryLabel?: string;
+  togglingKey: string | null;
+  onToggleUnmonitor?: (
+    item: MissingSeriesBookItem,
+    meta: { seriesId: string | null; seriesName: string | null }
+  ) => void;
+}
+
+function GroupedReleaseSeriesCard({
+  group,
+  coverVersions,
+  libraryLabel,
+  togglingKey,
+  onToggleUnmonitor,
+}: GroupedReleaseSeriesCardProps) {
+  const allMissing = group.missingCount > 0 && group.ownedCount === 0;
+  const mixed = group.missingCount > 0 && group.ownedCount > 0;
+  const hasMissing = group.missingCount > 0;
+  const dateLabel = formatPublishedDate(group.publishedDate, null) ?? group.publishedDate;
+
+  const missingEntries = group.entries.filter(
+    (e): e is Extract<ReleaseEntry, { kind: 'missing' }> => e.kind === 'missing'
+  );
+  const firstMissing = missingEntries[0] ?? null;
+  const allUnmonitored = missingEntries.length > 0 && missingEntries.every((e) => e.isUnmonitored);
+  const firstUnmonitorKey = firstMissing
+    ? getMissingBookUnmonitorKey(firstMissing.missing, firstMissing.seriesId)
+    : null;
+  const isTogglingUnmonitor = Boolean(firstUnmonitorKey && togglingKey === firstUnmonitorKey);
+
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuId = useId();
+  const searchMenuContainerRef = useRef<HTMLDivElement>(null);
+  const searchTriggerRef = useRef<HTMLButtonElement>(null);
+  const searchPanelRef = useRef<HTMLDivElement>(null);
+
+  const popoverStyle = usePopoverPosition({
+    open: menuOpen,
+    anchorRef: searchMenuContainerRef,
+    panelRef: searchPanelRef,
+    align: 'right',
+    side: 'bottom',
+    offset: 6,
+    recomputeKey: firstMissing?.missing.customSearchLinks.length ?? 0,
+  });
+
+  usePopoverDismiss({
+    open: menuOpen,
+    containerRef: searchMenuContainerRef,
+    onClose: () => setMenuOpen(false),
+    returnFocusRef: searchTriggerRef,
+  });
+
+  const coverGrid = <SeriesCoverGrid books={group.previewBooks} coverVersions={coverVersions} />;
+
+  return (
+    <div
+      className={`@container group relative flex h-full flex-col rounded-2xl border bg-stone-900/40 transition hover:bg-stone-900/70 ${
+        menuOpen ? 'z-30' : ''
+      } ${
+        hasMissing
+          ? allUnmonitored
+            ? 'border-dashed border-stone-700/70 opacity-65 hover:border-stone-500/70 hover:opacity-90'
+            : 'border-dashed border-amber-500/35 hover:border-amber-400/65'
+          : 'border-stone-800/80 hover:border-stone-700'
+      }`}
+    >
+      <div className="relative aspect-square w-full">
+        <div className="relative h-full w-full overflow-hidden rounded-t-2xl bg-stone-950/70 theme-card-elevation">
+          {group.seriesHref ? (
+            <Link to={group.seriesHref} className="block h-full w-full">
+              {coverGrid}
+            </Link>
+          ) : (
+            coverGrid
+          )}
+
+          <div className="pointer-events-none absolute inset-0 z-10 bg-gradient-to-t from-stone-950/90 via-stone-950/25 to-transparent" />
+
+          {allMissing ? (
+            <div className="pointer-events-none absolute left-1.5 top-1.5 z-20 rounded-full border border-amber-500/40 bg-stone-950/85 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-300 shadow @[160px]:left-2 @[160px]:top-2 @[160px]:px-2">
+              {allUnmonitored ? 'Unmonitored' : 'Missing'}
+            </div>
+          ) : mixed ? (
+            <div className="pointer-events-none absolute left-1.5 top-1.5 z-20 rounded-full border border-amber-500/40 bg-stone-950/85 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-300 shadow @[160px]:left-2 @[160px]:top-2 @[160px]:px-2">
+              {group.missingCount} Missing
+            </div>
+          ) : null}
+
+          <SeriesBookCountBadge
+            count={group.entries.length}
+            className="pointer-events-none absolute right-1.5 top-1.5 z-20 @[160px]:right-2 @[160px]:top-2"
+          />
+
+          {libraryLabel && (
+            <div
+              title={`Library: ${libraryLabel}`}
+              className="pointer-events-none absolute bottom-2 left-1.5 z-20 max-w-[calc(100%-3rem)] truncate rounded-full border border-stone-700/70 bg-stone-950/85 px-2 py-0.5 text-[10px] font-medium text-stone-200 shadow backdrop-blur-sm @[160px]:left-2"
+            >
+              {libraryLabel}
+            </div>
+          )}
+        </div>
+
+        {firstMissing && (
+          <div ref={searchMenuContainerRef} className="absolute bottom-2 right-2 z-20">
+            <button
+              ref={searchTriggerRef}
+              type="button"
+              aria-haspopup="menu"
+              aria-expanded={menuOpen}
+              aria-controls={menuOpen ? menuId : undefined}
+              aria-label={`Search links for ${group.seriesName}`}
+              title="Search links"
+              onClick={() => setMenuOpen((prev) => !prev)}
+              className={`inline-flex h-7 w-7 items-center justify-center rounded-lg border shadow backdrop-blur-sm transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 ${
+                menuOpen
+                  ? 'border-amber-500/60 bg-stone-950/95 text-amber-300'
+                  : 'border-stone-600/70 bg-stone-950/85 text-stone-200 hover:border-amber-400/70 hover:bg-stone-900 hover:text-amber-200'
+              }`}
+            >
+              <Search className="h-3.5 w-3.5" />
+            </button>
+            {menuOpen && (
+              <div
+                id={menuId}
+                ref={searchPanelRef}
+                role="menu"
+                aria-label={`Search links for ${group.seriesName}`}
+                style={popoverStyle}
+                className="absolute z-40 w-52 overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 theme-popover-shadow backdrop-blur-xl"
+              >
+                <div className="py-1">
+                  <a
+                    role="menuitem"
+                    href={firstMissing.missing.audibleUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => setMenuOpen(false)}
+                    className="group/item flex items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none"
+                  >
+                    <span
+                      aria-hidden="true"
+                      className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-amber-500/15 text-amber-300 ring-1 ring-amber-500/25"
+                    >
+                      <Headphones className="h-3.5 w-3.5" />
+                    </span>
+                    <span className="min-w-0 flex-1 truncate text-xs font-medium text-stone-100 transition group-hover/item:text-amber-200">
+                      Audible
+                    </span>
+                    <ExternalLink
+                      aria-hidden="true"
+                      className="h-3.5 w-3.5 shrink-0 text-stone-500 transition group-hover/item:text-amber-300"
+                    />
+                  </a>
+                  {firstMissing.missing.customSearchLinks.map((custom) => (
+                    <a
+                      key={custom.id}
+                      role="menuitem"
+                      href={custom.href}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => setMenuOpen(false)}
+                      className="group/item flex items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-stone-800 text-stone-300 ring-1 ring-stone-700/80"
+                      >
+                        <Search className="h-3.5 w-3.5" />
+                      </span>
+                      <span className="min-w-0 flex-1 truncate text-xs font-medium text-stone-100 transition group-hover/item:text-amber-200">
+                        {custom.label}
+                      </span>
+                      <ExternalLink
+                        aria-hidden="true"
+                        className="h-3.5 w-3.5 shrink-0 text-stone-500 transition group-hover/item:text-amber-300"
+                      />
+                    </a>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      <div className="flex min-w-0 flex-1 flex-col justify-between gap-1 p-2 @[160px]:p-2.5">
+        <div className="flex min-w-0 flex-col gap-0.5">
+          {group.seriesHref ? (
+            <Link
+              to={group.seriesHref}
+              className="line-clamp-2 text-xs font-semibold leading-snug text-stone-200 transition hover:text-amber-200 @[160px]:text-sm"
+              title={group.seriesName}
+            >
+              {group.seriesName}
+            </Link>
+          ) : (
+            <p
+              className="line-clamp-2 text-xs font-semibold leading-snug text-stone-200 @[160px]:text-sm"
+              title={group.seriesName}
+            >
+              {group.seriesName}
+            </p>
+          )}
+          {group.authorLabel && (
+            <p
+              className="truncate text-[11px] font-medium text-amber-400/85"
+              title={group.authorLabel}
+            >
+              {group.authorLabel}
+            </p>
+          )}
+        </div>
+        <div className="flex items-center justify-between gap-1.5">
+          <p
+            className="min-w-0 flex-1 truncate text-[11px] text-stone-400"
+            title={`${dateLabel} · ${group.entries.length} releases`}
+          >
+            {dateLabel} · {group.entries.length} releases
+          </p>
+          {onToggleUnmonitor && firstMissing && (
+            <button
+              type="button"
+              onClick={() =>
+                onToggleUnmonitor(firstMissing.missing, {
+                  seriesId: firstMissing.seriesId,
+                  seriesName: firstMissing.seriesName,
+                })
+              }
+              disabled={isTogglingUnmonitor}
+              aria-label={
+                allUnmonitored
+                  ? `Re-monitor ${firstMissing.missing.title}`
+                  : `Unmonitor ${firstMissing.missing.title}`
+              }
+              title={
+                allUnmonitored ? 'Re-monitor missing release' : 'Unmonitor latest missing release'
+              }
+              className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/70 disabled:cursor-not-allowed disabled:opacity-50 ${
+                allUnmonitored
+                  ? 'border-amber-500/40 bg-amber-500/10 text-amber-300 hover:border-amber-400/70 hover:bg-amber-500/20'
+                  : 'border-stone-700/70 bg-stone-900/80 text-stone-400 hover:border-stone-500 hover:bg-stone-800 hover:text-stone-100'
+              }`}
+            >
+              {isTogglingUnmonitor ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : allUnmonitored ? (
+                <Eye className="h-3.5 w-3.5" />
+              ) : (
+                <EyeOff className="h-3.5 w-3.5" />
+              )}
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 interface ReleaseSectionContentProps {
   entries: ReleaseEntry[];
   emptyText: string;
   showLibrary: boolean;
+  groupBySeries: boolean;
   viewMode: 'grid' | 'list';
   cardSizePx: number;
   isCompactCard: boolean;
@@ -94,6 +371,7 @@ function ReleaseSectionContent({
   entries,
   emptyText,
   showLibrary,
+  groupBySeries,
   viewMode,
   cardSizePx,
   isCompactCard,
@@ -102,6 +380,14 @@ function ReleaseSectionContent({
   togglingKey,
   onToggleUnmonitor,
 }: ReleaseSectionContentProps) {
+  const displayItems: ReleaseDisplayItem[] = useMemo(
+    () =>
+      groupBySeries
+        ? groupReleaseEntriesBySeries(entries)
+        : entries.map((entry) => ({ kind: 'entry' as const, entry })),
+    [entries, groupBySeries]
+  );
+
   const gridContainerRef = useRef<HTMLDivElement>(null);
   const { width: gridWidth, windowWidth } = useContainerWidth(gridContainerRef);
   const columnCount = useMemo(
@@ -110,7 +396,7 @@ function ReleaseSectionContent({
   );
   const colWidth = gridWidth > 0 ? (gridWidth - (columnCount - 1) * 16) / columnCount : cardSizePx;
   const rowHeight = Math.round(colWidth + (isCompactCard ? 60 : 76) + 16);
-  const gridItemCount = viewMode === 'grid' ? entries.length : 0;
+  const gridItemCount = viewMode === 'grid' ? displayItems.length : 0;
   const rowCount = Math.ceil(gridItemCount / columnCount);
   const virtual = useWindowVirtualizer({
     count: gridItemCount > 0 ? rowCount : 0,
@@ -119,7 +405,7 @@ function ReleaseSectionContent({
     overscan: 4,
   });
 
-  if (entries.length === 0) {
+  if (displayItems.length === 0) {
     return (
       <div className="rounded-2xl border border-stone-800/80 bg-stone-900/30 px-4 py-10 text-center text-sm text-stone-400">
         {emptyText}
@@ -140,8 +426,13 @@ function ReleaseSectionContent({
           { length: Math.max(0, virtual.endIndex - virtual.startIndex + 1) },
           (_, offset) => {
             const rowIdx = virtual.startIndex + offset;
-            const rowItems = entries.slice(rowIdx * columnCount, (rowIdx + 1) * columnCount);
-            const rowKey = rowItems[0]?.key ?? `row-${rowIdx}`;
+            const rowItems = displayItems.slice(rowIdx * columnCount, (rowIdx + 1) * columnCount);
+            const first = rowItems[0];
+            const rowKey = first
+              ? first.kind === 'series-group'
+                ? first.group.key
+                : first.entry.key
+              : `row-${rowIdx}`;
             return (
               <div
                 key={rowKey}
@@ -152,7 +443,26 @@ function ReleaseSectionContent({
                     : 'grid gap-4 overflow-visible'
                 }
               >
-                {rowItems.map((entry) => {
+                {rowItems.map((item) => {
+                  if (item.kind === 'series-group') {
+                    const { group } = item;
+                    const libraryLabel =
+                      showLibrary && group.libraryNames.length > 0
+                        ? group.libraryNames.join(', ')
+                        : undefined;
+                    return (
+                      <GroupedReleaseSeriesCard
+                        key={group.key}
+                        group={group}
+                        coverVersions={coverVersions}
+                        libraryLabel={libraryLabel}
+                        togglingKey={togglingKey}
+                        onToggleUnmonitor={isAdmin ? onToggleUnmonitor : undefined}
+                      />
+                    );
+                  }
+
+                  const { entry } = item;
                   const libraryLabel =
                     showLibrary && entry.libraryNames.length > 0
                       ? entry.libraryNames.join(', ')
@@ -213,7 +523,82 @@ function ReleaseSectionContent({
             </tr>
           </thead>
           <tbody>
-            {entries.map((entry) => {
+            {displayItems.map((item) => {
+              if (item.kind === 'series-group') {
+                const { group } = item;
+                const releaseLabel =
+                  formatPublishedDate(group.publishedDate, null) ?? group.publishedDate;
+                const statusText =
+                  group.missingCount > 0 && group.ownedCount === 0
+                    ? `${group.missingCount} Missing`
+                    : group.missingCount > 0
+                      ? `${group.ownedCount} In Library · ${group.missingCount} Missing`
+                      : `${group.ownedCount} In Library`;
+                return (
+                  <tr
+                    key={group.key}
+                    className="border-b border-stone-800/70 transition last:border-b-0 hover:bg-stone-900/60"
+                  >
+                    <td className="py-2.5 pl-4 pr-3">
+                      {group.seriesHref ? (
+                        <Link
+                          to={group.seriesHref}
+                          className="group flex min-w-0 items-center gap-3"
+                        >
+                          <div className="relative h-11 w-11 shrink-0 overflow-hidden rounded-lg border border-stone-800 bg-stone-950/80">
+                            <SeriesCoverGrid
+                              books={group.previewBooks}
+                              coverVersions={coverVersions}
+                              compact
+                            />
+                          </div>
+                          <span className="truncate font-medium text-stone-100 transition group-hover:text-amber-300">
+                            {group.seriesName}
+                          </span>
+                        </Link>
+                      ) : (
+                        <div className="flex min-w-0 items-center gap-3">
+                          <div className="relative h-11 w-11 shrink-0 overflow-hidden rounded-lg border border-stone-800 bg-stone-950/80">
+                            <SeriesCoverGrid
+                              books={group.previewBooks}
+                              coverVersions={coverVersions}
+                              compact
+                            />
+                          </div>
+                          <span className="truncate font-medium text-stone-100">
+                            {group.seriesName}
+                          </span>
+                        </div>
+                      )}
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2.5 text-xs text-stone-300">
+                      {releaseLabel}
+                    </td>
+                    <td className="px-3 py-2.5">
+                      <span className="inline-flex items-center rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] font-medium text-amber-300 ring-1 ring-amber-500/30">
+                        {statusText}
+                      </span>
+                    </td>
+                    <td className="truncate px-3 py-2.5 text-stone-300">
+                      {group.authorLabel ?? '—'}
+                    </td>
+                    <td className="truncate px-3 py-2.5 text-stone-400">
+                      {group.entries.length} releases
+                    </td>
+                    {showLibrary && (
+                      <td
+                        className="truncate px-3 py-2.5 text-xs text-stone-300"
+                        title={group.libraryNames.join(', ') || undefined}
+                      >
+                        {group.libraryNames.length > 0 ? group.libraryNames.join(', ') : '—'}
+                      </td>
+                    )}
+                    <td className="whitespace-nowrap py-2.5 pl-3 pr-4 text-xs text-stone-400">—</td>
+                  </tr>
+                );
+              }
+
+              const { entry } = item;
               if (entry.kind === 'owned') {
                 const b = entry.book;
                 const releaseLabel = formatPublishedDate(b.publishedDate, b.publishedYear);
@@ -287,24 +672,47 @@ function ReleaseSectionContent({
                   className="border-b border-stone-800/70 transition last:border-b-0 hover:bg-stone-900/60"
                 >
                   <td className="py-2.5 pl-4 pr-3">
-                    <div className="flex min-w-0 items-center gap-3">
-                      <div className="relative h-11 w-11 shrink-0 overflow-hidden rounded-lg border border-dashed border-amber-500/40 bg-stone-950/80">
-                        {missing.coverUrl ? (
-                          <img
-                            src={missing.coverUrl}
-                            alt=""
-                            loading="lazy"
-                            decoding="async"
-                            className="h-full w-full object-cover opacity-85"
-                          />
-                        ) : (
-                          <div className="flex h-full w-full items-center justify-center text-stone-500">
-                            <BookDashed className="h-4 w-4" />
-                          </div>
-                        )}
+                    {entry.seriesHref ? (
+                      <Link to={entry.seriesHref} className="group flex min-w-0 items-center gap-3">
+                        <div className="relative h-11 w-11 shrink-0 overflow-hidden rounded-lg border border-dashed border-amber-500/40 bg-stone-950/80">
+                          {missing.coverUrl ? (
+                            <img
+                              src={missing.coverUrl}
+                              alt=""
+                              loading="lazy"
+                              decoding="async"
+                              className="h-full w-full object-cover opacity-85"
+                            />
+                          ) : (
+                            <div className="flex h-full w-full items-center justify-center text-stone-500">
+                              <BookDashed className="h-4 w-4" />
+                            </div>
+                          )}
+                        </div>
+                        <span className="truncate font-medium text-stone-200 transition group-hover:text-amber-300">
+                          {missing.title}
+                        </span>
+                      </Link>
+                    ) : (
+                      <div className="flex min-w-0 items-center gap-3">
+                        <div className="relative h-11 w-11 shrink-0 overflow-hidden rounded-lg border border-dashed border-amber-500/40 bg-stone-950/80">
+                          {missing.coverUrl ? (
+                            <img
+                              src={missing.coverUrl}
+                              alt=""
+                              loading="lazy"
+                              decoding="async"
+                              className="h-full w-full object-cover opacity-85"
+                            />
+                          ) : (
+                            <div className="flex h-full w-full items-center justify-center text-stone-500">
+                              <BookDashed className="h-4 w-4" />
+                            </div>
+                          )}
+                        </div>
+                        <span className="truncate font-medium text-stone-200">{missing.title}</span>
                       </div>
-                      <span className="truncate font-medium text-stone-200">{missing.title}</span>
-                    </div>
+                    )}
                   </td>
                   <td className="whitespace-nowrap px-3 py-2.5 text-xs text-stone-300">
                     {releaseLabel ?? entry.publishedDate}
@@ -411,6 +819,9 @@ export function RecentUpcomingReleasesView({
   const [activeTab, setActiveTab] = useState<ReleaseViewTab>(
     () => loadReleaseViewSettings().activeTab
   );
+  const [groupBySeries, setGroupBySeries] = useState<boolean>(
+    () => loadReleaseViewSettings().groupBySeries
+  );
 
   const handleSourceFilterChange = (next: ReleaseSourceFilter) => {
     setSourceFilter(next);
@@ -420,6 +831,11 @@ export function RecentUpcomingReleasesView({
   const handleActiveTabChange = (next: ReleaseViewTab) => {
     setActiveTab(next);
     saveReleaseViewSettings({ activeTab: next });
+  };
+
+  const handleGroupBySeriesChange = (next: boolean) => {
+    setGroupBySeries(next);
+    saveReleaseViewSettings({ groupBySeries: next });
   };
 
   const { recent, upcoming, unmonitoredInWindowCount } = useMemo(
@@ -598,6 +1014,27 @@ export function RecentUpcomingReleasesView({
               ))}
             </div>
           </div>
+
+          {/* Group by series toggle */}
+          <div className="flex items-center gap-1.5">
+            <span className="text-xs font-medium text-stone-400">Group:</span>
+            <div className="inline-flex rounded-lg border border-stone-800 bg-stone-950/60 p-0.5">
+              {GROUP_MODE_OPTIONS.map((opt) => (
+                <button
+                  key={opt.label}
+                  type="button"
+                  onClick={() => handleGroupBySeriesChange(opt.value)}
+                  className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                    groupBySeries === opt.value
+                      ? 'bg-amber-500/20 text-amber-300'
+                      : 'text-stone-400 hover:text-stone-200'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
 
         {unmonitoredInWindowCount > 0 && (
@@ -628,6 +1065,7 @@ export function RecentUpcomingReleasesView({
             entries={recent}
             emptyText={`No recently released books found in the last ${pastDays} days.`}
             showLibrary={libraryScope === 'all'}
+            groupBySeries={groupBySeries}
             viewMode={viewMode}
             cardSizePx={cardSizePx}
             isCompactCard={isCompactCard}
@@ -646,6 +1084,7 @@ export function RecentUpcomingReleasesView({
                 : `No upcoming releases found in the next ${futureDays} days.`
             }${isAdmin ? ' Use Manage → Check Audible to scan series for upcoming releases.' : ''}`}
             showLibrary={libraryScope === 'all'}
+            groupBySeries={groupBySeries}
             viewMode={viewMode}
             cardSizePx={cardSizePx}
             isCompactCard={isCompactCard}

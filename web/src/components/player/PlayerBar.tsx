@@ -378,6 +378,12 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
     setShowAudioMenu(false);
     setShowSleepMenu(false);
     setShowDownloadMenu(false);
+    if (modal === 'history') {
+      setActiveModal(null);
+      setShowHistoryModal((prev) => !prev);
+      return;
+    }
+    setShowHistoryModal(false);
     setActiveModal((prev) => (prev === modal ? null : modal));
   };
 

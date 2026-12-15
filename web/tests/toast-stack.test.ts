@@ -20,7 +20,7 @@ import {
   isScanRunning,
   isServerBackedBatchJob,
   mergeBatchJobUpdate,
-  pruneDockedToastIds,
+  pruneFloatingToastIds,
 } from '../src/lib/toast-stack';
 import type { BatchJob, EmbedJob, ScanProgress } from '../src/types/api';
 
@@ -1076,22 +1076,13 @@ describe('getToastTraySummary', () => {
 });
 
 describe('per-toast docking helpers', () => {
-  it('keeps previously minimized toasts docked while showing newly triggered toasts floating', () => {
+  it('keeps all toasts minimized (docked) by default and only floats explicitly undocked toasts', () => {
     const existingJob = makeBatchJob({ jobId: 'job-1' });
     const existingScan = makeScan({ runId: 'scan-1' });
     const existingEmbed = makeEmbed({ jobId: 'embed-1' });
 
-    const initialKeys = getToastKeys({
-      jobs: [existingJob],
-      scans: [existingScan],
-      embeds: [existingEmbed],
-      downloadSummary: { startedAtMs: 1000 },
-      uploadSummary: { startedAtMs: 2000 },
-    });
-    const dockedIds = new Set(initialKeys);
-
-    // All existing toasts are docked -> nothing floating
-    const allDocked = filterFloatingToasts(
+    // Empty floatingIds -> all toasts start minimized/docked
+    const defaultMinimized = filterFloatingToasts(
       {
         jobs: [existingJob],
         scans: [existingScan],
@@ -1099,15 +1090,16 @@ describe('per-toast docking helpers', () => {
         downloadSummary: { startedAtMs: 1000 },
         uploadSummary: { startedAtMs: 2000 },
       },
-      dockedIds
+      new Set()
     );
-    expect(allDocked.hasFloating).toBe(false);
-    expect(allDocked.hasDocked).toBe(true);
-    expect(allDocked.floatingKeys).toEqual([]);
+    expect(defaultMinimized.hasFloating).toBe(false);
+    expect(defaultMinimized.hasDocked).toBe(true);
+    expect(defaultMinimized.floatingKeys).toEqual([]);
 
-    // A new batch job and a new download batch trigger -> only those float
+    // Undocking specific toasts floats only those; newly triggered toasts remain minimized
+    const floatingIds = new Set(['downloads:3000', 'job:job-2']);
     const newJob = makeBatchJob({ jobId: 'job-2', status: 'running', finishedAt: null });
-    const withNewToasts = filterFloatingToasts(
+    const withUndocked = filterFloatingToasts(
       {
         jobs: [existingJob, newJob],
         scans: [existingScan],
@@ -1115,23 +1107,45 @@ describe('per-toast docking helpers', () => {
         downloadSummary: { startedAtMs: 3000 },
         uploadSummary: { startedAtMs: 2000 },
       },
-      dockedIds
+      floatingIds
     );
-    expect(withNewToasts.hasFloating).toBe(true);
-    expect(withNewToasts.hasDocked).toBe(true);
-    expect(withNewToasts.jobs.map((j) => j.jobId)).toEqual(['job-2']);
-    expect(withNewToasts.scans).toEqual([]);
-    expect(withNewToasts.embeds).toEqual([]);
-    expect(withNewToasts.downloadSummary).toEqual({ startedAtMs: 3000 });
-    expect(withNewToasts.uploadSummary).toBeNull();
-    expect(withNewToasts.floatingKeys).toEqual(['downloads:3000', 'job:job-2']);
+    expect(withUndocked.hasFloating).toBe(true);
+    expect(withUndocked.hasDocked).toBe(true);
+    expect(withUndocked.jobs.map((j) => j.jobId)).toEqual(['job-2']);
+    expect(withUndocked.scans).toEqual([]);
+    expect(withUndocked.embeds).toEqual([]);
+    expect(withUndocked.downloadSummary).toEqual({ startedAtMs: 3000 });
+    expect(withUndocked.uploadSummary).toBeNull();
+    expect(withUndocked.floatingKeys).toEqual(['downloads:3000', 'job:job-2']);
+
+    // Undocking all active toasts -> nothing docked
+    const allKeys = getToastKeys({
+      jobs: [existingJob],
+      scans: [existingScan],
+      embeds: [existingEmbed],
+      downloadSummary: { startedAtMs: 1000 },
+      uploadSummary: { startedAtMs: 2000 },
+    });
+    const allFloating = filterFloatingToasts(
+      {
+        jobs: [existingJob],
+        scans: [existingScan],
+        embeds: [existingEmbed],
+        downloadSummary: { startedAtMs: 1000 },
+        uploadSummary: { startedAtMs: 2000 },
+      },
+      new Set(allKeys)
+    );
+    expect(allFloating.hasFloating).toBe(true);
+    expect(allFloating.hasDocked).toBe(false);
+    expect(allFloating.floatingKeys).toEqual(allKeys);
   });
 
-  it('prunes docked toast IDs that are no longer active', () => {
-    const docked = new Set(['job:1', 'scan:2', 'embed:3']);
-    expect(pruneDockedToastIds(docked, ['job:1', 'scan:2', 'embed:3'])).toBeNull();
+  it('prunes floating toast IDs that are no longer active', () => {
+    const floating = new Set(['job:1', 'scan:2', 'embed:3']);
+    expect(pruneFloatingToastIds(floating, ['job:1', 'scan:2', 'embed:3'])).toBeNull();
 
-    const pruned = pruneDockedToastIds(docked, ['job:1', 'job:4']);
+    const pruned = pruneFloatingToastIds(floating, ['job:1', 'job:4']);
     expect(pruned).not.toBeNull();
     expect(Array.from(pruned!)).toEqual(['job:1']);
   });

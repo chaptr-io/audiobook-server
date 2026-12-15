@@ -1,4 +1,10 @@
-import { type AudibleBookMatch, type AudibleRegion, cleanString } from '../audible';
+import {
+  type AudibleBookMatch,
+  type AudibleRegion,
+  cleanString,
+  normalizeRating,
+  normalizeRatingCount,
+} from '../audible';
 import { normalizeStringList } from '../metadata-utils';
 import type { ProviderSearchOptions } from './types';
 
@@ -13,6 +19,8 @@ interface OpenLibraryDoc {
   isbn?: string[];
   language?: string[];
   cover_i?: number;
+  ratings_average?: number;
+  ratings_count?: number;
 }
 
 interface OpenLibrarySearchResponse {
@@ -91,6 +99,8 @@ export function parseOpenLibraryDoc(
     description: null,
     coverUrl,
     durationSec: null,
+    rating: normalizeRating(doc.ratings_average),
+    ratingCount: normalizeRatingCount(doc.ratings_count),
     source: 'open_library',
   };
 }
@@ -103,7 +113,7 @@ export async function searchOpenLibrary(opts: ProviderSearchOptions): Promise<Au
   const params = new URLSearchParams({
     limit: String(limit),
     fields:
-      'key,title,subtitle,author_name,publisher,first_publish_year,subject,isbn,language,cover_i',
+      'key,title,subtitle,author_name,publisher,first_publish_year,subject,isbn,language,cover_i,ratings_average,ratings_count',
   });
 
   const isbn = cleanString(opts.isbn)?.replace(/[^0-9Xx]/g, '');

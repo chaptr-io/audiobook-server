@@ -36,6 +36,7 @@ import { loadBookRelationsMap, type SeriesEntryInput } from './relations';
 const SUPPORTED_EMBED_EXTENSIONS = new Set([
   '.m4b',
   '.m4a',
+  '.mp4',
   '.mp3',
   '.flac',
   '.ogg',
@@ -948,7 +949,7 @@ export class MetadataEmbedder {
         );
 
         // Step 2 (40% -> 50%): Tag on fast local /tmp with mutagen
-        const isMp4 = ext === '.m4b' || ext === '.m4a';
+        const isMp4 = ext === '.m4b' || ext === '.m4a' || ext === '.mp4';
         let beforeTagStat = statSync(localStagePath);
         this.updateJob(book.id, {
           stage: 'remuxing',
@@ -1004,7 +1005,7 @@ export class MetadataEmbedder {
             const chapterOutPath = `${localStagePath}.chapters${ext}`;
             try {
               writeFileSync(ffmetaPath, generateFfmetadataChapters(trackChapters), 'utf8');
-              const isMp4 = ext === '.m4b' || ext === '.m4a';
+              const isMp4 = ext === '.m4b' || ext === '.m4a' || ext === '.mp4';
               const ffmpegArgs = [
                 'ffmpeg',
                 '-y',

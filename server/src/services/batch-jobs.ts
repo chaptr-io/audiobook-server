@@ -55,12 +55,14 @@ import {
   startInboxImportJob,
   startInboxScanJob,
 } from './batch/runners/organize-inbox-jobs';
+import { startBatchRefreshRatings } from './batch/runners/refresh-ratings';
 import {
   type BatchCheckFileMetadataOptions,
   type BatchEmbedOptions,
   type BatchImportFileMetadataOptions,
   type BatchMatchAuthorsOptions,
   type BatchQuickMatchOptions,
+  type BatchRefreshRatingsOptions,
   type BatchRescanOptions,
   type BatchSyncSidecarsOptions,
   type CancelBatchJobOutcome,
@@ -89,6 +91,7 @@ export {
   type BatchImportFileMetadataOptions,
   type BatchMatchAuthorsOptions,
   type BatchQuickMatchOptions,
+  type BatchRefreshRatingsOptions,
   type BatchRescanOptions,
   type BatchSyncSidecarsOptions,
   type CancelBatchJobOutcome,
@@ -339,6 +342,13 @@ export class BatchJobManager {
     return startBatchQuickMatch(this.host, bookIds, options);
   }
 
+  startBatchRefreshRatings(
+    bookIds: string[],
+    options: BatchRefreshRatingsOptions = {}
+  ): BatchJobState {
+    return startBatchRefreshRatings(this.host, bookIds, options);
+  }
+
   startBatchCheckSeriesAudible(
     seriesIds: string[],
     options: { region?: AudibleRegion; onlyUnchecked?: boolean } = {}
@@ -424,7 +434,12 @@ export class BatchJobManager {
   }
 
   startInboxScanJob(
-    options: { region?: AudibleRegion; autoQuickMatch?: boolean; force?: boolean } = {}
+    options: {
+      region?: AudibleRegion;
+      autoQuickMatch?: boolean;
+      force?: boolean;
+      hardcoverToken?: string;
+    } = {}
   ): BatchJobState {
     return startInboxScanJob(this.host, options);
   }

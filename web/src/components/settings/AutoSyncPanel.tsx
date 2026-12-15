@@ -212,7 +212,7 @@ export function AutoSyncPanel({ selectedCategories, onConnectedChange }: AutoSyn
     <SettingsPanel
       title="Auto-Sync & Saved Remote Server"
       summary={summaryBadge}
-      defaultOpen
+      defaultOpen={false}
       bodyClassName="space-y-4 p-4"
     >
       {loading ? (

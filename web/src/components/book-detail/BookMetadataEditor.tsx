@@ -1,10 +1,22 @@
-import { ImagePlus, Link2, Loader2, Plus, Save, Trash2 } from 'lucide-react';
-import { type ChangeEvent, type FormEvent, type Ref, useEffect, useRef, useState } from 'react';
+import { ImagePlus, Link2, Loader2, Plus, Save, Search, Trash2 } from 'lucide-react';
+import {
+  type ChangeEvent,
+  type CSSProperties,
+  type FocusEvent,
+  type FormEvent,
+  type Ref,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
 import { ApiError, api } from '../../lib/api';
 import { formatDelimitedList, parseDelimitedList } from '../../lib/format';
 import type { BookDetail, BookSummary } from '../../types/api';
 import { ClearableInput } from '../ui/ClearableInput';
+import { DateInput } from '../ui/DateInput';
 import { LazyRichTextEditor } from '../ui/LazyRichTextEditor';
+import { CoverImageSearchModal } from './CoverImageSearchModal';
 
 interface BookCoverControlsProps {
   detail: BookDetail;
@@ -20,6 +32,7 @@ export function BookCoverControls({ detail, onCoverUpdated, onStatusMsg }: BookC
   const [uploadingCover, setUploadingCover] = useState(false);
   const [coverMenuOpen, setCoverMenuOpen] = useState(false);
   const [coverUrlOpen, setCoverUrlOpen] = useState(false);
+  const [coverSearchOpen, setCoverSearchOpen] = useState(false);
   const [coverUrlInput, setCoverUrlInput] = useState('');
   const coverMenuRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -168,6 +181,19 @@ export function BookCoverControls({ detail, onCoverUpdated, onStatusMsg }: BookC
               <Link2 className="h-3.5 w-3.5 shrink-0" />
               Import from URL
             </button>
+            <button
+              type="button"
+              role="menuitem"
+              disabled={uploadingCover}
+              onClick={() => {
+                setCoverMenuOpen(false);
+                setCoverSearchOpen(true);
+              }}
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs font-medium text-stone-100 transition hover:bg-amber-500 hover:text-stone-950"
+            >
+              <Search className="h-3.5 w-3.5 shrink-0" />
+              Search images
+            </button>
           </div>
         )}
         {coverUrlOpen && (
@@ -186,7 +212,8 @@ export function BookCoverControls({ detail, onCoverUpdated, onStatusMsg }: BookC
               clearLabel="Clear cover URL"
               placeholder="https://... (JPEG/PNG/WebP)"
               required
-              className="min-w-0 flex-1 rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1.5 text-xs text-stone-100 outline-none focus:border-amber-500"
+              wrapperClassName="min-w-0 flex-1"
+              className="max-h-28 w-full !overflow-y-auto break-all rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1.5 text-xs text-stone-100 outline-none focus:border-amber-500"
             />
             <button
               type="submit"
@@ -198,6 +225,14 @@ export function BookCoverControls({ detail, onCoverUpdated, onStatusMsg }: BookC
           </form>
         )}
       </div>
+      {coverSearchOpen && (
+        <CoverImageSearchModal
+          detail={detail}
+          onClose={() => setCoverSearchOpen(false)}
+          onCoverUpdated={onCoverUpdated}
+          onStatusMsg={onStatusMsg}
+        />
+      )}
     </>
   );
 }
@@ -246,6 +281,104 @@ export function BookMetadataEditor({
   const [formDescription, setFormDescription] = useState(detail.description ?? '');
   const [writeSidecar, setWriteSidecar] = useState(true);
   const [savingMeta, setSavingMeta] = useState(false);
+  const internalFormRef = useRef<HTMLFormElement | null>(null);
+  const saveBarRef = useRef<HTMLDivElement | null>(null);
+  const [saveBarHeight, setSaveBarHeight] = useState(0);
+
+  const setMergedFormRef = useCallback(
+    (node: HTMLFormElement | null) => {
+      internalFormRef.current = node;
+      if (typeof formRef === 'function') {
+        formRef(node);
+      } else if (formRef && typeof formRef === 'object') {
+        (formRef as { current: HTMLFormElement | null }).current = node;
+      }
+    },
+    [formRef]
+  );
+
+  useEffect(() => {
+    const bar = saveBarRef.current;
+    if (!bar) return;
+    const updateHeight = () => {
+      setSaveBarHeight(bar.getBoundingClientRect().height);
+    };
+    updateHeight();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(updateHeight);
+    observer.observe(bar);
+    return () => observer.disconnect();
+  }, []);
+
+  const scrollTimersRef = useRef<number[]>([]);
+
+  const clearScrollTimers = useCallback(() => {
+    for (const id of scrollTimersRef.current) {
+      window.clearTimeout(id);
+    }
+    scrollTimersRef.current = [];
+  }, []);
+
+  useEffect(() => clearScrollTimers, [clearScrollTimers]);
+
+  const ensureFieldNotObscured = useCallback((el: HTMLElement | null) => {
+    if (!el || !internalFormRef.current?.contains(el)) return;
+    if (saveBarRef.current?.contains(el)) return;
+    const isEditableField =
+      el.tagName === 'INPUT' ||
+      el.tagName === 'TEXTAREA' ||
+      el.tagName === 'SELECT' ||
+      el.isContentEditable;
+    if (!isEditableField) return;
+    const saveBarBottom = saveBarRef.current?.getBoundingClientRect().bottom ?? 0;
+    const rect = el.getBoundingClientRect();
+    const minTop = saveBarBottom + 28;
+    if (saveBarBottom > 0 && rect.top < minTop) {
+      window.scrollBy({ top: rect.top - minTop, behavior: 'smooth' });
+    }
+  }, []);
+
+  const scheduleEnsureVisible = useCallback(
+    (el: HTMLElement) => {
+      clearScrollTimers();
+      requestAnimationFrame(() => ensureFieldNotObscured(el));
+      for (const delayMs of [150, 350]) {
+        scrollTimersRef.current.push(
+          window.setTimeout(() => {
+            if (document.activeElement === el) {
+              ensureFieldNotObscured(el);
+            }
+          }, delayMs)
+        );
+      }
+    },
+    [clearScrollTimers, ensureFieldNotObscured]
+  );
+
+  useEffect(() => {
+    const handleViewportResize = () => {
+      const active = document.activeElement;
+      if (active instanceof HTMLElement && internalFormRef.current?.contains(active)) {
+        scheduleEnsureVisible(active);
+      }
+    };
+    const vv = window.visualViewport;
+    vv?.addEventListener('resize', handleViewportResize);
+    window.addEventListener('resize', handleViewportResize);
+    return () => {
+      vv?.removeEventListener('resize', handleViewportResize);
+      window.removeEventListener('resize', handleViewportResize);
+    };
+  }, [scheduleEnsureVisible]);
+
+  const handleFormFocusCapture = useCallback(
+    (e: FocusEvent<HTMLFormElement>) => {
+      const target = e.target;
+      if (!(target instanceof HTMLElement)) return;
+      scheduleEnsureVisible(target);
+    },
+    [scheduleEnsureVisible]
+  );
 
   const handleSaveMetadata = async (e: FormEvent) => {
     e.preventDefault();
@@ -290,16 +423,23 @@ export function BookMetadataEditor({
     }
   };
 
+  const fieldScrollMarginTop = `calc(var(--app-sticky-top, 65px) + ${stickyHeaderHeight}px + ${saveBarHeight}px + 2rem)`;
+
   return (
     <form
-      ref={formRef}
-      style={{
-        scrollMarginTop: `calc(var(--app-sticky-top, 65px) + ${stickyHeaderHeight}px + 1rem)`,
-      }}
+      ref={setMergedFormRef}
+      style={
+        {
+          scrollMarginTop: `calc(var(--app-sticky-top, 65px) + ${stickyHeaderHeight}px + 1rem)`,
+          '--editor-field-scroll-mt': fieldScrollMarginTop,
+        } as CSSProperties
+      }
       onSubmit={handleSaveMetadata}
-      className="space-y-4 rounded-2xl border border-stone-800 bg-stone-900/60 p-5"
+      onFocusCapture={handleFormFocusCapture}
+      className="space-y-4 rounded-2xl border border-stone-800 bg-stone-900/60 p-5 [&_input]:scroll-mt-[var(--editor-field-scroll-mt)] [&_input]:scroll-mb-6 [&_select]:scroll-mt-[var(--editor-field-scroll-mt)] [&_textarea]:scroll-mt-[var(--editor-field-scroll-mt)] [&_textarea]:scroll-mb-6 [&_[contenteditable]]:scroll-mt-[var(--editor-field-scroll-mt)]"
     >
       <div
+        ref={saveBarRef}
         className="sticky z-20 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-500/25 bg-stone-950/95 px-3 py-2 theme-toolbar-shadow backdrop-blur-md sm:px-4 sm:py-2.5"
         style={{
           top: `calc(var(--app-sticky-top, 65px) + ${stickyHeaderHeight}px + 0.5rem)`,
@@ -419,10 +559,9 @@ export function BookMetadataEditor({
           <label htmlFor="book-published-date" className="mb-1 block text-xs text-stone-400">
             Published Date <span className="text-stone-600">(YYYY-MM-DD)</span>
           </label>
-          <input
+          <DateInput
             id="book-published-date"
             name="publishedDate"
-            type="date"
             value={formPublishedDate}
             onChange={(e) => {
               const val = e.target.value;
@@ -430,7 +569,7 @@ export function BookMetadataEditor({
               const yr = val.match(/^(\d{4})/)?.[1];
               if (yr) setFormYear(yr);
             }}
-            className="w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 text-sm text-stone-100 outline-none focus:border-amber-500"
+            className="min-h-[38px] w-full rounded-lg border border-stone-700 bg-stone-950 py-2 pl-3 text-sm text-stone-100 outline-none focus:border-amber-500"
           />
         </div>
         <div>

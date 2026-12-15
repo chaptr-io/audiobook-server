@@ -712,7 +712,7 @@ export function InboxPage({
   };
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4">
       {/* Sticky Header & Controls */}
       <StickyToolbar
         singleRow
@@ -734,13 +734,13 @@ export function InboxPage({
               onClick={() => setSettingsOpen((prev) => !prev)}
               aria-label="Configure inbox"
               title="Configure"
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition sm:px-3 ${
+              className={`inline-flex h-8 w-8 items-center justify-center rounded-xl border text-xs font-medium transition sm:w-auto sm:gap-1.5 sm:px-3 ${
                 settingsOpen
                   ? 'border-amber-500/40 bg-amber-500/10 text-amber-300'
                   : 'border-stone-700 bg-stone-900 text-stone-200 hover:bg-stone-800'
               }`}
             >
-              <Settings className="h-3.5 w-3.5" />
+              <Settings className="h-3.5 w-3.5 shrink-0" />
               <span className="hidden sm:inline">Configure</span>
             </button>
 
@@ -751,12 +751,12 @@ export function InboxPage({
                 disabled={!config?.valid || isUploading}
                 aria-label={isUploading ? 'Uploading books' : 'Upload books'}
                 title={isUploading ? 'Uploading…' : 'Upload Books'}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-stone-700 bg-stone-900 px-2.5 py-1.5 text-xs font-medium text-stone-200 transition hover:bg-stone-800 disabled:cursor-not-allowed disabled:opacity-50 sm:px-3"
+                className="inline-flex h-8 w-8 items-center justify-center rounded-xl border border-stone-700 bg-stone-900 text-xs font-medium text-stone-200 transition hover:bg-stone-800 disabled:cursor-not-allowed disabled:opacity-50 sm:w-auto sm:gap-1.5 sm:px-3"
               >
                 {isUploading ? (
-                  <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-400" />
+                  <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin text-amber-400" />
                 ) : (
-                  <Upload className="h-3.5 w-3.5 text-amber-400" />
+                  <Upload className="h-3.5 w-3.5 shrink-0 text-amber-400" />
                 )}
                 <span className="hidden sm:inline">
                   {isUploading ? 'Uploading…' : 'Upload Books'}
@@ -768,12 +768,12 @@ export function InboxPage({
               type="button"
               onClick={() => void handleScanInbox()}
               disabled={isScanning || !config?.valid || Boolean(activeImportJob)}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-amber-500 px-2.5 py-1.5 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50 sm:px-3"
+              className="inline-flex h-8 items-center gap-1.5 rounded-xl bg-amber-500 px-2.5 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-50 sm:px-3"
             >
               {isScanning ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" />
               ) : (
-                <RefreshCw className="h-3.5 w-3.5" />
+                <RefreshCw className="h-3.5 w-3.5 shrink-0" />
               )}
               <span className="sm:hidden">{isScanning ? 'Scanning…' : 'Scan'}</span>
               <span className="hidden sm:inline">{isScanning ? 'Scanning…' : 'Scan Inbox'}</span>
@@ -782,13 +782,13 @@ export function InboxPage({
         }
       >
         {items.length > 0 && (
-          <div className="flex flex-col gap-2 border-t border-stone-800/60 pt-2.5 md:flex-row md:flex-wrap md:items-center md:justify-between md:gap-3">
+          <div className="flex flex-col gap-2 border-t border-stone-800/60 pt-2 md:flex-row md:flex-wrap md:items-center md:justify-between md:gap-3">
             <div className="flex items-center justify-between gap-2 md:justify-start md:gap-3">
               <div className="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
                 <button
                   type="button"
                   onClick={handleToggleAll}
-                  className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-stone-700 bg-stone-950 px-2.5 text-xs font-medium text-stone-200 hover:bg-stone-800 md:h-auto md:gap-2 md:px-3 md:py-1.5"
+                  className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-stone-700 bg-stone-900 px-2.5 text-xs font-medium text-stone-200 hover:bg-stone-800 md:gap-2 md:px-3"
                 >
                   <Check className="h-3.5 w-3.5 text-amber-400" />
                   {items.every((it) => it.selected) ? 'Deselect All' : 'Select All'}
@@ -829,7 +829,7 @@ export function InboxPage({
                     e.target.value = '';
                   }}
                   aria-label="Set library for selected items"
-                  className="h-8 min-w-0 flex-1 rounded-xl border border-stone-700 bg-stone-950 px-2.5 text-xs text-stone-200 focus:border-amber-500 focus:outline-none md:flex-initial md:px-3"
+                  className="h-8 min-w-0 flex-1 rounded-xl border border-stone-700 bg-stone-900 px-2.5 text-xs text-stone-200 focus:border-amber-500 focus:outline-none md:flex-initial md:px-3"
                 >
                   <option value="">Assign library…</option>
                   {libraries.map((lib) => (
@@ -876,14 +876,16 @@ export function InboxPage({
       </StickyToolbar>
 
       {config?.inboxPath && (
-        <p className="font-mono text-xs text-stone-500">
-          Inbox: <span className="text-stone-300">{config.inboxPath}</span>
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-xs text-stone-500">
+          <span className="min-w-0 truncate font-mono">
+            Inbox: <span className="text-stone-300">{config.inboxPath}</span>
+          </span>
           {scannedAt && (
-            <span className="ml-3 text-stone-500">
+            <span className="shrink-0">
               Last scanned {new Date(scannedAt).toLocaleTimeString()}
             </span>
           )}
-        </p>
+        </div>
       )}
 
       <InboxUploadModal

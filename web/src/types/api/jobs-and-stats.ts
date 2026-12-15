@@ -199,7 +199,14 @@ export interface MetadataSourcesResponse {
 
 export type AudibleRegion = 'us' | 'uk' | 'ca' | 'au' | 'de' | 'fr' | 'es' | 'it' | 'in' | 'jp';
 
-export type MetadataProvider = 'audible' | 'itunes' | 'google_books' | 'open_library';
+export type MetadataProvider =
+  | 'audible'
+  | 'itunes'
+  | 'google_books'
+  | 'open_library'
+  | 'hardcover'
+  | 'librivox'
+  | 'internet_archive';
 
 export type QuickMatchProvider = 'auto' | MetadataProvider;
 
@@ -225,7 +232,17 @@ export interface AudibleBookMatch {
   description: string | null;
   coverUrl: string | null;
   durationSec: number | null;
-  source: 'audnexus' | 'audible' | 'itunes' | 'google_books' | 'open_library';
+  rating?: number | null;
+  ratingCount?: number | null;
+  source:
+    | 'audnexus'
+    | 'audible'
+    | 'itunes'
+    | 'google_books'
+    | 'open_library'
+    | 'hardcover'
+    | 'librivox'
+    | 'internet_archive';
 }
 
 export interface AudibleMatchConfidence {
@@ -265,6 +282,8 @@ export interface ApplyAudibleMatchInput extends UpdateBookMetadataInput {
   embedAudio?: boolean;
   excludeTranslators?: boolean;
   source?: MetadataProvider;
+  rating?: number | null;
+  ratingCount?: number | null;
 }
 
 export type BatchJobKind =
@@ -294,6 +313,7 @@ export type BatchJobKind =
   | 'inbox_delete'
   | 'prune_missing'
   | 'convert'
+  | 'refresh_ratings'
   | 'scheduled_task';
 
 export type OrganizeScope = 'library' | 'series' | 'book' | 'books';

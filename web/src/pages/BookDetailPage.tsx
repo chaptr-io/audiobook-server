@@ -27,7 +27,6 @@ import { useBookDetailFiles } from '../components/book-detail/useBookDetailFiles
 import { PageLoadingPlaceholder } from '../components/layout/PageLoadingBar';
 import { BookExternalLinksMenu } from '../components/library/BookExternalLinksMenu';
 import { BookManageMenu } from '../components/library/BookManageMenu';
-import { ConvertBookModal } from '../components/library/ConvertBookModal';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { ExpandableRichText } from '../components/ui/RichText';
 import { useAuth } from '../context/AuthContext';
@@ -79,6 +78,7 @@ interface BookDetailPageProps {
   onQuickMatchBook?: (book: BookSummary) => void;
   onCancelQuickMatchBook?: (bookId: string) => void;
   onOrganizeBook?: (book: BookSummary) => void;
+  onConvertBook?: (book: BookSummary, sourceVersionId?: string | null) => void;
   onDeleteBook?: (book: BookSummary) => void;
   onOpenClientFolderSetup?: () => void;
   onBookLoaded?: (book: BookDetail) => void;
@@ -87,8 +87,8 @@ interface BookDetailPageProps {
   onProgressChanged: (progress: Progress) => void;
 }
 
-const LazyAudibleMatchPanel = lazy(() =>
-  import('../components/library/AudibleMatchPanel').then((m) => ({ default: m.AudibleMatchPanel }))
+const LazyBookMatchPanel = lazy(() =>
+  import('../components/library/BookMatchPanel').then((m) => ({ default: m.BookMatchPanel }))
 );
 const LazyChapterEditorModal = lazy(() =>
   import('../components/book-detail/ChapterEditorModal').then((m) => ({
@@ -104,9 +104,6 @@ const LazyBookHistoryAccordion = lazy(() =>
   import('../components/library/BookHistoryModal').then((m) => ({
     default: m.BookHistoryAccordion,
   }))
-);
-const LazyBookHistoryModal = lazy(() =>
-  import('../components/library/BookHistoryModal').then((m) => ({ default: m.BookHistoryModal }))
 );
 const LazyBookPathHistoryModal = lazy(() =>
   import('../components/library/BookPathHistoryModal').then((m) => ({
@@ -140,6 +137,7 @@ export function BookDetailPage({
   onQuickMatchBook,
   onCancelQuickMatchBook,
   onOrganizeBook,
+  onConvertBook,
   onDeleteBook,
   onOpenClientFolderSetup,
   onBookLoaded,
@@ -164,8 +162,12 @@ export function BookDetailPage({
   const [error, setError] = useState<string | null>(null);
   const [startingLoudness, setStartingLoudness] = useState(false);
 
-  const locationStateSummary =
-    (location.state as { bookSummary?: BookSummary } | null)?.bookSummary ?? null;
+  const routeState = location.state as {
+    bookSummary?: BookSummary;
+    openEditMetadata?: boolean;
+  } | null;
+  const locationStateSummary = routeState?.bookSummary ?? null;
+  const shouldOpenEditMetadata = Boolean(routeState?.openEditMetadata);
   const routeStateSummary =
     locationStateSummary && locationStateSummary.id === bookId ? locationStateSummary : null;
   const summaryFallback =
@@ -282,12 +284,9 @@ export function BookDetailPage({
   }, []);
 
   // Admin panel & modal state
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(() => isAdmin && shouldOpenEditMetadata);
   const [matchingAudible, setMatchingAudible] = useState(false);
   const [showEmbedModal, setShowEmbedModal] = useState(false);
-  const [showConvertModal, setShowConvertModal] = useState(false);
-  const [convertSourceVersionId, setConvertSourceVersionId] = useState<string | null>(null);
-  const [showHistoryModal, setShowHistoryModal] = useState(false);
   const [showPathHistoryModal, setShowPathHistoryModal] = useState(false);
   const [purgingBook, setPurgingBook] = useState(false);
   const [confirmPurgeOpen, setConfirmPurgeOpen] = useState(false);
@@ -338,7 +337,7 @@ export function BookDetailPage({
         setDetail(null);
         setLoading(true);
       }
-      setEditing(false);
+      setEditing(isAdmin && shouldOpenEditMetadata);
       setMatchingAudible(false);
       setShowEmbedModal(false);
       setStatusMsg(null);
@@ -469,7 +468,9 @@ export function BookDetailPage({
 
   const isCurrentBook = player.book?.id === displayBook?.id;
   const isFinished = displayBook?.progress?.isFinished ?? false;
-  const isInProgress = displayBook ? isBookInProgress(displayBook) : false;
+  const isInProgress = displayBook
+    ? isBookInProgress(displayBook) || (isCurrentBook && !isFinished)
+    : false;
   const assignedLibrary = useMemo(() => {
     if (!displayBook?.libraryId) return null;
     return libraries.find((l) => l.id === displayBook.libraryId) ?? null;
@@ -477,6 +478,7 @@ export function BookDetailPage({
 
   useEffect(() => {
     if (!editing && !matchingAudible) return;
+    if (!hasFullDetail) return;
     const raf = window.requestAnimationFrame(() => {
       const el = adminPanelRef.current;
       if (!el) return;
@@ -486,7 +488,7 @@ export function BookDetailPage({
       }
     });
     return () => window.cancelAnimationFrame(raf);
-  }, [editing, matchingAudible]);
+  }, [editing, matchingAudible, hasFullDetail]);
 
   const coverVersion = displayBook ? (coverVersions[displayBook.id] ?? 0) : 0;
 
@@ -778,10 +780,24 @@ export function BookDetailPage({
               embedPercent={embedJob?.percent ?? 0}
               trackCount={detail.tracks.length}
               onEmbedMetadata={() => setShowEmbedModal(true)}
-              onConvert={() => setShowConvertModal(true)}
+              onConvert={
+                onConvertBook && !detail.missingAt ? () => onConvertBook(detail) : undefined
+              }
               isAnalyzingLoudness={
                 startingLoudness || Boolean(analyzingLoudnessBookIds?.has(detail.id))
               }
+              onRefreshRating={async () => {
+                setError(null);
+                try {
+                  const job = await api.batchRefreshRatings({
+                    bookIds: [detail.id],
+                    region: audibleRegion,
+                  });
+                  onBatchJobStarted?.(job);
+                } catch (err) {
+                  setError(err instanceof Error ? err.message : 'Failed to start rating refresh');
+                }
+              }}
               onAnalyzeLoudness={async () => {
                 if (startingLoudness || analyzingLoudnessBookIds?.has(detail.id)) return;
                 setStartingLoudness(true);
@@ -800,7 +816,6 @@ export function BookDetailPage({
               onOrganize={
                 onOrganizeBook && !detail.missingAt ? () => onOrganizeBook(detail) : undefined
               }
-              onViewHistory={() => setShowHistoryModal(true)}
               clientTarget={
                 resolvedClientTarget && clientFolderPrefs.protocolHandlerEnabled
                   ? resolvedClientTarget
@@ -925,7 +940,7 @@ export function BookDetailPage({
               </div>
             }
           >
-            <LazyAudibleMatchPanel
+            <LazyBookMatchPanel
               detail={detail}
               coverVersion={coverVersion}
               initialRegion={audibleRegion}
@@ -1168,8 +1183,7 @@ export function BookDetailPage({
               });
             }}
             onConvertFromVersion={(versionId) => {
-              setConvertSourceVersionId(versionId);
-              setShowConvertModal(true);
+              onConvertBook?.(detail, versionId);
             }}
             onChanged={async () => {
               const fresh = await apiRequest<BookDetail>(
@@ -1277,22 +1291,6 @@ export function BookDetailPage({
           ))}
       </section>
 
-      {isAdmin && detail && showHistoryModal && (
-        <Suspense fallback={null}>
-          <LazyBookHistoryModal
-            bookId={detail.id}
-            bookTitle={detail.title}
-            isOpen={showHistoryModal}
-            onClose={() => setShowHistoryModal(false)}
-            onReverted={() => {
-              void api.getBook(detail.id).then((fresh) => {
-                setDetail(fresh);
-              });
-            }}
-          />
-        </Suspense>
-      )}
-
       {isAdmin && detail && showPathHistoryModal && (
         <Suspense fallback={null}>
           <LazyBookPathHistoryModal
@@ -1352,20 +1350,6 @@ export function BookDetailPage({
           busy={deletingFilePath === pendingDeleteFile.relativePath}
           onConfirm={confirmDeleteLibraryFile}
           onClose={() => setPendingDeleteFile(null)}
-        />
-      )}
-
-      {isAdmin && detail && showConvertModal && (
-        <ConvertBookModal
-          open={showConvertModal}
-          bookIds={[detail.id]}
-          bookTitle={detail.title}
-          versions={detail.versions}
-          initialSourceVersionId={convertSourceVersionId}
-          onClose={() => {
-            setShowConvertModal(false);
-            setConvertSourceVersionId(null);
-          }}
         />
       )}
 

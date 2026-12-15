@@ -101,7 +101,17 @@ export interface AudibleBookMatch {
   description: string | null;
   coverUrl: string | null;
   durationSec: number | null;
-  source: 'audnexus' | 'audible' | 'itunes' | 'google_books' | 'open_library';
+  rating?: number | null;
+  ratingCount?: number | null;
+  source:
+    | 'audnexus'
+    | 'audible'
+    | 'itunes'
+    | 'google_books'
+    | 'open_library'
+    | 'hardcover'
+    | 'librivox'
+    | 'internet_archive';
 }
 
 export interface AudnexusAuthorMatch {
@@ -168,6 +178,28 @@ export function parseReleaseDate(raw: unknown): {
   return parsePublishedDateString(isoPrefix);
 }
 
+export function normalizeRating(value: unknown): number | null {
+  const num =
+    typeof value === 'number'
+      ? value
+      : typeof value === 'string' && value.trim() !== ''
+        ? Number(value)
+        : Number.NaN;
+  if (!Number.isFinite(num) || num <= 0 || num > 5) return null;
+  return Math.round(num * 100) / 100;
+}
+
+export function normalizeRatingCount(value: unknown): number | null {
+  const num =
+    typeof value === 'number'
+      ? value
+      : typeof value === 'string' && value.trim() !== ''
+        ? Number(value)
+        : Number.NaN;
+  if (!Number.isFinite(num) || num <= 0) return null;
+  return Math.round(num);
+}
+
 interface RawAudnexusBook {
   asin?: string;
   title?: string;
@@ -187,6 +219,7 @@ interface RawAudnexusBook {
   description?: string;
   image?: string;
   runtimeLengthMin?: number;
+  rating?: string | number;
 }
 
 export function parseAudnexusBook(
@@ -251,6 +284,8 @@ export function parseAudnexusBook(
     description: sanitizeAudibleHtml(raw.summary ?? raw.description),
     coverUrl: cleanString(raw.image),
     durationSec,
+    rating: normalizeRating(raw.rating),
+    ratingCount: null,
     source: 'audnexus',
   };
 }
@@ -274,6 +309,19 @@ export interface RawAudibleProduct {
   runtime_length_min?: number;
   product_images?: Record<string, string>;
   category_ladders?: Array<{ ladder?: Array<{ name?: string }> }>;
+  rating?: {
+    overall_distribution?: {
+      display_average_rating?: number | string;
+      average_rating?: number | string;
+      num_ratings?: number | string;
+      num_one_star_ratings?: number | string;
+      num_two_star_ratings?: number | string;
+      num_three_star_ratings?: number | string;
+      num_four_star_ratings?: number | string;
+      num_five_star_ratings?: number | string;
+    };
+    num_reviews?: number;
+  };
 }
 
 export function parseAudibleProduct(
@@ -345,6 +393,11 @@ export function parseAudibleProduct(
     description: sanitizeAudibleHtml(raw.publisher_summary ?? raw.merchandising_summary),
     coverUrl,
     durationSec,
+    rating: normalizeRating(
+      raw.rating?.overall_distribution?.display_average_rating ??
+        raw.rating?.overall_distribution?.average_rating
+    ),
+    ratingCount: normalizeRatingCount(raw.rating?.overall_distribution?.num_ratings),
     source: 'audible',
   };
 }
@@ -411,12 +464,13 @@ const AUDIBLE_RESPONSE_GROUPS = [
   'product_extended_attrs',
   'series',
   'category_ladders',
+  'rating',
 ].join(',');
 
-async function fetchAudibleProductByAsin(
+export async function fetchAudibleProductByAsin(
   asin: string,
   region: AudibleRegion,
-  fetchFn: FetchLike,
+  fetchFn: FetchLike = fetch,
   signal?: AbortSignal
 ): Promise<AudibleBookMatch | null> {
   const tld = REGION_TLD[region];
@@ -429,6 +483,223 @@ async function fetchAudibleProductByAsin(
   );
   if (!raw?.product) return null;
   return parseAudibleProduct(raw.product, region);
+}
+
+export interface AudibleReviewItem {
+  id: string;
+  title: string | null;
+  body: string;
+  authorName: string;
+  submissionDate: string | null;
+  overallRating: number | null;
+  performanceRating: number | null;
+  storyRating: number | null;
+  helpfulCount: number | null;
+}
+
+export type AudibleReviewSort = 'helpful' | 'recent';
+
+export interface AudibleReviewStarCounts {
+  1: number;
+  2: number;
+  3: number;
+  4: number;
+  5: number;
+}
+
+export interface AudibleBookReviewsResult {
+  source: 'audible';
+  region: AudibleRegion;
+  sourceUrl: string;
+  overallRating: number | null;
+  performanceRating: number | null;
+  storyRating: number | null;
+  ratingCount: number | null;
+  starCounts: AudibleReviewStarCounts | null;
+  page: number;
+  hasMore: boolean;
+  reviews: AudibleReviewItem[];
+}
+
+interface RawAudibleCustomerReview {
+  id?: string;
+  title?: string;
+  body?: string;
+  author_name?: string;
+  submission_date?: string;
+  ratings?: {
+    overall_rating?: number | string;
+    performance_rating?: number | string;
+    story_rating?: number | string;
+  };
+  review_content_scores?: {
+    num_helpful_votes?: number | string;
+  };
+}
+
+interface RawAudibleReviewsProduct {
+  asin?: string;
+  rating?: {
+    overall_distribution?: {
+      display_average_rating?: number | string;
+      average_rating?: number | string;
+      num_ratings?: number | string;
+      num_one_star_ratings?: number | string;
+      num_two_star_ratings?: number | string;
+      num_three_star_ratings?: number | string;
+      num_four_star_ratings?: number | string;
+      num_five_star_ratings?: number | string;
+    };
+    performance_distribution?: {
+      display_average_rating?: number | string;
+      average_rating?: number | string;
+    };
+    story_distribution?: {
+      display_average_rating?: number | string;
+      average_rating?: number | string;
+    };
+  };
+  customer_reviews?: RawAudibleCustomerReview[];
+}
+
+export async function fetchAudibleBookReviews(
+  asin: string,
+  region: AudibleRegion = 'us',
+  fetchFn: FetchLike = fetch,
+  signal?: AbortSignal,
+  opts?: { page?: number; sort?: AudibleReviewSort; star?: number }
+): Promise<AudibleBookReviewsResult> {
+  const page = Math.max(1, Math.floor(opts?.page ?? 1));
+  const sort: AudibleReviewSort = opts?.sort === 'recent' ? 'recent' : 'helpful';
+  const starFilter =
+    typeof opts?.star === 'number' && opts.star >= 1 && opts.star <= 5
+      ? Math.round(opts.star)
+      : null;
+  const sortBy = sort === 'recent' ? 'MostRecent' : 'MostHelpful';
+  const tld = REGION_TLD[region];
+  const sourceUrl = `https://www.audible.${tld}/pd/${encodeURIComponent(asin)}`;
+  const ratingUrl = `https://api.audible.${tld}/1.0/catalog/products/${encodeURIComponent(asin)}?response_groups=rating,reviews`;
+  const buildReviewsUrl = (p: number) =>
+    `https://api.audible.${tld}/1.0/catalog/products/${encodeURIComponent(asin)}/reviews?limit=15&page=${p - 1}&sort_by=${sortBy}`;
+
+  const [ratingRes, firstReviewsRes] = await Promise.all([
+    page === 1
+      ? fetchJsonWithTimeout<{ product?: RawAudibleReviewsProduct }>(
+          ratingUrl,
+          8000,
+          fetchFn,
+          signal
+        )
+      : Promise.resolve(null),
+    fetchJsonWithTimeout<{ customer_reviews?: RawAudibleCustomerReview[] }>(
+      buildReviewsUrl(page),
+      8000,
+      fetchFn,
+      signal
+    ),
+  ]);
+  const product = ratingRes?.product;
+
+  const overallDist = product?.rating?.overall_distribution;
+  const overallRating = normalizeRating(
+    overallDist?.display_average_rating ?? overallDist?.average_rating
+  );
+  const performanceRating = normalizeRating(
+    product?.rating?.performance_distribution?.display_average_rating ??
+      product?.rating?.performance_distribution?.average_rating
+  );
+  const storyRating = normalizeRating(
+    product?.rating?.story_distribution?.display_average_rating ??
+      product?.rating?.story_distribution?.average_rating
+  );
+  const ratingCount = normalizeRatingCount(overallDist?.num_ratings);
+
+  const starCounts: AudibleReviewStarCounts | null = overallDist
+    ? {
+        1: normalizeRatingCount(overallDist.num_one_star_ratings) ?? 0,
+        2: normalizeRatingCount(overallDist.num_two_star_ratings) ?? 0,
+        3: normalizeRatingCount(overallDist.num_three_star_ratings) ?? 0,
+        4: normalizeRatingCount(overallDist.num_four_star_ratings) ?? 0,
+        5: normalizeRatingCount(overallDist.num_five_star_ratings) ?? 0,
+      }
+    : null;
+
+  const parseRawList = (list: RawAudibleCustomerReview[], pageNum: number): AudibleReviewItem[] => {
+    const out: AudibleReviewItem[] = [];
+    for (let i = 0; i < list.length; i++) {
+      const rev = list[i];
+      if (!rev) continue;
+      const rawBody = cleanString(rev.body);
+      if (!rawBody) continue;
+      const body = rawBody
+        .replace(/<br\s*\/?>/gi, '\n')
+        .replace(/<[^>]+>/g, '')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim();
+      if (!body) continue;
+      const revRating = normalizeRating(rev.ratings?.overall_rating);
+      if (starFilter != null && (revRating == null || Math.round(revRating) !== starFilter)) {
+        continue;
+      }
+      out.push({
+        id: cleanString(rev.id) ?? `${asin}-review-${pageNum}-${i}`,
+        title: cleanString(rev.title),
+        body,
+        authorName: cleanString(rev.author_name) ?? 'Audible Listener',
+        submissionDate: cleanString(rev.submission_date),
+        overallRating: revRating,
+        performanceRating: normalizeRating(rev.ratings?.performance_rating),
+        storyRating: normalizeRating(rev.ratings?.story_rating),
+        helpfulCount: normalizeRatingCount(rev.review_content_scores?.num_helpful_votes),
+      });
+    }
+    return out;
+  };
+
+  let currentPage = page;
+  let lastRawCount =
+    firstReviewsRes?.customer_reviews && firstReviewsRes.customer_reviews.length > 0
+      ? firstReviewsRes.customer_reviews.length
+      : (product?.customer_reviews?.length ?? 0);
+  const firstRawList =
+    firstReviewsRes?.customer_reviews && firstReviewsRes.customer_reviews.length > 0
+      ? firstReviewsRes.customer_reviews
+      : (product?.customer_reviews ?? []);
+
+  const reviews: AudibleReviewItem[] = parseRawList(firstRawList, currentPage);
+
+  if (starFilter != null) {
+    const maxExtraPages = 5;
+    let extraFetched = 0;
+    while (reviews.length < 15 && lastRawCount >= 15 && extraFetched < maxExtraPages) {
+      currentPage += 1;
+      extraFetched += 1;
+      const nextRes = await fetchJsonWithTimeout<{ customer_reviews?: RawAudibleCustomerReview[] }>(
+        buildReviewsUrl(currentPage),
+        8000,
+        fetchFn,
+        signal
+      );
+      const nextList = nextRes?.customer_reviews ?? [];
+      lastRawCount = nextList.length;
+      if (nextList.length === 0) break;
+      reviews.push(...parseRawList(nextList, currentPage));
+    }
+  }
+
+  return {
+    source: 'audible',
+    region,
+    sourceUrl,
+    overallRating,
+    performanceRating,
+    storyRating,
+    ratingCount,
+    starCounts,
+    page: currentPage,
+    hasMore: lastRawCount >= 15,
+    reviews,
+  };
 }
 
 export type AudibleSearchReason =
@@ -662,6 +933,8 @@ export async function enrichAudibleCandidate(
       ...audnexus,
       coverUrl: candidate.coverUrl ?? audnexus.coverUrl ?? null,
       durationSec: audnexus.durationSec ?? candidate.durationSec ?? null,
+      rating: candidate.rating ?? audnexus.rating ?? null,
+      ratingCount: candidate.ratingCount ?? audnexus.ratingCount ?? null,
     };
   }
   return candidate;

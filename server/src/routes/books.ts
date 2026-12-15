@@ -475,19 +475,13 @@ export function createBookRoutes(deps: AppDependencies) {
               ? asc(books.author)
               : asc(books.title);
 
-    const includeFileMetadata = !omitDescription || query.fileMetadataSync !== undefined;
-    const includeDescription = !omitDescription || query.fileMetadataSync !== undefined;
-    const {
-      scanCacheJson: _omitScanCacheCol,
-      fileMetadataJson: fileMetadataJsonCol,
-      description: descriptionCol,
-      ...baseBookColumns
-    } = getTableColumns(books);
+    // Always select fileMetadataJson and description so evaluateBookFileMetadataStatus
+    // computes accurate fileMetadataSynced/diffCount even when omitDescription=true
+    // (serializeBookSummary still omits description from the JSON response).
+    const { scanCacheJson: _omitScanCacheCol, ...baseBookColumns } = getTableColumns(books);
     const listBookColumns = {
       ...baseBookColumns,
       scanCacheJson: sql<string | null>`null`,
-      fileMetadataJson: includeFileMetadata ? fileMetadataJsonCol : sql<string | null>`null`,
-      description: includeDescription ? descriptionCol : sql<string | null>`null`,
     };
     const canPaginateInSql =
       effectiveSort !== 'relevance' &&

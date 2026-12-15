@@ -112,6 +112,75 @@ export const adminApi = {
       body: JSON.stringify({ issuerUrl }),
     }),
   getAdminSettings: () => apiRequest<AdminSettings>('/api/admin/settings'),
+  getAutoMatchSettings: () =>
+    apiRequest<{
+      providers: Array<{
+        id:
+          | 'audible'
+          | 'itunes'
+          | 'google_books'
+          | 'hardcover'
+          | 'open_library'
+          | 'librivox'
+          | 'internet_archive';
+        enabled: boolean;
+      }>;
+      enrichAudibleWithAudnexus: boolean;
+      minConfidence: number;
+      confidentMatchThreshold: number;
+    }>('/api/admin/auto-match-settings'),
+  updateAutoMatchSettings: (data: {
+    providers?: Array<{
+      id:
+        | 'audible'
+        | 'itunes'
+        | 'google_books'
+        | 'hardcover'
+        | 'open_library'
+        | 'librivox'
+        | 'internet_archive';
+      enabled: boolean;
+    }>;
+    enrichAudibleWithAudnexus?: boolean;
+    minConfidence?: number;
+    confidentMatchThreshold?: number;
+  }) =>
+    apiRequest<{
+      providers: Array<{
+        id:
+          | 'audible'
+          | 'itunes'
+          | 'google_books'
+          | 'hardcover'
+          | 'open_library'
+          | 'librivox'
+          | 'internet_archive';
+        enabled: boolean;
+      }>;
+      enrichAudibleWithAudnexus: boolean;
+      minConfidence: number;
+      confidentMatchThreshold: number;
+    }>('/api/admin/auto-match-settings', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    }),
+  getGoogleBooksSettings: () =>
+    apiRequest<{
+      hasApiKey: boolean;
+      configured: boolean;
+      source: 'db' | 'env' | 'none';
+    }>('/api/admin/google-books-settings'),
+  updateGoogleBooksSettings: (data: { apiKey?: string; clear?: boolean }) =>
+    apiRequest<{
+      hasApiKey: boolean;
+      configured: boolean;
+      source: 'db' | 'env' | 'none';
+    }>('/api/admin/google-books-settings', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    }),
   updateAdminSettings: (data: {
     allowRegistration?: boolean;
     disableLocalLogin?: boolean;

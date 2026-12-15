@@ -8,6 +8,7 @@ import {
   renameSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -25,6 +26,7 @@ import {
   executeOrganizePlan,
   planOrganization,
 } from './organizer';
+import { ancestorContainsOnlyDescendantChain } from './organizer/fs-ops';
 
 describe('describeBookPathConflict', () => {
   test('explains ancestor folder conflict with actionable guidance', () => {
@@ -988,5 +990,67 @@ describe('ensureAncestorDirCasing', () => {
       .get()!;
     expect(altTrackAfter.relativePath).toBe(dstAltRel);
     expect(readFileSync(join(folderRoot, dstAltRel), 'utf8')).toBe('original-aac-payload');
+  });
+});
+
+describe('ancestorContainsOnlyDescendantChain', () => {
+  let tempDir: string;
+
+  beforeEach(() => {
+    tempDir = mkdtempSync(join(tmpdir(), 'audiobook-ancestor-chain-test-'));
+  });
+
+  afterEach(() => {
+    rmSync(tempDir, { recursive: true, force: true });
+  });
+
+  test('returns true for exact-case single-child descendant chain', () => {
+    const ancestor = join(tempDir, 'Lisa Jewell', 'None of This Is True');
+    const descendant = join(ancestor, 'None of This Is True Book 01');
+    mkdirSync(descendant, { recursive: true });
+
+    expect(ancestorContainsOnlyDescendantChain(ancestor, descendant)).toBe(true);
+  });
+
+  test('returns true when ancestor path differs only in case but resolves to the same directory', () => {
+    const actualAncestor = join(tempDir, 'Lisa Jewell', 'None of This is True');
+    const descendant = join(actualAncestor, 'None of This Is True Book 01');
+    mkdirSync(descendant, { recursive: true });
+
+    // Simulate case-insensitive filesystem where the target-cased path resolves to the same inode
+    const targetCasedAncestor = join(tempDir, 'Lisa Jewell', 'None of This Is True');
+    symlinkSync(actualAncestor, targetCasedAncestor);
+
+    expect(ancestorContainsOnlyDescendantChain(targetCasedAncestor, descendant)).toBe(true);
+  });
+
+  test('returns true when ancestor also contains only leftover companion files alongside the descendant', () => {
+    const ancestor = join(tempDir, 'Lisa Jewell', 'None of This Is True');
+    const descendant = join(ancestor, 'None of This Is True Book 01');
+    mkdirSync(descendant, { recursive: true });
+    writeFileSync(join(ancestor, 'cover.jpg'), 'img');
+    writeFileSync(join(ancestor, '.DS_Store'), 'junk');
+
+    expect(ancestorContainsOnlyDescendantChain(ancestor, descendant)).toBe(true);
+  });
+
+  test('returns false when ancestor contains unrelated audio or sibling folders', () => {
+    const ancestor = join(tempDir, 'Lisa Jewell', 'None of This Is True');
+    const descendant = join(ancestor, 'None of This Is True Book 01');
+    mkdirSync(descendant, { recursive: true });
+    writeFileSync(join(ancestor, 'other.mp3'), 'audio');
+
+    expect(ancestorContainsOnlyDescendantChain(ancestor, descendant)).toBe(false);
+  });
+
+  test('returns false on case-sensitive filesystem when case-differing ancestor is a separate directory', () => {
+    const actualAncestor = join(tempDir, 'Lisa Jewell', 'None of This is True');
+    const descendant = join(actualAncestor, 'None of This Is True Book 01');
+    mkdirSync(descendant, { recursive: true });
+
+    const separateAncestor = join(tempDir, 'Lisa Jewell', 'None of This Is True');
+    mkdirSync(join(separateAncestor, 'None of This Is True Book 01'), { recursive: true });
+
+    expect(ancestorContainsOnlyDescendantChain(separateAncestor, descendant)).toBe(false);
   });
 });

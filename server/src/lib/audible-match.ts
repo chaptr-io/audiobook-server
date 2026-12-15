@@ -16,6 +16,7 @@ import {
   PLACEHOLDER_AUTHOR_PATTERN,
   parseSeriesCodePrefixedStem,
   stripAudioExtension,
+  tokenizeForMatch,
 } from './path-metadata';
 
 export {
@@ -28,6 +29,7 @@ export {
   normalizeForMatch,
   normalizeSequenceValue,
   type PathMetadataCues,
+  tokenizeForMatch,
 };
 
 const WORD_NUMBERS: Record<string, string> = {
@@ -146,12 +148,6 @@ export interface ScoredAudibleCandidate {
   seriesScore: number | null;
   sequenceStatus: 'match' | 'conflict' | 'neutral';
   disqualified: boolean;
-}
-
-export function tokenizeForMatch(raw: string | null | undefined): Set<string> {
-  const norm = normalizeForMatch(raw);
-  if (!norm) return new Set();
-  return new Set(norm.split(' ').filter((t) => t.length > 0));
 }
 
 function extractTrailingBookNumber(raw: string | null | undefined): string | null {
@@ -665,7 +661,8 @@ function extractSubtitleSeriesEntry(
  */
 export function scoreAudibleCandidate(
   book: QuickMatchBookInput,
-  cand: AudibleBookMatch
+  cand: AudibleBookMatch,
+  minScore = 0.55
 ): ScoredAudibleCandidate {
   const localAuthorsRaw = resolveLocalAuthorsRaw(book);
   const pathCues = extractPathMetadataCues(
@@ -997,7 +994,7 @@ export function scoreAudibleCandidate(
     reasons.push(candIsOmnibus ? 'Omnibus mismatch' : 'Single-book mismatch');
   }
 
-  if (score < 0.55) {
+  if (score < minScore) {
     disqualified = true;
   }
 
@@ -1037,7 +1034,8 @@ export function toConfidenceDTO(scored: ScoredAudibleCandidate): AudibleMatchCon
  */
 export function pickBestAudibleMatch(
   book: QuickMatchBookInput,
-  candidates: AudibleBookMatch[]
+  candidates: AudibleBookMatch[],
+  minConfidence = 55
 ): AudibleBookMatch | null {
   if (candidates.length === 0) return null;
 
@@ -1052,10 +1050,12 @@ export function pickBestAudibleMatch(
     if (exact) return exact;
   }
 
+  const effectiveMinScore = Math.max(0, Math.min(1, minConfidence / 100));
   let best: ScoredAudibleCandidate | null = null;
   for (const cand of candidates) {
-    const scored = scoreAudibleCandidate(book, cand);
+    const scored = scoreAudibleCandidate(book, cand, effectiveMinScore);
     if (scored.disqualified) continue;
+    if (minConfidence > 0 && scored.confidencePercent < minConfidence) continue;
     if (!best || scored.score > best.score) {
       best = scored;
     }

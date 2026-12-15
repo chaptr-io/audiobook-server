@@ -29,12 +29,14 @@ import {
 
 /**
  * Normalizes text for fuzzy title/author/series comparisons.
- * Strips edition tags like "(Unabridged)", removes punctuation (preserving decimal
- * points between digits), and strips leading zeros on numbers ("04" -> "4").
+ * Strips diacritics, edition tags like "(Unabridged)", removes punctuation (preserving
+ * decimal points between digits), and strips leading zeros on numbers ("04" -> "4").
  */
 export function normalizeForMatch(raw: string | null | undefined): string {
   if (!raw) return '';
   return raw
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .replace(/\((?:unabridged|abridged)\)/gi, ' ')
     .replace(/['’`]/g, '')
@@ -45,6 +47,12 @@ export function normalizeForMatch(raw: string | null | undefined): string {
     .replace(/\b0+(\d+(?:\.\d+)?)\b/g, '$1')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+export function tokenizeForMatch(raw: string | null | undefined, minLength = 1): Set<string> {
+  const norm = normalizeForMatch(raw);
+  if (!norm) return new Set();
+  return new Set(norm.split(' ').filter((t) => t.length >= minLength));
 }
 
 export function cleanAuthorNameForMatch(raw: string): string {

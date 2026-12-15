@@ -36,6 +36,9 @@ export type BookHistorySource =
   | 'itunes'
   | 'google_books'
   | 'open_library'
+  | 'hardcover'
+  | 'librivox'
+  | 'internet_archive'
   | 'file_import'
   | 'scanner'
   | 'inbox'
@@ -83,6 +86,7 @@ export const REVERTIBLE_BOOK_FIELDS = new Set<string>([
   'abridged',
   'organizePathPinned',
   'chapters',
+  'coverHash',
 ]);
 
 export interface BookChapterSnapshot {
@@ -518,7 +522,7 @@ export function recordBookHistory(
     .get();
   const bookTitle = bookRow?.title ?? null;
   recordActivity(db, {
-    category: 'book',
+    category: params.action === 'convert' ? 'convert' : 'book',
     action: params.action,
     status: 'completed',
     summary: bookTitle ? `${bookTitle}: ${row.summary}` : row.summary,

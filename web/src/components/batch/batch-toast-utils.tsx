@@ -45,6 +45,7 @@ export const JOB_LABELS: Record<BatchJobKind, string> = {
   inbox_delete: 'Delete Inbox Items',
   prune_missing: 'Purge Missing Items',
   convert: 'Merge / Convert Audio',
+  refresh_ratings: 'Refresh Ratings',
   scheduled_task: 'Scheduled Task',
 };
 
@@ -62,7 +63,8 @@ export function JobIcon({ kind, status }: { kind: BatchJobKind; status: BatchJob
     kind === 'quick_match' ||
     kind === 'match_authors' ||
     kind === 'check_series_audible' ||
-    kind === 'check_authors_audible'
+    kind === 'check_authors_audible' ||
+    kind === 'refresh_ratings'
   ) {
     return <Sparkles className="h-4 w-4 shrink-0 theme-accent-2-text" />;
   }

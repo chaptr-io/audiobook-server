@@ -45,6 +45,8 @@ export interface UseAudioElementEventsOptions {
   audioUnlockedRef: MutableRefObject<boolean>;
   suppressNextPlayHistoryRef: MutableRefObject<boolean>;
   suppressNextPauseHistoryRef: MutableRefObject<boolean>;
+  pendingPlayReasonRef: MutableRefObject<PlaybackPositionHistoryReason | null>;
+  pendingPauseReasonRef: MutableRefObject<PlaybackPositionHistoryReason | null>;
   isPreviewOnlyRef: MutableRefObject<boolean>;
   recordPositionHistoryRef: MutableRefObject<(reason: PlaybackPositionHistoryReason) => void>;
   sleepTimerExpiredJustNowRef: MutableRefObject<boolean>;
@@ -61,7 +63,10 @@ export interface UseAudioElementEventsOptions {
   setPlaybackError: (err: string | null) => void;
   setSleepTimer: (mode: SleepTimerMode) => void;
   resumeAudioContextIfCreated: () => void;
-  emitPlaybackActivity: (event: 'play_started' | 'play_paused') => void;
+  emitPlaybackActivity: (
+    event: 'play_started' | 'play_paused' | 'sleep_timer_warning',
+    extra?: { pauseReason?: string | null }
+  ) => void;
   armStallWatchdog: () => void;
   clearStallTimer: () => void;
   cancelStreamRecovery: () => void;
@@ -110,6 +115,8 @@ export function useAudioElementEvents(opts: UseAudioElementEventsOptions): void 
     audioUnlockedRef,
     suppressNextPlayHistoryRef,
     suppressNextPauseHistoryRef,
+    pendingPlayReasonRef,
+    pendingPauseReasonRef,
     isPreviewOnlyRef,
     recordPositionHistoryRef,
     sleepTimerExpiredJustNowRef,
@@ -250,6 +257,7 @@ export function useAudioElementEvents(opts: UseAudioElementEventsOptions): void 
                 loudness,
                 duckPercent
               );
+              emitPlaybackActivity('sleep_timer_warning');
             }
           }
         }
@@ -262,10 +270,13 @@ export function useAudioElementEvents(opts: UseAudioElementEventsOptions): void 
       resumeAudioContextIfCreated();
       clearStallTimer();
       setIsPlaying(true);
+      const pendingPlayReason = pendingPlayReasonRef.current;
+      pendingPlayReasonRef.current = null;
+      pendingPauseReasonRef.current = null;
       if (suppressNextPlayHistoryRef.current) {
         suppressNextPlayHistoryRef.current = false;
       } else if (!isPreviewOnlyRef.current) {
-        recordPositionHistoryRef.current('resume');
+        recordPositionHistoryRef.current(pendingPlayReason ?? 'resume');
       }
       emitPlaybackActivity('play_started');
       bufferingControllerRef.current!.clear();
@@ -288,15 +299,22 @@ export function useAudioElementEvents(opts: UseAudioElementEventsOptions): void 
       if (!hasLoadedAudioSource(audio)) return;
       bufferingControllerRef.current!.clear();
       setIsPlaying(false);
+      const pendingPauseReason = pendingPauseReasonRef.current;
+      pendingPauseReasonRef.current = null;
+      pendingPlayReasonRef.current = null;
+      const isSleepTimerPause = sleepTimerExpiredJustNowRef.current;
+      const pauseReason: PlaybackPositionHistoryReason = isSleepTimerPause
+        ? 'pause_sleep_timer'
+        : (pendingPauseReason ?? 'pause');
       if (suppressNextPauseHistoryRef.current) {
         suppressNextPauseHistoryRef.current = false;
       } else if (!audio.ended && !isPreviewOnlyRef.current) {
-        recordPositionHistoryRef.current('pause');
+        recordPositionHistoryRef.current(pauseReason);
       }
-      if (sleepTimerExpiredJustNowRef.current) {
+      if (isSleepTimerPause) {
         sleepTimerExpiredJustNowRef.current = false;
       } else {
-        emitPlaybackActivity('play_paused');
+        emitPlaybackActivity('play_paused', { pauseReason });
       }
       sleepWarningFiredKeyRef.current = null;
       setAudioFadeMultiplier(audio, 1, mutedRef.current ? 0 : volumeRef.current);
@@ -350,7 +368,7 @@ export function useAudioElementEvents(opts: UseAudioElementEventsOptions): void 
       if (sleepTimerExpiredJustNowRef.current) {
         sleepTimerExpiredJustNowRef.current = false;
       } else {
-        emitPlaybackActivity('play_paused');
+        emitPlaybackActivity('play_paused', { pauseReason: 'pause' });
       }
       commitListeningDelta(true);
 
@@ -506,6 +524,8 @@ export function useAudioElementEvents(opts: UseAudioElementEventsOptions): void 
     lastLocalProgressMsRef,
     loadTrackIntoAudio,
     mutedRef,
+    pendingPauseReasonRef,
+    pendingPlayReasonRef,
     pendingSeekRef,
     playbackRate,
     playbackRateRef,

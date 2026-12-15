@@ -584,7 +584,12 @@ export function startInboxImportJob(
 
 export function startInboxScanJob(
   host: BatchJobHost,
-  options: { region?: AudibleRegion; autoQuickMatch?: boolean; force?: boolean } = {}
+  options: {
+    region?: AudibleRegion;
+    autoQuickMatch?: boolean;
+    force?: boolean;
+    hardcoverToken?: string;
+  } = {}
 ): BatchJobState {
   const activeInboxJob = host.hasActiveJobKind(['inbox_scan', 'import', 'inbox_delete']);
   if (activeInboxJob) {
@@ -610,6 +615,7 @@ export function startInboxScanJob(
           region: options.region,
           autoQuickMatch: options.autoQuickMatch,
           force: options.force,
+          hardcoverToken: options.hardcoverToken,
           signal,
           onProgress: (update) => {
             const current = host.getJobRef(jobId);

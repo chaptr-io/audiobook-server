@@ -1,4 +1,5 @@
 import type { FetchLike } from './audible';
+import { normalizeForMatch, tokenizeForMatch } from './path-metadata';
 
 export const HARDCOVER_GRAPHQL_URL = 'https://api.hardcover.app/v1/graphql';
 
@@ -26,15 +27,26 @@ export interface HardcoverEdition {
   asin: string | null;
   audioSeconds: number | null;
   pages: number | null;
+  publisher?: string | null;
+  narrators?: string[];
+  coverUrl?: string | null;
 }
 
 export interface HardcoverBookCandidate {
   id: number;
   title: string;
+  subtitle?: string | null;
   slug: string | null;
   authors: string[];
+  narrators?: string[];
   releaseYear: number | null;
+  releaseDate?: string | null;
   coverUrl: string | null;
+  description?: string | null;
+  seriesList?: Array<{ name: string; sequence: string | null }>;
+  genres?: string[];
+  rating?: number | null;
+  ratingsCount?: number | null;
   editions: HardcoverEdition[];
 }
 
@@ -242,17 +254,6 @@ export function normalizeIdentifier(raw: string | null | undefined): string | nu
   return cleaned.length > 0 ? cleaned : null;
 }
 
-function normalizeText(raw: string | null | undefined): string {
-  if (!raw) return '';
-  return raw
-    .normalize('NFKD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
 function stripSearchTitleNoise(title: string): string {
   return title
     .replace(/\s*\((?:unabridged|abridged|audiobook|audio edition)[^)]*\)\s*/gi, ' ')
@@ -261,7 +262,7 @@ function stripSearchTitleNoise(title: string): string {
 }
 
 function stripTitleNoise(title: string): string {
-  return normalizeText(stripSearchTitleNoise(title).replace(/\s*:\s*a novel$/i, ''));
+  return normalizeForMatch(stripSearchTitleNoise(title).replace(/\s*:\s*a novel$/i, ''));
 }
 
 function splitLocalAuthors(author: string): string[] {
@@ -350,12 +351,6 @@ function scoreSingleAuthorPair(localAuthor: string, candAuthor: string): number 
   return 0;
 }
 
-function tokenize(text: string): string[] {
-  return normalizeText(text)
-    .split(' ')
-    .filter((t) => t.length > 1);
-}
-
 export function isAudioEdition(edition: HardcoverEdition): boolean {
   if (edition.audioSeconds && edition.audioSeconds > 0) return true;
   const fmt = (edition.editionFormat ?? '').toLowerCase();
@@ -433,8 +428,8 @@ export function scoreBookMatch(
     // Handles subtitle differences like "Dune" vs "Dune: Book One"
     titleScore = 0.85;
   } else {
-    const localTokens = new Set(tokenize(localTitle));
-    const candTokens = new Set(tokenize(candTitle));
+    const localTokens = tokenizeForMatch(localTitle, 2);
+    const candTokens = tokenizeForMatch(candTitle, 2);
     if (localTokens.size === 0 || candTokens.size === 0) return 0;
     let overlap = 0;
     for (const t of localTokens) {
@@ -446,20 +441,20 @@ export function scoreBookMatch(
   }
 
   // Author check: if local book has an author, require strong author overlap
-  const localAuthor = normalizeText(local.author);
+  const localAuthor = normalizeForMatch(local.author);
   if (localAuthor) {
     if (candidate.authors.length === 0) return 0;
     const localAuthorVariants = Array.from(
       new Set([
         localAuthor,
         ...splitLocalAuthors(local.author ?? '')
-          .map((a) => normalizeText(a))
+          .map((a) => normalizeForMatch(a))
           .filter(Boolean),
       ])
     );
     let bestAuthorScore = 0;
     for (const rawCandAuthor of candidate.authors) {
-      const candAuthor = normalizeText(rawCandAuthor);
+      const candAuthor = normalizeForMatch(rawCandAuthor);
       if (!candAuthor) continue;
       for (const localVariant of localAuthorVariants) {
         bestAuthorScore = Math.max(
@@ -570,8 +565,37 @@ function parseContributors(raw: unknown): string[] {
   return Array.from(new Set(names));
 }
 
+function parseNarrators(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return [];
+  const names: string[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Record<string, unknown>;
+    const contribution =
+      typeof obj.contribution === 'string' ? obj.contribution.trim().toLowerCase() : '';
+    if (!contribution.includes('narrat')) continue;
+    const author = obj.author as Record<string, unknown> | undefined;
+    const name =
+      (typeof author?.name === 'string' && author.name) ||
+      (typeof obj.name === 'string' && obj.name) ||
+      null;
+    if (name?.trim()) {
+      names.push(name.trim());
+    }
+  }
+  return Array.from(new Set(names));
+}
+
 function mapEditionRow(row: Record<string, unknown>, fallbackBookId?: number): HardcoverEdition {
   const readingFormat = row.reading_format as Record<string, unknown> | null | undefined;
+  const publisherObj = row.publisher as Record<string, unknown> | null | undefined;
+  const publisher =
+    typeof publisherObj?.name === 'string' && publisherObj.name.trim()
+      ? publisherObj.name.trim()
+      : null;
+  const imageObj = row.image as Record<string, unknown> | null | undefined;
+  const coverUrl =
+    typeof imageObj?.url === 'string' && imageObj.url.trim() ? imageObj.url.trim() : null;
   return {
     id: Number(row.id),
     bookId: Number(row.book_id ?? fallbackBookId ?? 0),
@@ -589,6 +613,9 @@ function mapEditionRow(row: Record<string, unknown>, fallbackBookId?: number): H
         : null,
     pages:
       typeof row.pages === 'number' && Number.isFinite(row.pages) ? Math.round(row.pages) : null,
+    publisher,
+    narrators: parseNarrators(row.cached_contributors),
+    coverUrl,
   };
 }
 
@@ -621,6 +648,8 @@ const EDITIONS_BY_IDS_QUERY = `
         title
         slug
         release_year
+        rating
+        ratings_count
         cached_contributors
         image {
           url
@@ -643,9 +672,21 @@ const BOOKS_BY_IDS_QUERY = `
     books(where: { id: { _in: $ids } }) {
       id
       title
+      subtitle
       slug
       release_year
+      release_date
+      description
+      rating
+      ratings_count
       cached_contributors
+      cached_tags
+      book_series {
+        position
+        series {
+          name
+        }
+      }
       image {
         url
       }
@@ -659,6 +700,13 @@ const BOOKS_BY_IDS_QUERY = `
         asin
         audio_seconds
         pages
+        cached_contributors
+        publisher {
+          name
+        }
+        image {
+          url
+        }
         reading_format {
           format
         }
@@ -977,6 +1025,8 @@ export class HardcoverClient {
           slug: typeof bookObj.slug === 'string' ? bookObj.slug : null,
           authors: parseContributors(bookObj.cached_contributors),
           releaseYear: typeof bookObj.release_year === 'number' ? bookObj.release_year : null,
+          rating: typeof bookObj.rating === 'number' ? bookObj.rating : null,
+          ratingsCount: typeof bookObj.ratings_count === 'number' ? bookObj.ratings_count : null,
           coverUrl: typeof imageObj?.url === 'string' ? imageObj.url : null,
           editions: [],
         };
@@ -1081,13 +1131,68 @@ export class HardcoverClient {
       const rawEditions = Array.isArray(row.editions)
         ? (row.editions as Array<Record<string, unknown>>)
         : [];
+      const rawSeries = Array.isArray(row.book_series)
+        ? (row.book_series as Array<Record<string, unknown>>)
+        : [];
+      const seriesList: Array<{ name: string; sequence: string | null }> = [];
+      for (const entry of rawSeries) {
+        const seriesObj = entry.series as Record<string, unknown> | null | undefined;
+        const name = typeof seriesObj?.name === 'string' ? seriesObj.name.trim() : '';
+        if (!name) continue;
+        const pos = entry.position;
+        const sequence =
+          typeof pos === 'number' && Number.isFinite(pos)
+            ? String(pos)
+            : typeof pos === 'string' && pos.trim().length > 0
+              ? pos.trim()
+              : null;
+        seriesList.push({ name, sequence });
+      }
+
+      const genres: string[] = [];
+      if (
+        row.cached_tags &&
+        typeof row.cached_tags === 'object' &&
+        !Array.isArray(row.cached_tags)
+      ) {
+        const genreTags = (row.cached_tags as Record<string, unknown>).Genre;
+        if (Array.isArray(genreTags)) {
+          for (const g of genreTags) {
+            const tagName =
+              typeof g === 'string'
+                ? g.trim()
+                : g &&
+                    typeof g === 'object' &&
+                    typeof (g as Record<string, unknown>).tag === 'string'
+                  ? ((g as Record<string, unknown>).tag as string).trim()
+                  : '';
+            if (tagName && !genres.includes(tagName)) genres.push(tagName);
+          }
+        }
+      }
+
       return {
         id: bookId,
         title: typeof row.title === 'string' ? row.title : 'Untitled',
+        subtitle:
+          typeof row.subtitle === 'string' && row.subtitle.trim() ? row.subtitle.trim() : null,
         slug: typeof row.slug === 'string' ? row.slug : null,
         authors: parseContributors(row.cached_contributors),
+        narrators: parseNarrators(row.cached_contributors),
         releaseYear: typeof row.release_year === 'number' ? row.release_year : null,
+        releaseDate:
+          typeof row.release_date === 'string' && row.release_date.trim()
+            ? row.release_date.trim()
+            : null,
         coverUrl: typeof imageObj?.url === 'string' ? imageObj.url : null,
+        description:
+          typeof row.description === 'string' && row.description.trim()
+            ? row.description.trim()
+            : null,
+        seriesList,
+        genres,
+        rating: typeof row.rating === 'number' ? row.rating : null,
+        ratingsCount: typeof row.ratings_count === 'number' ? row.ratings_count : null,
         editions: rawEditions.map((ed) => mapEditionRow(ed, bookId)),
       };
     });
@@ -1228,5 +1333,167 @@ export class HardcoverClient {
       throw new HardcoverApiError('Hardcover insert_user_book_read returned no id');
     }
     return data.insert_user_book_read.id;
+  }
+
+  async getBookReviews(
+    bookId: number,
+    opts?: { page?: number; sort?: 'helpful' | 'recent'; star?: number },
+    signalOrOpts?: AbortSignal | HardcoverRequestOptions
+  ): Promise<{
+    slug: string | null;
+    rating: number | null;
+    ratingsCount: number | null;
+    starCounts: { 1: number; 2: number; 3: number; 4: number; 5: number } | null;
+    page: number;
+    hasMore: boolean;
+    reviews: Array<{
+      id: string;
+      title: string | null;
+      body: string;
+      authorName: string;
+      submissionDate: string | null;
+      overallRating: number | null;
+      performanceRating: number | null;
+      storyRating: number | null;
+      helpfulCount: number | null;
+    }>;
+  }> {
+    const page = Math.max(1, Math.floor(opts?.page ?? 1));
+    const limit = 15;
+    const offset = (page - 1) * limit;
+    const orderBy =
+      opts?.sort === 'recent'
+        ? '[{ reviewed_at: desc_nulls_last }, { id: desc }]'
+        : '[{ likes_count: desc_nulls_last }, { reviewed_at: desc_nulls_last }]';
+
+    const star =
+      typeof opts?.star === 'number' && opts.star >= 1 && opts.star <= 5
+        ? Math.round(opts.star)
+        : null;
+    const ratingWhere =
+      star === 1
+        ? ', rating: { _gt: 0, _lt: 1.5 }'
+        : star === 5
+          ? ', rating: { _gte: 4.5 }'
+          : star != null
+            ? `, rating: { _gte: ${star - 0.5}, _lt: ${star + 0.5} }`
+            : '';
+
+    const query = `
+      query BookReviews($bookId: Int!, $limit: Int!, $offset: Int!) {
+        books_by_pk(id: $bookId) {
+          id
+          slug
+          rating
+          ratings_count
+          ratings_distribution
+          user_books(
+            where: { review_raw: { _is_null: false, _neq: "" }, privacy_setting_id: { _eq: 1 }${ratingWhere} }
+            order_by: ${orderBy}
+            limit: $limit
+            offset: $offset
+          ) {
+            id
+            rating
+            review_raw
+            reviewed_at
+            likes_count
+            user {
+              username
+              name
+            }
+          }
+        }
+      }
+    `;
+
+    const data = await this.graphql<{
+      books_by_pk?: {
+        id?: number;
+        slug?: string | null;
+        rating?: number | null;
+        ratings_count?: number | null;
+        ratings_distribution?: Array<{ rating?: number | null; count?: number | null }> | null;
+        user_books?: Array<{
+          id?: number;
+          rating?: number | null;
+          review_raw?: string | null;
+          reviewed_at?: string | null;
+          likes_count?: number | null;
+          user?: { username?: string | null; name?: string | null } | null;
+        }>;
+      } | null;
+    }>(query, { bookId, limit, offset }, signalOrOpts);
+
+    const book = data.books_by_pk;
+    const rawItems = book?.user_books ?? [];
+    const reviews = rawItems
+      .filter((item) => typeof item.review_raw === 'string' && item.review_raw.trim().length > 0)
+      .map((item, idx) => ({
+        id: item.id != null ? `hc-${item.id}` : `hc-${bookId}-${page}-${idx}`,
+        title: null,
+        body: item.review_raw!.trim(),
+        authorName:
+          (typeof item.user?.name === 'string' && item.user.name.trim()) ||
+          (typeof item.user?.username === 'string' && item.user.username.trim()) ||
+          'Hardcover Reader',
+        submissionDate: typeof item.reviewed_at === 'string' ? item.reviewed_at : null,
+        overallRating:
+          typeof item.rating === 'number' && Number.isFinite(item.rating) && item.rating > 0
+            ? Math.round(item.rating * 100) / 100
+            : null,
+        performanceRating: null,
+        storyRating: null,
+        helpfulCount:
+          typeof item.likes_count === 'number' &&
+          Number.isFinite(item.likes_count) &&
+          item.likes_count > 0
+            ? Math.round(item.likes_count)
+            : null,
+      }));
+
+    let starCounts: { 1: number; 2: number; 3: number; 4: number; 5: number } | null = null;
+    if (Array.isArray(book?.ratings_distribution) && book.ratings_distribution.length > 0) {
+      const buckets: { 1: number; 2: number; 3: number; 4: number; 5: number } = {
+        1: 0,
+        2: 0,
+        3: 0,
+        4: 0,
+        5: 0,
+      };
+      let total = 0;
+      for (const entry of book.ratings_distribution) {
+        if (
+          typeof entry?.rating === 'number' &&
+          Number.isFinite(entry.rating) &&
+          typeof entry?.count === 'number' &&
+          Number.isFinite(entry.count) &&
+          entry.count > 0
+        ) {
+          const star = Math.min(5, Math.max(1, Math.round(entry.rating))) as 1 | 2 | 3 | 4 | 5;
+          buckets[star] += Math.round(entry.count);
+          total += Math.round(entry.count);
+        }
+      }
+      if (total > 0) starCounts = buckets;
+    }
+
+    return {
+      slug: typeof book?.slug === 'string' ? book.slug : null,
+      rating:
+        typeof book?.rating === 'number' && Number.isFinite(book.rating) && book.rating > 0
+          ? Math.round(book.rating * 100) / 100
+          : null,
+      ratingsCount:
+        typeof book?.ratings_count === 'number' &&
+        Number.isFinite(book.ratings_count) &&
+        book.ratings_count > 0
+          ? Math.round(book.ratings_count)
+          : null,
+      starCounts,
+      page,
+      hasMore: rawItems.length >= limit,
+      reviews,
+    };
   }
 }

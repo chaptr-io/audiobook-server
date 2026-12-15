@@ -1,6 +1,14 @@
 import type { AudibleBookMatch, AudibleRegion, FetchLike } from '../audible';
 
-export const METADATA_PROVIDERS = ['audible', 'itunes', 'google_books', 'open_library'] as const;
+export const METADATA_PROVIDERS = [
+  'audible',
+  'itunes',
+  'google_books',
+  'open_library',
+  'hardcover',
+  'librivox',
+  'internet_archive',
+] as const;
 
 export type MetadataProvider = (typeof METADATA_PROVIDERS)[number];
 
@@ -13,6 +21,7 @@ export interface ProviderSearchOptions {
   fetchFn?: FetchLike;
   signal?: AbortSignal;
   googleBooksApiKey?: string;
+  hardcoverToken?: string;
 }
 
 export function getMatchKey(match: Pick<AudibleBookMatch, 'asin' | 'externalId'>): string {

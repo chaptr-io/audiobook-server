@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { api } from '../../lib/api';
 import {
   copyTextToClipboard,
   type ResolvedClientTarget,
@@ -29,7 +30,11 @@ import { LibraryIcon } from '../../lib/library-icons';
 import { libraryPaths } from '../../lib/library-routes';
 import type { SeriesDownloadSummary } from '../../lib/series-downloads';
 import { formatSeriesBookRef, type SeriesBookStatusSummary } from '../../lib/series-metadata';
-import type { MissingSeriesBookItem } from '../../lib/series-missing';
+import type {
+  MissingSeriesBookItem,
+  SeriesBookFilter,
+  SeriesGridFilterCounts,
+} from '../../lib/series-missing';
 import { useAdaptiveRowLabel } from '../../lib/useAdaptiveRowLabel';
 import type {
   AudibleRegion,
@@ -40,6 +45,7 @@ import type {
   SeriesDetail,
 } from '../../types/api';
 import { type SelectionBatchActions, SelectionManageMenu } from '../batch/SelectionManageMenu';
+import { RatingBadge } from '../shared/RatingBadge';
 import { ClearableInput } from '../ui/ClearableInput';
 import { LazyRichTextEditor } from '../ui/LazyRichTextEditor';
 import { StickyToolbar } from '../ui/StickyToolbar';
@@ -65,6 +71,9 @@ export interface SeriesMetadataHeaderProps {
   unmonitoredCount: number;
   showUnmonitored: boolean;
   onToggleShowUnmonitored: () => void;
+  activeFilter: SeriesBookFilter;
+  onFilterChange: (filter: SeriesBookFilter) => void;
+  filterCounts: SeriesGridFilterCounts;
   audibleRegion: AudibleRegion;
   onAudibleRegionChange: (region: AudibleRegion) => void;
   customSearchLinks: CustomSearchLink[];
@@ -83,6 +92,7 @@ export interface SeriesMetadataHeaderProps {
   onCancelQuickMatchSeries?: (seriesId: string) => void;
   onEmbedSeries?: (seriesId: string, seriesName: string, books: BookSummary[]) => void;
   onOrganizeSeries?: (seriesId: string, seriesName: string) => void;
+  onConvertSeries?: (seriesId: string, seriesName: string) => void;
   onOpenClientFolderSetup?: () => void;
   onOpenDownloadModal: () => void;
   onCancelDownloads: () => void;
@@ -122,6 +132,9 @@ export function SeriesMetadataHeader({
   unmonitoredCount,
   showUnmonitored,
   onToggleShowUnmonitored,
+  activeFilter,
+  onFilterChange,
+  filterCounts,
   audibleRegion,
   onAudibleRegionChange,
   customSearchLinks,
@@ -140,6 +153,7 @@ export function SeriesMetadataHeader({
   onCancelQuickMatchSeries,
   onEmbedSeries,
   onOrganizeSeries,
+  onConvertSeries,
   onOpenClientFolderSetup,
   onOpenDownloadModal,
   onCancelDownloads,
@@ -347,6 +361,19 @@ export function SeriesMetadataHeader({
                     ? () => onCancelQuickMatchSeries(detail.id)
                     : undefined
                 }
+                onRefreshRatings={
+                  isAdmin && detail.books.length > 0
+                    ? () => {
+                        void api
+                          .batchRefreshRatings({
+                            bookIds: detail.books.map((b) => b.id),
+                            region: audibleRegion,
+                            scopeLabel: detail.name,
+                          })
+                          .catch(() => {});
+                      }
+                    : undefined
+                }
                 checkingAudible={isAdmin ? checkingAudible : false}
                 audibleChecked={isAdmin ? audibleChecked : false}
                 isOnline={isOnline}
@@ -362,6 +389,11 @@ export function SeriesMetadataHeader({
                 onOrganize={
                   isAdmin && onOrganizeSeries
                     ? () => onOrganizeSeries(detail.id, detail.name)
+                    : undefined
+                }
+                onConvert={
+                  isAdmin && onConvertSeries
+                    ? () => onConvertSeries(detail.id, detail.name)
                     : undefined
                 }
                 protocolHandlerEnabled={isAdmin ? clientFolderPrefs.protocolHandlerEnabled : false}
@@ -494,6 +526,28 @@ export function SeriesMetadataHeader({
           Total Duration
         </dt>
         <dd className="min-w-0 text-stone-200">{formatDurationLong(detail.totalDurationSec)}</dd>
+
+        {(() => {
+          const ratedBooks = detail.books.filter(
+            (b) => typeof b.rating === 'number' && Number.isFinite(b.rating) && b.rating > 0
+          );
+          if (ratedBooks.length === 0) return null;
+          const avgRating =
+            ratedBooks.reduce((sum, b) => sum + (b.rating ?? 0), 0) / ratedBooks.length;
+          return (
+            <>
+              <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">
+                Avg Rating
+              </dt>
+              <dd className="min-w-0 text-stone-200">
+                <RatingBadge
+                  rating={avgRating}
+                  suffix={`across ${ratedBooks.length} ${ratedBooks.length === 1 ? 'book' : 'books'}`}
+                />
+              </dd>
+            </>
+          );
+        })()}
 
         {seriesBookStatus.totalSizeBytes > 0 && (
           <>
@@ -847,28 +901,91 @@ export function SeriesMetadataHeader({
         )}
       </dl>
 
-      {(detail.ignoreMissingReleased ||
-        missingCount > 0 ||
-        upcomingCount > 0 ||
-        unmonitoredCount > 0 ||
-        (detail.audibleMissingCount ?? 0) > 0) && (
-        <div className="flex flex-wrap items-center gap-2">
-          {detail.ignoreMissingReleased ? (
-            <span
-              title="This series is excluded from missing released books lists and filters"
-              className="inline-flex items-center gap-1 rounded-full border border-stone-700/80 bg-stone-800/80 px-2.5 py-0.5 text-xs font-medium text-stone-400"
-            >
-              <EyeOff className="h-3 w-3 shrink-0" />
-              <span>Ignoring missing</span>
-            </span>
-          ) : (
-            (() => {
-              const displayedMissingCount = Math.max(missingCount, detail.audibleMissingCount ?? 0);
-              const missingBookDetailsUnavailable =
-                missingCount === 0 && (detail.audibleMissingCount ?? 0) > 0;
-              return (
-                <>
-                  {displayedMissingCount > 0 && (
+      {(() => {
+        const ownedCount = filterCounts.all - filterCounts.missing - filterCounts.upcoming;
+        const nonEmptyCategoryCount = [
+          ownedCount > 0,
+          !detail.ignoreMissingReleased && filterCounts.missing > 0,
+          !detail.ignoreMissingReleased && filterCounts.upcoming > 0,
+        ].filter(Boolean).length;
+        const showFilterBar = nonEmptyCategoryCount >= 2;
+        const displayedMissingCount = Math.max(
+          filterCounts.missing,
+          detail.audibleMissingCount ?? 0
+        );
+        const missingBookDetailsUnavailable =
+          filterCounts.missing === 0 && (detail.audibleMissingCount ?? 0) > 0;
+        const hasStatusOrFilterPills =
+          showFilterBar ||
+          detail.ignoreMissingReleased ||
+          missingCount > 0 ||
+          upcomingCount > 0 ||
+          unmonitoredCount > 0 ||
+          (detail.audibleMissingCount ?? 0) > 0;
+
+        if (!hasStatusOrFilterPills) return null;
+
+        const handleFilterClick = (filter: SeriesBookFilter) => {
+          onFilterChange(filter !== 'all' && activeFilter === filter ? 'all' : filter);
+        };
+
+        const neutralPillClass = (isActive: boolean) =>
+          `inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-medium transition ${
+            isActive
+              ? 'border-amber-400/60 bg-amber-400/20 text-amber-200 font-semibold'
+              : 'border-stone-700/80 bg-stone-900/80 text-stone-300 hover:border-stone-600 hover:text-stone-100'
+          }`;
+
+        return (
+          <div
+            className="flex flex-wrap items-center gap-2"
+            role="group"
+            aria-label="Filter series books"
+          >
+            {showFilterBar && (
+              <button
+                type="button"
+                aria-pressed={activeFilter === 'all'}
+                onClick={() => handleFilterClick('all')}
+                className={neutralPillClass(activeFilter === 'all')}
+              >
+                <span>All</span>
+                <span className="opacity-75">{filterCounts.all}</span>
+              </button>
+            )}
+
+            {detail.ignoreMissingReleased ? (
+              <span
+                title="This series is excluded from missing released books lists and filters"
+                className="inline-flex items-center gap-1 rounded-full border border-stone-700/80 bg-stone-800/80 px-2.5 py-0.5 text-xs font-medium text-stone-400"
+              >
+                <EyeOff className="h-3 w-3 shrink-0" />
+                <span>Ignoring missing</span>
+              </span>
+            ) : (
+              <>
+                {displayedMissingCount > 0 &&
+                  (showFilterBar && !missingBookDetailsUnavailable ? (
+                    <button
+                      type="button"
+                      aria-pressed={activeFilter === 'missing'}
+                      onClick={() => handleFilterClick('missing')}
+                      title={
+                        audibleChecked
+                          ? `${displayedMissingCount} missing ${displayedMissingCount === 1 ? 'book' : 'books'} (including Audible lookup)`
+                          : `${displayedMissingCount} missing ${displayedMissingCount === 1 ? 'book' : 'books'} detected from sequence gaps`
+                      }
+                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-semibold transition ${
+                        activeFilter === 'missing'
+                          ? 'border-amber-400 bg-amber-500/30 text-amber-100 ring-1 ring-amber-400/50'
+                          : 'border-amber-500/40 bg-amber-500/15 text-amber-300 hover:border-amber-400/60 hover:bg-amber-500/25'
+                      }`}
+                    >
+                      <AlertTriangle className="h-3 w-3 shrink-0" />
+                      <span>Missing</span>
+                      <span className="opacity-80">{displayedMissingCount}</span>
+                    </button>
+                  ) : (
                     <span
                       title={
                         missingBookDetailsUnavailable
@@ -882,8 +999,26 @@ export function SeriesMetadataHeader({
                       <AlertTriangle className="h-3 w-3 shrink-0" />
                       <span>{displayedMissingCount} missing</span>
                     </span>
-                  )}
-                  {upcomingCount > 0 && (
+                  ))}
+
+                {upcomingCount > 0 &&
+                  (showFilterBar ? (
+                    <button
+                      type="button"
+                      aria-pressed={activeFilter === 'upcoming'}
+                      onClick={() => handleFilterClick('upcoming')}
+                      title={`${upcomingCount} upcoming ${upcomingCount === 1 ? 'release' : 'releases'} on Audible`}
+                      className={`inline-flex items-center gap-1 rounded-full theme-accent-2-pill px-2.5 py-0.5 text-xs font-semibold transition ${
+                        activeFilter === 'upcoming'
+                          ? 'ring-1 ring-current brightness-110'
+                          : 'opacity-90 hover:opacity-100'
+                      }`}
+                    >
+                      <CalendarClock className="h-3 w-3 shrink-0" />
+                      <span>Upcoming</span>
+                      <span className="opacity-80">{upcomingCount}</span>
+                    </button>
+                  ) : (
                     <span
                       title={`${upcomingCount} upcoming ${upcomingCount === 1 ? 'release' : 'releases'} on Audible`}
                       className="inline-flex items-center gap-1 rounded-full theme-accent-2-pill px-2.5 py-0.5 text-xs font-semibold"
@@ -891,29 +1026,29 @@ export function SeriesMetadataHeader({
                       <CalendarClock className="h-3 w-3 shrink-0" />
                       <span>{upcomingCount} upcoming</span>
                     </span>
-                  )}
-                  {unmonitoredCount > 0 && (
-                    <button
-                      type="button"
-                      onClick={onToggleShowUnmonitored}
-                      className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-medium transition ${
-                        showUnmonitored
-                          ? 'border-stone-500 bg-stone-800 text-stone-100'
-                          : 'border-stone-700/80 bg-stone-900/80 text-stone-400 hover:border-stone-600 hover:text-stone-200'
-                      }`}
-                    >
-                      <EyeOff className="h-3 w-3 shrink-0" />
-                      <span>
-                        {showUnmonitored ? 'Hide' : 'Show'} unmonitored ({unmonitoredCount})
-                      </span>
-                    </button>
-                  )}
-                </>
-              );
-            })()
-          )}
-        </div>
-      )}
+                  ))}
+
+                {unmonitoredCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={onToggleShowUnmonitored}
+                    className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-xs font-medium transition ${
+                      showUnmonitored
+                        ? 'border-stone-500 bg-stone-800 text-stone-100'
+                        : 'border-stone-700/80 bg-stone-900/80 text-stone-400 hover:border-stone-600 hover:text-stone-200'
+                    }`}
+                  >
+                    <EyeOff className="h-3 w-3 shrink-0" />
+                    <span>
+                      {showUnmonitored ? 'Hide' : 'Show'} unmonitored ({unmonitoredCount})
+                    </span>
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+        );
+      })()}
 
       {error && (
         <div className="rounded-xl border border-rose-500/30 bg-rose-500/10 px-4 py-2.5 text-xs text-rose-300">

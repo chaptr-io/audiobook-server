@@ -4,7 +4,10 @@ import { join } from 'node:path';
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 import { eq, inArray } from 'drizzle-orm';
 import { books } from '../db/schema';
+import { getBookHistoryEnabled } from '../lib/app-settings';
 import { fetchRemoteImage } from '../lib/audible';
+import { archiveBookCover } from '../lib/cover-history';
+import { searchCoverImages } from '../lib/cover-image-search';
 import { getOrCreateCoverThumbnail, invalidateCoverThumbnail } from '../lib/cover-thumbs';
 import { extractAndResizeCover } from '../lib/ffprobe';
 import { imageExtFromMime, inspectImageBytes, inspectImageFile } from '../lib/image-info';
@@ -203,7 +206,65 @@ const uploadCoverRoute = createRoute({
   },
 });
 
+const searchCoverImagesRoute = createRoute({
+  method: 'get',
+  path: '/cover-search',
+  tags: ['Books'],
+  summary: 'Search web images for book cover art (admin only)',
+  security: [{ BearerAuth: [] }],
+  middleware: [requireAdmin] as const,
+  request: {
+    query: z.object({
+      q: z.string().trim().min(1).max(300),
+    }),
+  },
+  responses: {
+    200: {
+      description: 'Web image search results',
+      content: {
+        'application/json': {
+          schema: z.object({
+            results: z.array(
+              z.object({
+                title: z.string(),
+                imageUrl: z.string(),
+                thumbnailUrl: z.string(),
+                width: z.number().nullable(),
+                height: z.number().nullable(),
+                sourceUrl: z.string().nullable(),
+              })
+            ),
+          }),
+        },
+      },
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    502: {
+      description: 'Upstream image search failed',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
 export function registerBookCoverRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDependencies): void {
+  router.openapi(searchCoverImagesRoute, async (c) => {
+    const { q } = c.req.valid('query');
+    try {
+      const response = await searchCoverImages(q);
+      return c.json(response, 200);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Image search failed';
+      return c.json({ error: message }, 502);
+    }
+  });
+
   router.openapi(getSeriesCollageRoute, async (c) => {
     const auth = c.get('auth');
     const { ids: rawIds, size, v } = c.req.valid('query');
@@ -407,6 +468,11 @@ export function registerBookCoverRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
     try {
       writeFileSync(tempPath, imageBytes);
 
+      const historyEnabled = getBookHistoryEnabled(deps.db);
+      if (historyEnabled) {
+        archiveBookCover(deps.config.coversDir, book.id, book.coverPath, book.coverHash);
+      }
+
       const coverFilename = `${book.id}.jpg`;
       const cachedDestPath = join(deps.config.coversDir, coverFilename);
       const ok = await extractAndResizeCover(tempPath, cachedDestPath);
@@ -420,6 +486,9 @@ export function registerBookCoverRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
 
       const cachedMeta = inspectImageFile(cachedDestPath);
       const coverHash = toCoverHashToken(cachedMeta?.sha256);
+      if (historyEnabled) {
+        archiveBookCover(deps.config.coversDir, book.id, coverFilename, coverHash);
+      }
       const updatedAt = new Date().toISOString();
       invalidateCoverThumbnail(deps.config.coversDir, book.id);
       void getOrCreateCoverThumbnail(deps.config.coversDir, book.id, cachedDestPath).catch(
@@ -494,6 +563,11 @@ export function registerBookCoverRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
     try {
       writeFileSync(tempPath, imageBytes);
 
+      const historyEnabled = getBookHistoryEnabled(deps.db);
+      if (historyEnabled) {
+        archiveBookCover(deps.config.coversDir, book.id, book.coverPath, book.coverHash);
+      }
+
       const coverFilename = `${book.id}.jpg`;
       const cachedDestPath = join(deps.config.coversDir, coverFilename);
       const ok = await extractAndResizeCover(tempPath, cachedDestPath);
@@ -507,6 +581,9 @@ export function registerBookCoverRoutes(router: OpenAPIHono<HonoEnv>, deps: AppD
 
       const cachedMeta = inspectImageFile(cachedDestPath);
       const coverHash = toCoverHashToken(cachedMeta?.sha256);
+      if (historyEnabled) {
+        archiveBookCover(deps.config.coversDir, book.id, coverFilename, coverHash);
+      }
       const updatedAt = new Date().toISOString();
       invalidateCoverThumbnail(deps.config.coversDir, book.id);
       void getOrCreateCoverThumbnail(deps.config.coversDir, book.id, cachedDestPath).catch(

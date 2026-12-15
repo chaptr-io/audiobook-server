@@ -190,6 +190,7 @@ export type BatchJobKind =
   | 'inbox_delete'
   | 'prune_missing'
   | 'convert'
+  | 'refresh_ratings'
   | 'scheduled_task';
 
 export interface BatchJobItemResult {

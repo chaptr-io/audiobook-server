@@ -2,6 +2,8 @@ import {
   type AudibleBookMatch,
   type AudibleRegion,
   cleanString,
+  normalizeRating,
+  normalizeRatingCount,
   sanitizeAudibleHtml,
 } from '../audible';
 import { normalizeStringList, parsePublishedDateString } from '../metadata-utils';
@@ -23,6 +25,8 @@ interface GoogleBooksVolumeInfo {
   categories?: string[];
   language?: string;
   maturityRating?: string;
+  averageRating?: number;
+  ratingsCount?: number;
   imageLinks?: {
     extraLarge?: string;
     large?: string;
@@ -128,6 +132,8 @@ export function parseGoogleBooksVolume(
     description: info.description ? sanitizeAudibleHtml(info.description) : null,
     coverUrl: upgradeGoogleBooksCoverUrl(info.imageLinks),
     durationSec: null,
+    rating: normalizeRating(info.averageRating),
+    ratingCount: normalizeRatingCount(info.ratingsCount),
     source: 'google_books',
   };
 }

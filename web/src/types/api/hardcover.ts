@@ -5,6 +5,7 @@ export interface HardcoverSettings {
   enabled: boolean;
   autoSync: boolean;
   minProgressPercent: number;
+  minMatchConfidence: number;
   lastSyncedAt: string | null;
   lastError: string | null;
   matchedBooksCount: number;
@@ -17,6 +18,7 @@ export interface UpdateHardcoverSettingsInput {
   enabled?: boolean;
   autoSync?: boolean;
   minProgressPercent?: number;
+  minMatchConfidence?: number;
 }
 
 export interface HardcoverTestResult {

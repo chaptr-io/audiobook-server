@@ -3,12 +3,15 @@ import type { AppConfig } from '../config';
 import type { AppDatabase } from '../db';
 import { appSettings } from '../db/schema';
 import { AUDIBLE_REGIONS, type AudibleRegion } from './audible';
-import { generateId } from './crypto';
+import { decryptSecret, encryptSecret, generateId } from './crypto';
+import { METADATA_PROVIDERS, type MetadataProvider } from './metadata-providers/types';
 
 const ALLOW_REGISTRATION_KEY = 'allow_registration';
 const DISABLE_LOCAL_LOGIN_KEY = 'disable_local_login';
 const INBOX_CONFIG_KEY = 'inbox_config';
 const BOOK_HISTORY_ENABLED_KEY = 'book_history_enabled';
+const GOOGLE_BOOKS_SETTINGS_KEY = 'google_books_settings';
+const GOOGLE_BOOKS_API_KEY_PURPOSE = 'google-books-api-key';
 
 export const INBOX_ROUTING_RULE_FIELDS = [
   'title',
@@ -398,4 +401,252 @@ export function setRecycleBinRetentionDays(db: AppDatabase, days: number): numbe
     .run();
 
   return clamped;
+}
+
+export interface GoogleBooksSettingsSummary {
+  hasApiKey: boolean;
+  configured: boolean;
+  source: 'db' | 'env' | 'none';
+}
+
+function readStoredGoogleBooksApiKeyEncrypted(db: AppDatabase): string | null {
+  const row = db
+    .select({ valueJson: appSettings.valueJson })
+    .from(appSettings)
+    .where(eq(appSettings.key, GOOGLE_BOOKS_SETTINGS_KEY))
+    .get();
+  if (!row) return null;
+  try {
+    const parsed = JSON.parse(row.valueJson) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== 'object') return null;
+    const encrypted =
+      typeof parsed.apiKeyEncrypted === 'string' && parsed.apiKeyEncrypted.trim().length > 0
+        ? parsed.apiKeyEncrypted.trim()
+        : null;
+    return encrypted;
+  } catch {
+    return null;
+  }
+}
+
+export function getGoogleBooksApiKey(
+  db: AppDatabase,
+  config: AppConfig
+): { apiKey: string | null; source: 'db' | 'env' | 'none' } {
+  const encrypted = readStoredGoogleBooksApiKeyEncrypted(db);
+  if (encrypted) {
+    try {
+      const apiKey = decryptSecret(encrypted, config.JWT_SECRET, GOOGLE_BOOKS_API_KEY_PURPOSE);
+      if (apiKey) return { apiKey, source: 'db' };
+    } catch {
+      // Fall back to env if decryption fails
+    }
+  }
+
+  const envKey = config.GOOGLE_BOOKS_API_KEY?.trim() || null;
+  if (envKey) {
+    return { apiKey: envKey, source: 'env' };
+  }
+
+  return { apiKey: null, source: 'none' };
+}
+
+export function getGoogleBooksSettingsSummary(
+  db: AppDatabase,
+  config: AppConfig
+): GoogleBooksSettingsSummary {
+  const { apiKey, source } = getGoogleBooksApiKey(db, config);
+  const hasApiKey = Boolean(apiKey);
+  return {
+    hasApiKey,
+    configured: hasApiKey,
+    source,
+  };
+}
+
+export function setGoogleBooksApiKey(
+  db: AppDatabase,
+  config: AppConfig,
+  input: { apiKey?: string; clear?: boolean }
+): GoogleBooksSettingsSummary {
+  if (input.clear || (input.apiKey !== undefined && input.apiKey.trim().length === 0)) {
+    db.delete(appSettings).where(eq(appSettings.key, GOOGLE_BOOKS_SETTINGS_KEY)).run();
+    return getGoogleBooksSettingsSummary(db, config);
+  }
+
+  if (input.apiKey !== undefined) {
+    const nowIso = new Date().toISOString();
+    const apiKeyEncrypted = encryptSecret(
+      input.apiKey.trim(),
+      config.JWT_SECRET,
+      GOOGLE_BOOKS_API_KEY_PURPOSE
+    );
+    const valueJson = JSON.stringify({ apiKeyEncrypted });
+    db.insert(appSettings)
+      .values({
+        key: GOOGLE_BOOKS_SETTINGS_KEY,
+        valueJson,
+        updatedAt: nowIso,
+      })
+      .onConflictDoUpdate({
+        target: appSettings.key,
+        set: {
+          valueJson,
+          updatedAt: nowIso,
+        },
+      })
+      .run();
+  }
+
+  return getGoogleBooksSettingsSummary(db, config);
+}
+
+// --- Auto Match Settings ---
+
+export interface AutoMatchProviderEntry {
+  id: MetadataProvider;
+  enabled: boolean;
+}
+
+export interface AutoMatchSettings {
+  providers: AutoMatchProviderEntry[];
+  enrichAudibleWithAudnexus: boolean;
+  minConfidence: number;
+  confidentMatchThreshold: number;
+}
+
+export const AUTO_MATCH_SETTINGS_KEY = 'auto_match_settings';
+
+export const DEFAULT_AUTO_MATCH_SETTINGS: AutoMatchSettings = {
+  providers: [
+    { id: 'audible', enabled: true },
+    { id: 'hardcover', enabled: true },
+    { id: 'itunes', enabled: true },
+    { id: 'google_books', enabled: true },
+    { id: 'open_library', enabled: true },
+    { id: 'librivox', enabled: false },
+    { id: 'internet_archive', enabled: false },
+  ],
+  enrichAudibleWithAudnexus: true,
+  minConfidence: 60,
+  confidentMatchThreshold: 75,
+};
+
+const VALID_PROVIDER_SET = new Set<string>(METADATA_PROVIDERS);
+const DEFAULT_ENABLED_MAP = new Map<MetadataProvider, boolean>(
+  DEFAULT_AUTO_MATCH_SETTINGS.providers.map((p) => [p.id, p.enabled])
+);
+
+export function normalizeAutoMatchSettings(
+  raw: Partial<AutoMatchSettings> | null | undefined
+): AutoMatchSettings {
+  const seen = new Set<MetadataProvider>();
+  const providers: AutoMatchProviderEntry[] = [];
+
+  if (Array.isArray(raw?.providers)) {
+    for (const entry of raw.providers) {
+      if (!entry || typeof entry !== 'object') continue;
+      const id = (entry as { id?: unknown }).id;
+      if (typeof id !== 'string' || !VALID_PROVIDER_SET.has(id)) continue;
+      const typedId = id as MetadataProvider;
+      if (seen.has(typedId)) continue;
+      seen.add(typedId);
+      providers.push({
+        id: typedId,
+        enabled:
+          typeof (entry as { enabled?: unknown }).enabled === 'boolean'
+            ? (entry as { enabled: boolean }).enabled
+            : (DEFAULT_ENABLED_MAP.get(typedId) ?? false),
+      });
+    }
+  }
+
+  for (const def of DEFAULT_AUTO_MATCH_SETTINGS.providers) {
+    if (!seen.has(def.id)) {
+      seen.add(def.id);
+      providers.push({ id: def.id, enabled: def.enabled });
+    }
+  }
+
+  if (!providers.some((p) => p.enabled)) {
+    const audible = providers.find((p) => p.id === 'audible');
+    if (audible) {
+      audible.enabled = true;
+    } else if (providers[0]) {
+      providers[0].enabled = true;
+    }
+  }
+
+  const enrichAudibleWithAudnexus =
+    typeof raw?.enrichAudibleWithAudnexus === 'boolean'
+      ? raw.enrichAudibleWithAudnexus
+      : DEFAULT_AUTO_MATCH_SETTINGS.enrichAudibleWithAudnexus;
+
+  const rawMin = raw?.minConfidence;
+  const minConfidence =
+    typeof rawMin === 'number' && Number.isFinite(rawMin) && rawMin > 0
+      ? Math.max(40, Math.min(95, Math.round(rawMin)))
+      : DEFAULT_AUTO_MATCH_SETTINGS.minConfidence;
+
+  const rawConfident = raw?.confidentMatchThreshold;
+  const confidentMatchThreshold =
+    typeof rawConfident === 'number' && Number.isFinite(rawConfident) && rawConfident > 0
+      ? Math.max(50, Math.min(95, Math.round(rawConfident)))
+      : DEFAULT_AUTO_MATCH_SETTINGS.confidentMatchThreshold;
+
+  return {
+    providers,
+    enrichAudibleWithAudnexus,
+    minConfidence,
+    confidentMatchThreshold,
+  };
+}
+
+export function getAutoMatchSettings(db: AppDatabase): AutoMatchSettings {
+  const row = db
+    .select({ valueJson: appSettings.valueJson })
+    .from(appSettings)
+    .where(eq(appSettings.key, AUTO_MATCH_SETTINGS_KEY))
+    .get();
+  if (!row) {
+    return normalizeAutoMatchSettings(DEFAULT_AUTO_MATCH_SETTINGS);
+  }
+  try {
+    const parsed = JSON.parse(row.valueJson) as Partial<AutoMatchSettings>;
+    return normalizeAutoMatchSettings(parsed);
+  } catch {
+    return normalizeAutoMatchSettings(DEFAULT_AUTO_MATCH_SETTINGS);
+  }
+}
+
+export function setAutoMatchSettings(
+  db: AppDatabase,
+  input: Partial<AutoMatchSettings>
+): AutoMatchSettings {
+  const current = getAutoMatchSettings(db);
+  const next = normalizeAutoMatchSettings({
+    providers: input.providers ?? current.providers,
+    enrichAudibleWithAudnexus: input.enrichAudibleWithAudnexus ?? current.enrichAudibleWithAudnexus,
+    minConfidence: input.minConfidence ?? current.minConfidence,
+    confidentMatchThreshold: input.confidentMatchThreshold ?? current.confidentMatchThreshold,
+  });
+
+  const nowIso = new Date().toISOString();
+  const valueJson = JSON.stringify(next);
+  db.insert(appSettings)
+    .values({
+      key: AUTO_MATCH_SETTINGS_KEY,
+      valueJson,
+      updatedAt: nowIso,
+    })
+    .onConflictDoUpdate({
+      target: appSettings.key,
+      set: {
+        valueJson,
+        updatedAt: nowIso,
+      },
+    })
+    .run();
+
+  return next;
 }

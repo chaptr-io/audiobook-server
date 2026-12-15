@@ -3,20 +3,16 @@ import { basename, extname, join, resolve, sep } from 'node:path';
 import { eq } from 'drizzle-orm';
 import type { AppDatabase } from '../../db';
 import { appSettings, libraryFolders } from '../../db/schema';
-import { getInboxConfig } from '../../lib/app-settings';
 import {
-  type AudibleBookMatch,
-  type AudibleRegion,
-  enrichAudibleCandidate,
-  type FetchLike,
-  searchAudibleCatalog,
-} from '../../lib/audible';
-import {
-  buildQuickMatchSearchQueries,
-  pickBestAudibleMatch,
-  type QuickMatchBookInput,
-  scoreAudibleCandidate,
-} from '../../lib/audible-match';
+  type AutoMatchSettings,
+  DEFAULT_AUTO_MATCH_SETTINGS,
+  getAutoMatchSettings,
+  getGoogleBooksApiKey,
+  getInboxConfig,
+} from '../../lib/app-settings';
+import type { AudibleBookMatch, AudibleRegion, FetchLike } from '../../lib/audible';
+import type { QuickMatchBookInput } from '../../lib/audible-match';
+import { runAutoMatchForBook } from '../../lib/auto-match';
 import { createConcurrencyLimiter } from '../../lib/concurrency';
 import { generateId } from '../../lib/crypto';
 import {
@@ -316,101 +312,21 @@ export async function runAutoQuickMatchForStagedBook(params: {
   region: AudibleRegion;
   fetchFn: FetchLike;
   signal?: AbortSignal;
+  isbn?: string | null;
+  googleBooksApiKey?: string;
+  hardcoverToken?: string;
+  autoMatchSettings?: AutoMatchSettings;
 }): Promise<{
   match: AudibleBookMatch | null;
   confidence: number | null;
   breakdown: string | null;
 }> {
-  const { input, region, fetchFn, signal } = params;
-  let match: AudibleBookMatch | null = null;
-  const pooledCandidates: AudibleBookMatch[] = [];
-  const seenAsins = new Set<string>();
-
-  if (input.asin && input.asin.trim().length > 0) {
-    const asinRes = await searchAudibleCatalog(
-      { asin: input.asin.trim(), region },
-      fetchFn,
-      signal
-    );
-    for (const item of asinRes.items) {
-      const key = item.asin.toUpperCase();
-      if (!seenAsins.has(key)) {
-        seenAsins.add(key);
-        pooledCandidates.push(item);
-      }
-    }
-    match = pickBestAudibleMatch(input, asinRes.items);
-  }
-
-  if (!match) {
-    const queries = buildQuickMatchSearchQueries(input);
-    for (let passIdx = 0; passIdx < queries.length; passIdx++) {
-      const q = queries[passIdx]!;
-      if (signal?.aborted) {
-        throw createAbortError('Inbox scan cancelled');
-      }
-      const batchRes = await searchAudibleCatalog(
-        {
-          title: q.title,
-          author: q.author,
-          asin: q.asin,
-          region,
-          numResults: 12,
-          preferKeywords: q.preferKeywords,
-        },
-        fetchFn,
-        signal
-      );
-      for (const item of batchRes.items) {
-        const key = item.asin.toUpperCase();
-        if (!seenAsins.has(key)) {
-          seenAsins.add(key);
-          pooledCandidates.push(item);
-        }
-      }
-      const bestSoFar = pickBestAudibleMatch(input, pooledCandidates);
-      if (bestSoFar) {
-        const bestScored = scoreAudibleCandidate(input, bestSoFar);
-        const confirmsSeriesOrSeq =
-          bestScored.sequenceStatus === 'match' ||
-          (bestScored.seriesScore !== null && bestScored.seriesScore >= 0.7);
-        const hasSeriesQueryRemaining = queries.slice(passIdx + 1).some((nq) => nq.preferKeywords);
-        if (confirmsSeriesOrSeq || !hasSeriesQueryRemaining) {
-          match = bestSoFar;
-          break;
-        }
-      }
-    }
-
-    if (!match && pooledCandidates.length > 0) {
-      match = pickBestAudibleMatch(input, pooledCandidates);
-    }
-  }
-
-  if (!match) {
-    let bestDisqualifiedScore: number | null = null;
-    let bestDisqualifiedBreakdown: string | null = null;
-    for (const cand of pooledCandidates) {
-      const scored = scoreAudibleCandidate(input, cand);
-      if (bestDisqualifiedScore === null || scored.confidencePercent > bestDisqualifiedScore) {
-        bestDisqualifiedScore = scored.confidencePercent;
-        bestDisqualifiedBreakdown = scored.breakdown;
-      }
-    }
-    return {
-      match: null,
-      confidence: bestDisqualifiedScore,
-      breakdown: bestDisqualifiedBreakdown,
-    };
-  }
-
-  const scored = scoreAudibleCandidate(input, match);
-  const enriched = await enrichAudibleCandidate(match, region, fetchFn, signal);
-  return {
-    match: enriched,
-    confidence: scored.confidencePercent,
-    breakdown: scored.breakdown,
-  };
+  return runAutoMatchForBook({
+    ...params,
+    abortMessage: 'Inbox scan cancelled',
+    provider: 'auto',
+    autoMatchSettings: params.autoMatchSettings ?? DEFAULT_AUTO_MATCH_SETTINGS,
+  });
 }
 
 /**
@@ -635,6 +551,7 @@ export async function scanInbox(
     region?: AudibleRegion;
     autoQuickMatch?: boolean;
     force?: boolean;
+    hardcoverToken?: string;
     signal?: AbortSignal;
     onProgress?: (update: InboxScanProgressUpdate) => void;
   } = {}
@@ -657,6 +574,9 @@ export async function scanInbox(
   const autoQuickMatch = options.autoQuickMatch ?? inboxConfig.autoQuickMatch;
   const excludeTranslators = inboxConfig.excludeTranslators;
   const force = options.force ?? false;
+  const googleBooksApiKey = getGoogleBooksApiKey(db, config).apiKey ?? undefined;
+  const hardcoverToken = options.hardcoverToken;
+  const autoMatchSettings = getAutoMatchSettings(db);
 
   const persistedCache = !force ? loadPersistedInboxScanCache(db) : null;
   const canReuseCache =
@@ -802,7 +722,7 @@ export async function scanInbox(
         if (matchedCount === 0) {
           if (probedCount === groups.length) {
             onProgress?.({
-              stage: 'Matching on Audible',
+              stage: 'Quick Matching',
               totalBooks: groups.length,
               completedBooks: 0,
               currentTitle: activeAudibleTitles[0] ?? localMeta.title,
@@ -890,7 +810,7 @@ export async function scanInbox(
           activeAudibleTitles.push(localMeta.title);
           if (probedCount === groups.length && activeAudibleTitles.length === 1) {
             onProgress?.({
-              stage: 'Matching on Audible',
+              stage: 'Quick Matching',
               totalBooks: groups.length,
               completedBooks: matchedCount,
               currentTitle: localMeta.title,
@@ -905,12 +825,16 @@ export async function scanInbox(
               region,
               fetchFn,
               signal: options.signal,
+              isbn: localMeta.isbn,
+              googleBooksApiKey,
+              hardcoverToken,
+              autoMatchSettings,
             });
           } catch (err) {
             if (isAbortError(err) || options.signal?.aborted) {
               throw err;
             }
-            // Non-fatal: fall back to local tags/path metadata when Audible lookup fails
+            // Non-fatal: fall back to local tags/path metadata when Quick Match lookup fails
           } finally {
             const idx = activeAudibleTitles.indexOf(localMeta.title);
             if (idx !== -1) {
@@ -921,7 +845,7 @@ export async function scanInbox(
           matchedCount += 1;
           const resolvedTitle = res?.match?.title || title;
           onProgress?.({
-            stage: 'Matching on Audible',
+            stage: 'Quick Matching',
             totalBooks: groups.length,
             completedBooks: matchedCount,
             currentTitle: activeAudibleTitles[0] ?? resolvedTitle,
@@ -961,10 +885,14 @@ export async function scanInbox(
             explicit = m.explicit;
             abridged = m.abridged;
             coverUrl = m.coverUrl ?? null;
-            matchedSource = `audible:${m.region}`;
+            matchedSource =
+              m.source === 'audible' || m.source === 'audnexus' ? `audible:${m.region}` : m.source;
             matchedMethod = 'quick';
             matchedAt = new Date().toISOString();
-            matchStatus = (quickRes.confidence ?? 0) >= 75 ? 'matched' : 'low_confidence';
+            matchStatus =
+              (quickRes.confidence ?? 0) >= autoMatchSettings.confidentMatchThreshold
+                ? 'matched'
+                : 'low_confidence';
           }
         }
       }

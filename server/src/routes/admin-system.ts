@@ -5,12 +5,17 @@ import { count, eq } from 'drizzle-orm';
 import { libraryFolders, ssoProviders } from '../db/schema';
 import {
   getAllowRegistration,
+  getAutoMatchSettings,
   getBookHistoryEnabled,
   getDisableLocalLogin,
+  getGoogleBooksSettingsSummary,
   setAllowRegistration,
+  setAutoMatchSettings,
   setBookHistoryEnabled,
   setDisableLocalLogin,
+  setGoogleBooksApiKey,
 } from '../lib/app-settings';
+import { METADATA_PROVIDERS } from '../lib/metadata-providers';
 import { naturalCompare } from '../lib/natural-sort';
 import { isRealPathInsideAnyRoot } from '../lib/path-safety';
 import { isInternalTempName } from '../lib/temp-names';
@@ -428,5 +433,164 @@ export function registerAdminSystemRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
   router.openapi(getSystemDiagnosticsRoute, (c) => {
     const snapshot = getSystemDiagnosticsTracker().getSnapshot();
     return c.json(snapshot, 200);
+  });
+
+  const GoogleBooksSettingsSummarySchema = z.object({
+    hasApiKey: z.boolean(),
+    configured: z.boolean(),
+    source: z.enum(['db', 'env', 'none']),
+  });
+
+  const getGoogleBooksSettingsRoute = createRoute({
+    method: 'get',
+    path: '/google-books-settings',
+    tags: ['Admin'],
+    summary: 'Get Google Books metadata provider configuration summary (admin only)',
+    security: [{ BearerAuth: [] }],
+    responses: {
+      200: {
+        description: 'Google Books settings summary',
+        content: { 'application/json': { schema: GoogleBooksSettingsSummarySchema } },
+      },
+      401: {
+        description: 'Unauthorized',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      403: {
+        description: 'Admin privileges required',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+    },
+  });
+
+  const updateGoogleBooksSettingsRoute = createRoute({
+    method: 'put',
+    path: '/google-books-settings',
+    tags: ['Admin'],
+    summary: 'Update Google Books API key (admin only)',
+    security: [{ BearerAuth: [] }],
+    request: {
+      body: {
+        content: {
+          'application/json': {
+            schema: z.object({
+              apiKey: z.string().max(512).optional(),
+              clear: z.boolean().optional(),
+            }),
+          },
+        },
+      },
+    },
+    responses: {
+      200: {
+        description: 'Updated Google Books settings summary',
+        content: { 'application/json': { schema: GoogleBooksSettingsSummarySchema } },
+      },
+      401: {
+        description: 'Unauthorized',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      403: {
+        description: 'Admin privileges required',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+    },
+  });
+
+  router.openapi(getGoogleBooksSettingsRoute, (c) => {
+    return c.json(getGoogleBooksSettingsSummary(deps.db, deps.config), 200);
+  });
+
+  router.openapi(updateGoogleBooksSettingsRoute, (c) => {
+    const body = c.req.valid('json');
+    const summary = setGoogleBooksApiKey(deps.db, deps.config, body);
+    return c.json(summary, 200);
+  });
+
+  const AutoMatchProviderEntrySchema = z.object({
+    id: z.enum(METADATA_PROVIDERS),
+    enabled: z.boolean(),
+  });
+
+  const AutoMatchSettingsSchema = z.object({
+    providers: z.array(AutoMatchProviderEntrySchema).min(1),
+    enrichAudibleWithAudnexus: z.boolean(),
+    minConfidence: z.number().int().min(40).max(95),
+    confidentMatchThreshold: z.number().int().min(50).max(95),
+  });
+
+  const getAutoMatchSettingsRoute = createRoute({
+    method: 'get',
+    path: '/auto-match-settings',
+    tags: ['Admin'],
+    summary: 'Get Auto Match provider order and options (admin only)',
+    security: [{ BearerAuth: [] }],
+    responses: {
+      200: {
+        description: 'Auto Match settings',
+        content: { 'application/json': { schema: AutoMatchSettingsSchema } },
+      },
+      401: {
+        description: 'Unauthorized',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      403: {
+        description: 'Admin privileges required',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+    },
+  });
+
+  const updateAutoMatchSettingsRoute = createRoute({
+    method: 'put',
+    path: '/auto-match-settings',
+    tags: ['Admin'],
+    summary: 'Update Auto Match provider order and options (admin only)',
+    security: [{ BearerAuth: [] }],
+    request: {
+      body: {
+        content: {
+          'application/json': {
+            schema: z.object({
+              providers: z.array(AutoMatchProviderEntrySchema).min(1).optional(),
+              enrichAudibleWithAudnexus: z.boolean().optional(),
+              minConfidence: z.number().int().min(40).max(95).optional(),
+              confidentMatchThreshold: z.number().int().min(50).max(95).optional(),
+            }),
+          },
+        },
+      },
+    },
+    responses: {
+      200: {
+        description: 'Updated Auto Match settings',
+        content: { 'application/json': { schema: AutoMatchSettingsSchema } },
+      },
+      400: {
+        description: 'Invalid Auto Match settings',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      401: {
+        description: 'Unauthorized',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+      403: {
+        description: 'Admin privileges required',
+        content: { 'application/json': { schema: ErrorSchema } },
+      },
+    },
+  });
+
+  router.openapi(getAutoMatchSettingsRoute, (c) => {
+    return c.json(getAutoMatchSettings(deps.db), 200);
+  });
+
+  router.openapi(updateAutoMatchSettingsRoute, (c) => {
+    const body = c.req.valid('json');
+    if (body.providers && !body.providers.some((p) => p.enabled)) {
+      return c.json({ error: 'At least one metadata provider must be enabled' }, 400);
+    }
+    const updated = setAutoMatchSettings(deps.db, body);
+    return c.json(updated, 200);
   });
 }

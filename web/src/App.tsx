@@ -48,7 +48,8 @@ import {
   useLibraryWorkspaceData,
   type WorkspaceExternalBridge,
 } from './hooks/useLibraryWorkspaceData';
-import { ApiError } from './lib/api';
+import { ApiError, api } from './lib/api';
+import { buildConvertUrl, type ConvertTarget } from './lib/convert-route';
 import { clearDetailCache } from './lib/detail-cache';
 import { applyDownloadProgressMap, type DownloadToastSummary } from './lib/download-toast';
 import { clearHomeCaches } from './lib/home-cache';
@@ -69,7 +70,7 @@ import { canUserDownload } from './lib/permissions';
 import { clearCachedPlayerStandby } from './lib/player-standby-cache';
 import { createMemoizedLoader } from './lib/route-preload';
 import { summarizeSeriesDownloads } from './lib/series-downloads';
-import { loadDockedToastIds, saveDockedToastIds } from './lib/toast-persistence';
+import { loadFloatingToastIds, saveFloatingToastIds } from './lib/toast-persistence';
 import { filterFloatingToasts, getToastKeys, getToastTraySummary } from './lib/toast-stack';
 import { useBatchActions } from './lib/useBatchActions';
 import { useBookSelection } from './lib/useBookSelection';
@@ -412,6 +413,12 @@ function LibraryWorkspace() {
     },
     [navigate]
   );
+  const openConvert = useCallback(
+    (target: ConvertTarget) => {
+      navigate(buildConvertUrl(target));
+    },
+    [navigate]
+  );
 
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [mobileSearchDismissed, setMobileSearchDismissed] = useState(false);
@@ -622,10 +629,28 @@ function LibraryWorkspace() {
         setPendingBatchProgressAction('reset-progress');
       }
     },
-    onOpenBatchEdit: () => setShowBatchEdit(true),
+    onOpenBatchEdit: () => {
+      if (selectedBooks.length === 1) {
+        const book = selectedBooks[0]!;
+        clearSelection();
+        navigate(`/books/${book.id}`, {
+          state: { bookSummary: book, openEditMetadata: true },
+        });
+        return;
+      }
+      setShowBatchEdit(true);
+    },
     onOpenBatchDelete: () => setShowBatchDelete(true),
     onOpenQuickMatch: () => setQuickMatchTarget({ mode: 'selection' }),
+    onRefreshRatings: () => {
+      if (selectedIds.size === 0) return;
+      void api
+        .batchRefreshRatings({ bookIds: Array.from(selectedIds) })
+        .then((job) => upsertBatchJob(job))
+        .catch(() => {});
+    },
     onOpenOrganize: () => openOrganize({ mode: 'selection', books: selectedBooks }),
+    onOpenConvert: () => openConvert({ mode: 'selection', books: selectedBooks }),
     onQuickEmbed: () => void handleBatchQuickEmbed(),
     onRescan: () => void handleBatchRescan(),
     onDownload: () => void handleBatchDownload(),
@@ -637,25 +662,25 @@ function LibraryWorkspace() {
     },
   };
 
-  const [dockedToastIds, setDockedToastIds] = useState<Set<string>>(() =>
-    loadDockedToastIds(user?.id)
+  const [floatingToastIds, setFloatingToastIds] = useState<Set<string>>(() =>
+    loadFloatingToastIds(user?.id)
   );
   const { close: closeTasksTray } = useContext(TasksTrayActionsContext);
-  const dockedUserIdRef = useRef<string | null>(user?.id ?? null);
+  const floatingUserIdRef = useRef<string | null>(user?.id ?? null);
 
   useEffect(() => {
     const nextUserId = user?.id ?? null;
-    if (dockedUserIdRef.current !== nextUserId) {
-      dockedUserIdRef.current = nextUserId;
-      setDockedToastIds(loadDockedToastIds(nextUserId));
+    if (floatingUserIdRef.current !== nextUserId) {
+      floatingUserIdRef.current = nextUserId;
+      setFloatingToastIds(loadFloatingToastIds(nextUserId));
       closeTasksTray();
     }
   }, [user?.id, closeTasksTray]);
 
   useEffect(() => {
-    if (dockedUserIdRef.current !== (user?.id ?? null)) return;
-    saveDockedToastIds(user?.id, dockedToastIds);
-  }, [user?.id, dockedToastIds]);
+    if (floatingUserIdRef.current !== (user?.id ?? null)) return;
+    saveFloatingToastIds(user?.id, floatingToastIds);
+  }, [user?.id, floatingToastIds]);
 
   const toastTraySummaryParams = useMemo(
     () => ({
@@ -695,7 +720,7 @@ function LibraryWorkspace() {
           downloadSummary: downloadToastSummary,
           uploadSummary: uploadToastSummary,
         },
-        dockedToastIds
+        floatingToastIds
       ),
     [
       batchJobs,
@@ -703,7 +728,7 @@ function LibraryWorkspace() {
       visibleStandaloneEmbeds,
       downloadToastSummary,
       uploadToastSummary,
-      dockedToastIds,
+      floatingToastIds,
     ]
   );
 
@@ -711,12 +736,12 @@ function LibraryWorkspace() {
   const prevToastKeysRef = useRef<string[]>(activeToastKeys);
   useEffect(() => {
     if (prevHasAnyToastsRef.current && !toastTraySummary.hasAny) {
-      setDockedToastIds((prev) => (prev.size === 0 ? prev : new Set()));
+      setFloatingToastIds((prev) => (prev.size === 0 ? prev : new Set()));
     } else if (prevToastKeysRef.current.length > 0) {
       const activeSet = new Set(activeToastKeys);
       const removedKeys = prevToastKeysRef.current.filter((key) => !activeSet.has(key));
       if (removedKeys.length > 0) {
-        setDockedToastIds((prev) => {
+        setFloatingToastIds((prev) => {
           if (prev.size === 0) return prev;
           let changed = false;
           const next = new Set(prev);
@@ -980,7 +1005,7 @@ function LibraryWorkspace() {
                     mode="tray"
                     isDocked={floatingToasts.hasDocked}
                     onUndock={() => {
-                      setDockedToastIds(new Set());
+                      setFloatingToastIds(new Set(activeToastKeys));
                       closeTasksTray();
                     }}
                     onCloseTray={closeTasksTray}
@@ -1075,7 +1100,6 @@ function LibraryWorkspace() {
                     cancellingQuickMatchSeriesIds={cancellingQuickMatchSeriesIds}
                     inboxCount={inboxCount}
                     isUploadingInbox={Boolean(uploadToastSummary?.isRunning)}
-                    quickScanning={quickScanning}
                     scanningLibraryIds={scanningLibraryIds}
                     cancellingLibraryIds={cancellingLibraryIds}
                     nativeAppVersion={nativeAppVersion}
@@ -1096,6 +1120,7 @@ function LibraryWorkspace() {
                     onCancelQuickMatchSeries={isAdmin ? handleCancelQuickMatchSeries : undefined}
                     onSetEmbedSeriesTarget={setEmbedSeriesTarget}
                     onOpenOrganize={openOrganize}
+                    onOpenConvert={openConvert}
                     onEditLibrarySchema={(lib) =>
                       navigate(`/libraries/${encodeURIComponent(lib.id)}/edit?section=schema`)
                     }
@@ -1170,9 +1195,6 @@ function LibraryWorkspace() {
                       }
                       void loadAll();
                       bumpRefreshKey();
-                    }}
-                    onQuickScan={() => {
-                      if (activeLibrary) setScanModalLibrary(activeLibrary);
                     }}
                     onLibraryChanged={() => {
                       void loadLibraries();
@@ -1265,10 +1287,11 @@ function LibraryWorkspace() {
               onDismissAll={floatingToasts.hasDocked ? undefined : handleDismissAllToasts}
               mode="floating"
               onMinimize={() =>
-                setDockedToastIds((prev) => {
+                setFloatingToastIds((prev) => {
+                  if (prev.size === 0) return prev;
                   const next = new Set(prev);
                   for (const key of floatingToasts.floatingKeys) {
-                    next.add(key);
+                    next.delete(key);
                   }
                   return next;
                 })

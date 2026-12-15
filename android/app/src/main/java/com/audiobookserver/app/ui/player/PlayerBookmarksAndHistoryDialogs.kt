@@ -429,9 +429,10 @@ internal fun NativePlaybackHistoryDialog(
                                             )
                                         }
                                     }
-                                    if (!entry.chapterTitle.isNullOrBlank()) {
+                                    val chapterLabel = PlaybackHistoryStore.formatChapterLabel(entry.chapterTitle)
+                                    if (chapterLabel != null) {
                                         Text(
-                                            text = entry.chapterTitle,
+                                            text = chapterLabel,
                                             color = theme.textSecondary,
                                             style = MaterialTheme.typography.bodySmall,
                                             maxLines = 1,

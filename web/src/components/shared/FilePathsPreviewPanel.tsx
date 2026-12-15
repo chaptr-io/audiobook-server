@@ -18,6 +18,7 @@ export interface FilePathsPreviewPanelProps {
     relativePath: string | null;
     firstFilename?: string | null;
     extraCount?: number;
+    defaultExpanded?: boolean;
   };
   source: {
     rootPrefix?: string | null;
@@ -79,6 +80,9 @@ export function FilePathsPreviewPanel({
   onToggleTracksExpanded,
 }: FilePathsPreviewPanelProps) {
   const [sourceExpanded, setSourceExpanded] = useState(source.defaultExpanded ?? true);
+  const [destinationExpanded, setDestinationExpanded] = useState(
+    destination?.defaultExpanded ?? true
+  );
 
   const showDestination = Boolean(
     destination && (destination.relativePath || destination.firstFilename)
@@ -123,27 +127,39 @@ export function FilePathsPreviewPanel({
 
       {/* Destination Path */}
       {showDestination && destination && (
-        <div>
-          <div className="mb-1 flex items-center justify-between gap-2">
-            <span className="text-[11px] font-medium text-stone-400">Destination</span>
-          </div>
+        <div className="space-y-1">
+          <button
+            type="button"
+            aria-expanded={destinationExpanded}
+            onClick={() => setDestinationExpanded((prev) => !prev)}
+            className="inline-flex items-center gap-1 text-[11px] font-medium text-stone-400 transition hover:text-stone-200"
+          >
+            {destinationExpanded ? (
+              <ChevronDown className="h-3.5 w-3.5" />
+            ) : (
+              <ChevronRight className="h-3.5 w-3.5" />
+            )}
+            <span>Destination</span>
+          </button>
 
-          <div className="rounded-lg border border-stone-800 bg-stone-900/90 px-2.5 py-1.5 font-mono text-[11px] leading-relaxed text-stone-200">
-            {renderPathSegments(
-              destination.rootPrefix,
-              destination.relativePath,
-              destination.firstFilename
-            )}
-            {destExtraCount > 0 && (
-              <button
-                type="button"
-                onClick={onToggleTracksExpanded}
-                className="ml-1.5 inline-block rounded bg-stone-800 px-1.5 py-0.5 font-sans text-[10px] font-medium text-amber-300 hover:bg-stone-700"
-              >
-                +{destExtraCount} more
-              </button>
-            )}
-          </div>
+          {destinationExpanded && (
+            <div className="rounded-lg border border-stone-800 bg-stone-900/90 px-2.5 py-1.5 font-mono text-[11px] leading-relaxed text-stone-200">
+              {renderPathSegments(
+                destination.rootPrefix,
+                destination.relativePath,
+                destination.firstFilename
+              )}
+              {destExtraCount > 0 && (
+                <button
+                  type="button"
+                  onClick={onToggleTracksExpanded}
+                  className="ml-1.5 inline-block rounded bg-stone-800 px-1.5 py-0.5 font-sans text-[10px] font-medium text-amber-300 hover:bg-stone-700"
+                >
+                  +{destExtraCount} more
+                </button>
+              )}
+            </div>
+          )}
         </div>
       )}
 

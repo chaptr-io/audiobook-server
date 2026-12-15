@@ -1,17 +1,15 @@
 import { ArrowDown, ArrowUp, UserRound } from 'lucide-react';
-import { type CSSProperties, type MouseEvent, memo, useMemo, useRef, useState } from 'react';
+import { type CSSProperties, memo, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { COMPACT_CARD_SIZE_THRESHOLD, DEFAULT_CARD_SIZE } from '../../lib/card-size';
 import { formatDuration } from '../../lib/format';
 import { libraryPaths } from '../../lib/library-routes';
-import { loadAuthorDetailPage } from '../../lib/route-preload';
 import type { AuthorSortField, SortDirection } from '../../lib/sort';
 import {
   computeGridColumnCount,
   useContainerWidth,
   useWindowVirtualizer,
 } from '../../lib/useWindowVirtualizer';
-import { runRouteViewTransition } from '../../lib/view-transitions';
 import type { AuthorSummary, PreviewBook } from '../../types/api';
 import { BookCover } from './BookCover';
 
@@ -205,8 +203,6 @@ const AuthorGridCard = memo(function AuthorGridCard({
   priority?: boolean;
 }) {
   const paths = libraryPaths(libraryId);
-  const navigate = useNavigate();
-  const coverRef = useRef<HTMLDivElement | null>(null);
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const portraitSize = author.previewBooks.length > 0 ? 'small' : 'thumb';
   const portraitSrc = buildAuthorImageSrc(author.imageUrl, author.updatedAt, portraitSize);
@@ -217,33 +213,15 @@ const AuthorGridCard = memo(function AuthorGridCard({
       : 0;
   const detailPath = paths.authorDetail(author.id);
 
-  const handleClick = (e: MouseEvent<HTMLAnchorElement>) => {
-    if (e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.button !== 0) return;
-    const started = runRouteViewTransition({
-      sourceEl: coverRef.current,
-      transitionName: 'author-portrait-hero',
-      targetSelector: '[data-view-transition-hero="author-portrait"]',
-      preload: loadAuthorDetailPage,
-      navigate: () => navigate(detailPath),
-    });
-    if (started) {
-      e.preventDefault();
-    }
-  };
-
   return (
     <Link
       to={detailPath}
-      onClick={handleClick}
       title={`${author.name} — ${author.bookCount} ${author.bookCount === 1 ? 'book' : 'books'}${
         author.completedCount > 0 ? ` (${author.completedCount}/${author.bookCount} finished)` : ''
       }`}
       className="@container group flex flex-col text-left focus-visible:outline-none"
     >
-      <div
-        ref={coverRef}
-        className="relative aspect-square w-full overflow-hidden bg-stone-950 theme-card-elevation transition duration-200 group-focus-visible:ring-2 group-focus-visible:ring-amber-400"
-      >
+      <div className="relative aspect-square w-full overflow-hidden bg-stone-950 theme-card-elevation transition duration-200 group-focus-visible:ring-2 group-focus-visible:ring-amber-400">
         <div className="h-full w-full transition-transform duration-300 group-hover:scale-[1.03]">
           <AuthorPanelMosaic
             authorName={author.name}

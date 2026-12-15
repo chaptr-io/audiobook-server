@@ -151,6 +151,9 @@ export const BookSummarySchema = z
     matchedSource: z.string().nullable(),
     matchedMethod: MatchMethodSchema.nullable(),
     matchedAt: z.string().datetime().nullable(),
+    rating: z.number().min(0).max(5).nullable(),
+    ratingCount: z.number().int().nonnegative().nullable(),
+    ratingSource: z.string().nullable(),
     missingAt: z.string().datetime().nullable(),
     loudness: BookLoudnessSchema.nullable(),
     createdAt: z.string().datetime(),
@@ -551,11 +554,28 @@ export const AuthorAudibleMissingResponseSchema = z
   .openapi('AuthorAudibleMissingResponse');
 
 export const MetadataProviderSchema = z
-  .enum(['audible', 'itunes', 'google_books', 'open_library'])
+  .enum([
+    'audible',
+    'itunes',
+    'google_books',
+    'open_library',
+    'hardcover',
+    'librivox',
+    'internet_archive',
+  ])
   .openapi('MetadataProvider');
 
 export const QuickMatchProviderSchema = z
-  .enum(['auto', 'audible', 'itunes', 'google_books', 'open_library'])
+  .enum([
+    'auto',
+    'audible',
+    'itunes',
+    'google_books',
+    'open_library',
+    'hardcover',
+    'librivox',
+    'internet_archive',
+  ])
   .openapi('QuickMatchProvider');
 
 export const AudibleBookMatchSchema = z
@@ -586,7 +606,18 @@ export const AudibleBookMatchSchema = z
     description: z.string().nullable(),
     coverUrl: z.string().nullable(),
     durationSec: z.number().nonnegative().nullable(),
-    source: z.enum(['audnexus', 'audible', 'itunes', 'google_books', 'open_library']),
+    rating: z.number().min(0).max(5).nullable().optional(),
+    ratingCount: z.number().int().nonnegative().nullable().optional(),
+    source: z.enum([
+      'audnexus',
+      'audible',
+      'itunes',
+      'google_books',
+      'open_library',
+      'hardcover',
+      'librivox',
+      'internet_archive',
+    ]),
   })
   .openapi('AudibleBookMatch');
 
@@ -656,6 +687,7 @@ export const BatchJobKindSchema = z.enum([
   'inbox_delete',
   'prune_missing',
   'convert',
+  'refresh_ratings',
   'scheduled_task',
 ]);
 

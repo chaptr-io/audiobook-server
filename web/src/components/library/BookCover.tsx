@@ -1,6 +1,7 @@
 import { BookOpen } from 'lucide-react';
 import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useDownloadsOptional } from '../../context/DownloadsContext';
+import { ensureFreshSessionDetailed } from '../../lib/api/client';
 import { buildCoverUrl, type CoverSize } from '../../lib/cover-url';
 
 export { buildCoverUrl, type CoverSize };
@@ -66,37 +67,99 @@ export const BookCover = memo(function BookCover({
   const imgRef = useRef<HTMLImageElement | null>(null);
   const [imgFailed, setImgFailed] = useState(false);
   const [localImgFailed, setLocalImgFailed] = useState(false);
+  const [retryAttempt, setRetryAttempt] = useState(0);
   const skipFade = disableFade || priority;
   const [loaded, setLoaded] = useState(false);
+  const [isRectangular, setIsRectangular] = useState(false);
   const downloads = useDownloadsOptional();
+  const isOnline = downloads?.isOnline ?? true;
   const resolvedBookId = bookId ?? extractCoverBookId(coverUrl);
   const localCoverUrl = resolvedBookId
     ? (downloads?.getDownload(resolvedBookId)?.localCoverObjectUrl ?? null)
     : null;
 
   const networkSrc = buildCoverUrl(coverUrl, { version: coverVersion, size });
-  const preferLocal = Boolean(
-    localCoverUrl && !localImgFailed && (!downloads?.isOnline || imgFailed)
-  );
+  const preferLocal = Boolean(localCoverUrl && !localImgFailed && (!isOnline || imgFailed));
   const src = preferLocal ? localCoverUrl : !imgFailed ? networkSrc : null;
 
   useEffect(() => {
     setImgFailed(false);
     setLocalImgFailed(false);
+    setRetryAttempt(0);
   }, [networkSrc, localCoverUrl]);
+
+  // Recover automatically when connectivity returns after an offline/transient failure.
+  useEffect(() => {
+    if (isOnline) {
+      setImgFailed(false);
+      setRetryAttempt(0);
+    }
+  }, [isOnline]);
+
+  // Single retry for transient network errors or expired auth cookies on /api/ covers
+  // so covers don't stay stuck on placeholders when the access_token cookie expires.
+  useEffect(() => {
+    if (!imgFailed || !isOnline || !networkSrc || retryAttempt >= 1) return;
+    let cancelled = false;
+    let timer: number | undefined;
+
+    const scheduleRetry = (delayMs: number) => {
+      timer = window.setTimeout(() => {
+        if (cancelled) return;
+        setRetryAttempt((n) => n + 1);
+        setImgFailed(false);
+      }, delayMs);
+    };
+
+    if (networkSrc.startsWith('/api/')) {
+      void ensureFreshSessionDetailed(30_000).then((result) => {
+        if (cancelled) return;
+        if (result === 'ok') {
+          scheduleRetry(0);
+        } else if (result === 'transient_error') {
+          scheduleRetry(1500);
+        } else {
+          if (!localCoverUrl || localImgFailed) {
+            onImageError?.();
+          }
+        }
+      });
+    } else {
+      scheduleRetry(1500);
+    }
+
+    return () => {
+      cancelled = true;
+      if (timer !== undefined) {
+        window.clearTimeout(timer);
+      }
+    };
+  }, [imgFailed, isOnline, networkSrc, retryAttempt, localCoverUrl, localImgFailed, onImageError]);
+
+  const checkAspect = (el: HTMLImageElement | null) => {
+    if (!el || el.naturalWidth <= 0 || el.naturalHeight <= 0) {
+      setIsRectangular(false);
+      return;
+    }
+    const maxDim = Math.max(el.naturalWidth, el.naturalHeight);
+    setIsRectangular(Math.abs(el.naturalWidth - el.naturalHeight) / maxDim > 0.1);
+  };
 
   // Synchronously check browser cache before paint so cached covers appear on frame 1 with zero flash
   useLayoutEffect(() => {
     if (!src) {
       setLoaded(false);
+      setIsRectangular(false);
       return;
     }
     const el = imgRef.current;
     if (el?.complete && el.naturalWidth > 0) {
       setLoaded(true);
+      checkAspect(el);
       return;
     }
     setLoaded(false);
+    setIsRectangular(false);
   }, [src]);
 
   const resolvedDecoding = decoding ?? (priority ? 'sync' : 'async');
@@ -107,8 +170,10 @@ export const BookCover = memo(function BookCover({
     : `transition-opacity duration-150 ${loaded ? 'opacity-100' : 'opacity-0'}`;
 
   if (src) {
-    return (
+    const useBlurredBackdrop = isRectangular && objectFit === 'cover' && !decorative;
+    const imgEl = (
       <img
+        key={retryAttempt > 0 ? retryAttempt : undefined}
         ref={imgRef}
         src={src}
         alt={decorative ? '' : title}
@@ -116,8 +181,9 @@ export const BookCover = memo(function BookCover({
         loading={priority ? 'eager' : 'lazy'}
         decoding={resolvedDecoding}
         fetchPriority={priority ? 'high' : 'auto'}
-        onLoad={() => {
+        onLoad={(e) => {
           setLoaded(true);
+          checkAspect(e.currentTarget);
           onImageLoad?.();
         }}
         onError={() => {
@@ -127,13 +193,36 @@ export const BookCover = memo(function BookCover({
             return;
           }
           setImgFailed(true);
-          if (!localCoverUrl || localImgFailed) {
+          const willRetryApiCover =
+            isOnline && retryAttempt < 1 && Boolean(networkSrc?.startsWith('/api/'));
+          if (!willRetryApiCover && (!localCoverUrl || localImgFailed)) {
             onImageError?.();
           }
         }}
-        className={`h-full w-full ${objectFit === 'fill' ? 'object-fill' : 'object-cover'} ${fadeClass} ${className}`}
+        className={
+          useBlurredBackdrop
+            ? `relative h-full w-full object-contain ${fadeClass}`
+            : `h-full w-full ${objectFit === 'fill' ? 'object-fill' : 'object-cover'} ${fadeClass} ${className}`
+        }
       />
     );
+
+    if (useBlurredBackdrop) {
+      return (
+        <div className={`relative isolate h-full w-full overflow-hidden bg-stone-950 ${className}`}>
+          <img
+            src={src}
+            alt=""
+            aria-hidden="true"
+            decoding="async"
+            className="pointer-events-none absolute inset-0 h-full w-full scale-110 object-cover opacity-60 blur-md"
+          />
+          {imgEl}
+        </div>
+      );
+    }
+
+    return imgEl;
   }
 
   if (decorative) {

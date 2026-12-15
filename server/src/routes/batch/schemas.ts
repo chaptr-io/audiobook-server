@@ -462,6 +462,45 @@ export const batchAnalyzeLoudnessRoute = createRoute({
   },
 });
 
+export const BatchRefreshRatingsBodySchema = z
+  .object({
+    bookIds: z.array(z.string().uuid()).min(1).max(500).optional(),
+    libraryId: z.string().uuid().optional(),
+    onlyMissing: z.boolean().optional().default(false),
+    region: AudibleRegionSchema.optional().default('us'),
+    scopeLabel: z.string().max(120).optional(),
+  })
+  .openapi('BatchRefreshRatingsRequest');
+
+export const batchRefreshRatingsRoute = createRoute({
+  method: 'post',
+  path: '/refresh-ratings',
+  tags: ['Batch Operations'],
+  summary: 'Queue background rating refresh from metadata providers (admin only)',
+  security: [{ BearerAuth: [] }],
+  request: {
+    body: {
+      content: { 'application/json': { schema: BatchRefreshRatingsBodySchema } },
+      required: false,
+    },
+  },
+  responses: {
+    202: {
+      description: 'Batch rating refresh job started',
+      content: { 'application/json': { schema: BatchJobSchema } },
+    },
+    400: {
+      description: 'No matching books found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
 export const listBatchJobsRoute = createRoute({
   method: 'get',
   path: '/jobs',

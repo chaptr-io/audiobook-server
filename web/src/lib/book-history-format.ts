@@ -93,6 +93,12 @@ export function getHistorySourceBadge(
       return 'Google Books';
     case 'open_library':
       return 'Open Library';
+    case 'hardcover':
+      return 'Hardcover';
+    case 'librivox':
+      return 'LibriVox';
+    case 'internet_archive':
+      return 'Internet Archive';
     case 'batch':
       return entry.action === 'batch_edit' ? null : 'Batch';
     case 'file_import':

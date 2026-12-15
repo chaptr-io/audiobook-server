@@ -3,6 +3,8 @@ import { join } from 'node:path';
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import { books, progress, tracks } from '../db/schema';
+import { getBookHistoryEnabled } from '../lib/app-settings';
+import { archiveBookCover } from '../lib/cover-history';
 import { invalidateCoverThumbnail } from '../lib/cover-thumbs';
 import { extractAndResizeCover } from '../lib/ffprobe';
 import {
@@ -484,12 +486,19 @@ export function registerBookMetadataSourceRoutes(
       }
 
       if (sourceCoverInput) {
+        const historyEnabled = getBookHistoryEnabled(deps.db);
+        if (historyEnabled) {
+          archiveBookCover(deps.config.coversDir, id, book.coverPath, book.coverHash);
+        }
         const ok = await extractAndResizeCover(sourceCoverInput, cachedCoverPath);
         if (ok) {
           syncCachedCoverMtime(cachedCoverPath, sourceCoverInput);
           invalidateCoverThumbnail(deps.config.coversDir, id);
           const cachedMeta = inspectImageFile(cachedCoverPath);
           const coverHash = toCoverHashToken(cachedMeta?.sha256);
+          if (historyEnabled) {
+            archiveBookCover(deps.config.coversDir, id, coverFilename, coverHash);
+          }
           deps.db
             .update(books)
             .set({

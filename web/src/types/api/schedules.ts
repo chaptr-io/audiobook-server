@@ -4,6 +4,7 @@ export type ScheduledTaskType =
   | 'library_scan'
   | 'audible_series_check'
   | 'loudness_analysis'
+  | 'refresh_ratings'
   | 'recycle_bin_purge'
   | 'database_backup';
 
@@ -22,6 +23,7 @@ export interface ScheduleBuilderConfig {
 export interface ScheduledTaskOptions {
   libraryId?: string | null;
   force?: boolean;
+  onlyMissing?: boolean;
   region?: AudibleRegion;
   skipCheckedWithinDays?: number;
   includeCovers?: boolean;

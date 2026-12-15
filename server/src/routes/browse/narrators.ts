@@ -6,6 +6,7 @@ import { naturalCompare } from '../../lib/natural-sort';
 import { buildAccessibleBooksConditions, isContentRestricted } from '../../lib/permissions';
 import { computeProgressTrackOffsets } from '../../lib/progress-offset';
 import { buildBookCoverUrl } from '../../lib/serializers';
+import { recordActivity } from '../../services/activity-log';
 import { loadBookRelationsMap, refreshBookSummaries } from '../../services/relations';
 import type { AppDependencies, HonoEnv } from '../../types';
 import { serializeBookSummary } from '../books';
@@ -462,6 +463,24 @@ export function registerNarratorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps:
     tx();
 
     syncBookSidecars(deps, affectedBookIds);
+
+    const auth = c.get('auth');
+    recordActivity(deps.db, {
+      category: 'convert',
+      action: 'merge_narrators',
+      status: 'completed',
+      summary: `Merged ${sourceIds.length} narrator(s) into "${target.name}" (${affectedBookIds.length} book(s) updated)`,
+      actorUserId: auth?.userId ?? null,
+      actorUsername: auth?.username ?? null,
+      targetType: 'narrator',
+      targetId: target.id,
+      targetLabel: target.name,
+      details: {
+        targetNarratorId: target.id,
+        mergedNarratorIds: sourceIds,
+        affectedBookCount: affectedBookIds.length,
+      },
+    });
 
     deps.events.emitLibraryUpdated('entity_updated');
     return c.json(

@@ -27,6 +27,7 @@ export type ScheduledTaskType =
   | 'library_scan'
   | 'audible_series_check'
   | 'loudness_analysis'
+  | 'refresh_ratings'
   | 'recycle_bin_purge'
   | 'database_backup';
 
@@ -36,6 +37,7 @@ export type ScheduledTaskTrigger = 'scheduled' | 'manual';
 export interface ScheduledTaskOptions {
   libraryId?: string | null;
   force?: boolean;
+  onlyMissing?: boolean;
   region?: AudibleRegion;
   skipCheckedWithinDays?: number;
   includeCovers?: boolean;
@@ -776,6 +778,46 @@ export class TaskScheduler {
         return {
           status: 'completed',
           summary: `Checked ${finalJob.completedBooks}/${finalJob.totalBooks} series (${finalJob.succeededCount} ok, ${finalJob.failedCount} failed, ${finalJob.skippedCount} skipped)`,
+        };
+      }
+
+      case 'refresh_ratings': {
+        const rows = this.deps.db
+          .select({ id: books.id })
+          .from(books)
+          .where(
+            and(
+              options.libraryId ? eq(books.libraryId, options.libraryId) : undefined,
+              isNull(books.missingAt),
+              isNull(books.trashedAt),
+              options.onlyMissing ? isNull(books.rating) : undefined
+            )
+          )
+          .all();
+        const bookIds = rows.map((r) => r.id);
+        if (bookIds.length === 0) {
+          return {
+            status: 'completed',
+            summary: options.onlyMissing
+              ? 'All active audiobooks already have ratings'
+              : 'No active audiobooks to refresh ratings for',
+          };
+        }
+        const job = this.deps.batchJobs.startBatchRefreshRatings(bookIds, {
+          region: options.region ?? 'us',
+          onlyMissing: options.onlyMissing ?? false,
+        });
+        const finalJob = await this.waitForBatchJob(job.jobId);
+        if (finalJob.status === 'failed') {
+          return {
+            status: 'failed',
+            summary: `Refresh ratings failed (${finalJob.succeededCount} ok, ${finalJob.failedCount} failed)`,
+            error: 'Batch job failed',
+          };
+        }
+        return {
+          status: 'completed',
+          summary: `Refreshed ratings for ${finalJob.completedBooks}/${finalJob.totalBooks} books (${finalJob.succeededCount} updated, ${finalJob.skippedCount} skipped, ${finalJob.failedCount} failed)`,
         };
       }
 

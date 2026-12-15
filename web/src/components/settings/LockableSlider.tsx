@@ -43,12 +43,12 @@ export function LockableSlider({
         disabled={disabled}
         onClick={() => setLocked((prev) => !prev)}
         aria-label={locked ? `Unlock ${lockLabel}` : `Lock ${lockLabel}`}
-        aria-pressed={!locked}
+        aria-pressed={locked}
         title={locked ? `Unlock ${lockLabel} slider` : `Lock ${lockLabel} slider`}
         className={`inline-flex shrink-0 cursor-pointer items-center justify-center border transition disabled:cursor-not-allowed disabled:opacity-40 ${buttonClasses} ${
           locked
-            ? 'border-stone-700 bg-stone-950 text-stone-400 hover:border-amber-500/50 hover:text-amber-300'
-            : 'border-amber-500/60 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'
+            ? 'border-amber-500/60 bg-amber-500/15 text-amber-300 hover:bg-amber-500/25'
+            : 'border-stone-700 bg-stone-950 text-stone-400 hover:border-amber-500/50 hover:text-amber-300'
         }`}
       >
         {locked ? <Lock className={iconClasses} /> : <Unlock className={iconClasses} />}

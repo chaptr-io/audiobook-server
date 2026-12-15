@@ -6,12 +6,11 @@ import {
   getPersistedToastsStorageKey,
   getToastsDockedIdsStorageKey,
   getToastsDockedStorageKey,
-  loadDockedToastIds,
+  getToastsFloatingIdsStorageKey,
+  loadFloatingToastIds,
   loadPersistedToastState,
-  loadToastsDockedState,
-  saveDockedToastIds,
+  saveFloatingToastIds,
   savePersistedToastState,
-  saveToastsDockedState,
   type ToastStorageLike,
 } from '../src/lib/toast-persistence';
 import { buildUploadToastSummary, type InboxUploadFileEntry } from '../src/lib/upload-toast';
@@ -314,41 +313,27 @@ describe('toast-persistence', () => {
   });
 });
 
-describe('toasts docked state persistence', () => {
-  it('defaults to false when unset or userId is missing', () => {
-    const storage = createMemoryStorage();
-    expect(loadToastsDockedState(null, storage)).toBe(false);
-    expect(loadToastsDockedState('user-1', storage)).toBe(false);
-  });
-
-  it('persists docked state per user and removes the key when undocked', () => {
+describe('toasts floating state persistence', () => {
+  it('persists floating toast IDs per user, clears legacy docked keys, and handles empty or corrupt values', () => {
     const storage = createMemoryStorage();
 
-    saveToastsDockedState('user-1', true, storage);
-    expect(storage.store.get(getToastsDockedStorageKey('user-1'))).toBe('1');
-    expect(loadToastsDockedState('user-1', storage)).toBe(true);
-    expect(loadToastsDockedState('user-2', storage)).toBe(false);
+    expect(loadFloatingToastIds(null, storage).size).toBe(0);
+    expect(loadFloatingToastIds('user-1', storage).size).toBe(0);
 
-    saveToastsDockedState('user-1', false, storage);
+    storage.setItem(getToastsDockedStorageKey('user-1'), '1');
+    storage.setItem(getToastsDockedIdsStorageKey('user-1'), JSON.stringify(['job:0']));
+
+    saveFloatingToastIds('user-1', new Set(['job:1', 'scan:2']), storage);
+    expect(Array.from(loadFloatingToastIds('user-1', storage))).toEqual(['job:1', 'scan:2']);
+    expect(loadFloatingToastIds('user-2', storage).size).toBe(0);
     expect(storage.store.has(getToastsDockedStorageKey('user-1'))).toBe(false);
-    expect(loadToastsDockedState('user-1', storage)).toBe(false);
-  });
-
-  it('persists docked toast IDs per user and handles empty or corrupt values', () => {
-    const storage = createMemoryStorage();
-
-    expect(loadDockedToastIds(null, storage).size).toBe(0);
-    expect(loadDockedToastIds('user-1', storage).size).toBe(0);
-
-    saveDockedToastIds('user-1', new Set(['job:1', 'scan:2']), storage);
-    expect(Array.from(loadDockedToastIds('user-1', storage))).toEqual(['job:1', 'scan:2']);
-    expect(loadDockedToastIds('user-2', storage).size).toBe(0);
-
-    saveDockedToastIds('user-1', new Set(), storage);
     expect(storage.store.has(getToastsDockedIdsStorageKey('user-1'))).toBe(false);
-    expect(loadDockedToastIds('user-1', storage).size).toBe(0);
 
-    storage.setItem(getToastsDockedIdsStorageKey('user-1'), '{not json');
-    expect(loadDockedToastIds('user-1', storage).size).toBe(0);
+    saveFloatingToastIds('user-1', new Set(), storage);
+    expect(storage.store.has(getToastsFloatingIdsStorageKey('user-1'))).toBe(false);
+    expect(loadFloatingToastIds('user-1', storage).size).toBe(0);
+
+    storage.setItem(getToastsFloatingIdsStorageKey('user-1'), '{not json');
+    expect(loadFloatingToastIds('user-1', storage).size).toBe(0);
   });
 });

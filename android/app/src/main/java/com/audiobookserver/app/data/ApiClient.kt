@@ -632,6 +632,7 @@ data class PlaybackActivityEventRequest(
     val chapterTitle: String? = null,
     val sleepTimerLabel: String? = null,
     val remainingSecBeforeReset: Int? = null,
+    val pauseReason: String? = null,
     val device: String = "android",
     val occurredAt: String? = null,
 )

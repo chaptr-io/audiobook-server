@@ -550,7 +550,7 @@ export function filterFloatingToasts<
   TUpload extends { startedAtMs: number },
 >(
   input: ToastCollectionInput<TDownload, TUpload>,
-  dockedIds: ReadonlySet<string>
+  floatingIds: ReadonlySet<string>
 ): FloatingToastsResult<TDownload, TUpload> {
   const uploadKey = input.uploadSummary ? getUploadToastKey(input.uploadSummary.startedAtMs) : null;
   const downloadKey = input.downloadSummary
@@ -558,14 +558,14 @@ export function filterFloatingToasts<
     : null;
 
   const uploadSummary =
-    input.uploadSummary && uploadKey && !dockedIds.has(uploadKey) ? input.uploadSummary : null;
+    input.uploadSummary && uploadKey && floatingIds.has(uploadKey) ? input.uploadSummary : null;
   const downloadSummary =
-    input.downloadSummary && downloadKey && !dockedIds.has(downloadKey)
+    input.downloadSummary && downloadKey && floatingIds.has(downloadKey)
       ? input.downloadSummary
       : null;
-  const embeds = input.embeds.filter((embed) => !dockedIds.has(getEmbedToastKey(embed.jobId)));
-  const scans = input.scans.filter((scan) => !dockedIds.has(getScanToastKey(scan.runId)));
-  const jobs = input.jobs.filter((job) => !dockedIds.has(getBatchJobToastKey(job.jobId)));
+  const embeds = input.embeds.filter((embed) => floatingIds.has(getEmbedToastKey(embed.jobId)));
+  const scans = input.scans.filter((scan) => floatingIds.has(getScanToastKey(scan.runId)));
+  const jobs = input.jobs.filter((job) => floatingIds.has(getBatchJobToastKey(job.jobId)));
 
   const floatingKeys = getToastKeys({
     jobs,
@@ -594,15 +594,15 @@ export function filterFloatingToasts<
   };
 }
 
-export function pruneDockedToastIds(
-  dockedIds: ReadonlySet<string>,
+export function pruneFloatingToastIds(
+  floatingIds: ReadonlySet<string>,
   activeKeys: readonly string[]
 ): Set<string> | null {
-  if (dockedIds.size === 0) return null;
+  if (floatingIds.size === 0) return null;
   const activeSet = new Set(activeKeys);
   let changed = false;
   const next = new Set<string>();
-  for (const id of dockedIds) {
+  for (const id of floatingIds) {
     if (activeSet.has(id)) {
       next.add(id);
     } else {

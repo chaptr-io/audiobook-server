@@ -172,9 +172,9 @@ export function InboxUploadModal({
 
   return (
     <Modal
-      variant="sheet"
+      variant="dialog"
       onClose={handleClose}
-      panelClassName="max-w-xl rounded-t-2xl border border-stone-800 bg-stone-950 shadow-2xl sm:rounded-2xl"
+      panelClassName="max-w-xl rounded-2xl border border-stone-800 bg-stone-950 shadow-2xl"
     >
       {/* Header */}
       <div className="flex shrink-0 items-center justify-between border-b border-stone-800 px-5 py-4">

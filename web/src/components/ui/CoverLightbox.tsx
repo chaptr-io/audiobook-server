@@ -93,8 +93,9 @@ export function CoverLightbox({ src, title, subtitle, onClose }: CoverLightboxPr
       onClick={onClose}
       className="ui-modal-dialog fixed inset-0 m-0 h-dvh max-h-none w-dvw max-w-none flex-col border-0 bg-black/85 p-0 text-inherit backdrop-blur-md"
       style={{
-        paddingTop: 'var(--safe-inset-top)',
-        paddingBottom: 'var(--safe-inset-bottom)',
+        paddingTop: 'var(--safe-inset-top, 0px)',
+        paddingBottom:
+          'max(var(--native-bottom-chrome-height, 0px), var(--safe-inset-bottom, 0px))',
       }}
     >
       {/* Top bar */}

@@ -109,6 +109,15 @@ export function serializeBookSummary(
     matchedSource: normalizeMatchSource(b.matchedSource),
     matchedMethod: normalizeMatchMethod(b.matchedMethod),
     matchedAt: normalizeMatchTimestamp(b.matchedAt),
+    rating:
+      typeof b.rating === 'number' && Number.isFinite(b.rating) && b.rating > 0 && b.rating <= 5
+        ? b.rating
+        : null,
+    ratingCount:
+      typeof b.ratingCount === 'number' && Number.isFinite(b.ratingCount) && b.ratingCount > 0
+        ? Math.round(b.ratingCount)
+        : null,
+    ratingSource: b.ratingSource ?? null,
     missingAt: b.missingAt,
     loudness:
       typeof b.loudnessI === 'number' &&

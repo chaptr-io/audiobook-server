@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'bun:test';
 import {
   buildReleaseWindowEntries,
+  groupReleaseEntriesBySeries,
   loadReleaseViewSettings,
+  type ReleaseEntry,
   saveReleaseViewSettings,
 } from '../src/lib/release-window';
 
@@ -220,13 +222,124 @@ describe('release view settings persistence', () => {
     });
     try {
       expect(loadReleaseViewSettings().activeTab).toBe('recent');
-      saveReleaseViewSettings({ activeTab: 'upcoming' });
+      expect(loadReleaseViewSettings().groupBySeries).toBe(false);
+      saveReleaseViewSettings({ activeTab: 'upcoming', groupBySeries: true });
       expect(loadReleaseViewSettings().activeTab).toBe('upcoming');
+      expect(loadReleaseViewSettings().groupBySeries).toBe(true);
     } finally {
       Object.defineProperty(globalThis, 'localStorage', {
         configurable: true,
         value: prevStorage,
       });
+    }
+  });
+});
+
+describe('groupReleaseEntriesBySeries', () => {
+  const makeMissingEntry = (
+    key: string,
+    title: string,
+    publishedDate: string,
+    seriesName: string | null,
+    seriesId: string | null = null,
+    seriesHref: string | null = null,
+    libraryNames: string[] = []
+  ): ReleaseEntry => ({
+    kind: 'missing',
+    key,
+    publishedDate,
+    daysFromToday: -1,
+    title,
+    authorLabel: 'Author A',
+    seriesId,
+    seriesName,
+    seriesHref,
+    asin: null,
+    libraryNames,
+    isUnmonitored: false,
+    missing: {
+      key,
+      source: 'audible',
+      title,
+      sequence: null,
+      sequenceSort: null,
+      authorLabel: 'Author A',
+      publishedYear: 2026,
+      publishedDate,
+      durationSec: 36000,
+      coverUrl: `https://example.com/${key}.jpg`,
+      asin: null,
+      audibleUrl: `https://www.audible.com/pd/${key}`,
+      audibleTld: 'com',
+      customSearchLinks: [],
+      isUpcoming: false,
+      isUnmonitored: false,
+    },
+  });
+
+  it('collapses 2+ releases in the same series at the first chronological position and keeps singletons individual', () => {
+    const entries: ReleaseEntry[] = [
+      makeMissingEntry(
+        'm1',
+        'Chicken 6',
+        '2026-06-14',
+        'Beware of Chicken',
+        's-chicken',
+        '/series/s-chicken',
+        ['LitRPG']
+      ),
+      makeMissingEntry('m2', 'Standalone Hit', '2026-06-12', null),
+      makeMissingEntry(
+        'm3',
+        'Solo Series Book',
+        '2026-06-11',
+        'Solo Series',
+        's-solo',
+        '/series/s-solo'
+      ),
+      makeMissingEntry('m4', 'Chicken 5', '2026-06-10', 'beware of chicken', null, '/authors/a1', [
+        'Fantasy',
+      ]),
+    ];
+
+    const items = groupReleaseEntriesBySeries(entries);
+    expect(items).toHaveLength(3);
+
+    expect(items[0]?.kind).toBe('series-group');
+    if (items[0]?.kind === 'series-group') {
+      expect(items[0].group.seriesName).toBe('Beware of Chicken');
+      expect(items[0].group.seriesId).toBe('s-chicken');
+      expect(items[0].group.seriesHref).toBe('/series/s-chicken');
+      expect(items[0].group.publishedDate).toBe('2026-06-14');
+      expect(items[0].group.entries).toHaveLength(2);
+      expect(items[0].group.missingCount).toBe(2);
+      expect(items[0].group.ownedCount).toBe(0);
+      expect(items[0].group.libraryNames).toEqual(['LitRPG', 'Fantasy']);
+      expect(items[0].group.previewBooks).toHaveLength(2);
+    }
+
+    expect(items[1]?.kind).toBe('entry');
+    expect(items[2]?.kind).toBe('entry');
+  });
+
+  it('caps previewBooks at 4 for 2x2 collages', () => {
+    const entries: ReleaseEntry[] = [1, 2, 3, 4, 5].map((n) =>
+      makeMissingEntry(
+        `m${n}`,
+        `Book ${n}`,
+        `2026-06-0${n}`,
+        'Big Series',
+        's-big',
+        '/series/s-big'
+      )
+    );
+
+    const items = groupReleaseEntriesBySeries(entries);
+    expect(items).toHaveLength(1);
+    expect(items[0]?.kind).toBe('series-group');
+    if (items[0]?.kind === 'series-group') {
+      expect(items[0].group.entries).toHaveLength(5);
+      expect(items[0].group.previewBooks).toHaveLength(4);
     }
   });
 });

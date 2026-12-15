@@ -12,6 +12,7 @@ import {
 export const PERSISTED_TOASTS_KEY_PREFIX = 'audiobook_persisted_toasts_v1:';
 export const TOASTS_DOCKED_KEY_PREFIX = 'audiobook_toasts_docked_v1:';
 export const TOASTS_DOCKED_IDS_KEY_PREFIX = 'audiobook_toasts_docked_ids_v1:';
+export const TOASTS_FLOATING_IDS_KEY_PREFIX = 'audiobook_toasts_floating_ids_v1:';
 const PERSISTED_TOASTS_VERSION = 1 as const;
 const MAX_PERSISTED_BATCH_JOBS = 20;
 const MAX_PERSISTED_SCANS = 10;
@@ -63,13 +64,17 @@ export function getToastsDockedIdsStorageKey(userId: string): string {
   return `${TOASTS_DOCKED_IDS_KEY_PREFIX}${userId}`;
 }
 
-export function loadDockedToastIds(
+export function getToastsFloatingIdsStorageKey(userId: string): string {
+  return `${TOASTS_FLOATING_IDS_KEY_PREFIX}${userId}`;
+}
+
+export function loadFloatingToastIds(
   userId: string | null | undefined,
   storage: ToastStorageLike | null = getDefaultStorage()
 ): Set<string> {
   if (!userId || !storage) return new Set();
   try {
-    const raw = storage.getItem(getToastsDockedIdsStorageKey(userId));
+    const raw = storage.getItem(getToastsFloatingIdsStorageKey(userId));
     if (!raw) return new Set();
     const parsed: unknown = JSON.parse(raw);
     if (!Array.isArray(parsed)) return new Set();
@@ -81,50 +86,21 @@ export function loadDockedToastIds(
   }
 }
 
-export function saveDockedToastIds(
+export function saveFloatingToastIds(
   userId: string | null | undefined,
-  dockedIds: ReadonlySet<string>,
+  floatingIds: ReadonlySet<string>,
   storage: ToastStorageLike | null = getDefaultStorage()
 ): void {
   if (!userId || !storage) return;
-  const key = getToastsDockedIdsStorageKey(userId);
+  const key = getToastsFloatingIdsStorageKey(userId);
   try {
-    if (dockedIds.size > 0) {
-      storage.setItem(key, JSON.stringify(Array.from(dockedIds)));
+    if (floatingIds.size > 0) {
+      storage.setItem(key, JSON.stringify(Array.from(floatingIds)));
     } else {
       storage.removeItem(key);
     }
     storage.removeItem(getToastsDockedStorageKey(userId));
-  } catch {
-    // ignore storage errors
-  }
-}
-
-export function loadToastsDockedState(
-  userId: string | null | undefined,
-  storage: ToastStorageLike | null = getDefaultStorage()
-): boolean {
-  if (!userId || !storage) return false;
-  try {
-    return storage.getItem(getToastsDockedStorageKey(userId)) === '1';
-  } catch {
-    return false;
-  }
-}
-
-export function saveToastsDockedState(
-  userId: string | null | undefined,
-  docked: boolean,
-  storage: ToastStorageLike | null = getDefaultStorage()
-): void {
-  if (!userId || !storage) return;
-  const key = getToastsDockedStorageKey(userId);
-  try {
-    if (docked) {
-      storage.setItem(key, '1');
-    } else {
-      storage.removeItem(key);
-    }
+    storage.removeItem(getToastsDockedIdsStorageKey(userId));
   } catch {
     // ignore storage errors
   }

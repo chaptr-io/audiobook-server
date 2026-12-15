@@ -127,6 +127,20 @@ export const batchApi = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
     }),
+  batchRefreshRatings: (
+    payload: {
+      bookIds?: string[];
+      libraryId?: string;
+      onlyMissing?: boolean;
+      region?: AudibleRegion;
+      scopeLabel?: string;
+    } = {}
+  ) =>
+    apiRequest<BatchJob>('/api/books/batch/refresh-ratings', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+    }),
   listBatchJobs: () => apiRequest<{ items: BatchJob[] }>('/api/books/batch/jobs'),
   getBatchJob: (jobId: string) => apiRequest<BatchJob>(`/api/books/batch/jobs/${jobId}`),
   cancelBatchJob: (jobId: string) =>

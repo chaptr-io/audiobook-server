@@ -24,7 +24,12 @@ export const SeriesCoverGrid = memo(function SeriesCoverGrid({
   compact = false,
   priority = false,
 }: {
-  books: Array<Pick<PreviewBook, 'id' | 'title' | 'coverUrl'> & { author?: string | null }>;
+  books: Array<
+    Pick<PreviewBook, 'id' | 'title' | 'coverUrl'> & {
+      author?: string | null;
+      isMissing?: boolean;
+    }
+  >;
   coverVersions: Record<string, number>;
   compact?: boolean;
   priority?: boolean;
@@ -33,12 +38,16 @@ export const SeriesCoverGrid = memo(function SeriesCoverGrid({
   const downloads = useDownloadsOptional();
   const isOnline = downloads?.isOnline ?? true;
   const collageSize = compact ? 'small' : 'thumb';
-  const collageUrl = isOnline ? buildSeriesCollageUrl(shown, coverVersions, collageSize) : null;
+  const hasMissingTiles = shown.some((b) => b.isMissing);
+  const collageUrl =
+    isOnline && !hasMissingTiles ? buildSeriesCollageUrl(shown, coverVersions, collageSize) : null;
   const [collageFailed, setCollageFailed] = useState(false);
 
   useEffect(() => {
-    setCollageFailed(false);
-  }, [collageUrl]);
+    if (isOnline) {
+      setCollageFailed(false);
+    }
+  }, [collageUrl, isOnline]);
 
   const useCollage = Boolean(collageUrl && !collageFailed);
 
@@ -127,7 +136,7 @@ export const SeriesCoverGrid = memo(function SeriesCoverGrid({
     const tileKey = `${book.id}:${coverVersions[book.id] ?? 0}`;
     const handleSettled =
       needsCoordinatedReveal && book.coverUrl ? () => markTileSettled(tileKey) : undefined;
-    return (
+    const cover = (
       <BookCover
         title={book.title}
         author={shown.length === 1 && !compact ? book.author : undefined}
@@ -140,6 +149,12 @@ export const SeriesCoverGrid = memo(function SeriesCoverGrid({
         onImageLoad={handleSettled}
         onImageError={handleSettled}
       />
+    );
+    if (!book.isMissing) return cover;
+    return (
+      <div className="h-full w-full opacity-60 saturate-50 transition duration-300 group-hover:opacity-80 group-hover:saturate-75">
+        {cover}
+      </div>
     );
   };
 

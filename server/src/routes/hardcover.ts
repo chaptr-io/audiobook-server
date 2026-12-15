@@ -15,6 +15,7 @@ const HardcoverSettingsSchema = z
     enabled: z.boolean(),
     autoSync: z.boolean(),
     minProgressPercent: z.number(),
+    minMatchConfidence: z.number(),
     lastSyncedAt: z.string().nullable(),
     lastError: z.string().nullable(),
     matchedBooksCount: z.number().int(),
@@ -29,6 +30,7 @@ const UpdateHardcoverSettingsBodySchema = z
     enabled: z.boolean().optional(),
     autoSync: z.boolean().optional(),
     minProgressPercent: z.number().min(0).max(100).optional(),
+    minMatchConfidence: z.number().min(0).max(1).optional(),
   })
   .openapi('UpdateHardcoverSettingsRequest');
 

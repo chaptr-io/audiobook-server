@@ -4,31 +4,29 @@ import { join } from 'node:path';
 import { and, asc, eq, isNull } from 'drizzle-orm';
 import { authors, bookAuthors, bookSeries, books, series, tracks } from '../../../db/schema';
 import {
-  type AudibleBookMatch,
+  getAutoMatchSettings,
+  getBookHistoryEnabled,
+  getGoogleBooksApiKey,
+} from '../../../lib/app-settings';
+import {
   type AudibleRegion,
   countReleasedMissingBooks,
-  enrichAudibleCandidate,
   fetchAudibleCoverImage,
   fetchRemoteImage,
   filterMissingAudibleAuthorBooks,
   filterMissingAudibleSeriesBooks,
   inferPreferredLanguage,
   searchAudibleAuthorBooks,
-  searchAudibleCatalog,
   searchAudibleSeriesBooks,
   searchAudnexusAuthors,
 } from '../../../lib/audible';
-import {
-  buildQuickMatchSearchQueries,
-  pickBestAudibleMatch,
-  type QuickMatchBookInput,
-  scoreAudibleCandidate,
-} from '../../../lib/audible-match';
+import type { QuickMatchBookInput } from '../../../lib/audible-match';
+import { runAutoMatchForBook } from '../../../lib/auto-match';
+import { archiveBookCover } from '../../../lib/cover-history';
 import { invalidateCoverThumbnail } from '../../../lib/cover-thumbs';
 import { createAbortError, extractAndResizeCover, isAbortError } from '../../../lib/ffprobe';
 import { inspectImageFile } from '../../../lib/image-info';
 import { formatMatchSourceLabel, isBookMatched } from '../../../lib/match-status';
-import { searchExternalMetadataProvider } from '../../../lib/metadata-providers';
 import {
   filterTranslatorAuthors,
   normalizeAuthorNames,
@@ -83,6 +81,7 @@ export function startBatchQuickMatch(
     skipIfAsin: options.skipIfAsin ?? false,
     writeSidecar: options.writeSidecar ?? true,
     excludeTranslators: options.excludeTranslators ?? true,
+    hardcoverToken: options.hardcoverToken,
   };
 
   return host.launchQueueableJob('quick_match', bookIds, resolvedOptions, (jobId, queue, signal) =>
@@ -99,6 +98,7 @@ export function startBatchQuickMatch(
           skipIfAsin,
           writeSidecar,
           excludeTranslators,
+          hardcoverToken,
         } = itemOptions;
         const canOverwrite = (field: QuickMatchOverwriteField): boolean =>
           overwriteFieldSet.has(field);
@@ -177,104 +177,28 @@ export function startBatchQuickMatch(
         };
 
         const fetchFn = host.getFetchFn();
-        let match: AudibleBookMatch | null = null;
-
-        if (provider === 'auto' || provider === 'audible') {
-          if (book.asin && book.asin.trim().length > 0) {
-            const asinRes = await searchAudibleCatalog(
-              { asin: book.asin.trim(), region },
-              fetchFn,
-              jobSignal
-            );
-            match = pickBestAudibleMatch(matchInput, asinRes.items);
-          }
-
-          if (!match) {
-            const queries = buildQuickMatchSearchQueries(matchInput);
-            const seenAsins = new Set<string>();
-            const pooledCandidates: AudibleBookMatch[] = [];
-
-            for (let passIdx = 0; passIdx < queries.length; passIdx++) {
-              const q = queries[passIdx]!;
-              if (jobSignal.aborted) {
-                throw createAbortError('Quick match cancelled');
-              }
-              const batchRes = await searchAudibleCatalog(
-                {
-                  title: q.title,
-                  author: q.author,
-                  asin: q.asin,
-                  region,
-                  numResults: 12,
-                  preferKeywords: q.preferKeywords,
-                },
-                fetchFn,
-                jobSignal
-              );
-              for (const item of batchRes.items) {
-                const key = item.asin.toUpperCase();
-                if (!seenAsins.has(key)) {
-                  seenAsins.add(key);
-                  pooledCandidates.push(item);
-                }
-              }
-              const bestSoFar = pickBestAudibleMatch(matchInput, pooledCandidates);
-              if (bestSoFar) {
-                const bestScored = scoreAudibleCandidate(matchInput, bestSoFar);
-                const confirmsSeriesOrSeq =
-                  bestScored.sequenceStatus === 'match' ||
-                  (bestScored.seriesScore !== null && bestScored.seriesScore >= 0.7);
-                const hasSeriesQueryRemaining = queries
-                  .slice(passIdx + 1)
-                  .some((nq) => nq.preferKeywords);
-                if (confirmsSeriesOrSeq || !hasSeriesQueryRemaining) {
-                  match = bestSoFar;
-                  break;
-                }
-              }
-            }
-
-            if (!match && pooledCandidates.length > 0) {
-              match = pickBestAudibleMatch(matchInput, pooledCandidates);
-            }
-          }
-        }
-
-        if (!match && provider !== 'audible') {
-          const fallbackProviders: Array<'itunes' | 'google_books' | 'open_library'> =
-            provider === 'auto' ? ['itunes', 'google_books', 'open_library'] : [provider];
-          const queries = buildQuickMatchSearchQueries(matchInput);
-          const primaryQuery = queries[0];
-          const searchTitle = primaryQuery?.title ?? book.title;
-          const searchAuthor =
-            primaryQuery?.author ?? existingAuthors[0] ?? book.author ?? undefined;
-
-          for (const extProvider of fallbackProviders) {
-            if (jobSignal.aborted) {
-              throw createAbortError('Quick match cancelled');
-            }
-            try {
-              const extItems = await searchExternalMetadataProvider(extProvider, {
-                title: searchTitle,
-                author: searchAuthor,
-                isbn: book.isbn ?? undefined,
-                region,
-                limit: 10,
-                fetchFn,
-                signal: jobSignal,
-                googleBooksApiKey: host.config.GOOGLE_BOOKS_API_KEY,
+        const autoMatchSettings = getAutoMatchSettings(host.db);
+        const { match } = await runAutoMatchForBook({
+          input: matchInput,
+          region,
+          fetchFn,
+          signal: jobSignal,
+          abortMessage: 'Quick match cancelled',
+          isbn: book.isbn,
+          googleBooksApiKey: getGoogleBooksApiKey(host.db, host.config).apiKey ?? undefined,
+          hardcoverToken,
+          provider,
+          autoMatchSettings,
+          onBeforeEnrich: () => {
+            const currentForEnrich = host.getJobRef(jobId);
+            if (currentForEnrich && currentForEnrich.currentBookId === bookId) {
+              host.applyBookTelemetry(currentForEnrich, {
+                stage: 'Fetching metadata details',
+                bookFraction: 0.45,
               });
-              const picked = pickBestAudibleMatch(matchInput, extItems);
-              if (picked) {
-                match = picked;
-                break;
-              }
-            } catch (err) {
-              if (jobSignal.aborted) throw err;
-              // Continue to next fallback provider on transient upstream errors (e.g. 429)
             }
-          }
-        }
+          },
+        });
 
         if (jobSignal.aborted) {
           throw createAbortError('Quick match cancelled');
@@ -288,22 +212,6 @@ export function startBatchQuickMatch(
                 ? 'No confident Audible match found'
                 : 'No confident match found across providers',
           };
-        }
-
-        // Enrich the single winning Audible candidate via Audnexus once before applying
-        if (match.source === 'audible' || match.source === 'audnexus') {
-          const currentForEnrich = host.getJobRef(jobId);
-          if (currentForEnrich && currentForEnrich.currentBookId === bookId) {
-            host.applyBookTelemetry(currentForEnrich, {
-              stage: 'Fetching metadata details',
-              bookFraction: 0.45,
-            });
-          }
-          match = await enrichAudibleCandidate(match, region, fetchFn, jobSignal);
-        }
-
-        if (jobSignal.aborted) {
-          throw createAbortError('Quick match cancelled');
         }
 
         // Fetch remote cover image BEFORE mutating the DB so cancelling mid-download
@@ -448,6 +356,13 @@ export function startBatchQuickMatch(
               matchedSource: match.source === 'audnexus' ? 'audible' : match.source,
               matchedMethod: 'quick',
               matchedAt: nowIso,
+              ...(match.rating != null && match.rating > 0
+                ? {
+                    rating: match.rating,
+                    ratingCount: match.ratingCount ?? null,
+                    ratingSource: match.source === 'audnexus' ? 'audible' : match.source,
+                  }
+                : {}),
               updatedAt: nowIso,
             })
             .where(eq(books.id, bookId))
@@ -502,6 +417,10 @@ export function startBatchQuickMatch(
           const tempPath = join(tmpdir(), `batch-match-cover-${bookId}-${Date.now()}${ext}`);
           try {
             writeFileSync(tempPath, remoteCover.bytes);
+            const historyEnabled = getBookHistoryEnabled(host.db);
+            if (historyEnabled) {
+              archiveBookCover(host.config.coversDir, bookId, book.coverPath, book.coverHash);
+            }
             const coverFilename = `${bookId}.jpg`;
             const cachedDest = join(host.config.coversDir, coverFilename);
             const resized = await extractAndResizeCover(tempPath, cachedDest);
@@ -516,12 +435,16 @@ export function startBatchQuickMatch(
               invalidateCoverThumbnail(host.config.coversDir, bookId);
 
               const meta = inspectImageFile(cachedDest);
+              const newCoverHash = toCoverHashToken(meta?.sha256);
+              if (historyEnabled) {
+                archiveBookCover(host.config.coversDir, bookId, coverFilename, newCoverHash);
+              }
               host.db
                 .update(books)
                 .set({
                   coverPath: coverFilename,
                   coverMime: meta?.mimeType ?? 'image/jpeg',
-                  coverHash: toCoverHashToken(meta?.sha256),
+                  coverHash: newCoverHash,
                   updatedAt: new Date().toISOString(),
                 })
                 .where(eq(books.id, bookId))

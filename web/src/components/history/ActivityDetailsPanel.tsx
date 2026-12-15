@@ -181,6 +181,7 @@ const HANDLED_DETAIL_KEYS = new Set([
   'percentComplete',
   'chapterTitle',
   'sleepTimerLabel',
+  'pauseReason',
   'remainingSecBeforeReset',
   'device',
   'providerName',
@@ -421,6 +422,21 @@ export function ActivityDetailsPanel({ entry }: { entry: ActivityLogEntry }) {
   const durationSec = readNum(details.durationSec);
   const percentComplete = readNum(details.percentComplete);
   const sleepTimerLabel = readStr(details.sleepTimerLabel);
+  const pauseReason = readStr(details.pauseReason);
+  const pauseReasonLabel =
+    pauseReason === 'pause_noisy'
+      ? 'Headset disconnected'
+      : pauseReason === 'pause_audio_focus'
+        ? 'Audio focus lost'
+        : pauseReason === 'pause_media_button'
+          ? 'Media button / headset'
+          : pauseReason === 'pause_sleep_timer'
+            ? 'Sleep timer'
+            : pauseReason === 'pause_remote'
+              ? 'Remote'
+              : pauseReason === 'pause'
+                ? 'In-app'
+                : pauseReason;
   const remainingSecBeforeReset = readNum(details.remainingSecBeforeReset);
 
   // Backup / Admin / Auth details
@@ -481,6 +497,7 @@ export function ActivityDetailsPanel({ entry }: { entry: ActivityLogEntry }) {
     percentComplete !== null ||
     chapterTitle !== null ||
     sleepTimerLabel !== null ||
+    pauseReason !== null ||
     remainingSecBeforeReset !== null ||
     previousPositionSec !== null;
 
@@ -797,6 +814,11 @@ export function ActivityDetailsPanel({ entry }: { entry: ActivityLogEntry }) {
             {sleepTimerLabel && (
               <span>
                 Sleep Timer: <span className="theme-accent-2-text">{sleepTimerLabel}</span>
+              </span>
+            )}
+            {pauseReasonLabel && (
+              <span>
+                Pause Reason: <span className="text-stone-200">{pauseReasonLabel}</span>
               </span>
             )}
             {remainingSecBeforeReset !== null && (

@@ -181,15 +181,60 @@ class PlaybackHistoryStoreTest {
         assertEquals("Seek", PlaybackHistoryStore.reasonLabel("seek"))
         assertEquals("Chapter", PlaybackHistoryStore.reasonLabel("chapter"))
         assertEquals("Skip", PlaybackHistoryStore.reasonLabel("skip"))
-        assertEquals("Pause", PlaybackHistoryStore.reasonLabel("pause"))
-        assertEquals("Play", PlaybackHistoryStore.reasonLabel("resume"))
+        assertEquals("Pause (App)", PlaybackHistoryStore.reasonLabel("pause"))
+        assertEquals("Pause (Headset)", PlaybackHistoryStore.reasonLabel("pause_noisy"))
+        assertEquals("Pause (Audio focus)", PlaybackHistoryStore.reasonLabel("pause_audio_focus"))
+        assertEquals("Pause (Media button)", PlaybackHistoryStore.reasonLabel("pause_media_button"))
+        assertEquals("Pause (Sleep timer)", PlaybackHistoryStore.reasonLabel("pause_sleep_timer"))
+        assertEquals("Pause (Remote)", PlaybackHistoryStore.reasonLabel("pause_remote"))
+        assertEquals("Pause (Keyboard)", PlaybackHistoryStore.reasonLabel("pause_keyboard"))
+        assertEquals("Play (App)", PlaybackHistoryStore.reasonLabel("resume"))
+        assertEquals("Play (Media button)", PlaybackHistoryStore.reasonLabel("resume_media_button"))
+        assertEquals("Play (Audio focus)", PlaybackHistoryStore.reasonLabel("resume_audio_focus"))
+        assertEquals("Play (Remote)", PlaybackHistoryStore.reasonLabel("resume_remote"))
+        assertEquals("Play (Keyboard)", PlaybackHistoryStore.reasonLabel("resume_keyboard"))
+        assertEquals("Sleep timer (Shake)", PlaybackHistoryStore.reasonLabel("sleep_timer_shake_reset"))
+        assertEquals("Sleep timer (Warning)", PlaybackHistoryStore.reasonLabel("sleep_timer_warning"))
         assertEquals("Undo", PlaybackHistoryStore.reasonLabel("history_jump"))
         assertEquals("Seek", PlaybackHistoryStore.reasonLabel("unknown"))
+
+        assertEquals("Chapter 13", PlaybackHistoryStore.formatChapterLabel("013"))
+        assertEquals("Chapter 1", PlaybackHistoryStore.formatChapterLabel(" 001 "))
+        assertEquals("Prologue", PlaybackHistoryStore.formatChapterLabel("Prologue"))
+        assertEquals(null, PlaybackHistoryStore.formatChapterLabel("  "))
 
         val nowMs = PlaybackHistoryStore.parseIsoMillis("2026-01-05T12:00:00Z")!!
         assertEquals("30s ago", PlaybackHistoryStore.formatRelativeTime("2026-01-05T11:59:30Z", nowMs))
         assertEquals("5m ago", PlaybackHistoryStore.formatRelativeTime("2026-01-05T11:55:00Z", nowMs))
         assertEquals("3h ago", PlaybackHistoryStore.formatRelativeTime("2026-01-05T09:00:00Z", nowMs))
         assertEquals("2d ago", PlaybackHistoryStore.formatRelativeTime("2026-01-03T12:00:00Z", nowMs))
+    }
+
+    @Test
+    fun appendDoesNotDeduplicateSpecificPauseAndResumeFlip() {
+        val paused = PlaybackHistoryStore.appendEntry(
+            existing = emptyList(),
+            bookId = "book-1",
+            trackId = "track-1",
+            positionSec = 100.0,
+            chapterTitle = "Ch 1",
+            reason = "pause_noisy",
+            createdAt = "2026-01-01T10:00:00Z",
+            idProvider = { "id-1" },
+        )
+        val resumed = PlaybackHistoryStore.appendEntry(
+            existing = paused.list,
+            bookId = "book-1",
+            trackId = "track-1",
+            positionSec = 100.5,
+            chapterTitle = "Ch 1",
+            reason = "resume",
+            createdAt = "2026-01-01T10:00:02Z",
+            idProvider = { "id-2" },
+        )
+        assertEquals(false, resumed.deduplicated)
+        assertEquals(2, resumed.list.size)
+        assertEquals("resume", resumed.list[0].reason)
+        assertEquals("pause_noisy", resumed.list[1].reason)
     }
 }

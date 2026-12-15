@@ -3805,18 +3805,12 @@ dialog.ui-modal-dialog::backdrop {
   }
 }
 
-/* Same-Document View Transitions (cover morph + theme cross-fade) */
+/* Same-Document View Transitions (layout toggle + theme cross-fade) */
 @media (prefers-reduced-motion: no-preference) {
   ::view-transition-old(root),
   ::view-transition-new(root) {
     animation-duration: 200ms;
     animation-timing-function: ease;
-  }
-
-  ::view-transition-group(book-cover-hero),
-  ::view-transition-group(author-portrait-hero) {
-    animation-duration: 500ms;
-    animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
   }
 }
 

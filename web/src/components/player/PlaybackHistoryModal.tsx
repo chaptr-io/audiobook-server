@@ -1,5 +1,5 @@
-import { History, RotateCcw, Trash2, X } from 'lucide-react';
-import { formatDuration } from '../../lib/format';
+import { History } from 'lucide-react';
+import { formatClock } from '../../lib/format';
 import type { PlaybackPositionHistoryEntry, PlaybackPositionHistoryReason } from '../../types/api';
 import { Modal } from '../ui/Modal';
 import { type PlayerModalTab, PlayerModalTabs } from './PlayerModalTabs';
@@ -20,10 +20,30 @@ const REASON_LABELS: Record<PlaybackPositionHistoryReason, string> = {
   seek: 'Seek',
   chapter: 'Chapter',
   skip: 'Skip',
-  pause: 'Pause',
-  resume: 'Play',
+  pause: 'Pause (App)',
+  pause_noisy: 'Pause (Headset)',
+  pause_audio_focus: 'Pause (Audio focus)',
+  pause_media_button: 'Pause (Media button)',
+  pause_sleep_timer: 'Pause (Sleep timer)',
+  pause_remote: 'Pause (Remote)',
+  pause_keyboard: 'Pause (Keyboard)',
+  resume: 'Play (App)',
+  resume_media_button: 'Play (Media button)',
+  resume_audio_focus: 'Play (Audio focus)',
+  resume_remote: 'Play (Remote)',
+  resume_keyboard: 'Play (Keyboard)',
+  sleep_timer_shake_reset: 'Sleep timer (Shake)',
+  sleep_timer_warning: 'Sleep timer (Warning)',
   history_jump: 'Undo',
 };
+
+function formatChapterLabel(title: string): string {
+  const trimmed = title.trim();
+  if (/^\d+$/.test(trimmed)) {
+    return `Chapter ${Number.parseInt(trimmed, 10)}`;
+  }
+  return trimmed;
+}
 
 function formatRelativeTime(iso: string): string {
   const ms = Date.parse(iso);
@@ -72,21 +92,12 @@ export function PlaybackHistoryModal({
             <button
               type="button"
               onClick={() => void onClear()}
-              className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs text-stone-400 transition hover:bg-stone-800 hover:text-red-300"
+              className="rounded-lg px-2 py-1 text-xs font-medium text-red-400 transition hover:bg-red-500/10 hover:text-red-300"
               title="Clear playback history"
             >
-              <Trash2 className="h-3.5 w-3.5" />
               Clear
             </button>
           )}
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close playback history"
-            className="rounded-lg p-1.5 text-stone-400 transition hover:bg-stone-800 hover:text-stone-100"
-          >
-            <X className="h-4 w-4" />
-          </button>
         </div>
       </div>
 
@@ -122,25 +133,36 @@ export function PlaybackHistoryModal({
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2">
                       <span className="font-mono text-sm font-semibold text-amber-400">
-                        {formatDuration(entry.positionSec)}
+                        {formatClock(entry.positionSec)}
                       </span>
                       <span className="rounded bg-stone-800 px-1.5 py-0.5 text-[10px] font-medium text-stone-300">
                         {REASON_LABELS[entry.reason] ?? 'Seek'}
                       </span>
                     </div>
                     {entry.chapterTitle && (
-                      <p className="mt-0.5 truncate text-xs text-stone-300">{entry.chapterTitle}</p>
+                      <p className="mt-0.5 truncate text-xs text-stone-300">
+                        {formatChapterLabel(entry.chapterTitle)}
+                      </p>
                     )}
                   </div>
-                  <div className="flex shrink-0 items-center gap-2 text-[11px] text-stone-400">
+                  <div className="shrink-0 text-[11px] text-stone-400">
                     <span>{formatRelativeTime(entry.createdAt)}</span>
-                    <RotateCcw className="h-3.5 w-3.5 text-stone-400" />
                   </div>
                 </button>
               </li>
             ))}
           </ul>
         )}
+      </div>
+
+      <div className="flex shrink-0 justify-end border-t border-stone-800/70 px-4 py-2.5">
+        <button
+          type="button"
+          onClick={onClose}
+          className="rounded-lg px-3 py-1.5 text-xs font-semibold text-amber-400 transition hover:bg-amber-500/10"
+        >
+          Close
+        </button>
       </div>
     </Modal>
   );

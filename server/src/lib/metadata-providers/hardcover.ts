@@ -1,0 +1,162 @@
+import {
+  type AudibleBookMatch,
+  type AudibleRegion,
+  cleanString,
+  normalizeRating,
+  normalizeRatingCount,
+} from '../audible';
+import {
+  type HardcoverBookCandidate,
+  HardcoverClient,
+  isAudioEdition,
+  pickBestEdition,
+} from '../hardcover';
+import { normalizeStringList } from '../metadata-utils';
+import type { ProviderSearchOptions } from './types';
+
+function normalizeForCompare(s: string): string {
+  return s
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+/**
+ * Hardcover disambiguates duplicate series names by appending "(Author Name)",
+ * e.g. "Summoner (Eric Vall)". Strip that trailing parenthetical when it matches
+ * one of the book's authors.
+ */
+function cleanHardcoverSeriesName(seriesName: string, authors: string[]): string {
+  const match = seriesName.match(/^(.+?)\s*\(([^()]+)\)\s*$/);
+  if (!match) return seriesName;
+  const base = match[1]?.trim() ?? '';
+  const paren = normalizeForCompare(match[2] ?? '');
+  if (!base || !paren) return seriesName;
+
+  const matchesAuthor = authors.some((a) => {
+    const normAuthor = normalizeForCompare(a);
+    return normAuthor.length > 0 && normAuthor === paren;
+  });
+
+  return matchesAuthor ? base : seriesName;
+}
+
+export function mapHardcoverBookToMatch(
+  book: HardcoverBookCandidate,
+  region: AudibleRegion
+): AudibleBookMatch | null {
+  const title = cleanString(book.title);
+  if (!title) return null;
+
+  const bestEdition = pickBestEdition(book.editions);
+  const isbn = cleanString(bestEdition?.isbn13 ?? bestEdition?.isbn10 ?? null);
+  const asin = cleanString(bestEdition?.asin ?? null) ?? '';
+  const durationSec =
+    typeof bestEdition?.audioSeconds === 'number' && bestEdition.audioSeconds > 0
+      ? Math.round(bestEdition.audioSeconds)
+      : null;
+
+  const publishedYear =
+    typeof book.releaseYear === 'number' && book.releaseYear >= 1000 && book.releaseYear <= 2100
+      ? book.releaseYear
+      : null;
+
+  const publisher =
+    bestEdition && isAudioEdition(bestEdition) ? cleanString(bestEdition.publisher) : null;
+  const narrators = normalizeStringList(
+    (bestEdition?.narrators && bestEdition.narrators.length > 0
+      ? bestEdition.narrators
+      : book.narrators) ?? []
+  );
+
+  const authors = normalizeStringList(book.authors);
+  const seriesList = (book.seriesList ?? []).map((entry) => ({
+    name: cleanHardcoverSeriesName(entry.name, authors),
+    sequence: entry.sequence,
+  }));
+
+  const preferredCoverUrl =
+    bestEdition && isAudioEdition(bestEdition) && cleanString(bestEdition.coverUrl)
+      ? cleanString(bestEdition.coverUrl)
+      : cleanString(book.coverUrl);
+
+  return {
+    asin,
+    externalId: `hc:${book.id}`,
+    sourceUrl: book.slug ? `https://hardcover.app/books/${book.slug}` : null,
+    region,
+    title,
+    subtitle: cleanString(book.subtitle),
+    authors,
+    narrators,
+    seriesList,
+    publisher,
+    publishedYear,
+    publishedDate: cleanString(book.releaseDate) ?? (publishedYear ? String(publishedYear) : null),
+    genres: normalizeStringList(book.genres ?? []),
+    tags: [],
+    language: null,
+    isbn,
+    explicit: false,
+    abridged: false,
+    description: cleanString(book.description),
+    coverUrl: preferredCoverUrl,
+    durationSec,
+    rating: normalizeRating(book.rating),
+    ratingCount: normalizeRatingCount(book.ratingsCount),
+    source: 'hardcover',
+  };
+}
+
+export async function searchHardcoverMetadata(
+  opts: ProviderSearchOptions
+): Promise<AudibleBookMatch[]> {
+  const token = cleanString(opts.hardcoverToken);
+  if (!token) {
+    throw new Error(
+      'Hardcover API token is not configured. Connect your Hardcover account in Settings first.'
+    );
+  }
+
+  const region = opts.region ?? 'us';
+  const limit = Math.min(Math.max(opts.limit ?? 10, 1), 20);
+  const title = cleanString(opts.title);
+  const author = cleanString(opts.author);
+  const isbn = cleanString(opts.isbn);
+
+  const client = new HardcoverClient({
+    token,
+    fetchFn: opts.fetchFn,
+    minRequestIntervalMs: 0,
+  });
+
+  if (isbn) {
+    const byId = await client.findEditionsByIdentifiers({ isbn }, opts.signal);
+    if (byId.length > 0) {
+      const seen = new Set<number>();
+      const matches: AudibleBookMatch[] = [];
+      for (const hit of byId) {
+        if (seen.has(hit.id)) continue;
+        seen.add(hit.id);
+        const mapped = mapHardcoverBookToMatch(hit, region);
+        if (mapped) matches.push(mapped);
+        if (matches.length >= limit) break;
+      }
+      if (matches.length > 0) return matches;
+    }
+  }
+
+  const queryParts = [title, author].filter(Boolean);
+  const query = queryParts.join(' ').trim();
+  if (!query) return [];
+
+  const books = await client.searchBooks(query, limit, opts.signal);
+
+  const matches: AudibleBookMatch[] = [];
+  for (const book of books) {
+    const mapped = mapHardcoverBookToMatch(book, region);
+    if (mapped) matches.push(mapped);
+    if (matches.length >= limit) break;
+  }
+  return matches;
+}

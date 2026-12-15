@@ -1,7 +1,10 @@
 import { describe, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { asc, eq } from 'drizzle-orm';
+import { createDatabase, runMigrations } from '../db';
+import { books, bookVersions, chapters, libraries, libraryFolders, tracks } from '../db/schema';
 import { AUDIO_EXTENSIONS, getMimeTypeForExt, isAudioExtension } from '../lib/audio-formats';
 import { probeAudioFile } from '../lib/ffprobe';
 import {
@@ -10,6 +13,7 @@ import {
   buildFfmetadata,
   canStreamCopyToM4b,
   canStreamCopyToOpusM4b,
+  convertBookAudio,
   createFfmpegProgressParser,
   type ParallelOpusProgressUpdate,
   parseFfmpegProgressLine,
@@ -19,8 +23,8 @@ import {
 } from './audio-converter';
 
 describe('audio-formats', () => {
-  test('supports mp3, m4b, m4a, ogg, and opus', () => {
-    for (const ext of ['.mp3', '.m4b', '.m4a', '.ogg', '.opus']) {
+  test('supports mp3, m4b, m4a, mp4, ogg, and opus', () => {
+    for (const ext of ['.mp3', '.m4b', '.m4a', '.mp4', '.ogg', '.opus']) {
       expect(AUDIO_EXTENSIONS.has(ext)).toBe(true);
       expect(isAudioExtension(ext)).toBe(true);
       expect(isAudioExtension(ext.toUpperCase())).toBe(true);
@@ -32,6 +36,7 @@ describe('audio-formats', () => {
     expect(getMimeTypeForExt('.mp3')).toBe('audio/mpeg');
     expect(getMimeTypeForExt('.m4b')).toBe('audio/mp4');
     expect(getMimeTypeForExt('.m4a')).toBe('audio/mp4');
+    expect(getMimeTypeForExt('.mp4')).toBe('audio/mp4');
     expect(getMimeTypeForExt('.ogg')).toBe('audio/ogg');
     expect(getMimeTypeForExt('.opus')).toBe('audio/opus');
     expect(getMimeTypeForExt('.unknown')).toBe('application/octet-stream');
@@ -343,6 +348,176 @@ describe('audio-converter helpers', () => {
       expect(stereoProbe.channelLayout).toBe('stereo');
       expect(stereoProbe.sampleRate).toBe(44100);
     } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test('convertBookAudio orders merged chapters by track order when each track has chapterIndex 0', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'audiobook-convert-ch-order-'));
+    const conn = createDatabase(':memory:');
+    try {
+      runMigrations(conn.db);
+      const bookDir = join(dir, 'Sky World');
+      mkdirSync(bookDir, { recursive: true });
+
+      const partFiles = ['part-001.m4b', 'part-002.m4b', 'part-003.m4b'];
+      for (const name of partFiles) {
+        const res = Bun.spawnSync([
+          'ffmpeg',
+          '-y',
+          '-f',
+          'lavfi',
+          '-i',
+          'sine=frequency=440:duration=1',
+          '-ac',
+          '1',
+          '-ar',
+          '44100',
+          '-c:a',
+          'aac',
+          '-b:a',
+          '64k',
+          '-f',
+          'mp4',
+          join(bookDir, name),
+        ]);
+        if (res.exitCode !== 0) {
+          return; // ffmpeg unavailable in environment
+        }
+      }
+
+      const now = new Date().toISOString();
+      const mtimeMs = Date.now();
+      conn.db
+        .insert(libraries)
+        .values({ id: 'lib-1', name: 'SciFi', createdAt: now, updatedAt: now })
+        .run();
+      conn.db
+        .insert(libraryFolders)
+        .values({ id: 'folder-1', libraryId: 'lib-1', fullPath: dir, createdAt: now })
+        .run();
+      const totalBytes = partFiles.reduce((sum, f) => sum + statSync(join(bookDir, f)).size, 0);
+      conn.db
+        .insert(books)
+        .values({
+          id: 'book-1',
+          libraryId: 'lib-1',
+          folderId: 'folder-1',
+          relativePath: 'Sky World',
+          title: 'Sky World',
+          durationSec: 3,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
+      conn.db
+        .insert(bookVersions)
+        .values({
+          id: 'ver-1',
+          bookId: 'book-1',
+          label: 'Original',
+          format: 'm4b',
+          isPrimary: true,
+          trackCount: partFiles.length,
+          durationSec: 3,
+          totalSizeBytes: totalBytes,
+          createdAt: now,
+          updatedAt: now,
+        })
+        .run();
+
+      const trackIds = ['track-1', 'track-2', 'track-3'];
+      for (let i = 0; i < partFiles.length; i++) {
+        const fname = partFiles[i]!;
+        const fpath = join(bookDir, fname);
+        conn.db
+          .insert(tracks)
+          .values({
+            id: trackIds[i]!,
+            bookId: 'book-1',
+            versionId: 'ver-1',
+            trackIndex: i,
+            filename: fname,
+            relativePath: `Sky World/${fname}`,
+            durationSec: 1,
+            sizeBytes: statSync(fpath).size,
+            mtimeMs,
+            fingerprint: `fp-${i}`,
+            mimeType: 'audio/mp4',
+            codec: 'aac',
+            createdAt: now,
+            updatedAt: now,
+          })
+          .run();
+      }
+
+      // Insert per-track chapters all with chapterIndex = 0 in scrambled order
+      conn.db
+        .insert(chapters)
+        .values([
+          {
+            id: 'ch-3',
+            bookId: 'book-1',
+            trackId: 'track-3',
+            chapterIndex: 0,
+            title: 'Chapter 003',
+            startSec: 0,
+            endSec: 1,
+          },
+          {
+            id: 'ch-1',
+            bookId: 'book-1',
+            trackId: 'track-1',
+            chapterIndex: 0,
+            title: 'Chapter 001',
+            startSec: 0,
+            endSec: 1,
+          },
+          {
+            id: 'ch-2',
+            bookId: 'book-1',
+            trackId: 'track-2',
+            chapterIndex: 0,
+            title: 'Chapter 002',
+            startSec: 0,
+            endSec: 1,
+          },
+        ])
+        .run();
+
+      const result = await convertBookAudio(conn.db, 'book-1', {
+        format: 'opus',
+        bitrate: '32k',
+        mono: true,
+        originalHandling: 'recycle',
+      });
+
+      const newTracks = conn.db
+        .select()
+        .from(tracks)
+        .where(eq(tracks.versionId, result.versionId))
+        .all();
+      expect(newTracks).toHaveLength(1);
+
+      const newChapters = conn.db
+        .select()
+        .from(chapters)
+        .where(eq(chapters.trackId, newTracks[0]!.id))
+        .orderBy(asc(chapters.chapterIndex))
+        .all();
+
+      expect(newChapters.map((c) => c.title)).toEqual([
+        'Chapter 001',
+        'Chapter 002',
+        'Chapter 003',
+      ]);
+      expect(newChapters[0]!.startSec).toBeLessThan(newChapters[1]!.startSec);
+      expect(newChapters[1]!.startSec).toBeLessThan(newChapters[2]!.startSec);
+      for (const ch of newChapters) {
+        expect(ch.endSec - ch.startSec).toBeGreaterThan(0.5);
+      }
+    } finally {
+      conn.close();
       rmSync(dir, { recursive: true, force: true });
     }
   });

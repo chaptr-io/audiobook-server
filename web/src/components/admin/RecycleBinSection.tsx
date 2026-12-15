@@ -2,6 +2,8 @@ import {
   AlertTriangle,
   ArchiveRestore,
   CheckSquare,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   Database,
   FileAudio,
@@ -11,6 +13,7 @@ import {
   Pause,
   Play,
   RefreshCw,
+  Search,
   Square,
   Trash2,
   X,
@@ -20,11 +23,23 @@ import { Link } from 'react-router-dom';
 import { usePlayerActions, usePlayerState } from '../../context/PlayerContext';
 import { ApiError, api } from '../../lib/api';
 import { formatBytes } from '../../lib/format';
+import {
+  filterAndSortRecycleItems,
+  RECYCLE_BIN_PAGE_SIZES,
+  RECYCLE_BIN_SORT_OPTIONS,
+  type RecycleBinPageSize,
+  type RecycleBinSortField,
+  readStoredRecycleBinPageSize,
+  writeStoredRecycleBinPageSize,
+} from '../../lib/recycle-bin-list';
+import type { SortDirection } from '../../lib/sort';
 import { isBatchJobRunning } from '../../lib/toast-stack';
 import type { BatchJob, LibrarySummary, RecycledBookItem } from '../../types/api';
 import { BookCover } from '../library/BookCover';
 import { SettingsPanel } from '../settings/SettingsPanel';
+import { ClearableInput } from '../ui/ClearableInput';
 import { Modal } from '../ui/Modal';
+import { SortDropdown } from '../ui/SortDropdown';
 
 const INBOX_FILTER_VALUE = '__inbox__';
 const VERSION_FILTER_VALUE = '__version__';
@@ -384,6 +399,11 @@ export function RecycleBinSection({
   const [totalSizeBytes, setTotalSizeBytes] = useState(0);
   const [retentionDays, setRetentionDays] = useState(30);
   const [libraryFilter, setLibraryFilter] = useState<string>('');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [sortBy, setSortBy] = useState<RecycleBinSortField>('trashedAt');
+  const [sortDir, setSortDir] = useState<SortDirection>('desc');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSizeState] = useState<RecycleBinPageSize>(readStoredRecycleBinPageSize);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -393,6 +413,7 @@ export function RecycleBinSection({
   const [pendingConfirm, setPendingConfirm] = useState<PendingRecycleConfirm | null>(null);
   const [loadingPreviewPlayId, setLoadingPreviewPlayId] = useState<string | null>(null);
   const errorRef = useRef<HTMLDivElement | null>(null);
+  const listTopRef = useRef<HTMLDivElement | null>(null);
   const handledJobIdsRef = useRef<Set<string>>(
     new Set(
       batchJobs
@@ -552,16 +573,51 @@ export function RecycleBinSection({
     }
   }, [batchJobs, loadBin, onLibraryChanged]);
 
+  const hasSearch = searchQuery.trim().length > 0;
+
+  const filteredItems = useMemo(
+    () => filterAndSortRecycleItems(items, searchQuery, sortBy, sortDir),
+    [items, searchQuery, sortBy, sortDir]
+  );
+
+  const totalPages = Math.max(1, Math.ceil(filteredItems.length / pageSize));
+  const clampedPage = Math.min(currentPage, totalPages);
+  const pageStartIndex = (clampedPage - 1) * pageSize;
+  const pageItems = useMemo(
+    () => filteredItems.slice(pageStartIndex, pageStartIndex + pageSize),
+    [filteredItems, pageStartIndex, pageSize]
+  );
+
+  const handlePageSizeChange = (nextSize: RecycleBinPageSize) => {
+    setPageSizeState(nextSize);
+    writeStoredRecycleBinPageSize(nextSize);
+    setCurrentPage(1);
+  };
+
+  const handlePageChange = (nextPage: number) => {
+    const bounded = Math.max(1, Math.min(nextPage, totalPages));
+    setCurrentPage(bounded);
+    listTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  };
+
   const allSelected = useMemo(
-    () => items.length > 0 && selectedIds.size === items.length,
-    [items.length, selectedIds.size]
+    () => filteredItems.length > 0 && filteredItems.every((i) => selectedIds.has(i.id)),
+    [filteredItems, selectedIds]
   );
 
   const toggleSelectAll = () => {
     if (allSelected) {
-      setSelectedIds(new Set());
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        for (const item of filteredItems) next.delete(item.id);
+        return next;
+      });
     } else {
-      setSelectedIds(new Set(items.map((i) => i.id)));
+      setSelectedIds((prev) => {
+        const next = new Set(prev);
+        for (const item of filteredItems) next.add(item.id);
+        return next;
+      });
     }
   };
 
@@ -704,7 +760,12 @@ export function RecycleBinSection({
 
   return (
     <>
-      <SettingsPanel title="Recycle Bin" summary={recycleBinSummary} bodyClassName="space-y-4 p-4">
+      <SettingsPanel
+        title="Recycle Bin"
+        summary={recycleBinSummary}
+        defaultOpen
+        bodyClassName="space-y-4 p-4"
+      >
         {error && (
           <div
             ref={errorRef}
@@ -744,7 +805,10 @@ export function RecycleBinSection({
                 id="recycle-bin-library-filter"
                 name="recycleBinLibraryFilter"
                 value={libraryFilter}
-                onChange={(e) => setLibraryFilter(e.target.value)}
+                onChange={(e) => {
+                  setLibraryFilter(e.target.value);
+                  setCurrentPage(1);
+                }}
                 aria-label="Filter by source or library"
                 className="rounded-xl border border-stone-700 bg-stone-950 px-3 py-2 text-xs text-stone-200 focus:border-amber-500 focus:outline-none"
               >
@@ -805,13 +869,77 @@ export function RecycleBinSection({
           </div>
         </div>
 
+        {/* Search, Sort & Page Size */}
+        {!loading && items.length > 0 && (
+          <div
+            ref={listTopRef}
+            className="scroll-mt-24 flex flex-col gap-2 sm:flex-row sm:items-center"
+          >
+            <ClearableInput
+              id="recycle-bin-search"
+              name="recycleBinSearch"
+              type="search"
+              value={searchQuery}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setCurrentPage(1);
+              }}
+              onClear={() => {
+                setSearchQuery('');
+                setCurrentPage(1);
+              }}
+              placeholder="Search title, author, path, library…"
+              aria-label="Search Recycle Bin"
+              clearLabel="Clear Recycle Bin search"
+              clearSize="sm"
+              autoExpand={false}
+              wrapperClassName="min-w-0 flex-1"
+              leftAdornment={
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-stone-500" />
+              }
+              className="w-full rounded-xl border border-stone-800 bg-stone-950 py-1.5 pl-8.5 text-xs text-stone-100 placeholder:text-stone-500 focus:border-amber-500 focus:outline-none"
+            />
+
+            <div className="flex flex-wrap items-center gap-2">
+              <SortDropdown
+                options={RECYCLE_BIN_SORT_OPTIONS}
+                value={sortBy}
+                direction={sortDir}
+                onChange={(nextField, nextDir) => {
+                  setSortBy(nextField);
+                  setSortDir(nextDir);
+                  setCurrentPage(1);
+                }}
+                ariaLabel="Sort items"
+                buttonClassName="min-w-[148px]"
+              />
+
+              <select
+                id="recycle-bin-page-size"
+                name="recycleBinPageSize"
+                value={pageSize}
+                onChange={(e) => handlePageSizeChange(Number(e.target.value) as RecycleBinPageSize)}
+                aria-label="Items per page"
+                className="rounded-xl border border-stone-800 bg-stone-900 px-2.5 py-1.5 text-xs font-medium text-stone-200 transition hover:border-stone-700 hover:bg-stone-800/80 focus:border-amber-500 focus:outline-none"
+              >
+                {RECYCLE_BIN_PAGE_SIZES.map((size) => (
+                  <option key={size} value={size} className="bg-stone-900">
+                    {size} / page
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+        )}
+
         {/* Bulk selection bar */}
         {items.length > 0 && (
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-stone-800 bg-stone-900/60 px-4 py-2.5 text-xs">
             <button
               type="button"
+              disabled={filteredItems.length === 0}
               onClick={toggleSelectAll}
-              className="inline-flex items-center gap-2 font-medium text-stone-300 hover:text-stone-100"
+              className="inline-flex items-center gap-2 font-medium text-stone-300 hover:text-stone-100 disabled:opacity-40"
             >
               {allSelected ? (
                 <CheckSquare className="h-4 w-4 text-amber-400" />
@@ -820,7 +948,9 @@ export function RecycleBinSection({
               )}
               {selectedIds.size > 0
                 ? `${selectedIds.size} of ${items.length} selected`
-                : `Select all (${items.length})`}
+                : hasSearch
+                  ? `Select all matching (${filteredItems.length})`
+                  : `Select all (${items.length})`}
             </button>
 
             {selectedIds.size > 0 && (
@@ -868,9 +998,27 @@ export function RecycleBinSection({
               later.
             </p>
           </div>
+        ) : filteredItems.length === 0 ? (
+          <div className="flex flex-col items-center justify-center gap-2 rounded-2xl border border-stone-800/80 bg-stone-900/40 py-12 text-center">
+            <Search className="h-7 w-7 text-stone-600" />
+            <p className="text-sm font-medium text-stone-300">No matching items</p>
+            <p className="max-w-sm text-xs text-stone-500">
+              No recycled items match &ldquo;{searchQuery.trim()}&rdquo;.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setSearchQuery('');
+                setCurrentPage(1);
+              }}
+              className="mt-1 rounded-xl border border-stone-700 bg-stone-900 px-3 py-1.5 text-xs font-medium text-stone-200 transition hover:bg-stone-800"
+            >
+              Clear search
+            </button>
+          </div>
         ) : (
           <div className="space-y-2">
-            {items.map((item) => {
+            {pageItems.map((item) => {
               const isSelected = selectedIds.has(item.id);
               const isInboxItem = item.source === 'inbox';
               const isVersionItem = item.source === 'version';
@@ -1093,6 +1241,40 @@ export function RecycleBinSection({
                 </div>
               );
             })}
+
+            {totalPages > 1 && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-stone-800/80 bg-stone-900/50 px-3 py-2.5">
+                <span className="text-xs text-stone-400">
+                  Showing {pageStartIndex + 1}–
+                  {Math.min(pageStartIndex + pageSize, filteredItems.length)} of{' '}
+                  {filteredItems.length}
+                  {hasSearch ? ` matching (${items.length} total)` : ''}
+                </span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    disabled={clampedPage <= 1}
+                    onClick={() => handlePageChange(clampedPage - 1)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1.5 text-xs font-medium text-stone-200 transition hover:border-stone-600 hover:bg-stone-800 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    <ChevronLeft className="h-3.5 w-3.5" />
+                    Prev
+                  </button>
+                  <span className="px-2 text-xs font-medium text-stone-300">
+                    Page {clampedPage} of {totalPages}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={clampedPage >= totalPages}
+                    onClick={() => handlePageChange(clampedPage + 1)}
+                    className="inline-flex items-center gap-1 rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1.5 text-xs font-medium text-stone-200 transition hover:border-stone-600 hover:bg-stone-800 disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    Next
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )}
       </SettingsPanel>

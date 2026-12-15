@@ -4,7 +4,6 @@ import {
   CheckCircle2,
   FolderX,
   Loader2,
-  RefreshCw,
   Trash2,
   X,
 } from 'lucide-react';
@@ -40,8 +39,6 @@ interface IssuesPageProps {
   orphanedTracksCount: number;
   search: string;
   coverVersions: Record<string, number>;
-  scanning: boolean;
-  onScan: () => void;
   onLibraryChanged: () => void;
   onBatchJobStarted?: (job: BatchJob) => void;
 }
@@ -134,8 +131,6 @@ export function IssuesPage({
   orphanedTracksCount,
   search,
   coverVersions,
-  scanning,
-  onScan,
   onLibraryChanged,
   onBatchJobStarted,
 }: IssuesPageProps) {
@@ -247,17 +242,6 @@ export function IssuesPage({
         }
         controls={
           <>
-            <button
-              type="button"
-              disabled={scanning}
-              onClick={onScan}
-              title="Re-scan library to recover restored files"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-stone-700 bg-stone-900 px-3 py-1.5 text-xs font-medium text-stone-200 transition hover:border-amber-500/40 hover:text-amber-300 disabled:opacity-50"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${scanning ? 'animate-spin' : ''}`} />
-              {scanning ? 'Scanning…' : 'Scan Library'}
-            </button>
-
             {hasAnyMissing && (
               <button
                 type="button"

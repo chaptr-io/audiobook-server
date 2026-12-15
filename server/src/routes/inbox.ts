@@ -9,6 +9,7 @@ import { searchAudibleBooksWithMeta } from '../lib/audible';
 import { resolvePathInsideRoot } from '../lib/path-safety';
 import { serveAudioFile } from '../lib/range';
 import { createAuthMiddleware, requireAdmin } from '../middleware/auth';
+import { getUserHardcoverToken } from '../services/hardcover-sync';
 import {
   countInboxBooks,
   deleteInboxItems,
@@ -720,12 +721,15 @@ export function createInboxRoutes(deps: AppDependencies) {
     }
 
     try {
+      const hardcoverToken =
+        getUserHardcoverToken(deps.db, deps.config, c.get('auth').userId) ?? undefined;
       const result = await scanInbox(
         { config: deps.config, db: deps.db, fetchFn: deps.fetchFn },
         {
           region: body.region,
           autoQuickMatch: body.autoQuickMatch,
           force: body.force,
+          hardcoverToken,
         }
       );
       return c.json(result, 200);
@@ -753,10 +757,13 @@ export function createInboxRoutes(deps: AppDependencies) {
     }
 
     try {
+      const hardcoverToken =
+        getUserHardcoverToken(deps.db, deps.config, c.get('auth').userId) ?? undefined;
       const job = deps.batchJobs.startInboxScanJob({
         region: body.region,
         autoQuickMatch: body.autoQuickMatch,
         force: body.force,
+        hardcoverToken,
       });
       return c.json(job, 202);
     } catch (err) {

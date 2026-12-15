@@ -1,7 +1,7 @@
 import { type MutableRefObject, useEffect, useRef } from 'react';
 import type { TimelineChapter } from '../../lib/chapters';
 import { buildCoverUrl } from '../../lib/cover-url';
-import type { BookDetail, Chapter, Track } from '../../types/api';
+import type { BookDetail, Chapter, PlaybackPositionHistoryReason, Track } from '../../types/api';
 import type { StoredPlayerPreferences } from './preferences';
 
 interface UseMediaSessionAndHotkeysParams {
@@ -15,6 +15,8 @@ interface UseMediaSessionAndHotkeysParams {
   prefsRef: MutableRefObject<StoredPlayerPreferences>;
   skip: (deltaSec: number) => void;
   togglePlay: () => Promise<void>;
+  pendingPlayReasonRef: MutableRefObject<PlaybackPositionHistoryReason | null>;
+  pendingPauseReasonRef: MutableRefObject<PlaybackPositionHistoryReason | null>;
 }
 
 export function useMediaSessionAndHotkeys({
@@ -28,6 +30,8 @@ export function useMediaSessionAndHotkeys({
   prefsRef,
   skip,
   togglePlay,
+  pendingPlayReasonRef,
+  pendingPauseReasonRef,
 }: UseMediaSessionAndHotkeysParams) {
   const lastMediaSessionPauseMsRef = useRef<number | null>(null);
 
@@ -57,10 +61,14 @@ export function useMediaSessionAndHotkeys({
       if (lastPauseMs !== null && Date.now() - lastPauseMs <= 600) {
         skip(-prefs.rewindSec);
       }
+      pendingPlayReasonRef.current = 'resume_media_button';
+      pendingPauseReasonRef.current = 'pause_media_button';
       void togglePlay();
     });
     navigator.mediaSession.setActionHandler('pause', () => {
       lastMediaSessionPauseMsRef.current = Date.now();
+      pendingPlayReasonRef.current = 'resume_media_button';
+      pendingPauseReasonRef.current = 'pause_media_button';
       void togglePlay();
     });
     navigator.mediaSession.setActionHandler('seekbackward', () => skip(-prefs.rewindSec));
@@ -75,6 +83,8 @@ export function useMediaSessionAndHotkeys({
     currentTrack,
     prefs.forwardSec,
     prefs.rewindSec,
+    pendingPauseReasonRef,
+    pendingPlayReasonRef,
     skip,
     togglePlay,
   ]);
@@ -100,6 +110,8 @@ export function useMediaSessionAndHotkeys({
 
       if (e.code === 'Space') {
         e.preventDefault();
+        pendingPlayReasonRef.current = 'resume_keyboard';
+        pendingPauseReasonRef.current = 'pause_keyboard';
         void togglePlay();
       } else if (e.code === 'ArrowLeft') {
         e.preventDefault();
@@ -111,5 +123,5 @@ export function useMediaSessionAndHotkeys({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [bookRef, prefsRef, skip, togglePlay]);
+  }, [bookRef, pendingPauseReasonRef, pendingPlayReasonRef, prefsRef, skip, togglePlay]);
 }

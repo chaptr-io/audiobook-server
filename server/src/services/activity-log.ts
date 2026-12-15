@@ -11,6 +11,7 @@ import type { EventBus, ServerEvent } from './events';
 export type ActivityCategory =
   | 'scan'
   | 'job'
+  | 'convert'
   | 'book'
   | 'inbox'
   | 'transfer'

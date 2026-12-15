@@ -14,6 +14,7 @@ import {
   useWindowVirtualizer,
 } from '../../lib/useWindowVirtualizer';
 import type { BookSummary } from '../../types/api';
+import { RatingBadge } from '../shared/RatingBadge';
 import { BookCard } from './BookCard';
 import { BookCover } from './BookCover';
 import { MissingSeriesBookCard } from './MissingSeriesBookCard';
@@ -171,6 +172,7 @@ export function SeriesBooksSection({
                         selectionMode={selection?.selectionMode}
                         isSelected={selection?.selectedIds.has(book.id)}
                         onToggleSelect={selection ? onBookToggleSelect : undefined}
+                        showRating
                       />
                     );
                   })}
@@ -187,6 +189,7 @@ export function SeriesBooksSection({
                 <th className="w-16 py-2.5 pl-4 pr-2">#</th>
                 <th className="py-2.5 px-3">Title</th>
                 <th className="hidden w-40 px-3 py-2.5 sm:table-cell">Author</th>
+                <th className="hidden w-24 px-3 py-2.5 text-right lg:table-cell">Rating</th>
                 <th className="hidden w-24 py-2.5 pl-3 pr-4 text-right md:table-cell">Length</th>
               </tr>
             </thead>
@@ -216,6 +219,9 @@ export function SeriesBooksSection({
                       </td>
                       <td className="hidden truncate px-3 py-2.5 text-xs text-stone-400 sm:table-cell">
                         {item.missing.authorLabel ?? '—'}
+                      </td>
+                      <td className="hidden whitespace-nowrap px-3 py-2.5 text-right text-xs text-stone-500 lg:table-cell">
+                        —
                       </td>
                       <td className="hidden whitespace-nowrap py-2.5 pl-3 pr-4 text-right text-xs tabular-nums text-stone-500 md:table-cell">
                         {item.missing.durationSec ? formatDuration(item.missing.durationSec) : '—'}
@@ -260,6 +266,18 @@ export function SeriesBooksSection({
                     </td>
                     <td className="hidden truncate px-3 py-2.5 text-xs text-stone-400 sm:table-cell">
                       {book.author ?? '—'}
+                    </td>
+                    <td className="hidden whitespace-nowrap px-3 py-2.5 text-right text-xs lg:table-cell">
+                      {book.rating != null && book.rating > 0 ? (
+                        <RatingBadge
+                          rating={book.rating}
+                          ratingCount={book.ratingCount}
+                          ratingSource={book.ratingSource}
+                          compact
+                        />
+                      ) : (
+                        <span className="text-stone-500">—</span>
+                      )}
                     </td>
                     <td className="hidden whitespace-nowrap py-2.5 pl-3 pr-4 text-right text-xs tabular-nums text-stone-400 md:table-cell">
                       {book.durationSec > 0 ? formatDuration(book.durationSec) : '—'}

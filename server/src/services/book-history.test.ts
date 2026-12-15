@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { createDatabase, type DatabaseConnection, runMigrations } from '../db';
 import {
+  activityLog,
   authors,
   bookAuthors,
   bookHistory,
@@ -17,6 +18,7 @@ import {
   getBookHistoryPage,
   parseBookHistoryChanges,
   recordBookDiff,
+  recordBookHistory,
   summarizeChanges,
 } from './book-history';
 import { EventBus } from './events';
@@ -259,5 +261,35 @@ describe('book-history tracking', () => {
     expect(rows.map((r) => r.action)).toEqual(['trash', 'restore']);
     expect(rows.every((r) => r.source === 'recycle_bin')).toBe(true);
     expect(rows.every((r) => r.actorUsername === 'admin')).toBe(true);
+  });
+
+  test('recordBookHistory mirrors convert actions to activity_log under convert category', () => {
+    const book = seedBook();
+    recordBookHistory(conn.db, {
+      bookId: book.id,
+      action: 'convert',
+      source: 'converter',
+      actor: { userId: 'u-1', username: 'admin' },
+      summary: 'Converted to M4B (AAC 64k)',
+      recordIfEmpty: true,
+    });
+    recordBookHistory(conn.db, {
+      bookId: book.id,
+      action: 'edit',
+      source: 'manual',
+      actor: { userId: 'u-1', username: 'admin' },
+      summary: 'Edited Title',
+      recordIfEmpty: true,
+    });
+
+    const activityRows = conn.db
+      .select()
+      .from(activityLog)
+      .where(eq(activityLog.targetId, book.id))
+      .all();
+    const convertRow = activityRows.find((r) => r.action === 'convert');
+    const editRow = activityRows.find((r) => r.action === 'edit');
+    expect(convertRow?.category).toBe('convert');
+    expect(editRow?.category).toBe('book');
   });
 });

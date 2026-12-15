@@ -311,6 +311,25 @@ describe('Embedded File Metadata Sync Filtering & Batch Check API', () => {
     ).json()) as { items: Array<{ id: string }> };
     expect(afterCheckList.items.map((b) => b.id).sort()).toEqual([m4bBook.id, mp3Book.id].sort());
 
+    // Regression: GET /api/books?omitDescription=true must still report accurate fileMetadataSynced
+    const compactList = (await (
+      await ctx.app.request('/api/books?omitDescription=true', { headers: adminHeaders })
+    ).json()) as {
+      items: Array<{
+        id: string;
+        description: string | null;
+        fileMetadataSynced: boolean | null;
+        fileMetadataDiffCount: number | null;
+      }>;
+    };
+    const compactById = new Map(compactList.items.map((b) => [b.id, b]));
+    expect(compactById.get(m4bBook.id)?.description).toBeNull();
+    expect(compactById.get(m4bBook.id)?.fileMetadataSynced).toBe(true);
+    expect(compactById.get(m4bBook.id)?.fileMetadataDiffCount).toBe(0);
+    expect(compactById.get(mp3Book.id)?.description).toBeNull();
+    expect(compactById.get(mp3Book.id)?.fileMetadataSynced).toBe(true);
+    expect(compactById.get(mp3Book.id)?.fileMetadataDiffCount).toBe(0);
+
     // 7. Opening GET /api/books/:id/metadata-sources also populates cache for unchecked books
     ctx.deps.db.update(books).set({ fileMetadataJson: null }).where(eq(books.id, mp3Book.id)).run();
 

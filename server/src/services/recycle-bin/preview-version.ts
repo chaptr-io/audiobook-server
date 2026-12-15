@@ -99,6 +99,7 @@ export function getRecycledVersionPlaybackDetail(
   }
   if (existingEntries.length === 0) return null;
 
+  const trackOrderById = new Map(existingEntries.map((e, idx) => [e.track.id, idx]));
   const versionChapters = deps.db
     .select()
     .from(chapters)
@@ -109,7 +110,13 @@ export function getRecycledVersionPlaybackDetail(
       )
     )
     .orderBy(asc(chapters.chapterIndex))
-    .all();
+    .all()
+    .sort((a, b) => {
+      const trackDiff =
+        (trackOrderById.get(a.trackId) ?? Number.MAX_SAFE_INTEGER) -
+        (trackOrderById.get(b.trackId) ?? Number.MAX_SAFE_INTEGER);
+      return trackDiff !== 0 ? trackDiff : a.chapterIndex - b.chapterIndex;
+    });
 
   const encodedId = encodeURIComponent(version.id);
   const coverUrl = book.coverPath

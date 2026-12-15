@@ -239,9 +239,13 @@ export function createPlaybackHistoryRoutes(deps: AppDependencies) {
       const posDelta = Math.abs(latest.positionSec - body.positionSec);
       const sameTrack = (latest.trackId ?? null) === (body.trackId ?? null);
       const nextReason = body.reason ?? 'seek';
+      const isPause = (reason: string) => reason === 'pause' || reason.startsWith('pause_');
+      const isResume = (reason: string) => reason === 'resume' || reason.startsWith('resume_');
       const isPlayPauseFlip =
-        (latest.reason === 'pause' && nextReason === 'resume') ||
-        (latest.reason === 'resume' && nextReason === 'pause');
+        (isPause(latest.reason) && isResume(nextReason)) ||
+        (isResume(latest.reason) && isPause(nextReason)) ||
+        (nextReason === 'sleep_timer_shake_reset' && latest.reason !== 'sleep_timer_shake_reset') ||
+        (nextReason === 'sleep_timer_warning' && latest.reason !== 'sleep_timer_warning');
       if (
         !isPlayPauseFlip &&
         sameTrack &&

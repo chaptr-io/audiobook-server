@@ -62,8 +62,6 @@ export function DataSyncSettingsTab() {
   const fileInputId = useId();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const [autoSyncConnected, setAutoSyncConnected] = useState(false);
-
   // Shared scope & conflict mode
   const [selectedCategories, setSelectedCategories] = useState<UserDataSyncCategory[]>(
     USER_DATA_SYNC_CATEGORY_OPTIONS.map((c) => c.id)
@@ -277,16 +275,13 @@ export function DataSyncSettingsTab() {
   return (
     <div className="space-y-6">
       {/* Auto-Sync & Saved Remote Server */}
-      <AutoSyncPanel
-        selectedCategories={selectedCategories}
-        onConnectedChange={setAutoSyncConnected}
-      />
+      <AutoSyncPanel selectedCategories={selectedCategories} />
 
       {/* Scope & Conflict Mode */}
       <SettingsPanel
         title="Sync Categories & Manual Conflict Mode"
         summary={`${selectedCategories.length}/${USER_DATA_SYNC_CATEGORY_OPTIONS.length} · ${mode === 'merge' ? 'Smart Merge' : 'Overwrite'}`}
-        defaultOpen={!autoSyncConnected}
+        defaultOpen={false}
         bodyClassName="space-y-4 p-4"
       >
         <p className="text-xs leading-relaxed text-stone-400">
@@ -618,7 +613,7 @@ export function DataSyncSettingsTab() {
             <FileJson className="h-3 w-3" /> JSON v1
           </span>
         }
-        defaultOpen={!autoSyncConnected}
+        defaultOpen={false}
         bodyClassName="space-y-4 p-4"
       >
         <p className="text-xs leading-relaxed text-stone-400">

@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs';
 import { basename, dirname, extname, join, resolve, sep } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { libraries, libraryFolders } from '../../db/schema';
-import { fetchAudibleCoverImage } from '../../lib/audible';
+import { fetchAudibleCoverImage, fetchRemoteImage } from '../../lib/audible';
 import { rewriteCueFileReferences } from '../../lib/cue';
 import { createAbortError, isAbortError } from '../../lib/ffprobe';
 import type { FileTransferProgress } from '../../lib/file-transfer';
@@ -175,7 +175,13 @@ export async function executeInboxImportItem(
       bookFraction: 0.02,
     });
     try {
-      remoteCover = await fetchAudibleCoverImage(item.coverUrl, fetchFn, signal);
+      const isAudibleSource =
+        !item.matchedSource ||
+        item.matchedSource.startsWith('audible') ||
+        item.matchedSource === 'audnexus';
+      remoteCover = isAudibleSource
+        ? await fetchAudibleCoverImage(item.coverUrl, fetchFn, signal)
+        : await fetchRemoteImage(item.coverUrl, fetchFn, signal);
     } catch (err) {
       if (isAbortError(err) || signal?.aborted) {
         throw createAbortError('Inbox import cancelled');

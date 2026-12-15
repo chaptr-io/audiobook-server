@@ -1,4 +1,5 @@
 import type { BookSummary } from '../types/api';
+import { libraryPaths } from './library-routes';
 import {
   type AuthorMissingBookEntry,
   getMissingBookUnmonitorKey,
@@ -24,6 +25,7 @@ export interface ReleaseViewSettings {
   sourceFilter: ReleaseSourceFilter;
   libraryScope: ReleaseLibraryScope;
   activeTab: ReleaseViewTab;
+  groupBySeries: boolean;
 }
 
 const RELEASE_VIEW_SETTINGS_STORAGE_KEY = 'audiobook_recent_upcoming_settings';
@@ -34,6 +36,7 @@ const DEFAULT_RELEASE_VIEW_SETTINGS: ReleaseViewSettings = {
   sourceFilter: 'all',
   libraryScope: 'current',
   activeTab: 'recent',
+  groupBySeries: false,
 };
 
 function isValidReleaseWindowDays(val: unknown): val is ReleaseWindowDays {
@@ -77,6 +80,10 @@ export function loadReleaseViewSettings(): ReleaseViewSettings {
       activeTab: isValidReleaseViewTab(parsed.activeTab)
         ? parsed.activeTab
         : DEFAULT_RELEASE_VIEW_SETTINGS.activeTab,
+      groupBySeries:
+        typeof parsed.groupBySeries === 'boolean'
+          ? parsed.groupBySeries
+          : DEFAULT_RELEASE_VIEW_SETTINGS.groupBySeries,
     };
   } catch {
     return DEFAULT_RELEASE_VIEW_SETTINGS;
@@ -409,4 +416,175 @@ export function buildReleaseWindowEntries({
   });
 
   return { recent, upcoming, unmonitoredInWindowCount };
+}
+
+export interface ReleaseSeriesPreviewBook {
+  id: string;
+  title: string;
+  coverUrl: string | null;
+  author: string | null;
+  isMissing?: boolean;
+}
+
+export interface ReleaseSeriesGroup {
+  key: string;
+  seriesId: string | null;
+  seriesName: string;
+  seriesHref: string | null;
+  authorLabel: string | null;
+  publishedDate: string;
+  entries: ReleaseEntry[];
+  previewBooks: ReleaseSeriesPreviewBook[];
+  ownedCount: number;
+  missingCount: number;
+  libraryNames: string[];
+}
+
+export type ReleaseDisplayItem =
+  | { kind: 'entry'; entry: ReleaseEntry }
+  | { kind: 'series-group'; group: ReleaseSeriesGroup };
+
+function getEntrySeriesInfo(entry: ReleaseEntry): {
+  groupKey: string | null;
+  seriesId: string | null;
+  seriesName: string | null;
+  seriesHref: string | null;
+} {
+  if (entry.kind === 'owned') {
+    const primary = getBookPrimarySeries(entry.book);
+    const seriesName = (primary?.name ?? entry.seriesName)?.trim() || null;
+    if (!seriesName) {
+      return { groupKey: null, seriesId: null, seriesName: null, seriesHref: null };
+    }
+    const seriesId = primary?.id ?? null;
+    const seriesHref = seriesId
+      ? libraryPaths(entry.book.libraryId ?? null).seriesDetail(seriesId)
+      : null;
+    return {
+      groupKey: seriesName.toLowerCase(),
+      seriesId,
+      seriesName,
+      seriesHref,
+    };
+  }
+
+  const seriesName = entry.seriesName?.trim() || null;
+  if (!seriesName) {
+    return { groupKey: null, seriesId: null, seriesName: null, seriesHref: null };
+  }
+  return {
+    groupKey: seriesName.toLowerCase(),
+    seriesId: entry.seriesId,
+    seriesName,
+    seriesHref: entry.seriesHref,
+  };
+}
+
+function toPreviewBook(entry: ReleaseEntry): ReleaseSeriesPreviewBook {
+  if (entry.kind === 'owned') {
+    return {
+      id: entry.book.id,
+      title: entry.book.title,
+      coverUrl: entry.book.hasCover ? `/api/books/${entry.book.id}/cover` : null,
+      author: entry.authorLabel,
+    };
+  }
+  return {
+    id: entry.key,
+    title: entry.missing.title,
+    coverUrl: entry.missing.coverUrl ?? null,
+    author: entry.authorLabel,
+    isMissing: true,
+  };
+}
+
+/**
+ * Group chronologically sorted release entries by series.
+ * Series with 2+ entries collapse into a single `series-group` item placed at the
+ * position of its first (most recent / soonest) entry; single-entry series and
+ * standalone books remain individual `entry` items.
+ */
+export function groupReleaseEntriesBySeries(
+  entries: readonly ReleaseEntry[]
+): ReleaseDisplayItem[] {
+  const buckets = new Map<
+    string,
+    {
+      seriesId: string | null;
+      seriesName: string;
+      seriesHref: string | null;
+      entries: ReleaseEntry[];
+    }
+  >();
+
+  for (const entry of entries) {
+    const info = getEntrySeriesInfo(entry);
+    if (!info.groupKey || !info.seriesName) continue;
+    const existing = buckets.get(info.groupKey);
+    if (existing) {
+      existing.entries.push(entry);
+      if (!existing.seriesId && info.seriesId) existing.seriesId = info.seriesId;
+      if (info.seriesHref && (!existing.seriesHref || info.seriesId)) {
+        existing.seriesHref = info.seriesHref;
+      }
+    } else {
+      buckets.set(info.groupKey, {
+        seriesId: info.seriesId,
+        seriesName: info.seriesName,
+        seriesHref: info.seriesHref,
+        entries: [entry],
+      });
+    }
+  }
+
+  const emitted = new Set<string>();
+  const result: ReleaseDisplayItem[] = [];
+
+  for (const entry of entries) {
+    const info = getEntrySeriesInfo(entry);
+    if (!info.groupKey) {
+      result.push({ kind: 'entry', entry });
+      continue;
+    }
+
+    const bucket = buckets.get(info.groupKey);
+    if (!bucket || bucket.entries.length < 2) {
+      result.push({ kind: 'entry', entry });
+      continue;
+    }
+
+    if (emitted.has(info.groupKey)) continue;
+    emitted.add(info.groupKey);
+
+    let ownedCount = 0;
+    let missingCount = 0;
+    let authorLabel: string | null = null;
+    const libraryNameSet = new Set<string>();
+
+    for (const item of bucket.entries) {
+      if (item.kind === 'owned') ownedCount++;
+      else missingCount++;
+      if (!authorLabel && item.authorLabel) authorLabel = item.authorLabel;
+      for (const lib of item.libraryNames) libraryNameSet.add(lib);
+    }
+
+    result.push({
+      kind: 'series-group',
+      group: {
+        key: `series-group:${info.groupKey}`,
+        seriesId: bucket.seriesId,
+        seriesName: bucket.seriesName,
+        seriesHref: bucket.seriesHref,
+        authorLabel,
+        publishedDate: bucket.entries[0]!.publishedDate,
+        entries: bucket.entries,
+        previewBooks: bucket.entries.slice(0, 4).map(toPreviewBook),
+        ownedCount,
+        missingCount,
+        libraryNames: Array.from(libraryNameSet),
+      },
+    });
+  }
+
+  return result;
 }

@@ -31,10 +31,30 @@ import {
 import { recordActivity } from './activity-log';
 
 const HARDCOVER_TOKEN_PURPOSE = 'hardcover-token';
+
+export function getUserHardcoverToken(
+  db: AppDatabase,
+  config: AppConfig,
+  userId: string | null | undefined
+): string | null {
+  if (!userId) return null;
+  const row = db
+    .select()
+    .from(userHardcoverSettings)
+    .where(eq(userHardcoverSettings.userId, userId))
+    .get();
+  if (!row?.encryptedToken) return null;
+  try {
+    return decryptSecret(row.encryptedToken, config.JWT_SECRET, HARDCOVER_TOKEN_PURPOSE);
+  } catch {
+    return null;
+  }
+}
 const AUTO_SYNC_THROTTLE_MS = 2 * 60 * 1000; // 2 minutes
 const AUTO_SYNC_DEBOUNCE_MS = 4_000; // 4 seconds
 const AUTO_SYNC_DELTA_PERCENT = 5;
-const STRICT_AUTO_MATCH_THRESHOLD = 0.85;
+const DEFAULT_MIN_PROGRESS_PERCENT = 5;
+const DEFAULT_MIN_MATCH_CONFIDENCE = 0.85;
 const SYNC_UNCHANGED_TOLERANCE_SEC = 15;
 
 export function isHardcoverSyncUpToDate(
@@ -69,6 +89,7 @@ export interface SerializedHardcoverSettings {
   enabled: boolean;
   autoSync: boolean;
   minProgressPercent: number;
+  minMatchConfidence: number;
   lastSyncedAt: string | null;
   lastError: string | null;
   matchedBooksCount: number;
@@ -228,7 +249,8 @@ export class HardcoverSyncService {
       hardcoverUsername: row?.hardcoverUsername ?? null,
       enabled: Boolean(row?.enabled),
       autoSync: row ? Boolean(row.autoSync) : true,
-      minProgressPercent: row?.minProgressPercent ?? 1,
+      minProgressPercent: row?.minProgressPercent ?? DEFAULT_MIN_PROGRESS_PERCENT,
+      minMatchConfidence: row?.minMatchConfidence ?? DEFAULT_MIN_MATCH_CONFIDENCE,
       lastSyncedAt: row?.lastSyncedAt ?? null,
       lastError: row?.lastError ?? null,
       matchedBooksCount,
@@ -267,6 +289,7 @@ export class HardcoverSyncService {
       enabled?: boolean;
       autoSync?: boolean;
       minProgressPercent?: number;
+      minMatchConfidence?: number;
     }
   ): Promise<SerializedHardcoverSettings> {
     const nowIso = new Date().toISOString();
@@ -310,7 +333,11 @@ export class HardcoverSyncService {
     const nextMinProgress =
       patch.minProgressPercent !== undefined
         ? Math.max(0, Math.min(100, patch.minProgressPercent))
-        : (existing?.minProgressPercent ?? 1);
+        : (existing?.minProgressPercent ?? DEFAULT_MIN_PROGRESS_PERCENT);
+    const nextMinMatchConfidence =
+      patch.minMatchConfidence !== undefined
+        ? Math.max(0, Math.min(1, patch.minMatchConfidence))
+        : (existing?.minMatchConfidence ?? DEFAULT_MIN_MATCH_CONFIDENCE);
 
     if (existing) {
       this.db
@@ -322,6 +349,7 @@ export class HardcoverSyncService {
           enabled: nextEnabled,
           autoSync: nextAutoSync,
           minProgressPercent: nextMinProgress,
+          minMatchConfidence: nextMinMatchConfidence,
           lastError: nextLastError,
           updatedAt: nowIso,
         })
@@ -338,6 +366,7 @@ export class HardcoverSyncService {
           enabled: nextEnabled,
           autoSync: nextAutoSync,
           minProgressPercent: nextMinProgress,
+          minMatchConfidence: nextMinMatchConfidence,
           lastSyncedAt: null,
           lastError: nextLastError,
           createdAt: nowIso,
@@ -547,6 +576,7 @@ export class HardcoverSyncService {
       durationSec: number;
     },
     opts?: {
+      minMatchConfidence?: number;
       signal?: AbortSignal;
       onStage?: (stage: string) => void;
     }
@@ -641,7 +671,8 @@ export class HardcoverSyncService {
             bestCandidate = cand;
           }
         }
-        if (bestCandidate && bestScore >= STRICT_AUTO_MATCH_THRESHOLD) {
+        const minMatchConfidence = opts?.minMatchConfidence ?? DEFAULT_MIN_MATCH_CONFIDENCE;
+        if (bestCandidate && bestScore >= minMatchConfidence) {
           let resolvedBook = bestCandidate;
           if (resolvedBook.editions.length === 0) {
             opts?.onStage?.('Loading Hardcover editions…');
@@ -796,6 +827,7 @@ export class HardcoverSyncService {
     let mapping: UserHardcoverBookRow | null = null;
     try {
       mapping = await this.resolveOrCreateMapping(userId, client, book, {
+        minMatchConfidence: settings.minMatchConfidence,
         signal: opts?.signal,
         onStage: opts?.onStage,
       });

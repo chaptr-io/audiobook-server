@@ -61,9 +61,13 @@ export function appendLocalPlaybackHistory(
     const posDelta = Math.abs(latest.positionSec - input.positionSec);
     const timeDelta = Math.abs(Date.parse(createdAt) - Date.parse(latest.createdAt));
     const sameTrack = (latest.trackId ?? null) === (input.trackId ?? null);
+    const isPause = (reason: string) => reason === 'pause' || reason.startsWith('pause_');
+    const isResume = (reason: string) => reason === 'resume' || reason.startsWith('resume_');
     const isPlayPauseFlip =
-      (latest.reason === 'pause' && input.reason === 'resume') ||
-      (latest.reason === 'resume' && input.reason === 'pause');
+      (isPause(latest.reason) && isResume(input.reason)) ||
+      (isResume(latest.reason) && isPause(input.reason)) ||
+      (input.reason === 'sleep_timer_shake_reset' && latest.reason !== 'sleep_timer_shake_reset') ||
+      (input.reason === 'sleep_timer_warning' && latest.reason !== 'sleep_timer_warning');
     if (
       !isPlayPauseFlip &&
       sameTrack &&

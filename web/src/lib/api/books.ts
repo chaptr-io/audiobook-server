@@ -7,12 +7,13 @@ import type {
   BookAudibleSearchResponse,
   BookDetail,
   BookLibraryFiles,
+  BookReviewsResponse,
   BookSummary,
   DownloadCheckResponse,
   EmbedJob,
   LibraryParentDirectory,
-  MetadataProvider,
   MetadataSourcesResponse,
+  QuickMatchProvider,
   UpdateBookMetadataInput,
 } from '../../types/api';
 import { apiRequest } from './client';
@@ -292,7 +293,7 @@ export const booksApi = {
       asin?: string;
       isbn?: string;
       region?: AudibleRegion;
-      provider?: MetadataProvider;
+      provider?: QuickMatchProvider;
     }
   ) => {
     const qs = new URLSearchParams();
@@ -316,6 +317,20 @@ export const booksApi = {
         body: JSON.stringify({ url, writeSidecar }),
       }
     ),
+  searchCoverImages: (query: string) => {
+    const qs = new URLSearchParams();
+    qs.set('q', query);
+    return apiRequest<{
+      results: Array<{
+        title: string;
+        imageUrl: string;
+        thumbnailUrl: string;
+        width: number | null;
+        height: number | null;
+        sourceUrl: string | null;
+      }>;
+    }>(`/api/books/cover-search?${qs.toString()}`);
+  },
   applyAudibleMatch: (id: string, payload: ApplyAudibleMatchInput) =>
     apiRequest<{
       book: BookSummary;
@@ -333,4 +348,30 @@ export const booksApi = {
       `/api/books/${encodeURIComponent(id)}/match?writeSidecar=${writeSidecar ? 'true' : 'false'}`,
       { method: 'DELETE' }
     ),
+  markBookManualMatch: (id: string, writeSidecar = true) =>
+    apiRequest<{ book: BookSummary; sidecarWritten: boolean }>(
+      `/api/books/${encodeURIComponent(id)}/match/manual?writeSidecar=${writeSidecar ? 'true' : 'false'}`,
+      { method: 'POST' }
+    ),
+  getBookReviews: (
+    id: string,
+    opts?: {
+      region?: AudibleRegion;
+      page?: number;
+      sort?: 'helpful' | 'recent';
+      provider?: 'audible' | 'hardcover';
+      star?: number;
+    }
+  ) => {
+    const qs = new URLSearchParams();
+    if (opts?.region) qs.set('region', opts.region);
+    if (opts?.page && opts.page > 1) qs.set('page', String(opts.page));
+    if (opts?.sort) qs.set('sort', opts.sort);
+    if (opts?.provider) qs.set('provider', opts.provider);
+    if (opts?.star && opts.star >= 1 && opts.star <= 5) qs.set('star', String(opts.star));
+    const query = qs.toString();
+    return apiRequest<BookReviewsResponse>(
+      `/api/books/${encodeURIComponent(id)}/reviews${query ? `?${query}` : ''}`
+    );
+  },
 };

@@ -58,7 +58,15 @@ export const QUICK_MATCH_OVERWRITE_FIELDS = [
 
 export type QuickMatchOverwriteField = (typeof QUICK_MATCH_OVERWRITE_FIELDS)[number];
 
-export type QuickMatchProvider = 'auto' | 'audible' | 'itunes' | 'google_books' | 'open_library';
+export type QuickMatchProvider =
+  | 'auto'
+  | 'audible'
+  | 'itunes'
+  | 'google_books'
+  | 'open_library'
+  | 'hardcover'
+  | 'librivox'
+  | 'internet_archive';
 
 export interface BatchQuickMatchOptions {
   region?: AudibleRegion;
@@ -70,6 +78,7 @@ export interface BatchQuickMatchOptions {
   skipIfAsin?: boolean;
   writeSidecar?: boolean;
   excludeTranslators?: boolean;
+  hardcoverToken?: string;
 }
 
 export interface BatchRescanOptions {
@@ -97,4 +106,12 @@ export interface BatchMatchAuthorsOptions {
   region?: AudibleRegion;
   overwriteImage?: boolean;
   overwriteBio?: boolean;
+}
+
+export interface BatchRefreshRatingsOptions {
+  region?: AudibleRegion;
+  onlyMissing?: boolean;
+  hardcoverToken?: string | null;
+  googleBooksApiKey?: string | null;
+  scopeLabel?: string;
 }

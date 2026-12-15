@@ -14,10 +14,16 @@ import type { BatchConvertTelemetry, BatchJobState } from '../../events';
 import { BatchJobConflictError } from '../types';
 import type { BatchJobHost } from './host';
 
+export interface BatchConvertPerBookOverride {
+  bitrate?: ConvertBitratePreset;
+  mono?: boolean;
+}
+
 export interface BatchConvertJobOptions {
   format: ConvertTargetFormat;
   bitrate: ConvertBitratePreset;
   mono?: boolean;
+  perBookOptions?: Record<string, BatchConvertPerBookOverride>;
   sourceVersionId?: string;
   originalHandling?: ConvertOriginalHandling;
   actor?: BookHistoryActor;
@@ -187,10 +193,11 @@ export function startBatchConvertJob(
         host.events.emitBatchProgress(job);
 
         try {
+          const bookOverride = options.perBookOptions?.[book.id];
           const result = await convertBookAudio(host.db, book.id, {
             format: options.format,
-            bitrate: options.bitrate,
-            mono: options.mono,
+            bitrate: bookOverride?.bitrate ?? options.bitrate,
+            mono: bookOverride?.mono ?? options.mono,
             sourceVersionId: options.sourceVersionId,
             originalHandling: options.originalHandling,
             coversDir: host.config.coversDir,
@@ -307,7 +314,7 @@ export function startBatchConvertJob(
             }`;
 
       recordActivity(host.db, {
-        category: 'job',
+        category: 'convert',
         action: 'convert_audio',
         status:
           job.status === 'cancelled'

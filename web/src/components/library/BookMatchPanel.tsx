@@ -21,6 +21,12 @@ import {
   writeStoredAudibleRegion,
 } from '../../lib/external-links';
 import { formatDurationLong, formatPublishedDate } from '../../lib/format';
+import { formatMatchSourceLabel } from '../../lib/match-sources';
+import {
+  DEFAULT_MATCH_PROVIDER,
+  providerSupportsRegion,
+  QUICK_MATCH_PROVIDER_OPTIONS,
+} from '../../lib/metadata-providers';
 import {
   filterTranslatorAuthors,
   normalizeAuthorNames,
@@ -36,9 +42,10 @@ import type {
   BookDetail,
   BookSummary,
   EmbedJob,
-  MetadataProvider,
+  QuickMatchProvider,
   SuggestedAudibleQuery,
 } from '../../types/api';
+import { RatingBadge } from '../shared/RatingBadge';
 import { ClearableInput } from '../ui/ClearableInput';
 import { RichText } from '../ui/RichText';
 
@@ -73,7 +80,7 @@ type SelectableFieldKey =
   | 'abridged'
   | 'description';
 
-interface AudibleMatchPanelProps {
+interface BookMatchPanelProps {
   detail: BookDetail;
   coverVersion?: number;
   initialRegion?: AudibleRegion;
@@ -121,18 +128,11 @@ function defaultSelectionForMatch(match: AudibleBookMatch): Record<SelectableFie
   };
 }
 
-const PROVIDER_OPTIONS: Array<{ value: MetadataProvider; label: string }> = [
-  { value: 'audible', label: 'Audible' },
-  { value: 'itunes', label: 'Apple Books' },
-  { value: 'google_books', label: 'Google Books' },
-  { value: 'open_library', label: 'Open Library' },
-];
-
 function getMatchKey(match: Pick<AudibleBookMatch, 'asin' | 'externalId' | 'title'>): string {
   return match.asin || match.externalId || match.title;
 }
 
-export function AudibleMatchPanel({
+export function BookMatchPanel({
   detail,
   coverVersion = 0,
   initialRegion,
@@ -140,9 +140,8 @@ export function AudibleMatchPanel({
   onRegionChange,
   onClose,
   onApplied,
-}: AudibleMatchPanelProps) {
-  const [provider, setProvider] = useState<MetadataProvider>('audible');
-  const providerLabel = PROVIDER_OPTIONS.find((p) => p.value === provider)?.label ?? 'Audible';
+}: BookMatchPanelProps) {
+  const [provider, setProvider] = useState<QuickMatchProvider>(DEFAULT_MATCH_PROVIDER);
   const [searchTitle, setSearchTitle] = useState(detail.title);
   const [searchAuthor, setSearchAuthor] = useState(detail.author ?? '');
   const [searchAsin, setSearchAsin] = useState(detail.asin ?? '');
@@ -158,6 +157,7 @@ export function AudibleMatchPanel({
   }, [initialRegion]);
 
   const [searching, setSearching] = useState(false);
+  const [markingManual, setMarkingManual] = useState(false);
   const { book: activePlayerBook } = usePlayerState();
   const { closePlayer } = usePlayerActions();
   const player = { book: activePlayerBook, closePlayer };
@@ -169,8 +169,14 @@ export function AudibleMatchPanel({
   const [searchInfo, setSearchInfo] = useState<AudibleSearchInfo | null>(null);
   const [lastSearchMode, setLastSearchMode] = useState<'auto' | 'manual'>('auto');
   const searchSeqRef = useRef(0);
+  const selectedMatchRef = useRef<HTMLDivElement | null>(null);
 
   const [selectedMatch, setSelectedMatch] = useState<AudibleBookMatch | null>(null);
+  const providerLabel = selectedMatch
+    ? formatMatchSourceLabel(selectedMatch.source === 'audnexus' ? 'audible' : selectedMatch.source)
+    : provider === 'auto'
+      ? 'Auto'
+      : (QUICK_MATCH_PROVIDER_OPTIONS.find((p) => p.value === provider)?.label ?? 'Auto');
   const [selectedFields, setSelectedFields] = useState<Record<SelectableFieldKey, boolean>>(() => ({
     cover: true,
     title: true,
@@ -199,6 +205,22 @@ export function AudibleMatchPanel({
   const [currentCoverDims, setCurrentCoverDims] = useState<{ w: number; h: number } | null>(null);
   const [audibleCoverDims, setAudibleCoverDims] = useState<{ w: number; h: number } | null>(null);
 
+  const isRectangularDims = (dims: { w: number; h: number } | null): boolean => {
+    if (!dims || dims.w <= 0 || dims.h <= 0) return false;
+    return Math.abs(dims.w - dims.h) / Math.max(dims.w, dims.h) > 0.1;
+  };
+
+  useEffect(() => {
+    if (
+      currentCoverDims &&
+      !isRectangularDims(currentCoverDims) &&
+      audibleCoverDims &&
+      isRectangularDims(audibleCoverDims)
+    ) {
+      setSelectedFields((prev) => (prev.cover ? { ...prev, cover: false } : prev));
+    }
+  }, [currentCoverDims, audibleCoverDims]);
+
   const runSearch = useCallback(
     async (opts: {
       mode: 'auto' | 'manual';
@@ -207,7 +229,7 @@ export function AudibleMatchPanel({
       asin?: string;
       isbn?: string;
       region: AudibleRegion;
-      provider?: MetadataProvider;
+      provider?: QuickMatchProvider;
     }) => {
       const effectiveProvider = opts.provider ?? provider;
       if (
@@ -263,7 +285,7 @@ export function AudibleMatchPanel({
     void runSearch({
       mode: 'auto',
       region: initialRegion ?? readStoredAudibleRegion(),
-      provider: 'audible',
+      provider: DEFAULT_MATCH_PROVIDER,
     });
   }, [detail.id, detail.title, detail.author, detail.asin, detail.isbn, initialRegion, runSearch]);
 
@@ -305,6 +327,11 @@ export function AudibleMatchPanel({
     setApplyError(null);
   };
 
+  useEffect(() => {
+    if (!selectedMatch) return;
+    selectedMatchRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+  }, [selectedMatch]);
+
   const toggleField = (key: SelectableFieldKey) => {
     setSelectedFields((prev) => ({ ...prev, [key]: !prev[key] }));
   };
@@ -328,7 +355,7 @@ export function AudibleMatchPanel({
       writeSidecar,
       embedAudio,
       excludeTranslators,
-      source: provider,
+      source: selectedMatch.source === 'audnexus' ? 'audible' : selectedMatch.source,
     };
 
     if (selectedFields.title && selectedMatch.title) {
@@ -379,6 +406,10 @@ export function AudibleMatchPanel({
     }
     if (selectedFields.cover && selectedMatch.coverUrl) {
       payload.coverUrl = selectedMatch.coverUrl;
+    }
+    if (selectedMatch.rating != null && selectedMatch.rating > 0) {
+      payload.rating = selectedMatch.rating;
+      payload.ratingCount = selectedMatch.ratingCount ?? null;
     }
 
     try {
@@ -592,7 +623,7 @@ export function AudibleMatchPanel({
                   name="provider"
                   value={provider}
                   onChange={(e) => {
-                    const next = e.target.value as MetadataProvider;
+                    const next = e.target.value as QuickMatchProvider;
                     setProvider(next);
                     void runSearch({
                       mode: searchTitle.trim() || searchAuthor.trim() ? 'manual' : 'auto',
@@ -606,7 +637,7 @@ export function AudibleMatchPanel({
                   }}
                   className="w-full rounded-lg border border-stone-700 bg-stone-950 px-2.5 py-2 text-xs text-stone-100 outline-none focus:border-amber-500"
                 >
-                  {PROVIDER_OPTIONS.map((p) => (
+                  {QUICK_MATCH_PROVIDER_OPTIONS.map((p) => (
                     <option key={p.value} value={p.value}>
                       {p.label}
                     </option>
@@ -707,7 +738,7 @@ export function AudibleMatchPanel({
                   id="audible-match-region"
                   name="region"
                   value={region}
-                  disabled={provider === 'google_books' || provider === 'open_library'}
+                  disabled={!providerSupportsRegion(provider)}
                   onChange={(e) => {
                     const next = e.target.value;
                     if (!isValidAudibleRegion(next)) return;
@@ -739,10 +770,48 @@ export function AudibleMatchPanel({
                 </button>
               </div>
             </div>
-            <p className="text-[11px] text-stone-500">
-              Tip: Entering an exact 10-character ASIN bypasses title search. Local duration:{' '}
-              <span className="text-stone-300">{formatDurationLong(detail.durationSec)}</span>.
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[11px] text-stone-500">
+                Tip: Entering an exact 10-character ASIN bypasses title search. Local duration:{' '}
+                <span className="text-stone-300">{formatDurationLong(detail.durationSec)}</span>.
+              </p>
+              {!detail.isMatched && (
+                <button
+                  type="button"
+                  disabled={markingManual}
+                  onClick={async () => {
+                    setMarkingManual(true);
+                    try {
+                      const res = await api.markBookManualMatch(detail.id, true);
+                      onApplied({
+                        book: res.book,
+                        sidecarWritten: res.sidecarWritten,
+                        coverUpdated: false,
+                        coverError: null,
+                        embedJob: null,
+                      });
+                    } catch (err) {
+                      setSearchError(
+                        err instanceof Error
+                          ? err.message
+                          : 'Failed to mark book as manually verified'
+                      );
+                    } finally {
+                      setMarkingManual(false);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1 text-[11px] font-medium text-stone-200 transition hover:border-amber-500/60 hover:text-amber-300 disabled:opacity-50"
+                  title="Mark this book as verified without an external metadata provider"
+                >
+                  {markingManual ? (
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                  ) : (
+                    <Check className="h-3 w-3 text-emerald-400" />
+                  )}
+                  Mark as Manually Verified
+                </button>
+              )}
+            </div>
           </form>
 
           {splitFilePath && (
@@ -962,6 +1031,18 @@ export function AudibleMatchPanel({
                       </div>
 
                       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] text-stone-400">
+                        <span className="rounded bg-stone-800/90 px-1.5 py-0.5 font-medium text-stone-200 ring-1 ring-stone-700/80">
+                          {formatMatchSourceLabel(
+                            match.source === 'audnexus' ? 'audible' : match.source
+                          )}
+                        </span>
+                        {match.rating != null && match.rating > 0 && (
+                          <RatingBadge
+                            rating={match.rating}
+                            ratingCount={match.ratingCount}
+                            compact
+                          />
+                        )}
                         {match.durationSec && (
                           <span
                             className={
@@ -1001,7 +1082,13 @@ export function AudibleMatchPanel({
 
       {/* Field-by-field Preview & Selective Apply */}
       {selectedMatch && (
-        <div className="space-y-4">
+        <div
+          ref={selectedMatchRef}
+          className="space-y-4"
+          style={{
+            scrollMarginTop: `calc(var(--app-sticky-top, 65px) + ${stickyTopOffset}px + 0.5rem)`,
+          }}
+        >
           {/* Sticky Top Action Bar: Navigation & Apply CTA */}
           <div
             className="sticky z-20 rounded-xl border border-amber-500/25 bg-stone-950/95 px-3 py-2 shadow-lg shadow-black/40 backdrop-blur-md sm:px-3.5 sm:py-2.5"
@@ -1127,6 +1214,11 @@ export function AudibleMatchPanel({
                 }
               }
 
+              const candidateIsRectangular = isRectangularDims(audibleCoverDims);
+              const currentIsSquare = Boolean(
+                currentCoverDims && !isRectangularDims(currentCoverDims)
+              );
+
               return (
                 <div
                   onClick={() => toggleField('cover')}
@@ -1151,13 +1243,27 @@ export function AudibleMatchPanel({
                       />
                       Update Cover Art from {providerLabel}
                     </label>
-                    {resolutionBadge && (
-                      <span
-                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${resolutionBadge.className}`}
-                      >
-                        {resolutionBadge.label}
-                      </span>
-                    )}
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {candidateIsRectangular && (
+                        <span
+                          className="rounded-full bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-amber-300 ring-1 ring-amber-500/35"
+                          title={
+                            currentIsSquare
+                              ? 'Candidate cover is rectangular while your current cover is square'
+                              : 'Candidate cover is rectangular'
+                          }
+                        >
+                          Rectangular
+                        </span>
+                      )}
+                      {resolutionBadge && (
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${resolutionBadge.className}`}
+                        >
+                          {resolutionBadge.label}
+                        </span>
+                      )}
+                    </div>
                   </div>
 
                   <div className="grid grid-cols-1 items-center gap-3 sm:grid-cols-[1fr_auto_1fr]">

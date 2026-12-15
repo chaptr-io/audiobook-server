@@ -39,13 +39,11 @@ const REGIONS: Array<{ code: AudibleRegion; label: string }> = [
   { code: 'jp', label: 'Japan (.co.jp)' },
 ];
 
-const QUICK_MATCH_PROVIDERS: Array<{ value: QuickMatchProvider; label: string }> = [
-  { value: 'auto', label: 'Auto (Audible → Apple Books → Google Books → Open Library)' },
-  { value: 'audible', label: 'Audible only' },
-  { value: 'itunes', label: 'Apple Books (iTunes)' },
-  { value: 'google_books', label: 'Google Books' },
-  { value: 'open_library', label: 'Open Library' },
-];
+import {
+  DEFAULT_MATCH_PROVIDER,
+  providerSupportsRegion,
+  QUICK_MATCH_PROVIDER_OPTIONS,
+} from '../../lib/metadata-providers';
 
 export function BatchQuickMatchModal({
   books,
@@ -53,7 +51,7 @@ export function BatchQuickMatchModal({
   onClose,
   onStarted,
 }: BatchQuickMatchModalProps) {
-  const [provider, setProvider] = useState<QuickMatchProvider>('auto');
+  const [provider, setProvider] = useState<QuickMatchProvider>(DEFAULT_MATCH_PROVIDER);
   const [region, setRegion] = useState<AudibleRegion>('us');
   const [overwriteFields, setOverwriteFields] = useState(true);
   const [selectedOverwriteFields, setSelectedOverwriteFields] = useState<
@@ -196,7 +194,7 @@ export function BatchQuickMatchModal({
                 onChange={(e) => setProvider(e.target.value as QuickMatchProvider)}
                 className="w-full appearance-none rounded-xl border border-stone-700 bg-stone-950 py-2 pl-3 pr-9 text-sm text-stone-100 outline-none focus:border-amber-500"
               >
-                {QUICK_MATCH_PROVIDERS.map((p) => (
+                {QUICK_MATCH_PROVIDER_OPTIONS.map((p) => (
                   <option key={p.value} value={p.value}>
                     {p.label}
                   </option>
@@ -218,7 +216,7 @@ export function BatchQuickMatchModal({
                 id="batch-quick-match-region"
                 name="region"
                 value={region}
-                disabled={provider === 'google_books' || provider === 'open_library'}
+                disabled={!providerSupportsRegion(provider)}
                 onChange={(e) => setRegion(e.target.value as AudibleRegion)}
                 className="w-full appearance-none rounded-xl border border-stone-700 bg-stone-950 py-2 pl-3 pr-9 text-sm text-stone-100 outline-none focus:border-amber-500 disabled:opacity-50"
               >

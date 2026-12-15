@@ -1,4 +1,5 @@
 import {
+  ArrowRightLeft,
   CheckCircle2,
   ChevronDown,
   Download,
@@ -10,6 +11,7 @@ import {
   RotateCcw,
   Settings2,
   Sparkles,
+  Star,
   Trash2,
   X,
 } from 'lucide-react';
@@ -38,7 +40,9 @@ export interface SelectionBatchActions {
   onOpenBatchEdit: () => void;
   onOpenBatchDelete: () => void;
   onOpenQuickMatch: () => void;
+  onRefreshRatings?: () => void;
   onOpenOrganize: () => void;
+  onOpenConvert?: () => void;
   onQuickEmbed: () => void;
   onRescan: () => void;
   onDownload: () => void;
@@ -76,7 +80,9 @@ export function SelectionManageMenu({
     onOpenBatchEdit,
     onOpenBatchDelete,
     onOpenQuickMatch,
+    onRefreshRatings,
     onOpenOrganize,
+    onOpenConvert,
     onQuickEmbed,
     onRescan,
     onDownload,
@@ -359,6 +365,19 @@ export function SelectionManageMenu({
                 <span>Quick Match</span>
               </button>
 
+              {onRefreshRatings && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={busy}
+                  onClick={() => runAction(onRefreshRatings)}
+                  className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs font-medium text-stone-200 transition hover:bg-stone-800 hover:text-amber-300 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <Star className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                  <span>Refresh Ratings</span>
+                </button>
+              )}
+
               <ToolbarMenuSection label="Files & Audio" />
 
               <button
@@ -382,6 +401,19 @@ export function SelectionManageMenu({
                 <FolderSync className="h-3.5 w-3.5 shrink-0 text-amber-400" />
                 <span>Organize Files…</span>
               </button>
+
+              {onOpenConvert && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={busy || !isOnline}
+                  onClick={() => runAction(onOpenConvert)}
+                  className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs font-medium text-stone-200 transition hover:bg-stone-800 hover:text-amber-300 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <ArrowRightLeft className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                  <span>Merge / Convert Audio…</span>
+                </button>
+              )}
 
               <button
                 type="button"

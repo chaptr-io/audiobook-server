@@ -8,6 +8,7 @@ const TaskTypeSchema = z.enum([
   'library_scan',
   'audible_series_check',
   'loudness_analysis',
+  'refresh_ratings',
   'recycle_bin_purge',
   'database_backup',
 ]);
@@ -25,6 +26,7 @@ const AudibleRegionSchema = z.enum(['us', 'uk', 'ca', 'au', 'de', 'fr', 'jp', 'i
 const TaskOptionsSchema = z.object({
   libraryId: z.string().nullable().optional(),
   force: z.boolean().optional(),
+  onlyMissing: z.boolean().optional(),
   region: AudibleRegionSchema.optional(),
   skipCheckedWithinDays: z.number().int().min(0).max(365).optional(),
   includeCovers: z.boolean().optional(),

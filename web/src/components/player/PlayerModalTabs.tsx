@@ -23,7 +23,7 @@ export function PlayerModalTabs({
     <div
       role="tablist"
       aria-label="Player navigation tabs"
-      className="flex items-center gap-1 border-b border-stone-800/80 bg-stone-900/40 px-4 py-2"
+      className="hidden items-center gap-1 border-b border-stone-800/80 bg-stone-900/40 px-4 py-2 sm:flex"
     >
       {tabs.map((tab) => {
         const selected = tab.id === activeTab;

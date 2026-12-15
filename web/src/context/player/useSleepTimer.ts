@@ -42,7 +42,8 @@ interface UseSleepTimerParams {
         | 'sleep_timer_set'
         | 'sleep_timer_cancelled'
         | 'sleep_timer_expired'
-        | 'sleep_timer_shake_reset',
+        | 'sleep_timer_shake_reset'
+        | 'sleep_timer_warning',
       extra?: { sleepTimerLabel?: string | null; remainingSecBeforeReset?: number | null }
     ) => void;
   }>;
@@ -254,6 +255,7 @@ export function useSleepTimer({
           loudness,
           duckPercent
         );
+        actionsRef.current.emitPlaybackActivity('sleep_timer_warning');
       }
       if (rem <= 0) {
         sleepWarningFiredKeyRef.current = null;

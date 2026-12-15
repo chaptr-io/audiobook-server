@@ -290,12 +290,7 @@ export function startRecycleRestoreJob(
   return host.launchJob('recycle_restore', uniqueIds.length, async (jobId, signal) => {
     try {
       const listed = listRecycledBooks({ db: host.db });
-      const titleById = new Map(
-        listed.items.map((item) => [
-          item.id,
-          item.versionLabel ? `${item.title} (${item.versionLabel})` : item.title,
-        ])
-      );
+      const itemById = new Map(listed.items.map((item) => [item.id, item]));
       let cancelled = false;
 
       for (const id of uniqueIds) {
@@ -303,9 +298,16 @@ export function startRecycleRestoreJob(
           cancelled = true;
           break;
         }
-        const title = titleById.get(id) ?? id;
+        const recycledItem = itemById.get(id);
+        const title = recycledItem
+          ? recycledItem.versionLabel
+            ? `${recycledItem.title} (${recycledItem.versionLabel})`
+            : recycledItem.title
+          : id;
+        const resolvedBookId =
+          recycledItem?.source === 'version' && recycledItem.bookId ? recycledItem.bookId : id;
         const current = host.getJobRef(jobId)!;
-        current.currentBookId = id;
+        current.currentBookId = resolvedBookId;
         current.currentBookTitle = title;
         host.applyBookTelemetry(current, {
           stage: 'Restoring from Recycle Bin',
@@ -320,7 +322,12 @@ export function startRecycleRestoreJob(
             actor
           );
           if (res.restoredCount > 0) {
-            itemResult = { bookId: id, title, status: 'succeeded', message: 'Restored' };
+            itemResult = {
+              bookId: resolvedBookId,
+              title,
+              status: 'succeeded',
+              message: 'Restored',
+            };
           } else if (res.conflicts.length > 0) {
             itemResult = {
               bookId: id,

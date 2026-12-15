@@ -16,6 +16,10 @@ import { books, bookVersions, chapters, libraryFolders, progress, tracks } from 
 import { getMimeTypeForExt } from '../lib/audio-formats';
 import { computeFileFingerprint, generateId } from '../lib/crypto';
 import { createAbortError, isAbortError, probeAudioFile } from '../lib/ffprobe';
+import {
+  probeTrackFileMetadataSnapshot,
+  serializeCachedFileMetadataSnapshot,
+} from '../lib/file-metadata-sync';
 import { copyFileWithProgress } from '../lib/file-transfer';
 import { findExistingSidecarCoverPath } from '../lib/image-info';
 import { isInsideRoot, resolveCoverPath, resolvePathInsideRoot } from '../lib/path-safety';
@@ -267,7 +271,9 @@ export function canStreamCopyToM4b(
   return sourceTracks.every((t) => {
     const codec = (t.codec ?? '').toLowerCase();
     const ext = extname(t.filename).toLowerCase();
-    return codec === 'aac' || (codec === '' && (ext === '.m4b' || ext === '.m4a'));
+    return (
+      codec === 'aac' || (codec === '' && (ext === '.m4b' || ext === '.m4a' || ext === '.mp4'))
+    );
   });
 }
 
@@ -869,13 +875,20 @@ function resolveBookContext(db: AppDatabase, bookId: string, sourceVersionId?: s
     throw new Error(`Book version has no audio tracks: ${book.title}`);
   }
 
+  const trackOrderById = new Map(bookTracks.map((t, idx) => [t.id, idx]));
   const trackIds = bookTracks.map((t) => t.id);
   const bookChapters = db
     .select()
     .from(chapters)
     .where(inArray(chapters.trackId, trackIds))
     .orderBy(asc(chapters.chapterIndex))
-    .all();
+    .all()
+    .sort((a, b) => {
+      const trackDiff =
+        (trackOrderById.get(a.trackId) ?? Number.MAX_SAFE_INTEGER) -
+        (trackOrderById.get(b.trackId) ?? Number.MAX_SAFE_INTEGER);
+      return trackDiff !== 0 ? trackDiff : a.chapterIndex - b.chapterIndex;
+    });
 
   const resolvedTracks = bookTracks.map((t) => {
     const absPath = resolvePathInsideRoot(folder.fullPath, t.relativePath);
@@ -971,6 +984,116 @@ export async function getConvertSourceInfo(
     channelLayout,
     sampleRate,
   };
+}
+
+/**
+ * Fast DB-only batch summary of convert source info for multiple books (no ffprobe).
+ * Uses each book's primary non-trashed version when available.
+ */
+export function getBatchConvertSourceInfo(
+  db: AppDatabase,
+  bookIds: string[]
+): Record<string, ConvertSourceInfo> {
+  const uniqueIds = Array.from(
+    new Set(bookIds.filter((id) => typeof id === 'string' && id.length > 0))
+  );
+  if (uniqueIds.length === 0) return {};
+
+  const bookRows = db
+    .select({ id: books.id, durationSec: books.durationSec })
+    .from(books)
+    .where(inArray(books.id, uniqueIds))
+    .all();
+  if (bookRows.length === 0) return {};
+
+  const foundIds = bookRows.map((b) => b.id);
+  const versionRows = db
+    .select({
+      id: bookVersions.id,
+      bookId: bookVersions.bookId,
+      isPrimary: bookVersions.isPrimary,
+    })
+    .from(bookVersions)
+    .where(and(inArray(bookVersions.bookId, foundIds), isNull(bookVersions.trashedAt)))
+    .all();
+
+  const primaryVersionByBook = new Map<string, string>();
+  for (const v of versionRows) {
+    if (v.isPrimary || !primaryVersionByBook.has(v.bookId)) {
+      primaryVersionByBook.set(v.bookId, v.id);
+    }
+  }
+
+  const trackRows = db
+    .select({
+      bookId: tracks.bookId,
+      versionId: tracks.versionId,
+      filename: tracks.filename,
+      relativePath: tracks.relativePath,
+      sizeBytes: tracks.sizeBytes,
+      durationSec: tracks.durationSec,
+      codec: tracks.codec,
+      bitrate: tracks.bitrate,
+    })
+    .from(tracks)
+    .where(and(inArray(tracks.bookId, foundIds), isNull(tracks.missingAt)))
+    .all();
+
+  const tracksByBook = new Map<string, typeof trackRows>();
+  for (const t of trackRows) {
+    const primaryVersionId = primaryVersionByBook.get(t.bookId);
+    if (primaryVersionId && t.versionId !== primaryVersionId) continue;
+    const list = tracksByBook.get(t.bookId);
+    if (list) list.push(t);
+    else tracksByBook.set(t.bookId, [t]);
+  }
+
+  const result: Record<string, ConvertSourceInfo> = {};
+  for (const book of bookRows) {
+    const bookTracks = tracksByBook.get(book.id) ?? [];
+    const fileCount = bookTracks.length;
+    const totalBytes = bookTracks.reduce((sum, t) => sum + (t.sizeBytes || 0), 0);
+    const totalDurationSec =
+      book.durationSec > 0
+        ? book.durationSec
+        : bookTracks.reduce((sum, t) => sum + (t.durationSec || 0), 0);
+
+    const extSet = new Set<string>();
+    const codecSet = new Set<string>();
+    const bitratesKbps: number[] = [];
+
+    for (const t of bookTracks) {
+      const ext = extname(t.filename || t.relativePath).toLowerCase();
+      if (ext) extSet.add(ext);
+      if (t.codec) codecSet.add(t.codec.toLowerCase());
+      if (typeof t.bitrate === 'number' && t.bitrate > 0) {
+        bitratesKbps.push(Math.round(t.bitrate > 1000 ? t.bitrate / 1000 : t.bitrate));
+      }
+    }
+
+    const minBitrateKbps = bitratesKbps.length > 0 ? Math.min(...bitratesKbps) : null;
+    const maxBitrateKbps = bitratesKbps.length > 0 ? Math.max(...bitratesKbps) : null;
+    const effectiveBitrateKbps =
+      totalDurationSec > 0 && totalBytes > 0
+        ? Math.round((totalBytes * 8) / totalDurationSec / 1000)
+        : minBitrateKbps;
+
+    result[book.id] = {
+      fileCount,
+      totalBytes,
+      totalDurationSec,
+      extensions: [...extSet],
+      codecs: [...codecSet],
+      effectiveBitrateKbps,
+      minBitrateKbps,
+      maxBitrateKbps,
+      channels: null,
+      channelLayout: null,
+      sampleRate: null,
+    };
+  }
+
+  return result;
 }
 
 /**
@@ -1152,6 +1275,7 @@ export async function convertBookAudio(
         endSec: offset + ch.endSec,
       });
     }
+    mergedChapters.sort((a, b) => a.startSec - b.startSec || a.endSec - b.endSec);
   } else if (bookTracks.length > 1) {
     let cursor = 0;
     for (let i = 0; i < bookTracks.length; i++) {
@@ -1546,6 +1670,31 @@ export async function convertBookAudio(
         : mergedChapters;
 
     const finalFingerprint = await computeFileFingerprint(destAbsPath, finalStat.size);
+    const finalCodec = probed?.codec ?? (opts.format === 'm4b' ? 'aac' : 'opus');
+    const finalBitrate = probed?.bitrate ?? null;
+
+    let nextFileMetadataJson: string | null = null;
+    if (makePrimary) {
+      try {
+        const snapshot = await probeTrackFileMetadataSnapshot({
+          absTrackPath: existsSync(tempOutPath) ? tempOutPath : destAbsPath,
+          track: {
+            id: newTrackId,
+            codec: finalCodec,
+            durationSec: finalDurationSec,
+            bitrate: finalBitrate,
+            sizeBytes: finalStat.size,
+            mtimeMs: Math.round(finalStat.mtimeMs),
+          },
+          isSingleFile: true,
+          signal: opts.signal,
+        });
+        nextFileMetadataJson = serializeCachedFileMetadataSnapshot(snapshot);
+      } catch (err) {
+        if (isAbortError(err) || opts.signal?.aborted) throw err;
+        nextFileMetadataJson = null;
+      }
+    }
 
     // Update DB atomically while preserving source version metadata & user progress
     db.transaction((tx) => {
@@ -1647,6 +1796,7 @@ export async function convertBookAudio(
           .set({
             durationSec: finalDurationSec,
             isSingleFile: true,
+            fileMetadataJson: nextFileMetadataJson,
             ...(primaryDir.isStandalone ? { relativePath: outputRelativePath } : {}),
             updatedAt: nowIso,
           })

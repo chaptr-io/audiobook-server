@@ -629,4 +629,84 @@ describe('Hardcover Progress & Status Sync API', () => {
     expect(stages.some((s) => s.includes('Updating Hardcover status'))).toBe(true);
     expect(stages.some((s) => s.includes('Updating reading progress'))).toBe(true);
   });
+
+  it('defaults minProgressPercent to 5 and minMatchConfidence to 0.85, and respects custom minMatchConfidence during auto-match', async () => {
+    const mock = createMockHardcoverFetch();
+    ctx = createTestContext();
+    ctx.deps.fetchFn = mock.fetchFn;
+    const admin = await registerUser(ctx.app, 'admin', 'password1234', 'Web');
+    const headers = {
+      Authorization: `Bearer ${admin.body.accessToken}`,
+      'Content-Type': 'application/json',
+    };
+
+    // Defaults before any settings row exists
+    const initialSettings = (await (
+      await ctx.app.request('/api/hardcover/settings', { headers })
+    ).json()) as { minProgressPercent: number; minMatchConfidence: number };
+    expect(initialSettings.minProgressPercent).toBe(5);
+    expect(initialSettings.minMatchConfidence).toBe(0.85);
+
+    // Save token without overriding thresholds -> defaults persist
+    const saved = (await (
+      await ctx.app.request('/api/hardcover/settings', {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify({ token: 'hc_valid_token', enabled: true, autoSync: false }),
+      })
+    ).json()) as { minProgressPercent: number; minMatchConfidence: number };
+    expect(saved.minProgressPercent).toBe(5);
+    expect(saved.minMatchConfidence).toBe(0.85);
+
+    // Out-of-range minMatchConfidence is rejected by validation
+    const invalidRes = await ctx.app.request('/api/hardcover/settings', {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({ minMatchConfidence: 1.5 }),
+    });
+    expect(invalidRes.status).toBe(400);
+
+    // Seed a book with a leading word variation ("The Project Hail Mary" vs "Project Hail Mary")
+    // so scoreBookMatch uses Jaccard (3/4 = 0.75 -> 0.805, below 0.85 default, above 0.75)
+    await createMp3Fixture(join(ctx.audiobooksDir, 'ProjectHailMaryAlt.mp3'), {
+      durationSec: 120,
+      title: 'The Project Hail Mary',
+      artist: 'Andy Weir',
+    });
+
+    await ctx.app.request('/api/admin/scan', { method: 'POST', headers });
+    const listJson = (await (await ctx.app.request('/api/books', { headers })).json()) as {
+      items: Array<{ id: string; title: string }>;
+    };
+    const book = listJson.items[0]!;
+
+    await ctx.app.request(`/api/books/${book.id}/progress`, {
+      method: 'PUT',
+      headers,
+      body: JSON.stringify({ positionSec: 60, isFinished: false }),
+    });
+
+    // At default 0.85 confidence, auto-match skips the low-confidence candidate
+    const skippedRes = await ctx.deps.hardcoverSync!.syncBook(admin.body.user.id, book.id, {
+      force: true,
+    });
+    expect(skippedRes.status).toBe('skipped');
+    expect(skippedRes.mapping).toBeNull();
+
+    // Lowering minMatchConfidence to 0.75 allows auto-match to link and sync
+    const lowered = (await (
+      await ctx.app.request('/api/hardcover/settings', {
+        method: 'PUT',
+        headers,
+        body: JSON.stringify({ minMatchConfidence: 0.75 }),
+      })
+    ).json()) as { minMatchConfidence: number };
+    expect(lowered.minMatchConfidence).toBe(0.75);
+
+    const matchedRes = await ctx.deps.hardcoverSync!.syncBook(admin.body.user.id, book.id, {
+      force: true,
+    });
+    expect(matchedRes.status).toBe('succeeded');
+    expect(matchedRes.mapping?.hardcoverBookId).toBe(1002);
+  });
 });

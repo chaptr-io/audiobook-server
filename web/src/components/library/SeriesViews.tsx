@@ -25,7 +25,12 @@ import { libraryPaths } from '../../lib/library-routes';
 import { canUserDownload } from '../../lib/permissions';
 import { summarizeSeriesDownloads } from '../../lib/series-downloads';
 import { summarizeSeriesBookStatus } from '../../lib/series-metadata';
-import { mergeSeriesBooksWithMissing } from '../../lib/series-missing';
+import {
+  countSeriesGridItems,
+  filterSeriesGridItems,
+  mergeSeriesBooksWithMissing,
+  type SeriesBookFilter,
+} from '../../lib/series-missing';
 import { detectSeriesSequenceGaps } from '../../lib/sort';
 import { useUnmonitoredMissingBooks } from '../../lib/useUnmonitoredMissingBooks';
 import {
@@ -171,6 +176,7 @@ export function SeriesDetailView({
   onCancelQuickMatchSeries,
   onEmbedSeries,
   onOrganizeSeries,
+  onConvertSeries,
   onOpenClientFolderSetup,
   onBatchJobStarted,
 }: {
@@ -187,6 +193,7 @@ export function SeriesDetailView({
   onCancelQuickMatchSeries?: (seriesId: string) => void;
   onEmbedSeries?: (seriesId: string, seriesName: string, books: BookSummary[]) => void;
   onOrganizeSeries?: (seriesId: string, seriesName: string) => void;
+  onConvertSeries?: (seriesId: string, seriesName: string) => void;
   onOpenClientFolderSetup?: () => void;
   onBatchJobStarted?: (job: BatchJob) => void;
 }) {
@@ -206,6 +213,7 @@ export function SeriesDetailView({
   const [name, setName] = useState(initialCachedSeries?.name ?? '');
   const [description, setDescription] = useState(initialCachedSeries?.description ?? '');
   const [saving, setSaving] = useState(false);
+  const [bookFilter, setBookFilter] = useState<SeriesBookFilter>('all');
   const [error, setError] = useState<string | null>(null);
   const [seriesMoved, setSeriesMoved] = useState(false);
   const [showDownloadModal, setShowDownloadModal] = useState(false);
@@ -376,23 +384,6 @@ export function SeriesDetailView({
     };
   }, [libraryId, seriesId, refreshKey]);
 
-  const onVisibleBooksChange = selection?.onVisibleBooksChange;
-  useEffect(() => {
-    if (!onVisibleBooksChange) return;
-    onVisibleBooksChange(detail?.books ?? []);
-    return () => onVisibleBooksChange([]);
-  }, [detail?.books, onVisibleBooksChange]);
-
-  const detailBooksRef = useRef(detail?.books ?? []);
-  detailBooksRef.current = detail?.books ?? [];
-  const onToggleSelectBook = selection?.onToggleSelect;
-  const handleBookToggleSelect = useCallback(
-    (e: MouseEvent, book: BookSummary) => {
-      onToggleSelectBook?.(book, detailBooksRef.current, e.shiftKey);
-    },
-    [onToggleSelectBook]
-  );
-
   const seriesAuthors = useMemo(() => (detail ? extractSeriesAuthors(detail.books) : []), [detail]);
   const seriesBookStatus = useMemo(
     () => summarizeSeriesBookStatus(detail?.books ?? []),
@@ -441,6 +432,42 @@ export function SeriesDetailView({
   const missingBooks = useMemo(
     () => mergedGrid.items.flatMap((item) => (item.kind === 'missing' ? [item.missing] : [])),
     [mergedGrid.items]
+  );
+
+  const filterCounts = useMemo(() => countSeriesGridItems(mergedGrid.items), [mergedGrid.items]);
+
+  useEffect(() => {
+    setBookFilter('all');
+  }, [seriesId]);
+
+  const effectiveFilter: SeriesBookFilter =
+    bookFilter !== 'all' && filterCounts[bookFilter] === 0 ? 'all' : bookFilter;
+
+  const filteredGridItems = useMemo(
+    () => filterSeriesGridItems(mergedGrid.items, effectiveFilter),
+    [mergedGrid.items, effectiveFilter]
+  );
+
+  const visibleOwnedBooks = useMemo(
+    () => filteredGridItems.flatMap((item) => (item.kind === 'owned' ? [item.book] : [])),
+    [filteredGridItems]
+  );
+
+  const onVisibleBooksChange = selection?.onVisibleBooksChange;
+  useEffect(() => {
+    if (!onVisibleBooksChange) return;
+    onVisibleBooksChange(visibleOwnedBooks);
+    return () => onVisibleBooksChange([]);
+  }, [visibleOwnedBooks, onVisibleBooksChange]);
+
+  const detailBooksRef = useRef<BookSummary[]>([]);
+  detailBooksRef.current = visibleOwnedBooks;
+  const onToggleSelectBook = selection?.onToggleSelect;
+  const handleBookToggleSelect = useCallback(
+    (e: MouseEvent, book: BookSummary) => {
+      onToggleSelectBook?.(book, detailBooksRef.current, e.shiftKey);
+    },
+    [onToggleSelectBook]
   );
 
   const handleSave = async (e: FormEvent) => {
@@ -537,6 +564,9 @@ export function SeriesDetailView({
         unmonitoredCount={mergedGrid.unmonitoredCount}
         showUnmonitored={showUnmonitored}
         onToggleShowUnmonitored={() => setShowUnmonitored((prev) => !prev)}
+        activeFilter={effectiveFilter}
+        onFilterChange={setBookFilter}
+        filterCounts={filterCounts}
         audibleRegion={audibleRegion}
         onAudibleRegionChange={handleAudibleRegionChange}
         customSearchLinks={customSearchLinks}
@@ -555,6 +585,7 @@ export function SeriesDetailView({
         onCancelQuickMatchSeries={onCancelQuickMatchSeries}
         onEmbedSeries={onEmbedSeries}
         onOrganizeSeries={onOrganizeSeries}
+        onConvertSeries={onConvertSeries}
         onOpenClientFolderSetup={onOpenClientFolderSetup}
         onOpenDownloadModal={() => setShowDownloadModal(true)}
         onCancelDownloads={() => {
@@ -593,7 +624,7 @@ export function SeriesDetailView({
       <SeriesBooksSection
         seriesId={detail.id}
         seriesName={detail.name}
-        items={mergedGrid.items}
+        items={filteredGridItems}
         viewMode={viewMode}
         cardSizePx={cardSizePx}
         coverVersions={coverVersions}

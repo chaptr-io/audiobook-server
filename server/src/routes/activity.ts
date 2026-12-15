@@ -13,6 +13,7 @@ import { ErrorSchema } from './schemas';
 const ActivityCategoryEnum = z.enum([
   'scan',
   'job',
+  'convert',
   'book',
   'inbox',
   'transfer',
@@ -69,6 +70,7 @@ const PlaybackEventBodySchema = z.object({
     'sleep_timer_cancelled',
     'sleep_timer_expired',
     'sleep_timer_shake_reset',
+    'sleep_timer_warning',
   ]),
   bookId: z.string().min(1),
   bookTitle: z.string().min(1).max(300),
@@ -78,9 +80,29 @@ const PlaybackEventBodySchema = z.object({
   chapterTitle: z.string().max(300).nullable().optional(),
   sleepTimerLabel: z.string().max(100).nullable().optional(),
   remainingSecBeforeReset: z.number().nonnegative().nullable().optional(),
+  pauseReason: z
+    .enum([
+      'pause',
+      'pause_noisy',
+      'pause_audio_focus',
+      'pause_media_button',
+      'pause_sleep_timer',
+      'pause_remote',
+    ])
+    .nullable()
+    .optional(),
   device: z.enum(['web', 'android']).optional(),
   occurredAt: z.string().datetime({ offset: true }).optional(),
 });
+
+const PAUSE_REASON_LABELS: Record<string, string> = {
+  pause: 'In-app',
+  pause_noisy: 'Headset disconnected',
+  pause_audio_focus: 'Audio focus lost',
+  pause_media_button: 'Media button / headset',
+  pause_sleep_timer: 'Sleep timer',
+  pause_remote: 'Remote',
+};
 
 function formatPlaybackTimestamp(sec: number | undefined): string {
   if (typeof sec !== 'number' || !Number.isFinite(sec) || sec < 0) return '0:00';
@@ -294,9 +316,11 @@ export function createActivityRoutes(deps: AppDependencies) {
       case 'play_started':
         summary = `Started playing "${title}" at ${posStr}`;
         break;
-      case 'play_paused':
-        summary = `Paused "${title}" at ${posStr}`;
+      case 'play_paused': {
+        const reasonLabel = body.pauseReason ? PAUSE_REASON_LABELS[body.pauseReason] : undefined;
+        summary = `Paused "${title}" at ${posStr}${reasonLabel ? ` (${reasonLabel})` : ''}`;
         break;
+      }
       case 'sleep_timer_set':
         summary = `Sleep timer set${body.sleepTimerLabel ? ` (${body.sleepTimerLabel})` : ''} on "${title}" at ${posStr}`;
         break;
@@ -314,6 +338,9 @@ export function createActivityRoutes(deps: AppDependencies) {
         summary = `Sleep timer reset by shake on "${title}" at ${posStr}${remStr}`;
         break;
       }
+      case 'sleep_timer_warning':
+        summary = `Sleep timer warning tone played on "${title}" at ${posStr}`;
+        break;
     }
 
     recordActivity(deps.db, {
@@ -333,6 +360,7 @@ export function createActivityRoutes(deps: AppDependencies) {
         chapterTitle: body.chapterTitle ?? undefined,
         sleepTimerLabel: body.sleepTimerLabel ?? undefined,
         remainingSecBeforeReset: body.remainingSecBeforeReset ?? undefined,
+        pauseReason: body.pauseReason ?? undefined,
         device: body.device ?? undefined,
         clientOccurredAt: body.occurredAt ?? undefined,
       },

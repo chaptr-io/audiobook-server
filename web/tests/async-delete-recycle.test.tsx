@@ -159,13 +159,15 @@ describe('async BatchDeleteModal and RecycleBinSection (H16)', () => {
       </MemoryRouter>
     );
 
-    // Wait for initial listRecycleBin load, then expand SettingsPanel
+    // Wait for initial listRecycleBin load (SettingsPanel is expanded by default)
     await act(async () => {
       await new Promise((r) => setTimeout(r, 0));
     });
-    await act(async () => {
-      fireEvent.click(within(document.body).getByRole('button', { name: /Recycle Bin/i }));
-    });
+    expect(
+      within(document.body)
+        .getByRole('button', { name: /Recycle Bin/i })
+        .getAttribute('aria-expanded')
+    ).toBe('true');
 
     const restoreBtn = within(document.body).getByRole('button', { name: 'Restore' });
     await act(async () => {

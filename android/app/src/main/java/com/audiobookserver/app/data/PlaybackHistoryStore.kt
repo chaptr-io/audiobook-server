@@ -115,8 +115,10 @@ class PlaybackHistoryStore(context: Context) {
                 }
                 val sameTrack = (latest.trackId?.takeIf { it.isNotBlank() }) == normalizedTrack
                 val isPlayPauseFlip =
-                    (latest.reason == "pause" && reason == "resume") ||
-                        (latest.reason == "resume" && reason == "pause")
+                    (isPauseReason(latest.reason) && isResumeReason(reason)) ||
+                        (isResumeReason(latest.reason) && isPauseReason(reason)) ||
+                        (reason == "sleep_timer_shake_reset" && latest.reason != "sleep_timer_shake_reset") ||
+                        (reason == "sleep_timer_warning" && latest.reason != "sleep_timer_warning")
                 if (!isPlayPauseFlip && sameTrack && posDelta < DEDUP_POSITION_DELTA_SEC && timeDelta < DEDUP_TIME_WINDOW_MS) {
                     return AppendPlaybackHistoryResult(
                         entry = latest,
@@ -161,14 +163,41 @@ class PlaybackHistoryStore(context: Context) {
                 .take(MAX_ENTRIES)
         }
 
+        fun isPauseReason(reason: String): Boolean =
+            reason == "pause" || reason.startsWith("pause_")
+
+        fun isResumeReason(reason: String): Boolean =
+            reason == "resume" || reason.startsWith("resume_")
+
         fun reasonLabel(reason: String): String = when (reason) {
             "seek" -> "Seek"
             "chapter" -> "Chapter"
             "skip" -> "Skip"
-            "pause" -> "Pause"
-            "resume" -> "Play"
+            "pause" -> "Pause (App)"
+            "pause_noisy" -> "Pause (Headset)"
+            "pause_audio_focus" -> "Pause (Audio focus)"
+            "pause_media_button" -> "Pause (Media button)"
+            "pause_sleep_timer" -> "Pause (Sleep timer)"
+            "pause_remote" -> "Pause (Remote)"
+            "pause_keyboard" -> "Pause (Keyboard)"
+            "resume" -> "Play (App)"
+            "resume_media_button" -> "Play (Media button)"
+            "resume_audio_focus" -> "Play (Audio focus)"
+            "resume_remote" -> "Play (Remote)"
+            "resume_keyboard" -> "Play (Keyboard)"
+            "sleep_timer_shake_reset" -> "Sleep timer (Shake)"
+            "sleep_timer_warning" -> "Sleep timer (Warning)"
             "history_jump" -> "Undo"
             else -> "Seek"
+        }
+
+        fun formatChapterLabel(title: String?): String? {
+            val trimmed = title?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+            return if (trimmed.all { it.isDigit() }) {
+                "Chapter ${trimmed.toIntOrNull() ?: trimmed}"
+            } else {
+                trimmed
+            }
         }
 
         fun formatRelativeTime(iso: String, nowMs: Long = System.currentTimeMillis()): String {

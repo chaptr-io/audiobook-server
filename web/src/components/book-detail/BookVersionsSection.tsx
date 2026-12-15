@@ -263,7 +263,7 @@ export function BookVersionsSection({
             <div className="mt-4 border-t border-stone-800 pt-3">
               <div className="mb-2 flex items-center justify-between gap-2 text-xs">
                 <span className="font-medium text-stone-400">
-                  Recycled Originals ({trashedVersions.length})
+                  Recycled ({trashedVersions.length})
                 </span>
                 <Link
                   to="/admin?tab=recycle-bin"

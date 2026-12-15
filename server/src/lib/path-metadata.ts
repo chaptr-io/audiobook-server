@@ -11,6 +11,7 @@ export {
   normalizePathPersonList,
   normalizeSequenceValue,
   stripAudioExtension,
+  tokenizeForMatch,
 } from './path-metadata/normalize';
 export {
   extractPathMetadataCues,

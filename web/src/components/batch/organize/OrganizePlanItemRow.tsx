@@ -72,6 +72,7 @@ interface OrganizePlanItemRowProps {
   item: OrganizeBookPlanItem;
   isChecked: boolean;
   tracksExpanded: boolean;
+  defaultPathsExpanded?: boolean;
   isPinning: boolean;
   loading: boolean;
   starting: boolean;
@@ -87,6 +88,7 @@ export const OrganizePlanItemRow = memo(function OrganizePlanItemRow({
   item,
   isChecked,
   tracksExpanded,
+  defaultPathsExpanded = false,
   isPinning,
   loading,
   starting,
@@ -251,12 +253,14 @@ export const OrganizePlanItemRow = memo(function OrganizePlanItemRow({
               relativePath: targetRelativePath,
               firstFilename: firstTargetFilename,
               extraCount: extraTrackCount,
+              defaultExpanded: defaultPathsExpanded,
             }}
             source={{
               rootPrefix: sourceRootPrefix ? `${sourceRootPrefix}/` : null,
               relativePath: sourceRelativePath,
               firstFilename: firstCurrentFilename,
               extraCount: extraTrackCount,
+              defaultExpanded: defaultPathsExpanded,
               footer:
                 item.status === 'pinned' ? (
                   <p className="mt-1.5 text-[11px] theme-accent-2-text">

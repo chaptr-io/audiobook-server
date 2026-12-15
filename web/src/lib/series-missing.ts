@@ -476,3 +476,49 @@ export function collectUpcomingSeriesReleases(
 
   return results;
 }
+
+export type SeriesBookFilter = 'all' | 'missing' | 'upcoming';
+
+export interface SeriesGridFilterCounts {
+  all: number;
+  missing: number;
+  upcoming: number;
+}
+
+export function countSeriesGridItems(items: SeriesGridItem[]): SeriesGridFilterCounts {
+  let missing = 0;
+  let upcoming = 0;
+
+  for (const item of items) {
+    if (item.kind === 'missing') {
+      if (item.missing.isUpcoming) {
+        upcoming += 1;
+      } else {
+        missing += 1;
+      }
+    }
+  }
+
+  return {
+    all: items.length,
+    missing,
+    upcoming,
+  };
+}
+
+export function filterSeriesGridItems(
+  items: SeriesGridItem[],
+  filter: SeriesBookFilter
+): SeriesGridItem[] {
+  if (filter === 'all') return items;
+  return items.filter((item) => {
+    switch (filter) {
+      case 'missing':
+        return item.kind === 'missing' && !item.missing.isUpcoming;
+      case 'upcoming':
+        return item.kind === 'missing' && item.missing.isUpcoming;
+      default:
+        return true;
+    }
+  });
+}

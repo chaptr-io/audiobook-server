@@ -3,11 +3,18 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 import { and, asc, eq, isNull } from 'drizzle-orm';
-import { books, progress, tracks } from '../db/schema';
+import { books, progress, tracks, userHardcoverBooks } from '../db/schema';
+import {
+  getAutoMatchSettings,
+  getBookHistoryEnabled,
+  getGoogleBooksApiKey,
+} from '../lib/app-settings';
 import {
   type AudibleBookMatch,
   type AudibleSearchAttemptInfo,
+  cleanString,
   enrichAudibleCandidates,
+  fetchAudibleBookReviews,
   fetchAudibleCoverImage,
   fetchRemoteImage,
   searchAudibleBooksWithMeta,
@@ -22,10 +29,17 @@ import {
   scoreAudibleCandidate,
   toConfidenceDTO,
 } from '../lib/audible-match';
+import { archiveBookCover } from '../lib/cover-history';
 import { invalidateCoverThumbnail } from '../lib/cover-thumbs';
 import { extractAndResizeCover } from '../lib/ffprobe';
+import { HardcoverClient } from '../lib/hardcover';
 import { inspectImageFile } from '../lib/image-info';
-import { getMatchKey, searchExternalMetadataProvider } from '../lib/metadata-providers';
+import {
+  type ExternalMetadataProvider,
+  getMatchKey,
+  resolveAutoMatchProviders,
+  searchExternalMetadataProvider,
+} from '../lib/metadata-providers';
 import {
   filterTranslatorAuthors,
   normalizeAuthorNames,
@@ -42,6 +56,7 @@ import {
 } from '../lib/sidecar';
 import { requireAdmin } from '../middleware/auth';
 import { recordBookDiff } from '../services/book-history';
+import { getUserHardcoverToken } from '../services/hardcover-sync';
 import { getBookRootDir } from '../services/libraries';
 import { evaluateBooksOrganizationStatus } from '../services/organizer';
 import {
@@ -63,6 +78,7 @@ import {
   EmbedJobSchema,
   ErrorSchema,
   MetadataProviderSchema,
+  QuickMatchProviderSchema,
   SuggestedAudibleQuerySchema,
   UpdateBookMetadataSchema,
 } from './schemas';
@@ -72,6 +88,8 @@ export const ApplyAudibleMatchSchema = UpdateBookMetadataSchema.extend({
   embedAudio: z.boolean().optional().default(false),
   excludeTranslators: z.boolean().optional(),
   source: MetadataProviderSchema.optional().default('audible'),
+  rating: z.number().min(0).max(5).nullable().optional(),
+  ratingCount: z.number().int().nonnegative().nullable().optional(),
 }).openapi('ApplyAudibleMatchRequest');
 
 const audibleSearchRoute = createRoute({
@@ -132,7 +150,7 @@ const bookAudibleSearchRoute = createRoute({
       asin: z.string().trim().optional(),
       isbn: z.string().trim().optional(),
       region: AudibleRegionSchema.optional().default('us'),
-      provider: MetadataProviderSchema.optional().default('audible'),
+      provider: QuickMatchProviderSchema.optional().default('auto'),
       mode: z.enum(['auto', 'manual']).optional().default('auto'),
     }),
   },
@@ -219,6 +237,79 @@ const applyAudibleMatchRoute = createRoute({
   },
 });
 
+const BookReviewsResponseSchema = z
+  .object({
+    source: z.string().nullable(),
+    availableProviders: z.array(z.enum(['audible', 'hardcover'])),
+    region: AudibleRegionSchema,
+    sourceUrl: z.string().nullable(),
+    overallRating: z.number().nullable(),
+    performanceRating: z.number().nullable(),
+    storyRating: z.number().nullable(),
+    ratingCount: z.number().int().nullable(),
+    starCounts: z
+      .object({
+        1: z.number().int().nonnegative(),
+        2: z.number().int().nonnegative(),
+        3: z.number().int().nonnegative(),
+        4: z.number().int().nonnegative(),
+        5: z.number().int().nonnegative(),
+      })
+      .nullable(),
+    page: z.number().int().min(1),
+    hasMore: z.boolean(),
+    reviews: z.array(
+      z.object({
+        id: z.string(),
+        title: z.string().nullable(),
+        body: z.string(),
+        authorName: z.string(),
+        submissionDate: z.string().nullable(),
+        overallRating: z.number().nullable(),
+        performanceRating: z.number().nullable(),
+        storyRating: z.number().nullable(),
+        helpfulCount: z.number().int().nullable(),
+      })
+    ),
+  })
+  .openapi('BookReviewsResponse');
+
+const getBookReviewsRoute = createRoute({
+  method: 'get',
+  path: '/{id}/reviews',
+  tags: ['Books'],
+  summary: 'Fetch customer reviews and rating breakdown for a book from Audible',
+  security: [{ BearerAuth: [] }],
+  request: {
+    params: z.object({ id: z.string().uuid() }),
+    query: z.object({
+      region: AudibleRegionSchema.optional().default('us'),
+      page: z.coerce.number().int().min(1).max(100).optional().default(1),
+      sort: z.enum(['helpful', 'recent']).optional().default('helpful'),
+      provider: z.enum(['audible', 'hardcover']).optional(),
+      star: z.coerce.number().int().min(1).max(5).optional(),
+    }),
+  },
+  responses: {
+    200: {
+      description: 'Customer reviews and rating breakdown',
+      content: { 'application/json': { schema: BookReviewsResponseSchema } },
+    },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    404: {
+      description: 'Book not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+const REVIEWS_CACHE_TTL_MS = 15 * 60 * 1000;
+const REVIEWS_CACHE_MAX_ENTRIES = 100;
+const reviewsCache = new Map<
+  string,
+  { expiresAt: number; data: Omit<z.infer<typeof BookReviewsResponseSchema>, 'availableProviders'> }
+>();
+
 const clearBookMatchRoute = createRoute({
   method: 'delete',
   path: '/{id}/match',
@@ -236,6 +327,47 @@ const clearBookMatchRoute = createRoute({
   responses: {
     200: {
       description: 'Cleared book match status',
+      content: {
+        'application/json': {
+          schema: z.object({
+            book: BookSummarySchema,
+            sidecarWritten: z.boolean(),
+          }),
+        },
+      },
+    },
+    401: {
+      description: 'Unauthorized',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    403: {
+      description: 'Admin privileges required',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+    404: {
+      description: 'Book not found',
+      content: { 'application/json': { schema: ErrorSchema } },
+    },
+  },
+});
+
+const markBookManualMatchRoute = createRoute({
+  method: 'post',
+  path: '/{id}/match/manual',
+  tags: ['Books'],
+  summary: 'Mark a book as manually verified without an external metadata provider (admin only)',
+  security: [{ BearerAuth: [] }],
+  request: {
+    params: z.object({
+      id: z.string().uuid(),
+    }),
+    query: z.object({
+      writeSidecar: z.enum(['true', 'false']).optional().default('true'),
+    }),
+  },
+  responses: {
+    200: {
+      description: 'Marked book as manually verified',
       content: {
         'application/json': {
           schema: z.object({
@@ -296,6 +428,7 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
   });
 
   router.use('/:id/match', requireAdmin);
+  router.use('/:id/match/*', requireAdmin);
 
   router.openapi(clearBookMatchRoute, (c) => {
     const auth = c.get('auth');
@@ -360,6 +493,101 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
           matchedSource: null,
           matchedMethod: null,
           matchedAt: null,
+        });
+      }
+    }
+
+    const userProgress = deps.db
+      .select()
+      .from(progress)
+      .where(and(eq(progress.userId, auth.userId), eq(progress.bookId, id)))
+      .get();
+
+    deps.events.emitLibraryUpdated('book_updated', id);
+
+    const orgStatusMap = evaluateBooksOrganizationStatus(
+      deps.db,
+      [updatedBook],
+      updatedRel ? new Map([[updatedBook.id, updatedRel]]) : undefined
+    );
+
+    return c.json(
+      {
+        book: serializeBookSummary(
+          updatedBook,
+          userProgress,
+          updatedRel,
+          orgStatusMap.get(updatedBook.id) ?? null
+        ),
+        sidecarWritten,
+      },
+      200
+    );
+  });
+
+  router.openapi(markBookManualMatchRoute, (c) => {
+    const auth = c.get('auth');
+    const { id } = c.req.valid('param');
+    const { writeSidecar } = c.req.valid('query');
+
+    const existing = deps.db.select().from(books).where(eq(books.id, id)).get();
+    if (!existing) {
+      return c.json({ error: 'Book not found' }, 404);
+    }
+
+    const nowIso = new Date().toISOString();
+    deps.db
+      .update(books)
+      .set({
+        matchedSource: 'manual',
+        matchedMethod: 'manual',
+        matchedAt: nowIso,
+        updatedAt: nowIso,
+      })
+      .where(eq(books.id, id))
+      .run();
+
+    const updatedBook = deps.db.select().from(books).where(eq(books.id, id)).get()!;
+    recordBookDiff(deps.db, {
+      before: existing,
+      after: updatedBook,
+      action: 'edit',
+      source: 'manual',
+      summary: 'Marked book as manually verified',
+      actor: { userId: auth.userId, username: auth.username },
+    });
+    const updatedRel = loadBookRelationsMap(deps.db, [id]).get(id);
+
+    let sidecarWritten = false;
+    if (writeSidecar === 'true') {
+      const bookRootDir = getBookRootDir(deps.db, deps.config, existing);
+      const sidecarPath = resolveSidecarMetadataPath(bookRootDir, existing.relativePath);
+      if (sidecarPath) {
+        sidecarWritten = writeSidecarMetadata(sidecarPath, {
+          title: updatedBook.title,
+          subtitle: updatedBook.subtitle,
+          author: updatedBook.author,
+          narrator: updatedBook.narrator,
+          series: updatedBook.series,
+          seriesIndex: updatedBook.seriesIndex,
+          seriesList: (updatedRel?.seriesList ?? []).map((s) => ({
+            name: s.name,
+            sequence: s.sequence,
+          })),
+          publisher: updatedBook.publisher,
+          description: updatedBook.description,
+          publishedYear: updatedBook.publishedYear,
+          publishedDate: updatedBook.publishedDate,
+          genres: parseStringListJson(updatedBook.genresJson),
+          tags: parseStringListJson(updatedBook.tagsJson),
+          language: updatedBook.language,
+          asin: updatedBook.asin,
+          isbn: updatedBook.isbn,
+          explicit: updatedBook.explicit,
+          abridged: updatedBook.abridged,
+          matchedSource: 'manual',
+          matchedMethod: 'manual',
+          matchedAt: nowIso,
         });
       }
     }
@@ -469,7 +697,121 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
       };
     };
 
-    if (query.provider !== 'audible') {
+    const bookHasSequence = Boolean(
+      book.seriesIndex?.trim() ||
+        existingSeries.some((s) => s.sequence?.trim()) ||
+        /\b\d+\b/.test(book.title)
+    );
+
+    const autoMatchSettings = getAutoMatchSettings(deps.db);
+    const confidentThreshold = autoMatchSettings.confidentMatchThreshold;
+
+    const isConfidentTopMatch = (rankedRes: ReturnType<typeof scoreAndSort>): boolean => {
+      const top = rankedRes.items[0];
+      if (!top) return false;
+      const conf = rankedRes.confidences[getMatchKey(top)];
+      if (!conf || conf.sequenceStatus === 'conflict') return false;
+      if (bookHasSequence) {
+        return (
+          conf.score >= Math.max(40, confidentThreshold - 5) && conf.sequenceStatus === 'match'
+        );
+      }
+      return conf.score >= confidentThreshold;
+    };
+
+    const runAutoFallbackProviders = async (
+      fallbackTitle: string | undefined,
+      fallbackAuthor: string | undefined,
+      fallbackIsbn: string | undefined,
+      baseAttempts: number,
+      initialItems: AudibleBookMatch[] = []
+    ) => {
+      const hardcoverToken =
+        getUserHardcoverToken(deps.db, deps.config, c.get('auth').userId) ?? undefined;
+      const googleBooksApiKey = getGoogleBooksApiKey(deps.db, deps.config).apiKey ?? undefined;
+      const autoSettings = getAutoMatchSettings(deps.db);
+      const fallbackOrder = resolveAutoMatchProviders(autoSettings, Boolean(hardcoverToken)).filter(
+        (p): p is ExternalMetadataProvider => p !== 'audible'
+      );
+      let attempts = baseAttempts;
+      const pooled: AudibleBookMatch[] = [...initialItems];
+      let winningProviderLabel: string | null = null;
+
+      const formatProviderLabel = (p: string | undefined): string | null => {
+        switch (p) {
+          case 'itunes':
+            return 'Apple Books';
+          case 'google_books':
+            return 'Google Books';
+          case 'hardcover':
+            return 'Hardcover';
+          case 'open_library':
+            return 'Open Library';
+          case 'librivox':
+            return 'LibriVox';
+          case 'internet_archive':
+            return 'Internet Archive';
+          default:
+            return null;
+        }
+      };
+
+      for (const extProvider of fallbackOrder) {
+        attempts += 1;
+        try {
+          const extItems = await searchExternalMetadataProvider(extProvider, {
+            title: fallbackTitle,
+            author: fallbackAuthor,
+            isbn: fallbackIsbn,
+            region: query.region,
+            limit: 12,
+            fetchFn,
+            googleBooksApiKey,
+            hardcoverToken,
+          });
+          if (extItems.length > 0) {
+            pooled.push(...extItems);
+            const extRanked = scoreAndSort(extItems);
+            const providerLabel = formatProviderLabel(extProvider) ?? extProvider;
+            if (isConfidentTopMatch(extRanked)) {
+              winningProviderLabel = providerLabel;
+              break;
+            }
+            if (!winningProviderLabel) {
+              winningProviderLabel = providerLabel;
+            }
+          }
+        } catch {
+          // Continue to next fallback provider
+        }
+      }
+
+      if (pooled.length === initialItems.length) {
+        return null;
+      }
+
+      const ranked = scoreAndSort(pooled);
+      const topSource = ranked.items[0]?.source;
+      const topSourceLabel = formatProviderLabel(topSource) ?? winningProviderLabel;
+
+      return {
+        items: ranked.items,
+        confidences: ranked.confidences,
+        suggestedQueries,
+        searchInfo: {
+          appliedTitle: fallbackTitle ?? '',
+          appliedAuthor: fallbackAuthor ?? '',
+          mode: 'title' as const,
+          fallbackUsed: true,
+          note: topSourceLabel
+            ? `No confident Audible match; showing best matches including ${topSourceLabel}`
+            : 'Searched fallback providers',
+          attempts,
+        },
+      };
+    };
+
+    if (query.provider !== 'audible' && query.provider !== 'auto') {
       const effectiveTitle =
         query.title ||
         (query.mode === 'auto' ? (suggestedQueries[0]?.title ?? book.title) : undefined);
@@ -494,7 +836,9 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
           region: query.region,
           limit: 12,
           fetchFn,
-          googleBooksApiKey: deps.config.GOOGLE_BOOKS_API_KEY,
+          googleBooksApiKey: getGoogleBooksApiKey(deps.db, deps.config).apiKey ?? undefined,
+          hardcoverToken:
+            getUserHardcoverToken(deps.db, deps.config, c.get('auth').userId) ?? undefined,
         });
       } catch (err) {
         return c.json(
@@ -540,6 +884,18 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
         fetchFn
       );
       const ranked = scoreAndSort(res.items);
+      if (query.provider === 'auto' && !isConfidentTopMatch(ranked)) {
+        const fallbackRes = await runAutoFallbackProviders(
+          query.title,
+          query.author,
+          query.isbn || book.isbn || undefined,
+          res.info.attempts,
+          res.items
+        );
+        if (fallbackRes) {
+          return c.json(fallbackRes, 200);
+        }
+      }
       return c.json(
         {
           items: ranked.items,
@@ -644,6 +1000,25 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
 
     const rawPooled = Array.from(pooledByAsin.values());
     if (rawPooled.length === 0) {
+      if (query.provider === 'auto') {
+        const fallbackTitle = query.title || suggestedQueries[0]?.title || book.title;
+        const fallbackAuthor =
+          query.author ||
+          suggestedQueries[0]?.author ||
+          existingAuthors[0] ||
+          book.author ||
+          undefined;
+        const fallbackIsbn = query.isbn || book.isbn || undefined;
+        const fallbackRes = await runAutoFallbackProviders(
+          fallbackTitle,
+          fallbackAuthor,
+          fallbackIsbn,
+          totalAttempts
+        );
+        if (fallbackRes) {
+          return c.json(fallbackRes, 200);
+        }
+      }
       return c.json(
         {
           items: [],
@@ -671,6 +1046,27 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
 
     const enriched = await enrichAudibleCandidates(preRanked, query.region, fetchFn, undefined, 10);
     const ranked = scoreAndSort(enriched);
+
+    if (query.provider === 'auto' && !isConfidentTopMatch(ranked)) {
+      const fallbackTitle = query.title || suggestedQueries[0]?.title || book.title;
+      const fallbackAuthor =
+        query.author ||
+        suggestedQueries[0]?.author ||
+        existingAuthors[0] ||
+        book.author ||
+        undefined;
+      const fallbackIsbn = query.isbn || book.isbn || undefined;
+      const fallbackRes = await runAutoFallbackProviders(
+        fallbackTitle,
+        fallbackAuthor,
+        fallbackIsbn,
+        totalAttempts,
+        enriched
+      );
+      if (fallbackRes) {
+        return c.json(fallbackRes, 200);
+      }
+    }
 
     const topAsin = ranked.items[0]?.asin.toUpperCase();
     const winningPass = topAsin ? passByAsin.get(topAsin) : undefined;
@@ -854,6 +1250,18 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
           matchedSource: body.source ?? 'audible',
           matchedMethod: 'manual',
           matchedAt: nowIso,
+          ...(body.rating !== undefined && body.rating !== null && body.rating > 0
+            ? {
+                rating: Math.round(body.rating * 100) / 100,
+                ratingCount:
+                  body.ratingCount !== undefined &&
+                  body.ratingCount !== null &&
+                  body.ratingCount > 0
+                    ? Math.round(body.ratingCount)
+                    : null,
+                ratingSource: body.source ?? 'audible',
+              }
+            : {}),
           updatedAt: nowIso,
         })
         .where(eq(books.id, id))
@@ -885,6 +1293,11 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
         tempPath = join(tmpdir(), `match-cover-${id}-${Date.now()}${ext}`);
         writeFileSync(tempPath, bytes);
 
+        const historyEnabled = getBookHistoryEnabled(deps.db);
+        if (historyEnabled) {
+          archiveBookCover(deps.config.coversDir, id, existing.coverPath, existing.coverHash);
+        }
+
         const coverFilename = `${id}.jpg`;
         const cachedCoverPath = join(deps.config.coversDir, coverFilename);
         const ok = await extractAndResizeCover(tempPath, cachedCoverPath);
@@ -897,6 +1310,9 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
 
         const cachedMeta = inspectImageFile(cachedCoverPath);
         const coverHash = toCoverHashToken(cachedMeta?.sha256);
+        if (historyEnabled) {
+          archiveBookCover(deps.config.coversDir, id, coverFilename, coverHash);
+        }
         invalidateCoverThumbnail(deps.config.coversDir, id);
         deps.db
           .update(books)
@@ -998,5 +1414,138 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
       },
       200
     );
+  });
+
+  router.openapi(getBookReviewsRoute, async (c) => {
+    const auth = c.get('auth');
+    const { id } = c.req.valid('param');
+    const { region, page, sort, provider: requestedProvider, star } = c.req.valid('query');
+
+    const book = deps.db.select().from(books).where(eq(books.id, id)).get();
+    if (!book) {
+      return c.json({ error: 'Book not found' }, 404);
+    }
+
+    const asin = cleanString(book.asin);
+    const hardcoverToken = getUserHardcoverToken(deps.db, deps.config, auth.userId);
+    const availableProviders: Array<'audible' | 'hardcover'> = [];
+    if (asin) availableProviders.push('audible');
+    if (hardcoverToken) availableProviders.push('hardcover');
+
+    const activeProvider: 'audible' | 'hardcover' | null =
+      requestedProvider && availableProviders.includes(requestedProvider)
+        ? requestedProvider
+        : (availableProviders[0] ?? null);
+
+    if (!activeProvider) {
+      return c.json(
+        {
+          source: book.ratingSource ?? null,
+          availableProviders,
+          region,
+          sourceUrl: null,
+          overallRating: book.rating ?? null,
+          performanceRating: null,
+          storyRating: null,
+          ratingCount: book.ratingCount ?? null,
+          starCounts: null,
+          page,
+          hasMore: false,
+          reviews: [],
+        },
+        200
+      );
+    }
+
+    if (activeProvider === 'hardcover' && hardcoverToken) {
+      const cacheKey = `hc:${book.id}:${sort}:${star ?? 0}:${page}`;
+      const now = Date.now();
+      const cached = reviewsCache.get(cacheKey);
+      if (cached && cached.expiresAt > now) {
+        return c.json({ ...cached.data, availableProviders }, 200);
+      }
+
+      const client = new HardcoverClient({ token: hardcoverToken });
+      let hardcoverBookId: number | null =
+        deps.db
+          .select({ hardcoverBookId: userHardcoverBooks.hardcoverBookId })
+          .from(userHardcoverBooks)
+          .where(and(eq(userHardcoverBooks.userId, auth.userId), eq(userHardcoverBooks.bookId, id)))
+          .get()?.hardcoverBookId ?? null;
+
+      if (!hardcoverBookId) {
+        const byIds = await client.findEditionsByIdentifiers({
+          asin: asin ?? undefined,
+          isbn: cleanString(book.isbn) ?? undefined,
+        });
+        hardcoverBookId = byIds[0]?.id ?? null;
+      }
+      if (!hardcoverBookId) {
+        const query = [book.title, book.author].filter(Boolean).join(' ');
+        const hits = await client.searchBooks(query, 3);
+        hardcoverBookId = hits[0]?.id ?? null;
+      }
+
+      if (!hardcoverBookId) {
+        return c.json(
+          {
+            source: 'hardcover',
+            availableProviders,
+            region,
+            sourceUrl: null,
+            overallRating: null,
+            performanceRating: null,
+            storyRating: null,
+            ratingCount: null,
+            starCounts: null,
+            page,
+            hasMore: false,
+            reviews: [],
+          },
+          200
+        );
+      }
+
+      const hcRes = await client.getBookReviews(hardcoverBookId, { page, sort, star });
+      const payload = {
+        source: 'hardcover',
+        region,
+        sourceUrl: hcRes.slug ? `https://hardcover.app/books/${hcRes.slug}` : null,
+        overallRating: hcRes.rating,
+        performanceRating: null,
+        storyRating: null,
+        ratingCount: hcRes.ratingsCount,
+        starCounts: hcRes.starCounts,
+        page: hcRes.page,
+        hasMore: hcRes.hasMore,
+        reviews: hcRes.reviews,
+      };
+      if (reviewsCache.size >= REVIEWS_CACHE_MAX_ENTRIES) {
+        const oldestKey = reviewsCache.keys().next().value;
+        if (oldestKey) reviewsCache.delete(oldestKey);
+      }
+      reviewsCache.set(cacheKey, { expiresAt: now + REVIEWS_CACHE_TTL_MS, data: payload });
+      return c.json({ ...payload, availableProviders }, 200);
+    }
+
+    const cacheKey = `audible:${asin}:${region}:${sort}:${star ?? 0}:${page}`;
+    const now = Date.now();
+    const cached = reviewsCache.get(cacheKey);
+    if (cached && cached.expiresAt > now) {
+      return c.json({ ...cached.data, availableProviders }, 200);
+    }
+
+    const result = await fetchAudibleBookReviews(asin!, region, fetch, undefined, {
+      page,
+      sort,
+      star,
+    });
+    if (reviewsCache.size >= REVIEWS_CACHE_MAX_ENTRIES) {
+      const oldestKey = reviewsCache.keys().next().value;
+      if (oldestKey) reviewsCache.delete(oldestKey);
+    }
+    reviewsCache.set(cacheKey, { expiresAt: now + REVIEWS_CACHE_TTL_MS, data: result });
+
+    return c.json({ ...result, availableProviders }, 200);
   });
 }

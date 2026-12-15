@@ -15,6 +15,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import {
   type MatchFilter,
   OrganizeOptionsStrip,
+  type OrganizePageSize,
   type OrganizeSortBy,
   type PreviewFilter,
 } from '../components/batch/organize/OrganizeOptionsStrip';
@@ -23,6 +24,7 @@ import {
   QuickEditBookMetadataModal,
   type QuickEditBookTarget,
 } from '../components/batch/organize/QuickEditBookMetadataModal';
+import { StickyToolbar } from '../components/ui/StickyToolbar';
 import { usePlayerActions, usePlayerState } from '../context/PlayerContext';
 import { releasePlayerIfTargetingBooks } from '../context/player/release-audio-handle';
 import { ApiError, api } from '../lib/api';
@@ -36,6 +38,32 @@ import type {
   OrganizePlan,
   OrganizeRequestInput,
 } from '../types/api';
+
+const ORGANIZE_PAGE_SIZE_STORAGE_KEY = 'audiobook-organize-page-size';
+const VALID_ORGANIZE_PAGE_SIZES = new Set<OrganizePageSize>([10, 25, 50, 100]);
+const MAX_PREVIEW_CACHE_ENTRIES = 12;
+const organizePreviewCache = new Map<string, OrganizePlan>();
+
+function setCachedOrganizePreview(key: string, plan: OrganizePlan) {
+  if (organizePreviewCache.has(key)) {
+    organizePreviewCache.delete(key);
+  } else if (organizePreviewCache.size >= MAX_PREVIEW_CACHE_ENTRIES) {
+    const oldestKey = organizePreviewCache.keys().next().value;
+    if (oldestKey !== undefined) organizePreviewCache.delete(oldestKey);
+  }
+  organizePreviewCache.set(key, plan);
+}
+
+function readStoredOrganizePageSize(): OrganizePageSize {
+  try {
+    const raw = window.localStorage.getItem(ORGANIZE_PAGE_SIZE_STORAGE_KEY);
+    if (!raw) return 10;
+    const parsed = Number(raw) as OrganizePageSize;
+    return VALID_ORGANIZE_PAGE_SIZES.has(parsed) ? parsed : 10;
+  } catch {
+    return 10;
+  }
+}
 
 interface OrganizeFilesPageProps {
   libraries: LibrarySummary[];
@@ -159,13 +187,12 @@ export function OrganizeFilesPage({
   }, [baseOrgConfig.cleanEmptyFolders, baseOrgConfig.renameAudioFiles, overridesDirty]);
 
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<PreviewFilter>('changes');
   const [sortBy, setSortBy] = useState<OrganizeSortBy>('series');
-  const [matchFilter, setMatchFilter] = useState<MatchFilter>(() =>
-    parsedScope.mode === 'library' ? 'matched' : 'all'
-  );
+  const [matchFilter, setMatchFilter] = useState<MatchFilter>('matched');
   const [searchQuery, setSearchQuery] = useState('');
   const [checkedBookIds, setCheckedBookIds] = useState<Set<string>>(() => new Set());
   const [expandedTrackBookIds, setExpandedTrackBookIds] = useState<Set<string>>(() => new Set());
@@ -176,8 +203,18 @@ export function OrganizeFilesPage({
   const hasLoadedOnceRef = useRef(false);
   const prevMovableIdsRef = useRef<Set<string>>(new Set());
   const skipNextEffectPreviewRef = useRef(false);
+  const pendingScrollToTopRef = useRef(false);
   const previewAbortRef = useRef<AbortController | null>(null);
   const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSizeState] = useState<OrganizePageSize>(readStoredOrganizePageSize);
+  const setPageSize = useCallback((next: OrganizePageSize) => {
+    setPageSizeState(next);
+    try {
+      window.localStorage.setItem(ORGANIZE_PAGE_SIZE_STORAGE_KEY, String(next));
+    } catch {
+      // Ignore storage write errors (e.g. private browsing / quota exceeded)
+    }
+  }, []);
 
   const buildRequestPayload = useCallback((): OrganizeRequestInput => {
     const options =
@@ -304,37 +341,57 @@ export function OrganizeFilesPage({
     [parsedScope.mode]
   );
 
-  const loadPreview = useCallback(async () => {
-    previewAbortRef.current?.abort();
-    if (parsedScope.mode === 'library' && !resolvedLibraryId) {
-      previewAbortRef.current = null;
-      setLoading(false);
-      setPlan(null);
-      return;
-    }
-    const controller = new AbortController();
-    previewAbortRef.current = controller;
-    setLoading(true);
-    setError(null);
-    try {
-      const result = await api.previewOrganize(buildRequestPayload(), {
-        signal: controller.signal,
-      });
-      if (controller.signal.aborted) return;
-      applyPreviewResult(result);
-    } catch (err) {
-      if (controller.signal.aborted || (err instanceof DOMException && err.name === 'AbortError')) {
-        return;
-      }
-      setError(err instanceof ApiError ? err.message : 'Failed to generate organization preview');
-      setPlan(null);
-    } finally {
-      if (previewAbortRef.current === controller) {
+  const loadPreview = useCallback(
+    async (options?: { force?: boolean }) => {
+      previewAbortRef.current?.abort();
+      if (parsedScope.mode === 'library' && !resolvedLibraryId) {
         previewAbortRef.current = null;
         setLoading(false);
+        setRefreshing(false);
+        setPlan(null);
+        return;
       }
-    }
-  }, [applyPreviewResult, buildRequestPayload, parsedScope.mode, resolvedLibraryId]);
+      const payload = buildRequestPayload();
+      const cacheKey = JSON.stringify({ payload, orgConfigKey });
+      const cached = options?.force ? undefined : organizePreviewCache.get(cacheKey);
+      const controller = new AbortController();
+      previewAbortRef.current = controller;
+      setRefreshing(true);
+      if (cached) {
+        applyPreviewResult(cached);
+        setLoading(false);
+      } else if (!options?.force) {
+        setLoading(true);
+      }
+      setError(null);
+      try {
+        const result = await api.previewOrganize(payload, {
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted) return;
+        setCachedOrganizePreview(cacheKey, result);
+        applyPreviewResult(result);
+      } catch (err) {
+        if (
+          controller.signal.aborted ||
+          (err instanceof DOMException && err.name === 'AbortError')
+        ) {
+          return;
+        }
+        setError(err instanceof ApiError ? err.message : 'Failed to generate organization preview');
+        if (!cached && !options?.force) {
+          setPlan(null);
+        }
+      } finally {
+        if (previewAbortRef.current === controller) {
+          previewAbortRef.current = null;
+          setLoading(false);
+          setRefreshing(false);
+        }
+      }
+    },
+    [applyPreviewResult, buildRequestPayload, orgConfigKey, parsedScope.mode, resolvedLibraryId]
+  );
 
   useEffect(() => {
     return () => {
@@ -516,19 +573,24 @@ export function OrganizeFilesPage({
     });
   }, [effectivePlan, filter, searchQuery, sortBy]);
 
-  const PAGE_SIZE = 15;
-
-  // Reset to page 1 when the visible list changes
+  // Reset to page 1 when the visible list or page size changes
   useEffect(() => {
     setCurrentPage(1);
-  }, [effectivePlan, filter, searchQuery, sortBy]);
+  }, [effectivePlan, filter, searchQuery, sortBy, pageSize]);
 
-  const totalPages = Math.max(1, Math.ceil(filteredItems.length / PAGE_SIZE));
+  // After an organize run finishes and the refreshed preview renders, jump back to the top book
+  useEffect(() => {
+    if (!pendingScrollToTopRef.current || loading || !effectivePlan) return;
+    pendingScrollToTopRef.current = false;
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }, [effectivePlan, loading]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredItems.length / pageSize));
   const clampedPage = Math.min(currentPage, totalPages);
-  const pageStartIndex = (clampedPage - 1) * PAGE_SIZE;
+  const pageStartIndex = (clampedPage - 1) * pageSize;
   const visibleItems = useMemo(
-    () => filteredItems.slice(pageStartIndex, pageStartIndex + PAGE_SIZE),
-    [filteredItems, pageStartIndex]
+    () => filteredItems.slice(pageStartIndex, pageStartIndex + pageSize),
+    [filteredItems, pageStartIndex, pageSize]
   );
 
   const pageMovableItems = useMemo(
@@ -635,6 +697,7 @@ export function OrganizeFilesPage({
           selectedMovableIds.length < totalPlanMovableCount ? selectedMovableIds : undefined,
       });
       onStarted(job, parsedScope.mode === 'selection');
+      pendingScrollToTopRef.current = true;
       setCheckedBookIds((prev) => {
         const next = new Set(prev);
         for (const id of selectedMovableIds) next.delete(id);
@@ -651,74 +714,76 @@ export function OrganizeFilesPage({
     <>
       <div className="space-y-4 pb-8">
         {/* Sticky Page Header + Action Bar */}
-        <div
-          className="sticky z-[25] -mx-4 -mt-6 border-b border-stone-800/60 bg-stone-950/90 backdrop-blur-md sm:-mx-6 lg:-mx-8"
-          style={{ top: 'var(--app-sticky-top, 65px)' }}
-        >
-          {/* Primary Header */}
-          <div className="flex items-center gap-2.5 border-b border-stone-800/60 px-4 py-2.5 sm:px-6 lg:px-8">
-            <button
-              type="button"
-              disabled={starting}
-              onClick={handleBack}
-              aria-label="Go back"
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-stone-400 transition hover:bg-stone-800 hover:text-stone-100 disabled:opacity-50"
-            >
-              <ArrowLeft className="h-4 w-4" />
-            </button>
-            <div className="min-w-0">
-              <h1 className="truncate text-sm font-semibold text-stone-100 sm:text-base">
+        <StickyToolbar
+          singleRow
+          left={
+            <div className="flex min-w-0 items-center gap-2">
+              <button
+                type="button"
+                disabled={starting}
+                onClick={handleBack}
+                aria-label="Go back"
+                title="Back"
+                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-stone-800 bg-stone-900 text-stone-400 transition-colors hover:border-stone-700 hover:bg-stone-800 hover:text-amber-300 disabled:opacity-50"
+              >
+                <ArrowLeft className="h-4 w-4" />
+              </button>
+              <h1 className="truncate text-base font-bold text-stone-100 sm:text-lg">
                 {isCrossLibraryMove ? 'Move to Library' : 'Organize Files'}
               </h1>
-              <p className="truncate text-[11px] text-stone-400" title={scopeTitle}>
+              <span
+                className="hidden truncate rounded-full bg-stone-800 px-2.5 py-0.5 text-[11px] font-medium text-stone-300 sm:inline-block"
+                title={scopeTitle}
+              >
                 {scopeTitle}
-              </p>
+              </span>
             </div>
-          </div>
-
-          {/* Secondary Sticky Action Header */}
-          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-2 sm:px-6 lg:px-8">
-            <div className="flex flex-wrap items-center gap-1.5">
+          }
+          controls={
+            <>
               {singleLibrary && onEditLibrarySchema && (
                 <button
                   type="button"
                   disabled={starting}
                   onClick={() => onEditLibrarySchema(singleLibrary)}
+                  aria-label="Edit schema"
                   title="Edit library organization schema"
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1.5 text-xs font-medium text-stone-200 transition hover:border-amber-500/40 hover:text-amber-300 disabled:opacity-50"
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-stone-700 bg-stone-900 px-2 py-1.5 text-xs font-medium text-stone-200 transition hover:border-amber-500/40 hover:text-amber-300 disabled:opacity-50 sm:px-2.5"
                 >
                   <Settings2 className="h-3.5 w-3.5 text-amber-400" />
-                  <span>Edit Schema</span>
+                  <span className="hidden sm:inline">Edit Schema</span>
                 </button>
               )}
-            </div>
-            <button
-              type="button"
-              disabled={loading || starting || selectedMovableCount === 0}
-              onClick={() => void handleExecute()}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-45"
-            >
-              {starting ? (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" />
-              ) : isCrossLibraryMove ? (
-                <FolderInput className="h-3.5 w-3.5" />
-              ) : (
-                <FolderSync className="h-3.5 w-3.5" />
-              )}
-              {starting
-                ? 'Starting…'
-                : selectedMovableCount === 0
-                  ? isCrossLibraryMove
-                    ? 'Nothing to Move'
-                    : 'Nothing to Organize'
-                  : isCrossLibraryMove && selectedTargetLibrary
-                    ? `Move ${selectedMovableCount} to ${selectedTargetLibrary.name}`
-                    : isCrossLibraryMove
-                      ? `Move ${selectedMovableCount}`
-                      : `Organize ${selectedMovableCount}`}
-            </button>
-          </div>
-        </div>
+              <button
+                type="button"
+                disabled={loading || starting || selectedMovableCount === 0}
+                onClick={() => void handleExecute()}
+                className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-amber-500 px-2.5 py-1.5 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:cursor-not-allowed disabled:opacity-45 sm:px-3"
+              >
+                {starting ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : isCrossLibraryMove ? (
+                  <FolderInput className="h-3.5 w-3.5" />
+                ) : (
+                  <FolderSync className="h-3.5 w-3.5" />
+                )}
+                <span>
+                  {starting
+                    ? 'Starting…'
+                    : selectedMovableCount === 0
+                      ? isCrossLibraryMove
+                        ? 'Nothing to Move'
+                        : 'Nothing to Organize'
+                      : isCrossLibraryMove && selectedTargetLibrary
+                        ? `Move ${selectedMovableCount} to ${selectedTargetLibrary.name}`
+                        : isCrossLibraryMove
+                          ? `Move ${selectedMovableCount}`
+                          : `Organize ${selectedMovableCount}`}
+                </span>
+              </button>
+            </>
+          }
+        />
 
         {/* Options Strip */}
         <div className="overflow-hidden rounded-xl border border-stone-800/80">
@@ -746,12 +811,16 @@ export function OrganizeFilesPage({
             }}
             onChangeMatchFilter={setMatchFilter}
             loading={loading}
+            refreshing={refreshing}
+            onRefresh={() => void loadPreview({ force: true })}
             starting={starting}
             plan={effectivePlan}
             filter={filter}
             onChangeFilter={setFilter}
             sortBy={sortBy}
             onChangeSortBy={setSortBy}
+            pageSize={pageSize}
+            onChangePageSize={setPageSize}
             searchQuery={searchQuery}
             onChangeSearchQuery={setSearchQuery}
           />
@@ -908,7 +977,7 @@ export function OrganizeFilesPage({
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-stone-800/80 bg-stone-900/50 px-3 py-2.5">
                   <span className="text-xs text-stone-400">
                     Showing {pageStartIndex + 1}–
-                    {Math.min(pageStartIndex + PAGE_SIZE, filteredItems.length)} of{' '}
+                    {Math.min(pageStartIndex + pageSize, filteredItems.length)} of{' '}
                     {filteredItems.length}
                   </span>
                   <div className="flex items-center gap-1.5">

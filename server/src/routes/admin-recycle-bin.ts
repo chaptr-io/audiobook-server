@@ -21,8 +21,15 @@ import {
 import type { AppDependencies, HonoEnv } from '../types';
 import { ErrorSchema } from './schemas';
 
+// Recycled items can be books/inbox items (UUID), newly created book versions (UUID),
+// or backfilled primary book versions from migration 0070 (`ver-<uuid>`).
+const RECYCLE_ITEM_ID_REGEX =
+  /^(?:ver-)?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const RecycleItemIdSchema = z.string().regex(RECYCLE_ITEM_ID_REGEX, 'Invalid recycle bin item ID');
+
 const RecycledBookItemSchema = z.object({
-  id: z.string().uuid(),
+  id: RecycleItemIdSchema,
   source: z.enum(['library', 'inbox', 'version']),
   sourceKind: z.enum(['folder', 'file']).nullable(),
   libraryId: z.string().uuid().nullable(),
@@ -96,7 +103,7 @@ const restoreRecycleBinRoute = createRoute({
       content: {
         'application/json': {
           schema: z.object({
-            bookIds: z.array(z.string().uuid()).min(1).max(5000),
+            bookIds: z.array(RecycleItemIdSchema).min(1).max(5000),
           }),
         },
       },
@@ -110,10 +117,10 @@ const restoreRecycleBinRoute = createRoute({
         'application/json': {
           schema: z.object({
             restoredCount: z.number().int().nonnegative(),
-            restoredBookIds: z.array(z.string().uuid()),
+            restoredBookIds: z.array(RecycleItemIdSchema),
             conflicts: z.array(
               z.object({
-                bookId: z.string().uuid(),
+                bookId: RecycleItemIdSchema,
                 title: z.string(),
                 reason: z.string(),
               })
@@ -149,7 +156,7 @@ const deleteRecycleBinRoute = createRoute({
       content: {
         'application/json': {
           schema: z.object({
-            bookIds: z.array(z.string().uuid()).min(1).max(5000).optional(),
+            bookIds: z.array(RecycleItemIdSchema).min(1).max(5000).optional(),
           }),
         },
       },
@@ -164,7 +171,7 @@ const deleteRecycleBinRoute = createRoute({
           schema: z.object({
             deletedCount: z.number().int().nonnegative(),
             filesDeletedCount: z.number().int().nonnegative(),
-            deletedBookIds: z.array(z.string().uuid()),
+            deletedBookIds: z.array(RecycleItemIdSchema),
             warnings: z.array(z.string()),
           }),
         },
@@ -222,7 +229,7 @@ const updateRecycleBinSettingsRoute = createRoute({
 });
 
 const streamRecycledInboxParams = z.object({
-  id: z.string().uuid(),
+  id: RecycleItemIdSchema,
 });
 
 const streamRecycledInboxQuery = z.object({
@@ -410,7 +417,7 @@ export function registerAdminRecycleBinRoutes(router: OpenAPIHono<HonoEnv>, deps
       body: {
         content: {
           'application/json': {
-            schema: z.object({ bookIds: z.array(z.string().uuid()).min(1).max(2000) }),
+            schema: z.object({ bookIds: z.array(RecycleItemIdSchema).min(1).max(2000) }),
           },
         },
       },
@@ -454,7 +461,7 @@ export function registerAdminRecycleBinRoutes(router: OpenAPIHono<HonoEnv>, deps
         content: {
           'application/json': {
             schema: z
-              .object({ bookIds: z.array(z.string().uuid()).max(2000).optional() })
+              .object({ bookIds: z.array(RecycleItemIdSchema).max(2000).optional() })
               .optional(),
           },
         },

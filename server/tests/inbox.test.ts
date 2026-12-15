@@ -1338,7 +1338,7 @@ describe('Audiobook Inbox Importer', () => {
     expect(existsSync(join(destCompDir, 'notes (2).txt'))).toBe(true);
   });
 
-  it('transitions to Matching on Audible immediately after probing completes before the first Audible lookup resolves', async () => {
+  it('transitions to Quick Matching immediately after probing completes before the first Audible lookup resolves', async () => {
     ctx = createTestContext();
     const admin = await registerUser(ctx.app, 'admin');
     const jsonHeaders = {
@@ -1399,7 +1399,7 @@ describe('Audiobook Inbox Importer', () => {
             totalBooks: u.totalBooks,
             percent: u.percent,
           });
-          if (u.stage === 'Matching on Audible' && !audibleResolved) {
+          if (u.stage === 'Quick Matching' && !audibleResolved) {
             sawMatchingBeforeAudibleResolved = true;
           }
         },
@@ -1409,14 +1409,14 @@ describe('Audiobook Inbox Importer', () => {
     expect(sawMatchingBeforeAudibleResolved).toBe(true);
     expect(
       updates.some(
-        (u) => u.stage === 'Matching on Audible' && u.completedBooks === 0 && u.percent === 55
+        (u) => u.stage === 'Quick Matching' && u.completedBooks === 0 && u.percent === 55
       )
     ).toBe(true);
 
     const probingUpdates = updates.filter((u) => u.stage === 'Probing audio files');
     expect(probingUpdates.every((u) => u.percent < 55)).toBe(true);
 
-    const matchingUpdates = updates.filter((u) => u.stage === 'Matching on Audible');
+    const matchingUpdates = updates.filter((u) => u.stage === 'Quick Matching');
     for (let i = 1; i < matchingUpdates.length; i++) {
       expect(matchingUpdates[i]!.completedBooks).toBeGreaterThanOrEqual(
         matchingUpdates[i - 1]!.completedBooks

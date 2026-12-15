@@ -32,6 +32,7 @@ export interface LibraryParentDirectory {
 const AUDIO_EXTS = new Set([
   '.m4b',
   '.m4a',
+  '.mp4',
   '.mp3',
   '.flac',
   '.ogg',

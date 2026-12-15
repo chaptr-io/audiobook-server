@@ -441,7 +441,6 @@ export function useLibraryFiltering({
     narratorOptions,
     matchOptions,
     organizationOptions,
-    matchedUnorganizedCount,
     fileMetadataOptions,
     uncheckedFileMetadataCount,
     issueOptions,
@@ -457,7 +456,6 @@ export function useLibraryFiltering({
     let unmatchedCount = 0;
     let organizedCount = 0;
     let unorganizedCount = 0;
-    let matchedUnorganizedCount = 0;
     let fileMetaOutOfSyncCount = 0;
     let fileMetaInSyncCount = 0;
     let fileMetaUncheckedCount = 0;
@@ -538,10 +536,7 @@ export function useLibraryFiltering({
       if (b.isMatched) matchedCount++;
       else unmatchedCount++;
       if (b.isOrganized === true) organizedCount++;
-      else if (b.isOrganized === false) {
-        unorganizedCount++;
-        if (b.isMatched) matchedUnorganizedCount++;
-      }
+      else if (b.isOrganized === false) unorganizedCount++;
       if (b.fileMetadataSynced === false) fileMetaOutOfSyncCount++;
       else if (b.fileMetadataSynced === true) fileMetaInSyncCount++;
       else fileMetaUncheckedCount++;
@@ -600,7 +595,6 @@ export function useLibraryFiltering({
           count: unorganizedCount,
         },
       ],
-      matchedUnorganizedCount,
       fileMetadataOptions: [
         {
           value: 'out_of_sync' as const,
@@ -1020,7 +1014,6 @@ export function useLibraryFiltering({
     narratorOptions,
     matchOptions,
     organizationOptions,
-    matchedUnorganizedCount,
     fileMetadataOptions,
     uncheckedFileMetadataCount,
     issueOptions,

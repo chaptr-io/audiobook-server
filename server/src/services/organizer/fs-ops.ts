@@ -1,5 +1,6 @@
 import type { Database } from 'bun:sqlite';
 import {
+  type Dirent,
   existsSync,
   readdirSync,
   renameSync,
@@ -8,7 +9,7 @@ import {
   statSync,
   unlinkSync,
 } from 'node:fs';
-import { basename, dirname, extname, join, posix, relative, resolve, sep } from 'node:path';
+import { basename, dirname, extname, join, posix, resolve, sep } from 'node:path';
 import { eq, isNull } from 'drizzle-orm';
 import type { AppDatabase } from '../../db';
 import { books, tracks } from '../../db/schema';
@@ -56,22 +57,56 @@ export function ancestorContainsOnlyDescendantChain(
 ): boolean {
   const anc = resolve(ancestorAbs);
   const desc = resolve(descendantAbs);
-  if (!desc.startsWith(anc + sep)) return false;
+  const ancPrefix = anc.endsWith(sep) ? anc : anc + sep;
+  if (!desc.toLowerCase().startsWith(ancPrefix.toLowerCase())) return false;
 
-  const relParts = relative(anc, desc).split(sep).filter(Boolean);
+  const relParts = desc.slice(ancPrefix.length).split(sep).filter(Boolean);
+  if (relParts.length === 0) return false;
+
   let cur = anc;
   for (let i = 0; i < relParts.length; i++) {
-    let entries: string[];
+    let entries: Dirent[];
     try {
-      entries = readdirSync(cur);
+      entries = readdirSync(cur, { withFileTypes: true });
     } catch {
       return false;
     }
-    const expected = relParts[i]!;
-    if (entries.length !== 1 || entries[0]!.toLowerCase() !== expected.toLowerCase()) {
+    const expected = relParts[i]!.toLowerCase();
+    const match = entries.find((e) => e.name.toLowerCase() === expected);
+    if (!match) return false;
+
+    for (const entry of entries) {
+      if (entry === match) continue;
+      // Only allow leftover companion/OS-junk files directly inside ancestorAbs (i === 0),
+      // which the executor stages and merges after moving the descendant out.
+      if (i !== 0 || !entry.isFile() || !isCompanionOnlyFileName(entry.name.toLowerCase())) {
+        return false;
+      }
+    }
+    cur = join(cur, match.name);
+  }
+  if (isSameInode(cur, desc)) return true;
+
+  // On CIFS/SMB mounts with `noserverino`, the kernel synthesizes distinct inodes for
+  // case-differing dentries that point to the exact same directory on the server.
+  // Verify that every case-differing segment between `anc` and `desc` has only a single
+  // case-insensitive match on disk (so we never conflate two separate directories on a
+  // case-sensitive filesystem).
+  const descAnc = desc.slice(0, anc.length);
+  if (anc === descAnc) return false;
+  const ancParts = anc.split(sep);
+  const descAncParts = descAnc.split(sep);
+  if (ancParts.length !== descAncParts.length) return false;
+  for (let i = 1; i < ancParts.length; i++) {
+    if (ancParts[i] === descAncParts[i]) continue;
+    const parentDir = ancParts.slice(0, i).join(sep) || sep;
+    const segLower = ancParts[i]!.toLowerCase();
+    try {
+      const matches = readdirSync(parentDir).filter((name) => name.toLowerCase() === segLower);
+      if (matches.length !== 1) return false;
+    } catch {
       return false;
     }
-    cur = join(cur, entries[0]!);
   }
   return true;
 }
@@ -437,6 +472,12 @@ const COMPANION_ONLY_EXTENSIONS = new Set([
 
 const COMPANION_ONLY_FILENAMES = new Set(['.ds_store', 'thumbs.db', 'desktop.ini']);
 
+function isCompanionOnlyFileName(lowerName: string): boolean {
+  if (COMPANION_ONLY_FILENAMES.has(lowerName)) return true;
+  const ext = extname(lowerName);
+  return Boolean(ext && COMPANION_ONLY_EXTENSIONS.has(ext));
+}
+
 /**
  * Returns true when `dirAbs` is a non-empty directory that contains ONLY known
  * non-audio companion/metadata/OS-junk files (and optionally empty subdirectories),
@@ -456,9 +497,7 @@ export function isCompanionOnlyDir(dirAbs: string): boolean {
         continue;
       }
       if (!entry.isFile()) return false;
-      if (COMPANION_ONLY_FILENAMES.has(lowerName)) continue;
-      const ext = extname(lowerName);
-      if (!ext || !COMPANION_ONLY_EXTENSIONS.has(ext)) return false;
+      if (!isCompanionOnlyFileName(lowerName)) return false;
     }
     return true;
   } catch {

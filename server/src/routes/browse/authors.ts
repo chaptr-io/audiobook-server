@@ -20,6 +20,7 @@ import {
 } from '../../lib/permissions';
 import { computeProgressTrackOffsets } from '../../lib/progress-offset';
 import { buildBookCoverUrl } from '../../lib/serializers';
+import { recordActivity } from '../../services/activity-log';
 import {
   compareSeriesSequence,
   loadBookRelationsMap,
@@ -642,6 +643,24 @@ export function registerAuthorBrowseRoutes(router: OpenAPIHono<HonoEnv>, deps: A
     tx();
 
     syncBookSidecars(deps, affectedBookIds);
+
+    const auth = c.get('auth');
+    recordActivity(deps.db, {
+      category: 'convert',
+      action: 'merge_authors',
+      status: 'completed',
+      summary: `Merged ${sourceIds.length} author(s) into "${target.name}" (${affectedBookIds.length} book(s) updated)`,
+      actorUserId: auth?.userId ?? null,
+      actorUsername: auth?.username ?? null,
+      targetType: 'author',
+      targetId: target.id,
+      targetLabel: target.name,
+      details: {
+        targetAuthorId: target.id,
+        mergedAuthorIds: sourceIds,
+        affectedBookCount: affectedBookIds.length,
+      },
+    });
 
     // Clean up any unused image files from deleted source authors
     for (const imgPath of unusedImagePaths) {

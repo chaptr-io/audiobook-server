@@ -37,6 +37,9 @@ import {
 } from '../../lib/match-sources';
 import type { AudibleRegion, BookDetail, LibrarySummary, Progress } from '../../types/api';
 import { HardcoverBookRow } from '../books/HardcoverBookRow';
+import { RatingBadge } from '../shared/RatingBadge';
+import { DateInput } from '../ui/DateInput';
+import { BookReviewsModal } from './BookReviewsModal';
 
 function toLocalDateInputValue(iso: string | null | undefined): string {
   const dt = iso ? new Date(iso) : new Date();
@@ -92,6 +95,7 @@ export function BookMetadataGrid({
   const [editingFinishedDate, setEditingFinishedDate] = useState(false);
   const [finishedDateInput, setFinishedDateInput] = useState('');
   const [savingFinishedDate, setSavingFinishedDate] = useState(false);
+  const [reviewsModalOpen, setReviewsModalOpen] = useState(false);
 
   const toggleStatusDate = useCallback((field: 'matched' | 'organized' | 'loudness') => {
     setRevealedStatusDates((prev) => ({ ...prev, [field]: !prev[field] }));
@@ -291,6 +295,47 @@ export function BookMetadataGrid({
         <>
           <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">Publisher</dt>
           <dd className="min-w-0 text-stone-200">{displayBook.publisher}</dd>
+        </>
+      )}
+
+      {displayBook.rating != null && displayBook.rating > 0 && (
+        <>
+          <dt className="text-xs font-medium uppercase tracking-wider text-stone-400">Rating</dt>
+          <dd className="min-w-0 text-stone-200">
+            {displayBook.asin || displayBook.ratingSource === 'hardcover' ? (
+              <button
+                type="button"
+                onClick={() => setReviewsModalOpen(true)}
+                title="View customer reviews"
+                className="inline-flex items-center gap-1 rounded-lg px-1.5 py-0.5 -mx-1.5 -my-0.5 transition hover:bg-stone-800/80 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+              >
+                <RatingBadge
+                  rating={displayBook.rating}
+                  ratingCount={displayBook.ratingCount}
+                  ratingSource={displayBook.ratingSource}
+                  showSource
+                />
+              </button>
+            ) : (
+              <RatingBadge
+                rating={displayBook.rating}
+                ratingCount={displayBook.ratingCount}
+                ratingSource={displayBook.ratingSource}
+                showSource
+              />
+            )}
+            {(displayBook.asin || displayBook.ratingSource === 'hardcover') && (
+              <BookReviewsModal
+                isOpen={reviewsModalOpen}
+                bookId={displayBook.id}
+                bookTitle={displayBook.title}
+                seriesName={displayBook.seriesList[0]?.name ?? displayBook.series}
+                seriesIndex={displayBook.seriesList[0]?.sequence ?? displayBook.seriesIndex}
+                region={audibleRegion}
+                onClose={() => setReviewsModalOpen(false)}
+              />
+            )}
+          </dd>
         </>
       )}
 
@@ -810,13 +855,13 @@ export function BookMetadataGrid({
           <dd className="min-w-0 text-stone-200">
             {editingFinishedDate ? (
               <div className="flex flex-wrap items-center gap-2">
-                <input
+                <DateInput
                   id="book-finished-date"
                   name="finishedDate"
-                  type="date"
+                  iconSize="sm"
                   value={finishedDateInput}
                   onChange={(e) => setFinishedDateInput(e.target.value)}
-                  className="rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1 text-xs text-stone-100 focus:border-amber-500 focus:outline-none"
+                  className="min-h-[26px] rounded-lg border border-stone-700 bg-stone-900 py-1 pl-2.5 text-xs text-stone-100 focus:border-amber-500 focus:outline-none"
                 />
                 <button
                   type="button"

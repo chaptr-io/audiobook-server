@@ -40,6 +40,11 @@ const TASK_TYPE_OPTIONS: Array<{ value: ScheduledTaskType; label: string; descri
     description: 'Analyze books missing loudness/normalization data.',
   },
   {
+    value: 'refresh_ratings',
+    label: 'Refresh Book Ratings',
+    description: 'Pull the latest book ratings from metadata providers (Audible, Hardcover, etc.).',
+  },
+  {
     value: 'recycle_bin_purge',
     label: 'Recycle Bin Purge',
     description: 'Permanently delete expired books from the Recycle Bin.',
@@ -126,6 +131,7 @@ export function ScheduleModal({
   // Task-specific options
   const [libraryId, setLibraryId] = useState<string>('');
   const [forceScan, setForceScan] = useState(false);
+  const [onlyMissingRatings, setOnlyMissingRatings] = useState(true);
   const [region, setRegion] = useState<AudibleRegion>('us');
   const [skipCheckedWithinDaysInput, setSkipCheckedWithinDaysInput] = useState('7');
   const [backupIncludeCovers, setBackupIncludeCovers] = useState(true);
@@ -261,6 +267,10 @@ export function ScheduleModal({
       options.skipCheckedWithinDays = Math.max(0, Math.floor(skipCheckedWithinDays));
     } else if (taskType === 'loudness_analysis') {
       options.libraryId = libraryId || null;
+    } else if (taskType === 'refresh_ratings') {
+      options.libraryId = libraryId || null;
+      options.region = region;
+      options.onlyMissing = onlyMissingRatings;
     } else if (taskType === 'database_backup') {
       options.includeCovers = backupIncludeCovers;
       options.keepCount = backupKeepCount;
@@ -671,6 +681,47 @@ export function ScheduleModal({
                       className="w-full rounded-xl border border-stone-700 bg-stone-900 px-3 py-2 text-sm text-stone-100 focus:border-amber-500 focus:outline-none"
                     />
                   </div>
+                </div>
+              )}
+
+              {taskType === 'refresh_ratings' && (
+                <div className="space-y-3">
+                  <div className="space-y-1.5">
+                    <label
+                      htmlFor="schedule-ratings-region"
+                      className="block text-xs text-stone-400"
+                    >
+                      Audible Region
+                    </label>
+                    <select
+                      id="schedule-ratings-region"
+                      name="region"
+                      value={region}
+                      onChange={(e) => setRegion(e.target.value as AudibleRegion)}
+                      className="w-full rounded-xl border border-stone-700 bg-stone-900 px-3 py-2 text-sm text-stone-100 focus:border-amber-500 focus:outline-none"
+                    >
+                      {AUDIBLE_REGIONS.map((r) => (
+                        <option key={r.value} value={r.value}>
+                          {r.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <label className="flex cursor-pointer items-start gap-2.5 text-xs text-stone-300">
+                    <input
+                      type="checkbox"
+                      name="onlyMissingRatings"
+                      checked={onlyMissingRatings}
+                      onChange={(e) => setOnlyMissingRatings(e.target.checked)}
+                      className="mt-0.5 rounded border-stone-700 bg-stone-900 text-amber-500 focus:ring-amber-500"
+                    />
+                    <span>
+                      <span className="font-medium text-stone-200">Only missing ratings</span>
+                      <span className="block text-stone-400">
+                        Skip books that already have a rating. Uncheck to refresh all books.
+                      </span>
+                    </span>
+                  </label>
                 </div>
               )}
 

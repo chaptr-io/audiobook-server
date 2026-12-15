@@ -176,6 +176,7 @@ const STANDALONE_AUDIO_EXTS = new Set([
   '.mp3',
   '.m4b',
   '.m4a',
+  '.mp4',
   '.flac',
   '.ogg',
   '.opus',

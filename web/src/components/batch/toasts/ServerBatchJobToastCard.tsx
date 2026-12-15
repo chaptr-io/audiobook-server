@@ -8,7 +8,7 @@ import {
   Square,
   X,
 } from 'lucide-react';
-import { memo, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { formatByteProgress, formatClock, formatTransferRate } from '../../../lib/format';
 import {
@@ -41,6 +41,260 @@ import {
 } from './ToastDiagnosticsPrimitives';
 
 type BatchJobResultFilter = 'all' | 'succeeded' | 'skipped' | 'failed';
+type BatchJobResultItem = BatchJob['results'][number];
+
+const RESULTS_VIEWPORT_HEIGHT = 240; // Matches max-h-60 (15rem)
+const RESULTS_OVERSCAN = 6;
+const RESULT_ROW_GAP = 4;
+const RESULT_ROW_HEIGHT_COMPACT = 36;
+const RESULT_ROW_HEIGHT_WITH_MESSAGE = 52;
+const VIRTUALIZE_THRESHOLD = 40;
+
+function computeVisibleRange(
+  offsets: number[],
+  totalItems: number,
+  scrollTop: number,
+  viewportHeight: number
+): { start: number; end: number } {
+  if (totalItems === 0) return { start: 0, end: 0 };
+
+  let low = 0;
+  let high = totalItems - 1;
+  while (low < high) {
+    const mid = (low + high) >>> 1;
+    if ((offsets[mid + 1] ?? 0) <= scrollTop) {
+      low = mid + 1;
+    } else {
+      high = mid;
+    }
+  }
+
+  const start = Math.max(0, low - RESULTS_OVERSCAN);
+  const bottomEdge = scrollTop + viewportHeight;
+  let end = low;
+  while (end < totalItems && (offsets[end] ?? 0) < bottomEdge) {
+    end += 1;
+  }
+  return { start, end: Math.min(totalItems, end + RESULTS_OVERSCAN) };
+}
+
+interface BatchJobResultRowProps {
+  item: BatchJobResultItem;
+  jobKind: BatchJob['kind'];
+  entityLabel: string | null;
+  libraryId: string | null;
+  onNavigate?: () => void;
+  style?: React.CSSProperties;
+}
+
+const BatchJobResultRow = memo(function BatchJobResultRow({
+  item,
+  jobKind,
+  entityLabel,
+  libraryId,
+  onNavigate,
+  style,
+}: BatchJobResultRowProps) {
+  const itemHref = getBatchJobResultHref(jobKind, item, libraryId);
+  const statusLabel =
+    item.status === 'succeeded' ? 'Succeeded' : item.status === 'failed' ? 'Failed' : 'Skipped';
+  const statusBadgeClass =
+    item.status === 'succeeded'
+      ? 'theme-accent-2-pill'
+      : item.status === 'failed'
+        ? 'bg-rose-500/15 text-rose-300'
+        : 'bg-stone-800 text-stone-400';
+  const iconBadgeClass =
+    item.status === 'succeeded'
+      ? 'theme-accent-2-pill'
+      : item.status === 'failed'
+        ? 'bg-rose-500/15 text-rose-400'
+        : 'bg-stone-800 text-stone-400';
+
+  const rowContent = (
+    <>
+      <span
+        className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md ${iconBadgeClass}`}
+      >
+        {item.status === 'succeeded' ? (
+          <CheckCircle2 className="h-3 w-3" />
+        ) : item.status === 'failed' ? (
+          <AlertCircle className="h-3 w-3" />
+        ) : (
+          <span className="h-1.5 w-1.5 rounded-full bg-current" />
+        )}
+      </span>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center gap-1.5">
+          <span className="truncate text-xs font-medium text-stone-100 group-hover:text-amber-300">
+            {item.title}
+          </span>
+          {entityLabel && (
+            <span className="shrink-0 rounded bg-stone-800/90 px-1 py-px text-[9px] font-medium text-stone-400">
+              {entityLabel}
+            </span>
+          )}
+          <span
+            className={`shrink-0 rounded px-1 py-px text-[9px] font-medium ${statusBadgeClass}`}
+          >
+            {statusLabel}
+          </span>
+        </div>
+        {item.message && (
+          <p
+            className="mt-0.5 truncate text-[11px] leading-tight text-stone-400"
+            title={item.message}
+          >
+            {item.message}
+          </p>
+        )}
+      </div>
+      {itemHref && (
+        <ChevronRight className="h-3.5 w-3.5 shrink-0 self-center text-stone-500 transition group-hover:translate-x-0.5 group-hover:text-amber-300" />
+      )}
+    </>
+  );
+
+  return (
+    <li style={style}>
+      {itemHref ? (
+        <Link
+          to={itemHref}
+          onClick={() => onNavigate?.()}
+          className="group flex h-full items-center gap-2 overflow-hidden rounded-lg border border-stone-800/80 bg-stone-900/60 px-2.5 py-1.5 transition hover:border-amber-500/40 hover:bg-stone-800/70 active:bg-stone-800"
+        >
+          {rowContent}
+        </Link>
+      ) : (
+        <div className="flex h-full items-center gap-2 overflow-hidden rounded-lg border border-stone-800/70 bg-stone-900/40 px-2.5 py-1.5">
+          {rowContent}
+        </div>
+      )}
+    </li>
+  );
+});
+
+interface BatchJobResultsListProps {
+  items: BatchJobResultItem[];
+  jobKind: BatchJob['kind'];
+  entityLabel: string | null;
+  libraryId: string | null;
+  resetKey: string;
+  onNavigate?: () => void;
+}
+
+const BatchJobResultsList = memo(function BatchJobResultsList({
+  items,
+  jobKind,
+  entityLabel,
+  libraryId,
+  resetKey,
+  onNavigate,
+}: BatchJobResultsListProps) {
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const shouldVirtualize = items.length > VIRTUALIZE_THRESHOLD;
+
+  const { offsets, totalHeight } = useMemo(() => {
+    if (!shouldVirtualize) {
+      return { offsets: [] as number[], totalHeight: 0 };
+    }
+    const nextOffsets = new Array<number>(items.length + 1);
+    let y = 0;
+    for (let i = 0; i < items.length; i++) {
+      nextOffsets[i] = y;
+      const rowHeight = items[i]?.message
+        ? RESULT_ROW_HEIGHT_WITH_MESSAGE
+        : RESULT_ROW_HEIGHT_COMPACT;
+      y += rowHeight + RESULT_ROW_GAP;
+    }
+    nextOffsets[items.length] = y;
+    return { offsets: nextOffsets, totalHeight: Math.max(0, y - RESULT_ROW_GAP) };
+  }, [items, shouldVirtualize]);
+
+  const [range, setRange] = useState<{ start: number; end: number }>(() =>
+    shouldVirtualize
+      ? computeVisibleRange(offsets, items.length, 0, RESULTS_VIEWPORT_HEIGHT)
+      : { start: 0, end: items.length }
+  );
+
+  // Reset scroll position and visible window when the job or active filter changes.
+  useEffect(() => {
+    const el = scrollRef.current;
+    if (el) el.scrollTop = 0;
+    if (!shouldVirtualize) return;
+    const viewportHeight = el?.clientHeight || RESULTS_VIEWPORT_HEIGHT;
+    setRange(computeVisibleRange(offsets, items.length, 0, viewportHeight));
+  }, [resetKey, shouldVirtualize, offsets, items.length]);
+
+  const handleScroll = () => {
+    if (!shouldVirtualize) return;
+    const el = scrollRef.current;
+    if (!el) return;
+    const next = computeVisibleRange(
+      offsets,
+      items.length,
+      el.scrollTop,
+      el.clientHeight || RESULTS_VIEWPORT_HEIGHT
+    );
+    setRange((prev) => (prev.start === next.start && prev.end === next.end ? prev : next));
+  };
+
+  if (!shouldVirtualize) {
+    return (
+      <div ref={scrollRef} className="max-h-60 overflow-y-auto px-2 pt-1.5 pb-2.5">
+        <ul className="space-y-1">
+          {items.map((item) => (
+            <BatchJobResultRow
+              key={item.bookId}
+              item={item}
+              jobKind={jobKind}
+              entityLabel={entityLabel}
+              libraryId={libraryId}
+              onNavigate={onNavigate}
+            />
+          ))}
+        </ul>
+      </div>
+    );
+  }
+
+  const start = Math.min(range.start, items.length);
+  const end = Math.min(range.end, items.length);
+  const visibleItems = items.slice(start, end);
+
+  return (
+    <div
+      ref={scrollRef}
+      onScroll={handleScroll}
+      className="max-h-60 overflow-y-auto px-2 pt-1.5 pb-2.5"
+    >
+      <ul className="relative" style={{ height: totalHeight }}>
+        {visibleItems.map((item, idx) => {
+          const index = start + idx;
+          const top = offsets[index] ?? 0;
+          const height = (offsets[index + 1] ?? top) - top - RESULT_ROW_GAP;
+          return (
+            <BatchJobResultRow
+              key={item.bookId}
+              item={item}
+              jobKind={jobKind}
+              entityLabel={entityLabel}
+              libraryId={libraryId}
+              onNavigate={onNavigate}
+              style={{
+                position: 'absolute',
+                top,
+                left: 0,
+                right: 0,
+                height,
+              }}
+            />
+          );
+        })}
+      </ul>
+    </div>
+  );
+});
 
 interface ServerBatchJobToastCardProps {
   job: BatchJob;
@@ -72,6 +326,45 @@ export const ServerBatchJobToastCard = memo(function ServerBatchJobToastCard({
   onNavigate,
 }: ServerBatchJobToastCardProps) {
   const [selectedFilter, setSelectedFilter] = useState<BatchJobResultFilter>('all');
+
+  const {
+    succeededResultsCount,
+    skippedResultsCount,
+    failedResultsCount,
+    hasMultipleResultCategories,
+    activeJobFilter,
+    filteredResults,
+  } = useMemo(() => {
+    let succeeded = 0;
+    let skipped = 0;
+    let failed = 0;
+    for (const item of job.results) {
+      if (item.status === 'succeeded') succeeded += 1;
+      else if (item.status === 'skipped') skipped += 1;
+      else if (item.status === 'failed') failed += 1;
+    }
+    const categories = (succeeded > 0 ? 1 : 0) + (skipped > 0 ? 1 : 0) + (failed > 0 ? 1 : 0);
+    const hasMultiple = categories > 1;
+    const activeFilter: BatchJobResultFilter =
+      !hasMultiple ||
+      (selectedFilter === 'succeeded' && succeeded === 0) ||
+      (selectedFilter === 'skipped' && skipped === 0) ||
+      (selectedFilter === 'failed' && failed === 0)
+        ? 'all'
+        : selectedFilter;
+    const filtered =
+      activeFilter === 'all'
+        ? job.results
+        : job.results.filter((item) => item.status === activeFilter);
+    return {
+      succeededResultsCount: succeeded,
+      skippedResultsCount: skipped,
+      failedResultsCount: failed,
+      hasMultipleResultCategories: hasMultiple,
+      activeJobFilter: activeFilter,
+      filteredResults: filtered,
+    };
+  }, [job.results, selectedFilter]);
 
   const isRunning = isBatchJobRunning(job.status);
   const isCancelled = job.status === 'cancelled';
@@ -462,31 +755,6 @@ export const ServerBatchJobToastCard = memo(function ServerBatchJobToastCard({
               ? Math.max(0, Math.floor((finishedMs - jobStartedMs) / 1000))
               : jobElapsedSec;
 
-          const succeededResultsCount = job.results.filter(
-            (item) => item.status === 'succeeded'
-          ).length;
-          const skippedResultsCount = job.results.filter(
-            (item) => item.status === 'skipped'
-          ).length;
-          const failedResultsCount = job.results.filter((item) => item.status === 'failed').length;
-          const resultCategories = [
-            succeededResultsCount > 0,
-            skippedResultsCount > 0,
-            failedResultsCount > 0,
-          ].filter(Boolean).length;
-          const hasMultipleResultCategories = resultCategories > 1;
-          const activeJobFilter: BatchJobResultFilter =
-            !hasMultipleResultCategories ||
-            (selectedFilter === 'succeeded' && succeededResultsCount === 0) ||
-            (selectedFilter === 'skipped' && skippedResultsCount === 0) ||
-            (selectedFilter === 'failed' && failedResultsCount === 0)
-              ? 'all'
-              : selectedFilter;
-          const filteredResults =
-            activeJobFilter === 'all'
-              ? job.results
-              : job.results.filter((item) => item.status === activeJobFilter);
-
           return (
             <div className="border-t border-stone-800 bg-stone-950/70">
               {/* Live diagnostics summary */}
@@ -647,93 +915,14 @@ export const ServerBatchJobToastCard = memo(function ServerBatchJobToastCard({
                       )}
                     </div>
                   )}
-                  <div className="max-h-60 overflow-y-auto px-2 pt-1.5 pb-2.5">
-                    <ul className="space-y-1">
-                      {filteredResults.map((item) => {
-                        const itemHref = getBatchJobResultHref(job.kind, item, libraryId);
-                        const statusLabel =
-                          item.status === 'succeeded'
-                            ? 'Succeeded'
-                            : item.status === 'failed'
-                              ? 'Failed'
-                              : 'Skipped';
-                        const statusBadgeClass =
-                          item.status === 'succeeded'
-                            ? 'theme-accent-2-pill'
-                            : item.status === 'failed'
-                              ? 'bg-rose-500/15 text-rose-300'
-                              : 'bg-stone-800 text-stone-400';
-                        const iconBadgeClass =
-                          item.status === 'succeeded'
-                            ? 'theme-accent-2-pill'
-                            : item.status === 'failed'
-                              ? 'bg-rose-500/15 text-rose-400'
-                              : 'bg-stone-800 text-stone-400';
-
-                        const rowContent = (
-                          <>
-                            <span
-                              className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-md ${iconBadgeClass}`}
-                            >
-                              {item.status === 'succeeded' ? (
-                                <CheckCircle2 className="h-3 w-3" />
-                              ) : item.status === 'failed' ? (
-                                <AlertCircle className="h-3 w-3" />
-                              ) : (
-                                <span className="h-1.5 w-1.5 rounded-full bg-current" />
-                              )}
-                            </span>
-                            <div className="min-w-0 flex-1">
-                              <div className="flex items-center gap-1.5">
-                                <span className="truncate text-xs font-medium text-stone-100 group-hover:text-amber-300">
-                                  {item.title}
-                                </span>
-                                {entityLabel && (
-                                  <span className="shrink-0 rounded bg-stone-800/90 px-1 py-px text-[9px] font-medium text-stone-400">
-                                    {entityLabel}
-                                  </span>
-                                )}
-                                <span
-                                  className={`shrink-0 rounded px-1 py-px text-[9px] font-medium ${statusBadgeClass}`}
-                                >
-                                  {statusLabel}
-                                </span>
-                              </div>
-                              {item.message && (
-                                <p
-                                  className="mt-0.5 truncate text-[11px] leading-tight text-stone-400"
-                                  title={item.message}
-                                >
-                                  {item.message}
-                                </p>
-                              )}
-                            </div>
-                            {itemHref && (
-                              <ChevronRight className="h-3.5 w-3.5 shrink-0 self-center text-stone-500 transition group-hover:translate-x-0.5 group-hover:text-amber-300" />
-                            )}
-                          </>
-                        );
-
-                        return (
-                          <li key={item.bookId}>
-                            {itemHref ? (
-                              <Link
-                                to={itemHref}
-                                onClick={() => onNavigate?.()}
-                                className="group flex items-start gap-2 rounded-lg border border-stone-800/80 bg-stone-900/60 px-2.5 py-1.5 transition hover:border-amber-500/40 hover:bg-stone-800/70 active:bg-stone-800"
-                              >
-                                {rowContent}
-                              </Link>
-                            ) : (
-                              <div className="flex items-start gap-2 rounded-lg border border-stone-800/70 bg-stone-900/40 px-2.5 py-1.5">
-                                {rowContent}
-                              </div>
-                            )}
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  </div>
+                  <BatchJobResultsList
+                    items={filteredResults}
+                    jobKind={job.kind}
+                    entityLabel={entityLabel}
+                    libraryId={libraryId}
+                    resetKey={`${job.jobId}:${activeJobFilter}`}
+                    onNavigate={onNavigate}
+                  />
                 </>
               )}
             </div>

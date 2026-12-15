@@ -3,6 +3,7 @@ import { apiRequest } from './client';
 export type ActivityCategory =
   | 'scan'
   | 'job'
+  | 'convert'
   | 'book'
   | 'inbox'
   | 'transfer'
@@ -65,7 +66,8 @@ export type PlaybackActivityEventType =
   | 'sleep_timer_set'
   | 'sleep_timer_cancelled'
   | 'sleep_timer_expired'
-  | 'sleep_timer_shake_reset';
+  | 'sleep_timer_shake_reset'
+  | 'sleep_timer_warning';
 
 export interface PlaybackEventPayload {
   event: PlaybackActivityEventType;
@@ -77,6 +79,7 @@ export interface PlaybackEventPayload {
   chapterTitle?: string | null;
   sleepTimerLabel?: string | null;
   remainingSecBeforeReset?: number | null;
+  pauseReason?: string | null;
   device?: 'web' | 'android';
   occurredAt?: string;
 }

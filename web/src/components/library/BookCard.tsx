@@ -1,13 +1,12 @@
 import { Check, CheckCircle2, HardDriveDownload } from 'lucide-react';
 import { type MouseEvent, memo, useEffect, useRef } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { useDownloadsOptional } from '../../context/DownloadsContext';
 import { prefetchBookDetail, scheduleBookDetailPrefetch } from '../../lib/book-prefetch';
 import { getBookOverallPositionSec, isBookFinished, isBookInProgress } from '../../lib/progress';
-import { loadBookDetailPage } from '../../lib/route-preload';
 import { useLongPress } from '../../lib/useLongPress';
-import { runRouteViewTransition } from '../../lib/view-transitions';
 import type { BookSummary } from '../../types/api';
+import { RatingBadge } from '../shared/RatingBadge';
 import { BookCover } from './BookCover';
 
 function normalizeSequence(raw: string | null | undefined): string | null {
@@ -57,6 +56,7 @@ interface BookCardProps {
   isSelected?: boolean;
   onToggleSelect?: (event: MouseEvent, book: BookSummary) => void;
   priority?: boolean;
+  showRating?: boolean;
 }
 
 export const BookCard = memo(function BookCard({
@@ -72,6 +72,7 @@ export const BookCard = memo(function BookCard({
   isSelected = false,
   onToggleSelect,
   priority = false,
+  showRating = false,
 }: BookCardProps) {
   const resolvedSequence =
     sequenceBadge !== undefined ? sequenceBadge : getBookSeriesSequence(book);
@@ -91,8 +92,6 @@ export const BookCard = memo(function BookCard({
     onLongPress: () => onToggleSelect?.({ shiftKey: false } as MouseEvent, book),
   });
 
-  const navigate = useNavigate();
-  const coverRef = useRef<HTMLDivElement | null>(null);
   const cancelPrefetchRef = useRef<(() => void) | null>(null);
   useEffect(() => {
     return () => {
@@ -108,19 +107,6 @@ export const BookCard = memo(function BookCard({
     if (onToggleSelect && (selectionMode || e.shiftKey)) {
       e.preventDefault();
       onToggleSelect(e, book);
-      return;
-    }
-    if (e.metaKey || e.ctrlKey || e.altKey || e.button !== 0) return;
-
-    const started = runRouteViewTransition({
-      sourceEl: coverRef.current,
-      transitionName: 'book-cover-hero',
-      targetSelector: '[data-view-transition-hero="book-cover"]',
-      preload: loadBookDetailPage,
-      navigate: () => navigate(bookPath, { state: linkState }),
-    });
-    if (started) {
-      e.preventDefault();
     }
   };
 
@@ -149,7 +135,6 @@ export const BookCard = memo(function BookCard({
       {...longPressHandlers}
     >
       <div
-        ref={coverRef}
         className={`relative isolate aspect-square w-full overflow-hidden bg-stone-950 theme-card-elevation transition ${
           onToggleSelect ? '[-webkit-touch-callout:none] select-none' : ''
         } ${isSelected ? 'ring-2 ring-amber-400' : ''}`}
@@ -275,6 +260,16 @@ export const BookCard = memo(function BookCard({
           <p className="mt-0.5 line-clamp-1 text-[11px] font-medium text-amber-400/80">
             {metaLine}
           </p>
+        )}
+        {showRating && book.rating != null && book.rating > 0 && (
+          <div className="mt-0.5">
+            <RatingBadge
+              rating={book.rating}
+              ratingCount={book.ratingCount}
+              ratingSource={book.ratingSource}
+              compact
+            />
+          </div>
         )}
       </Link>
     </div>

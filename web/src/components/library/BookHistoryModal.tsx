@@ -162,7 +162,43 @@ function useBookHistory({
   };
 }
 
+function HistoryCoverThumb({
+  bookId,
+  hash,
+  fallbackLabel,
+  strike,
+}: {
+  bookId: string;
+  hash: unknown;
+  fallbackLabel: string;
+  strike?: boolean;
+}) {
+  const [failed, setFailed] = useState(false);
+  const hashStr = typeof hash === 'string' && hash.trim().length > 0 ? hash.trim() : null;
+
+  if (!hashStr || failed) {
+    return (
+      <span
+        className={`text-[11px] ${strike ? 'text-red-300/85 line-through' : 'text-emerald-300/90'}`}
+      >
+        {fallbackLabel}
+      </span>
+    );
+  }
+
+  return (
+    <img
+      src={`/api/books/${encodeURIComponent(bookId)}/history/covers/${encodeURIComponent(hashStr)}`}
+      alt={fallbackLabel}
+      loading="lazy"
+      onError={() => setFailed(true)}
+      className="h-14 w-14 rounded-md border border-stone-700/80 object-cover bg-stone-900"
+    />
+  );
+}
+
 function BookHistoryBody({
+  bookId,
   entries,
   total,
   enabled,
@@ -175,6 +211,7 @@ function BookHistoryBody({
   onRevert,
   onLoadMore,
 }: {
+  bookId: string;
   entries: BookHistoryEntry[];
   total: number;
   enabled: boolean;
@@ -284,7 +321,22 @@ function BookHistoryBody({
                             <div className="font-medium text-stone-300">
                               {getHistoryFieldLabel(ch.field)}
                             </div>
-                            {display.kind === 'detail' ? (
+                            {ch.field === 'coverHash' && display.kind === 'diff' ? (
+                              <div className="mt-1 flex items-center gap-2">
+                                <HistoryCoverThumb
+                                  bookId={bookId}
+                                  hash={ch.before}
+                                  fallbackLabel={display.before}
+                                  strike
+                                />
+                                <span className="text-stone-500">→</span>
+                                <HistoryCoverThumb
+                                  bookId={bookId}
+                                  hash={ch.after}
+                                  fallbackLabel={display.after}
+                                />
+                              </div>
+                            ) : display.kind === 'detail' ? (
                               <div
                                 className={`break-words text-[11px] ${
                                   display.tone === 'removed'
@@ -523,6 +575,7 @@ export function BookHistoryAccordion({
             </div>
           )}
           <BookHistoryBody
+            bookId={bookId}
             entries={entries}
             total={total ?? 0}
             enabled={enabled}
@@ -660,6 +713,7 @@ export function BookHistoryModal({
 
         <div className="modal-sheet-safe-bottom min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
           <BookHistoryBody
+            bookId={bookId}
             entries={entries}
             total={resolvedTotal}
             enabled={enabled}

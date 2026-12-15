@@ -3,6 +3,10 @@ export const KNOWN_MATCH_SOURCES = {
   itunes: 'iTunes',
   google_books: 'Google Books',
   open_library: 'Open Library',
+  hardcover: 'Hardcover',
+  librivox: 'LibriVox',
+  internet_archive: 'Internet Archive',
+  manual: 'Manual',
 } as const;
 
 export type KnownMatchSource = keyof typeof KNOWN_MATCH_SOURCES;

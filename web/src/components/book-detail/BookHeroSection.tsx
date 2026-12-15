@@ -105,11 +105,7 @@ export function BookHeroSection({
     <>
       <div className="@container">
         <section className="grid grid-cols-1 gap-y-5 @[640px]:grid-cols-[auto_minmax(0,1fr)] @[640px]:grid-rows-[auto_1fr] @[640px]:gap-x-7 @[640px]:gap-y-0">
-          <div
-            data-view-transition-hero="book-cover"
-            style={{ viewTransitionName: 'book-cover-hero' }}
-            className="relative order-1 mx-auto mb-2 aspect-square w-56 shrink-0 overflow-hidden rounded-2xl bg-stone-900 theme-cover-shadow ring-1 ring-stone-700/60 @[420px]:w-64 @[640px]:order-none @[640px]:row-span-2 @[640px]:mx-0 @[640px]:mb-0 @[640px]:self-start"
-          >
+          <div className="relative order-1 mx-auto mb-2 aspect-square w-56 shrink-0 overflow-hidden rounded-2xl bg-stone-900 theme-cover-shadow ring-1 ring-stone-700/60 @[420px]:w-64 @[640px]:order-none @[640px]:row-span-2 @[640px]:mx-0 @[640px]:mb-0 @[640px]:self-start">
             {canPreviewCover ? (
               <button
                 type="button"

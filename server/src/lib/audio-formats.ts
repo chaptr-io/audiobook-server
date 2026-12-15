@@ -2,7 +2,7 @@
  * Shared audio format constants and MIME type helpers used across the scanner,
  * inbox, sidecar, batch jobs, recycle bin, and audio converter.
  */
-export const AUDIO_EXTENSIONS = new Set(['.mp3', '.m4b', '.m4a', '.ogg', '.opus']);
+export const AUDIO_EXTENSIONS = new Set(['.mp3', '.m4b', '.m4a', '.mp4', '.ogg', '.opus']);
 
 /**
  * Container formats that commonly represent a single standalone audiobook file

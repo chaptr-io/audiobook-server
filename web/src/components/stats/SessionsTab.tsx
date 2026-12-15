@@ -18,6 +18,7 @@ import type { ListeningSessionItem, StatsRange } from '../../types/api';
 import { BookCover } from '../library/BookCover';
 import { ClearableInput } from '../ui/ClearableInput';
 import { ConfirmModal } from '../ui/ConfirmModal';
+import { DateInput } from '../ui/DateInput';
 
 interface SessionsTabProps {
   libraryId?: string;
@@ -168,13 +169,13 @@ export function SessionsTab({
             <label htmlFor="stats-sessions-date" className="sr-only">
               Filter sessions by date
             </label>
-            <input
+            <DateInput
               id="stats-sessions-date"
               name="date"
-              type="date"
+              iconSize="sm"
               value={dateFilter ?? ''}
               onChange={(e) => onDateFilterChange(e.target.value || null)}
-              className="rounded-xl border border-stone-800 bg-stone-950 px-3 py-1.5 text-xs font-medium text-stone-200 focus:border-amber-500 focus:outline-none"
+              className="min-h-[30px] rounded-xl border border-stone-800 bg-stone-950 py-1.5 pl-3 text-xs font-medium text-stone-200 focus:border-amber-500 focus:outline-none"
             />
             {dateFilter && (
               <button

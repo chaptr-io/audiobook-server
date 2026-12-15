@@ -592,7 +592,7 @@ def main() -> int:
     payload = json.loads(raw)
     ext = (payload.get("ext") or os.path.splitext(payload["filePath"])[1]).lower()
 
-    if ext in (".m4b", ".m4a"):
+    if ext in (".m4b", ".m4a", ".mp4"):
         changed = tag_mp4(payload)
     elif ext == ".mp3":
         changed = tag_mp3(payload)

@@ -8,6 +8,7 @@ import {
   Clock,
   Download,
   FolderInput,
+  GitMerge,
   KeyRound,
   Layers,
   PlayCircle,
@@ -54,6 +55,7 @@ const CATEGORY_META: Array<{
 }> = [
   { key: 'scan', label: 'Scans', icon: RefreshCw },
   { key: 'job', label: 'Jobs', icon: Layers },
+  { key: 'convert', label: 'Converts & Merges', icon: GitMerge },
   { key: 'transfer', label: 'Transfers', icon: Download },
   { key: 'book', label: 'Books', icon: BookOpen },
   { key: 'inbox', label: 'Inbox', icon: FolderInput },

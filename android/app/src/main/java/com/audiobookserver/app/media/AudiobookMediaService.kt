@@ -284,24 +284,26 @@ class AudiobookMediaService : MediaLibraryService() {
         val sessionPlayer = object : ForwardingPlayer(player) {
             override fun play() {
                 if (activeBook != null && !computeEffectiveIsPlaying(true, player.isPlaying, player.playWhenReady, player.playbackState)) {
-                    resumePlayback()
+                    resumePlayback(historyReason = "resume_media_button")
                 } else {
+                    pendingResumeReason = "resume_media_button"
                     super.play()
                 }
             }
 
             override fun setPlayWhenReady(playWhenReady: Boolean) {
                 if (playWhenReady && activeBook != null && !computeEffectiveIsPlaying(true, player.isPlaying, player.playWhenReady, player.playbackState)) {
-                    resumePlayback()
+                    resumePlayback(historyReason = "resume_media_button")
                 } else if (!playWhenReady) {
-                    pausePlayback()
+                    pausePlayback("pause_media_button")
                 } else {
+                    pendingResumeReason = "resume_media_button"
                     super.setPlayWhenReady(playWhenReady)
                 }
             }
 
             override fun pause() {
-                pausePlayback()
+                pausePlayback("pause_media_button")
             }
 
             override fun getSeekBackIncrement(): Long = app.serverConfigStore.rewindSec * 1000L
@@ -475,6 +477,9 @@ class AudiobookMediaService : MediaLibraryService() {
     internal var lastPausedAtMs: Long? = null
     internal var manualSeekSincePause: Boolean = false
     internal var suppressPlayPauseHistory: Boolean = false
+    internal var pendingPauseReason: String? = null
+    internal var pendingResumeReason: String? = null
+    internal var lastPauseReason: String? = null
 
     internal fun startPlayerPlayback() {
         cancelRecovery()
@@ -516,18 +521,20 @@ class AudiobookMediaService : MediaLibraryService() {
         player.play()
     }
 
-    internal fun pausePlayback() {
+    internal fun pausePlayback(historyReason: String = "pause") {
         cancelPendingSyncAndResume()
         cancelRecovery()
         lastPausedAtMs = System.currentTimeMillis()
         manualSeekSincePause = false
+        pendingPauseReason = historyReason
         player.pause()
         emitSnapshot()
     }
 
-    internal fun resumePlayback(skipRemoteSync: Boolean = false) {
+    internal fun resumePlayback(skipRemoteSync: Boolean = false, historyReason: String = "resume") {
         val book = activeBook ?: return
         if (player.isPlaying || isResuming) return
+        pendingResumeReason = historyReason
         cancelRecovery()
         val recentlyUnreachable =
             lastServerUnreachableMs > 0L &&
@@ -736,6 +743,7 @@ class AudiobookMediaService : MediaLibraryService() {
         event: String,
         sleepTimerLabel: String? = null,
         remainingSecBeforeReset: Int? = null,
+        pauseReason: String? = null,
     ) {
         val book = activeBook ?: return
         val trackIdx = player.currentMediaItemIndex
@@ -755,6 +763,7 @@ class AudiobookMediaService : MediaLibraryService() {
             chapterTitle = chapterTitle,
             sleepTimerLabel = sleepTimerLabel,
             remainingSecBeforeReset = remainingSecBeforeReset,
+            pauseReason = pauseReason,
             device = "android",
             occurredAt = occurredAt,
         )
@@ -777,6 +786,7 @@ class AudiobookMediaService : MediaLibraryService() {
             ),
         )
         if (!result.didReset) return
+        recordPositionHistory("sleep_timer_shake_reset")
         reportPlaybackEvent(
             "sleep_timer_shake_reset",
             remainingSecBeforeReset = result.remainingSecBeforeReset,
@@ -947,6 +957,8 @@ class AudiobookMediaService : MediaLibraryService() {
                         if (tick.shouldListenForShake) shakeDetector.start() else shakeDetector.stop()
                     }
                     tick.warningTone?.let { tone ->
+                        recordPositionHistory("sleep_timer_warning")
+                        reportPlaybackEvent("sleep_timer_warning")
                         playToneWithDucking(
                             event = tone.event,
                             preset = tone.preset,
@@ -956,6 +968,7 @@ class AudiobookMediaService : MediaLibraryService() {
                     }
                     if (tick.expired) {
                         reportPlaybackEvent("sleep_timer_expired")
+                        pendingPauseReason = "pause_sleep_timer"
                         player.pause()
                         sleepFadeMultiplier = 1.0f
                         applyEffectivePlayerVolume()
@@ -1173,7 +1186,7 @@ class AudiobookMediaService : MediaLibraryService() {
                     if (sleepTimerExpiredJustNow) {
                         sleepTimerExpiredJustNow = false
                     } else {
-                        reportPlaybackEvent("play_paused")
+                        reportPlaybackEvent("play_paused", pauseReason = lastPauseReason ?: pendingPauseReason ?: "pause")
                     }
                 }
                 flushProgressAndSession(forceSession = false, clearSession = false, requireActiveOrDirty = true)
@@ -1204,14 +1217,40 @@ class AudiobookMediaService : MediaLibraryService() {
             }
             if (!suppressPlayPauseHistory && activeBook != null) {
                 if (playWhenReady) {
-                    recordPositionHistory("resume")
+                    pendingPauseReason = null
+                    lastPauseReason = null
+                    val pending = pendingResumeReason
+                    pendingResumeReason = null
+                    val historyReason = when (reason) {
+                        Player.PLAY_WHEN_READY_CHANGE_REASON_REMOTE -> "resume_remote"
+                        else -> pending ?: "resume"
+                    }
+                    recordPositionHistory(historyReason)
                 } else if (
                     reason != Player.PLAY_WHEN_READY_CHANGE_REASON_END_OF_MEDIA_ITEM &&
                     player.playbackState != Player.STATE_ENDED &&
                     player.playbackState != Player.STATE_IDLE
                 ) {
-                    recordPositionHistory("pause")
+                    pendingResumeReason = null
+                    val pending = pendingPauseReason
+                    pendingPauseReason = null
+                    val historyReason = when (reason) {
+                        Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY -> "pause_noisy"
+                        Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_FOCUS_LOSS -> "pause_audio_focus"
+                        Player.PLAY_WHEN_READY_CHANGE_REASON_REMOTE -> "pause_remote"
+                        Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST -> pending ?: "pause"
+                        else -> pending ?: "pause"
+                    }
+                    lastPauseReason = historyReason
+                    recordPositionHistory(historyReason)
+                } else {
+                    pendingPauseReason = null
+                    pendingResumeReason = null
                 }
+            } else if (!playWhenReady) {
+                pendingPauseReason = null
+            } else {
+                pendingResumeReason = null
             }
             emitSnapshot()
         }

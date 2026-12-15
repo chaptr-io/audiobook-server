@@ -723,7 +723,7 @@ export async function executeSingleBookMove(deps: {
         if (isSrcInsideDst) {
           cleanupEmptyAncestorDirs(dirname(srcAbs), srcFolderRoot);
         }
-        if (isCaseOnlyRename) {
+        if (isCaseOnlyRename || isSrcInsideDst) {
           evictStaleCifsDentry(dstAbs, 'dir');
         }
         if (existsSync(dstAbs)) {

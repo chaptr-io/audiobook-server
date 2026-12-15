@@ -63,7 +63,8 @@ describe('LockableSlider', () => {
     expect(inputIdx).toBeGreaterThan(-1);
     expect(lockIdx).toBeGreaterThan(inputIdx);
     expect(html).toContain('disabled=""');
-    expect(html).toContain('aria-pressed="false"');
+    expect(html).toContain('aria-pressed="true"');
+    expect(html).toContain('bg-amber-500/15 text-amber-300');
   });
 });
 

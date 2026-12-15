@@ -5,12 +5,12 @@ import {
   FileAudio,
   FolderOpen,
   FolderSync,
-  History,
   Loader2,
   Pencil,
   Settings2,
   Sparkles,
   Square,
+  Star,
   Trash2,
   Zap,
 } from 'lucide-react';
@@ -41,9 +41,9 @@ export interface BookManageMenuProps {
   onEmbedMetadata?: () => void;
   isAnalyzingLoudness?: boolean;
   onAnalyzeLoudness?: () => void;
+  onRefreshRating?: () => void;
   onOrganize?: () => void;
   onConvert?: () => void;
-  onViewHistory?: () => void;
   clientTarget?: {
     clientPath: string;
     protocolUri: string;
@@ -74,9 +74,9 @@ export function BookManageMenu({
   onEmbedMetadata,
   isAnalyzingLoudness = false,
   onAnalyzeLoudness,
+  onRefreshRating,
   onOrganize,
   onConvert,
-  onViewHistory,
   clientTarget,
   onOpenClientFolder,
   size = 'md',
@@ -93,7 +93,7 @@ export function BookManageMenu({
   );
   const hasClientAction = Boolean(clientTarget && onOpenClientFolder);
   const hasFileSection = Boolean(
-    onEmbedMetadata || onAnalyzeLoudness || onOrganize || onViewHistory || hasClientAction
+    onEmbedMetadata || onAnalyzeLoudness || onRefreshRating || onOrganize || hasClientAction
   );
 
   const popoverStyle = usePopoverPosition({
@@ -310,7 +310,7 @@ export function BookManageMenu({
             >
               <span
                 aria-hidden="true"
-                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-orange-500/15 text-orange-400 ring-1 ring-orange-500/25"
+                className="theme-accent-2-pill flex h-7 w-7 shrink-0 items-center justify-center rounded-lg"
               >
                 <Sparkles className="h-3.5 w-3.5" />
               </span>
@@ -372,6 +372,31 @@ export function BookManageMenu({
                           : trackCount === 1
                             ? 'Write metadata into audio file'
                             : 'Write metadata into audio files'}
+                  </span>
+                </span>
+              </button>
+            )}
+
+            {onRefreshRating && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setOpen(false);
+                  onRefreshRating();
+                }}
+                className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none"
+              >
+                <span
+                  aria-hidden="true"
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/25"
+                >
+                  <Star className="h-3.5 w-3.5" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-xs font-medium text-stone-100">Refresh Rating</span>
+                  <span className="block truncate text-[11px] text-stone-400">
+                    Pull latest rating from providers
                   </span>
                 </span>
               </button>
@@ -469,33 +494,6 @@ export function BookManageMenu({
                   </span>
                   <span className="block truncate text-[11px] text-stone-400">
                     Rename &amp; organize folder and audio files
-                  </span>
-                </span>
-              </button>
-            )}
-
-            {onViewHistory && (
-              <button
-                type="button"
-                role="menuitem"
-                onClick={() => {
-                  setOpen(false);
-                  onViewHistory();
-                }}
-                className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none"
-              >
-                <span
-                  aria-hidden="true"
-                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/25"
-                >
-                  <History className="h-3.5 w-3.5" />
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200">
-                    Change History
-                  </span>
-                  <span className="block truncate text-[11px] text-stone-400">
-                    View past edits &amp; revert metadata
                   </span>
                 </span>
               </button>

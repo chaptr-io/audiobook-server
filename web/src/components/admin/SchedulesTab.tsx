@@ -38,6 +38,7 @@ const TASK_TYPE_LABELS: Record<ScheduledTaskType, string> = {
   library_scan: 'Library Scan',
   audible_series_check: 'Audible Series',
   loudness_analysis: 'Loudness',
+  refresh_ratings: 'Refresh Ratings',
   recycle_bin_purge: 'Recycle Bin',
   database_backup: 'Database Backup',
 };

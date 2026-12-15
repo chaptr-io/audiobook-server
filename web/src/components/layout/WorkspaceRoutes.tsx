@@ -2,6 +2,7 @@ import { lazy, type ReactNode } from 'react';
 import { Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import type { usePlayerState } from '../../context/PlayerContext';
 import { WEB_APP_VERSION } from '../../lib/app-version';
+import type { ConvertTarget } from '../../lib/convert-route';
 import { libraryPaths } from '../../lib/library-routes';
 import type { OrganizeTarget } from '../../lib/organize-route';
 import {
@@ -81,6 +82,9 @@ const CollectionsPage = lazy(() =>
 const OrganizeFilesPage = lazy(() =>
   import('../../pages/OrganizeFilesPage').then((m) => ({ default: m.OrganizeFilesPage }))
 );
+const ConvertAudioPage = lazy(() =>
+  import('../../pages/ConvertAudioPage').then((m) => ({ default: m.ConvertAudioPage }))
+);
 const LibraryFormPage = lazy(() =>
   import('../../pages/LibraryFormPage').then((m) => ({ default: m.LibraryFormPage }))
 );
@@ -118,7 +122,6 @@ export interface WorkspaceRoutesProps {
   cancellingQuickMatchSeriesIds: Set<string>;
   inboxCount: number;
   isUploadingInbox: boolean;
-  quickScanning: boolean;
   scanningLibraryIds: Set<string>;
   cancellingLibraryIds: Set<string>;
   nativeAppVersion: string | null;
@@ -140,6 +143,7 @@ export interface WorkspaceRoutesProps {
   onCancelQuickMatchSeries?: (seriesId: string) => void;
   onSetEmbedSeriesTarget: (target: EmbedSeriesTarget | null) => void;
   onOpenOrganize: (target: OrganizeTarget) => void;
+  onOpenConvert: (target: ConvertTarget) => void;
   onEditLibrarySchema: (library: LibrarySummary) => void;
   onOrganizeLibraryUpdated: (saved: LibrarySummary) => void;
   onOrganizeBooksChanged: () => void;
@@ -155,7 +159,6 @@ export interface WorkspaceRoutesProps {
   onAuthorsChanged: (msg?: string) => void;
   onAuthorsMerged: (mergedIds: string[]) => void;
   onNarratorsMerged: (mergedIds: string[]) => void;
-  onQuickScan: () => void;
   onLibraryChanged: () => void;
   onStartInboxUpload: (
     files: PreparedInboxUploadFile[],
@@ -205,7 +208,6 @@ export function WorkspaceRoutes({
   cancellingQuickMatchSeriesIds,
   inboxCount,
   isUploadingInbox,
-  quickScanning,
   scanningLibraryIds,
   cancellingLibraryIds,
   nativeAppVersion,
@@ -224,6 +226,7 @@ export function WorkspaceRoutes({
   onCancelQuickMatchSeries,
   onSetEmbedSeriesTarget,
   onOpenOrganize,
+  onOpenConvert,
   onEditLibrarySchema,
   onOrganizeLibraryUpdated,
   onOrganizeBooksChanged,
@@ -239,7 +242,6 @@ export function WorkspaceRoutes({
   onAuthorsChanged,
   onAuthorsMerged,
   onNarratorsMerged,
-  onQuickScan,
   onLibraryChanged,
   onStartInboxUpload,
   onInboxCountChanged,
@@ -357,6 +359,11 @@ export function WorkspaceRoutes({
             onQuickMatchBook={(book) => onSetQuickMatchTarget({ mode: 'book', book })}
             onCancelQuickMatchBook={isAdmin ? onCancelQuickMatchBook : undefined}
             onOrganizeBook={isAdmin ? (book) => onOpenOrganize({ mode: 'book', book }) : undefined}
+            onConvertBook={
+              isAdmin
+                ? (book, sourceVersionId) => onOpenConvert({ mode: 'book', book, sourceVersionId })
+                : undefined
+            }
             onDeleteBook={isAdmin ? (book) => onSetSingleDeleteBook(book) : undefined}
             onOpenClientFolderSetup={onOpenClientFolderSetup}
             onBookLoaded={onBookLoaded}
@@ -399,6 +406,17 @@ export function WorkspaceRoutes({
               isAdmin
                 ? (seriesId, seriesName) =>
                     onOpenOrganize({
+                      mode: 'series',
+                      seriesId,
+                      seriesName,
+                      libraryId: activeLibraryId ?? undefined,
+                    })
+                : undefined
+            }
+            onConvertSeries={
+              isAdmin
+                ? (seriesId, seriesName) =>
+                    onOpenConvert({
                       mode: 'series',
                       seriesId,
                       seriesName,
@@ -515,8 +533,6 @@ export function WorkspaceRoutes({
               orphanedTracksCount={orphanedMissingTracks}
               search=""
               coverVersions={coverVersions}
-              scanning={quickScanning}
-              onScan={onQuickScan}
               onLibraryChanged={onLibraryChanged}
               onBatchJobStarted={onBatchJobStarted}
             />
@@ -667,6 +683,17 @@ export function WorkspaceRoutes({
               onBooksChanged={onOrganizeBooksChanged}
               onStarted={onOrganizeStarted}
             />
+          ) : (
+            <Navigate to={paths.home} replace />
+          )
+        }
+      />
+
+      <Route
+        path="/convert"
+        element={
+          isAdmin ? (
+            <ConvertAudioPage books={books} onStarted={onOrganizeStarted} />
           ) : (
             <Navigate to={paths.home} replace />
           )

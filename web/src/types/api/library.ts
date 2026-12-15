@@ -150,11 +150,43 @@ export interface BookSummary {
   matchedSource: string | null;
   matchedMethod: MatchMethod | null;
   matchedAt: string | null;
+  rating?: number | null;
+  ratingCount?: number | null;
+  ratingSource?: string | null;
   missingAt: string | null;
   loudness?: BookLoudness | null;
   createdAt: string;
   updatedAt: string;
   progress: Progress | null;
+}
+
+export interface BookReviewItem {
+  id: string;
+  title: string | null;
+  body: string;
+  authorName: string;
+  submissionDate: string | null;
+  overallRating: number | null;
+  performanceRating: number | null;
+  storyRating: number | null;
+  helpfulCount: number | null;
+}
+
+export type BookReviewsProvider = 'audible' | 'hardcover';
+
+export interface BookReviewsResponse {
+  source: string | null;
+  availableProviders?: BookReviewsProvider[];
+  region: string;
+  sourceUrl: string | null;
+  overallRating: number | null;
+  performanceRating: number | null;
+  storyRating: number | null;
+  ratingCount: number | null;
+  starCounts: { 1: number; 2: number; 3: number; 4: number; 5: number } | null;
+  page: number;
+  hasMore: boolean;
+  reviews: BookReviewItem[];
 }
 
 export interface BookPathHistoryTrackChange {

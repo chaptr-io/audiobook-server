@@ -6,6 +6,7 @@ export const RECYCLED_INBOX_AUDIO_MIME_TYPES: Record<string, string> = {
   '.mp3': 'audio/mpeg',
   '.m4b': 'audio/mp4',
   '.m4a': 'audio/mp4',
+  '.mp4': 'audio/mp4',
   '.flac': 'audio/flac',
   '.ogg': 'audio/ogg',
   '.opus': 'audio/opus',

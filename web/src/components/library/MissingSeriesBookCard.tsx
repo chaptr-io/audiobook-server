@@ -73,6 +73,35 @@ export const MissingSeriesBookCard = memo(function MissingSeriesBookCard({
   const isUpcoming = item.isUpcoming;
   const isUnmonitored = isUnmonitoredProp ?? Boolean(item.isUnmonitored);
 
+  const coverContent = showCover ? (
+    <>
+      <img
+        src={item.coverUrl!}
+        alt={item.title}
+        loading="lazy"
+        decoding="async"
+        onError={() => setCoverFailed(true)}
+        className="h-full w-full object-cover opacity-60 saturate-50 transition duration-300 group-hover:opacity-80 group-hover:saturate-75"
+      />
+      <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-stone-950/90 via-stone-950/25 to-transparent" />
+    </>
+  ) : (
+    <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 p-4 pb-10 text-center">
+      <div
+        className={`flex h-11 w-11 items-center justify-center rounded-2xl border border-dashed transition ${
+          isUpcoming
+            ? 'theme-accent-2-button'
+            : 'border-amber-500/35 bg-amber-500/10 text-amber-300/80 group-hover:border-amber-400/60 group-hover:bg-amber-500/15 group-hover:text-amber-200'
+        }`}
+      >
+        {isUpcoming ? <CalendarClock className="h-5 w-5" /> : <BookDashed className="h-5 w-5" />}
+      </div>
+      <span className="text-[11px] font-medium text-stone-400">
+        {isUpcoming ? 'Upcoming release' : 'Not in library'}
+      </span>
+    </div>
+  );
+
   return (
     <div
       className={`@container group relative flex h-full flex-col rounded-2xl border border-dashed bg-stone-900/40 transition hover:bg-stone-900/70 ${
@@ -87,37 +116,12 @@ export const MissingSeriesBookCard = memo(function MissingSeriesBookCard({
     >
       <div className="relative aspect-square w-full">
         <div className="relative h-full w-full overflow-hidden rounded-t-2xl bg-stone-950/70 theme-card-elevation">
-          {showCover ? (
-            <>
-              <img
-                src={item.coverUrl!}
-                alt={item.title}
-                loading="lazy"
-                decoding="async"
-                onError={() => setCoverFailed(true)}
-                className="h-full w-full object-cover opacity-60 saturate-50 transition duration-300 group-hover:opacity-80 group-hover:saturate-75"
-              />
-              <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-stone-950/90 via-stone-950/25 to-transparent" />
-            </>
+          {seriesHref ? (
+            <Link to={seriesHref} className="block h-full w-full" aria-label={item.title}>
+              {coverContent}
+            </Link>
           ) : (
-            <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 p-4 pb-10 text-center">
-              <div
-                className={`flex h-11 w-11 items-center justify-center rounded-2xl border border-dashed transition ${
-                  isUpcoming
-                    ? 'theme-accent-2-button'
-                    : 'border-amber-500/35 bg-amber-500/10 text-amber-300/80 group-hover:border-amber-400/60 group-hover:bg-amber-500/15 group-hover:text-amber-200'
-                }`}
-              >
-                {isUpcoming ? (
-                  <CalendarClock className="h-5 w-5" />
-                ) : (
-                  <BookDashed className="h-5 w-5" />
-                )}
-              </div>
-              <span className="text-[11px] font-medium text-stone-400">
-                {isUpcoming ? 'Upcoming release' : 'Not in library'}
-              </span>
-            </div>
+            coverContent
           )}
 
           <div
@@ -233,15 +237,25 @@ export const MissingSeriesBookCard = memo(function MissingSeriesBookCard({
 
       <div className="flex min-w-0 flex-1 flex-col justify-between gap-1 p-2 @[160px]:p-2.5">
         <div className="flex min-w-0 flex-col gap-0.5">
-          <a
-            href={item.audibleUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="line-clamp-2 text-xs font-semibold leading-snug text-stone-200 transition hover:text-amber-200 @[160px]:text-sm"
-            title={item.title}
-          >
-            {item.title}
-          </a>
+          {seriesHref ? (
+            <Link
+              to={seriesHref}
+              className="line-clamp-2 text-xs font-semibold leading-snug text-stone-200 transition hover:text-amber-200 @[160px]:text-sm"
+              title={item.title}
+            >
+              {item.title}
+            </Link>
+          ) : (
+            <a
+              href={item.audibleUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="line-clamp-2 text-xs font-semibold leading-snug text-stone-200 transition hover:text-amber-200 @[160px]:text-sm"
+              title={item.title}
+            >
+              {item.title}
+            </a>
+          )}
           {seriesName && seriesHref ? (
             <Link
               to={seriesHref}

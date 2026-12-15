@@ -1,4 +1,5 @@
 import {
+  ArrowRightLeft,
   Check,
   ChevronDown,
   Copy,
@@ -12,6 +13,7 @@ import {
   Search,
   Settings2,
   Square,
+  Star,
   Trash2,
   Zap,
 } from 'lucide-react';
@@ -49,6 +51,7 @@ export interface SeriesManageMenuProps {
   isCancellingQuickMatch: boolean;
   onQuickMatch?: () => void;
   onCancelQuickMatch?: () => void;
+  onRefreshRatings?: () => void;
   checkingAudible?: boolean;
   audibleChecked?: boolean;
   isOnline?: boolean;
@@ -58,6 +61,7 @@ export interface SeriesManageMenuProps {
   onToggleIgnoreMissing?: () => void;
   onEmbedMetadata?: () => void;
   onOrganize?: () => void;
+  onConvert?: () => void;
   protocolHandlerEnabled: boolean;
   commonFolder?: { clientPath: string; protocolUri: string } | null;
   distinctFolders: Array<{
@@ -94,6 +98,7 @@ export function SeriesManageMenu({
   isCancellingQuickMatch,
   onQuickMatch,
   onCancelQuickMatch,
+  onRefreshRatings,
   checkingAudible = false,
   audibleChecked = false,
   isOnline = true,
@@ -103,6 +108,7 @@ export function SeriesManageMenu({
   onToggleIgnoreMissing,
   onEmbedMetadata,
   onOrganize,
+  onConvert,
   protocolHandlerEnabled,
   commonFolder,
   distinctFolders,
@@ -388,6 +394,33 @@ export function SeriesManageMenu({
               </button>
             )}
 
+            {onRefreshRatings && bookCount > 0 && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setOpen(false);
+                  onRefreshRatings();
+                }}
+                className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none"
+              >
+                <span
+                  aria-hidden="true"
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/25"
+                >
+                  <Star className="h-3.5 w-3.5" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200">
+                    Refresh Ratings
+                  </span>
+                  <span className="block truncate text-[11px] text-stone-400">
+                    Pull latest ratings for {bookCount} {bookCount === 1 ? 'book' : 'books'}
+                  </span>
+                </span>
+              </button>
+            )}
+
             {onToggleIgnoreMissing && (
               <button
                 type="button"
@@ -439,6 +472,7 @@ export function SeriesManageMenu({
 
             {((onEmbedMetadata && bookCount > 0) ||
               (onOrganize && bookCount > 0) ||
+              (onConvert && bookCount > 0) ||
               hasFolderSection) && (
               <ToolbarMenuSection
                 label="Files & Audio"
@@ -503,6 +537,36 @@ export function SeriesManageMenu({
                   </span>
                   <span className="block truncate text-[11px] text-stone-400">
                     Rename &amp; organize files on disk
+                  </span>
+                </span>
+              </button>
+            )}
+
+            {onConvert && bookCount > 0 && (
+              <button
+                type="button"
+                role="menuitem"
+                disabled={!isOnline}
+                onClick={() => {
+                  setOpen(false);
+                  onConvert();
+                }}
+                className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                <span
+                  aria-hidden="true"
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/25"
+                >
+                  <ArrowRightLeft className="h-3.5 w-3.5" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200">
+                    Merge / Convert Audio…
+                  </span>
+                  <span className="block truncate text-[11px] text-stone-400">
+                    {bookCount === 1
+                      ? 'Convert or merge audio for 1 book'
+                      : `Convert or merge audio for all ${bookCount} books`}
                   </span>
                 </span>
               </button>

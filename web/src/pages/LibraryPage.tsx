@@ -253,7 +253,6 @@ export function LibraryPage({
     sortDir,
     sortOptions,
     updateQueryParam,
-    updateQueryParams,
     applyExclusiveManageFilters,
     handleClearSecondaryFilters,
     handleSortChange,
@@ -265,7 +264,6 @@ export function LibraryPage({
     narratorOptions,
     matchOptions,
     organizationOptions,
-    matchedUnorganizedCount,
     fileMetadataOptions,
     uncheckedFileMetadataCount,
     issueOptions,
@@ -406,7 +404,11 @@ export function LibraryPage({
             includeUnmonitored: true,
           }
         );
-        const seriesHref = paths.seriesDetail(s.seriesId);
+        const targetLibraryId =
+          libraryId && s.libraryIds.includes(libraryId)
+            ? libraryId
+            : (s.libraryIds[0] ?? libraryId);
+        const seriesHref = libraryPaths(targetLibraryId).seriesDetail(s.seriesId);
         const seriesLibNames = s.libraryIds
           .map((id) => allLibrariesReleaseWindow.libraryNames[id])
           .filter((name): name is string => Boolean(name));
@@ -446,7 +448,11 @@ export function LibraryPage({
         const items = buildAuthorMissingBookItems(author.items, customSearchLinks, {
           includeUnmonitored: true,
         });
-        const authorHref = paths.authorDetail(author.authorId);
+        const targetLibraryId =
+          libraryId && author.libraryIds.includes(libraryId)
+            ? libraryId
+            : (author.libraryIds[0] ?? libraryId);
+        const authorHref = libraryPaths(targetLibraryId).authorDetail(author.authorId);
         const authorLibNames = author.libraryIds
           .map((id) => allLibrariesReleaseWindow.libraryNames[id])
           .filter((name): name is string => Boolean(name));
@@ -860,14 +866,12 @@ export function LibraryPage({
         narratorOptions={narratorOptions}
         matchOptions={matchOptions}
         organizationOptions={organizationOptions}
-        matchedUnorganizedCount={matchedUnorganizedCount}
         fileMetadataOptions={fileMetadataOptions}
         uncheckedFileMetadataCount={uncheckedFileMetadataCount}
         issueOptions={issueOptions}
         isCheckingFileMetadata={isCheckingFileMetadata}
         onCheckFileMetadata={onCheckFileMetadata}
         onUpdateQueryParam={updateQueryParam}
-        onUpdateQueryParams={updateQueryParams}
         onApplyExclusiveManageFilters={applyExclusiveManageFilters}
         onClearSecondaryFilters={handleClearSecondaryFilters}
         sortOptions={sortOptions}

@@ -60,12 +60,12 @@ describe('BookDetailPage cover loading', () => {
   });
 
   it('lazy-loads heavy modals, panels, and collapsed admin accordions', () => {
-    expect(source).not.toMatch(/^import\s+\{[^}]*AudibleMatchPanel[^}]*\}\s+from/m);
+    expect(source).not.toMatch(/^import\s+\{[^}]*BookMatchPanel[^}]*\}\s+from/m);
     expect(source).not.toMatch(/^import\s+\{[^}]*ChapterEditorModal[^}]*\}\s+from/m);
     expect(source).not.toMatch(/^import\s+\{[^}]*MetadataInspectorAccordion[^}]*\}\s+from/m);
     expect(source).not.toMatch(/^import\s+\{[^}]*BookHistoryModal[^}]*\}\s+from/m);
     expect(source).not.toMatch(/^import\s+\{[^}]*EmbedMetadataModal[^}]*\}\s+from/m);
-    expect(source).toContain('LazyAudibleMatchPanel');
+    expect(source).toContain('LazyBookMatchPanel');
     expect(source).toContain('LazyChapterEditorModal');
     expect(source).toContain('LazyMetadataInspectorAccordion');
     expect(source).toContain('LazyBookHistoryAccordion');

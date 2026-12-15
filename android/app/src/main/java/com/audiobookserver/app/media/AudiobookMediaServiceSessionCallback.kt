@@ -100,11 +100,15 @@ internal fun AudiobookMediaService.handleMediaKeyEvent(keyEvent: KeyEvent): Bool
         AudiobookMediaService.MediaKeyAction.PLAY_PAUSE -> {
             when (mediaButtonDetector.onPlayPauseTap(SystemClock.elapsedRealtime(), player.isPlaying)) {
                 MediaButtonAction.TOGGLE_PLAY_PAUSE -> {
-                    if (shouldPauseOnTogglePlay(true, isResuming, player.isPlaying, player.playWhenReady, player.playbackState)) pausePlayback() else resumePlayback()
+                    if (shouldPauseOnTogglePlay(true, isResuming, player.isPlaying, player.playWhenReady, player.playbackState)) {
+                        pausePlayback("pause_media_button")
+                    } else {
+                        resumePlayback(historyReason = "resume_media_button")
+                    }
                 }
                 MediaButtonAction.RESUME_AND_REWIND -> {
                     skipBy(-app.serverConfigStore.rewindSec.toDouble())
-                    resumePlayback(skipRemoteSync = true)
+                    resumePlayback(skipRemoteSync = true, historyReason = "resume_media_button")
                     val store = app.serverConfigStore
                     if (store.headsetRewindToneEnabled) {
                         val loudness = store.headsetRewindToneLoudness ?: 80
@@ -121,7 +125,7 @@ internal fun AudiobookMediaService.handleMediaKeyEvent(keyEvent: KeyEvent): Bool
         AudiobookMediaService.MediaKeyAction.NEXT_CHAPTER -> nextChapter()
         AudiobookMediaService.MediaKeyAction.FORWARD -> skipBy(app.serverConfigStore.forwardSec.toDouble())
         AudiobookMediaService.MediaKeyAction.REWIND -> skipBy(-app.serverConfigStore.rewindSec.toDouble())
-        AudiobookMediaService.MediaKeyAction.STOP -> pausePlayback()
+        AudiobookMediaService.MediaKeyAction.STOP -> pausePlayback("pause_media_button")
     }
     return true
 }

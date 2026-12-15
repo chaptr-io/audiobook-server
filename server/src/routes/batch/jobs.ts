@@ -2,7 +2,9 @@ import type { OpenAPIHono } from '@hono/zod-openapi';
 import { and, asc, eq, isNotNull, isNull, or } from 'drizzle-orm';
 import { books } from '../../db/schema';
 import { requireAdmin } from '../../middleware/auth';
+import { getBatchConvertSourceInfo } from '../../services/audio-converter';
 import { BatchJobConflictError } from '../../services/batch/types';
+import { getUserHardcoverToken } from '../../services/hardcover-sync';
 import type { AppDependencies, HonoEnv } from '../../types';
 import {
   batchAnalyzeLoudnessRoute,
@@ -10,6 +12,7 @@ import {
   batchEmbedRoute,
   batchImportFileMetadataRoute,
   batchQuickMatchRoute,
+  batchRefreshRatingsRoute,
   batchRescanRoute,
   batchSyncSidecarsRoute,
   cancelBatchJobRoute,
@@ -40,6 +43,8 @@ export function registerBatchJobRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
       skipIfAsin: body.skipIfAsin,
       writeSidecar: body.writeSidecar,
       excludeTranslators: body.excludeTranslators,
+      hardcoverToken:
+        getUserHardcoverToken(deps.db, deps.config, c.get('auth').userId) ?? undefined,
     });
     return c.json(job, 202);
   });
@@ -210,7 +215,81 @@ export function registerBatchJobRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
     return c.json(job, 202);
   });
 
+  // 6e. Batch Refresh Ratings (Admin only)
+  router.openapi(batchRefreshRatingsRoute, (c) => {
+    const body = c.req.valid('json') ?? {};
+    let targetBookIds: string[];
+
+    if (body.bookIds && body.bookIds.length > 0) {
+      targetBookIds = body.bookIds;
+    } else if (body.libraryId) {
+      targetBookIds = deps.db
+        .select({ id: books.id })
+        .from(books)
+        .where(
+          and(
+            eq(books.libraryId, body.libraryId),
+            isNull(books.missingAt),
+            isNull(books.trashedAt),
+            body.onlyMissing ? isNull(books.rating) : undefined
+          )
+        )
+        .orderBy(asc(books.title))
+        .all()
+        .map((b) => b.id);
+    } else {
+      targetBookIds = deps.db
+        .select({ id: books.id })
+        .from(books)
+        .where(
+          and(
+            isNull(books.missingAt),
+            isNull(books.trashedAt),
+            body.onlyMissing ? isNull(books.rating) : undefined
+          )
+        )
+        .orderBy(asc(books.title))
+        .all()
+        .map((b) => b.id);
+    }
+
+    if (targetBookIds.length === 0) {
+      return c.json(
+        {
+          error: body.onlyMissing
+            ? 'All active audiobooks already have ratings'
+            : 'No active audiobooks found to refresh ratings for',
+        },
+        400
+      );
+    }
+
+    const hardcoverToken = getUserHardcoverToken(deps.db, deps.config, c.get('auth').userId);
+    const job = deps.batchJobs.startBatchRefreshRatings(targetBookIds, {
+      region: body.region,
+      onlyMissing: body.onlyMissing,
+      hardcoverToken,
+      scopeLabel: body.scopeLabel,
+    });
+    return c.json(job, 202);
+  });
+
   // 7. Batch Jobs status (Admin sees global jobs + own user-scoped jobs; non-admin sees only own user-scoped jobs)
+  router.post('/convert-info', requireAdmin, async (c) => {
+    const body = (await c.req.json().catch(() => null)) as { bookIds?: unknown } | null;
+    if (!body || !Array.isArray(body.bookIds) || body.bookIds.length === 0) {
+      return c.json({ error: 'bookIds must be a non-empty array' }, 400);
+    }
+    const bookIds = body.bookIds.filter(
+      (id): id is string => typeof id === 'string' && id.length > 0
+    );
+    if (bookIds.length === 0) {
+      return c.json({ error: 'bookIds must contain valid book IDs' }, 400);
+    }
+    const items = getBatchConvertSourceInfo(deps.db, bookIds);
+    return c.json({ items }, 200);
+  });
+
   router.post('/convert', requireAdmin, async (c) => {
     const auth = c.get('auth');
     const body = (await c.req.json().catch(() => null)) as {
@@ -218,6 +297,7 @@ export function registerBatchJobRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
       format?: unknown;
       bitrate?: unknown;
       mono?: unknown;
+      perBookOptions?: unknown;
       sourceVersionId?: unknown;
       originalHandling?: unknown;
     } | null;
@@ -252,11 +332,51 @@ export function registerBatchJobRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
         ? body.originalHandling
         : 'keep';
 
+    let perBookOptions:
+      | Record<
+          string,
+          { bitrate?: 'auto' | '32k' | '48k' | '64k' | '96k' | '128k'; mono?: boolean }
+        >
+      | undefined;
+    if (
+      body.perBookOptions &&
+      typeof body.perBookOptions === 'object' &&
+      !Array.isArray(body.perBookOptions)
+    ) {
+      const parsed: Record<
+        string,
+        { bitrate?: 'auto' | '32k' | '48k' | '64k' | '96k' | '128k'; mono?: boolean }
+      > = {};
+      for (const [bookId, rawOpt] of Object.entries(
+        body.perBookOptions as Record<string, unknown>
+      )) {
+        if (!rawOpt || typeof rawOpt !== 'object' || Array.isArray(rawOpt)) continue;
+        const opt = rawOpt as { bitrate?: unknown; mono?: unknown };
+        const entry: {
+          bitrate?: 'auto' | '32k' | '48k' | '64k' | '96k' | '128k';
+          mono?: boolean;
+        } = {};
+        if (typeof opt.bitrate === 'string' && validBitrates.includes(opt.bitrate)) {
+          entry.bitrate = opt.bitrate as 'auto' | '32k' | '48k' | '64k' | '96k' | '128k';
+        }
+        if (typeof opt.mono === 'boolean' && body.format === 'opus') {
+          entry.mono = opt.mono;
+        }
+        if (entry.bitrate !== undefined || entry.mono !== undefined) {
+          parsed[bookId] = entry;
+        }
+      }
+      if (Object.keys(parsed).length > 0) {
+        perBookOptions = parsed;
+      }
+    }
+
     try {
       const job = deps.batchJobs.startBatchConvert(bookIds, {
         format: body.format,
         bitrate,
         mono: Boolean(body.mono && body.format === 'opus'),
+        perBookOptions,
         sourceVersionId,
         originalHandling,
         actor: { userId: auth.userId, username: auth.username },

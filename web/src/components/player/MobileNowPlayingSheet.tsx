@@ -3,8 +3,8 @@ import {
   Bookmark as BookmarkIcon,
   ChevronDown,
   Download,
+  History,
   Info,
-  List,
   Loader2,
   Lock,
   Moon,
@@ -47,7 +47,13 @@ import { computeMobilePlayerLayout, formatRate } from './player-bar-utils';
 import { readViewportHeight, useSheetMorphGesture } from './useSheetMorphGesture';
 import { WebAmbientPlayerBackdrop } from './WebAmbientPlayerBackdrop';
 
-export type ActivePlayerModal = 'chapters' | 'bookmarks' | 'settings' | 'file-info' | null;
+export type ActivePlayerModal =
+  | 'chapters'
+  | 'bookmarks'
+  | 'history'
+  | 'settings'
+  | 'file-info'
+  | null;
 
 function MobileSheetSleepIcon({ kind }: { kind: SleepTimerMode['kind'] }) {
   const { sleepRemainingSec } = usePlayerTime();
@@ -86,7 +92,6 @@ interface MobileNowPlayingSheetProps {
 function MobileNowPlayingSheetImpl({
   open,
   hasChapters,
-  hasChaptersOrTracks,
   chapterHeading,
   prevLabel,
   nextLabel,
@@ -670,24 +675,23 @@ function MobileNowPlayingSheetImpl({
 
                 <button
                   type="button"
-                  disabled={!hasChaptersOrTracks}
-                  onClick={() => onOpenModal('chapters')}
-                  aria-label={`Open ${chapterHeading.toLowerCase()}`}
-                  className={`flex flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 transition disabled:opacity-40 ${
-                    activeModal === 'chapters'
+                  onClick={() => onOpenModal('history')}
+                  aria-label="Open playback position history"
+                  className={`flex flex-1 flex-col items-center justify-center gap-0.5 rounded-xl px-1 py-1.5 transition ${
+                    activeModal === 'history'
                       ? 'bg-amber-500/15 text-amber-300'
                       : 'text-stone-200 hover:bg-stone-800/60'
                   }`}
                 >
                   <span className="flex h-5 items-center justify-center">
-                    <List className="h-[18px] w-[18px]" />
+                    <History className="h-[18px] w-[18px]" />
                   </span>
                   <span
                     className={`text-[10px] leading-tight ${
-                      activeModal === 'chapters' ? 'text-amber-300/90' : 'text-stone-400'
+                      activeModal === 'history' ? 'text-amber-300/90' : 'text-stone-400'
                     }`}
                   >
-                    {chapterHeading}
+                    History
                   </span>
                 </button>
               </div>

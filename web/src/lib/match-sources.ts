@@ -27,6 +27,10 @@ const KNOWN_MATCH_SOURCE_LABELS: Record<string, string> = {
   itunes: 'iTunes',
   google_books: 'Google Books',
   open_library: 'Open Library',
+  hardcover: 'Hardcover',
+  librivox: 'LibriVox',
+  internet_archive: 'Internet Archive',
+  manual: 'Manual',
 };
 
 export function formatMatchSourceLabel(source: string | null | undefined): string {

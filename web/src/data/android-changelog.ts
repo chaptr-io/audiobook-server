@@ -9,6 +9,36 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.12.13',
+    date: '2026-12-13',
+    title: 'Format numeric chapter titles in playback history',
+    changes: ['Display numeric chapter titles like 013 as Chapter 13 in Playback Position History'],
+  },
+  {
+    version: '1.12.12',
+    date: '2026-12-13',
+    title: 'Track sleep timer shake reset and warning tone in history',
+    changes: [
+      'Record sleep timer shake resets and warning tones in Playback Position History and the History page Listening filter',
+    ],
+  },
+  {
+    version: '1.12.11',
+    date: '2026-12-13',
+    title: 'Play and pause causes in playback history',
+    changes: [
+      'Show what caused both Play and Pause entries (App, Media button, Keyboard, Sleep timer, Headset, Audio focus, Remote) in Playback Position History',
+    ],
+  },
+  {
+    version: '1.12.10',
+    date: '2026-12-13',
+    title: 'Detailed pause reasons in position history',
+    changes: [
+      'Record and display specific pause causes (headset disconnect, audio focus loss, media button, sleep timer, remote) in playback position history',
+    ],
+  },
+  {
     version: '1.12.9',
     date: '2026-12-12',
     title: 'Polish audio dialogs, theme corner radius, and sleep fade reset',

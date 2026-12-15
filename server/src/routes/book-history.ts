@@ -1,3 +1,5 @@
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { createRoute, type OpenAPIHono, z } from '@hono/zod-openapi';
 import { and, asc, desc, eq, inArray, isNull } from 'drizzle-orm';
 import {
@@ -11,20 +13,32 @@ import {
 } from '../db/schema';
 import { getBookHistoryEnabled } from '../lib/app-settings';
 import { mapBookChaptersToTracks } from '../lib/chapters';
+import {
+  archiveBookCover,
+  cleanupBookCoverHistory,
+  hasArchivedBookCover,
+  resolveArchivedBookCoverPath,
+} from '../lib/cover-history';
+import { invalidateCoverThumbnail } from '../lib/cover-thumbs';
 import { generateId } from '../lib/crypto';
+import { inspectImageFile } from '../lib/image-info';
 import {
   normalizeStringList,
   parseStringListJson,
   serializeStringListJson,
 } from '../lib/metadata-utils';
+import { resolveCoverPath } from '../lib/path-safety';
+import { toCoverHashToken } from '../lib/serializers';
 import {
   resolveSidecarMetadataPath,
   writeSidecarChapters,
+  writeSidecarCover,
   writeSidecarMetadata,
 } from '../lib/sidecar';
 import { requireAdmin } from '../middleware/auth';
 import {
   type BookChapterSnapshot,
+  type BookHistoryChange,
   chaptersSnapshotsEqual,
   clearBookHistory,
   diffBookSnapshots,
@@ -101,6 +115,29 @@ const getBookPathHistoryRoute = createRoute({
       description: 'Book not found',
       content: { 'application/json': { schema: ErrorSchema } },
     },
+  },
+});
+
+const getBookHistoryCoverRoute = createRoute({
+  method: 'get',
+  path: '/{id}/history/covers/{hash}',
+  tags: ['Books'],
+  summary: 'Get an archived cover image from book change history (admin only)',
+  security: [{ BearerAuth: [] }],
+  request: {
+    params: z.object({
+      id: z.string().uuid(),
+      hash: z.string().regex(/^[a-f0-9]{8,64}$/i),
+    }),
+  },
+  responses: {
+    200: {
+      description: 'Archived cover image',
+      content: { 'image/jpeg': { schema: z.any() } },
+    },
+    401: { description: 'Unauthorized', content: { 'application/json': { schema: ErrorSchema } } },
+    403: { description: 'Forbidden', content: { 'application/json': { schema: ErrorSchema } } },
+    404: { description: 'Not found', content: { 'application/json': { schema: ErrorSchema } } },
   },
 });
 
@@ -219,6 +256,13 @@ export function registerBookHistoryRoutes(
         entries: parsedEntries.map(({ row, changes }) => {
           const resolvedSummary = row.summary;
           const resolvedChanges = changes.map((ch) => {
+            if (ch.field === 'coverHash') {
+              return {
+                ...ch,
+                revertible:
+                  ch.before === null || hasArchivedBookCover(deps.config.coversDir, id, ch.before),
+              };
+            }
             if (ch.field !== 'libraryId') return ch;
             return {
               ...ch,
@@ -254,6 +298,25 @@ export function registerBookHistoryRoutes(
     );
   });
 
+  router.openapi(getBookHistoryCoverRoute, async (c) => {
+    const { id, hash } = c.req.valid('param');
+    const archivedPath = resolveArchivedBookCoverPath(deps.config.coversDir, id, hash);
+    if (!archivedPath) {
+      return c.json({ error: 'Archived cover not found' }, 404);
+    }
+    const file = Bun.file(archivedPath);
+    if (!(await file.exists())) {
+      return c.json({ error: 'Archived cover not found' }, 404);
+    }
+    return new Response(file, {
+      status: 200,
+      headers: {
+        'Content-Type': 'image/jpeg',
+        'Cache-Control': 'private, max-age=31536000, immutable',
+      },
+    });
+  });
+
   router.openapi(clearBookHistoryRoute, (c) => {
     const { id } = c.req.valid('param');
     const existing = deps.db.select({ id: books.id }).from(books).where(eq(books.id, id)).get();
@@ -261,6 +324,7 @@ export function registerBookHistoryRoutes(
       return c.json({ error: 'Book not found' }, 404);
     }
     const deletedCount = clearBookHistory(deps.db, id);
+    cleanupBookCoverHistory(deps.config.coversDir, id);
     return c.json({ deletedCount }, 200);
   });
 
@@ -303,11 +367,15 @@ export function registerBookHistoryRoutes(
 
     const allChanges = parseBookHistoryChanges(entry.changesJson);
     const requestedSet = fieldsFilter && fieldsFilter.length > 0 ? new Set(fieldsFilter) : null;
+    const isChangeRevertible = (ch: BookHistoryChange): boolean => {
+      if (!REVERTIBLE_BOOK_FIELDS.has(ch.field)) return false;
+      if (ch.field === 'coverHash') {
+        return ch.before === null || hasArchivedBookCover(deps.config.coversDir, id, ch.before);
+      }
+      return ch.revertible;
+    };
     const targetChanges = allChanges.filter(
-      (ch) =>
-        ch.revertible &&
-        REVERTIBLE_BOOK_FIELDS.has(ch.field) &&
-        (!requestedSet || requestedSet.has(ch.field))
+      (ch) => isChangeRevertible(ch) && (!requestedSet || requestedSet.has(ch.field))
     );
 
     if (targetChanges.length === 0) {
@@ -325,6 +393,10 @@ export function registerBookHistoryRoutes(
     let relationsTouched = false;
     let chaptersRevertTarget: Array<{ title: string; startSec: number; endSec?: number }> | null =
       null;
+    let coverRevertTarget: { apply: boolean; beforeHash: string | null } = {
+      apply: false,
+      beforeHash: null,
+    };
     const revertedFields: string[] = [];
 
     for (const ch of targetChanges) {
@@ -430,6 +502,13 @@ export function registerBookHistoryRoutes(
             }));
           break;
         }
+        case 'coverHash': {
+          coverRevertTarget = {
+            apply: true,
+            beforeHash: typeof val === 'string' && val.length > 0 ? val : null,
+          };
+          break;
+        }
       }
     }
 
@@ -455,6 +534,57 @@ export function registerBookHistoryRoutes(
       );
       mappedChaptersToInsert = result.mapped;
       revertedNormalizedChapters = result.normalizedBookChapters;
+    }
+
+    let coverSidecarWritten = false;
+    if (coverRevertTarget.apply) {
+      const historyEnabled = getBookHistoryEnabled(deps.db);
+      if (historyEnabled) {
+        archiveBookCover(deps.config.coversDir, id, existing.coverPath, existing.coverHash);
+      }
+
+      if (coverRevertTarget.beforeHash) {
+        const archivedPath = resolveArchivedBookCoverPath(
+          deps.config.coversDir,
+          id,
+          coverRevertTarget.beforeHash
+        );
+        if (!archivedPath || !existsSync(archivedPath)) {
+          return c.json({ error: 'Previous cover image is no longer archived' }, 400);
+        }
+        const coverFilename = `${id}.jpg`;
+        const cachedDestPath = join(deps.config.coversDir, coverFilename);
+        mkdirSync(dirname(cachedDestPath), { recursive: true });
+        copyFileSync(archivedPath, cachedDestPath);
+        invalidateCoverThumbnail(deps.config.coversDir, id);
+
+        const cachedMeta = inspectImageFile(cachedDestPath);
+        const restoredHash = toCoverHashToken(cachedMeta?.sha256) ?? coverRevertTarget.beforeHash;
+        patch.coverPath = coverFilename;
+        patch.coverMime = cachedMeta?.mimeType ?? 'image/jpeg';
+        patch.coverHash = restoredHash;
+
+        if (writeSidecar) {
+          const bookRootDir = getBookRootDir(deps.db, deps.config, existing);
+          coverSidecarWritten =
+            writeSidecarCover(
+              bookRootDir,
+              existing.relativePath,
+              '.jpg',
+              readFileSync(cachedDestPath),
+              cachedDestPath
+            ) !== null;
+        }
+      } else {
+        const existingCoverPath = resolveCoverPath(deps.config.coversDir, existing.coverPath);
+        if (existingCoverPath && existsSync(existingCoverPath)) {
+          rmSync(existingCoverPath, { force: true });
+        }
+        invalidateCoverThumbnail(deps.config.coversDir, id);
+        patch.coverPath = null;
+        patch.coverMime = null;
+        patch.coverHash = null;
+      }
     }
 
     const nowIso = new Date().toISOString();
@@ -536,7 +666,7 @@ export function registerBookHistoryRoutes(
     });
 
     const updatedRel = loadBookRelationsMap(deps.db, [id]).get(id);
-    let sidecarWritten = false;
+    let sidecarWritten = coverSidecarWritten;
     if (writeSidecar) {
       const bookRootDir = getBookRootDir(deps.db, deps.config, updatedBook);
       const sidecarPath = resolveSidecarMetadataPath(bookRootDir, updatedBook.relativePath);
@@ -584,6 +714,9 @@ export function registerBookHistoryRoutes(
       .get();
 
     deps.events.emitLibraryUpdated('book_updated', id);
+    if (coverRevertTarget.apply) {
+      deps.events.emitLibraryUpdated('cover_updated', id);
+    }
 
     const orgStatusMap = evaluateBooksOrganizationStatus(
       deps.db,

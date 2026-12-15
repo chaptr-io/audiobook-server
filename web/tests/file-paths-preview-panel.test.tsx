@@ -40,7 +40,7 @@ function makePlanItem(overrides: Partial<OrganizeBookPlanItem> = {}): OrganizeBo
   };
 }
 
-function renderOrganizeRow(item: OrganizeBookPlanItem): string {
+function renderOrganizeRow(item: OrganizeBookPlanItem, defaultPathsExpanded = true): string {
   const noop = () => {};
   return renderToStaticMarkup(
     <MemoryRouter>
@@ -48,6 +48,7 @@ function renderOrganizeRow(item: OrganizeBookPlanItem): string {
         item={item}
         isChecked={false}
         tracksExpanded={false}
+        defaultPathsExpanded={defaultPathsExpanded}
         isPinning={false}
         loading={false}
         starting={false}
@@ -90,6 +91,36 @@ describe('FilePathsPreviewPanel', () => {
 });
 
 describe('OrganizePlanItemRow standalone file paths', () => {
+  it('collapses source and destination by default', () => {
+    const noop = () => {};
+    const html = renderToStaticMarkup(
+      <MemoryRouter>
+        <OrganizePlanItemRow
+          item={makePlanItem({
+            status: 'move',
+            targetRelativePath: 'Sean Oswald/Draconic Core/Draconic Core 01 - Beginnings',
+          })}
+          isChecked={true}
+          tracksExpanded={false}
+          isPinning={false}
+          loading={false}
+          starting={false}
+          libraryNameById={new Map()}
+          onToggleChecked={noop}
+          onToggleTracksExpanded={noop}
+          onTogglePin={noop}
+          onEditMetadata={noop}
+          onOpenConflictBook={noop}
+        />
+      </MemoryRouter>
+    );
+
+    expect(html).toContain('aria-expanded="false"');
+    expect(html).toContain('<span>Source</span>');
+    expect(html).toContain('<span>Destination</span>');
+    expect(html).not.toContain('Draconic Core 01 - Beginnings.m4b');
+  });
+
   it('highlights the filename with theme-accent-2-text for skipped standalone file items', () => {
     const html = renderOrganizeRow(makePlanItem());
 

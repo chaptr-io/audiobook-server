@@ -45,7 +45,8 @@ export function HardcoverSettingsTab() {
     text: string;
   } | null>(null);
 
-  const [minProgressDraft, setMinProgressDraft] = useState('1');
+  const [minProgressDraft, setMinProgressDraft] = useState('5');
+  const [minConfidenceDraft, setMinConfidenceDraft] = useState('85');
 
   const loadSettings = useCallback(async () => {
     setLoadError(null);
@@ -53,6 +54,7 @@ export function HardcoverSettingsTab() {
       const data = await api.getHardcoverSettings();
       setSettings(data);
       setMinProgressDraft(String(data.minProgressPercent));
+      setMinConfidenceDraft(String(Math.round(data.minMatchConfidence * 100)));
     } catch (err) {
       setLoadError(err instanceof ApiError ? err.message : 'Failed to load Hardcover settings');
     } finally {
@@ -139,7 +141,7 @@ export function HardcoverSettingsTab() {
   const handleMinProgressBlur = async () => {
     if (!settings) return;
     const parsed = Number.parseFloat(minProgressDraft);
-    const clamped = Number.isFinite(parsed) ? Math.max(0, Math.min(100, parsed)) : 1;
+    const clamped = Number.isFinite(parsed) ? Math.max(0, Math.min(100, parsed)) : 5;
     setMinProgressDraft(String(clamped));
     if (clamped === settings.minProgressPercent) return;
     setSaving(true);
@@ -151,6 +153,30 @@ export function HardcoverSettingsTab() {
       setStatusMessage({
         type: 'error',
         text: err instanceof ApiError ? err.message : 'Failed to update threshold',
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleMinConfidenceBlur = async () => {
+    if (!settings) return;
+    const parsed = Number.parseFloat(minConfidenceDraft);
+    const clampedPercent = Number.isFinite(parsed)
+      ? Math.round(Math.max(0, Math.min(100, parsed)))
+      : 85;
+    setMinConfidenceDraft(String(clampedPercent));
+    const nextConfidence = clampedPercent / 100;
+    if (Math.round(settings.minMatchConfidence * 100) === clampedPercent) return;
+    setSaving(true);
+    setStatusMessage(null);
+    try {
+      const updated = await api.updateHardcoverSettings({ minMatchConfidence: nextConfidence });
+      setSettings(updated);
+    } catch (err) {
+      setStatusMessage({
+        type: 'error',
+        text: err instanceof ApiError ? err.message : 'Failed to update match confidence',
       });
     } finally {
       setSaving(false);
@@ -289,12 +315,12 @@ export function HardcoverSettingsTab() {
                     onClear={() => setTokenInput('')}
                     placeholder={
                       settings.hasToken
-                        ? 'Enter a new token to replace the saved one…'
-                        : 'Paste your Hardcover API token (from hardcover.app/account/api)'
+                        ? 'Saved — paste new token to replace'
+                        : 'Paste your Hardcover API token'
                     }
                     autoComplete="off"
                     spellCheck={false}
-                    className="w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 pr-16 text-sm text-stone-100 placeholder-stone-500 focus:border-amber-500 focus:outline-none"
+                    className={`w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 ${tokenInput ? 'pr-16' : 'pr-3'} text-sm text-stone-100 placeholder-stone-500 focus:border-amber-500 focus:outline-none`}
                   />
                 ) : (
                   <input
@@ -305,21 +331,23 @@ export function HardcoverSettingsTab() {
                     onChange={(e) => setTokenInput(e.target.value)}
                     placeholder={
                       settings.hasToken
-                        ? '•••••••••••••••• (saved — paste to replace)'
-                        : 'Paste your Hardcover API token (from hardcover.app/account/api)'
+                        ? 'Saved — paste new token to replace'
+                        : 'Paste your Hardcover API token'
                     }
                     autoComplete="off"
-                    className="w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 pr-10 text-sm text-stone-100 placeholder-stone-500 focus:border-amber-500 focus:outline-none"
+                    className={`w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 ${tokenInput ? 'pr-10' : 'pr-3'} text-sm text-stone-100 placeholder-stone-500 focus:border-amber-500 focus:outline-none`}
                   />
                 )}
-                <button
-                  type="button"
-                  onClick={() => setShowToken((v) => !v)}
-                  aria-label={showToken ? 'Hide API token' : 'Show API token'}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-stone-400 transition hover:text-stone-200"
-                >
-                  {showToken ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                </button>
+                {tokenInput && (
+                  <button
+                    type="button"
+                    onClick={() => setShowToken((v) => !v)}
+                    aria-label={showToken ? 'Hide API token' : 'Show API token'}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-stone-400 transition hover:text-stone-200"
+                  >
+                    {showToken ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                )}
               </div>
               <div className="flex items-center gap-2">
                 <button
@@ -437,33 +465,70 @@ export function HardcoverSettingsTab() {
             className="w-20 rounded-lg border border-stone-700 bg-stone-950 px-2.5 py-1.5 text-right text-sm text-stone-100 focus:border-amber-500 focus:outline-none disabled:opacity-40"
           />
         </div>
+
+        <div className="flex items-center justify-between gap-4 p-4">
+          <div>
+            <label
+              htmlFor="hardcover-min-confidence"
+              className="text-sm font-medium text-stone-100"
+            >
+              Minimum auto-match confidence (%)
+            </label>
+            <p className="mt-0.5 text-xs text-stone-400">
+              Minimum title/author match score required to automatically link unlinked books
+              (ASIN/ISBN matches always link).
+            </p>
+          </div>
+          <input
+            id="hardcover-min-confidence"
+            name="hardcoverMinConfidence"
+            type="number"
+            min={0}
+            max={100}
+            step={5}
+            value={minConfidenceDraft}
+            disabled={!settings.hasToken || saving}
+            onChange={(e) => setMinConfidenceDraft(e.target.value)}
+            onBlur={() => void handleMinConfidenceBlur()}
+            className="w-20 rounded-lg border border-stone-700 bg-stone-950 px-2.5 py-1.5 text-right text-sm text-stone-100 focus:border-amber-500 focus:outline-none disabled:opacity-40"
+          />
+        </div>
       </SettingsPanel>
 
       {/* Bulk Sync & Stats */}
       <SettingsPanel title="Sync Library Progress" summary={`${settings.syncedBooksCount} synced`}>
-        <div className="flex flex-wrap items-center justify-between gap-4 p-4">
-          <div className="space-y-1">
-            <p className="text-sm font-medium text-stone-100">Sync Library Progress</p>
-            <p className="text-xs text-stone-400">
-              Matched: <span className="text-stone-200">{settings.matchedBooksCount}</span> •
-              Synced: <span className="text-stone-200">{settings.syncedBooksCount}</span> • Last
-              sync:{' '}
-              <span className="text-stone-200">{formatRelativeTime(settings.lastSyncedAt)}</span>
-            </p>
+        <div className="space-y-3 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div className="space-y-1">
+              <p className="text-sm font-medium text-stone-100">Sync Library Progress</p>
+              <p className="text-xs text-stone-400">
+                Matched: <span className="text-stone-200">{settings.matchedBooksCount}</span> •
+                Synced: <span className="text-stone-200">{settings.syncedBooksCount}</span> • Last
+                sync:{' '}
+                <span className="text-stone-200">{formatRelativeTime(settings.lastSyncedAt)}</span>
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleSyncAll()}
+              disabled={!settings.hasToken || syncingAll}
+              className="inline-flex items-center gap-2 rounded-lg bg-amber-500 px-4 py-2 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:opacity-50"
+            >
+              {syncingAll ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              ) : (
+                <RefreshCw className="h-3.5 w-3.5" />
+              )}
+              Sync All Now
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => void handleSyncAll()}
-            disabled={!settings.hasToken || syncingAll}
-            className="inline-flex items-center gap-2 rounded-lg bg-amber-500 px-4 py-2 text-xs font-semibold text-stone-950 transition hover:bg-amber-400 disabled:opacity-50"
-          >
-            {syncingAll ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
-            ) : (
-              <RefreshCw className="h-3.5 w-3.5" />
-            )}
-            Sync All Now
-          </button>
+          <p className="text-xs leading-relaxed text-stone-400">
+            Pushes your listening progress one-way to Hardcover for finished books and books at or
+            above {settings.minProgressPercent}% progress. Unlinked books are auto-matched by
+            ASIN/ISBN or title and author, then updated as Currently Reading or Read (unmatched
+            books can be linked manually on the book page). Unchanged books are skipped unless force
+            re-sync is checked below.
+          </p>
         </div>
 
         <label

@@ -234,6 +234,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
   );
   const suppressNextPlayHistoryRef = useRef(false);
   const suppressNextPauseHistoryRef = useRef(false);
+  const pendingPlayReasonRef = useRef<PlaybackPositionHistoryReason | null>(null);
+  const pendingPauseReasonRef = useRef<PlaybackPositionHistoryReason | null>(null);
   const sleepWarningFiredKeyRef = useRef<string | null>(null);
   const {
     prefs,
@@ -455,8 +457,13 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         | 'sleep_timer_set'
         | 'sleep_timer_cancelled'
         | 'sleep_timer_expired'
-        | 'sleep_timer_shake_reset',
-      extra?: { sleepTimerLabel?: string | null; remainingSecBeforeReset?: number | null }
+        | 'sleep_timer_shake_reset'
+        | 'sleep_timer_warning',
+      extra?: {
+        sleepTimerLabel?: string | null;
+        remainingSecBeforeReset?: number | null;
+        pauseReason?: string | null;
+      }
     ) => void;
   }>({
     updatePreferences: () => {},
@@ -1113,12 +1120,20 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         | 'sleep_timer_set'
         | 'sleep_timer_cancelled'
         | 'sleep_timer_expired'
-        | 'sleep_timer_shake_reset',
-      extra?: { sleepTimerLabel?: string | null; remainingSecBeforeReset?: number | null }
+        | 'sleep_timer_shake_reset'
+        | 'sleep_timer_warning',
+      extra?: {
+        sleepTimerLabel?: string | null;
+        remainingSecBeforeReset?: number | null;
+        pauseReason?: string | null;
+      }
     ) => {
       if (isNativeAndroid()) return;
       const b = bookRef.current;
       if (!b) return;
+      if (event === 'sleep_timer_warning' && !isPreviewOnlyRef.current) {
+        recordPositionHistoryRef.current('sleep_timer_warning');
+      }
       const tracks = b.tracks ?? [];
       const tIdx = trackIndexRef.current;
       const track = tracks[tIdx] ?? null;
@@ -1145,6 +1160,7 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
         chapterTitle: chapter?.title ?? null,
         sleepTimerLabel: extra?.sleepTimerLabel ?? null,
         remainingSecBeforeReset: extra?.remainingSecBeforeReset ?? null,
+        pauseReason: extra?.pauseReason ?? null,
         device: 'web',
       });
     },
@@ -1177,6 +1193,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     audioUnlockedRef,
     suppressNextPlayHistoryRef,
     suppressNextPauseHistoryRef,
+    pendingPlayReasonRef,
+    pendingPauseReasonRef,
     isPreviewOnlyRef,
     recordPositionHistoryRef,
     sleepTimerExpiredJustNowRef,
@@ -1397,6 +1415,8 @@ export function PlayerProvider({ children }: { children: ReactNode }) {
     prefsRef,
     skip,
     togglePlay,
+    pendingPlayReasonRef,
+    pendingPauseReasonRef,
   });
 
   const applyStandbyBookDetail = useCallback(
