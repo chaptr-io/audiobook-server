@@ -127,20 +127,6 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - name: Set up JDK 17
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - name: Install Android SDK 37.2 & build-tools
-        run: |
-          SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
-          yes | "$SDKMANAGER" --licenses > /dev/null || true
-          "$SDKMANAGER" "platform-tools" "platforms;android-37.2" "build-tools;37.0.0"
-
-      - uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
-
       - name: Restore Android signing keystore
         env:
           RELEASE_KEYSTORE_B64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}
@@ -193,7 +179,43 @@ jobs:
             echo "Using consistent debug signing keystore fallback"
           fi
 
+      - name: Cache built Android APK
+        id: apk-cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: android-apk
+          key: ${{ runner.os }}-android-apk-${{ hashFiles('android/**') }}-${{ env.EXPECTED_APK_SHA256 }}
+
+      - name: Set up JDK 17
+        if: steps.apk-cache.outputs.cache-hit != 'true'
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Cache Android SDK 37.2 & build-tools
+        if: steps.apk-cache.outputs.cache-hit != 'true'
+        id: android-sdk-cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            ${{ env.ANDROID_HOME }}/platforms/android-37.2
+            ${{ env.ANDROID_HOME }}/build-tools/37.0.0
+          key: ${{ runner.os }}-android-sdk-37.2-bt-37.0.0
+
+      - name: Install Android SDK 37.2 & build-tools
+        if: steps.apk-cache.outputs.cache-hit != 'true' && steps.android-sdk-cache.outputs.cache-hit != 'true'
+        run: |
+          SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
+          "$SDKMANAGER" "platform-tools" "platforms;android-37.2" "build-tools;37.0.0"
+
+      - name: Set up Gradle
+        if: steps.apk-cache.outputs.cache-hit != 'true'
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6
+
       - name: Test & build Android APK
+        if: steps.apk-cache.outputs.cache-hit != 'true'
         working-directory: android
         env:
           ANDROID_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEYSTORE_PASSWORD }}
@@ -202,6 +224,7 @@ jobs:
         run: ./gradlew testDebugUnitTest assembleRelease -PskipVersionBump --stacktrace
 
       - name: Verify Android APK signing certificate
+        if: steps.apk-cache.outputs.cache-hit != 'true'
         run: |
           APKSIGNER="${ANDROID_HOME}/build-tools/37.0.0/apksigner"
           ACTUAL_SHA256="$("$APKSIGNER" verify --print-certs android/app/build/outputs/apk/release/app-release.apk | awk '/certificate SHA-256 digest:/ {print tolower($NF); exit}')"
@@ -212,6 +235,7 @@ jobs:
           echo "Verified APK signing certificate matches keystore (${ACTUAL_SHA256:0:16}...)"
 
       - name: Stage Android APK
+        if: steps.apk-cache.outputs.cache-hit != 'true'
         run: |
           mkdir -p android-apk
           cp android/app/build/outputs/apk/release/app-release.apk android-apk/
@@ -258,7 +282,7 @@ jobs:
 
   build:
     name: Build (${{ matrix.platform }})
-    needs: verify-prod-image
+    needs: [test-server, test-web, android-apk]
     permissions:
       contents: read
       packages: write
@@ -337,7 +361,7 @@ jobs:
 
   merge:
     name: Merge Multi-Arch Manifest
-    needs: build
+    needs: [verify-prod-image, build]
     permissions:
       contents: read
       packages: write
