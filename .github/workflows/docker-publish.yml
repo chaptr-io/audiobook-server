@@ -40,7 +40,7 @@ jobs:
           bun-version: '1.4.5'
 
       - name: Cache Bun packages
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-1.4.5-server-${{ hashFiles('server/bun.lock') }}
@@ -91,7 +91,7 @@ jobs:
           bun-version: '1.4.5'
 
       - name: Cache Bun packages
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.bun/install/cache
           key: ${{ runner.os }}-bun-1.4.5-web-${{ hashFiles('web/bun.lock') }}
@@ -181,7 +181,7 @@ jobs:
 
       - name: Cache built Android APK
         id: apk-cache
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: android-apk
           key: ${{ runner.os }}-android-apk-${{ hashFiles('android/**') }}-${{ env.EXPECTED_APK_SHA256 }}
@@ -196,7 +196,7 @@ jobs:
       - name: Cache Android SDK 37.2 & build-tools
         if: steps.apk-cache.outputs.cache-hit != 'true'
         id: android-sdk-cache
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ${{ env.ANDROID_HOME }}/platforms/android-37.2
