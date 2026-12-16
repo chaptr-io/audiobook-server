@@ -21,10 +21,11 @@ import {
 } from '../../lib/theme-style';
 import {
   DEFAULT_VISUAL_THEME,
-  getSystemDefaultVisualTheme,
+  normalizeFavoriteVisualThemes,
   normalizeSavedCustomVisualThemes,
   normalizeVisualTheme,
   readStoredCustomVisualThemes,
+  readStoredFavoriteVisualThemes,
   readStoredVisualTheme,
   type SavedCustomVisualTheme,
   type VisualThemeId,
@@ -105,6 +106,7 @@ export interface StoredPlayerPreferences {
   pageTransitionMs: number;
   theme: VisualThemeId;
   customThemes: SavedCustomVisualTheme[];
+  favoriteThemes: VisualThemeId[];
   themeStyle: ThemeStyleSettings;
   appIcon: AppIconId;
   customSearchLinks: CustomSearchLink[];
@@ -148,6 +150,7 @@ export const DEFAULT_PREFS: StoredPlayerPreferences = {
   pageTransitionMs: 0,
   theme: DEFAULT_VISUAL_THEME,
   customThemes: [],
+  favoriteThemes: [],
   themeStyle: { ...DEFAULT_THEME_STYLE },
   appIcon: DEFAULT_APP_ICON,
   customSearchLinks: [],
@@ -306,6 +309,10 @@ export function normalizePreferences(
       raw.customThemes !== undefined
         ? normalizeSavedCustomVisualThemes(raw.customThemes)
         : readStoredCustomVisualThemes(),
+    favoriteThemes:
+      raw.favoriteThemes !== undefined
+        ? normalizeFavoriteVisualThemes(raw.favoriteThemes)
+        : readStoredFavoriteVisualThemes(),
     themeStyle:
       raw.themeStyle !== undefined ? normalizeThemeStyle(raw.themeStyle) : readStoredThemeStyle(),
     appIcon: normalizeAppIcon(raw.appIcon, readStoredAppIcon()),
@@ -362,6 +369,7 @@ export function readStoredPreferences(
     ...DEFAULT_PREFS,
     theme: readStoredVisualTheme(storage),
     customThemes: readStoredCustomVisualThemes(storage),
+    favoriteThemes: readStoredFavoriteVisualThemes(storage),
     themeStyle: readStoredThemeStyle(storage),
     appIcon: readStoredAppIcon(storage),
     customSearchLinks: readStoredCustomSearchLinks(),
@@ -386,27 +394,22 @@ export function toNativeBridgePreferencesPayload(
 
 /**
  * Merge server-synced preferences into local client state:
- * - Preserves device-local sleep timer state.
- * - Uses Android-specific theme/style on native Android (falling back to Web theme/style when unset).
- * - Uses Web theme/style on Web browsers.
- * - Keeps customThemes shared across all device types.
+ * - Preserves device-local sleep timer state and selected theme.
+ * - Uses Android-specific themeStyle on native Android (falling back to Web themeStyle when unset).
+ * - Uses Web themeStyle on Web browsers.
+ * - Keeps customThemes and favoriteThemes shared across all device types.
  */
 export function resolveServerPreferencesForClient(
   serverPrefs: PlayerPreferences,
-  localPrefs: Pick<StoredPlayerPreferences, 'sleepTimerKind' | 'sleepTimerMinutes'>,
+  localPrefs: Pick<StoredPlayerPreferences, 'sleepTimerKind' | 'sleepTimerMinutes' | 'theme'>,
   isAndroid: boolean
 ): StoredPlayerPreferences {
-  const rawTheme = isAndroid ? (serverPrefs.androidTheme ?? serverPrefs.theme) : serverPrefs.theme;
-  const effectiveTheme =
-    serverPrefs.updatedAt == null && rawTheme === DEFAULT_VISUAL_THEME
-      ? getSystemDefaultVisualTheme()
-      : rawTheme;
   const effectiveThemeStyle = isAndroid
     ? (serverPrefs.androidThemeStyle ?? serverPrefs.themeStyle)
     : serverPrefs.themeStyle;
   return normalizePreferences({
     ...serverPrefs,
-    theme: effectiveTheme,
+    theme: localPrefs.theme,
     themeStyle: effectiveThemeStyle,
     sleepTimerKind: localPrefs.sleepTimerKind,
     sleepTimerMinutes: localPrefs.sleepTimerMinutes,
@@ -415,15 +418,14 @@ export function resolveServerPreferencesForClient(
 
 export type NetworkPreferencesPatch = Omit<
   PlayerPreferencesPatch,
-  'sleepTimerKind' | 'sleepTimerMinutes'
+  'sleepTimerKind' | 'sleepTimerMinutes' | 'theme'
 > & {
-  androidTheme?: VisualThemeId | null;
   androidThemeStyle?: ThemeStyleOverride | null;
 };
 
 /**
- * Strip device-local sleep timer fields and route theme/themeStyle updates to
- * androidTheme/androidThemeStyle when running inside the native Android client.
+ * Strip device-local sleep timer and selected theme fields, and route themeStyle
+ * updates to androidThemeStyle when running inside the native Android client.
  */
 export function toNetworkPreferencesPatch(
   patch: PlayerPreferencesPatch,
@@ -432,18 +434,11 @@ export function toNetworkPreferencesPatch(
   const {
     sleepTimerKind: _localSleepKind,
     sleepTimerMinutes: _localSleepMin,
-    theme,
+    theme: _localTheme,
     themeStyle,
     ...rest
   } = patch;
   const networkPatch: NetworkPreferencesPatch = { ...rest };
-  if (theme !== undefined) {
-    if (isAndroid) {
-      networkPatch.androidTheme = theme;
-    } else {
-      networkPatch.theme = theme;
-    }
-  }
   if (themeStyle !== undefined) {
     if (isAndroid) {
       networkPatch.androidThemeStyle = themeStyle;

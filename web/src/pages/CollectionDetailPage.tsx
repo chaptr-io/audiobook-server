@@ -10,12 +10,14 @@ import {
   Play,
   Trash2,
 } from 'lucide-react';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { StickyToolbar } from '../components/ui/StickyToolbar';
 import { ToolbarDisplaySection } from '../components/ui/ToolbarDisplaySection';
 import { ToolbarMenu, ToolbarMenuSection } from '../components/ui/ToolbarMenu';
+import { useHeaderBackAction } from '../context/HeaderBackContext';
+import { usePageAmbientCover } from '../context/PageAmbientContext';
 import { usePlayerState } from '../context/PlayerContext';
 import { ApiError, api } from '../lib/api';
 import { useAppRefresh } from '../lib/app-refresh';
@@ -25,6 +27,7 @@ import {
   stepCardSize,
   writeStoredCardSize,
 } from '../lib/card-size';
+import { buildCoverUrl } from '../lib/cover-url';
 import { formatDuration } from '../lib/format';
 import { isCollectionPinned, toggleCollectionPin } from '../lib/home-layout';
 import type { CollectionDetail, ShelfBookItem } from '../types/api';
@@ -153,6 +156,14 @@ export function CollectionDetailPage({ onPlayBookId }: CollectionDetailPageProps
     }
   };
 
+  const ambientCoverSrc = useMemo(() => {
+    const firstWithCover = collection?.books.find((b) => Boolean(b.coverUrl)) ?? null;
+    if (!firstWithCover?.coverUrl) return null;
+    return buildCoverUrl(firstWithCover.coverUrl, { size: 'thumb' });
+  }, [collection?.books]);
+  usePageAmbientCover(ambientCoverSrc);
+  useHeaderBackAction({ to: '/collections', label: 'Back to Collections' });
+
   if (loading) {
     return (
       <div className="flex h-48 items-center justify-center">
@@ -187,14 +198,6 @@ export function CollectionDetailPage({ onPlayBookId }: CollectionDetailPageProps
         singleRow
         left={
           <>
-            <Link
-              to="/collections"
-              title="Back to Collections"
-              aria-label="Back to Collections"
-              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-stone-800 bg-stone-900 text-stone-400 transition hover:border-stone-700 hover:bg-stone-800 hover:text-amber-300"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" />
-            </Link>
             <h1 className="truncate text-lg font-bold text-stone-100">{collection.name}</h1>
             {collection.isShared && (
               <span className="theme-accent-2-pill inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium">

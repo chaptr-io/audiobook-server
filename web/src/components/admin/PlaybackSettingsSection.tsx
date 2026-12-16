@@ -30,6 +30,7 @@ import {
 import type { SingleTonePreset } from '../../types/api';
 import { LockableSlider } from '../settings/LockableSlider';
 import { SettingsPanel } from '../settings/SettingsPanel';
+import { Select } from '../ui/Select';
 
 const SKIP_PRESETS = [5, 10, 15, 30, 45, 60];
 const LONG_SKIP_PRESETS = [60, 120, 300, 600, 900, 1800];
@@ -932,23 +933,18 @@ export function PlaybackSettingsSection({
                 Sound preset
               </label>
               <div className="flex items-center gap-2">
-                <select
+                <Select
                   id={headsetTonePresetId}
-                  name="headsetRewindTonePreset"
                   value={headsetRewindTonePreset}
-                  onChange={(e) =>
+                  onChange={(v) =>
                     onUpdatePreferences({
-                      headsetRewindTonePreset: e.target.value as SingleTonePreset,
+                      headsetRewindTonePreset: v as SingleTonePreset,
                     })
                   }
-                  className="min-w-0 flex-1 rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 text-xs font-medium text-stone-100 outline-none transition focus:border-amber-500"
-                >
-                  {SINGLE_TONE_PRESET_OPTIONS.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
+                  options={SINGLE_TONE_PRESET_OPTIONS}
+                  className="min-w-0 flex-1"
+                  triggerClassName="px-3 py-2 font-medium"
+                />
                 <button
                   type="button"
                   disabled={isHeadsetToneMuted}

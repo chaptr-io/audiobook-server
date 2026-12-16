@@ -1,5 +1,6 @@
 package com.audiobookserver.app.ui.player
 
+import androidx.compose.ui.geometry.Rect
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -76,7 +77,7 @@ class PlayerSheetMotionTest {
         assertEquals(0f, PlayerSheetVisuals.miniPlayerAlpha(0.2f), 0.01f)
         assertEquals(0f, PlayerSheetVisuals.sheetAlpha(0f), 0.01f)
         assertEquals(1f, PlayerSheetVisuals.sheetAlpha(0.12f), 0.01f)
-        assertEquals(0.80f, PlayerSheetVisuals.sheetBackgroundAlpha(0f, 0.80f), 0.01f)
+        assertEquals(0f, PlayerSheetVisuals.sheetBackgroundAlpha(0f, 0.80f), 0.01f)
         assertEquals(1f, PlayerSheetVisuals.sheetBackgroundAlpha(1f, 0.80f), 0.01f)
         assertEquals(0f, PlayerSheetVisuals.fullContentAlpha(0.1f), 0.01f)
         assertEquals(1f, PlayerSheetVisuals.fullContentAlpha(0.8f), 0.01f)
@@ -93,6 +94,27 @@ class PlayerSheetMotionTest {
     }
 
     @Test
+    fun sheetOverMiniBar_combinedAlphaNeverDipsBelowGlassAlpha() {
+        val glass = 0.80f
+        var previousCombined = glass
+        for (step in 0..100) {
+            val p = step / 100f
+            val aSheet = PlayerSheetVisuals.sheetBackgroundAlpha(p, glass)
+            val aMini = PlayerSheetVisuals.miniPlayerAlpha(p) * glass
+            val combined = aSheet + aMini * (1f - aSheet)
+            assertTrue(
+                "Combined alpha dipped at p=$p: $combined < $glass",
+                combined >= glass - 0.001f,
+            )
+            assertTrue(
+                "Combined alpha decreased at p=$p: $combined < $previousCombined",
+                combined >= previousCombined - 0.001f,
+            )
+            previousCombined = combined
+        }
+    }
+
+    @Test
     fun motionState_requestsUpdateTargetAndOverlayVisibilityWithoutFrameClock() {
         val state = PlayerSheetMotionState(initialExpanded = false)
         assertFalse(state.isOverlayVisible)
@@ -106,5 +128,17 @@ class PlayerSheetMotionTest {
         assertFalse(state.targetExpanded)
         assertFalse(state.isOverlayVisible)
         assertEquals(1, state.snapRequestId)
+    }
+
+    @Test
+    fun motionState_travelDistanceStopsAtTopOfMiniBar() {
+        val state = PlayerSheetMotionState(initialExpanded = false)
+        state.updateOverlayBounds(Rect(0f, 0f, 1080f, 2400f))
+        state.updateMiniBarBounds(Rect(0f, 2240f, 1080f, 2400f)) // height = 160px
+        state.updateBottomNavHeight(200f)
+
+        // Exact top of mini bar = 2400 - 200 (nav) - 160 (mini bar) = 2040px
+        assertEquals(2040f, state.travelDistancePx, 0.01f)
+        assertEquals(2040f, PlayerSheetVisuals.sheetTranslationY(0f, state.travelDistancePx), 0.01f)
     }
 }

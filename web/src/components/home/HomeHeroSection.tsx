@@ -12,10 +12,11 @@ import {
   Shuffle,
   X,
 } from 'lucide-react';
-import { type MouseEvent, useEffect, useRef, useState } from 'react';
+import { type MouseEvent, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useDownloadProgress, useDownloads } from '../../context/DownloadsContext';
+import { usePageAmbientState } from '../../context/PageAmbientContext';
 import { prefetchBookDetail } from '../../lib/book-prefetch';
 import { formatDuration, formatRelativeTime } from '../../lib/format';
 import { LibraryIcon } from '../../lib/library-icons';
@@ -26,69 +27,7 @@ import { getBookLastPlayedKey } from '../../lib/sort';
 import { useLongPress } from '../../lib/useLongPress';
 import type { BookSummary, LibrarySummary } from '../../types/api';
 import { getBookSeriesSequence, SeriesSequenceBadge } from '../library/BookCard';
-import { BookCover, buildCoverUrl } from '../library/BookCover';
-
-function HeroBackdrop({
-  title,
-  coverUrl,
-  coverVersion,
-  isSelected,
-}: {
-  title: string;
-  coverUrl: string | null;
-  coverVersion: number;
-  isSelected: boolean;
-}) {
-  const src = buildCoverUrl(coverUrl, { version: coverVersion, size: 'thumb' });
-  const imgRef = useRef<HTMLImageElement | null>(null);
-  const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
-  const [failedSrc, setFailedSrc] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!src) return;
-    const img = imgRef.current;
-    if (img?.complete && img.naturalWidth > 0) {
-      setLoadedSrc(src);
-    }
-  }, [src]);
-
-  const imgFailed = Boolean(src && failedSrc === src);
-  const isReady = Boolean(src && loadedSrc === src);
-
-  return (
-    <div
-      aria-hidden="true"
-      className="pointer-events-none absolute inset-0 z-0 isolate overflow-hidden select-none"
-    >
-      {src && !imgFailed ? (
-        <img
-          ref={imgRef}
-          src={src}
-          alt=""
-          aria-hidden="true"
-          loading="eager"
-          decoding="async"
-          fetchPriority="low"
-          onLoad={() => setLoadedSrc(src)}
-          onError={() => setFailedSrc(src)}
-          className={`absolute inset-0 z-0 h-full w-full scale-125 object-cover blur-2xl saturate-150 transition-opacity duration-300 motion-reduce:transition-none ${
-            isReady ? 'opacity-45' : 'opacity-0'
-          }`}
-        />
-      ) : (
-        <BookCover
-          title={title}
-          coverUrl={null}
-          decorative
-          className="absolute inset-0 z-0 scale-125 opacity-40 blur-2xl saturate-150"
-        />
-      )}
-      <div className="absolute inset-0 z-10 transform-gpu bg-gradient-to-br from-stone-950/65 via-stone-950/82 to-stone-950/95" />
-      <div className="absolute inset-0 z-10 transform-gpu bg-gradient-to-t from-stone-950/80 via-transparent to-stone-950/25" />
-      {isSelected && <div className="absolute inset-0 z-10 bg-amber-500/[0.06]" />}
-    </div>
-  );
-}
+import { BookCover } from '../library/BookCover';
 
 export interface HomeHeroSectionProps {
   activeLibrary: LibrarySummary;
@@ -126,6 +65,7 @@ export function HomeHeroSection({
   onSurpriseMe,
 }: HomeHeroSectionProps) {
   const { user } = useAuth();
+  const { active: pageAmbientActive } = usePageAmbientState();
   const canDownload = canUserDownload(user);
   const downloads = useDownloads();
   const heroDownloadProgress = useDownloadProgress(heroBook?.id);
@@ -237,7 +177,11 @@ export function HomeHeroSection({
     <section
       onClick={handleHeroSectionClick}
       {...heroLongPressHandlers}
-      className={`group/hero theme-card-elevation relative isolate overflow-hidden rounded-2xl border bg-stone-900/60 transition ${
+      className={`group/hero relative isolate overflow-hidden rounded-2xl border transition ${
+        pageAmbientActive
+          ? 'ambient-glass-hero theme-card-elevation bg-stone-900/60'
+          : 'theme-card-elevation bg-stone-900/60'
+      } ${
         isSelected
           ? 'cursor-pointer select-none border-amber-400/80 ring-1 ring-amber-400/40'
           : heroSelectionLocked
@@ -245,13 +189,12 @@ export function HomeHeroSection({
             : 'border-stone-800/80'
       }`}
     >
-      {/* Ambient blurred cover backdrop */}
-      <HeroBackdrop
-        title={heroBook.title}
-        coverUrl={heroBook.coverUrl}
-        coverVersion={coverVersion}
-        isSelected={isSelected}
-      />
+      {isSelected && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 z-0 bg-amber-500/[0.06]"
+        />
+      )}
 
       <div className="relative z-10 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3.5 gap-y-3.5 p-4 sm:grid-rows-[auto_auto_auto] sm:gap-x-6 sm:gap-y-3.5 sm:p-6">
         {/* Cover */}

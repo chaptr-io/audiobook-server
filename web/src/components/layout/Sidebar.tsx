@@ -239,12 +239,12 @@ function MobileBottomNav({
 
   return (
     <>
-      <div className="fixed inset-x-0 bottom-0 z-[32] flex flex-col md:hidden">
+      <div className="mobile-bottom-dock ambient-glass-bar fixed inset-x-0 bottom-0 z-[32] flex flex-col border-t border-stone-800/80 bg-stone-950/80 theme-sheet-shadow backdrop-blur-md md:hidden">
         <div ref={onPlayerSlotChange} className="w-full" />
         <nav
           ref={bottomNavRef}
           aria-label="Primary navigation"
-          className="w-full border-t border-stone-800/80 bg-stone-950/80 backdrop-blur-md"
+          className="w-full"
           style={{
             paddingBottom: 'var(--safe-inset-bottom)',
             viewTransitionName: 'app-bottom-nav',
@@ -596,7 +596,7 @@ export function Sidebar({
   return (
     <aside
       style={{ viewTransitionName: 'app-sidebar' }}
-      className={`hidden shrink-0 border-r border-stone-800/80 bg-stone-950/80 transition-all duration-200 md:flex md:flex-col ${
+      className={`relative z-[25] hidden shrink-0 border-r border-stone-800/80 bg-stone-950/80 transition-all duration-200 md:flex md:flex-col ${
         collapsed ? 'w-20' : 'w-56'
       }`}
     >

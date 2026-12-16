@@ -1,11 +1,52 @@
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { type ReactNode, useEffect, useState } from 'react';
 
+export const SETTINGS_PANEL_STATE_STORAGE_KEY = 'audiobook_settings_panels_v1';
+
+function readSavedPanelStateMap(): Record<string, boolean> {
+  if (typeof window === 'undefined') return {};
+  try {
+    const raw = window.localStorage.getItem(SETTINGS_PANEL_STATE_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const result: Record<string, boolean> = {};
+    for (const [key, value] of Object.entries(parsed)) {
+      if (typeof value === 'boolean') {
+        result[key] = value;
+      }
+    }
+    return result;
+  } catch {
+    return {};
+  }
+}
+
+export function getSavedSettingsPanelOpen(panelKey: string): boolean | undefined {
+  const map = readSavedPanelStateMap();
+  return Object.hasOwn(map, panelKey) ? map[panelKey] : undefined;
+}
+
+export function saveSettingsPanelOpen(panelKey: string, open: boolean): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const map = readSavedPanelStateMap();
+    map[panelKey] = open;
+    window.localStorage.setItem(SETTINGS_PANEL_STATE_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore storage errors (private browsing, quota exceeded, etc.)
+  }
+}
+
 export interface SettingsPanelProps {
   title: string;
   summary?: ReactNode;
   defaultOpen?: boolean;
   autoOpen?: boolean;
+  /** Optional explicit localStorage key; defaults to `title`. */
+  storageKey?: string;
+  /** Persist open/collapsed state in localStorage (defaults to true). */
+  persist?: boolean;
   overflowVisible?: boolean;
   bodyClassName?: string;
   children: ReactNode;
@@ -16,17 +57,35 @@ export function SettingsPanel({
   summary,
   defaultOpen = false,
   autoOpen = false,
+  storageKey,
+  persist = true,
   overflowVisible = false,
   bodyClassName = 'divide-y divide-stone-800/70',
   children,
 }: SettingsPanelProps) {
-  const [open, setOpen] = useState(Boolean(defaultOpen || autoOpen));
+  const panelKey = (storageKey ?? title).trim();
+  const [open, setOpen] = useState(() => {
+    if (autoOpen) return true;
+    if (persist && panelKey) {
+      const saved = getSavedSettingsPanelOpen(panelKey);
+      if (saved !== undefined) return saved;
+    }
+    return Boolean(defaultOpen);
+  });
 
   useEffect(() => {
     if (autoOpen) {
       setOpen(true);
     }
   }, [autoOpen]);
+
+  const handleToggle = () => {
+    const next = !open;
+    setOpen(next);
+    if (persist && panelKey) {
+      saveSettingsPanelOpen(panelKey, next);
+    }
+  };
 
   return (
     <section
@@ -35,7 +94,7 @@ export function SettingsPanel({
       <div className="flex items-stretch">
         <button
           type="button"
-          onClick={() => setOpen((prev) => !prev)}
+          onClick={handleToggle}
           aria-expanded={open}
           className="flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-3 py-2.5 pl-4 pr-3 text-left transition hover:bg-stone-800/40"
         >

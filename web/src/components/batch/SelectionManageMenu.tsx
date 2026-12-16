@@ -144,7 +144,12 @@ export function SelectionManageMenu({
   };
 
   return (
-    <div ref={containerRef} data-adaptive-manage className="relative shrink-0">
+    <div
+      ref={containerRef}
+      data-adaptive-manage
+      data-sticky-pin="true"
+      className="relative shrink-0"
+    >
       <button
         ref={triggerRef}
         type="button"

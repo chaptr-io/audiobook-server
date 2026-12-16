@@ -1,0 +1,277 @@
+import { ArrowDown, ArrowUp, Check, ChevronDown, SlidersHorizontal, X } from 'lucide-react';
+import { useCallback, useId, useRef, useState } from 'react';
+import type { SortDirection } from '../../lib/sort';
+import { usePopoverDismiss } from '../../lib/usePopoverDismiss';
+import { usePopoverPosition } from '../../lib/usePopoverPosition';
+import type { SortDropdownOption } from './SortDropdown';
+import { ToolbarDisplaySection } from './ToolbarDisplaySection';
+
+export interface BrowseFilterOption<T extends string> {
+  key: T;
+  label: string;
+  count?: number;
+}
+
+export interface BrowseDisplayConfig {
+  viewMode: 'grid' | 'list';
+  onViewModeChange: (mode: 'grid' | 'list') => void;
+  cardSizePx: number;
+  canShrink: boolean;
+  canGrow: boolean;
+  onShrink: () => void;
+  onGrow: () => void;
+  itemLabel: string;
+}
+
+export interface BrowseSortConfig<TSort extends string> {
+  options: Array<SortDropdownOption<TSort>>;
+  value: TSort;
+  direction: SortDirection;
+  onChange: (value: TSort, direction: SortDirection) => void;
+}
+
+export interface BrowseFilterConfig<TFilter extends string> {
+  options: Array<BrowseFilterOption<TFilter>>;
+  value: TFilter;
+  defaultValue: TFilter;
+  onChange: (value: TFilter) => void;
+}
+
+export interface BrowseViewMenuProps<TSort extends string, TFilter extends string = string> {
+  display: BrowseDisplayConfig;
+  sort: BrowseSortConfig<TSort>;
+  filter?: BrowseFilterConfig<TFilter>;
+  label?: string;
+  ariaLabel?: string;
+  menuAriaLabel?: string;
+}
+
+/**
+ * Unified View popover for browse pages with flat sort & filter lists (e.g. Authors, Narrators):
+ * combines Display (Grid/List + Card Size), click-twice-to-reverse Sort, and Filter.
+ */
+export function BrowseViewMenu<TSort extends string, TFilter extends string = string>({
+  display,
+  sort,
+  filter,
+  label = 'View',
+  ariaLabel = 'View, sort, and filter options',
+  menuAriaLabel,
+}: BrowseViewMenuProps<TSort, TFilter>) {
+  const [open, setOpen] = useState(false);
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  const menuId = useId();
+
+  const closeMenu = useCallback(() => setOpen(false), []);
+  usePopoverDismiss({
+    open,
+    containerRef,
+    onClose: closeMenu,
+    returnFocusRef: triggerRef,
+  });
+
+  const popoverStyle = usePopoverPosition({
+    open,
+    anchorRef: containerRef,
+    panelRef,
+    align: 'right',
+    side: 'bottom',
+    offset: 8,
+    topLayer: true,
+  });
+
+  const activeFilterOption =
+    filter && filter.value !== filter.defaultValue
+      ? (filter.options.find((opt) => opt.key === filter.value) ?? null)
+      : null;
+
+  const handleSortSelect = (option: SortDropdownOption<TSort>) => {
+    if (option.value === sort.value) {
+      sort.onChange(sort.value, sort.direction === 'asc' ? 'desc' : 'asc');
+    } else {
+      sort.onChange(option.value, option.defaultDirection);
+    }
+  };
+
+  return (
+    <div ref={containerRef} className="relative shrink-0">
+      <div
+        className={`inline-flex items-center overflow-hidden rounded-xl border text-xs font-medium transition ${
+          open
+            ? 'border-amber-500/60 bg-stone-900 text-stone-100 ring-2 ring-amber-500/15'
+            : activeFilterOption
+              ? 'border-amber-500/40 bg-amber-500/12 text-amber-200'
+              : 'border-stone-800 bg-stone-900 text-stone-200 hover:border-stone-700 hover:bg-stone-800/80'
+        }`}
+      >
+        <button
+          ref={triggerRef}
+          type="button"
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          aria-controls={open ? menuId : undefined}
+          aria-label={activeFilterOption ? `${label}: ${activeFilterOption.label}` : ariaLabel}
+          title={activeFilterOption ? `${label}: ${activeFilterOption.label}` : ariaLabel}
+          onClick={() => setOpen((v) => !v)}
+          className={`inline-flex items-center gap-1.5 transition ${
+            activeFilterOption
+              ? 'px-2 py-2 hover:bg-amber-500/10 sm:py-1.5 sm:pl-3 sm:pr-2'
+              : 'px-2 py-2 sm:px-3 sm:py-1.5'
+          }`}
+        >
+          <SlidersHorizontal
+            className={`h-3.5 w-3.5 shrink-0 ${
+              activeFilterOption || open ? 'text-amber-400' : 'text-stone-400'
+            }`}
+          />
+          {activeFilterOption ? (
+            <span className="hidden max-w-[140px] truncate sm:inline">
+              {activeFilterOption.label}
+            </span>
+          ) : (
+            <>
+              <span className="hidden sm:inline">{label}</span>
+              <ChevronDown
+                className={`hidden h-3.5 w-3.5 shrink-0 text-stone-400 transition-transform sm:inline ${
+                  open ? 'rotate-180' : ''
+                }`}
+              />
+            </>
+          )}
+        </button>
+
+        {activeFilterOption && filter && (
+          <button
+            type="button"
+            onClick={() => {
+              filter.onChange(filter.defaultValue);
+              setOpen(false);
+            }}
+            aria-label={`Clear ${activeFilterOption.label} filter`}
+            title={`Clear ${activeFilterOption.label}`}
+            className="flex items-center self-stretch border-l border-amber-500/25 px-1.5 text-amber-300/80 transition hover:bg-amber-500/15 hover:text-amber-200 sm:px-2"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        )}
+      </div>
+
+      {open && (
+        <div
+          id={menuId}
+          ref={panelRef}
+          popover="manual"
+          role="dialog"
+          aria-label={menuAriaLabel ?? ariaLabel}
+          style={popoverStyle}
+          className="animate-popover-in absolute z-40 m-0 w-64 max-w-[90vw] overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 py-1.5 theme-popover-shadow backdrop-blur-xl"
+        >
+          <ToolbarDisplaySection
+            viewMode={display.viewMode}
+            onViewModeChange={display.onViewModeChange}
+            cardSizePx={display.cardSizePx}
+            canShrink={display.canShrink}
+            canGrow={display.canGrow}
+            onShrink={display.onShrink}
+            onGrow={display.onGrow}
+            itemLabel={display.itemLabel}
+          />
+
+          <div role="separator" className="my-1 border-t border-stone-800/90" />
+          <div
+            role="presentation"
+            className="px-3 pb-1 pt-1 text-[10px] font-semibold uppercase tracking-wider text-stone-500"
+          >
+            Sort
+          </div>
+          <div role="listbox" aria-label="Sort order">
+            {sort.options.map((opt) => {
+              const isSelected = opt.value === sort.value;
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  role="option"
+                  aria-selected={isSelected}
+                  onClick={() => handleSortSelect(opt)}
+                  title={
+                    isSelected
+                      ? `Click again to sort ${sort.direction === 'asc' ? 'descending' : 'ascending'}`
+                      : `Sort by ${opt.label}`
+                  }
+                  className={`flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-xs transition ${
+                    isSelected
+                      ? 'bg-amber-500/12 font-medium text-amber-300'
+                      : 'text-stone-300 hover:bg-stone-800 hover:text-stone-100'
+                  }`}
+                >
+                  <span className="truncate">{opt.label}</span>
+                  {isSelected &&
+                    (sort.direction === 'asc' ? (
+                      <ArrowUp className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                    ) : (
+                      <ArrowDown className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                    ))}
+                </button>
+              );
+            })}
+          </div>
+
+          {filter && filter.options.length > 0 && (
+            <>
+              <div role="separator" className="my-1 border-t border-stone-800/90" />
+              <div
+                role="presentation"
+                className="px-3 pb-1 pt-1 text-[10px] font-semibold uppercase tracking-wider text-stone-500"
+              >
+                Filter
+              </div>
+              <div role="listbox" aria-label="Filter options">
+                {filter.options.map((opt) => {
+                  const isSelected = opt.key === filter.value;
+                  return (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      role="option"
+                      aria-selected={isSelected}
+                      onClick={() => {
+                        filter.onChange(opt.key);
+                        setOpen(false);
+                      }}
+                      className={`flex w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-xs transition ${
+                        isSelected
+                          ? 'bg-amber-500/12 font-medium text-amber-300'
+                          : 'text-stone-300 hover:bg-stone-800 hover:text-stone-100'
+                      }`}
+                    >
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center">
+                          {isSelected && <Check className="h-3.5 w-3.5 text-amber-400" />}
+                        </span>
+                        <span className="truncate">{opt.label}</span>
+                      </span>
+                      {opt.count !== undefined && (
+                        <span
+                          className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] ${
+                            isSelected
+                              ? 'bg-amber-500/20 text-amber-300'
+                              : 'bg-stone-800 text-stone-400'
+                          }`}
+                        >
+                          {opt.count}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}

@@ -2,7 +2,6 @@ import {
   BookDashed,
   CalendarRange,
   FolderSync,
-  Layers,
   Loader2,
   Pencil,
   RefreshCw,
@@ -24,9 +23,8 @@ import type { SeriesDownloadSummary } from '../../lib/series-downloads';
 import type { LibrarySort, SortDirection } from '../../lib/sort';
 import type { BatchJob } from '../../types/api';
 import { type SelectionBatchActions, SelectionManageMenu } from '../batch/SelectionManageMenu';
-import { SortDropdown, type SortDropdownOption } from '../ui/SortDropdown';
+import type { SortDropdownOption } from '../ui/SortDropdown';
 import { StickyToolbar } from '../ui/StickyToolbar';
-import { ToolbarDisplaySection } from '../ui/ToolbarDisplaySection';
 import { ToolbarMenu, ToolbarMenuSection } from '../ui/ToolbarMenu';
 import { type CheckAudibleScope, CheckAudibleScopeModal } from './CheckAudibleScopeModal';
 import {
@@ -112,7 +110,8 @@ interface LibraryToolbarProps {
   // Manage menu
   selectionBatchActions?: SelectionBatchActions;
   onBatchJobStarted?: (job: BatchJob) => void;
-  customManageMenu?: CustomManageMenuConfig;
+  /** Pass `null` to explicitly hide the Manage menu when a detail page has no actions for the current user. */
+  customManageMenu?: CustomManageMenuConfig | null;
   authorMissingActions?: AuthorMissingActions;
   // Filter state & options
   hideAuthorFilter: boolean;
@@ -274,6 +273,23 @@ export function LibraryToolbar({
     [isAdmin, isOnline, startingAudibleCheck, libraryId, onBatchJobStarted]
   );
 
+  const showGroupSeriesToggle = isShowingMissingBooks
+    ? filteredMissingCount > 0
+    : hasCollapsibleSeries || selectedType === 'series';
+
+  const showAuthorDownloads = Boolean(
+    authorMissingActions?.downloadSummary &&
+      authorMissingActions.onOpenDownloadModal &&
+      authorMissingActions.onCancelDownloads &&
+      hasOfflineDownloadAction(
+        authorMissingActions.downloadSummary,
+        totalBookCount,
+        Boolean(authorMissingActions.canDownload)
+      )
+  );
+
+  const showManageMenu = customManageMenu !== null;
+
   return (
     <>
       <StickyToolbar
@@ -287,10 +303,104 @@ export function LibraryToolbar({
         }
         controls={
           <>
+            {/* Unified View (Display + Sort + Filter) popover */}
+            <LibraryFilterPopover
+              display={{
+                viewMode,
+                onViewModeChange,
+                cardSizePx,
+                canShrink,
+                canGrow,
+                onShrink: () => onCardSizeChange(stepCardSize(cardSizePx, -1)),
+                onGrow: () => onCardSizeChange(stepCardSize(cardSizePx, 1)),
+                itemLabel: 'book',
+                groupSeries: showGroupSeriesToggle
+                  ? {
+                      enabled: groupSeries,
+                      onToggle: onToggleGroupSeries,
+                    }
+                  : undefined,
+              }}
+              sort={{
+                options: sortOptions,
+                value: sort,
+                direction: sortDir,
+                onChange: (nextSort, nextDir) => onSortChange(nextSort as LibrarySort, nextDir),
+              }}
+              quickFilters={
+                isAdmin && seriesCount > 0
+                  ? [
+                      {
+                        id: 'missing_released',
+                        label: 'Missing Released Books',
+                        count:
+                          issueOptions.find((opt) => opt.value === 'missing_released')?.count ?? 0,
+                        active: selectedIssue === 'missing_released',
+                        onToggle: () => {
+                          if (selectedIssue === 'missing_released') {
+                            onUpdateQueryParam('issue', null);
+                          } else {
+                            onApplyExclusiveManageFilters({ issue: 'missing_released' });
+                          }
+                        },
+                      },
+                    ]
+                  : undefined
+              }
+              authors={hideAuthorFilter ? [] : authorOptions}
+              genres={genreOptions}
+              tags={tagOptions}
+              narrators={hideNarratorFilter ? [] : narratorOptions}
+              matchOptions={matchOptions}
+              organizationOptions={organizationOptions}
+              fileMetadataOptions={fileMetadataOptions}
+              issues={issueOptions}
+              selectedAuthor={hideAuthorFilter ? '' : selectedAuthor}
+              selectedGenre={selectedGenre}
+              selectedTag={selectedTag}
+              selectedNarrator={hideNarratorFilter ? '' : selectedNarrator}
+              selectedMatch={selectedMatch}
+              selectedOrganization={selectedOrganization}
+              selectedFileMetadata={selectedFileMetadata}
+              selectedIssue={selectedIssue}
+              isAdmin={isAdmin}
+              isCheckingFileMetadata={isCheckingFileMetadata}
+              onSelectAuthor={(v) => onUpdateQueryParam('author', v)}
+              onSelectGenre={(v) => onUpdateQueryParam('genre', v)}
+              onSelectTag={(v) => onUpdateQueryParam('tag', v)}
+              onSelectNarrator={(v) => onUpdateQueryParam('narrator', v)}
+              onSelectMatch={(v) => onUpdateQueryParam('matched', v)}
+              onSelectOrganization={(v) => onUpdateQueryParam('organized', v)}
+              onSelectFileMetadata={(v) => onUpdateQueryParam('file_meta', v)}
+              onSelectIssue={(v) => onUpdateQueryParam('issue', v)}
+              onCheckFileMetadata={onCheckFileMetadata}
+              statusOptions={
+                !isShowingMissingBooks && totalBookCount > 0
+                  ? statusPills
+                      .filter((p) => p.key !== 'all')
+                      .map((p) => ({ value: p.key, label: p.label, count: p.count }))
+                  : undefined
+              }
+              selectedStatus={statusFilter}
+              onSelectStatus={(v) => onUpdateQueryParam('filter', v)}
+              typeOptions={!isShowingMissingBooks && totalBookCount > 0 ? typeOptions : undefined}
+              selectedType={selectedType}
+              onSelectType={(v) => onUpdateQueryParam('type', v)}
+              ratingOptions={
+                !isShowingMissingBooks && totalBookCount > 0 ? ratingOptions : undefined
+              }
+              selectedRating={selectedRating}
+              onSelectRating={(v) => onUpdateQueryParam('rating', v)}
+              onClearAll={() => {
+                onClearSecondaryFilters();
+                if (statusFilter !== 'all') onUpdateQueryParam('filter', 'all');
+              }}
+            />
+
             {/* Manage dropdown: switches to batch selection actions when items are selected */}
             {selectionBatchActions && selectionBatchActions.selectedCount > 0 ? (
               <SelectionManageMenu actions={selectionBatchActions} size="sm" />
-            ) : (
+            ) : showManageMenu ? (
               <ToolbarMenu
                 open={manageMenuOpen}
                 onOpenChange={setManageMenuOpen}
@@ -310,7 +420,7 @@ export function LibraryToolbar({
                       ? 'Downloading'
                       : 'Manage')
                 }
-                title={customManageMenu?.title ?? 'Manage & View Options'}
+                title={customManageMenu?.title ?? 'Manage'}
                 busy={Boolean(
                   customManageMenu?.busy ||
                     startingAudibleCheck ||
@@ -319,72 +429,18 @@ export function LibraryToolbar({
                 )}
                 active={Boolean(customManageMenu?.active)}
               >
-                <ToolbarDisplaySection
-                  viewMode={viewMode}
-                  onViewModeChange={onViewModeChange}
-                  cardSizePx={cardSizePx}
-                  canShrink={canShrink}
-                  canGrow={canGrow}
-                  onShrink={() => onCardSizeChange(stepCardSize(cardSizePx, -1))}
-                  onGrow={() => onCardSizeChange(stepCardSize(cardSizePx, 1))}
-                  itemLabel="book"
-                />
-                {(isShowingMissingBooks
-                  ? filteredMissingCount > 0
-                  : hasCollapsibleSeries || selectedType === 'series') && (
-                  <button
-                    type="button"
-                    role="menuitemcheckbox"
-                    aria-checked={groupSeries}
-                    onClick={onToggleGroupSeries}
-                    className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none"
-                  >
-                    <span
-                      aria-hidden="true"
-                      className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg ring-1 ${
-                        groupSeries
-                          ? 'bg-amber-500/20 text-amber-300 ring-amber-500/40'
-                          : 'bg-stone-800/80 text-stone-400 ring-stone-700/80'
-                      }`}
-                    >
-                      <Layers className="h-3.5 w-3.5" />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200">
-                        Group Series
-                      </span>
-                      <span className="block truncate text-[11px] text-stone-400">
-                        {groupSeries ? 'Series are grouped together' : 'Showing individual books'}
-                      </span>
-                    </span>
-                    <span
-                      className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
-                        groupSeries
-                          ? 'bg-amber-500/15 text-amber-300 ring-1 ring-amber-500/30'
-                          : 'bg-stone-800 text-stone-400'
-                      }`}
-                    >
-                      {groupSeries ? 'On' : 'Off'}
-                    </span>
-                  </button>
-                )}
-
                 {customManageMenu ? (
                   customManageMenu.renderItems(() => setManageMenuOpen(false))
                 ) : (
                   <>
                     {authorMissingActions && (
                       <>
-                        {authorMissingActions.downloadSummary &&
+                        {showAuthorDownloads &&
+                          authorMissingActions.downloadSummary &&
                           authorMissingActions.onOpenDownloadModal &&
-                          authorMissingActions.onCancelDownloads &&
-                          hasOfflineDownloadAction(
-                            authorMissingActions.downloadSummary,
-                            totalBookCount,
-                            Boolean(authorMissingActions.canDownload)
-                          ) && (
+                          authorMissingActions.onCancelDownloads && (
                             <>
-                              <ToolbarMenuSection label="Downloads" />
+                              <ToolbarMenuSection label="Downloads" first />
                               <OfflineDownloadMenuItem
                                 summary={authorMissingActions.downloadSummary}
                                 isOnline={isOnline}
@@ -404,7 +460,10 @@ export function LibraryToolbar({
                               />
                             </>
                           )}
-                        <ToolbarMenuSection label="Metadata & Matching" />
+                        <ToolbarMenuSection
+                          label="Metadata & Matching"
+                          first={!showAuthorDownloads}
+                        />
                         <button
                           type="button"
                           role="menuitem"
@@ -563,7 +622,7 @@ export function LibraryToolbar({
                     )}
                     {!authorMissingActions && (
                       <>
-                        <ToolbarMenuSection label="Releases" />
+                        <ToolbarMenuSection label="Releases" first />
                         <button
                           type="button"
                           role="menuitemcheckbox"
@@ -673,90 +732,7 @@ export function LibraryToolbar({
                   </>
                 )}
               </ToolbarMenu>
-            )}
-
-            {/* Unified custom Filter popover */}
-            <LibraryFilterPopover
-              quickFilters={
-                isAdmin && seriesCount > 0
-                  ? [
-                      {
-                        id: 'missing_released',
-                        label: 'Missing Released Books',
-                        count:
-                          issueOptions.find((opt) => opt.value === 'missing_released')?.count ?? 0,
-                        active: selectedIssue === 'missing_released',
-                        onToggle: () => {
-                          if (selectedIssue === 'missing_released') {
-                            onUpdateQueryParam('issue', null);
-                          } else {
-                            onApplyExclusiveManageFilters({ issue: 'missing_released' });
-                          }
-                        },
-                      },
-                    ]
-                  : undefined
-              }
-              authors={hideAuthorFilter ? [] : authorOptions}
-              genres={genreOptions}
-              tags={tagOptions}
-              narrators={hideNarratorFilter ? [] : narratorOptions}
-              matchOptions={matchOptions}
-              organizationOptions={organizationOptions}
-              fileMetadataOptions={fileMetadataOptions}
-              issues={issueOptions}
-              selectedAuthor={hideAuthorFilter ? '' : selectedAuthor}
-              selectedGenre={selectedGenre}
-              selectedTag={selectedTag}
-              selectedNarrator={hideNarratorFilter ? '' : selectedNarrator}
-              selectedMatch={selectedMatch}
-              selectedOrganization={selectedOrganization}
-              selectedFileMetadata={selectedFileMetadata}
-              selectedIssue={selectedIssue}
-              isAdmin={isAdmin}
-              isCheckingFileMetadata={isCheckingFileMetadata}
-              onSelectAuthor={(v) => onUpdateQueryParam('author', v)}
-              onSelectGenre={(v) => onUpdateQueryParam('genre', v)}
-              onSelectTag={(v) => onUpdateQueryParam('tag', v)}
-              onSelectNarrator={(v) => onUpdateQueryParam('narrator', v)}
-              onSelectMatch={(v) => onUpdateQueryParam('matched', v)}
-              onSelectOrganization={(v) => onUpdateQueryParam('organized', v)}
-              onSelectFileMetadata={(v) => onUpdateQueryParam('file_meta', v)}
-              onSelectIssue={(v) => onUpdateQueryParam('issue', v)}
-              onCheckFileMetadata={onCheckFileMetadata}
-              statusOptions={
-                !isShowingMissingBooks && totalBookCount > 0
-                  ? statusPills
-                      .filter((p) => p.key !== 'all')
-                      .map((p) => ({ value: p.key, label: p.label, count: p.count }))
-                  : undefined
-              }
-              selectedStatus={statusFilter}
-              onSelectStatus={(v) => onUpdateQueryParam('filter', v)}
-              typeOptions={!isShowingMissingBooks && totalBookCount > 0 ? typeOptions : undefined}
-              selectedType={selectedType}
-              onSelectType={(v) => onUpdateQueryParam('type', v)}
-              ratingOptions={
-                !isShowingMissingBooks && totalBookCount > 0 ? ratingOptions : undefined
-              }
-              selectedRating={selectedRating}
-              onSelectRating={(v) => onUpdateQueryParam('rating', v)}
-              onClearAll={() => {
-                onClearSecondaryFilters();
-                if (statusFilter !== 'all') onUpdateQueryParam('filter', 'all');
-              }}
-            />
-
-            {/* Click-twice-to-reverse Sort dropdown */}
-            <SortDropdown
-              options={sortOptions}
-              value={sort}
-              direction={sortDir}
-              onChange={onSortChange}
-              ariaLabel="Sort books"
-              className="min-w-0 shrink-0"
-              buttonClassName="max-w-[96px] min-w-0 sm:max-w-none sm:min-w-[175px]"
-            />
+            ) : null}
           </>
         }
       />

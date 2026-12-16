@@ -31,6 +31,7 @@ function makeServerPrefs(overrides: Partial<PlayerPreferences> = {}): PlayerPref
     pageTransitionMs: 0,
     theme: 'warm-stone',
     customThemes: [],
+    favoriteThemes: [],
     themeStyle: { ...DEFAULT_THEME_STYLE, radius: 'sharp' },
     androidTheme: null,
     androidThemeStyle: null,
@@ -40,9 +41,10 @@ function makeServerPrefs(overrides: Partial<PlayerPreferences> = {}): PlayerPref
 }
 
 describe('resolveServerPreferencesForClient', () => {
-  it('uses web theme and themeStyle on web clients even when androidTheme is set', () => {
+  it('preserves client-local theme while syncing favoriteThemes and web themeStyle', () => {
     const serverPrefs = makeServerPrefs({
       theme: 'warm-stone',
+      favoriteThemes: ['oled-black', 'nord'],
       themeStyle: { ...DEFAULT_THEME_STYLE, radius: 'sharp' },
       androidTheme: 'oled-black',
       androidThemeStyle: { ...DEFAULT_THEME_STYLE, radius: 'rounded' },
@@ -50,19 +52,21 @@ describe('resolveServerPreferencesForClient', () => {
 
     const resolved = resolveServerPreferencesForClient(
       serverPrefs,
-      { sleepTimerKind: 'minutes', sleepTimerMinutes: 20 },
+      { sleepTimerKind: 'minutes', sleepTimerMinutes: 20, theme: 'dracula' },
       false
     );
 
-    expect(resolved.theme).toBe('warm-stone');
+    expect(resolved.theme).toBe('dracula');
+    expect(resolved.favoriteThemes).toEqual(['oled-black', 'nord']);
     expect(resolved.themeStyle.radius).toBe('sharp');
     expect(resolved.sleepTimerKind).toBe('minutes');
     expect(resolved.sleepTimerMinutes).toBe(20);
   });
 
-  it('uses androidTheme and androidThemeStyle on Android clients when set', () => {
+  it('preserves client-local theme on Android while using androidThemeStyle and account favoriteThemes', () => {
     const serverPrefs = makeServerPrefs({
       theme: 'warm-stone',
+      favoriteThemes: ['tokyo-night', 'matcha'],
       themeStyle: { ...DEFAULT_THEME_STYLE, radius: 'sharp' },
       androidTheme: 'oled-black',
       androidThemeStyle: { ...DEFAULT_THEME_STYLE, radius: 'rounded' },
@@ -70,34 +74,40 @@ describe('resolveServerPreferencesForClient', () => {
 
     const resolved = resolveServerPreferencesForClient(
       serverPrefs,
-      { sleepTimerKind: 'off', sleepTimerMinutes: null },
+      { sleepTimerKind: 'off', sleepTimerMinutes: null, theme: 'catppuccin-mocha' },
       true
     );
 
-    expect(resolved.theme).toBe('oled-black');
+    expect(resolved.theme).toBe('catppuccin-mocha');
+    expect(resolved.favoriteThemes).toEqual(['tokyo-night', 'matcha']);
     expect(resolved.themeStyle.radius).toBe('rounded');
   });
 
-  it('falls back to web theme and themeStyle on Android when android fields are null', () => {
+  it('falls back to web themeStyle on Android when androidThemeStyle is null and preserves local theme', () => {
     const serverPrefs = makeServerPrefs({
-      theme: 'warm-stone',
+      theme: 'oled-black',
       themeStyle: { ...DEFAULT_THEME_STYLE, radius: 'sharp' },
       androidTheme: null,
       androidThemeStyle: null,
     });
 
-    const resolved = resolveServerPreferencesForClient(serverPrefs, DEFAULT_PREFS, true);
+    const resolved = resolveServerPreferencesForClient(
+      serverPrefs,
+      { ...DEFAULT_PREFS, theme: 'nord' },
+      true
+    );
 
-    expect(resolved.theme).toBe('warm-stone');
+    expect(resolved.theme).toBe('nord');
     expect(resolved.themeStyle.radius).toBe('sharp');
   });
 });
 
 describe('toNetworkPreferencesPatch', () => {
-  it('keeps theme and themeStyle on web clients and strips local sleep timer fields', () => {
+  it('strips local theme and sleep timer fields while syncing favoriteThemes and themeStyle on web', () => {
     const patch = toNetworkPreferencesPatch(
       {
         theme: 'warm-stone',
+        favoriteThemes: ['oled-black', 'nord'],
         themeStyle: { radius: 'sharp' },
         sleepTimerKind: 'minutes',
         sleepTimerMinutes: 15,
@@ -107,16 +117,17 @@ describe('toNetworkPreferencesPatch', () => {
     );
 
     expect(patch).toEqual({
-      theme: 'warm-stone',
+      favoriteThemes: ['oled-black', 'nord'],
       themeStyle: { radius: 'sharp' },
       rewindSec: 30,
     });
   });
 
-  it('remaps theme and themeStyle to androidTheme and androidThemeStyle on Android clients', () => {
+  it('strips local theme and remaps themeStyle to androidThemeStyle while syncing favoriteThemes on Android', () => {
     const patch = toNetworkPreferencesPatch(
       {
         theme: 'oled-black',
+        favoriteThemes: ['dracula'],
         themeStyle: { radius: 'rounded' },
         sleepTimerKind: 'end_of_chapter',
         sleepTimerMinutes: null,
@@ -126,9 +137,14 @@ describe('toNetworkPreferencesPatch', () => {
     );
 
     expect(patch).toEqual({
-      androidTheme: 'oled-black',
+      favoriteThemes: ['dracula'],
       androidThemeStyle: { radius: 'rounded' },
       forwardSec: 45,
     });
+  });
+
+  it('returns an empty patch when only the selected theme changes', () => {
+    expect(toNetworkPreferencesPatch({ theme: 'nord' }, false)).toEqual({});
+    expect(toNetworkPreferencesPatch({ theme: 'nord' }, true)).toEqual({});
   });
 });

@@ -32,6 +32,7 @@ import type {
 } from '../../types/api';
 import { Modal } from '../ui/Modal';
 import { RichText } from '../ui/RichText';
+import { Select } from '../ui/Select';
 
 type InspectorTab = 'database' | 'sidecar' | 'file' | 'compare';
 
@@ -658,20 +659,19 @@ export function MetadataInspectorAccordion({
                   <div className="flex flex-wrap items-center justify-between gap-2 border-b border-stone-800/60 bg-stone-950/20 px-4 py-2 text-[11px] text-stone-400">
                     <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">
                       {tracks.length > 1 ? (
-                        <select
+                        <Select
                           id="metadata-inspector-file-track"
-                          name="selectedTrackId"
-                          aria-label="Select audio track"
+                          ariaLabel="Select audio track"
                           value={selectedTrackId ?? data.file.trackId ?? tracks[0]?.id ?? ''}
-                          onChange={(e) => setSelectedTrackId(e.target.value)}
-                          className="w-full min-w-0 max-w-full truncate rounded-md border border-stone-700 bg-stone-900 px-2 py-1 text-xs text-stone-200 outline-none focus:border-amber-500 sm:w-auto"
-                        >
-                          {tracks.map((t, idx) => (
-                            <option key={t.id} value={t.id}>
-                              #{idx + 1} — {t.filename}
-                            </option>
-                          ))}
-                        </select>
+                          onChange={setSelectedTrackId}
+                          variant="surface"
+                          className="w-full min-w-0 max-w-full sm:w-auto"
+                          triggerClassName="rounded-md border-stone-700 px-2 py-1"
+                          options={tracks.map((t, idx) => ({
+                            value: t.id,
+                            label: `#${idx + 1} — ${t.filename}`,
+                          }))}
+                        />
                       ) : (
                         <span className="break-all font-mono">
                           {data.file.fullPath ?? 'No audio track'}
@@ -776,20 +776,20 @@ export function MetadataInspectorAccordion({
                       (cover art compared by resolution &amp; SHA-256).
                     </span>
                     {tracks.length > 1 && (
-                      <select
+                      <Select
                         id="metadata-inspector-compare-track"
-                        name="selectedCompareTrackId"
-                        aria-label="Select audio track to compare"
+                        ariaLabel="Select audio track to compare"
                         value={selectedTrackId ?? data.file.trackId ?? tracks[0]?.id ?? ''}
-                        onChange={(e) => setSelectedTrackId(e.target.value)}
-                        className="w-full min-w-0 max-w-full truncate rounded-md border border-stone-700 bg-stone-900 px-2 py-0.5 text-xs text-stone-200 outline-none focus:border-amber-500 sm:w-auto"
-                      >
-                        {tracks.map((t, idx) => (
-                          <option key={t.id} value={t.id}>
-                            File #{idx + 1}: {t.filename}
-                          </option>
-                        ))}
-                      </select>
+                        onChange={setSelectedTrackId}
+                        variant="surface"
+                        align="right"
+                        className="w-full min-w-0 max-w-full sm:w-auto"
+                        triggerClassName="rounded-md border-stone-700 px-2 py-0.5"
+                        options={tracks.map((t, idx) => ({
+                          value: t.id,
+                          label: `File #${idx + 1}: ${t.filename}`,
+                        }))}
+                      />
                     )}
                   </div>
 

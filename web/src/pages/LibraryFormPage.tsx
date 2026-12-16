@@ -26,6 +26,7 @@ import {
 } from '../components/admin/LibraryOrganizationSchemaSection';
 import { LibraryOrganizationTemplatesPanel } from '../components/admin/LibraryOrganizationTemplatesPanel';
 import { ClearableInput } from '../components/ui/ClearableInput';
+import { useHeaderBackAction } from '../context/HeaderBackContext';
 import { ApiError, api } from '../lib/api';
 import { isLibraryIconName, LIBRARY_ICON_OPTIONS, LibraryIcon } from '../lib/library-icons';
 import {
@@ -361,24 +362,23 @@ function LibraryFormContent({
     }
   };
 
+  useHeaderBackAction({
+    onClick: browsing ? () => setBrowsing(false) : onBack,
+    label: browsing ? 'Back to library details' : 'Go back',
+    disabled: saving,
+  });
+
   return (
     <div className="min-h-full pb-28">
       {/* Sticky Top Header */}
       <div
-        className="sticky z-[25] -mx-4 -mt-6 border-b border-stone-800/60 bg-stone-950/90 backdrop-blur-md sm:-mx-6 lg:-mx-8"
+        data-ambient-chrome="true"
+        data-sticky-page-header="true"
+        className="sticky z-[25] -mx-4 -mt-6 bg-transparent sm:-mx-6 lg:-mx-8"
         style={{ top: 'var(--app-sticky-top, 65px)' }}
       >
         <div className="mx-auto flex max-w-3xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="flex min-w-0 items-center gap-2.5">
-            <button
-              type="button"
-              disabled={saving}
-              onClick={browsing ? () => setBrowsing(false) : onBack}
-              aria-label={browsing ? 'Back to library details' : 'Go back'}
-              className="rounded-lg p-1.5 text-stone-400 transition hover:bg-stone-800 hover:text-stone-100 disabled:opacity-50"
-            >
-              <ArrowLeft className="h-5 w-5" />
-            </button>
             <div className="min-w-0">
               <h1 className="truncate text-base font-semibold text-stone-100">
                 {browsing ? 'Browse for Folder' : isEdit ? 'Update Library' : 'New Library'}

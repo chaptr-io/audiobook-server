@@ -3,6 +3,7 @@ import { type FormEvent, useState } from 'react';
 import { ApiError, api } from '../../lib/api';
 import type { AudibleRegion, AuthorSummary, BatchJob } from '../../types/api';
 import { Modal } from '../ui/Modal';
+import { Select } from '../ui/Select';
 
 interface BatchMatchAuthorsModalProps {
   authors: AuthorSummary[];
@@ -129,19 +130,14 @@ export function BatchMatchAuthorsModal({
             >
               Audible Region
             </label>
-            <select
+            <Select
               id="batch-match-authors-region"
-              name="region"
               value={region}
-              onChange={(e) => setRegion(e.target.value as AudibleRegion)}
-              className="w-full rounded-xl border border-stone-700 bg-stone-950 px-3 py-2 text-sm text-stone-100 outline-none focus:border-amber-500"
-            >
-              {REGIONS.map((r) => (
-                <option key={r.code} value={r.code}>
-                  {r.label}
-                </option>
-              ))}
-            </select>
+              onChange={(v) => setRegion(v as AudibleRegion)}
+              size="md"
+              className="w-full"
+              options={REGIONS.map((r) => ({ value: r.code, label: r.label }))}
+            />
           </div>
 
           <div className="space-y-2.5 rounded-xl border border-stone-800 bg-stone-950/50 p-3.5">

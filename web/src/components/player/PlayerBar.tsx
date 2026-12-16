@@ -394,8 +394,8 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
       ref={barRef}
       className={
         useMobileDockPortal
-          ? 'w-full border-t border-stone-800/80 bg-stone-950/80 theme-sheet-shadow backdrop-blur-md'
-          : 'fixed inset-x-0 z-30 border-t border-stone-800/80 bg-stone-950/80 theme-sheet-shadow backdrop-blur-md md:backdrop-blur-xl'
+          ? 'w-full'
+          : 'ambient-glass-bar fixed inset-x-0 z-30 border-t border-stone-800/80 bg-stone-950/80 theme-sheet-shadow backdrop-blur-md md:backdrop-blur-xl'
       }
       style={
         useMobileDockPortal
@@ -580,242 +580,244 @@ function PlayerBarContent({ mobileDockSlot }: PlayerBarProps) {
 
               {/* Utility icons: Speed, Sound, Sleep Timer, Bookmarks, Chapters/Tracks, Volume */}
               <div className="col-span-2 flex items-center justify-end gap-1.5 sm:gap-2 md:col-span-1 md:col-start-3 md:row-start-1">
-                {/* Playback speed (0.025 increments) */}
-                <div ref={speedContainerRef} className="relative">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowSpeedMenu((v) => !v);
-                      setShowAudioMenu(false);
-                      setShowSleepMenu(false);
-                      setShowDownloadMenu(false);
-                    }}
-                    className={`flex h-8 w-[3.75rem] items-center justify-center rounded-lg border px-1.5 text-center font-mono text-xs font-medium tabular-nums transition ${
-                      showSpeedMenu || player.playbackRate !== 1
-                        ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
-                        : 'border-stone-800 bg-stone-900 text-stone-200 hover:border-stone-700 hover:bg-stone-800'
-                    }`}
-                    title="Playback speed (0.025x increments)"
-                  >
-                    {formatRate(player.playbackRate)}
-                  </button>
-                  {showSpeedMenu && (
-                    <div
-                      ref={speedPanelRef}
-                      style={speedPopoverStyle}
-                      className="animate-popover-in absolute z-40 w-60 overflow-y-auto rounded-2xl border border-stone-700/80 bg-stone-900/95 p-3 theme-popover-shadow backdrop-blur-xl"
+                <div data-ambient-chrome="true" className="contents">
+                  {/* Playback speed (0.025 increments) */}
+                  <div ref={speedContainerRef} className="relative">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowSpeedMenu((v) => !v);
+                        setShowAudioMenu(false);
+                        setShowSleepMenu(false);
+                        setShowDownloadMenu(false);
+                      }}
+                      className={`flex h-8 w-[3.75rem] items-center justify-center rounded-lg border px-1.5 text-center font-mono text-xs font-medium tabular-nums transition ${
+                        showSpeedMenu || player.playbackRate !== 1
+                          ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
+                          : 'border-stone-800 bg-stone-900 text-stone-200 hover:border-stone-700 hover:bg-stone-800'
+                      }`}
+                      title="Playback speed (0.025x increments)"
                     >
-                      <SpeedControlPanel
-                        variant="desktop"
-                        playbackRate={player.playbackRate}
-                        defaultPlaybackRate={player.defaultPlaybackRate}
-                        hasBookRateOverride={player.hasBookRateOverride}
-                        onChangeRate={player.setPlaybackRate}
-                        onApplyAsDefault={player.applyCurrentRateAsDefault}
-                        onResetToDefault={player.resetBookRateToDefault}
-                      />
-                    </div>
-                  )}
-                </div>
-
-                {/* Audio Boost & Vocal EQ */}
-                <div ref={audioContainerRef} className="relative">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowAudioMenu((v) => !v);
-                      setShowSpeedMenu(false);
-                      setShowSleepMenu(false);
-                      setShowDownloadMenu(false);
-                    }}
-                    title="Sound"
-                    aria-label="Sound"
-                    className={`flex h-8 items-center gap-1 rounded-lg border px-2 text-xs font-medium transition ${
-                      showAudioMenu ||
-                      player.volumeBoostDb > 0 ||
-                      (player.autoNormalizeEnabled && player.autoNormalizeGainDb !== 0) ||
-                      player.drcEnabled ||
-                      isEqActive(player.eqPreset, player.eqBands)
-                        ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
-                        : 'border-stone-800 bg-stone-900 text-stone-300 hover:border-stone-700 hover:text-stone-100'
-                    }`}
-                  >
-                    <Sliders className="h-3.5 w-3.5" />
-                    {player.volumeBoostDb > 0 && (
-                      <span className="font-mono text-[11px] tabular-nums">
-                        +{player.volumeBoostDb}
-                      </span>
+                      {formatRate(player.playbackRate)}
+                    </button>
+                    {showSpeedMenu && (
+                      <div
+                        ref={speedPanelRef}
+                        style={speedPopoverStyle}
+                        className="ambient-glass-popover animate-popover-in absolute z-40 w-60 overflow-y-auto rounded-2xl border border-stone-700/80 bg-stone-900/95 p-3 theme-popover-shadow backdrop-blur-xl"
+                      >
+                        <SpeedControlPanel
+                          variant="desktop"
+                          playbackRate={player.playbackRate}
+                          defaultPlaybackRate={player.defaultPlaybackRate}
+                          hasBookRateOverride={player.hasBookRateOverride}
+                          onChangeRate={player.setPlaybackRate}
+                          onApplyAsDefault={player.applyCurrentRateAsDefault}
+                          onResetToDefault={player.resetBookRateToDefault}
+                        />
+                      </div>
                     )}
-                  </button>
-                  {showAudioMenu && (
-                    <div
-                      ref={audioPanelRef}
-                      style={audioPopoverStyle}
-                      className="animate-popover-in absolute z-40 w-80 space-y-3 overflow-y-auto rounded-2xl border border-stone-700/80 bg-stone-900/95 p-3 theme-popover-shadow backdrop-blur-xl"
-                    >
-                      <AudioBoostEqPanel
-                        variant="desktop"
-                        hasLoudnessAnalysis={Boolean(player.book?.loudness)}
-                        autoNormalizeEnabled={player.autoNormalizeEnabled}
-                        autoNormalizeGainDb={player.autoNormalizeGainDb}
-                        drcEnabled={player.drcEnabled}
-                        hasBookAutoNormalizeOverride={player.hasBookAutoNormalizeOverride}
-                        hasBookDrcOverride={player.hasBookDrcOverride}
-                        volumeBoostDb={player.volumeBoostDb}
-                        defaultVolumeBoostDb={player.defaultVolumeBoostDb}
-                        hasBookBoostOverride={player.hasBookBoostOverride}
-                        eqPreset={player.eqPreset}
-                        eqBands={player.eqBands}
-                        hasBookEqOverride={player.hasBookEqOverride}
-                        onSetAutoNormalizeEnabled={player.setAutoNormalizeEnabled}
-                        onSetDrcEnabled={player.setDrcEnabled}
-                        onResetBookAutoNormalizeToDefault={player.resetBookAutoNormalizeToDefault}
-                        onResetBookDrcToDefault={player.resetBookDrcToDefault}
-                        onSetVolumeBoostDb={player.setVolumeBoostDb}
-                        onApplyCurrentBoostAsDefault={player.applyCurrentBoostAsDefault}
-                        onResetBookBoostToDefault={player.resetBookBoostToDefault}
-                        onSelectEqPreset={player.setEqPreset}
-                        onChangeEqBand={player.setEqBand}
-                        onResetEq={player.resetEq}
-                        onApplyCurrentEqAsDefault={player.applyCurrentEqAsDefault}
-                        onResetBookEqToDefault={player.resetBookEqToDefault}
-                      />
-                    </div>
-                  )}
-                </div>
+                  </div>
 
-                {/* Sleep timer */}
-                <div ref={sleepContainerRef} className="relative">
+                  {/* Audio Boost & Vocal EQ */}
+                  <div ref={audioContainerRef} className="relative">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowAudioMenu((v) => !v);
+                        setShowSpeedMenu(false);
+                        setShowSleepMenu(false);
+                        setShowDownloadMenu(false);
+                      }}
+                      title="Sound"
+                      aria-label="Sound"
+                      className={`flex h-8 items-center gap-1 rounded-lg border px-2 text-xs font-medium transition ${
+                        showAudioMenu ||
+                        player.volumeBoostDb > 0 ||
+                        (player.autoNormalizeEnabled && player.autoNormalizeGainDb !== 0) ||
+                        player.drcEnabled ||
+                        isEqActive(player.eqPreset, player.eqBands)
+                          ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
+                          : 'border-stone-800 bg-stone-900 text-stone-300 hover:border-stone-700 hover:text-stone-100'
+                      }`}
+                    >
+                      <Sliders className="h-3.5 w-3.5" />
+                      {player.volumeBoostDb > 0 && (
+                        <span className="font-mono text-[11px] tabular-nums">
+                          +{player.volumeBoostDb}
+                        </span>
+                      )}
+                    </button>
+                    {showAudioMenu && (
+                      <div
+                        ref={audioPanelRef}
+                        style={audioPopoverStyle}
+                        className="ambient-glass-popover animate-popover-in absolute z-40 w-80 space-y-3 overflow-y-auto rounded-2xl border border-stone-700/80 bg-stone-900/95 p-3 theme-popover-shadow backdrop-blur-xl"
+                      >
+                        <AudioBoostEqPanel
+                          variant="desktop"
+                          hasLoudnessAnalysis={Boolean(player.book?.loudness)}
+                          autoNormalizeEnabled={player.autoNormalizeEnabled}
+                          autoNormalizeGainDb={player.autoNormalizeGainDb}
+                          drcEnabled={player.drcEnabled}
+                          hasBookAutoNormalizeOverride={player.hasBookAutoNormalizeOverride}
+                          hasBookDrcOverride={player.hasBookDrcOverride}
+                          volumeBoostDb={player.volumeBoostDb}
+                          defaultVolumeBoostDb={player.defaultVolumeBoostDb}
+                          hasBookBoostOverride={player.hasBookBoostOverride}
+                          eqPreset={player.eqPreset}
+                          eqBands={player.eqBands}
+                          hasBookEqOverride={player.hasBookEqOverride}
+                          onSetAutoNormalizeEnabled={player.setAutoNormalizeEnabled}
+                          onSetDrcEnabled={player.setDrcEnabled}
+                          onResetBookAutoNormalizeToDefault={player.resetBookAutoNormalizeToDefault}
+                          onResetBookDrcToDefault={player.resetBookDrcToDefault}
+                          onSetVolumeBoostDb={player.setVolumeBoostDb}
+                          onApplyCurrentBoostAsDefault={player.applyCurrentBoostAsDefault}
+                          onResetBookBoostToDefault={player.resetBookBoostToDefault}
+                          onSelectEqPreset={player.setEqPreset}
+                          onChangeEqBand={player.setEqBand}
+                          onResetEq={player.resetEq}
+                          onApplyCurrentEqAsDefault={player.applyCurrentEqAsDefault}
+                          onResetBookEqToDefault={player.resetBookEqToDefault}
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Sleep timer */}
+                  <div ref={sleepContainerRef} className="relative">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowSleepMenu((v) => !v);
+                        setShowSpeedMenu(false);
+                        setShowAudioMenu(false);
+                        setShowDownloadMenu(false);
+                      }}
+                      title={
+                        player.sleepTimer.kind === 'minutes'
+                          ? player.sleepTimer.endsAtMs === null
+                            ? 'Sleep timer armed — resets on pause & starts when playing'
+                            : 'Sleep timer running (resets if paused)'
+                          : 'Sleep timer'
+                      }
+                      className={`flex h-8 items-center gap-1 rounded-lg border px-2 text-xs font-medium transition ${
+                        showSleepMenu || player.sleepTimer.kind !== 'off'
+                          ? player.sleepTimer.kind === 'minutes' &&
+                            player.sleepTimer.endsAtMs === null
+                            ? 'theme-accent-2-button opacity-80'
+                            : 'theme-accent-2-button'
+                          : 'border-stone-800 bg-stone-900 text-stone-400 hover:border-stone-700 hover:text-stone-200'
+                      }`}
+                    >
+                      <Moon className="h-3.5 w-3.5" />
+                      {player.sleepTimer.kind === 'minutes' && <DesktopSleepRemainingLabel />}
+                      {player.sleepTimer.kind === 'end_of_chapter' && (
+                        <span className="hidden text-[11px] sm:inline">End Ch</span>
+                      )}
+                    </button>
+                    {showSleepMenu && (
+                      <div
+                        ref={sleepPanelRef}
+                        style={sleepPopoverStyle}
+                        className="ambient-glass-popover animate-popover-in absolute z-40 w-56 overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 p-1.5 theme-popover-shadow backdrop-blur-xl"
+                      >
+                        <SleepTimerPanel
+                          variant="desktop"
+                          sleepTimer={player.sleepTimer}
+                          shakeToResetSleepTimer={player.shakeToResetSleepTimer}
+                          shakeToResetIntensity={player.shakeToResetIntensity}
+                          onSetSleepMinutes={player.setSleepMinutes}
+                          onSetSleepDurationSec={player.setSleepDurationSec}
+                          onSetSleepEndOfChapter={player.setSleepEndOfChapter}
+                          onToggleShakeToReset={() =>
+                            player.updatePreferences({
+                              shakeToResetSleepTimer: !player.shakeToResetSleepTimer,
+                            })
+                          }
+                          onChangeShakeIntensity={(intensity) =>
+                            player.updatePreferences({
+                              shakeToResetIntensity: intensity,
+                            })
+                          }
+                          onClose={() => setShowSleepMenu(false)}
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Bookmarks button */}
                   <button
                     type="button"
-                    onClick={() => {
-                      setShowSleepMenu((v) => !v);
-                      setShowSpeedMenu(false);
-                      setShowAudioMenu(false);
-                      setShowDownloadMenu(false);
-                    }}
+                    onClick={() => openModal('bookmarks')}
                     title={
-                      player.sleepTimer.kind === 'minutes'
-                        ? player.sleepTimer.endsAtMs === null
-                          ? 'Sleep timer armed — resets on pause & starts when playing'
-                          : 'Sleep timer running (resets if paused)'
-                        : 'Sleep timer'
+                      player.bookmarks.length > 0
+                        ? `Bookmarks (${player.bookmarks.length})`
+                        : 'Bookmarks'
                     }
+                    aria-label="Open bookmarks"
                     className={`flex h-8 items-center gap-1 rounded-lg border px-2 text-xs font-medium transition ${
-                      showSleepMenu || player.sleepTimer.kind !== 'off'
-                        ? player.sleepTimer.kind === 'minutes' &&
-                          player.sleepTimer.endsAtMs === null
-                          ? 'theme-accent-2-button opacity-80'
-                          : 'theme-accent-2-button'
+                      activeModal === 'bookmarks' || player.bookmarks.length > 0
+                        ? 'border-amber-500/40 bg-amber-500/15 text-amber-300 hover:bg-amber-500/20'
                         : 'border-stone-800 bg-stone-900 text-stone-400 hover:border-stone-700 hover:text-stone-200'
                     }`}
                   >
-                    <Moon className="h-3.5 w-3.5" />
-                    {player.sleepTimer.kind === 'minutes' && <DesktopSleepRemainingLabel />}
-                    {player.sleepTimer.kind === 'end_of_chapter' && (
-                      <span className="hidden text-[11px] sm:inline">End Ch</span>
+                    <BookmarkIcon
+                      className={`h-3.5 w-3.5 ${player.bookmarks.length > 0 ? 'fill-amber-400/25' : ''}`}
+                    />
+                    {player.bookmarks.length > 0 && (
+                      <span className="font-mono text-[11px]">{player.bookmarks.length}</span>
                     )}
                   </button>
-                  {showSleepMenu && (
-                    <div
-                      ref={sleepPanelRef}
-                      style={sleepPopoverStyle}
-                      className="animate-popover-in absolute z-40 w-56 overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 p-1.5 theme-popover-shadow backdrop-blur-xl"
+
+                  {/* Chapters / Tracks button */}
+                  {hasChaptersOrTracks && (
+                    <button
+                      type="button"
+                      onClick={() => openModal('chapters')}
+                      title={`${modalChapterHeading} (${modalChapters.length})`}
+                      aria-label={`Open ${modalChapterHeading.toLowerCase()}`}
+                      className={`flex h-8 items-center gap-1 rounded-lg border px-2 text-xs font-medium transition ${
+                        activeModal === 'chapters'
+                          ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
+                          : 'border-stone-800 bg-stone-900 text-stone-400 hover:border-stone-700 hover:text-stone-200'
+                      }`}
                     >
-                      <SleepTimerPanel
-                        variant="desktop"
-                        sleepTimer={player.sleepTimer}
-                        shakeToResetSleepTimer={player.shakeToResetSleepTimer}
-                        shakeToResetIntensity={player.shakeToResetIntensity}
-                        onSetSleepMinutes={player.setSleepMinutes}
-                        onSetSleepDurationSec={player.setSleepDurationSec}
-                        onSetSleepEndOfChapter={player.setSleepEndOfChapter}
-                        onToggleShakeToReset={() =>
-                          player.updatePreferences({
-                            shakeToResetSleepTimer: !player.shakeToResetSleepTimer,
-                          })
-                        }
-                        onChangeShakeIntensity={(intensity) =>
-                          player.updatePreferences({
-                            shakeToResetIntensity: intensity,
-                          })
-                        }
-                        onClose={() => setShowSleepMenu(false)}
-                      />
-                    </div>
+                      <List className="h-3.5 w-3.5" />
+                    </button>
                   )}
-                </div>
 
-                {/* Bookmarks button */}
-                <button
-                  type="button"
-                  onClick={() => openModal('bookmarks')}
-                  title={
-                    player.bookmarks.length > 0
-                      ? `Bookmarks (${player.bookmarks.length})`
-                      : 'Bookmarks'
-                  }
-                  aria-label="Open bookmarks"
-                  className={`flex h-8 items-center gap-1 rounded-lg border px-2 text-xs font-medium transition ${
-                    activeModal === 'bookmarks' || player.bookmarks.length > 0
-                      ? 'border-amber-500/40 bg-amber-500/15 text-amber-300 hover:bg-amber-500/20'
-                      : 'border-stone-800 bg-stone-900 text-stone-400 hover:border-stone-700 hover:text-stone-200'
-                  }`}
-                >
-                  <BookmarkIcon
-                    className={`h-3.5 w-3.5 ${player.bookmarks.length > 0 ? 'fill-amber-400/25' : ''}`}
-                  />
-                  {player.bookmarks.length > 0 && (
-                    <span className="font-mono text-[11px]">{player.bookmarks.length}</span>
-                  )}
-                </button>
-
-                {/* Chapters / Tracks button */}
-                {hasChaptersOrTracks && (
+                  {/* File info button (desktop) */}
                   <button
                     type="button"
-                    onClick={() => openModal('chapters')}
-                    title={`${modalChapterHeading} (${modalChapters.length})`}
-                    aria-label={`Open ${modalChapterHeading.toLowerCase()}`}
+                    onClick={() => openModal('file-info')}
+                    title="File info"
+                    aria-label="Open file info"
                     className={`flex h-8 items-center gap-1 rounded-lg border px-2 text-xs font-medium transition ${
-                      activeModal === 'chapters'
+                      activeModal === 'file-info'
                         ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
                         : 'border-stone-800 bg-stone-900 text-stone-400 hover:border-stone-700 hover:text-stone-200'
                     }`}
                   >
-                    <List className="h-3.5 w-3.5" />
+                    <Info className="h-3.5 w-3.5" />
                   </button>
-                )}
 
-                {/* File info button (desktop) */}
-                <button
-                  type="button"
-                  onClick={() => openModal('file-info')}
-                  title="File info"
-                  aria-label="Open file info"
-                  className={`flex h-8 items-center gap-1 rounded-lg border px-2 text-xs font-medium transition ${
-                    activeModal === 'file-info'
-                      ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
-                      : 'border-stone-800 bg-stone-900 text-stone-400 hover:border-stone-700 hover:text-stone-200'
-                  }`}
-                >
-                  <Info className="h-3.5 w-3.5" />
-                </button>
-
-                {/* Player settings button (desktop) */}
-                <button
-                  type="button"
-                  onClick={() => openModal('settings')}
-                  title="Player settings"
-                  aria-label="Open player settings"
-                  className={`flex h-8 items-center gap-1 rounded-lg border px-2 text-xs font-medium transition ${
-                    activeModal === 'settings'
-                      ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
-                      : 'border-stone-800 bg-stone-900 text-stone-400 hover:border-stone-700 hover:text-stone-200'
-                  }`}
-                >
-                  <Settings className="h-3.5 w-3.5" />
-                </button>
+                  {/* Player settings button (desktop) */}
+                  <button
+                    type="button"
+                    onClick={() => openModal('settings')}
+                    title="Player settings"
+                    aria-label="Open player settings"
+                    className={`flex h-8 items-center gap-1 rounded-lg border px-2 text-xs font-medium transition ${
+                      activeModal === 'settings'
+                        ? 'border-amber-500/40 bg-amber-500/15 text-amber-300'
+                        : 'border-stone-800 bg-stone-900 text-stone-400 hover:border-stone-700 hover:text-stone-200'
+                    }`}
+                  >
+                    <Settings className="h-3.5 w-3.5" />
+                  </button>
+                </div>
 
                 {/* Volume (desktop) */}
                 <div className="hidden items-center gap-1.5 lg:flex">

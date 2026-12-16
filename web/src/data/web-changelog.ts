@@ -7,6 +7,15 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.38.0',
+    date: '2026-12-16',
+    title: 'Page Top Ambient Glow',
+    changes: [
+      'Added a soft cover-art blur gradient at the top of Home, Book, Series, Collection, Author, and Narrator detail pages that bleeds behind the header and fades cleanly as you scroll',
+      'Added a dedicated Page top glow toggle in Themes → Style, harmonized with light/dark themes and the Home hero card',
+    ],
+  },
+  {
     version: '1.37.0',
     date: '2026-12-15',
     title: 'AI Companion Read-Aloud',

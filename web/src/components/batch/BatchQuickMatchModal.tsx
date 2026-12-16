@@ -1,4 +1,4 @@
-import { Check, ChevronDown, Loader2, Sparkles, X } from 'lucide-react';
+import { Check, Loader2, Sparkles, X } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { ApiError, api } from '../../lib/api';
 import { formatMatchDate, formatMatchSourceLabel } from '../../lib/match-sources';
@@ -18,6 +18,7 @@ import type {
   QuickMatchProvider,
 } from '../../types/api';
 import { Modal } from '../ui/Modal';
+import { Select } from '../ui/Select';
 
 interface BatchQuickMatchModalProps {
   books: BookSummary[];
@@ -186,22 +187,14 @@ export function BatchQuickMatchModal({
             >
               Metadata Provider
             </label>
-            <div className="relative">
-              <select
-                id="batch-quick-match-provider"
-                name="provider"
-                value={provider}
-                onChange={(e) => setProvider(e.target.value as QuickMatchProvider)}
-                className="w-full appearance-none rounded-xl border border-stone-700 bg-stone-950 py-2 pl-3 pr-9 text-sm text-stone-100 outline-none focus:border-amber-500"
-              >
-                {QUICK_MATCH_PROVIDER_OPTIONS.map((p) => (
-                  <option key={p.value} value={p.value}>
-                    {p.label}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-500" />
-            </div>
+            <Select
+              id="batch-quick-match-provider"
+              value={provider}
+              onChange={(v) => setProvider(v as QuickMatchProvider)}
+              size="md"
+              className="w-full"
+              options={QUICK_MATCH_PROVIDER_OPTIONS}
+            />
           </div>
 
           <div>
@@ -211,26 +204,15 @@ export function BatchQuickMatchModal({
             >
               Storefront Region
             </label>
-            <div className="relative">
-              <select
-                id="batch-quick-match-region"
-                name="region"
-                value={region}
-                disabled={!providerSupportsRegion(provider)}
-                onChange={(e) => setRegion(e.target.value as AudibleRegion)}
-                className="w-full appearance-none rounded-xl border border-stone-700 bg-stone-950 py-2 pl-3 pr-9 text-sm text-stone-100 outline-none focus:border-amber-500 disabled:opacity-50"
-              >
-                {REGIONS.map((r) => (
-                  <option key={r.code} value={r.code}>
-                    {r.label}
-                  </option>
-                ))}
-              </select>
-              <ChevronDown
-                aria-hidden="true"
-                className="pointer-events-none absolute right-3 top-1/2 h-4 w-4 -translate-y-1/2 text-stone-400"
-              />
-            </div>
+            <Select
+              id="batch-quick-match-region"
+              value={region}
+              disabled={!providerSupportsRegion(provider)}
+              onChange={(v) => setRegion(v as AudibleRegion)}
+              size="md"
+              className="w-full"
+              options={REGIONS.map((r) => ({ value: r.code, label: r.label }))}
+            />
           </div>
 
           <div className="space-y-2.5 rounded-xl border border-stone-800 bg-stone-950/50 p-3.5">

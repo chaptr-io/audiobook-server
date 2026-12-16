@@ -48,6 +48,7 @@ import type {
 import { RatingBadge } from '../shared/RatingBadge';
 import { ClearableInput } from '../ui/ClearableInput';
 import { RichText } from '../ui/RichText';
+import { Select } from '../ui/Select';
 
 const REGION_OPTIONS: Array<{ value: AudibleRegion; label: string }> = [
   { value: 'us', label: 'US (.com)' },
@@ -618,12 +619,11 @@ export function BookMatchPanel({
                 <label htmlFor="match-provider" className="mb-1 block text-[11px] text-stone-400">
                   Provider
                 </label>
-                <select
+                <Select
                   id="match-provider"
-                  name="provider"
                   value={provider}
-                  onChange={(e) => {
-                    const next = e.target.value as QuickMatchProvider;
+                  onChange={(v) => {
+                    const next = v as QuickMatchProvider;
                     setProvider(next);
                     void runSearch({
                       mode: searchTitle.trim() || searchAuthor.trim() ? 'manual' : 'auto',
@@ -635,14 +635,10 @@ export function BookMatchPanel({
                       provider: next,
                     });
                   }}
-                  className="w-full rounded-lg border border-stone-700 bg-stone-950 px-2.5 py-2 text-xs text-stone-100 outline-none focus:border-amber-500"
-                >
-                  {QUICK_MATCH_PROVIDER_OPTIONS.map((p) => (
-                    <option key={p.value} value={p.value}>
-                      {p.label}
-                    </option>
-                  ))}
-                </select>
+                  className="w-full"
+                  triggerClassName="py-2"
+                  options={QUICK_MATCH_PROVIDER_OPTIONS}
+                />
               </div>
               <div className="sm:col-span-3">
                 <label
@@ -734,26 +730,20 @@ export function BookMatchPanel({
                 >
                   Region
                 </label>
-                <select
+                <Select
                   id="audible-match-region"
-                  name="region"
                   value={region}
                   disabled={!providerSupportsRegion(provider)}
-                  onChange={(e) => {
-                    const next = e.target.value;
+                  onChange={(next) => {
                     if (!isValidAudibleRegion(next)) return;
                     setRegion(next);
                     writeStoredAudibleRegion(next);
                     onRegionChange?.(next);
                   }}
-                  className="w-full rounded-lg border border-stone-700 bg-stone-950 px-2.5 py-2 text-xs text-stone-100 outline-none focus:border-amber-500 disabled:opacity-50"
-                >
-                  {REGION_OPTIONS.map((r) => (
-                    <option key={r.value} value={r.value}>
-                      {r.label}
-                    </option>
-                  ))}
-                </select>
+                  className="w-full"
+                  triggerClassName="py-2"
+                  options={REGION_OPTIONS}
+                />
               </div>
               <div className="flex items-end sm:col-span-1">
                 <button

@@ -35,6 +35,7 @@ import { BookExternalLinksMenu } from '../library/BookExternalLinksMenu';
 import { BookFileCardHeader } from '../shared/BookFileCardHeader';
 import { FilePathsPreviewPanel } from '../shared/FilePathsPreviewPanel';
 import { AutoExpandInput } from '../ui/AutoExpandInput';
+import { Select } from '../ui/Select';
 
 export interface SeriesEditSession {
   itemId: string;
@@ -218,12 +219,10 @@ export function InboxStagedItemCard({
             <label htmlFor={`inbox-target-library-${item.id}`} className="sr-only">
               Target Library
             </label>
-            <select
+            <Select
               id={`inbox-target-library-${item.id}`}
-              name="targetLibraryId"
               value={item.targetLibraryId}
-              onChange={(e) => {
-                const nextLibId = e.target.value;
+              onChange={(nextLibId) => {
                 const nextFolderId = libraryById.get(nextLibId)?.folders[0]?.id ?? '';
                 onUpdateItemAndPreview(item.id, (cur) => ({
                   ...cur,
@@ -231,36 +230,26 @@ export function InboxStagedItemCard({
                   targetFolderId: nextFolderId,
                 }));
               }}
-              className="rounded-lg border border-stone-700 bg-stone-950 px-2.5 py-1 text-xs font-medium text-stone-100 focus:border-amber-500 focus:outline-none"
-            >
-              {libraries.map((lib) => (
-                <option key={lib.id} value={lib.id}>
-                  {lib.name}
-                </option>
-              ))}
-            </select>
+              triggerClassName="py-1 font-medium"
+              options={libraries.map((lib) => ({ value: lib.id, label: lib.name }))}
+            />
 
             {targetFolders.length > 1 && (
-              <select
+              <Select
                 id={`inbox-target-folder-${item.id}`}
-                name="targetFolderId"
-                aria-label="Target library folder"
+                ariaLabel="Target library folder"
                 value={item.targetFolderId}
-                onChange={(e) => {
-                  const nextFolderId = e.target.value;
+                onChange={(nextFolderId) => {
                   onUpdateItemAndPreview(item.id, (cur) => ({
                     ...cur,
                     targetFolderId: nextFolderId,
                   }));
                 }}
-                className="max-w-full rounded-lg border border-stone-700 bg-stone-950 px-2 py-1 font-mono text-[11px] text-stone-300 focus:border-amber-500 focus:outline-none"
-              >
-                {targetFolders.map((f) => (
-                  <option key={f.id} value={f.id}>
-                    {f.fullPath}
-                  </option>
-                ))}
-              </select>
+                size="xs"
+                className="max-w-full"
+                triggerClassName="rounded-lg font-mono text-stone-300"
+                options={targetFolders.map((f) => ({ value: f.id, label: f.fullPath }))}
+              />
             )}
 
             <span

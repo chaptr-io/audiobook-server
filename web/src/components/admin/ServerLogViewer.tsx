@@ -18,6 +18,7 @@ import { api } from '../../lib/api';
 import { SettingsPanel } from '../settings/SettingsPanel';
 import { ClearableInput } from '../ui/ClearableInput';
 import { ConfirmModal } from '../ui/ConfirmModal';
+import { Select } from '../ui/Select';
 
 type ServerLogLevel = 'debug' | 'info' | 'warn' | 'error';
 
@@ -326,20 +327,15 @@ export function ServerLogViewer() {
               <label htmlFor="server-log-scope" className="text-xs text-stone-400">
                 Scope:
               </label>
-              <select
+              <Select
                 id="server-log-scope"
-                name="serverLogScope"
                 value={scopeFilter}
-                onChange={(e) => setScopeFilter(e.target.value)}
-                className="rounded-lg border border-stone-700 bg-stone-950 px-2.5 py-1.5 text-xs text-stone-100"
-              >
-                <option value="">All scopes</option>
-                {scopes.map((s) => (
-                  <option key={s} value={s}>
-                    {s}
-                  </option>
-                ))}
-              </select>
+                onChange={setScopeFilter}
+                options={[
+                  { value: '', label: 'All scopes' },
+                  ...scopes.map((s) => ({ value: s, label: s })),
+                ]}
+              />
             </div>
 
             <ClearableInput

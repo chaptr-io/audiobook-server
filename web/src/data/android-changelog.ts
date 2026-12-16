@@ -9,6 +9,22 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.13.12',
+    date: '2026-12-16',
+    title: 'Fix translucent mini player crossfade flash',
+    changes: [
+      'Compensate sheet background alpha during minimize crossfade so combined glass opacity stays constant without flashing brighter',
+    ],
+  },
+  {
+    version: '1.13.11',
+    date: '2026-12-16',
+    title: 'Stop minimizing player sheet at top edge of mini bar',
+    changes: [
+      'Compute sheet travel distance from invariant overlay, bottom nav, and mini bar heights so the minimizing sheet stops flush at the top of NativeMiniPlayer',
+    ],
+  },
+  {
     version: '1.13.10',
     date: '2026-12-16',
     title: 'Fix cover art distortion when minimizing Android player',

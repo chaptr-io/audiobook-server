@@ -34,6 +34,7 @@ import type {
 } from '../../types/api';
 import { PageLoadingPlaceholder } from '../layout/PageLoadingBar';
 import { BookCover } from '../library/BookCover';
+import { Select } from '../ui/Select';
 import { MonthlyBarChart } from './charts/MonthlyBarChart';
 
 export type ReviewYear = number | 'all';
@@ -328,24 +329,17 @@ export function YearInReviewSection({
             <h2 className="text-base font-bold text-stone-100">{periodHeading}</h2>
           </div>
 
-          <select
+          <Select
             id="stats-year-select"
-            name="year"
             value={String(selectedYear)}
-            onChange={(e) => {
-              const val = e.target.value;
-              setSelectedYear(val === 'all' ? 'all' : Number(val));
-            }}
-            aria-label="Select Year in Review period"
-            className="rounded-xl border border-stone-800 bg-stone-950 px-3 py-1.5 text-xs font-medium text-stone-200 focus:border-amber-500 focus:outline-none"
-          >
-            <option value="all">All Time</option>
-            {availableYears.map((y) => (
-              <option key={y} value={y}>
-                {y}
-              </option>
-            ))}
-          </select>
+            onChange={(val) => setSelectedYear(val === 'all' ? 'all' : Number(val))}
+            ariaLabel="Select Year in Review period"
+            triggerClassName="rounded-xl border-stone-800 px-3 font-medium"
+            options={[
+              { value: 'all', label: 'All Time' },
+              ...availableYears.map((y) => ({ value: String(y), label: String(y) })),
+            ]}
+          />
         </div>
 
         {isAdmin && (
@@ -591,18 +585,19 @@ export function YearInReviewSection({
               </div>
 
               {personalData.finishedBooks.length > 1 && (
-                <select
+                <Select
                   id="stats-yir-finished-sort"
-                  name="finishedSort"
                   value={finishedSort}
-                  onChange={(e) => setFinishedSort(e.target.value as FinishedSort)}
-                  aria-label="Sort finished books"
-                  className="rounded-lg border border-stone-800 bg-stone-950 px-2.5 py-1 text-xs font-medium text-stone-200 focus:border-amber-500 focus:outline-none"
-                >
-                  <option value="recent">Recently Finished</option>
-                  <option value="longest">Longest First</option>
-                  <option value="title">Title (A–Z)</option>
-                </select>
+                  onChange={(v) => setFinishedSort(v as FinishedSort)}
+                  ariaLabel="Sort finished books"
+                  align="right"
+                  triggerClassName="border-stone-800 py-1 font-medium"
+                  options={[
+                    { value: 'recent', label: 'Recently Finished' },
+                    { value: 'longest', label: 'Longest First' },
+                    { value: 'title', label: 'Title (A–Z)' },
+                  ]}
+                />
               )}
             </div>
 

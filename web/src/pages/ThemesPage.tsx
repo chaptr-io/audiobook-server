@@ -18,11 +18,7 @@ import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { StickyToolbar } from '../components/ui/StickyToolbar';
 import type { PlayerPreferencesPatch } from '../context/PlayerContext';
 import { APP_ICON_CATEGORIES, type AppIconId, DEFAULT_APP_ICON } from '../lib/app-icons';
-import {
-  DEFAULT_THEME_STYLE,
-  resolveEffectiveThemeStyle,
-  type ThemeStyleSettings,
-} from '../lib/theme-style';
+import { resolveEffectiveThemeStyle, type ThemeStyleSettings } from '../lib/theme-style';
 import {
   type CustomVisualTheme,
   DEFAULT_CUSTOM_VISUAL_THEME,
@@ -41,22 +37,10 @@ import {
   type VisualThemeId,
 } from '../lib/themes';
 
-const FAVORITE_THEMES_STORAGE_KEY = 'audiobook_favorite_themes';
-
-function loadFavoriteThemes(): string[] {
-  try {
-    const raw = localStorage.getItem(FAVORITE_THEMES_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : [];
-  } catch {
-    return [];
-  }
-}
-
 export interface ThemesPageProps {
   theme: VisualThemeId;
   customThemes: SavedCustomVisualTheme[];
+  favoriteThemes?: VisualThemeId[];
   themeStyle: ThemeStyleSettings;
   appIcon?: AppIconId;
   onUpdatePreferences: (patch: PlayerPreferencesPatch) => void;
@@ -65,24 +49,17 @@ export interface ThemesPageProps {
 export function ThemesPage({
   theme,
   customThemes,
+  favoriteThemes = [],
   themeStyle,
   appIcon = DEFAULT_APP_ICON,
   onUpdatePreferences,
 }: ThemesPageProps) {
   const [searchParams, setSearchParams] = useSearchParams();
-  const [favoriteThemes, setFavoriteThemes] = useState<string[]>(() => loadFavoriteThemes());
-  const toggleFavoriteTheme = (themeId: string) => {
-    setFavoriteThemes((prev) => {
-      const next = prev.includes(themeId)
-        ? prev.filter((id) => id !== themeId)
-        : [themeId, ...prev];
-      try {
-        localStorage.setItem(FAVORITE_THEMES_STORAGE_KEY, JSON.stringify(next));
-      } catch {
-        // Ignore storage errors (private mode / quota)
-      }
-      return next;
-    });
+  const toggleFavoriteTheme = (themeId: VisualThemeId) => {
+    const next = favoriteThemes.includes(themeId)
+      ? favoriteThemes.filter((id) => id !== themeId)
+      : [themeId, ...favoriteThemes];
+    onUpdatePreferences({ favoriteThemes: next });
   };
   const effectiveCustomThemes = customThemes;
   const selectedThemeTab = getThemeTabForSelection(theme, effectiveCustomThemes);
@@ -400,8 +377,8 @@ export function ThemesPage({
 
       <div className="mx-auto max-w-4xl space-y-5">
         <p className="text-xs text-stone-400">
-          {activeThemeDef.description}. Synced per device type (web browsers sync together; Android
-          devices sync together).
+          {activeThemeDef.description}. Selected theme is saved locally on this device; favorites
+          and custom themes sync across your account.
         </p>
 
         {/* Global Surface & Elevation Controls */}
@@ -420,9 +397,8 @@ export function ThemesPage({
             idPrefix="global-theme-style"
             value={globalStyleDraft}
             accentHex={activeThemeDef.swatch.accent}
+            favoriteThemeIds={favoriteThemes}
             onChange={(next, immediate) => scheduleGlobalStyleSave(next, immediate)}
-            onReset={() => scheduleGlobalStyleSave({ ...DEFAULT_THEME_STYLE }, true)}
-            resetLabel="Reset global style"
           />
         </SettingsPanel>
 
@@ -1000,16 +976,10 @@ export function ThemesPage({
                     compact
                     value={effectiveCustomDraftStyle}
                     accentHex={customDraft.accent}
+                    favoriteThemeIds={favoriteThemes}
                     onChange={(next, immediate) =>
                       scheduleCustomThemeSave({ ...customDraft, style: next }, immediate)
                     }
-                    onReset={() =>
-                      scheduleCustomThemeSave(
-                        { ...customDraft, style: { ...DEFAULT_THEME_STYLE } },
-                        true
-                      )
-                    }
-                    resetLabel="Reset overrides"
                   />
                 )}
               </div>

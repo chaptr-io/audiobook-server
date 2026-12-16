@@ -32,6 +32,8 @@ import { ConfirmModal } from '../components/ui/ConfirmModal';
 import { ExpandableRichText } from '../components/ui/RichText';
 import { useAuth } from '../context/AuthContext';
 import { useDownloads } from '../context/DownloadsContext';
+import { useHeaderBackAction } from '../context/HeaderBackContext';
+import { usePageAmbientCover } from '../context/PageAmbientContext';
 import { usePlayerState, usePlayerTime } from '../context/PlayerContext';
 import { releasePlayerIfTargetingBooks } from '../context/player/release-audio-handle';
 import { ApiError, api, apiRequest } from '../lib/api';
@@ -43,6 +45,7 @@ import {
   triggerOpenClientFolder,
   useClientFolderPreferences,
 } from '../lib/client-paths';
+import { buildCoverUrl } from '../lib/cover-url';
 import { getCachedDetail, setCachedDetail } from '../lib/detail-cache';
 import { readStoredAudibleRegion, writeStoredAudibleRegion } from '../lib/external-links';
 import { formatClock, formatRelativeTime } from '../lib/format';
@@ -635,11 +638,31 @@ export function BookDetailPage({
     enabled: Boolean(isAdmin && hasFullDetail),
   });
 
+  const ambientCoverSrc = useMemo(() => {
+    if (!displayBook?.hasCover || !displayBook.coverUrl) return null;
+    return buildCoverUrl(displayBook.coverUrl, {
+      version: coverVersions[displayBook.id] ?? 0,
+      size: 'thumb',
+    });
+  }, [displayBook?.id, displayBook?.hasCover, displayBook?.coverUrl, coverVersions]);
+  usePageAmbientCover(ambientCoverSrc);
+
+  const paths = libraryPaths(displayBook?.libraryId ?? activeLibraryId);
+  useHeaderBackAction({
+    label: 'Back',
+    onClick: () => {
+      const historyIdx = (window.history.state as { idx?: number } | null)?.idx;
+      if (typeof historyIdx === 'number' ? historyIdx > 0 : window.history.length > 1) {
+        navigate(-1);
+      } else {
+        navigate(displayBook?.missingAt ? paths.issues : paths.books);
+      }
+    },
+  });
+
   if (loading && !displayBook) {
     return <PageLoadingPlaceholder active={true} variant="detail" />;
   }
-
-  const paths = libraryPaths(displayBook?.libraryId ?? activeLibraryId);
 
   if (error || !displayBook) {
     return (
@@ -692,27 +715,17 @@ export function BookDetailPage({
       {/* Sticky Book Detail Header */}
       <div
         ref={stickyHeaderRef}
-        className="sticky z-[25] -mx-4 -mt-6 flex items-center justify-between gap-2 border-b border-stone-800/60 bg-stone-950/90 px-4 py-2 backdrop-blur-md sm:-mx-6 sm:px-6 sm:py-2.5 lg:-mx-8 lg:px-8"
+        data-ambient-chrome="true"
+        data-sticky-page-header="true"
+        className="sticky z-[25] -mx-4 -mt-6 flex items-center justify-between gap-2 bg-transparent px-4 py-2 sm:-mx-6 sm:px-6 sm:py-2.5 lg:-mx-8 lg:px-8"
         style={{ top: 'var(--app-sticky-top, 65px)' }}
       >
-        {/* Left: Back + Title + progress + badges */}
-        <div ref={headerLeftRef} className="flex min-w-0 flex-1 items-center gap-2.5">
-          <button
-            type="button"
-            title="Back"
-            aria-label="Back"
-            onClick={() => {
-              const historyIdx = (window.history.state as { idx?: number } | null)?.idx;
-              if (typeof historyIdx === 'number' ? historyIdx > 0 : window.history.length > 1) {
-                navigate(-1);
-              } else {
-                navigate(displayBook.missingAt ? paths.issues : paths.books);
-              }
-            }}
-            className="inline-flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-xl border border-stone-800 bg-stone-900 text-stone-400 transition hover:border-stone-700 hover:bg-stone-800 hover:text-amber-300"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-          </button>
+        {/* Left: Title + progress + badges */}
+        <div
+          ref={headerLeftRef}
+          data-sticky-header-left="true"
+          className="flex min-w-0 flex-1 items-center gap-2.5"
+        >
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
               <h1
@@ -743,8 +756,25 @@ export function BookDetailPage({
           </div>
         </div>
 
-        {/* Right: Manage & External Links */}
-        <div ref={headerControlsRef} className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+        {/* Right: External Links & Manage */}
+        <div
+          ref={headerControlsRef}
+          data-sticky-header-controls="true"
+          className="flex shrink-0 items-center gap-1.5 sm:gap-2"
+        >
+          <BookExternalLinksMenu
+            book={displayBook}
+            region={audibleRegion}
+            onRegionChange={handleAudibleRegionChange}
+            customSearchLinks={player.customSearchLinks}
+            onCustomSearchLinksChange={(links) =>
+              player.updatePreferences({ customSearchLinks: links })
+            }
+            align="right"
+            size="sm"
+            iconOnlyOnMobile
+          />
+
           {isAdmin && hasFullDetail && (
             <BookManageMenu
               book={detail}
@@ -825,19 +855,6 @@ export function BookDetailPage({
               onOpenClientFolder={triggerOpenClientFolder}
             />
           )}
-
-          <BookExternalLinksMenu
-            book={displayBook}
-            region={audibleRegion}
-            onRegionChange={handleAudibleRegionChange}
-            customSearchLinks={player.customSearchLinks}
-            onCustomSearchLinksChange={(links) =>
-              player.updatePreferences({ customSearchLinks: links })
-            }
-            align="right"
-            size="sm"
-            iconOnlyOnMobile
-          />
         </div>
       </div>
 

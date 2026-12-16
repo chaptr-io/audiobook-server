@@ -1,6 +1,6 @@
-import { ArrowLeft, Check, CloudOff, Loader2, RefreshCw, StickyNote } from 'lucide-react';
+import { Check, CloudOff, Loader2, RefreshCw, StickyNote } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useHeaderBackAction } from '../context/HeaderBackContext';
 import { api } from '../lib/api';
 
 export interface NotesPageProps {
@@ -266,19 +266,13 @@ export function NotesPage({ userId }: NotesPageProps) {
 
   const formattedUpdatedAt = formatUpdatedAt(updatedAt);
 
+  useHeaderBackAction({ to: '/', label: 'Back to Home' });
+
   return (
     <div className="mx-auto flex w-full max-w-4xl flex-col gap-4">
       {/* Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <Link
-            to="/"
-            className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-stone-800 bg-stone-900 text-stone-300 transition hover:border-amber-500/40 hover:text-amber-300"
-            aria-label="Back to Home"
-            title="Back to Home"
-          >
-            <ArrowLeft className="h-4 w-4" />
-          </Link>
           <div className="flex items-center gap-2.5">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl border border-amber-500/30 bg-amber-500/10 text-amber-300">
               <StickyNote className="h-4 w-4" />

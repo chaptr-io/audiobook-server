@@ -24,6 +24,7 @@ import type {
 } from '../../types/api';
 import { ClearableInput } from '../ui/ClearableInput';
 import { ConfirmModal } from '../ui/ConfirmModal';
+import { Select } from '../ui/Select';
 import { SettingsPanel } from './SettingsPanel';
 import { getSyncDirectionLabels, SyncSummaryCard } from './SyncSummaryCard';
 
@@ -356,20 +357,18 @@ export function AutoSyncPanel({ selectedCategories, onConnectedChange }: AutoSyn
               <label htmlFor={intervalId} className="text-xs text-stone-400">
                 Interval:
               </label>
-              <select
+              <Select
                 id={intervalId}
-                name="connectAutoSyncInterval"
-                value={connectInterval}
-                onChange={(e) => setConnectInterval(Number(e.target.value))}
+                value={String(connectInterval)}
+                onChange={(v) => setConnectInterval(Number(v))}
                 disabled={!connectAutoEnabled}
-                className="rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1.5 text-xs text-stone-100 outline-none focus:border-amber-500/70 disabled:opacity-50"
-              >
-                {INTERVAL_OPTIONS.map((o) => (
-                  <option key={o.value} value={o.value}>
-                    {o.label}
-                  </option>
-                ))}
-              </select>
+                variant="surface"
+                triggerClassName="border-stone-700"
+                options={INTERVAL_OPTIONS.map((o) => ({
+                  value: String(o.value),
+                  label: o.label,
+                }))}
+              />
             </div>
           </div>
 
@@ -473,20 +472,19 @@ export function AutoSyncPanel({ selectedCategories, onConnectedChange }: AutoSyn
               <label htmlFor={intervalId} className="text-xs font-medium text-stone-300">
                 Schedule Interval
               </label>
-              <select
+              <Select
                 id={intervalId}
-                name="savedAutoSyncInterval"
                 disabled={saving || !settings.autoSyncEnabled}
-                value={settings.intervalMinutes}
-                onChange={(e) => void handleUpdate({ intervalMinutes: Number(e.target.value) })}
-                className="rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1.5 text-xs text-stone-100 outline-none focus:border-amber-500/70 disabled:opacity-50"
-              >
-                {INTERVAL_OPTIONS.map((o) => (
-                  <option key={o.value} value={o.value}>
-                    {o.label}
-                  </option>
-                ))}
-              </select>
+                value={String(settings.intervalMinutes)}
+                onChange={(v) => void handleUpdate({ intervalMinutes: Number(v) })}
+                variant="surface"
+                align="right"
+                triggerClassName="border-stone-700"
+                options={INTERVAL_OPTIONS.map((o) => ({
+                  value: String(o.value),
+                  label: o.label,
+                }))}
+              />
             </div>
           </div>
 

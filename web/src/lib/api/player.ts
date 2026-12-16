@@ -129,6 +129,7 @@ export const playerApi = {
     shakeToResetIntensity?: number;
     pageTransitionMs?: number;
     theme?: string;
+    favoriteThemes?: string[];
     androidTheme?: string | null;
     androidThemeStyle?: Record<string, unknown> | null;
     eqPreset?: EqPreset;

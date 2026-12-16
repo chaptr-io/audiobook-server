@@ -79,12 +79,22 @@ internal object PlayerSheetVisuals {
     }
 
     fun sheetAlpha(progress: Float): Float {
-        return smoothstep(0.0f, 0.10f, progress.coerceIn(0f, 1f))
+        return if (progress.coerceIn(0f, 1f) <= PLAYER_SHEET_VISIBILITY_EPSILON) 0f else 1f
     }
 
+    /**
+     * Porter-Duff `SRC_OVER` compensated background alpha for the morphing sheet.
+     * Ensures the combined opacity of the sheet over `NativeMiniPlayer` stays monotonically
+     * at `glassAlpha -> 1f` during the `0.0..0.10` crossfade instead of dipping and flashing
+     * the underlying page brighter before settling.
+     */
     fun sheetBackgroundAlpha(progress: Float, glassAlpha: Float = 0.80f): Float {
-        val t = smoothstep(0.0f, 0.55f, progress.coerceIn(0f, 1f))
-        return lerp(glassAlpha.coerceIn(0f, 1f), 1f, t)
+        val clamped = progress.coerceIn(0f, 1f)
+        val safeGlass = glassAlpha.coerceIn(0f, 1f)
+        val targetAlpha = lerp(safeGlass, 1f, smoothstep(0.0f, 0.55f, clamped))
+        val miniBgAlpha = miniPlayerAlpha(clamped) * safeGlass
+        if (miniBgAlpha >= 1f) return 0f
+        return ((targetAlpha - miniBgAlpha) / (1f - miniBgAlpha)).coerceIn(0f, 1f)
     }
 
     fun fullContentAlpha(progress: Float): Float {
@@ -159,6 +169,9 @@ class PlayerSheetMotionState(
     var bottomNavHeightPx: Float = 0f
         private set
 
+    var miniBarHeightPx: Float = 0f
+        private set
+
     var fullCoverBoundsInOverlay: Rect by mutableStateOf(Rect.Zero)
         private set
 
@@ -195,32 +208,26 @@ class PlayerSheetMotionState(
 
     fun updateMiniBarBounds(boundsInWindow: Rect) {
         if (boundsInWindow.height > 1f) {
-            val navSlide = PlayerSheetVisuals.bottomNavTranslationY(progressAnimatable.value, bottomNavHeightPx)
-            miniBarBoundsInWindow = Rect(
-                left = boundsInWindow.left,
-                top = boundsInWindow.top - navSlide,
-                right = boundsInWindow.right,
-                bottom = boundsInWindow.bottom - navSlide,
-            )
+            miniBarHeightPx = boundsInWindow.height
+            if (progressAnimatable.value <= PLAYER_SHEET_VISIBILITY_EPSILON || miniBarBoundsInWindow.isEmpty) {
+                miniBarBoundsInWindow = boundsInWindow
+            }
             recomputeTravelDistance()
         }
     }
 
     fun updateMiniCoverBounds(boundsInWindow: Rect) {
         if (boundsInWindow.width > 1f && boundsInWindow.height > 1f) {
-            val navSlide = PlayerSheetVisuals.bottomNavTranslationY(progressAnimatable.value, bottomNavHeightPx)
-            miniCoverBoundsInWindow = Rect(
-                left = boundsInWindow.left,
-                top = boundsInWindow.top - navSlide,
-                right = boundsInWindow.right,
-                bottom = boundsInWindow.bottom - navSlide,
-            )
+            if (progressAnimatable.value <= PLAYER_SHEET_VISIBILITY_EPSILON || miniCoverBoundsInWindow.isEmpty) {
+                miniCoverBoundsInWindow = boundsInWindow
+            }
         }
     }
 
     fun updateBottomNavHeight(heightPx: Float) {
-        if (heightPx >= 0f) {
+        if (heightPx >= 0f && heightPx != bottomNavHeightPx) {
             bottomNavHeightPx = heightPx
+            recomputeTravelDistance()
         }
     }
 
@@ -255,10 +262,10 @@ class PlayerSheetMotionState(
 
     private fun recomputeTravelDistance() {
         val overlayH = overlayBoundsInWindow.height
-        val miniTop = miniBarBoundsInWindow.top
-        val overlayTop = overlayBoundsInWindow.top
         val computed = when {
-            miniTop > overlayTop + 1f && overlayH > 1f -> (miniTop - overlayTop).coerceIn(1f, overlayH)
+            overlayH > 1f && miniBarHeightPx > 1f -> {
+                (overlayH - bottomNavHeightPx - miniBarHeightPx).coerceIn(1f, overlayH)
+            }
             overlayH > 1f -> overlayH
             else -> travelDistancePx
         }

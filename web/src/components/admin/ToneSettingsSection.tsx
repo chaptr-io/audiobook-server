@@ -25,6 +25,7 @@ import {
 import type { ShakeIntensity, TonePreset } from '../../types/api';
 import { LockableSlider } from '../settings/LockableSlider';
 import { SettingsPanel } from '../settings/SettingsPanel';
+import { Select } from '../ui/Select';
 
 const SHAKE_WINDOW_PRESETS: ReadonlyArray<{ value: number; label: string }> = [
   { value: 0, label: 'Anytime' },
@@ -116,7 +117,6 @@ function formatDuckPercentLabel(duckPercent: number): string {
 
 function ToneSoundControls({
   preset,
-  presetName,
   loudness,
   loudnessName,
   duckPercent,
@@ -151,19 +151,14 @@ function ToneSoundControls({
           Sound preset
         </label>
         <div className="flex items-center gap-2">
-          <select
+          <Select
             id={selectId}
-            name={presetName}
             value={preset}
-            onChange={(e) => onPresetChange(e.target.value as TonePreset)}
-            className="min-w-0 flex-1 rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 text-xs font-medium text-stone-100 outline-none transition focus:border-amber-500"
-          >
-            {TONE_PRESET_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>
-                {option.label}
-              </option>
-            ))}
-          </select>
+            onChange={(v) => onPresetChange(v as TonePreset)}
+            options={TONE_PRESET_OPTIONS}
+            className="min-w-0 flex-1"
+            triggerClassName="px-3 py-2 font-medium"
+          />
           <button
             type="button"
             disabled={isMuted}

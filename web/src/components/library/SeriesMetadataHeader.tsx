@@ -1,6 +1,5 @@
 import {
   AlertTriangle,
-  ArrowLeft,
   CalendarClock,
   Check,
   CheckCircle2,
@@ -17,6 +16,7 @@ import {
 } from 'lucide-react';
 import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useHeaderBackAction } from '../../context/HeaderBackContext';
 import {
   copyTextToClipboard,
   type ResolvedClientTarget,
@@ -296,6 +296,8 @@ export function SeriesMetadataHeader({
     enabled: hasSelection || showSeriesManageMenu,
   });
 
+  useHeaderBackAction({ to: paths.series, label: 'Back to Series' });
+
   return (
     <>
       <StickyToolbar
@@ -304,26 +306,28 @@ export function SeriesMetadataHeader({
         leftRef={headerLeftRef}
         controlsRef={headerControlsRef}
         left={
-          <>
-            <Link
-              to={paths.series}
-              title="Back to Series"
-              aria-label="Back to Series"
-              className="inline-flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-xl border border-stone-800 bg-stone-900 text-stone-400 transition hover:border-stone-700 hover:bg-stone-800 hover:text-amber-300"
-            >
-              <ArrowLeft className="h-3.5 w-3.5" />
-            </Link>
-            <h1
-              ref={headerTitleRef}
-              className="line-clamp-2 min-w-0 text-base font-bold leading-snug text-stone-100 sm:text-lg lg:line-clamp-1"
-            >
-              {detail.name}
-            </h1>
-          </>
+          <h1
+            ref={headerTitleRef}
+            className="line-clamp-2 min-w-0 text-base font-bold leading-snug text-stone-100 sm:text-lg lg:line-clamp-1"
+          >
+            {detail.name}
+          </h1>
         }
         controlsClassName="flex shrink-0 items-center gap-1.5 sm:gap-2"
         controls={
           <>
+            <SeriesExternalLinksMenu
+              series={{ id: detail.id, name: detail.name, authors: seriesAuthors }}
+              missingSequences={missingSequences}
+              missingBooks={missingBooks}
+              region={audibleRegion}
+              onRegionChange={onAudibleRegionChange}
+              customSearchLinks={customSearchLinks}
+              onCustomSearchLinksChange={onCustomSearchLinksChange}
+              align="right"
+              size="sm"
+              iconOnlyOnMobile
+            />
             {selectionBatchActions && selectionBatchActions.selectedCount > 0 ? (
               <SelectionManageMenu
                 actions={selectionBatchActions}
@@ -393,18 +397,6 @@ export function SeriesMetadataHeader({
                 iconOnlyOnMobile={collapseManageLabel}
               />
             )}
-            <SeriesExternalLinksMenu
-              series={{ id: detail.id, name: detail.name, authors: seriesAuthors }}
-              missingSequences={missingSequences}
-              missingBooks={missingBooks}
-              region={audibleRegion}
-              onRegionChange={onAudibleRegionChange}
-              customSearchLinks={customSearchLinks}
-              onCustomSearchLinksChange={onCustomSearchLinksChange}
-              align="right"
-              size="sm"
-              iconOnlyOnMobile
-            />
           </>
         }
       />

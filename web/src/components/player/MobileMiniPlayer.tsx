@@ -65,7 +65,7 @@ export function MobileMiniPlayer({
       }}
       className="md:hidden"
     >
-      <div className="h-[2.5px] w-full bg-stone-800/90">
+      <div className="h-[2.5px] w-full bg-stone-500/20">
         <div
           className={`h-full bg-amber-500 ${mobileExpanded ? '' : 'transition-[width] duration-150'}`}
           style={{ width: `${Math.min(100, Math.max(0, scrubber.percent))}%` }}
@@ -121,14 +121,14 @@ export function MobileMiniPlayer({
           </div>
         </button>
 
-        <div className="flex shrink-0 items-center gap-1 py-2 pr-3">
+        <div data-ambient-chrome="true" className="flex shrink-0 items-center gap-1.5 py-2 pr-3">
           <button
             type="button"
             {...rewindLongPress}
             onClick={onRewind}
             title={`Back ${rewindSec} seconds (hold for ${formatSkipDurationShort(longRewindSec)})`}
             aria-label={`Rewind ${rewindSec} seconds, hold for ${formatSkipDurationShort(longRewindSec)}`}
-            className="flex select-none items-center gap-0.5 rounded-lg px-2 py-1.5 text-xs font-medium text-stone-200 transition hover:bg-stone-800 hover:text-stone-100"
+            className="flex select-none items-center gap-0.5 rounded-lg border border-stone-800 bg-stone-900 px-2 py-1.5 text-xs font-medium text-stone-200 transition hover:bg-stone-800 hover:text-stone-100"
           >
             <RotateCcw className="h-4 w-4" />
             <span className="font-mono text-[11px]">{rewindSec}</span>

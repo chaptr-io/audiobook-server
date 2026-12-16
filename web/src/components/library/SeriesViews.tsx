@@ -11,6 +11,7 @@ import {
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useDownloads } from '../../context/DownloadsContext';
+import { usePageAmbientCover } from '../../context/PageAmbientContext';
 import { usePlayerState } from '../../context/PlayerContext';
 import { ApiError, api } from '../../lib/api';
 import {
@@ -19,10 +20,12 @@ import {
   stepCardSize,
   writeStoredCardSize,
 } from '../../lib/card-size';
+import { buildCoverUrl } from '../../lib/cover-url';
 import { getCachedDetail, setCachedDetail } from '../../lib/detail-cache';
 import { readStoredAudibleRegion, writeStoredAudibleRegion } from '../../lib/external-links';
 import { libraryPaths } from '../../lib/library-routes';
 import { canUserDownload } from '../../lib/permissions';
+import { isBookInProgress } from '../../lib/progress';
 import { summarizeSeriesDownloads } from '../../lib/series-downloads';
 import { summarizeSeriesBookStatus } from '../../lib/series-metadata';
 import {
@@ -315,6 +318,18 @@ export function SeriesDetailView({
     ? (getCachedDetail<SeriesDetail>(seriesCacheKey) ?? null)
     : null;
   const [detail, setDetail] = useState<SeriesDetail | null>(initialCachedSeries);
+
+  const ambientCoverSrc = useMemo(() => {
+    const books = detail?.books ?? [];
+    const inProgressWithCover = books.find((b) => Boolean(b.coverUrl) && isBookInProgress(b));
+    const chosen = inProgressWithCover ?? books.find((b) => Boolean(b.coverUrl)) ?? null;
+    if (!chosen?.coverUrl) return null;
+    return buildCoverUrl(chosen.coverUrl, {
+      version: coverVersions[chosen.id] ?? 0,
+      size: 'thumb',
+    });
+  }, [detail?.books, coverVersions]);
+  usePageAmbientCover(ambientCoverSrc);
   const [loading, setLoading] = useState(!initialCachedSeries);
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(initialCachedSeries?.name ?? '');

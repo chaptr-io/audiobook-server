@@ -4,6 +4,7 @@ import { ApiError, api } from '../../lib/api';
 import type { AudibleRegion, AudnexusAuthorMatch, AuthorDetail } from '../../types/api';
 import { ClearableInput } from '../ui/ClearableInput';
 import { RichText } from '../ui/RichText';
+import { Select } from '../ui/Select';
 
 const REGION_OPTIONS: Array<{ value: AudibleRegion; label: string }> = [
   { value: 'us', label: 'US (.com)' },
@@ -207,19 +208,15 @@ export function AuthorMatchPanel({
           >
             Region
           </label>
-          <select
+          <Select
             id="author-match-region"
-            name="region"
             value={region}
-            onChange={(e) => setRegion(e.target.value as AudibleRegion)}
-            className="w-full rounded-lg border border-stone-700 bg-stone-950 px-2.5 py-1.5 text-sm text-stone-100 outline-none focus:border-amber-500"
-          >
-            {REGION_OPTIONS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
+            onChange={(v) => setRegion(v as AudibleRegion)}
+            size="md"
+            className="w-full"
+            triggerClassName="rounded-lg px-2.5 py-1.5"
+            options={REGION_OPTIONS}
+          />
         </div>
         <div className="flex items-end sm:col-span-2">
           <button

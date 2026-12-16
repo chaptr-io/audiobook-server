@@ -41,6 +41,17 @@ describe('theme surface & elevation style helpers', () => {
       shadowTint: '#aabbcc',
       radius: 'rounded',
       ambientGlow: 150,
+      pageAmbientBackdrop: true,
+      pageAmbientIntensity: 100,
+      pageAmbientSize: 100,
+      pageAmbientPosition: 0,
+      chromeStyle: 'glass',
+      headerGlassOpacity: 18,
+      headerGlassBlur: 16,
+      headerGlassBorder: 26,
+      headerGlassSheen: 100,
+      headerGlassSaturation: 180,
+      headerGlassPill: true,
       surfaceEffect: 'blueprint-grid',
       surfaceEffectStrength: 150,
       chameleonMode: 'accent',
@@ -177,5 +188,26 @@ describe('theme surface & elevation style helpers', () => {
     expect(getThemeStyleSummary(customStyle)).toBe(
       'No borders · Dramatic shadows · Accent glow · Sharp corners'
     );
+  });
+
+  test('normalizes and summarizes chromeStyle presets', () => {
+    expect(normalizeThemeStyle({ chromeStyle: 'classic' }).chromeStyle).toBe('classic');
+    expect(normalizeThemeStyle({ chromeStyle: 'glass' }).chromeStyle).toBe('glass');
+    expect(normalizeThemeStyleOverride({ chromeStyle: 'invalid' })).toBeUndefined();
+    expect(isDefaultThemeStyle({ ...DEFAULT_THEME_STYLE, chromeStyle: 'classic' })).toBe(false);
+    expect(
+      getThemeStyleSummaryParts({
+        ...DEFAULT_THEME_STYLE,
+        chromeStyle: 'classic',
+        headerGlassOpacity: 40,
+      })
+    ).toEqual(['Classic chrome']);
+    expect(
+      getThemeStyleSummaryParts({
+        ...DEFAULT_THEME_STYLE,
+        chromeStyle: 'glass',
+        headerGlassOpacity: 40,
+      })
+    ).toEqual(['Custom glass']);
   });
 });

@@ -305,11 +305,16 @@ fun OfflineNowPlayingSheet(
                 alpha = PlayerSheetVisuals.sheetAlpha(p)
             }
             .drawBehind {
+                val p = motionState.progress
                 val bgAlpha = PlayerSheetVisuals.sheetBackgroundAlpha(
-                    progress = motionState.progress,
+                    progress = p,
                     glassAlpha = NATIVE_CHROME_GLASS_ALPHA,
                 )
-                drawRect(theme.bg.copy(alpha = bgAlpha))
+                if (bgAlpha > 0.001f) {
+                    val colorT = PlayerSheetVisuals.smoothstep(0f, 0.55f, p)
+                    val bgColor = androidx.compose.ui.graphics.lerp(baseTheme.bg, theme.bg, colorT)
+                    drawRect(bgColor.copy(alpha = bgAlpha))
+                }
             }
             .nestedScroll(nestedScrollConnection),
     ) {

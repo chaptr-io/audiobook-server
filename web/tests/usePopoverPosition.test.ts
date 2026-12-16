@@ -121,7 +121,77 @@ describe('computePopoverVerticalLayout', () => {
       },
     });
 
+    expect(tiny.chosenSide).toBe('bottom');
     expect(tiny.maxHeight).toBe(120);
+  });
+
+  it('keeps bottom placement when keyboard shrinks viewport and space above is below minimum height', () => {
+    const layout = computePopoverVerticalLayout({
+      viewportHeight: 300,
+      anchorTop: 115,
+      anchorBottom: 150,
+      naturalHeight: 320,
+      side: 'bottom',
+      offset: 6,
+      viewportMargin: 8,
+      insets: {
+        safeTop: 0,
+        safeBottom: 0,
+        headerHeight: 65,
+        mobileNavHeight: 0,
+        bottomNavHeight: 64,
+        playerHeight: 72,
+      },
+    });
+
+    expect(layout.spaceAbove).toBeLessThan(120);
+    expect(layout.chosenSide).toBe('bottom');
+    expect(layout.maxHeight).toBe(120);
+  });
+
+  it('honors optional maxHeightCap without exceeding available space or dropping below 120px', () => {
+    const capped = computePopoverVerticalLayout({
+      viewportHeight: 1200,
+      anchorTop: 200,
+      anchorBottom: 240,
+      naturalHeight: 600,
+      side: 'bottom',
+      offset: 6,
+      viewportMargin: 8,
+      maxHeightCap: 320,
+      insets: {
+        safeTop: 0,
+        safeBottom: 0,
+        headerHeight: 65,
+        mobileNavHeight: 0,
+        bottomNavHeight: 0,
+        playerHeight: 0,
+      },
+    });
+
+    expect(capped.chosenSide).toBe('bottom');
+    expect(capped.maxHeight).toBe(320);
+
+    const spaceConstrained = computePopoverVerticalLayout({
+      viewportHeight: 480,
+      anchorTop: 200,
+      anchorBottom: 240,
+      naturalHeight: 600,
+      side: 'bottom',
+      offset: 6,
+      viewportMargin: 8,
+      maxHeightCap: 320,
+      insets: {
+        safeTop: 0,
+        safeBottom: 0,
+        headerHeight: 65,
+        mobileNavHeight: 0,
+        bottomNavHeight: 0,
+        playerHeight: 0,
+      },
+    });
+
+    expect(spaceConstrained.maxHeight).toBe(226);
   });
 
   it('preserves side=top for player-docked triggers and caps below top header', () => {

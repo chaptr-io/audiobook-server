@@ -330,6 +330,7 @@ describe('Bookmarks & Player Preferences API', () => {
       pageTransitionMs: 0,
       theme: 'warm-stone',
       customThemes: [],
+      favoriteThemes: [],
       themeStyle: {
         borders: 'default',
         borderStrength: 100,
@@ -338,6 +339,17 @@ describe('Bookmarks & Player Preferences API', () => {
         shadowTint: 'default',
         radius: 'default',
         ambientGlow: 100,
+        pageAmbientBackdrop: true,
+        pageAmbientIntensity: 100,
+        pageAmbientSize: 100,
+        pageAmbientPosition: 0,
+        chromeStyle: 'glass',
+        headerGlassOpacity: 18,
+        headerGlassBlur: 16,
+        headerGlassBorder: 26,
+        headerGlassSheen: 100,
+        headerGlassSaturation: 180,
+        headerGlassPill: true,
         surfaceEffect: 'auto',
         surfaceEffectStrength: 100,
         chameleonMode: 'off',
@@ -818,6 +830,17 @@ describe('Bookmarks & Player Preferences API', () => {
       shadowTint: 'default',
       radius: 'default',
       ambientGlow: 100,
+      pageAmbientBackdrop: true,
+      pageAmbientIntensity: 100,
+      pageAmbientSize: 100,
+      pageAmbientPosition: 0,
+      chromeStyle: 'glass',
+      headerGlassOpacity: 18,
+      headerGlassBlur: 16,
+      headerGlassBorder: 26,
+      headerGlassSheen: 100,
+      headerGlassSaturation: 180,
+      headerGlassPill: true,
       surfaceEffect: 'auto',
       surfaceEffectStrength: 100,
       chameleonMode: 'off',
@@ -854,6 +877,17 @@ describe('Bookmarks & Player Preferences API', () => {
           shadowTint: 'accent',
           radius: 'rounded',
           ambientGlow: 75,
+          pageAmbientBackdrop: false,
+          pageAmbientIntensity: 140,
+          pageAmbientSize: 125,
+          pageAmbientPosition: -35,
+          chromeStyle: 'classic',
+          headerGlassOpacity: 24,
+          headerGlassBlur: 20,
+          headerGlassBorder: 30,
+          headerGlassSheen: 120,
+          headerGlassSaturation: 200,
+          headerGlassPill: false,
           surfaceEffect: 'scanlines',
           surfaceEffectStrength: 120,
         },
@@ -893,6 +927,17 @@ describe('Bookmarks & Player Preferences API', () => {
       shadowTint: 'accent',
       radius: 'rounded',
       ambientGlow: 75,
+      pageAmbientBackdrop: false,
+      pageAmbientIntensity: 140,
+      pageAmbientSize: 125,
+      pageAmbientPosition: -35,
+      chromeStyle: 'classic',
+      headerGlassOpacity: 24,
+      headerGlassBlur: 20,
+      headerGlassBorder: 30,
+      headerGlassSheen: 120,
+      headerGlassSaturation: 200,
+      headerGlassPill: false,
       surfaceEffect: 'scanlines',
       surfaceEffectStrength: 120,
       chameleonMode: 'off',
@@ -927,6 +972,17 @@ describe('Bookmarks & Player Preferences API', () => {
         shadowTint: 'accent',
         radius: 'sharp',
         ambientGlow: 75,
+        pageAmbientBackdrop: false,
+        pageAmbientIntensity: 140,
+        pageAmbientSize: 125,
+        pageAmbientPosition: -35,
+        chromeStyle: 'classic',
+        headerGlassOpacity: 24,
+        headerGlassBlur: 20,
+        headerGlassBorder: 30,
+        headerGlassSheen: 120,
+        headerGlassSaturation: 200,
+        headerGlassPill: false,
         surfaceEffect: 'scanlines',
         surfaceEffectStrength: 120,
       },
@@ -1025,5 +1081,54 @@ describe('Bookmarks & Player Preferences API', () => {
     } finally {
       sqlite.close();
     }
+  });
+
+  it('persists, deduplicates, and preserves account-wide favoriteThemes via /api/preferences', async () => {
+    ctx = createTestContext();
+    const alice = await registerUser(ctx.app, 'alicefavs', 'password1234', 'Browser');
+    const aliceHeaders = {
+      Authorization: `Bearer ${alice.body.accessToken}`,
+      'Content-Type': 'application/json',
+    };
+
+    const initialRes = await ctx.app.request('/api/preferences', {
+      headers: aliceHeaders,
+    });
+    expect(initialRes.status).toBe(200);
+    const initial = (await initialRes.json()) as { favoriteThemes: string[] };
+    expect(initial.favoriteThemes).toEqual([]);
+
+    const patchRes = await ctx.app.request('/api/preferences', {
+      method: 'PATCH',
+      headers: aliceHeaders,
+      body: JSON.stringify({
+        favoriteThemes: ['oled-black', 'nord', 'oled-black', 'custom:my-theme'],
+      }),
+    });
+    expect(patchRes.status).toBe(200);
+    const updated = (await patchRes.json()) as { favoriteThemes: string[] };
+    expect(updated.favoriteThemes).toEqual(['oled-black', 'nord', 'custom:my-theme']);
+
+    // Unrelated patch preserves favoriteThemes
+    const otherPatchRes = await ctx.app.request('/api/preferences', {
+      method: 'PATCH',
+      headers: aliceHeaders,
+      body: JSON.stringify({ rewindSec: 20 }),
+    });
+    expect(otherPatchRes.status).toBe(200);
+    const preserved = (await otherPatchRes.json()) as {
+      favoriteThemes: string[];
+      rewindSec: number;
+    };
+    expect(preserved.rewindSec).toBe(20);
+    expect(preserved.favoriteThemes).toEqual(['oled-black', 'nord', 'custom:my-theme']);
+
+    // Rejects invalid theme IDs
+    const invalidRes = await ctx.app.request('/api/preferences', {
+      method: 'PATCH',
+      headers: aliceHeaders,
+      body: JSON.stringify({ favoriteThemes: ['not-a-valid-theme-id'] }),
+    });
+    expect(invalidRes.status).toBe(400);
   });
 });

@@ -93,6 +93,7 @@ export interface PlayerStateContextValue {
   pageTransitionMs: number;
   theme: VisualThemeId;
   customThemes: SavedCustomVisualTheme[];
+  favoriteThemes: VisualThemeId[];
   themeStyle: ThemeStyleSettings;
   appIcon: AppIconId;
   customSearchLinks: CustomSearchLink[];

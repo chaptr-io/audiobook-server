@@ -1,6 +1,5 @@
 import {
   AlertCircle,
-  ArrowLeft,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -25,6 +24,7 @@ import {
   type QuickEditBookTarget,
 } from '../components/batch/organize/QuickEditBookMetadataModal';
 import { StickyToolbar } from '../components/ui/StickyToolbar';
+import { useHeaderBackAction } from '../context/HeaderBackContext';
 import { usePlayerActions, usePlayerState } from '../context/PlayerContext';
 import { releasePlayerIfTargetingBooks } from '../context/player/release-audio-handle';
 import { ApiError, api } from '../lib/api';
@@ -710,6 +710,8 @@ export function OrganizeFilesPage({
     }
   };
 
+  useHeaderBackAction({ onClick: handleBack, label: 'Back', disabled: starting });
+
   return (
     <>
       <div className="space-y-4 pb-8">
@@ -718,16 +720,6 @@ export function OrganizeFilesPage({
           singleRow
           left={
             <div className="flex min-w-0 items-center gap-2">
-              <button
-                type="button"
-                disabled={starting}
-                onClick={handleBack}
-                aria-label="Go back"
-                title="Back"
-                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-stone-800 bg-stone-900 text-stone-400 transition-colors hover:border-stone-700 hover:bg-stone-800 hover:text-amber-300 disabled:opacity-50"
-              >
-                <ArrowLeft className="h-4 w-4" />
-              </button>
               <h1 className="truncate text-base font-bold text-stone-100 sm:text-lg">
                 {isCrossLibraryMove ? 'Move to Library' : 'Organize Files'}
               </h1>

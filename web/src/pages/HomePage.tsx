@@ -36,8 +36,10 @@ import { SeriesCard } from '../components/library/SeriesCard';
 import { CardSizeStepper } from '../components/ui/CardSizeStepper';
 import { HorizontalShelf } from '../components/ui/HorizontalShelf';
 import { StickyToolbar } from '../components/ui/StickyToolbar';
+import { usePageAmbientCover } from '../context/PageAmbientContext';
 import { usePlayerState } from '../context/PlayerContext';
 import { api } from '../lib/api';
+import { buildCoverUrl } from '../lib/cover-url';
 import { formatDuration, formatRelativeTime } from '../lib/format';
 import {
   readCachedHomeAllInProgress,
@@ -311,6 +313,18 @@ export function HomePage({
     allLibrariesInProgressBooks,
     allLibrariesUpNext,
   });
+
+  const ambientCoverSrc = useMemo(() => {
+    const sourceBook = heroBook?.coverUrl
+      ? heroBook
+      : (recentlyAdded.find((b) => Boolean(b.coverUrl)) ?? null);
+    if (!sourceBook?.coverUrl) return null;
+    return buildCoverUrl(sourceBook.coverUrl, {
+      version: coverVersions[sourceBook.id] ?? 0,
+      size: 'thumb',
+    });
+  }, [heroBook, recentlyAdded, coverVersions]);
+  usePageAmbientCover(ambientCoverSrc);
 
   useEffect(() => {
     if (!moreInProgressAllLibraries) return;
@@ -911,7 +925,7 @@ export function HomePage({
         controlsRef={headerControlsRef}
         controlsClassName="flex shrink-0 items-center gap-1.5 sm:gap-2"
         left={
-          <h1 ref={headerTitleRef} className="text-lg font-bold text-stone-100">
+          <h1 ref={headerTitleRef} className="sr-only">
             Home
           </h1>
         }

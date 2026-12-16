@@ -1,18 +1,10 @@
-import {
-  ArrowDown,
-  ArrowLeft,
-  ArrowUp,
-  GitMerge,
-  Loader2,
-  Mic,
-  Pencil,
-  Save,
-  UserRound,
-} from 'lucide-react';
+import { ArrowDown, ArrowUp, GitMerge, Loader2, Mic, Pencil, Save, UserRound } from 'lucide-react';
 import { type FormEvent, memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { useDownloads } from '../../context/DownloadsContext';
+import { useHeaderBackAction } from '../../context/HeaderBackContext';
+import { usePageAmbientCover } from '../../context/PageAmbientContext';
 import { ApiError, api } from '../../lib/api';
 import {
   CARD_SIZE_STEPS,
@@ -20,6 +12,7 @@ import {
   stepCardSize,
   writeStoredCardSize,
 } from '../../lib/card-size';
+import { buildCoverUrl } from '../../lib/cover-url';
 import { getCachedDetail, setCachedDetail } from '../../lib/detail-cache';
 import { formatDuration } from '../../lib/format';
 import { libraryPaths } from '../../lib/library-routes';
@@ -42,11 +35,10 @@ import type {
 } from '../../types/api';
 import type { SelectionBatchActions } from '../batch/SelectionManageMenu';
 import { PageLoadingPlaceholder } from '../layout/PageLoadingBar';
+import { type BrowseFilterOption, BrowseViewMenu } from '../ui/BrowseViewMenu';
 import { ClearableInput } from '../ui/ClearableInput';
-import { FilterDropdown, type FilterDropdownOption } from '../ui/FilterDropdown';
-import { SortDropdown, type SortDropdownOption } from '../ui/SortDropdown';
+import type { SortDropdownOption } from '../ui/SortDropdown';
 import { StickyToolbar } from '../ui/StickyToolbar';
-import { ToolbarDisplaySection } from '../ui/ToolbarDisplaySection';
 import { ToolbarMenu, ToolbarMenuSection } from '../ui/ToolbarMenu';
 import { BookCover } from './BookCover';
 import {
@@ -283,7 +275,7 @@ export function NarratorsGridView({
     return { multipleBooks, singleBook, duplicates };
   }, [items, duplicateNarratorIds]);
 
-  const filterOptions: Array<FilterDropdownOption<NarratorFilter>> = [
+  const filterOptions: Array<BrowseFilterOption<NarratorFilter>> = [
     { key: 'all', label: 'All Narrators' },
     { key: 'multiple_books', label: 'Multiple Books', count: filterCounts.multipleBooks },
     { key: 'single_book', label: 'Single Book', count: filterCounts.singleBook },
@@ -430,90 +422,88 @@ export function NarratorsGridView({
         left={<h1 className="truncate text-lg font-bold text-stone-100">Narrators</h1>}
         controls={
           <>
-            <ToolbarMenu
-              open={manageMenuOpen}
-              onOpenChange={setManageMenuOpen}
-              ariaLabel="Manage narrators"
-              title="Manage & View Options"
-            >
-              <ToolbarDisplaySection
-                viewMode={viewMode}
-                onViewModeChange={setViewMode}
-                cardSizePx={cardSizePx}
-                canShrink={canShrink}
-                canGrow={canGrow}
-                onShrink={() => setCardSizePx((prev) => stepCardSize(prev, -1))}
-                onGrow={() => setCardSizePx((prev) => stepCardSize(prev, 1))}
-                itemLabel="narrator"
-              />
-              {isAdmin && duplicateSourceNarrators.length > 0 && (
-                <>
-                  <ToolbarMenuSection label="Cleanup" />
-                  <button
-                    type="button"
-                    role="menuitem"
-                    disabled={!downloads.isOnline}
-                    title={
-                      !downloads.isOnline
-                        ? 'Reconnect to merge duplicate narrators'
-                        : 'Find and merge near-duplicate narrator names'
+            <BrowseViewMenu
+              display={{
+                viewMode,
+                onViewModeChange: setViewMode,
+                cardSizePx,
+                canShrink,
+                canGrow,
+                onShrink: () => setCardSizePx((prev) => stepCardSize(prev, -1)),
+                onGrow: () => setCardSizePx((prev) => stepCardSize(prev, 1)),
+                itemLabel: 'narrator',
+              }}
+              sort={{
+                options: NARRATOR_SORT_OPTIONS,
+                value: sortField,
+                direction: sortDir,
+                onChange: handleSortChange,
+              }}
+              filter={
+                items.length > 0
+                  ? {
+                      options: filterOptions,
+                      value: filter,
+                      defaultValue: 'all',
+                      onChange: setFilter,
                     }
-                    onClick={() => {
-                      setManageMenuOpen(false);
-                      setShowMergeDuplicates(true);
-                    }}
-                    className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
-                  >
-                    <span
-                      aria-hidden="true"
-                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-stone-800/80 text-stone-300 ring-1 ring-stone-700/80"
-                    >
-                      <GitMerge className="h-3.5 w-3.5" />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="flex items-center justify-between gap-2">
-                        <span className="truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200 group-disabled:text-stone-300">
-                          Find / Merge Duplicates
-                        </span>
-                        {duplicateGroups.length > 0 && (
-                          <span className="shrink-0 rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
-                            {duplicateGroups.length}
-                          </span>
-                        )}
-                      </span>
-                      <span className="block truncate text-[11px] text-stone-400">
-                        {!downloads.isOnline
-                          ? 'Reconnect to merge narrators'
-                          : duplicateGroups.length > 0
-                            ? `${duplicateGroups.length} potential duplicate ${duplicateGroups.length === 1 ? 'group' : 'groups'} found`
-                            : 'Combine near-duplicate narrator names'}
-                      </span>
-                    </span>
-                  </button>
-                </>
-              )}
-            </ToolbarMenu>
-
-            {items.length > 0 && (
-              <FilterDropdown
-                options={filterOptions}
-                value={filter}
-                defaultValue="all"
-                onChange={setFilter}
-                ariaLabel="Filter narrators"
-                menuAriaLabel="Filter narrators"
-              />
-            )}
-
-            <SortDropdown
-              options={NARRATOR_SORT_OPTIONS}
-              value={sortField}
-              direction={sortDir}
-              onChange={handleSortChange}
-              ariaLabel="Sort narrators"
-              className="min-w-0 shrink-0"
-              buttonClassName="max-w-[96px] min-w-0 sm:max-w-none sm:min-w-[175px]"
+                  : undefined
+              }
+              ariaLabel="View, sort, and filter narrators"
+              menuAriaLabel="Narrator view options"
             />
+
+            {isAdmin && duplicateSourceNarrators.length > 0 && (
+              <ToolbarMenu
+                open={manageMenuOpen}
+                onOpenChange={setManageMenuOpen}
+                ariaLabel="Manage narrators"
+                title="Manage narrators"
+              >
+                <ToolbarMenuSection label="Cleanup" first />
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={!downloads.isOnline}
+                  title={
+                    !downloads.isOnline
+                      ? 'Reconnect to merge duplicate narrators'
+                      : 'Find and merge near-duplicate narrator names'
+                  }
+                  onClick={() => {
+                    setManageMenuOpen(false);
+                    setShowMergeDuplicates(true);
+                  }}
+                  className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
+                >
+                  <span
+                    aria-hidden="true"
+                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-stone-800/80 text-stone-300 ring-1 ring-stone-700/80"
+                  >
+                    <GitMerge className="h-3.5 w-3.5" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center justify-between gap-2">
+                      <span className="truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200 group-disabled:text-stone-300">
+                        Find / Merge Duplicates
+                      </span>
+                      {duplicateGroups.length > 0 && (
+                        <span className="shrink-0 rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
+                          {duplicateGroups.length}
+                        </span>
+                      )}
+                    </span>
+                    <span className="block truncate text-[11px] text-stone-400">
+                      {!downloads.isOnline
+                        ? 'Reconnect to merge narrators'
+                        : duplicateGroups.length > 0
+                          ? `${duplicateGroups.length} potential duplicate ${duplicateGroups.length === 1 ? 'group' : 'groups'} found`
+                          : 'Combine near-duplicate narrator names'}
+                    </span>
+                  </span>
+                </button>
+              </ToolbarMenu>
+            )}
           </>
         }
       />
@@ -729,6 +719,17 @@ export function NarratorDetailView({
     ? (getCachedDetail<NarratorDetail>(narratorCacheKey) ?? null)
     : null;
   const [detail, setDetail] = useState<NarratorDetail | null>(initialCachedNarrator);
+
+  const ambientCoverSrc = useMemo(() => {
+    const firstWithCover = detail?.books.find((b) => Boolean(b.coverUrl)) ?? null;
+    if (!firstWithCover?.coverUrl) return null;
+    return buildCoverUrl(firstWithCover.coverUrl, {
+      version: coverVersions[firstWithCover.id] ?? 0,
+      size: 'thumb',
+    });
+  }, [detail?.books, coverVersions]);
+  usePageAmbientCover(ambientCoverSrc);
+  useHeaderBackAction({ to: libraryPaths(libraryId).narrators, label: 'Back to Narrators' });
   const [loading, setLoading] = useState(!initialCachedNarrator);
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(initialCachedNarrator?.name ?? '');
@@ -820,8 +821,10 @@ export function NarratorDetailView({
     return <p className="text-sm text-rose-300">{error ?? 'Narrator not found'}</p>;
   }
 
-  const showManageMenu =
-    isAdmin || hasOfflineDownloadAction(downloadSummary, detail.books.length, canDownload);
+  const showNarratorDownloads = Boolean(
+    downloadSummary && hasOfflineDownloadAction(downloadSummary, detail.books.length, canDownload)
+  );
+  const showManageMenu = isAdmin || showNarratorDownloads;
 
   const narratorManageMenu = showManageMenu
     ? {
@@ -834,33 +837,32 @@ export function NarratorDetailView({
         active: editing,
         renderItems: (closeMenu: () => void) => (
           <>
-            {downloadSummary &&
-              hasOfflineDownloadAction(downloadSummary, detail.books.length, canDownload) && (
-                <>
-                  <ToolbarMenuSection label="Downloads" />
-                  <OfflineDownloadMenuItem
-                    summary={downloadSummary}
-                    isOnline={downloads.isOnline}
-                    canDownload={canDownload}
-                    entityLabel="Narrator"
-                    onOpenModal={() => setShowDownloadModal(true)}
-                    onCancelDownloads={() =>
-                      void downloads.cancelDownloads(downloadSummary.activeBooks.map((b) => b.id))
-                    }
-                    onCloseMenu={closeMenu}
-                  />
-                  <DownloadZipMenuItem
-                    availableBookIds={downloadSummary.availableBooks.map((b) => b.id)}
-                    isOnline={downloads.isOnline}
-                    canDownload={canDownload}
-                    onCloseMenu={closeMenu}
-                  />
-                </>
-              )}
+            {showNarratorDownloads && downloadSummary && (
+              <>
+                <ToolbarMenuSection label="Downloads" first />
+                <OfflineDownloadMenuItem
+                  summary={downloadSummary}
+                  isOnline={downloads.isOnline}
+                  canDownload={canDownload}
+                  entityLabel="Narrator"
+                  onOpenModal={() => setShowDownloadModal(true)}
+                  onCancelDownloads={() =>
+                    void downloads.cancelDownloads(downloadSummary.activeBooks.map((b) => b.id))
+                  }
+                  onCloseMenu={closeMenu}
+                />
+                <DownloadZipMenuItem
+                  availableBookIds={downloadSummary.availableBooks.map((b) => b.id)}
+                  isOnline={downloads.isOnline}
+                  canDownload={canDownload}
+                  onCloseMenu={closeMenu}
+                />
+              </>
+            )}
 
             {isAdmin && (
               <>
-                <ToolbarMenuSection label="Metadata & Matching" />
+                <ToolbarMenuSection label="Metadata & Matching" first={!showNarratorDownloads} />
                 <button
                   type="button"
                   role="menuitem"
@@ -912,7 +914,7 @@ export function NarratorDetailView({
           </>
         ),
       }
-    : undefined;
+    : null;
 
   const narratorBeforeContent =
     error || (isAdmin && editing) ? (
@@ -980,16 +982,6 @@ export function NarratorDetailView({
         isCheckingFileMetadata={isCheckingFileMetadata}
         onCheckFileMetadata={onCheckFileMetadata}
         heading={detail.name}
-        headerLeading={
-          <Link
-            to={libraryPaths(libraryId).narrators}
-            title="Back to Narrators"
-            aria-label="Back to Narrators"
-            className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-stone-800 bg-stone-900 text-stone-400 transition hover:border-stone-700 hover:bg-stone-800 hover:text-amber-300"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-          </Link>
-        }
         beforeContent={narratorBeforeContent}
         customManageMenu={narratorManageMenu}
         persistFilters={false}

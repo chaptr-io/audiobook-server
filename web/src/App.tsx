@@ -17,6 +17,7 @@ import type { SelectionBatchActions } from './components/batch/SelectionManageMe
 import { AppHeader } from './components/layout/AppHeader';
 import { HeaderTasksButton } from './components/layout/HeaderTasksButton';
 import { NativePullToRefresh } from './components/layout/NativePullToRefresh';
+import { PageAmbientBackdrop } from './components/layout/PageAmbientBackdrop';
 import {
   inferLoadingSkeletonVariant,
   PageLoadingPlaceholder,
@@ -41,6 +42,8 @@ import {
   useDownloadProgressMap,
   useDownloads,
 } from './context/DownloadsContext';
+import { HeaderBackProvider } from './context/HeaderBackContext';
+import { PageAmbientProvider } from './context/PageAmbientContext';
 import { PlayerProvider, usePlayerState } from './context/PlayerContext';
 import { useAppVersionAndInbox } from './hooks/useAppVersionAndInbox';
 import { useJobToastTracker } from './hooks/useJobToastTracker';
@@ -70,6 +73,8 @@ import { canUserDownload } from './lib/permissions';
 import { clearCachedPlayerStandby } from './lib/player-standby-cache';
 import { createMemoizedLoader } from './lib/route-preload';
 import { summarizeSeriesDownloads } from './lib/series-downloads';
+import { resolveEffectiveThemeStyle } from './lib/theme-style';
+import { isCustomThemeId, resolveCustomVisualTheme } from './lib/themes';
 import { loadFloatingToastIds, saveFloatingToastIds } from './lib/toast-persistence';
 import { filterFloatingToasts, getToastKeys, getToastTraySummary } from './lib/toast-stack';
 import { useBatchActions } from './lib/useBatchActions';
@@ -907,649 +912,672 @@ function LibraryWorkspace() {
     ]
   );
 
+  const effectiveThemeStyle = useMemo(() => {
+    const matchedCustom = isCustomThemeId(player.theme)
+      ? resolveCustomVisualTheme(player.theme, player.customThemes)
+      : null;
+    return resolveEffectiveThemeStyle(player.themeStyle, matchedCustom?.style);
+  }, [player.theme, player.customThemes, player.themeStyle]);
+
   return (
-    <div className="min-h-screen bg-stone-950 text-stone-100">
-      {/* Top Navbar */}
-      <div ref={topBarRef} className="sticky top-0 z-30">
-        <AppHeader
-          homePath={paths.home}
-          pathname={location.pathname}
-          liveConnected={liveConnected}
-          libraryDataLoading={libraryDataLoading}
-          hasError={Boolean(error)}
-          bookCount={books.length}
-          seriesCount={seriesList.length}
-          libraries={libraries}
-          activeLibrary={activeLibrary}
-          books={books}
-          seriesList={seriesList}
-          authorsList={authorsList}
-          narratorsList={narratorsList}
-          coverVersions={coverVersions}
-          refreshKey={refreshKey}
-          searchAllLibraries={player.searchAllLibraries}
-          onToggleSearchAllLibraries={(enabled) =>
-            player.updatePreferences({ searchAllLibraries: enabled })
-          }
-          isAdmin={isAdmin}
-          scanningLibraryIds={scanningLibraryIds}
-          onSelectLibrary={handleSelectLibrary}
-          onManageLibraries={() => navigate('/admin?tab=libraries')}
-          onAddLibrary={() => navigate('/libraries/new')}
-          showMobileSearch={showMobileSearch}
-          autoFocusMobileSearch={mobileSearchOpen}
-          onOpenMobileSearch={() => {
-            setMobileSearchDismissed(false);
-            setMobileSearchOpen(true);
-          }}
-          onCloseMobileSearch={() => {
-            setMobileSearchOpen(false);
-            if (isSearchRoute) {
-              setMobileSearchDismissed(true);
-            }
-          }}
-          nativeAppVersion={nativeAppVersion}
-          hasWebUpdate={hasWebUpdate}
-          hasAndroidUpdate={hasAndroidUpdate}
-          hasAnyAppUpdate={hasAnyAppUpdate}
-          androidApkVersion={androidApk?.version ?? null}
-          latestWebVersion={latestWebVersion}
-          quickScanning={quickScanning}
-          onQuickScan={() => setShowScanLibrariesModal(true)}
-          user={user}
-          switchableAccounts={
-            isNativeAndroid()
-              ? getNativeCurrentServerAccounts()
-                  .filter((acc) => !acc.isActive && !removedNativeProfileIds.has(acc.id))
-                  .map((acc) => ({
-                    id: acc.id,
-                    username: acc.username,
-                    role: acc.role ?? null,
-                  }))
-              : savedAccounts
-                  .filter((acc) => acc.user.id !== user?.id)
-                  .map((acc) => ({
-                    id: acc.user.id,
-                    username: acc.user.username,
-                    role: acc.user.role,
-                  }))
-          }
-          onSwitchAccount={
-            isNativeAndroid()
-              ? (profileId) => {
-                  clearDetailCache();
-                  clearCachedLibraries();
-                  clearHomeCaches();
-                  clearCachedPlayerStandby();
-                  switchNativeServerProfile(profileId);
+    <HeaderBackProvider>
+      <PageAmbientProvider
+        enabled={effectiveThemeStyle.pageAmbientBackdrop}
+        intensity={effectiveThemeStyle.pageAmbientIntensity}
+        size={effectiveThemeStyle.pageAmbientSize}
+        position={effectiveThemeStyle.pageAmbientPosition}
+      >
+        <div className="relative isolate min-h-screen bg-stone-950 text-stone-100">
+          <PageAmbientBackdrop />
+          {/* Top Navbar */}
+          <div ref={topBarRef} className="sticky top-0 z-30">
+            <AppHeader
+              homePath={paths.home}
+              pathname={location.pathname}
+              liveConnected={liveConnected}
+              libraryDataLoading={libraryDataLoading}
+              hasError={Boolean(error)}
+              bookCount={books.length}
+              seriesCount={seriesList.length}
+              libraries={libraries}
+              activeLibrary={activeLibrary}
+              books={books}
+              seriesList={seriesList}
+              authorsList={authorsList}
+              narratorsList={narratorsList}
+              coverVersions={coverVersions}
+              refreshKey={refreshKey}
+              searchAllLibraries={player.searchAllLibraries}
+              onToggleSearchAllLibraries={(enabled) =>
+                player.updatePreferences({ searchAllLibraries: enabled })
+              }
+              isAdmin={isAdmin}
+              scanningLibraryIds={scanningLibraryIds}
+              onSelectLibrary={handleSelectLibrary}
+              onManageLibraries={() => navigate('/admin?tab=libraries')}
+              onAddLibrary={() => navigate('/libraries/new')}
+              showMobileSearch={showMobileSearch}
+              autoFocusMobileSearch={mobileSearchOpen}
+              onOpenMobileSearch={() => {
+                setMobileSearchDismissed(false);
+                setMobileSearchOpen(true);
+              }}
+              onCloseMobileSearch={() => {
+                setMobileSearchOpen(false);
+                if (isSearchRoute) {
+                  setMobileSearchDismissed(true);
                 }
-              : async (targetUserId) => {
-                  const target = savedAccounts.find((a) => a.user.id === targetUserId);
-                  clearDetailCache();
-                  clearCachedLibraries();
-                  clearHomeCaches();
-                  clearCachedPlayerStandby();
-                  if (player.book) {
-                    player.closePlayer();
-                  }
-                  try {
-                    await switchAccount(targetUserId);
-                  } catch (err) {
-                    if (err instanceof ApiError && err.status === 401 && target) {
-                      setAddAccountState({
-                        open: true,
-                        initialUsername: target.user.username,
-                        initialMessage: `Session for ${target.user.username} expired. Please sign in again.`,
+              }}
+              nativeAppVersion={nativeAppVersion}
+              hasWebUpdate={hasWebUpdate}
+              hasAndroidUpdate={hasAndroidUpdate}
+              hasAnyAppUpdate={hasAnyAppUpdate}
+              androidApkVersion={androidApk?.version ?? null}
+              latestWebVersion={latestWebVersion}
+              quickScanning={quickScanning}
+              onQuickScan={() => setShowScanLibrariesModal(true)}
+              user={user}
+              switchableAccounts={
+                isNativeAndroid()
+                  ? getNativeCurrentServerAccounts()
+                      .filter((acc) => !acc.isActive && !removedNativeProfileIds.has(acc.id))
+                      .map((acc) => ({
+                        id: acc.id,
+                        username: acc.username,
+                        role: acc.role ?? null,
+                      }))
+                  : savedAccounts
+                      .filter((acc) => acc.user.id !== user?.id)
+                      .map((acc) => ({
+                        id: acc.user.id,
+                        username: acc.user.username,
+                        role: acc.user.role,
+                      }))
+              }
+              onSwitchAccount={
+                isNativeAndroid()
+                  ? (profileId) => {
+                      clearDetailCache();
+                      clearCachedLibraries();
+                      clearHomeCaches();
+                      clearCachedPlayerStandby();
+                      switchNativeServerProfile(profileId);
+                    }
+                  : async (targetUserId) => {
+                      const target = savedAccounts.find((a) => a.user.id === targetUserId);
+                      clearDetailCache();
+                      clearCachedLibraries();
+                      clearHomeCaches();
+                      clearCachedPlayerStandby();
+                      if (player.book) {
+                        player.closePlayer();
+                      }
+                      try {
+                        await switchAccount(targetUserId);
+                      } catch (err) {
+                        if (err instanceof ApiError && err.status === 401 && target) {
+                          setAddAccountState({
+                            open: true,
+                            initialUsername: target.user.username,
+                            initialMessage: `Session for ${target.user.username} expired. Please sign in again.`,
+                          });
+                        }
+                      }
+                    }
+              }
+              onAddAccount={
+                isNativeAndroid()
+                  ? () => {
+                      clearDetailCache();
+                      clearCachedLibraries();
+                      clearHomeCaches();
+                      clearCachedPlayerStandby();
+                      if (!addNativeAccountForCurrentServer()) {
+                        openNativeServerSettings();
+                      }
+                    }
+                  : () => setAddAccountState({ open: true })
+              }
+              onRemoveSavedAccount={
+                isNativeAndroid()
+                  ? (profileId) => {
+                      const target = getNativeCurrentServerAccounts().find(
+                        (a) => a.id === profileId
+                      );
+                      setPendingRemoveAccount({
+                        id: profileId,
+                        username: target?.username ?? 'this account',
                       });
                     }
-                  }
-                }
-          }
-          onAddAccount={
-            isNativeAndroid()
-              ? () => {
-                  clearDetailCache();
-                  clearCachedLibraries();
-                  clearHomeCaches();
-                  clearCachedPlayerStandby();
-                  if (!addNativeAccountForCurrentServer()) {
-                    openNativeServerSettings();
-                  }
-                }
-              : () => setAddAccountState({ open: true })
-          }
-          onRemoveSavedAccount={
-            isNativeAndroid()
-              ? (profileId) => {
-                  const target = getNativeCurrentServerAccounts().find((a) => a.id === profileId);
-                  setPendingRemoveAccount({
-                    id: profileId,
-                    username: target?.username ?? 'this account',
-                  });
-                }
-              : (targetUserId) => {
-                  const target = savedAccounts.find((a) => a.user.id === targetUserId);
-                  setPendingRemoveAccount({
-                    id: targetUserId,
-                    username: target?.user.username ?? 'this account',
-                  });
-                }
-          }
-          onOpenAdmin={() => navigate('/admin')}
-          onOpenChangelog={() => navigate('/changelog')}
-          onOpenSettings={() => navigate('/settings')}
-          onOpenThemes={() => navigate('/themes')}
-          onChangeServer={isNativeAndroid() ? openNativeServerSettings : undefined}
-          onLogout={() => setShowSignOutConfirm(true)}
-          tasksSlot={
-            floatingToasts.hasDocked ? (
-              <ConnectedHeaderTasksButton
-                summaryParams={toastTraySummaryParams}
-                isDocked={floatingToasts.hasDocked}
-              >
-                <Suspense
-                  fallback={
-                    <div className="flex flex-col">
-                      <div className="flex items-center justify-between border-b border-stone-800/80 px-3 py-1.5">
-                        <h2 className="text-xs font-semibold text-stone-100">Tasks</h2>
-                      </div>
-                      <div className="space-y-2 p-3">
-                        <div className="h-14 animate-pulse rounded-xl bg-stone-900/80" />
-                      </div>
-                    </div>
-                  }
-                >
-                  <BatchJobToast
-                    {...sharedBatchJobToastProps}
-                    mode="tray"
+                  : (targetUserId) => {
+                      const target = savedAccounts.find((a) => a.user.id === targetUserId);
+                      setPendingRemoveAccount({
+                        id: targetUserId,
+                        username: target?.user.username ?? 'this account',
+                      });
+                    }
+              }
+              onOpenAdmin={() => navigate('/admin')}
+              onOpenChangelog={() => navigate('/changelog')}
+              onOpenSettings={() => navigate('/settings')}
+              onOpenThemes={() => navigate('/themes')}
+              onChangeServer={isNativeAndroid() ? openNativeServerSettings : undefined}
+              onLogout={() => setShowSignOutConfirm(true)}
+              tasksSlot={
+                floatingToasts.hasDocked ? (
+                  <ConnectedHeaderTasksButton
+                    summaryParams={toastTraySummaryParams}
                     isDocked={floatingToasts.hasDocked}
-                    onUndock={() => {
-                      setFloatingToastIds(new Set(activeToastKeys));
-                      closeTasksTray();
-                    }}
-                    onCloseTray={closeTasksTray}
-                  />
-                </Suspense>
-              </ConnectedHeaderTasksButton>
-            ) : undefined
-          }
-        />
-      </div>
-
-      {/* Body: Collapsible left sidebar + Routed pages */}
-      <div className="flex flex-col md:flex-row">
-        <Sidebar
-          activeLibraryId={activeLibraryId}
-          collapsed={sidebarCollapsed}
-          isAdmin={isAdmin}
-          showDownloads={canDownload || downloads.downloadedCount > 0}
-          counts={sidebarCounts}
-          onToggleCollapse={handleToggleSidebarCollapse}
-          onMobilePlayerSlotChange={setMobilePlayerDockSlot}
-        />
-
-        <main
-          ref={mainRef}
-          className="relative min-w-0 flex-1 overflow-x-clip px-4 pt-6 sm:px-6 lg:px-8"
-          style={{
-            paddingBottom: player.book
-              ? 'calc(var(--app-bottom-nav-height, 0px) + var(--app-player-height, 132px) + 1.5rem)'
-              : 'calc(var(--app-bottom-nav-height, 0px) + 2.5rem)',
-          }}
-        >
-          <OfflineBanner />
-          {error && (
-            <div className="mb-4 rounded-2xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-300">
-              {error}
-            </div>
-          )}
-          {isWorkspaceLoading ? (
-            <PageLoadingPlaceholder
-              active={true}
-              variant={inferLoadingSkeletonVariant(location.pathname)}
-            />
-          ) : (
-            <PageTransition
-              key={
-                player.pageTransitionMs <= 0
-                  ? 'instant'
-                  : isPendingHomeRedirect
-                    ? paths.home
-                    : location.pathname
+                  >
+                    <Suspense
+                      fallback={
+                        <div className="flex flex-col">
+                          <div className="flex items-center justify-between border-b border-stone-800/80 px-3 py-1.5">
+                            <h2 className="text-xs font-semibold text-stone-100">Tasks</h2>
+                          </div>
+                          <div className="space-y-2 p-3">
+                            <div className="h-14 animate-pulse rounded-xl bg-stone-900/80" />
+                          </div>
+                        </div>
+                      }
+                    >
+                      <BatchJobToast
+                        {...sharedBatchJobToastProps}
+                        mode="tray"
+                        isDocked={floatingToasts.hasDocked}
+                        onUndock={() => {
+                          setFloatingToastIds(new Set(activeToastKeys));
+                          closeTasksTray();
+                        }}
+                        onCloseTray={closeTasksTray}
+                      />
+                    </Suspense>
+                  </ConnectedHeaderTasksButton>
+                ) : undefined
               }
-              skipEnter={!hasMountedPageRef.current}
-              durationMs={player.pageTransitionMs}
+            />
+          </div>
+
+          {/* Body: Collapsible left sidebar + Routed pages */}
+          <div className="flex flex-col md:flex-row">
+            <Sidebar
+              activeLibraryId={activeLibraryId}
+              collapsed={sidebarCollapsed}
+              isAdmin={isAdmin}
+              showDownloads={canDownload || downloads.downloadedCount > 0}
+              counts={sidebarCounts}
+              onToggleCollapse={handleToggleSidebarCollapse}
+              onMobilePlayerSlotChange={setMobilePlayerDockSlot}
+            />
+
+            <main
+              ref={mainRef}
+              className="relative min-w-0 flex-1 overflow-x-clip px-4 pt-6 sm:px-6 lg:px-8"
+              style={{
+                paddingBottom: player.book
+                  ? 'calc(var(--app-bottom-nav-height, 0px) + var(--app-player-height, 132px) + 1.5rem)'
+                  : 'calc(var(--app-bottom-nav-height, 0px) + 2.5rem)',
+              }}
             >
-              <AppErrorBoundary resetKey={location.pathname}>
-                <Suspense
-                  fallback={
-                    <PageLoadingPlaceholder
-                      active={true}
-                      variant={inferLoadingSkeletonVariant(location.pathname)}
-                    />
+              <OfflineBanner />
+              {error && (
+                <div className="mb-4 rounded-2xl border border-rose-500/30 bg-rose-500/10 p-4 text-sm text-rose-300">
+                  {error}
+                </div>
+              )}
+              {isWorkspaceLoading ? (
+                <PageLoadingPlaceholder
+                  active={true}
+                  variant={inferLoadingSkeletonVariant(location.pathname)}
+                />
+              ) : (
+                <PageTransition
+                  key={
+                    player.pageTransitionMs <= 0
+                      ? 'instant'
+                      : isPendingHomeRedirect
+                        ? paths.home
+                        : location.pathname
                   }
+                  skipEnter={!hasMountedPageRef.current}
+                  durationMs={player.pageTransitionMs}
                 >
-                  <WorkspaceRoutes
-                    homeElement={homeElement}
-                    activeLibraryId={activeLibraryId}
-                    activeLibrary={activeLibrary}
-                    libraries={libraries}
-                    books={books}
-                    seriesList={seriesList}
-                    authorsList={authorsList}
-                    narratorsList={narratorsList}
-                    missingBooks={missingBooks}
-                    orphanedMissingTracks={orphanedMissingTracks}
-                    booksWithMissingTracks={booksWithMissingTracks}
-                    isAdmin={isAdmin}
-                    user={user}
-                    coverVersions={coverVersions}
-                    refreshKey={refreshKey}
-                    player={player}
-                    selectedIds={selectedIds}
-                    selectionMode={selectionMode}
-                    bookSelection={bookSelection}
-                    selectionBatchActions={selectionBatchActions}
-                    isCheckingFileMetadata={isCheckingFileMetadata}
-                    embedJobs={embedJobs}
-                    batchJobs={batchJobs}
-                    runningQuickMatchBookIds={runningQuickMatchBookIds}
-                    cancellableQuickMatchBookIds={cancellableQuickMatchBookIds}
-                    cancellingQuickMatchBookIds={cancellingQuickMatchBookIds}
-                    runningQuickMatchSeriesIds={runningQuickMatchSeriesIds}
-                    cancellingQuickMatchSeriesIds={cancellingQuickMatchSeriesIds}
-                    inboxCount={inboxCount}
-                    isUploadingInbox={Boolean(uploadToastSummary?.isRunning)}
-                    scanningLibraryIds={scanningLibraryIds}
-                    cancellingLibraryIds={cancellingLibraryIds}
-                    nativeAppVersion={nativeAppVersion}
-                    androidApk={androidApk}
-                    lookupBookSummary={lookupBookSummary}
-                    onQuickPlay={handleQuickPlay}
-                    onToggleSelect={handleToggleSelect}
-                    onToggleSelectBooks={handleToggleSelectBooks}
-                    onToggleSelectionMode={handleToggleSelectionMode}
-                    onVisibleBooksChange={handleVisibleBooksChange}
-                    onCheckLibraryFileMetadata={(libId, onlyUnchecked) =>
-                      void handleCheckLibraryFileMetadata(libId, onlyUnchecked)
-                    }
-                    onSyncLibrarySidecars={handleSyncLibrarySidecars}
-                    onEmbedJobUpdate={upsertEmbedJob}
-                    onSetQuickMatchTarget={setQuickMatchTarget}
-                    onCancelQuickMatchBook={isAdmin ? handleCancelQuickMatchBook : undefined}
-                    onCancelQuickMatchSeries={isAdmin ? handleCancelQuickMatchSeries : undefined}
-                    onSetEmbedSeriesTarget={setEmbedSeriesTarget}
-                    onOpenOrganize={openOrganize}
-                    onOpenConvert={openConvert}
-                    onEditLibrarySchema={(lib) =>
-                      navigate(`/libraries/${encodeURIComponent(lib.id)}/edit?section=schema`)
-                    }
-                    onOrganizeLibraryUpdated={(saved) => {
-                      invalidatePendingLibrariesLoad();
-                      setLibraries((prev) => {
-                        const exists = prev.some((l) => l.id === saved.id);
-                        return exists
-                          ? prev.map((l) => (l.id === saved.id ? saved : l))
-                          : [...prev, saved];
-                      });
-                      if (saved.id === activeLibraryId) {
-                        void loadAll();
+                  <AppErrorBoundary resetKey={location.pathname}>
+                    <Suspense
+                      fallback={
+                        <PageLoadingPlaceholder
+                          active={true}
+                          variant={inferLoadingSkeletonVariant(location.pathname)}
+                        />
                       }
-                      void loadLibraries();
-                      bumpRefreshKey();
-                    }}
-                    onOrganizeBooksChanged={() => {
-                      void loadAll();
-                      bumpRefreshKey();
-                    }}
-                    onOrganizeStarted={(job, wasSelection) => {
-                      if (wasSelection) {
-                        clearSelection();
-                      }
-                      upsertBatchJob(job);
-                    }}
-                    onSetSingleDeleteBook={setSingleDeleteBook}
-                    onOpenClientFolderSetup={
-                      isAdmin ? () => navigate('/admin?tab=helpers') : undefined
-                    }
-                    onBookLoaded={(loaded) => {
-                      if (loaded.libraryId && loaded.libraryId !== storedLibraryId) {
-                        persistActiveLibraryId(loaded.libraryId);
-                      }
-                      player.updateActiveBookMetadata(loaded, false);
-                    }}
-                    onBookUpdated={(updated, coverChanged) => {
-                      setBooks((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
-                      if (coverChanged) {
-                        setCoverVersions((prev) => ({
-                          ...prev,
-                          [updated.id]: (prev[updated.id] ?? 0) + 1,
-                        }));
-                      }
-                      player.updateActiveBookMetadata(updated, Boolean(coverChanged));
-                      void loadAll();
-                    }}
-                    onBookPurged={() => {
-                      void loadAll();
-                      bumpRefreshKey();
-                    }}
-                    onProgressChanged={applyProgressUpdate}
-                    onEntityUpdated={() => void loadAll()}
-                    onBatchJobStarted={upsertBatchJob}
-                    onAuthorsChanged={() => {
-                      void loadAll();
-                      bumpRefreshKey();
-                    }}
-                    onAuthorsMerged={(mergedIds) => {
-                      if (mergedIds.length > 0) {
-                        const removed = new Set(mergedIds);
-                        setAuthorsList((prev) => prev.filter((a) => !removed.has(a.id)));
-                      }
-                      void loadAll();
-                      bumpRefreshKey();
-                    }}
-                    onNarratorsMerged={(mergedIds) => {
-                      if (mergedIds.length > 0) {
-                        const removed = new Set(mergedIds);
-                        setNarratorsList((prev) => prev.filter((n) => !removed.has(n.id)));
-                      }
-                      void loadAll();
-                      bumpRefreshKey();
-                    }}
-                    onLibraryChanged={() => {
-                      void loadLibraries();
-                      void loadAll();
-                      bumpRefreshKey();
-                    }}
-                    onStartInboxUpload={(files, options) =>
-                      void handleStartInboxUpload(files, options)
-                    }
-                    onInboxCountChanged={handleInboxCountChanged}
-                    onForceRefreshAndroidApk={forceRefreshAndroidApk}
-                    onSelectLibrary={handleSelectLibrary}
-                    onAddLibrary={() => navigate('/libraries/new')}
-                    onEditLibrary={(lib) =>
-                      navigate(`/libraries/${encodeURIComponent(lib.id)}/edit`)
-                    }
-                    onLibrarySaved={(saved, isNew) => {
-                      invalidatePendingLibrariesLoad();
-                      setLibraries((prev) => {
-                        const exists = prev.some((l) => l.id === saved.id);
-                        return exists
-                          ? prev.map((l) => (l.id === saved.id ? saved : l))
-                          : [...prev, saved];
-                      });
-                      if (isNew) {
-                        persistActiveLibraryId(saved.id);
-                        navigate(libraryPaths(saved.id).home, { replace: true });
-                      } else {
-                        if (saved.id === activeLibraryId) {
+                    >
+                      <WorkspaceRoutes
+                        homeElement={homeElement}
+                        activeLibraryId={activeLibraryId}
+                        activeLibrary={activeLibrary}
+                        libraries={libraries}
+                        books={books}
+                        seriesList={seriesList}
+                        authorsList={authorsList}
+                        narratorsList={narratorsList}
+                        missingBooks={missingBooks}
+                        orphanedMissingTracks={orphanedMissingTracks}
+                        booksWithMissingTracks={booksWithMissingTracks}
+                        isAdmin={isAdmin}
+                        user={user}
+                        coverVersions={coverVersions}
+                        refreshKey={refreshKey}
+                        player={player}
+                        selectedIds={selectedIds}
+                        selectionMode={selectionMode}
+                        bookSelection={bookSelection}
+                        selectionBatchActions={selectionBatchActions}
+                        isCheckingFileMetadata={isCheckingFileMetadata}
+                        embedJobs={embedJobs}
+                        batchJobs={batchJobs}
+                        runningQuickMatchBookIds={runningQuickMatchBookIds}
+                        cancellableQuickMatchBookIds={cancellableQuickMatchBookIds}
+                        cancellingQuickMatchBookIds={cancellingQuickMatchBookIds}
+                        runningQuickMatchSeriesIds={runningQuickMatchSeriesIds}
+                        cancellingQuickMatchSeriesIds={cancellingQuickMatchSeriesIds}
+                        inboxCount={inboxCount}
+                        isUploadingInbox={Boolean(uploadToastSummary?.isRunning)}
+                        scanningLibraryIds={scanningLibraryIds}
+                        cancellingLibraryIds={cancellingLibraryIds}
+                        nativeAppVersion={nativeAppVersion}
+                        androidApk={androidApk}
+                        lookupBookSummary={lookupBookSummary}
+                        onQuickPlay={handleQuickPlay}
+                        onToggleSelect={handleToggleSelect}
+                        onToggleSelectBooks={handleToggleSelectBooks}
+                        onToggleSelectionMode={handleToggleSelectionMode}
+                        onVisibleBooksChange={handleVisibleBooksChange}
+                        onCheckLibraryFileMetadata={(libId, onlyUnchecked) =>
+                          void handleCheckLibraryFileMetadata(libId, onlyUnchecked)
+                        }
+                        onSyncLibrarySidecars={handleSyncLibrarySidecars}
+                        onEmbedJobUpdate={upsertEmbedJob}
+                        onSetQuickMatchTarget={setQuickMatchTarget}
+                        onCancelQuickMatchBook={isAdmin ? handleCancelQuickMatchBook : undefined}
+                        onCancelQuickMatchSeries={
+                          isAdmin ? handleCancelQuickMatchSeries : undefined
+                        }
+                        onSetEmbedSeriesTarget={setEmbedSeriesTarget}
+                        onOpenOrganize={openOrganize}
+                        onOpenConvert={openConvert}
+                        onEditLibrarySchema={(lib) =>
+                          navigate(`/libraries/${encodeURIComponent(lib.id)}/edit?section=schema`)
+                        }
+                        onOrganizeLibraryUpdated={(saved) => {
+                          invalidatePendingLibrariesLoad();
+                          setLibraries((prev) => {
+                            const exists = prev.some((l) => l.id === saved.id);
+                            return exists
+                              ? prev.map((l) => (l.id === saved.id ? saved : l))
+                              : [...prev, saved];
+                          });
+                          if (saved.id === activeLibraryId) {
+                            void loadAll();
+                          }
+                          void loadLibraries();
+                          bumpRefreshKey();
+                        }}
+                        onOrganizeBooksChanged={() => {
                           void loadAll();
+                          bumpRefreshKey();
+                        }}
+                        onOrganizeStarted={(job, wasSelection) => {
+                          if (wasSelection) {
+                            clearSelection();
+                          }
+                          upsertBatchJob(job);
+                        }}
+                        onSetSingleDeleteBook={setSingleDeleteBook}
+                        onOpenClientFolderSetup={
+                          isAdmin ? () => navigate('/admin?tab=helpers') : undefined
                         }
-                        if (window.history.length > 1) {
-                          navigate(-1);
-                        } else {
-                          navigate('/admin', { replace: true });
+                        onBookLoaded={(loaded) => {
+                          if (loaded.libraryId && loaded.libraryId !== storedLibraryId) {
+                            persistActiveLibraryId(loaded.libraryId);
+                          }
+                          player.updateActiveBookMetadata(loaded, false);
+                        }}
+                        onBookUpdated={(updated, coverChanged) => {
+                          setBooks((prev) => prev.map((b) => (b.id === updated.id ? updated : b)));
+                          if (coverChanged) {
+                            setCoverVersions((prev) => ({
+                              ...prev,
+                              [updated.id]: (prev[updated.id] ?? 0) + 1,
+                            }));
+                          }
+                          player.updateActiveBookMetadata(updated, Boolean(coverChanged));
+                          void loadAll();
+                        }}
+                        onBookPurged={() => {
+                          void loadAll();
+                          bumpRefreshKey();
+                        }}
+                        onProgressChanged={applyProgressUpdate}
+                        onEntityUpdated={() => void loadAll()}
+                        onBatchJobStarted={upsertBatchJob}
+                        onAuthorsChanged={() => {
+                          void loadAll();
+                          bumpRefreshKey();
+                        }}
+                        onAuthorsMerged={(mergedIds) => {
+                          if (mergedIds.length > 0) {
+                            const removed = new Set(mergedIds);
+                            setAuthorsList((prev) => prev.filter((a) => !removed.has(a.id)));
+                          }
+                          void loadAll();
+                          bumpRefreshKey();
+                        }}
+                        onNarratorsMerged={(mergedIds) => {
+                          if (mergedIds.length > 0) {
+                            const removed = new Set(mergedIds);
+                            setNarratorsList((prev) => prev.filter((n) => !removed.has(n.id)));
+                          }
+                          void loadAll();
+                          bumpRefreshKey();
+                        }}
+                        onLibraryChanged={() => {
+                          void loadLibraries();
+                          void loadAll();
+                          bumpRefreshKey();
+                        }}
+                        onStartInboxUpload={(files, options) =>
+                          void handleStartInboxUpload(files, options)
                         }
-                      }
-                      void loadLibraries();
-                      bumpRefreshKey();
-                    }}
-                    onLibrariesUpdated={(updatedLibs) => {
-                      const byId = new Map(updatedLibs.map((l) => [l.id, l]));
-                      invalidatePendingLibrariesLoad();
-                      setLibraries((prev) => prev.map((l) => byId.get(l.id) ?? l));
-                      void loadLibraries();
-                    }}
-                    onScanLibrary={(lib) => setScanModalLibrary(lib)}
-                    onCancelScanLibrary={(lib) => void handleCancelLibraryScan(lib)}
-                    onSetImportFileMetadataTarget={setImportFileMetadataTarget}
-                    onLibrariesReordered={(ordered) => {
-                      invalidatePendingLibrariesLoad();
-                      setLibraries(ordered);
-                    }}
-                    onLibraryDeleted={(deletedId) => {
-                      const remaining = libraries.filter((l) => l.id !== deletedId);
-                      invalidatePendingLibrariesLoad();
-                      setLibraries(remaining);
-                      if (activeLibraryId === deletedId) {
-                        persistActiveLibraryId(remaining[0]?.id ?? null);
-                      }
-                      void loadLibraries();
-                    }}
-                  />
-                </Suspense>
-              </AppErrorBoundary>
-            </PageTransition>
-          )}
-        </main>
-      </div>
+                        onInboxCountChanged={handleInboxCountChanged}
+                        onForceRefreshAndroidApk={forceRefreshAndroidApk}
+                        onSelectLibrary={handleSelectLibrary}
+                        onAddLibrary={() => navigate('/libraries/new')}
+                        onEditLibrary={(lib) =>
+                          navigate(`/libraries/${encodeURIComponent(lib.id)}/edit`)
+                        }
+                        onLibrarySaved={(saved, isNew) => {
+                          invalidatePendingLibrariesLoad();
+                          setLibraries((prev) => {
+                            const exists = prev.some((l) => l.id === saved.id);
+                            return exists
+                              ? prev.map((l) => (l.id === saved.id ? saved : l))
+                              : [...prev, saved];
+                          });
+                          if (isNew) {
+                            persistActiveLibraryId(saved.id);
+                            navigate(libraryPaths(saved.id).home, { replace: true });
+                          } else {
+                            if (saved.id === activeLibraryId) {
+                              void loadAll();
+                            }
+                            if (window.history.length > 1) {
+                              navigate(-1);
+                            } else {
+                              navigate('/admin', { replace: true });
+                            }
+                          }
+                          void loadLibraries();
+                          bumpRefreshKey();
+                        }}
+                        onLibrariesUpdated={(updatedLibs) => {
+                          const byId = new Map(updatedLibs.map((l) => [l.id, l]));
+                          invalidatePendingLibrariesLoad();
+                          setLibraries((prev) => prev.map((l) => byId.get(l.id) ?? l));
+                          void loadLibraries();
+                        }}
+                        onScanLibrary={(lib) => setScanModalLibrary(lib)}
+                        onCancelScanLibrary={(lib) => void handleCancelLibraryScan(lib)}
+                        onSetImportFileMetadataTarget={setImportFileMetadataTarget}
+                        onLibrariesReordered={(ordered) => {
+                          invalidatePendingLibrariesLoad();
+                          setLibraries(ordered);
+                        }}
+                        onLibraryDeleted={(deletedId) => {
+                          const remaining = libraries.filter((l) => l.id !== deletedId);
+                          invalidatePendingLibrariesLoad();
+                          setLibraries(remaining);
+                          if (activeLibraryId === deletedId) {
+                            persistActiveLibraryId(remaining[0]?.id ?? null);
+                          }
+                          void loadLibraries();
+                        }}
+                      />
+                    </Suspense>
+                  </AppErrorBoundary>
+                </PageTransition>
+              )}
+            </main>
+          </div>
 
-      {/* Persistent Audio Player Bar */}
-      <PlayerBar mobileDockSlot={mobilePlayerDockSlot} />
+          {/* Persistent Audio Player Bar */}
+          <PlayerBar mobileDockSlot={mobilePlayerDockSlot} />
 
-      {/* Optional Reload / Blink Diagnostics Toast */}
-      <Suspense fallback={null}>
-        <ReloadDiagnosticToast />
-      </Suspense>
-
-      {/* Live Scan, Embed & Batch Job Progress Stack */}
-      {floatingToasts.hasFloating && (
-        <FloatingTasksGate>
+          {/* Optional Reload / Blink Diagnostics Toast */}
           <Suspense fallback={null}>
-            <BatchJobToast
-              {...sharedBatchJobToastProps}
-              jobs={floatingToasts.jobs}
-              scans={floatingToasts.scans}
-              embeds={floatingToasts.embeds}
-              downloadSummary={floatingToasts.downloadSummary}
-              uploadSummary={floatingToasts.uploadSummary}
-              onDismissAll={floatingToasts.hasDocked ? undefined : handleDismissAllToasts}
-              mode="floating"
-              onMinimize={() =>
-                setFloatingToastIds((prev) => {
-                  if (prev.size === 0) return prev;
-                  const next = new Set(prev);
-                  for (const key of floatingToasts.floatingKeys) {
-                    next.delete(key);
-                  }
-                  return next;
-                })
-              }
-            />
+            <ReloadDiagnosticToast />
           </Suspense>
-        </FloatingTasksGate>
-      )}
 
-      {showSelectionDownloadModal && selectedBooks.length > 0 && (
-        <Suspense fallback={null}>
-          <SeriesDownloadModal
-            entityLabel="Selection"
-            seriesName={
-              selectedBooks.length === 1
-                ? selectedBooks[0]!.title
-                : `${selectedBooks.length} Selected Books`
-            }
-            books={selectedBooks}
-            onClose={() => setShowSelectionDownloadModal(false)}
-          />
-        </Suspense>
-      )}
+          {/* Live Scan, Embed & Batch Job Progress Stack */}
+          {floatingToasts.hasFloating && (
+            <FloatingTasksGate>
+              <Suspense fallback={null}>
+                <BatchJobToast
+                  {...sharedBatchJobToastProps}
+                  jobs={floatingToasts.jobs}
+                  scans={floatingToasts.scans}
+                  embeds={floatingToasts.embeds}
+                  downloadSummary={floatingToasts.downloadSummary}
+                  uploadSummary={floatingToasts.uploadSummary}
+                  onDismissAll={floatingToasts.hasDocked ? undefined : handleDismissAllToasts}
+                  mode="floating"
+                  onMinimize={() =>
+                    setFloatingToastIds((prev) => {
+                      if (prev.size === 0) return prev;
+                      const next = new Set(prev);
+                      for (const key of floatingToasts.floatingKeys) {
+                        next.delete(key);
+                      }
+                      return next;
+                    })
+                  }
+                />
+              </Suspense>
+            </FloatingTasksGate>
+          )}
 
-      <WorkspaceModals
-        isAdmin={isAdmin}
-        isNative={isNativeAndroid()}
-        user={user}
-        activeLibraryId={activeLibraryId}
-        selectedBooks={selectedBooks}
-        batchJobs={batchJobs}
-        showBatchEdit={showBatchEdit}
-        onCloseBatchEdit={() => setShowBatchEdit(false)}
-        onBatchEditSaved={(updatedItems) => {
-          setShowBatchEdit(false);
-          clearSelection();
-          const map = new Map(updatedItems.map((b) => [b.id, b]));
-          setBooks((prev) => prev.map((b) => map.get(b.id) ?? b));
-          const updatedActive = player.book ? map.get(player.book.id) : undefined;
-          if (updatedActive) {
-            player.updateActiveBookMetadata(updatedActive);
-          }
-          void loadAll();
-          bumpRefreshKey();
-        }}
-        showBatchDelete={showBatchDelete}
-        singleDeleteBook={singleDeleteBook}
-        onCloseBatchDelete={() => {
-          setShowBatchDelete(false);
-          setSingleDeleteBook(null);
-        }}
-        onBatchDeleteStarted={(job) => {
-          const targetIds = new Set(
-            singleDeleteBook ? [singleDeleteBook.id] : selectedBooks.map((b) => b.id)
-          );
-          const wasSingle = singleDeleteBook !== null;
-          setShowBatchDelete(false);
-          setSingleDeleteBook(null);
-          if (!wasSingle) {
-            clearSelection();
-          }
-          upsertBatchJob(job);
-          const activeDetailMatch = location.pathname.match(/^\/books\/([^/]+)/);
-          if (activeDetailMatch?.[1] && targetIds.has(activeDetailMatch[1])) {
-            navigate('/library', { replace: true });
-          }
-        }}
-        quickMatchTarget={quickMatchTarget}
-        onCloseQuickMatch={() => setQuickMatchTarget(null)}
-        onQuickMatchStarted={(job) => {
-          const target = quickMatchTarget;
-          setQuickMatchTarget(null);
-          if (target?.mode === 'selection') {
-            clearSelection();
-          } else if (target?.mode === 'series') {
-            setSeriesQuickMatchJobs((prev) => ({
-              ...prev,
-              [target.seriesId]: job.jobId,
-            }));
-          } else if (target?.mode === 'book') {
-            setBookQuickMatchJobs((prev) => ({
-              ...prev,
-              [target.book.id]: job.jobId,
-            }));
-          }
-          upsertBatchJob(job);
-        }}
-        importFileMetadataTarget={importFileMetadataTarget}
-        onCloseImportFileMetadata={() => setImportFileMetadataTarget(null)}
-        onImportFileMetadataStarted={(job) => {
-          const wasSelection = importFileMetadataTarget?.mode === 'selection';
-          setImportFileMetadataTarget(null);
-          if (wasSelection) {
-            clearSelection();
-          }
-          upsertBatchJob(job);
-        }}
-        embedSeriesTarget={embedSeriesTarget}
-        onCloseEmbedSeries={() => setEmbedSeriesTarget(null)}
-        onEmbedSeriesStarted={(job) => {
-          setEmbedSeriesTarget(null);
-          upsertBatchJob(job);
-        }}
-        onEmbedCheckStarted={upsertBatchJob}
-        showSignOutConfirm={showSignOutConfirm}
-        onCloseSignOutConfirm={() => setShowSignOutConfirm(false)}
-        onConfirmSignOut={async () => {
-          clearDetailCache();
-          clearCachedLibraries();
-          clearHomeCaches();
-          clearCachedPlayerStandby();
-          await logout();
-        }}
-        pendingBatchProgressAction={pendingBatchProgressAction}
-        batchProgressBookCount={
-          pendingBatchProgressAction === 'mark-finished'
-            ? selectionProgress.unfinishedIds.length
-            : selectionProgress.resettableIds.length
-        }
-        onCloseBatchProgressAction={() => setPendingBatchProgressAction(null)}
-        onConfirmBatchProgressAction={() =>
-          handleBatchProgress(pendingBatchProgressAction === 'mark-finished')
-        }
-        addAccountState={addAccountState}
-        onBeforeAddAccountSwitch={() => {
-          clearDetailCache();
-          clearCachedLibraries();
-          clearHomeCaches();
-          clearCachedPlayerStandby();
-          if (player.book) {
-            player.closePlayer();
-          }
-        }}
-        onCloseAddAccount={() => setAddAccountState({ open: false })}
-        pendingRemoveAccount={pendingRemoveAccount}
-        onCloseRemoveAccount={() => setPendingRemoveAccount(null)}
-        onConfirmRemoveAccount={() => {
-          if (!pendingRemoveAccount) return;
-          const target = pendingRemoveAccount;
-          setPendingRemoveAccount(null);
-          if (isNativeAndroid()) {
-            setRemovedNativeProfileIds((prev) => new Set(prev).add(target.id));
-            removeNativeServerProfile(target.id);
-          } else {
-            removeSavedAccount(target.id);
-          }
-        }}
-      />
-
-      {scanModalLibrary !== null && (
-        <Suspense fallback={null}>
-          <ScanModeModal
-            isOpen={true}
-            scopeLabel={`"${scanModalLibrary.name}"`}
-            isBusy={
-              scanningLibraryIds.has(scanModalLibrary.id) ||
-              (scanModalLibrary.id === activeLibrary?.id && quickScanning)
-            }
-            onClose={() => setScanModalLibrary(null)}
-            onConfirm={() => {
-              const target = scanModalLibrary;
-              setScanModalLibrary(null);
-              if (target) {
-                void handleScanLibrary(target);
-              }
-            }}
-          />
-        </Suspense>
-      )}
-
-      {showScanLibrariesModal && (
-        <Suspense fallback={null}>
-          <ScanLibrariesModal
-            isOpen={true}
-            libraries={libraries}
-            activeLibraryId={activeLibraryId}
-            scanningLibraryIds={scanningLibraryIds}
-            isAllScanning={scanProgressList.some(
-              (s) =>
-                s.libraryId === null &&
-                (s.phase === 'discovering' || s.phase === 'scanning' || s.phase === 'finalizing')
-            )}
-            onClose={() => setShowScanLibrariesModal(false)}
-            onConfirm={({ all, libraries: selected }) => {
-              setShowScanLibrariesModal(false);
-              if (all) {
-                void handleScanAllLibraries(libraries.map((lib) => lib.id));
-              } else {
-                const toScan = selected.filter((lib) => !scanningLibraryIds.has(lib.id));
-                if (toScan.length > 0) {
-                  void handleScanLibraries(toScan);
+          {showSelectionDownloadModal && selectedBooks.length > 0 && (
+            <Suspense fallback={null}>
+              <SeriesDownloadModal
+                entityLabel="Selection"
+                seriesName={
+                  selectedBooks.length === 1
+                    ? selectedBooks[0]!.title
+                    : `${selectedBooks.length} Selected Books`
                 }
+                books={selectedBooks}
+                onClose={() => setShowSelectionDownloadModal(false)}
+              />
+            </Suspense>
+          )}
+
+          <WorkspaceModals
+            isAdmin={isAdmin}
+            isNative={isNativeAndroid()}
+            user={user}
+            activeLibraryId={activeLibraryId}
+            selectedBooks={selectedBooks}
+            batchJobs={batchJobs}
+            showBatchEdit={showBatchEdit}
+            onCloseBatchEdit={() => setShowBatchEdit(false)}
+            onBatchEditSaved={(updatedItems) => {
+              setShowBatchEdit(false);
+              clearSelection();
+              const map = new Map(updatedItems.map((b) => [b.id, b]));
+              setBooks((prev) => prev.map((b) => map.get(b.id) ?? b));
+              const updatedActive = player.book ? map.get(player.book.id) : undefined;
+              if (updatedActive) {
+                player.updateActiveBookMetadata(updatedActive);
+              }
+              void loadAll();
+              bumpRefreshKey();
+            }}
+            showBatchDelete={showBatchDelete}
+            singleDeleteBook={singleDeleteBook}
+            onCloseBatchDelete={() => {
+              setShowBatchDelete(false);
+              setSingleDeleteBook(null);
+            }}
+            onBatchDeleteStarted={(job) => {
+              const targetIds = new Set(
+                singleDeleteBook ? [singleDeleteBook.id] : selectedBooks.map((b) => b.id)
+              );
+              const wasSingle = singleDeleteBook !== null;
+              setShowBatchDelete(false);
+              setSingleDeleteBook(null);
+              if (!wasSingle) {
+                clearSelection();
+              }
+              upsertBatchJob(job);
+              const activeDetailMatch = location.pathname.match(/^\/books\/([^/]+)/);
+              if (activeDetailMatch?.[1] && targetIds.has(activeDetailMatch[1])) {
+                navigate('/library', { replace: true });
+              }
+            }}
+            quickMatchTarget={quickMatchTarget}
+            onCloseQuickMatch={() => setQuickMatchTarget(null)}
+            onQuickMatchStarted={(job) => {
+              const target = quickMatchTarget;
+              setQuickMatchTarget(null);
+              if (target?.mode === 'selection') {
+                clearSelection();
+              } else if (target?.mode === 'series') {
+                setSeriesQuickMatchJobs((prev) => ({
+                  ...prev,
+                  [target.seriesId]: job.jobId,
+                }));
+              } else if (target?.mode === 'book') {
+                setBookQuickMatchJobs((prev) => ({
+                  ...prev,
+                  [target.book.id]: job.jobId,
+                }));
+              }
+              upsertBatchJob(job);
+            }}
+            importFileMetadataTarget={importFileMetadataTarget}
+            onCloseImportFileMetadata={() => setImportFileMetadataTarget(null)}
+            onImportFileMetadataStarted={(job) => {
+              const wasSelection = importFileMetadataTarget?.mode === 'selection';
+              setImportFileMetadataTarget(null);
+              if (wasSelection) {
+                clearSelection();
+              }
+              upsertBatchJob(job);
+            }}
+            embedSeriesTarget={embedSeriesTarget}
+            onCloseEmbedSeries={() => setEmbedSeriesTarget(null)}
+            onEmbedSeriesStarted={(job) => {
+              setEmbedSeriesTarget(null);
+              upsertBatchJob(job);
+            }}
+            onEmbedCheckStarted={upsertBatchJob}
+            showSignOutConfirm={showSignOutConfirm}
+            onCloseSignOutConfirm={() => setShowSignOutConfirm(false)}
+            onConfirmSignOut={async () => {
+              clearDetailCache();
+              clearCachedLibraries();
+              clearHomeCaches();
+              clearCachedPlayerStandby();
+              await logout();
+            }}
+            pendingBatchProgressAction={pendingBatchProgressAction}
+            batchProgressBookCount={
+              pendingBatchProgressAction === 'mark-finished'
+                ? selectionProgress.unfinishedIds.length
+                : selectionProgress.resettableIds.length
+            }
+            onCloseBatchProgressAction={() => setPendingBatchProgressAction(null)}
+            onConfirmBatchProgressAction={() =>
+              handleBatchProgress(pendingBatchProgressAction === 'mark-finished')
+            }
+            addAccountState={addAccountState}
+            onBeforeAddAccountSwitch={() => {
+              clearDetailCache();
+              clearCachedLibraries();
+              clearHomeCaches();
+              clearCachedPlayerStandby();
+              if (player.book) {
+                player.closePlayer();
+              }
+            }}
+            onCloseAddAccount={() => setAddAccountState({ open: false })}
+            pendingRemoveAccount={pendingRemoveAccount}
+            onCloseRemoveAccount={() => setPendingRemoveAccount(null)}
+            onConfirmRemoveAccount={() => {
+              if (!pendingRemoveAccount) return;
+              const target = pendingRemoveAccount;
+              setPendingRemoveAccount(null);
+              if (isNativeAndroid()) {
+                setRemovedNativeProfileIds((prev) => new Set(prev).add(target.id));
+                removeNativeServerProfile(target.id);
+              } else {
+                removeSavedAccount(target.id);
               }
             }}
           />
-        </Suspense>
-      )}
-    </div>
+
+          {scanModalLibrary !== null && (
+            <Suspense fallback={null}>
+              <ScanModeModal
+                isOpen={true}
+                scopeLabel={`"${scanModalLibrary.name}"`}
+                isBusy={
+                  scanningLibraryIds.has(scanModalLibrary.id) ||
+                  (scanModalLibrary.id === activeLibrary?.id && quickScanning)
+                }
+                onClose={() => setScanModalLibrary(null)}
+                onConfirm={() => {
+                  const target = scanModalLibrary;
+                  setScanModalLibrary(null);
+                  if (target) {
+                    void handleScanLibrary(target);
+                  }
+                }}
+              />
+            </Suspense>
+          )}
+
+          {showScanLibrariesModal && (
+            <Suspense fallback={null}>
+              <ScanLibrariesModal
+                isOpen={true}
+                libraries={libraries}
+                activeLibraryId={activeLibraryId}
+                scanningLibraryIds={scanningLibraryIds}
+                isAllScanning={scanProgressList.some(
+                  (s) =>
+                    s.libraryId === null &&
+                    (s.phase === 'discovering' ||
+                      s.phase === 'scanning' ||
+                      s.phase === 'finalizing')
+                )}
+                onClose={() => setShowScanLibrariesModal(false)}
+                onConfirm={({ all, libraries: selected }) => {
+                  setShowScanLibrariesModal(false);
+                  if (all) {
+                    void handleScanAllLibraries(libraries.map((lib) => lib.id));
+                  } else {
+                    const toScan = selected.filter((lib) => !scanningLibraryIds.has(lib.id));
+                    if (toScan.length > 0) {
+                      void handleScanLibraries(toScan);
+                    }
+                  }
+                }}
+              />
+            </Suspense>
+          )}
+        </div>
+      </PageAmbientProvider>
+    </HeaderBackProvider>
   );
 }
 

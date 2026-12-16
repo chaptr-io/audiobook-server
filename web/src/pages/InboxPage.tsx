@@ -29,6 +29,7 @@ import {
 } from '../components/inbox/InboxStagedItemCard';
 import { useInboxAudioPreview } from '../components/inbox/useInboxAudioPreview';
 import { CoverLightbox } from '../components/ui/CoverLightbox';
+import { Select } from '../components/ui/Select';
 import { StickyToolbar } from '../components/ui/StickyToolbar';
 import { usePlayerState } from '../context/PlayerContext';
 import { ApiError, api } from '../lib/api';
@@ -820,24 +821,17 @@ export function InboxPage({
 
             <div className="flex items-center gap-2 md:flex-wrap md:gap-2.5">
               {libraries.length > 1 && selectedItems.length > 0 && (
-                <select
+                <Select
                   id="inbox-bulk-library"
-                  name="bulkLibraryId"
                   value=""
-                  onChange={(e) => {
-                    handleBulkAssignLibrary(e.target.value);
-                    e.target.value = '';
-                  }}
-                  aria-label="Set library for selected items"
-                  className="h-8 min-w-0 flex-1 rounded-xl border border-stone-700 bg-stone-900 px-2.5 text-xs text-stone-200 focus:border-amber-500 focus:outline-none md:flex-initial md:px-3"
-                >
-                  <option value="">Assign library…</option>
-                  {libraries.map((lib) => (
-                    <option key={lib.id} value={lib.id}>
-                      {lib.name}
-                    </option>
-                  ))}
-                </select>
+                  placeholder="Assign library…"
+                  onChange={handleBulkAssignLibrary}
+                  ariaLabel="Set library for selected items"
+                  variant="surface"
+                  className="min-w-0 flex-1 md:flex-initial"
+                  triggerClassName="h-8 rounded-xl border-stone-700 md:px-3"
+                  options={libraries.map((lib) => ({ value: lib.id, label: lib.name }))}
+                />
               )}
 
               {selectedItems.length > 0 && (

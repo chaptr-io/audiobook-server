@@ -323,6 +323,8 @@ export const SurfaceEffectPresetSchema = z
 
 export const ChameleonModeSchema = z.enum(['off', 'accent', 'full']).openapi('ChameleonMode');
 
+export const ChromeStylePresetSchema = z.enum(['glass', 'classic']).openapi('ChromeStylePreset');
+
 export const ThemeStyleSchema = z
   .object({
     borders: BorderStylePresetSchema,
@@ -332,6 +334,17 @@ export const ThemeStyleSchema = z
     shadowTint: ShadowTintSchema,
     radius: RadiusStylePresetSchema,
     ambientGlow: z.number().int().min(0).max(150),
+    pageAmbientBackdrop: z.boolean().optional(),
+    pageAmbientIntensity: z.number().int().min(0).max(200).optional(),
+    pageAmbientSize: z.number().int().min(50).max(180).optional(),
+    pageAmbientPosition: z.number().int().min(-100).max(100).optional(),
+    chromeStyle: ChromeStylePresetSchema.optional(),
+    headerGlassOpacity: z.number().int().min(0).max(100).optional(),
+    headerGlassBlur: z.number().int().min(0).max(32).optional(),
+    headerGlassBorder: z.number().int().min(0).max(100).optional(),
+    headerGlassSheen: z.number().int().min(0).max(150).optional(),
+    headerGlassSaturation: z.number().int().min(100).max(240).optional(),
+    headerGlassPill: z.boolean().optional(),
     surfaceEffect: SurfaceEffectPresetSchema.optional(),
     surfaceEffectStrength: z.number().int().min(0).max(150).optional(),
     chameleonMode: ChameleonModeSchema.optional(),
@@ -422,6 +435,7 @@ export const PlayerPreferencesSchema = z
     pageTransitionMs: z.number().int().min(0).max(2000),
     theme: VisualThemeSchema,
     customThemes: z.array(SavedCustomVisualThemeSchema).max(20),
+    favoriteThemes: z.array(VisualThemeSchema).max(200),
     themeStyle: ThemeStyleSchema,
     androidTheme: VisualThemeSchema.nullable().optional(),
     androidThemeStyle: ThemeStyleSchema.nullable().optional(),

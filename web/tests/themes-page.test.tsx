@@ -6,12 +6,13 @@ import { DEFAULT_VISUAL_THEME } from '../src/lib/themes';
 import { ThemesPage } from '../src/pages/ThemesPage';
 
 describe('ThemesPage', () => {
-  it('renders Surface & Style without a summary pill and clarifies per-device-type sync', () => {
+  it('renders Surface & Style without a summary pill and clarifies local theme vs account favorites', () => {
     const html = renderToStaticMarkup(
       <MemoryRouter initialEntries={['/themes']}>
         <ThemesPage
           theme={DEFAULT_VISUAL_THEME}
           customThemes={[]}
+          favoriteThemes={['oled-black']}
           themeStyle={{
             ...DEFAULT_THEME_STYLE,
             borderIntensity: 'subtle',
@@ -27,7 +28,7 @@ describe('ThemesPage', () => {
     expect(html).toContain('Surface &amp; Style');
     expect(html).toContain('Color Theme');
     expect(html).toContain(
-      'Cozy charcoal stone with warm amber accents. Synced per device type (web browsers sync together; Android devices sync together).'
+      'Cozy charcoal stone with warm amber accents. Selected theme is saved locally on this device; favorites and custom themes sync across your account.'
     );
     expect(html).not.toContain('Subtle borders');
     expect(html).not.toContain('Dramatic shadows');

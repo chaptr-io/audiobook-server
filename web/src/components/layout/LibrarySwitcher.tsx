@@ -73,7 +73,7 @@ export function LibrarySwitcher({
           ref={panelRef}
           role="listbox"
           style={popoverStyle}
-          className="animate-popover-in absolute z-40 flex w-60 max-w-[calc(100vw-2rem)] flex-col overflow-y-auto rounded-xl border border-stone-800 bg-stone-950/98 py-1 theme-popover-shadow backdrop-blur-xl"
+          className="ambient-glass-popover animate-popover-in absolute z-40 flex w-60 max-w-[calc(100vw-2rem)] flex-col overflow-y-auto rounded-2xl border border-stone-800 bg-stone-950/98 py-1 theme-popover-shadow backdrop-blur-xl"
         >
           {libraries.length === 0 ? (
             <div className="px-3 py-2 text-xs text-stone-500">No libraries configured yet.</div>
@@ -94,8 +94,8 @@ export function LibrarySwitcher({
                     }}
                     className={`relative flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition ${
                       isSelected
-                        ? 'bg-amber-500/12 font-semibold text-amber-200'
-                        : 'text-stone-300 hover:bg-stone-900 hover:text-stone-100'
+                        ? 'bg-amber-500/15 font-semibold text-amber-200'
+                        : 'text-stone-300 hover:bg-stone-800/50 hover:text-stone-100'
                     }`}
                   >
                     {isSelected && (
@@ -122,14 +122,14 @@ export function LibrarySwitcher({
           )}
 
           {isAdmin && (
-            <div className="mt-1 shrink-0 border-t border-stone-800/80 pt-1">
+            <div className="mt-1 shrink-0 border-t border-stone-800/60 pt-1">
               <button
                 type="button"
                 onClick={() => {
                   setOpen(false);
                   onAddLibrary();
                 }}
-                className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-xs text-stone-300 transition hover:bg-stone-900 hover:text-amber-300"
+                className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-xs text-stone-300 transition hover:bg-stone-800/50 hover:text-amber-300"
               >
                 <Plus className="h-3.5 w-3.5 text-amber-400" />
                 <span>Add Library</span>
@@ -140,7 +140,7 @@ export function LibrarySwitcher({
                   setOpen(false);
                   onManageLibraries();
                 }}
-                className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-xs text-stone-300 transition hover:bg-stone-900 hover:text-stone-100"
+                className="flex w-full items-center gap-2.5 px-3 py-2 text-left text-xs text-stone-300 transition hover:bg-stone-800/50 hover:text-stone-100"
               >
                 <Settings2 className="h-3.5 w-3.5 text-stone-400" />
                 <span>Manage Libraries</span>

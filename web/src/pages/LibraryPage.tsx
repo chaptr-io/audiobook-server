@@ -124,7 +124,7 @@ interface LibraryPageProps {
   headerLeading?: ReactNode;
   headerTitleSuffix?: ReactNode;
   beforeContent?: ReactNode;
-  customManageMenu?: CustomManageMenuConfig;
+  customManageMenu?: CustomManageMenuConfig | null;
   authorMissingActions?: AuthorMissingActions;
   onBatchJobStarted?: (job: BatchJob) => void;
   emptyMessage?: string;

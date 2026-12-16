@@ -20,6 +20,10 @@ export interface UsePopoverPositionOptions {
    * Defaults to `false` (anchor-relative `position: absolute`).
    */
   topLayer?: boolean;
+  /** Ensure the panel is at least as wide as its anchor trigger (clamped to viewport maxWidth). */
+  matchAnchorWidth?: boolean;
+  /** Optional upper cap on computed panel `maxHeight` in pixels (still respects viewport space). */
+  maxHeightCap?: number;
 }
 
 export interface PopoverViewportInsets {
@@ -40,6 +44,7 @@ export interface PopoverVerticalLayoutInput {
   offset: number;
   viewportMargin: number;
   insets: PopoverViewportInsets;
+  maxHeightCap?: number;
 }
 
 export interface PopoverVerticalLayout {
@@ -67,6 +72,7 @@ export function computePopoverVerticalLayout({
   offset,
   viewportMargin,
   insets,
+  maxHeightCap,
 }: PopoverVerticalLayoutInput): PopoverVerticalLayout {
   const topInset = Math.max(insets.safeTop, insets.headerHeight + insets.mobileNavHeight);
   const bottomInset = Math.max(insets.safeBottom, insets.bottomNavHeight + insets.playerHeight);
@@ -74,15 +80,26 @@ export function computePopoverVerticalLayout({
   const spaceBelow = viewportHeight - bottomInset - anchorBottom - offset - viewportMargin;
   const spaceAbove = anchorTop - topInset - offset - viewportMargin;
 
+  const MIN_POPOVER_HEIGHT = 120;
   let chosenSide: 'bottom' | 'top';
   if (side === 'top') {
-    chosenSide = naturalHeight <= spaceAbove || spaceAbove >= spaceBelow ? 'top' : 'bottom';
+    chosenSide =
+      naturalHeight <= spaceAbove || spaceAbove >= spaceBelow || spaceBelow < MIN_POPOVER_HEIGHT
+        ? 'top'
+        : 'bottom';
   } else {
-    chosenSide = naturalHeight <= spaceBelow || spaceBelow >= spaceAbove ? 'bottom' : 'top';
+    chosenSide =
+      naturalHeight <= spaceBelow || spaceBelow >= spaceAbove || spaceAbove < MIN_POPOVER_HEIGHT
+        ? 'bottom'
+        : 'top';
   }
 
   const availableHeight = chosenSide === 'bottom' ? spaceBelow : spaceAbove;
-  const maxHeight = Math.max(120, Math.floor(availableHeight));
+  const uncappedMaxHeight = Math.max(MIN_POPOVER_HEIGHT, Math.floor(availableHeight));
+  const maxHeight =
+    maxHeightCap !== undefined
+      ? Math.max(MIN_POPOVER_HEIGHT, Math.min(uncappedMaxHeight, maxHeightCap))
+      : uncappedMaxHeight;
 
   return { chosenSide, maxHeight, spaceAbove, spaceBelow };
 }
@@ -124,6 +141,7 @@ function stylesEqual(a: CSSProperties | null, b: CSSProperties): boolean {
     a.bottom === b.bottom &&
     a.marginTop === b.marginTop &&
     a.marginBottom === b.marginBottom &&
+    a.minWidth === b.minWidth &&
     a.maxWidth === b.maxWidth &&
     a.maxHeight === b.maxHeight &&
     a.visibility === b.visibility &&
@@ -152,6 +170,8 @@ export function usePopoverPosition({
   viewportMargin = 8,
   recomputeKey,
   topLayer = false,
+  matchAnchorWidth = false,
+  maxHeightCap,
 }: UsePopoverPositionOptions): CSSProperties {
   const [style, setStyle] = useState<CSSProperties | null>(null);
 
@@ -171,7 +191,7 @@ export function usePopoverPosition({
       refreshOverflow: boolean
     ): string | undefined => {
       if (refreshOverflow) {
-        const overflowY = getComputedStyle(panelEl).overflowY;
+        const overflowY = window.getComputedStyle(panelEl).overflowY;
         isScrollable = overflowY === 'auto' || overflowY === 'scroll';
       }
       if (!isScrollable) return undefined;
@@ -218,6 +238,12 @@ export function usePopoverPosition({
         panelEl.style.maxHeight = 'none';
 
         const anchorRect = anchorEl.getBoundingClientRect();
+        const minWidth = matchAnchorWidth
+          ? Math.min(Math.round(anchorRect.width), maxWidth)
+          : undefined;
+        if (minWidth !== undefined) {
+          panelEl.style.minWidth = `${minWidth}px`;
+        }
         const panelWidth = Math.min(panelEl.offsetWidth, maxWidth);
         const naturalHeight = panelEl.offsetHeight;
 
@@ -250,7 +276,7 @@ export function usePopoverPosition({
         const cssRight = Math.round(originRight - anchorRect.right);
 
         // Vertical positioning: respect fixed chrome (header, mobile/bottom nav, audio player)
-        const rootStyles = getComputedStyle(document.documentElement);
+        const rootStyles = window.getComputedStyle(document.documentElement);
         const { chosenSide, maxHeight } = computePopoverVerticalLayout({
           viewportHeight: vpHeight,
           anchorTop: anchorRect.top,
@@ -259,6 +285,7 @@ export function usePopoverPosition({
           side,
           offset,
           viewportMargin,
+          maxHeightCap,
           insets: {
             safeTop: readCssPx(rootStyles, '--native-inset-top'),
             safeBottom: readCssPx(rootStyles, '--native-inset-bottom'),
@@ -282,6 +309,7 @@ export function usePopoverPosition({
               margin: 0,
               left: `${Math.round(targetLeft)}px`,
               right: 'auto',
+              ...(minWidth !== undefined ? { minWidth: `${minWidth}px` } : {}),
               maxWidth: `${maxWidth}px`,
               maxHeight: `${maxHeight}px`,
               maskImage: scrollMask,
@@ -300,6 +328,7 @@ export function usePopoverPosition({
               ...(anchorRightEdge
                 ? { right: `${cssRight}px`, left: 'auto' }
                 : { left: `${cssLeft}px`, right: 'auto' }),
+              ...(minWidth !== undefined ? { minWidth: `${minWidth}px` } : {}),
               maxWidth: `${maxWidth}px`,
               maxHeight: `${maxHeight}px`,
               maskImage: scrollMask,
@@ -384,7 +413,19 @@ export function usePopoverPosition({
         }
       }
     };
-  }, [open, anchorRef, panelRef, align, side, offset, viewportMargin, recomputeKey, topLayer]);
+  }, [
+    open,
+    anchorRef,
+    panelRef,
+    align,
+    side,
+    offset,
+    viewportMargin,
+    recomputeKey,
+    topLayer,
+    matchAnchorWidth,
+    maxHeightCap,
+  ]);
 
   if (!open) return {};
 

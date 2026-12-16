@@ -5,6 +5,7 @@ import { parseDelimitedList } from '../../lib/format';
 import type { BatchListMode, BatchMetadataFieldsInput, BookSummary } from '../../types/api';
 import { ClearableInput } from '../ui/ClearableInput';
 import { Modal } from '../ui/Modal';
+import { Select } from '../ui/Select';
 
 interface BatchEditModalProps {
   books: BookSummary[];
@@ -327,31 +328,35 @@ export function BatchEditModal({ books, onClose, onSaved }: BatchEditModalProps)
           {/* Explicit & Abridged */}
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <FieldRow checked={enableExplicit} onToggle={setEnableExplicit} label="Explicit">
-              <select
+              <Select
                 id="batch-edit-explicit"
-                name="explicit"
                 disabled={!enableExplicit}
                 value={explicit ? 'true' : 'false'}
-                onChange={(e) => setExplicit(e.target.value === 'true')}
-                className="w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 text-sm text-stone-100 outline-none focus:border-amber-500 disabled:opacity-40"
-              >
-                <option value="false">No</option>
-                <option value="true">Yes (Explicit)</option>
-              </select>
+                onChange={(v) => setExplicit(v === 'true')}
+                size="md"
+                className="w-full"
+                triggerClassName="rounded-lg disabled:opacity-40"
+                options={[
+                  { value: 'false', label: 'No' },
+                  { value: 'true', label: 'Yes (Explicit)' },
+                ]}
+              />
             </FieldRow>
 
             <FieldRow checked={enableAbridged} onToggle={setEnableAbridged} label="Abridged">
-              <select
+              <Select
                 id="batch-edit-abridged"
-                name="abridged"
                 disabled={!enableAbridged}
                 value={abridged ? 'true' : 'false'}
-                onChange={(e) => setAbridged(e.target.value === 'true')}
-                className="w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 text-sm text-stone-100 outline-none focus:border-amber-500 disabled:opacity-40"
-              >
-                <option value="false">Unabridged</option>
-                <option value="true">Abridged</option>
-              </select>
+                onChange={(v) => setAbridged(v === 'true')}
+                size="md"
+                className="w-full"
+                triggerClassName="rounded-lg disabled:opacity-40"
+                options={[
+                  { value: 'false', label: 'Unabridged' },
+                  { value: 'true', label: 'Abridged' },
+                ]}
+              />
             </FieldRow>
           </div>
         </div>

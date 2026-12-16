@@ -1064,6 +1064,7 @@ export function importUserData(
                 pageTransitionMs: nextRow.pageTransitionMs,
                 theme: nextRow.theme,
                 customThemes: nextRow.customThemes,
+                favoriteThemes: nextRow.favoriteThemes,
                 themeStyle: nextRow.themeStyle,
                 androidTheme: nextRow.androidTheme,
                 androidThemeStyle: nextRow.androidThemeStyle,

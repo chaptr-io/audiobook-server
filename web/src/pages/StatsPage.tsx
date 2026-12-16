@@ -21,6 +21,7 @@ import {
   YearInReviewSection,
 } from '../components/stats/YearInReviewSection';
 import { type SegmentedTabItem, SegmentedTabs } from '../components/ui/SegmentedTabs';
+import { Select } from '../components/ui/Select';
 import { StickyToolbar } from '../components/ui/StickyToolbar';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../lib/api';
@@ -356,21 +357,18 @@ export function StatsPage({ libraries }: StatsPageProps) {
             </button>
 
             {libraries.length > 1 && (
-              <select
+              <Select
                 id="stats-library-filter"
-                name="libraryId"
                 value={selectedLibraryId}
-                onChange={(e) => updateParams({ libraryId: e.target.value || null })}
-                aria-label="Filter stats by library"
-                className="rounded-xl border border-stone-800 bg-stone-950 px-3 py-1.5 text-xs font-medium text-stone-200 focus:border-amber-500 focus:outline-none"
-              >
-                <option value="">All Libraries</option>
-                {libraries.map((lib) => (
-                  <option key={lib.id} value={lib.id}>
-                    {lib.name}
-                  </option>
-                ))}
-              </select>
+                onChange={(v) => updateParams({ libraryId: v || null })}
+                ariaLabel="Filter stats by library"
+                align="right"
+                triggerClassName="rounded-xl border-stone-800 px-3 font-medium"
+                options={[
+                  { value: '', label: 'All Libraries' },
+                  ...libraries.map((lib) => ({ value: lib.id, label: lib.name })),
+                ]}
+              />
             )}
 
             <button

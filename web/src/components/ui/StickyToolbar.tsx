@@ -36,7 +36,7 @@ export function StickyToolbar({
   className = '',
 }: StickyToolbarProps) {
   const stickyClasses = sticky
-    ? `sticky scroll-elevated-toolbar z-[25] -mx-4 ${flushTop ? '-mt-6 ' : ''}border-b border-stone-800/60 bg-stone-950/80 px-4 py-2 theme-toolbar-shadow backdrop-blur-md sm:-mx-6 sm:px-6 sm:py-2.5 lg:-mx-8 lg:px-8`
+    ? `sticky z-[25] -mx-4 ${flushTop ? '-mt-6 ' : ''}bg-transparent px-4 py-2 shadow-none sm:-mx-6 sm:px-6 sm:py-2.5 lg:-mx-8 lg:px-8`
     : '';
 
   const defaultControlsClass = singleRow
@@ -47,6 +47,8 @@ export function StickyToolbar({
 
   return (
     <div
+      data-ambient-chrome={sticky ? 'true' : undefined}
+      data-sticky-page-header={sticky ? 'true' : undefined}
       className={`${stickyClasses} ${children ? 'space-y-2.5 sm:space-y-3' : ''} ${className}`.trim()}
       style={sticky ? { top: 'var(--app-sticky-top, 65px)' } : undefined}
     >
@@ -60,6 +62,7 @@ export function StickyToolbar({
           {left && (
             <div
               ref={leftRef}
+              data-sticky-header-left={sticky ? 'true' : undefined}
               className={
                 singleRow
                   ? 'flex min-w-0 flex-1 items-center gap-2'
@@ -70,13 +73,24 @@ export function StickyToolbar({
             </div>
           )}
           {controls && (
-            <div ref={controlsRef} className={controlsClassName ?? defaultControlsClass}>
+            <div
+              ref={controlsRef}
+              data-sticky-header-controls={sticky ? 'true' : undefined}
+              className={controlsClassName ?? defaultControlsClass}
+            >
               {controls}
             </div>
           )}
         </div>
       )}
-      {children}
+      {children &&
+        (sticky ? (
+          <div data-sticky-header-children="true" data-sticky-pin="true">
+            {children}
+          </div>
+        ) : (
+          children
+        ))}
     </div>
   );
 }

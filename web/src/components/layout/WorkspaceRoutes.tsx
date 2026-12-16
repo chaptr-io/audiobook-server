@@ -616,6 +616,7 @@ export function WorkspaceRoutes({
           <ThemesPage
             theme={player.theme}
             customThemes={player.customThemes}
+            favoriteThemes={player.favoriteThemes}
             themeStyle={player.themeStyle}
             appIcon={player.appIcon}
             onUpdatePreferences={player.updatePreferences}

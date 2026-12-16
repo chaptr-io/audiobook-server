@@ -213,6 +213,7 @@ export interface PlayerPreferences {
   pageTransitionMs: number;
   theme: VisualThemeId;
   customThemes?: SavedCustomVisualTheme[];
+  favoriteThemes?: VisualThemeId[];
   themeStyle?: ThemeStyleSettings;
   androidTheme?: VisualThemeId | null;
   androidThemeStyle?: ThemeStyleSettings | null;

@@ -33,6 +33,7 @@ import {
 import { ClearableInput } from '../components/ui/ClearableInput';
 import { Modal } from '../components/ui/Modal';
 import { SegmentedTabs } from '../components/ui/SegmentedTabs';
+import { Select } from '../components/ui/Select';
 import { StickyToolbar } from '../components/ui/StickyToolbar';
 import { usePlayerState } from '../context/PlayerContext';
 import { api } from '../lib/api';
@@ -338,36 +339,36 @@ export function HistoryPage() {
 
                 <div className="flex items-center gap-2">
                   <SlidersHorizontal className="h-3.5 w-3.5 text-stone-500 hidden sm:block" />
-                  <select
+                  <Select
                     id="history-status-filter"
-                    name="history-status-filter"
                     value={status}
-                    onChange={(e) => updateParam('status', e.target.value || null)}
-                    aria-label="Filter by status"
-                    className="rounded-lg border border-stone-800 bg-stone-950/70 px-2.5 py-1.5 text-xs text-stone-200 focus:border-amber-500/50 focus:outline-none"
-                  >
-                    <option value="">All statuses</option>
-                    <option value="completed">Completed</option>
-                    <option value="info">Info</option>
-                    <option value="failed">Failed</option>
-                    <option value="cancelled">Cancelled</option>
-                  </select>
+                    onChange={(v) => updateParam('status', v || null)}
+                    ariaLabel="Filter by status"
+                    triggerClassName="border-stone-800 bg-stone-950/70"
+                    options={[
+                      { value: '', label: 'All statuses' },
+                      { value: 'completed', label: 'Completed' },
+                      { value: 'info', label: 'Info' },
+                      { value: 'failed', label: 'Failed' },
+                      { value: 'cancelled', label: 'Cancelled' },
+                    ]}
+                  />
 
-                  <select
+                  <Select
                     id="history-user-filter"
-                    name="history-user-filter"
                     value={userId}
-                    onChange={(e) => updateParam('userId', e.target.value || null)}
-                    aria-label="Filter by user"
-                    className="rounded-lg border border-stone-800 bg-stone-950/70 px-2.5 py-1.5 text-xs text-stone-200 focus:border-amber-500/50 focus:outline-none"
-                  >
-                    <option value="">All users</option>
-                    {(data?.actors ?? []).map((actor) => (
-                      <option key={actor.id} value={actor.id}>
-                        {actor.username}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(v) => updateParam('userId', v || null)}
+                    ariaLabel="Filter by user"
+                    align="right"
+                    triggerClassName="border-stone-800 bg-stone-950/70"
+                    options={[
+                      { value: '', label: 'All users' },
+                      ...(data?.actors ?? []).map((actor) => ({
+                        value: actor.id,
+                        label: actor.username,
+                      })),
+                    ]}
+                  />
                 </div>
               </div>
 
@@ -577,20 +578,19 @@ export function HistoryPage() {
 
                   <div className="space-y-2 text-xs text-stone-300">
                     <p>Choose which history entries to remove from the activity log:</p>
-                    <select
+                    <Select
                       id="history-prune-days"
-                      name="history-prune-days"
                       value={String(pruneDays)}
-                      onChange={(e) =>
-                        setPruneDays(e.target.value === 'all' ? 'all' : Number(e.target.value))
-                      }
-                      className="w-full rounded-lg border border-stone-700 bg-stone-950 px-3 py-2 text-xs text-stone-100"
-                    >
-                      <option value="7">Older than 7 days</option>
-                      <option value="30">Older than 30 days</option>
-                      <option value="90">Older than 90 days</option>
-                      <option value="all">Clear all entries</option>
-                    </select>
+                      onChange={(v) => setPruneDays(v === 'all' ? 'all' : Number(v))}
+                      className="w-full"
+                      triggerClassName="px-3 py-2"
+                      options={[
+                        { value: '7', label: 'Older than 7 days' },
+                        { value: '30', label: 'Older than 30 days' },
+                        { value: '90', label: 'Older than 90 days' },
+                        { value: 'all', label: 'Clear all entries' },
+                      ]}
+                    />
                   </div>
 
                   <div className="flex justify-end gap-2">

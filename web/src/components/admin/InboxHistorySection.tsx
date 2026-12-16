@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 import { ApiError, api } from '../../lib/api';
 import type { InboxHistoryEntry } from '../../types/api';
 import { ConfirmModal } from '../ui/ConfirmModal';
+import { Select } from '../ui/Select';
 
 const ACTION_BADGES: Record<string, string> = {
   imported: 'bg-emerald-500/15 text-emerald-300 ring-emerald-500/25',
@@ -128,21 +129,18 @@ export function InboxHistorySection() {
       {expanded && (
         <div className="space-y-3 border-t border-stone-800/80 px-4 py-3.5 sm:px-5">
           <div className="flex flex-wrap items-center gap-2">
-            <select
+            <Select
               id="inbox-history-action-filter"
-              name="inboxHistoryActionFilter"
               value={actionFilter}
-              onChange={(e) =>
-                setActionFilter(e.target.value as '' | 'imported' | 'failed' | 'uploaded')
-              }
-              aria-label="Filter inbox history by action"
-              className="rounded-lg border border-stone-700 bg-stone-950 px-2.5 py-1.5 text-xs text-stone-200 focus:border-amber-500 focus:outline-none"
-            >
-              <option value="">All events</option>
-              <option value="imported">Imported</option>
-              <option value="uploaded">Uploaded</option>
-              <option value="failed">Failed</option>
-            </select>
+              onChange={(v) => setActionFilter(v as '' | 'imported' | 'failed' | 'uploaded')}
+              ariaLabel="Filter inbox history by action"
+              options={[
+                { value: '', label: 'All events' },
+                { value: 'imported', label: 'Imported' },
+                { value: 'uploaded', label: 'Uploaded' },
+                { value: 'failed', label: 'Failed' },
+              ]}
+            />
           </div>
 
           {error && (

@@ -22,6 +22,7 @@ import type { BatchJob, BookDetail } from '../../types/api';
 import { ClearableInput } from '../ui/ClearableInput';
 import { ConfirmModal } from '../ui/ConfirmModal';
 import { Modal } from '../ui/Modal';
+import { Select } from '../ui/Select';
 
 interface EditableChapterRow {
   localId: string;
@@ -975,16 +976,16 @@ export function ChapterEditorModal({
               <label htmlFor="chapter-import-format" className="text-xs font-medium text-stone-300">
                 Format:
               </label>
-              <select
+              <Select
                 id="chapter-import-format"
-                name="importFormat"
                 value={importFormat}
-                onChange={(e) => setImportFormat(e.target.value as 'text' | 'cue')}
-                className="rounded-lg border border-stone-700 bg-stone-950 px-2.5 py-1 text-xs text-stone-100"
-              >
-                <option value="text">Plain Text (HH:MM:SS Title)</option>
-                <option value="cue">CUE Sheet (.cue)</option>
-              </select>
+                onChange={(v) => setImportFormat(v as 'text' | 'cue')}
+                triggerClassName="py-1"
+                options={[
+                  { value: 'text', label: 'Plain Text (HH:MM:SS Title)' },
+                  { value: 'cue', label: 'CUE Sheet (.cue)' },
+                ]}
+              />
             </div>
             <textarea
               id="chapter-import-text"

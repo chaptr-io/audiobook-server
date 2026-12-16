@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Modal } from '../components/ui/Modal';
+import { Select } from '../components/ui/Select';
 import { ApiError, api } from '../lib/api';
 import { getEffectiveFolderMappings, PROTOCOL_SCHEME } from '../lib/client-paths';
 import { LibraryIcon } from '../lib/library-icons';
@@ -711,24 +712,23 @@ export function LibrariesPage({
                 >
                   Books to include
                 </label>
-                <select
+                <Select
                   id="sync-sidecars-scope"
-                  name="syncSidecarsScope"
                   value={syncSidecarsScope}
                   disabled={startingSidecarSync}
-                  onChange={(e) =>
-                    setSyncSidecarsScope(
-                      e.target.value as 'matched_or_analyzed' | 'matched' | 'all'
-                    )
+                  onChange={(v) =>
+                    setSyncSidecarsScope(v as 'matched_or_analyzed' | 'matched' | 'all')
                   }
-                  className="w-full rounded-lg border border-stone-700 bg-stone-950 px-2.5 py-1.5 text-xs text-stone-100 focus:border-amber-500/60 focus:outline-none focus:ring-1 focus:ring-amber-500/40 disabled:opacity-50"
-                >
-                  <option value="matched_or_analyzed">
-                    Matched or loudness-analyzed books (Recommended)
-                  </option>
-                  <option value="matched">Only matched books</option>
-                  <option value="all">All books in library</option>
-                </select>
+                  className="w-full"
+                  options={[
+                    {
+                      value: 'matched_or_analyzed',
+                      label: 'Matched or loudness-analyzed books (Recommended)',
+                    },
+                    { value: 'matched', label: 'Only matched books' },
+                    { value: 'all', label: 'All books in library' },
+                  ]}
+                />
               </div>
 
               <label

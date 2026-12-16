@@ -1,6 +1,6 @@
-import { ArrowLeft, ImagePlus, Link2, Loader2, Save, Sparkles, Trash2 } from 'lucide-react';
+import { ImagePlus, Link2, Loader2, Save, Sparkles, Trash2 } from 'lucide-react';
 import { type ChangeEvent, type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { useParams } from 'react-router-dom';
 import type { SelectionBatchActions } from '../components/batch/SelectionManageMenu';
 import { PageLoadingPlaceholder } from '../components/layout/PageLoadingBar';
 import { AuthorMatchPanel } from '../components/library/AuthorMatchPanel';
@@ -11,8 +11,11 @@ import { LazyRichTextEditor } from '../components/ui/LazyRichTextEditor';
 import { ExpandableRichText } from '../components/ui/RichText';
 import { useAuth } from '../context/AuthContext';
 import { useDownloads } from '../context/DownloadsContext';
+import { useHeaderBackAction } from '../context/HeaderBackContext';
+import { usePageAmbientCover } from '../context/PageAmbientContext';
 import { usePlayerState } from '../context/PlayerContext';
 import { ApiError, api } from '../lib/api';
+import { buildCoverUrl } from '../lib/cover-url';
 import { getCachedDetail, setCachedDetail } from '../lib/detail-cache';
 import { libraryPaths } from '../lib/library-routes';
 import { canUserDownload } from '../lib/permissions';
@@ -349,6 +352,22 @@ export function AuthorDetailPage({
     }
   }, [cacheKey, detail, authorId]);
 
+  const ambientCoverSrc = useMemo(() => {
+    if (detail?.imageUrl) {
+      return detail.updatedAt
+        ? `${detail.imageUrl}${detail.imageUrl.includes('?') ? '&' : '?'}v=${encodeURIComponent(detail.updatedAt)}`
+        : detail.imageUrl;
+    }
+    const firstBook = hydratedBooks.find((b) => Boolean(b.coverUrl)) ?? null;
+    if (!firstBook?.coverUrl) return null;
+    return buildCoverUrl(firstBook.coverUrl, {
+      version: coverVersions[firstBook.id] ?? 0,
+      size: 'thumb',
+    });
+  }, [detail?.imageUrl, detail?.updatedAt, hydratedBooks, coverVersions]);
+  usePageAmbientCover(ambientCoverSrc);
+  useHeaderBackAction({ to: paths.authors, label: 'Back to Authors' });
+
   if (loading && !detail) {
     return <PageLoadingPlaceholder active={true} variant="detail" />;
   }
@@ -618,16 +637,6 @@ export function AuthorDetailPage({
         isCheckingFileMetadata={isCheckingFileMetadata}
         onCheckFileMetadata={onCheckFileMetadata}
         heading={detail.name}
-        headerLeading={
-          <Link
-            to={paths.authors}
-            title="Back to Authors"
-            aria-label="Back to Authors"
-            className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-stone-800 bg-stone-900 text-stone-400 transition hover:border-stone-700 hover:bg-stone-800 hover:text-amber-300"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-          </Link>
-        }
         beforeContent={authorProfileContent}
         authorMissingActions={{
           checking: checkingAudible,

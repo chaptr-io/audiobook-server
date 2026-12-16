@@ -13,6 +13,7 @@ export type SurfaceEffectPreset =
   | 'film-grain';
 export type ResolvedSurfaceEffect = Exclude<SurfaceEffectPreset, 'auto'>;
 export type ChameleonMode = 'off' | 'accent' | 'full';
+export type ChromeStylePreset = 'glass' | 'classic';
 
 export interface ThemeStyleSettings {
   borders: BorderStylePreset;
@@ -22,6 +23,17 @@ export interface ThemeStyleSettings {
   shadowTint: ShadowTintMode;
   radius: RadiusStylePreset;
   ambientGlow: number;
+  pageAmbientBackdrop: boolean;
+  pageAmbientIntensity: number;
+  pageAmbientSize: number;
+  pageAmbientPosition: number;
+  chromeStyle: ChromeStylePreset;
+  headerGlassOpacity: number;
+  headerGlassBlur: number;
+  headerGlassBorder: number;
+  headerGlassSheen: number;
+  headerGlassSaturation: number;
+  headerGlassPill: boolean;
   surfaceEffect: SurfaceEffectPreset;
   surfaceEffectStrength: number;
   chameleonMode: ChameleonMode;
@@ -44,6 +56,17 @@ export const DEFAULT_THEME_STYLE: ThemeStyleSettings = {
   shadowTint: 'default',
   radius: 'default',
   ambientGlow: 100,
+  pageAmbientBackdrop: true,
+  pageAmbientIntensity: 100,
+  pageAmbientSize: 100,
+  pageAmbientPosition: 0,
+  chromeStyle: 'glass',
+  headerGlassOpacity: 18,
+  headerGlassBlur: 16,
+  headerGlassBorder: 26,
+  headerGlassSheen: 100,
+  headerGlassSaturation: 180,
+  headerGlassPill: true,
   surfaceEffect: 'auto',
   surfaceEffectStrength: 100,
   chameleonMode: 'off',
@@ -99,6 +122,10 @@ export function isValidChameleonMode(value: unknown): value is ChameleonMode {
   return value === 'off' || value === 'accent' || value === 'full';
 }
 
+export function isValidChromeStylePreset(value: unknown): value is ChromeStylePreset {
+  return value === 'glass' || value === 'classic';
+}
+
 export function normalizeShadowTint(value: unknown): ShadowTintMode | undefined {
   if (value === 'default' || value === 'accent') return value;
   if (typeof value === 'string') {
@@ -144,6 +171,39 @@ export function normalizeThemeStyleOverride(raw: unknown): ThemeStyleOverride | 
   }
   if (typeof obj.ambientGlow === 'number' && Number.isFinite(obj.ambientGlow)) {
     out.ambientGlow = Math.max(0, Math.min(150, Math.round(obj.ambientGlow)));
+  }
+  if (typeof obj.pageAmbientBackdrop === 'boolean') {
+    out.pageAmbientBackdrop = obj.pageAmbientBackdrop;
+  }
+  if (typeof obj.pageAmbientIntensity === 'number' && Number.isFinite(obj.pageAmbientIntensity)) {
+    out.pageAmbientIntensity = Math.max(0, Math.min(200, Math.round(obj.pageAmbientIntensity)));
+  }
+  if (typeof obj.pageAmbientSize === 'number' && Number.isFinite(obj.pageAmbientSize)) {
+    out.pageAmbientSize = Math.max(50, Math.min(180, Math.round(obj.pageAmbientSize)));
+  }
+  if (typeof obj.pageAmbientPosition === 'number' && Number.isFinite(obj.pageAmbientPosition)) {
+    out.pageAmbientPosition = Math.max(-100, Math.min(100, Math.round(obj.pageAmbientPosition)));
+  }
+  if (isValidChromeStylePreset(obj.chromeStyle)) {
+    out.chromeStyle = obj.chromeStyle;
+  }
+  if (typeof obj.headerGlassOpacity === 'number' && Number.isFinite(obj.headerGlassOpacity)) {
+    out.headerGlassOpacity = Math.max(0, Math.min(100, Math.round(obj.headerGlassOpacity)));
+  }
+  if (typeof obj.headerGlassBlur === 'number' && Number.isFinite(obj.headerGlassBlur)) {
+    out.headerGlassBlur = Math.max(0, Math.min(32, Math.round(obj.headerGlassBlur)));
+  }
+  if (typeof obj.headerGlassBorder === 'number' && Number.isFinite(obj.headerGlassBorder)) {
+    out.headerGlassBorder = Math.max(0, Math.min(100, Math.round(obj.headerGlassBorder)));
+  }
+  if (typeof obj.headerGlassSheen === 'number' && Number.isFinite(obj.headerGlassSheen)) {
+    out.headerGlassSheen = Math.max(0, Math.min(150, Math.round(obj.headerGlassSheen)));
+  }
+  if (typeof obj.headerGlassSaturation === 'number' && Number.isFinite(obj.headerGlassSaturation)) {
+    out.headerGlassSaturation = Math.max(100, Math.min(240, Math.round(obj.headerGlassSaturation)));
+  }
+  if (typeof obj.headerGlassPill === 'boolean') {
+    out.headerGlassPill = obj.headerGlassPill;
   }
   if (isValidSurfaceEffectPreset(obj.surfaceEffect)) {
     out.surfaceEffect = obj.surfaceEffect;
@@ -213,6 +273,17 @@ export function isDefaultThemeStyle(style: ThemeStyleSettings): boolean {
     style.shadowTint === DEFAULT_THEME_STYLE.shadowTint &&
     style.radius === DEFAULT_THEME_STYLE.radius &&
     style.ambientGlow === DEFAULT_THEME_STYLE.ambientGlow &&
+    style.pageAmbientBackdrop === DEFAULT_THEME_STYLE.pageAmbientBackdrop &&
+    style.pageAmbientIntensity === DEFAULT_THEME_STYLE.pageAmbientIntensity &&
+    style.pageAmbientSize === DEFAULT_THEME_STYLE.pageAmbientSize &&
+    style.pageAmbientPosition === DEFAULT_THEME_STYLE.pageAmbientPosition &&
+    style.chromeStyle === DEFAULT_THEME_STYLE.chromeStyle &&
+    style.headerGlassOpacity === DEFAULT_THEME_STYLE.headerGlassOpacity &&
+    style.headerGlassBlur === DEFAULT_THEME_STYLE.headerGlassBlur &&
+    style.headerGlassBorder === DEFAULT_THEME_STYLE.headerGlassBorder &&
+    style.headerGlassSheen === DEFAULT_THEME_STYLE.headerGlassSheen &&
+    style.headerGlassSaturation === DEFAULT_THEME_STYLE.headerGlassSaturation &&
+    style.headerGlassPill === DEFAULT_THEME_STYLE.headerGlassPill &&
     style.surfaceEffect === DEFAULT_THEME_STYLE.surfaceEffect &&
     style.surfaceEffectStrength === DEFAULT_THEME_STYLE.surfaceEffectStrength &&
     style.chameleonMode === DEFAULT_THEME_STYLE.chameleonMode &&
@@ -289,6 +360,11 @@ export const THEME_STYLE_CSS_VAR_KEYS = [
   '--theme-border-override',
   '--theme-border-override-strong',
   '--theme-surface-effect-strength',
+  '--header-glass-opacity',
+  '--header-glass-blur',
+  '--header-glass-border',
+  '--header-glass-sheen',
+  '--header-glass-saturation',
 ] as const;
 
 export function buildThemeStyleCssVars(
@@ -411,6 +487,28 @@ export function buildThemeStyleCssVars(
       .replace(/\.$/, '');
   }
 
+  // 5. Header glass button styling
+  if (style.headerGlassOpacity !== DEFAULT_THEME_STYLE.headerGlassOpacity) {
+    vars['--header-glass-opacity'] =
+      `${Math.max(0, Math.min(100, Math.round(style.headerGlassOpacity)))}%`;
+  }
+  if (style.headerGlassBlur !== DEFAULT_THEME_STYLE.headerGlassBlur) {
+    vars['--header-glass-blur'] =
+      `${Math.max(0, Math.min(32, Math.round(style.headerGlassBlur)))}px`;
+  }
+  if (style.headerGlassBorder !== DEFAULT_THEME_STYLE.headerGlassBorder) {
+    vars['--header-glass-border'] =
+      `${Math.max(0, Math.min(100, Math.round(style.headerGlassBorder)))}%`;
+  }
+  if (style.headerGlassSheen !== DEFAULT_THEME_STYLE.headerGlassSheen) {
+    const scaled = Math.max(0, Math.min(1.5, style.headerGlassSheen / 100));
+    vars['--header-glass-sheen'] = scaled.toFixed(3).replace(/0+$/, '').replace(/\.$/, '');
+  }
+  if (style.headerGlassSaturation !== DEFAULT_THEME_STYLE.headerGlassSaturation) {
+    vars['--header-glass-saturation'] =
+      `${Math.max(100, Math.min(240, Math.round(style.headerGlassSaturation)))}%`;
+  }
+
   return vars;
 }
 
@@ -450,6 +548,33 @@ export function getThemeStyleSummaryParts(style: ThemeStyleSettings): string[] {
 
   if (style.ambientGlow !== 100) {
     parts.push(`Glow ${style.ambientGlow}%`);
+  }
+  if (!style.pageAmbientBackdrop) {
+    parts.push('No page glow');
+  } else {
+    if (style.pageAmbientIntensity !== 100) {
+      parts.push(`Page glow ${style.pageAmbientIntensity}%`);
+    }
+    if (style.pageAmbientSize !== 100) {
+      parts.push(`Glow size ${style.pageAmbientSize}%`);
+    }
+    if (style.pageAmbientPosition !== 0) {
+      parts.push(
+        `Glow pos ${style.pageAmbientPosition > 0 ? `+${style.pageAmbientPosition}` : style.pageAmbientPosition}%`
+      );
+    }
+  }
+  if (style.chromeStyle === 'classic') {
+    parts.push('Classic chrome');
+  } else if (
+    style.headerGlassOpacity !== DEFAULT_THEME_STYLE.headerGlassOpacity ||
+    style.headerGlassBlur !== DEFAULT_THEME_STYLE.headerGlassBlur ||
+    style.headerGlassBorder !== DEFAULT_THEME_STYLE.headerGlassBorder ||
+    style.headerGlassSheen !== DEFAULT_THEME_STYLE.headerGlassSheen ||
+    style.headerGlassSaturation !== DEFAULT_THEME_STYLE.headerGlassSaturation ||
+    style.headerGlassPill !== DEFAULT_THEME_STYLE.headerGlassPill
+  ) {
+    parts.push('Custom glass');
   }
 
   if (style.surfaceEffect !== 'auto') {

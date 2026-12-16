@@ -1,0 +1,158 @@
+import { useEffect, useState } from 'react';
+import { usePageAmbientState } from '../../context/PageAmbientContext';
+import {
+  type CoverAmbientPalette,
+  extractCoverPaletteFromUrl,
+  getCachedCoverPalette,
+  toRgbaCss,
+} from '../../lib/cover-palette';
+
+export interface PageAmbientBackdropViewProps {
+  coverSrc: string | null;
+  enabled: boolean;
+  intensity?: number;
+  size?: number;
+  position?: number;
+}
+
+function clampAlpha(value: number): number {
+  return Math.max(0, Math.min(0.95, value));
+}
+
+/**
+ * Pure presentation component for the top-of-page ambient cover-color gradient.
+ * Sits at the top of the root shell (bleeding behind AppHeader & StickyToolbar) and
+ * fades smoothly into the page background as you scroll.
+ */
+export function PageAmbientBackdropView({
+  coverSrc,
+  enabled,
+  intensity = 100,
+  size = 100,
+  position = 0,
+}: PageAmbientBackdropViewProps) {
+  const [palette, setPalette] = useState<CoverAmbientPalette | null>(() =>
+    enabled ? getCachedCoverPalette(coverSrc) : null
+  );
+
+  useEffect(() => {
+    if (!enabled || !coverSrc) {
+      setPalette(null);
+      return;
+    }
+
+    const cached = getCachedCoverPalette(coverSrc);
+    if (cached) {
+      setPalette(cached);
+      return;
+    }
+
+    let active = true;
+    void extractCoverPaletteFromUrl(coverSrc).then((extracted) => {
+      if (active) {
+        setPalette(extracted);
+      }
+    });
+
+    return () => {
+      active = false;
+    };
+  }, [coverSrc, enabled]);
+
+  const intensityScale = Math.max(0, Math.min(2, intensity / 100));
+  const sizeScale = Math.max(0.5, Math.min(1.8, size / 100));
+  const verticalOffsetPx = Math.round((Math.max(-100, Math.min(100, position)) / 100) * 160);
+  const backdropBaseHeightPx = Math.round(440 * sizeScale + Math.max(0, verticalOffsetPx));
+  const isVisible = Boolean(enabled && coverSrc && palette && intensityScale > 0);
+  const washOpacity = isVisible ? 'var(--page-ambient-opacity, 1)' : 0;
+
+  return (
+    <>
+      {enabled && (
+        <div
+          aria-hidden="true"
+          data-testid="page-ambient-backdrop"
+          data-active={isVisible ? 'true' : 'false'}
+          className="pointer-events-none absolute inset-x-0 top-0 -z-10 overflow-hidden select-none"
+          style={{
+            height: `calc(${backdropBaseHeightPx}px + var(--app-header-height, 65px))`,
+            maskImage:
+              'linear-gradient(to bottom, black 0%, black 38%, rgba(0, 0, 0, 0.48) 70%, transparent 100%)',
+            WebkitMaskImage:
+              'linear-gradient(to bottom, black 0%, black 38%, rgba(0, 0, 0, 0.48) 70%, transparent 100%)',
+          }}
+        >
+          <div
+            className="absolute inset-0"
+            style={{
+              transform: `translateY(${verticalOffsetPx}px) scale(${sizeScale})`,
+              transformOrigin: 'top center',
+            }}
+          >
+            {/* Primary wash — broad upper-left / top-center color field */}
+            <div
+              className="absolute -left-[18%] -top-[22%] h-[440px] w-[85%] max-w-[960px] rounded-full transition-[background,opacity] duration-500 motion-reduce:transition-none"
+              style={{
+                opacity: washOpacity,
+                background: palette
+                  ? `radial-gradient(ellipse at center, ${toRgbaCss(palette.primary, clampAlpha(0.56 * intensityScale))} 0%, ${toRgbaCss(palette.primary, clampAlpha(0.24 * intensityScale))} 44%, transparent 74%)`
+                  : 'transparent',
+              }}
+            />
+
+            {/* Secondary wash — upper-right complementary bloom */}
+            <div
+              className="absolute -right-[14%] -top-[14%] h-[400px] w-[75%] max-w-[840px] rounded-full transition-[background,opacity] duration-500 motion-reduce:transition-none"
+              style={{
+                opacity: washOpacity,
+                background: palette
+                  ? `radial-gradient(ellipse at center, ${toRgbaCss(palette.secondary, clampAlpha(0.46 * intensityScale))} 0%, ${toRgbaCss(palette.secondary, clampAlpha(0.18 * intensityScale))} 45%, transparent 74%)`
+                  : 'transparent',
+              }}
+            />
+
+            {/* Accent wash — softer center-top highlight for depth */}
+            <div
+              className="absolute left-1/2 -top-[4%] h-[360px] w-[72%] max-w-[780px] -translate-x-1/2 rounded-full transition-[background,opacity] duration-500 motion-reduce:transition-none"
+              style={{
+                opacity: washOpacity,
+                background: palette
+                  ? `radial-gradient(ellipse at center, ${toRgbaCss(palette.accent, clampAlpha(0.34 * intensityScale))} 0%, ${toRgbaCss(palette.accent, clampAlpha(0.12 * intensityScale))} 46%, transparent 74%)`
+                  : 'transparent',
+              }}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Soft borderless vertical fade behind sticky header & toolbar across all pages as you scroll */}
+      <div
+        aria-hidden="true"
+        data-testid="page-header-scroll-scrim"
+        className="pointer-events-none fixed inset-x-0 top-0 z-[24] select-none"
+        style={{
+          height: 'calc(var(--app-sticky-top, 65px) + 84px)',
+          opacity: 'var(--ambient-scroll-progress, 0)',
+          background:
+            'linear-gradient(to bottom, var(--theme-bg) 0%, color-mix(in oklab, var(--theme-bg) 88%, transparent) 48%, color-mix(in oklab, var(--theme-bg) 42%, transparent) 78%, transparent 100%)',
+        }}
+      />
+    </>
+  );
+}
+
+/**
+ * Connected top-of-page ambient backdrop driven by PageAmbientContext.
+ */
+export function PageAmbientBackdrop() {
+  const { coverSrc, enabled, intensity, size, position } = usePageAmbientState();
+  return (
+    <PageAmbientBackdropView
+      coverSrc={coverSrc}
+      enabled={enabled}
+      intensity={intensity}
+      size={size}
+      position={position}
+    />
+  );
+}

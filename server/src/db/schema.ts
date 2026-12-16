@@ -644,6 +644,7 @@ export const userPreferences = sqliteTable('user_preferences', {
   pageTransitionMs: integer('page_transition_ms').notNull().default(0),
   theme: text('theme').notNull().default('warm-stone'),
   customThemes: text('custom_themes').notNull().default('[]'),
+  favoriteThemes: text('favorite_themes').notNull().default('[]'),
   themeStyle: text('theme_style'),
   androidTheme: text('android_theme'),
   androidThemeStyle: text('android_theme_style'),

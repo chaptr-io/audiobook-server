@@ -12,10 +12,9 @@ import {
   MergeDuplicateAuthorsModal,
 } from '../components/library/MergeDuplicateAuthorsModal';
 import { NormalizeAuthorRolesModal } from '../components/library/NormalizeAuthorRolesModal';
-import { FilterDropdown } from '../components/ui/FilterDropdown';
-import { SortDropdown, type SortDropdownOption } from '../components/ui/SortDropdown';
+import { BrowseViewMenu } from '../components/ui/BrowseViewMenu';
+import type { SortDropdownOption } from '../components/ui/SortDropdown';
 import { StickyToolbar } from '../components/ui/StickyToolbar';
-import { ToolbarDisplaySection } from '../components/ui/ToolbarDisplaySection';
 import { ToolbarMenu, ToolbarMenuSection } from '../components/ui/ToolbarMenu';
 import { useDownloads } from '../context/DownloadsContext';
 import { ApiError, api } from '../lib/api';
@@ -329,264 +328,264 @@ export function AuthorsPage({
         left={<h1 className="truncate text-lg font-bold text-stone-100">Authors</h1>}
         controls={
           <>
-            <ToolbarMenu
-              open={manageMenuOpen}
-              onOpenChange={setManageMenuOpen}
-              label={
-                startingAudibleCheck ? 'Checking…' : startingMissingPhotos ? 'Matching…' : 'Manage'
-              }
-              ariaLabel={
-                startingAudibleCheck
-                  ? 'Checking authors on Audible'
-                  : startingMissingPhotos
-                    ? 'Matching missing author photos'
-                    : 'Manage authors'
-              }
-              title="Manage & View Options"
-              busy={startingAudibleCheck || startingMissingPhotos}
-            >
-              <ToolbarDisplaySection
-                viewMode={viewMode}
-                onViewModeChange={setViewMode}
-                cardSizePx={cardSizePx}
-                canShrink={canShrink}
-                canGrow={canGrow}
-                onShrink={() => setCardSizePx((prev) => stepCardSize(prev, -1))}
-                onGrow={() => setCardSizePx((prev) => stepCardSize(prev, 1))}
-                itemLabel="author"
-              />
-              {isAdmin && authors.length > 0 && (
-                <>
-                  <ToolbarMenuSection label="Metadata & Matching" />
-                  <button
-                    type="button"
-                    role="menuitem"
-                    disabled={!downloads.isOnline}
-                    title={
-                      !downloads.isOnline
-                        ? 'Reconnect to match authors'
-                        : 'Configure region and overwrite options for batch author matching'
+            <BrowseViewMenu
+              display={{
+                viewMode,
+                onViewModeChange: setViewMode,
+                cardSizePx,
+                canShrink,
+                canGrow,
+                onShrink: () => setCardSizePx((prev) => stepCardSize(prev, -1)),
+                onGrow: () => setCardSizePx((prev) => stepCardSize(prev, 1)),
+                itemLabel: 'author',
+              }}
+              sort={{
+                options: AUTHOR_SORT_OPTIONS,
+                value: sortField,
+                direction: sortDir,
+                onChange: (nextField, nextDir) => {
+                  setSortField(nextField);
+                  setSortDir(nextDir);
+                },
+              }}
+              filter={
+                authors.length > 0
+                  ? {
+                      options: filterPills,
+                      value: filter,
+                      defaultValue: 'all',
+                      onChange: setFilter,
                     }
-                    onClick={() => {
-                      setManageMenuOpen(false);
-                      setShowBatchMatch(true);
-                    }}
-                    className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
-                  >
-                    <span
-                      aria-hidden="true"
-                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/25"
-                    >
-                      <Sparkles className="h-3.5 w-3.5" />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200 group-disabled:text-stone-300">
-                        Match All Authors
-                      </span>
-                      <span className="block truncate text-[11px] text-stone-400">
-                        {!downloads.isOnline
-                          ? 'Reconnect to match authors'
-                          : 'Fetch photos & bios from Audnexus'}
-                      </span>
-                    </span>
-                  </button>
+                  : undefined
+              }
+              ariaLabel="View, sort, and filter authors"
+              menuAriaLabel="Author view options"
+            />
 
-                  <button
-                    type="button"
-                    role="menuitem"
-                    disabled={
-                      startingMissingPhotos || counts.missingPhoto === 0 || !downloads.isOnline
-                    }
-                    title={
-                      !downloads.isOnline
+            {isAdmin && authors.length > 0 && (
+              <ToolbarMenu
+                open={manageMenuOpen}
+                onOpenChange={setManageMenuOpen}
+                label={
+                  startingAudibleCheck
+                    ? 'Checking…'
+                    : startingMissingPhotos
+                      ? 'Matching…'
+                      : 'Manage'
+                }
+                ariaLabel={
+                  startingAudibleCheck
+                    ? 'Checking authors on Audible'
+                    : startingMissingPhotos
+                      ? 'Matching missing author photos'
+                      : 'Manage authors'
+                }
+                title="Manage authors"
+                busy={startingAudibleCheck || startingMissingPhotos}
+              >
+                <ToolbarMenuSection label="Metadata & Matching" first />
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={!downloads.isOnline}
+                  title={
+                    !downloads.isOnline
+                      ? 'Reconnect to match authors'
+                      : 'Configure region and overwrite options for batch author matching'
+                  }
+                  onClick={() => {
+                    setManageMenuOpen(false);
+                    setShowBatchMatch(true);
+                  }}
+                  className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
+                >
+                  <span
+                    aria-hidden="true"
+                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/25"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200 group-disabled:text-stone-300">
+                      Match All Authors
+                    </span>
+                    <span className="block truncate text-[11px] text-stone-400">
+                      {!downloads.isOnline
+                        ? 'Reconnect to match authors'
+                        : 'Fetch photos & bios from Audnexus'}
+                    </span>
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={
+                    startingMissingPhotos || counts.missingPhoto === 0 || !downloads.isOnline
+                  }
+                  title={
+                    !downloads.isOnline
+                      ? 'Reconnect to match authors'
+                      : counts.missingPhoto === 0
+                        ? 'All authors already have a photo'
+                        : `Fetch photos for ${counts.missingPhoto} authors missing one`
+                  }
+                  onClick={() => {
+                    setManageMenuOpen(false);
+                    void handleStartMatchMissingPhotos();
+                  }}
+                  className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
+                >
+                  <span
+                    aria-hidden="true"
+                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-stone-800/80 text-stone-300 ring-1 ring-stone-700/80"
+                  >
+                    {startingMissingPhotos ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-400" />
+                    ) : (
+                      <ImagePlus className="h-3.5 w-3.5" />
+                    )}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center justify-between gap-2">
+                      <span className="truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200 group-disabled:text-stone-300">
+                        {startingMissingPhotos
+                          ? 'Matching Missing Photos…'
+                          : 'Match Missing Photos'}
+                      </span>
+                      {counts.missingPhoto > 0 && (
+                        <span className="shrink-0 rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
+                          {counts.missingPhoto}
+                        </span>
+                      )}
+                    </span>
+                    <span className="block truncate text-[11px] text-stone-400">
+                      {!downloads.isOnline
                         ? 'Reconnect to match authors'
                         : counts.missingPhoto === 0
                           ? 'All authors already have a photo'
-                          : `Fetch photos for ${counts.missingPhoto} authors missing one`
-                    }
-                    onClick={() => {
-                      setManageMenuOpen(false);
-                      void handleStartMatchMissingPhotos();
-                    }}
-                    className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
+                          : 'Quick-match authors without a portrait'}
+                    </span>
+                  </span>
+                </button>
+
+                <div className="my-1 border-t border-stone-800/80" />
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={startingAudibleCheck || !downloads.isOnline}
+                  title={
+                    !downloads.isOnline
+                      ? 'Reconnect to check authors on Audible'
+                      : 'Check all authors on Audible for missing released books'
+                  }
+                  onClick={() => {
+                    setManageMenuOpen(false);
+                    setAudibleScopeModalOpen(true);
+                  }}
+                  className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
+                >
+                  <span
+                    aria-hidden="true"
+                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/25"
                   >
-                    <span
-                      aria-hidden="true"
-                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-stone-800/80 text-stone-300 ring-1 ring-stone-700/80"
-                    >
-                      {startingMissingPhotos ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-400" />
-                      ) : (
-                        <ImagePlus className="h-3.5 w-3.5" />
+                    {startingAudibleCheck ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Search className="h-3.5 w-3.5" />
+                    )}
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200 group-disabled:text-stone-300">
+                      {startingAudibleCheck ? 'Checking Audible…' : 'Check Audible'}
+                    </span>
+                    <span className="block truncate text-[11px] text-stone-400">
+                      {!downloads.isOnline
+                        ? 'Reconnect to check Audible'
+                        : 'Find missing books across all authors'}
+                    </span>
+                  </span>
+                </button>
+
+                <ToolbarMenuSection label="Cleanup" />
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={!downloads.isOnline}
+                  title={
+                    !downloads.isOnline
+                      ? 'Reconnect to merge duplicate authors'
+                      : 'Find and merge near-duplicate author names'
+                  }
+                  onClick={() => {
+                    setManageMenuOpen(false);
+                    setShowMergeDuplicates(true);
+                  }}
+                  className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
+                >
+                  <span
+                    aria-hidden="true"
+                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-stone-800/80 text-stone-300 ring-1 ring-stone-700/80"
+                  >
+                    <GitMerge className="h-3.5 w-3.5" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-center justify-between gap-2">
+                      <span className="truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200 group-disabled:text-stone-300">
+                        Find / Merge Duplicates
+                      </span>
+                      {duplicateGroups.length > 0 && (
+                        <span className="shrink-0 rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
+                          {duplicateGroups.length}
+                        </span>
                       )}
                     </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="flex items-center justify-between gap-2">
-                        <span className="truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200 group-disabled:text-stone-300">
-                          {startingMissingPhotos
-                            ? 'Matching Missing Photos…'
-                            : 'Match Missing Photos'}
-                        </span>
-                        {counts.missingPhoto > 0 && (
-                          <span className="shrink-0 rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
-                            {counts.missingPhoto}
-                          </span>
-                        )}
-                      </span>
-                      <span className="block truncate text-[11px] text-stone-400">
-                        {!downloads.isOnline
-                          ? 'Reconnect to match authors'
-                          : counts.missingPhoto === 0
-                            ? 'All authors already have a photo'
-                            : 'Quick-match authors without a portrait'}
-                      </span>
+                    <span className="block truncate text-[11px] text-stone-400">
+                      {!downloads.isOnline
+                        ? 'Reconnect to merge authors'
+                        : duplicateGroups.length > 0
+                          ? `${duplicateGroups.length} potential duplicate ${duplicateGroups.length === 1 ? 'group' : 'groups'} found`
+                          : 'Combine near-duplicate author names'}
                     </span>
-                  </button>
+                  </span>
+                </button>
 
-                  <div className="my-1 border-t border-stone-800/80" />
-
-                  <button
-                    type="button"
-                    role="menuitem"
-                    disabled={startingAudibleCheck || !downloads.isOnline}
-                    title={
-                      !downloads.isOnline
-                        ? 'Reconnect to check authors on Audible'
-                        : 'Check all authors on Audible for missing released books'
-                    }
-                    onClick={() => {
-                      setManageMenuOpen(false);
-                      setAudibleScopeModalOpen(true);
-                    }}
-                    className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={!downloads.isOnline}
+                  title={
+                    !downloads.isOnline
+                      ? 'Reconnect to normalize author roles'
+                      : 'Standardize author role suffixes like "- translated by" to "- translator"'
+                  }
+                  onClick={() => {
+                    setManageMenuOpen(false);
+                    setShowNormalizeRoles(true);
+                  }}
+                  className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
+                >
+                  <span
+                    aria-hidden="true"
+                    className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-stone-800/80 text-stone-300 ring-1 ring-stone-700/80"
                   >
-                    <span
-                      aria-hidden="true"
-                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/25"
-                    >
-                      {startingAudibleCheck ? (
-                        <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                      ) : (
-                        <Search className="h-3.5 w-3.5" />
-                      )}
+                    <Sparkles className="h-3.5 w-3.5" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200 group-disabled:text-stone-300">
+                      Normalize Author Roles
                     </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200 group-disabled:text-stone-300">
-                        {startingAudibleCheck ? 'Checking Audible…' : 'Check Audible'}
-                      </span>
-                      <span className="block truncate text-[11px] text-stone-400">
-                        {!downloads.isOnline
-                          ? 'Reconnect to check Audible'
-                          : 'Find missing books across all authors'}
-                      </span>
+                    <span className="block truncate text-[11px] text-stone-400">
+                      {!downloads.isOnline
+                        ? 'Reconnect to normalize roles'
+                        : 'Clean up "- translated by", "- edited by", etc.'}
                     </span>
-                  </button>
-
-                  <ToolbarMenuSection label="Cleanup" />
-
-                  <button
-                    type="button"
-                    role="menuitem"
-                    disabled={!downloads.isOnline}
-                    title={
-                      !downloads.isOnline
-                        ? 'Reconnect to merge duplicate authors'
-                        : 'Find and merge near-duplicate author names'
-                    }
-                    onClick={() => {
-                      setManageMenuOpen(false);
-                      setShowMergeDuplicates(true);
-                    }}
-                    className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
-                  >
-                    <span
-                      aria-hidden="true"
-                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-stone-800/80 text-stone-300 ring-1 ring-stone-700/80"
-                    >
-                      <GitMerge className="h-3.5 w-3.5" />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="flex items-center justify-between gap-2">
-                        <span className="truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200 group-disabled:text-stone-300">
-                          Find / Merge Duplicates
-                        </span>
-                        {duplicateGroups.length > 0 && (
-                          <span className="shrink-0 rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
-                            {duplicateGroups.length}
-                          </span>
-                        )}
-                      </span>
-                      <span className="block truncate text-[11px] text-stone-400">
-                        {!downloads.isOnline
-                          ? 'Reconnect to merge authors'
-                          : duplicateGroups.length > 0
-                            ? `${duplicateGroups.length} potential duplicate ${duplicateGroups.length === 1 ? 'group' : 'groups'} found`
-                            : 'Combine near-duplicate author names'}
-                      </span>
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    role="menuitem"
-                    disabled={!downloads.isOnline}
-                    title={
-                      !downloads.isOnline
-                        ? 'Reconnect to normalize author roles'
-                        : 'Standardize author role suffixes like "- translated by" to "- translator"'
-                    }
-                    onClick={() => {
-                      setManageMenuOpen(false);
-                      setShowNormalizeRoles(true);
-                    }}
-                    className="group flex w-full items-center gap-2.5 px-3 py-2 text-left transition hover:bg-stone-800/90 focus:bg-stone-800/90 focus:outline-none disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
-                  >
-                    <span
-                      aria-hidden="true"
-                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-stone-800/80 text-stone-300 ring-1 ring-stone-700/80"
-                    >
-                      <Sparkles className="h-3.5 w-3.5" />
-                    </span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-xs font-medium text-stone-100 transition group-hover:text-amber-200 group-disabled:text-stone-300">
-                        Normalize Author Roles
-                      </span>
-                      <span className="block truncate text-[11px] text-stone-400">
-                        {!downloads.isOnline
-                          ? 'Reconnect to normalize roles'
-                          : 'Clean up "- translated by", "- edited by", etc.'}
-                      </span>
-                    </span>
-                  </button>
-                </>
-              )}
-            </ToolbarMenu>
-
-            {/* Filter dropdown */}
-            {authors.length > 0 && (
-              <FilterDropdown
-                options={filterPills}
-                value={filter}
-                defaultValue="all"
-                onChange={setFilter}
-                ariaLabel="Filter authors"
-                menuAriaLabel="Filter authors"
-              />
+                  </span>
+                </button>
+              </ToolbarMenu>
             )}
-
-            {/* Click-twice-to-reverse Sort dropdown */}
-            <SortDropdown
-              options={AUTHOR_SORT_OPTIONS}
-              value={sortField}
-              direction={sortDir}
-              onChange={(nextField, nextDir) => {
-                setSortField(nextField);
-                setSortDir(nextDir);
-              }}
-              ariaLabel="Sort authors"
-              className="min-w-0 shrink-0"
-              buttonClassName="max-w-[96px] min-w-0 sm:max-w-none sm:min-w-[175px]"
-            />
           </>
         }
       />

@@ -3,6 +3,7 @@ import { useState } from 'react';
 import type { LibrarySummary, OrganizePlan } from '../../../types/api';
 import { ClearableInput } from '../../ui/ClearableInput';
 import { Modal } from '../../ui/Modal';
+import { Select } from '../../ui/Select';
 
 export type PreviewFilter = 'changes' | 'conflicts' | 'pinned' | 'unchanged';
 export type MatchFilter = 'all' | 'matched' | 'unmatched';
@@ -86,22 +87,22 @@ export function OrganizeOptionsStrip({
             >
               Destination Library
             </label>
-            <select
+            <Select
               id="organize-target-library"
-              name="targetLibraryId"
               disabled={loading || starting}
               value={selectedTargetLibraryId}
-              onChange={(e) => onChangeTargetLibrary(e.target.value)}
-              className="min-w-0 flex-1 rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1 text-xs text-stone-100 outline-none focus:border-amber-500/50 disabled:opacity-50"
-            >
-              <option value="">Keep current library</option>
-              {libraries.map((lib) => (
-                <option key={lib.id} value={lib.id}>
-                  {lib.name}
-                  {lib.id === sourceLibraryId ? ' (current)' : ''}
-                </option>
-              ))}
-            </select>
+              onChange={onChangeTargetLibrary}
+              variant="surface"
+              className="min-w-0 flex-1"
+              triggerClassName="border-stone-700 py-1"
+              options={[
+                { value: '', label: 'Keep current library' },
+                ...libraries.map((lib) => ({
+                  value: lib.id,
+                  label: `${lib.name}${lib.id === sourceLibraryId ? ' (current)' : ''}`,
+                })),
+              ]}
+            />
           </div>
 
           {selectedTargetLibrary && selectedTargetLibrary.folders.length > 1 && (
@@ -112,20 +113,19 @@ export function OrganizeOptionsStrip({
               >
                 Destination Folder
               </label>
-              <select
+              <Select
                 id="organize-target-folder"
-                name="targetFolderId"
                 disabled={loading || starting}
                 value={selectedTargetFolderId}
-                onChange={(e) => onChangeTargetFolder(e.target.value)}
-                className="min-w-0 flex-1 rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1 text-xs text-stone-100 outline-none focus:border-amber-500/50 disabled:opacity-50"
-              >
-                {selectedTargetLibrary.folders.map((folder) => (
-                  <option key={folder.id} value={folder.id}>
-                    {folder.fullPath}
-                  </option>
-                ))}
-              </select>
+                onChange={onChangeTargetFolder}
+                variant="surface"
+                className="min-w-0 flex-1"
+                triggerClassName="border-stone-700 py-1"
+                options={selectedTargetLibrary.folders.map((folder) => ({
+                  value: folder.id,
+                  label: folder.fullPath,
+                }))}
+              />
             </div>
           )}
         </div>
@@ -279,32 +279,32 @@ export function OrganizeOptionsStrip({
                   </button>
                 )}
                 <div className="grid min-w-0 flex-1 grid-cols-2 gap-2 sm:flex sm:flex-none">
-                  <select
+                  <Select
                     id="organize-sort-by"
-                    name="sortBy"
-                    aria-label="Sort books by"
+                    ariaLabel="Sort books by"
                     value={sortBy}
-                    onChange={(e) => onChangeSortBy(e.target.value as OrganizeSortBy)}
-                    className="w-full rounded-lg border border-stone-800 bg-stone-950 px-2.5 py-1.5 text-xs text-stone-200 outline-none focus:border-amber-500/50 sm:w-auto sm:py-1"
-                  >
-                    <option value="series">Sort: Series</option>
-                    <option value="author">Sort: Author</option>
-                    <option value="title">Sort: Title</option>
-                  </select>
-                  <select
+                    onChange={(v) => onChangeSortBy(v as OrganizeSortBy)}
+                    className="w-full sm:w-auto"
+                    triggerClassName="border-stone-800 sm:py-1"
+                    options={[
+                      { value: 'series', label: 'Sort: Series' },
+                      { value: 'author', label: 'Sort: Author' },
+                      { value: 'title', label: 'Sort: Title' },
+                    ]}
+                  />
+                  <Select
                     id="organize-page-size"
-                    name="pageSize"
-                    aria-label="Books per page"
-                    value={pageSize}
-                    onChange={(e) => onChangePageSize(Number(e.target.value) as OrganizePageSize)}
-                    className="w-full rounded-lg border border-stone-800 bg-stone-950 px-2.5 py-1.5 text-xs text-stone-200 outline-none focus:border-amber-500/50 sm:w-auto sm:py-1"
-                  >
-                    {ORGANIZE_PAGE_SIZE_OPTIONS.map((size) => (
-                      <option key={size} value={size}>
-                        Show: {size}
-                      </option>
-                    ))}
-                  </select>
+                    ariaLabel="Books per page"
+                    value={String(pageSize)}
+                    onChange={(v) => onChangePageSize(Number(v) as OrganizePageSize)}
+                    align="right"
+                    className="w-full sm:w-auto"
+                    triggerClassName="border-stone-800 sm:py-1"
+                    options={ORGANIZE_PAGE_SIZE_OPTIONS.map((size) => ({
+                      value: String(size),
+                      label: `Show: ${size}`,
+                    }))}
+                  />
                 </div>
               </div>
               {plan.totalBooks > 4 && (

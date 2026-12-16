@@ -9,6 +9,7 @@ import {
   BorderStylePresetSchema,
   BuiltinVisualThemeSchema,
   ChameleonModeSchema,
+  ChromeStylePresetSchema,
   CustomSearchLinkSchema,
   EqBandsSchema,
   EqPresetSchema,
@@ -55,6 +56,17 @@ const DEFAULT_THEME_STYLE: ThemeStyle = {
   shadowTint: 'default',
   radius: 'default',
   ambientGlow: 100,
+  pageAmbientBackdrop: true,
+  pageAmbientIntensity: 100,
+  pageAmbientSize: 100,
+  pageAmbientPosition: 0,
+  chromeStyle: 'glass',
+  headerGlassOpacity: 18,
+  headerGlassBlur: 16,
+  headerGlassBorder: 26,
+  headerGlassSheen: 100,
+  headerGlassSaturation: 180,
+  headerGlassPill: true,
   surfaceEffect: 'auto',
   surfaceEffectStrength: 100,
   chameleonMode: 'off',
@@ -144,6 +156,7 @@ const DEFAULT_PLAYER_PREFERENCES = {
   pageTransitionMs: 0,
   theme: 'warm-stone' as VisualTheme,
   customThemes: [...DEFAULT_CUSTOM_THEMES],
+  favoriteThemes: [] as VisualTheme[],
   themeStyle: { ...DEFAULT_THEME_STYLE },
   androidTheme: null as VisualTheme | null,
   androidThemeStyle: null as typeof DEFAULT_THEME_STYLE | null,
@@ -225,6 +238,8 @@ function normalizePageTransitionMs(raw: unknown): number {
   return Math.max(0, Math.min(2000, Math.round(raw)));
 }
 
+const MAX_FAVORITE_THEMES = 200;
+
 function normalizeTheme(raw: unknown): VisualTheme {
   if (
     typeof raw === 'string' &&
@@ -233,6 +248,35 @@ function normalizeTheme(raw: unknown): VisualTheme {
     return raw as VisualTheme;
   }
   return DEFAULT_PLAYER_PREFERENCES.theme;
+}
+
+function normalizeFavoriteThemes(raw: unknown): VisualTheme[] {
+  let parsed: unknown = raw;
+  if (typeof parsed === 'string') {
+    const trimmed = parsed.trim();
+    if (!trimmed || trimmed === 'null') return [];
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch {
+      return [];
+    }
+  }
+  if (!Array.isArray(parsed)) return [];
+  const seen = new Set<string>();
+  const out: VisualTheme[] = [];
+  for (const item of parsed) {
+    if (
+      typeof item !== 'string' ||
+      seen.has(item) ||
+      (!VALID_BUILTIN_VISUAL_THEMES.has(item) && !CUSTOM_THEME_ID_RE.test(item))
+    ) {
+      continue;
+    }
+    seen.add(item);
+    out.push(item as VisualTheme);
+    if (out.length >= MAX_FAVORITE_THEMES) break;
+  }
+  return out;
 }
 
 function normalizeShadowTint(raw: unknown): ThemeStyle['shadowTint'] | undefined {
@@ -282,6 +326,40 @@ function normalizeThemeStyleOverride(raw: unknown): ThemeStyleOverride | undefin
   }
   if (typeof obj.ambientGlow === 'number' && Number.isFinite(obj.ambientGlow)) {
     out.ambientGlow = Math.max(0, Math.min(150, Math.round(obj.ambientGlow)));
+  }
+  if (typeof obj.pageAmbientBackdrop === 'boolean') {
+    out.pageAmbientBackdrop = obj.pageAmbientBackdrop;
+  }
+  if (typeof obj.pageAmbientIntensity === 'number' && Number.isFinite(obj.pageAmbientIntensity)) {
+    out.pageAmbientIntensity = Math.max(0, Math.min(200, Math.round(obj.pageAmbientIntensity)));
+  }
+  if (typeof obj.pageAmbientSize === 'number' && Number.isFinite(obj.pageAmbientSize)) {
+    out.pageAmbientSize = Math.max(50, Math.min(180, Math.round(obj.pageAmbientSize)));
+  }
+  if (typeof obj.pageAmbientPosition === 'number' && Number.isFinite(obj.pageAmbientPosition)) {
+    out.pageAmbientPosition = Math.max(-100, Math.min(100, Math.round(obj.pageAmbientPosition)));
+  }
+  const chromeStyle = ChromeStylePresetSchema.safeParse(obj.chromeStyle);
+  if (chromeStyle.success) {
+    out.chromeStyle = chromeStyle.data;
+  }
+  if (typeof obj.headerGlassOpacity === 'number' && Number.isFinite(obj.headerGlassOpacity)) {
+    out.headerGlassOpacity = Math.max(0, Math.min(100, Math.round(obj.headerGlassOpacity)));
+  }
+  if (typeof obj.headerGlassBlur === 'number' && Number.isFinite(obj.headerGlassBlur)) {
+    out.headerGlassBlur = Math.max(0, Math.min(32, Math.round(obj.headerGlassBlur)));
+  }
+  if (typeof obj.headerGlassBorder === 'number' && Number.isFinite(obj.headerGlassBorder)) {
+    out.headerGlassBorder = Math.max(0, Math.min(100, Math.round(obj.headerGlassBorder)));
+  }
+  if (typeof obj.headerGlassSheen === 'number' && Number.isFinite(obj.headerGlassSheen)) {
+    out.headerGlassSheen = Math.max(0, Math.min(150, Math.round(obj.headerGlassSheen)));
+  }
+  if (typeof obj.headerGlassSaturation === 'number' && Number.isFinite(obj.headerGlassSaturation)) {
+    out.headerGlassSaturation = Math.max(100, Math.min(240, Math.round(obj.headerGlassSaturation)));
+  }
+  if (typeof obj.headerGlassPill === 'boolean') {
+    out.headerGlassPill = obj.headerGlassPill;
   }
   const surfaceEffect = SurfaceEffectPresetSchema.safeParse(obj.surfaceEffect);
   if (surfaceEffect.success) {
@@ -478,6 +556,7 @@ export function serializePreferences(row: UserPreference | undefined) {
       pageTransitionMs: DEFAULT_PLAYER_PREFERENCES.pageTransitionMs,
       theme: DEFAULT_PLAYER_PREFERENCES.theme,
       customThemes: [...DEFAULT_CUSTOM_THEMES],
+      favoriteThemes: [] as VisualTheme[],
       themeStyle: { ...DEFAULT_THEME_STYLE },
       androidTheme: null,
       androidThemeStyle: null,
@@ -532,6 +611,7 @@ export function serializePreferences(row: UserPreference | undefined) {
     pageTransitionMs: normalizePageTransitionMs(row.pageTransitionMs),
     theme: normalizedTheme,
     customThemes: normalizedCustomThemes,
+    favoriteThemes: normalizeFavoriteThemes(row.favoriteThemes),
     themeStyle: normalizeThemeStyle(row.themeStyle),
     androidTheme: row.androidTheme ? normalizeTheme(row.androidTheme) : null,
     androidThemeStyle: row.androidThemeStyle ? normalizeThemeStyle(row.androidThemeStyle) : null,
@@ -600,6 +680,7 @@ export const UpdatePreferencesBodySchema = z
     pageTransitionMs: z.number().int().min(0).max(2000).optional(),
     theme: VisualThemeSchema.optional(),
     customThemes: z.array(SavedCustomVisualThemeSchema).max(MAX_CUSTOM_THEMES).optional(),
+    favoriteThemes: z.array(VisualThemeSchema).max(MAX_FAVORITE_THEMES).optional(),
     themeStyle: ThemeStyleOverrideSchema.optional(),
     androidTheme: VisualThemeSchema.nullable().optional(),
     androidThemeStyle: ThemeStyleOverrideSchema.nullable().optional(),
@@ -803,6 +884,13 @@ export function buildPreferencesRow(
           ? normalizeCustomThemes(existing.customThemes)
           : []
     ),
+    favoriteThemes: JSON.stringify(
+      body.favoriteThemes !== undefined
+        ? normalizeFavoriteThemes(body.favoriteThemes)
+        : existing
+          ? normalizeFavoriteThemes(existing.favoriteThemes)
+          : []
+    ),
     themeStyle: JSON.stringify(
       body.themeStyle !== undefined
         ? normalizeThemeStyle({
@@ -980,6 +1068,7 @@ export function createPreferenceRoutes(deps: AppDependencies) {
           pageTransitionMs: nextRow.pageTransitionMs,
           theme: nextRow.theme,
           customThemes: nextRow.customThemes,
+          favoriteThemes: nextRow.favoriteThemes,
           themeStyle: nextRow.themeStyle,
           androidTheme: nextRow.androidTheme,
           androidThemeStyle: nextRow.androidThemeStyle,

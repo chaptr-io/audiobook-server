@@ -20,6 +20,7 @@ import { Link } from 'react-router-dom';
 import { BookCover } from '../components/library/BookCover';
 import { ClearableInput } from '../components/ui/ClearableInput';
 import { ConfirmModal } from '../components/ui/ConfirmModal';
+import { Select } from '../components/ui/Select';
 import { SortDropdown } from '../components/ui/SortDropdown';
 import { StickyToolbar } from '../components/ui/StickyToolbar';
 import {
@@ -888,49 +889,42 @@ export function DownloadsPage() {
                     {showSecondaryRow && (
                       <div className="flex flex-wrap items-center gap-2 sm:flex-1">
                         {showAuthorFilter && (
-                          <div className="relative min-w-0 flex-1 sm:flex-none">
-                            <select
-                              id="downloads-author-filter"
-                              name="downloadsAuthorFilter"
-                              aria-label="Filter by author"
-                              value={filters.author}
-                              onChange={(e) =>
-                                setFilters((prev) => ({ ...prev, author: e.target.value }))
-                              }
-                              className="h-9 w-full appearance-none truncate rounded-xl border border-stone-800 bg-stone-950/70 pl-3 pr-8 text-xs font-medium text-stone-200 transition hover:border-stone-700 focus:border-amber-500/60 focus:outline-none focus:ring-2 focus:ring-amber-500/15 sm:w-auto sm:min-w-[140px]"
-                            >
-                              <option value="">All authors</option>
-                              {availableAuthors.map((author) => (
-                                <option key={author} value={author}>
-                                  {author}
-                                </option>
-                              ))}
-                            </select>
-                            <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-stone-400" />
-                          </div>
+                          <Select
+                            id="downloads-author-filter"
+                            ariaLabel="Filter by author"
+                            value={filters.author}
+                            onChange={(v) => setFilters((prev) => ({ ...prev, author: v }))}
+                            className="min-w-0 flex-1 sm:flex-none sm:min-w-[140px]"
+                            triggerClassName="h-9 rounded-xl border-stone-800 bg-stone-950/70 px-3 font-medium"
+                            options={[
+                              { value: '', label: 'All authors' },
+                              ...availableAuthors.map((author) => ({
+                                value: author,
+                                label: author,
+                              })),
+                            ]}
+                          />
                         )}
 
                         {showSyncFilter && (
-                          <div className="relative min-w-0 flex-1 sm:flex-none">
-                            <select
-                              id="downloads-sync-filter"
-                              name="downloadsSyncFilter"
-                              aria-label="Filter by sync status"
-                              value={filters.sync}
-                              onChange={(e) =>
-                                setFilters((prev) => ({
-                                  ...prev,
-                                  sync: e.target.value as DownloadsSyncFilter,
-                                }))
-                              }
-                              className="h-9 w-full appearance-none truncate rounded-xl border border-stone-800 bg-stone-950/70 pl-3 pr-8 text-xs font-medium text-stone-200 transition hover:border-stone-700 focus:border-amber-500/60 focus:outline-none focus:ring-2 focus:ring-amber-500/15 sm:w-auto sm:min-w-[140px]"
-                            >
-                              <option value="all">All sync statuses</option>
-                              <option value="update_available">Update available</option>
-                              <option value="removed">Removed from server</option>
-                            </select>
-                            <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-stone-400" />
-                          </div>
+                          <Select
+                            id="downloads-sync-filter"
+                            ariaLabel="Filter by sync status"
+                            value={filters.sync}
+                            onChange={(v) =>
+                              setFilters((prev) => ({
+                                ...prev,
+                                sync: v as DownloadsSyncFilter,
+                              }))
+                            }
+                            className="min-w-0 flex-1 sm:flex-none sm:min-w-[140px]"
+                            triggerClassName="h-9 rounded-xl border-stone-800 bg-stone-950/70 px-3 font-medium"
+                            options={[
+                              { value: 'all', label: 'All sync statuses' },
+                              { value: 'update_available', label: 'Update available' },
+                              { value: 'removed', label: 'Removed from server' },
+                            ]}
+                          />
                         )}
 
                         {hasFiltersActive && (

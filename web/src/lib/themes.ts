@@ -506,6 +506,61 @@ export function buildCustomThemeCssVars(custom: CustomVisualTheme): Record<strin
   };
 }
 
+export const FAVORITE_VISUAL_THEMES_STORAGE_KEY = 'audiobook_favorite_themes';
+export const MAX_FAVORITE_VISUAL_THEMES = 200;
+
+export function normalizeFavoriteVisualThemes(raw: unknown): VisualThemeId[] {
+  let parsed: unknown = raw;
+  if (typeof parsed === 'string') {
+    const trimmed = parsed.trim();
+    if (!trimmed || trimmed === 'null') return [];
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch {
+      return [];
+    }
+  }
+  if (!Array.isArray(parsed)) return [];
+  const seen = new Set<string>();
+  const out: VisualThemeId[] = [];
+  for (const item of parsed) {
+    if (typeof item !== 'string' || seen.has(item) || !isValidVisualTheme(item)) continue;
+    seen.add(item);
+    out.push(item);
+    if (out.length >= MAX_FAVORITE_VISUAL_THEMES) break;
+  }
+  return out;
+}
+
+export function readStoredFavoriteVisualThemes(
+  storage: Pick<Storage, 'getItem'> | null = typeof window !== 'undefined'
+    ? window.localStorage
+    : null
+): VisualThemeId[] {
+  if (!storage) return [];
+  try {
+    const raw = storage.getItem(FAVORITE_VISUAL_THEMES_STORAGE_KEY);
+    return normalizeFavoriteVisualThemes(raw);
+  } catch {
+    return [];
+  }
+}
+
+export function writeStoredFavoriteVisualThemes(
+  favoriteThemes: readonly VisualThemeId[],
+  storage: Pick<Storage, 'setItem'> | null = typeof window !== 'undefined'
+    ? window.localStorage
+    : null
+): void {
+  if (!storage) return;
+  try {
+    const normalized = normalizeFavoriteVisualThemes(favoriteThemes);
+    storage.setItem(FAVORITE_VISUAL_THEMES_STORAGE_KEY, JSON.stringify(normalized));
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export function readStoredCustomVisualThemes(
   storage: Pick<Storage, 'getItem'> | null = typeof window !== 'undefined'
     ? window.localStorage
@@ -855,6 +910,18 @@ export function applyVisualTheme(
       delete root.dataset.radius;
     } else {
       root.dataset.radius = effectiveStyle.radius;
+    }
+
+    if (effectiveStyle.chromeStyle === 'classic') {
+      root.dataset.chromeStyle = 'classic';
+    } else {
+      delete root.dataset.chromeStyle;
+    }
+
+    if (effectiveStyle.headerGlassPill) {
+      delete root.dataset.headerGlassPill;
+    } else {
+      root.dataset.headerGlassPill = 'off';
     }
 
     const resolvedSurfaceEffect: ResolvedSurfaceEffect =

@@ -30,6 +30,7 @@ import type { MissingSeriesBookItem } from '../../lib/series-missing';
 import { usePopoverDismiss } from '../../lib/usePopoverDismiss';
 import { usePopoverPosition } from '../../lib/usePopoverPosition';
 import type { AudibleRegion, BookSummary, CustomSearchLink } from '../../types/api';
+import { Select } from '../ui/Select';
 
 interface MissingSequenceLink {
   key: string;
@@ -344,23 +345,24 @@ export function ExternalLinksMenu({
                 <Globe className="h-3.5 w-3.5 shrink-0 text-stone-500" aria-hidden="true" />
                 Region
               </label>
-              <select
+              <Select
                 id={regionSelectId}
                 value={region}
-                aria-label="Audible and Amazon storefront region"
-                onChange={(e) => {
-                  if (isValidAudibleRegion(e.target.value)) {
-                    onRegionChange(e.target.value);
+                ariaLabel="Audible and Amazon storefront region"
+                onChange={(v) => {
+                  if (isValidAudibleRegion(v)) {
+                    onRegionChange(v);
                   }
                 }}
-                className="rounded-md border border-stone-700/80 bg-stone-900 px-2 py-1 text-[11px] font-medium text-stone-200 outline-none transition hover:border-stone-600 focus:border-amber-500"
-              >
-                {AUDIBLE_REGION_OPTIONS.map((opt) => (
-                  <option key={opt.value} value={opt.value}>
-                    {opt.shortLabel}
-                  </option>
-                ))}
-              </select>
+                size="xs"
+                variant="surface"
+                align="right"
+                triggerClassName="border-stone-700/80 font-medium"
+                options={AUDIBLE_REGION_OPTIONS.map((opt) => ({
+                  value: opt.value,
+                  label: opt.shortLabel,
+                }))}
+              />
             </div>
 
             <Link

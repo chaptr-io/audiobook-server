@@ -1,6 +1,7 @@
-import { Headphones, Search, StickyNote, X } from 'lucide-react';
+import { ArrowLeft, Headphones, Search, StickyNote, X } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
+import { useHeaderBackState } from '../../context/HeaderBackContext';
 import { WEB_APP_VERSION } from '../../lib/app-version';
 import type {
   AuthorSummary,
@@ -111,36 +112,76 @@ export function AppHeader({
   onLogout,
   tasksSlot,
 }: AppHeaderProps) {
+  const headerBack = useHeaderBackState();
+  const brandDetails = (
+    <div className="hidden sm:block">
+      <div className="flex items-center gap-2">
+        <h1 className="text-base font-bold tracking-tight text-stone-100">Audiobook Server</h1>
+        <span
+          title={liveConnected ? 'Live sync connected' : 'Live sync reconnecting'}
+          className={`h-2 w-2 rounded-full transition ${
+            liveConnected ? 'bg-emerald-400 ring-2 ring-emerald-400/35' : 'bg-stone-600'
+          }`}
+        />
+      </div>
+      <p className="text-[11px] text-stone-500">
+        {libraryDataLoading && !hasError
+          ? 'Loading…'
+          : `${bookCount} ${bookCount === 1 ? 'book' : 'books'} • ${seriesCount} series`}
+      </p>
+    </div>
+  );
+
   return (
     <header
-      className="border-b border-stone-800/80 bg-stone-950/80 backdrop-blur-md md:backdrop-blur-xl"
+      data-ambient-chrome="true"
+      className="bg-transparent"
       style={{ paddingTop: 'var(--safe-inset-top)' }}
     >
       <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-2.5 px-4 py-2.5 sm:gap-3 sm:px-6 sm:py-3">
         <div className="flex min-w-0 flex-1 items-center gap-2 sm:flex-initial sm:gap-3">
-          <Link to={homePath} className="flex shrink-0 items-center gap-2.5 text-left">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 ring-1 ring-amber-500/30">
-              <Headphones className="h-5 w-5 text-amber-400" />
-            </div>
-            <div className="hidden sm:block">
-              <div className="flex items-center gap-2">
-                <h1 className="text-base font-bold tracking-tight text-stone-100">
-                  Audiobook Server
-                </h1>
-                <span
-                  title={liveConnected ? 'Live sync connected' : 'Live sync reconnecting'}
-                  className={`h-2 w-2 rounded-full transition ${
-                    liveConnected ? 'bg-emerald-400 ring-2 ring-emerald-400/35' : 'bg-stone-600'
+          {headerBack ? (
+            <div className="flex shrink-0 items-center gap-2.5 text-left">
+              {headerBack.onClick || !headerBack.to ? (
+                <button
+                  type="button"
+                  onClick={headerBack.onClick}
+                  disabled={headerBack.disabled}
+                  title={headerBack.label}
+                  aria-label={headerBack.label}
+                  className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-stone-800 bg-stone-900 text-amber-400 transition hover:border-amber-500/40 hover:bg-stone-800 hover:text-amber-300 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <ArrowLeft className="h-5 w-5" />
+                </button>
+              ) : (
+                <Link
+                  to={headerBack.to}
+                  title={headerBack.label}
+                  aria-label={headerBack.label}
+                  aria-disabled={headerBack.disabled || undefined}
+                  className={`inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-stone-800 bg-stone-900 text-amber-400 transition hover:border-amber-500/40 hover:bg-stone-800 hover:text-amber-300 ${
+                    headerBack.disabled ? 'pointer-events-none opacity-50' : ''
                   }`}
-                />
-              </div>
-              <p className="text-[11px] text-stone-500">
-                {libraryDataLoading && !hasError
-                  ? 'Loading…'
-                  : `${bookCount} ${bookCount === 1 ? 'book' : 'books'} • ${seriesCount} series`}
-              </p>
+                >
+                  <ArrowLeft className="h-5 w-5" />
+                </Link>
+              )}
+              <Link to={homePath} className="hidden text-left sm:block">
+                {brandDetails}
+              </Link>
             </div>
-          </Link>
+          ) : (
+            <Link
+              to={homePath}
+              aria-label="Home"
+              className="flex shrink-0 items-center gap-2.5 text-left"
+            >
+              <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-stone-800 bg-stone-900">
+                <Headphones className="h-5 w-5 text-amber-400" />
+              </div>
+              {brandDetails}
+            </Link>
+          )}
 
           <LibrarySwitcher
             libraries={libraries}

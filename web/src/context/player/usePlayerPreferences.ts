@@ -26,9 +26,12 @@ import { clampSmartRewindMaxSec } from '../../lib/smart-rewind';
 import { normalizeThemeStyle } from '../../lib/theme-style';
 import {
   applyVisualTheme,
+  normalizeFavoriteVisualThemes,
   normalizeSavedCustomVisualThemes,
   normalizeVisualTheme,
+  readStoredFavoriteVisualThemes,
   resolveCircadianThemeId,
+  writeStoredFavoriteVisualThemes,
 } from '../../lib/themes';
 import {
   clampOptionalToneLoudness,
@@ -58,6 +61,8 @@ import {
   VOLUME_BOOST_STORAGE_KEY,
   writeStoredPreferences,
 } from './preferences';
+
+const FAVORITE_THEMES_MIGRATED_KEY = 'audiobook_favorite_themes_migrated';
 
 export interface UsePlayerPreferencesParams {
   audioRef: MutableRefObject<HTMLAudioElement | null>;
@@ -197,8 +202,23 @@ export function usePlayerPreferences({
         .getPreferences()
         .then((serverPrefs) => {
           if (!active || prefsVersionRef.current !== versionAtStart) return;
+          let alreadyMigrated = false;
+          try {
+            alreadyMigrated = localStorage.getItem(FAVORITE_THEMES_MIGRATED_KEY) === '1';
+          } catch {
+            alreadyMigrated = true;
+          }
+          const legacyFavorites = alreadyMigrated ? [] : readStoredFavoriteVisualThemes();
+          const shouldMigrateLegacyFavorites =
+            !alreadyMigrated &&
+            legacyFavorites.length > 0 &&
+            Array.isArray(serverPrefs.favoriteThemes) &&
+            serverPrefs.favoriteThemes.length === 0;
+          const effectiveServerPrefs = shouldMigrateLegacyFavorites
+            ? { ...serverPrefs, favoriteThemes: legacyFavorites }
+            : serverPrefs;
           const normalized = resolveServerPreferencesForClient(
-            serverPrefs,
+            effectiveServerPrefs,
             prefsRef.current,
             isNativeAndroid()
           );
@@ -209,6 +229,16 @@ export function usePlayerPreferences({
             JSON.stringify(toNativeBridgePreferencesPayload(normalized))
           );
           hydrateDefaultEqFromServerPrefs(serverPrefs);
+          try {
+            localStorage.setItem(FAVORITE_THEMES_MIGRATED_KEY, '1');
+          } catch {
+            // ignore storage errors
+          }
+          if (shouldMigrateLegacyFavorites) {
+            void api.updatePreferences({ favoriteThemes: legacyFavorites }).catch(() => {
+              // Keep local favorites cached if offline
+            });
+          }
         })
         .catch(() => {
           // Keep cached localStorage preferences if offline or transient error
@@ -381,6 +411,9 @@ export function usePlayerPreferences({
       if (patch.customThemes !== undefined) {
         sanitizedPatch.customThemes = normalizeSavedCustomVisualThemes(patch.customThemes);
       }
+      if (patch.favoriteThemes !== undefined) {
+        sanitizedPatch.favoriteThemes = normalizeFavoriteVisualThemes(patch.favoriteThemes);
+      }
       if (patch.themeStyle !== undefined) {
         sanitizedPatch.themeStyle = normalizeThemeStyle({
           ...prefsRef.current.themeStyle,
@@ -482,6 +515,10 @@ export function usePlayerPreferences({
   useEffect(() => {
     writeStoredCustomSearchLinks(prefs.customSearchLinks);
   }, [prefs.customSearchLinks]);
+
+  useEffect(() => {
+    writeStoredFavoriteVisualThemes(prefs.favoriteThemes);
+  }, [prefs.favoriteThemes]);
 
   useEffect(() => {
     applyWebAppIcon(prefs.appIcon);

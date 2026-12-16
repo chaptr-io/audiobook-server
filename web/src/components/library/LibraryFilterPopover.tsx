@@ -1,4 +1,6 @@
 import {
+  ArrowDown,
+  ArrowUp,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -7,6 +9,7 @@ import {
   Loader2,
   RefreshCw,
   Search,
+  SlidersHorizontal,
   X,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -36,8 +39,12 @@ import {
   LIBRARY_ORGANIZATION_LABELS,
   type LibraryOrganizationFilter,
 } from '../../lib/organization-status';
+import type { SortDirection } from '../../lib/sort';
 import { usePopoverPosition } from '../../lib/usePopoverPosition';
+import type { BrowseDisplayConfig } from '../ui/BrowseViewMenu';
 import { ClearableInput } from '../ui/ClearableInput';
+import type { SortDropdownOption } from '../ui/SortDropdown';
+import { ToolbarDisplaySection } from '../ui/ToolbarDisplaySection';
 
 export {
   isValidLibraryFileMetadataFilter,
@@ -74,7 +81,23 @@ export interface QuickFilterOption {
   onToggle: () => void;
 }
 
+export interface LibraryViewDisplayConfig extends BrowseDisplayConfig {
+  groupSeries?: {
+    enabled: boolean;
+    onToggle: () => void;
+  };
+}
+
+export interface LibraryViewSortConfig {
+  options: Array<SortDropdownOption<string>>;
+  value: string;
+  direction: SortDirection;
+  onChange: (value: string, direction: SortDirection) => void;
+}
+
 interface LibraryFilterPopoverProps {
+  display?: LibraryViewDisplayConfig;
+  sort?: LibraryViewSortConfig;
   authors: FilterOptionCount[];
   genres: FilterOptionCount[];
   tags: FilterOptionCount[];
@@ -136,6 +159,8 @@ type FilterCategory =
   | 'fileMetadata'
   | 'issue';
 
+type PopoverSubView = FilterCategory | 'sort';
+
 interface CategoryMeta {
   key: FilterCategory;
   label: string;
@@ -145,6 +170,8 @@ interface CategoryMeta {
 }
 
 export function LibraryFilterPopover({
+  display,
+  sort,
   authors,
   genres,
   tags,
@@ -185,8 +212,9 @@ export function LibraryFilterPopover({
   onClearAll,
 }: LibraryFilterPopoverProps) {
   const [open, setOpen] = useState(false);
-  const [activeCategory, setActiveCategory] = useState<FilterCategory | null>(null);
+  const [activeCategory, setActiveCategory] = useState<PopoverSubView | null>(null);
   const [query, setQuery] = useState('');
+  const hasViewControls = Boolean(display || sort);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const panelRef = useRef<HTMLDivElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
@@ -480,11 +508,14 @@ export function LibraryFilterPopover({
     };
   }, [activeCategory, open]);
 
-  // Auto-focus search input when opening a searchable category
+  // Auto-focus search input on pointer-fine (desktop) devices when opening a searchable category.
+  // Skip on coarse-pointer (touch/mobile) devices so tapping a category doesn't immediately pop up
+  // the soft keyboard and obscure the filter list.
   useEffect(() => {
     if (
       open &&
       activeCategory &&
+      activeCategory !== 'sort' &&
       activeCategory !== 'type' &&
       activeCategory !== 'status' &&
       activeCategory !== 'rating' &&
@@ -493,12 +524,21 @@ export function LibraryFilterPopover({
       activeCategory !== 'organization' &&
       activeCategory !== 'fileMetadata'
     ) {
-      const id = window.setTimeout(() => searchInputRef.current?.focus(), 0);
+      const isCoarsePointer =
+        typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
+      if (isCoarsePointer) return;
+      const id = window.setTimeout(() => {
+        searchInputRef.current?.focus({ preventScroll: true });
+      }, 0);
       return () => window.clearTimeout(id);
     }
   }, [activeCategory, open]);
 
-  if (categories.length === 0) return null;
+  if (!hasViewControls && categories.length === 0) return null;
+
+  const activeSortOption = sort
+    ? (sort.options.find((opt) => opt.value === sort.value) ?? sort.options[0] ?? null)
+    : null;
 
   const handleToggleOpen = () => {
     if (open) {
@@ -506,9 +546,8 @@ export function LibraryFilterPopover({
       return;
     }
     setQuery('');
-    // Mirror Audiobookshelf: if one filter category is active (e.g. Author: Seth Ring),
-    // open straight into that category list with "< Back" at the top.
     if (
+      !hasViewControls &&
       singleActiveFilter &&
       singleActiveFilter.category !== 'status' &&
       singleActiveFilter.category !== 'type' &&
@@ -522,9 +561,10 @@ export function LibraryFilterPopover({
   };
 
   const normalizedQuery = query.trim().toLowerCase();
-  const activeCategoryMeta = activeCategory
-    ? (categories.find((c) => c.key === activeCategory) ?? null)
-    : null;
+  const activeCategoryMeta =
+    activeCategory && activeCategory !== 'sort'
+      ? (categories.find((c) => c.key === activeCategory) ?? null)
+      : null;
 
   const renderValueList = (
     items: FilterOptionCount[],
@@ -596,8 +636,20 @@ export function LibraryFilterPopover({
       >
         <button
           type="button"
-          aria-label={singleActiveFilter ? `Filter: ${singleActiveFilter.label}` : 'Filter library'}
-          title={singleActiveFilter ? `Filter: ${singleActiveFilter.label}` : 'Filter'}
+          aria-label={
+            singleActiveFilter
+              ? `${hasViewControls ? 'View' : 'Filter'}: ${singleActiveFilter.label}`
+              : hasViewControls
+                ? 'View, sort, and filter library'
+                : 'Filter library'
+          }
+          title={
+            singleActiveFilter
+              ? `${hasViewControls ? 'View' : 'Filter'}: ${singleActiveFilter.label}`
+              : hasViewControls
+                ? 'View, Sort & Filter'
+                : 'Filter'
+          }
           aria-haspopup="dialog"
           aria-expanded={open}
           onClick={handleToggleOpen}
@@ -607,9 +659,17 @@ export function LibraryFilterPopover({
               : 'px-2 py-2 sm:px-3 sm:py-1.5'
           }`}
         >
-          <Filter
-            className={`h-3.5 w-3.5 shrink-0 ${activeCount > 0 ? 'text-amber-400' : 'text-stone-400'}`}
-          />
+          {hasViewControls ? (
+            <SlidersHorizontal
+              className={`h-3.5 w-3.5 shrink-0 ${
+                activeCount > 0 || open ? 'text-amber-400' : 'text-stone-400'
+              }`}
+            />
+          ) : (
+            <Filter
+              className={`h-3.5 w-3.5 shrink-0 ${activeCount > 0 ? 'text-amber-400' : 'text-stone-400'}`}
+            />
+          )}
           {activeCount > 0 ? (
             <>
               <span className="rounded-full bg-amber-500 px-1.5 py-0.2 text-[10px] font-semibold text-stone-950 sm:hidden">
@@ -621,7 +681,7 @@ export function LibraryFilterPopover({
                 </span>
               ) : (
                 <>
-                  <span className="hidden sm:inline">Filter</span>
+                  <span className="hidden sm:inline">{hasViewControls ? 'View' : 'Filter'}</span>
                   <span className="hidden rounded-full bg-amber-500 px-1.5 py-0.2 text-[10px] font-semibold text-stone-950 sm:inline">
                     {activeCount}
                   </span>
@@ -630,7 +690,7 @@ export function LibraryFilterPopover({
             </>
           ) : (
             <>
-              <span className="hidden sm:inline">Filter</span>
+              <span className="hidden sm:inline">{hasViewControls ? 'View' : 'Filter'}</span>
               <ChevronDown
                 className={`hidden h-3.5 w-3.5 shrink-0 text-stone-400 transition-transform sm:inline ${
                   open ? 'rotate-180' : ''
@@ -670,29 +730,88 @@ export function LibraryFilterPopover({
           className="absolute z-40 flex w-72 flex-col overflow-y-auto rounded-xl border border-stone-700/80 bg-stone-900/95 theme-popover-shadow backdrop-blur-xl sm:w-80"
         >
           {activeCategory === null ? (
-            /* Level 1: Category Menu */
+            /* Level 1: Display, Sort & Filter Menu */
             <div className="py-1">
-              <button
-                type="button"
-                onClick={() => {
-                  onClearAll();
-                  setOpen(false);
-                }}
-                className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition ${
-                  activeCount === 0
-                    ? 'bg-amber-500/12 font-medium text-amber-300'
-                    : 'text-stone-300 hover:bg-stone-800 hover:text-stone-100'
-                }`}
-              >
-                <span className="flex items-center gap-1.5">
-                  <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center">
-                    {activeCount === 0 && <Check className="h-3.5 w-3.5 text-amber-400" />}
-                  </span>
-                  <span>All Books</span>
-                </span>
-              </button>
+              {display && (
+                <>
+                  <ToolbarDisplaySection
+                    viewMode={display.viewMode}
+                    onViewModeChange={display.onViewModeChange}
+                    cardSizePx={display.cardSizePx}
+                    canShrink={display.canShrink}
+                    canGrow={display.canGrow}
+                    onShrink={display.onShrink}
+                    onGrow={display.onGrow}
+                    itemLabel={display.itemLabel}
+                    groupSeries={display.groupSeries}
+                  />
+                  {(sort || categories.length > 0 || (quickFilters && quickFilters.length > 0)) && (
+                    <div className="my-1 border-t border-stone-800/80" />
+                  )}
+                </>
+              )}
 
-              <div className="my-1 border-t border-stone-800/80" />
+              {sort && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActiveCategory('sort');
+                      setQuery('');
+                    }}
+                    className="flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs text-stone-200 transition hover:bg-stone-800 hover:text-stone-100"
+                  >
+                    <span className="flex min-w-0 items-center gap-2">
+                      <span className="font-medium">Sort</span>
+                      {activeSortOption && (
+                        <span className="inline-flex min-w-0 items-center gap-1 truncate rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-300">
+                          {sort.direction === 'asc' ? (
+                            <ArrowUp className="h-2.5 w-2.5 shrink-0" />
+                          ) : (
+                            <ArrowDown className="h-2.5 w-2.5 shrink-0" />
+                          )}
+                          <span className="truncate">{activeSortOption.label}</span>
+                        </span>
+                      )}
+                    </span>
+                    <ChevronRight className="h-3.5 w-3.5 shrink-0 text-stone-400" />
+                  </button>
+                  {(categories.length > 0 || (quickFilters && quickFilters.length > 0)) && (
+                    <div className="my-1 border-t border-stone-800/80" />
+                  )}
+                </>
+              )}
+
+              {categories.length > 0 && (
+                <>
+                  {hasViewControls && (
+                    <div className="px-3 pb-1 pt-1 text-[10px] font-semibold uppercase tracking-wider text-stone-500">
+                      Filter
+                    </div>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClearAll();
+                      setOpen(false);
+                    }}
+                    className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition ${
+                      activeCount === 0
+                        ? 'bg-amber-500/12 font-medium text-amber-300'
+                        : 'text-stone-300 hover:bg-stone-800 hover:text-stone-100'
+                    }`}
+                  >
+                    <span className="flex items-center gap-1.5">
+                      <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center">
+                        {activeCount === 0 && <Check className="h-3.5 w-3.5 text-amber-400" />}
+                      </span>
+                      <span>All Books</span>
+                    </span>
+                  </button>
+
+                  <div className="my-1 border-t border-stone-800/80" />
+                </>
+              )}
 
               {quickFilters && quickFilters.length > 0 && (
                 <>
@@ -777,7 +896,7 @@ export function LibraryFilterPopover({
                   <span>Back</span>
                 </button>
                 <span className="text-xs font-semibold text-stone-200">
-                  {activeCategoryMeta?.label}
+                  {activeCategory === 'sort' ? 'Sort' : activeCategoryMeta?.label}
                 </span>
                 <div className="min-w-[44px] text-right">
                   {activeCategoryMeta?.activeValue && (
@@ -805,7 +924,8 @@ export function LibraryFilterPopover({
               </div>
 
               {/* Search input for Author / Genre / Tag / Narrator */}
-              {activeCategory !== 'type' &&
+              {activeCategory !== 'sort' &&
+                activeCategory !== 'type' &&
                 activeCategory !== 'status' &&
                 activeCategory !== 'rating' &&
                 activeCategory !== 'issue' &&
@@ -831,6 +951,47 @@ export function LibraryFilterPopover({
                 )}
 
               {/* Options list */}
+              {activeCategory === 'sort' && sort && (
+                <div role="listbox" aria-label="Sort books" className="py-1">
+                  {sort.options.map((opt) => {
+                    const isSelected = opt.value === sort.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        role="option"
+                        aria-selected={isSelected}
+                        onClick={() => {
+                          if (isSelected) {
+                            sort.onChange(sort.value, sort.direction === 'asc' ? 'desc' : 'asc');
+                          } else {
+                            sort.onChange(opt.value, opt.defaultDirection);
+                          }
+                        }}
+                        title={
+                          isSelected
+                            ? `Click again to sort ${sort.direction === 'asc' ? 'descending' : 'ascending'}`
+                            : `Sort by ${opt.label}`
+                        }
+                        className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition ${
+                          isSelected
+                            ? 'bg-amber-500/12 font-medium text-amber-300'
+                            : 'text-stone-300 hover:bg-stone-800 hover:text-stone-100'
+                        }`}
+                      >
+                        <span className="truncate">{opt.label}</span>
+                        {isSelected &&
+                          (sort.direction === 'asc' ? (
+                            <ArrowUp className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                          ) : (
+                            <ArrowDown className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                          ))}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
               {activeCategory === 'rating' && ratingOptions && onSelectRating && (
                 <div className="py-1">
                   {ratingOptions.map((item) => {

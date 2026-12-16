@@ -489,8 +489,8 @@ export function SettingsPage({
                           </span>
                         </div>
                         <p className="mt-0.5 text-xs leading-relaxed text-stone-400">
-                          {activeThemeDef.description}. Synced per device type (web browsers sync
-                          together; Android devices sync together).
+                          {activeThemeDef.description}. Selected theme is saved locally on this
+                          device; favorites and custom themes sync across your account.
                         </p>
                       </div>
                     </div>

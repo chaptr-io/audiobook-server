@@ -21,6 +21,7 @@ import type {
   InboxRoutingRuleField,
   LibrarySummary,
 } from '../../types/api';
+import { Select } from '../ui/Select';
 
 interface InboxConfigPanelProps {
   config: InboxConfigResponse | null;
@@ -173,20 +174,17 @@ export function InboxConfigPanel({
           >
             Default Target Library (when no series/author match)
           </label>
-          <select
+          <Select
             id="inbox-default-library"
-            name="defaultLibraryId"
             value={defaultLibraryIdInput}
-            onChange={(e) => onDefaultLibraryIdChange(e.target.value)}
-            className="w-full rounded-xl border border-stone-700 bg-stone-950 px-3 py-2 text-sm text-stone-100 focus:border-amber-500 focus:outline-none"
-          >
-            <option value="">First library ({libraries[0]?.name ?? 'Default'})</option>
-            {libraries.map((lib) => (
-              <option key={lib.id} value={lib.id}>
-                {lib.name}
-              </option>
-            ))}
-          </select>
+            onChange={onDefaultLibraryIdChange}
+            size="md"
+            className="w-full"
+            options={[
+              { value: '', label: `First library (${libraries[0]?.name ?? 'Default'})` },
+              ...libraries.map((lib) => ({ value: lib.id, label: lib.name })),
+            ]}
+          />
         </div>
 
         <div>
@@ -196,19 +194,14 @@ export function InboxConfigPanel({
           >
             Audible Region
           </label>
-          <select
+          <Select
             id="inbox-audible-region"
-            name="audibleRegion"
             value={regionInput}
-            onChange={(e) => onRegionChange(e.target.value as AudibleRegion)}
-            className="w-full rounded-xl border border-stone-700 bg-stone-950 px-3 py-2 text-sm text-stone-100 focus:border-amber-500 focus:outline-none"
-          >
-            {AUDIBLE_REGION_LABELS.map((opt) => (
-              <option key={opt.value} value={opt.value}>
-                {opt.label}
-              </option>
-            ))}
-          </select>
+            onChange={(v) => onRegionChange(v as AudibleRegion)}
+            size="md"
+            className="w-full"
+            options={AUDIBLE_REGION_LABELS}
+          />
         </div>
       </div>
 
@@ -331,25 +324,20 @@ export function InboxConfigPanel({
                   className="h-4 w-4 rounded border-stone-600 bg-stone-950 text-amber-500 focus:ring-amber-500"
                 />
 
-                <select
+                <Select
                   id={`inbox-rule-field-${rule.id}`}
-                  name={`ruleField-${idx}`}
-                  aria-label={`Routing rule ${idx + 1} field`}
+                  ariaLabel={`Routing rule ${idx + 1} field`}
                   value={rule.field}
-                  onChange={(e) => {
-                    const nextField = e.target.value as InboxRoutingRuleField;
+                  onChange={(v) => {
+                    const nextField = v as InboxRoutingRuleField;
                     onRoutingRulesChange((prev) =>
                       prev.map((r) => (r.id === rule.id ? { ...r, field: nextField } : r))
                     );
                   }}
-                  className="rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1.5 text-xs text-stone-100 focus:border-amber-500 focus:outline-none"
-                >
-                  {ROUTING_RULE_FIELD_LABELS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
+                  variant="surface"
+                  triggerClassName="border-stone-700"
+                  options={ROUTING_RULE_FIELD_LABELS}
+                />
 
                 <span className="text-xs text-stone-500">contains</span>
 
@@ -371,25 +359,19 @@ export function InboxConfigPanel({
 
                 <span className="text-xs text-stone-500">→</span>
 
-                <select
+                <Select
                   id={`inbox-rule-library-${rule.id}`}
-                  name={`ruleLibrary-${idx}`}
-                  aria-label={`Routing rule ${idx + 1} target library`}
+                  ariaLabel={`Routing rule ${idx + 1} target library`}
                   value={rule.libraryId}
-                  onChange={(e) => {
-                    const nextLib = e.target.value;
+                  onChange={(nextLib) => {
                     onRoutingRulesChange((prev) =>
                       prev.map((r) => (r.id === rule.id ? { ...r, libraryId: nextLib } : r))
                     );
                   }}
-                  className="rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1.5 text-xs text-stone-100 focus:border-amber-500 focus:outline-none"
-                >
-                  {libraries.map((lib) => (
-                    <option key={lib.id} value={lib.id}>
-                      {lib.name}
-                    </option>
-                  ))}
-                </select>
+                  variant="surface"
+                  triggerClassName="border-stone-700"
+                  options={libraries.map((lib) => ({ value: lib.id, label: lib.name }))}
+                />
 
                 <div className="flex items-center gap-1">
                   <button

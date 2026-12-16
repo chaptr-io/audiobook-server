@@ -14,6 +14,7 @@ import type {
 } from '../../types/api';
 import { ClearableInput } from '../ui/ClearableInput';
 import { Modal } from '../ui/Modal';
+import { Select } from '../ui/Select';
 
 interface ScheduleModalProps {
   isOpen: boolean;
@@ -352,19 +353,14 @@ export function ScheduleModal({
             >
               Task Type
             </label>
-            <select
+            <Select
               id="schedule-task-type"
-              name="taskType"
               value={taskType}
-              onChange={(e) => handleTaskTypeChange(e.target.value as ScheduledTaskType)}
-              className="w-full rounded-xl border border-stone-700 bg-stone-950 px-3 py-2 text-sm text-stone-100 focus:border-amber-500 focus:outline-none"
-            >
-              {TASK_TYPE_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
+              onChange={(v) => handleTaskTypeChange(v as ScheduledTaskType)}
+              size="md"
+              className="w-full"
+              options={TASK_TYPE_OPTIONS}
+            />
             <p className="text-xs text-stone-400">
               {TASK_TYPE_OPTIONS.find((t) => t.value === taskType)?.description}
             </p>
@@ -607,20 +603,19 @@ export function ScheduleModal({
                 <label htmlFor="schedule-library" className="block text-xs text-stone-400">
                   Target Library
                 </label>
-                <select
+                <Select
                   id="schedule-library"
-                  name="libraryId"
                   value={libraryId}
-                  onChange={(e) => setLibraryId(e.target.value)}
-                  className="w-full rounded-xl border border-stone-700 bg-stone-900 px-3 py-2 text-sm text-stone-100 focus:border-amber-500 focus:outline-none"
-                >
-                  <option value="">All Libraries</option>
-                  {libraries.map((lib) => (
-                    <option key={lib.id} value={lib.id}>
-                      {lib.name}
-                    </option>
-                  ))}
-                </select>
+                  onChange={setLibraryId}
+                  size="md"
+                  variant="surface"
+                  className="w-full"
+                  triggerClassName="border-stone-700"
+                  options={[
+                    { value: '', label: 'All Libraries' },
+                    ...libraries.map((lib) => ({ value: lib.id, label: lib.name })),
+                  ]}
+                />
               </div>
 
               {taskType === 'library_scan' && (
@@ -653,19 +648,16 @@ export function ScheduleModal({
                       >
                         Audible Region
                       </label>
-                      <select
+                      <Select
                         id="schedule-audible-region"
-                        name="region"
                         value={region}
-                        onChange={(e) => setRegion(e.target.value as AudibleRegion)}
-                        className="w-full rounded-xl border border-stone-700 bg-stone-900 px-3 py-2 text-sm text-stone-100 focus:border-amber-500 focus:outline-none"
-                      >
-                        {AUDIBLE_REGIONS.map((r) => (
-                          <option key={r.value} value={r.value}>
-                            {r.label}
-                          </option>
-                        ))}
-                      </select>
+                        onChange={(v) => setRegion(v as AudibleRegion)}
+                        size="md"
+                        variant="surface"
+                        className="w-full"
+                        triggerClassName="border-stone-700"
+                        options={AUDIBLE_REGIONS}
+                      />
                     </div>
                     <div className="space-y-1.5">
                       <label htmlFor="schedule-skip-days" className="block text-xs text-stone-400">
@@ -714,19 +706,16 @@ export function ScheduleModal({
                     >
                       Audible Region
                     </label>
-                    <select
+                    <Select
                       id="schedule-ratings-region"
-                      name="region"
                       value={region}
-                      onChange={(e) => setRegion(e.target.value as AudibleRegion)}
-                      className="w-full rounded-xl border border-stone-700 bg-stone-900 px-3 py-2 text-sm text-stone-100 focus:border-amber-500 focus:outline-none"
-                    >
-                      {AUDIBLE_REGIONS.map((r) => (
-                        <option key={r.value} value={r.value}>
-                          {r.label}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(v) => setRegion(v as AudibleRegion)}
+                      size="md"
+                      variant="surface"
+                      className="w-full"
+                      triggerClassName="border-stone-700"
+                      options={AUDIBLE_REGIONS}
+                    />
                   </div>
                   <label className="flex cursor-pointer items-start gap-2.5 text-xs text-stone-300">
                     <input

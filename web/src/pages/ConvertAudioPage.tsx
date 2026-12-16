@@ -12,7 +12,9 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Select } from '../components/ui/Select';
 import { StickyToolbar } from '../components/ui/StickyToolbar';
+import { useHeaderBackAction } from '../context/HeaderBackContext';
 import { usePlayerActions, usePlayerState } from '../context/PlayerContext';
 import { releasePlayerIfTargetingBooks } from '../context/player/release-audio-handle';
 import { apiRequest } from '../lib/api';
@@ -573,21 +575,14 @@ export function ConvertAudioPage({ books, onStarted }: ConvertAudioPageProps) {
 
   const allSelected = targetBooks.length > 0 && selectedBookIds.length === targetBooks.length;
 
+  useHeaderBackAction({ onClick: handleBack, label: 'Back' });
+
   return (
     <div className="space-y-5">
       <StickyToolbar
         singleRow
         left={
           <div className="flex min-w-0 items-center gap-2.5">
-            <button
-              type="button"
-              onClick={handleBack}
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-stone-800 bg-stone-900 text-stone-400 transition-colors hover:border-stone-700 hover:bg-stone-800 hover:text-amber-300"
-              aria-label="Go back"
-              title="Back"
-            >
-              <ArrowLeft className="h-4 w-4" />
-            </button>
             <h1 className="truncate text-lg font-bold text-stone-100">Merge / Convert Audio</h1>
             <span className="hidden truncate rounded-full bg-stone-800 px-2.5 py-0.5 text-[11px] font-medium text-stone-300 sm:inline-block">
               {scopeLabel}
@@ -852,18 +847,17 @@ export function ConvertAudioPage({ books, onStarted }: ConvertAudioPageProps) {
                     >
                       Source Version
                     </label>
-                    <select
+                    <Select
                       id="convert-source-version"
                       value={sourceVersionId}
-                      onChange={(e) => setSourceVersionId(e.target.value)}
-                      className="w-full rounded-lg border border-stone-800 bg-stone-950 px-2.5 py-2 text-xs text-stone-200 focus:border-amber-500/60 focus:outline-none"
-                    >
-                      {singleBookVersions.map((v) => (
-                        <option key={v.id} value={v.id}>
-                          {v.label} {v.isPrimary ? '(Primary)' : ''}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={setSourceVersionId}
+                      className="w-full"
+                      triggerClassName="border-stone-800 py-2"
+                      options={singleBookVersions.map((v) => ({
+                        value: v.id,
+                        label: `${v.label}${v.isPrimary ? ' (Primary)' : ''}`,
+                      }))}
+                    />
                   </div>
                 )}
 

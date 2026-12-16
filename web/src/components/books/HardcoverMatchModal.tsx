@@ -9,6 +9,7 @@ import type {
 } from '../../types/api';
 import { ClearableInput } from '../ui/ClearableInput';
 import { Modal } from '../ui/Modal';
+import { Select } from '../ui/Select';
 
 interface HardcoverMatchModalProps {
   isOpen: boolean;
@@ -271,22 +272,25 @@ export function HardcoverMatchModal({
                       <label htmlFor={`hardcover-edition-${cand.id}`} className="sr-only">
                         Edition for {cand.title}
                       </label>
-                      <select
+                      <Select
                         id={`hardcover-edition-${cand.id}`}
-                        name={`hardcoverEdition-${cand.id}`}
-                        value={selectedEdId ?? ''}
-                        onChange={(e) => {
-                          const val = e.target.value ? Number.parseInt(e.target.value, 10) : null;
+                        value={
+                          selectedEdId !== null && selectedEdId !== undefined
+                            ? String(selectedEdId)
+                            : ''
+                        }
+                        onChange={(v) => {
+                          const val = v ? Number.parseInt(v, 10) : null;
                           setSelectedEditions((prev) => ({ ...prev, [cand.id]: val }));
                         }}
-                        className="w-full rounded-lg border border-stone-700 bg-stone-900 px-2.5 py-1.5 text-xs text-stone-200 focus:border-amber-500 focus:outline-none"
-                      >
-                        {cand.editions.map((ed) => (
-                          <option key={ed.id} value={ed.id}>
-                            {formatEditionLabel(ed)}
-                          </option>
-                        ))}
-                      </select>
+                        variant="surface"
+                        className="w-full"
+                        triggerClassName="border-stone-700"
+                        options={cand.editions.map((ed) => ({
+                          value: String(ed.id),
+                          label: formatEditionLabel(ed),
+                        }))}
+                      />
                     </div>
                   )}
 

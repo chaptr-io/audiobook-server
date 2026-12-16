@@ -41,6 +41,7 @@ import { BookCover } from '../library/BookCover';
 import { SettingsPanel } from '../settings/SettingsPanel';
 import { ClearableInput } from '../ui/ClearableInput';
 import { Modal } from '../ui/Modal';
+import { Select } from '../ui/Select';
 import { SortDropdown } from '../ui/SortDropdown';
 
 const INBOX_FILTER_VALUE = '__inbox__';
@@ -805,49 +806,46 @@ export function RecycleBinSection({
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              <select
+              <Select
                 id="recycle-bin-library-filter"
-                name="recycleBinLibraryFilter"
                 value={libraryFilter}
-                onChange={(e) => {
-                  setLibraryFilter(e.target.value);
+                onChange={(v) => {
+                  setLibraryFilter(v);
                   setCurrentPage(1);
                 }}
-                aria-label="Filter by source or library"
-                className="rounded-xl border border-stone-700 bg-stone-950 px-3 py-2 text-xs text-stone-200 focus:border-amber-500 focus:outline-none"
-              >
-                <option value="">All Sources</option>
-                <option value={INBOX_FILTER_VALUE}>Inbox</option>
-                <option value={VERSION_FILTER_VALUE}>Audio Versions</option>
-                {libraries.map((lib) => (
-                  <option key={lib.id} value={lib.id}>
-                    {lib.name}
-                  </option>
-                ))}
-              </select>
+                ariaLabel="Filter by source or library"
+                triggerClassName="rounded-xl px-3 py-2"
+                options={[
+                  { value: '', label: 'All Sources' },
+                  { value: INBOX_FILTER_VALUE, label: 'Inbox' },
+                  { value: VERSION_FILTER_VALUE, label: 'Audio Versions' },
+                  ...libraries.map((lib) => ({ value: lib.id, label: lib.name })),
+                ]}
+              />
 
-              <label className="inline-flex items-center gap-2 rounded-xl border border-stone-800 bg-stone-950/70 px-3 py-1.5 text-xs text-stone-300">
+              <label
+                htmlFor="recycle-bin-retention-days"
+                className="inline-flex items-center gap-2 rounded-xl border border-stone-800 bg-stone-950/70 px-3 py-1.5 text-xs text-stone-300"
+              >
                 <Clock className="h-3.5 w-3.5 text-amber-400" />
                 <span className="whitespace-nowrap text-stone-400">Auto-purge:</span>
-                <select
+                <Select
                   id="recycle-bin-retention-days"
-                  name="recycleBinRetentionDays"
-                  value={retentionDays}
+                  value={String(retentionDays)}
                   disabled={savingRetention}
-                  onChange={(e) => void handleRetentionChange(Number(e.target.value))}
-                  className="bg-transparent font-medium text-stone-100 focus:outline-none"
-                >
-                  {RETENTION_PRESETS.map((p) => (
-                    <option key={p.value} value={p.value} className="bg-stone-900">
-                      {p.label}
-                    </option>
-                  ))}
-                  {!RETENTION_PRESETS.some((p) => p.value === retentionDays) && (
-                    <option value={retentionDays} className="bg-stone-900">
-                      {retentionDays} days
-                    </option>
-                  )}
-                </select>
+                  onChange={(v) => void handleRetentionChange(Number(v))}
+                  variant="ghost"
+                  triggerClassName="px-1 py-0 font-medium"
+                  options={[
+                    ...RETENTION_PRESETS.map((p) => ({
+                      value: String(p.value),
+                      label: p.label,
+                    })),
+                    ...(!RETENTION_PRESETS.some((p) => p.value === retentionDays)
+                      ? [{ value: String(retentionDays), label: `${retentionDays} days` }]
+                      : []),
+                  ]}
+                />
               </label>
 
               <button
@@ -919,20 +917,19 @@ export function RecycleBinSection({
                 buttonClassName="min-w-[148px]"
               />
 
-              <select
+              <Select
                 id="recycle-bin-page-size"
-                name="recycleBinPageSize"
-                value={pageSize}
-                onChange={(e) => handlePageSizeChange(Number(e.target.value) as RecycleBinPageSize)}
-                aria-label="Items per page"
-                className="rounded-xl border border-stone-800 bg-stone-900 px-2.5 py-1.5 text-xs font-medium text-stone-200 transition hover:border-stone-700 hover:bg-stone-800/80 focus:border-amber-500 focus:outline-none"
-              >
-                {RECYCLE_BIN_PAGE_SIZES.map((size) => (
-                  <option key={size} value={size} className="bg-stone-900">
-                    {size} / page
-                  </option>
-                ))}
-              </select>
+                value={String(pageSize)}
+                onChange={(v) => handlePageSizeChange(Number(v) as RecycleBinPageSize)}
+                ariaLabel="Items per page"
+                variant="surface"
+                align="right"
+                triggerClassName="rounded-xl font-medium"
+                options={RECYCLE_BIN_PAGE_SIZES.map((size) => ({
+                  value: String(size),
+                  label: `${size} / page`,
+                }))}
+              />
             </div>
           </div>
         )}

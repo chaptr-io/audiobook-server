@@ -9,6 +9,7 @@ import {
   getSavedExternalAiProvider,
   saveExternalAiProvider,
 } from '../../lib/external-ai-links';
+import { Select } from '../ui/Select';
 
 interface BookExternalAiSectionProps {
   bookId: string;
@@ -81,22 +82,21 @@ export function BookExternalAiSection({
           <label htmlFor={`external-ai-provider-${bookId}`} className="text-[11px] text-stone-400">
             Provider:
           </label>
-          <select
+          <Select
             id={`external-ai-provider-${bookId}`}
             value={providerId}
-            onChange={(e) => {
-              const next = e.target.value as ExternalAiProviderId;
+            onChange={(v) => {
+              const next = v as ExternalAiProviderId;
               setProviderId(next);
               saveExternalAiProvider(next);
             }}
-            className="rounded-md border border-stone-700/80 bg-stone-950/70 px-2 py-1 text-xs text-stone-200 focus:border-amber-500 focus:outline-none"
-          >
-            {EXTERNAL_AI_PROVIDERS.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.label}
-              </option>
-            ))}
-          </select>
+            align="right"
+            triggerClassName="rounded-md border-stone-700/80 bg-stone-950/70 px-2 py-1"
+            options={EXTERNAL_AI_PROVIDERS.map((item) => ({
+              value: item.id,
+              label: item.label,
+            }))}
+          />
         </div>
       </div>
 

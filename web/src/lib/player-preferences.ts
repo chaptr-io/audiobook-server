@@ -77,6 +77,7 @@ export interface PlayerPreferencesPatch {
   pageTransitionMs?: number;
   theme?: VisualThemeId;
   customThemes?: SavedCustomVisualTheme[];
+  favoriteThemes?: VisualThemeId[];
   themeStyle?: ThemeStyleOverride;
   appIcon?: AppIconId;
   customSearchLinks?: CustomSearchLink[];
