@@ -4,7 +4,6 @@ import android.content.Context
 import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -47,15 +46,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -72,6 +76,9 @@ import com.audiobookserver.app.data.BookmarkDto
 import com.audiobookserver.app.data.NativePlayerStateSnapshot
 import com.audiobookserver.app.data.PlaybackPositionHistoryEntryDto
 import com.audiobookserver.app.data.PlayerPreferencesDto
+import com.audiobookserver.app.ui.player.PlayerSheetMotionState
+import com.audiobookserver.app.ui.player.PlayerSheetVisuals
+import com.audiobookserver.app.ui.player.unclippedBoundsInWindow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -99,6 +106,8 @@ fun OfflineNowPlayingSheet(
     onStartDownload: (() -> Unit)? = null,
     onCancelDownload: (() -> Unit)? = null,
     onRemoveDownload: (() -> Unit)? = null,
+    motionState: PlayerSheetMotionState = remember { PlayerSheetMotionState(initialExpanded = true) },
+    onDragDismissTarget: (() -> Unit)? = null,
 ) {
     val baseTheme = LocalVisualTheme.current
     val scrubber = remember(bookDetail, playerState) {
@@ -207,18 +216,15 @@ fun OfflineNowPlayingSheet(
         else -> isOnline && onStartDownload != null
     }
 
-    val dragOffsetY = remember { Animatable(0f) }
     val dragScope = rememberCoroutineScope()
-    val dismissThresholdPx = with(LocalDensity.current) { 100.dp.toPx() }
     val scrollState = rememberScrollState()
 
-    val nestedScrollConnection = remember(dismissThresholdPx) {
+    val nestedScrollConnection = remember(motionState, onCollapse, onDragDismissTarget) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (source == NestedScrollSource.UserInput && available.y < 0f && dragOffsetY.value > 0f) {
-                    val consumedY = available.y.coerceAtLeast(-dragOffsetY.value)
-                    dragScope.launch { dragOffsetY.snapTo((dragOffsetY.value + consumedY).coerceAtLeast(0f)) }
-                    return Offset(0f, consumedY)
+                if (source == NestedScrollSource.UserInput && available.y < 0f && motionState.progress < 1f) {
+                    motionState.dragBy(available.y, dragScope)
+                    return Offset(0f, available.y)
                 }
                 return Offset.Zero
             }
@@ -229,18 +235,23 @@ fun OfflineNowPlayingSheet(
                 source: NestedScrollSource,
             ): Offset {
                 if (source == NestedScrollSource.UserInput && available.y > 0f && scrollState.value == 0) {
-                    dragScope.launch { dragOffsetY.snapTo((dragOffsetY.value + available.y).coerceAtLeast(0f)) }
+                    motionState.dragBy(available.y, dragScope)
                     return Offset(0f, available.y)
                 }
                 return Offset.Zero
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
-                if (dragOffsetY.value > 0f) {
-                    if (dragOffsetY.value > dismissThresholdPx || available.y > 600f) {
-                        onCollapse()
-                    }
-                    dragOffsetY.animateTo(0f, animationSpec = tween(180))
+                if (motionState.isDragging || motionState.progress < 1f) {
+                    motionState.endDrag(
+                        velocityPxPerSec = available.y,
+                        startedExpanded = true,
+                        onTargetDecided = { expanded ->
+                            if (!expanded) {
+                                (onDragDismissTarget ?: onCollapse).invoke()
+                            }
+                        },
+                    )
                     return available
                 }
                 return Velocity.Zero
@@ -248,25 +259,78 @@ fun OfflineNowPlayingSheet(
         }
     }
 
+    val density = LocalDensity.current
+
     CompositionLocalProvider(LocalVisualTheme provides theme) {
-    Surface(
-        color = theme.bg,
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .graphicsLayer { translationY = dragOffsetY.value }
+            .onGloballyPositioned { coords ->
+                motionState.updateOverlayBounds(coords.unclippedBoundsInWindow())
+            },
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawWithContent {
+                    val p = motionState.progress
+                    val navH = motionState.bottomNavHeightPx
+                    if (navH > 0f && p < 0.999f) {
+                        val clipBottom = PlayerSheetVisuals.sheetBottomClipY(p, size.height, navH)
+                        clipRect(left = 0f, top = 0f, right = size.width, bottom = clipBottom) {
+                            this@drawWithContent.drawContent()
+                        }
+                    } else {
+                        drawContent()
+                    }
+                },
+        ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawBehind {
+                    val a = PlayerSheetVisuals.scrimAlpha(motionState.progress)
+                    if (a > 0f) {
+                        drawRect(Color.Black.copy(alpha = a))
+                    }
+                },
+        )
+    Surface(
+        color = Color.Transparent,
+        modifier = Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                val p = motionState.progress
+                translationY = PlayerSheetVisuals.sheetTranslationY(p, motionState.travelDistancePx)
+                alpha = PlayerSheetVisuals.sheetAlpha(p)
+            }
+            .drawBehind {
+                val bgAlpha = PlayerSheetVisuals.sheetBackgroundAlpha(
+                    progress = motionState.progress,
+                    glassAlpha = NATIVE_CHROME_GLASS_ALPHA,
+                )
+                drawRect(theme.bg.copy(alpha = bgAlpha))
+            }
             .nestedScroll(nestedScrollConnection),
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
-            // Dynamic multi-color ambient aura extracted from cover art
+            // Dynamic multi-color ambient aura fades with full content so the collapsing bar stays clean & solid
             AmbientPlayerBackdrop(
                 palette = ambientPalette,
-                isPlaying = playerState.isPlaying,
-                modifier = Modifier.fillMaxSize(),
+                isPlaying = playerState.isPlaying && motionState.targetExpanded,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        alpha = PlayerSheetVisuals.fullContentAlpha(motionState.progress)
+                    },
             )
 
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .graphicsLayer {
+                        alpha = PlayerSheetVisuals.fullContentAlpha(motionState.progress)
+                    }
                     .statusBarsPadding()
                     .navigationBarsPadding()
                     .verticalScroll(scrollState)
@@ -274,9 +338,19 @@ fun OfflineNowPlayingSheet(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 PlayerSheetHeader(
-                    dragOffsetY = dragOffsetY,
-                    dismissThresholdPx = dismissThresholdPx,
-                    dragScope = dragScope,
+                    onDragStart = { motionState.beginDrag() },
+                    onDragDelta = { deltaY -> motionState.dragBy(deltaY, dragScope) },
+                    onDragEnd = { velocityY ->
+                        motionState.endDrag(
+                            velocityPxPerSec = velocityY,
+                            startedExpanded = true,
+                            onTargetDecided = { expanded ->
+                                if (!expanded) {
+                                    (onDragDismissTarget ?: onCollapse).invoke()
+                                }
+                            },
+                        )
+                    },
                     isOnline = isOnline,
                     isPlayingLocal = playerState.isPlayingLocal,
                     isDownloading = isDownloading,
@@ -339,6 +413,15 @@ fun OfflineNowPlayingSheet(
                             .widthIn(max = 340.dp)
                             .fillMaxWidth(0.935f)
                             .aspectRatio(1f)
+                            .onGloballyPositioned { coords ->
+                                motionState.updateFullCoverBoundsFromWindow(coords.unclippedBoundsInWindow())
+                            }
+                            .graphicsLayer {
+                                val p = motionState.progress
+                                val flying = motionState.hasValidCoverMorphGeometry &&
+                                    PlayerSheetVisuals.isFlyingCoverActive(p)
+                                alpha = if (flying) 0f else 1f
+                            }
                             .clip(RoundedCornerShape(theme.cornerRadiusDp(18)))
                             .background(theme.surface)
                             .border(1.dp, theme.border, RoundedCornerShape(theme.cornerRadiusDp(18)))
@@ -582,6 +665,60 @@ fun OfflineNowPlayingSheet(
                 PlayerControlsLockOverlay(
                     onUnlock = { controlsLocked = false },
                 )
+            }
+        }
+    }
+        }
+
+        // GPU-accelerated flying cover art that morphs smoothly between mini player and full sheet
+        val fullCoverRect = motionState.fullCoverBoundsInOverlay
+        if (!fullCoverRect.isEmpty) {
+            val coverWidthDp = with(density) { fullCoverRect.width.toDp() }
+            val coverHeightDp = with(density) { fullCoverRect.height.toDp() }
+            Box(
+                modifier = Modifier
+                    .size(width = coverWidthDp, height = coverHeightDp)
+                    .graphicsLayer {
+                        val p = motionState.progress
+                        val active = motionState.hasValidCoverMorphGeometry &&
+                            PlayerSheetVisuals.isFlyingCoverActive(p)
+                        alpha = if (active) 1f else 0f
+                        if (active) {
+                            val overlay = motionState.overlayBoundsInWindow
+                            val mini = motionState.miniCoverBoundsInWindow
+                            val miniLeft = mini.left - overlay.left
+                            val miniTop = mini.top - overlay.top
+                            val fullW = fullCoverRect.width.coerceAtLeast(1f)
+                            val fullH = fullCoverRect.height.coerceAtLeast(1f)
+                            val curW = PlayerSheetVisuals.lerp(mini.width, fullW, p)
+                            val curH = PlayerSheetVisuals.lerp(mini.height, fullH, p)
+                            transformOrigin = TransformOrigin(0f, 0f)
+                            translationX = PlayerSheetVisuals.lerp(miniLeft, fullCoverRect.left, p)
+                            translationY = PlayerSheetVisuals.lerp(miniTop, fullCoverRect.top, p)
+                            scaleX = (curW / fullW).coerceAtLeast(0.01f)
+                            scaleY = (curH / fullH).coerceAtLeast(0.01f)
+                        }
+                    }
+                    .clip(RoundedCornerShape(theme.cornerRadiusDp(18)))
+                    .background(theme.surface)
+                    .border(1.dp, theme.border, RoundedCornerShape(theme.cornerRadiusDp(18))),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (coverBitmap != null) {
+                    Image(
+                        bitmap = coverBitmap.asImageBitmap(),
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Icon(
+                        painter = painterResource(R.drawable.ic_headphones),
+                        contentDescription = null,
+                        tint = theme.muted,
+                        modifier = Modifier.size(64.dp),
+                    )
+                }
             }
         }
     }

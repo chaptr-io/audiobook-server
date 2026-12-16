@@ -1,8 +1,5 @@
 package com.audiobookserver.app.ui
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.AnimationVector1D
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -41,20 +38,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.audiobookserver.app.R
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.launch
 
 @Composable
 internal fun PlayerSheetHeader(
-    dragOffsetY: Animatable<Float, AnimationVector1D>,
-    dismissThresholdPx: Float,
-    dragScope: CoroutineScope,
+    onDragStart: () -> Unit,
+    onDragDelta: (Float) -> Unit,
+    onDragEnd: (velocityPxPerSec: Float) -> Unit,
     isOnline: Boolean,
     isPlayingLocal: Boolean,
     isDownloading: Boolean,
@@ -72,24 +68,23 @@ internal fun PlayerSheetHeader(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .pointerInput(dismissThresholdPx) {
+            .pointerInput(onDragStart, onDragDelta, onDragEnd) {
+                val velocityTracker = VelocityTracker()
                 detectVerticalDragGestures(
+                    onDragStart = {
+                        velocityTracker.resetTracking()
+                        onDragStart()
+                    },
                     onDragEnd = {
-                        dragScope.launch {
-                            if (dragOffsetY.value > dismissThresholdPx) {
-                                onCollapse()
-                            }
-                            dragOffsetY.animateTo(0f, animationSpec = tween(180))
-                        }
+                        val velocityY = velocityTracker.calculateVelocity().y
+                        onDragEnd(velocityY)
                     },
                     onDragCancel = {
-                        dragScope.launch {
-                            dragOffsetY.animateTo(0f, animationSpec = tween(180))
-                        }
+                        onDragEnd(0f)
                     },
-                    onVerticalDrag = { _, dragAmount ->
-                        val next = (dragOffsetY.value + dragAmount).coerceAtLeast(0f)
-                        dragScope.launch { dragOffsetY.snapTo(next) }
+                    onVerticalDrag = { change, dragAmount ->
+                        velocityTracker.addPosition(change.uptimeMillis, change.position)
+                        onDragDelta(dragAmount)
                     },
                 )
             },

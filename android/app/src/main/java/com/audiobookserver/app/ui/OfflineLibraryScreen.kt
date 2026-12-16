@@ -36,12 +36,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,6 +67,8 @@ import com.audiobookserver.app.data.DownloadsSnapshotDto
 import com.audiobookserver.app.data.NativePlayerStateSnapshot
 import com.audiobookserver.app.data.PlaybackPositionHistoryEntryDto
 import com.audiobookserver.app.data.PlayerPreferencesDto
+import com.audiobookserver.app.ui.player.BindPlayerSheetMotion
+import com.audiobookserver.app.ui.player.PlayerSheetMotionState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -116,6 +120,15 @@ fun OfflineLibraryScreen(
         with(density) { miniPlayerHeightPx.toDp() }
     } else {
         0.dp
+    }
+
+    val offlineSheetMotion = remember { PlayerSheetMotionState(initialExpanded = isPlayerExpanded) }
+    val offlineMotionScope = rememberCoroutineScope()
+    BindPlayerSheetMotion(motionState = offlineSheetMotion)
+    LaunchedEffect(isPlayerExpanded) {
+        if (!offlineSheetMotion.isDragging && offlineSheetMotion.targetExpanded != isPlayerExpanded) {
+            offlineSheetMotion.requestAnimateTo(isPlayerExpanded)
+        }
     }
 
     Box(
@@ -264,17 +277,33 @@ fun OfflineLibraryScreen(
                     fallbackTitle = activeItem.title,
                     playerStateProvider = playerStateProvider,
                     coverBitmap = activeCoverBitmap,
-                    onExpand = { onPlayerExpandedChange(true) },
+                    motionState = offlineSheetMotion,
+                    onDragStart = { offlineSheetMotion.beginDrag() },
+                    onDragDelta = { deltaY -> offlineSheetMotion.dragBy(deltaY, offlineMotionScope) },
+                    onDragEnd = { velocityY ->
+                        offlineSheetMotion.endDrag(
+                            velocityPxPerSec = velocityY,
+                            startedExpanded = false,
+                            onTargetDecided = { expanded -> onPlayerExpandedChange(expanded) },
+                        )
+                    },
+                    onExpand = {
+                        onPlayerExpandedChange(true)
+                        offlineSheetMotion.requestAnimateTo(true)
+                    },
                     onTogglePlay = playerControls.onTogglePlay,
                     onSkip = playerControls.onSkip,
-                    onClose = onClosePlayer,
+                    onClose = {
+                        offlineSheetMotion.requestSnapTo(false)
+                        onClosePlayer()
+                    },
                 )
             }
         }
     }
 
     val expandedBookId = offlineActiveBookId
-    if (isPlayerExpanded && expandedBookId != null) {
+    if (offlineSheetMotion.isOverlayVisible && expandedBookId != null) {
         val activeBookDetail = remember(expandedBookId) { bookDetailProvider(expandedBookId) }
         val expandedCoverSizePx = with(LocalDensity.current) { 320.dp.roundToPx() }
         val activeCoverBitmap = rememberOfflineCoverBitmap(
@@ -291,8 +320,16 @@ fun OfflineLibraryScreen(
             preferences = preferences,
             bookmarks = bookmarks ?: activeBookDetail?.bookmarks.orEmpty(),
             playbackHistory = playbackHistory,
-            onCollapse = { onPlayerExpandedChange(false) },
-            onClosePlayer = onClosePlayer,
+            onCollapse = {
+                onPlayerExpandedChange(false)
+                offlineSheetMotion.requestAnimateTo(false)
+            },
+            onDragDismissTarget = { onPlayerExpandedChange(false) },
+            onClosePlayer = {
+                offlineSheetMotion.requestSnapTo(false)
+                onClosePlayer()
+            },
+            motionState = offlineSheetMotion,
             controls = remember(playerControls, activeBookDetail, onJumpToBookmark) {
                 playerControls.copy(
                     onJumpToBookmark = { bm -> onJumpToBookmark(activeBookDetail, bm) },
@@ -341,6 +378,10 @@ private fun OfflineMiniPlayerHost(
     fallbackTitle: String,
     playerStateProvider: () -> NativePlayerStateSnapshot,
     coverBitmap: Bitmap?,
+    motionState: PlayerSheetMotionState? = null,
+    onDragStart: (() -> Unit)? = null,
+    onDragDelta: ((Float) -> Unit)? = null,
+    onDragEnd: ((Float) -> Unit)? = null,
     onExpand: () -> Unit,
     onTogglePlay: () -> Unit,
     onSkip: (Double) -> Unit,
@@ -352,6 +393,10 @@ private fun OfflineMiniPlayerHost(
         playerState = playerStateProvider(),
         coverBitmap = coverBitmap,
         includeNavBarsPadding = true,
+        motionState = motionState,
+        onDragStart = onDragStart,
+        onDragDelta = onDragDelta,
+        onDragEnd = onDragEnd,
         onExpand = onExpand,
         onTogglePlay = onTogglePlay,
         onSkip = onSkip,
@@ -370,7 +415,9 @@ private fun OfflineExpandedPlayerHost(
     bookmarks: List<BookmarkDto>,
     playbackHistory: List<PlaybackPositionHistoryEntryDto>,
     onCollapse: () -> Unit,
+    onDragDismissTarget: (() -> Unit)? = null,
     onClosePlayer: () -> Unit,
+    motionState: PlayerSheetMotionState,
     controls: PlayerControlsCallbacks,
 ) {
     OfflineNowPlayingSheet(
@@ -385,6 +432,8 @@ private fun OfflineExpandedPlayerHost(
         onCollapse = onCollapse,
         onClosePlayer = onClosePlayer,
         controls = controls,
+        motionState = motionState,
+        onDragDismissTarget = onDragDismissTarget,
     )
 }
 

@@ -77,6 +77,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -103,6 +104,8 @@ import com.audiobookserver.app.data.BookDetailDto
 import com.audiobookserver.app.data.BookmarkDto
 import com.audiobookserver.app.data.DownloadsSnapshotDto
 import com.audiobookserver.app.data.NativeNavStateDto
+import com.audiobookserver.app.ui.player.BindPlayerSheetMotion
+import com.audiobookserver.app.ui.player.PlayerSheetMotionState
 import com.audiobookserver.app.data.NativePlayerStateSnapshot
 import com.audiobookserver.app.data.PlaybackHistoryStore
 import com.audiobookserver.app.data.PlaybackPositionHistoryEntryDto
@@ -201,6 +204,7 @@ class MainActivity : ComponentActivity() {
         var playbackHistory by mutableStateOf<List<PlaybackPositionHistoryEntryDto>>(emptyList())
         var playerPreferences by mutableStateOf(PlayerPreferencesDto())
         var playerExpanded by mutableStateOf(false)
+        val playerSheetMotion = PlayerSheetMotionState(initialExpanded = false)
         var moreSheetOpen by mutableStateOf(false)
         var isOnline by mutableStateOf(true)
     }
@@ -410,6 +414,7 @@ class MainActivity : ComponentActivity() {
                     if (!parsed.visible) {
                         nativeChromeState.moreSheetOpen = false
                         nativeChromeState.playerExpanded = false
+                        nativeChromeState.playerSheetMotion.requestSnapTo(false)
                     }
                     syncOnlineOverlayVisibility()
                 }
@@ -448,11 +453,7 @@ class MainActivity : ComponentActivity() {
             },
             onOpenNativePlayer = {
                 if (playerSnapshot.bookId != null) {
-                    nativeChromeState.moreSheetOpen = false
-                    nativeChromeState.playerExpanded = true
-                    nativeChromeState.playerPreferences = readCurrentPlayerPreferences()
-                    nativeChromeState.isOnline = hasActiveNetwork()
-                    syncOnlineOverlayVisibility()
+                    expandOnlinePlayer()
                 }
             },
             onOpenImageExternally = { url, title ->
@@ -501,6 +502,9 @@ class MainActivity : ComponentActivity() {
             pendingRestoreUrl = savedInstanceState.getString(STATE_LAST_WEB_URL)
             offlinePlayerExpanded = savedInstanceState.getBoolean(STATE_OFFLINE_PLAYER_EXPANDED, false)
             nativeChromeState.playerExpanded = savedInstanceState.getBoolean(STATE_PLAYER_EXPANDED, false)
+            if (nativeChromeState.playerExpanded) {
+                nativeChromeState.playerSheetMotion.requestSnapTo(true)
+            }
             apkUpdateController.restorePendingInstall(
                 path = savedInstanceState.getString(STATE_PENDING_INSTALL_APK_PATH),
                 uri = savedInstanceState.getString(STATE_PENDING_INSTALL_APK_URI),
@@ -525,6 +529,12 @@ class MainActivity : ComponentActivity() {
             }
             setContent {
                 AppThemeHost {
+                    val sheetMotion = nativeChromeState.playerSheetMotion
+                    val miniDragScope = rememberCoroutineScope()
+                    BindPlayerSheetMotion(
+                        motionState = sheetMotion,
+                        onSettled = { syncOnlineOverlayVisibility() },
+                    )
                     val nav = nativeChromeState.navState
                     if (nav.visible) {
                         Column(modifier = Modifier.fillMaxWidth()) {
@@ -536,17 +546,32 @@ class MainActivity : ComponentActivity() {
                                     playerState = nativeChromeState.playerSnapshot,
                                     coverBitmap = nativeChromeState.activeCoverBitmap,
                                     includeNavBarsPadding = false,
-                                    onExpand = {
+                                    motionState = sheetMotion,
+                                    onDragStart = {
                                         nativeChromeState.moreSheetOpen = false
-                                        nativeChromeState.playerExpanded = true
                                         nativeChromeState.playerPreferences = readCurrentPlayerPreferences()
                                         nativeChromeState.isOnline = hasActiveNetwork()
+                                        sheetMotion.beginDrag()
                                         syncOnlineOverlayVisibility()
                                     },
+                                    onDragDelta = { deltaY ->
+                                        sheetMotion.dragBy(deltaY, miniDragScope)
+                                    },
+                                    onDragEnd = { velocityY ->
+                                        sheetMotion.endDrag(
+                                            velocityPxPerSec = velocityY,
+                                            startedExpanded = false,
+                                            onTargetDecided = { expanded ->
+                                                nativeChromeState.playerExpanded = expanded
+                                            },
+                                        )
+                                    },
+                                    onExpand = { expandOnlinePlayer() },
                                     onTogglePlay = { jsBridge.togglePlay() },
                                     onSkip = { delta -> jsBridge.skip(delta) },
                                     onClose = {
                                         nativeChromeState.playerExpanded = false
+                                        sheetMotion.requestSnapTo(false)
                                         jsBridge.closePlayer()
                                         syncOnlineOverlayVisibility()
                                     },
@@ -555,6 +580,7 @@ class MainActivity : ComponentActivity() {
                             NativeBottomNavBar(
                                 navState = nav,
                                 moreOpen = nativeChromeState.moreSheetOpen,
+                                motionState = sheetMotion,
                                 onSelectItem = { item ->
                                     nativeChromeState.moreSheetOpen = false
                                     syncOnlineOverlayVisibility()
@@ -624,7 +650,20 @@ class MainActivity : ComponentActivity() {
             setContent {
                 AppThemeHost {
                     val activeBookId = nativeChromeState.playerSnapshot.bookId
-                    if (nativeChromeState.playerExpanded && activeBookId != null) {
+                    if (nativeChromeState.moreSheetOpen) {
+                        NativeMoreSheet(
+                            items = nativeChromeState.navState.overflow,
+                            onSelectItem = { item ->
+                                nativeChromeState.moreSheetOpen = false
+                                syncOnlineOverlayVisibility()
+                                jsBridge.pushNavigate(item.to)
+                            },
+                            onDismiss = {
+                                nativeChromeState.moreSheetOpen = false
+                                syncOnlineOverlayVisibility()
+                            },
+                        )
+                    } else if (activeBookId != null) {
                         val downloadedDetail by produceState<BookDetailDto?>(
                             initialValue = null,
                             key1 = activeBookId,
@@ -669,39 +708,25 @@ class MainActivity : ComponentActivity() {
                             playbackHistory = nativeChromeState.playbackHistory,
                             isOnline = nativeChromeState.isOnline,
                             downloadState = activeDownloadState,
-                            onCollapse = {
-                                nativeChromeState.playerExpanded = false
-                                syncOnlineOverlayVisibility()
-                            },
+                            onCollapse = { collapseOnlinePlayer() },
                             onClosePlayer = {
                                 nativeChromeState.playerExpanded = false
+                                nativeChromeState.playerSheetMotion.requestSnapTo(false)
                                 jsBridge.closePlayer()
                                 syncOnlineOverlayVisibility()
                             },
                             controls = controls,
                             onOpenBookDetail = if (nativeChromeState.isOnline) {
                                 {
-                                    nativeChromeState.playerExpanded = false
-                                    syncOnlineOverlayVisibility()
+                                    collapseOnlinePlayer()
                                     jsBridge.pushNavigate("/books/$activeBookId")
                                 }
                             } else null,
                             onStartDownload = { app.downloadManager.enqueueDownload(activeBookId) },
                             onCancelDownload = { app.downloadManager.cancelDownload(activeBookId) },
                             onRemoveDownload = { app.downloadManager.deleteDownload(activeBookId) },
-                        )
-                    } else if (nativeChromeState.moreSheetOpen) {
-                        NativeMoreSheet(
-                            items = nativeChromeState.navState.overflow,
-                            onSelectItem = { item ->
-                                nativeChromeState.moreSheetOpen = false
-                                syncOnlineOverlayVisibility()
-                                jsBridge.pushNavigate(item.to)
-                            },
-                            onDismiss = {
-                                nativeChromeState.moreSheetOpen = false
-                                syncOnlineOverlayVisibility()
-                            },
+                            motionState = nativeChromeState.playerSheetMotion,
+                            onDragDismissTarget = { nativeChromeState.playerExpanded = false },
                         )
                     }
                 }
@@ -763,8 +788,7 @@ class MainActivity : ComponentActivity() {
                     return
                 }
                 if (nativeChromeState.playerExpanded) {
-                    nativeChromeState.playerExpanded = false
-                    syncOnlineOverlayVisibility()
+                    collapseOnlinePlayer()
                     return
                 }
                 if (showOfflineLibrary && offlinePlayerExpanded) {
@@ -852,6 +876,7 @@ class MainActivity : ComponentActivity() {
                         )
                     ) {
                         nativeChromeState.playerExpanded = false
+                        nativeChromeState.playerSheetMotion.requestSnapTo(false)
                     }
                     syncOnlineOverlayVisibility()
                     val effectiveSnapshot = if (preserveTransient) nativeChromeState.playerSnapshot else snapshot
@@ -904,6 +929,7 @@ class MainActivity : ComponentActivity() {
                         nativeChromeState.playbackHistory = emptyList()
                         loadActiveCoverBitmap(null)
                         nativeChromeState.playerExpanded = false
+                        nativeChromeState.playerSheetMotion.requestSnapTo(false)
                         syncOnlineOverlayVisibility()
                         jsBridge.pushState(empty)
                     }
@@ -931,12 +957,27 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun expandOnlinePlayer() {
+        nativeChromeState.moreSheetOpen = false
+        nativeChromeState.playerExpanded = true
+        nativeChromeState.playerPreferences = readCurrentPlayerPreferences()
+        nativeChromeState.isOnline = hasActiveNetwork()
+        nativeChromeState.playerSheetMotion.requestAnimateTo(expanded = true)
+        syncOnlineOverlayVisibility()
+    }
+
+    private fun collapseOnlinePlayer() {
+        nativeChromeState.playerExpanded = false
+        nativeChromeState.playerSheetMotion.requestAnimateTo(expanded = false)
+    }
+
     internal fun syncOnlineOverlayVisibility() {
         val visible = shouldShowOnlineOverlay(
             needsComposeOverlay = needsComposeOverlay(),
             playerExpanded = nativeChromeState.playerExpanded,
             hasActiveBook = nativeChromeState.playerSnapshot.bookId != null,
             moreSheetOpen = nativeChromeState.moreSheetOpen,
+            playerSheetVisible = nativeChromeState.playerSheetMotion.isOverlayVisible,
         )
         onlineOverlayComposeView.visibility = if (visible) View.VISIBLE else View.GONE
         flushPendingWebViewStateIfVisible()
@@ -2129,7 +2170,8 @@ internal fun shouldShowOnlineOverlay(
     playerExpanded: Boolean,
     hasActiveBook: Boolean,
     moreSheetOpen: Boolean,
-): Boolean = !needsComposeOverlay && ((playerExpanded && hasActiveBook) || moreSheetOpen)
+    playerSheetVisible: Boolean = playerExpanded,
+): Boolean = !needsComposeOverlay && (((playerExpanded || playerSheetVisible) && hasActiveBook) || moreSheetOpen)
 
 internal fun shouldPreserveTransientPlayerState(
     incomingBookId: String?,

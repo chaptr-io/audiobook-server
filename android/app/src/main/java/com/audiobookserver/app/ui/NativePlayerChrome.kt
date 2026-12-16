@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -42,7 +43,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -53,6 +58,9 @@ import com.audiobookserver.app.data.BookDetailDto
 import com.audiobookserver.app.data.NativeNavItemDto
 import com.audiobookserver.app.data.NativeNavStateDto
 import com.audiobookserver.app.data.NativePlayerStateSnapshot
+import com.audiobookserver.app.ui.player.PlayerSheetMotionState
+import com.audiobookserver.app.ui.player.PlayerSheetVisuals
+import com.audiobookserver.app.ui.player.unclippedBoundsInWindow
 import kotlin.math.ceil
 
 internal const val NATIVE_CHROME_GLASS_ALPHA = 0.80f
@@ -112,6 +120,10 @@ fun NativeMiniPlayer(
     playerState: NativePlayerStateSnapshot,
     coverBitmap: Bitmap?,
     includeNavBarsPadding: Boolean = false,
+    motionState: PlayerSheetMotionState? = null,
+    onDragStart: (() -> Unit)? = null,
+    onDragDelta: ((Float) -> Unit)? = null,
+    onDragEnd: ((velocityPxPerSec: Float) -> Unit)? = null,
     onExpand: () -> Unit,
     onTogglePlay: () -> Unit,
     onSkip: (Double) -> Unit,
@@ -135,11 +147,45 @@ fun NativeMiniPlayer(
         ?: "Audiobook"
 
     val theme = LocalVisualTheme.current
+    val dragModifier = if (onDragDelta != null && onDragEnd != null) {
+        Modifier.pointerInput(onDragStart, onDragDelta, onDragEnd) {
+            val velocityTracker = VelocityTracker()
+            detectVerticalDragGestures(
+                onDragStart = {
+                    velocityTracker.resetTracking()
+                    onDragStart?.invoke()
+                },
+                onDragEnd = {
+                    val velocityY = velocityTracker.calculateVelocity().y
+                    onDragEnd(velocityY)
+                },
+                onDragCancel = {
+                    onDragEnd(0f)
+                },
+                onVerticalDrag = { change, dragAmount ->
+                    velocityTracker.addPosition(change.uptimeMillis, change.position)
+                    onDragDelta(dragAmount)
+                },
+            )
+        }
+    } else {
+        Modifier
+    }
     Surface(
         color = theme.bg.copy(alpha = NATIVE_CHROME_GLASS_ALPHA),
         modifier = Modifier
             .fillMaxWidth()
             .then(if (includeNavBarsPadding) Modifier.navigationBarsPadding() else Modifier)
+            .onGloballyPositioned { coords ->
+                motionState?.updateMiniBarBounds(coords.unclippedBoundsInWindow())
+            }
+            .graphicsLayer {
+                val p = motionState?.progress ?: 0f
+                val navH = motionState?.bottomNavHeightPx ?: 0f
+                translationY = PlayerSheetVisuals.bottomNavTranslationY(p, navH)
+                alpha = PlayerSheetVisuals.miniPlayerAlpha(p)
+            }
+            .then(dragModifier)
             .clickable(onClick = onExpand),
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -174,6 +220,16 @@ fun NativeMiniPlayer(
                 Box(
                     modifier = Modifier
                         .size(40.dp)
+                        .onGloballyPositioned { coords ->
+                            motionState?.updateMiniCoverBounds(coords.unclippedBoundsInWindow())
+                        }
+                        .graphicsLayer {
+                            val p = motionState?.progress ?: 0f
+                            val flying = motionState != null &&
+                                motionState.hasValidCoverMorphGeometry &&
+                                PlayerSheetVisuals.isFlyingCoverActive(p)
+                            alpha = if (flying) 0f else 1f
+                        }
                         .clip(RoundedCornerShape(8.dp))
                         .background(theme.surface)
                         .border(1.dp, theme.border, RoundedCornerShape(8.dp)),
@@ -312,6 +368,7 @@ fun NativeMiniPlayer(
 fun NativeBottomNavBar(
     navState: NativeNavStateDto,
     moreOpen: Boolean,
+    motionState: PlayerSheetMotionState? = null,
     onSelectItem: (NativeNavItemDto) -> Unit,
     onToggleMore: () -> Unit,
 ) {
@@ -319,7 +376,16 @@ fun NativeBottomNavBar(
     val moreActive = moreOpen || navState.overflow.any { it.isActive }
     Surface(
         color = theme.bg.copy(alpha = NATIVE_CHROME_GLASS_ALPHA),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .onGloballyPositioned { coords ->
+                motionState?.updateBottomNavHeight(coords.size.height.toFloat())
+            }
+            .graphicsLayer {
+                val p = motionState?.progress ?: 0f
+                translationY = PlayerSheetVisuals.bottomNavTranslationY(p, size.height)
+                alpha = PlayerSheetVisuals.bottomNavAlpha(p)
+            },
     ) {
         Column(modifier = Modifier.navigationBarsPadding()) {
             HorizontalDivider(color = theme.border.copy(alpha = NATIVE_CHROME_GLASS_ALPHA), thickness = 1.dp)

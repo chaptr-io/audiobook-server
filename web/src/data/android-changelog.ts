@@ -9,6 +9,78 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.13.10',
+    date: '2026-12-16',
+    title: 'Fix cover art distortion when minimizing Android player',
+    changes: [
+      'Use unclipped window coordinates (positionInWindow + size) for mini and full cover morph rects so the flying cover never squishes when translated off-screen',
+    ],
+  },
+  {
+    version: '1.13.9',
+    date: '2026-12-16',
+    title: 'Match translucent glass mini player look while minimizing',
+    changes: [
+      'Interpolate Now Playing sheet background alpha from 1.0 down to NATIVE_CHROME_GLASS_ALPHA (0.80) during minimize so it matches the mini player bar seamlessly',
+    ],
+  },
+  {
+    version: '1.13.8',
+    date: '2026-12-16',
+    title: 'Keep solid bar color until mini player fully minimizes',
+    changes: [
+      'Fade ambient aura with full controls and keep the sheet background solid until reaching the mini player bar before fading out',
+    ],
+  },
+  {
+    version: '1.13.7',
+    date: '2026-12-16',
+    title: 'Eliminate gap between mini player and bottom nav while minimizing',
+    changes: [
+      'Translate NativeMiniPlayer 1:1 with NativeBottomNavBar during expand/minimize so their shared edge stays flush with zero gap',
+    ],
+  },
+  {
+    version: '1.13.6',
+    date: '2026-12-16',
+    title: 'Eliminate end-of-expand jerk on Android mini player',
+    changes: [
+      'Set sub-pixel spring visibilityThreshold (0.0005f) and remove final-frame clip mask toggle for buttery smooth full-screen expansion',
+    ],
+  },
+  {
+    version: '1.13.5',
+    date: '2026-12-16',
+    title: 'Sync bottom nav slide-up with player minimize',
+    changes: [
+      'Clip the expanding/minimizing player sheet to the rising bottom nav bar edge and keep the bottom nav solid while sliding 1:1',
+    ],
+  },
+  {
+    version: '1.13.4',
+    date: '2026-12-16',
+    title: 'YouTube Music-style zero-recomposition cover morph & smooth mini player expand',
+    changes: [
+      'Eliminated per-frame Compose recompositions during mini player expand/minimize, added GPU flying cover art morph, and pre-warmed the Now Playing sheet',
+    ],
+  },
+  {
+    version: '1.13.3',
+    date: '2026-12-16',
+    title: 'Fix crash when expanding Android mini player',
+    changes: [
+      "Run player sheet spring animations on Compose's frame clock instead of lifecycleScope",
+    ],
+  },
+  {
+    version: '1.13.2',
+    date: '2026-12-16',
+    title: 'Smooth YouTube Music-style mini player expand & minimize',
+    changes: [
+      'Added interactive swipe-up drag from the Android mini player and continuous spring-physics expand/minimize transitions for the Now Playing sheet',
+    ],
+  },
+  {
     version: '1.13.1',
     date: '2026-12-15',
     title: 'Remove AI Companion TTS',

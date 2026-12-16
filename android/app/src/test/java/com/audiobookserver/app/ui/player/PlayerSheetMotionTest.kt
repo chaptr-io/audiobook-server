@@ -1,0 +1,110 @@
+package com.audiobookserver.app.ui.player
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PlayerSheetMotionTest {
+    @Test
+    fun resolveSettleTarget_expandsOnUpwardFlingEvenAtLowProgress() {
+        assertTrue(
+            resolvePlayerSheetSettleTarget(
+                progress = 0.08f,
+                velocityPxPerSec = -800f,
+                startedExpanded = false,
+            ),
+        )
+    }
+
+    @Test
+    fun resolveSettleTarget_collapsesOnDownwardFlingEvenAtHighProgress() {
+        assertFalse(
+            resolvePlayerSheetSettleTarget(
+                progress = 0.92f,
+                velocityPxPerSec = 800f,
+                startedExpanded = true,
+            ),
+        )
+    }
+
+    @Test
+    fun resolveSettleTarget_usesExpandThresholdWhenStartingCollapsed() {
+        assertFalse(
+            resolvePlayerSheetSettleTarget(
+                progress = 0.15f,
+                velocityPxPerSec = 0f,
+                startedExpanded = false,
+            ),
+        )
+        assertTrue(
+            resolvePlayerSheetSettleTarget(
+                progress = 0.25f,
+                velocityPxPerSec = 0f,
+                startedExpanded = false,
+            ),
+        )
+    }
+
+    @Test
+    fun resolveSettleTarget_usesCollapseThresholdWhenStartingExpanded() {
+        assertTrue(
+            resolvePlayerSheetSettleTarget(
+                progress = 0.85f,
+                velocityPxPerSec = 0f,
+                startedExpanded = true,
+            ),
+        )
+        assertFalse(
+            resolvePlayerSheetSettleTarget(
+                progress = 0.70f,
+                velocityPxPerSec = 0f,
+                startedExpanded = true,
+            ),
+        )
+    }
+
+    @Test
+    fun visualHelpers_clampAndInterpolateCleanly() {
+        assertEquals(1000f, PlayerSheetVisuals.sheetTranslationY(0f, 1000f), 0.01f)
+        assertEquals(0f, PlayerSheetVisuals.sheetTranslationY(1f, 1000f), 0.01f)
+        assertEquals(0f, PlayerSheetVisuals.scrimAlpha(0f), 0.01f)
+        assertEquals(0.55f, PlayerSheetVisuals.scrimAlpha(1f), 0.01f)
+        assertEquals(18f, PlayerSheetVisuals.topCornerRadiusDp(0f), 0.01f)
+        assertEquals(0f, PlayerSheetVisuals.topCornerRadiusDp(1f), 0.01f)
+        assertEquals(1f, PlayerSheetVisuals.miniPlayerAlpha(0f), 0.01f)
+        assertEquals(0f, PlayerSheetVisuals.miniPlayerAlpha(0.2f), 0.01f)
+        assertEquals(0f, PlayerSheetVisuals.sheetAlpha(0f), 0.01f)
+        assertEquals(1f, PlayerSheetVisuals.sheetAlpha(0.12f), 0.01f)
+        assertEquals(0.80f, PlayerSheetVisuals.sheetBackgroundAlpha(0f, 0.80f), 0.01f)
+        assertEquals(1f, PlayerSheetVisuals.sheetBackgroundAlpha(1f, 0.80f), 0.01f)
+        assertEquals(0f, PlayerSheetVisuals.fullContentAlpha(0.1f), 0.01f)
+        assertEquals(1f, PlayerSheetVisuals.fullContentAlpha(0.8f), 0.01f)
+        assertFalse(PlayerSheetVisuals.isFlyingCoverActive(0f))
+        assertTrue(PlayerSheetVisuals.isFlyingCoverActive(0.5f))
+        assertFalse(PlayerSheetVisuals.isFlyingCoverActive(1f))
+        assertEquals(0f, PlayerSheetVisuals.bottomNavTranslationY(0f, 120f), 0.01f)
+        assertEquals(60f, PlayerSheetVisuals.bottomNavTranslationY(0.5f, 120f), 0.01f)
+        assertEquals(120f, PlayerSheetVisuals.bottomNavTranslationY(1f, 120f), 0.01f)
+        assertEquals(1f, PlayerSheetVisuals.bottomNavAlpha(0.5f), 0.01f)
+        assertEquals(880f, PlayerSheetVisuals.sheetBottomClipY(0f, 1000f, 120f), 0.01f)
+        assertEquals(940f, PlayerSheetVisuals.sheetBottomClipY(0.5f, 1000f, 120f), 0.01f)
+        assertEquals(1000f, PlayerSheetVisuals.sheetBottomClipY(1f, 1000f, 120f), 0.01f)
+    }
+
+    @Test
+    fun motionState_requestsUpdateTargetAndOverlayVisibilityWithoutFrameClock() {
+        val state = PlayerSheetMotionState(initialExpanded = false)
+        assertFalse(state.isOverlayVisible)
+
+        state.requestAnimateTo(expanded = true, initialVelocityPxPerSec = -900f)
+        assertTrue(state.targetExpanded)
+        assertTrue(state.isOverlayVisible)
+        assertEquals(1, state.animationRequestId)
+
+        state.requestSnapTo(expanded = false)
+        assertFalse(state.targetExpanded)
+        assertFalse(state.isOverlayVisible)
+        assertEquals(1, state.snapRequestId)
+    }
+}
