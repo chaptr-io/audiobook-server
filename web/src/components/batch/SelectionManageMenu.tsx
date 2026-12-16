@@ -41,6 +41,7 @@ export interface SelectionBatchActions {
   onOpenBatchDelete: () => void;
   onOpenQuickMatch: () => void;
   onRefreshRatings?: () => void;
+  refreshRatingsTitle?: string;
   onOpenOrganize: () => void;
   onOpenConvert?: () => void;
   onQuickEmbed: () => void;
@@ -81,6 +82,7 @@ export function SelectionManageMenu({
     onOpenBatchDelete,
     onOpenQuickMatch,
     onRefreshRatings,
+    refreshRatingsTitle,
     onOpenOrganize,
     onOpenConvert,
     onQuickEmbed,
@@ -144,12 +146,7 @@ export function SelectionManageMenu({
   };
 
   return (
-    <div
-      ref={containerRef}
-      data-adaptive-manage
-      data-sticky-pin="true"
-      className="relative shrink-0"
-    >
+    <div ref={containerRef} data-sticky-pin="true" className="relative shrink-0">
       <button
         ref={triggerRef}
         type="button"
@@ -375,7 +372,9 @@ export function SelectionManageMenu({
                   type="button"
                   role="menuitem"
                   disabled={busy}
-                  title="Pull latest ratings from Audible or fallback providers"
+                  title={
+                    refreshRatingsTitle ?? 'Pull latest ratings from Audible or fallback providers'
+                  }
                   onClick={() => runAction(onRefreshRatings)}
                   className="flex w-full items-center gap-2.5 px-3.5 py-2 text-left text-xs font-medium text-stone-200 transition hover:bg-stone-800 hover:text-amber-300 disabled:cursor-not-allowed disabled:opacity-40"
                 >

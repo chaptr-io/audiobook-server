@@ -112,6 +112,126 @@ export function getBookRatingValue(book: Pick<BookSummary, 'rating'>): number | 
     : null;
 }
 
+const BAYESIAN_RATING_EPSILON = 1e-9;
+
+export interface RatingSortPrior {
+  /** Baseline mean rating (C) to shrink low-review items toward. */
+  mean: number;
+  /** Confidence weight (m): number of prior "average" reviews blended in. */
+  weight: number;
+}
+
+export const DEFAULT_RATING_SORT_PRIOR: RatingSortPrior = {
+  mean: 4.3,
+  weight: 50,
+};
+
+const MIN_RATING_PRIOR_WEIGHT = 20;
+const MAX_RATING_PRIOR_WEIGHT = 100;
+
+/**
+ * Derives a library-calibrated Bayesian prior (C, m) from rated books.
+ * - C (mean): unweighted mean rating across rated books (fallback 4.3 when < 3 rated books).
+ * - m (weight): 25th percentile of positive review counts clamped to [20, 100]
+ *   (fallback 50 when < 5 books have review counts).
+ */
+export function computeRatingSortPrior(
+  books: ReadonlyArray<Pick<BookSummary, 'rating' | 'ratingCount'>>
+): RatingSortPrior {
+  let ratingSum = 0;
+  let ratedCount = 0;
+  const counts: number[] = [];
+
+  for (const book of books) {
+    const rating = getBookRatingValue(book);
+    if (rating === null) continue;
+    ratingSum += rating;
+    ratedCount++;
+    if (
+      typeof book.ratingCount === 'number' &&
+      Number.isFinite(book.ratingCount) &&
+      book.ratingCount > 0
+    ) {
+      counts.push(book.ratingCount);
+    }
+  }
+
+  const mean = ratedCount >= 3 ? ratingSum / ratedCount : DEFAULT_RATING_SORT_PRIOR.mean;
+
+  let weight = DEFAULT_RATING_SORT_PRIOR.weight;
+  if (counts.length >= 5) {
+    counts.sort((a, b) => a - b);
+    const p25Index = Math.floor((counts.length - 1) * 0.25);
+    const p25 = counts[p25Index]!;
+    weight = Math.min(MAX_RATING_PRIOR_WEIGHT, Math.max(MIN_RATING_PRIOR_WEIGHT, Math.round(p25)));
+  }
+
+  return { mean, weight };
+}
+
+/**
+ * Computes the IMDb-style Bayesian weighted rating:
+ *   W = (v * R + m * C) / (v + m)
+ * Returns null for unrated items (rating <= 0 or null).
+ * Items with missing/zero ratingCount use v = 0, pulling them to the prior mean C.
+ */
+export function computeBayesianRating(
+  rating: number | null | undefined,
+  ratingCount: number | null | undefined,
+  prior: RatingSortPrior = DEFAULT_RATING_SORT_PRIOR
+): number | null {
+  if (typeof rating !== 'number' || !Number.isFinite(rating) || rating <= 0) {
+    return null;
+  }
+  const v =
+    typeof ratingCount === 'number' && Number.isFinite(ratingCount) && ratingCount > 0
+      ? ratingCount
+      : 0;
+  const m = prior.weight > 0 ? prior.weight : DEFAULT_RATING_SORT_PRIOR.weight;
+  return (v * rating + m * prior.mean) / (v + m);
+}
+
+/**
+ * Compares two rated items using Bayesian weighted scores.
+ * Unrated items always sort last regardless of direction.
+ * Ties break by ratingCount descending, then raw rating, then 0 (caller breaks by title).
+ */
+export function compareBayesianRatings(
+  ratingA: number | null,
+  countA: number | null | undefined,
+  ratingB: number | null,
+  countB: number | null | undefined,
+  direction: SortDirection,
+  prior: RatingSortPrior = DEFAULT_RATING_SORT_PRIOR
+): number {
+  const scoreA = computeBayesianRating(ratingA, countA, prior);
+  const scoreB = computeBayesianRating(ratingB, countB, prior);
+  if (scoreA === null && scoreB === null) return 0;
+  if (scoreA === null) return 1;
+  if (scoreB === null) return -1;
+
+  const mult = direction === 'asc' ? 1 : -1;
+  if (Math.abs(scoreA - scoreB) > BAYESIAN_RATING_EPSILON) {
+    return (scoreA - scoreB) * mult;
+  }
+
+  const safeCountA =
+    typeof countA === 'number' && Number.isFinite(countA) && countA > 0 ? countA : 0;
+  const safeCountB =
+    typeof countB === 'number' && Number.isFinite(countB) && countB > 0 ? countB : 0;
+  if (safeCountA !== safeCountB) return safeCountB - safeCountA;
+
+  if (
+    ratingA !== null &&
+    ratingB !== null &&
+    Math.abs(ratingA - ratingB) > BAYESIAN_RATING_EPSILON
+  ) {
+    return (ratingA - ratingB) * mult;
+  }
+
+  return 0;
+}
+
 export function getBookPublishedSortKey(book: BookSummary): string | null {
   const rawDate = book.publishedDate?.trim();
   if (rawDate) {
@@ -200,7 +320,8 @@ export function compareBooks(
   direction: SortDirection = LIBRARY_SORT_DEFAULTS[sort],
   seriesBookCounts?: ReadonlyMap<string, number>,
   seriesMissingReleasedCounts?: ReadonlyMap<string, number>,
-  _seriesUpcomingReleaseDates?: ReadonlyMap<string, string>
+  _seriesUpcomingReleaseDates?: ReadonlyMap<string, string>,
+  ratingPrior: RatingSortPrior = DEFAULT_RATING_SORT_PRIOR
 ): number {
   const mult = direction === 'asc' ? 1 : -1;
 
@@ -258,15 +379,15 @@ export function compareBooks(
   }
 
   if (sort === 'rating') {
-    const ratingA = getBookRatingValue(a);
-    const ratingB = getBookRatingValue(b);
-    if (ratingA === null && ratingB === null) return naturalCompare(a.title, b.title);
-    if (ratingA === null) return 1;
-    if (ratingB === null) return -1;
-    if (ratingA !== ratingB) return (ratingA - ratingB) * mult;
-    const countA = a.ratingCount ?? 0;
-    const countB = b.ratingCount ?? 0;
-    if (countA !== countB) return countB - countA;
+    const cmp = compareBayesianRatings(
+      getBookRatingValue(a),
+      a.ratingCount,
+      getBookRatingValue(b),
+      b.ratingCount,
+      direction,
+      ratingPrior
+    );
+    if (cmp !== 0) return cmp;
     return naturalCompare(a.title, b.title);
   }
 

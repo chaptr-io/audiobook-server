@@ -1437,6 +1437,10 @@ object VisualThemes {
             "off", "accent", "full" -> payload.chameleonMode.trim().lowercase()
             else -> "off"
         }
+        val chromeStyle = when (payload.chromeStyle.trim().lowercase()) {
+            "glass", "classic" -> payload.chromeStyle.trim().lowercase()
+            else -> "glass"
+        }
         return VisualThemeStyle(
             borders = borders,
             borderStrength = payload.borderStrength.coerceIn(0, 150),
@@ -1445,6 +1449,13 @@ object VisualThemes {
             shadowTint = shadowTint,
             radius = radius,
             ambientGlow = payload.ambientGlow.coerceIn(0, 150),
+            chromeStyle = chromeStyle,
+            headerGlassOpacity = payload.headerGlassOpacity.coerceIn(0, 100),
+            headerGlassBlur = payload.headerGlassBlur.coerceIn(0, 32),
+            headerGlassBorder = payload.headerGlassBorder.coerceIn(0, 100),
+            headerGlassSheen = payload.headerGlassSheen.coerceIn(0, 150),
+            headerGlassSaturation = payload.headerGlassSaturation.coerceIn(100, 240),
+            headerGlassPill = payload.headerGlassPill,
             surfaceEffect = surfaceEffect,
             surfaceEffectStrength = payload.surfaceEffectStrength.coerceIn(0, 150),
             chameleonMode = chameleonMode,

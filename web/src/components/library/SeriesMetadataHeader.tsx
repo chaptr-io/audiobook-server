@@ -35,7 +35,6 @@ import type {
   SeriesBookFilter,
   SeriesGridFilterCounts,
 } from '../../lib/series-missing';
-import { useAdaptiveRowLabel } from '../../lib/useAdaptiveRowLabel';
 import type {
   AudibleRegion,
   AuthorRef,
@@ -50,7 +49,6 @@ import { ClearableInput } from '../ui/ClearableInput';
 import { LazyRichTextEditor } from '../ui/LazyRichTextEditor';
 import { StickyToolbar } from '../ui/StickyToolbar';
 import { SeriesExternalLinksMenu } from './BookExternalLinksMenu';
-import { hasOfflineDownloadAction } from './OfflineDownloadMenuItem';
 import { CollapsibleStatusBookList } from './SeriesBooksSection';
 import { SeriesManageMenu } from './SeriesManageMenu';
 
@@ -181,11 +179,6 @@ export function SeriesMetadataHeader({
   const [showSeriesPath, setShowSeriesPath] = useState(false);
   const copyFolderTimerRef = useRef<number | null>(null);
 
-  const headerRowRef = useRef<HTMLDivElement | null>(null);
-  const headerLeftRef = useRef<HTMLDivElement | null>(null);
-  const headerTitleRef = useRef<HTMLHeadingElement | null>(null);
-  const headerControlsRef = useRef<HTMLDivElement | null>(null);
-
   const resolvedCommonFolder = useMemo(() => {
     if (!isAdmin || !detail.commonFolder) return null;
     return resolveClientTarget(
@@ -270,46 +263,14 @@ export function SeriesMetadataHeader({
     }
   };
 
-  const hasSelectionManage = Boolean(
-    selectionBatchActions && selectionBatchActions.selectedCount > 0
-  );
-  const showSeriesManageMenu = Boolean(
-    !hasSelectionManage &&
-      (isAdmin || hasOfflineDownloadAction(downloadSummary, detail.books.length, canDownload))
-  );
-  const seriesManageLabel = isQuickMatching
-    ? 'Matching…'
-    : checkingAudible
-      ? 'Checking…'
-      : downloadSummary?.isDownloading
-        ? `Downloading ${downloadSummary.activePercent}%`
-        : 'Manage';
-  const selectedCount = selectionBatchActions?.selectedCount ?? 0;
-  const hasSelection = selectedCount > 0;
-  const collapseManageLabel = useAdaptiveRowLabel({
-    rowRef: headerRowRef,
-    leftRef: headerLeftRef,
-    titleRef: headerTitleRef,
-    controlsRef: headerControlsRef,
-    title: detail.name,
-    label: hasSelection ? `Manage (${selectedCount})` : seriesManageLabel,
-    enabled: hasSelection || showSeriesManageMenu,
-  });
-
   useHeaderBackAction({ to: paths.series, label: 'Back to Series' });
 
   return (
     <>
       <StickyToolbar
         singleRow
-        rowRef={headerRowRef}
-        leftRef={headerLeftRef}
-        controlsRef={headerControlsRef}
         left={
-          <h1
-            ref={headerTitleRef}
-            className="line-clamp-2 min-w-0 text-base font-bold leading-snug text-stone-100 sm:text-lg lg:line-clamp-1"
-          >
+          <h1 className="line-clamp-2 min-w-0 text-base font-bold leading-snug text-stone-100 sm:text-lg lg:line-clamp-1">
             {detail.name}
           </h1>
         }
@@ -329,11 +290,7 @@ export function SeriesMetadataHeader({
               iconOnlyOnMobile
             />
             {selectionBatchActions && selectionBatchActions.selectedCount > 0 ? (
-              <SelectionManageMenu
-                actions={selectionBatchActions}
-                size="sm"
-                iconOnlyOnMobile={collapseManageLabel}
-              />
+              <SelectionManageMenu actions={selectionBatchActions} size="sm" />
             ) : (
               <SeriesManageMenu
                 seriesId={detail.id}
@@ -394,7 +351,6 @@ export function SeriesMetadataHeader({
                 onOpenFolder={triggerOpenClientFolder}
                 onCopyFolderPath={(clientPath) => void handleCopySeriesFolder(clientPath)}
                 onOpenClientFolderSetup={isAdmin ? onOpenClientFolderSetup : undefined}
-                iconOnlyOnMobile={collapseManageLabel}
               />
             )}
           </>

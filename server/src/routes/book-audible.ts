@@ -1260,6 +1260,7 @@ export function registerBookAudibleRoutes(router: OpenAPIHono<HonoEnv>, deps: Ap
                     ? Math.round(body.ratingCount)
                     : null,
                 ratingSource: body.source ?? 'audible',
+                ratingCheckedAt: nowIso,
               }
             : {}),
           updatedAt: nowIso,

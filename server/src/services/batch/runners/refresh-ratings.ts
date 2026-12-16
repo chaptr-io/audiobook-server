@@ -121,7 +121,10 @@ export function startBatchRefreshRatings(
 
         await sleepAbortable(120, workerSignal);
 
+        const nowIso = new Date().toISOString();
+
         if (!resolved) {
+          host.db.update(books).set({ ratingCheckedAt: nowIso }).where(eq(books.id, bookId)).run();
           return { status: 'skipped', message: 'No rating available from providers' };
         }
 
@@ -131,19 +134,20 @@ export function startBatchRefreshRatings(
           book.ratingSource === resolved.ratingSource;
 
         if (unchanged) {
+          host.db.update(books).set({ ratingCheckedAt: nowIso }).where(eq(books.id, bookId)).run();
           return {
             status: 'skipped',
             message: `Unchanged (${resolved.rating.toFixed(1)}★)`,
           };
         }
 
-        const nowIso = new Date().toISOString();
         host.db
           .update(books)
           .set({
             rating: resolved.rating,
             ratingCount: resolved.ratingCount,
             ratingSource: resolved.ratingSource,
+            ratingCheckedAt: nowIso,
             updatedAt: nowIso,
           })
           .where(eq(books.id, bookId))

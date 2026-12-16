@@ -8,7 +8,9 @@ import {
 } from '../src/components/batch/SelectionManageMenu';
 import { StickyToolbar } from '../src/components/ui/StickyToolbar';
 import {
+  computePageHeaderScrimProgress,
   createStickyControlsScrollState,
+  PAGE_HEADER_SCRIM_SCROLL_FADE_PX,
   STICKY_HEADER_SCROLL_FADE_PX,
   STICKY_HEADER_UP_REVEAL_DEADZONE_PX,
   updateStickyControlsScroll,
@@ -122,6 +124,26 @@ describe('sticky header directional scroll visibility', () => {
     const nearTop = updateStickyControlsScroll(state, { scrollY: 28 });
     expect(nearTop.visibility).toBeGreaterThanOrEqual(0.5);
     expect(nearTop.hidden).toBe(false);
+  });
+
+  it('computes a linear scrim fade progress over a wider distance than the sticky header fade', () => {
+    expect(PAGE_HEADER_SCRIM_SCROLL_FADE_PX).toBeGreaterThan(STICKY_HEADER_SCROLL_FADE_PX);
+    expect(computePageHeaderScrimProgress(-20)).toBe(0);
+    expect(computePageHeaderScrimProgress(0)).toBe(0);
+    expect(computePageHeaderScrimProgress(PAGE_HEADER_SCRIM_SCROLL_FADE_PX * 0.25)).toBeCloseTo(
+      0.25,
+      5
+    );
+    expect(computePageHeaderScrimProgress(PAGE_HEADER_SCRIM_SCROLL_FADE_PX / 2)).toBeCloseTo(
+      0.5,
+      5
+    );
+    expect(computePageHeaderScrimProgress(PAGE_HEADER_SCRIM_SCROLL_FADE_PX * 0.75)).toBeCloseTo(
+      0.75,
+      5
+    );
+    expect(computePageHeaderScrimProgress(PAGE_HEADER_SCRIM_SCROLL_FADE_PX)).toBe(1);
+    expect(computePageHeaderScrimProgress(PAGE_HEADER_SCRIM_SCROLL_FADE_PX + 200)).toBe(1);
   });
 });
 

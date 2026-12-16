@@ -327,26 +327,6 @@ export function LibraryToolbar({
                 direction: sortDir,
                 onChange: (nextSort, nextDir) => onSortChange(nextSort as LibrarySort, nextDir),
               }}
-              quickFilters={
-                isAdmin && seriesCount > 0
-                  ? [
-                      {
-                        id: 'missing_released',
-                        label: 'Missing Released Books',
-                        count:
-                          issueOptions.find((opt) => opt.value === 'missing_released')?.count ?? 0,
-                        active: selectedIssue === 'missing_released',
-                        onToggle: () => {
-                          if (selectedIssue === 'missing_released') {
-                            onUpdateQueryParam('issue', null);
-                          } else {
-                            onApplyExclusiveManageFilters({ issue: 'missing_released' });
-                          }
-                        },
-                      },
-                    ]
-                  : undefined
-              }
               authors={hideAuthorFilter ? [] : authorOptions}
               genres={genreOptions}
               tags={tagOptions}

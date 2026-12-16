@@ -193,10 +193,11 @@ export class BatchJobManager {
       .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
   }
 
-  getActiveJobs(): BatchJobState[] {
+  getActiveJobs(options?: { maxResults?: number }): BatchJobState[] {
+    const maxResults = options?.maxResults;
     return Array.from(this.jobs.values())
       .filter((j) => isBatchJobActive(j.status))
-      .map((j) => this.cloneJob(j))
+      .map((j) => this.cloneJob(j, maxResults))
       .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
   }
 

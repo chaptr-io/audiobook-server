@@ -7,7 +7,6 @@ import {
   hasCustomTemplates,
   LibraryOrganizationSchemaSection,
 } from '../src/components/admin/LibraryOrganizationSchemaSection';
-import { LibraryOrganizationTemplatesPanel } from '../src/components/admin/LibraryOrganizationTemplatesPanel';
 import { DEFAULT_ORGANIZATION_CONFIG, ORGANIZATION_PRESETS } from '../src/lib/organizer-preview';
 
 describe('LibraryOrganizationSchemaSection', () => {
@@ -49,13 +48,13 @@ describe('LibraryOrganizationSchemaSection', () => {
       />
     );
 
-    expect(html).toContain('File Organization Schema');
+    expect(html).toContain('Folder &amp; File Organization');
     expect(html).toContain('Series + Smart Title (Default)');
     expect(html).toContain('Author / Series / Series 01 - Title');
     expect(html).not.toContain('{distinct_title}');
   });
 
-  it('renders visual presets and live preview upfront while keeping raw templates collapsed by default', () => {
+  it('renders unified Presets / Custom Templates mode switcher with presets and live preview by default', () => {
     const html = renderToStaticMarkup(
       <LibraryOrganizationSchemaSection
         organization={DEFAULT_ORGANIZATION_CONFIG}
@@ -67,46 +66,93 @@ describe('LibraryOrganizationSchemaSection', () => {
       />
     );
 
-    expect(html).toContain('Folder Style');
+    expect(html).toContain('Presets');
+    expect(html).toContain('Custom Templates');
     expect(html).toContain('Learn how Smart Title works');
     expect(html).toContain('Live Preview');
     expect(html).toContain('Series Book #1');
     expect(html).toContain('Standalone Book');
     expect(html).toContain('Book Number Leading Zeros');
-    expect(html).not.toContain('Customize Templates');
-    expect(html).not.toContain('Smart Title Filters');
     expect(html).not.toContain('library-form-series-folder-template');
   });
 
-  it('auto-expands LibraryOrganizationTemplatesPanel when a validation error is present', () => {
+  it('defaults to the Custom Templates tab when custom templates are active', () => {
     const customConfig = {
       ...DEFAULT_ORGANIZATION_CONFIG,
       seriesFolderTemplate: '{author}/{series}/{title}',
     };
     const html = renderToStaticMarkup(
-      <LibraryOrganizationTemplatesPanel
+      <LibraryOrganizationSchemaSection
+        organization={customConfig}
+        onChange={() => {}}
+        expanded={true}
+        onToggleExpanded={() => {}}
+        libraryNamePreview="Sci-Fi"
+        validationError={null}
+      />
+    );
+
+    expect(html).toContain('Using custom templates.');
+    expect(html).toContain('Folders');
+    expect(html).toContain('Audio Files');
+    expect(html).toContain('library-form-series-folder-template');
+    expect(html).toContain('library-form-single-file-template');
+    expect(html).toContain('Insert variable');
+  });
+
+  it('auto-expands to Custom Templates when a validation error is present', () => {
+    const customConfig = {
+      ...DEFAULT_ORGANIZATION_CONFIG,
+      seriesFolderTemplate: '{author}/{series}/{title}',
+    };
+    const html = renderToStaticMarkup(
+      <LibraryOrganizationSchemaSection
         organization={customConfig}
         onChange={() => {}}
         expanded={false}
         onToggleExpanded={() => {}}
+        libraryNamePreview="Sci-Fi"
         validationError="Series folder: invalid"
       />
     );
 
-    expect(html).toContain('Customize Templates');
+    expect(html).toContain('Folder &amp; File Organization');
     expect(html).toContain('Series folder: invalid');
     expect(html).toContain('library-form-series-folder-template');
     expect(html).toContain('Insert variable');
-    expect(html).not.toContain('Smart Title Filters');
+  });
+
+  it('shows an inline audio-renaming note when renameAudioFiles is disabled', () => {
+    const customConfig = {
+      ...DEFAULT_ORGANIZATION_CONFIG,
+      seriesFolderTemplate: '{author}/{series}/{title}',
+      renameAudioFiles: false,
+    };
+    const html = renderToStaticMarkup(
+      <LibraryOrganizationSchemaSection
+        organization={customConfig}
+        onChange={() => {}}
+        expanded={true}
+        onToggleExpanded={() => {}}
+        libraryNamePreview="Sci-Fi"
+        validationError={null}
+      />
+    );
+
+    expect(html).toContain('Enable audio renaming');
+    expect(html).toContain('Audio files kept with original names');
+    expect(html).not.toContain('library-form-single-file-template');
   });
 });
 
 describe('LibraryFormPage layout', () => {
-  it('renders as a dedicated full-screen page with max-w-3xl container and no Modal wrapper', () => {
+  it('renders as a dedicated full-screen page with a single unified organization panel', () => {
     const source = readFileSync(join(import.meta.dir, '../src/pages/LibraryFormPage.tsx'), 'utf8');
 
     expect(source).toContain('max-w-3xl');
     expect(source).not.toContain('max-w-2xl');
     expect(source).not.toContain('<Modal');
+    expect(source).toContain('<LibraryOrganizationSchemaSection');
+    expect(source).not.toContain('<LibraryOrganizationTemplatesPanel');
   });
 });

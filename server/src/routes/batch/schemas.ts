@@ -465,6 +465,7 @@ export const batchAnalyzeLoudnessRoute = createRoute({
 export const BatchRefreshRatingsBodySchema = z
   .object({
     bookIds: z.array(z.string().uuid()).min(1).max(500).optional(),
+    seriesIds: z.array(z.string().uuid()).min(1).max(500).optional(),
     libraryId: z.string().uuid().optional(),
     onlyMissing: z.boolean().optional().default(false),
     region: AudibleRegionSchema.optional().default('us'),

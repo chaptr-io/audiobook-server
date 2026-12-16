@@ -100,10 +100,17 @@ export function BookExternalAiSection({
         </div>
       </div>
 
-      <div className="mt-3 flex flex-wrap gap-2">
-        {links.map((item) => {
+      <div
+        className={
+          hasSeries
+            ? 'mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3'
+            : 'mt-3 grid grid-cols-1 gap-2 min-[440px]:grid-cols-2'
+        }
+      >
+        {links.map((item, index) => {
           const Icon = item.icon;
           const href = buildExternalAiUrl(providerId, item.kind, bookContext);
+          const spanFullOnMobile = hasSeries && index === 0;
           return (
             <a
               key={item.kind}
@@ -111,11 +118,13 @@ export function BookExternalAiSection({
               target="_blank"
               rel="noopener noreferrer"
               title={`${item.description} (${provider.label})`}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-stone-700/80 bg-stone-950/70 px-3 py-1.5 text-xs font-medium text-stone-200 transition hover:border-amber-500/50 hover:text-amber-300"
+              className={`inline-flex items-center justify-center gap-1.5 rounded-lg border border-stone-700/80 bg-stone-950/70 px-3 py-2 text-xs font-medium text-stone-200 transition hover:border-amber-500/50 hover:text-amber-300 ${
+                spanFullOnMobile ? 'col-span-2 sm:col-span-1' : ''
+              }`}
             >
-              <Icon className="h-3.5 w-3.5 text-amber-400/90" />
-              <span>{item.label}</span>
-              <ExternalLink className="h-3 w-3 text-stone-500" />
+              <Icon className="h-3.5 w-3.5 shrink-0 text-amber-400/90" />
+              <span className="truncate">{item.label}</span>
+              <ExternalLink className="h-3 w-3 shrink-0 text-stone-500" />
             </a>
           );
         })}

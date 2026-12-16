@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { eq } from 'drizzle-orm';
-import { scheduledTasks } from '../src/db/schema';
+import { books, libraries, scheduledTasks } from '../src/db/schema';
 import { MISSED_RUN_GRACE_MS, TaskScheduler } from '../src/services/scheduler';
 import { createTestContext, registerUser, type TestContext } from './helpers/test-app';
 
@@ -218,5 +218,178 @@ describe('admin scheduled tasks API & service', () => {
     } finally {
       scheduler.stop();
     }
+  });
+
+  test('refresh_ratings respects skipRatingsCheckedWithinDays and stamps ratingCheckedAt', async () => {
+    const testCtx = createTestContext();
+    ctx = testCtx;
+    const scheduler = new TaskScheduler(testCtx.deps);
+    testCtx.deps.scheduler = scheduler;
+
+    const admin = await registerUser(testCtx.app, 'admin', 'adminpass123');
+    const adminToken = admin.body.accessToken;
+
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+    const tenDaysAgoIso = new Date(nowMs - 10 * 24 * 60 * 60 * 1000).toISOString();
+    const twoDaysAgoIso = new Date(nowMs - 2 * 24 * 60 * 60 * 1000).toISOString();
+
+    const libId = '00000000-0000-4000-8000-000000000099';
+    testCtx.deps.db
+      .insert(libraries)
+      .values({ id: libId, name: 'Main', createdAt: nowIso, updatedAt: nowIso })
+      .run();
+
+    const bookNeverCheckedId = '00000000-0000-4000-8000-000000000201';
+    const bookStaleId = '00000000-0000-4000-8000-000000000202';
+    const bookRecentId = '00000000-0000-4000-8000-000000000203';
+
+    testCtx.deps.db
+      .insert(books)
+      .values([
+        {
+          id: bookNeverCheckedId,
+          libraryId: libId,
+          relativePath: 'book-never',
+          title: 'Never Checked',
+          asin: 'B000NEVER01',
+          rating: 4.2,
+          ratingCount: 50,
+          ratingSource: 'audible',
+          ratingCheckedAt: null,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        },
+        {
+          id: bookStaleId,
+          libraryId: libId,
+          relativePath: 'book-stale',
+          title: 'Stale Check',
+          asin: 'B000STALE01',
+          rating: 4.5,
+          ratingCount: 100,
+          ratingSource: 'audible',
+          ratingCheckedAt: tenDaysAgoIso,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        },
+        {
+          id: bookRecentId,
+          libraryId: libId,
+          relativePath: 'book-recent',
+          title: 'Recent Check',
+          asin: 'B000RECENT1',
+          rating: 4.9,
+          ratingCount: 500,
+          ratingSource: 'audible',
+          ratingCheckedAt: twoDaysAgoIso,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        },
+      ])
+      .run();
+
+    const fetchedAsins: string[] = [];
+    testCtx.deps.fetchFn = (async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('B000NEVER01')) {
+        fetchedAsins.push('B000NEVER01');
+        return new Response(
+          JSON.stringify({
+            product: {
+              asin: 'B000NEVER01',
+              title: 'Never Checked',
+              rating: {
+                overall_distribution: { display_average_rating: 4.7, num_ratings: 120 },
+              },
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('B000STALE01')) {
+        fetchedAsins.push('B000STALE01');
+        return new Response(
+          JSON.stringify({
+            product: {
+              asin: 'B000STALE01',
+              title: 'Stale Check',
+              rating: {
+                overall_distribution: { display_average_rating: 4.5, num_ratings: 100 },
+              },
+            },
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      if (url.includes('B000RECENT1')) {
+        fetchedAsins.push('B000RECENT1');
+      }
+      return new Response(JSON.stringify({}), { status: 404 });
+    }) as typeof fetch;
+
+    const createRes = await testCtx.app.request('/api/admin/schedules', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${adminToken}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        name: 'Refresh Ratings Weekly',
+        taskType: 'refresh_ratings',
+        enabled: true,
+        scheduleConfig: { mode: 'daily', hour: 3, minute: 0 },
+        options: { libraryId: libId, region: 'us', skipRatingsCheckedWithinDays: 7 },
+      }),
+    });
+    expect(createRes.status).toBe(201);
+    const created = (await createRes.json()) as {
+      task: { id: string; options: { skipRatingsCheckedWithinDays?: number } };
+    };
+    expect(created.task.options.skipRatingsCheckedWithinDays).toBe(7);
+
+    // First run: checks never-checked (even though it already has a rating) and stale, skips recent
+    await scheduler.triggerTask(created.task.id, 'manual');
+    for (let i = 0; i < 40; i++) {
+      const runs = scheduler.getTaskRuns(created.task.id);
+      if (runs[0]?.status !== 'running') break;
+      await new Promise((r) => setTimeout(r, 30));
+    }
+
+    expect(fetchedAsins.sort()).toEqual(['B000NEVER01', 'B000STALE01']);
+
+    const neverAfter = testCtx.deps.db
+      .select()
+      .from(books)
+      .where(eq(books.id, bookNeverCheckedId))
+      .get()!;
+    expect(neverAfter.rating).toBe(4.7);
+    expect(neverAfter.ratingCount).toBe(120);
+    expect(neverAfter.ratingCheckedAt).toBeTruthy();
+
+    const staleAfter = testCtx.deps.db.select().from(books).where(eq(books.id, bookStaleId)).get()!;
+    expect(staleAfter.rating).toBe(4.5);
+    expect(Date.parse(staleAfter.ratingCheckedAt!)).toBeGreaterThan(Date.parse(tenDaysAgoIso));
+
+    const recentAfter = testCtx.deps.db
+      .select()
+      .from(books)
+      .where(eq(books.id, bookRecentId))
+      .get()!;
+    expect(recentAfter.ratingCheckedAt).toBe(twoDaysAgoIso);
+
+    // Second run immediately: all 3 books were checked within 7 days -> 0 lookups
+    fetchedAsins.length = 0;
+    await scheduler.triggerTask(created.task.id, 'manual');
+    for (let i = 0; i < 40; i++) {
+      const runs = scheduler.getTaskRuns(created.task.id);
+      if (runs[0]?.status !== 'running') break;
+      await new Promise((r) => setTimeout(r, 30));
+    }
+
+    expect(fetchedAsins).toEqual([]);
+    const latestRun = scheduler.getTaskRuns(created.task.id)[0];
+    expect(latestRun?.status).toBe('completed');
+    expect(latestRun?.summary).toContain('checked within the last 7 days');
   });
 });

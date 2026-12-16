@@ -1276,4 +1276,78 @@ describe('per-toast docking helpers', () => {
     });
     expect(sameAgain).toBe(merged);
   });
+
+  it('accepts truncated 25-item live progress updates after a full-results snapshot', () => {
+    const fullResults = Array.from({ length: 473 }, (_, i) => ({
+      bookId: `book-${i + 1}`,
+      title: `Book ${i + 1}`,
+      status: 'skipped' as const,
+      message: 'Unchanged (4.7★)',
+    }));
+    const existing = makeBatchJob({
+      kind: 'refresh_ratings',
+      status: 'running',
+      totalBooks: 2490,
+      completedBooks: 473,
+      succeededCount: 143,
+      skippedCount: 330,
+      currentBookId: 'book-474',
+      currentBookTitle: 'Advent of the Density God',
+      percent: 19,
+      finishedAt: null,
+      results: fullResults,
+    });
+
+    const windowedNext = makeBatchJob({
+      kind: 'refresh_ratings',
+      status: 'running',
+      totalBooks: 2490,
+      completedBooks: 474,
+      succeededCount: 144,
+      skippedCount: 330,
+      currentBookId: 'book-475',
+      currentBookTitle: 'Next Book',
+      percent: 19,
+      finishedAt: null,
+      results: Array.from({ length: 25 }, (_, i) => ({
+        bookId: `book-${450 + i}`,
+        title: `Book ${450 + i}`,
+        status: 'succeeded' as const,
+        message: '4.8★ · audible',
+      })),
+    });
+
+    const merged = mergeBatchJobUpdate(existing, windowedNext);
+    expect(merged).toBe(windowedNext);
+    expect(merged.completedBooks).toBe(474);
+    expect(merged.currentBookTitle).toBe('Next Book');
+
+    // Also accepts a windowed update at the same completedBooks when currentBook advances
+    const windowedSameCompleted = makeBatchJob({
+      ...existing,
+      currentBookId: 'book-475',
+      currentBookTitle: 'Slow Next Book',
+      results: fullResults.slice(-25),
+    });
+    expect(mergeBatchJobUpdate(existing, windowedSameCompleted)).toBe(windowedSameCompleted);
+
+    // Still rejects an out-of-order snapshot with fewer results at the same small completedBooks count
+    const smallExisting = makeBatchJob({
+      kind: 'refresh_ratings',
+      status: 'running',
+      totalBooks: 10,
+      completedBooks: 3,
+      succeededCount: 3,
+      currentBookId: 'book-4',
+      currentBookTitle: 'Book 4',
+      percent: 30,
+      finishedAt: null,
+      results: fullResults.slice(0, 3),
+    });
+    const smallStale = makeBatchJob({
+      ...smallExisting,
+      results: fullResults.slice(0, 2),
+    });
+    expect(mergeBatchJobUpdate(smallExisting, smallStale)).toBe(smallExisting);
+  });
 });

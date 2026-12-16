@@ -185,4 +185,29 @@ class NativeBottomChromeMetricsTest {
             formatNativeInsetsJson(topPx = -8, bottomPx = -1, bottomChromeCssPx = -42),
         )
     }
+
+    @Test
+    fun `resolves glass and classic native chrome tokens for dark and light themes`() {
+        val darkGlass = resolveNativeChromeGlassTokens(VisualThemes.WarmStone)
+        assertTrue(darkGlass.isGlass)
+        assertEquals(0.60f, darkGlass.barSurfaceColor.alpha, 0.01f)
+        assertEquals(999, darkGlass.buttonCornerRadiusDp)
+        assertTrue(darkGlass.sheenTopAlpha > 0f)
+        assertTrue(darkGlass.buttonFillColor.alpha > 0f)
+
+        val lightTheme = VisualThemes.resolve("clean-light", null, """{"headerGlassPill":false}""")
+        val lightGlass = resolveNativeChromeGlassTokens(lightTheme)
+        assertTrue(lightGlass.isGlass)
+        assertEquals(0.52f, lightGlass.barSurfaceColor.alpha, 0.01f)
+        assertEquals(8, lightGlass.buttonCornerRadiusDp)
+        assertTrue(lightGlass.sheenTopAlpha > darkGlass.sheenTopAlpha)
+
+        val classicTheme = VisualThemes.resolve("warm-stone", null, """{"chromeStyle":"classic"}""")
+        val classic = resolveNativeChromeGlassTokens(classicTheme)
+        assertFalse(classic.isGlass)
+        assertEquals(NATIVE_CHROME_GLASS_ALPHA, classic.barSurfaceColor.alpha, 0.001f)
+        assertEquals(0f, classic.sheenTopAlpha, 0.001f)
+        assertEquals(0f, classic.buttonFillColor.alpha, 0.001f)
+        assertEquals(8, classic.buttonCornerRadiusDp)
+    }
 }

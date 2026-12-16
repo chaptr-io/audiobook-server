@@ -129,10 +129,10 @@ export function PageAmbientBackdropView({
       <div
         aria-hidden="true"
         data-testid="page-header-scroll-scrim"
-        className="pointer-events-none fixed inset-x-0 top-0 z-[24] select-none"
+        className="page-header-scroll-scrim pointer-events-none fixed inset-x-0 top-0 z-[24] select-none"
         style={{
           height: 'calc(var(--app-sticky-top, 65px) + 84px)',
-          opacity: 'var(--ambient-scroll-progress, 0)',
+          opacity: 'var(--page-scrim-scroll-progress, 0)',
           background:
             'linear-gradient(to bottom, var(--theme-bg) 0%, color-mix(in oklab, var(--theme-bg) 88%, transparent) 48%, color-mix(in oklab, var(--theme-bg) 42%, transparent) 78%, transparent 100%)',
         }}

@@ -41,6 +41,7 @@ export interface ScheduledTaskOptions {
   onlyMissing?: boolean;
   region?: AudibleRegion;
   skipCheckedWithinDays?: number;
+  skipRatingsCheckedWithinDays?: number;
   includeCovers?: boolean;
   keepCount?: number;
 }
@@ -177,7 +178,12 @@ export class TaskScheduler {
         taskType: 'audible_series_and_ratings',
         enabled: false,
         config: { mode: 'weekly', daysOfWeek: [0], hour: 4, minute: 0 },
-        options: { libraryId: null, region: 'us', skipCheckedWithinDays: 7, onlyMissing: false },
+        options: {
+          libraryId: null,
+          region: 'us',
+          skipCheckedWithinDays: 7,
+          skipRatingsCheckedWithinDays: 7,
+        },
       },
       {
         name: 'Loudness Analysis',
@@ -759,7 +765,6 @@ export class TaskScheduler {
 
       case 'audible_series_and_ratings': {
         const region = options.region ?? 'us';
-        const onlyMissing = options.onlyMissing ?? false;
         const seriesIds = this.collectSeriesIdsForAudibleCheck(options);
         const updatedRatingBookIds = new Set<string>();
 
@@ -769,7 +774,7 @@ export class TaskScheduler {
           const seriesJob = this.deps.batchJobs.startBatchCheckSeriesAudible(seriesIds, {
             region,
             updateOwnedRatings: true,
-            onlyMissingRatings: onlyMissing,
+            onlyMissingRatings: false,
             updatedRatingBookIds,
           });
           const finalSeriesJob = await this.waitForBatchJob(seriesJob.jobId);
@@ -779,21 +784,9 @@ export class TaskScheduler {
           }
         }
 
-        const rows = this.deps.db
-          .select({ id: books.id })
-          .from(books)
-          .where(
-            and(
-              options.libraryId ? eq(books.libraryId, options.libraryId) : undefined,
-              isNull(books.missingAt),
-              isNull(books.trashedAt),
-              onlyMissing ? isNull(books.rating) : undefined
-            )
-          )
-          .all();
-        const remainingBookIds = rows
-          .map((r) => r.id)
-          .filter((id) => !updatedRatingBookIds.has(id));
+        const remainingBookIds = this.collectBookIdsForRatingRefresh(options).filter(
+          (id) => !updatedRatingBookIds.has(id)
+        );
 
         const viaSeriesCount = updatedRatingBookIds.size;
         let lookupUpdated = 0;
@@ -804,7 +797,7 @@ export class TaskScheduler {
         if (remainingBookIds.length > 0) {
           const ratingJob = this.deps.batchJobs.startBatchRefreshRatings(remainingBookIds, {
             region,
-            onlyMissing,
+            onlyMissing: false,
           });
           const finalRatingJob = await this.waitForBatchJob(ratingJob.jobId);
           lookupUpdated = finalRatingJob.succeededCount;
@@ -858,30 +851,20 @@ export class TaskScheduler {
       }
 
       case 'refresh_ratings': {
-        const rows = this.deps.db
-          .select({ id: books.id })
-          .from(books)
-          .where(
-            and(
-              options.libraryId ? eq(books.libraryId, options.libraryId) : undefined,
-              isNull(books.missingAt),
-              isNull(books.trashedAt),
-              options.onlyMissing ? isNull(books.rating) : undefined
-            )
-          )
-          .all();
-        const bookIds = rows.map((r) => r.id);
+        const skipDays = Math.max(0, Math.floor(options.skipRatingsCheckedWithinDays ?? 0));
+        const bookIds = this.collectBookIdsForRatingRefresh(options);
         if (bookIds.length === 0) {
           return {
             status: 'completed',
-            summary: options.onlyMissing
-              ? 'All active audiobooks already have ratings'
-              : 'No active audiobooks to refresh ratings for',
+            summary:
+              skipDays > 0
+                ? `All active audiobooks had ratings checked within the last ${skipDays} ${skipDays === 1 ? 'day' : 'days'}`
+                : 'No active audiobooks to refresh ratings for',
           };
         }
         const job = this.deps.batchJobs.startBatchRefreshRatings(bookIds, {
           region: options.region ?? 'us',
-          onlyMissing: options.onlyMissing ?? false,
+          onlyMissing: false,
         });
         const finalJob = await this.waitForBatchJob(job.jobId);
         if (finalJob.status === 'failed') {
@@ -1020,6 +1003,36 @@ export class TaskScheduler {
       .filter((r) => {
         if (!r.audibleCheckedAt) return true;
         const checkedMs = Date.parse(r.audibleCheckedAt);
+        return !Number.isFinite(checkedMs) || checkedMs < cutoffMs;
+      })
+      .map((r) => r.id);
+  }
+
+  private collectBookIdsForRatingRefresh(options: ScheduledTaskOptions): string[] {
+    const libraryId = options.libraryId || null;
+    const skipDays = Math.max(0, Math.floor(options.skipRatingsCheckedWithinDays ?? 0));
+    const cutoffMs = skipDays > 0 ? Date.now() - skipDays * 24 * 60 * 60 * 1000 : null;
+
+    const rows = this.deps.db
+      .select({ id: books.id, ratingCheckedAt: books.ratingCheckedAt })
+      .from(books)
+      .where(
+        and(
+          libraryId ? eq(books.libraryId, libraryId) : undefined,
+          isNull(books.missingAt),
+          isNull(books.trashedAt)
+        )
+      )
+      .all();
+
+    if (cutoffMs === null) {
+      return rows.map((r) => r.id);
+    }
+
+    return rows
+      .filter((r) => {
+        if (!r.ratingCheckedAt) return true;
+        const checkedMs = Date.parse(r.ratingCheckedAt);
         return !Number.isFinite(checkedMs) || checkedMs < cutoffMs;
       })
       .map((r) => r.id);

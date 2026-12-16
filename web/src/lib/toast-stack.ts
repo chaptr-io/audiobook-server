@@ -130,10 +130,16 @@ export function mergeBatchJobUpdate(existing: BatchJob, incoming: BatchJob): Bat
       Boolean(incoming.stage) &&
       incoming.stage !== existing.stage &&
       incoming.percent > existing.percent;
+    const isWindowedResults =
+      incoming.completedBooks > incoming.results.length && incoming.results.length >= 25;
+    const hasStaleResultsRegression =
+      incoming.completedBooks === existing.completedBooks &&
+      !isWindowedResults &&
+      incoming.results.length < existing.results.length;
     const isStaleRegression =
       incoming.totalBooks < existing.totalBooks ||
       (!stageAdvanced && incoming.completedBooks < existing.completedBooks) ||
-      incoming.results.length < existing.results.length ||
+      hasStaleResultsRegression ||
       (!queueExpanded &&
         (incoming.percent < existing.percent ||
           (incoming.completedBooks === existing.completedBooks &&

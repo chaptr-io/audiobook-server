@@ -53,7 +53,6 @@ import { libraryPaths } from '../lib/library-routes';
 import { getOfflineBook } from '../lib/offline-db';
 import { canUserDownload } from '../lib/permissions';
 import { getBookOverallPositionSec, isBookInProgress } from '../lib/progress';
-import { useAdaptiveRowLabel } from '../lib/useAdaptiveRowLabel';
 import { usePopoverPosition } from '../lib/usePopoverPosition';
 import type {
   AudibleRegion,
@@ -616,28 +615,6 @@ export function BookDetailPage({
     }
   }, [detail]);
 
-  const headerLeftRef = useRef<HTMLDivElement | null>(null);
-  const headerTitleRef = useRef<HTMLHeadingElement | null>(null);
-  const headerControlsRef = useRef<HTMLDivElement | null>(null);
-  const isAnalyzingLoudness =
-    startingLoudness || Boolean(detail && analyzingLoudnessBookIds?.has(detail.id));
-  const bookManageLabel = isQuickMatching
-    ? 'Matching…'
-    : isEmbedding
-      ? 'Embedding…'
-      : isAnalyzingLoudness
-        ? 'Analyzing…'
-        : 'Manage';
-  const collapseManageLabel = useAdaptiveRowLabel({
-    rowRef: stickyHeaderRef,
-    leftRef: headerLeftRef,
-    titleRef: headerTitleRef,
-    controlsRef: headerControlsRef,
-    title: displayBook?.title ?? '',
-    label: bookManageLabel,
-    enabled: Boolean(isAdmin && hasFullDetail),
-  });
-
   const ambientCoverSrc = useMemo(() => {
     if (!displayBook?.hasCover || !displayBook.coverUrl) return null;
     return buildCoverUrl(displayBook.coverUrl, {
@@ -721,17 +698,10 @@ export function BookDetailPage({
         style={{ top: 'var(--app-sticky-top, 65px)' }}
       >
         {/* Left: Title + progress + badges */}
-        <div
-          ref={headerLeftRef}
-          data-sticky-header-left="true"
-          className="flex min-w-0 flex-1 items-center gap-2.5"
-        >
+        <div data-sticky-header-left="true" className="flex min-w-0 flex-1 items-center gap-2.5">
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-              <h1
-                ref={headerTitleRef}
-                className="line-clamp-2 text-base font-bold leading-snug text-stone-100 sm:text-lg lg:line-clamp-1"
-              >
+              <h1 className="line-clamp-2 text-base font-bold leading-snug text-stone-100 sm:text-lg lg:line-clamp-1">
                 {displayBook.title}
               </h1>
               {(isFinished || progressPct > 0) && (
@@ -758,7 +728,6 @@ export function BookDetailPage({
 
         {/* Right: External Links & Manage */}
         <div
-          ref={headerControlsRef}
           data-sticky-header-controls="true"
           className="flex shrink-0 items-center gap-1.5 sm:gap-2"
         >
@@ -790,7 +759,7 @@ export function BookDetailPage({
               isCancellingQuickMatch={isCancellingQuickMatch}
               align="right"
               size="sm"
-              iconOnlyOnMobile={collapseManageLabel}
+              iconOnlyOnMobile
               onQuickMatch={
                 onQuickMatchBook
                   ? () => {

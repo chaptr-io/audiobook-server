@@ -65,7 +65,6 @@ import { getBookProgressMetrics } from '../lib/progress';
 import { collectUpcomingSeriesReleases, getMissingBookUnmonitorKey } from '../lib/series-missing';
 import { getBookLastPlayedKey } from '../lib/sort';
 import { computeUpNextInSeries, type UpNextSeriesBook } from '../lib/up-next';
-import { useAdaptiveRowLabel } from '../lib/useAdaptiveRowLabel';
 import { useUnmonitoredMissingBooks } from '../lib/useUnmonitoredMissingBooks';
 import type {
   BookSummary,
@@ -201,20 +200,6 @@ export function HomePage({
     series: SeriesSummary[];
   } | null>(null);
   const [customizeOpen, setCustomizeOpen] = useState(false);
-  const headerRowRef = useRef<HTMLDivElement | null>(null);
-  const headerLeftRef = useRef<HTMLDivElement | null>(null);
-  const headerTitleRef = useRef<HTMLHeadingElement | null>(null);
-  const headerControlsRef = useRef<HTMLDivElement | null>(null);
-  const selectedCount = selectionBatchActions?.selectedCount ?? 0;
-  const collapseManageLabel = useAdaptiveRowLabel({
-    rowRef: headerRowRef,
-    leftRef: headerLeftRef,
-    titleRef: headerTitleRef,
-    controlsRef: headerControlsRef,
-    title: 'Home',
-    label: `Manage (${selectedCount})`,
-    enabled: selectedCount > 0,
-  });
   const [seriesShuffleSeed, setSeriesShuffleSeed] = useState<number>(() => createRandomSeed());
   const [cardSizePx, setCardSizePx] = useState<number>(() => readStoredHomeCardSize());
 
@@ -920,15 +905,8 @@ export function HomePage({
     <div className="space-y-8">
       <StickyToolbar
         singleRow
-        rowRef={headerRowRef}
-        leftRef={headerLeftRef}
-        controlsRef={headerControlsRef}
         controlsClassName="flex shrink-0 items-center gap-1.5 sm:gap-2"
-        left={
-          <h1 ref={headerTitleRef} className="sr-only">
-            Home
-          </h1>
-        }
+        left={<h1 className="sr-only">Home</h1>}
         controls={
           <>
             <CardSizeStepper
@@ -949,11 +927,7 @@ export function HomePage({
               <span>Customize</span>
             </button>
             {selectionBatchActions && selectionBatchActions.selectedCount > 0 && (
-              <SelectionManageMenu
-                actions={selectionBatchActions}
-                size="sm"
-                iconOnlyOnMobile={collapseManageLabel}
-              />
+              <SelectionManageMenu actions={selectionBatchActions} size="sm" />
             )}
           </>
         }

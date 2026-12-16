@@ -169,6 +169,7 @@ export const books = sqliteTable(
     rating: real('rating'),
     ratingCount: integer('rating_count'),
     ratingSource: text('rating_source'),
+    ratingCheckedAt: text('rating_checked_at'),
     missingAt: text('missing_at'),
     trashedAt: text('trashed_at'),
     trashedOriginalRelativePath: text('trashed_original_relative_path'),

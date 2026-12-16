@@ -286,3 +286,16 @@ export function parseDelimitedList(raw: string): string[] {
   }
   return out;
 }
+
+/**
+ * Formats a review/rating count compactly ("1.2k", "3.4M", "420").
+ */
+export function formatRatingCount(count: number): string {
+  if (count >= 1_000_000) {
+    return `${(count / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
+  }
+  if (count >= 1_000) {
+    return `${(count / 1_000).toFixed(1).replace(/\.0$/, '')}k`;
+  }
+  return count.toLocaleString();
+}

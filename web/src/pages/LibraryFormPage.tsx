@@ -20,11 +20,7 @@ import {
   useState,
 } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import {
-  hasCustomTemplates,
-  LibraryOrganizationSchemaSection,
-} from '../components/admin/LibraryOrganizationSchemaSection';
-import { LibraryOrganizationTemplatesPanel } from '../components/admin/LibraryOrganizationTemplatesPanel';
+import { LibraryOrganizationSchemaSection } from '../components/admin/LibraryOrganizationSchemaSection';
 import { ClearableInput } from '../components/ui/ClearableInput';
 import { useHeaderBackAction } from '../context/HeaderBackContext';
 import { ApiError, api } from '../lib/api';
@@ -200,9 +196,6 @@ function LibraryFormContent({
       initialExpandOrganization ||
       Boolean(library?.organization && isCustomOrganizationConfig(library.organization))
   );
-  const [templatesExpanded, setTemplatesExpanded] = useState<boolean>(() =>
-    hasCustomTemplates(organization)
-  );
 
   const orgValidationError = useMemo(
     () => validateOrganizationConfigClient(organization),
@@ -328,7 +321,7 @@ function LibraryFormContent({
     }
 
     if (orgValidationError) {
-      setTemplatesExpanded(true);
+      setOrgExpanded(true);
       setError(orgValidationError);
       return;
     }
@@ -383,9 +376,6 @@ function LibraryFormContent({
               <h1 className="truncate text-base font-semibold text-stone-100">
                 {browsing ? 'Browse for Folder' : isEdit ? 'Update Library' : 'New Library'}
               </h1>
-              {isEdit && !browsing && (
-                <p className="truncate text-xs text-stone-400">{library.name}</p>
-              )}
             </div>
           </div>
         </div>
@@ -537,7 +527,7 @@ function LibraryFormContent({
                     onClear={() => setName('')}
                     clearLabel="Clear library name"
                     placeholder="e.g. litrpg, scifi, fantasy"
-                    autoFocus={!initialExpandOrganization}
+                    autoFocus={!isEdit && !initialExpandOrganization}
                     className="w-full rounded-xl border border-stone-800 bg-stone-900 px-3.5 py-2.5 text-sm text-stone-100 placeholder-stone-500 outline-none focus:border-amber-500/60 focus:ring-2 focus:ring-amber-500/15"
                   />
                 </div>
@@ -680,14 +670,6 @@ function LibraryFormContent({
                   <FolderOpen className="h-4 w-4 text-amber-400" />
                   Browse for Folder
                 </button>
-
-                {isEdit && (
-                  <p className="text-[11px] text-stone-500">
-                    Keeping existing folders preserves all indexed books and listening progress.
-                    Removing a folder deletes its books from the database (files on disk are never
-                    touched).
-                  </p>
-                )}
               </div>
             </CollapsiblePanel>
 
@@ -737,7 +719,7 @@ function LibraryFormContent({
               </div>
             </CollapsiblePanel>
 
-            {/* File System Organization Schema */}
+            {/* Folder & File Organization */}
             <div ref={schemaSectionRef} className="scroll-mt-20">
               <LibraryOrganizationSchemaSection
                 organization={organization}
@@ -748,15 +730,6 @@ function LibraryFormContent({
                 validationError={orgValidationError}
               />
             </div>
-
-            {/* Customize Templates */}
-            <LibraryOrganizationTemplatesPanel
-              organization={organization}
-              onChange={setOrganization}
-              expanded={templatesExpanded}
-              onToggleExpanded={() => setTemplatesExpanded((v) => !v)}
-              validationError={orgValidationError}
-            />
 
             {/* Footer */}
             <div className="flex items-center justify-end gap-2 border-t border-stone-800 pt-4">

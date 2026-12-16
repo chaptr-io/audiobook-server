@@ -2,6 +2,9 @@ import { describe, expect, it } from 'bun:test';
 import {
   buildSeriesBookCountMap,
   compareBooks,
+  computeBayesianRating,
+  computeRatingSortPrior,
+  DEFAULT_RATING_SORT_PRIOR,
   isValidLibrarySort,
   LIBRARY_SORT_DEFAULTS,
 } from '../src/lib/sort';
@@ -152,7 +155,7 @@ describe('library sort: progress', () => {
     expect(asc.map((b) => b.id)).toEqual(['unread', 'quarter', 'half', 'done']);
   });
 
-  it('sorts by star rating with unrated books last and ratingCount tie-breaking', () => {
+  it('sorts by Bayesian weighted star rating with unrated books last', () => {
     const books = [
       makeBook({ id: 'unrated', title: 'A Unrated Book', rating: null, ratingCount: null }),
       makeBook({ id: 'low', title: 'Low Rated', rating: 3.4, ratingCount: 120 }),
@@ -165,6 +168,70 @@ describe('library sort: progress', () => {
     expect(desc.map((b) => b.id)).toEqual(['high-many', 'high-few', 'low', 'unrated', 'zero']);
 
     const asc = [...books].sort((a, b) => compareBooks(a, b, 'rating', 'asc'));
-    expect(asc.map((b) => b.id)).toEqual(['low', 'high-many', 'high-few', 'unrated', 'zero']);
+    expect(asc.map((b) => b.id)).toEqual(['low', 'high-few', 'high-many', 'unrated', 'zero']);
+  });
+
+  it('ranks well-reviewed 4.8 books above low-review 5.0 books and missing-count 5.0 books', () => {
+    const prior = { mean: 4.5, weight: 50 };
+    const books = [
+      makeBook({ id: 'five-tiny', title: 'Five Tiny', rating: 5.0, ratingCount: 3 }),
+      makeBook({ id: 'five-no-count', title: 'Five No Count', rating: 5.0, ratingCount: null }),
+      makeBook({ id: 'popular-great', title: 'Popular Great', rating: 4.8, ratingCount: 5000 }),
+      makeBook({ id: 'solid-mid', title: 'Solid Mid', rating: 4.7, ratingCount: 600 }),
+    ];
+
+    const desc = [...books].sort((a, b) =>
+      compareBooks(a, b, 'rating', 'desc', undefined, undefined, undefined, prior)
+    );
+    expect(desc.map((b) => b.id)).toEqual([
+      'popular-great',
+      'solid-mid',
+      'five-tiny',
+      'five-no-count',
+    ]);
+  });
+});
+
+describe('computeRatingSortPrior & computeBayesianRating', () => {
+  it('falls back to default prior when library has too few rated books', () => {
+    expect(computeRatingSortPrior([])).toEqual(DEFAULT_RATING_SORT_PRIOR);
+    expect(
+      computeRatingSortPrior([
+        { rating: 4.9, ratingCount: 10 },
+        { rating: 4.8, ratingCount: 20 },
+      ])
+    ).toEqual(DEFAULT_RATING_SORT_PRIOR);
+  });
+
+  it('calibrates mean from rated books and clamps p25 weight to [20, 100]', () => {
+    const lowCountBooks = [
+      { rating: 4.0, ratingCount: 5 },
+      { rating: 4.5, ratingCount: 8 },
+      { rating: 4.5, ratingCount: 12 },
+      { rating: 4.5, ratingCount: 15 },
+      { rating: 5.0, ratingCount: 18 },
+    ];
+    const lowPrior = computeRatingSortPrior(lowCountBooks);
+    expect(lowPrior.mean).toBeCloseTo(4.5, 5);
+    expect(lowPrior.weight).toBe(20);
+
+    const highCountBooks = [
+      { rating: 4.4, ratingCount: 400 },
+      { rating: 4.6, ratingCount: 800 },
+      { rating: 4.6, ratingCount: 1200 },
+      { rating: 4.7, ratingCount: 2500 },
+      { rating: 4.7, ratingCount: 5000 },
+    ];
+    const highPrior = computeRatingSortPrior(highCountBooks);
+    expect(highPrior.mean).toBeCloseTo(4.6, 5);
+    expect(highPrior.weight).toBe(100);
+  });
+
+  it('pulls missing-count ratings to prior mean and returns null for unrated', () => {
+    const prior = { mean: 4.4, weight: 50 };
+    expect(computeBayesianRating(null, 100, prior)).toBeNull();
+    expect(computeBayesianRating(0, 100, prior)).toBeNull();
+    expect(computeBayesianRating(5.0, null, prior)).toBeCloseTo(4.4, 5);
+    expect(computeBayesianRating(5.0, 50, prior)).toBeCloseTo(4.7, 5);
   });
 });

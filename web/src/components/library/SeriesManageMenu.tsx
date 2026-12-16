@@ -70,7 +70,7 @@ export interface SeriesManageMenuProps {
   onOpenFolder: (protocolUri: string) => void;
   onCopyFolderPath: (clientPath: string) => void;
   onOpenClientFolderSetup?: () => void;
-  /** Render as a square icon-only button on mobile (< sm) and reveal label + chevron at sm+. */
+  /** Render as a square icon-only button on mobile (< sm) and reveal label + chevron at sm+ (default true). */
   iconOnlyOnMobile?: boolean;
 }
 
@@ -113,7 +113,7 @@ export function SeriesManageMenu({
   onOpenFolder,
   onCopyFolderPath,
   onOpenClientFolderSetup,
-  iconOnlyOnMobile = false,
+  iconOnlyOnMobile = true,
 }: SeriesManageMenuProps) {
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -174,7 +174,7 @@ export function SeriesManageMenu({
         </button>
       )}
 
-      <div ref={containerRef} data-adaptive-manage className="relative shrink-0">
+      <div ref={containerRef} className="relative shrink-0">
         <button
           ref={triggerRef}
           type="button"

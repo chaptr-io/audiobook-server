@@ -9,6 +9,22 @@ export interface AndroidChangelogEntry {
 
 export const ANDROID_CHANGELOG: AndroidChangelogEntry[] = [
   {
+    version: '1.13.14',
+    date: '2026-12-16',
+    title: 'Smooth cover corners on player minimize',
+    changes: [
+      'Keep cover art corners and border smoothly rounded at the exact mini-player radius during player minimize and expand transitions.',
+    ],
+  },
+  {
+    version: '1.13.13',
+    date: '2026-12-16',
+    title: 'Liquid Glass Bottom Nav & Mini-Player',
+    changes: [
+      'Matched Android native mini-player and bottom navigation bar to the Liquid Glass and Classic chrome styles with seamless stacked surfaces, synced glass settings, and matching WebView backdrop refraction',
+    ],
+  },
+  {
     version: '1.13.12',
     date: '2026-12-16',
     title: 'Fix translucent mini player crossfade flash',

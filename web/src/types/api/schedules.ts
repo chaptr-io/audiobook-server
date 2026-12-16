@@ -27,6 +27,7 @@ export interface ScheduledTaskOptions {
   onlyMissing?: boolean;
   region?: AudibleRegion;
   skipCheckedWithinDays?: number;
+  skipRatingsCheckedWithinDays?: number;
   includeCovers?: boolean;
   keepCount?: number;
 }

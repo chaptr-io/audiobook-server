@@ -95,6 +95,41 @@ const VIEW_MODE_STORAGE_KEY = 'audiobook_library_view_mode';
 const CARD_SIZE_STORAGE_KEY = 'audiobook_library_card_size';
 const LIST_ROW_HEIGHT = 65;
 
+export function getSeriesSelectionState(
+  books: readonly BookSummary[],
+  selectedIds: ReadonlySet<string>
+): 'none' | 'some' | 'all' {
+  if (books.length === 0) return 'none';
+  let selectedCountInGroup = 0;
+  for (const b of books) {
+    if (selectedIds.has(b.id)) selectedCountInGroup++;
+  }
+  if (selectedCountInGroup === books.length) return 'all';
+  return selectedCountInGroup > 0 ? 'some' : 'none';
+}
+
+export function getSelectedGroupedSeriesIds(
+  displayEntries: readonly LibraryDisplayEntry[],
+  selectedIds: ReadonlySet<string>,
+  groupSeries: boolean
+): string[] {
+  if (!groupSeries || selectedIds.size === 0) return [];
+  const seen = new Set<string>();
+  const ids: string[] = [];
+  for (const entry of displayEntries) {
+    if (
+      entry.kind === 'series' &&
+      entry.seriesId &&
+      !seen.has(entry.seriesId) &&
+      getSeriesSelectionState(entry.books, selectedIds) === 'all'
+    ) {
+      seen.add(entry.seriesId);
+      ids.push(entry.seriesId);
+    }
+  }
+  return ids;
+}
+
 interface LibraryPageProps {
   books: BookSummary[];
   seriesList: SeriesSummary[];
@@ -272,6 +307,7 @@ export function LibraryPage({
     uncheckedFileMetadataCount,
     issueOptions,
     statusPills,
+    ratingPrior,
     seriesBookCounts,
     filteredBooks,
     totalVisibleDurationSec,
@@ -520,10 +556,24 @@ export function LibraryPage({
     [onToggleSelect]
   );
 
+  const visibleSelectableBooks = useMemo(() => {
+    if (isShowingRecentUpcoming) return [];
+    if (isShowingMissingBooks) {
+      return groupSeries ? groupedMissingSeries.flatMap((item) => item.seriesGroup.books) : [];
+    }
+    return filteredBooks;
+  }, [
+    filteredBooks,
+    groupSeries,
+    groupedMissingSeries,
+    isShowingMissingBooks,
+    isShowingRecentUpcoming,
+  ]);
+
   // Keep SelectionActionBar in App.tsx synced with current visible books
   useEffect(() => {
-    onVisibleBooksChange(filteredBooks);
-  }, [filteredBooks, onVisibleBooksChange]);
+    onVisibleBooksChange(visibleSelectableBooks);
+  }, [visibleSelectableBooks, onVisibleBooksChange]);
 
   useEffect(() => {
     return () => onVisibleBooksChange([]);
@@ -630,7 +680,10 @@ export function LibraryPage({
             ? `${authorList[0]} +${authorList.length - 1}`
             : null;
 
-      const { avgRating, totalRatingCount } = computeSeriesRatingStats(ordered, missingBooks);
+      const { avgRating, weightedRating, totalRatingCount } = computeSeriesRatingStats(
+        ordered,
+        missingBooks
+      );
       const coverBooks = buildCollapsedSeriesCoverBooks(ordered, missingBooks);
 
       combined.push({
@@ -650,6 +703,7 @@ export function LibraryPage({
         maxPublishedKey,
         maxLastPlayedKey,
         avgRating,
+        weightedRating,
         totalRatingCount,
       });
     }
@@ -662,7 +716,8 @@ export function LibraryPage({
         sortDir,
         seriesBookCounts,
         seriesMissingReleasedCounts,
-        seriesUpcomingReleaseDates
+        seriesUpcomingReleaseDates,
+        ratingPrior
       )
     );
     return combined;
@@ -670,6 +725,7 @@ export function LibraryPage({
     filteredBooks,
     groupSeries,
     isShowingRecentUpcoming,
+    ratingPrior,
     selectedType,
     seriesBookCounts,
     seriesIdByName,
@@ -839,6 +895,34 @@ export function LibraryPage({
   const gridStyle = { '--book-card-size': `${cardSizePx}px` } as CSSProperties;
   const selectionMode = selectionModeProp ?? selectedIds.size > 0;
 
+  const selectedGroupedSeriesIds = useMemo(
+    () => getSelectedGroupedSeriesIds(displayEntries, selectedIds, groupSeries),
+    [displayEntries, groupSeries, selectedIds]
+  );
+
+  const effectiveSelectionBatchActions = useMemo<SelectionBatchActions | undefined>(() => {
+    if (!selectionBatchActions) return undefined;
+    if (selectedGroupedSeriesIds.length === 0 || !selectionBatchActions.onRefreshRatings) {
+      return selectionBatchActions;
+    }
+    return {
+      ...selectionBatchActions,
+      refreshRatingsTitle:
+        'Check selected series on Audible for missing released books and update ratings for each book',
+      onRefreshRatings: () => {
+        if (selectedIds.size === 0) return;
+        void api
+          .batchRefreshRatings({
+            bookIds: Array.from(selectedIds),
+            seriesIds: selectedGroupedSeriesIds,
+            region: readStoredAudibleRegion(),
+          })
+          .then((job) => onBatchJobStarted?.(job))
+          .catch(() => {});
+      },
+    };
+  }, [onBatchJobStarted, selectedGroupedSeriesIds, selectedIds, selectionBatchActions]);
+
   return (
     <section className="space-y-4">
       <LibraryToolbar
@@ -870,7 +954,7 @@ export function LibraryPage({
         isFiltered={isFiltered}
         totalVisibleDurationSec={totalVisibleDurationSec}
         totalVisibleSizeBytes={totalVisibleSizeBytes}
-        selectionBatchActions={selectionBatchActions}
+        selectionBatchActions={effectiveSelectionBatchActions}
         onBatchJobStarted={onBatchJobStarted}
         customManageMenu={customManageMenu}
         authorMissingActions={authorMissingActions}
@@ -993,8 +1077,8 @@ export function LibraryPage({
                       coverVersions={coverVersions}
                       compact={compactCards}
                       metaLine={getMissingSeriesMetaLine(item, sort, sortDir, false)}
-                      selectionMode={false}
-                      selectionState="none"
+                      selectionMode={selectionMode}
+                      selectionState={getSeriesSelectionState(item.seriesGroup.books, selectedIds)}
                       onToggleSelectBooks={onToggleSelectBooks}
                       isActiveSeries={Boolean(
                         activeBookId && item.seriesGroup.books.some((b) => b.id === activeBookId)
@@ -1270,16 +1354,10 @@ export function LibraryPage({
                       >
                         {rowEntries.map((entry) => {
                           if (entry.kind === 'series') {
-                            let selectedCountInGroup = 0;
-                            for (const b of entry.books) {
-                              if (selectedIds.has(b.id)) selectedCountInGroup++;
-                            }
-                            const selectionState: 'none' | 'some' | 'all' =
-                              entry.books.length > 0 && selectedCountInGroup === entry.books.length
-                                ? 'all'
-                                : selectedCountInGroup > 0
-                                  ? 'some'
-                                  : 'none';
+                            const selectionState = getSeriesSelectionState(
+                              entry.books,
+                              selectedIds
+                            );
                             return (
                               <CollapsedSeriesGridCard
                                 key={entry.key}

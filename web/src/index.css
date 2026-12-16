@@ -3521,6 +3521,14 @@ html:not([data-chrome-style="classic"]) .ambient-glass-bar {
     saturate(var(--header-glass-saturation, 180%)) brightness(var(--header-glass-brightness, 0.94));
 }
 
+/* Matching Liquid Glass WebView backdrop behind Android native bottom chrome */
+html:not([data-chrome-style="classic"]) .native-chrome-glass-backdrop {
+  backdrop-filter: blur(calc(var(--header-glass-blur, 16px) + 6px))
+    saturate(var(--header-glass-saturation, 180%)) brightness(var(--header-glass-brightness, 0.94));
+  -webkit-backdrop-filter: blur(calc(var(--header-glass-blur, 16px) + 6px))
+    saturate(var(--header-glass-saturation, 180%)) brightness(var(--header-glass-brightness, 0.94));
+}
+
 /* Classic chrome mode restoration for top header & sticky page headers */
 html[data-chrome-style="classic"] header[data-ambient-chrome="true"] {
   border-bottom: 1px solid color-mix(in oklab, var(--color-stone-800) 80%, transparent);
@@ -4233,7 +4241,23 @@ dialog.ui-modal-dialog::backdrop {
   }
 }
 
+/* Compositor-synced scroll fade for the fixed top header scrim (zero rAF/transition lag) */
+@keyframes page-header-scrim-reveal {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
 @supports (animation-timeline: scroll()) {
+  .page-header-scroll-scrim {
+    animation: page-header-scrim-reveal linear both;
+    animation-timeline: scroll(root block);
+    animation-range: 0px 240px;
+  }
+
   @media (prefers-reduced-motion: no-preference) {
     .scroll-elevated-toolbar:not([data-ambient-chrome="true"]) {
       animation: toolbar-scroll-elevate linear both;

@@ -141,4 +141,42 @@ class PlayerSheetMotionTest {
         assertEquals(2040f, state.travelDistancePx, 0.01f)
         assertEquals(2040f, PlayerSheetVisuals.sheetTranslationY(0f, state.travelDistancePx), 0.01f)
     }
+
+    @Test
+    fun flyingCoverUnscaledCornerRadius_preservesVisibleRadiusAcrossScale() {
+        val miniSize = 120f
+        val fullSize = 1020f
+        val miniCorner = 24f // 8dp at 3x density
+        val fullCorner = 54f // 18dp at 3x density
+
+        // At p = 0 (mini player size), scaled radius must equal miniCorner
+        val scaleAtZero = miniSize / fullSize
+        val unscaledAtZero = PlayerSheetVisuals.flyingCoverUnscaledCornerRadiusPx(
+            progress = 0f,
+            miniCornerRadiusPx = miniCorner,
+            fullCornerRadiusPx = fullCorner,
+            scale = scaleAtZero,
+        )
+        assertEquals(miniCorner, unscaledAtZero * scaleAtZero, 0.01f)
+
+        // At p = 0.5, scaled radius must equal midpoint of miniCorner and fullCorner
+        val curSizeMid = PlayerSheetVisuals.lerp(miniSize, fullSize, 0.5f)
+        val scaleAtMid = curSizeMid / fullSize
+        val unscaledAtMid = PlayerSheetVisuals.flyingCoverUnscaledCornerRadiusPx(
+            progress = 0.5f,
+            miniCornerRadiusPx = miniCorner,
+            fullCornerRadiusPx = fullCorner,
+            scale = scaleAtMid,
+        )
+        assertEquals(39f, unscaledAtMid * scaleAtMid, 0.01f)
+
+        // At p = 1 (full sheet size), scaled radius must equal fullCorner
+        val unscaledAtOne = PlayerSheetVisuals.flyingCoverUnscaledCornerRadiusPx(
+            progress = 1f,
+            miniCornerRadiusPx = miniCorner,
+            fullCornerRadiusPx = fullCorner,
+            scale = 1f,
+        )
+        assertEquals(fullCorner, unscaledAtOne, 0.01f)
+    }
 }

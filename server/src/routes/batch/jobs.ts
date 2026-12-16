@@ -1,6 +1,6 @@
 import type { OpenAPIHono } from '@hono/zod-openapi';
-import { and, asc, eq, isNotNull, isNull, or } from 'drizzle-orm';
-import { books } from '../../db/schema';
+import { and, asc, eq, inArray, isNotNull, isNull, or } from 'drizzle-orm';
+import { bookSeries, books, series } from '../../db/schema';
 import { requireAdmin } from '../../middleware/auth';
 import { getBatchConvertSourceInfo } from '../../services/audio-converter';
 import { BatchJobConflictError } from '../../services/batch/types';
@@ -265,6 +265,64 @@ export function registerBatchJobRoutes(router: OpenAPIHono<HonoEnv>, deps: AppDe
     }
 
     const hardcoverToken = getUserHardcoverToken(deps.db, deps.config, c.get('auth').userId);
+
+    if (body.seriesIds && body.seriesIds.length > 0) {
+      const requestedSeriesIds = Array.from(new Set(body.seriesIds));
+      const linkedRows = deps.db
+        .select({ seriesId: bookSeries.seriesId })
+        .from(bookSeries)
+        .innerJoin(
+          books,
+          and(
+            eq(bookSeries.bookId, books.id),
+            isNull(books.missingAt),
+            isNull(books.trashedAt),
+            body.libraryId ? eq(books.libraryId, body.libraryId) : undefined
+          )
+        )
+        .where(inArray(bookSeries.seriesId, requestedSeriesIds))
+        .all();
+
+      const activeSeriesIds = new Set(linkedRows.map((row) => row.seriesId));
+      const targetSeriesIds =
+        activeSeriesIds.size > 0
+          ? deps.db
+              .select({ id: series.id })
+              .from(series)
+              .where(inArray(series.id, Array.from(activeSeriesIds)))
+              .orderBy(asc(series.nameLower))
+              .all()
+              .map((row) => row.id)
+          : [];
+
+      if (targetSeriesIds.length > 0) {
+        const updatedRatingBookIds = new Set<string>();
+        const seriesJob = deps.batchJobs.startBatchCheckSeriesAudible(targetSeriesIds, {
+          region: body.region,
+          updateOwnedRatings: true,
+          onlyMissingRatings: body.onlyMissing,
+          updatedRatingBookIds,
+        });
+
+        void deps.batchJobs
+          .waitForJob(seriesJob.jobId)
+          .then((finalSeriesJob) => {
+            if (!finalSeriesJob || finalSeriesJob.status === 'cancelled') return;
+            const remainingBookIds = targetBookIds.filter((id) => !updatedRatingBookIds.has(id));
+            if (remainingBookIds.length === 0) return;
+            deps.batchJobs.startBatchRefreshRatings(remainingBookIds, {
+              region: body.region,
+              onlyMissing: body.onlyMissing,
+              hardcoverToken,
+              scopeLabel: body.scopeLabel,
+            });
+          })
+          .catch(() => {});
+
+        return c.json(seriesJob, 202);
+      }
+    }
+
     const job = deps.batchJobs.startBatchRefreshRatings(targetBookIds, {
       region: body.region,
       onlyMissing: body.onlyMissing,

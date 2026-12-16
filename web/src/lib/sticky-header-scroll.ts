@@ -1,6 +1,16 @@
 export const STICKY_HEADER_SCROLL_FADE_PX = 56;
+export const PAGE_HEADER_SCRIM_SCROLL_FADE_PX = 240;
 export const STICKY_HEADER_UP_REVEAL_DEADZONE_PX = 8;
 export const STICKY_HEADER_HIDDEN_EPSILON = 0.05;
+
+/**
+ * Computes the [0, 1] opacity progress for the fixed top scroll scrim over a wider
+ * distance than the sticky header title fade so the page top glow reveals progressively
+ * in lockstep with scrolling (matching the CSS scroll-driven animation range).
+ */
+export function computePageHeaderScrimProgress(scrollY: number): number {
+  return Math.max(0, Math.min(1, scrollY / PAGE_HEADER_SCRIM_SCROLL_FADE_PX));
+}
 
 export interface StickyControlsScrollState {
   lastScrollY: number;

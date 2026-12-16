@@ -221,7 +221,7 @@ function MobileBottomNav({
     return (
       <div
         aria-hidden="true"
-        className="pointer-events-none fixed inset-x-0 bottom-0 z-[31] backdrop-blur-md md:hidden"
+        className="native-chrome-glass-backdrop pointer-events-none fixed inset-x-0 bottom-0 z-[31] backdrop-blur-md md:hidden"
         style={{
           height: 'max(0px, calc(var(--native-bottom-chrome-height, 0px) - 1px))',
           transform: 'translateZ(0)',

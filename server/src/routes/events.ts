@@ -8,7 +8,7 @@ import {
   resolveEffectivePermissions,
 } from '../lib/permissions';
 import { createAuthMiddleware } from '../middleware/auth';
-import type { ServerEvent } from '../services/events';
+import { MAX_LIVE_BATCH_RESULTS, type ServerEvent } from '../services/events';
 import type { AppDependencies, AuthContext, HonoEnv } from '../types';
 import { ErrorSchema } from './schemas';
 
@@ -144,16 +144,22 @@ export function createEventRoutes(deps: AppDependencies, options?: { heartbeatMs
           });
         }
       }
-      for (const activeBatch of deps.batchJobs.getActiveJobs()) {
+      for (const activeBatch of deps.batchJobs.getActiveJobs({
+        maxResults: MAX_LIVE_BATCH_RESULTS,
+      })) {
         if (closed) break;
         const canSeeBatch = activeBatch.ownerUserId
           ? activeBatch.ownerUserId === currentAuth.userId
           : currentAuth.role === 'admin';
         if (!canSeeBatch) continue;
+        const hydratedBatch =
+          activeBatch.results.length > MAX_LIVE_BATCH_RESULTS
+            ? { ...activeBatch, results: activeBatch.results.slice(-MAX_LIVE_BATCH_RESULTS) }
+            : activeBatch;
         await stream.writeSSE({
           id: String(++eventSeq),
           event: 'batch_progress',
-          data: JSON.stringify(activeBatch),
+          data: JSON.stringify(hydratedBatch),
         });
       }
 

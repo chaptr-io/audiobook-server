@@ -73,14 +73,6 @@ export interface FilterOptionCount {
   count: number;
 }
 
-export interface QuickFilterOption {
-  id: string;
-  label: string;
-  count?: number;
-  active: boolean;
-  onToggle: () => void;
-}
-
 export interface LibraryViewDisplayConfig extends BrowseDisplayConfig {
   groupSeries?: {
     enabled: boolean;
@@ -142,7 +134,6 @@ interface LibraryFilterPopoverProps {
   ratingOptions?: Array<{ value: Exclude<LibraryRatingFilter, ''>; label: string; count: number }>;
   selectedRating?: LibraryRatingFilter;
   onSelectRating?: (value: LibraryRatingFilter | null) => void;
-  quickFilters?: QuickFilterOption[];
   onClearAll: () => void;
 }
 
@@ -208,7 +199,6 @@ export function LibraryFilterPopover({
   ratingOptions,
   selectedRating = '',
   onSelectRating,
-  quickFilters,
   onClearAll,
 }: LibraryFilterPopoverProps) {
   const [open, setOpen] = useState(false);
@@ -745,7 +735,7 @@ export function LibraryFilterPopover({
                     itemLabel={display.itemLabel}
                     groupSeries={display.groupSeries}
                   />
-                  {(sort || categories.length > 0 || (quickFilters && quickFilters.length > 0)) && (
+                  {(sort || categories.length > 0) && (
                     <div className="my-1 border-t border-stone-800/80" />
                   )}
                 </>
@@ -776,9 +766,7 @@ export function LibraryFilterPopover({
                     </span>
                     <ChevronRight className="h-3.5 w-3.5 shrink-0 text-stone-400" />
                   </button>
-                  {(categories.length > 0 || (quickFilters && quickFilters.length > 0)) && (
-                    <div className="my-1 border-t border-stone-800/80" />
-                  )}
+                  {categories.length > 0 && <div className="my-1 border-t border-stone-800/80" />}
                 </>
               )}
 
@@ -809,46 +797,6 @@ export function LibraryFilterPopover({
                     </span>
                   </button>
 
-                  <div className="my-1 border-t border-stone-800/80" />
-                </>
-              )}
-
-              {quickFilters && quickFilters.length > 0 && (
-                <>
-                  <div className="px-3 pb-1 pt-1 text-[10px] font-semibold uppercase tracking-wider text-stone-500">
-                    Quick Filters
-                  </div>
-                  {quickFilters.map((qf) => (
-                    <button
-                      key={qf.id}
-                      type="button"
-                      onClick={() => {
-                        qf.onToggle();
-                        setOpen(false);
-                      }}
-                      className={`flex w-full items-center justify-between gap-2 px-3 py-2 text-left text-xs transition ${
-                        qf.active
-                          ? 'bg-amber-500/12 font-medium text-amber-300'
-                          : 'text-stone-300 hover:bg-stone-800 hover:text-stone-100'
-                      }`}
-                    >
-                      <span className="flex min-w-0 items-center gap-1.5">
-                        <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center">
-                          {qf.active && <Check className="h-3.5 w-3.5 text-amber-400" />}
-                        </span>
-                        <span className="truncate">{qf.label}</span>
-                      </span>
-                      {qf.active ? (
-                        <span className="shrink-0 rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
-                          Active
-                        </span>
-                      ) : typeof qf.count === 'number' && qf.count > 0 ? (
-                        <span className="shrink-0 rounded-full bg-stone-800 px-1.5 py-0.5 text-[10px] text-stone-400">
-                          {qf.count}
-                        </span>
-                      ) : null}
-                    </button>
-                  ))}
                   <div className="my-1 border-t border-stone-800/80" />
                 </>
               )}

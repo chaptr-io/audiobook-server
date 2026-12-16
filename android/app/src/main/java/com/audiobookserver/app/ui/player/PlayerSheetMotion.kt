@@ -136,6 +136,27 @@ internal object PlayerSheetVisuals {
     fun isFlyingCoverActive(progress: Float): Boolean {
         return progress > PLAYER_SHEET_VISIBILITY_EPSILON && progress < (1f - PLAYER_SHEET_VISIBILITY_EPSILON)
     }
+
+    /**
+     * Computes the unscaled corner radius (in px) to apply inside the flying cover's
+     * `graphicsLayer` so that after `scaleX`/`scaleY` are applied, the visible on-screen
+     * corner radius smoothly interpolates from [miniCornerRadiusPx] (`p = 0`) to
+     * [fullCornerRadiusPx] (`p = 1`) instead of shrinking to near-square at mini-player scale.
+     */
+    fun flyingCoverUnscaledCornerRadiusPx(
+        progress: Float,
+        miniCornerRadiusPx: Float,
+        fullCornerRadiusPx: Float,
+        scale: Float,
+    ): Float {
+        val clamped = progress.coerceIn(0f, 1f)
+        val desiredPx = lerp(
+            miniCornerRadiusPx.coerceAtLeast(0f),
+            fullCornerRadiusPx.coerceAtLeast(0f),
+            clamped,
+        )
+        return desiredPx / scale.coerceAtLeast(0.01f)
+    }
 }
 
 @Stable

@@ -298,4 +298,40 @@ class VisualThemeTest {
         assertFalse(sheetSource.contains("0xFF7F1D1D"))
         assertFalse(sheetSource.contains("0xFFFEE2E2"))
     }
+
+    @Test
+    fun parsesAndClampsChromeStyleAndGlassTokens() {
+        val defaults = VisualThemes.parseStyleJson(null)
+        assertEquals("glass", defaults.chromeStyle)
+        assertEquals(18, defaults.headerGlassOpacity)
+        assertEquals(16, defaults.headerGlassBlur)
+        assertEquals(26, defaults.headerGlassBorder)
+        assertEquals(100, defaults.headerGlassSheen)
+        assertEquals(180, defaults.headerGlassSaturation)
+        assertTrue(defaults.headerGlassPill)
+
+        val custom = VisualThemes.parseStyleJson(
+            """
+            {
+              "chromeStyle": "classic",
+              "headerGlassOpacity": 150,
+              "headerGlassBlur": 64,
+              "headerGlassBorder": -10,
+              "headerGlassSheen": 200,
+              "headerGlassSaturation": 80,
+              "headerGlassPill": false
+            }
+            """.trimIndent(),
+        )
+        assertEquals("classic", custom.chromeStyle)
+        assertEquals(100, custom.headerGlassOpacity)
+        assertEquals(32, custom.headerGlassBlur)
+        assertEquals(0, custom.headerGlassBorder)
+        assertEquals(150, custom.headerGlassSheen)
+        assertEquals(100, custom.headerGlassSaturation)
+        assertFalse(custom.headerGlassPill)
+
+        val invalid = VisualThemes.parseStyleJson("""{"chromeStyle":"neon"}""")
+        assertEquals("glass", invalid.chromeStyle)
+    }
 }

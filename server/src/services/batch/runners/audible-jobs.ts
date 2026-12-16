@@ -361,6 +361,7 @@ export function startBatchQuickMatch(
                     rating: match.rating,
                     ratingCount: match.ratingCount ?? null,
                     ratingSource: match.source === 'audnexus' ? 'audible' : match.source,
+                    ratingCheckedAt: nowIso,
                   }
                 : {}),
               updatedAt: nowIso,
@@ -514,6 +515,7 @@ export function applyAudibleSeriesRatingsToOwnedBooks(
         rating: match.rating,
         ratingCount: match.ratingCount,
         ratingSource: 'audible',
+        ratingCheckedAt: now,
         updatedAt: now,
       })
       .where(eq(books.id, book.id))

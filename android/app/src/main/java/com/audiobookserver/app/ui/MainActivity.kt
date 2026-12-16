@@ -580,6 +580,7 @@ class MainActivity : ComponentActivity() {
                             NativeBottomNavBar(
                                 navState = nav,
                                 moreOpen = nativeChromeState.moreSheetOpen,
+                                stackedBelowMiniPlayer = activeBookId != null,
                                 motionState = sheetMotion,
                                 onSelectItem = { item ->
                                     nativeChromeState.moreSheetOpen = false

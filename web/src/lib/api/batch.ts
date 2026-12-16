@@ -130,6 +130,7 @@ export const batchApi = {
   batchRefreshRatings: (
     payload: {
       bookIds?: string[];
+      seriesIds?: string[];
       libraryId?: string;
       onlyMissing?: boolean;
       region?: AudibleRegion;

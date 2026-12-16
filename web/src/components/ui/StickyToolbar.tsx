@@ -1,4 +1,4 @@
-import type { ReactNode, Ref } from 'react';
+import type { ReactNode } from 'react';
 
 export interface StickyToolbarProps {
   /** Whether the bar sticks below the app header (default true). */
@@ -13,10 +13,6 @@ export interface StickyToolbarProps {
   controlsClassName?: string;
   /** Keep left and controls on a single non-wrapping row (default false). */
   singleRow?: boolean;
-  /** Optional refs for measuring the inner row, left container, and controls container. */
-  rowRef?: Ref<HTMLDivElement>;
-  leftRef?: Ref<HTMLDivElement>;
-  controlsRef?: Ref<HTMLDivElement>;
   /** Optional extra content rendered below the main toolbar row inside the sticky bar. */
   children?: ReactNode;
   className?: string;
@@ -29,9 +25,6 @@ export function StickyToolbar({
   controls,
   controlsClassName,
   singleRow = false,
-  rowRef,
-  leftRef,
-  controlsRef,
   children,
   className = '',
 }: StickyToolbarProps) {
@@ -54,14 +47,12 @@ export function StickyToolbar({
     >
       {(left || controls) && (
         <div
-          ref={rowRef}
           className={`flex ${singleRow ? 'items-center gap-2 sm:gap-3' : 'flex-wrap items-center gap-2.5 sm:gap-3'} ${
             left ? 'justify-between' : 'justify-end'
           }`}
         >
           {left && (
             <div
-              ref={leftRef}
               data-sticky-header-left={sticky ? 'true' : undefined}
               className={
                 singleRow
@@ -74,7 +65,6 @@ export function StickyToolbar({
           )}
           {controls && (
             <div
-              ref={controlsRef}
               data-sticky-header-controls={sticky ? 'true' : undefined}
               className={controlsClassName ?? defaultControlsClass}
             >

@@ -132,12 +132,15 @@ describe('pageAmbientBackdrop theme style setting', () => {
 });
 
 describe('PageAmbientBackdropView', () => {
-  it('omits the cover glow when disabled while keeping the scroll fade scrim', () => {
+  it('omits the cover glow when disabled while keeping the compositor-synced scroll fade scrim', () => {
     const html = renderToStaticMarkup(
       <PageAmbientBackdropView coverSrc="/api/books/1/cover?size=thumb" enabled={false} />
     );
     expect(html).not.toContain('data-testid="page-ambient-backdrop"');
     expect(html).toContain('data-testid="page-header-scroll-scrim"');
+    expect(html).toContain('page-header-scroll-scrim');
+    expect(html).not.toContain('transition-opacity');
+    expect(html).toContain('var(--page-scrim-scroll-progress, 0)');
   });
 
   it('renders an inert aria-hidden backdrop container when enabled', () => {

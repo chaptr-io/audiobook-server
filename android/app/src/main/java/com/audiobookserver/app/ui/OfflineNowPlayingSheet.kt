@@ -48,11 +48,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
@@ -680,6 +683,9 @@ fun OfflineNowPlayingSheet(
         if (!fullCoverRect.isEmpty) {
             val coverWidthDp = with(density) { fullCoverRect.width.toDp() }
             val coverHeightDp = with(density) { fullCoverRect.height.toDp() }
+            val miniCoverCornerPx = with(density) { 8.dp.toPx() }
+            val fullCoverCornerPx = with(density) { theme.cornerRadiusDp(18).toPx() }
+            val borderWidthPx = with(density) { 1.dp.toPx() }
             Box(
                 modifier = Modifier
                     .size(width = coverWidthDp, height = coverHeightDp)
@@ -697,16 +703,59 @@ fun OfflineNowPlayingSheet(
                             val fullH = fullCoverRect.height.coerceAtLeast(1f)
                             val curW = PlayerSheetVisuals.lerp(mini.width, fullW, p)
                             val curH = PlayerSheetVisuals.lerp(mini.height, fullH, p)
+                            val sx = (curW / fullW).coerceAtLeast(0.01f)
+                            val sy = (curH / fullH).coerceAtLeast(0.01f)
+                            val unscaledRadiusPx = PlayerSheetVisuals.flyingCoverUnscaledCornerRadiusPx(
+                                progress = p,
+                                miniCornerRadiusPx = miniCoverCornerPx,
+                                fullCornerRadiusPx = fullCoverCornerPx,
+                                scale = minOf(sx, sy),
+                            )
                             transformOrigin = TransformOrigin(0f, 0f)
                             translationX = PlayerSheetVisuals.lerp(miniLeft, fullCoverRect.left, p)
                             translationY = PlayerSheetVisuals.lerp(miniTop, fullCoverRect.top, p)
-                            scaleX = (curW / fullW).coerceAtLeast(0.01f)
-                            scaleY = (curH / fullH).coerceAtLeast(0.01f)
+                            scaleX = sx
+                            scaleY = sy
+                            shape = RoundedCornerShape(unscaledRadiusPx)
+                            clip = true
                         }
                     }
-                    .clip(RoundedCornerShape(theme.cornerRadiusDp(18)))
                     .background(theme.surface)
-                    .border(1.dp, theme.border, RoundedCornerShape(theme.cornerRadiusDp(18))),
+                    .drawWithContent {
+                        drawContent()
+                        val p = motionState.progress
+                        val active = motionState.hasValidCoverMorphGeometry &&
+                            PlayerSheetVisuals.isFlyingCoverActive(p)
+                        if (active) {
+                            val mini = motionState.miniCoverBoundsInWindow
+                            val fullW = fullCoverRect.width.coerceAtLeast(1f)
+                            val fullH = fullCoverRect.height.coerceAtLeast(1f)
+                            val curW = PlayerSheetVisuals.lerp(mini.width, fullW, p)
+                            val curH = PlayerSheetVisuals.lerp(mini.height, fullH, p)
+                            val scale = minOf(
+                                (curW / fullW).coerceAtLeast(0.01f),
+                                (curH / fullH).coerceAtLeast(0.01f),
+                            )
+                            val unscaledRadiusPx = PlayerSheetVisuals.flyingCoverUnscaledCornerRadiusPx(
+                                progress = p,
+                                miniCornerRadiusPx = miniCoverCornerPx,
+                                fullCornerRadiusPx = fullCoverCornerPx,
+                                scale = scale,
+                            )
+                            val strokePx = borderWidthPx / scale
+                            val inset = strokePx / 2f
+                            drawRoundRect(
+                                color = theme.border,
+                                topLeft = Offset(inset, inset),
+                                size = Size(
+                                    (size.width - strokePx).coerceAtLeast(0f),
+                                    (size.height - strokePx).coerceAtLeast(0f),
+                                ),
+                                cornerRadius = CornerRadius((unscaledRadiusPx - inset).coerceAtLeast(0f)),
+                                style = Stroke(width = strokePx),
+                            )
+                        }
+                    },
                 contentAlignment = Alignment.Center,
             ) {
                 if (coverBitmap != null) {

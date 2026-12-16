@@ -1,7 +1,13 @@
 import type { LibraryIssueFilter } from '../components/library/LibraryFilterPopover';
 import type { SortDropdownOption } from '../components/ui/SortDropdown';
 import type { AudibleMissingBook, BookSummary } from '../types/api';
-import { formatBytes, formatDuration, formatPublishedDate, formatRelativeTime } from './format';
+import {
+  formatBytes,
+  formatDuration,
+  formatPublishedDate,
+  formatRatingCount,
+  formatRelativeTime,
+} from './format';
 import type { LibraryTypeFilter } from './library-filters';
 import {
   getBookOverallPositionSec,
@@ -10,9 +16,12 @@ import {
   isBookInProgress,
 } from './progress';
 import {
+  compareBayesianRatings,
   compareBooks,
   compareProgressRatios,
   compareSeriesSequence,
+  computeRatingSortPrior,
+  DEFAULT_RATING_SORT_PRIOR,
   getAuthorLastFirstKey,
   getBookLastPlayedKey,
   getBookPrimarySeries,
@@ -22,6 +31,7 @@ import {
   getBookSeriesKey,
   type LibrarySort,
   naturalCompare,
+  type RatingSortPrior,
   type SortDirection,
 } from './sort';
 
@@ -86,6 +96,7 @@ export interface CollapsedSeriesGroup {
   maxPublishedKey: string | null;
   maxLastPlayedKey: string | null;
   avgRating: number | null;
+  weightedRating?: number | null;
   totalRatingCount: number;
 }
 
@@ -146,10 +157,12 @@ export function computeSeriesRatingStats(
   missingBooks?: readonly SeriesRatedItem[] | null
 ): {
   avgRating: number | null;
+  weightedRating: number | null;
   ratedCount: number;
   totalRatingCount: number;
 } {
   let ratingSum = 0;
+  let weightedSum = 0;
   let ratedCount = 0;
   let totalRatingCount = 0;
   for (const book of books) {
@@ -157,7 +170,16 @@ export function computeSeriesRatingStats(
     if (rating !== null) {
       ratingSum += rating;
       ratedCount++;
-      totalRatingCount += book.ratingCount ?? 0;
+      const count =
+        typeof book.ratingCount === 'number' &&
+        Number.isFinite(book.ratingCount) &&
+        book.ratingCount > 0
+          ? book.ratingCount
+          : 0;
+      if (count > 0) {
+        weightedSum += rating * count;
+        totalRatingCount += count;
+      }
     }
   }
   if (missingBooks) {
@@ -166,12 +188,24 @@ export function computeSeriesRatingStats(
       if (typeof rating === 'number' && Number.isFinite(rating) && rating > 0) {
         ratingSum += rating;
         ratedCount++;
-        totalRatingCount += missing.ratingCount ?? 0;
+        const count =
+          typeof missing.ratingCount === 'number' &&
+          Number.isFinite(missing.ratingCount) &&
+          missing.ratingCount > 0
+            ? missing.ratingCount
+            : 0;
+        if (count > 0) {
+          weightedSum += rating * count;
+          totalRatingCount += count;
+        }
       }
     }
   }
+  const avgRating = ratedCount > 0 ? ratingSum / ratedCount : null;
+  const weightedRating = totalRatingCount > 0 ? weightedSum / totalRatingCount : avgRating;
   return {
-    avgRating: ratedCount > 0 ? ratingSum / ratedCount : null,
+    avgRating,
+    weightedRating,
     ratedCount,
     totalRatingCount,
   };
@@ -214,7 +248,14 @@ export function getBookSortMetaLine(
   }
   if (sort === 'rating') {
     const rating = getBookRatingValue(book);
-    return rating !== null ? `★ ${rating.toFixed(1)}` : null;
+    if (rating === null) return null;
+    const count =
+      typeof book.ratingCount === 'number' &&
+      Number.isFinite(book.ratingCount) &&
+      book.ratingCount > 0
+        ? ` (${formatRatingCount(book.ratingCount)})`
+        : '';
+    return `★ ${rating.toFixed(1)}${count}`;
   }
   if (sort === 'published') {
     return formatPublishedDate(book.publishedDate, book.publishedYear);
@@ -324,7 +365,10 @@ export function getSeriesSortMetaLine(
     return `${pct}% complete`;
   }
   if (sort === 'rating') {
-    return group.avgRating !== null ? `★ ${group.avgRating.toFixed(1)} avg` : null;
+    if (group.avgRating === null) return null;
+    const count =
+      group.totalRatingCount > 0 ? ` (${formatRatingCount(group.totalRatingCount)})` : '';
+    return `★ ${group.avgRating.toFixed(1)} avg${count}`;
   }
   if (sort === 'published') {
     const key = direction === 'asc' ? group.minPublishedKey : group.maxPublishedKey;
@@ -368,7 +412,8 @@ export function compareDisplayEntries(
   direction: SortDirection,
   seriesBookCounts?: ReadonlyMap<string, number>,
   seriesMissingReleasedCounts?: ReadonlyMap<string, number>,
-  seriesUpcomingReleaseDates?: ReadonlyMap<string, string>
+  seriesUpcomingReleaseDates?: ReadonlyMap<string, string>,
+  ratingPrior: RatingSortPrior = DEFAULT_RATING_SORT_PRIOR
 ): number {
   if (a.kind === 'book' && b.kind === 'book') {
     return compareBooks(
@@ -378,7 +423,8 @@ export function compareDisplayEntries(
       direction,
       seriesBookCounts,
       seriesMissingReleasedCounts,
-      seriesUpcomingReleaseDates
+      seriesUpcomingReleaseDates,
+      ratingPrior
     );
   }
 
@@ -476,15 +522,14 @@ export function compareDisplayEntries(
   }
 
   if (sort === 'rating') {
-    const ratingA = a.kind === 'series' ? a.avgRating : getBookRatingValue(a.book);
-    const ratingB = b.kind === 'series' ? b.avgRating : getBookRatingValue(b.book);
-    if (ratingA === null && ratingB === null) return naturalCompare(labelA, labelB);
-    if (ratingA === null) return 1;
-    if (ratingB === null) return -1;
-    if (ratingA !== ratingB) return (ratingA - ratingB) * mult;
-    const countA = a.kind === 'series' ? a.totalRatingCount : (a.book.ratingCount ?? 0);
-    const countB = b.kind === 'series' ? b.totalRatingCount : (b.book.ratingCount ?? 0);
-    if (countA !== countB) return countB - countA;
+    const ratingA =
+      a.kind === 'series' ? (a.weightedRating ?? a.avgRating) : getBookRatingValue(a.book);
+    const ratingB =
+      b.kind === 'series' ? (b.weightedRating ?? b.avgRating) : getBookRatingValue(b.book);
+    const countA = a.kind === 'series' ? a.totalRatingCount : a.book.ratingCount;
+    const countB = b.kind === 'series' ? b.totalRatingCount : b.book.ratingCount;
+    const cmp = compareBayesianRatings(ratingA, countA, ratingB, countB, direction, ratingPrior);
+    if (cmp !== 0) return cmp;
     return naturalCompare(labelA, labelB);
   }
 
@@ -731,7 +776,8 @@ export function groupAndSortMissingBooksBySeries(
   entries: ReadonlyArray<MissingSeriesBookInput>,
   libraryBooks: ReadonlyArray<BookSummary>,
   sort: LibrarySort,
-  sortDir: SortDirection
+  sortDir: SortDirection,
+  ratingPrior?: RatingSortPrior
 ): MissingSeriesGroupItem[] {
   if (entries.length === 0) return [];
 
@@ -841,7 +887,10 @@ export function groupAndSortMissingBooksBySeries(
     }
 
     const author = ownedAuthor ?? item.author;
-    const { avgRating, totalRatingCount } = computeSeriesRatingStats(owned, item.missingBooks);
+    const { avgRating, weightedRating, totalRatingCount } = computeSeriesRatingStats(
+      owned,
+      item.missingBooks
+    );
     const { missingBooks: _missingBooks, ...groupFields } = item;
     result.push({
       ...groupFields,
@@ -862,17 +911,30 @@ export function groupAndSortMissingBooksBySeries(
         maxPublishedKey,
         maxLastPlayedKey,
         avgRating,
+        weightedRating,
         totalRatingCount,
       },
     });
   }
 
+  const effectiveRatingPrior =
+    sort === 'rating' ? (ratingPrior ?? computeRatingSortPrior(libraryBooks)) : undefined;
   const mult = sortDir === 'asc' ? 1 : -1;
   result.sort((a, b) => {
     if (sort === 'series_books' || sort === 'missing_released') {
       if (a.missingCount !== b.missingCount) {
         return (a.missingCount - b.missingCount) * mult;
       }
+    } else if (sort === 'rating') {
+      const cmp = compareBayesianRatings(
+        a.seriesGroup.weightedRating ?? a.seriesGroup.avgRating,
+        a.seriesGroup.totalRatingCount,
+        b.seriesGroup.weightedRating ?? b.seriesGroup.avgRating,
+        b.seriesGroup.totalRatingCount,
+        sortDir,
+        effectiveRatingPrior
+      );
+      if (cmp !== 0) return cmp;
     } else if (sort === 'author' || sort === 'author_last_first') {
       const rawA = a.author?.trim() || null;
       const rawB = b.author?.trim() || null;

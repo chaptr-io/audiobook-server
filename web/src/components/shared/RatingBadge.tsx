@@ -1,15 +1,8 @@
 import { Star } from 'lucide-react';
+import { formatRatingCount } from '../../lib/format';
 import { formatMatchSourceLabel } from '../../lib/match-sources';
 
-export function formatRatingCount(count: number): string {
-  if (count >= 1_000_000) {
-    return `${(count / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
-  }
-  if (count >= 1_000) {
-    return `${(count / 1_000).toFixed(1).replace(/\.0$/, '')}k`;
-  }
-  return count.toLocaleString();
-}
+export { formatRatingCount };
 
 export interface RatingBadgeProps {
   rating: number | null | undefined;

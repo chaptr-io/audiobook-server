@@ -34,6 +34,7 @@ import {
 import {
   buildSeriesBookCountMap,
   compareBooks,
+  computeRatingSortPrior,
   detectSeriesSequenceGaps,
   getAuthorLastFirstKey,
   getBookPrimarySeries,
@@ -875,6 +876,8 @@ export function useLibraryFiltering({
     };
   }, [baseFilteredBooks, statusFilter, upNextBookIds]);
 
+  const ratingPrior = useMemo(() => computeRatingSortPrior(books), [books]);
+
   const seriesBookCounts = useMemo(
     () => buildSeriesBookCountMap(statusFilteredBooks),
     [statusFilteredBooks]
@@ -890,11 +893,13 @@ export function useLibraryFiltering({
         sortDir,
         seriesBookCounts,
         seriesMissingReleasedCounts,
-        seriesUpcomingReleaseDates
+        seriesUpcomingReleaseDates,
+        ratingPrior
       )
     );
     return list;
   }, [
+    ratingPrior,
     seriesBookCounts,
     seriesMissingReleasedCounts,
     seriesUpcomingReleaseDates,
@@ -958,8 +963,14 @@ export function useLibraryFiltering({
 
   const groupedMissingSeries = useMemo(() => {
     if (!isShowingMissingBooks) return [];
-    return groupAndSortMissingBooksBySeries(filteredMissingBooks, books, sort, sortDir);
-  }, [isShowingMissingBooks, filteredMissingBooks, books, sort, sortDir]);
+    return groupAndSortMissingBooksBySeries(
+      filteredMissingBooks,
+      books,
+      sort,
+      sortDir,
+      ratingPrior
+    );
+  }, [isShowingMissingBooks, filteredMissingBooks, books, sort, sortDir, ratingPrior]);
 
   const sortOptions = useMemo(() => {
     const base = hideAuthorFilter
@@ -1054,6 +1065,7 @@ export function useLibraryFiltering({
     baseFilteredBooks,
     upNextBookIds,
     statusPills,
+    ratingPrior,
     seriesBookCounts,
     filteredBooks,
     totalVisibleDurationSec,

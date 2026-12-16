@@ -30,6 +30,7 @@ const TaskOptionsSchema = z.object({
   onlyMissing: z.boolean().optional(),
   region: AudibleRegionSchema.optional(),
   skipCheckedWithinDays: z.number().int().min(0).max(365).optional(),
+  skipRatingsCheckedWithinDays: z.number().int().min(0).max(365).optional(),
   includeCovers: z.boolean().optional(),
   keepCount: z.number().int().min(1).max(100).optional(),
 });

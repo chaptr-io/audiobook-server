@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'bun:test';
 import {
   buildCollapsedSeriesCoverBooks,
+  type CollapsedSeriesGroup,
+  compareDisplayEntries,
   computeSeriesRatingStats,
+  getBookSortMetaLine,
+  getSeriesSortMetaLine,
+  type LibraryDisplayEntry,
   shouldFlattenSingleBookSeries,
 } from '../src/lib/library-display';
 import type { AudibleMissingBook, BookSummary } from '../src/types/api';
@@ -48,8 +53,20 @@ describe('computeSeriesRatingStats', () => {
       makeBook({ id: 'b2', rating: 4.0, ratingCount: 50 }),
     ]);
     expect(stats.avgRating).toBe(4.5);
+    expect(stats.weightedRating).toBeCloseTo((5.0 * 100 + 4.0 * 50) / 150, 5);
     expect(stats.ratedCount).toBe(2);
     expect(stats.totalRatingCount).toBe(150);
+  });
+
+  it('prevents a 2-review 5.0 novella from inflating weightedRating over popular books', () => {
+    const stats = computeSeriesRatingStats([
+      makeBook({ id: 'b1', rating: 4.6, ratingCount: 4000 }),
+      makeBook({ id: 'b2', rating: 4.6, ratingCount: 4000 }),
+      makeBook({ id: 'novella', rating: 5.0, ratingCount: 2 }),
+    ]);
+    expect(stats.avgRating).toBeCloseTo((4.6 + 4.6 + 5.0) / 3, 5);
+    expect(stats.weightedRating).toBeLessThan(4.601);
+    expect(stats.totalRatingCount).toBe(8002);
   });
 
   it('includes rated missing books and skips unrated or zero-rated missing books', () => {
@@ -73,8 +90,99 @@ describe('computeSeriesRatingStats', () => {
       [{ rating: null, ratingCount: null }]
     );
     expect(stats.avgRating).toBeNull();
+    expect(stats.weightedRating).toBeNull();
     expect(stats.ratedCount).toBe(0);
     expect(stats.totalRatingCount).toBe(0);
+  });
+});
+
+describe('Bayesian rating sort for display entries and meta lines', () => {
+  function makeSeriesEntry(overrides: Partial<CollapsedSeriesGroup>): CollapsedSeriesGroup {
+    return {
+      kind: 'series',
+      key: 'series:s1',
+      seriesId: 's1',
+      name: 'Series 1',
+      author: 'Author',
+      books: [],
+      completedCount: 0,
+      totalDurationSec: 3600,
+      totalSizeBytes: 1000,
+      minCreatedAt: '2026-01-01T00:00:00.000Z',
+      maxCreatedAt: '2026-01-01T00:00:00.000Z',
+      minPublishedKey: null,
+      maxPublishedKey: null,
+      maxLastPlayedKey: null,
+      avgRating: null,
+      weightedRating: null,
+      totalRatingCount: 0,
+      ...overrides,
+    };
+  }
+
+  it('ranks well-reviewed books and series ahead of low-review 5.0 series', () => {
+    const prior = { mean: 4.5, weight: 50 };
+    const entries: LibraryDisplayEntry[] = [
+      makeSeriesEntry({
+        key: 'series:niche',
+        name: 'Niche Five-Star Series',
+        avgRating: 5.0,
+        weightedRating: 5.0,
+        totalRatingCount: 4,
+      }),
+      {
+        kind: 'book',
+        key: 'book:b-popular',
+        book: makeBook({ id: 'b-popular', title: 'Popular Book', rating: 4.8, ratingCount: 2000 }),
+      },
+      makeSeriesEntry({
+        key: 'series:popular',
+        name: 'Popular Series',
+        avgRating: 4.75,
+        weightedRating: 4.85,
+        totalRatingCount: 10000,
+      }),
+      makeSeriesEntry({
+        key: 'series:unrated',
+        name: 'A Unrated Series',
+        avgRating: null,
+        weightedRating: null,
+        totalRatingCount: 0,
+      }),
+    ];
+
+    const sorted = [...entries].sort((a, b) =>
+      compareDisplayEntries(a, b, 'rating', 'desc', undefined, undefined, undefined, prior)
+    );
+    expect(sorted.map((e) => e.key)).toEqual([
+      'series:popular',
+      'book:b-popular',
+      'series:niche',
+      'series:unrated',
+    ]);
+  });
+
+  it('formats review counts in rating sort metadata lines when present', () => {
+    expect(getBookSortMetaLine(makeBook({ rating: 4.8, ratingCount: 1250 }), 'rating')).toBe(
+      '★ 4.8 (1.3k)'
+    );
+    expect(getBookSortMetaLine(makeBook({ rating: 4.8, ratingCount: null }), 'rating')).toBe(
+      '★ 4.8'
+    );
+    expect(
+      getSeriesSortMetaLine(
+        makeSeriesEntry({ avgRating: 4.7, totalRatingCount: 3400 }),
+        'rating',
+        'desc'
+      )
+    ).toBe('★ 4.7 avg (3.4k)');
+    expect(
+      getSeriesSortMetaLine(
+        makeSeriesEntry({ avgRating: 4.7, totalRatingCount: 0 }),
+        'rating',
+        'desc'
+      )
+    ).toBe('★ 4.7 avg');
   });
 });
 

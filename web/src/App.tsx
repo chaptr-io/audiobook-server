@@ -55,6 +55,7 @@ import { ApiError, api } from './lib/api';
 import { buildConvertUrl, type ConvertTarget } from './lib/convert-route';
 import { clearDetailCache } from './lib/detail-cache';
 import { applyDownloadProgressMap, type DownloadToastSummary } from './lib/download-toast';
+import { readStoredAudibleRegion } from './lib/external-links';
 import { clearHomeCaches } from './lib/home-cache';
 import { clearCachedLibraries } from './lib/library-cache';
 import { extractLibrarySection, libraryPaths } from './lib/library-routes';
@@ -651,7 +652,10 @@ function LibraryWorkspace() {
     onRefreshRatings: () => {
       if (selectedIds.size === 0) return;
       void api
-        .batchRefreshRatings({ bookIds: Array.from(selectedIds) })
+        .batchRefreshRatings({
+          bookIds: Array.from(selectedIds),
+          region: readStoredAudibleRegion(),
+        })
         .then((job) => upsertBatchJob(job))
         .catch(() => {});
     },

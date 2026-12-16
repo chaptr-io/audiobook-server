@@ -7,6 +7,40 @@ export interface WebChangelogEntry {
 
 export const WEB_CHANGELOG: WebChangelogEntry[] = [
   {
+    version: '1.38.4',
+    date: '2026-12-16',
+    title: 'Live Batch Progress Reconnect Fix',
+    changes: [
+      'Fixed long-running batch job cards appearing frozen in the Tasks panel after an SSE reconnect once more than 25 items had completed.',
+    ],
+  },
+  {
+    version: '1.38.3',
+    date: '2026-12-16',
+    title: 'Scheduled Rating Check Window',
+    changes: [
+      'Replaced the Only missing ratings checkbox on scheduled tasks with a Skip books checked within (days) option, matching series checks.',
+      'Tracked per-book rating check timestamps so scheduled runs refresh older ratings while skipping recently checked books.',
+    ],
+  },
+  {
+    version: '1.38.2',
+    date: '2026-12-16',
+    title: 'Unified Folder & File Organization Panel',
+    changes: [
+      'Merged the separate File Organization Schema and Customize Templates cards into a single Folder & File Organization panel with a Presets / Custom Templates mode switcher.',
+      'Upgraded the live preview to clearly distinguish folder paths from audio filenames and grouped custom templates under Folders and Audio Files.',
+    ],
+  },
+  {
+    version: '1.38.1',
+    date: '2026-12-16',
+    title: 'Grouped Series Audible Check',
+    changes: [
+      'Running Check Audible on selected series in grouped Library mode now checks Audible for missing released and upcoming books in addition to updating ratings for each selected book.',
+    ],
+  },
+  {
     version: '1.38.0',
     date: '2026-12-16',
     title: 'Page Top Ambient Glow',

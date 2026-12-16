@@ -3,7 +3,11 @@ import { join } from 'node:path';
 import { OpenAPIHono } from '@hono/zod-openapi';
 import type { AndroidApkInfo } from '../src/lib/android-apk';
 import { createEventRoutes } from '../src/routes/events';
-import type { EmbedJobState } from '../src/services/events';
+import {
+  type BatchJobState,
+  type EmbedJobState,
+  MAX_LIVE_BATCH_RESULTS,
+} from '../src/services/events';
 import { createMp3Fixture } from './helpers/fixtures';
 import { createTestContext, registerUser, type TestContext } from './helpers/test-app';
 
@@ -517,6 +521,75 @@ describe('Server-Sent Events (GET /api/events)', () => {
       expect(rejected.status).toBe(503);
       expect(rejected.headers.get('retry-after')).toBe('2');
     } finally {
+      await reader.cancel();
+    }
+  });
+
+  it('caps hydrated active batch job results to MAX_LIVE_BATCH_RESULTS on SSE connect', async () => {
+    ctx = createTestContext();
+    const admin = await registerUser(ctx.app, 'alice', 'password1234', 'Admin Desktop');
+
+    const totalResults = MAX_LIVE_BATCH_RESULTS + 40;
+    const allResults = Array.from({ length: totalResults }, (_, i) => ({
+      bookId: `book-${i + 1}`,
+      title: `Book ${i + 1}`,
+      status: 'succeeded' as const,
+      message: 'Updated',
+    }));
+
+    const activeBatch: BatchJobState = {
+      jobId: 'batch-hydrate-cap-1',
+      kind: 'refresh_ratings',
+      status: 'running',
+      totalBooks: 200,
+      completedBooks: totalResults,
+      succeededCount: totalResults,
+      skippedCount: 0,
+      failedCount: 0,
+      currentBookId: `book-${totalResults + 1}`,
+      currentBookTitle: `Book ${totalResults + 1}`,
+      percent: Math.round((totalResults / 200) * 100),
+      startedAt: new Date().toISOString(),
+      finishedAt: null,
+      results: allResults,
+      error: null,
+    };
+
+    const activeSpy = spyOn(ctx.deps.batchJobs, 'getActiveJobs').mockImplementation((opts) => {
+      const maxResults = opts?.maxResults;
+      return [
+        {
+          ...activeBatch,
+          results:
+            maxResults !== undefined && activeBatch.results.length > maxResults
+              ? activeBatch.results.slice(-maxResults)
+              : activeBatch.results,
+        },
+      ];
+    });
+
+    const abortCtrl = new AbortController();
+    const res = await ctx.app.request('/api/events', {
+      headers: { Authorization: `Bearer ${admin.body.accessToken}` },
+      signal: abortCtrl.signal,
+    });
+    expect(res.status).toBe(200);
+    const reader = res.body!.getReader();
+
+    try {
+      const events = await collectSseEventsUntil(reader, (evs) =>
+        evs.some((e) => e.event === 'batch_progress')
+      );
+      const hydrated = events.find((e) => e.event === 'batch_progress')?.data as BatchJobState;
+      expect(activeSpy).toHaveBeenCalledWith({ maxResults: MAX_LIVE_BATCH_RESULTS });
+      expect(hydrated.jobId).toBe(activeBatch.jobId);
+      expect(hydrated.completedBooks).toBe(totalResults);
+      expect(hydrated.results).toHaveLength(MAX_LIVE_BATCH_RESULTS);
+      expect(hydrated.results[0]?.bookId).toBe(`book-${totalResults - MAX_LIVE_BATCH_RESULTS + 1}`);
+      expect(hydrated.results[MAX_LIVE_BATCH_RESULTS - 1]?.bookId).toBe(`book-${totalResults}`);
+    } finally {
+      activeSpy.mockRestore();
+      abortCtrl.abort();
       await reader.cancel();
     }
   });

@@ -41,9 +41,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
@@ -64,6 +66,77 @@ import com.audiobookserver.app.ui.player.unclippedBoundsInWindow
 import kotlin.math.ceil
 
 internal const val NATIVE_CHROME_GLASS_ALPHA = 0.80f
+
+internal data class NativeChromeGlassTokens(
+    val isGlass: Boolean,
+    val barSurfaceColor: Color,
+    val topBorderColor: Color,
+    val sheenTopAlpha: Float,
+    val buttonFillColor: Color,
+    val buttonBorderColor: Color,
+    val buttonCornerRadiusDp: Int,
+    val playButtonSheenAlpha: Float,
+)
+
+internal fun resolveNativeChromeGlassTokens(theme: AppVisualTheme): NativeChromeGlassTokens {
+    val style = theme.style
+    val isGlass = style.chromeStyle != "classic"
+    if (!isGlass) {
+        return NativeChromeGlassTokens(
+            isGlass = false,
+            barSurfaceColor = theme.bg.copy(alpha = NATIVE_CHROME_GLASS_ALPHA),
+            topBorderColor = theme.border.copy(alpha = NATIVE_CHROME_GLASS_ALPHA),
+            sheenTopAlpha = 0f,
+            buttonFillColor = Color.Transparent,
+            buttonBorderColor = Color.Transparent,
+            buttonCornerRadiusDp = 8,
+            playButtonSheenAlpha = 0f,
+        )
+    }
+
+    val sheenScale = (style.headerGlassSheen / 100f).coerceIn(0f, 1.5f)
+    val barOpacity = if (theme.isLight) {
+        ((style.headerGlassOpacity + 34) / 100f).coerceIn(0.32f, 0.96f)
+    } else {
+        ((style.headerGlassOpacity + 42) / 100f).coerceIn(0.32f, 0.96f)
+    }
+    val barBaseTint = if (theme.isLight) {
+        Color.White
+    } else {
+        lerp(theme.bg, theme.surface, 0.16f)
+    }
+    val topBorderAlpha = (
+        ((style.headerGlassBorder + 6) / 100f).coerceIn(0f, 1f) *
+            if (theme.isLight) 0.95f else 0.45f
+        ).coerceIn(0f, 1f)
+    val sheenTopAlpha = (
+        (if (theme.isLight) 0.36f else 0.06f) * sheenScale
+        ).coerceIn(0f, 0.6f)
+    val buttonTint = if (theme.isLight) {
+        Color.White
+    } else {
+        lerp(theme.surface, theme.surfaceElevated, 0.14f)
+    }
+    val buttonFillAlpha = (style.headerGlassOpacity / 100f).coerceIn(0f, 1f)
+    val buttonBorderAlpha = (
+        (style.headerGlassBorder / 100f).coerceIn(0f, 1f) *
+            if (theme.isLight) 0.9f else 0.45f
+        ).coerceIn(0f, 1f)
+    val playSheenAlpha = (
+        (if (theme.isLight) 0.28f else 0.14f) * sheenScale
+        ).coerceIn(0f, 0.45f)
+
+    return NativeChromeGlassTokens(
+        isGlass = true,
+        barSurfaceColor = barBaseTint.copy(alpha = barOpacity),
+        topBorderColor = Color.White.copy(alpha = topBorderAlpha),
+        sheenTopAlpha = sheenTopAlpha,
+        buttonFillColor = buttonTint.copy(alpha = buttonFillAlpha),
+        buttonBorderColor = Color.White.copy(alpha = buttonBorderAlpha),
+        buttonCornerRadiusDp = if (style.headerGlassPill) 999 else 8,
+        playButtonSheenAlpha = playSheenAlpha,
+    )
+}
 
 internal fun computeNativeBottomChromeCssPx(
     heightPx: Int,
@@ -147,6 +220,7 @@ fun NativeMiniPlayer(
         ?: "Audiobook"
 
     val theme = LocalVisualTheme.current
+    val glass = remember(theme) { resolveNativeChromeGlassTokens(theme) }
     val dragModifier = if (onDragDelta != null && onDragEnd != null) {
         Modifier.pointerInput(onDragStart, onDragDelta, onDragEnd) {
             val velocityTracker = VelocityTracker()
@@ -172,7 +246,7 @@ fun NativeMiniPlayer(
         Modifier
     }
     Surface(
-        color = theme.bg.copy(alpha = NATIVE_CHROME_GLASS_ALPHA),
+        color = glass.barSurfaceColor,
         modifier = Modifier
             .fillMaxWidth()
             .then(if (includeNavBarsPadding) Modifier.navigationBarsPadding() else Modifier)
@@ -188,10 +262,25 @@ fun NativeMiniPlayer(
             .then(dragModifier)
             .clickable(onClick = onExpand),
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
+        val sheenModifier = if (glass.isGlass && glass.sheenTopAlpha > 0f) {
+            Modifier.background(
+                Brush.verticalGradient(
+                    0f to Color.White.copy(alpha = glass.sheenTopAlpha),
+                    0.45f to Color.Transparent,
+                )
+            )
+        } else {
+            Modifier
+        }
+        Column(modifier = Modifier.fillMaxWidth().then(sheenModifier)) {
+            if (glass.isGlass && glass.topBorderColor.alpha > 0f) {
+                HorizontalDivider(color = glass.topBorderColor, thickness = 1.dp)
+            }
             // Edge-to-edge 2.5dp accent progress bar matching web PlayerBar
             val progressFraction = normalizeMiniProgressFraction(miniScrubber.progressFraction)
-            val trackColor = if (theme.border.alpha > 0f) {
+            val trackColor = if (glass.isGlass) {
+                theme.muted.copy(alpha = 0.22f)
+            } else if (theme.border.alpha > 0f) {
                 theme.border.copy(alpha = (theme.border.alpha * 0.9f).coerceAtLeast(0.25f))
             } else {
                 theme.muted.copy(alpha = 0.25f)
@@ -308,16 +397,26 @@ fun NativeMiniPlayer(
                 Spacer(modifier = Modifier.width(8.dp))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
+                    val rewindShape = RoundedCornerShape(glass.buttonCornerRadiusDp.dp)
                     Row(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(rewindShape)
+                            .then(
+                                if (glass.isGlass) {
+                                    Modifier
+                                        .background(glass.buttonFillColor, rewindShape)
+                                        .border(1.dp, glass.buttonBorderColor, rewindShape)
+                                } else {
+                                    Modifier
+                                }
+                            )
                             .combinedClickable(
                                 onClick = { onSkip(-playerState.rewindSec.toDouble()) },
                                 onLongClick = { onSkip(-playerState.longRewindSec.toDouble()) },
                             )
-                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                            .padding(horizontal = 9.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
@@ -340,6 +439,18 @@ fun NativeMiniPlayer(
                             .size(40.dp)
                             .clip(CircleShape)
                             .background(theme.accent)
+                            .then(
+                                if (glass.playButtonSheenAlpha > 0f) {
+                                    Modifier.background(
+                                        Brush.verticalGradient(
+                                            0f to Color.White.copy(alpha = glass.playButtonSheenAlpha),
+                                            0.6f to Color.Transparent,
+                                        )
+                                    )
+                                } else {
+                                    Modifier
+                                }
+                            )
                             .clickable(onClick = onTogglePlay),
                         contentAlignment = Alignment.Center,
                     ) {
@@ -368,14 +479,16 @@ fun NativeMiniPlayer(
 fun NativeBottomNavBar(
     navState: NativeNavStateDto,
     moreOpen: Boolean,
+    stackedBelowMiniPlayer: Boolean = false,
     motionState: PlayerSheetMotionState? = null,
     onSelectItem: (NativeNavItemDto) -> Unit,
     onToggleMore: () -> Unit,
 ) {
     val theme = LocalVisualTheme.current
+    val glass = remember(theme) { resolveNativeChromeGlassTokens(theme) }
     val moreActive = moreOpen || navState.overflow.any { it.isActive }
     Surface(
-        color = theme.bg.copy(alpha = NATIVE_CHROME_GLASS_ALPHA),
+        color = glass.barSurfaceColor,
         modifier = Modifier
             .fillMaxWidth()
             .onGloballyPositioned { coords ->
@@ -387,8 +500,20 @@ fun NativeBottomNavBar(
                 alpha = PlayerSheetVisuals.bottomNavAlpha(p)
             },
     ) {
-        Column(modifier = Modifier.navigationBarsPadding()) {
-            HorizontalDivider(color = theme.border.copy(alpha = NATIVE_CHROME_GLASS_ALPHA), thickness = 1.dp)
+        val sheenModifier = if (!stackedBelowMiniPlayer && glass.isGlass && glass.sheenTopAlpha > 0f) {
+            Modifier.background(
+                Brush.verticalGradient(
+                    0f to Color.White.copy(alpha = glass.sheenTopAlpha),
+                    0.45f to Color.Transparent,
+                )
+            )
+        } else {
+            Modifier
+        }
+        Column(modifier = Modifier.then(sheenModifier).navigationBarsPadding()) {
+            if (!stackedBelowMiniPlayer && glass.topBorderColor.alpha > 0f) {
+                HorizontalDivider(color = glass.topBorderColor, thickness = 1.dp)
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()

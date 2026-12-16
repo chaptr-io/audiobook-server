@@ -51,7 +51,7 @@ export interface BookManageMenuProps {
   } | null;
   onOpenClientFolder?: (protocolUri: string) => void;
   size?: 'md' | 'sm';
-  /** Render as a square icon-only button on mobile (< sm) and reveal label + chevron at sm+. */
+  /** Render as a square icon-only button on mobile (< sm) and reveal label + chevron at sm+ (default true). */
   iconOnlyOnMobile?: boolean;
 }
 
@@ -80,7 +80,7 @@ export function BookManageMenu({
   clientTarget,
   onOpenClientFolder,
   size = 'md',
-  iconOnlyOnMobile = false,
+  iconOnlyOnMobile = true,
 }: BookManageMenuProps) {
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement | null>(null);
@@ -152,7 +152,7 @@ export function BookManageMenu({
         </button>
       )}
 
-      <div ref={containerRef} data-adaptive-manage className="relative shrink-0">
+      <div ref={containerRef} className="relative shrink-0">
         <button
           ref={triggerRef}
           type="button"

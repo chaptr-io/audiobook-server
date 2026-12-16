@@ -9,6 +9,7 @@ import {
   useState,
 } from 'react';
 import {
+  computePageHeaderScrimProgress,
   createStickyControlsScrollState,
   STICKY_HEADER_SCROLL_FADE_PX,
   updateStickyControlsScroll,
@@ -64,6 +65,10 @@ export function PageAmbientProvider({
       const scrollY = window.scrollY;
       const progress = Math.max(0, Math.min(1, scrollY / STICKY_HEADER_SCROLL_FADE_PX));
       root.style.setProperty('--ambient-scroll-progress', progress.toFixed(3));
+      root.style.setProperty(
+        '--page-scrim-scroll-progress',
+        computePageHeaderScrimProgress(scrollY).toFixed(3)
+      );
 
       const { visibility, hidden } = updateStickyControlsScroll(controlsScrollState, {
         scrollY,
@@ -87,6 +92,7 @@ export function PageAmbientProvider({
         window.cancelAnimationFrame(rafId);
       }
       root.style.removeProperty('--ambient-scroll-progress');
+      root.style.removeProperty('--page-scrim-scroll-progress');
       root.style.removeProperty('--sticky-controls-visibility');
       delete root.dataset.stickyControlsHidden;
     };
